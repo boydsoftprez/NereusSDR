@@ -170,6 +170,7 @@ void RadioConnection::setState(ConnectionState newState)
             m_publishedOcByte  = -1;
             m_publishedOcBand  = -1;
             m_publishedOcKeyed = -1;
+            m_publishedOcExtras = -1;
             // CW transmit (2026-10-26): no status comes now, so the radio's
             // key reads up; a key still held reads down again on the first
             // status after a reconnect.

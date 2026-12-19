@@ -16,6 +16,16 @@
 //   2026-12-16 - The frequency lock control alone in a stack fills the view
 //                 and narrows to its own minimum. Brian Sutton (W4KZO),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-13 - Show the room status beside the pinned Live desk controls.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Fit a lone dial to a compact stack without resizing its saved face.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Keep a mixed Metal stack visible when an applet joins it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-11 - Clip native Metal meters to the scrolling viewport.
@@ -181,6 +191,7 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <QPainter>
 #include <QTimer>
 #include <QSet>
+#include <QResizeEvent>
 #include "ContainerContentRegistry.h"
 #include "ContentFade.h"
 #include "core/LogCategories.h"
@@ -199,6 +210,7 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <QLabel>
 #include <QPushButton>
 #include <QMenu>
+#include <QInputDialog>
 #include <QWidgetAction>
 #include "gui/containers/OwnedMenu.h"
 #include <QStyle>
@@ -555,6 +567,30 @@ bool ContainerContentHost::needsReconcile(const ContainerDocument& document) con
             comparable.extensions.remove("freeCanvasRect");previous.extensions.remove("freeCanvasRect");
             comparable.paintOrder=previous.paintOrder;comparable.visible=previous.visible;comparable.name=previous.name;
         }
+        // A legacy item's own geometry was applied live by its drag. Ignore
+        // that change here so the commit does not rebuild and re-lay-out the
+        // whole surface (which scrambled the other items).
+        if (entry.config.contains("legacyRecord") || prior.config.contains("legacyRecord")) {
+            comparable.canvasRect = previous.canvasRect;
+            comparable.config.remove(QStringLiteral("legacyRecord"));
+            previous.config.remove(QStringLiteral("legacyRecord"));
+            // A JSON legacy record (composite/face) also carries its rect in
+            // "properties", which applyLegacyGeometry updates with the live
+            // drop. Ignore those four geometry fields too, or the commit is
+            // seen as a content change and the host rebuilds/rescales the
+            // whole surface after every drag.
+            const auto stripGeometry = [](QJsonObject& config) {
+                if (!config.contains(QStringLiteral("properties"))) { return; }
+                QJsonObject properties = config.value(QStringLiteral("properties")).toObject();
+                properties.remove(QStringLiteral("x"));
+                properties.remove(QStringLiteral("y"));
+                properties.remove(QStringLiteral("w"));
+                properties.remove(QStringLiteral("h"));
+                config[QStringLiteral("properties")] = properties;
+            };
+            stripGeometry(comparable.config);
+            stripGeometry(previous.config);
+        }
         if (comparable!=previous && m_registry.hasWidgetFactory(entry.typeId)) {
             // Workspace preview: the widget's own config edit, already shown.
             const auto row = std::find_if(m_rows.cbegin(), m_rows.cend(),
@@ -702,6 +738,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         updateContentMinimumWidth();
         scheduleStackProjection();
         updateGrips();
+        updateLegacyEdit();
         applyButtonColours();
         emit reconciled();
         return;
@@ -763,7 +800,8 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
     };
     for (const auto& entry : document.contents) {
         EntryRow row; row.entryId = entry.id; row.context = effectiveContext(document, entry);
-        row.effectiveVisible = entry.visible && m_registry.isAvailable(entry);
+        const bool ampViewAllowed = entry.typeId != QLatin1String("helper.ampview") || document.allowAmpView;
+        row.effectiveVisible = entry.visible && ampViewAllowed && m_registry.isAvailable(entry);
         row.presentationVisible = row.effectiveVisible;
         if (entry.typeId.startsWith("applet:")) {
             finishRun();
@@ -829,6 +867,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             // The host sizes meter runs itself; container zoom leaves them.
             run->setProperty("zoomExempt", true);
             m_meters.append(run);
+            connectLegacyMeter(run);
         }
         MeterItem* item = m_registry.createMeterItem(entry, run);
         if (!item) {
@@ -882,7 +921,10 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         runHeight += headerGap + height; runRows.append(m_rows.size()); m_rows.append(row);
         run->addItem(item);
     }
-    finalRun = true; finishRun(); m_layout->addStretch();
+    finalRun = true; finishRun();
+    // A fixed Thetis canvas fills its container; only a stack leaves the
+    // spare height to a stretch below its rows.
+    if (document.layout != ContentLayout::LegacyCanvas) { m_layout->addStretch(); }
     if (m_body->isVisible() && needsMeterViewport()) {
         prepareMeterViewport(m_scroll);
     }
@@ -899,6 +941,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
     updateContentMinimumWidth();
     scheduleStackProjection();
     updateGrips();
+    updateLegacyEdit();
     applyButtonColours();
     emit reconciled();
 }
@@ -913,7 +956,8 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
     m_canvas->show();
     for(const auto& entry:document.contents) {
         EntryRow row;row.entryId=entry.id;row.context=effectiveContext(document,entry);
-        row.effectiveVisible=entry.visible && m_registry.isAvailable(entry);
+        const bool ampViewAllowed = entry.typeId != QLatin1String("helper.ampview") || document.allowAmpView;
+        row.effectiveVisible=entry.visible && ampViewAllowed && m_registry.isAvailable(entry);
         const EntryRow* old=nullptr;
         for(const auto& candidate:oldRows) {if(candidate.entryId==entry.id) {old=&candidate;break;}}
         if(entry.typeId.startsWith("applet:")) {
@@ -978,6 +1022,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                     meter->setMinimumSize(0,0);meter->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
                     meter->setProperty("freeCanvasMinimum",QSizeF(minimum));meter->setProperty("containerSourceContext",row.context);
                     meter->addItem(item);meter->setParent(m_canvas);row.widget=meter.get();row.item=item;
+                    connectLegacyMeter(meter.get());
                     emit meterSurfaceReady(meter.release(),row.context);
                 }
             }
@@ -1009,6 +1054,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
     }
     m_canvas->project(sceneDocument,views);m_generation=m_registry.generation();m_materialized=true;
     updateContentMinimumWidth();
+    updateLegacyEdit();
     applyButtonColours();
     emit reconciled();
 }
@@ -1051,6 +1097,45 @@ void ContainerContentHost::connectItemConfigNotifier(MeterItem* item, const QStr
             return;
         }
     }, Qt::QueuedConnection);
+}
+void ContainerContentHost::connectLegacyMeter(MeterWidget* meter)
+{
+    if (!meter) { return; }
+    // Queued: the commit reconciles this host and may rebuild the meter while
+    // its mouseReleaseEvent is still on the stack.
+    connect(meter, &MeterWidget::legacyGeometryEdited, this,
+            [this](const QString& entryId, const QRectF& rect, const QString& record) {
+        if (!m_arrange) { return; }
+        const ArrangeResult result = m_arrange->setLegacyItem(entryId, rect, record);
+        if (!result.ok) {
+            qCWarning(lcContainer) << "entry" << entryId << "position not saved:" << result.error;
+        }
+    }, Qt::QueuedConnection);
+    connect(meter, &MeterWidget::legacyContextMenuRequested, this,
+            [this](const QString& entryId, const QPoint& globalPosition) {
+        OwnedMenu owned(this);
+        QMenu& menu = owned.menu();
+        addEntryActions(menu, entryId);
+        if (!menu.isEmpty()) { menu.exec(globalPosition); }
+    });
+}
+void ContainerContentHost::setItemEditEnabled(bool enabled)
+{
+    // Free-canvas body/handle drags and the meter items' own hand drags are
+    // two separate paths; the Lock items switch owns both.
+    if (m_canvas) {
+        m_canvas->setItemPositionsLocked(!enabled);
+    }
+    for (MeterWidget* meter : meterSurfaces()) {
+        meter->setLegacyEditEnabled(enabled);
+    }
+}
+void ContainerContentHost::updateLegacyEdit()
+{
+    // Lock items is the item-edit switch: off means the meter's own items
+    // show the hand cursor and can be dragged. The container Lock does not
+    // affect this, matching its tooltip ("Objects can still be adjusted").
+    setItemEditEnabled(!m_document.lockItemPositions);
 }
 void ContainerContentHost::attachFade(QWidget* widget, const ContentEntry& entry, const QJsonObject& context)
 {
@@ -1265,6 +1350,13 @@ void ContainerContentHost::updateContentMinimumWidth()
         minimum = m_surfaceMinimumWidth;
         const QMargins margins = m_layout->contentsMargins();
         const int body = m_body->minimumSizeHint().width();
+        // Keep the scrolled body at the rows' width so a narrowed pallet
+        // shows a horizontal bar and the controls can be scrolled to, rather
+        // than being compressed/clipped.
+        const int bodyMin = qMax(0, body - verticalBarExtent());
+        if (bodyMin > 0 && m_body->minimumWidth() != bodyMin) {
+            m_body->setMinimumWidth(bodyMin);
+        }
         if (body > margins.left() + margins.right()) {
             const int bar = verticalBarExtent();
             // Workspace preview: the right margin and the bar share one place.
@@ -1321,6 +1413,23 @@ void ContainerContentHost::scheduleStackProjection()
         projectStackRows();
     });
 }
+
+void ContainerContentHost::setFillHeight(bool fill)
+{
+    if (m_document.fillHeight == fill) { return; }
+    m_document.fillHeight = fill;
+    scheduleStackProjection();
+}
+
+void ContainerContentHost::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    // The container's height is the console's height for the right column:
+    // re-share it across the stack's rows as it changes.
+    if (m_document.layout == ContentLayout::VerticalStack) {
+        scheduleStackProjection();
+    }
+}
 void ContainerContentHost::projectStackRows()
 {
     if (!m_materialized || m_document.layout != ContentLayout::VerticalStack) { return; }
@@ -1330,6 +1439,22 @@ void ContainerContentHost::projectStackRows()
     const QMargins margins = m_layout->contentsMargins();
     const int usableWidth = qMax(0, m_scroll->viewport()->width() - margins.left() - margins.right());
     if (usableWidth <= 0) { return; }
+    // Fill height (vertical stack): the container's height is shared across
+    // its applet rows, so they grow and shrink with the console instead of
+    // keeping their natural heights and scrolling. When it is off (or auto
+    // height is on) put back each row's own constraints first, so the
+    // natural sizes and the scrollbar return.
+    const bool fillSetting = !m_document.autoHeight && m_document.fillHeight;
+    const auto restoreFitted = [this] {
+        for (auto& row : m_rows) {
+            if (row.widget && !row.item && row.heightFitted) {
+                row.widget->setMinimumHeight(row.naturalMin);
+                row.widget->setMaximumHeight(row.naturalMax);
+                row.heightFitted = false;
+            }
+        }
+    };
+    if (!fillSetting) { restoreFitted(); }
     const bool fit = fitsDock(m_document) && qFuzzyCompare(m_zoom, 1.0);
     bool restoreClock = false;
     double clockBaseHeight = 0;
@@ -1418,6 +1543,8 @@ void ContainerContentHost::projectStackRows()
         if (shown == 1 && only->item) {
             if (only->item->property("containerStackGrid").toBool()) {
                 const int rows = containerStackButtonRows(qobject_cast<const ButtonBoxItem*>(only->item.data()));
+                // The frequency lock alone takes the whole view, so its padlock
+                // grows with the container (upstream 2026-12-16).
                 fittedHeight = isFrequencyLockControl(only->item.data())
                     ? qMax(frequencyLockControlMinimum().height(), available)
                     : containerStackGridHeight(rows, available);
@@ -1440,8 +1567,12 @@ void ContainerContentHost::projectStackRows()
             }
         }
     }
+    // Fill height needs the same pass even when a stack has no bar rows.
+    const bool wantFill = fillSetting && responsiveBaseHeight <= 0 && fittedRow == nullptr;
+    if (fillSetting && !wantFill) { restoreFitted(); }
     // Workspace preview: header slots still need placing without bar rows.
-    if (responsiveBaseHeight + clockBaseHeight <= 0 && headerGap == 0 && !fittedRow && !restoreClock) {
+    if (responsiveBaseHeight + clockBaseHeight <= 0 && headerGap == 0 && !fittedRow && !restoreClock
+        && !wantFill) {
         m_body->setMinimumHeight(0);
         return;
     }
@@ -1519,7 +1650,61 @@ void ContainerContentHost::projectStackRows()
     // QScrollArea otherwise chooses the layout's minimum, which can reduce a
     // borrowed Preferred widget or word-wrapped placeholder to zero height in
     // a scrolling body. Reserve their measured hints without changing the views.
-    m_body->setMinimumHeight(qRound(qMin(double(QWIDGETSIZE_MAX), fixedHeight + responsiveBottom)));
+    double bodyMinimum = fixedHeight + responsiveBottom;
+    if (wantFill) {
+        // One row per visible applet widget (a singleton view is one row).
+        QVector<EntryRow*> flex;
+        QSet<QWidget*> seen;
+        for (auto& row : m_rows) {
+            if (!row.widget || !row.presentationVisible || row.item) { continue; }
+            if (seen.contains(row.widget.data())) { continue; }
+            seen.insert(row.widget.data());
+            flex.append(&row);
+        }
+        if (!flex.isEmpty()) {
+            double flexBase = 0;
+            double prefSum = 0;
+            for (EntryRow* row : flex) {
+                if (row->naturalHeight <= 0) {
+                    row->naturalMin = row->widget->minimumHeight();
+                    row->naturalMax = row->widget->maximumHeight();
+                    row->naturalHeight = qMax(1, preferredWidgetHeight(row->widget, usableWidth));
+                    // A scaled dial (stackFills) keeps its own floor; a
+                    // single-face applet may shrink to half its natural height
+                    // for a group child scaling with the pallet, then scroll.
+                    row->fillFloor = stackFills(row->widget)
+                        ? qMax(1, row->naturalMin)
+                        : qMax(1, qMin(row->naturalHeight,
+                                       row->naturalMin > 0 ? row->naturalMin
+                                                           : qRound(row->naturalHeight * 0.5)));
+                }
+                // Mirror the first loop's contribution for this row (its
+                // natural size before any fit, or the fitted size after), so
+                // the non-flex height is exact.
+                flexBase += stackFills(row->widget) ? qMax(1, row->widget->minimumHeight())
+                                                    : preferredWidgetHeight(row->widget, usableWidth);
+                prefSum += row->naturalHeight;
+            }
+            const double otherFixed = fixedHeight - flexBase;
+            const int available = qMax(0, int(std::lround(m_scroll->viewport()->height() - otherFixed)));
+            if (available > 0 && prefSum > 0) {
+                // Share the height in proportion to each row's natural
+                // height; the running total keeps the rows' sum exact.
+                const double ratio = double(available) / prefSum;
+                double running = 0;
+                int assigned = 0;
+                for (EntryRow* row : flex) {
+                    running += row->naturalHeight * ratio;
+                    const int target = qMax(row->fillFloor, qRound(running) - assigned);
+                    row->widget->setFixedHeight(target);
+                    row->heightFitted = true;
+                    assigned += target;
+                }
+                bodyMinimum = otherFixed + assigned;
+            }
+        }
+    }
+    m_body->setMinimumHeight(qRound(qMin(double(QWIDGETSIZE_MAX), bodyMinimum)));
     updateGrips();
     const int preferred = preferredContentHeight();
     if (preferred != m_lastPreferredHeight) {
@@ -1730,8 +1915,10 @@ void ContainerContentHost::updateEntryHeaders()
         return;
     }
     // A single entry's title is the container's header, so it never gets a
-    // second bar. Free canvas leaves carry their own headers.
-    const bool shown = m_materialized && m_document.layout != ContentLayout::FreeCanvas
+    // second bar. Free canvas leaves carry their own headers. A legacy
+    // canvas (a Thetis layout) places its items absolutely, so a header
+    // row above each one would push the fixed layout out of place.
+    const bool shown = m_materialized && m_document.layout == ContentLayout::VerticalStack
         && m_document.contents.size() > 1
         && (m_containerHeaderMode == HeaderMode::Shown || m_arrangeActive);
     const bool reserve = shown && entryHeaderReserve() > 0;
@@ -2018,6 +2205,19 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
     if (index < 0) {
         return;
     }
+    const ContentEntry& entry = m_document.contents.at(index);
+    // WD5Y overlay: quick access to the text / box editor for text items,
+    // text boxes (TEXTOVERLAY) and background colour panels (SOLID). Opens
+    // Container Settings on this entry, where its properties are editable.
+    if (entry.typeId == QLatin1String("TEXTOVERLAY")
+        || entry.typeId == QLatin1String("TEXT")
+        || entry.typeId == QLatin1String("SOLID")) {
+        auto* edit = menu.addAction(tr("Edit text / box…"));
+        connect(edit, &QAction::triggered, this, [this, id] {
+            emit meterSettingsRequested(id);
+        });
+        menu.addSeparator();
+    }
     const auto invoke = [](const ArrangeResult &result) {
         if (!result.ok) {
             qWarning() << result.error;
@@ -2059,6 +2259,37 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
             invoke(m_arrange->duplicateEntry(id, m_document.id, index + 1));
         });
         duplicate->setEnabled(!m_document.locked);
+    }
+    // A custom bar (the WaveNode temperature readouts and similar) has no
+    // property editor. Offer its range-label text size here: 0 keeps the
+    // automatic fit, a value pins the pixel size so the labels are not
+    // clipped on a short bar.
+    MeterItem *meterItem = nullptr;
+    for (const EntryRow &row : m_rows) {
+        if (row.entryId == id) {
+            meterItem = row.item.data();
+            break;
+        }
+    }
+    if (auto *bar = qobject_cast<BarPresetItem *>(meterItem)) {
+        menu.addSeparator();
+        auto *labelSize = menu.addAction(tr("Scale label size..."));
+        connect(labelSize, &QAction::triggered, this, [this, id, bar] {
+            bool ok = false;
+            const int pixels = QInputDialog::getInt(
+                this, tr("Scale label size"),
+                tr("Range label text size in pixels (0 = automatic):"),
+                bar->scaleLabelFontPixels(), 0, 40, 1, &ok);
+            if (!ok) {
+                return;
+            }
+            bar->setScaleLabelFontPixels(pixels);
+            if (m_arrange) {
+                m_arrange->setLegacyItem(id,
+                    QRectF(bar->x(), bar->y(), bar->itemWidth(), bar->itemHeight()),
+                    bar->serialize());
+            }
+        });
     }
 }
 void ContainerContentHost::addContentsMenu(QMenu &menu)

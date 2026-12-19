@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - WD5Y overlay: width anchor for a panel-docked container in
+//                 a Top or Bottom strip. anchorWidthPx / setAnchorWidthPx /
+//                 setWidthAnchored hold a fixed width (min = max) along the
+//                 strip; the other pallets in the strip flex. Also the
+//                 independent WaveNode face text fit (TextOverlayItem) is
+//                 documented in overlay/INVENTORY.md. J.J. Boyd (KG4VCF),
+//                 AI-assisted via DeepSeek.
 //   2026-12-06 - beginStyleBatch / endStyleBatch: a reconcile sets each
 //                 container's style sheet once, not once per setter.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
@@ -264,6 +271,8 @@ mw0lge@grange-lane.co.uk
 #include <QPoint>
 #include <QSize>
 #include <QColor>
+#include <QList>
+#include <QPair>
 #include <QString>
 #include <cstdint>
 #include <functional>
@@ -279,6 +288,7 @@ class MeterItem;
 
 class FloatingContainer;
 class WorkspaceGroupHeader;
+class HfAutoControls;
 
 class NEREUS_GUI_EXPORT ContainerWidget : public QWidget {
     Q_OBJECT
@@ -366,6 +376,24 @@ public:
     // --- Pin on Top (floating only) ---
     bool isPinOnTop() const { return m_pinOnTop; }
     void setPinOnTop(bool pin);
+
+    // --- Width anchor (docked strips) ---
+    // WD5Y: a fixed width for this pallet in its edge strip. Anchored, the
+    // strip's splitter keeps this container's width when a divider is dragged
+    // and the other pallets take up the change; unanchored containers flex to
+    // fill the strip. Horizontal strips (Top/Bottom) use it as the width along
+    // the strip. 0 disables. Saved as config "anchorWidthPx".
+    int anchorWidthPx() const { return m_anchorWidthPx; }
+    bool isWidthAnchored() const { return m_anchorWidthPx > 0; }
+    void setAnchorWidthPx(int px);
+    // Capture the current width (on) or clear the anchor (off).
+    void setWidthAnchored(bool on);
+    // WD5Y: the anchor holds in a Top/Bottom strip or for a child of a
+    // horizontal group pallet (Main Panel 2 and the like). ContainerManager
+    // sets the group member on reconcile.
+    bool isWidthAnchorAvailable() const;
+    bool isWidthAnchorInEffect() const { return isWidthAnchorAvailable() && m_anchorWidthPx > 0; }
+    void setWidthAnchorAlongGroup(bool on);
 
     // --- Container Properties ---
     QColor backgroundColor() const {return m_backgroundColor;}
@@ -510,6 +538,30 @@ public:
     // (ContainerManager shows the destination preview): a panel-docked
     // container's, or any container's while arranging.
     bool edgeDragActive() const { return m_edgeDragging; }
+    // --- WD5Y: universal item-position lock ---
+    bool lockItemPositions() const { return m_lockItemPositions; }
+    void setLockItemPositions(bool locked);
+    // --- WD5Y: fill height and group membership ---
+    bool fillHeight() const { return m_fillHeight; }
+    void setFillHeight(bool fillHeight);
+    bool allowAmpView() const { return m_allowAmpView; }
+    void setAllowAmpView(bool allow);
+    // The group pallets this container can be moved into (id, name).
+    void setGroupTargets(const QList<QPair<QString, QString>>& targets);
+    // The group host's children (id, name), for the "Pop Out Panel" submenu.
+    void setGroupChildren(const QList<QPair<QString, QString>>& children);
+    // WD5Y overlay: whether this group pallet lays its children out
+    // horizontally (so their width is the along-group extent and can anchor).
+    void setGroupHorizontal(bool horizontal) { m_groupHorizontal = horizontal; }
+    // Actions the embedded content's own menu can offer (AmpView's chart).
+    void requestFloat();
+    void requestSettings();
+    void addGroupTargetsMenu(QMenu& menu);
+    // --- WD5Y: helper containers ---
+    void setHelperKind(const QString& kind);
+    QString helperKind() const { return m_helperKind; }
+    void setWaveNodeSpectrumOpen(bool open);
+    void setWaveNodePanelStyleName(const QString& style);
 
     // Minimised collapse state (runtime only; not persisted). Collapses
     // a floating container to just its title bar. From Thetis
@@ -612,6 +664,23 @@ signals:
     void floatRequested();
     void dockRequested();
     void settingsRequested();
+    // WD5Y: group and helper container actions.
+    void moveToGroupRequested(const QString& groupId);
+    void popOutChildRequested(const QString& childId);
+    void floatDragFinished(const QPoint& globalPos);
+    void waveNodeSpectrumRequested(bool open);
+    void waveNodePanelStyleRequested(const QString& style);
+    void waveNodeTempUnitRequested(const QString& unit);
+    void helperArrangeRequested(bool enabled);
+    // WD5Y overlay: the container menu asks for the WaveNode items window
+    // (add from the catalog / delete items on the WaveNode face).
+    void waveNodeItemsRequested();
+    // WD5Y overlay: anchor (on) every pallet of this horizontal group at its
+    // current width, or release (off) all of their width anchors.
+    void groupWidthAnchorRequested(bool on);
+    // WD5Y overlay: the width anchor was pinned or cleared from the
+    // container menu. The manager saves anchorWidthPx in the workspace.
+    void widthAnchorRequested(bool on);
     void dockedMoved();
     void dockModeChanged(DockMode mode);
     void titleBarVisibilityChanged(bool visible);
@@ -662,11 +731,15 @@ private:
     // the colour when the user chose one, an invalid colour for the default.
     void publishUserBackground();
     void updateChrome();
+    // WD5Y overlay: applies the width floor, or the fixed width when this
+    // container is anchored in a Top/Bottom strip.
+    void applyWidthSizing();
     void updateWorkspaceChrome();
     void buildWorkspaceHeader();
     void placeWorkspaceOverlays();
     void showWorkspaceOptions();
     void showSourceMenu();
+    void addGroupMenu(QMenu& menu);
     void addQrzCollapseAction(QMenu& menu);
     QSize qrzFrameSize() const;
     void resizeQrzFrame(const QSize& frame);
@@ -720,6 +793,9 @@ private:
     QString m_id;
     int m_rxSource{1};
     int m_contentMinimumWidth{0};
+    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip / horizontal group
+    bool m_widthAnchorAlongGroup{false}; // WD5Y overlay: child of a horizontal group pallet
+    bool m_groupHorizontal{false};    // WD5Y overlay: this pallet is a horizontal group
     int m_frameInset{0};              // border width the content is held inside
     bool m_freeSizing{false};
     bool m_edgeMovesOffered{true};
@@ -811,6 +887,19 @@ private:
     QPushButton* m_btnAxis{nullptr};
     QPushButton* m_btnPin{nullptr};
     QPushButton* m_btnSettings{nullptr};
+    bool m_lockItemPositions{false};
+    bool m_fillHeight{false};
+    bool m_allowAmpView{false};
+    QList<QPair<QString, QString>> m_groupTargets;
+    QList<QPair<QString, QString>> m_groupChildren;
+    HfAutoControls* m_hfAutoControls{nullptr};
+    QWidget* m_waveNodeControls{nullptr};
+    QPushButton* m_waveNodeSpecButton{nullptr};
+    QPushButton* m_waveNodeStyleButton{nullptr};
+    QString m_waveNodePanelStyle{QStringLiteral("classic")};
+    bool m_helperArrange{false};
+    QPushButton* m_btnFollow{nullptr};
+    QString m_helperKind;
 
     // --- Workspace preview header ---
     WorkspaceGroupHeader* m_groupHeader{nullptr};

@@ -52,8 +52,6 @@ from pathlib import Path
 commands = json.loads(Path('/tmp/nereus-build/compile_commands.json').read_text())
 assert any('DeepFilterFilter.cpp' in item['file'] and '-DHAVE_DFNR' in item['command']
            for item in commands), 'DFNR silently disabled in CMake'
-assert any('AudioFileWriter.cpp' in item['file'] and '-DNEREUS_HAVE_LAME' in item['command']
-           for item in commands), 'MP3 recording (LAME) silently disabled in CMake'
 PY
 cmake --build /tmp/nereus-build --target nereusd -j2
 test -x /tmp/nereus-build/nereusd

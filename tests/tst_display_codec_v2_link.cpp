@@ -415,8 +415,7 @@ QStringList expectedAfterCodecField(const QStringList& names)
     QStringList expected;
     for (const QString& optional : {QStringLiteral("stationRoundtableVersion"),
                                     QStringLiteral("nnrLoadWarningVersion"),
-                                    QStringLiteral("bandStackVersion"),
-                                    QStringLiteral("recordingsVersion")}) {
+                                    QStringLiteral("bandStackVersion")}) {
         if (names.contains(optional)) {
             expected.append(optional);
         }

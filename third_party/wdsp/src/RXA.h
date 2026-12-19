@@ -20,7 +20,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
 
@@ -138,6 +138,10 @@ struct _rxa
 	{
 		EQP p;
 	} eqp;
+	// 2026-11-27: RX EQ placement. 0 = pre-AGC (Thetis's stock position: the
+	// AGC sees the curve), 1 = post-AGC (Nereus's default: keeps the curve out
+	// of the AGC/NR loop). Set with SetRXAEQPosition and read by the run loop.
+	int eq_position;
 	struct
 	{
 		ANF p;
@@ -162,6 +166,10 @@ struct _rxa
 	{
 		SBNR p;
 	} sbnr;
+	struct
+	{
+		NNRBYPASS p;
+	} nnrbypass;
 	struct
 	{
 		WCPAGC p;
@@ -232,7 +240,10 @@ extern __declspec (dllexport) void SetRXAMode (int channel, int mode);
 
 extern void RXAResCheck (int channel);
 
-extern void RXAbp1Check (int channel);
+extern void RXAbp1Check (int channel, int amd_run, int snba_run,
+	int emnr_run, int nnrbypass_run, int anf_run, int anr_run);
+
+extern void RXAbp1Update (int channel);
 
 extern void RXAbp1Set (int channel);
 

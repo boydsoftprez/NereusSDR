@@ -1931,6 +1931,15 @@ void P2RadioConnection::setAntennaRouting(AntennaRouting r)
                           << "rxOut=" << m_alex.rxOut
                           << "running=" << m_running;
     if (m_running) {
+        // Thetis's SetAntBits sends CmdHighPriority at once. On a keyed
+        // transition it goes out with PTT=0 (the relay word), then the normal
+        // keyed/TR packet follows. The Anvelina BYPS relay latches on that
+        // first word, so send it here before the normal packet.
+        if (m_mox.load()) {
+            m_relayOnlyPacket = true;
+            sendCmdHighPriority();
+            m_relayOnlyPacket = false;
+        }
         sendCmdHighPriority();
     }
 }
@@ -2325,6 +2334,31 @@ quint8 P2RadioConnection::composedOcByte() const
 }
 
 // ---------------------------------------------------------------------------
+// composedOcExtrasByte: the Anvelina Pro 3 DX byte (byte 1397 bits 1..4,
+// P8..P11 = DX OUT 7..10). The OC Outputs tab chooses how the four outputs
+// are operated (AnvelinaDxOutputs::Mode, setOcExtrasExtended):
+//   - DX Outputs mode: the manual Anvelina DX Outputs byte
+//     (setOcExtrasByte, AnvelinaDxOutputs::wireByte).
+//   - Extended pins mode: the DX pins are the extension of the standard OC
+//     pins P1..P7. The same per-band RX/TX matrix, TX pin actions and xPA
+//     flags drive them through OcMatrix::dxMaskFor.
+// Only the Anvelina Pro 3 profile drives the byte; the codec also gates
+// byte 1397 on the model.
+// ---------------------------------------------------------------------------
+quint8 P2RadioConnection::composedOcExtrasByte() const
+{
+    if (!ocExtrasExtended()) {
+        return quint8(ocExtrasByte() & kDxWireMask);
+    }
+    if (m_hardwareProfile.model != HPSDRModel::ANVELINAPRO3 || !m_ocMatrix) {
+        return 0;
+    }
+    const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+    const quint8 dx = m_ocMatrix->dxMaskFor(currentBand, m_mox, ocTune(), ocTwoTone());
+    return quint8((dx << 1) & kDxWireMask);
+}
+
+// ---------------------------------------------------------------------------
 // pushBandOutputsIfChanged: send a high-priority packet when the OC byte it
 // would carry differs from the one last sent (plan Task 14 fix wave, M2 and
 // M3). Thetis sends one exactly then:
@@ -2345,13 +2379,15 @@ void P2RadioConnection::pushBandOutputsIfChanged()
         return;
     }
     const quint8 byte = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcByte();
-    if (int(byte) != publishedOcByte()) {
+    const quint8 extras = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcExtrasByte();
+    if (int(byte) != publishedOcByte() || int(extras) != publishedOcExtras()) {
         sendCmdHighPriority();
         return;
     }
     publishBandOutputs(byte,
                        int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
                        m_mox);
+    publishBandOutputExtras(extras);
 }
 
 // ---------------------------------------------------------------------------
@@ -4482,6 +4518,13 @@ CodecContext P2RadioConnection::buildCodecContext() const
     ctx.p2Running  = m_running;
     // The transmit cut (2026-10-15) reads as unkeyed on the wire.
     ctx.p2PttOut   = wireMox() ? 1 : 0;    // 3M-1a E.7: was m_tx[0].pttOut (latent bug)
+    // Thetis's SetAntBits sends CmdHighPriority once with run only (PTT=0)
+    // immediately after updating the Alex relay bits, then the normal keyed
+    // packet follows. The Anvelina BYPS relay latches on that first word;
+    // sending only the keyed packet leaves the RX bypass relay where it was.
+    if (m_relayOnlyPacket) {
+        ctx.p2PttOut = 0;
+    }
     // CW transmit (2026-10-26): the key bits read 0 while the transmit is
     // cut, as the PTT bit does.
     const bool cut = cwOutputSuppressed();
@@ -4504,6 +4547,12 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // had a gap that this commit closes.
     ctx.mox        = wireMox();
     ctx.trxRelay   = m_trxRelay;
+
+    if (m_relayOnlyPacket) {
+        ctx.puresignalRun = false;
+        ctx.mox = false;
+        ctx.trxRelay = false;
+    }
 
     // ADC / DAC counts
     ctx.p2NumAdc   = m_numAdc;
@@ -4751,7 +4800,7 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // carries it, as byte 1401 carries the OC byte. The codec's gate reads
     // the model, which this context did not carry before (no compose read
     // it; the DDC assignment takes RadioModel::currentCodecContext's).
-    ctx.ocExtrasByte = ocExtrasByte();
+    ctx.ocExtrasByte = composedOcExtrasByte();
     ctx.model        = m_hardwareProfile.model;
 
     // The speaker amplifier mute, high-priority byte 1400 bit 1, only on a
@@ -4807,6 +4856,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     m_codec->composeCmdHighPriority(ctx, tmp);
     memcpy(buf, tmp, kBufLen);
     publishBandOutputs(ctx.ocByte, band, m_mox);
+    publishBandOutputExtras(ctx.ocExtrasByte);
 }
 
 void P2RadioConnection::composeCmdRx(char buf[kBufLen]) const

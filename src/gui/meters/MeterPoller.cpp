@@ -186,6 +186,7 @@ mw0lge@grange-lane.co.uk
 #include "MeterPoller.h"
 #include "WaveformMeterItem.h"
 #include <QEvent>
+#include <QElapsedTimer>
 #include "MeterWidget.h"
 #include "presets/CompositePresetItem.h"
 

@@ -231,7 +231,7 @@ void PureSignalSessionFacade::followTwoToneController()
 
 PureSignalSessionFacade::~PureSignalSessionFacade()
 {
-    if (remote() && m_ampViewSubscribed) {
+    if (remote() && (m_ampViewSubscribers > 0)) {
         emit displaySubscriptionRequested(false);
     }
     // In-flight files stay in station staging. The native worker belongs to
@@ -797,7 +797,7 @@ void PureSignalSessionFacade::setRemoteCapabilities(bool available, bool canActu
     m_available = available && m_remoteRuntimeAvailable;
     m_canActuate = m_available && canActuate && m_remoteRuntimeCanActuate;
     emit statusChanged();
-    if (available && m_ampViewSubscribed) {
+    if (available && (m_ampViewSubscribers > 0)) {
         emit displaySubscriptionRequested(true);
     }
 }
@@ -917,14 +917,43 @@ void PureSignalSessionFacade::resetSession()
 }
 void PureSignalSessionFacade::setAmpViewSubscribed(bool subscribed)
 {
-    if (m_ampViewSubscribed == subscribed) {
+    const bool was = m_ampViewSubscribers > 0;
+    m_ampViewSubscribers = subscribed ? 1 : 0;
+    const bool now = m_ampViewSubscribers > 0;
+    if (was == now) {
         return;
     }
-    m_ampViewSubscribed = subscribed;
     if (remote()) {
-        emit displaySubscriptionRequested(subscribed);
+        emit displaySubscriptionRequested(now);
     }
     reconcileDisplayTimer();
+}
+
+void PureSignalSessionFacade::addAmpViewSubscriber()
+{
+    const bool was = m_ampViewSubscribers > 0;
+    ++m_ampViewSubscribers;
+    if (!was) {
+        if (remote()) {
+            emit displaySubscriptionRequested(true);
+        }
+        reconcileDisplayTimer();
+    }
+}
+
+void PureSignalSessionFacade::removeAmpViewSubscriber()
+{
+    if (m_ampViewSubscribers <= 0) {
+        return;
+    }
+    const bool was = m_ampViewSubscribers > 0;
+    --m_ampViewSubscribers;
+    if (was && m_ampViewSubscribers == 0) {
+        if (remote()) {
+            emit displaySubscriptionRequested(false);
+        }
+        reconcileDisplayTimer();
+    }
 }
 void PureSignalSessionFacade::setRemoteAmpViewSubscribed(bool subscribed)
 {
@@ -938,9 +967,9 @@ void PureSignalSessionFacade::setRemoteAmpViewSubscribed(bool subscribed)
 void PureSignalSessionFacade::reconcileDisplayTimer()
 {
     if (m_coordinator) {
-        m_coordinator->setAmpViewSubscribed(m_ampViewSubscribed || m_remoteAmpViewSubscribed);
+        m_coordinator->setAmpViewSubscribed((m_ampViewSubscribers > 0) || m_remoteAmpViewSubscribed);
     }
-    if (!remote() && m_coordinator && (m_ampViewSubscribed || m_remoteAmpViewSubscribed)) {
+    if (!remote() && m_coordinator && ((m_ampViewSubscribers > 0) || m_remoteAmpViewSubscribed)) {
         m_displayTimer.start();
     } else {
         m_displayTimer.stop();
@@ -960,7 +989,7 @@ void PureSignalSessionFacade::acquireDisplay()
 }
 void PureSignalSessionFacade::receiveDisplaySnapshot(const Ps3Snapshot& snapshot)
 {
-    if (!remote() || !m_ampViewSubscribed || snapshot.sessionGeneration != m_displayGeneration
+    if (!remote() || !(m_ampViewSubscribers > 0) || snapshot.sessionGeneration != m_displayGeneration
         || (m_display && snapshot.sequence <= m_display->sequence)
         || !Ps3DisplayCodec::validateSnapshot(snapshot)) {
         return;

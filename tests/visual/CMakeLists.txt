@@ -12,5 +12,5 @@ add_executable(nereus_visual_preview EXCLUDE_FROM_ALL
 target_include_directories(nereus_visual_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(nereus_visual_preview PRIVATE NereusSDRLib Qt6::Test)
 target_include_directories(nereus_visual_preview PRIVATE ${CMAKE_BINARY_DIR}/generated)
-target_compile_definitions(nereus_visual_preview PRIVATE NEREUSSDR_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(nereus_visual_preview PRIVATE NEREUSSDR_VERSION="${NEREUSSDR_DISPLAY_VERSION}")
 add_dependencies(nereus_visual_preview nereus_build_tag)

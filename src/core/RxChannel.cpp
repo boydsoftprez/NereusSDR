@@ -911,6 +911,26 @@ void RxChannel::setAgcThreshold(int dBu, bool force)
 #endif
 }
 
+// Thetis tmrAutoAGC_Tick re-applies the same threshold twice a second; WDSP
+// recomputes max_gain inside SetRXAAGCThresh, and GetRXAAGCTop then reports
+// the AGC top that moves with the signal. The equality guard in
+// setAgcThreshold would skip that refresh, so the AUTO tick uses this.
+void RxChannel::forceSetAgcThreshold(int dBu)
+{
+    m_agcThreshold.store(dBu);
+#ifdef HAVE_WDSP
+    const int sampleRate = m_sampleRate;
+    runKeyed(laneParameter("forceSetAgcThreshold"), 0, [=, this]() {
+        static constexpr double kDspSize = 4096.0;
+        SetRXAAGCThresh(m_channelId, static_cast<double>(dBu),
+                        kDspSize,
+                        static_cast<double>(sampleRate));
+    });
+#else
+    Q_UNUSED(dBu);
+#endif
+}
+
 void RxChannel::setAgcHang(int ms)
 {
     if (ms == m_agcHang.load()) {
@@ -2133,6 +2153,31 @@ void RxChannel::setApfEnabled(bool enabled)
     });
 #else
     Q_UNUSED(enabled);
+#endif
+}
+
+void RxChannel::setRxProbesEnabled(bool enabled)
+{
+    if (enabled == m_rxProbesEnabled.load()) {
+        return;
+    }
+    m_rxProbesEnabled.store(enabled);
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setRxProbesEnabled"), 0, [=, this]() {
+        SetRXAProbeRun(m_channelId, enabled ? 1 : 0);
+    });
+#else
+    Q_UNUSED(enabled);
+#endif
+}
+
+double RxChannel::rxProbeDb(int index) const
+{
+#ifdef HAVE_WDSP
+    return GetRXAProbe(m_channelId, index);
+#else
+    Q_UNUSED(index);
+    return -400.0;
 #endif
 }
 
@@ -3631,18 +3676,153 @@ void RxChannel::setFilterHigh(int highHz)
 void RxChannel::setEqEnabled(bool enabled)
 {
     m_eqEnabled = enabled;
+#ifdef HAVE_WDSP
+    // From Thetis wdsp/eq.c:656-661 - SetRXAEQRun is csDSP-protected and safe
+    // from the main thread while audio runs.
+    runOrdered([=, this]() { SetRXAEQRun(m_channelId, enabled ? 1 : 0); });
+#endif
 }
 
 void RxChannel::setEqPreamp(int preampDb)
 {
+    if (m_eqPreampDb == preampDb) { return; }
     m_eqPreampDb = preampDb;
+    std::array<int, 11> eq{};
+    eq[0] = m_eqPreampDb;
+    for (int i = 0; i < 10; ++i) { eq[static_cast<std::size_t>(i) + 1] = m_eqBandsDb[i]; }
+    setEqGraph10(eq);
 }
 
 void RxChannel::setEqBand(int bandIndex, int gainDb)
 {
-    if (bandIndex >= 0 && bandIndex < 10) {
-        m_eqBandsDb[bandIndex] = gainDb;
+    if (bandIndex < 0 || bandIndex >= 10) { return; }
+    if (m_eqBandsDb[bandIndex] == gainDb) { return; }
+    m_eqBandsDb[bandIndex] = gainDb;
+    std::array<int, 11> eq{};
+    eq[0] = m_eqPreampDb;
+    for (int i = 0; i < 10; ++i) { eq[static_cast<std::size_t>(i) + 1] = m_eqBandsDb[i]; }
+    setEqGraph10(eq);
+}
+
+void RxChannel::setEqGraph10(const std::array<int, 11>& preampPlusBands)
+{
+    m_eqUseGraph = true;
+    m_eqPreampDb = preampPlusBands[0];
+    for (int i = 0; i < 10; ++i) {
+        m_eqBandsDb[i] = preampPlusBands[static_cast<std::size_t>(i) + 1];
     }
+    pushEqGraph10();
+}
+
+void RxChannel::pushEqGraph10()
+{
+#ifdef HAVE_WDSP
+    // From Thetis wdsp/eq.c:785-813 - SetRXAGrphEQ10(channel, rxeq); the
+    // array is [preamp, 10 bands] and it reallocates the impulse, so it runs
+    // on the ordered main-thread lane like the TX EQ push. The guard trim is
+    // added to the preamp here only; the model's saved curve is untouched.
+    std::array<int, 11> eq{};
+    eq[0] = m_eqPreampDb + static_cast<int>(std::lround(m_eqPreampTrimDb));
+    for (int i = 0; i < 10; ++i) {
+        eq[static_cast<std::size_t>(i) + 1] = m_eqBandsDb[i];
+    }
+    runOrdered([this, eq]() {
+        SetRXAGrphEQ10(m_channelId, const_cast<int*>(eq.data()));
+    });
+#endif
+}
+
+void RxChannel::setEqPreampTrimDb(double dB)
+{
+    dB = std::clamp(dB, -12.0, 0.0);
+    if (qFuzzyCompare(m_eqPreampTrimDb + 1.0, dB + 1.0)) { return; }
+    m_eqPreampTrimDb = dB;
+    if (m_eqUseGraph) {
+        pushEqGraph10();
+    } else {
+        pushEqProfile();
+    }
+}
+
+void RxChannel::setEqProfile(const std::vector<double>& F, const std::vector<double>& G)
+{
+    if (F.size() < 2 || F.size() != G.size()) { return; }
+    m_eqUseGraph = false;
+    m_eqProfileF = F;
+    m_eqProfileG = G;
+    pushEqProfile();
+}
+
+void RxChannel::pushEqProfile()
+{
+#ifdef HAVE_WDSP
+    // From Thetis wdsp/eq.c:706-721 - SetRXAEQProfile(channel, nfreqs, F, G);
+    // F/G hold nfreqs+1 entries (F[0] pad, G[0] preamp). The guard trim is
+    // added to G[0] here only; the model's saved curve is untouched.
+    if (m_eqProfileF.size() < 2 || m_eqProfileF.size() != m_eqProfileG.size()) {
+        return;
+    }
+    std::vector<double> f = m_eqProfileF;
+    std::vector<double> g = m_eqProfileG;
+    g[0] += m_eqPreampTrimDb;
+    runOrdered([this, f = std::move(f), g = std::move(g)]() mutable {
+        SetRXAEQProfile(m_channelId, static_cast<int>(f.size()) - 1,
+                        f.data(), g.data());
+    });
+#endif
+}
+
+void RxChannel::readSiphonSamples(std::vector<float>& out, int count)
+{
+    out.assign(static_cast<std::size_t>(std::max(0, count)), 0.0f);
+    if (count <= 0) { return; }
+#ifdef HAVE_WDSP
+    // siphon.c:190 - lock-protected copy of the tap's ring; no DSP mutation.
+    RXAGetaSipF(m_channelId, out.data(), count);
+#endif
+}
+
+void RxChannel::setEqCtfmode(int mode)
+{
+#ifdef HAVE_WDSP
+    runOrdered([=, this]() { SetRXAEQCtfmode(m_channelId, mode); });
+#else
+    Q_UNUSED(mode);
+#endif
+}
+
+void RxChannel::setEqWintype(int wintype)
+{
+#ifdef HAVE_WDSP
+    runOrdered([=, this]() { SetRXAEQWintype(m_channelId, wintype); });
+#else
+    Q_UNUSED(wintype);
+#endif
+}
+
+void RxChannel::setEqPosition(int position)
+{
+    position = position ? 1 : 0;
+    if (position == m_eqPosition) {
+        // A second selection can undo a queued one before the next key.
+        m_eqPositionPending = (m_eqPosition != m_eqPositionApplied);
+        return;
+    }
+    m_eqPosition = position;
+    m_eqPositionPending = (m_eqPosition != m_eqPositionApplied);
+}
+
+void RxChannel::applyPendingEqPosition()
+{
+    if (!m_eqPositionPending) { return; }
+    m_eqPositionPending = false;
+    m_eqPositionApplied = m_eqPosition;
+#ifdef HAVE_WDSP
+    // SetRXAEQPosition is csDSP-protected and only changes which call site
+    // runs the EQ, so it is safe once the operator has unkeyed.
+    const int position = m_eqPosition;
+    runOrdered([this, position]() { SetRXAEQPosition(m_channelId, position); });
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -3803,9 +3983,13 @@ void RxChannel::applyState(const RxChannelState& s)
 
     // EQ
     setEqEnabled(s.eqEnabled);
-    setEqPreamp(s.eqPreampDb);
-    for (int i = 0; i < 10; ++i) {
-        setEqBand(i, s.eqBandsDb[i]);
+    {
+        std::array<int, 11> eq{};
+        eq[0] = s.eqPreampDb;
+        for (int i = 0; i < 10; ++i) {
+            eq[static_cast<std::size_t>(i) + 1] = s.eqBandsDb[i];
+        }
+        setEqGraph10(eq);
     }
 
     // Squelch

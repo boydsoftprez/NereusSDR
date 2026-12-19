@@ -397,13 +397,14 @@
 // 11.  2-Tone test       — HIDDEN until Phase 3M-3
 // 12.  PS-A toggle       — HIDDEN until Phase 3M-4
 // 13.  DUP               — checkable (NYI — 3M-3)
-// 14.  xPA indicator     — checkable (NYI — 3M-3)
+// 14.  xPA button        - built: between TUNE and MOX (OcMatrix xPA gate)
 // 15.  SWR protection LED — QLabel indicator (NYI — 3M-3)
 
 #include "TxApplet.h"
 #include "gui/QtCocoaAccessibleTableCache.h"
 #include "TxEqDialog.h"
 #include "TxCfcDialog.h"
+#include "AudioChainDialog.h"
 #include "TxChainSection.h"
 #include "TxProcessingSection.h"
 #include "TxFilterSection.h"
@@ -436,17 +437,28 @@
 #include "core/session/PureSignalSessionFacade.h"
 #include "core/TwoToneController.h"
 #include "core/TxChannel.h"
+#include "core/WdspTypes.h"
 #include "core/TxSliceArbiter.h"
 #include "models/PureSignalSettings.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "core/PaProfile.h"
+#include "core/PaProfileManager.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include "core/AppSettings.h"
+#include "core/mmio/ExternalVariableEngine.h"
+#include "core/mmio/MmioEndpoint.h"
+#include <QDateTime>
+#include <QUuid>
+#include <QVariant>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -458,9 +470,51 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTextStream>
+
 namespace NereusSDR {
 
 namespace {
+
+// Attack preset shared with the RX audio guard. The settings key stores
+// "fast", "normal" (default) or "slow"; a step is confirmed by hot polls
+// first, then the step interval applies.
+struct GuardAttackPreset {
+    int confirmPolls = 2;
+    qint64 stepMs = 250;
+};
+
+GuardAttackPreset guardAttackPreset(const QString& key)
+{
+    const QString value =
+        AppSettings::instance().value(key, QStringLiteral("normal"))
+            .toString().trimmed().toLower();
+    if (value == QStringLiteral("fast")) { return {1, 100}; }
+    if (value == QStringLiteral("slow")) { return {3, 500}; }
+    return {2, 250};
+}
+
+// Release preset shared with the RX audio guard. The settings key stores
+// "fast", "normal" (default), "slow" or "hold".
+struct GuardReleasePreset {
+    qint64 holdMs = 3000;
+    qint64 stepMs = 1000;
+    bool enabled = true;
+};
+
+GuardReleasePreset guardReleasePreset(const QString& key)
+{
+    const QString value =
+        AppSettings::instance().value(key, QStringLiteral("normal"))
+            .toString().trimmed().toLower();
+    if (value == QStringLiteral("fast")) { return {1000, 500, true}; }
+    if (value == QStringLiteral("slow")) { return {10000, 2000, true}; }
+    if (value == QStringLiteral("hold")) { return {0, 0, false}; }
+    return {3000, 1000, true};
+}
 
 constexpr int kWorkspaceTxRowSpacing = 6;
 // The margins the applet's own column gives its rows: 4 px at the sides,
@@ -618,6 +672,29 @@ void TxApplet::buildUI()
         vbox->addWidget(m_micSourceBadge);
     }
 
+    // TX/N (audio check) banner. The mode produces no RF by design, and the
+    // TX/Y button alone is easy to miss, so say it plainly while it is on.
+    // Hidden by default; shown from the TX/Y/TX/N button state below.
+    {
+        m_txCheckBanner = new QLabel(this);
+        m_txCheckBanner->setObjectName(QStringLiteral("TxAudioCheckBanner"));
+        m_txCheckBanner->setAccessibleName(QStringLiteral("TX audio check active"));
+        m_txCheckBanner->setWordWrap(true);
+        m_txCheckBanner->setText(QStringLiteral(
+            "TX/N \u2014 TX audio check: no RF. MOX/PTT/VOX blocked. "
+            "Enable MON to hear it; press TX/N for TX/Y."));
+        m_txCheckBanner->setStyleSheet(QStringLiteral(
+            "QLabel { background: #5a1414; color: #ffd6d6;"
+            " border: 1px solid #a83232; padding: 3px; font-weight: 600; }"));
+        m_txCheckBanner->setToolTip(QStringLiteral(
+            "TX audio check (Thetis TX/N): the transmit chain runs with no "
+            "RF so EQ, CFC, leveler and ALC can be checked through MON. "
+            "MON is yours to switch on. Display duplex is lifted for the "
+            "check and restored afterwards."));
+        m_txCheckBanner->setVisible(false);
+        vbox->addWidget(m_txCheckBanner);
+    }
+
     // ── 1-4. The forward-power and SWR gauges and the RF Power and Tune Power
     // slider rows — all moved to TxPowerSection. The section is given this
     // column's own row spacing so the rows inside it keep the same gap they
@@ -723,6 +800,47 @@ void TxApplet::wireControls()
 
     TransmitModel& tx = m_model->transmitModel();
 
+    // The PA Gain profile's per-band "Use Max" watts decides whether the
+    // power rows read in percent or watts, so follow the profile's changes.
+    if (PaProfileManager* manager = m_model->paProfileManager()) {
+        const auto refresh = [this]() { updatePaPowerScale(); syncFromModel(); };
+        connect(manager, &PaProfileManager::activeProfileChanged, this,
+                [refresh](const QString&) { refresh(); });
+        connect(manager, &PaProfileManager::profileDataChanged, this, refresh);
+        connect(manager, &PaProfileManager::profileSaved, this,
+                [refresh](const QString&) { refresh(); });
+        connect(manager, &PaProfileManager::bankLoaded, this, refresh);
+    }
+
+    // The two-tone test turns the PWR slider limit off around its fixed
+    // drive source and back on at the stop (Thetis PWRSliderLimitEnabled).
+    for (TxPowerSection* section : allPowerSections()) {
+        section->setPowerLimitEnabled(tx.powerSliderLimitEnabled());
+    }
+    connect(&tx, &TransmitModel::powerSliderLimitEnabledChanged, this,
+            [this](bool enabled) {
+        for (TxPowerSection* section : allPowerSections()) {
+            section->setPowerLimitEnabled(enabled);
+        }
+    });
+
+    // The red bars follow the live limits: the PA calibration lifts them for
+    // its 100 % reading and restores them on Apply/Clear/close.
+    for (TxPowerSection* section : allPowerSections()) {
+        section->setRfLimitPercent(tx.powerLimit());
+        section->setTuneLimitPercent(tx.tunePowerLimit());
+    }
+    connect(&tx, &TransmitModel::powerLimitChanged, this, [this](int percent) {
+        for (TxPowerSection* section : allPowerSections()) {
+            section->setRfLimitPercent(percent);
+        }
+    });
+    connect(&tx, &TransmitModel::tuneLimitChanged, this, [this](int percent) {
+        for (TxPowerSection* section : allPowerSections()) {
+            section->setTuneLimitPercent(percent);
+        }
+    });
+
     wirePowerSection(m_powerSection);
     wireKeyingSection(m_keyingSection);
 
@@ -730,7 +848,27 @@ void TxApplet::wireControls()
     // reruns setupTuneDriveSlider on each source change and on TUN and 2TONE
     // (console.cs:46651, 46673, 30206, 44832 [v2.10.3.15]).
     connect(&tx, &TransmitModel::tuneDrivePowerSourceChanged,
-            this, [this](DrivePowerSource) { applyDriveSourceGate(); });
+            this, [this](DrivePowerSource) {
+        applyDriveSourceGate();
+        if (!m_model) { return; }
+        for (TxPowerSection* s : allPowerSections()) {
+            QSignalBlocker b(s->tunePowerSlider());
+            s->tunePowerSlider()->setValue(tunePowerSliderValue(s, m_currentBand));
+        }
+        updatePowerSliderLabels();
+    });
+    // Fixed Tune Power edits (Setup > Transmit > Power) reach the console
+    // slider at once while Fixed is the source.
+    connect(&tx, &TransmitModel::tunePowerChanged,
+            this, [this](int) {
+        if (!m_model) { return; }
+        if (m_model->transmitModel().tuneDrivePowerSource() != DrivePowerSource::Fixed) { return; }
+        for (TxPowerSection* s : allPowerSections()) {
+            QSignalBlocker b(s->tunePowerSlider());
+            s->tunePowerSlider()->setValue(tunePowerSliderValue(s, m_currentBand));
+        }
+        updatePowerSliderLabels();
+    });
     connect(&tx, &TransmitModel::twoToneDrivePowerSourceChanged,
             this, [this](DrivePowerSource) { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::tuneChanged,
@@ -825,6 +963,8 @@ void TxApplet::wireControls()
     m_voxMeterTimer->setInterval(100);
     connect(m_voxMeterTimer, &QTimer::timeout,
             this, &TxApplet::pollVoxMeter);
+    connect(m_voxMeterTimer, &QTimer::timeout,
+            this, &TxApplet::pollTxStageBadges);
     m_voxMeterTimer->start();
 
     // ── MON row (TxMonitorSection) ───────────────────────────────────────────
@@ -1025,11 +1165,28 @@ void TxApplet::syncRemoteIndicators()
             s->twoToneButton()->setChecked(twoTone);
         }
     }
+    {
+        // The IMD3 measurement overlay's state, on every copy.
+        PureSignal* ps = m_model ? m_model->pureSignal() : nullptr;
+        for (TxProcessingSection* s : allProcessingSections()) {
+            if (!s->imd3Button()) { continue; }
+            QSignalBlocker b(s->imd3Button());
+            s->imd3Button()->setEnabled(m_model != nullptr);
+            s->imd3Button()->setChecked(ps && ps->show2ToneMeasurements());
+            if (ps && ps->show2ToneMeasurements() && s->dupButton()
+                && s->dupButton()->isEnabled() && !s->dupButton()->isChecked()) {
+                s->dupButton()->click();
+            }
+        }
+    }
     m_updatingFromModel = wasUpdating;
 }
 
 void TxApplet::syncFromModel()
 {
+    // The PA ceiling for this band decides whether the power rows read in
+    // percent or watts, so refresh it before the sliders are placed.
+    updatePaPowerScale();
     if (!m_model) { return; }
 
     TransmitModel& tx = m_model->transmitModel();
@@ -1044,15 +1201,14 @@ void TxApplet::syncFromModel()
     // RF Power
     for (TxPowerSection* s : allPowerSections()) {
         QSignalBlocker b(s->rfPowerSlider());
-        s->rfPowerSlider()->setValue(tx.power());
+        s->rfPowerSlider()->setValue(s->percentToSlider(tx.power()));
     }
 
     // Tune Power for current band
     {
-        const int tunePwr = shownTunePower(m_currentBand);
         for (TxPowerSection* s : allPowerSections()) {
             QSignalBlocker b(s->tunePowerSlider());
-            s->tunePowerSlider()->setValue(tunePwr);
+            s->tunePowerSlider()->setValue(tunePowerSliderValue(s, m_currentBand));
         }
     }
 
@@ -1441,13 +1597,16 @@ void TxApplet::setCurrentBand(Band band)
 
     if (!m_model) { return; }
 
+    // The PA Gain "Use Max" ceiling is per band, so the sliders' units
+    // (percent or watts) can change here.
+    updatePaPowerScale();
+
     // Update the Tune Power slider to reflect the per-band stored value.
     {
-        const int tunePwr = shownTunePower(band);
         m_updatingFromModel = true;
         for (TxPowerSection* s : allPowerSections()) {
             QSignalBlocker b(s->tunePowerSlider());
-            s->tunePowerSlider()->setValue(tunePwr);
+            s->tunePowerSlider()->setValue(tunePowerSliderValue(s, band));
         }
         // Issue #175 Task 7: HL2 dB / non-HL2 integer — replaces the
         // bare m_powerSection->tunePowerLabel()->setText(QString::number(tunePwr)) so HL2
@@ -1960,6 +2119,406 @@ void TxApplet::pollVoxMeter()
 }
 
 // ---------------------------------------------------------------------------
+// pollTxStageBadges - the TX chain's live stage quality.
+//
+// The same readings Thetis shows on its TxEq, TxLevelerGain, TxCfcGain and
+// TxAlcGain meters, read from the transmit lane's cached meters (the call
+// MeterPoller makes). They exist only while the chain is running, so the
+// badges stay blank when idle; TX/N (TX audio check) runs the chain without
+// RF, so the badges work there too.
+// ---------------------------------------------------------------------------
+bool TxApplet::readWaveNodeForwardWatts(double* watts,
+                                        const QString& variableOverride) const
+{
+    if (watts == nullptr) {
+        return false;
+    }
+    *watts = 0.0;
+
+    ExternalVariableEngine& engine = ExternalVariableEngine::instance();
+    MmioEndpoint* endpoint = nullptr;
+    const QString guidText = AppSettings::instance()
+        .value(QStringLiteral("Helpers/WaveNodeEndpointGuid")).toString().trimmed();
+    if (!guidText.isEmpty()) {
+        endpoint = engine.endpoint(QUuid::fromString(guidText));
+    }
+    if (endpoint == nullptr) {
+        endpoint = engine.endpointByFourChar(QStringLiteral("Zjjg"));
+    }
+    if (endpoint == nullptr) {
+        return false;
+    }
+
+    QString variable = variableOverride.trimmed();
+    if (variable.isEmpty()) {
+        variable = AppSettings::instance()
+            .value(QStringLiteral("tx/powerHold/sensorVariable"),
+                   QStringLiteral("fwdpwr1")).toString().trimmed();
+    }
+    if (variable.isEmpty()) {
+        return false;
+    }
+    const QVariant value = endpoint->valueForName(variable);
+    bool ok = false;
+    const double reading = value.toDouble(&ok);
+    if (!ok || !std::isfinite(reading)) {
+        return false;
+    }
+    const QDateTime last = endpoint->lastUpdate(variable);
+    if (!last.isValid()
+        || qAbs(last.msecsTo(QDateTime::currentDateTime())) > 2000) {
+        return false;
+    }
+    *watts = std::max(0.0, reading);
+    return true;
+}
+
+void TxApplet::logPowerHoldSample(qint64 nowMs)
+{
+    if (m_model == nullptr || !m_model->powerHoldEnabled()
+        || !m_model->isTransmitting()
+        || AppSettings::instance()
+               .value(QStringLiteral("tx/powerHold/trace"),
+                      QStringLiteral("False")).toString()
+           == QStringLiteral("False")) {
+        return;
+    }
+    if (nowMs < m_powerHoldLogNextMs) {
+        return;
+    }
+    m_powerHoldLogNextMs = nowMs + 200;   // five lines a second
+
+    const QString folder = QFileInfo(AppSettings::instance().filePath())
+                               .absolutePath();
+    if (folder.isEmpty()) {
+        return;
+    }
+    QDir().mkpath(folder);
+    QFile file(folder + QStringLiteral("/powerhold.csv"));
+    if (!file.open(QIODevice::Append | QIODevice::Text)) {
+        return;
+    }
+    QTextStream out(&file);
+    if (file.size() == 0) {
+        out << "utc,target_text,target_w,measured_w,trim_db,state,sensor,"
+               "eq_trim,cfc_trim,comp_trim,alc_trim,lev_trim,drive_trim,"
+               "mic_peak,mic_avg,out_peak,alc_gain,"
+               "eq_db,cfc_db,comp_db,alc_db,lev_db\n";
+    }
+
+    QString trims;
+    QString meters;
+    TxChannel* channel = m_model->txChannel();
+    const auto appendStage = [channel](QString& text,
+                                       TxChannel::StageGuardStage stage) {
+        if (!text.isEmpty()) { text += QLatin1Char(','); }
+        text += channel != nullptr
+            ? QString::number(channel->stageGuardTrimDb(stage), 'f', 2)
+            : QStringLiteral("0");
+    };
+    const auto appendMeter = [channel](QString& text,
+                                       TxChannel::StageGuardStage stage) {
+        if (!text.isEmpty()) { text += QLatin1Char(','); }
+        text += channel != nullptr
+            ? QString::number(channel->stageGuardMeterDb(stage), 'f', 1)
+            : QStringLiteral("-400");
+    };
+    for (const auto stage : { TxChannel::StageGuardStage::Eq,
+                              TxChannel::StageGuardStage::Cfc,
+                              TxChannel::StageGuardStage::Comp,
+                              TxChannel::StageGuardStage::Alc,
+                              TxChannel::StageGuardStage::Leveler }) {
+        appendStage(trims, stage);
+        appendMeter(meters, stage);
+    }
+
+    const auto rawMeter = [channel](TxMeterType meter) {
+        return channel != nullptr ? channel->txMeter(meter) : -400.0;
+    };
+    const double micPeak = rawMeter(TxMeterType::MicPeak);
+    const double micAvg = rawMeter(TxMeterType::MicAvg);
+    const double outPeak = rawMeter(TxMeterType::OutPeak);
+    const double alcGain = channel != nullptr
+        ? thetisTxReading(ThetisTxReading::AlcG, rawMeter) : 0.0;
+
+    out << QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) << ','
+        << m_model->powerHoldTargetText() << ','
+        << QString::number(m_model->powerHoldTargetWatts(), 'f', 2) << ','
+        << QString::number(m_model->powerHoldMeasuredWatts(), 'f', 2) << ','
+        << QString::number(m_model->powerHoldTrimDb(), 'f', 2) << ','
+        << static_cast<int>(m_model->powerHoldState()) << ','
+        << AppSettings::instance()
+               .value(QStringLiteral("tx/powerHold/sensorSource"),
+                      QStringLiteral("wavenode")).toString()
+        << ',' << trims << ','
+        << (channel != nullptr
+                ? QString::number(channel->autoDriveTrimDb(), 'f', 2)
+                : QStringLiteral("0"))
+        << ',' << QString::number(micPeak, 'f', 1)
+        << ',' << QString::number(micAvg, 'f', 2)
+        << ',' << QString::number(outPeak, 'f', 1)
+        << ',' << QString::number(alcGain, 'f', 2)
+        << ',' << meters << '\n';
+}
+
+void TxApplet::pollTxStageBadges()
+{
+    if (!m_model) {
+        return;
+    }
+    TransmitModel& tx = m_model->transmitModel();
+    TxChainSection::StageReadings readings;
+    readings.keyed = m_model->isTransmitting() || tx.txAudioCheckEnabled();
+    readings.levOn = tx.txLevelerOn();
+    readings.eqOn = tx.txEqEnabled();
+    readings.cfcOn = tx.cfcEnabled();
+    readings.compOn = tx.cpdrOn();
+
+    TxChannel* channel = m_model->txChannel();
+    readings.keyed = readings.keyed && channel != nullptr;
+
+    // Run the per-stage guards before painting the badges, so the trim shown
+    // is the one this poll just applied. They release while unkeyed, and a
+    // stage that is off or disabled is left at its saved value.
+    const qint64 stageNow = QDateTime::currentMSecsSinceEpoch();
+    if (channel != nullptr) {
+        channel->pollStageGuards(stageNow, readings.keyed);
+    }
+    // Slow outer power loop. The target is the RF Power row's displayed
+    // wattage (not the internal drive percentage). The operator picks the
+    // measured source: the WaveNode forward-power variable or the radio's
+    // own PA telemetry (the Anvelina TX output). It is a no-op unless Power
+    // Hold is on.
+    double targetWatts = 0.0;
+    QString targetText;
+    if (m_powerSection != nullptr) {
+        // The target is the slider's own value, in its own units. Watts rows
+        // convert directly; a 0..100 row (or the HL2 dB row) needs a band
+        // reference to turn its fraction into watts for the servo.
+        targetText = m_powerSection->rfPowerDisplayText();
+        int referenceWatts = m_powerSection->paMaxWatts();
+        if (referenceWatts <= 0) {
+            if (PaProfileManager* manager = m_model->paProfileManager()) {
+                if (const PaProfile* profile = manager->activeProfile()) {
+                    referenceWatts = qRound(profile->getMaxPower(txBand()));
+                }
+            }
+        }
+        if (referenceWatts <= 0 && m_model->hardwareProfile().model
+                                       != HPSDRModel::FIRST) {
+            // No PA profile figure: fall back to the SKU's rated ceiling.
+            referenceWatts = paMaxWattsFor(m_model->hardwareProfile().model);
+        }
+        if (referenceWatts > 0) {
+            targetWatts = referenceWatts * m_powerSection->rfPowerDriveFraction();
+        } else {
+            // No reference at all: the row still shows its number, but the
+            // servo cannot compare it with a wattage.
+            targetText.clear();
+        }
+    }
+
+    double sensorWatts = 0.0;
+    bool sensorFresh = false;
+    const QString sensorSource = AppSettings::instance()
+        .value(QStringLiteral("tx/powerHold/sensorSource"),
+               QStringLiteral("wavenode")).toString().trimmed().toLower();
+    if (sensorSource == QStringLiteral("radio")) {
+        const double radioWatts = m_model->radioStatus().forwardPowerWatts();
+        sensorFresh = m_model->isTransmitting()
+                      && std::isfinite(radioWatts) && radioWatts >= 0.0;
+        sensorWatts = radioWatts;
+    } else {
+        // fwdpwr1 is the WaveNode's peak detector; fwdpwravg1 is its
+        // average. A speech signal has a much lower average than peak, so
+        // the two choices hold very different readings.
+        const QString variable = sensorSource == QStringLiteral("wavenodeavg")
+            ? QStringLiteral("fwdpwravg1") : QString();
+        sensorFresh = readWaveNodeForwardWatts(&sensorWatts, variable);
+    }
+    m_model->pollPowerHold(stageNow, targetWatts, targetText, sensorWatts,
+                           sensorFresh);
+    logPowerHoldSample(stageNow);
+
+    if (channel != nullptr) {
+        const auto readRaw = [channel](TxMeterType meter) {
+            return channel->txMeter(meter);
+        };
+        readings.compReductionDb =
+            thetisTxReading(ThetisTxReading::LvlG, readRaw);
+        readings.eqDb = thetisTxReading(ThetisTxReading::EqPk, readRaw);
+        readings.cfcReductionDb =
+            thetisTxReading(ThetisTxReading::CfcG, readRaw);
+        readings.compDb = thetisTxReading(ThetisTxReading::CompPk, readRaw);
+        readings.alcReductionDb =
+            thetisTxReading(ThetisTxReading::AlcG, readRaw);
+
+        readings.levGuardDb =
+            channel->stageGuardTrimDb(TxChannel::StageGuardStage::Leveler);
+        readings.levGuardHot =
+            channel->stageGuardHot(TxChannel::StageGuardStage::Leveler);
+        readings.eqGuardDb =
+            channel->stageGuardTrimDb(TxChannel::StageGuardStage::Eq);
+        readings.eqGuardHot =
+            channel->stageGuardHot(TxChannel::StageGuardStage::Eq);
+        readings.cfcGuardDb =
+            channel->stageGuardTrimDb(TxChannel::StageGuardStage::Cfc);
+        readings.cfcGuardHot =
+            channel->stageGuardHot(TxChannel::StageGuardStage::Cfc);
+        readings.compGuardDb =
+            channel->stageGuardTrimDb(TxChannel::StageGuardStage::Comp);
+        readings.compGuardHot =
+            channel->stageGuardHot(TxChannel::StageGuardStage::Comp);
+        readings.alcGuardDb =
+            channel->stageGuardTrimDb(TxChannel::StageGuardStage::Alc);
+        readings.alcGuardHot =
+            channel->stageGuardHot(TxChannel::StageGuardStage::Alc);
+    }
+    readings.driveGuardDb = channel != nullptr ? channel->autoDriveTrimDb() : 0.0;
+
+    // Any guard trim change (including the Test button) flashes the badge red
+    // for 1.5 s, then it settles green while the trim remains applied.
+    const qint64 guardNow = QDateTime::currentMSecsSinceEpoch();
+    if (channel != nullptr) {
+        const double trimNow = channel->autoDriveTrimDb();
+        // Flash red only when the trim moves deeper (attack or Test). A
+        // release or reset is recovery, not a correction.
+        if (trimNow < m_lastSeenTrimDb - 0.01) {
+            m_driveHotUntilMs = guardNow + 1500;
+        }
+        m_lastSeenTrimDb = trimNow;
+    }
+    readings.driveGuardHot = guardNow < m_driveHotUntilMs;
+
+    // TX drive guard: an input ALC plus a final output safety. The mic meter
+    // is post-panel and pre-EQ, so it is independent of whether EQ, CFC or
+    // PROC are on. It rides the temporary panel trim, never the saved gain.
+    const bool guardEnabled =
+        AppSettings::instance().value(QStringLiteral("tx/driveGuard"),
+                                      QStringLiteral("True")).toString()
+        != QStringLiteral("False");
+    if (!guardEnabled) {
+        // Off means off, keyed or not: release any trim the guard (or the
+        // Test button) left behind.
+        if (m_autoDriveTrimDb != 0.0
+            || (channel != nullptr && channel->autoDriveTrimDb() != 0.0)) {
+            m_autoDriveTrimDb = 0.0;
+            m_driveClipPolls = 0;
+            m_driveLowPolls = 0;
+            if (channel != nullptr) { channel->setAutoDriveTrimDb(0.0); }
+        }
+    } else if (channel != nullptr) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const GuardAttackPreset attack =
+            guardAttackPreset(QStringLiteral("tx/guardAttack"));
+        const GuardReleasePreset release =
+            guardReleasePreset(QStringLiteral("tx/guardRelease"));
+        if (readings.keyed) {
+            m_driveUnkeySinceMs = 0;
+            m_driveReleaseLastMs = 0;
+            const int micGain = tx.micGainDb();
+            if (micGain != m_lastMicGainDb) {
+                m_lastMicGainDb = micGain;
+                m_autoDriveTrimDb = 0.0;
+                m_driveClipPolls = 0;
+                m_driveLowPolls = 0;
+                channel->setAutoDriveTrimDb(0.0);
+            }
+            if (!qFuzzyCompare(channel->autoDriveTrimDb() + 1.0,
+                               m_autoDriveTrimDb + 1.0)) {
+                // Test/Reset or a rebuilt channel changed the trim outside
+                // this poll. Adopt it rather than attacking from stale state.
+                m_autoDriveTrimDb = channel->autoDriveTrimDb();
+                m_driveLastChangeMs = now;
+                m_driveLowPolls = 0;
+                m_driveClipPolls = 0;
+            }
+            const double micPeak = channel->txMeter(TxMeterType::MicPeak);
+            const double outPeak = channel->txMeter(TxMeterType::OutPeak);
+            // This is a safety guard, not a leveler. Normal speech peaks
+            // live around -12 to -6 dBFS; trimming on those walked the drive
+            // down 1 dB every 250 ms and crushed average power. Only a peak
+            // close to the digital clip point (or a genuinely overloaded
+            // output/ALC) should move it.
+            const bool outputHot =
+                outPeak >= -0.5 || readings.alcReductionDb < -8.0;
+            const bool micHot = micPeak > -3.0;
+            if (outputHot || micHot) {
+                m_driveHotUntilMs = now + 1500;
+                readings.driveGuardHot = true;
+                ++m_driveClipPolls;
+                m_driveLowPolls = 0;
+                if (m_driveClipPolls >= attack.confirmPolls
+                    && m_autoDriveTrimDb > -24.0
+                    && now - m_driveLastChangeMs >= attack.stepMs) {
+                    m_autoDriveTrimDb = std::max(-24.0, m_autoDriveTrimDb - 1.0);
+                    channel->setAutoDriveTrimDb(m_autoDriveTrimDb);
+                    m_driveClipPolls = 0;
+                    m_driveLastChangeMs = now;
+                }
+            } else {
+                m_driveClipPolls = 0;
+                // Verify the untrimmed mic level: with the trim applied the
+                // meter can look clean while the raw signal is still hot.
+                const double rawMicPeak = micPeak - m_autoDriveTrimDb;
+                const bool silent = rawMicPeak < -40.0;
+                const bool clean = rawMicPeak < -12.0 && outPeak < -3.0
+                                   && readings.alcReductionDb > -1.0;
+                if (clean) {
+                    ++m_driveLowPolls;
+                } else {
+                    m_driveLowPolls = 0;
+                }
+                // TX audio check has no RF: silence may release after the
+                // normal preset hold. A real key-down waits at least 10 s
+                // (or 3x the preset) so speech pauses cannot pump the drive.
+                const qint64 keyedHoldMs =
+                    (tx.txAudioCheckEnabled() && silent)
+                        ? release.holdMs
+                        : std::max<qint64>(10000, release.holdMs * 3);
+                const int keyedHoldPolls =
+                    static_cast<int>(keyedHoldMs / 100);
+                if (release.enabled && m_driveLowPolls >= keyedHoldPolls
+                    && m_autoDriveTrimDb < 0.0
+                    && now - m_driveLastChangeMs >= release.stepMs) {
+                    m_autoDriveTrimDb = std::min(0.0, m_autoDriveTrimDb + 1.0);
+                    channel->setAutoDriveTrimDb(m_autoDriveTrimDb);
+                    m_driveLastChangeMs = now;
+                }
+            }
+        } else {
+            // Unkeyed: adopt a Test/Reset change, then release after a 5 s
+            // hold at 1 dB/s. Test restores itself in 3 s, so it is not cut
+            // short, and a quick re-key keeps most of the learned trim.
+            if (!qFuzzyCompare(channel->autoDriveTrimDb() + 1.0,
+                               m_autoDriveTrimDb + 1.0)) {
+                m_autoDriveTrimDb = channel->autoDriveTrimDb();
+                m_driveUnkeySinceMs = now;
+                m_driveReleaseLastMs = now;
+                m_driveClipPolls = 0;
+                m_driveLowPolls = 0;
+            } else if (m_driveUnkeySinceMs == 0) {
+                m_driveUnkeySinceMs = now;
+            }
+            if (release.enabled && m_autoDriveTrimDb < 0.0
+                && now - m_driveUnkeySinceMs >= release.holdMs
+                && now - m_driveReleaseLastMs >= release.stepMs) {
+                m_autoDriveTrimDb = std::min(0.0, m_autoDriveTrimDb + 1.0);
+                channel->setAutoDriveTrimDb(m_autoDriveTrimDb);
+                m_driveReleaseLastMs = now;
+            }
+        }
+    }
+
+    // Paint after the guard so the badge, output row and stage colours use
+    // the trim this poll just applied.
+    readings.driveGuardDb = channel != nullptr ? channel->autoDriveTrimDb() : 0.0;
+    for (TxChainSection* s : allChainSections()) {
+        s->setStageReadings(readings);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Phase 3M-1c J.1 — setMicProfileManager
 //
 // Inject the per-MAC MicProfileManager.  Wires:
@@ -2044,6 +2603,14 @@ void TxApplet::setTwoToneController(TwoToneController* controller)
                 m_updatingFromModel = true;
                 s->twoToneButton()->setChecked(active);
                 m_updatingFromModel = false;
+                // IMD3 is useless without the transmit view: force DUP when
+                // the two-tone test actually starts, even if it was turned
+                // off after IMD3 was enabled.
+                if (active && s->imd3Button() && s->imd3Button()->isChecked()
+                    && s->dupButton() && s->dupButton()->isEnabled()
+                    && !s->dupButton()->isChecked()) {
+                    s->dupButton()->click();
+                }
             }
         });
 
@@ -2442,6 +3009,20 @@ int TxApplet::shownTunePower(Band band) const
                                                        : tx.tunePowerForBand(band);
 }
 
+int TxApplet::tunePowerSliderValue(TxPowerSection* section, Band band) const
+{
+    if (!m_model || !section) { return 0; }
+    const TransmitModel& tx = m_model->transmitModel();
+    if (tx.tuneDrivePowerSource() == DrivePowerSource::Fixed) {
+        // The Fixed Tune Power spinbox stores the same 0..max value the
+        // slider uses (watts with Use Max, raw drive otherwise).  Do not
+        // scale it through the per-band percentage.
+        QSlider* slider = section->tunePowerSlider();
+        return qBound(slider->minimum(), tx.tunePower(), slider->maximum());
+    }
+    return section->percentToSlider(shownTunePower(band));
+}
+
 void TxApplet::requestRemoteTunePower(int watts)
 {
     if (!m_model) { return; }
@@ -2687,6 +3268,58 @@ void TxApplet::wireMonitorSection(TxMonitorSection* s)
         monitorVolumeValue->setText(QString::number(uiVal));
         m_updatingFromModel = false;
     });
+
+    // ── REC / PLAY / STOP: processed TX audio to WAV and back ──────────────
+    if (auto* recBtn = s->recordButton()) {
+        connectRow(s, recBtn, &QPushButton::clicked, [this, recBtn](bool) {
+            if (recBtn->isChecked()) {
+                QString error;
+                if (!m_model->startTxAudioRecording(&error)) {
+                    QSignalBlocker b(recBtn);
+                    recBtn->setChecked(false);
+                    QMessageBox::warning(this, tr("TX audio recording"), error);
+                }
+            } else {
+                m_model->stopTxAudioRecording();
+            }
+        });
+        connectRow(s, m_model, &RadioModel::txAudioRecordingChanged,
+                [recBtn](bool on) {
+            QSignalBlocker b(recBtn);
+            recBtn->setChecked(on);
+        });
+        connectRow(s, m_model, &RadioModel::txAudioRecorderError,
+                [this](const QString& message) {
+            QMessageBox::warning(this, tr("TX audio recording"), message);
+        });
+    }
+    if (auto* playBtn = s->playButton()) {
+        connectRow(s, playBtn, &QPushButton::clicked, [this, playBtn](bool checked) {
+            if (!checked) {
+                m_model->stopTxAudioPlayback();
+                return;
+            }
+            QString error;
+            if (!m_model->playLastTxAudioRecording(&error)) {
+                QSignalBlocker b(playBtn);
+                playBtn->setChecked(false);
+                QMessageBox::warning(this, tr("TX audio playback"), error);
+            }
+        });
+        connectRow(s, m_model, &RadioModel::txAudioPlaybackChanged,
+                [playBtn](bool playing) {
+            // The clip lights PLAY while it plays and releases it at the end,
+            // the way REC shows its state.
+            QSignalBlocker b(playBtn);
+            playBtn->setChecked(playing);
+        });
+    }
+    if (auto* stopBtn = s->stopButton()) {
+        connectRow(s, stopBtn, &QPushButton::clicked, [this](bool) {
+            m_model->stopTxAudioRecording();
+            m_model->stopTxAudioPlayback();
+        });
+    }
 }
 
 // The gap the applet's own column puts between its rows, so an independent
@@ -2766,13 +3399,77 @@ QList<QWidget*> TxApplet::monitorOutputControls() const
 // it (createPowerSection). Both are wired here, so both show and set the same
 // model state, and both follow the same permission gates.
 // ---------------------------------------------------------------------------
-void TxApplet::wirePowerSection(TxPowerSection* s)
+// The transmit band's PA Gain "Use Max" ceiling, in watts. 0 when the band
+// does not use one, in which case the power rows keep their relative drive
+// scale (Thetis: "a relative value ... unless the PA profile is configured
+// with MAX watts @ 100%").
+void TxApplet::updatePaPowerScale()
 {
-    if (!s || !m_model) {
+    if (!m_model) { return; }
+
+    Band band = m_currentBand;
+    if (SliceModel* slice = m_model->txBoundSlice()) { band = slice->band(); }
+
+    int maxWatts = 0;
+    if (PaProfileManager* manager = m_model->paProfileManager()) {
+        if (const PaProfile* profile = manager->activeProfile()) {
+            const auto wattsFor = [profile](Band b) -> int {
+                return profile->getMaxPowerUse(b) ? qRound(profile->getMaxPower(b)) : 0;
+            };
+            maxWatts = wattsFor(band);
+            // The transmit band can be reported later than the applet's band;
+            // take either one that has a ceiling.
+            if (maxWatts <= 0 && band != m_currentBand) { maxWatts = wattsFor(m_currentBand); }
+        }
+    }
+    for (TxPowerSection* s : allPowerSections()) { s->setPaMaxWatts(maxWatts); }
+    // Use Max changes the slider units; re-render the tune value so a Fixed
+    // value appears in the new scale instead of the old per-band percentage.
+    for (TxPowerSection* s : allPowerSections()) {
+        QSignalBlocker b(s->tunePowerSlider());
+        s->tunePowerSlider()->setValue(tunePowerSliderValue(s, band));
+    }
+    updatePowerSliderLabels();
+
+    // The red bars follow the LIVE limits (powerLimitChanged/tuneLimitChanged,
+    // wired in wireControls). Seeding them from the stored per-band values here
+    // fought with a measurement's temporary 100 % lift, so it is not done.
+}
+
+void TxApplet::wirePowerSection(TxPowerSection* s)
+{    if (!s || !m_model) {
         return;
     }
     TransmitModel& tx = m_model->transmitModel();
     MoxController* mox = m_model->moxController();
+
+    // ── PrettyTrackBar limits (Thetis parity, 2026-11-16) ───────────────────
+    // Right-drag inside either trackbar sets THAT trackbar's limit for the
+    // current band (RF and Tune are independent), persists it per band and
+    // clamps the drive at once. The red bar and the "(%1)" reading are drawn
+    // by TxPowerSection/LimitSlider.
+    connect(s, &TxPowerSection::rfPowerLimitChanged, this,
+            [this](int percent) {
+        if (!m_model) { return; }
+        TransmitModel& model = m_model->transmitModel();
+        model.setLimitPowerForBand(txBand(), percent);
+        model.setPowerLimit(percent);
+        m_model->refreshDrivePower();
+        for (TxPowerSection* section : allPowerSections()) {
+            section->updatePowerSliderLabels();
+        }
+    });
+    connect(s, &TxPowerSection::tunePowerLimitChanged, this,
+            [this](int percent) {
+        if (!m_model) { return; }
+        TransmitModel& model = m_model->transmitModel();
+        model.setLimitTunePowerForBand(txBand(), percent);
+        model.setTunePowerLimit(percent);
+        m_model->refreshDrivePower();
+        for (TxPowerSection* section : allPowerSections()) {
+            section->updatePowerSliderLabels();
+        }
+    });
     // ── Forward-power gauge ← RadioStatus::powerChanged ─────────────────────
     // 3M-1a (2026-04-27): wire the previously-NYI fwd-power gauge to the
     // radio's reported forward power.  Pipeline:
@@ -2879,10 +3576,10 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     // which formats the value in -X.X dB on HL2 and bare integer on every
     // other SKU.  The old direct setText(QString::number(val)) would have
     // bypassed the dB conversion on HL2.
-    connectRow(s, s->rfPowerSlider(), &QSlider::valueChanged, [this, &tx](int val) {
+    connectRow(s, s->rfPowerSlider(), &QSlider::valueChanged, [this, s, &tx](int val) {
         updatePowerSliderLabels();
         if (m_updatingFromModel) { return; }
-        tx.setPower(val);
+        tx.setPower(s->sliderToPercent(val));
         // The per-band slot (Thetis ptbPWR_Scroll, console.cs:28682-28693
         // [v2.10.3.15]: `power_by_band[(int)_tx_band] = ptbPWR.Value;`) has
         // one writer: RadioModel on the radio's side, which saves PWR into
@@ -2902,7 +3599,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     connectRow(s, &tx, &TransmitModel::powerChanged, [this, s](int power) {
         QSignalBlocker b(s->rfPowerSlider());
         m_updatingFromModel = true;
-        s->rfPowerSlider()->setValue(power);
+        s->rfPowerSlider()->setValue(s->percentToSlider(power));
         updatePowerSliderLabels();   // Issue #175 Task 7: HL2 dB / non-HL2 int
         m_updatingFromModel = false;
     });
@@ -2923,25 +3620,26 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     connectRow(s, s->tunePowerSlider(), &QSlider::valueChanged, [this, s, &tx](int val) {
         updatePowerSliderLabels();
         if (m_updatingFromModel) { return; }
+        const int percent = s->sliderToPercent(val);
         // R-R3-49 (parity Task 2): a remote window asks the Core, which
         // does what the lines below do for its own transmit band. A drag
         // asks once, on release.
         if (remoteTunePower()) {
             if (!s->tunePowerSlider()->isSliderDown()) {
-                requestRemoteTunePower(val);
+                requestRemoteTunePower(percent);
             }
             return;
         }
         // The tune drive source stays as Setup > Transmit > Power set it:
         // Thetis ptbTune_Scroll (console.cs:46607-46630 [v2.10.3.15]) writes
         // tunePower_by_band and never _tuneDrivePowerSource.
-        if (tx.setTunePowerForTxBand(val)) { return; }
-        tx.setTunePowerWithNoBand(m_currentBand, val);
+        if (tx.setTunePowerForTxBand(percent)) { return; }
+        tx.setTunePowerWithNoBand(m_currentBand, percent);
     });
 
     connectRow(s, s->tunePowerSlider(), &QSlider::sliderReleased, [this, s]() {
         if (m_updatingFromModel || !remoteTunePower()) { return; }
-        requestRemoteTunePower(s->tunePowerSlider()->value());
+        requestRemoteTunePower(s->sliderToPercent(s->tunePowerSlider()->value()));
     });
 
     // Fix round 1 (minor 2): the change answered, the slider shows the
@@ -2949,10 +3647,11 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     // (or a value it clamped). Not while the operator holds the slider.
     connectRow(s, &tx, &TransmitModel::tunePowerForTxBandWriteInFlightChanged,
             [this, s, &tx](bool inFlight) {
+        if (tx.tuneDrivePowerSource() == DrivePowerSource::Fixed) { return; }
         if (inFlight || !remoteTunePower() || s->tunePowerSlider()->isSliderDown()) { return; }
         QSignalBlocker b(s->tunePowerSlider());
         m_updatingFromModel = true;
-        s->tunePowerSlider()->setValue(tx.tunePowerForTxBand());
+        s->tunePowerSlider()->setValue(s->percentToSlider(tx.tunePowerForTxBand()));
         updatePowerSliderLabels();
         m_updatingFromModel = false;
     });
@@ -2962,6 +3661,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     // transmit band's (PA on-air gate review).
     connectRow(s, &tx, &TransmitModel::tunePowerForTxBandChanged,
             [this, s, &tx](int watts) {
+        if (tx.tuneDrivePowerSource() == DrivePowerSource::Fixed) { return; }
         if (!remoteTunePower() && !tx.tuneTxBandKnown()) { return; }
         // Fix wave GUI-I6: the Core's value does not move the slider out
         // from under the operator's hand, nor back to an older value while
@@ -2973,7 +3673,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
         }
         QSignalBlocker b(s->tunePowerSlider());
         m_updatingFromModel = true;
-        s->tunePowerSlider()->setValue(watts);
+        s->tunePowerSlider()->setValue(s->percentToSlider(watts));
         updatePowerSliderLabels();
         m_updatingFromModel = false;
     });
@@ -2983,14 +3683,19 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     // tunePowerForTxBandChanged above repaints it).
     connectRow(s, &tx, &TransmitModel::tunePowerByBandChanged,
             [this, s, &tx](Band band, int watts) {
+        if (tx.tuneDrivePowerSource() == DrivePowerSource::Fixed) { return; }
         if (band != m_currentBand || remoteTunePower() || tx.tuneTxBandKnown()) { return; }
         QSignalBlocker b(s->tunePowerSlider());
         m_updatingFromModel = true;
-        s->tunePowerSlider()->setValue(watts);
+        s->tunePowerSlider()->setValue(s->percentToSlider(watts));
         updatePowerSliderLabels();   // Issue #175 Task 7: HL2 dB / non-HL2 int
         m_updatingFromModel = false;
     });
 
+    // The PA bank loads after the window is built, so the rows take their
+    // watts once now and once after it has loaded.
+    QTimer::singleShot(0, this, [this] { updatePaPowerScale(); });
+    QTimer::singleShot(1500, this, [this] { updatePaPowerScale(); });
 }
 
 // ---------------------------------------------------------------------------
@@ -3136,6 +3841,42 @@ void TxApplet::wireChainSection(TxChainSection* s)
             requestOpenCfcDialog();
         });
     }
+    if (s->stagesButton()) {
+        connectRow(s, s->stagesButton(), &QPushButton::clicked, [this](bool) {
+            if (!m_model) { return; }
+            AudioChainDialog::instance(m_model, AudioChainDialog::Path::Tx, this);
+        });
+    }
+
+    // TX audio check (TX/N): two-way with the persistent Settings option.
+    if (s->txCheckButton()) {
+        const auto updateText = [this, s](bool on) {
+            s->txCheckButton()->setText(on ? QStringLiteral("TX/N")
+                                           : QStringLiteral("TX/Y"));
+            if (m_txCheckBanner) {
+                m_txCheckBanner->setVisible(on);
+            }
+        };
+        connectRow(s, s->txCheckButton(), &QPushButton::toggled,
+                [this, &tx, updateText](bool on) {
+            if (m_updatingFromModel) { return; }
+            updateText(on);
+            tx.setTxAudioCheckEnabled(on);
+        });
+        connectRow(s, &tx, &TransmitModel::txAudioCheckEnabledChanged,
+                [this, s, updateText](bool on) {
+            QSignalBlocker b(s->txCheckButton());
+            m_updatingFromModel = true;
+            s->txCheckButton()->setChecked(on);
+            updateText(on);
+            m_updatingFromModel = false;
+        });
+        {
+            QSignalBlocker b(s->txCheckButton());
+            s->txCheckButton()->setChecked(tx.txAudioCheckEnabled());
+            updateText(tx.txAudioCheckEnabled());
+        }
+    }
     // ── Phase 3M-1c J.1 ─ TX Profile combo wiring ────────────────────────────
     // User-driven currentTextChanged → MicProfileManager::setActiveProfile.
     // Guarded with m_updatingFromModel so the rebuildProfileCombo() echo
@@ -3155,6 +3896,38 @@ void TxApplet::wireChainSection(TxChainSection* s)
     connectRow(s, s->profileCombo(), &QComboBox::customContextMenuRequested,
             [this](const QPoint& /*pos*/) {
         emit txProfileMenuRequested();
+    });
+
+    // ── Stage badges: click for adjustments ─────────────────────────────────
+    // EQ and CFC open the same modeless editors their buttons open on
+    // right-click; the leveler and ALC live on Setup → DSP → AGC/ALC.
+    connectRow(s, s, &TxChainSection::adjustRequested,
+            [this](TxChainSection::Stage stage) {
+        if (!m_model) { return; }
+        switch (stage) {
+        case TxChainSection::Stage::Eq: {
+            TxEqDialog* dlg = TxEqDialog::instance(m_model, this);
+            if (dlg != nullptr) {
+                dlg->show();
+                dlg->raise();
+                dlg->activateWindow();
+            }
+            break;
+        }
+        case TxChainSection::Stage::Cfc:
+            requestOpenCfcDialog();
+            break;
+        case TxChainSection::Stage::Comp:
+            // PROC/COMP has no separate applet editor; its guard and live
+            // meter are on the TX Audio Chain grid.
+            AudioChainDialog::instance(m_model, AudioChainDialog::Path::Tx, this);
+            break;
+        case TxChainSection::Stage::Lev:
+        case TxChainSection::Stage::Alc:
+            emit openSetupRequested(QStringLiteral("DSP"),
+                                    QStringLiteral("AGC/ALC"));
+            break;
+        }
     });
 
 }
@@ -3437,7 +4210,9 @@ QList<QWidget*> TxApplet::rxOnlyLockedControls() const
     QList<QWidget*> controls;
     for (const TxKeyingSection* s : allKeyingSections()) {
         controls << s->moxButton()
-                 << s->tuneButton();
+                 << s->tuneButton()
+                 << s->pulseTuneButton()
+                 << s->xpaButton();
     }
     for (const TxProcessingSection* s : allProcessingSections()) {
         controls << s->twoToneButton();
@@ -3654,6 +4429,12 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
     // toggled → TwoToneController::setActive.  Echo-guarded.
     connectRow(s, s->twoToneButton(), &QPushButton::toggled, [this, s](bool on) {
         if (m_updatingFromModel) { return; }
+        // IMD3 needs the transmit view; force DUP as soon as the test starts.
+        if (on && s->imd3Button() && s->imd3Button()->isChecked()
+            && s->dupButton() && s->dupButton()->isEnabled()
+            && !s->dupButton()->isChecked()) {
+            s->dupButton()->click();
+        }
         // Desktop remote transmit: a remote window asks the Core.
         if (m_model && m_model->remoteTransmitRouted()) {
             m_model->setTwoTone(on);
@@ -3673,6 +4454,47 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
         if (!m_twoToneCtrl) { return; }
         m_twoToneCtrl->setActive(on);
     });
+
+    // IMD3: show the two-tone IMD3/IMD5 measurements on the RF spectrum.
+    // Turning it on also enables DUP so the transmit view is shown.
+    if (s->imd3Button()) {
+        connectRow(s, s->imd3Button(), &QPushButton::clicked, [this, s](bool on) {
+            PureSignal* ps = m_model ? m_model->pureSignal() : nullptr;
+            if (!ps) {
+                const QSignalBlocker block(s->imd3Button());
+                s->imd3Button()->setChecked(false);
+                return;
+            }
+            ps->setShow2ToneMeasurements(on);
+            AppSettings::instance().setValue(
+                QStringLiteral("puresignal/showTwoToneMeasurements"),
+                on ? QStringLiteral("True") : QStringLiteral("False"));
+            if (on && s->dupButton() && !s->dupButton()->isChecked()) {
+                s->dupButton()->click();
+            }
+        });
+        PureSignal* localPs = m_model ? m_model->pureSignal() : nullptr;
+        s->imd3Button()->setEnabled(m_model != nullptr);
+        if (localPs) {
+            connectRow(s, localPs, &PureSignal::show2ToneMeasurementsChanged,
+                    [s](bool on) {
+                const QSignalBlocker block(s->imd3Button());
+                s->imd3Button()->setChecked(on);
+            });
+            const bool saved = AppSettings::instance()
+                .value(QStringLiteral("puresignal/showTwoToneMeasurements"))
+                .toString().compare(QStringLiteral("True"), Qt::CaseInsensitive) == 0;
+            if (saved && !localPs->show2ToneMeasurements()) {
+                localPs->setShow2ToneMeasurements(true);
+            }
+            const QSignalBlocker block(s->imd3Button());
+            s->imd3Button()->setChecked(localPs->show2ToneMeasurements());
+            if (s->imd3Button()->isChecked() && s->dupButton()
+                && !s->dupButton()->isChecked()) {
+                s->dupButton()->click();
+            }
+        }
+    }
 
 
     // ── Phase 3M-4 / WDSP 2.10: PS-A button wiring ──────────────────────────
@@ -3768,6 +4590,58 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
         s->tuneButton()->setText(QStringLiteral("TUNE"));
         m_updatingFromModel = false;
     });
+
+    // xPA button, between TUNE and MOX: the external-PA enable. With xPA
+    // off, the OC transmit pins ticked "TX PA" in Setup > Hardware > OC
+    // Outputs stay open, so a TUNE carrier reaches the radio but not the
+    // amplifier.
+    //   From Thetis console.cs:46667-46690 [v2.10.3.15] chkExternalPA_CheckedChanged
+    //   From Thetis HPSDR/Penny.cs:319-324 [v2.10.3.15] adjustForTXAction
+    {
+        OcMatrix& oc = m_model->ocMatrixMutable();
+        {
+            QSignalBlocker b(s->xpaButton());
+            s->xpaButton()->setChecked(oc.extPaEnabled());
+        }
+        connectRow(s, s->xpaButton(), &QPushButton::toggled, [this](bool on) {
+            if (!m_model) { return; }
+            m_model->ocMatrixMutable().setExtPaEnabled(on);
+        });
+        // Reverse: a remote window's change (or a per-radio reload) reaches
+        // this window's button.
+        connectRow(s, &oc, &OcMatrix::extPaEnabledChanged, [s](bool on) {
+            QSignalBlocker b(s->xpaButton());
+            s->xpaButton()->setChecked(on);
+        });
+    }
+
+    // P-TU (pulsed tune, Thetis "TC"): arms TUNE with the pulsed carrier and
+    // locks the TUNE button while it runs, as Thetis disables chkTUN during
+    // TC. Pressing it again stops TUNE and restores the protections.
+    {
+        const auto syncPulse = [this, s]() {
+            const bool on = m_model && m_model->pulseTuneEnabled();
+            QSignalBlocker b(s->pulseTuneButton());
+            s->pulseTuneButton()->setChecked(on);
+            s->tuneButton()->setEnabled(!on);
+        };
+        syncPulse();
+        connectRow(s, s->pulseTuneButton(), &QPushButton::toggled, [this](bool on) {
+            if (!m_model) { return; }
+            m_model->setPulseTune(on);
+        });
+        connectRow(s, m_model, &RadioModel::pulseTuneChanged,
+                   [s, syncPulse](bool) { syncPulse(); });
+
+        // Right-click P-TU opens Setup > Transmit > Power, where the pulse
+        // rate, duty and ramp live. Mirrors the VOX button's right-click.
+        s->pulseTuneButton()->setContextMenuPolicy(Qt::CustomContextMenu);
+        connectRow(s, s->pulseTuneButton(), &QWidget::customContextMenuRequested,
+                [this](const QPoint&) {
+            emit openSetupRequested(QStringLiteral("Transmit"),
+                                    QStringLiteral("Power"));
+        });
+    }
 
     // ── MOX button → RadioModel::setMoxFromButton(bool) ─────────────────────
     // B.5 setter: drives state machine through RX→TX or TX→RX transitions.

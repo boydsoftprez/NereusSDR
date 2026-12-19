@@ -190,6 +190,7 @@ private:
     QSlider*    m_agcHangThresh{nullptr};
     QCheckBox*  m_autoAgcChk{nullptr};
     QSpinBox*   m_autoAgcOffset{nullptr};
+    QSpinBox*   m_autoAgcFloorCal{nullptr};
 
     QComboBox*  m_rxLevelerMode{nullptr};
     QSpinBox*   m_rxLevelerTarget{nullptr};

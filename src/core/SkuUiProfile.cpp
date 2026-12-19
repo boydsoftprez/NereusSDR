@@ -159,8 +159,14 @@ SkuUiProfile skuUiProfileFor(HPSDRModel sku)
         p.ext2OutOnTxTooltip = QStringLiteral("Enable RX Bypass during transmit.");
         if (sku == HPSDRModel::ANVELINAPRO3) {
             // Label fact: Yuri Enhanced setup.cs:20573 [@2a36dc6] identifies
-            // Ext2 as RX bypass on TX. The capitalization is JJ's UI wording.
-            p.ext2OutOnTxLabel = QStringLiteral("RX BYPASS on TX");
+            // Ext2 as RX bypass on TX. On this board that relay is also the
+            // amplifier-output feedback tap, so the label says what it is for.
+            p.ext2OutOnTxLabel = QStringLiteral("RX Bypass on TX (amp feedback)");
+            p.ext2OutOnTxTooltip = QStringLiteral(
+                "During transmit, route the receive/PS-feedback path to Ext 2 - "
+                "the amplifier-output feedback tap. PureSignal and the console "
+                "IMD3 need this to measure the amp output rather than the RX "
+                "antenna.");
         }
         break;
 

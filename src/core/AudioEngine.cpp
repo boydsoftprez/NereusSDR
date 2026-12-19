@@ -424,6 +424,7 @@
 
 #include "AudioEngine.h"
 #include <QDateTime>
+#include "audio/PlaybackFeed.h"
 #include "core/settings/SettingsScope.h"
 
 #include "AppSettings.h"
@@ -447,6 +448,7 @@
 #include "audio/LinuxPipeBus.h"
 #endif
 #if defined(Q_OS_LINUX) && defined(NEREUS_HAVE_PIPEWIRE)
+#include "core/audio/AsioBackend.h"
 #include "core/audio/PipeWireBus.h"
 #include "core/audio/PipeWireThreadLoop.h"
 #endif
@@ -465,8 +467,6 @@
 #include <bit>
 #include <array>
 #include <thread>
-
-#include "core/audio/PlaybackFeed.h"
 #include <vector>
 
 #ifdef HAVE_WDSP
@@ -578,6 +578,14 @@ int AudioEngine::paTerminateCallsForTest()
 }
 #endif
 
+namespace {
+bool& startupEnumerationDeferred()
+{
+    static bool deferred = false;
+    return deferred;
+}
+} // namespace
+
 AudioEngine::AudioEngine(QObject* parent)
     : QObject(parent)
 {
@@ -607,6 +615,10 @@ AudioEngine::AudioEngine(QObject* parent)
     m_cwSidetoneScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
     m_cwSidetone.setEdge(CwSidetone::kRaisedCosineEdge, CwSidetone::kDefaultEdgeSeconds);
     m_cwSidetone.configure(kMasterMixSampleRateHz, kMixScratchMinFrames);
+    // 2026.11.29: unity until an RX panel guard writes a trim.
+    for (auto& gain : m_sliceGuardGain) {
+        gain.store(1.0f, std::memory_order_relaxed);
+    }
     for (int k = 0; k < kMaxOwnerMixes; ++k) {
         m_ownerSpeakersScratch[static_cast<size_t>(k)].assign(
             static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
@@ -682,7 +694,7 @@ AudioEngine::AudioEngine(QObject* parent)
     // drain for kStallTolerance periods on every TX transition.
     m_masterMix.setSliceOpportunistic(kTxMonitorSlotId, true);
 
-    // Recording player (spec 6.1, 6.3): the playback slots, registered here
+    // Recording player (imported feature): the playback slots, registered here
     // for the same reason as the monitor's (no insert once the DSP thread
     // reads the map). Each reaches only the speakers sum that names it, and
     // never the anti-VOX mixer.
@@ -949,6 +961,13 @@ void AudioEngine::preregisterSlices(int count)
     if (wanted > m_preregisteredSlices) {
         m_preregisteredSlices = wanted;
     }
+}
+
+void AudioEngine::setSliceTuneMuted(int sliceId, bool muted)
+{
+    // The mixer's mute is a ramp target, so short tune mutes fade rather
+    // than click. The slice map is stable while audio streams.
+    m_masterMix.setSliceTuneMuted(sliceId, muted);
 }
 
 void AudioEngine::setSliceStreaming(int sliceId, bool streaming)
@@ -1923,6 +1942,10 @@ IAudioDeviceCatalog* AudioEngine::catalogue()
 
 bool AudioEngine::ensureCatalogue()
 {
+    // Startup holds the first enumeration until the window is up.
+    if (m_deferDeviceEnumeration) {
+        return false;
+    }
     if (m_catalogue) {
         return true;
     }
@@ -1933,6 +1956,37 @@ bool AudioEngine::ensureCatalogue()
         m_backends = makeSystemAudioBackends(m_backendContext);
     }
     linkAsioBackend();
+    // Fast startup: describe only the operator's saved ASIO driver(s) first;
+    // the rest follow a moment later (describeRemainingDrivers), so the Setup
+    // list is complete without paying eight driver loads before the window.
+    {
+        QStringList savedAsioDrivers;
+        const auto addSaved = [&savedAsioDrivers](const QString& prefix) {
+            const AudioDeviceConfig cfg = AudioDeviceConfig::loadFromSettings(prefix);
+            if (cfg.engine && *cfg.engine == AudioEngineKind::Asio
+                && !cfg.deviceId.isEmpty() && !savedAsioDrivers.contains(cfg.deviceId)) {
+                savedAsioDrivers.append(cfg.deviceId);
+            }
+        };
+        addSaved(rolePrefix(AudioRole::Speakers));
+        addSaved(rolePrefix(AudioRole::Headphones));
+        addSaved(rolePrefix(AudioRole::TxInput));
+        for (int channel = 1; channel <= 4; ++channel) { addSaved(rolePrefix(vaxRole(channel))); }
+        for (const auto& backend : m_backends) {
+            if (auto* asio = dynamic_cast<AsioBackend*>(backend.get())) {
+                asio->setStartupDriverFilter(savedAsioDrivers);
+            }
+        }
+        if (!savedAsioDrivers.isEmpty()) {
+            QTimer::singleShot(2500, this, [this] {
+                for (const auto& backend : m_backends) {
+                    if (auto* asio = dynamic_cast<AsioBackend*>(backend.get())) {
+                        asio->describeRemainingDrivers();
+                    }
+                }
+            });
+        }
+    }
     m_defaultEngine = defaultAudioEngine(m_backends);
     m_catalogue = std::make_unique<AudioDeviceCatalog>(m_backends);
     // The older drivers are listed, and PortAudio started, only on need.
@@ -1984,6 +2038,27 @@ void AudioEngine::setSpeakersWaitForPick(bool waiting)
 bool AudioEngine::prepareAudioDevices()
 {
     return ensureAudioDevices(DeviceStart::MicOnly);
+}
+
+void AudioEngine::deferDeviceEnumeration(bool defer)
+{
+    m_deferDeviceEnumeration = defer;
+}
+
+void AudioEngine::deferStartupEnumeration()
+{
+    startupEnumerationDeferred() = true;
+}
+
+void AudioEngine::resumeDeviceEnumeration()
+{
+    if (!m_deferDeviceEnumeration) {
+        return;
+    }
+    m_deferDeviceEnumeration = false;
+    // What the construction-time call would have done: list the devices and
+    // start the outputs (the microphone opens on its own demand).
+    ensureAudioDevices();
 }
 
 AudioRoleStatus AudioEngine::roleStatus(AudioRole role) const
@@ -4182,43 +4257,6 @@ void AudioEngine::setOwnerMixPlayback(int slot, bool on)
     m_ownerMixes[static_cast<size_t>(slot)].playback.store(on, std::memory_order_release);
 }
 
-void AudioEngine::setPlaybackFeed(RecordingPlaybackFeed* feed)
-{
-    m_playbackFeed.store(feed, std::memory_order_seq_cst);
-    while (m_playbackFeedCalls.load(std::memory_order_seq_cst) != 0) {
-        std::this_thread::yield();
-    }
-}
-
-// DSP thread, inside drainMixes: the slot is topped up to `frames`, what
-// this drain can take, so it never holds more than one drain's worth.
-void AudioEngine::feedPlaybackSlot(int slotId, int frames)
-{
-    m_playbackFeedCalls.fetch_add(1, std::memory_order_seq_cst);
-    RecordingPlaybackFeed* const feed = m_playbackFeed.load(std::memory_order_seq_cst);
-    if (feed != nullptr) {
-        int want = frames - m_masterMix.queuedFrames(slotId);
-        while (want > 0) {
-            const int ask = std::min(want, kPlaybackPumpFrames);
-            const int got = feed->pullSpeaker(slotId, m_playbackPumpMono.data(), ask);
-            if (got <= 0) {
-                break;
-            }
-            for (int i = 0; i < got; ++i) {
-                m_playbackPumpStereo[static_cast<size_t>(2 * i)] = m_playbackPumpMono[static_cast<size_t>(i)];
-                m_playbackPumpStereo[static_cast<size_t>(2 * i + 1)] =
-                    m_playbackPumpMono[static_cast<size_t>(i)];
-            }
-            m_masterMix.accumulate(slotId, m_playbackPumpStereo.data(), got);
-            want -= got;
-            if (got < ask) {
-                break;
-            }
-        }
-    }
-    m_playbackFeedCalls.fetch_sub(1, std::memory_order_seq_cst);
-}
-
 bool AudioEngine::ownerMixPlayback(int slot) const
 {
     return validOwnerMixSlot(slot)
@@ -4311,6 +4349,43 @@ int AudioEngine::ownerMixCount() const
         }
     }
     return count;
+}
+
+void AudioEngine::setPlaybackFeed(RecordingPlaybackFeed* feed)
+{
+    m_playbackFeed.store(feed, std::memory_order_seq_cst);
+    while (m_playbackFeedCalls.load(std::memory_order_seq_cst) != 0) {
+        std::this_thread::yield();
+    }
+}
+
+// DSP thread, just before the mix: the slot is topped up to `frames`, what
+// this drain can take, so it never holds more than one drain's worth.
+void AudioEngine::feedPlaybackSlot(int slotId, int frames)
+{
+    m_playbackFeedCalls.fetch_add(1, std::memory_order_seq_cst);
+    RecordingPlaybackFeed* const feed = m_playbackFeed.load(std::memory_order_seq_cst);
+    if (feed != nullptr) {
+        int want = frames - m_masterMix.queuedFrames(slotId);
+        while (want > 0) {
+            const int ask = std::min(want, kPlaybackPumpFrames);
+            const int got = feed->pullSpeaker(slotId, m_playbackPumpMono.data(), ask);
+            if (got <= 0) {
+                break;
+            }
+            for (int i = 0; i < got; ++i) {
+                m_playbackPumpStereo[static_cast<size_t>(2 * i)] = m_playbackPumpMono[static_cast<size_t>(i)];
+                m_playbackPumpStereo[static_cast<size_t>(2 * i + 1)] =
+                    m_playbackPumpMono[static_cast<size_t>(i)];
+            }
+            m_masterMix.accumulate(slotId, m_playbackPumpStereo.data(), got);
+            want -= got;
+            if (got < ask) {
+                break;
+            }
+        }
+    }
+    m_playbackFeedCalls.fetch_sub(1, std::memory_order_seq_cst);
 }
 
 void AudioEngine::closeAndDrainSliceTap(SliceTapSlot& slot)
@@ -4586,6 +4661,10 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // it.
     if (m_moxActive.load(std::memory_order_acquire)
         && sliceId == m_moxWithdrawnSlice.load(std::memory_order_acquire)) {
+        if (sliceId >= 0 && sliceId < kMaxSliceAudioViews) {
+            m_sliceRxPeak[static_cast<size_t>(sliceId)].store(
+                0.0f, std::memory_order_relaxed);
+        }
         // R-R3-43: a receiver tap hears nothing either, but is told how
         // many frames were withheld so its positions keep real time.
         skipSliceTaps(sliceId, frames);
@@ -4622,10 +4701,42 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // R-R3-45: the route rides in the same way (VAX design 6.2): the mixer
     // builds this slice into the speakers sum or the headphones sum.
     const bool toHeadphones = slice.headphones;
+
+    // RX EQ badge tap: the loudest sample in this block, after WDSP's RX EQ
+    // and before AF, volume and mute. A muted slice reads 0 so a muted
+    // receiver does not look alive to the meter.
+    //
+    // 2026.11.29: the panel guard is a temporary mixer gain after this tap.
+    // The EQ guard keeps reading the pre-guard peak, so the two stages do not
+    // fight; the panel guard reads the post-gain peak below.
+    const float panelGuardGain =
+        (sliceId >= 0 && sliceId < kMaxSliceAudioViews)
+            ? m_sliceGuardGain[static_cast<size_t>(sliceId)].load(
+                  std::memory_order_acquire)
+            : 1.0f;
+    if (sliceId >= 0 && sliceId < kMaxSliceAudioViews) {
+        float peak = 0.0f;
+        if (!slice.muted) {
+            const int count = frames * 2;
+            for (int i = 0; i < count; ++i) {
+                const float v = std::fabs(samples[i]);
+                if (v > peak) {
+                    peak = v;
+                }
+            }
+        }
+        m_sliceRxPeak[static_cast<size_t>(sliceId)].store(
+            peak, std::memory_order_relaxed);
+        m_slicePanelPeak[static_cast<size_t>(sliceId)].store(
+            peak * panelGuardGain, std::memory_order_relaxed);
+    }
     //
     // Slice control plan Task 6 (JJ's ruling): the slice's AF level rides
     // in too. WDSP's panel gain stays at 1.0, so the mixer applies AF to
-    // the controller's sums and each listener's own level to its sum.
+      // the controller's sums and each listener's own level to its sum. The
+      // panel guard multiplies that level; it never writes the saved AF value.
+      const float mixerGain =
+          std::clamp(slice.afGain * panelGuardGain, 0.0f, 1.0f);
     //
     // Receive leveler (RxLeveler.h): the speakers, the remote listeners
     // (their sums are built from this same mix) and anti-VOX hear the
@@ -4654,7 +4765,7 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     if (!leveled) {
         rxLeveler.process(nullptr, 0, kMasterMixSampleRateHz, RxLevelerParams{});  // resets once
         m_masterMix.accumulate(sliceId, samples, frames, slice.muted,
-                               toHeadphones, slice.afGain);
+                               toHeadphones, mixerGain);
     } else {
         for (int done = 0; done < frames;) {
             const int n = std::min(chunkMax, frames - done);
@@ -4663,9 +4774,9 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
                       samples + static_cast<std::ptrdiff_t>(done + n) * 2, copy);
             rxLeveler.process(copy, n, kMasterMixSampleRateHz, leveler);
             m_masterMix.accumulate(sliceId, copy, n, slice.muted,
-                                   toHeadphones, slice.afGain);
+                                   toHeadphones, mixerGain);
             m_antiVoxMix.accumulate(sliceId, copy, n, slice.muted,
-                                    toHeadphones, slice.afGain);
+                                    toHeadphones, mixerGain);
             done += n;
         }
     }
@@ -4697,7 +4808,7 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // (The leveled path above has queued anti-VOX with the leveled copy.)
     if (!leveled) {
         m_antiVoxMix.accumulate(sliceId, samples, frames, slice.muted,
-                                toHeadphones, slice.afGain);
+                                toHeadphones, mixerGain);
     }
 
     // VAX tap receives raw demodulated audio — pre-MasterMixer gain/pan,
@@ -4779,6 +4890,45 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     }
 
     drainMixes(frames);
+}
+
+float AudioEngine::sliceRxPeak(int sliceId) const
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return 0.0f;
+    }
+    return m_sliceRxPeak[static_cast<size_t>(sliceId)].load(
+        std::memory_order_relaxed);
+}
+
+void AudioEngine::setSliceGuardGain(int sliceId, float gain) noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return;
+    }
+    if (!std::isfinite(gain)) {
+        gain = 1.0f;
+    }
+    m_sliceGuardGain[static_cast<size_t>(sliceId)].store(
+        std::clamp(gain, 0.0f, 1.0f), std::memory_order_release);
+}
+
+float AudioEngine::sliceGuardGain(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return 1.0f;
+    }
+    return m_sliceGuardGain[static_cast<size_t>(sliceId)].load(
+        std::memory_order_acquire);
+}
+
+float AudioEngine::slicePanelPeak(int sliceId) const
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return 0.0f;
+    }
+    return m_slicePanelPeak[static_cast<size_t>(sliceId)].load(
+        std::memory_order_relaxed);
 }
 
 // Remote-window parity Task 32: the drain, the taps and the output pushes,
@@ -4890,8 +5040,8 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
     // CW transmit (R-CW-39, D15): the computer sidetone into the monitor
     // slot, the frames this drain will take, just before it sums.
     produceCwSidetone(drainFrames);
-    // Recording player (spec 6.1, 6.3): each playback slot this drain sums,
-    // topped up from the decoded playback, just before it sums.
+    // Recording player: each playback slot this drain sums, topped up from
+    // the decoded playback just before it sums.
     feedPlaybackSlot(kLocalPlaybackSlotId, drainFrames);
     for (int k = 0; k < ownerCount; ++k) {
         if (owners[static_cast<size_t>(k)].playbackSlot != MasterMixer::kNoPlaybackSlot) {
@@ -5342,9 +5492,10 @@ int AudioEngine::pullTxMic(float* dst, int n)
         }
     }
 
-    // Recording plan Task 12: a copy for the microphone clip tap, before
-    // any processing. Lock-free and allocation-free; a copy that does not
-    // fit is dropped, and what goes to the transmitter is unchanged.
+    // Recording plan Task 12 (imported feature): a copy for the microphone
+    // clip tap, before any processing. Lock-free and allocation-free; a copy
+    // that does not fit is dropped, and what goes to the transmitter is
+    // unchanged.
     if (gotMonoSamples > 0 && m_txMicClipTapOn.load(std::memory_order_acquire)) {
         m_txMicClipTapRateHz.store(fmt.sampleRate > 0 ? fmt.sampleRate : 48000,
                                    std::memory_order_release);
@@ -5428,6 +5579,9 @@ int AudioEngine::pullVaxTxMicImpl(float* dst, int n, int maxBacklogFrames)
 
     const int gotFrames = static_cast<int>(gotBytes / kVaxTxBytesPerFrame);
     const float* src = reinterpret_cast<const float*>(scratch.data());
+    // VAC's TX preamp, as Thetis applies it in ivac.c:129-143. Read once so
+    // a UI change takes effect on the next block, not mid-buffer.
+    const float vaxGain = m_vaxTxGain.load(std::memory_order_acquire);
 
     // Stereo → mono via 0.5 * (L + R).  Apps writing to "NereusSDR
     // TX" send stereo (FreeDV/WSJT-X usually mirror to both channels);
@@ -5437,7 +5591,7 @@ int AudioEngine::pullVaxTxMicImpl(float* dst, int n, int maxBacklogFrames)
     for (int i = 0; i < gotFrames; ++i) {
         const float l = src[i * 2];
         const float r = src[i * 2 + 1];
-        dst[i] = 0.5f * (l + r);
+        dst[i] = 0.5f * (l + r) * vaxGain;
     }
     return gotFrames;
 }

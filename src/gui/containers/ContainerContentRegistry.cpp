@@ -157,6 +157,8 @@
 #include "gui/meters/presets/ClockPresetItem.h"
 #include "gui/meters/presets/ContestPresetItem.h"
 #include "gui/meters/presets/SMeterPresetItem.h"
+#include "gui/meters/WaveNodeRoundMeterItem.h"
+#include "gui/meters/WaveNodeReadoutItem.h"
 #include <memory>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -181,6 +183,7 @@
 #include "gui/meters/AntennaButtonItem.h"
 #include "gui/meters/TuneStepButtonItem.h"
 #include "gui/meters/OtherButtonItem.h"
+#include "gui/meters/ButtonBoxItem.h"
 #include "gui/meters/VoiceRecordPlayItem.h"
 #include "gui/meters/VfoDisplayItem.h"
 #include "gui/meters/ClockItem.h"
@@ -201,6 +204,8 @@ std::unique_ptr<MeterItem> allocate(const QString& type) {
     if(type=="meter.clock" || type=="ClockPreset") { return std::make_unique<ClockPresetItem>(); }
     if(type=="meter.contest" || type=="ContestPreset") { return std::make_unique<ContestPresetItem>(); }
     if(type=="meter.sMeter" || type=="SMeterPreset") { return std::make_unique<SMeterPresetItem>(); }
+    if(type=="WAVENODEROUND" || type=="meter.wavenodeRound") { return std::make_unique<WaveNodeRoundMeterItem>(); }
+    if(type=="WAVENODEREADOUT" || type=="meter.wavenodeReadout") { return std::make_unique<WaveNodeReadoutItem>(); }
     if(type=="meter.spacer") { return std::make_unique<SpacerItem>(); }
     for(const QString& variant:BarPresetItem::variants()) { if(type==BarPresetItem::typeIdForFlavor(variant)) { auto face=std::make_unique<BarPresetItem>(); face->configureVariant(variant); return face; } }
     if (type == QLatin1String("meter.mic") || type == QLatin1String("meter.alc") || type == QLatin1String("meter.customBar") || type == QLatin1String("BarPreset")) {
@@ -255,7 +260,7 @@ bool validBaseFields(const QString& raw) {
 }
 QString catalogType(const QString& type)
 {
-    const QHash<QString,QString> aliases{{"BarPreset","meter.customBar"},{"PowerSwrPreset","meter.powerSwr"},{"AnanMM","meter.ananMulti"},{"CrossNeedle","meter.crossNeedle"},{"MagicEyePreset","meter.magicEye"},{"SignalTextPreset","meter.signalText"},{"HistoryGraphPreset","meter.historyGraph"},{"VfoDisplayPreset","meter.vfoDisplay"},{"ClockPreset","meter.clock"},{"ContestPreset","meter.contest"},{"SMeterPreset","meter.sMeter"}};
+    const QHash<QString,QString> aliases{{"BarPreset","meter.customBar"},{"PowerSwrPreset","meter.powerSwr"},{"AnanMM","meter.ananMulti"},{"CrossNeedle","meter.crossNeedle"},{"MagicEyePreset","meter.magicEye"},{"SignalTextPreset","meter.signalText"},{"HistoryGraphPreset","meter.historyGraph"},{"VfoDisplayPreset","meter.vfoDisplay"},{"ClockPreset","meter.clock"},{"ContestPreset","meter.contest"},{"SMeterPreset","meter.sMeter"},{"WAVENODEROUND","meter.wavenodeRound"},{"WAVENODEREADOUT","meter.wavenodeReadout"}};
     return aliases.value(type,type);
 }
 // The type an entry's content resolves to. BarPreset (and its catalog type,
@@ -459,6 +464,8 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("meter.powerSwr"), QStringLiteral("Power / SWR"), ContentGroup::ReadyMadeMeters);
     add(QStringLiteral("meter.ananMulti"), QStringLiteral("ANAN multi meter"), ContentGroup::ReadyMadeMeters);
     add(QStringLiteral("meter.crossNeedle"), QStringLiteral("Cross needle"), ContentGroup::ReadyMadeMeters);
+    add(QStringLiteral("meter.wavenodeRound"), QStringLiteral("WaveNode round meter"), ContentGroup::ReadyMadeMeters);
+    add(QStringLiteral("meter.wavenodeReadout"), QStringLiteral("WaveNode readout"), ContentGroup::ReadyMadeMeters);
     add(QStringLiteral("meter.magicEye"), QStringLiteral("Magic eye"), ContentGroup::ReadyMadeMeters);
     add(QStringLiteral("meter.signalText"), QStringLiteral("Signal text"), ContentGroup::ReadyMadeMeters);
     add(QStringLiteral("meter.historyGraph"), QStringLiteral("Signal history"), ContentGroup::ReadyMadeMeters);
@@ -553,6 +560,8 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("applet:qrz"), QStringLiteral("QRZ"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:RfKit"), QStringLiteral("RF-Kit RF2K-S"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:s_meter"), QStringLiteral("S-Meter"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:wavenode"), QStringLiteral("WaveNode"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:hfauto"), QStringLiteral("HF-Auto"), ContentGroup::Panels, true);
     for (auto& descriptor : result) {
         std::optional<UnbuiltFeature> feature;
         if (descriptor.typeId == QLatin1String("FILTERDISPLAY")) { feature = UnbuiltFeature::ContainerFilterDisplay; }
@@ -696,6 +705,12 @@ MeterItem* ContainerContentRegistry::createMeterItem(const ContentEntry& entry, 
     if (entry.context.contains(QLatin1String(ContentFade::kFadeOnRxKey))) { item->setFadeOnRx(entry.context.value(QLatin1String(ContentFade::kFadeOnRxKey)).toBool()); }
     if (entry.context.contains(QLatin1String(ContentFade::kFadeOnTxKey))) { item->setFadeOnTx(entry.context.value(QLatin1String(ContentFade::kFadeOnTxKey)).toBool()); }
     if (entry.context.contains(QStringLiteral("displayGroup"))) { item->setDisplayGroup(entry.context.value(QStringLiteral("displayGroup")).toInt()); }
+    // Button grids: caption height as a fraction of the cell (default 40 %).
+    if (entry.context.contains(QStringLiteral("buttonTextScale"))) {
+        if (auto* box = qobject_cast<ButtonBoxItem*>(item.get())) {
+            box->setTextScale(static_cast<float>(entry.context.value(QStringLiteral("buttonTextScale")).toDouble(0.40)));
+        }
+    }
     // Colours the user picked (ItemColourLook::kUserColoursKey): no key (an
     // item with no picks, or saved before picks were recorded) leaves none.
     if (entry.context.contains(QLatin1String(ItemColourLook::kUserColoursKey))) {
@@ -750,6 +765,17 @@ void ContainerContentRegistry::endRuntimeChanges()
         m_runtimeChangePending = false;
         emit runtimeChanged();
     }
+}
+// The older Batch scoped helper (beginBatch/endBatch) and the newer
+// RuntimeChangeBatch share one deferral counter, so either pair nests.
+void ContainerContentRegistry::beginBatch()
+{
+    beginRuntimeChanges();
+}
+
+void ContainerContentRegistry::endBatch()
+{
+    endRuntimeChanges();
 }
 void ContainerContentRegistry::notifyRuntimeChanged()
 {
@@ -922,6 +948,11 @@ ContentEntry ContainerContentRegistry::captureMeterItem(const MeterItem& item, c
         entry.context.insert(QLatin1String(ContentFade::kFadeOnTxKey),item.fadeOnTx());
     }
     entry.context.insert(QStringLiteral("displayGroup"),item.displayGroup());
+    // Written only once the caption size was set in the editor, so an
+    // untouched grid saves exactly as before.
+    if (auto* box = qobject_cast<const ButtonBoxItem*>(&item); box && box->hasExplicitTextScale()) {
+        entry.context.insert(QStringLiteral("buttonTextScale"), box->textScale());
+    }
     // Written only while the item holds a picked colour, so an item with
     // none saves exactly as before.
     const QStringList picked=item.userColourFields();

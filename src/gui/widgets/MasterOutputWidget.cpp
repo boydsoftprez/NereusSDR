@@ -348,7 +348,7 @@ MasterOutputWidget::MasterOutputWidget(AudioEngine* audio, QWidget* parent)
     // signal-flow graph readable.
     auto& s = AppSettings::instance();
     const float savedVolume = s.value(QStringLiteral("audio/Master/Volume"),
-                                      QStringLiteral("1.0")).toString().toFloat();
+                                      QStringLiteral("0.500")).toString().toFloat();
     const bool savedMuted = s.value(QStringLiteral("audio/Master/Muted"),
                                     QStringLiteral("False")).toString()
                             == QStringLiteral("True");

@@ -187,6 +187,24 @@
               "max": 60,
               "step": 1,
               "unit": " dB"
+            },
+            {
+              "id": "dsp.agcAlc.autoAgcFloorCal",
+              "label": "Floor cal",
+              "tooltip": "Calibration added to the measured noise floor before the ± Offset. Nereus's estimator reads low; +7 dB matches the display-referred floor.",
+              "kind": "decimal",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "autoAgcFloorCalDb"
+                }
+              },
+              "applies": "live",
+              "min": -30,
+              "max": 30,
+              "step": 1,
+              "unit": " dB",
+              "default": 7
             }
           ]
         },

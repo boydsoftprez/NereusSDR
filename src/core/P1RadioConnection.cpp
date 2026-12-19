@@ -4637,10 +4637,23 @@ CodecContext P1RadioConnection::buildCodecContext() const
 
     // The Anvelina PRO3 DX open collector outputs, their own byte
     // (prn->oc_output_extras), which only P1CodecAnvelinaPro3's bank 17
-    // sends (networkproto1.c:668-674 [v2.10.3.15]). RadioModel hands it
-    // over from AnvelinaDxOutputs (setOcExtrasByte); bank 17 is in every
-    // frame rotation, so a change needs no forced bank.
-    ctx.ocExtrasByte = ocExtrasByte();
+    // sends (networkproto1.c:668-674 [v2.10.3.15]). RadioModel hands the
+    // manual override over from AnvelinaDxOutputs (setOcExtrasByte); the
+    // per-band matrix, TX pin actions and xPA flags for the extended pins
+    // P8..P11 (DX OUT 7..10) join it through OcMatrix::dxMaskFor, as on
+    // Protocol 2. Bank 17 is in every frame rotation, so a change needs no
+    // forced bank.
+    {
+        quint8 extras = 0;
+        if (!ocExtrasExtended()) {
+            extras = quint8(ocExtrasByte() & kDxWireMask);
+        } else if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3) {
+            const Band dxBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+            const quint8 dx = m_ocMatrix->dxMaskFor(dxBand, m_mox, ocTune(), ocTwoTone());
+            extras = quint8((dx << 1) & kDxWireMask);
+        }
+        ctx.ocExtrasByte = extras;
+    }
 
     // The HL2 has no Alex board (hasAlexFilters=false, m_caps->hasAlex=
     // false): its RX preselector is the N2ADR board wired through these
@@ -6979,6 +6992,9 @@ void P1RadioConnection::composeBank(int bankIdx, quint8 out[5]) const
     m_codec->composeCcForBank(bankIdx, ctx, out);
     if (bankIdx == 0) {
         publishBank0BandOutputs(out);
+    }
+    if (bankIdx == 17) {
+        publishBandOutputExtras(ctx.ocExtrasByte);
     }
 }
 

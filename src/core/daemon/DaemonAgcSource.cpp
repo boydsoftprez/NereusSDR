@@ -440,7 +440,7 @@ void DaemonAgcSource::publishIfGood(StreamState& state)
     if (!m_radioModel || !state.tracker->isGood()) {
         return;
     }
-    const float floorDbm = state.tracker->noiseFloor();
+    const float floorDbm = state.tracker->agcNoiseFloor();
     for (SliceModel* const slice : m_radioModel->slices()) {
         if (slice && slice->streamIndex() == state.streamIndex) {
             slice->setStationAutoAgcNoiseFloor(floorDbm, true,

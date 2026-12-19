@@ -397,7 +397,8 @@ warren@wpratt.com
 #include <vector>
 
 #include "WdspTypes.h"
-#include "audio/AudioRingSpsc.h"  // m_tciInputRing — TCI TX audio buffer (3J-1 bench fix)
+#include "StageGuard.h"  // per-stage temporary guard trims (2026.11.29)
+#include "audio/AudioRingSpsc.h"  // m_tciInputRing - TCI TX audio buffer (3J-1 bench fix)
 #include "dsp/ChannelConfig.h"
 #include "dsp/Ps3DisplayAdapter.h"
 #include "dsp/TxChannelState.h"
@@ -628,6 +629,13 @@ public:
 
     int channelId() const noexcept { return m_channelId; }
 
+    /// The transmit lane's DSP sample rate. The EQ/CFC audio overlays scale
+    /// their frequency axis with it, so they read it instead of assuming a
+    /// rate; a future engine/mode change then cannot mis-scale them.
+    /// Matches WdspEngine::kTxDspSampleRate.
+    static constexpr int kDspRate = 96000;
+    int txDspRate() const noexcept { return kDspRate; }
+
     // WDSP keeps its DEXP (VOX / downward expander) objects in a lookup table
     // with only four slots, separate from the channel table. The TX WDSP
     // channel id (WdspEngine::kTxChannelId, 5) is past its end, so DEXP is
@@ -818,6 +826,24 @@ public:
     void setTuneTone(bool on,
                      double freqHz   = 0.0,
                      double magnitude = kMaxToneMag);
+
+    /// Pulsed TUNE carrier (Thetis "Tune Check" / TC), WDSP gen1 mode 6.
+    ///
+    /// Keys the same single tone as setTuneTone() but in the pulse generator
+    /// (10 Hz, 25 % duty, 9 ms ramp by default), so tune power arrives in
+    /// short bursts rather than a continuous carrier.
+    /// From Thetis console.cs:30361-30386 [v2.10.3.15] SetupTunePulse:
+    ///   TXPostGenMode = 6; TXPostGenPulseFreq = _tune_pulse_count (10);
+    ///   TXPostGenPulseDutyCycle = 0.25; TXPostGenPulseTransition = 0.009;
+    ///   TXPostGenPulseIQOut = true; TXPostGenPulseMag = MAX_TONE_MAG;
+    ///   TXPostGenRun = 1.
+    /// Same scope as setTuneTone(): gen1 PostGen only.
+    void setPulseTuneTone(bool on,
+                          double freqHz = 0.0,
+                          int pulsesPerSecond = 10,
+                          double dutyCycle = 0.25,
+                          double transitionSec = 0.009,
+                          double magnitude = kMaxToneMag);
 
     // ── TX I/Q production loop (3M-1a G.1) ──────────────────────────────────
     //
@@ -1430,6 +1456,59 @@ public:
     /// call when invoked (subject to HAVE_WDSP + null-guard).
     void recomputeTxAPanelGain1();
 
+    /// Temporary input-drive trim from the TX drive guard, 0 to -24 dB.
+    /// Applied on top of the operator's mic preamp, so the saved mic gain and
+    /// every processor setting stay untouched. 0 restores the plain preamp.
+    void setAutoDriveTrimDb(double dB);
+    double autoDriveTrimDb() const noexcept { return m_autoDriveTrimDb; }
+
+    // -----------------------------------------------------------------
+    // Per-stage guards (2026.11.29)
+    //
+    // Each guard watches one WDSP TXA stage's peak meter and applies a
+    // temporary trim to that stage's own gain. The operator's saved values
+    // are never changed: every setter below layers the trim over the saved
+    // value, and 0 dB restores the saved value.
+    //
+    // The guards share one policy (attack, release, range) from AppSettings;
+    // only a stage at or above its ceiling is trimmed. The input/mic stage
+    // keeps its existing drive guard (setAutoDriveTrimDb), which also watches
+    // the output safety, so it is deliberately not part of this enum.
+    // -----------------------------------------------------------------
+    enum class StageGuardStage : int {
+        Eq = 0,
+        Cfc,
+        Comp,
+        Alc,
+        Leveler,
+        Count
+    };
+    static constexpr int kStageGuardCount =
+        static_cast<int>(StageGuardStage::Count);
+
+    /// Run one guard poll. Called on the GUI thread at the meter cadence.
+    /// Reads the per-stage ceilings and the shared attack/release presets
+    /// from AppSettings, then moves only the stages that are over. `keyed`
+    /// keeps the TX release hold long enough that speech pauses do not pump.
+    void pollStageGuards(qint64 nowMs, bool keyed);
+
+    /// 0 to -12 dB applied on top of the saved stage gain.
+    double stageGuardTrimDb(StageGuardStage stage) const noexcept;
+    /// True while the stage is over its ceiling or was just corrected.
+    bool stageGuardHot(StageGuardStage stage) const noexcept;
+    /// Last meter reading for the stage (dBFS), -400 when unavailable.
+    double stageGuardMeterDb(StageGuardStage stage) const noexcept;
+    /// The ceiling the last poll used (dBFS).
+    double stageGuardCeilingDb(StageGuardStage stage) const noexcept;
+
+    /// Apply a temporary test trim for `durationMs`, then resume the normal
+    /// guard. Used by the Audio Chain Test buttons.
+    void setStageGuardTestTrim(StageGuardStage stage, double trimDb,
+                               int durationMs);
+
+    /// Release every per-stage trim and clear its timing state.
+    void resetStageGuards();
+
     // ── TX meter readouts (3M-1b D.7) ───────────────────────────────────────
 
     /// Sentinel value returned by active meters when the WDSP channel is not
@@ -1868,6 +1947,10 @@ public:
     /// wdsp/eq.c:780-806 (SetTXAEQProfile).
     void setTxEqProfile(const std::vector<double>& F, const std::vector<double>& G,
                         const std::vector<double>& Q);
+
+    /// Copy the last `count` samples of the TX audio tap (after the EQ and the
+    /// transmit chain's shaping, before the DAC) into `out`. Read-only.
+    void readSiphonSamples(std::vector<float>& out, int count);
 
     /// TX EQ — filter coefficient count.
     ///
@@ -2802,6 +2885,7 @@ public slots:
     ///   fexchange0 (chid (stream, 0), pcm->in[stream],
     ///               pcm->xmtr[tx].out[0], &error);
     void driveOneTxBlockFromInterleaved(const double* interleavedIn);
+    void pumpDexpImpl(const double* interleavedIn, double* audioOut);
 
     // ── DEXP per-block driver (3M-3a-iii Task 20) ────────────────────────────
     //
@@ -2846,6 +2930,7 @@ public slots:
     /// From Thetis wdsp/cmaster.c:388 [v2.10.3.13] — `xdexp (tx)`.
     /// From Thetis wdsp/dexp.c:266-396 [v2.10.3.13] — xdexp impl.
     void pumpDexp(const double* interleavedIn);
+void pumpDexpApply(double* interleavedIn);
 
     /// R-IOS-13 (2026-09-27): whether DEXP's own timing is running now: the
     /// expander or VOX is on and DEXP is past its low state (attack, open,
@@ -3022,6 +3107,18 @@ private:
     std::optional<Ps3FileOperationStatus> psFileOperationStatusNow(
         Ps3FileOperationKind kind) const;
     bool stageRunningNow(Stage s) const;
+
+    // 2026.11.29 per-stage guards: the measured stage meter, the private
+    // apply path that combines a saved stage value with its temporary trim,
+    // and the trim dispatcher used by pollStageGuards().
+    double stageGuardMeter(StageGuardStage stage) const;
+    void applyStageGuardTrim(StageGuardStage stage, double trimDb);
+    void applyTxEqGraphWithTrim();
+    void applyTxEqProfileWithTrim();
+    void applyTxLevelerTop();
+    void applyTxAlcMaxGain();
+    void applyTxCfcPrecomp();
+    void applyTxCpdrGain();
 
     DspControlThread* m_lane{nullptr};
     // Shared with every queued job: false once the wrapper is retired, so a
@@ -3449,6 +3546,10 @@ private:
     std::array<double, 4> m_guardTrim{};
     void setGuardTrim(int stage, double db);
     double m_micPreampLast = std::numeric_limits<double>::quiet_NaN();
+    // The operator's linear preamp (before the drive guard's temporary trim)
+    // and the current guard trim in dB (0 to -24).
+    double m_micPreampBase = std::numeric_limits<double>::quiet_NaN();
+    double m_autoDriveTrimDb = 0.0;
 
     // ── TX fixed-gain last-set value (issue #167 Phase 1 Agent 1C) ───────────
     //
@@ -3573,6 +3674,40 @@ private:
     // CPDR carry (mirrors WDSP-wired setTxCpdrOn/GainDb)
     bool    m_cpdrOn       {false};
     double  m_cpdrLevelDb  {0.0};
+
+    // ------------------------------------------------------------------
+    // 2026.11.29 per-stage guards. The saved values above stay untouched;
+    // each *_GuardTrimDb is layered on top when the stage is written to
+    // WDSP. The guard objects are pure policy/timing state.
+    // ------------------------------------------------------------------
+    std::array<StageGuard, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuards{};
+    std::array<double, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardTrimDb{};
+    std::array<double, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardMeterDb{};
+    std::array<double, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardCeilingDb{};
+    std::array<qint64, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardHotUntilMs{};
+    std::array<qint64, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardTestUntilMs{};
+    std::array<bool, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardTestActive{};
+    std::array<double, static_cast<std::size_t>(kStageGuardCount)>
+        m_stageGuardTestTrimDb{};
+
+    double  m_eqGuardTrimDb       {0.0};
+    double  m_cfcGuardTrimDb      {0.0};
+    double  m_compGuardTrimDb     {0.0};
+    double  m_alcGuardTrimDb      {0.0};
+    double  m_levelerGuardTrimDb  {0.0};
+
+    // The legacy 10-band graph's saved preamp/bands, so an EQ guard trim
+    // can be removed without changing the operator's graph.
+    std::array<int, 11> m_txEqGraphBase{};
+    bool    m_txEqGraphValid      {false};
+
     int     m_amCarrierPct {100};   // carry; AM/SAM/DSB carrier level
     // R-R3-49 (parity Task 2): the last setTxEqRunning value, for the test
     // seam only (m_eqEnabled is the rebuild snapshot's carry).

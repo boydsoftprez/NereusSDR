@@ -843,6 +843,7 @@
 #include "core/session/media/DssWideRow.h"
 #include "core/spectrum/SpectrumDetector.h"
 #include "ImdOverlay.h"
+#include <QFontMetrics>
 #include "gui/DssMeshGeometry.h"
 #include "gui/SpectrumTraceFramePlan.h"
 #include "gui/SpectrumTraceRibbon.h"
@@ -886,10 +887,8 @@
 #include <QPropertyAnimation>
 #include <QScreen>
 #include <QSignalBlocker>
-#include <QSurfaceFormat>
 #include <QToolTip>
 #include <QUrl>
-#include <QWindow>
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -996,11 +995,6 @@ QRgb interpolateWfGradient(float t, const WfGradientStop* stops, int count)
 
 // ---- SpectrumWidget ----
 
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-bool presentIntelSpectrumFrame(QWidget* spectrum);
-void noteIntelSpectrumPainted(qint64 paintMs);
-#endif
-
 // Every SpectrumWidget, for the settings every pan shares (Spectrum Peaks:
 // reloadSpectrumPeaksSettingsOnAllPans; the rest: shareWithOtherPans).
 // GUI thread only.
@@ -1094,13 +1088,9 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         // Trade-off: animation cadence is tied to FFT-arrival cadence
         // (not display cadence), but FFT arrival drives push too, so the
         // two stay locked in steady state.
-        // The scroll advance below has to land before the paint, so the
-        // request is held until the end of this tick. On Intel this tick
-        // presents the spectrum without a full-window flush.
-        bool paintSpectrum = false;
         if (m_hasNewSpectrum) {
             m_hasNewSpectrum = false;
-            paintSpectrum = true;
+            update();
         }
 
         // 3DSS: advance the continuous scroll-progress accumulator from
@@ -1127,15 +1117,6 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
             m_dssLastTickMs = nowTickMs;
         } else {
             m_dssLastTickMs = 0;
-        }
-        if (paintSpectrum) {
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-            if (!presentIntelSpectrumFrame(this)) {
-                repaint();
-            }
-#else
-            update();
-#endif
         }
     });
     m_displayTimer.start();
@@ -4461,9 +4442,6 @@ void SpectrumWidget::setSpectrumFrac(float frac)
     if (std::abs(m_spectrumFrac - clamped) < 1e-6f) { return; }
     m_spectrumFrac = clamped;
     refreshWfTimestampLabel();
-    // The waterfall's room changed: open details re-place (strip design 5).
-    emit roundtableInspectorSpotChanged();
-    emit waterfallTopChanged();
     markOverlayDirty();
     update();
     scheduleSettingsSave();
@@ -7793,10 +7771,6 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     // and :4993 nDecimatedWidth = W / m_nDecimation [v2.10.3.13].  Thetis
     // S16 display-side decimation (an additional W / N reduction) is a
     // Phase 2 follow-up; for now we use the full panel width.
-    // [Issue #813: done in the reducer, cfg.decimation below. The pixel
-    // count stays the full width; the reducer lays its W / N columns
-    // inside it, N-wide blocks on the waterfall and one point each joined
-    // by lines on the trace.]
     //
     // R1 Task 5: this is now computed to FILL IN ReducerConfig::pixels
     // rather than being read from inside the reduction stage.  Local
@@ -7873,13 +7847,10 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     cfg.spanHz         = m_bandwidthHz;
     cfg.streamCentreHz = m_ddcCenterHz;
     cfg.sampleRateHz   = m_sampleRateHz;
-    // Issue #813: Display Decimation is pixel decimation, as in Thetis
-    // (display.cs:1139 [v2.10.3.14], the analyzer asked for
-    // displayTargetWidth / m_nDecimation pixels). The engine feeding this pan
-    // transforms every I/Q pair, so the bins span the full m_sampleRateHz and
-    // the reducer draws fewer, wider columns over the same span. The
-    // extended view composes the DDC island with wideband wings pixel by
-    // pixel (PanSpectrumPipeline) and stays at one column per pixel.
+    // Issue #813: Display Decimation is pixel decimation, as Thetis does.
+    // The engine feeding this pan transforms every I/Q pair, so the bins span
+    // the full sample rate and the reducer draws fewer, wider columns over the
+    // same span. The extended view stays at one column per pixel.
     cfg.decimation     = m_extendedMode ? 1 : std::max(1, m_localFftDecimation);
     // --- Spectrum plane: detector -> avenger -> m_renderedPixels (dBm) ---
     in.spectrum = spectrumReductionPlane();
@@ -8094,9 +8065,6 @@ double SpectrumWidget::peakDbmInPassband(double loHz, double hiHz) const
 // our pixel array is absolute-RF and undecimated (the m_nDecimation == 1 case,
 // see updateSpectrumLinear), so a pixel index here IS Thetis's xPos and hzToX
 // is the whole coordinate map.
-// [Issue #813: at a display decimation above 1 the reducer still hands back
-// one value per pixel, its columns laid N wide, so the dent keeps working
-// per pixel on the full-width array.]
 //
 // Two terms of the upstream maths are deliberately NOT ported, per section 8.3:
 //
@@ -8234,9 +8202,6 @@ SpectrumWidget::SpectrumLayout SpectrumWidget::spectrumLayout() const
     const int freqY = specH + kDividerH;
     // The Roundtable strip comes out of the waterfall's share only: the
     // spectrum keeps the height the split gives it, shown or hidden.
-    // A waterfall share too short to keep kRoundtableStripMinWaterfall under
-    // the strip leaves the strip out: the waterfall keeps its whole share and
-    // the flag's Roundtable line is the way in.
     const int wfShare = std::max(0, contentH - specH);
     const bool stripLaidOut = m_roundtableStripShown
         && wfShare >= kRoundtableStripHeight + kRoundtableStripMinWaterfall;
@@ -8434,13 +8399,7 @@ void SpectrumWidget::paintEvent(QPaintEvent* event)
 #ifdef NEREUS_GPU_SPECTRUM
     // GPU mode: render() handles everything via QRhi.
     // Do NOT use QPainter on QRhiWidget — it doesn't support paintEngine.
-    // Set before QRhiWidget::paintEvent builds the color texture. A resize
-    // and the first Show both paint through here.
-    applySpectrumColorBufferSize();
-    QElapsedTimer spectrumPaintTimer;
-    spectrumPaintTimer.start();
     SpectrumBaseClass::paintEvent(event);
-    noteSpectrumPaintMs(spectrumPaintTimer.elapsed());
     return;
 #endif
     Q_UNUSED(event);
@@ -8471,10 +8430,6 @@ void SpectrumWidget::paintEvent(QPaintEvent* event)
     drawGrid(p, specRect);
     drawSpectrum(p, specRect);
     drawWaterfall(p, wfRect);
-    // The Roundtable strip under the frequency scale, before the markers so
-    // the dial's line still runs through it to the waterfall. Its background
-    // spans the whole width, the scale column too.
-    drawRoundtableStrip(p, layout.roundtableStripChrome);
     // TNF notch overlay immediately before the spots, matching upstream's
     // paint order: AetherSDR src/gui/SpectrumWidget.cpp:12903-12904
     // [@c6481cbf] draws drawTnfMarkers then drawSpotMarkers.  No visibility
@@ -10472,8 +10427,6 @@ void SpectrumWidget::setWaterfallLive(bool live)
     }
     m_wfLive = live;
     rebuildWaterfallViewport();
-    // Paused, the time scale widens: open details re-place clear of it.
-    emit roundtableInspectorSpotChanged();
     markOverlayDirty();
 }
 
@@ -10522,7 +10475,7 @@ QRect SpectrumWidget::waterfallLiveButtonRect(const QRect& wfRect) const
     return QRect(buttonX, buttonY, buttonW, buttonH);
 }
 
-// ─── Rewind on the waterfall (recording plan Task 24) ─────────────────
+// ─── Rewind on the waterfall (recording plan Task 24) ─────────────────────
 // NereusSDR-original. Design: docs/architecture/
 // 2026-11-15-recording-voice-keyer-dsr-design.md, section 3 ("Rewind
 // sound", "Rewind picture", "PTT while rewound", "Moving through hours"),
@@ -12152,6 +12105,9 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     composeWaterfallActiveThresholds(calibratedPixelsDbm);
     if (!effectiveGuard) { return; }
 
+    // Resolve the row's levels, palette stops and custom LUT once; the pixel
+    // loop below only does the per-pixel colour math.
+    const WfRowColorMap rowColorMap = wfRowColorMap();
     const int n = calibratedPixelsDbm.size();
     int h = m_waterfall.height();
     // Decrement write pointer so newest row is always at m_wfWriteRow.
@@ -12167,7 +12123,7 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     for (int x = 0; x < w; ++x) {
         int srcPx = static_cast<int>(static_cast<float>(x) * pxScale);
         srcPx = qBound(0, srcPx, n - 1);
-        scanline[x] = dbmToRgb(calibratedPixelsDbm[srcPx]);
+        scanline[x] = dbmToRgbWithMap(calibratedPixelsDbm[srcPx], rowColorMap);
     }
 
 #ifdef NEREUS_GPU_SPECTRUM
@@ -12742,74 +12698,67 @@ void SpectrumWidget::slewClarityFloor()
                       + (m_clarityFloorTargetDbm * WaterfallLevelFollower::kNoiseFloorAgcTargetWeight);
 }
 
-QRgb SpectrumWidget::dbmToRgb(float dbm) const
+SpectrumWidget::WfRowColorMap SpectrumWidget::wfRowColorMap() const
 {
-    // From Thetis display.cs:6506-6595 [v2.10.3.13+501e3f51] -- per-frame
-    // MW0LGE [2.9.0.7]  [original inline comment from display.cs:6588]
-    // MOX-conditional render path.  No state machine; branch is inline
-    // per pixel.  When MOX is active, TX-specific thresholds + palette are
-    // used instead of RX values.  Black-level / color-gain sliders are NOT
-    // applied for TX (Thetis does not expose them per-direction).
-    const bool isTx = m_moxOverlay;
-    const WfColorScheme scheme = isTx ? m_txWfPalette : m_wfColorScheme;
+    // The per-pixel colour path used to call effectiveWaterfallLevels() and
+    // wfSchemeStops() for every display pixel. A waterfall row is hundreds to
+    // thousands of pixels at the row rate, so resolve them once here and let
+    // dbmToRgbWithMap() do only the pixel math. Output is unchanged.
+    WfRowColorMap map;
+    map.isTx = m_moxOverlay;
+    map.scheme = map.isTx ? m_txWfPalette : m_wfColorScheme;
 
     // The low and high the palette spans: one function, shared with
     // traceWaterfallState() (Display pill plan Task 3).
     const std::pair<float, float> levels = effectiveWaterfallLevels();
-    const float effectiveLow  = levels.first;
-    const float effectiveHigh = levels.second;
+    map.low = levels.first;
+    map.high = levels.second;
 
-    // Everything at or under the floor is the low colour, which on the TX
-    // path is a control the operator actually set.
-    //
-    // From Thetis display.cs:6424-6427 [v2.10.3.15], the TX branch that pairs
-    // the threshold with the colour:
-    //     low_threshold  = (float)TXWFAmpMin;
-    //     high_threshold = (float)TXWFAmpMax;
-    //     cScheme        = _tx_color_scheme;
-    //     low_color      = waterfall_low_color_tx;
-    // consumed at :6766-6768 under `if (waterfall_data[i] <= low_threshold)`
-    // (:6764).
-    //
-    // NereusSDR ported the threshold half and not the colour half. TX Low
-    // Color was settable, persisted and read back, and dbmToRgb never looked
-    // at it: a bin at or below m_txWfLowLevel produced adjusted == 0 and fell
-    // into the palette's first gradient stop. Found by Codex on PR #317.
-    //
-    // TX only. The RX floor colour is the RX palette's own first stop and
-    // has no separate control, so reading one here would invent behaviour
-    // rather than restore it.
-    if (isTx && dbm <= effectiveLow) {
-        return m_txWfLowColor.rgb();
+    if (map.isTx) {
+        // TX only: the operator-set low colour, not the RX palette's first
+        // stop. From Thetis display.cs:6424-6427, :6766-6768 [v2.10.3.15].
+        map.txLowColor = m_txWfLowColor.rgb();
     }
 
-    // From Thetis display.cs:6889-6891
-    float range = effectiveHigh - effectiveLow;
-    float adjusted = (dbm - effectiveLow) / range;
+    // 3M-5c: Custom palette with a populated 101-entry LUT indexes it
+    // directly. Without one, fall through to kCustomFallbackStops, exactly
+    // as dbmToRgb() always has.
+    if (map.scheme == WfColorScheme::Custom) {
+        if (map.isTx && m_txCustomLutValid) {
+            map.customLut = m_txCustomLut.data();
+        } else if (!map.isTx && m_rxCustomLutValid) {
+            map.customLut = m_rxCustomLut.data();
+        }
+    }
+    if (map.customLut == nullptr) {
+        map.stops = wfSchemeStops(map.scheme, map.stopCount);
+    }
+    return map;
+}
+
+QRgb SpectrumWidget::dbmToRgbWithMap(float dbm, const WfRowColorMap& map) const
+{
+    // Everything at or under the TX floor is the low colour the operator set
+    // (the RX floor colour is the RX palette's own first stop).
+    if (map.isTx && dbm <= map.low) {
+        return map.txLowColor;
+    }
+
+    float range = map.high - map.low;
+    float adjusted = (dbm - map.low) / range;
     adjusted = qBound(0.0f, adjusted, 1.0f);
 
-    // 3M-5c: TX + Custom palette + populated 101-LUT -> direct index into
-    // the GradientPickerWidget-built LUT. Mirrors the WaterfallTXGradient
-    // consumer at Thetis setup.cs:33314-33322 [v2.10.3.13+501e3f51] which
-    // builds Color[101] from GetColourAtPercent(p / 100f) and indexes by
-    // percent-of-range. When the LUT hasn't been populated yet (fresh
-    // install, user has not opened Setup -> Display -> TX -> Custom) the
-    // code falls through to the existing kCustomFallbackStops path so the
-    // Custom palette stays usable as a default colour scheme.
-    if (isTx && scheme == WfColorScheme::Custom && m_txCustomLutValid) {
+    if (map.customLut != nullptr) {
         const int idx = qBound(0, static_cast<int>(adjusted * 100.0f + 0.5f), 100);
-        return m_txCustomLut[idx];
+        return map.customLut[idx];
     }
 
-    if (!isTx && scheme == WfColorScheme::Custom && m_rxCustomLutValid) {
-        const int idx = qBound(0, static_cast<int>(adjusted * 100.0f + 0.5f), 100);
-        return m_rxCustomLut[idx];
-    }
+    return interpolateWfGradient(adjusted, map.stops, map.stopCount);
+}
 
-    // Look up in gradient stops for current color scheme (TX or RX).
-    int stopCount = 0;
-    const WfGradientStop* stops = wfSchemeStops(scheme, stopCount);
-    return interpolateWfGradient(adjusted, stops, stopCount);
+QRgb SpectrumWidget::dbmToRgb(float dbm) const
+{
+    return dbmToRgbWithMap(dbm, wfRowColorMap());
 }
 
 // ---- 3DSS surface colour (deliberately NOT dbmToRgb) ----
@@ -14580,18 +14529,21 @@ void SpectrumWidget::showSpotClusterPopup(const SpotCluster& cluster, const QPoi
 // Roundtable room tags (Roundtable plan Task 14, design 11.2 Panadapter
 // tags, U4, U7, U8, U10). NereusSDR-original; the look is the mockup's
 // (docs/architecture/reporter-brainstorm/mockups/board.html, .rt-tag and
-// .rt-fold): a 22 px tag centered in the Roundtable strip (strip design 4,
-// .rct--line), a 1 px border in the state color, the glyph, the talker in
-// bold 11 px and the member count.
+// .rt-fold): a 22 px tag 8 px above the band plan, a 1 px border in the
+// state color, the glyph, the talker in bold 11 px and the member count.
 // ---------------------------------------------------------------------------
 namespace {
 
 constexpr int kRoundtableTagHeight = 22;
+constexpr int kRoundtableTagFootGap = 8;      // tag bottom to band plan top
 constexpr int kRoundtableTagGap = 4;          // between tags and from the edges
 constexpr int kRoundtableTagMinWidth = 56;
 constexpr int kRoundtableTagMaxWidth = 128;
-constexpr int kRoundtableDetailsDialGap = 8;  // the details' left edge off the dial, with no line drawn
+constexpr int kRoundtableCardTopGap = 2;      // card top limit, under the pan's top edge
+constexpr int kRoundtableTagNameLine = 16;    // each name under a double's head
+constexpr int kRoundtableTagNameIndent = 14;  // a double's names, past the glyph
 constexpr int kRoundtableTagNames = 2;        // a double names up to two (D20)
+constexpr int kRoundtableDetailsDialGap = 8;  // the details' left edge off the dial, with no line drawn
 constexpr int kRoundtableTagLineGap = 6;      // .rct--line gap: a double's word, names and count
 constexpr int kRoundtableLineKeepOut = 4;     // tags keep this clear each side of your line
 constexpr int kRoundtableTagPadLeft = 6;
@@ -14601,6 +14553,13 @@ constexpr qreal kRoundtableGlyphSize = 9.0;
 constexpr int kRoundtableFoldStackStep = 6;   // stacked glyphs overlap 3 px
 constexpr int kRoundtableFoldStackMax = 3;
 constexpr int kRoundtableTagWidthCacheMax = 512;
+
+// How many of a double's names its tag shows, side by side after the word.
+int roundtableTagNames(const RoundtableTag& tag)
+{
+    return tag.state == static_cast<int>(RoundtableGlyph::Doubled)
+        ? std::min(kRoundtableTagNames, static_cast<int>(tag.keyed.size())) : 0;
+}
 
 bool roundtableTagsEqual(const QList<RoundtableTag>& a, const QList<RoundtableTag>& b)
 {
@@ -14653,8 +14612,7 @@ QString roundtableTagCountText(const RoundtableTag& tag)
     return tag.members > 1 ? QStringLiteral("+%1").arg(tag.members - 1) : QString();
 }
 
-// How many of a double's names its tag shows, side by side after the word.
-int roundtableTagNames(const RoundtableTag& tag)
+int roundtableTagNameLines(const RoundtableTag& tag)
 {
     return tag.state == static_cast<int>(RoundtableGlyph::Doubled)
         ? std::min(kRoundtableTagNames, static_cast<int>(tag.keyed.size())) : 0;
@@ -14757,16 +14715,12 @@ void SpectrumWidget::measureRoundtableTags(const QFont& labelFont, const QFont& 
             if (names == 0 && !count.isEmpty()) {
                 width += labelMetrics.horizontalAdvance(QLatin1Char(' ')) + countMetrics.horizontalAdvance(count);
             }
-            // A double is one line: the word, its names side by side, the count.
             for (int k = 0; k < names; ++k) {
-                width += kRoundtableTagLineGap + labelMetrics.horizontalAdvance(tag.keyed.at(k));
+                width = std::max(width, 2 + kRoundtableTagPadLeft + kRoundtableTagNameIndent
+                                            + labelMetrics.horizontalAdvance(tag.keyed.at(k))
+                                            + kRoundtableTagPadRight + 2);
             }
-            if (names > 0 && !count.isEmpty()) {
-                width += kRoundtableTagLineGap + countMetrics.horizontalAdvance(count);
-            }
-            // A double's bound holds a name for each.
-            const int bound = names > 0 ? kRoundtableTagMaxWidth * kRoundtableTagNames : kRoundtableTagMaxWidth;
-            found = m_roundtableTagWidths.insert(key, std::min(width, bound));
+            found = m_roundtableTagWidths.insert(key, std::min(width, kRoundtableTagMaxWidth));
         }
         tag.width = found.value();
     }
@@ -15288,8 +15242,23 @@ std::optional<double> SpectrumWidget::roundtablePanLevel(quint64 hz, const QStri
     return peak + static_cast<double>(fftTraceShiftDb());
 }
 
+QVector<QRect> SpectrumWidget::roundtableControlRects() const
+{
+    // Every flag, and the pan's toolbar down its left side, is kept clear.
+    QVector<QRect> controls;
+    for (const QRect& flag : m_receiverFlagRegion) {
+        controls.append(flag);
+    }
+    for (const QWidget* child : findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+        if (child->isVisible() && child->inherits("NereusSDR::SpectrumOverlayPanel")) {
+            controls.append(child->geometry());
+        }
+    }
+    return controls;
+}
+
 SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(int sliceId, qint64 fallbackHz,
-                                                                                int inspectorWidth) const
+                                                                               int inspectorWidth) const
 {
     const SpectrumLayout layout = spectrumLayout();
     const QRect spec = layout.spectrum;
@@ -15834,6 +15803,8 @@ void SpectrumWidget::drawImdOverlay(QPainter& p, const QRect& specRect)
     if (!m_showIMDMeasurements || !m_testingIMD || !m_moxOverlay || !m_displayDuplex
         || !frame.context.sourceEligible || m_imdPixelCount < 2) { return; }
     // Consume accepted positions only. No matching, smoothing, or fabricated peaks in paint.
+    const ImdReadout& readout = m_imdOverlay->readout();
+    const QColor imdInk(255, 94, 203);   // same magenta as the WaveNode overlay
     p.save();
     p.setClipRect(specRect);
     p.setRenderHint(QPainter::Antialiasing);
@@ -15845,7 +15816,8 @@ void SpectrumWidget::drawImdOverlay(QPainter& p, const QRect& specRect)
         const double sample = (hz - frame.context.firstSampleHz) / frame.context.sampleStepHz;
         const double x = specRect.left() + sample * specRect.width() / (m_imdPixelCount - 1);
         if (x < specRect.left() || x > specRect.right()) { continue; }
-        QColor ink = PureSignalViewStyle::product(index);
+        QColor ink = (index == 2 || index == 3)
+            ? imdInk : PureSignalViewStyle::product(index);
         const bool selected = index == static_cast<int>(m_imdSelectedProduct);
         const double radius = selected ? 7.0 : 5.0;
         if (m_imdGuidesVisible) {
@@ -15862,6 +15834,50 @@ void SpectrumWidget::drawImdOverlay(QPainter& p, const QRect& specRect)
         } else if (index < 4) {
             p.drawPolygon(QPolygonF{QPointF(x, y - radius), QPointF(x + radius, y), QPointF(x, y + radius), QPointF(x - radius, y)});
         } else { p.drawRect(QRectF(x - radius, y - radius, radius * 2, radius * 2)); }
+
+        // The WaveNode-style product label, only for the two IMD3 products.
+        if (peak && (index == 2 || index == 3) && readout.valid) {
+            const double dbc = double(index == 2 ? readout.imd3L : readout.imd3U)
+                               - double(readout.dbc);
+            const QString tag = index == 2
+                ? tr("2f1-f2 %1").arg(dbc, 0, 'f', 1)
+                : tr("2f2-f1 %1").arg(dbc, 0, 'f', 1);
+            QFont lf = p.font();
+            lf.setPointSizeF(std::max(9.0, lf.pointSizeF() + 0.5));
+            p.setFont(lf);
+            QFontMetrics fm(lf);
+            const double w = double(fm.horizontalAdvance(tag)) + 8.0;
+            const double h = double(fm.height()) + 2.0;
+            QRectF box(x + 8.0, y - h - 6.0, w, h);
+            if (box.right() > specRect.right()) { box.moveRight(specRect.right() - 4.0); }
+            if (box.top() < specRect.top()) { box.moveTop(y + 8.0); }
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(8, 12, 18, 210));
+            p.drawRect(box);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(ink, 1.0));
+            p.drawText(box, Qt::AlignCenter, tag);
+        }
+    }
+
+    // Corner summary, in the WaveNode style: the worse IMD3 product in dBc.
+    if (readout.valid) {
+        QFont sf = p.font();
+        sf.setPointSizeF(std::max(11.0, sf.pointSizeF() + 2.0));
+        sf.setBold(true);
+        p.setFont(sf);
+        const QString summary = tr("IMD3 %1 dBc")
+                                    .arg(-double(readout.worstImd3DBc), 0, 'f', 1);
+        QFontMetrics fm(sf);
+        const double w = double(fm.horizontalAdvance(summary)) + 14.0;
+        const double h = double(fm.height()) + 6.0;
+        const QRectF box(specRect.right() - w - 8.0, specRect.top() + 8.0, w, h);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(8, 12, 18, 215));
+        p.drawRect(box);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(imdInk, 1.0));
+        p.drawText(box, Qt::AlignCenter, summary);
     }
     p.restore();
 }
@@ -16031,9 +16047,9 @@ bool SpectrumWidget::eventFilter(QObject* obj, QEvent* ev)
         return false;
     }
 
-    // Roundtable plan Task 15: when the pan's toolbar collapses, moves,
-    // shows or hides, the Roundtable layer is drawn again; the GPU path's
-    // overlay is cached. (The tags in the strip no longer keep clear of it.)
+    // Roundtable plan Task 15: the room tags keep clear of the pan's
+    // toolbar (drawRoundtableTags), so when it collapses, moves, shows or
+    // hides they are laid out again; the GPU path's overlay is cached.
     switch (ev->type()) {
     case QEvent::Move:
     case QEvent::Resize:
@@ -17007,15 +17023,6 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
         return;
     }
 
-    // The Roundtable strip: its card and tags took their presses above
-    // (roundtableTagClick). The rest of it tunes nothing and starts no
-    // filter, passband, waterfall or time-scale drag.
-    if (layout.roundtableStripChrome.contains(QPoint(mx, my))) {
-        setCursor(Qt::ArrowCursor);
-        event->accept();
-        return;
-    }
-
     // 3b. Notch (TNF) grab.  Thetis runs its notch block first inside
     // case MouseButtons.Left:, ahead of every filter drag, so a notch
     // marker sitting on a filter edge still drags as a notch.  The dBm
@@ -17464,9 +17471,6 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* event)
             / std::max(1, layout.contentHeight);
         m_spectrumFrac = std::clamp(frac, 0.10f, 0.90f);
         refreshWfTimestampLabel();
-        // The waterfall's room changed: open details re-place (strip design 5).
-        emit roundtableInspectorSpotChanged();
-        emit waterfallTopChanged();
 #ifdef NEREUS_GPU_SPECTRUM
         markOverlayDirty();
 #else
@@ -17501,7 +17505,7 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* event)
     // From AetherSDR SpectrumWidget.cpp:2200-2225 [@0cd4559]
     {
         const int wfY = layout.waterfall.top();
-        if (my >= freqBarY && my < freqBarY + freqScaleHeight()) {
+        if (my >= freqBarY && my < wfY) {
             // In the freq-scale row — LIVE button overlaps here.
             const QRect wfRect = layout.waterfallChrome;
             if (waterfallLiveButtonRect(wfRect).contains(event->position().toPoint())) {
@@ -17703,9 +17707,6 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* event)
         setCursor(Qt::SplitVCursor);
     } else if (my >= freqBarY && my < freqBarY + freqScaleHeight()) {
         setCursor(Qt::SizeHorCursor);
-    } else if (layout.roundtableStripChrome.contains(QPoint(mx, my))) {
-        // The Roundtable strip is neither the scale nor the waterfall.
-        setCursor(Qt::ArrowCursor);
     } else {
         // Check filter edges and passband: the press's own hit test.
         if (receiverGrabAt(mx, my, specRect).part != ReceiverGrabPart::None) {
@@ -18224,12 +18225,6 @@ void SpectrumWidget::wheelEvent(QWheelEvent* event)
         return;
     }
 
-    // The Roundtable strip: a wheel over it tunes and zooms nothing.
-    if (spectrumLayout().roundtableStripChrome.contains(QPoint(mx, my))) {
-        event->accept();
-        return;
-    }
-
     // Plain scroll: tune VFO by step size (matches Thetis panadapter behavior)
     // Ctrl+scroll: adjust ref level
     // Ctrl+Shift+scroll: zoom bandwidth
@@ -18295,59 +18290,6 @@ void SpectrumWidget::wheelEvent(QWheelEvent* event)
 // ============================================================================
 
 #ifdef NEREUS_GPU_SPECTRUM
-
-static void noteSpectrumPaintMs(qint64 ms)
-{
-    static qint64 totalMs = 0;
-    static int paints = 0;
-    static qint64 worstMs = 0;
-    static QElapsedTimer window;
-    if (!window.isValid()) {
-        window.start();
-    }
-    totalMs += ms;
-    ++paints;
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-    noteIntelSpectrumPainted(ms);
-#endif
-    worstMs = qMax(worstMs, ms);
-    if (window.elapsed() < 1000) {
-        return;
-    }
-    qDebug() << "SpectrumWidget: paint" << paints << "totalMs" << totalMs
-             << "worstMs" << worstMs;
-    totalMs = 0;
-    paints = 0;
-    worstMs = 0;
-    window.restart();
-}
-
-void SpectrumWidget::applySpectrumColorBufferSize()
-{
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-    // This Mac's panel is 3072x1920, scaled so the window framebuffer is
-    // about twice the logical size. Shading the 3D trace and uploading the
-    // overlays at that device size kept a frame open past the 33 ms row
-    // period. Metal then blocked the GUI thread in the next beginFrame, and
-    // the row clock, which places at most two rows on a drawn frame, dropped
-    // the rest. Draw at logical pixels. The backing store scales the texture
-    // up to the widget. Apple silicon keeps device pixels.
-    const int w = width();
-    const int h = height();
-    if (w > 0 && h > 0) {
-        setFixedColorBufferSize(w, h);
-    }
-#endif
-}
-
-qreal SpectrumWidget::spectrumColorBufferRatio() const
-{
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-    return 1.0;
-#else
-    return devicePixelRatioF();
-#endif
-}
 
 // Fullscreen quad: position (x,y) + texcoord (u,v)
 // From AetherSDR SpectrumWidget.cpp:1779
@@ -18470,7 +18412,7 @@ void SpectrumWidget::initOverlayPipeline()
 
     int w = qMax(width(), 64);
     int h = qMax(height(), 64);
-    const qreal dpr = spectrumColorBufferRatio();
+    const qreal dpr = devicePixelRatioF();
     const int pw = static_cast<int>(w * dpr);
     const int ph = static_cast<int>(h * dpr);
     m_ovGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(pw, ph));
@@ -18881,7 +18823,7 @@ void SpectrumWidget::uploadDssHeightRows(QRhiResourceUpdateBatch* batch)
     for (int ring : rowsToUpload) {
         packRow(ring, packed);
         QRhiTextureSubresourceUploadDescription desc(
-            packed.constData(), packed.size() * sizeof(qfloat16));
+            packed.constData(), static_cast<quint32>(packed.size() * sizeof(qfloat16)));
         desc.setSourceSize(QSize(cols, 1));
         desc.setDestinationTopLeft(QPoint(0, ring));
         batch->uploadTexture(m_dssHeightTex,
@@ -19129,9 +19071,7 @@ void SpectrumWidget::initialize(QRhiCommandBuffer* cb)
         qWarning() << "SpectrumWidget: QRhi init failed — no GPU backend";
         return;
     }
-    qDebug() << "SpectrumWidget: QRhi backend:" << r->backendName()
-             << "color buffer" << fixedColorBufferSize()
-             << "logical" << size();
+    qDebug() << "SpectrumWidget: QRhi backend:" << r->backendName();
 
     auto* batch = r->nextResourceUpdateBatch();
 
@@ -19347,7 +19287,7 @@ bool SpectrumWidget::prepareBackgroundLayer(QRhiResourceUpdateBatch* batch,
         || specRect.isEmpty()) {
         return false;
     }
-    const qreal dpr = spectrumColorBufferRatio();
+    const qreal dpr = devicePixelRatioF();
     const QSize px(qMax(1, qRound(specRect.width() * dpr)),
                    qMax(1, qRound(specRect.height() * dpr)));
 
@@ -19404,6 +19344,13 @@ bool SpectrumWidget::prepareBackgroundLayer(QRhiResourceUpdateBatch* batch,
 
 void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 {
+    // AMD's D3D11 driver faults in UpdateSubresource when the overlay layers
+    // upload in the very first GPU frame (RX 9060 XT, Adrenalin 26.11.2).
+    // The spectrum, waterfall and meter surfaces are fine; priming one frame
+    // before the overlay textures upload avoids the fault. The layers are
+    // static content and are drawn from the next frame on.
+    ++m_gpuFrameIndex;
+    const bool uploadOverlays = m_gpuFrameIndex > 1;
     const bool readableText = WorkspacePreview::enabled();
     if (m_readableTextCache != readableText) {
         m_readableTextCache = readableText;
@@ -19429,8 +19376,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     QRhi* r = rhi();
     const int w = width();
     const int h = height();
-    const int roundtableStripH = roundtableStripLaidOut() ? kRoundtableStripHeight : 0;
-    if (w <= 0 || h <= freqScaleHeight() + roundtableStripH + kDividerH + 2) { return; }
+    if (w <= 0 || h <= freqScaleHeight() + kDividerH + 2) { return; }
 
     const SpectrumLayout layout = spectrumLayout();
     const int specH = layout.spectrum.height();
@@ -19585,7 +19531,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
     // ---- Overlay texture (static, only on state change) ----
     {
-        const qreal dpr = spectrumColorBufferRatio();
+        const qreal dpr = devicePixelRatioF();
         const int pw = static_cast<int>(w * dpr);
         const int ph = static_cast<int>(h * dpr);
         // Screen-thread plan (D7): while a resize is settling, a size that
@@ -19699,9 +19645,6 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             p.fillRect(layout.divider, QColor(0x30, 0x40, 0x50));
             drawFreqScale(p, layout.frequency);
             drawTimeScale(p, wfRectFull);
-            // The Roundtable strip, before the VFO marker below so the dial's
-            // line runs through it, as in paintEvent; the whole width.
-            drawRoundtableStrip(p, layout.roundtableStripChrome);
             drawDsrOverlay(p, specRect, wfRectFull);
             // TNF notch overlay, GPU static-overlay path.  Same relative
             // ordering as the CPU paintEvent above and as AetherSDR
@@ -19879,7 +19822,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
                 static_cast<double>(ovlyTimer.nsecsElapsed()) / 1e6);
         }
 
-        if (m_overlayNeedsUpload) {
+        if (uploadOverlays && m_overlayNeedsUpload) {
             batch->uploadTexture(m_ovGpuTex, QRhiTextureUploadEntry(0, 0,
                 QRhiTextureSubresourceUploadDescription(m_overlayStatic)));
             m_overlayNeedsUpload = false;
@@ -20136,7 +20079,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
                                  m_traceRibbonWidthPx, ribbonVerts);
         if (!ribbonVerts.isEmpty()) {
             batch->updateDynamicBuffer(m_fftLineVbo, 0,
-                ribbonVerts.size() * sizeof(float), ribbonVerts.constData());
+                static_cast<quint32>(ribbonVerts.size() * sizeof(float)), ribbonVerts.constData());
         }
         if (buildFill) {
             batch->updateDynamicBuffer(m_fftFillVbo, 0,
@@ -21038,13 +20981,10 @@ void SpectrumWidget::refreshReceiverFlagRegion()
         m_receiverFlagRegion = region;
         emit receiverFlagRegionChanged();
         emit roundtableInspectorSpotChanged();
-        // The flags decide where your line and the tags go in the strip, which
-        // the tag child draws. The flag event filter separately invalidates
-        // static marker geometry as needed.
+        // Roundtable keepouts belong to the tag child. The flag event
+        // filter separately invalidates static marker geometry as needed.
         if (m_roundtableTagDisplay != RoundtableTagDisplay::Hidden
-            && (!m_roundtableTags.isEmpty() || m_roundtableCard.kind != RoundtableCardModel::Kind::Quiet
-                || !m_roundtableCard.note.isEmpty())) {
-            // A quiet line with only a link note moves aside for a flag too.
+            && (!m_roundtableTags.isEmpty() || m_roundtableCard.kind != RoundtableCardModel::Kind::Quiet)) {
             refreshRoundtableTagLayer();
         }
     }

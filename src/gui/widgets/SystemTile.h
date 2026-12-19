@@ -37,6 +37,9 @@ public:
     void setPaTempCelsius(double celsius);
     void clearPaTemp();
     void setCpuPercent(double percent);
+    /// GPU utilization for this process, or a negative value to hide the
+    /// reading (non-Windows, or counters unavailable).
+    void setGpuPercent(double percent);
 
     /// "PA" on most boards, "PSU" on the ANAN-G2E supply_volts path.
     void setPaLabel(const QString& label);
@@ -50,6 +53,7 @@ public:
     QString paRowText() const;
     /// Row-two value text.
     QString cpuRowText() const;
+    QString gpuRowText() const;
     /// Parity ruling C9: row two as a remote window's cycler says it:
     /// its label ("CPU" or "Core"), value, warning colour and tooltip.
     void setCpuRow(const CpuRowCycler::Row& row);
@@ -73,6 +77,7 @@ protected:
 private:
     MetricLabel* m_paRow{nullptr};
     MetricLabel* m_cpuRow{nullptr};
+    MetricLabel* m_gpuRow{nullptr};
 
     bool   m_hasVolts{false};
     bool   m_hasCurrent{false};

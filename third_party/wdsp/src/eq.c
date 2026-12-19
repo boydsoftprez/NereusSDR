@@ -661,6 +661,15 @@ void SetRXAEQRun (int channel, int run)
 }
 
 PORT
+void SetRXAEQPosition (int channel, int position)
+{
+	if (channel < 0 || channel >= MAX_CHANNELS) return;
+	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].eq_position = position ? 1 : 0;
+	LeaveCriticalSection (&ch[channel].csDSP);
+}
+
+PORT
 void SetRXAEQNC (int channel, int nc)
 {
 // ****** NOW AUTOMATICALLY SET TO REQUIRED VALUE - DEPRECATED ******

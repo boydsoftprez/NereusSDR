@@ -123,7 +123,7 @@ above, with its text, if it ships.
 | linuxdeploy with its Qt plugin (Linux AppImage) | Qt libraries and plugins, and every other shared library the programs need that is not on linuxdeploy's exclude list, for example FFTW, OpenSSL, the PipeWire client library and the ICU libraries of the Qt install | confirm on the next release build |
 | macdeployqt (macOS app) | Qt frameworks and plugins, and every other non-system library the app links, for example FFTW and OpenSSL, plus the libraries Homebrew's Qt depends on for the Apple Silicon build | confirm on the next release build |
 | windeployqt (Windows) | Qt libraries and plugins | confirm on the next release build |
-| release.yml copy steps (Windows) | `libfftw3-3.dll`, `libfftw3f-3.dll`, `deepfilter.dll`, `rade.dll` and `libmp3lame-0.dll`, all with rows above | listed above |
+| release.yml copy steps (Windows) | `libfftw3-3.dll`, `libfftw3f-3.dll`, `deepfilter.dll` and `rade.dll`, all with rows above | listed above |
 
 ## Notices inside the compiled sources
 
@@ -263,10 +263,6 @@ the §6(b) fallback.
 - libsodium (ISC) and SPAKE2+EE (BSD-2-Clause): permissive dependencies
   whose full notices are reproduced here; both are also licences the
   iPhone and iPad app may bundle.
-- LAME: LGPL-2.0-or-later, used under LGPL-2.1 and linked dynamically, so
-  a user can replace the shipped shared library with a modified LAME
-  (LGPL-2.1 section 6(b)); `lame.txt` names where each build gets it.
-- minimp3: CC0-1.0, a public domain dedication with no conditions.
 
 ## File inventory
 
@@ -325,8 +321,6 @@ the §6(b) fallback.
 - `libsrtp-notices.txt` notices in the libsrtp sources NereusSDR compiles
 - `deepfilternet-crates.txt` licences and notices of the Rust crates in the DeepFilterNet library
 - `libsodium-notices.txt` notices in the libsodium sources NereusSDR compiles, public-domain and CC0 dedications included
-- `lame.txt`            LAME dependency notice (LGPL-2.0-or-later, used under LGPL-2.1)
-- `minimp3.txt`         minimp3 CC0 dedication and its LICENSE
 
 This directory is installed to:
 

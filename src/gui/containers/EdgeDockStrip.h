@@ -283,6 +283,8 @@ public:
     // `preferredCross` the tallest preferred height (an end strip's
     // default, so no scrollbar shows until the user makes it smaller).
     void setStripContentHint(DockEdge edge, int minimumCross, int preferredCross);
+    // A locked pallet must not be resized by its edge-strip divider either.
+    void setStripResizeLocked(DockEdge edge, bool locked);
     // The ☰ panel toggle collapses the right strip without emptying it.
     void setUserCollapsed(DockEdge edge, bool collapsed);
     bool userCollapsed(DockEdge edge) const;

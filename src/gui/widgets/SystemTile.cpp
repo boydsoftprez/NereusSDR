@@ -16,6 +16,7 @@
 #include "gui/widgets/MetricLabel.h"
 
 #include <QLabel>
+#include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -34,7 +35,17 @@ SystemTile::SystemTile(QWidget* parent)
     vbox->addWidget(m_paRow);
 
     m_cpuRow = new MetricLabel(QStringLiteral("CPU"), QStringLiteral("–"), this);
-    vbox->addWidget(m_cpuRow);
+    m_gpuRow = new MetricLabel(QStringLiteral("GPU"), QStringLiteral("--"), this);
+    m_gpuRow->setToolTip(tr("GPU utilization for this NereusSDR process"));
+    m_gpuRow->setVisible(false);
+    // GPU sits beside CPU in the second row, so the tile stays two rows.
+    auto* cpuGpuRow = new QWidget(this);
+    auto* cpuGpuLayout = new QHBoxLayout(cpuGpuRow);
+    cpuGpuLayout->setContentsMargins(0, 0, 0, 0);
+    cpuGpuLayout->setSpacing(8);
+    cpuGpuLayout->addWidget(m_cpuRow);
+    cpuGpuLayout->addWidget(m_gpuRow);
+    vbox->addWidget(cpuGpuRow);
 
     // MetricLabel's child QLabels would otherwise eat the press before it
     // reaches mousePressEvent. Same treatment the old PA-T row needed.
@@ -88,6 +99,20 @@ void SystemTile::setCpuPercent(double percent)
     m_cpuRow->setValue(QString::asprintf("%.0f%%", percent));
 }
 
+void SystemTile::setGpuPercent(double percent)
+{
+    if (percent < 0.0) {
+        if (m_gpuRow->isVisible()) {
+            m_gpuRow->setVisible(false);
+        }
+        return;
+    }
+    if (!m_gpuRow->isVisible()) {
+        m_gpuRow->setVisible(true);
+    }
+    m_gpuRow->setValue(QString::asprintf("%.0f%%", percent));
+}
+
 void SystemTile::setCpuRow(const CpuRowCycler::Row& row)
 {
     m_cpuRow->setLabel(row.label);
@@ -134,6 +159,11 @@ QString SystemTile::paRowText() const
 QString SystemTile::cpuRowText() const
 {
     return m_cpuRow->value();
+}
+
+QString SystemTile::gpuRowText() const
+{
+    return m_gpuRow->value();
 }
 
 void SystemTile::refreshPaRow()

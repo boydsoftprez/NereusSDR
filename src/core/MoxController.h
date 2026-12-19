@@ -892,6 +892,14 @@ public slots:
     void setTxInhibited(bool on, const QString& reason = QString());
     const QString& txInhibitReason() const noexcept { return m_txInhibitReason; }
 
+    // setWaveNodeExciterBlocked: WD5Y overlay. RadioModel drives this from
+    // the WaveNode Zjjg SWR trip while Anvelina Exciter TX protect is on.
+    // Same PollPTT / setMox refusal and unkey behaviour as setTxInhibited,
+    // but independent of it so the TUNE path can lift this gate while the
+    // antenna tuner needs RF.
+    void setWaveNodeExciterBlocked(bool on, const QString& reason = QString());
+    bool isWaveNodeExciterBlocked() const noexcept { return m_waveNodeExciterBlocked; }
+
     // setPaTripped: Thetis _ganymede_pa_issue. RadioModel feeds it from
     // RadioModel::paTripped() and on every trip message. Same gates as
     // setTxInhibited (console.cs:25470, and chkMOX_CheckedChanged2's abort
@@ -926,6 +934,11 @@ public slots:
     //   chk2TONE.Enabled = false;
     void setRadioLinkDown(bool on);
     bool isRadioLinkDown() const noexcept { return m_radioLinkDown; }
+
+    // TX audio check without MOX/PTT (Thetis chkTXAudioCheck). While on,
+    // every keying source is refused and the TX DSP chain runs locally.
+    void setTxAudioCheck(bool on);
+    bool isTxAudioCheck() const noexcept { return m_txAudioCheck; }
 
     // transmitBlockReason: the words setMox(true) refuses with while TX
     // inhibit, a PA trip, receive only or a lost radio link holds (the lost
@@ -1832,17 +1845,26 @@ private:
     bool     m_audioCheckBlocked{false};
     bool     m_txInhibited{false};
     QString  m_txInhibitReason;   // setTxInhibited's reason; empty for the input's own
+    bool     m_waveNodeExciterBlocked{false};
+    QString  m_waveNodeExciterReason;
     bool     m_paTripped{false};
     // m_rxOnly: Thetis _rx_only (Task 16), with the words a refusal shows.
     bool     m_rxOnly{false};
     QString  m_rxOnlyReason;
     // m_radioLinkDown: the link to the radio is lost (setRadioLinkDown).
     bool     m_radioLinkDown{false};
+    // m_txAudioCheck: TX audio check mode, no MOX/PTT (Thetis TX/N).
+    bool     m_txAudioCheck{false};
     // One predicate for the gates that block every source: the three
     // PollPTT gates and the lost radio link.
     bool     transmitBlocked() const noexcept
     {
-        return m_txInhibited || m_paTripped || m_rxOnly || m_radioLinkDown || m_audioCheckBlocked;
+        // Both audio-check gates belong here: WD5Y's TX audio check
+        // (m_txAudioCheck, Thetis chkTXAudioCheck) and the upstream
+        // audio-check block (m_audioCheckBlocked, HL2 I/O fault and friends)
+        // refuse every keying source.
+        return m_txInhibited || m_paTripped || m_rxOnly || m_radioLinkDown
+            || m_txAudioCheck || m_audioCheckBlocked || m_waveNodeExciterBlocked;
     }
     // Emits transmitBlockChanged when transmitBlockReason() differs from
     // `before` (a gate setter's value on entry).

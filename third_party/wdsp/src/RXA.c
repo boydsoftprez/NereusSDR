@@ -20,7 +20,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
 
@@ -48,6 +48,50 @@ warren@wpratt.com
 
 struct _rxa rxa[MAX_CHANNELS];
 
+// 2026-11-27: read-only audio level probes for the Audio Chain inspector.
+// They measure the peak at each stage boundary; they never alter the samples
+// and cost nothing unless the inspector is open (SetRXAProbeRun).
+#define RXA_PROBE_COUNT 9
+static int rxa_probe_run[MAX_CHANNELS];
+static float rxa_probe_peak[MAX_CHANNELS][RXA_PROBE_COUNT];
+
+void SetRXAProbeRun (int channel, int run)
+{
+	int i;
+	if (channel < 0 || channel >= MAX_CHANNELS) return;
+	rxa_probe_run[channel] = run ? 1 : 0;
+	if (!run)
+		for (i = 0; i < RXA_PROBE_COUNT; i++)
+			rxa_probe_peak[channel][i] = 0.0f;
+}
+
+double GetRXAProbe (int channel, int index)
+{
+	float peak;
+	if (channel < 0 || channel >= MAX_CHANNELS ||
+		index < 0 || index >= RXA_PROBE_COUNT) return -400.0;
+	peak = rxa_probe_peak[channel][index];
+	if (peak <= 0.0f) return -400.0;
+	return 20.0 * log10 ((double)peak);
+}
+
+static void rxa_probe (int channel, int index, const double* buf)
+{
+	int i, n;
+	float peak = 0.0f;
+	if (channel < 0 || channel >= MAX_CHANNELS ||
+		index < 0 || index >= RXA_PROBE_COUNT) return;
+	if (!rxa_probe_run[channel] || buf == NULL) return;
+	n = ch[channel].dsp_size;
+	for (i = 0; i < n; i++) {
+		double a = fabs (buf[2 * i]);
+		double b = fabs (buf[2 * i + 1]);
+		if (a > peak) peak = (float)a;
+		if (b > peak) peak = (float)b;
+	}
+	rxa_probe_peak[channel][index] = peak;
+}
+
 // NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. The worker owns
 // csDSP for the block (main.c:49-62). Only inspect a block on demand.
 // Each stage uses the length of its own buffer, including the resampler.
@@ -74,8 +118,13 @@ static double viewPeak (const double* data, int count)
 PORT
 void NereusSetRxEqPosition (int channel, int late)
 {
+    // WD5Y's receive EQ placement is rxa[].eq_position (SetRXAEQPosition in
+    // eq.c). The upstream Audio Chain control drives the same stage, so it
+    // sets that one field rather than a second placement flag.
+    if (channel < 0 || channel >= MAX_CHANNELS) return;
     EnterCriticalSection (&ch[channel].csDSP);
     rxView[channel].lateEq = late;
+    rxa[channel].eq_position = late ? 1 : 0;
     LeaveCriticalSection (&ch[channel].csDSP);
 }
 
@@ -92,8 +141,12 @@ unsigned int NereusRequestRxPeaks (int channel, double* peaks)
 
 void create_rxa (int channel)
 {
+	int probe;
     memset (&rxView[channel], 0, sizeof rxView[channel]);
 	rxa[channel].mode = RXA_LSB;
+	for (probe = 0; probe < RXA_PROBE_COUNT; probe++)
+		rxa_probe_peak[channel][probe] = 0.0f;
+	rxa_probe_run[channel] = 0;
 	rxa[channel].inbuff  = (double *) malloc0 (1 * ch[channel].dsp_insize  * sizeof (complex));
 	rxa[channel].outbuff = (double *) malloc0 (1 * ch[channel].dsp_outsize * sizeof (complex));
 	rxa[channel].midbuff = (double *) malloc0 (2 * ch[channel].dsp_size    * sizeof (complex));
@@ -322,6 +375,7 @@ void create_rxa (int channel)
 		5400.0);										// output resampler high cutoff
 
 	// EQ
+	rxa[channel].eq_position = 1;						// post-AGC (Nereus default)
 	{
 	double default_F[11] = {0.0,  32.0,  63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0};
 	//double default_G[11] = {0.0, -12.0, -12.0, -12.0,  -1.0,  +1.0,   +4.0,   +9.0,  +12.0,  -10.0,   -10.0};
@@ -401,17 +455,25 @@ void create_rxa (int channel)
 	// NNR
 	rxa[channel].nnr.p = create_nnr (
 		0,												// run
-		1,												// position
+		1,												// position - see setNNRbypassRun()
 		ch[channel].dsp_size,							// buffer size
 		rxa[channel].midbuff,							// input buffer
 		rxa[channel].midbuff,							// output buffer
 		ch[channel].dsp_rate,							// samplerate
-		16000,											// internal samplerate
-		512,											// fft size
-		2,												// overlap
-		1,												// lookahead
 		-25.0,											// mask floor
-		1);												// output mode, 1=>(q=0.0)
+		1);												// output mode, 1 => (Q=0.0)
+
+	// NNRBYPASS
+	rxa[channel].nnrbypass.p = create_nnrbypass (
+		0,                                              // run
+		ch[channel].dsp_size,							// buffer size
+		2048,                                           // nc default
+		rxa[channel].midbuff,							// input buffer
+		rxa[channel].midbuff,							// output buffer
+		200.0,                                          // f_low
+		3000.0,                                         // f_high
+		ch[channel].dsp_rate,							// samplerate
+		1.0);                                           // gain
 
 	// Retained Nereus NR3/NR4 stages.
 	rxa[channel].rnnr.p = create_rnnr (
@@ -467,7 +529,7 @@ void create_rxa (int channel)
 
 	// bandpass filter
 	rxa[channel].bp1.p = create_bandpass (
-		1,												// run - used only with ( AM || ANF || ANR || EMNR)
+		0,												// run - RXAbp1Set() turns it on when needed
 		0,												// position
 		ch[channel].dsp_size,							// buffer size
 		max(2048, ch[channel].dsp_size),				// number of coefficients
@@ -649,6 +711,7 @@ void destroy_rxa (int channel)
 	destroy_sbnr (rxa[channel].sbnr.p);
 	destroy_rnnr (rxa[channel].rnnr.p);
 	destroy_nnr (rxa[channel].nnr.p);
+	destroy_nnrbypass (rxa[channel].nnrbypass.p);
 	destroy_emnr (rxa[channel].emnr.p);
 	destroy_anr (rxa[channel].anr.p);
 	destroy_anf (rxa[channel].anf.p);
@@ -678,38 +741,39 @@ void flush_rxa (int channel)
 	memset (rxa[channel].inbuff,  0, 1 * ch[channel].dsp_insize  * sizeof (complex));
 	memset (rxa[channel].outbuff, 0, 1 * ch[channel].dsp_outsize * sizeof (complex));
 	memset (rxa[channel].midbuff, 0, 2 * ch[channel].dsp_size    * sizeof (complex));
-	flush_shift (rxa[channel].shift.p);
-	flush_HBResampler(rxa[channel].rsmpin.p);
-	flush_gen (rxa[channel].gen0.p);
-	flush_meter (rxa[channel].adcmeter.p);
-	flush_nbp (rxa[channel].nbp0.p);
-	flush_bpsnba (rxa[channel].bpsnba.p);
-	flush_sender (rxa[channel].sender.p);
-	flush_meter (rxa[channel].smeter.p);
-	flush_amsq (rxa[channel].amsq.p);
-	flush_amd (rxa[channel].amd.p);
-	flush_wbfm(rxa[channel].wbfm.p);
-	flush_fmd (rxa[channel].fmd.p);
-	flush_fmsq (rxa[channel].fmsq.p);
-	flush_snba (rxa[channel].snba.p);
-	flush_eqp (rxa[channel].eqp.p);
-	flush_anf (rxa[channel].anf.p);
-	flush_anr (rxa[channel].anr.p);
-	flush_emnr (rxa[channel].emnr.p);
-	flush_nnr (rxa[channel].nnr.p);
-	flush_wcpagc (rxa[channel].agc.p);
-	flush_meter (rxa[channel].agcmeter.p);
-	flush_bandpass (rxa[channel].bp1.p);
-	flush_siphon (rxa[channel].sip1.p);
-	flush_cbl (rxa[channel].cbl.p);
-	flush_doublepole (rxa[channel].doublepole.p);
-	flush_matched (rxa[channel].matched.p);
-	flush_gaussian (rxa[channel].gaussian.p);
-	flush_speak (rxa[channel].speak.p);
-	flush_mpeak (rxa[channel].mpeak.p);
-	flush_ssql (rxa[channel].ssql.p);
-	flush_panel (rxa[channel].panel.p);
-	flush_resample (rxa[channel].rsmpout.p);
+	flush_shift       (rxa[channel].shift.p      );
+	flush_HBResampler (rxa[channel].rsmpin.p     );
+	flush_gen         (rxa[channel].gen0.p       );
+	flush_meter       (rxa[channel].adcmeter.p   );
+	flush_nbp         (rxa[channel].nbp0.p       );
+	flush_bpsnba      (rxa[channel].bpsnba.p     );
+	flush_sender      (rxa[channel].sender.p     );
+	flush_meter       (rxa[channel].smeter.p     );
+	flush_amsq        (rxa[channel].amsq.p       );
+	flush_amd         (rxa[channel].amd.p        );
+	flush_wbfm        (rxa[channel].wbfm.p       );
+	flush_fmd         (rxa[channel].fmd.p        );
+	flush_fmsq        (rxa[channel].fmsq.p       );
+	flush_snba        (rxa[channel].snba.p       );
+	flush_eqp         (rxa[channel].eqp.p        );
+	flush_anf         (rxa[channel].anf.p        );
+	flush_anr         (rxa[channel].anr.p        );
+	flush_emnr        (rxa[channel].emnr.p       );
+	flush_nnr         (rxa[channel].nnr.p        );
+	flush_nnrbypass   (rxa[channel].nnrbypass.p  );
+	flush_wcpagc      (rxa[channel].agc.p        );
+	flush_meter       (rxa[channel].agcmeter.p   );
+	flush_bandpass    (rxa[channel].bp1.p        );
+	flush_siphon      (rxa[channel].sip1.p       );
+	flush_cbl         (rxa[channel].cbl.p        );
+	flush_doublepole  (rxa[channel].doublepole.p );
+	flush_matched     (rxa[channel].matched.p    );
+	flush_gaussian    (rxa[channel].gaussian.p   );
+	flush_speak       (rxa[channel].speak.p      );
+	flush_mpeak       (rxa[channel].mpeak.p      );
+	flush_ssql        (rxa[channel].ssql.p       );
+	flush_panel       (rxa[channel].panel.p      );
+	flush_resample    (rxa[channel].rsmpout.p    );
 }
 
 // NereusSDR (2026-10-22): the NR stages that run at this position, as
@@ -746,103 +810,133 @@ static int rxa_nr_limit_bits (int before, int after)
 
 void xrxa (int channel)
 {
-	xshift (rxa[channel].shift.p);
-	xHBResampler(rxa[channel].rsmpin.p);
-	xgen (rxa[channel].gen0.p);
-	xmeter (rxa[channel].adcmeter.p);
-	xbpsnbain (rxa[channel].bpsnba.p, 0);
-	xnbp (rxa[channel].nbp0.p, 0);
-	xmeter (rxa[channel].smeter.p);
-	xsender (rxa[channel].sender.p);
-	xamsqcap (rxa[channel].amsq.p);
-	xbpsnbaout (rxa[channel].bpsnba.p, 0);
-	xamd (rxa[channel].amd.p);
-	xwbfm(rxa[channel].wbfm.p);
-	xfmd (rxa[channel].fmd.p);
-	xfmsq (rxa[channel].fmsq.p);
-	xbpsnbain (rxa[channel].bpsnba.p, 1);
-	xbpsnbaout (rxa[channel].bpsnba.p, 1);
-	xsnba (rxa[channel].snba.p);
-    if (rxView[channel].requested) {
-        rxView[channel].peaks[0] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
-    }
-    if (!rxView[channel].lateEq) { xeqp (rxa[channel].eqp.p); }
-    if (rxView[channel].requested && !rxView[channel].lateEq) {
-        rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
-    }
-	xanf (rxa[channel].anf.p, 0);
+	xshift        (rxa[channel].shift.p          );
+	xHBResampler  (rxa[channel].rsmpin.p         );
+	xgen          (rxa[channel].gen0.p           );
+	xmeter        (rxa[channel].adcmeter.p       );
+	xnnrbypin     (rxa[channel].nnrbypass.p      );
+	xbpsnbain     (rxa[channel].bpsnba.p,     0  );
+	xnbp          (rxa[channel].nbp0.p,       0  );
+	xmeter        (rxa[channel].smeter.p         );
+	xsender       (rxa[channel].sender.p         );
+	xamsqcap(rxa[channel].amsq.p);
+
+	if (!getRun_nnrbypass(rxa[channel].nnrbypass.p))
+	{
+		xbpsnbaout(rxa[channel].bpsnba.p,     0  );
+		xamd      (rxa[channel].amd.p            );
+		xwbfm     (rxa[channel].wbfm.p           );
+		xfmd      (rxa[channel].fmd.p            );
+		xfmsq     (rxa[channel].fmsq.p           );
+		xbpsnbain (rxa[channel].bpsnba.p,     1  );
+		xbpsnbaout(rxa[channel].bpsnba.p,     1  );
+		xsnba     (rxa[channel].snba.p           );
+		rxa_probe (channel, 0, rxa[channel].midbuff);
+		xanf      (rxa[channel].anf.p,        0  );
+		xanr      (rxa[channel].anr.p,        0  );
+		xemnr     (rxa[channel].emnr.p,       0  );
+	}
+	xnnrbypout(rxa[channel].nnrbypass.p);
+	// NereusSDR: the pre-NR reading for Audio Chain's stage 0. WD5Y's probe 0
+	// above measures the same boundary when the bypass is off; this one also
+	// has a value when the receive chain is on the bypass path.
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[0] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+	}
 	{
 		const long long nr_start = WdspNrCallStart ();
 		const int nr_stages = rxa_nr_stages (channel, 0);
 		const int nnr_state = nnr_log_state (rxa[channel].nnr.p);
-		xanr (rxa[channel].anr.p, 0);
-		xemnr (rxa[channel].emnr.p, 0);
 		xnnr (rxa[channel].nnr.p, 0);
 		xrnnr (rxa[channel].rnnr.p, 0);
 		xsbnr (rxa[channel].sbnr.p, 0);
 		WdspNrCallEnd (channel, nr_start,
 			nr_stages | rxa_nr_limit_bits (nnr_state, nnr_log_state (rxa[channel].nnr.p)));
 	}
-	xbandpass (rxa[channel].bp1.p, 0);
-	xwcpagc (rxa[channel].agc.p);
-    if (rxView[channel].requested) {
-        rxView[channel].peaks[2] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
-    }
-	xanf (rxa[channel].anf.p, 1);
+	xbandpass     (rxa[channel].bp1.p,        0  );
+	rxa_probe     (channel, 1, rxa[channel].midbuff);
+	// Pre-AGC placement: the AGC (and post-AGC NR) sees the curve, which is
+	// Thetis's stock order. The EQ output probe still follows the stage.
+	if (rxa[channel].eq_position == 0)
+	{
+		xeqp      (rxa[channel].eqp.p            );
+		rxa_probe (channel, 6, rxa[channel].midbuff);
+		if (rxView[channel].requested) {
+			rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+		}
+	}
+	xwcpagc       (rxa[channel].agc.p            );
+	rxa_probe     (channel, 3, rxa[channel].midbuff);
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[2] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+	}
+	xanf          (rxa[channel].anf.p,        1  );
+	xanr          (rxa[channel].anr.p,        1  );
+	xemnr         (rxa[channel].emnr.p,       1  );
 	{
 		const long long nr_start = WdspNrCallStart ();
 		const int nr_stages = rxa_nr_stages (channel, 1);
 		const int nnr_state = nnr_log_state (rxa[channel].nnr.p);
-		xanr (rxa[channel].anr.p, 1);
-		xemnr (rxa[channel].emnr.p, 1);
-		xnnr(rxa[channel].nnr.p, 1);
+		xnnr (rxa[channel].nnr.p, 1);
 		xrnnr (rxa[channel].rnnr.p, 1);
 		xsbnr (rxa[channel].sbnr.p, 1);
 		WdspNrCallEnd (channel, nr_start,
 			nr_stages | rxa_nr_limit_bits (nnr_state, nnr_log_state (rxa[channel].nnr.p)));
 	}
-	xbandpass (rxa[channel].bp1.p, 1);
-	xmeter (rxa[channel].agcmeter.p);
-    if (rxView[channel].requested) {
-        rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
-    }
-    if (rxView[channel].lateEq) {
-        xeqp (rxa[channel].eqp.p);
-        if (rxView[channel].requested) {
-            rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
-        }
-    }
-	xsiphon (rxa[channel].sip1.p, 0);
-	xcbl (rxa[channel].cbl.p);
-	xdoublepole (rxa[channel].doublepole.p, 0);
-	xmatched (rxa[channel].matched.p, 0);
-	xgaussian (rxa[channel].gaussian.p, 0);
-	xspeak (rxa[channel].speak.p);
-	xmpeak (rxa[channel].mpeak.p);
-	xssql (rxa[channel].ssql.p);
-	xpanel (rxa[channel].panel.p);
-	xamsq (rxa[channel].amsq.p);
-	xresample (rxa[channel].rsmpout.p);
-    if (rxView[channel].requested) {
-        rxView[channel].peaks[4] = viewPeak (rxa[channel].outbuff, ch[channel].dsp_outsize);
-        ++rxView[channel].sequence;
-        rxView[channel].requested = 0;
-    }
+	rxa_probe     (channel, 4, rxa[channel].midbuff);
+	xbandpass     (rxa[channel].bp1.p,        1  );
+	rxa_probe     (channel, 5, rxa[channel].midbuff);
+	xmeter        (rxa[channel].agcmeter.p       );
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+	}
+	// Receive equalizer: Nereus's default is after NR and AGC, which keeps the
+	// NNR's noise estimate and AGC level off the operator's curve (that is what
+	// produced hiss when the EQ fed the NR stages and the AGC). Thetis's stock
+	// chain places it before the AGC; SetRXAEQPosition selects between them.
+	// The pre-AGC call site is above, just before xwcpagc().
+	if (rxa[channel].eq_position != 0)
+	{
+		xeqp      (rxa[channel].eqp.p            );
+		rxa_probe (channel, 6, rxa[channel].midbuff);
+		if (rxView[channel].requested) {
+			rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+		}
+	}
+	xsiphon       (rxa[channel].sip1.p,       0  );
+	xcbl          (rxa[channel].cbl.p            );
+	xdoublepole   (rxa[channel].doublepole.p, 0  );
+	xmatched      (rxa[channel].matched.p,    0  );
+	xgaussian     (rxa[channel].gaussian.p,   0  );
+	xspeak        (rxa[channel].speak.p          );
+	xmpeak        (rxa[channel].mpeak.p          );
+	rxa_probe     (channel, 7, rxa[channel].midbuff);
+	xssql         (rxa[channel].ssql.p           );
+	xpanel        (rxa[channel].panel.p          );
+	xamsq         (rxa[channel].amsq.p           );
+	xresample     (rxa[channel].rsmpout.p        );
+	rxa_probe     (channel, 8, rxa[channel].outbuff);
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[4] = viewPeak (rxa[channel].outbuff, ch[channel].dsp_outsize);
+		++rxView[channel].sequence;
+		rxView[channel].requested = 0;
+	}
 }
 
 void setInputSamplerate_rxa (int channel)
 {
 	// buffers
 	_aligned_free (rxa[channel].inbuff);
-	rxa[channel].inbuff = (double *)malloc0(1 * ch[channel].dsp_insize  * sizeof(complex));
+	rxa[channel].inbuff = (double *)malloc0 (1 * ch[channel].dsp_insize  * sizeof(complex));
 	// shift
 	setBuffers_shift (rxa[channel].shift.p, rxa[channel].inbuff, rxa[channel].inbuff);
 	setSize_shift (rxa[channel].shift.p, ch[channel].dsp_insize);
 	setSamplerate_shift (rxa[channel].shift.p, ch[channel].in_rate);
 	// input resampler
-	setBuffers_HBResampler(rxa[channel].rsmpin.p, (complex_t*)(void*)rxa[channel].inbuff, (complex_t*)(void*)rxa[channel].midbuff);
-	setSize_HBResampler(rxa[channel].rsmpin.p, ch[channel].dsp_insize);
-	setInRate_HBResampler(rxa[channel].rsmpin.p, ch[channel].in_rate);
+	setBuffers_HBResampler (rxa[channel].rsmpin.p, (complex_t*)(void*)rxa[channel].inbuff, 
+		(complex_t*)(void*)rxa[channel].midbuff);
+	setSize_HBResampler (rxa[channel].rsmpin.p, ch[channel].dsp_insize);
+	setInRate_HBResampler (rxa[channel].rsmpin.p, ch[channel].in_rate);
 	RXAResCheck (channel);
 }
 
@@ -850,7 +944,7 @@ void setOutputSamplerate_rxa (int channel)
 {
 	// buffers
 	_aligned_free (rxa[channel].outbuff);
-	rxa[channel].outbuff = (double *)malloc0(1 * ch[channel].dsp_outsize * sizeof(complex));
+	rxa[channel].outbuff = (double *)malloc0 (1 * ch[channel].dsp_outsize * sizeof(complex));
 	// output resampler
 	setBuffers_resample (rxa[channel].rsmpout.p, rxa[channel].midbuff, rxa[channel].outbuff);
 	setOutRate_resample (rxa[channel].rsmpout.p, ch[channel].out_rate);
@@ -861,16 +955,17 @@ void setDSPSamplerate_rxa (int channel)
 {
 	// buffers
 	_aligned_free (rxa[channel].inbuff);
-	rxa[channel].inbuff = (double *)malloc0(1 * ch[channel].dsp_insize  * sizeof(complex));
+	rxa[channel].inbuff = (double *)malloc0 (1 * ch[channel].dsp_insize  * sizeof(complex));
 	_aligned_free (rxa[channel].outbuff);
-	rxa[channel].outbuff = (double *)malloc0(1 * ch[channel].dsp_outsize * sizeof(complex));
+	rxa[channel].outbuff = (double *)malloc0 (1 * ch[channel].dsp_outsize * sizeof(complex));
 	// shift
 	setBuffers_shift (rxa[channel].shift.p, rxa[channel].inbuff, rxa[channel].inbuff);
 	setSize_shift (rxa[channel].shift.p, ch[channel].dsp_insize);
 	// input resampler
-	setBuffers_HBResampler(rxa[channel].rsmpin.p, (complex_t*)(void*)rxa[channel].inbuff, (complex_t*)(void*)rxa[channel].midbuff);
-	setSize_HBResampler(rxa[channel].rsmpin.p, ch[channel].dsp_insize);
-	setOutRate_HBResampler(rxa[channel].rsmpin.p, ch[channel].dsp_rate);
+	setBuffers_HBResampler (rxa[channel].rsmpin.p, (complex_t*)(void*)rxa[channel].inbuff, 
+		(complex_t*)(void*)rxa[channel].midbuff);
+	setSize_HBResampler (rxa[channel].rsmpin.p, ch[channel].dsp_insize);
+	setOutRate_HBResampler (rxa[channel].rsmpin.p, ch[channel].dsp_rate);
 	// dsp_rate blocks
 	setSamplerate_gen (rxa[channel].gen0.p, ch[channel].dsp_rate);
 	setSamplerate_meter (rxa[channel].adcmeter.p, ch[channel].dsp_rate);
@@ -880,7 +975,7 @@ void setDSPSamplerate_rxa (int channel)
 	setSamplerate_sender (rxa[channel].sender.p, ch[channel].dsp_rate);
 	setSamplerate_amsq (rxa[channel].amsq.p, ch[channel].dsp_rate);
 	setSamplerate_amd (rxa[channel].amd.p, ch[channel].dsp_rate);
-	setSamplerate_wbfm(rxa[channel].wbfm.p, ch[channel].dsp_rate);
+	setSamplerate_wbfm (rxa[channel].wbfm.p, ch[channel].dsp_rate);
 	setSamplerate_fmd (rxa[channel].fmd.p, ch[channel].dsp_rate);
 	setBuffers_fmsq (rxa[channel].fmsq.p, rxa[channel].midbuff, rxa[channel].midbuff, getFMDpAudio (channel));
 	setSamplerate_fmsq (rxa[channel].fmsq.p, ch[channel].dsp_rate);
@@ -890,6 +985,7 @@ void setDSPSamplerate_rxa (int channel)
 	setSamplerate_anr (rxa[channel].anr.p, ch[channel].dsp_rate);
 	setSamplerate_emnr (rxa[channel].emnr.p, ch[channel].dsp_rate);
 	setSamplerate_nnr (rxa[channel].nnr.p, ch[channel].dsp_rate);
+	setSamplerate_nnrbypass (rxa[channel].nnrbypass.p, ch[channel].dsp_rate);
 	setSamplerate_rnnr (rxa[channel].rnnr.p, ch[channel].dsp_rate);
 	setSamplerate_sbnr (rxa[channel].sbnr.p, ch[channel].dsp_rate);
 	setSamplerate_bandpass (rxa[channel].bp1.p, ch[channel].dsp_rate);
@@ -908,23 +1004,25 @@ void setDSPSamplerate_rxa (int channel)
 	setBuffers_resample (rxa[channel].rsmpout.p, rxa[channel].midbuff, rxa[channel].outbuff);
 	setInRate_resample (rxa[channel].rsmpout.p, ch[channel].dsp_rate);
 	RXAResCheck (channel);
+	setNNRbypassRun (channel);
 }
 
 void setDSPBuffsize_rxa (int channel)
 {
 	// buffers
-	_aligned_free(rxa[channel].inbuff);
-	rxa[channel].inbuff = (double *)malloc0(1 * ch[channel].dsp_insize  * sizeof(complex));
+	_aligned_free (rxa[channel].inbuff);
+	rxa[channel].inbuff = (double *)malloc0 (1 * ch[channel].dsp_insize  * sizeof(complex));
 	_aligned_free (rxa[channel].midbuff);
-	rxa[channel].midbuff = (double *)malloc0(2 * ch[channel].dsp_size * sizeof(complex));
+	rxa[channel].midbuff = (double *)malloc0 (2 * ch[channel].dsp_size * sizeof(complex));
 	_aligned_free (rxa[channel].outbuff);
-	rxa[channel].outbuff = (double *)malloc0(1 * ch[channel].dsp_outsize * sizeof(complex));
+	rxa[channel].outbuff = (double *)malloc0 (1 * ch[channel].dsp_outsize * sizeof(complex));
 	// shift
 	setBuffers_shift (rxa[channel].shift.p, rxa[channel].inbuff, rxa[channel].inbuff);
 	setSize_shift (rxa[channel].shift.p, ch[channel].dsp_insize);
 	// input resampler
-	setBuffers_HBResampler(rxa[channel].rsmpin.p, (complex_t*)(void*)rxa[channel].inbuff, (complex_t*)(void*)rxa[channel].midbuff);
-	setSize_HBResampler(rxa[channel].rsmpin.p, ch[channel].dsp_insize);
+	setBuffers_HBResampler (rxa[channel].rsmpin.p, (complex_t*)(void*)rxa[channel].inbuff, 
+		(complex_t*)(void*)rxa[channel].midbuff);
+	setSize_HBResampler (rxa[channel].rsmpin.p, ch[channel].dsp_insize);
 	// dsp_size blocks
 	setBuffers_gen (rxa[channel].gen0.p, rxa[channel].midbuff, rxa[channel].midbuff);
 	setSize_gen (rxa[channel].gen0.p, ch[channel].dsp_size);
@@ -958,8 +1056,10 @@ void setDSPBuffsize_rxa (int channel)
 	setSize_anr (rxa[channel].anr.p, ch[channel].dsp_size);
 	setBuffers_emnr (rxa[channel].emnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
 	setSize_emnr (rxa[channel].emnr.p, ch[channel].dsp_size);
-	setBuffers_nnr(rxa[channel].nnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
-	setSize_nnr(rxa[channel].nnr.p, ch[channel].dsp_size);
+	setBuffers_nnr (rxa[channel].nnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
+	setSize_nnr (rxa[channel].nnr.p, ch[channel].dsp_size);
+	setBuffers_nnrbypass (rxa[channel].nnrbypass.p, rxa[channel].midbuff, rxa[channel].midbuff);
+	setSize_nnrbypass (rxa[channel].nnrbypass.p, ch[channel].dsp_size);
 	setBuffers_rnnr (rxa[channel].rnnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
 	setSize_rnnr (rxa[channel].rnnr.p, ch[channel].dsp_size);
 	setBuffers_sbnr (rxa[channel].sbnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
@@ -991,6 +1091,7 @@ void setDSPBuffsize_rxa (int channel)
 	// output resampler
 	setBuffers_resample (rxa[channel].rsmpout.p, rxa[channel].midbuff, rxa[channel].outbuff);
 	setSize_resample (rxa[channel].rsmpout.p, ch[channel].dsp_size);
+	setNNRbypassRun (channel);		// see setDSPSamplerate_rxa
 }
 
 /********************************************************************************************************
@@ -1005,6 +1106,7 @@ void SetRXAMode (int channel, int mode)
 	if (rxa[channel].mode != mode)
 	{
 		RXAbpsnbaCheck (channel, mode, rxa[channel].ndb.p->master_run);
+		RXAbp1Update (channel);
 		EnterCriticalSection (&ch[channel].csDSP);
 		rxa[channel].mode = mode;
 		rxa[channel].amd.p->run   = 0;
@@ -1040,9 +1142,10 @@ void SetRXAMode (int channel, int mode)
 
 			break;
 		}
-		RXAbp1Check (channel);
+		RXAbp1Update (channel);
 		RXAbp1Set (channel);
 		RXAbpsnbaSet (channel);
+		setNNRbypassRun (channel);
 		LeaveCriticalSection (&ch[channel].csDSP);
 	}
 }
@@ -1055,16 +1158,17 @@ void RXAResCheck (int channel)
 	else												b->run = 0;
 }
 
-void RXAbp1Check (int channel)
+void RXAbp1Check (int channel, int amd_run, int snba_run, 
+	int emnr_run, int nnrbypass_run, int anf_run, int anr_run)
 {
 	BANDPASS a = rxa[channel].bp1.p;
 	double gain;
-	if (rxa[channel].amd.p->run  ||
-		rxa[channel].snba.p->run ||
-		rxa[channel].emnr.p->run ||
-		getRun_nnr(rxa[channel].nnr.p) ||
-		rxa[channel].anf.p->run  ||
-		rxa[channel].anr.p->run  ||
+	if (amd_run        ||
+		snba_run       ||
+		emnr_run       ||
+		nnrbypass_run  ||
+		anf_run        ||
+		anr_run        ||
 		rxa[channel].rnnr.p->run ||
 		rxa[channel].sbnr.p->run)	gain = 2.0;
 	else			gain = 1.0;
@@ -1072,20 +1176,56 @@ void RXAbp1Check (int channel)
 		setGain_bandpass (a, gain, 0);
 }
 
+int RXAbp1Position(int channel)
+{
+	int position = 0;
+	int run_nnrbypass = getRun_nnrbypass(rxa[channel].nnrbypass.p);
+	int run_emnr = rxa[channel].emnr.p->run;
+	int pos_emnr = rxa[channel].emnr.p->position;
+	int run_anr = rxa[channel].anr.p->run;
+	int pos_anr = rxa[channel].anr.p->position;
+	int run_anf = rxa[channel].anf.p->run;
+	int pos_anf = rxa[channel].anf.p->position;
+
+	if (!run_nnrbypass)
+	{
+		int pre = (run_emnr && pos_emnr == 0) || (run_anr && pos_anr == 0)
+			|| (run_anf && pos_anf == 0);
+		int post = (run_emnr && pos_emnr == 1) || (run_anr && pos_anr == 1)
+			|| (run_anf && pos_anf == 1);
+		if (post && !pre) position = 1;
+	}
+	return position;
+}
+
+void RXAbp1Update (int channel)
+{
+	RXAbp1Check (channel,
+		rxa[channel].amd.p->run,
+		rxa[channel].snba.p->run,
+		rxa[channel].emnr.p->run,
+		getRun_nnrbypass (rxa[channel].nnrbypass.p),
+		rxa[channel].anf.p->run,
+		rxa[channel].anr.p->run);
+}
 void RXAbp1Set (int channel)
 {
 	BANDPASS a = rxa[channel].bp1.p;
-	int old = a->run;
-	if ((rxa[channel].amd.p->run  == 1) ||
-		(rxa[channel].snba.p->run == 1) ||
-		(rxa[channel].emnr.p->run == 1) ||
-		(getRun_nnr(rxa[channel].nnr.p) == 1) ||
-		(rxa[channel].anf.p->run  == 1) ||
-		(rxa[channel].anr.p->run  == 1) ||
-		(rxa[channel].rnnr.p->run == 1) ||
-		(rxa[channel].sbnr.p->run == 1))	a->run = 1;
-	else									a->run = 0;
-	if (!old && a->run) flush_bandpass (a);
+	int old_run = a->run;
+	int old_pos = a->position;
+	int run_nnrbypass = getRun_nnrbypass (rxa[channel].nnrbypass.p);
+	if (rxa[channel].amd.p->run     ||
+		rxa[channel].snba.p->run    ||
+		rxa[channel].emnr.p->run    ||
+		run_nnrbypass               ||
+		rxa[channel].anf.p->run     ||
+		rxa[channel].anr.p->run     ||
+		rxa[channel].rnnr.p->run    ||
+		rxa[channel].sbnr.p->run)	a->run = 1;
+	else							a->run = 0;
+	int position = RXAbp1Position (channel);
+	a->position = position;
+	if ((!old_run && a->run) || (old_pos != position)) flush_bandpass (a);
 	setUpdate_fircore (a->p);
 }
 
@@ -1181,18 +1321,22 @@ void RXAbpsnbaSet (int channel)
 	setUpdate_fircore (a->bpsnba->p);
 }
 
+
 /********************************************************************************************************
 *																										*
 *												Collectives												*
 *																										*
 ********************************************************************************************************/
 
+// This call is currently unused in Thetis 2.10.3.10; the three calls are made separately, three places, 
+//     inline, in radio.cs.
+// This is the recommended call in the WDSP Reference Manual.
 PORT
 void RXASetPassband (int channel, double f_low, double f_high)
 {
-	SetRXABandpassFreqs			(channel, f_low, f_high);
-	SetRXASNBAOutputBandwidth	(channel, f_low, f_high);
-	RXANBPSetFreqs				(channel, f_low, f_high);
+	SetRXABandpassFreqs			(channel, f_low, f_high);		// bp1
+	SetRXASNBAOutputBandwidth	(channel, f_low, f_high);		// snba output resampler
+	RXANBPSetFreqs				(channel, f_low, f_high);		// nbp0
 }
 
 PORT

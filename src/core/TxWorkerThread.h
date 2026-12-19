@@ -69,9 +69,9 @@
 namespace NereusSDR {
 
 class AudioEngine;
-class OnAirSource;
 class RadeChannel;
 class RemoteMicFeed;
+class OnAirSource;
 class TxChannel;
 class TxMicSource;
 
@@ -179,16 +179,12 @@ public:
     /// the RADE path, ahead of VAX and the PC microphone. The TCI branch
     /// returns before RADE and is not reused. Null clears.
     void setRemoteMicFeed(RemoteMicFeed* feed);
+    /// Imported feature (recordings/voice keyer): the on-air source, pulled
+    /// first in every block; while it gives audio it replaces TCI and the
+    /// microphones. Null clears.
+    void setOnAirSource(OnAirSource* source);
     void setRemoteRadioMicActive(bool active)
     { m_remoteRadioMicActive.store(active, std::memory_order_release); }
-
-    /// Recording plan Task 10: the on-air source (RecordingService's),
-    /// pulled first in every block. While it gives audio (a recording on
-    /// the air) that audio is the transmit input in place of TCI and every
-    /// microphone; in the RADE path it is what the encoder hears. While it
-    /// gives none nothing changes. Null clears, and returns only once the
-    /// worker is out of the old source, so it may be destroyed after.
-    void setOnAirSource(OnAirSource* source);
 
     /// Start the worker.  Internally calls QThread::start().  Idempotent.
     void startPump();
@@ -520,8 +516,6 @@ private:
     std::atomic<bool> m_remoteRadioMicActive{false};
     std::atomic<RemoteMicFeed*> m_remoteMicFeed{nullptr};
     std::vector<float> m_remoteMicBuf;
-
-    // Recording plan Task 10: the on-air source and one block of it.
     std::atomic<OnAirSource*> m_onAirSource{nullptr};
     std::atomic<int> m_onAirPullsInFlight{0};
     std::vector<float> m_onAirBuf;

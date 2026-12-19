@@ -1013,18 +1013,6 @@
 //                Anthropic Claude Code.
 //   2026-11-05 - Hot keys plan Task 5: cwSoftPaddle. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
-//   2026-11-15 - Recording plan Task 3: recordingService(). J.J. Boyd
-//                (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-11-15 - Recording plan Task 5: recordingsFacade() and recordings(),
-//                the access by role. J.J. Boyd (KG4VCF), AI-assisted via
-//                Anthropic Claude Code.
-//   2026-11-16 - Recording plan Task 21: the Digital Spectrum Recorder's
-//                I/Q tap gate (m_dsrTap). J.J. Boyd (KG4VCF), AI-assisted
-//                via Anthropic Claude Code.
-//   2026-11-16 - Recording plan Task 22: setSliceReplay, rewind sound's
-//                switch handed to the DSP worker, and the replays it keeps
-//                alive while the worker may read them. J.J. Boyd (KG4VCF),
-//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/MoxController.h"
@@ -1051,7 +1039,9 @@
 #include "core/spectrum/ISpectrumSink.h"
 #include "core/spectrum/SpectrumFeedHold.h"
 #include "core/TxInterlockPolicy.h"
+#include "models/RxEqModel.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
+#include "core/PowerServo.h"   // slow forward-power hold
 #include "core/TuneMemoryStore.h"
 #include "models/RotorCommandSink.h"
 #include "models/TunerModel.h"
@@ -1079,6 +1069,7 @@
 #include "core/accessories/ApolloController.h"
 #include "core/accessories/PennyLaneController.h"
 #include "core/CalibrationController.h"
+#include "core/PaReadingSmoother.h"
 #include "core/RadioDiscovery.h"
 #include "core/RadioConnection.h"
 #include "core/codec/CwWireState.h"   // CW transmit: the pushed wire state
@@ -1154,6 +1145,11 @@ class AudioEngine;
 class MasterMixAudioTap;
 class WdspEngine;
 class RxDspWorker;
+class RecordingService;
+class DsrRecorder;
+class RecordingsFacade;
+class RecordingsAccess;
+class DsrReplay;
 class DspControlThread;
 class NoiseFloorTracker;
 // Remote Daemon R2 Task 12: per-slice S-meter QTimer (src/core/meters/).
@@ -1212,6 +1208,7 @@ class TxWorkerThread;
 // iPhone app plan Task 36: the remote microphone ring.
 class RemoteMicFeed;
 class TxDisplayFeed;
+class TxAudioRecorder;
 class TransmitState;
 // Stage C2 filter preset editor — user-override layer over Thetis defaults.
 class FilterPresetStore;
@@ -1271,11 +1268,6 @@ class RoundtableModel;
 class StationTciController;
 class StationTciModel;
 class StationCatController;
-class RecordingService;
-class DsrRecorder;
-class DsrReplay;
-class RecordingsFacade;
-class RecordingsAccess;
 class StationCatModel;
 class CatControl;
 class SliceOwnership;
@@ -1466,6 +1458,15 @@ public:
     // over the wire (R2 Task 18's wss session) instead of dialing one up
     // locally.
     enum class Role { Local, Remote };
+
+    // Recordings (imported feature): the Core's recording service (Role::
+    // Local only) and the facade every placement talks to.
+    RecordingService* recordingService() const { return m_recordingService.get(); }
+    RecordingsFacade* recordingsFacade() const { return m_recordingsFacade; }
+    RecordingsAccess* recordings() const { return m_recordingsAccess; }
+    // DSR rewind sound (player): the slice's replay source. Port step 1
+    // returns false (no replay yet); recording and the voice keyer do not use it.
+    bool setSliceReplay(int sliceId, std::shared_ptr<DsrReplay> replay);
 
     explicit RadioModel(QObject* parent = nullptr);
     // Remote-daemon R2 Task 4: explicit-role overload. Two constructors
@@ -1951,7 +1952,7 @@ public:
     ReceiverManager*  receiverManager()  { noteLocalDspHandOut("receiverManager"); return m_receiverManager; }
     AudioEngine*      audioEngine()      { noteLocalDspHandOut("audioEngine");     return m_audioEngine;     }
     WdspEngine*       wdspEngine()       { noteLocalDspHandOut("wdspEngine");      return m_wdspEngine;      }
-
+    RxEqModel&        rxEqModel()        { return m_rxEqModel; }
     // R-R3-23 / R-R3-36: this computer's own sound devices. The same
     // AudioEngine audioEngine() returns, handed out WITHOUT bumping the
     // local-DSP audit below. A remote window's engine is not inert for this
@@ -2418,6 +2419,9 @@ public:
     // from the Core (remotely); a display shows no pins until then, since a
     // Core that predates these properties never sends them.
     int  bandOutputsByte()  const { return m_bandOutputsByte; }
+    // The composed Anvelina Pro 3 DX byte (byte 1397 bits 1..4, P8..P11 =
+    // DX OUT 7..10) from the local connection's report, 0 before one.
+    int  bandOutputsExtras() const { return m_bandOutputsExtras; }
     int  bandOutputsBand()  const { return m_bandOutputsBand; }
     bool bandOutputsKeyed() const { return m_bandOutputsKeyed; }
     bool bandOutputsKnown() const;
@@ -2427,9 +2431,15 @@ public:
     // Remote role: the session ended; nothing is known until the next one.
     void clearStationBandOutputs();
     // Test seam: stands in for the connection's report (local role).
-    void reportBandOutputsForTest(quint8 ocByte, int band, bool keyed)
+    void reportBandOutputsForTest(quint8 ocByte, int band, bool keyed,
+                                  quint8 extras = 0)
     {
         onBandOutputsComposed(ocByte, band, keyed);
+        onBandOutputExtrasComposed(extras);
+    }
+    void reportBandOutputExtrasForTest(quint8 extras)
+    {
+        onBandOutputExtrasComposed(extras);
     }
     // Test seam: the production connection -> model report, for a test that
     // injects a connection (injectConnectionForTest does no wiring).
@@ -3732,6 +3742,17 @@ public:
     /// Task 28: the transmit display's feed, owned here; null without a TX
     /// analyzer.
     TxDisplayFeed* txDisplayFeed() const { return m_txDisplayFeed.get(); }
+
+    // TX audio recording / playback (Thetis clsAudioRecordPlayback, narrowed
+    // to the TX audio check workflow). Recordings go to the user's Music
+    // folder under NereusSDR; playback uses the default audio output.
+    bool startTxAudioRecording(QString* error = nullptr);
+    void stopTxAudioRecording();
+    bool playLastTxAudioRecording(QString* error = nullptr);
+    void stopTxAudioPlayback();
+    bool isTxAudioRecording() const;
+    bool isTxAudioPlaying() const;
+    QString lastTxAudioRecordingFile() const;
     class ClarityController* clarityController() const;
     void setClarityController(class ClarityController* c);
     bool clarityEnabled() const { return m_clarityEnabled; }
@@ -4300,27 +4321,6 @@ public:
     RoundtableState*      roundtableState()     const { return m_roundtableState; }
     RoundtableModel*      roundtableModel()     const { return m_roundtableModel; }
 
-    /// Recording plan Task 3: the Core's recordings (contact recorders,
-    /// the store, start and stop from any device). Built only by a model
-    /// that runs its own radio (Role::Local); nullptr in a remote window.
-    RecordingService*     recordingService()    const { return m_recordingService.get(); }
-    /// Recording plan Task 22, rewind sound: feeds slice `sliceId`'s
-    /// demodulator from `replay` (the Digital Spectrum Recorder's past
-    /// I/Q), or (null) from the radio again, through the DSP worker's one
-    /// switch (RxDspWorker::setSliceReplay). Main thread. False when there
-    /// is no DSP worker (no radio streaming), and nothing changes. The
-    /// replay is kept alive here until the worker can no longer read it.
-    bool setSliceReplay(int sliceId, std::shared_ptr<DsrReplay> replay);
-    /// Recording plan Task 5: the `recordings` object. On a model that runs
-    /// its own radio it follows recordingService() once published (the
-    /// Core's StationServer or the window's access publishes it); in a
-    /// remote window it reads the mirror. Never null.
-    RecordingsFacade*     recordingsFacade()    const { return m_recordingsFacade; }
-    /// Recording plan Task 5: what a window talks to for recordings:
-    /// LocalRecordingsAccess where this model runs the radio, and
-    /// RemoteRecordingsAccess in a remote window. Never null.
-    RecordingsAccess*     recordings()          const { return m_recordingsAccess; }
-
     /// Parity Task 19 (R-IOS-25): a remote window applies the Core's
     /// `spots` stream (the Core's cluster, RBN, POTA and PSK Reporter
     /// spots) into its SpotModel and Spot List, beside its own WSJT-X and
@@ -4486,6 +4486,34 @@ public:
     // in TxChannel drives fexchange2 → sendTxIq (SPSC ring) while running.
     // Wired by 3M-1a Task G.1 (bench fix: TUNE carrier now reaches the radio).
     TxChannel* txChannel() const { return m_txChannel; }
+    /// TX audio check (TX/N) is currently running the TX chain with no RF.
+    bool txAudioCheckActive() const noexcept { return m_txAudioCheckApplied; }
+
+    // -----------------------------------------------------------------
+    // 2026.11.29 Power Hold: a slow outer loop around the existing ALC.
+    //
+    // Target is the TX RF Power setting, in the row's own units (watts, a
+    // 0..100 share, or the HL2 dB scale). A relative row is converted to
+    // watts with the band's PA max or the radio's rated maximum. Measured
+    // power comes from the sensor the operator selects: the WaveNode
+    // forward-power variable (default Zjjg.fwdpwr1) or the radio's own PA
+    // telemetry (the Anvelina TX output). The correction is a temporary
+    // post-chain TX gain trim; the saved power and drive are never changed.
+    // Only runs while keyed, in normal transmit, with a fresh sensor.
+    // `targetText` is the target exactly as the RF Power row reads it
+    // ("5W", "50%"), so the Audio Chain readout uses the row's own units.
+    // -----------------------------------------------------------------
+    void pollPowerHold(qint64 nowMs, double targetWatts,
+                       const QString& targetText, double measuredWatts,
+                       bool sensorFresh);
+    void resetPowerHold();
+    bool powerHoldEnabled() const;
+    double powerHoldTrimDb() const noexcept { return m_powerHoldTrimDb; }
+    double powerHoldMeasuredWatts() const noexcept { return m_powerHoldMeasuredW; }
+    double powerHoldTargetWatts() const noexcept { return m_powerHoldTargetW; }
+    QString powerHoldTargetText() const { return m_powerHoldTargetText; }
+    bool powerHoldSensorFresh() const noexcept { return m_powerHoldSensorFresh; }
+    PowerServo::State powerHoldState() const noexcept { return m_powerHoldState; }
 
     // ── AM Mod Monitor (NereusSDR-original) ───────────────────────────────
     /// source 0 = TX I/Q leaving WDSP, 1 = PureSignal feedback receiver.
@@ -4557,6 +4585,19 @@ public:
     // Returns nullptr if WDSP has not initialised yet or sliceIndex has no
     // channel.
     RxChannel* rxChannelForSlice(int sliceIndex) const;
+
+    /// Peak (linear, 0..1) of the slice's most recent receive block, after
+    /// WDSP's RX EQ and before AF/volume. 0 when not receiving. The RX EQ
+    /// level badge reads this; no DSP object leaves the model.
+    float sliceRxAudioPeak(int sliceIndex) const;
+
+    /// 2026.11.29 RX panel guard: temporary output trim in dB (0 to -12),
+    /// applied by AudioEngine after the post-EQ peak tap. The saved AF/slice
+    /// level is untouched. The RX applet writes it; the Audio Chain reads it.
+    void setRxPanelGuardTrimDb(int sliceIndex, double trimDb);
+    double rxPanelGuardTrimDb(int sliceIndex) const;
+    /// Peak after the panel guard gain, for the panel guard's own meter.
+    float sliceRxPanelPeak(int sliceIndex) const;
 
     // Phase 3P-II: PGXL / TGXL / Tuner accessors.
     // PgxlConnection and TgxlConnection are QObject children of RadioModel
@@ -5110,6 +5151,11 @@ public:
     // tune power) to the step being adjusted (setup.cs:24210-24222
     // [v2.10.3.15]). Max power and use-max: nothing more.
     void applyPaEditOnAir(PaProfileAction action, int step);
+    // Recompute the current drive after a power-limit edit, so a lowered
+    // limit clamps the transmission at once instead of at the next slider
+    // move. Local session only; a remote window's limit reaches the Core
+    // through its station path.
+    void refreshDrivePower();
     // R-R3-49 (parity Task 3): the RADE applet's Reset vocoder. Clears the
     // RADE transmit vocoder of the active slice's RADE channel
     // (RadeChannel::resetTx), as the local button does. Keys nothing.
@@ -6162,6 +6208,17 @@ public:
     // in CI) but broke macOS / Windows where the option defaults OFF.
     bool isTune() const noexcept { return m_isTuning; }
 
+    /// Pulsed tune (Thetis "Tune Check" / TC): TUNE with the swept-pulse
+    /// carrier instead of a continuous tone, plus the SWR protections forced
+    /// on for as long as it is engaged.
+    /// From Thetis console.cs:54580-54612 [v2.10.3.15] chkTC_CheckedChanged:
+    ///   chkTUN.Checked = true; chkSWRProtection.Checked = true;
+    ///   chkSWRTuneProtection.Checked = true; chkWindBackPowerSWR.Checked = true;
+    ///   chkTUN.Enabled = false;   // and the pulsed tune setup
+    /// The saved protection values are restored when it is turned off.
+    bool pulseTuneEnabled() const noexcept { return m_pulseTune; }
+    void setPulseTune(bool on);
+
     // Connection
     void connectToRadio(const RadioInfo& info);
     // Same selected radio, retaining live receiver state and active selection.
@@ -7007,6 +7064,12 @@ signals:
     void rfKitEnabledChanged(bool enabled);
     // R-R3-49: isTransmitting() changed.
     void transmittingChanged(bool transmitting);
+    void txAudioRecordingChanged(bool recording);
+    void txAudioPlaybackChanged(bool playing);
+    void txAudioRecorderError(const QString& message);
+    /// TX audio check (TX/N) display state: the transmit panadapter and
+    /// waterfall are showing the processed TX chain with no RF.
+    void txAudioCheckActiveChanged(bool active);
     // ssbModFeedbackInUse() changed.
     void ssbModFeedbackInUseChanged(bool inUse);
     // RADE end-of-over callsigns: endOfOverTailActive() changed.
@@ -7358,6 +7421,9 @@ signals:
     // Subscribers should uncheck the TUN button and display `reason` to the user.
     void tuneRefused(const QString& reason);
 
+    /// Pulsed tune (P-T) armed or disarmed, for the keying row's button.
+    void pulseTuneChanged(bool on);
+
     /// iPhone app plan, desktop remote transmit (R-IOS-13): the Core
     /// refused a MOX, TUNE or two-tone press from this remote window (or its
     /// release). Shown as a local refusal is; the buttons follow the Core.
@@ -7477,6 +7543,9 @@ private slots:
     // where HighSWRScale is set to 1.0 once at console.cs:29194 and never
     // reassigned anywhere in baseline Thetis — effectively no-op.
     void pumpAudioVolume(double audioVolume);
+
+    // Power Hold helper (2026.11.29).
+    void applyPowerHoldTrim(double trimDb);
 
     /// Recompute the drive byte through the NORMAL (non-tune) power path.
     ///
@@ -7797,6 +7866,10 @@ private:
     void flushNotchEditPush();
 
     QTimer* m_notchEditTimer{nullptr};
+    // A short mute while a slice's frequency changes, so the demodulator's
+    // phase step fades instead of clicking.
+    QTimer* m_tuneMuteTimer{nullptr};
+    QSet<int> m_tuneMutedSlices;
     QSet<int> m_pendingNotchEdits;
 
     // R-R3-21: coalesces remote DSP > Options RX writes into one apply per
@@ -7933,6 +8006,7 @@ private:
     // time they change (applyHl2Options). Nothing without one.
     void connectHl2OptionsToConnection();
     void onBandOutputsComposed(quint8 ocByte, int band, bool keyed);
+    void onBandOutputExtrasComposed(quint8 extras);
     void onAlexLpfBitsComposed(quint8 bits);
     void resetBandOutputs();
 
@@ -7960,6 +8034,16 @@ private:
     // (console.cs:15341-15363 [v2.10.3.15]) and _ganymede_pa_issue
     // (console.cs:25470, 29364-29371).
     void applyTxKeyBlock();
+
+    // WD5Y overlay: WaveNode SWR protect -> Anvelina Exciter TX block.
+    // Reads Helpers/WaveNodeAnvelinaTxProtect and
+    // Helpers/WaveNodeAnvelinaTuneBypass, watches the Zjjg swrtrip/swrstate
+    // reading and applies the separate MoxController exciter gate. TUNE
+    // bypasses the gate while the antenna tuner needs RF.
+    void updateWaveNodeExciterProtect();
+    bool waveNodeSwrProtectEngaged() const;
+    bool m_waveNodeTuneEntry{false};
+    bool m_waveNodeExciterBlockActive{false};
 
     // Task 16: recompute isRxOnly from the setting and the board, push it
     // to MoxController through applyTxKeyBlock, and emit rxOnlyChanged on
@@ -8566,6 +8650,7 @@ private:
     // change, and when a worker is attached.
     quint32 radeModeSliceMask() const;
     void publishRadeModeSlices();
+    void tuneMuteSlice(int sliceId);
     int addSliceImpl(int requestedId, const QString& initialPanId,
                      const ReceiveSliceState* restoreSeed = nullptr,
                      bool bindRestored = false,
@@ -8915,6 +9000,7 @@ private:
     // m_bandOutputsFields: bits 0-2 = byte, band, keyed received (remote);
     // all three set by a local report.
     int      m_bandOutputsByte{0};
+    int      m_bandOutputsExtras{0};
     int      m_bandOutputsBand{-1};
     bool     m_bandOutputsKeyed{false};
     unsigned m_bandOutputsFields{0};
@@ -9180,6 +9266,7 @@ private:
     class FftEnginePool*      m_fftEnginePool{nullptr};
     class TxAnalyzer*         m_txAnalyzer{nullptr};
     std::unique_ptr<TxDisplayFeed> m_txDisplayFeed;
+    std::unique_ptr<TxAudioRecorder> m_txAudioRecorder;
     QPointer<class ClarityController> m_clarityController;
     bool m_clarityEnabled{true};
     class StepAttenuatorController* m_stepAttController{nullptr};
@@ -9601,12 +9688,37 @@ private:
     //   Cite: Thetis console.cs:30010 [v2.10.3.13] — _tuning = true.
     bool m_isTuning{false};
 
+    // Pulsed tune (P-TU / Thetis TC): the row's state, and the protection
+    // settings setPulseTune(true) overrides, restored when it is turned off.
+    bool m_pulseTune{false};
+    bool m_pulseTuneSavedSwr{false};
+    bool m_pulseTuneSavedWindBack{false};
+    bool m_pulseTuneSavedDisableOnTune{false};
+
+    // A plain TUNE keys a steady carrier the amplifier must not follow, so
+    // setTune(true) turns xPA off and remembers it here; setTune(false)
+    // puts it back. P-TU (pulsed) tune does not suppress xPA.
+    bool m_tuneExtPaSuppressed{false};
+    bool m_tuneSavedExtPa{false};
+    bool m_tuneExtPaRestorePending{false};
+
     // m_lastAudioVolume: cache of the most recent value emitted by
     //   TransmitModel::audioVolumeChanged.  Used by handlePaTelemetry's
     //   wind-back re-pump (mirrors Thetis console.cs:26157 [v2.10.3.15]
     //   `Audio.RadioVolume = Audio.RadioVolume` self-assign re-emission when
     //   SWRProtect changes mid-TX).  Updated only by pumpAudioVolume.
     double m_lastAudioVolume{0.0};
+    bool   m_lastAudioVolumeValid{false};
+
+    // 2026.11.29 Power Hold. The trim is a temporary post-chain dB correction
+    // layered on the IQ fixed gain; m_powerServo owns the slow loop state.
+    PowerServo m_powerServo;
+    double m_powerHoldTrimDb{0.0};
+    double m_powerHoldMeasuredW{0.0};
+    double m_powerHoldTargetW{0.0};
+    QString m_powerHoldTargetText;
+    bool   m_powerHoldSensorFresh{false};
+    PowerServo::State m_powerHoldState{PowerServo::State::Idle};
 
     // ── Issue #177 fix — Thetis-faithful TUN-off ordering ────────────────────
     //
@@ -9760,6 +9872,25 @@ private:
     TxChannel* m_txChannel{nullptr};
     QPointer<TxChannel> m_txEqProfileChannel;
     QList<QMetaObject::Connection> m_txEqProfileConnections;
+    // Global receive audio equalizer (RXAEQ on every slice channel).
+    RxEqModel m_rxEqModel;
+    void applyRxEqToAllChannels();
+    void applyRxEqToChannel(RxChannel* channel);
+    void scheduleRxEqApply();
+    // RX EQ placement (pre/post-AGC). Changes queue on the channels and are
+    // applied at channel setup and on unkey, never while receiving.
+    void applyRxEqPlacementToAllChannels();
+    void applyPendingRxEqPlacements();
+    QTimer* m_rxEqApplyTimer{nullptr};
+    // TX audio check (TX/N): runs the TX DSP chain with no RF, saving the
+    // operator's VOX/MON state so leaving the mode restores it.
+    bool m_txAudioCheckApplied{false};
+    bool m_txAudioCheckVoxSaved{false};
+    bool m_txAudioCheckMonSaved{false};
+    // Slice mute state saved while the check runs, so only the TX monitor is
+    // audible (receive audio would otherwise mix into MON).
+    QHash<int, bool> m_txAudioCheckMuteSaved;
+    void applyTxAudioCheck(bool on);
     void bindTxEqProfileChannel(TxChannel* channel);
     void replayTxEqProfile();
     QPointer<TxChannel> m_cfcProfileChannel;
@@ -10543,6 +10674,13 @@ private:
     quint16 m_diyVoltageRaw{0xffff};
     quint16 m_diyCurrentRaw{0xffff};
     bool m_paTemperatureReported{false};
+    // Display smoothing for native PA telemetry (PaReadingSmoother): the
+    // time-weighted EMA steadies the status tile/PA pages without biasing
+    // steady readings, and resets on disconnect or calibration edits so new
+    // conditions show their true value immediately.
+    PaReadingSmoother m_paVoltsSmoother;
+    PaReadingSmoother m_paCurrentSmoother;
+    double m_paVoltsSmoothed{0.0};
     // R-R3-46 (parity Task 6): the remote window's PA reload.
     QTimer* m_remotePaReloadTimer{nullptr};
     void reloadRemotePaState();

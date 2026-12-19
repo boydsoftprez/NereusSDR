@@ -49,6 +49,10 @@
 //                keystroke; setDxOutputsAvailable gates the group in a
 //                remote window at radioHardwareVersion 14 (J.J. Boyd
 //                KG4VCF, AI-assisted: Claude Code).
+//   2026-12-17 - Document the Anvelina Pro 3 DX Outputs group credit:
+//                designed and built by Yury (EU2AV) and Aivars (Anvelina
+//                Pro 3); specification "Open_Collector_Anvelina_DX for
+//                Thetis" (Yuri EU2AV, 2026-05-21).
 // =================================================================
 
 //=================================================================
@@ -149,6 +153,8 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
     // Directly under User Dig Out, above the HF / SWL sub-tabs: like User
     // Dig Out these are global outputs, not per band (Spec:
     // Open_Collector_Anvelina_DX for Thetis (EU2AV, 2026-05-21), page 2).
+    buildDxModeRow();
+    layout->addWidget(m_dxModeRow);
     buildDxGroup();
     layout->addWidget(m_dxSection);
 
@@ -192,6 +198,12 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
     m_subTabs->addTab(SetupFit::scrollingTab(m_swlTab), tr("SWL"));
 
     layout->addWidget(m_subTabs, 1);
+
+    // The HF / SWL tabs exist now; apply the Anvelina Pro 3 extension-pin
+    // visibility and mode from the model.
+    applyDxVisibility();
+    syncDxModeFromModel();
+    applyDxRunning();
 }
 
 // ── populate ─────────────────────────────────────────────────────────────────
@@ -199,9 +211,21 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
 void OcOutputsTab::populate(const RadioInfo& info, const BoardCapabilities& caps)
 {
     // Route the MAC address into OcMatrix so per-MAC AppSettings keys are
-    // scoped correctly, then reload.
+    // scoped correctly, then reload. A connected radio's identity wins over
+    // the entry Setup was handed: a hand-added MANUAL entry carries no MAC,
+    // and switching the matrix to that empty identity used to drop the
+    // loaded pattern and then save the empty one.
     if (m_ocMatrix) {
-        m_ocMatrix->setMacAddress(info.macAddress);
+        QString identity = info.macAddress;
+        if (m_model != nullptr) {
+            const QString connected = m_model->currentRadioMac();
+            if (!connected.isEmpty()) {
+                identity = connected;
+            }
+        }
+        if (!identity.isEmpty()) {
+            m_ocMatrix->setMacAddress(identity);
+        }
         m_ocMatrix->load();  // fires OcMatrix::changed() → HF tab re-syncs
     }
 
@@ -395,6 +419,63 @@ int dxOutputAt(int column)
 
 } // namespace
 
+void OcOutputsTab::buildDxModeRow()
+{
+    m_dxModeRow = new QWidget(this);
+    m_dxModeRow->setObjectName(QStringLiteral("ocAnvelinaDxModeRow"));
+    auto* row = new QHBoxLayout(m_dxModeRow);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(6);
+    row->addWidget(new QLabel(tr("Anvelina DX outputs operation:"), m_dxModeRow));
+
+    m_dxModeDxBtn = new QPushButton(tr("Anvelina DX Outputs"), m_dxModeRow);
+    m_dxModeDxBtn->setObjectName(QStringLiteral("ocAnvelinaDxModeDx"));
+    m_dxModeDxBtn->setCheckable(true);
+    m_dxModeDxBtn->setAutoDefault(false);
+    m_dxModeDxBtn->setToolTip(tr(
+        "Show the Anvelina DX Outputs group: manual DX OUT 7..10 switches, "
+        "names and All on / All off."));
+
+    m_dxModeExtBtn = new QPushButton(tr("Extended OC pins P8\u2013P11"), m_dxModeRow);
+    m_dxModeExtBtn->setObjectName(QStringLiteral("ocAnvelinaDxModeExtended"));
+    m_dxModeExtBtn->setCheckable(true);
+    m_dxModeExtBtn->setAutoDefault(false);
+    m_dxModeExtBtn->setToolTip(tr(
+        "Use the four outputs as OC pins P8..P11 (DX OUT 7..10): per-band "
+        "RX/TX matrices, TX pin actions, External PA and live OC pin state, "
+        "as the extension of P1..P7."));
+
+    row->addWidget(m_dxModeDxBtn);
+    row->addWidget(m_dxModeExtBtn);
+    row->addStretch();
+
+    if (m_model != nullptr) {
+        connect(m_dxModeDxBtn, &QPushButton::clicked, this, [this]() {
+            m_model->anvelinaDxOutputsMutable().setMode(AnvelinaDxOutputs::Mode::DxOutputs);
+        });
+        connect(m_dxModeExtBtn, &QPushButton::clicked, this, [this]() {
+            m_model->anvelinaDxOutputsMutable().setMode(AnvelinaDxOutputs::Mode::ExtendedPins);
+        });
+    }
+    syncDxModeFromModel();
+}
+
+void OcOutputsTab::syncDxModeFromModel()
+{
+    if (m_model == nullptr) {
+        return;
+    }
+    const bool extended = m_model->anvelinaDxOutputs().extendedPins();
+    if (m_dxModeDxBtn != nullptr) {
+        const QSignalBlocker block(m_dxModeDxBtn);
+        m_dxModeDxBtn->setChecked(!extended);
+    }
+    if (m_dxModeExtBtn != nullptr) {
+        const QSignalBlocker block(m_dxModeExtBtn);
+        m_dxModeExtBtn->setChecked(extended);
+    }
+}
+
 void OcOutputsTab::buildDxGroup()
 {
     static_assert(kDxOutputs == AnvelinaDxOutputs::kOutputCount,
@@ -515,6 +596,8 @@ void OcOutputsTab::syncDxFromModel()
             }
         }
     }
+    syncDxModeFromModel();
+    applyDxVisibility();
 }
 
 void OcOutputsTab::setDxOutputsAvailable(bool available, const QString& reason)
@@ -555,6 +638,21 @@ void OcOutputsTab::applyDxRunning()
     if (m_dxReason != nullptr) {
         m_dxReason->setVisible(m_dxAvailable && !running);
     }
+    if (m_dxModeDxBtn != nullptr) {
+        m_dxModeDxBtn->setEnabled(m_dxAvailable);
+        m_dxModeDxBtn->setToolTip(m_dxAvailable
+            ? tr("Show the Anvelina DX Outputs group: manual DX OUT 7..10 switches, "
+                 "names and All on / All off.")
+            : m_dxUnavailableReason);
+    }
+    if (m_dxModeExtBtn != nullptr) {
+        m_dxModeExtBtn->setEnabled(m_dxAvailable);
+        m_dxModeExtBtn->setToolTip(m_dxAvailable
+            ? tr("Use the four outputs as OC pins P8..P11 (DX OUT 7..10): per-band "
+                 "RX/TX matrices, TX pin actions, External PA and live OC pin state, "
+                 "as the extension of P1..P7.")
+            : m_dxUnavailableReason);
+    }
 }
 
 void OcOutputsTab::applyDxVisibility()
@@ -563,8 +661,23 @@ void OcOutputsTab::applyDxVisibility()
     // DX connector. Its board reads OrionMKII, so the model decides.
     const bool anvelina = m_model != nullptr
         && m_model->hardwareProfile().model == HPSDRModel::ANVELINAPRO3;
+    // The mode button swaps the appearance: "Anvelina DX Outputs" shows the
+    // manual DX OUT 7..10 group; "Extended OC pins P8..P11" hides that
+    // group and brings P8..P11 out in the HF/SWL matrices, TX pin action
+    // mapping, External PA and live OC pin row.
+    const bool extended = anvelina && m_model != nullptr
+        && m_model->anvelinaDxOutputs().extendedPins();
+    if (m_dxModeRow != nullptr) {
+        m_dxModeRow->setVisible(anvelina);
+    }
     if (m_dxSection != nullptr) {
-        m_dxSection->setVisible(anvelina);
+        m_dxSection->setVisible(anvelina && !extended);
+    }
+    if (m_hfTab != nullptr) {
+        m_hfTab->setAnvelinaDxPinsVisible(extended);
+    }
+    if (m_swlTab != nullptr) {
+        m_swlTab->setAnvelinaDxPinsVisible(extended);
     }
 }
 

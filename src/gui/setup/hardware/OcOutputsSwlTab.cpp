@@ -145,6 +145,7 @@ OcOutputsSwlTab::OcOutputsSwlTab(RadioModel* model, OcMatrix* ocMatrix,
                 this, &OcOutputsSwlTab::onMatrixChanged);
         syncFromMatrix();
     }
+    setAnvelinaDxPinsVisible(false);
 }
 
 // ── Static helpers ───────────────────────────────────────────────────────────
@@ -176,8 +177,9 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
         grid->setColumnMinimumWidth(pin + 1, 28);
     }
     grid->setColumnStretch(kSwlMatrixPinCount + 1, 1);
+    (tx ? m_txGrid : m_rxGrid) = grid;
 
-    // Column header row: "Band" | P1..P7
+    // Column header row: "Band" | P1..P11
     {
         auto* bandHdr = new QLabel(tr("Band"), group);
         bandHdr->setFixedWidth(52);
@@ -185,6 +187,11 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
         for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
             auto* lbl = new QLabel(tr("P%1").arg(pin + 1), group);
             lbl->setAlignment(Qt::AlignCenter);
+            if (pin >= kSwlDxFirstPin) {
+                lbl->setToolTip(tr("Anvelina DX OUT %1 (USEROUT%1)")
+                                    .arg(pin - kSwlDxFirstPin + 7));
+            }
+            m_pinHeaders[static_cast<std::size_t>(pin)] = lbl;
             grid->addWidget(lbl, 0, pin + 1, Qt::AlignHCenter);
         }
     }
@@ -200,17 +207,28 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
 
         for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
             auto* cb = new QCheckBox(group);
-            cb->setToolTip(tr("%1 OC pin %2, SWL band %3")
-                               .arg(tx ? tr("TX") : tr("RX"))
-                               .arg(pin + 1)
-                               .arg(bandLabel(band)));
+            if (pin >= kSwlDxFirstPin) {
+                cb->setToolTip(tr("%1 OC pin %2 (Anvelina DX OUT %3), SWL band %4")
+                                   .arg(tx ? tr("TX") : tr("RX"))
+                                   .arg(pin + 1)
+                                   .arg(pin - kSwlDxFirstPin + 7)
+                                   .arg(bandLabel(band)));
+            } else {
+                cb->setToolTip(tr("%1 OC pin %2, SWL band %3")
+                                   .arg(tx ? tr("TX") : tr("RX"))
+                                   .arg(pin + 1)
+                                   .arg(bandLabel(band)));
+            }
             dest[row][pin] = cb;
 
             // On user toggle, push the change to the shared OcMatrix.
             // Captures band/pin/tx by value for the lambda lifetime.
             connect(cb, &QCheckBox::toggled, this,
                     [this, band, pin, tx](bool checked) {
-                        if (m_syncing) { return; }
+                        if (m_syncing || !m_ocMatrix
+                            || !m_ocMatrix->isLoaded()) {
+                            return;
+                        }
                         if (m_ocMatrix) {
                             m_ocMatrix->setPin(band, pin, tx, checked);
                         }
@@ -289,6 +307,22 @@ bool OcOutputsSwlTab::txPinCheckedForTest(int swlBandRow, int pin) const
     if (pin < 0 || pin >= kSwlMatrixPinCount) { return false; }
     return m_txPins[swlBandRow][pin] &&
            m_txPins[swlBandRow][pin]->isChecked();
+}
+
+void OcOutputsSwlTab::setAnvelinaDxPinsVisible(bool visible)
+{
+    m_dxPinsVisible = visible;
+    for (int pin = kSwlDxFirstPin; pin < kSwlMatrixPinCount; ++pin) {
+        if (m_pinHeaders[static_cast<std::size_t>(pin)]) {
+            m_pinHeaders[static_cast<std::size_t>(pin)]->setVisible(visible);
+        }
+        for (int row = 0; row < kSwlMatrixBandCount; ++row) {
+            if (m_rxPins[row][pin]) { m_rxPins[row][pin]->setVisible(visible); }
+            if (m_txPins[row][pin]) { m_txPins[row][pin]->setVisible(visible); }
+        }
+        if (m_rxGrid) { m_rxGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
+        if (m_txGrid) { m_txGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
+    }
 }
 
 void OcOutputsSwlTab::setTransmitPinsPermitted(bool permitted, const QString& reason)

@@ -227,6 +227,7 @@ class QSplitter;
 class QSplitterHandle;
 class QWidget;
 
+class QAbstractNativeEventFilter;
 class QRubberBand;
 class QShortcut;
 
@@ -236,6 +237,7 @@ class ContainerWorkspaceStore;
 class EdgeDockArea;
 class ContainerContentRegistry;
 class ContainerContentHost;
+class GroupContainerHost;
 class ContainerWidget;
 class FloatingContainer;
 class MeterItem;
@@ -259,6 +261,13 @@ class NEREUS_GUI_EXPORT ContainerManager : public QObject {
     Q_OBJECT
 
 public:
+    // The Thetis item-mapping version stamped on a helper container when it
+    // is imported from its shipped .dat. A container carrying this version is
+    // never re-imported, so operator edits (and a layout loaded into the
+    // container from a file) survive restarts. ContainerSettingsDialog stamps
+    // it again when a container file is loaded into a helper container.
+    static constexpr int kHelperThetisLayoutVersion = 48;
+
     explicit ContainerManager(QWidget* dockParent, QSplitter* splitter,
                               QObject* parent = nullptr);
     ~ContainerManager() override;
@@ -267,6 +276,26 @@ public:
     ContainerWorkspaceStore* workspaceStore() const;
     ContainerContentRegistry* contentRegistry() const;
     ContainerContentHost* contentHost(const QString& id) const;
+    GroupContainerHost* groupHost(const QString& id) const;
+    // Group "Allow AmpView": ensure an AmpView helper container is a child of
+    // the group (create it when needed), or release it when turned off.
+    void setGroupAmpView(const QString& groupId, bool allow);
+    // WD5Y overlay: anchor every child pallet of a horizontal group at its
+    // current width (on), or clear their width anchors (off).
+    void setGroupWidthAnchored(const QString& containerId, bool on);
+    // Universal locks, reachable from Containers > Locks.
+    void setAllContainerLocks(bool locked);
+    void setAllItemLocks(bool locked);
+    void setAllLocks(bool locked); // both locks on every container
+    // Standalone AmpView dialog: install the helper in a pallet, or keep the
+    // dialog outside (detached from every group). Targets are the group
+    // pallets, by id and display name.
+    QList<QPair<QString, QString>> ampViewDockTargets() const;
+    void installAmpViewInGroup(const QString& groupId);
+    void detachAmpView();
+    bool ampViewDocked() const;
+    // Windows native window move ended (WM_EXITSIZEMOVE); hwnd is the shell.
+    void onNativeMoveFinished(quintptr hwnd);
     void reconcileWorkspace(const WorkspaceDocument& document);
     CommitResult commitWorkspace(const WorkspaceDocument& document, quint64 expectedRevision);
     // Shows or hides containers by Show on RX / TX, and hands the state to
@@ -397,6 +426,31 @@ public:
 
     // --- Container lifecycle ---
     ContainerWidget* createContainer(int rxSource, DockMode mode);
+    // Creates (or reveals) the dedicated container for a helper. When a
+    // Thetis .dat layout is supplied it is imported as that container (its
+    // graphics and items), otherwise a generic panel is placed. Each helper
+    // gets its own container, never a shared one.
+    QString ensureHelperContainer(const QString& typeId, const QString& title,
+                                  bool linkedHfAuto, bool linkedWaveNode,
+                                  const QString& thetisDatPath = {},
+                                  const QRect& preferredGeometry = QRect());
+    // The optional Modern WaveNode panel is its own container, so the shipped
+    // Classic cross-meter container is never altered.
+
+    // Removes every helper container (the old combined panels and any imported
+    // ones) and re-imports the Thetis layouts for the helpers that are on.
+    // This is the "start over" action when a helper window cannot be removed.
+    void resetHelperContainers();
+    // WaveNode panel style: "classic" keeps the imported Thetis layout;
+    // "modern" rearranges the same items into the WaveNode 2026.12.11 face.
+    // The setting survives restarts; changing it rebuilds the container in
+    // place, keeping its screen position and aspect.
+    void setWaveNodePanelStyle(const QString& style);
+    // Celsius or Fahrenheit for the single temperature item per module.
+    void setWaveNodeTempUnit(const QString& unit);
+    // Re-apply the saved Classic/Modern layout and temperature unit after the
+    // startup reconcile has finished.
+    void repairWaveNodeLayout();
     void destroyContainer(const QString& id);
 
     // Create a new floating container that clones the user-editable
@@ -504,6 +558,12 @@ public:
     // --- Visibility ---
     void setContainerVisible(const QString& id, bool visible);
 
+    // WaveNode's Output-Spectrum button state, across every WaveNode
+    // container, and the id of the panel container it drives.
+    void updateWaveNodeSpectrumButtons();
+    QString waveNodeSpectrumContainerId() const;
+    ContainerWidget* waveNodeSpectrumWidget() const;
+
     // --- Containers > Hidden (both looks) ---
     // One hidden thing: a container (entryId empty) or an entry. `label`
     // is the container's name, or "Entry (Container)".
@@ -520,9 +580,9 @@ public:
     // hidden by a macro, shown on receive, or on transmit while
     // transmitting; its placement and geometry are kept). Returns true
     // when saved.
-    bool showHiddenContainer(const QString& id);
-    // Shows a hidden entry, and its container with it, where it was.
+    bool showHiddenContainer(const QString& id);    // Shows a hidden entry, and its container with it, where it was.
     bool showHiddenEntry(const QString& entryId);
+    void showHelperContainer(const QString& id);
     // The title an entry is shown with: its name, else its type's title.
     QString entryTitle(const ContentEntry& entry) const;
 
@@ -666,6 +726,10 @@ private:
     // pane now, as the place it stands for at its remembered pane.
     QRect unscaledPlace(const QString& id, const QRect& live) const;
     bool m_transmitting = false;
+    bool m_hfHelperEnabled = false;
+    bool m_waveNodeHelperEnabled = false;
+    QString m_waveNodeSpectrumId;
+    QString ensureAmpViewContainer(WorkspaceDocument& document);
     // Hide when slice not open: the open slice ids, once any is reported.
     QSet<int> m_openSlices;
     bool m_sliceOpenKnown = false;
@@ -680,6 +744,13 @@ private:
     // disabled, hidden by a macro, or hidden on receive (on transmit while
     // transmitting). Containers > Hidden lists exactly these.
     bool hiddenByOwnFlags(const ContainerDocument& document) const;
+    bool helperHidden(const ContainerDocument& document) const;
+public:
+    // Thetis's container link flags: a container tagged HF-Auto or WaveNode
+    // is shown only while that helper's switch is on. Called at startup and
+    // whenever a helper switch changes.
+    void setHelperEnabled(bool hfAuto, bool waveNode);
+private:
     // Bench fix 2026-10-16: a showing floating window whose header cannot
     // be reached is put back at its remembered place when that is on a
     // screen, else where displacedWindowRect says. Display only; nothing
@@ -784,10 +855,25 @@ private:
     QString extractMeterItems(ContainerWidget* container);
     void    installFreshMeter(ContainerWidget* container, const QString& payload);
 
+    // Group containers: a host stacks its groupParentId children. A group
+    // child is never placed by an edge strip or the pane.
+    static bool isGroupHost(const ContainerDocument& document);
+    static bool isGroupChild(const ContainerDocument& document);
+    void layoutGroupHosts(const WorkspaceDocument& document);
+    void clearGroupHost(const QString& id);
+    // Drag/drop into a group.
+    struct GroupDropTarget { bool valid{false}; QString groupId; int index{0}; };
+    GroupDropTarget groupDropTargetAt(const QPoint& global) const;
+    bool groupChainContains(const QString& groupId, const QString& ancestorId) const;
+    void moveContainerToGroup(const QString& id, const QString& groupId, int index);
+    void finishFloatDrag(const QString& id, const QPoint& global);
+
     QWidget* m_dockParent{nullptr};
     QSplitter* m_splitter{nullptr};
     QMap<QString, ContainerWidget*> m_containers;
     QMap<QString, FloatingContainer*> m_floatingForms;
+    QMap<QString, GroupContainerHost*> m_groupHosts;
+    QAbstractNativeEventFilter* m_floatMoveFilter{nullptr};
     QString m_panelContainerId;
     ContainerContentFactory m_contentFactory;
 

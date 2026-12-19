@@ -134,6 +134,9 @@ public:
     // Runtime container input is never serialized over the saved face policy.
     QString resolvedFace() const { return m_face==QLatin1String("Container") ? m_containerFace : m_face; }
     bool setContainerFace(const QString& face);
+    // Range-label text size in pixels; 0 keeps the automatic fit.
+    int scaleLabelFontPixels() const { return m_scaleFontPx; }
+    void setScaleLabelFontPixels(int pixels);
     double primaryValue() const { return m_primary.value(); }
     double averageValue() const { return m_average.value(); }
     double peakValue() const { return m_primary.maxHistory(); }
@@ -161,6 +164,7 @@ private:
     QString m_face = QStringLiteral("Classic"), m_containerFace = QStringLiteral("Classic");
     QString m_style = QStringLiteral("Line"), m_units = QStringLiteral("dB");
     int m_interval = 100, m_historyMs = 2000, m_ignoreMs = 2000, m_rowHeight = 72;
+    int m_scaleFontPx = 0;
     MeterDynamics m_primary, m_average;
     QJsonObject m_unknown;
     bool m_staticDirty = true;

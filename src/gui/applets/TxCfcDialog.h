@@ -130,6 +130,7 @@ class ParametricEqWidget;
 class EqEditHistory;
 class TransmitModel;
 class TxChannel;
+class TxWaveformStrip;
 
 // Modeless native CFC editor. Both graphs share frequency/selection and one
 // exact session history; complete typed profiles route through TransmitModel.
@@ -276,6 +277,13 @@ private slots:
     void onUseQFactorsToggled(bool on);
     void onLogScaleToggled(bool on);
 
+    // Display controls shared with the RX/TX EQ panels.
+    void onFollowFilterToggled(bool on);
+    void applyFilterEdges();
+    void updateFollowEnabled();
+    void applyManualRange(int lowHz, int highHz, bool writeProfile);
+    void loadDisplaySettings();
+
     // ── Reset buttons ────────────────────────────────────────────────────
     // From Thetis frmCFCConfig.cs:451-463 [v2.10.3.13].
     void onResetCompClicked();
@@ -390,6 +398,24 @@ private:
     QCheckBox*      m_useQFactorsChk   = nullptr;
     QCheckBox*      m_liveUpdateChk    = nullptr;
     QCheckBox*      m_logScaleChk      = nullptr;
+
+    // Header follow-filter row and the post-EQ gain/audio display row.
+    QCheckBox*      m_followFilterChk   = nullptr;
+    QWidget*        m_rangeRow          = nullptr;
+    QTimer*         m_followFilterTimer = nullptr;
+    QDoubleSpinBox* m_compMaxSpin       = nullptr;
+    QDoubleSpinBox* m_gainMaxSpin       = nullptr;
+    QDoubleSpinBox* m_gainMinSpin       = nullptr;
+    QCheckBox*      m_spectrumChk       = nullptr;
+    QCheckBox*      m_spectrumHoldChk   = nullptr;
+    QWidget*        m_waveHost          = nullptr;
+    TxWaveformStrip* m_waveStrip        = nullptr;
+    QSpinBox*       m_spectrumFloorSpin = nullptr;
+    QSpinBox*       m_spectrumHoldDecaySpin = nullptr;
+    QLabel*         m_audioFloorLabel   = nullptr;
+    QTimer*         m_spectrumTimer     = nullptr;
+    int             m_manualRangeLowHz  = 0;
+    int             m_manualRangeHighHz = 4000;
     QPushButton*    m_resetCompBtn     = nullptr;
     QPushButton*    m_resetEqBtn       = nullptr;
     QPushButton*    m_ogGuideLink      = nullptr;

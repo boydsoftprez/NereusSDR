@@ -34,19 +34,19 @@ private slots:
         RadioModel radio(RadioModel::Role::Remote);
         RxApplet applet(nullptr, &radio);
         VfoWidget flag;
-        applet.updateAgcAutoVisuals(true, -104.0f, 10.0, true);
-        flag.updateAgcAutoVisuals(true, -104.0f, 10.0, true);
+        applet.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, true);
+        flag.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, true);
         QLabel* appletFloor = floorLabel(applet);
         QLabel* flagFloor = floorLabel(flag);
         QVERIFY(appletFloor && flagFloor);
         QVERIFY(appletFloor->text().contains(QStringLiteral("-104")));
         QCOMPARE(flagFloor->text(), appletFloor->text());
-        applet.updateAgcAutoVisuals(true, -104.0f, 10.0, false);
-        flag.updateAgcAutoVisuals(true, -104.0f, 10.0, false);
+        applet.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, false);
+        flag.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, false);
         QCOMPARE(appletFloor->text(), QStringLiteral("NF awaiting measurement"));
         QCOMPARE(flagFloor->text(), appletFloor->text());
-        applet.updateAgcAutoVisuals(false, -104.0f, 10.0, false);
-        flag.updateAgcAutoVisuals(false, -104.0f, 10.0, false);
+        applet.updateAgcAutoVisuals(false, -104.0f, 7.0, 10.0, false);
+        flag.updateAgcAutoVisuals(false, -104.0f, 7.0, 10.0, false);
         QVERIFY(appletFloor->isHidden());
         QVERIFY(flagFloor->isHidden());
     }

@@ -149,6 +149,37 @@ private slots:
     }
 
 
+    void manualRangeSurvivesStartupProfileLoad()
+    {
+        RadioModel rm;
+        CfcEditProfile profile = pairedProfile(10);
+        profile.compression.frequencyMinHz = profile.postEq.frequencyMinHz = 150;
+        profile.compression.frequencyMaxHz = profile.postEq.frequencyMaxHz = 2950;
+        for (int i = 0; i < 10; ++i) {
+            const double f = 150.0 + i * (2950.0 - 150.0) / 9.0;
+            profile.compression.frequenciesHz[i] = f;
+            profile.postEq.frequenciesHz[i] = f;
+        }
+        QVERIFY(rm.transmitModel().setCfcProfile(profile));
+
+        AppSettings::instance().setValue(QStringLiteral("cfc/followTxFilter"), false);
+        AppSettings::instance().setValue(QStringLiteral("cfc/rangeLowHz"), 200);
+        AppSettings::instance().setValue(QStringLiteral("cfc/rangeHighHz"), 8000);
+
+        TxCfcDialog dlg(&rm.transmitModel(), nullptr);
+
+        // The profile's axis is the filter range; the saved manual Range must
+        // not be sampled back from it during construction.
+        QCOMPARE(dlg.lowSpin()->value(), 200);
+        QCOMPARE(dlg.highSpin()->value(), 8000);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("cfc/rangeLowHz")).toInt(), 200);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("cfc/rangeHighHz")).toInt(), 8000);
+
+        // And the curve is rescaled onto that manual Range.
+        QCOMPARE(qRound(dlg.compWidget()->points().front().frequencyHz), 200);
+        QCOMPARE(qRound(dlg.compWidget()->points().back().frequencyHz), 8000);
+    }
+
     void focusedNativeWheelEventsHaveIndependentHistory_data()
     {
         QTest::addColumn<QString>("field");

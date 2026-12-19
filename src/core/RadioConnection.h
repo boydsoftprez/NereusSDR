@@ -773,6 +773,20 @@ public slots:
     }
     quint8 ocExtrasByte() const noexcept { return m_ocExtrasByte.load(); }
 
+    /// The Anvelina Pro 3 extra OC pins' operating mode (AnvelinaDxOutputs::
+    /// extendedPins): false = the manual Anvelina DX Outputs byte, true =
+    /// the extended P8..P11 pins driven by the band OC matrix, TX pin
+    /// actions and xPA flags. RadioModel hands it over on this object's
+    /// thread; a change calls onOcExtrasChanged so the high-priority packet
+    /// (and Protocol 1 bank 17) picks up the new byte.
+    void setOcExtrasExtended(bool extended)
+    {
+        if (m_ocExtrasExtended.exchange(extended) != extended) {
+            onOcExtrasChanged();
+        }
+    }
+    bool ocExtrasExtended() const noexcept { return m_ocExtrasExtended.load(); }
+
     /// The Alex tab's receive filter rows (Setup > Hardware > Alex-1 and
     /// Alex-2 Filters): each row's edges and per-row bypass for the
     /// high-pass ladder, the band-pass bank and the Alex-2 bank, and the
@@ -1386,6 +1400,13 @@ signals:
     // [v2.10.3.15]); RadioModel publishes them to every window.
     void bandOutputsComposed(quint8 ocByte, int band, bool keyed);
 
+    // The composed Anvelina Pro 3 DX byte (Protocol 2 byte 1397 bits 1..4,
+    // P8..P11 = DX OUT 7..10) this connection put in the packet, once per
+    // change on the connection thread. RadioModel keeps it for the OC
+    // Outputs tab's live P8..P11 indicators (band assignments, TX pin
+    // actions and xPA included).
+    void bandOutputExtrasComposed(quint8 extras);
+
     // The low-pass in use (alexLpfBitsInUse) changed. Thetis lights one of
     // the rad*LPFled lamps for each selection (console.cs:7177-7243
     // [v2.10.3.15]); RadioModel publishes it to every window.
@@ -1428,6 +1449,7 @@ private:
     mutable int m_publishedOcByte{-1};
     mutable int m_publishedOcBand{-1};
     mutable int m_publishedOcKeyed{-1};
+    mutable int m_publishedOcExtras{-1};
     // publishAlexLpfBits: what was last reported. -1 = nothing yet.
     mutable int m_publishedLpfBits{-1};
 
@@ -1461,6 +1483,8 @@ private:
     // setOcExtrasByte: the DX open collector byte (atomic, read by whichever
     // thread composes the frame).
     std::atomic<quint8> m_ocExtrasByte{0};
+    // setOcExtrasExtended: DX Outputs mode (manual) or extended P8..P11 pins.
+    std::atomic<bool> m_ocExtrasExtended{false};
     const std::shared_ptr<RemoteCwSafetyState> m_remoteCwSafetyState;
     // publishRadioKeyStatus's last bits: dot 0x1, dash 0x2, keyOut 0x4.
     quint8 m_radioKeyStatusBits{0};
@@ -1519,6 +1543,18 @@ protected:
 
     // The band-output byte last reported by publishBandOutputs, or -1.
     int publishedOcByte() const noexcept { return m_publishedOcByte; }
+    int publishedOcExtras() const noexcept { return m_publishedOcExtras; }
+
+    // Reports the Anvelina DX byte composed into the packet (byte 1397)
+    // once per change on the connection thread.
+    void publishBandOutputExtras(quint8 extras) const
+    {
+        if (m_publishedOcExtras == int(extras)) {
+            return;
+        }
+        m_publishedOcExtras = int(extras);
+        emit const_cast<RadioConnection*>(this)->bandOutputExtrasComposed(extras);
+    }
 
     // Reports the band-output byte composed into the packet that carries it
     // (bandOutputsComposed), once per change. Called from the compose path,

@@ -84,6 +84,7 @@ mw0lge@grange-lane.co.uk
 
 class QCheckBox;
 class QCloseEvent;
+class QContextMenuEvent;
 class QHideEvent;
 class QLabel;
 class QShowEvent;
@@ -93,6 +94,7 @@ class QWidget;
 namespace NereusSDR {
 
 class AmpViewChart;
+class ContainerManager;
 class PureSignal;
 class PureSignalSessionFacade;
 class RadioModel;
@@ -107,14 +109,26 @@ class NEREUS_GUI_EXPORT AmpViewWindow final : public QDialog {
 public:
     explicit AmpViewWindow(RadioModel* radioModel = nullptr,
                            PureSignal* pureSignal = nullptr,
-                           QWidget* parent = nullptr);
+                           QWidget* parent = nullptr,
+                           bool embedded = false,
+                           bool preview = false,
+                           ContainerManager* containerManager = nullptr);
     ~AmpViewWindow() override;
+
+    /// True when AmpView was visible at the last Nereus exit.
+    static bool shouldReopen();
+
+    /// Save geometry and the current visibility before Nereus shuts down.
+    /// Unlike closeEvent(), this does not mark the window as user-closed.
+    void persistForExit();
 
     // AmpView.cs:501-519 [v2.10.3.13] FixOnTop behavior.
     void setStayOnTopFromParent(bool on);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     void showEvent(QShowEvent* event) override;
 
@@ -138,8 +152,14 @@ private:
     void refreshAvailability();
     void updateReadout();
     void applyPresentationStyle();
+    void showEmbeddedMenu(const QPoint& globalPos);
 
     QPointer<PureSignalSessionFacade> m_facade;
+    ContainerManager* m_containerManager{nullptr};
+    bool m_exitPersisted{false};
+    bool m_userOpen{false};
+    bool m_embedded{false};
+    bool m_preview{false};
     AmpViewChart* m_chart{nullptr};
     QLabel* m_displayStatus{nullptr};
     QLabel* m_cursorReadout{nullptr};

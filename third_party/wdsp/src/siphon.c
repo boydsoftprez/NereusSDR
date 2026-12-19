@@ -143,15 +143,26 @@ void xsiphon (SIPHON a, int pos)
 			}
 			break;
 		case 1:
-			// Mode 1 normally bypasses the ring entirely. Copy a contiguous
-			// snapshot only when requested, even across short DSP blocks.
-			if (a->captureRemaining > 0) {
-				const int offset = a->captureSize - a->captureRemaining;
-				const int count = a->insize < a->captureRemaining ? a->insize : a->captureRemaining;
-				const int start = offset == 0 ? a->insize - count : 0;
-				memcpy (a->sipbuff + 2 * offset, a->in + 2 * start, count * sizeof (complex));
-				a->captureRemaining -= count;
-				if (a->captureRemaining == 0) { a->captureSequence = a->sampleSequence; }
+			// NereusSDR: keep the raw ring filled as well, so a display that
+			// asks for analyzer frames does not starve the read-only tap that
+			// TXAGetaSipF serves (the TX EQ audio overlay).
+			if (a->insize >= a->sipsize)
+				memcpy (a->sipbuff, &(a->in[2 * (a->insize - a->sipsize)]), a->sipsize * sizeof (complex));
+			else
+			{
+				if (a->insize > (a->sipsize - a->idx))
+				{
+					first = a->sipsize - a->idx;
+					second = a->insize - first;
+				}
+				else
+				{
+					first = a->insize;
+					second = 0;
+				}
+				memcpy (a->sipbuff + 2 * a->idx, a->in, first * sizeof (complex));
+				memcpy (a->sipbuff, a->in + 2 * first, second * sizeof (complex));
+				if ((a->idx += a->insize) >= a->sipsize) a->idx -= a->sipsize;
 			}
 			Spectrum0 (1, a->disp, 0, 0, a->in);
 			for (i = 0; i < a->n_alloc_disps; i++)
@@ -254,6 +265,11 @@ void RXAGetaSipF (int channel, float* out, int size)
 	SIPHON a= rxa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
 	LeaveCriticalSection (&a->update);
@@ -269,6 +285,11 @@ void RXAGetaSipF1 (int channel, float* out, int size)
 	SIPHON a= rxa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
 	LeaveCriticalSection (&a->update);
@@ -319,6 +340,11 @@ void TXAGetaSipF (int channel, float* out, int size)
 	SIPHON a = txa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
 	LeaveCriticalSection (&a->update);
@@ -334,6 +360,11 @@ void TXAGetaSipF1 (int channel, float* out, int size)
 	SIPHON a = txa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
 	LeaveCriticalSection (&a->update);
@@ -387,6 +418,12 @@ void TXASetSipAllocDisps (int channel, int n_alloc_disps, int* alloc_run, int* a
 	SIPHON a = txa[channel].sip1.p;
 	int i;
 	EnterCriticalSection(&a->update);
+	if (n_alloc_disps < 0 || n_alloc_disps > dMAX_DISPLAYS ||
+		(n_alloc_disps > 0 && (alloc_run == 0 || alloc_disp == 0)))
+	{
+		LeaveCriticalSection(&a->update);
+		return;
+	}
 	a->n_alloc_disps = n_alloc_disps;
 	for (i = 0; i < a->n_alloc_disps; i++)
 	{
@@ -438,6 +475,11 @@ void GetaSipF1EXT (int id, float* out, int size)
 	SIPHON a = psiphon[id];
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
 	LeaveCriticalSection (&a->update);

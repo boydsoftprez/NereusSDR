@@ -33,6 +33,9 @@ public:
     explicit FreeCanvasSurface(QWidget* parent=nullptr);
     void project(const ContainerDocument&, const QHash<QString,QPointer<QWidget>>& views);
     void clearViews();
+    // Live Lock items change: stops body/handle drags and restores the
+    // cursors before the workspace document is reconciled.
+    void setItemPositionsLocked(bool locked);
     QRectF logicalRect(const QString&) const;
     QRect entryBoundary(const QString&) const;
     int contentHeight() const;
@@ -65,6 +68,8 @@ private:
     void updateReveal(const QString& hover={});
     QString hoverAt(const QPoint& position) const;
     void changeRect(const QString&,const QRectF&);
+    // Free-canvas movement link: the entries that move with `id` (itself first).
+    QStringList moveGroupFor(const QString& id) const;
     void finishGesture(bool cancel);
     QHash<QString,Leaf> m_leaves;
     ContainerDocument m_document;
@@ -75,6 +80,12 @@ private:
     QSizeF m_extent;
     QSizeF m_logicalExtent; // placeViews' extent; each presentation sync starts here
     QString m_selected, m_active;
+    // Entries dragged with m_active, their geometry at the press, and the
+    // saved free-canvas rect each had then (for Escape).
+    QStringList m_group;
+    QHash<QString,QRectF> m_groupOriginal;
+    QHash<QString,QJsonValue> m_groupGeometry;
+    QHash<QString,bool> m_groupGeometryPresent;
     QPointer<QWidget> m_capture;
     bool m_resizing=false, m_presentationSyncQueued=false;
     double m_scale=1.0;

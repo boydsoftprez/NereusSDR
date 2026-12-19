@@ -89,6 +89,7 @@ extern void setSamplerate_eqp (EQP a, int rate);
 
 extern void setSize_eqp (EQP a, int size);
 
+__declspec (dllexport) void SetRXAEQPosition (int channel, int position);
 __declspec (dllexport) void SetRXAEQNC (int channel, int nc);
 
 __declspec (dllexport) void SetRXAEQMP (int channel, int mp);

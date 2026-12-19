@@ -1272,6 +1272,11 @@ void PsForm::onResetClicked()
     }
 }
 
+void PsForm::setContainerManager(ContainerManager* manager)
+{
+    m_containerManager = manager;
+}
+
 void PsForm::onAmpViewClicked()
 {
     // From Thetis PSForm.cs:454-464 btnPSAmpView_Click [v2.10.3.13]:
@@ -1286,7 +1291,8 @@ void PsForm::onAmpViewClicked()
     // the dialog alive (hide-on-close) — matches the TxEqDialog +
     // PsForm singleton pattern.
     if (!m_ampView) {
-        m_ampView = new AmpViewWindow(m_radioModel, m_pureSignal, this);
+        m_ampView = new AmpViewWindow(m_radioModel, m_pureSignal, this, false, false,
+                                      m_containerManager);
     }
     m_ampView->show();
     m_ampView->raise();
@@ -1295,6 +1301,20 @@ void PsForm::onAmpViewClicked()
     // Mirror the parent's Always-On-Top state (PsForm FixAmpViewOnTop
     // equivalent).  Always pass the current chkPSOnTop state so the
     // child tracks any toggle that happened while AmpView was hidden.
+    if (m_chkOnTop) {
+        m_ampView->setStayOnTopFromParent(m_chkOnTop->isChecked());
+    }
+}
+
+void PsForm::restoreAmpView()
+{
+    if (!m_ampView) {
+        m_ampView = new AmpViewWindow(m_radioModel, m_pureSignal, this, false, false,
+                                      m_containerManager);
+    }
+    m_ampView->show();
+    m_ampView->raise();
+    m_ampView->activateWindow();
     if (m_chkOnTop) {
         m_ampView->setStayOnTopFromParent(m_chkOnTop->isChecked());
     }

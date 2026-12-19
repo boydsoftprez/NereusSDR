@@ -1908,6 +1908,16 @@ void PhoneCwApplet::wireControls()
     connect(&tx, &TransmitModel::moxChanged, this, [this](bool on) {
         if (!on) { setCompressionReading(MeterBinding::kTxCompFloorDb); }
     });
+    // TX audio check (TX/N) also runs the chain: clear the gauge when the
+    // check ends, the same way a real unkey does.
+    if (m_model) {
+        connect(m_model, &RadioModel::txAudioCheckActiveChanged, this,
+                [this](bool on) {
+            if (!on && m_model && !m_model->isTransmitting()) {
+                setCompressionReading(MeterBinding::kTxCompFloorDb);
+            }
+        });
+    }
 
     // ── #1 Mic level gauge ────────────────────────────────────────────────────
     // 50 ms timer (20 fps) — same polling cadence as VAX/HGauge meter precedent.

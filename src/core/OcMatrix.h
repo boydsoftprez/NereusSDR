@@ -187,6 +187,17 @@ public:
 
     explicit OcMatrix(QObject* parent = nullptr);
 
+    // Pins 0..6 are the seven standard OC outputs (Setup's P1..P7). Pins
+    // 7..10 are the four extra Anvelina Pro 3 DX open-collector outputs
+    // (P8..P11 in Setup, DX OUT 7..10 / USEROUT7..USEROUT10 on the wire).
+    // They run through the same per-band matrix, TX pin actions and xPA
+    // flags; only the Anvelina Pro 3 profile drives them, through
+    // dxMaskFor() and Protocol 2 byte 1397 / Protocol 1 bank 17.
+    static constexpr int kStandardPinCount = 7;
+    static constexpr int kDxFirstPin       = kStandardPinCount;  // P8 = DX OUT 7
+    static constexpr int kDxPinCount       = 4;
+    static constexpr int kPinCount         = kStandardPinCount + kDxPinCount;  // 11
+
     // ── Per-band × per-pin × per-mode pin assignments ──────────────────────
     // From Thetis HPSDR/Penny.cs:117-132 [@501e3f5] setBandABitMask
     bool   pinEnabled(Band band, int pin, bool tx) const;
@@ -194,6 +205,29 @@ public:
     // 7-bit mask, bit N = pin N. The two-argument form is the
     // four-argument one with tune and twoTone false.
     quint8 maskFor(Band band, bool tx) const;
+
+    // ── External PA (xPA) ───────────────────────────────────────────────────
+    // Thetis's TXPinPA / RXPinPA per-pin "consider PA" flags and the console
+    // xPA button (chkExternalPA). A pin whose flag is set only closes while
+    // xPA is on:
+    //   From Thetis HPSDR/Penny.cs:319-324 [v2.10.3.15]
+    //     bool bConisderPA = TXPinPA[group, nPin];
+    //     if (!bConisderPA || (bConisderPA && pa))
+    //   From Thetis HPSDR/Penny.cs:277-282 [v2.10.3.15] (RX arm)
+    //     int nBit = !bConisderPA || (bConisderPA && pa) ? 1 : 0;
+    // Thetis keeps one flag per band group; NereusSDR tracks one per pin,
+    // as it collapses the group dimension for the pin actions.
+    bool txPinPa(int pin) const;
+    void setTxPinPa(int pin, bool on);
+    bool rxPinPa(int pin) const;
+    void setRxPinPa(int pin, bool on);
+    // The console's xPA button: true = the amp is enabled and PA-flagged
+    // pins may close.
+    bool extPaEnabled() const;
+    void setExtPaEnabled(bool on);
+    // True when at least one pin follows xPA (Thetis shows its button only
+    // then; NereusSDR keeps the button and uses this for the tooltip).
+    bool anyPinPa() const;
 
     // The OC byte UpdateExtCtrl sends: the band's RX or TX pins, then on
     // transmit each pin masked by its TX pin action against the live MOX,
@@ -207,9 +241,20 @@ public:
     //         bits = adjustForRX(band, bandb, bits, tx, tune, twoTone, pa);
     // Thetis's callers pass tx = _mox, tune = _tuning and twoTone =
     // SetupForm.TestIMD (console.cs:29106 [v2.10.3.15]; Thetis-Enhanced
-    // (EU2AV) console.cs:29162 [@567a7ec]). NereusSDR has no
-    // "consider PA" arrays, so pa is not a parameter (see adjustForRx).
+    // (EU2AV) console.cs:29162 [@567a7ec]), and pa = chkExternalPA.Checked
+    // (the console xPA button). NereusSDR reads the xPA state and the
+    // per-pin PA flags from this object (extPaEnabled, txPinPa, rxPinPa).
     quint8 maskFor(Band band, bool tx, bool tune, bool twoTone) const;
+
+    // The Anvelina Pro 3 DX outputs (pins 7..10 = P8..P11 = DX OUT 7..10):
+    // the same band RX/TX bits run through the same TX pin actions and
+    // xPA flags as P1..P7, returned as a 4-bit mask (bit 0 = DX OUT 7 ..
+    // bit 3 = DX OUT 10). The caller shifts it left one into the wire bits
+    // (byte 1397 bits 1..4, kDxWireMask) and ORs the AnvelinaDxOutputs
+    // manual override. Unlike maskFor, this does not affect the standard
+    // 7-bit OC byte.
+    quint8 dxMaskFor(Band band, bool tx) const;
+    quint8 dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const;
 
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
@@ -249,6 +294,9 @@ public:
     void setMacAddress(const QString& mac);
     void load();   // hydrate from AppSettings under hardware/<mac>/oc/...
     void save();   // persist current state to AppSettings
+    /// True once load() has hydrated this identity. The panel refuses to
+    /// write pins before that (nothing to base an edit on yet).
+    bool isLoaded() const { return m_loaded; }
 
     // Clear every cell, restore Thetis init defaults
     // (pins all clear; all pin actions → MoxTuneTwoTone per Penny.cs:59)
@@ -256,10 +304,11 @@ public:
 
 signals:
     void changed();  // fires on any state mutation; UI re-reads
+    // The console xPA button's state (this window's or a remote one's).
+    void extPaEnabledChanged(bool on);
 
 private:
     static constexpr int kBandCount   = int(Band::Count);  // 14
-    static constexpr int kPinCount    = 7;
     static constexpr int kActionCount = int(TXPinAction::Count);
 
     // [band][pin][tx?] — 3D bool array, matches Thetis RXABitMasks[] / TXABitMasks[]
@@ -269,7 +318,18 @@ private:
     // (group dimension collapsed: UI tracks one action per pin, not per group)
     std::array<TXPinAction, kPinCount> m_pinActions{};
 
+    // [pin] — thetis TXPinPA / RXPinPA "consider PA" flags (group collapsed).
+    std::array<bool, kPinCount> m_txPinPa{};
+    std::array<bool, kPinCount> m_rxPinPa{};
+
+    // The console xPA button (Thetis chkExternalPA.Checked).
+    bool m_extPaEnabled{false};
+
     QString m_mac;
+    // True once load() has hydrated this matrix for m_mac. save() refuses
+    // to write before that: a save on an unloaded matrix (identity changed
+    // between sessions) used to overwrite the saved pattern with all-false.
+    bool m_loaded{false};
 
     // Guards m_pins / m_pinActions. Connection thread reads (maskFor,
     // pinEnabled, pinAction) take a read lock; GUI-thread writes (setPin,
@@ -282,9 +342,11 @@ private:
     QString persistenceKey() const;  // "hardware/<mac>/oc"
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
-    // Callers hold m_lock for reading.
-    quint8 adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone) const;
-    static quint8 adjustForRx(quint8 bits);
+    // firstPin/pinCount select a contiguous group of pins (0..6 standard,
+    // 7..10 the Anvelina DX outputs). Callers hold m_lock for reading.
+    quint8 adjustForTxAction(quint8 bits, int firstPin, int pinCount,
+                             bool tx, bool tune, bool twoTone) const;
+    quint8 adjustForRx(quint8 bits, int firstPin, int pinCount) const;
 
     // Persistence slug for a TXPinAction value
     static QString actionSlug(TXPinAction action);

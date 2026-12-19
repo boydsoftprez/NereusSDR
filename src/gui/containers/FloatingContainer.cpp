@@ -109,6 +109,24 @@ FloatingContainer::~FloatingContainer()
     qCDebug(lcContainer) << "FloatingContainer destroyed:" << m_id;
 }
 
+void FloatingContainer::showEvent(QShowEvent* event)
+{
+    // Only a shell that actually hosts its content may appear: a docked or
+    // closed container leaves an empty shell (the blank frames that used to
+    // sit on the desktop at startup).
+    const auto hosted = findChildren<ContainerWidget*>(QString(), Qt::FindDirectChildrenOnly);
+    // Only a shell that actually hosts its container may appear. A docked or
+    // closed container leaves an empty shell, which used to show as a blank
+    // always-on-top frame beside the console.
+    if (hosted.isEmpty() || hosted.first()->content() == nullptr) {
+        // hide() inside showEvent does not stick; queue it.
+        QTimer::singleShot(0, this, [this] { hide(); });
+        event->ignore();
+        return;
+    }
+    QWidget::showEvent(event);
+}
+
 void FloatingContainer::setId(const QString& id)
 {
     m_id = id;

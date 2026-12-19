@@ -91,8 +91,12 @@ public:
     void resetSession();
 
     void setAmpViewSubscribed(bool subscribed);
+    // Reference-counted subscription: the standalone window and any embedded
+    // AmpView panels can all hold the display at once.
+    void addAmpViewSubscriber();
+    void removeAmpViewSubscriber();
     void setRemoteAmpViewSubscribed(bool subscribed);
-    bool ampViewSubscribed() const { return m_ampViewSubscribed; }
+    bool ampViewSubscribed() const { return m_ampViewSubscribers > 0; }
     bool remoteAmpViewSubscribed() const { return m_remoteAmpViewSubscribed; }
     void receiveDisplaySnapshot(const Ps3Snapshot& snapshot);
     static QByteArray actionVerb(Ps3Action action);
@@ -163,7 +167,7 @@ private:
     bool m_remoteRuntimeCanActuate{false};
     bool m_canActuate{false};
     bool m_twoToneOn{false};
-    bool m_ampViewSubscribed{false};
+    int m_ampViewSubscribers{0};
     bool m_remoteAmpViewSubscribed{false};
     QString m_statusJson;
     QString m_lastError;
