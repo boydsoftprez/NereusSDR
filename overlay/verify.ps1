@@ -238,6 +238,7 @@ Check-Contains "third_party/wdsp/src/wdsp.h" "WDSP_API" "WDSP 2.2.0 public API m
 Check-Contains "third_party/wdsp/src/wdsp.h" "GetEXTANULL" "WDSP 2.2.0 public header present"
 Check-Contains "third_party/wdsp/src/version.c" "220" "WDSP version 220"
 Check-Contains "CHANGELOG.md" "WDSP 2.2.0" "CHANGELOG records WDSP 2.2.0 upgrade"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "Post-release WD5Y overlay addition" "2026.12.20 release note Signal / Max Bin addendum"
 Check-Contains "src/gui/SMeterWidget.cpp" "Signal / Max Bin" "S-meter right-click Signal / Max Bin mode"
 Check-Contains "src/gui/SMeterWidget.cpp" "RxMode::SignalMaxBin" "S-meter SignalMaxBin mode"
 Check-Contains "src/gui/SpectrumWidget.cpp" "hybridDbmInPassband" "Signal / Max Bin in-filter hybrid reading"

@@ -58,6 +58,29 @@ The vendored `third_party/wdsp/src` tree is now the official WDSP 2.2.0
   helpers and panels, RX/TX EQ, CFC, live waveforms, audio tools, PA reading
   smoothing, container/text items, station helpers, packaging) are unchanged.
 
+## Post-release WD5Y overlay addition — Signal / Max Bin S-meter mode
+
+The local 2026.12.20-wd5y build also carries this WD5Y-organized overlay
+feature on branch `wd5y/2026.12.20` (after the published release tag):
+
+- **Signal / Max Bin** is a fifth RX mode selected by right-clicking the
+  S-meter or from the VFO-flag S-meter menu, beside Signal, Sig Avg, Signal
+  Peak and Max Bin.
+- Quiet band: keeps the exact Max Bin reading, so an 80 m noise floor near
+  -115 dBm stays at the traditional low S reading instead of the wideband
+  Signal meter's roughly -81 to -83 dBm.
+- Signal present in the active filter width: adds the true in-filter channel
+  power (total FFT power in the passband with the estimated in-filter noise
+  floor removed, never below the strongest bin). SSB shows total in-filter
+  signal power; CW tracks the peak bin.
+- S9 remains calibrated at -73 dBm (S0 -127 dBm, 6 dB per S-unit); the choice
+  persists in `SMeter_RxSelect` as value 4.
+- Carried by WD5Y overlay patch groups `0001`, `0008`, `0009`, `0010`,
+  `0012` and `0015`; documented in `overlay/GROUPS.md`,
+  `overlay/INVENTORY.md`, `overlay/UPSTREAM-PR.md`, `WD5Y-README.md`,
+  `CHANGELOG.md` and `docs/manual/10-customize.md`; guarded by
+  `overlay/verify.ps1`.
+
 ## Release and documentation
 
 - Version, display title, branch, worktree and packaging move to
