@@ -51,4 +51,8 @@ extern int* getRunPtr_cfcomp (CFCOMP a);
 
 extern double* getGainPtr_cfcomp (CFCOMP a);
 
+extern int getMsize_cfcomp (CFCOMP a);
+extern double* getComp_cfcomp (CFCOMP a);
+extern double* getPeq_cfcomp (CFCOMP a);
+
 #endif

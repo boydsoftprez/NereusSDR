@@ -995,3 +995,28 @@ void GetTXAEQDraw (int channel, double* X, double* Y)
 	memcpy(Y, b->Ys, b->upts * sizeof(double));
 	LeaveCriticalSection (&a->csEQ);
 }
+
+int getNc_eqp (EQP a)
+{
+	return a ? a->nc : 0;
+}
+
+double getSamplerate_eqp (EQP a)
+{
+	return a ? a->samplerate : 0.0;
+}
+
+double* getImpulse_eqp (EQP a)
+{
+	return a ? a->impulse : NULL;
+}
+
+void lock_eqp (EQP a)
+{
+	if (a) EnterCriticalSection (&a->csEQ);
+}
+
+void unlock_eqp (EQP a)
+{
+	if (a) LeaveCriticalSection (&a->csEQ);
+}

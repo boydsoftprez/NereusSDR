@@ -64,5 +64,11 @@ extern void setSize_eqp (EQP a, int size);
 
 extern int* getRunPtr_eqp (EQP a);
 
+extern int getNc_eqp (EQP a);
+extern double getSamplerate_eqp (EQP a);
+extern double* getImpulse_eqp (EQP a);
+extern void lock_eqp (EQP a);
+extern void unlock_eqp (EQP a);
+
 #endif
 

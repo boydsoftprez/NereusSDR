@@ -1030,3 +1030,17 @@ void GetTXACFCOMPPeqDraw (int channel, double* X, double* Y)
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
 
+int getMsize_cfcomp (CFCOMP a)
+{
+	return a ? a->msize : 0;
+}
+
+double* getComp_cfcomp (CFCOMP a)
+{
+	return a ? a->comp : NULL;
+}
+
+double* getPeq_cfcomp (CFCOMP a)
+{
+	return a ? a->peq : NULL;
+}
