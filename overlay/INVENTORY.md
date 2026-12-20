@@ -1,11 +1,10 @@
-# WD5Y Nereus overlay inventory — day one to 2026.12.19
+# WD5Y Nereus overlay inventory — day one to 2026.12.20
 
 This is the human-readable inventory of every WD5Y addition carried by the
-2026.12.19 WD5Y Nereus overlay (the 2026.12.17 tree with `upstream/main`
-`49005f8ae`, upstream 2026.12.2, merged in, plus the 2026-12-18 PA reading
-smoothing and 2026-12-19 text / text-box add, edit and delete updates). It
-carries every item from the 2026.12.13 overlay plus the 2026.12.14, 2026.12.17
-and 2026.12.19 additions listed below.
+2026.12.20 WD5Y Nereus overlay (the 2026.12.19 tree upgraded to Dr. Warren
+Pratt's official WDSP 2.2.0, release 2026-12-15, with every WD5Y/Nereus WDSP
+hook re-ported). It carries every item from the 2026.12.13 overlay plus the
+2026.12.14, 2026.12.17, 2026.12.19 and 2026.12.20 additions listed below.
 
 ## Eras and dates
 
@@ -14,13 +13,23 @@ and 2026.12.19 additions listed below.
 | Thetis additions | 2023-01-14 → 2026-11-22 | Meter faces, cross-needle and round dials, stage badges, VFO ideas, EQ/CFC displays, container/panel model, helper handoffs |
 | HF-Auto / WaveNode handoff | 2026-11-09/10 | HF-Auto MMIO frontend, controller supervision, WaveNode USB reader and MMIO variable set |
 | Nereus working trees | 2026-10-08 → 2026-11-19 | Early Nereus experiments, preserved trees and snapshots |
-| Nereus releases | 2026-11-21 → 2026-12-19 | 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11, 12.13, 12.14, 12.17 and 12.19-wd5y |
+| Nereus releases | 2026-11-21 → 2026-12-20 | 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11, 12.13, 12.14, 12.17, 12.19 and 12.20-wd5y |
 
 The commits remain the authoritative record; `WD5Y-README.md` has the long-form
 history. This inventory is the feature map used by the overlay.
 
 ## Release timeline
 
+- **2026.12.20-wd5y** – upgrades the WDSP library to official WDSP 2.2.0
+  (release 2026-12-15, version 220) while retaining the full WD5Y overlay and
+  every Nereus/WD5Y WDSP extension. WDSP 2.2.0 adds Adaptive/Automatic Nulling
+  for Diversity Reception (`anull.c/.h`, multiple modes), PureSignal
+  optimization for hardware glitches and operating-condition changes, about
+  3x faster PureSignal calibration, Broadcast FM 384 kHz operation, increased
+  Half-band Resampler functionality, extensive parameter checking and return
+  information, same-source Windows/Linux/macOS portability, and Reference
+  Manual Appendices E/F/G. Version, MSI (1.12.20.0), docs and packaging move
+  to `2026.12.20-wd5y`.
 - **2026.12.19-wd5y** — release on the 2026.12.17 base (`upstream/main`
   `933f7c3ae` and `codex/bench-20261213-spots-roundtable` `be22dc056` merged
   into the 2026.12.14 WD5Y tree), updated with `upstream/main` `49005f8ae`

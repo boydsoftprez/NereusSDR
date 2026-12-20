@@ -1,13 +1,13 @@
-# WD5Y overlay — upstream PR notes (2026.12.19)
+# WD5Y overlay — upstream PR notes (2026.12.20)
 
 This branch is the **WD5Y Nereus overlay**: the complete WD5Y tree
-(`2026.12.19-wd5y`) organised as 15 ordered feature groups so J.J. Boyd can
+(`2026.12.20-wd5y`) organised as 15 ordered feature groups so J.J. Boyd can
 review the overlay, or take only the groups that are useful, without sorting
 through one large change.
 
-- Release: `2026.12.19-wd5y`
-- Windows release assets: `NereusSDR-2026.12.19-wd5y-Windows-x64.msi` and
-  `NereusSDR-2026.12.19-wd5y-portable.zip`
+- Release: `2026.12.20-wd5y`
+- Windows release assets: `NereusSDR-2026.12.20-wd5y-Windows-x64.msi` and
+  `NereusSDR-2026.12.20-wd5y-portable.zip`
 - Complete feature inventory: `overlay/INVENTORY.md`
 - Group map: `overlay/GROUPS.md`
 - Patch series: `overlay/patches/0001-version-and-packaging.patch` …
@@ -21,10 +21,11 @@ through one large change.
 | Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
 | Upstream merged in 2026.12.19 (upstream 2026.12.2) | `main` `49005f8ae` |
 | WD5Y source | 2026.12.14 WD5Y tree (`2d3556d01`) + 2026.12.17 merges + 2026.12.19 upstream merge + 2026-12-18 PA reading smoothing + 2026-12-19 text/text-box items |
-| Release commit | `wd5y/2026.12.19` (`2026.12.19-wd5y`, tag `wd5y-2026.12.19`) |
+| WDSP upgraded in 2026.12.20 | Official WDSP 2.2.0 (release 2026-12-15, version 220), full WD5Y/Nereus extension set retained |
+| Release commit | `wd5y/2026.12.20` (`2026.12.20-wd5y`, tag `wd5y-2026.12.20`) |
 
 The patch series applies cleanly to `9cf603d51` and reconstructs the
-2026.12.19 WD5Y tree. The 2026.12.17 and 2026.12.19 upstream merges are
+2026.12.20 WD5Y tree. The 2026.12.17 and 2026.12.19 upstream merges are
 already folded into the WD5Y tree and therefore into the patches. The previous
 `wd5y-2026.12.17` release is left intact.
 
@@ -60,6 +61,15 @@ helper panels and overlay comments. The relocated `fitNewCanvasPanel` /
 `tidyCanvas` copies carry upstream's new `placeNewCanvasPanel`, and container
 placement combines WD5Y's strip-edge guard with upstream's `!placedBelow`
 once-per-reconcile guard.
+
+## What's new in 2026.12.20-over-2026.12.19
+
+WDSP 2.2.0 upgrade (release 2026-12-15, version 220): Adaptive/Automatic
+Nulling for Diversity Reception, PureSignal optimization and about 3x faster
+calibration calculation, Broadcast FM 384 kHz, increased Half-band Resampler
+functionality, extensive parameter checking/return information, same-source
+Windows/Linux/macOS portability, Reference Manual Appendices E/F/G; all WD5Y
+WDSP hooks retained.
 
 ## What's new in 2026.12.19-over-2026.12.17
 

@@ -1,18 +1,17 @@
-# WD5Y Nereus overlay — 2026.12.19
+# WD5Y Nereus overlay — 2026.12.20
 
 This folder is the complete **WD5Y Nereus overlay**: the WD5Y delta organised
 as an ordered patch series against a clean upstream NereusSDR checkout. It is
-the WD5Y 2026.12.19 tree (the 2026.12.17 WD5Y additions plus the 2026-12-18
-PA voltage/current reading smoothing and 2026-12-19 text / text-box add, edit
-and delete updates) with `upstream/main` `49005f8ae` (upstream 2026.12.2)
-merged in, split into feature groups so it can be replayed onto a future
-upstream pull. See `GROUPS.md`, `INVENTORY.md` and `UPSTREAM-PR.md`.
+the WD5Y 2026.12.20 tree (the full 2026.12.19 WD5Y overlay updated to
+Dr. Warren Pratt's WDSP 2.2.0, release 2026-12-15, version 220), with
+`upstream/main` `49005f8ae` (upstream 2026.12.2) merged in, split into feature
+groups so it can be replayed onto a future upstream pull. See `GROUPS.md`, `INVENTORY.md` and `UPSTREAM-PR.md`.
 
 ## Terms
 
 - **WD5Y Nereus overlay** — the whole WD5Y delta on top of upstream NereusSDR.
 - **Overlay base** — the upstream commit the overlay applies to (`9cf603d51`).
-  The 2026.12.19 tree carries upstream `main` at `49005f8ae` (2026.12.2,
+  The 2026.12.20 tree carries upstream `main` at `49005f8ae` (2026.12.2,
   2026-12-19) merged on top of the 2026.12.17 upstream merges (`main`
   `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056`) folded
   into the WD5Y tree.
@@ -27,7 +26,8 @@ upstream pull. See `GROUPS.md`, `INVENTORY.md` and `UPSTREAM-PR.md`.
 | Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
 | Upstream merged in 2026.12.19 (upstream 2026.12.2) | `main` `49005f8ae` (RADE Auto/FreeDV RADE 2.5 refresh, Roundtable chat read/clear, dock Fit to dock/tabbed applets, Blank Canvas placement fixes, Andromeda/TCI fixes) |
 | WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026.12.19 upstream merge + 2026-12-18 PA reading smoothing + 2026-12-19 text/box items |
-| Re-versioned tree | `wd5y/2026.12.19` (`2026.12.19-wd5y`) |
+| Re-versioned tree | `wd5y/2026.12.20` (`2026.12.20-wd5y`) |
+| WDSP upgraded in 2026.12.20 | Official WDSP 2.2.0 (release 2026-12-15, version 220) with the retained Nereus/WD5Y extensions |
 | Patch series | `overlay/patches/0001…0015` |
 | Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
 
@@ -87,7 +87,7 @@ never overlaps and always applies in order.
 - `GROUPS.md` — group → feature → files → original release/date.
 - `INVENTORY.md` — the full WD5Y item inventory from day one.
 - `UPSTREAM-PR.md` — short upstream reviewer guide: group map, what is new in
-  2026.12.19, suggested review order and how to take individual patches.
+  2026.12.20, suggested review order and how to take individual patches.
 - `export.ps1` — regenerate the series from any WD5Y tree and upstream anchor.
 - `apply.ps1` — apply the series to a clean checkout.
 - `HELPERS.md` — the compiled helper payload list and the independent release.

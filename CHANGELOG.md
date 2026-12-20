@@ -124,6 +124,39 @@ The mobile app updates separately from the desktop and Core.
 - **RX Passband** on iPhone and iPad lets you hide the passband on that
   display when the connected Core offers the control.
 
+## [2026.12.20] - 2026-12-20
+
+WD5Y release upgrading the 2026.12.19 tree to Dr. Warren Pratt's official
+WDSP 2.2.0 (version 220, release 2026-12-15) while keeping the complete WD5Y
+overlay and all custom WD5Y WDSP hooks. The published 2026.12.19 release, tag
+and branch are unchanged.
+
+### WDSP 2.2.0
+
+- **Adaptive/Automatic Nulling for Diversity Reception** (`anull.c/.h`, new
+  multi-mode engine compiled into the WDSP library).
+- **PureSignal optimization** for hardware glitches and operating-condition
+  changes, with about **3× faster calibration calculation**.
+- **Broadcast FM** 384 kHz operation and improved performance.
+- **Half-band Resampler** increased functionality and usage.
+- **Extensive parameter checking and return information** from WDSP calls
+  (lifecycle setters now return status codes).
+- **Same-source portability** for Windows, Linux and macOS
+  (`wdsp_platform.h` / `wdsp_platform_posix.c`), and new Reference Manual
+  Appendices E, F and G.
+
+### WD5Y overlay
+
+- Re-ported the retained Nereus extensions onto WDSP 2.2.0: NR3/NR4 stages,
+  NNR runtime limit and status adapter, PS3 lifecycle/cancellation ABI and
+  bounded correction-file parser, RX/TX EQ Q compatibility, 7-argument CFC
+  profile and 2048-point CFC default, audio-inspector probes and siphon
+  captures, NB1/NB2 float wrappers, `varsamp` phase-major coefficients,
+  `shift` smooth tuning, `emph`/`fmd` filter ownership, and the dsplock
+  scheduling / worker-exit / drain / exchange hooks.
+- Version, MSI (1.12.20.0), tree, title, docs, overlay patches and shortcuts
+  move to `2026.12.20-wd5y`; see `RELEASE-2026.12.20-wd5y.md`.
+
 ## [2026.12.19] - 2026-12-19
 
 WD5Y release on the 2026.12.17-wd5y base, updated with `upstream/main`

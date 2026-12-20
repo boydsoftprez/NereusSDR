@@ -219,13 +219,25 @@ Check-Contains "src/models/RadioModel.cpp" "m_txAudioCheckMuteSaved" "TX/N RX mu
 Check-Contains "src/gui/MainWindow.cpp" "scheduleAutoConnectRetry" "auto-connect retry"
 Check-Contains "src/models/RadioModel.cpp" "withDiscoveredWireFacts" "Anvelina wire facts"
 
-# --- 2026.12.19 release version and packaging ------------------------------
-Check-Contains "CMakeLists.txt" "VERSION 2026.12.19" "CMake project version 2026.12.19"
-Check-Contains "CMakeLists.txt" "2026.12.19-wd5y" "Display version 2026.12.19-wd5y"
-Check-Contains "packaging/windows/build-msi.ps1" '"2026.12.19"' "MSI release version 2026.12.19"
-Check-Contains "packaging/windows/build-msi.ps1" '"1.12.19.0"' "MSI product version 1.12.19.0"
-Check-Contains "packaging/windows/build-msi.ps1" "RELEASE-2026.12.19-wd5y.md" "MSI docs stage 2026.12.19 release note"
-Check-Contains "packaging/windows/build-portable.ps1" '"2026.12.19"' "Portable release version 2026.12.19"
+# --- 2026.12.20 release version and packaging ------------------------------
+Check-Contains "CMakeLists.txt" "VERSION 2026.12.20" "CMake project version 2026.12.20"
+Check-Contains "CMakeLists.txt" "2026.12.20-wd5y" "Display version 2026.12.20-wd5y"
+Check-Contains "packaging/windows/build-msi.ps1" '"2026.12.20"' "MSI release version 2026.12.20"
+Check-Contains "packaging/windows/build-msi.ps1" '"1.12.20.0"' "MSI product version 1.12.20.0"
+Check-Contains "packaging/windows/build-msi.ps1" "RELEASE-2026.12.20-wd5y.md" "MSI docs stage 2026.12.20 release note"
+Check-Contains "packaging/windows/build-portable.ps1" '"2026.12.20"' "Portable release version 2026.12.20"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "WDSP 2.2.0" "2026.12.20 release note WDSP 2.2.0 upgrade"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "Adaptive/Automatic Nulling" "2026.12.20 release note adaptive nulling"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "PureSignal" "2026.12.20 release note PureSignal improvements"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "384 kHz" "2026.12.20 release note Broadcast FM 384 kHz"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "Half-band Resampler" "2026.12.20 release note Half-band Resampler"
+Check-Contains "RELEASE-2026.12.20-wd5y.md" "portability" "2026.12.20 release note cross-platform portability"
+Check-Contains "third_party/wdsp/src/anull.c" "SetEXTANULLRun" "WDSP 2.2.0 adaptive nulling source present"
+Check-Contains "third_party/wdsp/src/wdsp_platform.h" "WDSP_INTERNAL" "WDSP 2.2.0 platform header present"
+Check-Contains "third_party/wdsp/src/wdsp.h" "WDSP_API" "WDSP 2.2.0 public API macro present"
+Check-Contains "third_party/wdsp/src/wdsp.h" "GetEXTANULL" "WDSP 2.2.0 public header present"
+Check-Contains "third_party/wdsp/src/version.c" "220" "WDSP version 220"
+Check-Contains "CHANGELOG.md" "WDSP 2.2.0" "CHANGELOG records WDSP 2.2.0 upgrade"
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "PaReadingSmoother" "2026.12.19 release note PA smoothing"
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "Text and text box items" "2026.12.19 release note text items"
 Check-Exists "overlay/UPSTREAM-PR.md" "upstream PR notes"
@@ -286,7 +298,7 @@ if (-not $patches) {
                           "tst_pa_reading_smoother", "Text box",
                           "waveNodeItemsEdit", "editFaceEntryText",
                           "styleOverlay", "Edit text / box",
-                          "VERSION 2026.12.19", "RELEASE-2026.12.19-wd5y.md",
+                          "VERSION 2026.12.20", "RELEASE-2026.12.20-wd5y.md", "WDSP 2.2.0",
                           "49005f8ae", "placeNewCanvasPanel", "setTabGroups",
                           "m_fitDock", "applyHeldPowerValues", "restoreFitted")) {
         $checks++
@@ -315,8 +327,8 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0003-wavenode.patch" "Text box" "WaveNode Text box catalog in group 0003"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "styleOverlay" "Container Text/Text box preset in group 0002"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "Edit text / box" "Container quick text/box edit in group 0002"
-    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "VERSION 2026.12.19" "2026.12.19 version in group 0001"
-    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "RELEASE-2026.12.19-wd5y.md" "2026.12.19 release note in group 0001"
+    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "VERSION 2026.12.20" "2026.12.20 version in group 0001"
+    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "RELEASE-2026.12.20-wd5y.md" "2026.12.20 release note in group 0001"
     Check-Contains "overlay\patches\0001-version-and-packaging.patch" "49005f8ae" "2026.12.2 merge recorded in group 0001"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "placeNewCanvasPanel" "upstream placeNewCanvasPanel in group 0002"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "setTabGroups" "upstream tab groups in group 0002"

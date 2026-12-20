@@ -400,27 +400,27 @@ extern "C" {
 // Channel lifecycle (channel.h)
 // ---------------------------------------------------------------------------
 
-void OpenChannel(int channel, int in_size, int dsp_size,
+int OpenChannel(int channel, int in_size, int dsp_size,
                  int input_samplerate, int dsp_rate, int output_samplerate,
                  int type, int state,
                  double tdelayup, double tslewup,
                  double tdelaydown, double tslewdown, int bfo);
 
-void CloseChannel(int channel);
+int CloseChannel(int channel);
 
 int  SetChannelState(int channel, int state, int dmode);
 
-void SetAllRates(int channel, int in_rate, int dsp_rate, int out_rate);
+int SetAllRates(int channel, int in_rate, int dsp_rate, int out_rate);
 
-void SetInputBuffsize(int channel, int in_size);
+int SetInputBuffsize(int channel, int in_size);
 
-void SetDSPBuffsize(int channel, int dsp_size);
+int SetDSPBuffsize(int channel, int dsp_size);
 
-void SetInputSamplerate(int channel, int samplerate);
+int SetInputSamplerate(int channel, int samplerate);
 
-void SetDSPSamplerate(int channel, int samplerate);
+int SetDSPSamplerate(int channel, int samplerate);
 
-void SetOutputSamplerate(int channel, int samplerate);
+int SetOutputSamplerate(int channel, int samplerate);
 
 // Test-only (NereusSDR dsplock.c): busy-wait this many microseconds inside
 // the channel worker's csDSP section on every block, simulating an
@@ -638,7 +638,7 @@ void SetRXABandpassFreqs(int channel, double f_low, double f_high);
 // (rxa.cs:110-111, radio.cs:603-604). Call both in setFilterFreqs.
 void RXANBPSetFreqs(int channel, double flow, double fhigh);
 
-void SetRXABandpassNC(int channel, int nc);
+int SetRXABandpassNC(int channel, int nc);
 
 void SetRXABandpassMP(int channel, int mp);
 
@@ -1274,6 +1274,8 @@ void SetTXACFIRRun(int channel, int run);
 
 // gen0 (stage 1): TX PreGen, mode=2 noise. Used for 2-TONE (3M-3a).
 // From Thetis wdsp/gen.c:636-641 [v2.10.3.13].
+void SetTXAAMCarrierLevel(int channel, double c_level);
+
 void SetTXAPreGenRun(int channel, int run);
 
 // panel (stage 2): audio panel / mic gain.

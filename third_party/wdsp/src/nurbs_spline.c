@@ -24,28 +24,6 @@ warren@pratt.one
 
 */
 
-/* This file was developed with the assistance of Claude (Anthropic),
- * an AI assistant, including both earlier implementations and the
- * subsequent clean-room rewrite.  The earlier AI-generated
- * implementations were replaced in their entirety by the clean-room
- * rewrite described below, which was derived from published algorithm
- * descriptions without reference to any prior implementation.
- */
-
- /* Clean-room implementation of not-a-knot cubic spline construction
-  * derived from standard published numerical methods (Thomas algorithm
-  * for tridiagonal systems; not-a-knot end conditions as described in
-  * de Boor, C., "A Practical Guide to Splines", Springer, 1978).
-  * No GPL-encumbered or proprietary source code was consulted
-  * in the writing of this file.
-  */
-
-// NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
-// Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
-// pinned TAPR WDSP 2.10 tree at b02d5bac): correction-file parsing is bounded: keys
-// are checked, values must be finite and inside their limits, trailing data
-// is rejected, and the file size is capped.
-
 #include "nurbs_spline.h"
 #include "nurbs_fit.h"
 
@@ -56,9 +34,6 @@ warren@pratt.one
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
-#ifndef _WIN32
-#include "linux_port.h"
-#endif
 #include "wdsp_align.h"
 
 #ifndef NAN
@@ -555,7 +530,7 @@ static int find_seg(const double *xs, int n, double x)
     return lo;
 }
 
-double ns_eval(const NS_Spline *s, double x)
+static double ns_eval(const NS_Spline *s, double x)
 {
     if (!s || s->n_branches == 0) return NAN;
     if (s->n_branches == 1) {
@@ -595,7 +570,7 @@ double ns_eval(const NS_Spline *s, double x)
     return best_y;
 }
 
-double ns_eval_near(const NS_Spline *s, double x, double prev_y)
+static double ns_eval_near(const NS_Spline *s, double x, double prev_y)
 {
     if (!s || s->n_branches == 0) return NAN;
     if (s->n_branches == 1) {
@@ -654,7 +629,6 @@ double ns_eval_left_edge(const NS_Spline *s)
 
     if (b_best < 0) return 0.0;
     const NS_Branch *br = &s->branches[b_best];
-    double dx = 0.0;
     return br->segs[0].a;
 }
 
@@ -695,7 +669,7 @@ int ns_eval_all(const NS_Spline *s, double x,
     return found;
 }
 
-void ns_x_range(const NS_Spline *s, double *x_min, double *x_max)
+static void ns_x_range(const NS_Spline *s, double *x_min, double *x_max)
 {
     double lo=DBL_MAX, hi=-DBL_MAX;
     if (s) {                                            
@@ -848,7 +822,6 @@ static NS_Spline *read_spline(FILE *f, double *cksum)
             br->xs = br->ys = NULL; br->segs = NULL;
             continue;
         }
-
         br->xs   = (double*)ns_malloc(br->n_pts * sizeof(double));
         br->ys   = (double*)ns_malloc(br->n_pts * sizeof(double));
         br->segs = (NS_Seg *)ns_malloc((br->n_pts - 1) * sizeof(NS_Seg));
@@ -1106,12 +1079,12 @@ int ReadCorrectionFileV2(const char  *filename,
 
     FILE *f = fopen(filename, "r");
     if (!f) return -1;
-	if (fseek(f, 0, SEEK_END) != 0 || ftell(f) < 0 ||
-		ftell(f) > CORRECTION_FILE_MAX_BYTES || fseek(f, 0, SEEK_SET) != 0)
-	{
-		fclose(f);
-		return -1;
-	}
+    if (fseek(f, 0, SEEK_END) != 0 || ftell(f) < 0 ||
+        ftell(f) > CORRECTION_FILE_MAX_BYTES || fseek(f, 0, SEEK_SET) != 0)
+    {
+        fclose(f);
+        return -1;
+    }
 
     double cksum = 0.0;
     char key[64]; int version;

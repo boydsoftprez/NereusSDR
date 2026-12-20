@@ -1226,9 +1226,9 @@ void TxChannel::pumpDexpImpl(const double* interleavedIn, double* audioOut)
     // expanded audio is what fexchange0 sees. Apply the same here when the
     // audio expander is on; with only VOX running the audio is untouched.
     const DEXP dexp = pdexp[kDexpId];
-    if (audioOut != nullptr && dexp != nullptr && dexp->run_dexp
-        && dexp->out != nullptr) {
-        std::memcpy(audioOut, dexp->out,
+    if (audioOut != nullptr && dexp != nullptr && getRun_dexp(dexp)
+        && getOut_dexp(dexp) != nullptr) {
+        std::memcpy(audioOut, getOut_dexp(dexp),
                     m_dexpBufferSizeDoubles * sizeof(double));
     }
 #else
@@ -1251,7 +1251,7 @@ bool TxChannel::dexpTimingRunning() const
         return false;
     }
     const DEXP a = pdexp[kDexpId];
-    if (!a->run_dexp && !a->run_vox) {
+    if (!getRun_dexp(a) && !getRunVox_dexp(a)) {
         return false;
     }
     // From Thetis wdsp/dexp.c [v2.10.3.15]: the state machine's first state
@@ -1260,7 +1260,7 @@ bool TxChannel::dexpTimingRunning() const
     // DECAY counts ndecay (:373-377), and back in LOW the VOX turn-off waits
     // for vox_count samples (:333-342; audelay * rate at :144).
     constexpr int kDexpLow = 0;
-    return a->state != kDexpLow || (a->run_vox && a->vox_count > 0);
+    return getState_dexp(a) != kDexpLow || (getRunVox_dexp(a) && getVoxCount_dexp(a) > 0);
 #else
     return false;
 #endif
@@ -1376,59 +1376,59 @@ bool TxChannel::stageRunningNow(Stage s) const
     const int ch = m_channelId;
     switch (s) {
     // From TXA.c:40   run=0 — rsmpin (turned on later if rate conversion needed)
-    case Stage::RsmpIn:    return txa[ch].rsmpin.p->run    != 0;
+    case Stage::RsmpIn:    return getRun_HBResampler(txa[ch].rsmpin.p) != 0;
     // From TXA.c:51   run=0 — gen0 (PreGen, 2-TONE noise source)
-    case Stage::Gen0:      return txa[ch].gen0.p->run      != 0;
+    case Stage::Gen0:      return getRun_gen(txa[ch].gen0.p) != 0;
     // From TXA.c:59   run=1 — panel (audio panel/gain control)
-    case Stage::Panel:     return txa[ch].panel.p->run     != 0;
+    case Stage::Panel:     return getRun_patchpanel(txa[ch].panel.p) != 0;
     // From TXA.c:71   run=0 — phrot (phase rotator)
-    case Stage::PhRot:     return txa[ch].phrot.p->run     != 0;
+    case Stage::PhRot:     return getRun_phrot(txa[ch].phrot.p) != 0;
     // From TXA.c:80   run=1 — micmeter
-    case Stage::MicMeter:  return txa[ch].micmeter.p->run  != 0;
+    case Stage::MicMeter:  return getRun_meter(txa[ch].micmeter.p) != 0;
     // From TXA.c:95   run=0 — amsq (AM squelch)
-    case Stage::AmSq:      return txa[ch].amsq.p->run      != 0;
+    case Stage::AmSq:      return getRun_amsq(txa[ch].amsq.p) != 0;
     // From TXA.c:115  run=0 — eqp (parametric EQ, OFF by default)
-    case Stage::Eqp:       return txa[ch].eqp.p->run       != 0;
+    case Stage::Eqp:       return *getRunPtr_eqp(txa[ch].eqp.p) != 0;
     // From TXA.c:130  run=1 — eqmeter (gated on eqp.run via second param)
-    case Stage::EqMeter:   return txa[ch].eqmeter.p->run   != 0;
+    case Stage::EqMeter:   return getRun_meter(txa[ch].eqmeter.p) != 0;
     // From TXA.c:145  run=0 — preemph (pre-emphasis filter)
     case Stage::PreEmph:   return getRun_emphp(txa[ch].preemph.p) != 0;
     // From TXA.c:158  run=0 — leveler (wcpagc, OFF by default)
-    case Stage::Leveler:   return txa[ch].leveler.p->run   != 0;
+    case Stage::Leveler:   return *getRunPtr_wcpagc(txa[ch].leveler.p) != 0;
     // From TXA.c:183  run=1 — lvlrmeter (gated on leveler.run)
-    case Stage::LvlrMeter: return txa[ch].lvlrmeter.p->run != 0;
+    case Stage::LvlrMeter: return getRun_meter(txa[ch].lvlrmeter.p) != 0;
     // From TXA.c:202  run=0 — cfcomp (multiband compander)
-    case Stage::CfComp:    return txa[ch].cfcomp.p->run    != 0;
+    case Stage::CfComp:    return *getRunPtr_cfcomp(txa[ch].cfcomp.p) != 0;
     // From TXA.c:224  run=1 — cfcmeter (gated on cfcomp.run)
-    case Stage::CfcMeter:  return txa[ch].cfcmeter.p->run  != 0;
+    case Stage::CfcMeter:  return getRun_meter(txa[ch].cfcmeter.p) != 0;
     // From TXA.c:239  run=1 — bp0 (mandatory BPF, always runs)
-    case Stage::Bp0:       return txa[ch].bp0.p->run       != 0;
+    case Stage::Bp0:       return getRun_bandpass(txa[ch].bp0.p) != 0;
     // From TXA.c:253  run=0 — compressor (OFF by default)
-    case Stage::Compressor:return txa[ch].compressor.p->run!= 0;
+    case Stage::Compressor:return *getRunPtr_compressor(txa[ch].compressor.p) != 0;
     // From TXA.c:260  run=0 — bp1 (only runs when compressor is used)
-    case Stage::Bp1:       return txa[ch].bp1.p->run       != 0;
+    case Stage::Bp1:       return getRun_bandpass(txa[ch].bp1.p) != 0;
     // From TXA.c:274  run=0 — osctrl (output soft clip)
-    case Stage::OsCtrl:    return txa[ch].osctrl.p->run    != 0;
+    case Stage::OsCtrl:    return getRun_osctrl(txa[ch].osctrl.p) != 0;
     // From TXA.c:282  run=0 — bp2 (only runs when compressor is used)
-    case Stage::Bp2:       return txa[ch].bp2.p->run       != 0;
+    case Stage::Bp2:       return getRun_bandpass(txa[ch].bp2.p) != 0;
     // From TXA.c:296  run=1 — compmeter (gated on compressor.run)
-    case Stage::CompMeter: return txa[ch].compmeter.p->run != 0;
+    case Stage::CompMeter: return getRun_meter(txa[ch].compmeter.p) != 0;
     // From TXA.c:311  run=1 — alc (ALC, always-on AGC)
-    case Stage::Alc:       return txa[ch].alc.p->run       != 0;
+    case Stage::Alc:       return *getRunPtr_wcpagc(txa[ch].alc.p) != 0;
     // From TXA.c:336  run=0 — ammod (AM modulation, OFF by default)
-    case Stage::AmMod:     return txa[ch].ammod.p->run     != 0;
+    case Stage::AmMod:     return getRun_ammod(txa[ch].ammod.p) != 0;
     // From TXA.c:345  run=0 — fmmod (FM modulation, OFF by default)
-    case Stage::FmMod:     return txa[ch].fmmod.p->run     != 0;
+    case Stage::FmMod:     return getRun_fmmod(txa[ch].fmmod.p) != 0;
     // From TXA.c:361  run=0 — gen1 (PostGen, TUNE tone source)
-    case Stage::Gen1:      return txa[ch].gen1.p->run      != 0;
+    case Stage::Gen1:      return getRun_gen(txa[ch].gen1.p) != 0;
     // From TXA.c:369  — uslew: no "run" parameter in create_uslew();
     //   ramp is gated by ch[].iob.ch_upslew flag, not a stage run bit.
     //   Always returns false here; the ramp activates at channel-state change.
     case Stage::UsLew:     return false;
     // From TXA.c:379  run=1 — alcmeter
-    case Stage::AlcMeter:  return txa[ch].alcmeter.p->run  != 0;
+    case Stage::AlcMeter:  return getRun_meter(txa[ch].alcmeter.p) != 0;
     // From TXA.c:394  run=1 — sip1 (siphon for TX spectrum)
-    case Stage::Sip1:      return txa[ch].sip1.p->run      != 0;
+    case Stage::Sip1:      return getRun_siphon(txa[ch].sip1.p) != 0;
     // TAPR WDSP 2.10 makes CALCC opaque.  Read the run state through the
     // narrow compatibility getter rather than dereferencing its structure.
     case Stage::Calcc: {
@@ -1445,9 +1445,9 @@ bool TxChannel::stageRunningNow(Stage s) const
     // From TXA.c:434  run=0 — cfir (custom CIC FIR, turned on if needed)
     case Stage::Cfir:      return getRun_cfir(txa[ch].cfir.p) != 0;
     // From TXA.c:451  run=0 — rsmpout (output resampler, turned on if needed)
-    case Stage::RsmpOut:   return txa[ch].rsmpout.p->run   != 0;
+    case Stage::RsmpOut:   return getRun_HBResampler(txa[ch].rsmpout.p) != 0;
     // From TXA.c:462  run=1 — outmeter
-    case Stage::OutMeter:  return txa[ch].outmeter.p->run  != 0;
+    case Stage::OutMeter:  return getRun_meter(txa[ch].outmeter.p) != 0;
     default:
         qCWarning(lcDsp) << "TxChannel::stageRunning: unknown stage" << static_cast<int>(s);
         return false;

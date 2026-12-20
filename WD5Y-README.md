@@ -20,6 +20,31 @@ The Thetis work is older still, starting 2023-01-14.
 
 ---
 
+## 2026.12.20-wd5y (WDSP 2.2.0 upgrade)
+
+- Upgrades the vendored WDSP library from the WDSP 2.10/2.11-era baseline to
+  the official **WDSP 2.2.0** source (release 2026-12-15, version 220),
+  keeping the complete WD5Y overlay and every custom WD5Y/Nereus WDSP hook.
+  The published 2026.12.19 tag, branch and release stay unchanged.
+- WDSP 2.2.0 improvements now in the build: Adaptive/Automatic Nulling for
+  Diversity Reception (`anull.c/.h`, multiple modes); PureSignal optimization
+  for hardware glitches and operating-condition changes; about 3× faster
+  PureSignal calibration calculation; Broadcast FM 384 kHz operation and
+  improved performance; increased Half-band Resampler functionality and
+  usage; extensive call-parameter checking and return status information;
+  same-source Windows/Linux/macOS portability (`wdsp_platform.h`,
+  `wdsp_platform_posix.c`); Reference Manual Appendices E, F and G.
+- Re-ported the WD5Y/Nereus extensions onto 2.2.0: NR3/NR4 stages and
+  bandpass arbitration; NNR runtime limit, status/diagnostic adapter and
+  slow-NR timing; PS3 lifecycle/cancellation APIs and correction-file
+  hardening; RX/TX EQ Q compatibility and RX EQ placement; 7-argument CFC
+  profile with optional Qg/Qe and the 2048-point CFC default; audio-inspector
+  probes and siphon captures; NB1/NB2 float wrappers; `varsamp` phase-major
+  coefficients; `shift` smooth tuning; `emph`/`fmd` ownership; and the
+  dsplock scheduling, worker-exit, drain-timeout and exchange-order hooks.
+- Version, MSI defaults (1.12.20.0), title, docs, overlay patch series and
+  shortcuts move to `2026.12.20-wd5y`; see `RELEASE-2026.12.20-wd5y.md`.
+
 ## 2026.12.19-wd5y (post-2026.12.17 update + upstream 2026.12.2)
 
 - Builds on the 2026.12.17-wd5y tree (`upstream/main` `933f7c3ae` and

@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File overlay\apply.ps1 -Repo C:\NereusSDR-upstream
 #
 # The checkout must be at the upstream anchor the patches were exported against
-# (default 9cf603d51 for the 2026.12.13/17/19 overlay; the 2026.12.19 series
+# (default 9cf603d51 for the 2026.12.13/17/19/20 overlay; the 2026.12.20 series
 # uses the same base with the 2026.12.13/16 upstream merges folded in). Patches
 # apply in filename order with git apply --3way.
 [CmdletBinding()]

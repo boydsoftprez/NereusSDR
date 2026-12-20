@@ -1,4 +1,4 @@
-# WD5Y Nereus overlay groups (2026.12.19)
+# WD5Y Nereus overlay groups (2026.12.20)
 
 Base anchor: upstream `9cf603d51`.
 WD5Y source: WD5Y 2026.12.14 (`2d3556d01`) plus the 2026.12.17 upstream merges
@@ -6,7 +6,7 @@ WD5Y source: WD5Y 2026.12.14 (`2d3556d01`) plus the 2026.12.17 upstream merges
 2026.12.17 version/documentation commit, the 2026-12-18 PA reading smoothing,
 the 2026-12-19 text/text-box items, and `upstream/main` `49005f8ae`
 (upstream 2026.12.2, 2026-12-19) merged with the 2026.12.19 version/docs
-updates. Every changed file belongs to exactly one group; the series applies
+updates, then upgraded to WDSP 2.2.0 and re-versioned as 2026.12.20. Every changed file belongs to exactly one group; the series applies
 in order.
 
 | Group | Feature | Patch | Files | Original era / release |
@@ -119,7 +119,7 @@ in order.
   (2026-05-21).
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
-  release notes and the version bump to 2026.12.19.
+  release notes and the version bump to 2026.12.20 (WDSP 2.2.0 upgrade).
 - **Upstream 2026.12.2 merge (2026-12-19):** `upstream/main` `49005f8ae`
   merged into the WD5Y tree: upstream RADE Auto/FreeDV RADE 2.5 codec2
   refresh, Roundtable chat read marks/Clear and live-talker inspector, dock

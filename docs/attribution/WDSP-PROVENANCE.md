@@ -3,6 +3,37 @@
 WDSP (Warren Pratt NR0V's DSP library) is vendored in
 `third_party/wdsp/`.
 
+## WDSP 2.2.0 upgrade (2026-12-20)
+
+The vendored tree was upgraded from the WDSP 2.10-era baseline to Dr. Warren
+Pratt's official **WDSP 2.2.0** source (release 2026-12-15, version 220;
+`GetWDSPVersion()` = 220). The 2.2.0 source adds `anull.c/.h` (adaptive /
+automatic diversity nulling), `functions.c/.h`, `snoop.c`, `wdsp.h`,
+`wdsp_platform.h`, `wdsp_platform_posix.c`, `wdsp.rc`, and `win/fftw3.h`.
+The new platform layer provides same-source Windows/Linux/macOS portability;
+`linux_port.c/.h` is retained in the tree for history but is no longer
+compiled. WDSP 2.2.0's own delay-line clamp, widened filter checks, return
+status codes, parameter validation and platform thread/event helpers are
+retained.
+
+The Nereus/WD5Y extensions were re-ported onto 2.2.0: retained NR3/NR4
+(`rnnr.c/.h`, `sbnr.c/.h`), NNR compatibility/lifecycle/status and runtime
+limit (`nnr_compat.h`, `nnr.c/.h`), PS3 lifecycle/cancellation ABI and
+bounded correction-file parser (`ps3_abi.h`, `calcc.c/.h`, `iqc.c/.h`,
+`nurbs_spline.c`), RX/TX EQ Q and RX EQ placement (`eq.c`), 7-argument CFC
+profile with optional Qg/Qe and the 2048-point CFC default (`cfcomp.c`,
+`TXA.c`), audio-inspector probes/taps (`RXA.c`, `siphon.c/.h`), NB1/NB2
+float wrappers (`nob.c`, `nobII.c`), phase-major `varsamp` coefficients
+(`varsamp.c/.h`), smooth RX shift (`shift.c/.h`), `emph`/`fmd` ownership and
+run readbacks, non-finite meter handling (`meter.c`), and the dsplock lock
+scheduling, worker-exit/drain waits and exchange-order hooks (`comm.h`,
+`main.c`, `channel.c`, `iobuffs.c`, `dsplock.c/.h`). The retained glue files
+(`dsplock.c/.h`, `netinterface_stub.c`, `ps_sync_stub.c`, `txgain_stub.c`,
+`nnr_compat.h`, `ps3_abi.h`, `rnnr.c/.h`, `sbnr.c/.h`, `syncbuffs.c/.h`,
+`resource.h`, `version.h`) keep their original notices. The older sections
+below remain as the historical WDSP 2.10 import record.
+
+
 ## Upstream baseline
 
 - **Author:** Warren Pratt (NR0V, W5WJ)
