@@ -29,6 +29,20 @@ in order.
 
 ## Notes
 
+- **Signal / Max Bin S-meter mode (post-2026.12.20 WD5Y overlay addition):**
+  `SMeterWidget` adds the fifth RX mode **Signal / Max Bin** (right-click
+  menu, legend, `SMeter_RxSelect` value 4). `SpectrumWidget::hybridDbmInPassband`
+  computes total FFT channel power inside the active filter width, estimates
+  and removes the in-filter noise floor from the lower-quartile bins, keeps
+  the exact Max Bin reading at idle, and never reads below the strongest bin;
+  S9 remains -73 dBm (S0 -127 dBm, 6 dB/S-unit) with the normal RX offset.
+  `MeterPoller`, `SliceMeterPump`, `MainWindow` and `VfoWidget` route the
+  local, adapted, remote and per-slice flag readings; tests cover the menu,
+  persistence, tags and face modes. Patch groups: `0001` (CHANGELOG/release
+  notes), `0008` (MainWindow/VfoWidget), `0009` (SliceMeterPump),
+  `0010` (MeterPoller), `0012` (tests), `0015` (SpectrumWidget, SMeterWidget,
+  SMeterDialContent, MainWindow helpers). `overlay/verify.ps1` guards the
+  feature markers and patch contents.
 - **PA Gain settings** (WD5Y): `src/gui/setup/PaSetupPages.cpp/.h` is in group
   `0011`; `CalibrationController.*` is in group `0009`; the RF Power/Tune Power
   LimitSlider rows are in groups `0006` and `0015`. The inventory lists the

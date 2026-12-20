@@ -20,6 +20,35 @@ The Thetis work is older still, starting 2023-01-14.
 
 ---
 
+## Post-2026.12.20 WD5Y overlay addition — Signal / Max Bin S-meter mode
+
+- **Signal / Max Bin S-meter mode (WD5Y overlay/patch feature):** the S-meter
+  right-click menu and the VFO flag S-meter menu now offer a fifth RX mode,
+  **Signal / Max Bin**, beside Signal, Sig Avg, Signal Peak and Max Bin.
+  On a quiet band it keeps the exact Max Bin reading, so an 80 m noise floor
+  at about -115 dBm stays at the traditional low S reading instead of the
+  wideband Signal meter's roughly -81 to -83 dBm (Signal reads the pre-filter
+  DSP bandwidth, not the IF filter). When a signal is present in the active
+  filter width, it adds the true in-filter channel power: total FFT power in
+  the passband with the estimated in-filter noise floor removed, and never
+  below the strongest bin. SSB/Wide signals get total in-filter signal
+  power; CW carriers track the peak bin. S9 remains calibrated at -73 dBm
+  (S0 -127 dBm, 6 dB per S-unit), using the same RX offset as the other
+  signal meter paths. The choice persists in `SMeter_RxSelect` as value 4;
+  existing modes/values 0-3 are unchanged.
+- Implementation: `src/gui/SpectrumWidget.cpp/.h`
+  (`hybridDbmInPassband` / `hybridDbmInSlicePassband`, raw FFT-bin channel
+  power + noise-floor estimate + Max Bin fallback), `src/gui/SMeterWidget.cpp/.h`
+  (fifth RX mode/menu/legend/persistence), `src/gui/meters/MeterPoller.cpp/.h`
+  (local, adapted and remote polling), `src/core/meters/SliceMeterPump.cpp/.h`
+  (per-slice flag readings), `src/gui/MainWindow.cpp` (wiring and RX offset),
+  `src/gui/widgets/VfoWidget.cpp` (flag S-meter menu and `S/B` tag),
+  `src/gui/instruments/SMeterDialContent.cpp/.h`, plus the tests updated for
+  the fifth mode. It is carried by the WD5Y overlay patch series groups
+  `0001`, `0008`, `0009`, `0010`, `0012` and `0015`, is documented in
+  `overlay/GROUPS.md`, `overlay/INVENTORY.md`, `overlay/UPSTREAM-PR.md` and
+  `CHANGELOG.md` under Unreleased, and is guarded by `overlay/verify.ps1`.
+
 ## 2026.12.20-wd5y (WDSP 2.2.0 upgrade)
 
 - Upgrades the vendored WDSP library from the WDSP 2.10/2.11-era baseline to

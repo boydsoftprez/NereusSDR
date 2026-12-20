@@ -4,15 +4,21 @@
 
 ### WD5Y overlay
 
-- **S-meter Signal / Max Bin mode.** The S-meter right-click menu (and the
-  VFO-flag S-meter menu) gains **Signal / Max Bin**, a fifth RX mode beside
-  Signal, Sig Avg, Signal Peak and Max Bin. It keeps the Max Bin noise-floor
-  reading on a quiet band (traditional low S reading) and, when a signal is
-  present in the active filter width, adds the true in-filter channel power
-  (total FFT power in the passband with the estimated noise floor removed,
-  never below the strongest bin). S9 remains calibrated at -73 dBm (S0
-  -127 dBm, 6 dB per S-unit). The menu choice persists in `SMeter_RxSelect`
-  as value 4; existing modes and values 0-3 are unchanged.
+- **S-meter Signal / Max Bin mode (WD5Y overlay/patch feature).** The S-meter
+  right-click menu (and the VFO-flag S-meter menu) gains **Signal / Max Bin**,
+  a fifth RX mode beside Signal, Sig Avg, Signal Peak and Max Bin. It keeps
+  the Max Bin noise-floor reading on a quiet band (traditional low S reading,
+  e.g. about -115 dBm 80 m noise stays low instead of the wideband Signal
+  meter's -81 to -83 dBm) and, when a signal is present in the active filter
+  width, adds the true in-filter channel power (total FFT power in the
+  passband with the estimated noise floor removed, never below the strongest
+  bin). SSB gets total in-filter signal power; CW tracks the peak bin. S9
+  remains calibrated at -73 dBm (S0 -127 dBm, 6 dB per S-unit). The menu
+  choice persists in `SMeter_RxSelect` as value 4; existing modes and values
+  0-3 are unchanged. Carried by the WD5Y overlay patch groups `0001`, `0008`,
+  `0009`, `0010`, `0012` and `0015`, documented in `overlay/INVENTORY.md`,
+  `overlay/GROUPS.md` and `overlay/UPSTREAM-PR.md`, and guarded by
+  `overlay/verify.ps1`.
 
 ## [2026.12.2] - 2026-12-19
 

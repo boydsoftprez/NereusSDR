@@ -62,6 +62,24 @@ helper panels and overlay comments. The relocated `fitNewCanvasPanel` /
 placement combines WD5Y's strip-edge guard with upstream's `!placedBelow`
 once-per-reconcile guard.
 
+## Post-2026.12.20 WD5Y overlay addition — Signal / Max Bin S-meter
+
+A WD5Y-original, right-click-selectable fifth S-meter mode carried by the
+overlay patch series (groups `0001`, `0008`, `0009`, `0010`, `0012`, `0015`;
+`overlay/verify.ps1` guards it). The S-meter right-click menu and VFO-flag
+menu offer **Signal / Max Bin** beside Signal, Sig Avg, Signal Peak and Max
+Bin:
+
+- Quiet band: keeps the exact Max Bin reading (traditional low S floor; an
+  80 m noise floor near -115 dBm stays low rather than showing the wideband
+  Signal mode's -81 to -83 dBm).
+- Signal in the active filter width: adds true in-filter channel power
+  (total FFT power in the passband minus the estimated in-filter noise
+  floor, never below the strongest bin), so SSB reads its total in-filter
+  signal power and CW tracks the strongest bin.
+- S9 remains -73 dBm (S0 -127 dBm, 6 dB per S-unit), with the same RX offset
+  and persistence (`SMeter_RxSelect = 4`; existing values 0-3 unchanged).
+
 ## What's new in 2026.12.20-over-2026.12.19
 
 WDSP 2.2.0 upgrade (release 2026-12-15, version 220): Adaptive/Automatic
