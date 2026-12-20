@@ -182,6 +182,8 @@
 //                 of the mirror until phase 2 (receive plugins plan Task 7).
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-20 - rxPluginStatus Loading. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1551,6 +1553,7 @@ public:
         Bypassed,      // loaded and on, but bypassed; rxPluginStatusText says why
         NotInstalled,  // chosen, not installed on this Core (design V12)
         Unavailable,   // cannot run here; rxPluginStatusText says why
+        Loading,       // chosen, its load about to start or running
     };
     RxPluginStatus rxPluginStatus() const { return m_rxPluginStatus; }
     QString rxPluginStatusText() const { return m_rxPluginStatusText; }

@@ -271,6 +271,9 @@
 //                 column 3 of the DSP grid, its quick controls and the
 //                 chooser (receive plugins plan Task 8). Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - FX reads "FX…" while its plugin loads, as the window
+//                 may then stop for seconds. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -6027,6 +6030,7 @@ void VfoWidget::refreshFxButton()
         : tr("Plugins are not available in this window.");
     bool checked = false;
     bool warn = false;
+    bool loading = false;
     QString tip;
     if (!m_slice) {
         tip = tr("FX: a plugin on this slice's receive audio.");
@@ -6064,6 +6068,14 @@ void VfoWidget::refreshFxButton()
             tip = tr("FX: %1\nLeft-click chooses another; right-click shows its controls.")
                       .arg(m_slice->rxPluginStatusText());
             break;
+        case Status::Loading:
+            // The load runs on this thread: the window may stop until the
+            // plugin has started, so FX says so on its face.
+            loading = true;
+            checked = m_slice->rxPluginOn();
+            tip = tr("FX: Loading %1. The window may not respond until it has started.")
+                      .arg(name);
+            break;
         }
     }
     if (!reason.isEmpty()) {
@@ -6074,6 +6086,8 @@ void VfoWidget::refreshFxButton()
         m_fxBtn->setChecked(checked && reason.isEmpty());
     }
     m_fxBtn->setEnabled(reason.isEmpty() && m_slice);
+    m_fxBtn->setText(loading && reason.isEmpty() ? QStringLiteral("FX\u2026")
+                                                 : QStringLiteral("FX"));
     m_fxBtn->setToolTip(tip);
     QString style = vfoDspToggleStyle() + QStringLiteral(
         "QPushButton:disabled {"

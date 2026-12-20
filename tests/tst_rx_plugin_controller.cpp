@@ -17,6 +17,10 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - A load says Loading first and runs a moment later, so
+//                 the window can redraw before a slow plugin starts; a
+//                 load overtaken by another choice is dropped. Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 
@@ -131,7 +135,10 @@ private slots:
         d.identifier = m_adelayId;
         d.name = QStringLiteral("ADelay");
         controller.choose(&slice, d);
-        QVERIFY(controller.plugin(&slice) != nullptr);
+        // Loading first: the window redraws before the plugin starts.
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Loading);
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
         QVERIFY(rx->pluginSlot().isOn());
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
         QCOMPARE(slice.rxPluginName(), QStringLiteral("ADelay"));
@@ -152,7 +159,7 @@ private slots:
             [rx2](int) { return rx2; }, []() { return false; }, [](SliceModel*) {}});
         again.attachSlice(&slice);
         again.applyToChannel(&slice);
-        QVERIFY(again.plugin(&slice) != nullptr);
+        QTRY_VERIFY(again.plugin(&slice) != nullptr);
         QVERIFY(qAbs(again.plugin(&slice)->parameterValue(kDelayId) - 0.25f) < 1e-6f);
 
         controller.clear(&slice);
@@ -175,12 +182,34 @@ private slots:
         slice.setRxPluginOn(true);
         controller.attachSlice(&slice);
         controller.applyToChannel(&slice);
+        QTRY_COMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::NotInstalled);
         qInstallMessageHandler(g_previous);
         QCOMPARE(g_warnings.load(), 0);
         QVERIFY(controller.plugin(&slice) == nullptr);
         QVERIFY(rx->pluginSlot().plugin() == nullptr);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::NotInstalled);
         QVERIFY(!slice.rxPluginStatusText().isEmpty());
+    }
+
+    void aLoadOvertakenByAnotherChoiceIsDropped()
+    {
+        auto channel = makeChannel(4);
+        RxChannel* rx = channel.get();
+        SliceModel slice(4);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        d.name = QStringLiteral("ADelay");
+        controller.choose(&slice, d);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Loading);
+        controller.clear(&slice);   // before the load has started
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::None);
+        QTest::qWait(4 * RxPluginController::kLoadStartDelayMs);
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QVERIFY(rx->pluginSlot().plugin() == nullptr);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::None);
     }
 
     void remoteWindowSaysWhy()

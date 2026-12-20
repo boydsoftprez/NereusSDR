@@ -183,11 +183,20 @@ private slots:
         }
         for (const QString& path : modules) {
             QString error;
+            QElapsedTimer loadTime;
+            loadTime.start();
             auto plugin = Vst3Plugin::load(path, QString(), &error);
+            const qint64 loadMs = loadTime.elapsed();
             if (!plugin || !plugin->prepare(kRate, kMaxBlock)) {
                 qInfo().noquote() << "timing:" << path << "did not load:" << error;
                 continue;
             }
+            // What the GUI thread waits for when this plugin is chosen or
+            // restored (RxPluginController::applyToChannel).
+            qInfo().noquote() << QStringLiteral("timing: %1 load %2 ms, load and prepare %3 ms")
+                                     .arg(plugin->descriptor().name)
+                                     .arg(loadMs)
+                                     .arg(loadTime.elapsed());
             std::vector<float> l(kBlock);
             std::vector<float> r(kBlock);
             std::vector<qint64> ns;

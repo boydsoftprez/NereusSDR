@@ -17,6 +17,10 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - A load says Loading first and starts kLoadStartDelayMs
+//                 later, so the window redraws before a slow plugin holds
+//                 it. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -47,6 +51,11 @@ public:
     // loaded, and how many looks between saves of the plugin's state.
     static constexpr int kTickMs = 50;
     static constexpr int kStateSaveTicks = 100;   // 5 s
+    // How long after a slice says Loading its plugin's load starts: time
+    // for the window to redraw first, since the load runs on this thread
+    // (VST 3 wants a plugin's initialize and setActive there) and a slow
+    // plugin holds it for seconds (Clear: 10-25 s on Windows).
+    static constexpr int kLoadStartDelayMs = 50;
 
     struct Hooks {
         std::function<RxChannel*(int sliceIndex)> channelFor;
@@ -98,11 +107,16 @@ private:
         RxChannel* channel{nullptr};
         QString loadedId;
         QByteArray lastSavedState;
+        // A load is waiting for kLoadStartDelayMs; a later applyToChannel
+        // bumps the generation, and the waiting load then does nothing.
+        bool loadPending{false};
+        quint64 loadGeneration{0};
     };
 
     Entry* entryFor(const SliceModel* slice);
     const Entry* entryFor(const SliceModel* slice) const;
     void updateStatus(SliceModel* slice);
+    void loadNow(SliceModel* slice, quint64 generation);
     void unload(Entry& entry, RxChannel* rx);
     void tick();
     void startTimerIfNeeded();

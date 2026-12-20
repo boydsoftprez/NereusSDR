@@ -3353,6 +3353,14 @@ if(NEREUS_ENABLE_PLUGINS)
     target_compile_definitions(tst_rx_plugin_controller PRIVATE
         NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
         NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Slice A's saved plugin is loaded when the app connects (its channel is
+    # activated by connectToRadio, not activateSliceChannel).
+    nereus_add_test(tst_rx_plugin_restore_at_connect
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp)
+    add_dependencies(tst_rx_plugin_restore_at_connect adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_restore_at_connect PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
 endif()
 
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or

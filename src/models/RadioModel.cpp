@@ -1759,6 +1759,11 @@
 //                 wireSliceSignals and activateSliceChannel (receive
 //                 plugins plan Task 7). Brian Sutton (W4KZO), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-19 - Slice A's saved plugin is loaded at connect too: its
+//                 channel is activated in connectToRadio's WDSP-ready
+//                 handler, so activateSliceChannel never reached its plugin
+//                 step. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -22840,6 +22845,20 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             }
             if (pushed) {
                 rxCh->setActive(primarySlice && primarySlice->streamIndex() >= 0);
+                // The slice's saved plugin, into this channel. Slice A's
+                // channel is live before activateSliceChannel sees it, so
+                // that function returns before its own plugin step.
+                // Queued: this handler runs inside connectToRadio, and a
+                // plugin can take seconds to load on this thread (Clear
+                // took 10 s on Windows), which must not hold up the connect.
+                if (primarySlice && m_rxPlugins != nullptr) {
+                    const QPointer<SliceModel> restored(primarySlice);
+                    QTimer::singleShot(0, this, [this, restored]() {
+                        if (restored && m_rxPlugins != nullptr) {
+                            m_rxPlugins->applyToChannel(restored.data());
+                        }
+                    });
+                }
             }
         }
 

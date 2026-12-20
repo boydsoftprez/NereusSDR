@@ -16,6 +16,8 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Tasks 8, 9). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - FX while a plugin is loading. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 
@@ -94,8 +96,20 @@ private slots:
         QVERIFY(fx->property("fxWarning").toBool());
         QVERIFY(fx->toolTip().contains(QStringLiteral("Bypassed: too slow.")));
 
+        // Loading: FX says so on its face, not only in the tooltip.
+        slice->setRxPluginOn(true);
+        slice->setRxPluginStatus(Status::Loading, {}, QStringLiteral("Clear"),
+                                 QStringLiteral("Maker"));
+        QCOMPARE(fx->text(), QStringLiteral("FX\u2026"));
+        QVERIFY(fx->isChecked());
+        QVERIFY(!fx->property("fxWarning").toBool());
+        QVERIFY(fx->toolTip().contains(QStringLiteral("Loading Clear")));
+        QVERIFY(!saysVst(fx->toolTip()));
+        slice->setRxPluginOn(false);
+
         slice->setRxPluginStatus(Status::NotInstalled, QStringLiteral("x"), QStringLiteral("Clear"),
                                  QStringLiteral("Maker"));
+        QCOMPARE(fx->text(), QStringLiteral("FX"));
         QVERIFY(!fx->isChecked());
         QVERIFY(fx->property("fxWarning").toBool());
         QVERIFY(fx->toolTip().contains(QStringLiteral("not installed")));

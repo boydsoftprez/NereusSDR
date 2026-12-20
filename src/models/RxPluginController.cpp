@@ -6,6 +6,11 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Logs how long each plugin load takes. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - Says Loading, then loads after the window has had time
+//                 to redraw (loadNow). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 #include "models/RxPluginController.h"
@@ -17,6 +22,8 @@
 #include "core/plugins/PluginHost.h"
 #include "core/plugins/PluginLog.h"
 #include "core/plugins/RxPluginSlot.h"
+
+#include <QElapsedTimer>
 #endif
 
 namespace NereusSDR {
@@ -151,6 +158,9 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     }
 
 #ifdef HAVE_PLUGIN_HOST
+    // Whatever was waiting to load is overtaken by this call.
+    ++entry->loadGeneration;
+    entry->loadPending = false;
     const QString id = slice->rxPluginId();
     if (rx == nullptr || id.isEmpty() || !cannotRunReason().isEmpty()) {
         unload(*entry, rx);
@@ -164,6 +174,39 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     }
 
     unload(*entry, rx);
+    // Loading runs on this (the GUI) thread, as VST 3 requires for a
+    // plugin's initialize and setActive, and a slow plugin holds it for
+    // seconds. Say Loading now and start a moment later, once the window
+    // has redrawn, so FX shows why the window stopped.
+    entry->loadPending = true;
+    const quint64 generation = entry->loadGeneration;
+    updateStatus(slice);
+    const QPointer<SliceModel> guard(slice);
+    QTimer::singleShot(kLoadStartDelayMs, this, [this, guard, generation]() {
+        if (guard) {
+            loadNow(guard.data(), generation);
+        }
+    });
+#endif
+    updateStatus(slice);
+}
+
+void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
+{
+#ifdef HAVE_PLUGIN_HOST
+    Entry* entry = entryFor(slice);
+    if (entry == nullptr || !entry->loadPending || entry->loadGeneration != generation) {
+        return;   // overtaken: a later applyToChannel decided again
+    }
+    entry->loadPending = false;
+    RxChannel* rx = m_hooks.channelFor ? m_hooks.channelFor(slice->sliceIndex()) : nullptr;
+    const QString id = slice->rxPluginId();
+    if (rx == nullptr || rx != entry->channel || id.isEmpty() || !cannotRunReason().isEmpty()) {
+        applyToChannel(slice);   // changed while waiting: decide again
+        return;
+    }
+    QElapsedTimer loadTime;
+    loadTime.start();
     std::unique_ptr<AudioPlugin> plugin = PluginHost::load(id);
     if (!plugin) {
         updateStatus(slice);
@@ -181,12 +224,16 @@ void RxPluginController::applyToChannel(SliceModel* slice)
                                  plugin->descriptor().name, plugin->descriptor().vendor);
         return;
     }
+    qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "loaded"
+                      << plugin->descriptor().name << "in" << loadTime.elapsed() << "ms";
     rx->pluginSlot().publish(std::move(plugin));
     rx->pluginSlot().setOn(slice->rxPluginOn());
     entry->loadedId = id;
     entry->lastSavedState = state;
     emit pluginChanged(slice);
     startTimerIfNeeded();
+#else
+    Q_UNUSED(generation);
 #endif
     updateStatus(slice);
 }
@@ -211,6 +258,13 @@ void RxPluginController::updateStatus(SliceModel* slice)
     const Entry* entry = entryFor(slice);
     AudioPlugin* loaded = plugin(slice);
     if (loaded == nullptr) {
+        if (entry != nullptr && entry->loadPending) {
+            slice->setRxPluginStatus(Status::Loading,
+                                     tr("Loading. The window may not respond until the "
+                                        "plugin has started."),
+                                     knownName, knownVendor);
+            return;
+        }
         if (entry != nullptr && entry->channel == nullptr) {
             // No channel yet (not connected): say only what is chosen.
             slice->setRxPluginStatus(slice->rxPluginOn() ? Status::On : Status::Off, {},
