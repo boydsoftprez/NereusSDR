@@ -87864,7 +87864,7 @@ index e2478dd1e..2afa87b83 100644
  #endif
 \ No newline at end of file
 diff --git a/third_party/wdsp/src/cfcomp.c b/third_party/wdsp/src/cfcomp.c
-index 2d5d619bc..3b14e14e0 100644
+index 2d5d619bc..2d55199fc 100644
 --- a/third_party/wdsp/src/cfcomp.c
 +++ b/third_party/wdsp/src/cfcomp.c
 @@ -1,74 +1,3 @@
@@ -88546,13 +88546,27 @@ index 2d5d619bc..3b14e14e0 100644
  	CFCOMP a = txa[channel].cfcomp.p;
  	NURBS b = a->pne;
  	EnterCriticalSection (&ch[channel].csDSP);
-@@ -972,3 +1029,4 @@ void GetTXACFCOMPPeqDraw (int channel, double* X, double* Y)
+@@ -972,3 +1029,18 @@ void GetTXACFCOMPPeqDraw (int channel, double* X, double* Y)
  	memcpy (Y, b->Ys, b->upts * sizeof(double));
  	LeaveCriticalSection (&ch[channel].csDSP);
  }
 +
++int getMsize_cfcomp (CFCOMP a)
++{
++	return a ? a->msize : 0;
++}
++
++double* getComp_cfcomp (CFCOMP a)
++{
++	return a ? a->comp : NULL;
++}
++
++double* getPeq_cfcomp (CFCOMP a)
++{
++	return a ? a->peq : NULL;
++}
 diff --git a/third_party/wdsp/src/cfcomp.h b/third_party/wdsp/src/cfcomp.h
-index 93d713553..2615fe046 100644
+index 93d713553..48edd2a37 100644
 --- a/third_party/wdsp/src/cfcomp.h
 +++ b/third_party/wdsp/src/cfcomp.h
 @@ -1,59 +1,3 @@
@@ -88718,7 +88732,7 @@ index 93d713553..2615fe046 100644
  
  extern CFCOMP create_cfcomp (int run, int position, int peq_run, int size, double* in, double* out, int fsize, int ovrlp, 
  	int rate, int wintype, int comp_method, int nfreqsG, int nfreqsE, double precomp, double prepeq, 
-@@ -192,4 +47,8 @@ extern void setSamplerate_cfcomp (CFCOMP a, int rate);
+@@ -192,4 +47,12 @@ extern void setSamplerate_cfcomp (CFCOMP a, int rate);
  
  extern void setSize_cfcomp (CFCOMP a, int size);
  
@@ -88726,6 +88740,10 @@ index 93d713553..2615fe046 100644
 +extern int* getRunPtr_cfcomp (CFCOMP a);
 +
 +extern double* getGainPtr_cfcomp (CFCOMP a);
++
++extern int getMsize_cfcomp (CFCOMP a);
++extern double* getComp_cfcomp (CFCOMP a);
++extern double* getPeq_cfcomp (CFCOMP a);
 +
 +#endif
 \ No newline at end of file
@@ -94580,7 +94598,7 @@ index 3828d0e7e..a56ff664c 100644
  #endif
 +
 diff --git a/third_party/wdsp/src/eq.c b/third_party/wdsp/src/eq.c
-index a16b9946c..c728701b7 100644
+index a16b9946c..d78b886bb 100644
 --- a/third_party/wdsp/src/eq.c
 +++ b/third_party/wdsp/src/eq.c
 @@ -1,82 +1,3 @@
@@ -95371,11 +95389,10 @@ index a16b9946c..c728701b7 100644
  	EQP a = txa[channel].eqp.p;
  	NURBS b = a->peqimp->pnurbs;
  	EnterCriticalSection (&a->csEQ);
-@@ -1091,345 +995,3 @@ void GetTXAEQDraw (int channel, double* X, double* Y)
- 	memcpy(Y, b->Ys, b->upts * sizeof(double));
+@@ -1092,344 +996,27 @@ void GetTXAEQDraw (int channel, double* X, double* Y)
  	LeaveCriticalSection (&a->csEQ);
  }
--
+ 
 -/********************************************************************************************************
 -*																										*
 -*											Overlap-Save Equalizer										*
@@ -95403,17 +95420,20 @@ index a16b9946c..c728701b7 100644
 -}
 -
 -void decalc_eq (EQ a)
--{
++int getNc_eqp (EQP a)
+ {
 -	fftw_destroy_plan (a->CRev);
 -	fftw_destroy_plan (a->CFor);
 -	_aligned_free (a->mults);
 -	_aligned_free (a->product);
 -	_aligned_free (a->infilt);
--}
--
++	return a ? a->nc : 0;
+ }
+ 
 -EQ create_eq (int run, int size, double *in, double *out, int nfreqs, 
 -	double* F, double* G, int ctfmode, int wintype, int samplerate)
--{
++double getSamplerate_eqp (EQP a)
+ {
 -	EQ a = (EQ) malloc0 (sizeof (eq));
 -	a->run = run;
 -	a->size = size;
@@ -95432,25 +95452,31 @@ index a16b9946c..c728701b7 100644
 -	a->impulse = (double*)malloc0((a->size + 1) * sizeof(complex));
 -	calc_eq (a);
 -	return a;
--}
--
++	return a ? a->samplerate : 0.0;
+ }
+ 
 -void destroy_eq (EQ a)
--{
++double* getImpulse_eqp (EQP a)
+ {
 -	decalc_eq (a);
 -	_aligned_free(a->impulse);
 -	destroy_eqimp(a->peqimp);
 -	_aligned_free (a->G);
 -	_aligned_free (a->F);
 -	_aligned_free (a);
--}
--
++	return a ? a->impulse : NULL;
+ }
+ 
 -void flush_eq (EQ a)
--{
++void lock_eqp (EQP a)
+ {
 -	memset (a->infilt, 0, 2 * a->size * sizeof (complex));
--}
--
++	if (a) EnterCriticalSection (&a->csEQ);
+ }
+ 
 -void xeq (EQ a)
--{
++void unlock_eqp (EQP a)
+ {
 -	int i;
 -	double I, Q;
 -	if (a->run)
@@ -95715,11 +95741,12 @@ index a16b9946c..c728701b7 100644
 -	_aligned_free (a->mults);
 -	a->mults = eq_mults (a->size, a->nfreqs, a->F, a->G, a->samplerate, a->scale, a->ctfmode, a->wintype);
 -	LeaveCriticalSection (&ch[channel].csDSP);
--}
++	if (a) LeaveCriticalSection (&a->csEQ);
+ }
 -*/
 \ No newline at end of file
 diff --git a/third_party/wdsp/src/eq.h b/third_party/wdsp/src/eq.h
-index baef3b0b6..2476067aa 100644
+index baef3b0b6..51fa28fae 100644
 --- a/third_party/wdsp/src/eq.h
 +++ b/third_party/wdsp/src/eq.h
 @@ -24,12 +24,6 @@ warren@pratt.one
@@ -95767,7 +95794,7 @@ index baef3b0b6..2476067aa 100644
  
  extern EQIMP create_eqimp(int nfreqs, int nc, int wintype, int max_freqs);
  
-@@ -89,66 +62,7 @@ extern void setSamplerate_eqp (EQP a, int rate);
+@@ -89,66 +62,13 @@ extern void setSamplerate_eqp (EQP a, int rate);
  
  extern void setSize_eqp (EQP a, int size);
  
@@ -95776,9 +95803,14 @@ index baef3b0b6..2476067aa 100644
 -__declspec (dllexport) void SetRXAEQMP (int channel, int mp);
 -
 -__declspec (dllexport) void SetTXAEQNC (int channel, int nc);
--
--__declspec (dllexport) void SetTXAEQMP (int channel, int mp);
 +extern int* getRunPtr_eqp (EQP a);
+ 
+-__declspec (dllexport) void SetTXAEQMP (int channel, int mp);
++extern int getNc_eqp (EQP a);
++extern double getSamplerate_eqp (EQP a);
++extern double* getImpulse_eqp (EQP a);
++extern void lock_eqp (EQP a);
++extern void unlock_eqp (EQP a);
  
  #endif
  
