@@ -183,10 +183,11 @@ const std::array<QString, SMeterWidget::kTxModeCount>& txModeNames()
         QStringLiteral("Amps")};
     return names;
 }
-const std::array<QString, 4>& rxModeNames()
+const std::array<QString, 5>& rxModeNames()
 {
-    static const std::array<QString, 4> names{QStringLiteral("Signal"), QStringLiteral("Sig Avg"),
-                                              QStringLiteral("Signal Peak"), QStringLiteral("Max Bin")};
+    static const std::array<QString, 5> names{QStringLiteral("Signal"), QStringLiteral("Sig Avg"),
+                                              QStringLiteral("Signal Peak"), QStringLiteral("Max Bin"),
+                                              QStringLiteral("Signal / Max Bin")};
     return names;
 }
 const std::array<QString, 3>& decayNames()
@@ -700,7 +701,12 @@ QWidget* makeDial(const ContentEntry& entry, QWidget* parent, const LongpathCont
 int rxBindingForMode(const QString& rxMode)
 {
     if (rxMode == QLatin1String("Sig Avg")) { return MeterBinding::SignalAvg; }
-    if (rxMode == QLatin1String("Max Bin")) { return MeterBinding::SignalMaxBin; }
+    // Ready-made dial copies poll one binding per mode; Signal / Max Bin
+    // uses the slice's passband peak reading here (the Main Panel's dial
+    // reads the full hybrid directly from the window).
+    if (rxMode == QLatin1String("Max Bin") || rxMode == QLatin1String("Signal / Max Bin")) {
+        return MeterBinding::SignalMaxBin;
+    }
     return MeterBinding::SignalPeak;
 }
 

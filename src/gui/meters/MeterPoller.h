@@ -264,6 +264,8 @@ public:
     void setRemoteRadioModel(RadioModel* model,
                              std::function<bool()> snapshotReady,
                              std::function<double(const SliceModel*)> maxBinSource = {});
+    // Per-slice Signal / Max Bin hybrid reading from the window's own pan.
+    void setRemoteHybridSource(std::function<double(const SliceModel*)> source);
 
     // R-R3-49 (parity Task 33): Max Bin stays a measurement each window
     // makes from its own display (the controller's ruling of 2026-09-27):
@@ -279,6 +281,11 @@ public:
     // remote window to resolve an empty Core pan key by its actual slice host.
     static std::function<double(const SliceModel*)> panMaxBinSourceForSlice(
         std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
+    // The Signal / Max Bin hybrid from a slice's own pan and passband.
+    static std::function<double(const SliceModel*)> panHybridSourceForSlice(
+        std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
+    // Resolve the adapted S-meter's Signal / Max Bin level (local window).
+    void setSMeterHybridSource(std::function<double(const QJsonObject&)> source);
 
     // R-R3-13 / R-R3-49 (remote-window parity Task 15): whether the Core
     // sends its ADC and AGC readings on its slices (meterReadingsVersion 1).
@@ -611,6 +618,7 @@ private:
     QString m_supportIdentity;
     QVector<QMetaObject::Connection> m_supportConnections;
     std::function<double(const QJsonObject&, int)> m_rxReadingSource;
+    std::function<double(const QJsonObject&)> m_sMeterHybridSource;
     std::function<QByteArray(const QJsonObject&)> m_rxSourceIdentitySource;
     std::function<QString()> m_sessionIdSource;
     QString m_cachedSessionId;
@@ -668,6 +676,7 @@ private:
     void pollHardwareTelemetry();
     std::function<bool()> m_remoteSnapshotReady;
     std::function<double(const SliceModel*)> m_remoteMaxBinSource;
+    std::function<double(const SliceModel*)> m_remoteHybridSource;
     std::function<bool()> m_remoteMeterReadingsAvailable;   // parity Task 15
     // What the targets were last told about the five ADC and AGC bindings.
     bool m_remoteReadingsAvailabilityShown{false};

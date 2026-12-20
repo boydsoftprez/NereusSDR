@@ -7762,6 +7762,7 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     }
 
     m_fullLinearBins = binsLinear;
+    m_fullLinearBinsDbmOffset = dbmOffset;
     // Wideband calibration compares the survey bin bandwidth with the DDC
     // detector bandwidth, so it needs the ENBW from the same frame.
     m_fftWindowEnb = qMax(windowEnb, 1e-9);
@@ -8052,6 +8053,92 @@ double SpectrumWidget::peakDbmInPassband(double loHz, double hiHz) const
         if (src[i] > peak) { peak = src[i]; }
     }
     return static_cast<double>(peak);
+}
+
+// Traditional in-filter signal reading combined with Max Bin.  The noise
+// floor comes from the strongest FFT bin (the same reading Max Bin shows);
+// when a signal raises the total power inside the active passband above the
+// estimated in-filter noise, the excess power is the true signal level in
+// the filter width.  S9 = -73 dBm stays the calibrated reference: the value
+// is in the same raw dBm units as peakDbmInPassband, and the caller applies
+// the usual RX offset once.
+double SpectrumWidget::hybridDbmInSlicePassband() const
+{
+    const double origin = ownPassbandOriginHz();
+    return hybridDbmInPassband(origin + static_cast<double>(m_filterLowHz),
+                               origin + static_cast<double>(m_filterHighHz));
+}
+
+double SpectrumWidget::hybridDbmInPassband(double loHz, double hiHz) const
+{
+    const double fallback = peakDbmInPassband(loHz, hiHz);
+    if (!std::isfinite(loHz) || !std::isfinite(hiHz) || hiHz <= loHz) {
+        return fallback;
+    }
+    if (m_remoteSpectrum || m_fullLinearBins.size() < 4
+        || !(m_sampleRateHz > 0.0) || !std::isfinite(m_ddcCenterHz)) {
+        return fallback;
+    }
+    const int n = m_fullLinearBins.size();
+    const double binWidth = m_sampleRateHz / static_cast<double>(n);
+    const double fftLowHz = m_ddcCenterHz - m_sampleRateHz / 2.0;
+    if (!(binWidth > 0.0) || !std::isfinite(fftLowHz)) {
+        return fallback;
+    }
+    int first = static_cast<int>(std::ceil((loHz - fftLowHz) / binWidth - 1.0e-9));
+    int last = static_cast<int>(std::floor((hiHz - fftLowHz) / binWidth + 1.0e-9));
+    if (last < 0 || first >= n) {
+        return fallback;
+    }
+    first = qBound(0, first, n - 1);
+    last = qBound(0, last, n - 1);
+    if (last < first) {
+        return fallback;
+    }
+    const int count = last - first + 1;
+    double maxLin = 0.0;
+    double sumLin = 0.0;
+    std::vector<float> vals;
+    vals.reserve(static_cast<size_t>(count));
+    for (int i = first; i <= last; ++i) {
+        const float v = m_fullLinearBins[i];
+        if (!(v >= 0.0f) || !std::isfinite(v)) {
+            continue;
+        }
+        if (v > maxLin) { maxLin = v; }
+        sumLin += static_cast<double>(v);
+        vals.push_back(v);
+    }
+    if (vals.empty() || !(maxLin > 0.0)) {
+        return fallback;
+    }
+    const double dbmScale = std::pow(10.0, m_fullLinearBinsDbmOffset / 10.0);
+    const double enb = qMax(m_fftWindowEnb, 1.0e-9);
+    const double norm = dbmScale / enb;
+    const double channelLin = sumLin * norm;
+
+    // Noise estimate from the lower quartile of the in-filter bins.  Noise
+    // power bins follow an exponential distribution: q25 = ln(4/3) * mean.
+    // Remove that estimated noise total from the channel power so a quiet
+    // band keeps the Max Bin noise floor (S1-S3 style), not the wideband
+    // Signal meter's S7-S9.
+    std::vector<float> sorted = vals;
+    const size_t q = (sorted.size() - 1) / 4;
+    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(q), sorted.end());
+    const double q25 = std::max(0.0, static_cast<double>(sorted[q]));
+    const double noiseMeanLin = q25 / 0.2876820724517809;  // -ln(0.75)
+    const double noiseTotalLin = noiseMeanLin * static_cast<double>(count) * norm;
+    const double signalLin = channelLin - noiseTotalLin;
+    // Keep a small guard above the noise estimate so estimator ripple cannot
+    // lift the idle reading; a real signal in the filter clears it easily.
+    const double threshold = noiseTotalLin * (std::pow(10.0, 0.75 / 10.0) - 1.0);
+    if (!(signalLin > threshold) || !std::isfinite(signalLin)) {
+        // Quiet band: keep the exact Max Bin reading (its rendered peak and
+        // smoothing), so idle noise stays at the traditional S1-S3 floor.
+        return fallback;
+    }
+    const double signalDbm = 10.0 * std::log10(signalLin + 1.0e-40);
+    return std::max(fallback, signalDbm);
 }
 
 // ---------------------------------------------------------------------------

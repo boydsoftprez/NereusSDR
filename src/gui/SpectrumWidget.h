@@ -1171,6 +1171,14 @@ public:
     // visually sees on the trace.
     double peakDbmInSlicePassband() const;
     double peakDbmInPassband(double lowHz, double highHz) const;
+    // Traditional in-filter signal reading combined with the strongest-bin
+    // reading: total FFT power inside [lowHz, highHz] with the noise floor
+    // removed, never below the strongest bin. Falls back to
+    // peakDbmInPassband when raw bins are unavailable (e.g. a remote trace).
+    // Same raw dBm reference as peakDbmInPassband; S9 = -73 dBm after the
+    // caller's normal RX offset.
+    double hybridDbmInPassband(double lowHz, double highHz) const;
+    double hybridDbmInSlicePassband() const;
 
     // Static helper for detector math. Exposed for unit tests.
     // Note: legacy bin-reduction helper, kept for tst_detector_modes;
@@ -4367,6 +4375,7 @@ private:
     // waterfall keep separate detector + avenger state per WDSP per-plane
     // model (each ANALYZER_INFO[] entry has its own DetType + AvMode).
     QVector<float> m_fullLinearBins;       // FFTEngine input cache (|X[k]|²)
+    double m_fullLinearBinsDbmOffset{0.0}; // FFT window-gain dBm offset for those bins
     QVector<float> m_renderedPixels;       // spectrum avenger output (dBm)
     QVector<float> m_wfRenderedPixels;     // waterfall avenger output (dBm)
     // 3DSS wide channel feed: m_fullLinearBins converted to dBm at full

@@ -65,7 +65,7 @@ inline constexpr auto kDialType = "sMeter.dial";
 // absent kFaceKey is Setup's face (SMeter_FaceStyle), followed. Values are the right-click menu's names: kTxModeKey "Power",
 // "SWR", "Level", "Compression", "ALC Compression", "ALC Group", "Volts",
 // "Amps"; kRxModeKey "Signal", "Sig Avg",
-// "Signal Peak", "Max Bin"; kPeakHoldKey true/false; kPeakDecayKey "Fast",
+// "Signal Peak", "Max Bin", "Signal / Max Bin"; kPeakHoldKey true/false; kPeakDecayKey "Fast",
 // "Medium", "Slow"; kFaceKey an SMeterWidget::faceStyleKey.
 // kPowerLimitKey, whole watts: the copy's own power scale, red from the
 // limit and full scale 20% above it (top = limit *

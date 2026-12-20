@@ -140,6 +140,11 @@ void SliceMeterPump::setMaxBinSource(std::function<double(const SliceModel*)> so
     m_maxBinSource = std::move(source);
 }
 
+void SliceMeterPump::setHybridSource(std::function<double(const SliceModel*)> source)
+{
+    m_hybridSource = std::move(source);
+}
+
 // Matches MeterPoller::setIntervalMs's clamp (MeterPoller.cpp) against the
 // same MultimeterPage spinbox range.
 void SliceMeterPump::setIntervalMs(int ms)
@@ -368,6 +373,15 @@ void SliceMeterPump::poll()
                 // No pan of this window shows this slice's receiver: no
                 // reading (R-R3-13), never another slice's.
                 const double raw = m_maxBinSource(slice);
+                dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
+                    ? raw + sliceOffsetDb : kNoReadingDbm;
+            } else {
+                dbm = maxBinDbm;
+            }
+            break;
+        case MeterSource::SignalMaxBin:
+            if (m_hybridSource) {
+                const double raw = m_hybridSource(slice);
                 dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
                     ? raw + sliceOffsetDb : kNoReadingDbm;
             } else {

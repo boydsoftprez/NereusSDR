@@ -401,9 +401,12 @@ SMeterWidget::SMeterWidget(SettingsStore store, Surface surface, QWidget* parent
     const QString txLabels[] = { "Power", "SWR", "Level", "Compression" };
     setTxMode(txLabels[qBound(0, txSel, 3)]);
 
+    // Key SMeter_RxSelect (int 0..4): Signal=0, SignalAverage=1, SignalPeak=2,
+    // MaxBin=3, SignalMaxBin=4.
     const int rxSel = s.value("SMeter_RxSelect", 0).toInt();
-    const QString rxLabels[] = { "Signal", "Sig Avg", "Signal Peak", "Max Bin" };
-    setRxMode(rxLabels[qBound(0, rxSel, 3)]);
+    const QString rxLabels[] = { "Signal", "Sig Avg", "Signal Peak", "Max Bin",
+                                 "Signal / Max Bin" };
+    setRxMode(rxLabels[qBound(0, rxSel, 4)]);
 
     const bool peakOn = s.value("PeakHoldEnabled", QString("True")).toString() == "True";
     setPeakHoldEnabled(peakOn);
@@ -599,7 +602,7 @@ float SMeterWidget::sScaleDbm(float dbm) const
     //   {
     //       value += MeterManager.dbmOffsetForAboveS9Frequency(_rx);
     //   }
-    if (!m_aboveS9Frequency || m_rxMode == RxMode::MaxBin) { return dbm; }
+    if (!m_aboveS9Frequency || m_rxMode == RxMode::MaxBin || m_rxMode == RxMode::SignalMaxBin) { return dbm; }
     return dbm + static_cast<float>(kAboveS9OffsetDb);
 }
 
@@ -666,6 +669,9 @@ void SMeterWidget::setRxMode(const QString& mode)
     } else if (mode == "Max Bin") {
         m_rxMode = RxMode::MaxBin;
         m_source = "Max Bin";
+    } else if (mode == "Signal / Max Bin" || mode == "Signal/Max Bin") {
+        m_rxMode = RxMode::SignalMaxBin;
+        m_source = "Signal / Max Bin";
     } else {
         // Default covers "S-Meter Peak" and any unrecognized string
         m_rxMode = RxMode::SMeterPeak;
@@ -673,7 +679,8 @@ void SMeterWidget::setRxMode(const QString& mode)
     }
 
     // Persist RX mode selection.
-    // Key SMeter_RxSelect (int 0..3): Signal=0, SignalAverage=1, SignalPeak=2, MaxBin=3.
+    // Key SMeter_RxSelect (int 0..4): Signal=0, SignalAverage=1, SignalPeak=2,
+    // MaxBin=3, SignalMaxBin=4.  Values 0..3 keep their existing meanings.
     // Range widened from AetherSDR's 0..1 per design doc ss5.4.2.
     if (m_settingsStore == SettingsStore::Global) {
         AppSettings::instance().setValue("SMeter_RxSelect",
@@ -1648,6 +1655,7 @@ void SMeterWidget::paintVintage(QPainter& p)
             case RxMode::SignalAverage: legend = QStringLiteral("S UNITS  AVERAGE"); break;
             case RxMode::SMeterPeak:    legend = QStringLiteral("S UNITS  PEAK"); break;
             case RxMode::MaxBin:        legend = QStringLiteral("S UNITS  MAX BIN"); break;
+            case RxMode::SignalMaxBin:  legend = QStringLiteral("S UNITS  SIGNAL/BIN"); break;
             }
             // Every S-unit gets a tick, odd ones a numeral; every 10 dB over
             // S9 a tick, every 20 dB a numeral.  Red from S9 up; the band
@@ -2310,10 +2318,11 @@ QMenu* SMeterWidget::buildContextMenu(QObject* parent)
 
     struct RxEntry { const char* label; RxMode mode; };
     const RxEntry rxEntries[] = {
-        {"Signal",       RxMode::SMeter},
-        {"Sig Avg",      RxMode::SignalAverage},
-        {"Signal Peak",  RxMode::SMeterPeak},
-        {"Max Bin",      RxMode::MaxBin},
+        {"Signal",            RxMode::SMeter},
+        {"Sig Avg",           RxMode::SignalAverage},
+        {"Signal Peak",       RxMode::SMeterPeak},
+        {"Max Bin",           RxMode::MaxBin},
+        {"Signal / Max Bin",  RxMode::SignalMaxBin},
     };
     for (const auto& e : rxEntries) {
         auto* a = rxMenu->addAction(QLatin1String(e.label));
@@ -2418,6 +2427,7 @@ QString SMeterWidget::rxModeToLabel(RxMode mode)
     case RxMode::SignalAverage:  return "Sig Avg";
     case RxMode::SMeterPeak:     return "Signal Peak";
     case RxMode::MaxBin:         return "Max Bin";
+    case RxMode::SignalMaxBin:   return "Signal / Max Bin";
     }
     return "Signal";
 }

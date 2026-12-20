@@ -12897,6 +12897,9 @@ void MainWindow::buildUI()
     const auto cachedMaxBin = MeterPoller::panMaxBinSourceForSlice([this](const SliceModel* slice) -> SpectrumWidget* {
         return maxBinSpectrumFor(slice);
     });
+    const auto cachedHybrid = MeterPoller::panHybridSourceForSlice([this](const SliceModel* slice) -> SpectrumWidget* {
+        return maxBinSpectrumFor(slice);
+    });
     m_meterPoller->setSessionIdSource([this] { return containerSessionId(); });
     m_meterPoller->setWaveformSource([this](const QJsonObject& context, WaveformKind kind) {
         return ContainerSourceAdapter::waveform(
@@ -12940,6 +12943,18 @@ void MainWindow::buildUI()
         const bool extended = !remote || (m_stationClient && m_stationClient->capabilities().meterReadingsVersion >= 1);
         return ContainerSourceAdapter::reading(m_radioModel, context,
             windowRxSlice(!ContainerSourceAdapter::followsSelectedRx(context)), binding, ready, extended, cachedMaxBin, containerSessionId());
+    });
+    m_meterPoller->setSMeterHybridSource([this, cachedHybrid](const QJsonObject& context) {
+        const bool remote = m_radioModel->role() == RadioModel::Role::Remote;
+        if (remote || !m_radioModel->isConnected()) { return -400.0; }
+        SliceModel* slice = ContainerSourceAdapter::slice(m_radioModel, context,
+            windowRxSlice(!ContainerSourceAdapter::followsSelectedRx(context)), containerSessionId());
+        if (!slice) { return -400.0; }
+        const double raw = cachedHybrid(slice);
+        if (!std::isfinite(raw) || raw <= -400.0) { return -400.0; }
+        // Same RX calibration offset as Signal / Sig Avg (S9 = -73 dBm at
+        // the antenna); the pan hybrid value itself is raw like Max Bin.
+        return raw + m_radioModel->rxMeterOffsetDbForSlice(slice->sliceIndex());
     });
     m_meterPoller->rescalePowerMeters(meterReferenceWattsFor(m_radioModel->hardwareProfile().model));
     m_containerManager->setPreviewPoller(m_meterPoller);
@@ -14723,6 +14738,10 @@ void MainWindow::populateDefaultMeter()
                 MeterPoller::panMaxBinSourceForSlice([this](const SliceModel* slice) -> SpectrumWidget* {
                     return maxBinSpectrumFor(slice);
                 }));
+            m_meterPoller->setRemoteHybridSource(MeterPoller::panHybridSourceForSlice(
+                [this](const SliceModel* slice) -> SpectrumWidget* {
+                    return maxBinSpectrumFor(slice);
+                }));
             // R-R3-13 / R-R3-49 (parity Task 15): the ADC and AGC meters
             // read the Core's slice readings when it sends them.
             m_meterPoller->setRemoteMeterReadingsAvailable([this]() {
@@ -14769,6 +14788,8 @@ void MainWindow::populateDefaultMeter()
                 return SliceMeterPump::MeterSource::SignalPeak;
             case SMeterWidget::RxMode::MaxBin:
                 return SliceMeterPump::MeterSource::MaxBin;
+            case SMeterWidget::RxMode::SignalMaxBin:
+                return SliceMeterPump::MeterSource::SignalMaxBin;
             case SMeterWidget::RxMode::SignalAverage:
                 break;
             }
@@ -14780,6 +14801,10 @@ void MainWindow::populateDefaultMeter()
         // reads its own slice's passband on its own pan's trace, as a
         // window on a Core already does (setRemoteRadioModel above).
         pump->setMaxBinSource(MeterPoller::panMaxBinSourceForSlice(
+            [this](const SliceModel* slice) -> SpectrumWidget* {
+                return maxBinSpectrumFor(slice);
+            }));
+        pump->setHybridSource(MeterPoller::panHybridSourceForSlice(
             [this](const SliceModel* slice) -> SpectrumWidget* {
                 return maxBinSpectrumFor(slice);
             }));

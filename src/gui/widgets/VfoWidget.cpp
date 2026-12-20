@@ -3532,6 +3532,7 @@ void VfoWidget::setSMeterSource(const QString& source, bool maxBinAvailable)
     if (m_levelBar) {
         // Signal and Signal Peak print nothing, as the iPhone does.
         m_levelBar->setSourceTag(source == QLatin1String("Max Bin") ? QStringLiteral("MAX")
+                                 : source == QLatin1String("Signal / Max Bin") ? QStringLiteral("S/B")
                                  : source == QLatin1String("Sig Avg") ? QStringLiteral("AV")
                                                                       : QString());
     }
@@ -5272,13 +5273,17 @@ void VfoWidget::populateContextMenu(QMenu& menu)
     QMenu* sMeterMenu = menu.addMenu(QStringLiteral("S-meter: %1 >").arg(m_sMeterSource));
     sMeterMenu->setToolTipsVisible(true);
     for (const QString& source : {QStringLiteral("Signal"), QStringLiteral("Sig Avg"),
-                                  QStringLiteral("Signal Peak"), QStringLiteral("Max Bin")}) {
+                                  QStringLiteral("Signal Peak"), QStringLiteral("Max Bin"),
+                                  QStringLiteral("Signal / Max Bin")}) {
         QAction* act = sMeterMenu->addAction(source);
         act->setCheckable(true);
         act->setChecked(source == m_sMeterSource);
-        if (source == QLatin1String("Max Bin") && !m_sMeterMaxBinAvailable) {
+        if ((source == QLatin1String("Max Bin") || source == QLatin1String("Signal / Max Bin"))
+            && !m_sMeterMaxBinAvailable) {
             act->setEnabled(false);
-            act->setToolTip(QStringLiteral("Max Bin reads this slice's panadapter. Open its display to see it."));
+            act->setToolTip(source == QLatin1String("Signal / Max Bin")
+                ? QStringLiteral("Signal / Max Bin reads this slice's panadapter. Open its display to see it.")
+                : QStringLiteral("Max Bin reads this slice's panadapter. Open its display to see it."));
         }
         connect(act, &QAction::triggered, this, [this, source]() {
             emit sMeterSourceRequested(source);

@@ -433,7 +433,8 @@ private slots:
             QVERIFY(source->isEnabled());
         }
         QCOMPARE(names, QStringList({QStringLiteral("Signal"), QStringLiteral("Sig Avg"),
-                                     QStringLiteral("Signal Peak"), QStringLiteral("Max Bin")}));
+                                     QStringLiteral("Signal Peak"), QStringLiteral("Max Bin"),
+                                     QStringLiteral("Signal / Max Bin")}));
         QCOMPARE(marked, QStringList{QStringLiteral("Signal Peak")});
     }
 
@@ -502,7 +503,8 @@ private slots:
         const QRect readout = bar->readoutRect();
         const QSize flagSize = flag.size();
         const struct { const char* source; const char* tag; } rows[] = {
-            {"Max Bin", "MAX"}, {"Sig Avg", "AV"}, {"Signal Peak", ""}, {"Signal", ""}};
+            {"Max Bin", "MAX"}, {"Sig Avg", "AV"}, {"Signal Peak", ""}, {"Signal", ""},
+            {"Signal / Max Bin", "S/B"}};
         for (const auto& row : rows) {
             flag.setSMeterSource(QString::fromLatin1(row.source), true);
             QCOMPARE(flag.sMeterSource(), QString::fromLatin1(row.source));

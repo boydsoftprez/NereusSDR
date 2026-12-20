@@ -238,6 +238,11 @@ Check-Contains "third_party/wdsp/src/wdsp.h" "WDSP_API" "WDSP 2.2.0 public API m
 Check-Contains "third_party/wdsp/src/wdsp.h" "GetEXTANULL" "WDSP 2.2.0 public header present"
 Check-Contains "third_party/wdsp/src/version.c" "220" "WDSP version 220"
 Check-Contains "CHANGELOG.md" "WDSP 2.2.0" "CHANGELOG records WDSP 2.2.0 upgrade"
+Check-Contains "src/gui/SMeterWidget.cpp" "Signal / Max Bin" "S-meter right-click Signal / Max Bin mode"
+Check-Contains "src/gui/SMeterWidget.cpp" "RxMode::SignalMaxBin" "S-meter SignalMaxBin mode"
+Check-Contains "src/gui/SpectrumWidget.cpp" "hybridDbmInPassband" "Signal / Max Bin in-filter hybrid reading"
+Check-Contains "src/gui/meters/MeterPoller.cpp" "pollAdaptedSMeter" "Signal / Max Bin meter polling"
+Check-Contains "src/core/meters/SliceMeterPump.cpp" "MeterSource::SignalMaxBin" "Signal / Max Bin flag pump"
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "PaReadingSmoother" "2026.12.19 release note PA smoothing"
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "Text and text box items" "2026.12.19 release note text items"
 Check-Exists "overlay/UPSTREAM-PR.md" "upstream PR notes"
@@ -299,6 +304,7 @@ if (-not $patches) {
                           "waveNodeItemsEdit", "editFaceEntryText",
                           "styleOverlay", "Edit text / box",
                           "VERSION 2026.12.20", "RELEASE-2026.12.20-wd5y.md", "WDSP 2.2.0",
+                          "Signal / Max Bin", "hybridDbmInPassband",
                           "49005f8ae", "placeNewCanvasPanel", "setTabGroups",
                           "m_fitDock", "applyHeldPowerValues", "restoreFitted")) {
         $checks++
