@@ -20856,7 +20856,7 @@ index b90316991..824e43d79 100644
      QCOMPARE(contents.at(1).typeId, QStringLiteral("applet:roundtable"));
      QCOMPARE(contents.at(2).typeId, QStringLiteral("applet:roundtable_controls"));
 diff --git a/tests/tst_roundtable_desktop_flow.cpp b/tests/tst_roundtable_desktop_flow.cpp
-index 74a8548dc..b3b302459 100644
+index 74a8548dc..95082760b 100644
 --- a/tests/tst_roundtable_desktop_flow.cpp
 +++ b/tests/tst_roundtable_desktop_flow.cpp
 @@ -32,6 +32,13 @@
@@ -21018,6 +21018,14 @@ index 74a8548dc..b3b302459 100644
          QVERIFY(nothingMoved());
  
          // ── A fold lists in the inspector; a row opens that frequency; again closes ──
+@@ -2909,6 +2970,7 @@ private slots:
+         QCOMPARE(source("S-Meter Peak"), std::optional(SliceMeterPump::MeterSource::SignalPeak));
+         QCOMPARE(source("Sig Avg"), std::optional(SliceMeterPump::MeterSource::SignalAverage));
+         QCOMPARE(source("Max Bin"), std::optional(SliceMeterPump::MeterSource::MaxBin));
++        QCOMPARE(source("Signal / Max Bin"), std::optional(SliceMeterPump::MeterSource::SignalMaxBin));
+         meter->setRxMode(QStringLiteral("S-Meter"));
+     }
+ 
 diff --git a/tests/tst_roundtable_frequency_peek.cpp b/tests/tst_roundtable_frequency_peek.cpp
 index f4ce72ac0..805fa9e7e 100644
 --- a/tests/tst_roundtable_frequency_peek.cpp
@@ -24306,6 +24314,31 @@ index 303354109..d6d50857d 100644
          AppSettings::instance().remove(QStringLiteral("Slice0/AgcAutoOffset"));
  
          const SliceModel pristine;
+diff --git a/tests/tst_smeter_widget_context_menu.cpp b/tests/tst_smeter_widget_context_menu.cpp
+index 12766a257..9461da227 100644
+--- a/tests/tst_smeter_widget_context_menu.cpp
++++ b/tests/tst_smeter_widget_context_menu.cpp
+@@ -102,6 +102,7 @@ void SMeterWidgetContextMenuTest::rxModeChangedFiresOnEveryRealChange()
+         {"Sig Avg", "Sig Avg", 1},
+         {"Signal Peak", "Signal Peak", 2},
+         {"Max Bin", "Max Bin", 3},
++        {"Signal / Max Bin", "Signal / Max Bin", 4},
+         {"S-Meter", "Signal", 0},  // the legacy form is the same mode's label
+     };
+     int fired = 0;
+diff --git a/tests/tst_smeter_widget_face.cpp b/tests/tst_smeter_widget_face.cpp
+index b3947958b..1f9cf2623 100644
+--- a/tests/tst_smeter_widget_face.cpp
++++ b/tests/tst_smeter_widget_face.cpp
+@@ -171,7 +171,7 @@ void SMeterWidgetFaceTest::noReadingShowsDashes_data()
+     QTest::addColumn<float>("dbm");
+     const float nan = std::numeric_limits<float>::quiet_NaN();
+     const float inf = std::numeric_limits<float>::infinity();
+-    for (const char* mode : {"Signal", "Sig Avg", "Signal Peak", "Max Bin"}) {
++    for (const char* mode : {"Signal", "Sig Avg", "Signal Peak", "Max Bin", "Signal / Max Bin"}) {
+         QTest::addRow("%s, -400", mode) << QString(mode) << -400.0f;
+         QTest::addRow("%s, -1000", mode) << QString(mode) << -1000.0f;
+         QTest::addRow("%s, NaN", mode) << QString(mode) << nan;
 diff --git a/tests/tst_spectrum_receiver_grab.cpp b/tests/tst_spectrum_receiver_grab.cpp
 index b8f73e6b7..c4eaadf3e 100644
 --- a/tests/tst_spectrum_receiver_grab.cpp
@@ -26430,7 +26463,7 @@ index 6d789ad89..d8112a246 100644
  
      // ── 8. Rescan (Scenario E) apply emits suggested bindings ──────────
 diff --git a/tests/tst_vfo_widget_slice_access.cpp b/tests/tst_vfo_widget_slice_access.cpp
-index 30fff135d..4e403c6ad 100644
+index 30fff135d..105247a8b 100644
 --- a/tests/tst_vfo_widget_slice_access.cpp
 +++ b/tests/tst_vfo_widget_slice_access.cpp
 @@ -24,9 +24,11 @@
@@ -26496,6 +26529,26 @@ index 30fff135d..4e403c6ad 100644
      void controlled_flag_still_tunes()
      {
          SliceModel slice(1);
+@@ -394,7 +433,8 @@ private slots:
+             QVERIFY(source->isEnabled());
+         }
+         QCOMPARE(names, QStringList({QStringLiteral("Signal"), QStringLiteral("Sig Avg"),
+-                                     QStringLiteral("Signal Peak"), QStringLiteral("Max Bin")}));
++                                     QStringLiteral("Signal Peak"), QStringLiteral("Max Bin"),
++                                     QStringLiteral("Signal / Max Bin")}));
+         QCOMPARE(marked, QStringList{QStringLiteral("Signal Peak")});
+     }
+ 
+@@ -463,7 +503,8 @@ private slots:
+         const QRect readout = bar->readoutRect();
+         const QSize flagSize = flag.size();
+         const struct { const char* source; const char* tag; } rows[] = {
+-            {"Max Bin", "MAX"}, {"Sig Avg", "AV"}, {"Signal Peak", ""}, {"Signal", ""}};
++            {"Max Bin", "MAX"}, {"Sig Avg", "AV"}, {"Signal Peak", ""}, {"Signal", ""},
++            {"Signal / Max Bin", "S/B"}};
+         for (const auto& row : rows) {
+             flag.setSMeterSource(QString::fromLatin1(row.source), true);
+             QCOMPARE(flag.sMeterSource(), QString::fromLatin1(row.source));
 diff --git a/tests/tst_vfo_widget_workspace_look.cpp b/tests/tst_vfo_widget_workspace_look.cpp
 index 94a0ec3b2..1850e09db 100644
 --- a/tests/tst_vfo_widget_workspace_look.cpp

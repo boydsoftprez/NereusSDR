@@ -12774,6 +12774,70 @@ index 9c9f83c52..80fd0a03e 100644
              emit bindingsChanged();
          }
          return;
+diff --git a/src/core/meters/SliceMeterPump.cpp b/src/core/meters/SliceMeterPump.cpp
+index 0edc79150..2238e670d 100644
+--- a/src/core/meters/SliceMeterPump.cpp
++++ b/src/core/meters/SliceMeterPump.cpp
+@@ -140,6 +140,11 @@ void SliceMeterPump::setMaxBinSource(std::function<double(const SliceModel*)> so
+     m_maxBinSource = std::move(source);
+ }
+ 
++void SliceMeterPump::setHybridSource(std::function<double(const SliceModel*)> source)
++{
++    m_hybridSource = std::move(source);
++}
++
+ // Matches MeterPoller::setIntervalMs's clamp (MeterPoller.cpp) against the
+ // same MultimeterPage spinbox range.
+ void SliceMeterPump::setIntervalMs(int ms)
+@@ -374,6 +379,15 @@ void SliceMeterPump::poll()
+                 dbm = maxBinDbm;
+             }
+             break;
++        case MeterSource::SignalMaxBin:
++            if (m_hybridSource) {
++                const double raw = m_hybridSource(slice);
++                dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
++                    ? raw + sliceOffsetDb : kNoReadingDbm;
++            } else {
++                dbm = maxBinDbm;
++            }
++            break;
+         }
+         slice->setSignalStrengthDbm(dbm);
+         slice->setSignalPeakDbm(signalPeakDbm);
+diff --git a/src/core/meters/SliceMeterPump.h b/src/core/meters/SliceMeterPump.h
+index 7a5855baa..d61e36f16 100644
+--- a/src/core/meters/SliceMeterPump.h
++++ b/src/core/meters/SliceMeterPump.h
+@@ -144,7 +144,7 @@ public:
+     // by tst_core_has_no_gui_includes). SMeter and SMeterPeak both map to
+     // SignalPeak, the same collapse MeterPoller::pollSMeter()'s switch
+     // performs; there is nothing separate for this pump to do with them.
+-    enum class MeterSource { SignalPeak, SignalAverage, MaxBin };
++    enum class MeterSource { SignalPeak, SignalAverage, MaxBin, SignalMaxBin };
+ 
+     // No reading (R-R3-13, NereusSDR-native). The same -400 dBm value the
+     // slice flag's level bar, the analog S-meter and the meter items treat
+@@ -179,6 +179,10 @@ public:
+     // engine's one display-0 reading for every slice.
+     void setMaxBinSource(std::function<double(const SliceModel*)> source);
+ 
++    // Signal / Max Bin, per slice: in-filter channel power with the noise
++    // floor removed, never below the strongest bin, before the receive offset.
++    void setHybridSource(std::function<double(const SliceModel*)> source);
++
+     // Clamped to [10, 2000] ms, matching MeterPoller::setIntervalMs's
+     // clamp (MeterPoller.cpp) against the same MultimeterPage spinbox
+     // range, so a stale/corrupt persisted MultimeterDelayMs of 0 can never
+@@ -221,6 +225,7 @@ private:
+ 
+     std::function<MeterSource()> m_sourceSelector;
+     std::function<double(const SliceModel*)> m_maxBinSource;
++    std::function<double(const SliceModel*)> m_hybridSource;
+ };
+ 
+ } // namespace NereusSDR
 diff --git a/src/core/mmio/ExternalVariableEngine.cpp b/src/core/mmio/ExternalVariableEngine.cpp
 index 915e65d6e..fe09fc128 100644
 --- a/src/core/mmio/ExternalVariableEngine.cpp

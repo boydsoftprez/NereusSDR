@@ -337,7 +337,7 @@ index c8d7ec0ec..326b59e19 100644
      virtual void resetRxSource();
      virtual void setPowerScale(int watts);
 diff --git a/src/gui/meters/MeterPoller.cpp b/src/gui/meters/MeterPoller.cpp
-index 381afeee2..60c42145a 100644
+index 381afeee2..e34488a5a 100644
 --- a/src/gui/meters/MeterPoller.cpp
 +++ b/src/gui/meters/MeterPoller.cpp
 @@ -7,6 +7,10 @@
@@ -385,7 +385,24 @@ index 381afeee2..60c42145a 100644
          if (qobject_cast<WaveformMeterItem*>(item)) {
              m_waveformTimer.start();
          }
-@@ -841,12 +852,32 @@ void MeterPoller::rescalePowerMeters(int watts)
+@@ -789,6 +800,16 @@ void MeterPoller::setRxReadingSource(std::function<double(const QJsonObject&, in
+     invalidateReadings(true, false, false);
+     refreshBindingSupport();
+ }
++
++void MeterPoller::setSMeterHybridSource(std::function<double(const QJsonObject&)> source)
++{
++    m_sMeterHybridSource = std::move(source);
++}
++
++void MeterPoller::setRemoteHybridSource(std::function<double(const SliceModel*)> source)
++{
++    m_remoteHybridSource = std::move(source);
++}
+ void MeterPoller::setRxSourceIdentitySource(std::function<QByteArray(const QJsonObject&)> source)
+ {
+     m_rxSourceIdentitySource = std::move(source);
+@@ -841,12 +862,32 @@ void MeterPoller::rescalePowerMeters(int watts)
      m_powerScale = watts;
      applyMainPowerScale();
  }
@@ -422,7 +439,7 @@ index 381afeee2..60c42145a 100644
      MmioEndpoint* endpoint = nullptr;
  #ifdef NEREUS_BUILD_TESTS
      if (m_mmioEndpointLookup) { endpoint = m_mmioEndpointLookup(guid); }
-@@ -854,23 +885,66 @@ MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QStri
+@@ -854,23 +895,66 @@ MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QStri
  #endif
      { endpoint = ExternalVariableEngine::instance().endpoint(guid); }
      if (!endpoint) { return {kNoMeterReadingDbm, tr("External meter source is unavailable."),MeterItem::BindingSupport::Unknown}; }
@@ -496,7 +513,7 @@ index 381afeee2..60c42145a 100644
          widget->updateMmioValue(item, index, reading.value, reading.reason, reading.support);
      }
  }
-@@ -883,6 +957,29 @@ void MeterPoller::replayReadings(MeterWidget* widget, const QJsonObject& context
+@@ -883,6 +967,29 @@ void MeterPoller::replayReadings(MeterWidget* widget, const QJsonObject& context
      applyMainPowerScale(widget);
      copyCachedReadings(widget, context);
  }
@@ -526,7 +543,7 @@ index 381afeee2..60c42145a 100644
  void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& context) const
  {
      if (!widget) { return; }
-@@ -903,7 +1000,11 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
+@@ -903,7 +1010,11 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
          widget->updateMeterValue(b, std::isfinite(value) ? value : kNoMeterReadingDbm);
      }
      const bool sameCachedSession = m_cachedSessionId == (m_sessionIdSource ? m_sessionIdSource() : QString());
@@ -539,7 +556,7 @@ index 381afeee2..60c42145a 100644
      for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) {
          widget->setBindingUnavailable(b,globalAvailability(context,b));
          if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
-@@ -912,7 +1013,15 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
+@@ -912,7 +1023,15 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
          widget->setBindingUnavailable(b,globalAvailability(context,b));
          if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
      }
@@ -556,7 +573,7 @@ index 381afeee2..60c42145a 100644
  }
  void MeterPoller::publishContextReading(const QJsonObject& context, int binding, double value)
  {
-@@ -926,17 +1035,19 @@ void MeterPoller::publishContextReading(const QJsonObject& context, int binding,
+@@ -926,17 +1045,19 @@ void MeterPoller::publishContextReading(const QJsonObject& context, int binding,
      }
      emit readingUpdated(context, binding, value);
  }
@@ -579,7 +596,7 @@ index 381afeee2..60c42145a 100644
          if (!contexts.contains(contextKey(context))) { contexts.insert(contextKey(context)); emit readingUpdated(context, binding, delivered); }
      }
      for (auto it = m_knownContexts.cbegin(); it != m_knownContexts.cend(); ++it) {
-@@ -978,8 +1089,15 @@ void MeterPoller::refreshBindingSupport()
+@@ -978,8 +1099,15 @@ void MeterPoller::refreshBindingSupport()
          for(int binding:{MeterBinding::HwVolts,MeterBinding::HwAmps,MeterBinding::TxAlcGain,MeterBinding::TxAlcGroup}) { publishSupport(binding,Support::Unknown); }
          invalidateReadings(true,true,true);
      }
@@ -597,7 +614,7 @@ index 381afeee2..60c42145a 100644
      if(m_remoteRole) {
          const bool ready=known && model->isConnected() && m_remoteSnapshotReady && m_remoteSnapshotReady();
          if(ready) {
-@@ -1018,7 +1136,13 @@ void MeterPoller::invalidateReadings(bool rx, bool tx, bool hardware)
+@@ -1018,7 +1146,13 @@ void MeterPoller::invalidateReadings(bool rx, bool tx, bool hardware)
              for (int b = MeterBinding::SignalPeak; b <= MeterBinding::PbSnr; ++b) { emit readingUpdated(context, b, kNoMeterReadingDbm); }
          }
      }
@@ -612,7 +629,7 @@ index 381afeee2..60c42145a 100644
      if (hardware) { for (int b = MeterBinding::HwVolts; b <= MeterBinding::HwTemperature; ++b) { publishGlobalReading(b, kNoMeterReadingDbm); } }
  }
  void MeterPoller::invalidateTxAudioReadings()
-@@ -1156,16 +1280,55 @@ void MeterPoller::poll()
+@@ -1156,16 +1290,55 @@ void MeterPoller::poll()
      // walk its items and push the latest value from the bound
      // endpoint's variable cache into each item with an MMIO
      // binding.
@@ -668,7 +685,7 @@ index 381afeee2..60c42145a 100644
                  const QString key = item->mmioSourceKey(index);
                  if (!sampled.contains(key)) {
                      sampled.insert(key);
-@@ -1309,18 +1472,20 @@ void MeterPoller::pollHardwareTelemetry()
+@@ -1309,18 +1482,20 @@ void MeterPoller::pollHardwareTelemetry()
      //   if (bNeedVolts) _RX1MeterValues[Reading.VOLTS] = _MKIIPAVolts;
      //   if (bNeedAmps) _RX1MeterValues[Reading.AMPS] = _MKIIPAAmps;
      // NereusSDR takes them from RadioModel::paReadings(), which the System
@@ -693,7 +710,102 @@ index 381afeee2..60c42145a 100644
      publishGlobalReading(MeterBinding::HwAmps, amps);
      publishGlobalReading(MeterBinding::HwTemperature, temperature);
  }
-@@ -1651,8 +1816,21 @@ double MeterPoller::compressionReading(double rawTxaCompAv)
+@@ -1349,6 +1524,8 @@ void MeterPoller::pollRemoteRxMeters()
+     const double average = slice ? finiteOr(slice->signalAverageDbm(), -140.0) : kNoReadingDbm;
+     const double maxBin = slice && m_remoteMaxBinSource
+         ? finiteOr(m_remoteMaxBinSource(slice), -400.0) : -400.0;
++    const double hybrid = slice && m_remoteHybridSource
++        ? finiteOr(m_remoteHybridSource(slice), -400.0) : maxBin;
+     // R-R3-13 / R-R3-49 (parity Task 15): the ADC and AGC bindings read the
+     // Core's readings for the active slice. A Core below
+     // meterReadingsVersion 1 sends none, so they show no reading, as they
+@@ -1384,6 +1561,9 @@ void MeterPoller::pollRemoteRxMeters()
+         case SMeterWidget::RxMode::MaxBin:
+             level = maxBin;
+             break;
++        case SMeterWidget::RxMode::SignalMaxBin:
++            level = hybrid;
++            break;
+         }
+         if (m_rxReadingSource) { pollAdaptedSMeter(); }
+         else { m_sMeter->setLevel(static_cast<float>(level)); }
+@@ -1412,6 +1592,10 @@ void MeterPoller::pollRemoteRxMeters()
+             case SMeterWidget::RxMode::MaxBin:
+                 flagLevel = m_remoteMaxBinSource ? m_remoteMaxBinSource(flagSlice) : -400.0;
+                 break;
++            case SMeterWidget::RxMode::SignalMaxBin:
++                flagLevel = m_remoteHybridSource ? m_remoteHybridSource(flagSlice)
++                            : (m_remoteMaxBinSource ? m_remoteMaxBinSource(flagSlice) : -400.0);
++                break;
+             }
+         }
+         emit remoteSliceLevelUpdated(flagSlice->sliceIndex(),
+@@ -1433,7 +1617,18 @@ void MeterPoller::pollAdaptedSMeter()
+     int binding = MeterBinding::SignalPeak;
+     if (m_sMeter->rxMode()==SMeterWidget::RxMode::SignalAverage) { binding=MeterBinding::SignalAvg; }
+     else if (m_sMeter->rxMode()==SMeterWidget::RxMode::MaxBin) { binding=MeterBinding::SignalMaxBin; }
+-    const double value = m_localRxReadingAvailable ? m_rxReadingSource(m_sMeterContext,binding) : kNoMeterReadingDbm;
++    double value = kNoMeterReadingDbm;
++    if (m_sMeter->rxMode() == SMeterWidget::RxMode::SignalMaxBin) {
++        if (m_localRxReadingAvailable) {
++            if (m_sMeterHybridSource) {
++                value = m_sMeterHybridSource(m_sMeterContext);
++            } else if (m_rxReadingSource) {
++                value = m_rxReadingSource(m_sMeterContext, MeterBinding::SignalMaxBin);
++            }
++        }
++    } else {
++        value = m_localRxReadingAvailable ? m_rxReadingSource(m_sMeterContext,binding) : kNoMeterReadingDbm;
++    }
+     m_sMeter->setLevel(static_cast<float>(std::isfinite(value)?value:kNoMeterReadingDbm));
+ }
+ 
+@@ -1501,6 +1696,22 @@ void MeterPoller::pollSMeter()
+             }
+         }
+         break;
++    case SMeterWidget::RxMode::SignalMaxBin:
++        // Signal / Max Bin hybrid from the active pan passband.  Same raw
++        // dBm reference and RX offset as Max Bin; falls back to Max Bin
++        // when no hybrid source is attached.
++        if (m_sMeterHybridSource) {
++            const float hybridRaw = static_cast<float>(m_sMeterHybridSource(m_sMeterContext));
++            if (std::isfinite(hybridRaw) && hybridRaw > -400.0f) {
++                dbm = hybridRaw + rxOffsetDb;
++            } else {
++                dbm = hybridRaw;
++            }
++        } else if (m_wdspEngine) {
++            const float maxBinRaw = static_cast<float>(m_wdspEngine->getMaxBinDbm(/*disp=*/0));
++            dbm = (maxBinRaw > -400.0f) ? (maxBinRaw + rxOffsetDb) : maxBinRaw;
++        }
++        break;
+     }
+     sm->setLevel(dbm);
+ }
+@@ -1634,6 +1845,21 @@ std::function<double(const SliceModel*)> MeterPoller::panMaxBinSourceForSlice(
+     };
+ }
+ 
++// Per-slice Signal / Max Bin hybrid from the same passband the Max Bin
++// source uses.  Same raw dBm reference as peakDbmInPassband.
++std::function<double(const SliceModel*)> MeterPoller::panHybridSourceForSlice(
++    std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor)
++{
++    return [spectrumFor = std::move(spectrumFor)](const SliceModel* slice) -> double {
++        SpectrumWidget* sw = slice && spectrumFor ? spectrumFor(slice) : nullptr;
++        if (!sw) {
++            return -400.0;
++        }
++        return sw->hybridDbmInPassband(slice->frequency() + slice->filterLow(),
++                                       slice->frequency() + slice->filterHigh());
++    };
++}
++
+ // From Thetis console.cs:46979 [v2.10.3.15]:
+ //   updateMetersReading(Reading.COMP, (float)Math.Max(-30.0f, -WDSP.CalculateTXMeter(1, WDSP.MeterType.COMP)), 0);
+ // with dsp.cs:1013-1014 + :1056 [v2.10.3.15]: CalculateTXMeter reads
+@@ -1651,8 +1877,21 @@ double MeterPoller::compressionReading(double rawTxaCompAv)
  void MeterPoller::setMainPowerMeter(MainPowerMeter* meter)
  {
      if (m_mainPowerMeter) { disconnect(m_mainPowerMeter, nullptr, this, nullptr); }
@@ -715,7 +827,7 @@ index 381afeee2..60c42145a 100644
          const auto publish = [this, meter] {
              publishGlobalReading(MeterBinding::TxPower, meter->forwardW());
              publishGlobalReading(MeterBinding::TxSwr, meter->swr());
-@@ -1699,6 +1877,7 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
+@@ -1699,6 +1938,7 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
      disconnect(m_statusDestroyed);
      for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } }
      m_radioStatus = status;
@@ -723,7 +835,7 @@ index 381afeee2..60c42145a 100644
      refreshBindingSupport();
      if (m_radioStatus) {
          m_statusDestroyed = connect(status, &QObject::destroyed, this, [this] { for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } } });
-@@ -1738,6 +1917,26 @@ QByteArray MeterPoller::waveformKey(const QJsonObject& context, WaveformKind kin
+@@ -1738,6 +1978,26 @@ QByteArray MeterPoller::waveformKey(const QJsonObject& context, WaveformKind kin
  }
  bool MeterPoller::eventFilter(QObject* watched, QEvent* event)
  {
@@ -751,7 +863,7 @@ index 381afeee2..60c42145a 100644
          m_waveformTimer.start();
      }
 diff --git a/src/gui/meters/MeterPoller.h b/src/gui/meters/MeterPoller.h
-index 189cd550c..14113941d 100644
+index 189cd550c..6ce03ca64 100644
 --- a/src/gui/meters/MeterPoller.h
 +++ b/src/gui/meters/MeterPoller.h
 @@ -9,6 +9,8 @@
@@ -763,7 +875,28 @@ index 189cd550c..14113941d 100644
  //   2026-10-26 - sessionId(): the window's session id from
  //                 setSessionIdSource, for the container rows that follow
  //                 only their own session's transmit state. J.J. Boyd
-@@ -403,6 +405,7 @@ public:
+@@ -262,6 +264,8 @@ public:
+     void setRemoteRadioModel(RadioModel* model,
+                              std::function<bool()> snapshotReady,
+                              std::function<double(const SliceModel*)> maxBinSource = {});
++    // Per-slice Signal / Max Bin hybrid reading from the window's own pan.
++    void setRemoteHybridSource(std::function<double(const SliceModel*)> source);
+ 
+     // R-R3-49 (parity Task 33): Max Bin stays a measurement each window
+     // makes from its own display (the controller's ruling of 2026-09-27):
+@@ -277,6 +281,11 @@ public:
+     // remote window to resolve an empty Core pan key by its actual slice host.
+     static std::function<double(const SliceModel*)> panMaxBinSourceForSlice(
+         std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
++    // The Signal / Max Bin hybrid from a slice's own pan and passband.
++    static std::function<double(const SliceModel*)> panHybridSourceForSlice(
++        std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
++    // Resolve the adapted S-meter's Signal / Max Bin level (local window).
++    void setSMeterHybridSource(std::function<double(const QJsonObject&)> source);
+ 
+     // R-R3-13 / R-R3-49 (remote-window parity Task 15): whether the Core
+     // sends its ADC and AGC readings on its slices (meterReadingsVersion 1).
+@@ -403,6 +412,7 @@ public:
      void setUnitMode(MeterItem::MeterUnit unit);
      void rescalePowerMeters(int watts);
      void setMainPowerMeter(MainPowerMeter* meter);
@@ -771,7 +904,7 @@ index 189cd550c..14113941d 100644
      static const QList<int>& remoteTxPeakBindingsNotSent();
  
      // ── Polling interval (Task 3.1, MultimeterPage wire-up) ──────────────────
-@@ -560,16 +563,21 @@ private:
+@@ -560,16 +570,21 @@ private:
      // From Thetis udDisplayMeterAvg (display.cs) [v2.10.3.13].
      int    m_avgWindow{1};
  
@@ -797,7 +930,7 @@ index 189cd550c..14113941d 100644
      void publishAvailability(int binding, const QString& reason);
      void publishSupport(int binding, MeterItem::BindingSupport support);
      void refreshBindingSupport();
-@@ -596,6 +604,8 @@ private:
+@@ -596,11 +611,14 @@ private:
      QHash<QByteArray, QHash<int, double>> m_contextReadings;
      QHash<QByteArray, QJsonObject> m_knownContexts;
      QHash<int, double> m_globalReadings;
@@ -806,7 +939,13 @@ index 189cd550c..14113941d 100644
      QHash<int, QString> m_availability;
      QHash<int, MeterItem::BindingSupport> m_bindingSupport;
      QString m_supportIdentity;
-@@ -636,6 +646,7 @@ private:
+     QVector<QMetaObject::Connection> m_supportConnections;
+     std::function<double(const QJsonObject&, int)> m_rxReadingSource;
++    std::function<double(const QJsonObject&)> m_sMeterHybridSource;
+     std::function<QByteArray(const QJsonObject&)> m_rxSourceIdentitySource;
+     std::function<QString()> m_sessionIdSource;
+     QString m_cachedSessionId;
+@@ -636,6 +654,7 @@ private:
      // disconnected on re-set or when status is nullptr.
      QPointer<RadioStatus>   m_radioStatus;
      QMetaObject::Connection m_powerConn;
@@ -814,6 +953,14 @@ index 189cd550c..14113941d 100644
  
      // SMeterWidget + WdspEngine (Task 41, Phase 3P-II).
      // Both are non-owning raw pointers.  QPointer for SMeterWidget matches
+@@ -657,6 +676,7 @@ private:
+     void pollHardwareTelemetry();
+     std::function<bool()> m_remoteSnapshotReady;
+     std::function<double(const SliceModel*)> m_remoteMaxBinSource;
++    std::function<double(const SliceModel*)> m_remoteHybridSource;
+     std::function<bool()> m_remoteMeterReadingsAvailable;   // parity Task 15
+     // What the targets were last told about the five ADC and AGC bindings.
+     bool m_remoteReadingsAvailabilityShown{false};
 diff --git a/src/gui/meters/MeterWidget.cpp b/src/gui/meters/MeterWidget.cpp
 index 1543bc00b..7a9e4aac5 100644
 --- a/src/gui/meters/MeterWidget.cpp
