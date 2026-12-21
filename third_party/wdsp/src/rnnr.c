@@ -201,7 +201,7 @@ void SetRXARNNRRun (int channel, int run)
 	{
 		EnterCriticalSection (&ch[channel].csDSP);
 		a->run = run;
-		RXAbp1Check (channel); // NR3 + NR4 support [original inline comment from rnnr.c:169]
+		RXAbp1Update (channel); // NR3 + NR4 support [original inline comment from rnnr.c:169]
 		RXAbp1Set (channel);
 		LeaveCriticalSection (&ch[channel].csDSP);
 	}
@@ -425,7 +425,7 @@ void SetRXARNNRPosition(int channel, int position)
 {
     EnterCriticalSection(&ch[channel].csDSP);
     rxa[channel].rnnr.p->position = position;
-    rxa[channel].bp1.p->position = position;
+    setPosition_bandpass(rxa[channel].bp1.p, position);
     LeaveCriticalSection(&ch[channel].csDSP);
 }
 

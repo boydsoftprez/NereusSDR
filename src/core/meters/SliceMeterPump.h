@@ -144,7 +144,7 @@ public:
     // by tst_core_has_no_gui_includes). SMeter and SMeterPeak both map to
     // SignalPeak, the same collapse MeterPoller::pollSMeter()'s switch
     // performs; there is nothing separate for this pump to do with them.
-    enum class MeterSource { SignalPeak, SignalAverage, MaxBin };
+    enum class MeterSource { SignalPeak, SignalAverage, MaxBin, SignalMaxBin };
 
     // No reading (R-R3-13, NereusSDR-native). The same -400 dBm value the
     // slice flag's level bar, the analog S-meter and the meter items treat
@@ -178,6 +178,10 @@ public:
     // (nereusd, and a test that does not call it), Max Bin stays the
     // engine's one display-0 reading for every slice.
     void setMaxBinSource(std::function<double(const SliceModel*)> source);
+
+    // Signal / Max Bin, per slice: in-filter channel power with the noise
+    // floor removed, never below the strongest bin, before the receive offset.
+    void setHybridSource(std::function<double(const SliceModel*)> source);
 
     // Clamped to [10, 2000] ms, matching MeterPoller::setIntervalMs's
     // clamp (MeterPoller.cpp) against the same MultimeterPage spinbox
@@ -221,6 +225,7 @@ private:
 
     std::function<MeterSource()> m_sourceSelector;
     std::function<double(const SliceModel*)> m_maxBinSource;
+    std::function<double(const SliceModel*)> m_hybridSource;
 };
 
 } // namespace NereusSDR

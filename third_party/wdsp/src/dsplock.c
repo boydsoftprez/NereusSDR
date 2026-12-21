@@ -172,6 +172,9 @@ boydsoftprez@gmail.com
 
 // This file calls the platform lock directly.
 #undef EnterCriticalSection
+#ifndef _WIN32
+#define EnterCriticalSection(cs) pthread_mutex_lock (cs)
+#endif
 
 // Longest the worker holds off for waiters before one block, in microseconds.
 static const int64_t kDspWorkerMaxDeferUs = 20000;

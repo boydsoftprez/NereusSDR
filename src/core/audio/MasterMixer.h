@@ -267,6 +267,10 @@ public:
     // produces the click the ramp exists to avoid.
     void setSliceMuted(int sliceId, bool muted);
 
+    // Control thread: tune mute, a temporary mute around a frequency change.
+    // Rides the same click-free gain ramp as setSliceMuted().
+    void setSliceTuneMuted(int sliceId, bool muted);
+
     // UI thread: remove a slice (e.g. slice destroyed).
     void removeSlice(int sliceId);
 
@@ -526,6 +530,10 @@ private:
         std::atomic<float> level{1.0f};
         std::atomic<float> pan{0.0f};
         std::atomic<bool>  muted{false};
+        // Tune mute: set for a moment after each frequency change. Kept
+        // apart from `muted` because accumulate() rewrites `muted` on every
+        // audio block; this one belongs to the tuning path.
+        std::atomic<bool>  tuneMuted{false};
         // R-R3-45: routed to the headphones sum instead of the speakers.
         // Written by accumulate() on the audio thread.
         std::atomic<bool>  headphones{false};

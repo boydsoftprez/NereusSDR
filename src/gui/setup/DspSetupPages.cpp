@@ -537,12 +537,34 @@ void AgcAlcSetupPage::rebuildForActiveSlice()
     m_autoAgcOffset->setToolTip(QStringLiteral("dB shift from noise floor"));
     addLabeledSpinner(autoAgcLay, "± Offset", m_autoAgcOffset);
 
+    m_autoAgcFloorCal = new QSpinBox;
+    m_autoAgcFloorCal->setProperty("nereusSetupId", "dsp.agcAlc.autoAgcFloorCal");
+    m_autoAgcFloorCal->setRange(-30, 30);
+    m_autoAgcFloorCal->setSingleStep(1);
+    m_autoAgcFloorCal->setSuffix(" dB");
+    m_autoAgcFloorCal->setValue(static_cast<int>(slice->autoAgcFloorCalDb()));
+    m_autoAgcFloorCal->setToolTip(QStringLiteral(
+        "Calibration added to the measured noise floor before the ± Offset. "
+        "Nereus's estimator reads low; +20 dB matches the display-referred "
+        "floor."));
+    addLabeledSpinner(autoAgcLay, "Floor cal", m_autoAgcFloorCal);
+
     connect(m_autoAgcChk, &QCheckBox::toggled,
             slice, &SliceModel::setAutoAgcEnabled);
 
     connect(m_autoAgcOffset, QOverload<int>::of(&QSpinBox::valueChanged),
             this, [slice](int val) {
         slice->setAutoAgcOffset(static_cast<double>(val));
+    });
+    connect(m_autoAgcFloorCal, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, [slice](int val) {
+        slice->setAutoAgcFloorCalDb(static_cast<double>(val));
+    });
+    connect(slice, &SliceModel::autoAgcFloorCalDbChanged,
+            m_autoAgcFloorCal, [this](double db) {
+        if (!m_autoAgcFloorCal) { return; }
+        QSignalBlocker block(m_autoAgcFloorCal);
+        m_autoAgcFloorCal->setValue(static_cast<int>(db));
     });
 
     // ── Custom-mode gating ───────────────────────────────────────────────────

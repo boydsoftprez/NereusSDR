@@ -102,6 +102,7 @@ void SMeterWidgetContextMenuTest::rxModeChangedFiresOnEveryRealChange()
         {"Sig Avg", "Sig Avg", 1},
         {"Signal Peak", "Signal Peak", 2},
         {"Max Bin", "Max Bin", 3},
+        {"Signal / Max Bin", "Signal / Max Bin", 4},
         {"S-Meter", "Signal", 0},  // the legacy form is the same mode's label
     };
     int fired = 0;

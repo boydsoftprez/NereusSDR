@@ -171,7 +171,7 @@ void SMeterWidgetFaceTest::noReadingShowsDashes_data()
     QTest::addColumn<float>("dbm");
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
-    for (const char* mode : {"Signal", "Sig Avg", "Signal Peak", "Max Bin"}) {
+    for (const char* mode : {"Signal", "Sig Avg", "Signal Peak", "Max Bin", "Signal / Max Bin"}) {
         QTest::addRow("%s, -400", mode) << QString(mode) << -400.0f;
         QTest::addRow("%s, -1000", mode) << QString(mode) << -1000.0f;
         QTest::addRow("%s, NaN", mode) << QString(mode) << nan;

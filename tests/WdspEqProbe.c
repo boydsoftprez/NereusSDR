@@ -6,18 +6,18 @@
 int nereus_copy_txa_eq_impulse(int channel, double* impulse, int capacity)
 {
     EQP eq = txa[channel].eqp.p;
-    if (!eq || !impulse || capacity < 2 * eq->nc) {
+    const int nc = getNc_eqp(eq);
+    const int count = 2 * nc;
+    if (!eq || !impulse || nc <= 0 || capacity < count) {
         return 0;
     }
-    EnterCriticalSection(&eq->csEQ);
-    const int count = 2 * eq->nc;
-    memcpy(impulse, eq->impulse, (size_t)count * sizeof(double));
-    LeaveCriticalSection(&eq->csEQ);
+    lock_eqp(eq);
+    memcpy(impulse, getImpulse_eqp(eq), (size_t)count * sizeof(double));
+    unlock_eqp(eq);
     return count;
 }
 
 double nereus_txa_eq_samplerate(int channel)
 {
-    EQP eq = txa[channel].eqp.p;
-    return eq ? eq->samplerate : 0.0;
+    return getSamplerate_eqp(txa[channel].eqp.p);
 }

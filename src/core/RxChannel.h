@@ -314,6 +314,7 @@ warren@wpratt.com
 #include <QObject>
 
 #include <array>
+#include <vector>
 #include <atomic>
 #include <cstring>
 #include <functional>
@@ -494,6 +495,9 @@ public:
         m_agcThresholdCurrent.store(true);
     }
     void setAgcThreshold(int dBu, bool force = false);
+    /// Re-apply the current threshold so WDSP refreshes max_gain/AGC top
+    /// (Thetis re-applies every 500 ms while AUTO runs).
+    void forceSetAgcThreshold(int dBu);
 
     int agcHang() const { return m_agcHang.load(); }
     void setAgcHang(int ms);
@@ -784,6 +788,12 @@ public:
     // WDSP: third_party/wdsp/src/apfshadow.c
     bool apfEnabled() const { return m_apfEnabled.load(); }
     void setApfEnabled(bool enabled);
+    /// Read-only stage probes for the Audio Chain inspector. On only while
+    /// that window is open; they copy no samples and change no audio.
+    bool rxProbesEnabled() const { return m_rxProbesEnabled.load(); }
+    void setRxProbesEnabled(bool enabled);
+    /// dBFS peak at probe index 0..8 (see wdsp_api.h); -400 when no signal.
+    double rxProbeDb(int index) const;
     void setApfFreq(double hz);
     // The value last handed to setApfFreq, in Hz (0 before the first one).
     // WDSP has no getter for the SPCW frequency; carried so the APF centre
@@ -1014,6 +1024,29 @@ public:
     void setEqEnabled(bool enabled);
     void setEqPreamp(int preampDb);
     void setEqBand(int bandIndex, int gainDb);
+    // Whole ten-band curve plus preamp in one WDSP push (SetRXAGrphEQ10).
+    // Layout: [0] = preamp dB, [1..10] = the ten fixed-band gains in dB.
+    void setEqGraph10(const std::array<int, 11>& preampPlusBands);
+    // Temporary RX audio guard trim on the graphic-EQ preamp (0..-12 dB).
+    // The saved curve is untouched; 0 restores it.
+    void setEqPreampTrimDb(double dB);
+    double eqPreampTrimDb() const noexcept { return m_eqPreampTrimDb; }
+    // Parametric curve: F/G hold nfreqs+1 entries, F[0] is WDSP's pad and
+    // G[0] the preamp (SetRXAEQProfile).
+    void setEqProfile(const std::vector<double>& F, const std::vector<double>& G);
+    /// Copy the last `count` samples of the RX audio tap (after the equalizer
+    /// and every NR/AGC stage, before the audio leaves the channel) into
+    /// `out`. Read-only; safe to poll from the UI for a live display.
+    void readSiphonSamples(std::vector<float>& out, int count);
+    void setEqCtfmode(int mode);
+    void setEqWintype(int wintype);
+    // RX EQ placement: 0 = pre-AGC, 1 = post-AGC (default). Because moving the
+    // EQ changes what the AGC sees, a change is queued and applied by
+    // applyPendingEqPosition() on the next unkey, never mid-signal.
+    void setEqPosition(int position);
+    void applyPendingEqPosition();
+    int  eqPosition() const noexcept { return m_eqPosition; }
+    bool eqPositionPending() const noexcept { return m_eqPositionPending; }
 
     // --- Squelch carry (single unified squelch for state round-trip) ---
     // Carry-only; per-mode squelch (SSQL/AMSQ/FMSQ) is still the primary API.
@@ -1526,6 +1559,7 @@ private:
     // apf: Audio Peak Filter — off by default
     // From Thetis radio.cs:1910 — rx_apf_run default = false
     std::atomic<bool> m_apfEnabled{false};
+    std::atomic<bool> m_rxProbesEnabled{false};
     // ssql: SSB syllabic squelch — off by default
     // From Thetis radio.cs:1185 — _bSSqlOn default = false
     // Upstream inline attribution preserved verbatim (radio.cs:1183):
@@ -1665,7 +1699,16 @@ private:
     // EQ — carry until EQ task wires SetRXAGrphEQ
     bool m_eqEnabled{false};
     int  m_eqPreampDb{0};
+    double m_eqPreampTrimDb{0.0};
+    bool m_eqUseGraph{true};
+    std::vector<double> m_eqProfileF;
+    std::vector<double> m_eqProfileG;
+    void pushEqGraph10();
+    void pushEqProfile();
     int  m_eqBandsDb[10]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    int  m_eqPosition{1};             // 0 = pre-AGC, 1 = post-AGC
+    int  m_eqPositionApplied{1};      // the position the channel is running
+    bool m_eqPositionPending{false};
 
     // Squelch unified carry (per-mode SSQL/AMSQ/FMSQ are still primary)
     bool m_squelchEnabled{false};

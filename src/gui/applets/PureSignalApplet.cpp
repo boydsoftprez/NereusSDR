@@ -86,6 +86,7 @@ mw0lge@grange-lane.co.uk
 #include "PureSignalApplet.h"
 
 #include "core/PureSignal.h"
+#include "core/AppSettings.h"
 #include "core/session/PureSignalSessionFacade.h"
 #include "gui/DspAssetDialog.h"
 #include "gui/PureSignalInstruments.h"
@@ -150,6 +151,7 @@ PureSignalApplet::PureSignalApplet(RadioModel* model, QWidget* parent)
 
 void PureSignalApplet::setPureSignal(PureSignal* coordinator)
 {
+    m_coordinator = coordinator;
     if (m_facade) {
         m_facade->setCoordinator(coordinator);
     }
@@ -178,7 +180,12 @@ void PureSignalApplet::buildUI()
     setFont(readable);
     m_instruments = new PureSignalInstruments(QStringLiteral("PsApplet"), true, this);
     root->addWidget(m_instruments);
-    auto* actions = new QHBoxLayout;
+    // Workspace look: the pallet shows the correction-feedback threshold and
+    // readouts, and the rest is one Settings call-up. The classic dock keeps
+    // the inline action buttons.
+    const bool compact = WorkspacePreview::enabled();
+    auto* actionsHost = new QWidget(this);
+    auto* actions = new QHBoxLayout(actionsHost);
     actions->setSpacing(5);
     m_autoCalBtn = greenToggle(QStringLiteral("Auto"));
     m_calibrateBtn = styledButton(QStringLiteral("Calibrate"));
@@ -186,19 +193,25 @@ void PureSignalApplet::buildUI()
     // after the Core completes, refuses or cancels the request.
     m_calibrateBtn->setCheckable(false);
     m_twoToneBtn = greenToggle(QStringLiteral("2-Tone"));
+    m_imd3Btn = greenToggle(QStringLiteral("IMD3"));
     m_autoCalBtn->setObjectName(QStringLiteral("PsAppletAutoCalBtn"));
     m_calibrateBtn->setObjectName(QStringLiteral("PsAppletCalibrateBtn"));
     m_twoToneBtn->setObjectName(QStringLiteral("PsAppletTwoToneBtn"));
+    m_imd3Btn->setObjectName(QStringLiteral("PsAppletImd3Btn"));
     m_autoCalBtn->setCheckable(true);
     m_twoToneBtn->setCheckable(true);
+    m_imd3Btn->setCheckable(true);
     m_calibrateBtn->setToolTip(tr("Run a single PureSignal calibration sweep. Right-click for the Bench."));
     m_autoCalBtn->setToolTip(tr("Toggle continuous PureSignal auto-calibration. Right-click for the Bench."));
     m_twoToneBtn->setToolTip(tr("Inject a two-tone test signal for calibration. Right-click for the Bench."));
-    for (QPushButton* button : {m_autoCalBtn, m_calibrateBtn, m_twoToneBtn}) {
+    m_imd3Btn->setToolTip(tr("Show two-tone IMD3/IMD5 on the RF spectrum.\n"
+                             "Enable DUP if the measurement view does not appear."));
+    for (QPushButton* button : {m_autoCalBtn, m_calibrateBtn, m_twoToneBtn, m_imd3Btn}) {
         actions->addWidget(button);
     }
-    root->addLayout(actions);
-    auto* files = new QHBoxLayout;
+    root->addWidget(actionsHost);
+    auto* filesHost = new QWidget(this);
+    auto* files = new QHBoxLayout(filesHost);
     files->setSpacing(5);
     m_saveBtn = styledButton(QStringLiteral("Save"));
     m_restoreBtn = styledButton(QStringLiteral("Restore…"));
@@ -213,7 +226,17 @@ void PureSignalApplet::buildUI()
     details->setObjectName(QStringLiteral("PsAppletDetailsBtn"));
     connect(details, &QPushButton::clicked, this, &PureSignalApplet::openPureSignalDialogRequested);
     files->addWidget(details);
-    root->addLayout(files);
+    root->addWidget(filesHost);
+    if (compact) {
+        actionsHost->hide();
+        filesHost->hide();
+        m_settingsBtn = styledButton(tr("Settings…"));
+        m_settingsBtn->setObjectName(QStringLiteral("PsAppletSettingsBtn"));
+        m_settingsBtn->setToolTip(tr("Open the PureSignal settings, calibration and save/restore controls."));
+        connect(m_settingsBtn, &QPushButton::clicked, this,
+                &PureSignalApplet::openPureSignalDialogRequested);
+        root->addWidget(m_settingsBtn);
+    }
     m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("PsAppletStatusLabel"));
     m_status->setWordWrap(true);
@@ -248,6 +271,7 @@ void PureSignalApplet::wireRightClicks()
     setupRightClick(m_saveBtn);
     setupRightClick(m_restoreBtn);
     setupRightClick(m_twoToneBtn);
+    setupRightClick(m_imd3Btn);
     setupRightClick(m_instruments);
     for (QWidget* widget : m_instruments->findChildren<QWidget*>()) {
         setupRightClick(widget);
@@ -262,6 +286,18 @@ void PureSignalApplet::wireRightClicks()
     connect(m_twoToneBtn, &QPushButton::toggled, this, [this](bool on) {
         requestAction(Ps3Action::SetTwoTone,
                       {{QStringLiteral("enabled"), on}});
+    });
+    connect(m_imd3Btn, &QPushButton::toggled, this, [this](bool on) {
+        if (!m_coordinator) {
+            const QSignalBlocker block(m_imd3Btn);
+            m_imd3Btn->setChecked(false);
+            return;
+        }
+        m_coordinator->setShow2ToneMeasurements(on);
+        emit imdMeasurementsRequested(on);
+        AppSettings::instance().setValue(
+            QStringLiteral("puresignal/showTwoToneMeasurements"),
+            on ? QStringLiteral("True") : QStringLiteral("False"));
     });
     connect(m_saveBtn, &QPushButton::clicked, this, [this]() {
         if (!m_facade) {
@@ -343,6 +379,11 @@ void PureSignalApplet::refreshFromFacade()
     {
         const QSignalBlocker blocker(m_twoToneBtn);
         m_twoToneBtn->setChecked(m_facade && m_facade->twoToneOn());
+    }
+    if (m_imd3Btn) {
+        const QSignalBlocker blocker(m_imd3Btn);
+        m_imd3Btn->setEnabled(true);
+        m_imd3Btn->setChecked(m_coordinator && m_coordinator->show2ToneMeasurements());
     }
 
     // R-R3-49 (parity Task 7): arming keys nothing and follows canArm; the

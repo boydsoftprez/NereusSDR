@@ -140,6 +140,11 @@ void SliceMeterPump::setMaxBinSource(std::function<double(const SliceModel*)> so
     m_maxBinSource = std::move(source);
 }
 
+void SliceMeterPump::setHybridSource(std::function<double(const SliceModel*)> source)
+{
+    m_hybridSource = std::move(source);
+}
+
 // Matches MeterPoller::setIntervalMs's clamp (MeterPoller.cpp) against the
 // same MultimeterPage spinbox range.
 void SliceMeterPump::setIntervalMs(int ms)
@@ -273,7 +278,8 @@ void SliceMeterPump::poll()
     //       _RX1MeterValues[Reading.SIGNAL_MAX_BIN] = max_bin + offset;
     // (else the -400 "not active" sentinel passes through unchanged).
     double maxBinDbm = -400.0;
-    if (source == MeterSource::MaxBin && !m_maxBinSource) {
+    if ((source == MeterSource::MaxBin || source == MeterSource::SignalMaxBin)
+        && !m_maxBinSource) {
         const double raw = engine->getMaxBinDbm(/*disp=*/0);
         maxBinDbm = (raw > -400.0) ? (raw + rxOffsetDb) : raw;
     }
@@ -367,6 +373,20 @@ void SliceMeterPump::poll()
                 //   if (max_bin > -400f) _RX2MeterValues[Reading.SIGNAL_MAX_BIN] = max_bin + offset;
                 // No pan of this window shows this slice's receiver: no
                 // reading (R-R3-13), never another slice's.
+                const double raw = m_maxBinSource(slice);
+                dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
+                    ? raw + sliceOffsetDb : kNoReadingDbm;
+            } else {
+                dbm = maxBinDbm;
+            }
+            break;
+        case MeterSource::SignalMaxBin:
+            if (m_hybridSource) {
+                const double raw = m_hybridSource(slice);
+                dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
+                    ? raw + sliceOffsetDb : kNoReadingDbm;
+            } else if (m_maxBinSource) {
+                // No hybrid source: Max Bin is the documented fallback.
                 const double raw = m_maxBinSource(slice);
                 dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
                     ? raw + sliceOffsetDb : kNoReadingDbm;

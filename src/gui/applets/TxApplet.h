@@ -316,7 +316,7 @@ class TxVoxSection;
 // 11.  2-Tone test button   — hidden until Phase 3M-3 (out-of-phase)
 // 12.  PS-A toggle          — hidden until Phase 3M-4 (out-of-phase)
 // 13.  DUP (full duplex)    — checkable
-// 14.  xPA indicator button — checkable
+// 14.  xPA button           - checkable, gates OC "TX PA" pins
 // 15.  SWR protection LED   — QLabel indicator
 //
 // NOTE: Mic Gain slider was here (Row 3b, J.1) but was relocated to
@@ -623,8 +623,20 @@ private slots:
     /// Task.Delay(100) at console.cs:25347 [v2.10.3.13].
     void pollVoxMeter();
 
+    /// 100 ms tick that paints the TX chain's stage badges (LEV/COMP, EQ,
+    /// CFC, ALC) from the same readings Thetis shows on its TX meters.
+    void pollTxStageBadges();
+    // Power Hold sensor: the WaveNode forward-power variable (default
+    // Zjjg.fwdpwr1, peak; "fwdpwravg1" for average). Returns false when the
+    // endpoint/variable is missing or the reading is older than two seconds.
+    bool readWaveNodeForwardWatts(
+        double* watts, const QString& variableOverride = QString()) const;
+
 private:
     void buildUI();
+    // 2026.11.29: CSV trace beside the settings file, five samples a second
+    // while Power Hold is enabled and keyed, for bench diagnosis.
+    void logPowerHoldSample(qint64 nowMs);
     void refreshMicSourceBadge();
     static QString micSourceBadgeStyle(bool amber);
     void wireControls();  // called after buildUI() — attaches signals/slots
@@ -700,6 +712,7 @@ private:
 
     // 0. Mic-source badge (J.3 Phase 3M-1b) — read-only label above the gauges.
     QLabel*  m_micSourceBadge = nullptr;
+    QLabel*  m_txCheckBanner = nullptr;   // TX/N (audio check) warning strip
     bool     m_micSourceBadgeAmber = false;   // native audio plan Task 20
     // 1. Forward Power gauge
     // 2. SWR gauge
@@ -791,6 +804,9 @@ private:
     QList<QWidget*> profileGatedControls() const;
     void wireMonitorSection(TxMonitorSection* section);
     void wirePowerSection(TxPowerSection* section);
+    // The transmit band's PA Gain "Use Max" watts (0 when off): drives the
+    // watt-scaled power sliders and their labels.
+    void updatePaPowerScale();
     void wireFilterSection(TxFilterSection* section);
     void wireChainSection(TxChainSection* section);
     void wireVoxSection(TxVoxSection* section);
@@ -925,12 +941,29 @@ private:
     // Core (setTunePowerForTxBand) and shows the Core's tunePowerForTxBand.
     bool remoteTunePower() const;
     int  shownTunePower(Band band) const;
+    // Slider value for the tune row: the fixed tune power in Fixed mode,
+    // otherwise the per-band percent mapped through the Use Max ceiling.
+    int  tunePowerSliderValue(TxPowerSection* section, Band band) const;
     void requestRemoteTunePower(int watts);
     // The words the transmit-permission gate shows while it holds; the
     // receive-only lock names them beside its own (Task 16 fix wave, M6).
     QString m_transmitPermissionReason;
     bool m_voxPermitted{true};      // fix wave 2 (M8)
     QString m_voxReason;
+
+    // TX drive guard: a slow input-drive rider that protects the processors
+    // from overdrive. It only reduces the mic preamp (temporary trim, never
+    // saved) when the output clips or the ALC is pinned, then releases slowly.
+    double m_autoDriveTrimDb{0.0};
+    int    m_driveClipPolls{0};
+    int    m_driveLowPolls{0};
+    qint64 m_driveLastChangeMs{0};
+    qint64 m_driveHotUntilMs{0};
+    qint64 m_powerHoldLogNextMs{0};
+    qint64 m_driveReleaseLastMs{0};
+    qint64 m_driveUnkeySinceMs{0};
+    double m_lastSeenTrimDb{0.0};
+    int    m_lastMicGainDb{-999};
 };
 
 } // namespace NereusSDR

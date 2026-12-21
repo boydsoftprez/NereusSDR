@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2013, 2024 Warren Pratt, NR0V
+Copyright (C) 2013, 2024, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -24,14 +24,37 @@ warren@pratt.one
 
 */
 
-// NereusSDR modifications (2026-12-12, J.J. Boyd KG4VCF with OpenAI Codex):
-// The receive and transmit overlays read snapshots under the existing
-// siphon lock. In analyzer mode, collect only a requested frame, alongside
-// the original Spectrum0 calls. WdspEngine::createTxChannel uses this mode.
-
 #include "comm.h"
 
-void build_window (SIPHON a)
+typedef struct _siphon
+{
+	int run;
+	int position;
+	int mode;
+	int disp;
+	int insize;
+	double* in;
+	unsigned int sampleSequence; // NereusSDR, updated under update in xsiphon
+	int sipsize;	// NOTE:  sipsize MUST BE A POWER OF TWO!!
+	double* sipbuff;
+	int outsize;
+	int idx;
+	double* sipout;
+	int fftsize;
+	double* specout;
+	volatile long specmode;
+	fftw_plan sipplan;
+	double* window;
+	CRITICAL_SECTION update;
+	int n_alloc_disps;			// number of additional allocated displays for this channel
+	int* alloc_run;				// vector of 'run' variables for the add'l allocated disps
+	int* alloc_disp;			// vector of 'disp' identifiers for the additional allocated disps
+	unsigned int captureSequence;
+	int captureSize;
+	int captureRemaining;
+} siphon, *SIPHON;
+
+static void build_window (SIPHON a)
 {
 	int i;
 	double arg0, cosphi;
@@ -41,13 +64,7 @@ void build_window (SIPHON a)
 	for (i = 0; i < a->fftsize; i++)
 	{
 		cosphi = cos (arg0 * (double)i);
-		a->window[i] =	+ 6.3964424114390378e-02
-		  + cosphi *  ( - 2.3993864599352804e-01
-		  + cosphi *  ( + 3.5015956323820469e-01
-		  + cosphi *  ( - 2.4774111897080783e-01
-		  + cosphi *  ( + 8.5438256055858031e-02
-		  + cosphi *  ( - 1.2320203369293225e-02
-		  + cosphi *  ( + 4.3778825791773474e-04 ))))));
+		a->window[i] = blackman_harris_7 (cosphi);
 		sum += a->window[i];
 	}
 	scale = 1.0 / sum;
@@ -65,14 +82,14 @@ SIPHON create_siphon (int run, int position, int mode, int disp, int insize,
 	a->disp = disp;
 	a->insize = insize;
 	a->in = in;
-	a->sipsize = sipsize;	// NOTE:  sipsize MUST BE A POWER OF TWO!!
+	a->sipsize = sipsize;
 	a->fftsize = fftsize;
 	a->specmode = specmode;
 	a->sipbuff = (double *) malloc0 (a->sipsize * sizeof (complex));
 	a->idx = 0;
 	a->sipout  = (double *) malloc0 (a->sipsize * sizeof (complex));
 	a->specout = (double *) malloc0 (a->fftsize * sizeof (complex));
-	a->sipplan = fftw_plan_dft_1d (a->fftsize, (fftw_complex *)a->sipout, (fftw_complex *)a->specout, FFTW_FORWARD, FFTW_PATIENT);
+	a->sipplan = wdsp_plan_dft_1d (a->fftsize, (fftw_complex *)a->sipout, (fftw_complex *)a->specout, FFTW_FORWARD, FFTW_PATIENT);
 	a->window  = (double *) malloc0 (a->fftsize * sizeof (complex));
 	InitializeCriticalSectionAndSpinCount(&a->update, 2500);
 	build_window (a);
@@ -87,7 +104,7 @@ void destroy_siphon (SIPHON a)
 	_aligned_free (a->alloc_disp);
 	_aligned_free (a->alloc_run);
 	DeleteCriticalSection (&a->update);
-	fftw_destroy_plan (a->sipplan);
+	wdsp_destroy_plan (a->sipplan);
 	_aligned_free (a->window);
 	_aligned_free (a->specout);
 	_aligned_free (a->sipout);
@@ -143,15 +160,26 @@ void xsiphon (SIPHON a, int pos)
 			}
 			break;
 		case 1:
-			// Mode 1 normally bypasses the ring entirely. Copy a contiguous
-			// snapshot only when requested, even across short DSP blocks.
-			if (a->captureRemaining > 0) {
-				const int offset = a->captureSize - a->captureRemaining;
-				const int count = a->insize < a->captureRemaining ? a->insize : a->captureRemaining;
-				const int start = offset == 0 ? a->insize - count : 0;
-				memcpy (a->sipbuff + 2 * offset, a->in + 2 * start, count * sizeof (complex));
-				a->captureRemaining -= count;
-				if (a->captureRemaining == 0) { a->captureSequence = a->sampleSequence; }
+			// NereusSDR: keep the raw ring filled as well, so a display that
+			// asks for analyzer frames does not starve the read-only tap that
+			// TXAGetaSipF serves (the TX EQ audio overlay).
+			if (a->insize >= a->sipsize)
+				memcpy (a->sipbuff, &(a->in[2 * (a->insize - a->sipsize)]), a->sipsize * sizeof (complex));
+			else
+			{
+				if (a->insize > (a->sipsize - a->idx))
+				{
+					first = a->sipsize - a->idx;
+					second = a->insize - first;
+				}
+				else
+				{
+					first = a->insize;
+					second = 0;
+				}
+				memcpy (a->sipbuff + 2 * a->idx, a->in, first * sizeof (complex));
+				memcpy (a->sipbuff, a->in + 2 * first, second * sizeof (complex));
+				if ((a->idx += a->insize) >= a->sipsize) a->idx -= a->sipsize;
 			}
 			Spectrum0 (1, a->disp, 0, 0, a->in);
 			for (i = 0; i < a->n_alloc_disps; i++)
@@ -178,7 +206,7 @@ void setSize_siphon (SIPHON a, int size)
 	flush_siphon (a);
 }
 
-void suck (SIPHON a)
+static void suck (SIPHON a)
 {
 	if (a->outsize <= a->sipsize)
 	{
@@ -195,7 +223,7 @@ void suck (SIPHON a)
 	}
 }
 
-void sip_spectrum (SIPHON a)
+static void sip_spectrum (SIPHON a)
 {
 	int i;
 	for (i = 0; i < a->fftsize; i++)
@@ -205,12 +233,6 @@ void sip_spectrum (SIPHON a)
 	}
 	fftw_execute (a->sipplan);
 }
-
-/********************************************************************************************************
-*																										*
-*											RXA Properties												*
-*																										*
-********************************************************************************************************/
 
 // NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. Copy under
 // update so concurrent display readers cannot overwrite the snapshot.
@@ -250,44 +272,51 @@ unsigned int NereusAudioFrame (int channel, int tx, float* samples, int size, in
 
 PORT
 void RXAGetaSipF (int channel, float* out, int size)
-{	// return raw samples as floats
+{
+	if (!unit_open (channel, 0)) return;
 	SIPHON a= rxa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
-	LeaveCriticalSection (&a->update);
 	for (i = 0; i < size; i++)
 	{
 		out[i] = (float)a->sipout[2 * i + 0];
 	}
+	LeaveCriticalSection (&a->update);
 }
 
 PORT
 void RXAGetaSipF1 (int channel, float* out, int size)
-{	// return raw samples as floats
+{
+	if (!unit_open (channel, 0)) return;
 	SIPHON a= rxa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
-	LeaveCriticalSection (&a->update);
 	for (i = 0; i < size; i++)
 	{
 		out[2 * i + 0] = (float)a->sipout[2 * i + 0];
 		out[2 * i + 1] = (float)a->sipout[2 * i + 1];
 	}
+	LeaveCriticalSection (&a->update);
 }
-
-/********************************************************************************************************
-*																										*
-*											TXA Properties												*
-*																										*
-********************************************************************************************************/
 
 PORT
 void TXASetSipPosition (int channel, int pos)
 {
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	EnterCriticalSection (&a->update);
 	a->position = pos;
@@ -297,6 +326,7 @@ void TXASetSipPosition (int channel, int pos)
 PORT
 void TXASetSipMode (int channel, int mode)
 {
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	EnterCriticalSection (&a->update);
 	if (a->mode != mode) { reset_capture (a); }
@@ -307,6 +337,7 @@ void TXASetSipMode (int channel, int mode)
 PORT
 void TXASetSipDisplay (int channel, int disp)
 {
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	EnterCriticalSection (&a->update);
 	a->disp = disp;
@@ -315,38 +346,51 @@ void TXASetSipDisplay (int channel, int disp)
 
 PORT
 void TXAGetaSipF (int channel, float* out, int size)
-{	// return raw samples as floats
+{
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
-	LeaveCriticalSection (&a->update);
 	for (i = 0; i < size; i++)
 	{
 		out[i] = (float)a->sipout[2 * i + 0];
 	}
+	LeaveCriticalSection (&a->update);
 }
 
 PORT
 void TXAGetaSipF1 (int channel, float* out, int size)
-{	// return raw samples as floats
+{
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	int i;
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
-	LeaveCriticalSection (&a->update);
 	for (i = 0; i < size; i++)
 	{
 		out[2 * i + 0] = (float)a->sipout[2 * i + 0];
 		out[2 * i + 1] = (float)a->sipout[2 * i + 1];
 	}
+	LeaveCriticalSection (&a->update);
 }
 
 PORT
 void TXASetSipSpecmode (int channel, int mode)
 {
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	if (mode == 0)
 		InterlockedBitTestAndReset (&a->specmode, 0);
@@ -356,37 +400,43 @@ void TXASetSipSpecmode (int channel, int mode)
 
 PORT
 void TXAGetSpecF1 (int channel, float* out)
-{	// return spectrum magnitudes in dB
+{
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	int i, j, mid, m, n;
 	EnterCriticalSection (&a->update);
 	a->outsize = a->fftsize;
 	suck (a);
-	LeaveCriticalSection (&a->update);
 	sip_spectrum (a);
 	mid = a->fftsize / 2;
 	if (!InterlockedAnd (&a->specmode, 1))
-		// swap the halves of the spectrum
 		for (i = 0, j = mid; i < mid; i++, j++)
 		{
 			out[i] = (float)(10.0 * mlog10 (a->specout[2 * j + 0] * a->specout[2 * j + 0] + a->specout[2 * j + 1] * a->specout[2 * j + 1] + 1.0e-60));
 			out[j] = (float)(10.0 * mlog10 (a->specout[2 * i + 0] * a->specout[2 * i + 0] + a->specout[2 * i + 1] * a->specout[2 * i + 1] + 1.0e-60));
 		}
 	else
-		// mirror each half of the spectrum in-place
 		for (i = 0, j = mid - 1, m = mid, n = a->fftsize - 1; i < mid; i++, j--, m++, n--)
 		{
 			out[i] = (float)(10.0 * mlog10 (a->specout[2 * j + 0] * a->specout[2 * j + 0] + a->specout[2 * j + 1] * a->specout[2 * j + 1] + 1.0e-60));
 			out[m] = (float)(10.0 * mlog10 (a->specout[2 * n + 0] * a->specout[2 * n + 0] + a->specout[2 * n + 1] * a->specout[2 * n + 1] + 1.0e-60));
 		}
+	LeaveCriticalSection (&a->update);
 }
 
 PORT
 void TXASetSipAllocDisps (int channel, int n_alloc_disps, int* alloc_run, int* alloc_disp)
 {
+	if (!unit_open (channel, 1)) return;
 	SIPHON a = txa[channel].sip1.p;
 	int i;
 	EnterCriticalSection(&a->update);
+	if (n_alloc_disps < 0 || n_alloc_disps > dMAX_DISPLAYS ||
+		(n_alloc_disps > 0 && (alloc_run == 0 || alloc_disp == 0)))
+	{
+		LeaveCriticalSection(&a->update);
+		return;
+	}
 	a->n_alloc_disps = n_alloc_disps;
 	for (i = 0; i < a->n_alloc_disps; i++)
 	{
@@ -396,63 +446,83 @@ void TXASetSipAllocDisps (int channel, int n_alloc_disps, int* alloc_run, int* a
 	LeaveCriticalSection(&a->update);
 }
 
-/********************************************************************************************************
-*																										*
-*									    CALLS FOR EXTERNAL USE											*
-*																										*
-********************************************************************************************************/
+#define MAX_EXT_SIPHONS	(2)
+static __declspec (align (16)) SIPHON psiphon[MAX_EXT_SIPHONS];
 
-#define MAX_EXT_SIPHONS	(2)									// maximum number of Siphons called from outside wdsp
-__declspec (align (16)) SIPHON psiphon[MAX_EXT_SIPHONS];	// array of pointers for Siphons used EXTERNAL to wdsp
-
+static int ext_siphon (int id)
+{
+	return id >= 0 && id < MAX_EXT_SIPHONS && psiphon[id] != NULL;
+}
 
 PORT
 void create_siphonEXT (int id, int run, int insize, int sipsize, int fftsize, int specmode)
 {
+	if (id < 0 || id >= MAX_EXT_SIPHONS) return;
+	if (insize < 1 || !is_pow2 (sipsize) || !is_pow2 (fftsize) || fftsize > sipsize) return;
+	if (psiphon[id]) destroy_siphon (psiphon[id]);
 	psiphon[id] = create_siphon (run, 0, 0, 0, insize, 0, sipsize, fftsize, specmode);
 }
 
 PORT
 void destroy_siphonEXT (int id)
 {
+	if (!ext_siphon (id)) return;
 	destroy_siphon (psiphon[id]);
+	psiphon[id] = NULL;
 }
 
 PORT
 void flush_siphonEXT (int id)
 {
+	if (!ext_siphon (id)) return;
 	flush_siphon (psiphon[id]);
 }
 
 PORT
 void xsiphonEXT (int id, double* buff)
 {
-	SIPHON a = psiphon[id];
+	SIPHON a;
+	if (!ext_siphon (id) || buff == NULL) return;
+	a = psiphon[id];
 	a->in = buff;
 	xsiphon (a, 0);
 }
 
 PORT
 void GetaSipF1EXT (int id, float* out, int size)
-{	// return raw samples as floats
-	SIPHON a = psiphon[id];
+{
+	SIPHON a;
 	int i;
+	if (!ext_siphon (id) || out == NULL) return;
+	a = psiphon[id];
 	EnterCriticalSection (&a->update);
+	if (size < 0 || size > a->sipsize)
+	{
+		LeaveCriticalSection (&a->update);
+		return;
+	}
 	a->outsize = size;
 	suck (a);
-	LeaveCriticalSection (&a->update);
 	for (i = 0; i < size; i++)
 	{
 		out[2 * i + 0] = (float)a->sipout[2 * i + 0];
 		out[2 * i + 1] = (float)a->sipout[2 * i + 1];
 	}
+	LeaveCriticalSection (&a->update);
 }
 
 PORT
 void SetSiphonInsize (int id, int size)
 {
-	SIPHON a = psiphon[id];
+	SIPHON a;
+	if (!ext_siphon (id) || size < 1) return;
+	a = psiphon[id];
 	EnterCriticalSection (&a->update);
 	a->insize = size;
 	LeaveCriticalSection (&a->update);
+}
+
+int getRun_siphon (SIPHON a)
+{
+	return a ? a->run : 0;
 }

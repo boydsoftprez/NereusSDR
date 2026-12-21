@@ -140,6 +140,12 @@ public:
     void resetAnanPeak();
     std::optional<double> ananHeldPeak() const { return m_heldPeak; }
     void setValue(double v) override { pushBindingValue(bindingId(),v); }
+    /// Hold: off-air, the TX power/reflected/SWR needles keep the last
+    /// transmitted reading instead of following the zeroed meter.
+    void setReadingHold(bool on) override;
+    bool readingHold() const { return m_readingHold; }
+    /// Replay the last transmitted power/reflected/SWR into the channels.
+    void applyHeldPowerValues();
     void setBindingUnavailable(int,const QString&) override;
     void setBindingSupport(int,BindingSupport) override;
     bool advanceMeter(qint64) override;
@@ -296,6 +302,13 @@ private:
     QString m_kind;
     QJsonObject m_config;
     bool m_tx=false,m_aboveS9=false,m_inert=false,m_presentationDirty=true,m_staticPresentationDirty=true;
+    bool m_readingHold=false;
+    /// Last transmitted value per power binding (100/101/102), kept while
+    /// Hold is off so enabling it off-air can restore the needles.
+    QHash<int,double> m_lastPowerReading;
+    // Per-channel last transmitted value for channels fed by the data source
+    // (MMIO): forward, SWR and reflected, so Hold replays all three.
+    QHash<int,double> m_lastMmioPower;
     QPointF m_crossInput{-1,-1};
     bool m_radioPairConfirmed=false;
     bool m_lastCrossGuides=false;

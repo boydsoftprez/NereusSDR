@@ -288,7 +288,7 @@ private slots:
         }
         QVERIFY(badge);
         for (bool active : {true, false, true}) {
-            f.flag->updateAgcAutoVisuals(active, -98.0f, 20.0, true);
+            f.flag->updateAgcAutoVisuals(active, -98.0f, 7.0, 20.0, true);
             WorkspacePreview::themeSubtree(f.flag);
             QCoreApplication::processEvents();
             const QFontMetrics metrics(badge->font(), badge);
@@ -301,7 +301,7 @@ private slots:
         WorkspacePreview::setEnabledForTest(false);
         // Changing the test switch does not repaint or rewrite a live sheet.
         // Exercise the real late state update with the classic look active.
-        f.flag->updateAgcAutoVisuals(false, -98.0f, 20.0, true);
+        f.flag->updateAgcAutoVisuals(false, -98.0f, 7.0, 20.0, true);
         QCoreApplication::processEvents();
         QCOMPARE(badge->font().pixelSize(), 7);
         QCOMPARE(badge->size(), QSize(30, 14));

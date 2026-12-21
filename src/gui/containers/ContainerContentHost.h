@@ -73,6 +73,7 @@ class QVBoxLayout;
 class QScrollArea;
 class QTabBar;
 class QMenu;
+class QLabel;
 namespace NereusSDR {
 class ContainerArrangeController;
 class ContainerContentRegistry;
@@ -90,6 +91,14 @@ public:
         QJsonObject context;
         int offset = 0, height = 0;
         int baseHeight = 0; // configured calibration, never a projected size
+        // Fill height (vertical stack): the row's natural size hint and the
+        // constraints it had before the fit fixed its height, so the fit can
+        // grow/shrink it without ratcheting and be undone when turned off.
+        int naturalHeight = 0;
+        int naturalMin = 0;
+        int naturalMax = QWIDGETSIZE_MAX;
+        int fillFloor = 0;
+        bool heightFitted = false;
         bool effectiveVisible = false;
         bool presentationVisible = false; // includes a visible unavailable placeholder
     };
@@ -106,7 +115,18 @@ public:
     void setContentZoom(double zoom);
     double contentZoom() const { return m_zoom; }
     bool needsReconcile(const ContainerDocument& document) const;
+    // Fill height: share the container's height across the stack's applet
+    // rows (see ContainerDocument::fillHeight). Re-run when the container
+    // resizes or an applet is added, removed or hidden.
+    void setFillHeight(bool fill);
+    // Show the "Pallet too small" flag when this content scrolls (the main
+    // panel's plain container uses it; groups have their own host flag).
+    void setOverflowFlagEnabled(bool enabled);
     QVector<MeterWidget*> meterSurfaces() const;
+    // Enables/disables the meter items' own drag (OpenHand cursor). The
+    // container's Lock items checkbox drives this, including a live toggle
+    // before the workspace document is reconciled.
+    void setItemEditEnabled(bool enabled);
     const QVector<EntryRow>& entryRows() const { return m_rows; }
     // True when the reconciled document has an entry of this typeId.
     bool containsTypeId(const QString& typeId) const;
@@ -165,12 +185,19 @@ signals:
     void contentMinimumWidthChanged(int width);
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 private:
     void reconcileFreeCanvas(const ContainerDocument&);
     void connectConfigNotifier(QWidget* widget, const QString& entryId);
     // A meter item with a ContentConfigNotifier child: the keys it emits
     // replace those of its entry's config, committed like a widget's.
     void connectItemConfigNotifier(MeterItem* item, const QString& entryId);
+    // A legacy-canvas meter: while Lock items is off, its items are the
+    // move handles (OpenHand cursor). The released geometry is committed
+    // through the arrange controller, queued so the meter survives the
+    // signal that reports it.
+    void connectLegacyMeter(MeterWidget* meter);
+    void updateLegacyEdit();
     // Gives a widget row its fade overlay (ContentFade::attach) in the
     // row's transmit state.
     void attachFade(QWidget* widget, const ContentEntry& entry, const QJsonObject& context);
@@ -188,6 +215,7 @@ private:
     int entryHeaderReserve() const;
     QString entryTitle(const ContentEntry& entry) const;
     void updateContentMinimumWidth();
+    void updateOverflowFlag();
     int verticalBarExtent() const;
     void applyPreviewRightMargin();
     QHash<QString, QPointer<WorkspaceEntryHeader>> m_entryHeaders;
@@ -203,6 +231,11 @@ private:
     ContainerDocument m_document;
     QVector<EntryRow> m_rows;
     QVector<QPointer<MeterWidget>> m_meters;
+    // A legacy gesture's blocks, committed together one event-loop turn after
+    // the release: one settings save and one reconcile for the whole group.
+    struct PendingLegacyMove { QString entryId; QRectF rect; QString record; };
+    QVector<PendingLegacyMove> m_pendingLegacyMoves;
+    bool m_legacyCommitScheduled = false;
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
     QTabBar* m_tabs = nullptr;
@@ -212,6 +245,9 @@ private:
     void applyContentZoom();
     void applyButtonColours();
     void applyHorizontalScrollPolicy();
+    QLabel* m_overflowFlag = nullptr;
+    bool m_overflowFlagEnabled = false;
+    bool m_overflowFlagDismissed = false;
     FreeCanvasSurface* m_canvas = nullptr;
     quint64 m_generation = 0;
     quint64 m_projectionEpoch = 0;

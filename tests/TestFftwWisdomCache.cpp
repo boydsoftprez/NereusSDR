@@ -100,17 +100,24 @@ std::string exportedWisdom()
         return {};
     }
     std::string out(wisdom);
-    // FFTW 3 requires C free for fftw_export_wisdom_to_string().
-    // https://www.fftw.org/fftw3_doc/Wisdom-Export.html
-    std::free(wisdom);
+    // Do not free `wisdom` here. FFTW is a DLL with its own CRT, and on
+    // Windows the exported string crosses heaps: both the executable's free
+    // and FFTW's own free have produced a cross-heap free (Application
+    // Verifier stop 0x6). This is short-lived test support, so leak the small
+    // string rather than risk the exit crash. The app never links this file.
+    (void)wisdom;
     return out;
 }
 
 // What this process started from; written back only if it grew.
 std::string& importedAtStart()
 {
-    static std::string imported;
-    return imported;
+    // Intentionally never destroyed. This support is linked into several test
+    // executables with different CRT linkage; an atexit destruction of this
+    // static string is a cross-heap free on Windows (Application Verifier
+    // stop 0x6). The one small process-lifetime leak is deliberate.
+    static std::string* imported = new std::string();
+    return *imported;
 }
 
 // An exclusive lock file ("wx" creates it only if it is not there), taken

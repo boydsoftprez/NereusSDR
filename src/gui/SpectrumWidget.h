@@ -1171,7 +1171,44 @@ public:
     // visually sees on the trace.
     double peakDbmInSlicePassband() const;
     double peakDbmInPassband(double lowHz, double highHz) const;
+    // Traditional in-filter signal reading combined with the strongest-bin
+    // reading: total FFT power inside [lowHz, highHz] with the noise floor
+    // removed, peak-detected with a fast attack and slow release, and never
+    // below the strongest bin. Falls back to peakDbmInPassband when raw bins
+    // are unavailable (e.g. a remote trace).  Same raw dBm reference as
+    // peakDbmInPassband: a true -73 dBm in-filter carrier reads -73.0 dBm
+    // after the caller's normal RX offset (S9 = -73 dBm, S0 = -127 dBm,
+    // 6 dB per S-unit).  WD5Y overlay addition (post-2026.12.20).
+    double hybridDbmInPassband(double lowHz, double highHz) const;
+    double hybridDbmInSlicePassband() const;
+    // Signal / Max Bin peak-hold release rate (dB/s), matching the S-meter's
+    // default peak-hold decay class.  Attack is instantaneous on a significant
+    // in-filter signal measurement.
+    static constexpr double kHybridPeakDecayDbPerSec = 10.0;
+    // Deterministic clock and state reset for unit tests of the peak hold.
+    void setHybridPeakClockMsForTest(qint64 nowMs);
+    void clearHybridPeakStateForTest();
 
+private:
+    struct HybridPeakState {
+        double heldSignalDbm{-400.0};
+        qint64 updatedMs{-1};
+    };
+    struct HybridMeasurement {
+        double signalDbm{-400.0};
+        bool significant{false};
+        bool valid{false};
+    };
+    // Pure per-frame measurement of the calibrated in-filter signal power.
+    HybridMeasurement measureHybridSignal(double lowHz, double highHz) const;
+    // Advance one passband's peak hold to nowMs with a new measurement.
+    void updateHybridPeak(const HybridMeasurement& measurement,
+                          double lowHz, double highHz, qint64 nowMs) const;
+    // Frame-rate peak tracking for this pan's own slice passband.
+    void updateHybridPeakForOwnPassband() const;
+    qint64 hybridClockMs() const;
+
+public:
     // Static helper for detector math. Exposed for unit tests.
     // Note: legacy bin-reduction helper, kept for tst_detector_modes;
     // production rendering uses applySpectrumDetector() (free function in
@@ -3054,8 +3091,9 @@ public slots:
     /// non-GPU builds.
     void applyNativeWindowIsolationPolicy();
 
-    /// Intel detached spectrum only. The window's Metal layer otherwise
-    /// waits on the panel, and one row a second lands late.
+    /// Intel macOS detached-spectrum present format: the swap interval stays
+    /// at the display default (an unsynced present landed between panel
+    /// refreshes). A no-op elsewhere.
     void applyIntelDetachedPresentFormat();
 
     /// Set by PanadapterApplet when it detaches this spectrum into its own
@@ -3203,20 +3241,20 @@ public:
     }
 
     // ---- Roundtable room tags (Roundtable plan Task 14, design 11.2) ----
-    // One tag per room in the Roundtable strip under the frequency scale:
-    // the state glyph, the talker (or Unknown, Double, Quiet) and
+    // One tag per room along the foot of the spectrum, above the band
+    // plan: the state glyph, the talker (or Unknown, Double, Quiet) and
     // the member count. Crowded tags fold into +N (layoutRoundtableTags).
     // `display` Hidden draws none, Frozen greys them as last known. Display
     // only: a legacy server's tag asks for a tune through roundtableRoomClicked,
     // and a frequency tag asks to be viewed through roundtableReadRequested.
     void setRoundtableTags(const QList<RoundtableTag>& tags, RoundtableTagDisplay display);
-    /// The active slice's frequency as one line in the strip, beside its dial
-    /// (strip design 3). A Quiet card with no note draws none. `roomId` is the
-    /// frequency a click on it reads, and the tag it stands in for.
+    /// The live card for the active slice's frequency on this pan (overlay
+    /// design D10). A Quiet card draws none. `roomId` is the frequency a click
+    /// on it reads, and the tag it stands in for.
     void setRoundtableCard(const RoundtableCardModel& card, const QString& roomId);
     const QList<RoundtableTag>& roundtableTags() const { return m_roundtableTags; }
     RoundtableTagDisplay roundtableTagDisplay() const { return m_roundtableTagDisplay; }
-    /// A drawn line (kind Card), tag or fold, in this widget's coordinates.
+    /// A drawn card, tag or fold, in this widget's coordinates.
     struct RoundtableTagHit {
         enum class Kind { Tag, Card };
         QRect rect;
@@ -3225,7 +3263,7 @@ public:
         Kind kind = Kind::Tag;
         qint64 hz = 0;  // the frequency it speaks for; a fold's first
     };
-    /// How many times the line has been placed: a value-only change places it no
+    /// How many times the card has been placed: a value-only change places it no
     /// more (overlay design D14).
     int roundtableCardPlacementsForTest() const { return m_roundtableCardPlacements; }
     /// Where the last tag pass drew your frequency's line; null when it drew none.
@@ -3271,11 +3309,11 @@ public:
     };
     /// The dial is `sliceId`'s flag when it is on this pan, else this pan's own
     /// slice, else `fallbackHz`, the clicked tag (overlay design D37). It needs no
-    /// card, so a quiet frequency has one too.
+    /// card or tag pass, so a quiet frequency has one too.
     RoundtableInspectorSpot roundtableInspectorSpot(int sliceId, qint64 fallbackHz,
                                                     int inspectorWidth = kRoundtableInspectorWidth) const;
     /// Where the open inspector is, in this widget's coordinates; null while closed.
-    /// Open on your own frequency, your line in the strip is drawn open. It
+    /// The card is not drawn while it is set and tags keep clear of it (D34, D37). It
     /// touches only the tag child, never the static overlay.
     void setRoundtableInspectorRect(const QRect& rect);
     const QRect& roundtableInspectorRect() const { return m_roundtableInspectorRect; }
@@ -3325,16 +3363,12 @@ public:
     QRect roundtableTagSpectrumRectForTest() const;
     /// The Roundtable strip: a kRoundtableStripHeight row between the
     /// frequency scale and the waterfall, taken from the waterfall's height
-    /// only, so the spectrum keeps its size. Shown while Roundtable is on
-    /// (roundtableStripShownFor). Setting the current value does nothing.
+    /// only. Shown while Roundtable is on (roundtableStripShownFor).
     void setRoundtableStripShown(bool shown);
     bool roundtableStripShown() const { return m_roundtableStripShown; }
-    /// Shown and laid out: a waterfall share under kRoundtableStripHeight +
-    /// kRoundtableStripMinWaterfall leaves the strip out while it is shown.
     bool roundtableStripLaidOut() const { return !spectrumLayout().roundtableStrip.isNull(); }
     /// The waterfall's top edge, under the strip when it is laid out.
     int waterfallTop() const { return spectrumLayout().waterfall.top(); }
-    /// The strip's rect, null while it is hidden or not laid out.
     QRect roundtableStripRectForTest() const;
     int bandPlanStripHeightForTest(const QPaintDevice* device = nullptr) const
     {
@@ -3662,8 +3696,7 @@ signals:
     void roundtableTagMenuRequested(const QString& context, QPoint globalPos);
     // The short menu's Messages.
     void roundtableMessagesRequested(const QString& context);
-    // What roundtableInspectorSpot says may have changed: a resize, the divider,
-    // the strip shown or hidden, a flag's move or your line moving.
+    // What roundtableInspectorSpot says may have changed: a resize or a flag's move.
     void roundtableInspectorSpotChanged();
     // The waterfall's top edge may have moved: the split or the strip changed.
     void waterfallTopChanged();
@@ -3714,6 +3747,9 @@ signals:
     void filterEdgeDragged(int lowHz, int highHz);
     // Emitted when pan center changes (drag, auto-scroll)
     void centerChanged(double centerHz);
+    /// A detached spectrum is its own window, so a right-click cannot reach
+    /// the pan applet through the parent chain; the applet opens its menu.
+    void panContextMenuRequested(const QPoint& globalPos);
     // Emitted when user scrolls to change bandwidth
     void bandwidthChangeRequested(double newBandwidthHz);
     /// The span shown changed, however it changed: zoom, a clamp, a transmit
@@ -3814,10 +3850,6 @@ signals:
     void dssAngleChanged(int pct);
     void dssRowDividerChanged(int n);
     void threeDSliceDepthChanged(bool on);
-
-    /// The spectrum is its own window, so an ignored right-click no longer
-    /// walks up to the pan applet. The applet opens its menu from this.
-    void panContextMenuRequested(const QPoint& globalPos);
 
 protected:
 #ifdef NEREUS_GPU_SPECTRUM
@@ -4056,12 +4088,12 @@ private:
     int   waterfallStripWidth() const;
     void  ensureWaterfallHistory();
     bool  historyResizeSettling() const;
+    // Rebuild the waterfall image at the layout's size (screen-thread plan
+    // D7: holds a size the current buffers cannot show until the resize
+    // settles).
+    void  rebuildWaterfallImage();
     void  rebuildWaterfallViewport();
     void  rebuildWaterfallViewport(double centerHz, double bandwidthHz);
-    // Re-creates m_waterfall at the layout's waterfall size and refills it
-    // from the history; nothing when the size is unchanged. resizeEvent and
-    // setRoundtableStripShown share it.
-    void  rebuildWaterfallImage();
     // The Roundtable strip's background: a dark fill with a line on its top
     // and bottom rows.
     void  drawRoundtableStrip(QPainter& p, const QRect& strip);
@@ -4145,9 +4177,8 @@ private:
     //  - Cluster badge popup menu with formatted spot lines.
     void drawSpotMarkers(QPainter& p, const QRect& specRect);
     void showSpotClusterPopup(const SpotCluster& cluster, const QPoint& globalPos);
-    // Roundtable plan Task 14: your frequency's line and the room tags in
-    // the Roundtable strip (frequencies mapped across `specRect`), after the
-    // spots in both paint paths, and a click on one (true when it took it).
+    // Roundtable plan Task 14: the room tags, after the spots in both
+    // paint paths, and a click on one (true when it took the click).
     void drawRoundtableTags(QPainter& p, const QRect& specRect);
     // Lays the tags out in `device`'s fonts and records the hits; paints them
     // too when `painter` is set (refreshRoundtableTagLayer passes none).
@@ -4319,6 +4350,22 @@ private:
     // One row's step of Clarity's drawn floor toward its target
     // (setClarityFloorTargetDbm).
     void   slewClarityFloor();
+    // Per-row inputs for the waterfall colour map. The row loop colours every
+    // display pixel, so the effective levels, palette stops and custom LUT
+    // are resolved once per row instead of once per pixel. dbmToRgb() builds
+    // one of these and delegates, so its output is unchanged.
+    struct WfRowColorMap {
+        bool isTx{false};
+        WfColorScheme scheme{WfColorScheme::Default};
+        float low{0.0f};
+        float high{1.0f};
+        const WfGradientStop* stops{nullptr};
+        int stopCount{0};
+        const QRgb* customLut{nullptr};  // 101 entries; null when not valid
+        QRgb txLowColor{0};
+    };
+    WfRowColorMap wfRowColorMap() const;
+    QRgb   dbmToRgbWithMap(float dbm, const WfRowColorMap& map) const;
     QRgb   dbmToRgb(float dbm) const;
     void traceWaterfallState(const QVector<float>& calibratedPixelsDbm,
                              const QRgb* scanline, int width, qint64 rowTimeMs);
@@ -4357,6 +4404,13 @@ private:
     // waterfall keep separate detector + avenger state per WDSP per-plane
     // model (each ANALYZER_INFO[] entry has its own DetType + AvMode).
     QVector<float> m_fullLinearBins;       // FFTEngine input cache (|X[k]|²)
+    double m_fullLinearBinsDbmOffset{0.0}; // FFT window-gain dBm offset for those bins
+    // Signal / Max Bin peak hold, keyed by the quantised passband in Hz.
+    // Written on the GUI thread (frame arrival and meter polling only).
+    mutable QHash<quint64, HybridPeakState> m_hybridPeakStates;
+    mutable QElapsedTimer m_hybridClock;
+    mutable bool m_hybridClockOverride{false};
+    mutable qint64 m_hybridClockOverrideMs{0};
     QVector<float> m_renderedPixels;       // spectrum avenger output (dBm)
     QVector<float> m_wfRenderedPixels;     // waterfall avenger output (dBm)
     // 3DSS wide channel feed: m_fullLinearBins converted to dBm at full
@@ -5377,8 +5431,6 @@ private:
     QVector<SpotCluster> m_spotClusters;
     // Roundtable plan Task 14: the room tags and what the last pass drew.
     QList<RoundtableTag> m_roundtableTags;
-    // The Roundtable strip under the frequency scale (setRoundtableStripShown).
-    bool m_roundtableStripShown = false;
     // The tags as the pan draws them: one per double (roundtableMergeDoubleTags).
     QList<RoundtableTag> m_roundtablePanTags;
     // Tag widths, measured once per tag text and font (measureRoundtableTags).
@@ -5411,6 +5463,7 @@ private:
     QString m_roundtableViewedRoom;
     bool m_roundtableViewedIsFold{false};
     QString m_roundtableSliceName{QStringLiteral("A")};
+    QVector<QRect> roundtableControlRects() const;
     QRect m_roundtableInspectorRect;
     // GPU path: tags paint here, above the spectrum and under the flags.
     // A reading updates this widget only, not the panadapter frame.
@@ -5418,6 +5471,7 @@ private:
     void refreshRoundtableTagLayer();
     void paintRoundtableTags(QPainter& painter);
     RoundtableTagDisplay m_roundtableTagDisplay{RoundtableTagDisplay::Hidden};
+    bool m_roundtableStripShown = false;
     QList<RoundtableTagHit> m_roundtableTagHits;
     // What the tags show beyond where they sit: bumped by each setter that
     // changes it, so the child repaints the tags even when none moved.
@@ -5989,11 +6043,6 @@ private:
     bool m_rhiInitialized{false};
 
     // GPU pipeline init helpers
-    // Intel macOS draws this pan at logical pixels (applySpectrumColorBufferSize).
-    // The overlay and background textures use the same ratio so they land on
-    // that color buffer 1:1. Other platforms follow the widget's device pixels.
-    void applySpectrumColorBufferSize();
-    qreal spectrumColorBufferRatio() const;
     void initWaterfallPipeline();
     void initOverlayPipeline();
     void initSpectrumPipeline();
@@ -6025,6 +6074,10 @@ private:
     bool   m_readableTextCache{false};
     bool   m_overlayStaticDirty{true};
     bool   m_overlayNeedsUpload{true};
+    // Frames rendered since the GPU pipeline was created. The first AMD
+    // frame faults in UpdateSubresource when the overlay layers upload;
+    // the layers wait one frame (they are unchanged content, drawn next).
+    int    m_gpuFrameIndex{0};
 
     // I2 fix (final review of the 3D stacked-trace spectrum port): dBm
     // value of dssFloorDbm() as of the last time the 3D dBm-scale strip's

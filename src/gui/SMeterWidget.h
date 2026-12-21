@@ -301,7 +301,7 @@ public:
     // 4 entries per design doc ss5.4.1.
     // SignalAverage -> WDSP RXA_S_AV (Task 31 WdspEngine::getRxaSignalAverage).
     // MaxBin        -> WDSP GetDetectMaxBin (Task 32 WdspEngine::getMaxBinDbm).
-    enum class RxMode { SMeter, SignalAverage, SMeterPeak, MaxBin };
+    enum class RxMode { SMeter, SignalAverage, SMeterPeak, MaxBin, SignalMaxBin };
     enum class DecayRate { Fast, Medium, Slow };
 
     // Meter face.  The first six are the vintage panel-meter themes of
@@ -501,7 +501,8 @@ public slots:
     void setTransmitting(bool tx);
 
     // Dropdown-driven mode selection.
-    // setRxMode accepts "S-Meter", "Sig Avg", "S-Meter Peak", "Max Bin".
+    // setRxMode accepts "S-Meter", "Sig Avg", "S-Meter Peak", "Max Bin" and
+    // "Signal / Max Bin" (the in-filter signal/Max-Bin hybrid).
     // From AetherSDR src/gui/SMeterWidget.h:50-51 [@0cd4559]
     void setTxMode(const QString& mode);
     void setRxMode(const QString& mode);

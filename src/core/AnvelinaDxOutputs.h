@@ -4,14 +4,16 @@
 // src/core/AnvelinaDxOutputs.h  (NereusSDR)
 // =================================================================
 //
-// The four Anvelina PRO3 DX open collector outputs (USEROUT7 .. USEROUT10),
-// their on/off state and a name for each, saved per radio.
+// The Anvelina Pro 3 DX open-collector outputs (USEROUT7 .. USEROUT10), their
+// on/off state and a name for each, saved per radio.
 //
-// Independently implemented from "Specification: Open_Collector_Anvelina_DX
-// for Thetis" (Yuri EU2AV, 2026-05-21) and the Anvelina PRO3 gateware
-// (n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]). No upstream code is
-// ported here: upstream Thetis carries the wire byte only (the codecs cite
-// it), with no state, names or controls behind it.
+// The extended open-collector capability and its specification were designed
+// and built by Yury (EU2AV) and Aivars (Anvelina Pro 3):
+// "Specification: Open_Collector_Anvelina_DX for Thetis" (Yuri EU2AV,
+// 2026-05-21). Independently implemented from that specification and the
+// Anvelina PRO3 gateware (n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]).
+// No upstream code is ported here: upstream Thetis carries the wire byte only
+// (the codecs cite it), with no state, names or controls behind it.
 //
 // no-port-check: NereusSDR-original model. Comments name the spec and the
 // gateware as the source of the bit layout; the Thetis wire byte is ported
@@ -21,6 +23,10 @@
 //   2026-10-26 - Created: DX OUT 7..10 state, names and wire byte, per MAC
 //                under hardware/<mac>/oc/dx/ (J.J. Boyd KG4VCF,
 //                AI-assisted: Claude Code).
+//   2026-12-17 - Document the Anvelina Pro 3 DX capability credit: designed
+//                and built by Yury (EU2AV) and Aivars (Anvelina Pro 3);
+//                specification "Open_Collector_Anvelina_DX for Thetis"
+//                (Yuri EU2AV, 2026-05-21).
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -53,7 +59,20 @@ public:
     static constexpr int kLastOutput  = 10;
     static constexpr int kOutputCount = kLastOutput - kFirstOutput + 1;
 
+    // How the four extra outputs are operated in Setup > OC Outputs:
+    //   DxOutputs    - the Anvelina DX Outputs group (manual DX OUT 7..10,
+    //                  the specification's control) drives the pins.
+    //   ExtendedPins - the outputs are the extension of the standard OC pins
+    //                  P1..P7 as P8..P11: per-band RX/TX matrices, TX pin
+    //                  actions, xPA and the live pin row (OcMatrix).
+    // The mode itself is saved per radio at hardware/<mac>/oc/dx/mode.
+    enum class Mode { DxOutputs = 0, ExtendedPins = 1 };
+
     explicit AnvelinaDxOutputs(QObject* parent = nullptr);
+
+    Mode mode() const { return m_mode; }
+    void setMode(Mode mode);
+    bool extendedPins() const { return m_mode == Mode::ExtendedPins; }
 
     // out is 7..10; any other value reads false / empty and writes nothing.
     bool outputOn(int out) const;
@@ -90,8 +109,13 @@ private:
 
     // The outputs as wire bits (bit 1 = DX OUT 7 .. bit 4 = DX OUT 10).
     std::atomic<quint8> m_bits{0};
+    Mode m_mode{Mode::DxOutputs};
     std::array<QString, kOutputCount> m_labels{};
     QString m_mac;
+    // True once load() has hydrated this state for m_mac; save()
+    // refuses to write before that (a save on an unloaded block
+    // overwrote the stored pattern with defaults).
+    bool m_loaded{false};
 };
 
 } // namespace NereusSDR

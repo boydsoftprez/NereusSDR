@@ -281,7 +281,7 @@ private slots:
                      qPrintable(option.currentText));
         }
         for (bool active : {true, false, true}) {
-            applet.updateAgcAutoVisuals(active, -98.0f, 20.0, true);
+            applet.updateAgcAutoVisuals(active, -98.0f, 7.0, 20.0, true);
             WorkspacePreview::themeSubtree(&applet);
             QCoreApplication::processEvents();
             const QFontMetrics metrics(badge->font(), badge);
@@ -294,7 +294,7 @@ private slots:
         // Verify the observer's classic Show path, then a fresh classic RX.
         agc->hide();
         agc->show();
-        applet.updateAgcAutoVisuals(false, -98.0f, 20.0, true);
+        applet.updateAgcAutoVisuals(false, -98.0f, 7.0, 20.0, true);
         QCoreApplication::processEvents();
         QCOMPARE(agc->width(), 52);
         QCOMPARE(badge->font().pixelSize(), 7);

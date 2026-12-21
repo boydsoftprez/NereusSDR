@@ -156,6 +156,7 @@
 #include "AppletWidget.h"
 #include "core/BoardCapabilities.h"
 #include "core/SkuUiProfile.h"
+#include "core/StageGuard.h"
 #include "core/WdspTypes.h"
 #include "gui/widgets/TriBtn.h"
 #include "gui/widgets/VfoWidget.h"
@@ -183,7 +184,9 @@ class QHBoxLayout;
 class QLabel;
 class QMenu;
 class QSlider;
+class QTimer;
 class QSpinBox;
+class QEvent;
 class QStackedWidget;
 class QToolButton;
 class QWidget;
@@ -271,8 +274,8 @@ public:
                             int activeSliceIndex);
 
     // --- Auto AGC-T visual update (Task 7 — matches VfoWidget) ---
-    void updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double offset,
-                              bool noiseFloorValid = true);
+    void updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double floorCalDb,
+                              double offset, bool noiseFloorValid = true);
 
     // Set the antenna list shown in the RX/TX antenna menus.
     void setAntennaList(const QStringList& ants);
@@ -373,10 +376,18 @@ signals:
     void stopListeningRequested(int sliceId);
 
 private:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void buildUi();
     void connectSlice(SliceModel* s);
     void disconnectSlice(SliceModel* s);
     void updateFilterLabel();
+
+    // RX EQ badges: the curve's maximum boost (headroom) and the live
+    // post-EQ level of this slice.
+    void refreshRxEqBadges();
+    void pollRxEqMeters();
+    void updateRxGuardIndication();
+    double rxEqMaxBoostDb() const;
     void rebuildFilterButtons(DSPMode mode);
     // A copy's preset buttons from the applet's current presets; `wire`
     // false (a preview) leaves them inert.
@@ -521,6 +532,30 @@ private:
     // ── Row 1: badge | lock | rx ant | tx ant | filter label ──────────────
     QLabel*      m_sliceBadge     = nullptr;   // Control 1
     QPushButton* m_lockBtn        = nullptr;   // Control 2
+    QPushButton* m_eqBtn          = nullptr;   // RX equalizer
+    QPushButton* m_rxStagesBtn    = nullptr;   // STG: RX audio chain
+    QWidget*     m_rxEqBadgeRow   = nullptr;   // BOOST / LVL badges
+    QLabel*      m_rxEqBoostBadge = nullptr;
+    QLabel*      m_rxEqLevelBadge = nullptr;
+    QLabel*      m_rxGuardBadge = nullptr;
+    QLabel*      m_rxPanelBadge = nullptr;
+    QTimer*      m_rxEqMeterTimer = nullptr;
+    double       m_rxEqLevelHoldDb{-120.0};
+    double       m_rxGuardTrimDb{0.0};
+    int          m_rxGuardHotPolls{0};
+    qint64       m_rxGuardLastChangeMs{0};
+    qint64       m_rxGuardLowSinceMs{0};
+    bool         m_rxGuardHot{false};
+    // 2026.11.29: shared per-stage policy for the RX EQ and panel/output
+    // stages. The EQ guard keeps its preamp trim; the panel guard is a
+    // temporary output gain applied by AudioEngine.
+    StageGuard   m_rxEqGuard;
+    StageGuard   m_rxPanelGuard;
+    qint64       m_rxEqGuardHotUntilMs{0};
+    double       m_rxPanelTrimDb{0.0};
+    bool         m_rxPanelHot{false};
+    qint64       m_rxPanelHotUntilMs{0};
+    double       m_rxPanelMeterDb{-120.0};
     QPushButton* m_rxAntBtn       = nullptr;   // Control 3
     QPushButton* m_txAntBtn       = nullptr;   // Control 4
     QLabel*      m_filterWidthLbl = nullptr;   // Control 5
@@ -568,10 +603,13 @@ private:
     // Controls 9 + 10: AGC
     QComboBox*   m_agcCombo    = nullptr;   // Control 9
     QSlider*     m_agcTSlider  = nullptr;   // Control 10
+    QSlider*     m_rfGainSlider = nullptr;  // RF gain / AGC top (Thetis ptbRF)
+    QLabel*      m_rfGainLabel = nullptr;   // numeric at the RF slider
     QWidget*     m_agcTContainer{nullptr};
     QLabel*      m_agcTLabelWidget{nullptr};
     QLabel*      m_agcTLabel{nullptr};       // dB value readout
     QPushButton* m_agcAutoLabel{nullptr};  // clickable AUTO toggle
+    QSpinBox*    m_floorCalSpin{nullptr};  // incremental noise-floor calibration
     QLabel*      m_agcInfoLabel{nullptr};
     bool         m_autoAgcActive{false};
     float        m_noiseFloorDbm{-200.0f};

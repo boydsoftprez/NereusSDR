@@ -186,6 +186,7 @@ mw0lge@grange-lane.co.uk
 #include "MeterPoller.h"
 #include "WaveformMeterItem.h"
 #include <QEvent>
+#include <QElapsedTimer>
 #include "MeterWidget.h"
 #include "presets/CompositePresetItem.h"
 
@@ -798,6 +799,16 @@ void MeterPoller::setRxReadingSource(std::function<double(const QJsonObject&, in
     m_rxReadingSource = std::move(source);
     invalidateReadings(true, false, false);
     refreshBindingSupport();
+}
+
+void MeterPoller::setSMeterHybridSource(std::function<double(const QJsonObject&)> source)
+{
+    m_sMeterHybridSource = std::move(source);
+}
+
+void MeterPoller::setRemoteHybridSource(std::function<double(const SliceModel*)> source)
+{
+    m_remoteHybridSource = std::move(source);
 }
 void MeterPoller::setRxSourceIdentitySource(std::function<QByteArray(const QJsonObject&)> source)
 {
@@ -1513,6 +1524,8 @@ void MeterPoller::pollRemoteRxMeters()
     const double average = slice ? finiteOr(slice->signalAverageDbm(), -140.0) : kNoReadingDbm;
     const double maxBin = slice && m_remoteMaxBinSource
         ? finiteOr(m_remoteMaxBinSource(slice), -400.0) : -400.0;
+    const double hybrid = slice && m_remoteHybridSource
+        ? finiteOr(m_remoteHybridSource(slice), -400.0) : maxBin;
     // R-R3-13 / R-R3-49 (parity Task 15): the ADC and AGC bindings read the
     // Core's readings for the active slice. A Core below
     // meterReadingsVersion 1 sends none, so they show no reading, as they
@@ -1548,6 +1561,9 @@ void MeterPoller::pollRemoteRxMeters()
         case SMeterWidget::RxMode::MaxBin:
             level = maxBin;
             break;
+        case SMeterWidget::RxMode::SignalMaxBin:
+            level = hybrid;
+            break;
         }
         if (m_rxReadingSource) { pollAdaptedSMeter(); }
         else { m_sMeter->setLevel(static_cast<float>(level)); }
@@ -1576,6 +1592,10 @@ void MeterPoller::pollRemoteRxMeters()
             case SMeterWidget::RxMode::MaxBin:
                 flagLevel = m_remoteMaxBinSource ? m_remoteMaxBinSource(flagSlice) : -400.0;
                 break;
+            case SMeterWidget::RxMode::SignalMaxBin:
+                flagLevel = m_remoteHybridSource ? m_remoteHybridSource(flagSlice)
+                            : (m_remoteMaxBinSource ? m_remoteMaxBinSource(flagSlice) : -400.0);
+                break;
             }
         }
         emit remoteSliceLevelUpdated(flagSlice->sliceIndex(),
@@ -1597,7 +1617,18 @@ void MeterPoller::pollAdaptedSMeter()
     int binding = MeterBinding::SignalPeak;
     if (m_sMeter->rxMode()==SMeterWidget::RxMode::SignalAverage) { binding=MeterBinding::SignalAvg; }
     else if (m_sMeter->rxMode()==SMeterWidget::RxMode::MaxBin) { binding=MeterBinding::SignalMaxBin; }
-    const double value = m_localRxReadingAvailable ? m_rxReadingSource(m_sMeterContext,binding) : kNoMeterReadingDbm;
+    double value = kNoMeterReadingDbm;
+    if (m_sMeter->rxMode() == SMeterWidget::RxMode::SignalMaxBin) {
+        if (m_localRxReadingAvailable) {
+            if (m_sMeterHybridSource) {
+                value = m_sMeterHybridSource(m_sMeterContext);
+            } else if (m_rxReadingSource) {
+                value = m_rxReadingSource(m_sMeterContext, MeterBinding::SignalMaxBin);
+            }
+        }
+    } else {
+        value = m_localRxReadingAvailable ? m_rxReadingSource(m_sMeterContext,binding) : kNoMeterReadingDbm;
+    }
     m_sMeter->setLevel(static_cast<float>(std::isfinite(value)?value:kNoMeterReadingDbm));
 }
 
@@ -1663,6 +1694,22 @@ void MeterPoller::pollSMeter()
             } else {
                 dbm = maxBinRaw;  // pass through sentinel unchanged
             }
+        }
+        break;
+    case SMeterWidget::RxMode::SignalMaxBin:
+        // Signal / Max Bin hybrid from the active pan passband.  The source
+        // (MainWindow::setSMeterHybridSource -> panHybridSourceForSlice plus
+        // the slice's own RX meter offset) already returns calibrated antenna
+        // dBm, so rxOffsetDb must NOT be added here a second time: that
+        // double offset moved the S9 = -73 dBm reference up by the station
+        // calibration.  Falls back to Max Bin when no hybrid source is
+        // attached.
+        if (m_sMeterHybridSource) {
+            const float hybridDbm = static_cast<float>(m_sMeterHybridSource(m_sMeterContext));
+            dbm = std::isfinite(hybridDbm) ? hybridDbm : static_cast<float>(kNoMeterReadingDbm);
+        } else if (m_wdspEngine) {
+            const float maxBinRaw = static_cast<float>(m_wdspEngine->getMaxBinDbm(/*disp=*/0));
+            dbm = (maxBinRaw > -400.0f) ? (maxBinRaw + rxOffsetDb) : maxBinRaw;
         }
         break;
     }
@@ -1795,6 +1842,21 @@ std::function<double(const SliceModel*)> MeterPoller::panMaxBinSourceForSlice(
         // widget's VFO and filter (SpectrumWidget::peakDbmInSlicePassband).
         return sw->peakDbmInPassband(slice->frequency() + slice->filterLow(),
                                      slice->frequency() + slice->filterHigh());
+    };
+}
+
+// Per-slice Signal / Max Bin hybrid from the same passband the Max Bin
+// source uses.  Same raw dBm reference as peakDbmInPassband.
+std::function<double(const SliceModel*)> MeterPoller::panHybridSourceForSlice(
+    std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor)
+{
+    return [spectrumFor = std::move(spectrumFor)](const SliceModel* slice) -> double {
+        SpectrumWidget* sw = slice && spectrumFor ? spectrumFor(slice) : nullptr;
+        if (!sw) {
+            return -400.0;
+        }
+        return sw->hybridDbmInPassband(slice->frequency() + slice->filterLow(),
+                                       slice->frequency() + slice->filterHigh());
     };
 }
 

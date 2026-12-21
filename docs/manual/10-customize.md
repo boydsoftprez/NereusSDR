@@ -272,6 +272,29 @@ specific operating procedure. **Presets…**, **Copy settings** and **Paste
 settings** from the earlier editor are hidden in this draft editor;
 choose its offered faces or duplicate a compatible ordinary object instead.
 
+### Add, edit and delete text and text boxes
+
+**In a container:** open **Container Settings** (**Containers > Edit Container**).
+The **+** menu under **Indicators** offers **Text** (a plain text label with
+no box) and **Text box** (text with a filled background box), beside the
+existing **Text Readout** and **Text Overlay** items. A new one starts as
+`Text`; select it under **Contents** to edit its words (for example a static
+caption or `%group%`/value tokens), font, colours, background box and padding
+in the properties panel. Right-click a text, text box or background panel item
+and choose **Edit text / box…** to open Container Settings on that item, or use
+**Remove object** to delete it. Changes are staged until **Apply**; check the
+preview before applying.
+
+**On the WaveNode face:** right-click the face or its container and choose
+**Add, edit or delete items…**. The item catalog includes **Text** and **Text
+box** in addition to readings, round meters, buttons, spacers and background
+panels. Select an item under **Items on this face** and click **Edit text /
+box…** (or double-click it) to change the text, font size, text colour, whether
+the box is shown, and the box colour; **SOLID** background panels edit their
+colour. Use **Delete selected item** (or the Arrange right-click **Edit text /
+box…** and **Delete selected item** actions) to change or remove it. Edits
+are saved with the WaveNode face in the workspace.
+
 ### Choose Classic or Modern bar meters
 
 Bar meters in a container have two faces. **Classic** is the familiar bar and is
@@ -427,7 +450,7 @@ New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**
 
 Right-click an **ANAN multi meter** or open its header’s **…** menu. Changes apply to the meter you clicked.
 
-* **RX Mode** selects Signal, Sig Avg, Signal Peak or Max Bin. Signal Peak follows a falling peak. Signal follows the current reading. Use **Meter settings…** to change a custom MMIO source.
+* **RX Mode** selects Signal, Sig Avg, Signal Peak, Max Bin or **Signal / Max Bin**. Signal Peak follows a falling peak. Signal follows the current reading across the pre-filter DSP bandwidth. Max Bin reports the strongest FFT bin in the active filter, giving a traditional low noise floor and clean CW carrier reading. **Signal / Max Bin** is the WD5Y peak-responding hybrid: on a quiet band it keeps the exact Max Bin noise-floor reading; when a signal is present in the filter width it reads the true in-filter channel power above a noise estimate taken from FFT bins outside the passband (so the response stays linear from minimal signal to full peaks, including SSB filling the filter), peak-held with a fast attack and 10 dB/s release, and never lower than the strongest bin. S9 is calibrated at -73 dBm, S0 at -127 dBm, 6 dB per S-unit, with the slice RX offset applied once. Use **Meter settings…** to change a custom MMIO source.
 * **TX Mode** selects the transmit inset. Choose Power, SWR, Level, Compression, ALC Compression, ALC Group, Volts or Amps. **TX group** selects which analog needles appear during transmit.
 * **Show insets** puts the source and value at the lower left and the S reading (for example, **S9 +20**) or **TX** at the lower right. **Show readouts** controls the separate rows below the face.
 * **Peak Hold** adds a receive peak mark. After a second it falls at 20, 10 or 5 dB per second. **Reset** clears the current peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample.

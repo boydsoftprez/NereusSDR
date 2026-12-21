@@ -62,8 +62,10 @@ namespace NereusSDR {
 namespace {
 const QStringList kWorkspaceFields{"schemaVersion", "revision", "mainContainerId", "containers", "arrangement"};
 const QStringList kContainerFields{"id", "name", "contents", "layout", "dockMode", "edge", "anchor", "header",
-                                   "geometry", "geometryPane", "screen", "home", "visible", "locked", "autoHeight", "popOutShell",
-                                   "qrzCollapsed", "config"};
+                                   "geometry", "geometryPane", "screen", "home", "visible", "locked", "lockItemPositions",
+                                   "linkedHfAuto", "linkedWaveNode",
+                                   "autoHeight", "fillHeight", "groupLayout", "groupParentId", "allowAmpView", "groupFill",
+                                   "popOutShell", "qrzCollapsed", "config"};
 const QStringList kScreenFields{"name", "serial", "geometry"};
 const QStringList kHomeFields{"dockMode", "edge", "before", "after", "geometry", "geometryPane"};
 const QStringList kArrangementFields{"strips", "gridAlignment", "panAreaHidden", "canvasColor", "scaleToWindow"};
@@ -464,12 +466,26 @@ bool decodeContainer(const QJsonObject& object, ContainerDocument& container)
         || !enumField(object, "layout", container.layout) || !enumField(object, "dockMode", container.dockMode)
         || !enumField(object, "anchor", container.anchor) || !enumField(object, "header", container.header)
         || !boolField(object, "visible", container.visible)
-        || !boolField(object, "locked", container.locked) || !boolField(object, "autoHeight", container.autoHeight)
+        || !boolField(object, "locked", container.locked)
+        || !boolField(object, "lockItemPositions", container.lockItemPositions)
+        || !boolField(object, "linkedHfAuto", container.linkedHfAuto)
+        || !boolField(object, "linkedWaveNode", container.linkedWaveNode)
+        || !boolField(object, "autoHeight", container.autoHeight)
+        || !boolField(object, "fillHeight", container.fillHeight)
+        || !stringField(object, "groupLayout", container.groupLayout)
+        || !stringField(object, "groupParentId", container.groupParentId)
+        || !boolField(object, "allowAmpView", container.allowAmpView)
+        || !boolField(object, "groupFill", container.groupFill)
         || !boolField(object, "popOutShell", container.popOutShell)
         || !boolField(object, "qrzCollapsed", container.qrzCollapsed)
         || !objectField(object, "config", container.config)
         || !object["contents"].isArray()) {
         return false;
+    }
+    // Documents from before Fill height: a vertical stack fills by default,
+    // so the right-hand applet column stretches to the console height.
+    if (!object.contains("fillHeight") && container.layout == ContentLayout::VerticalStack) {
+        container.fillHeight = true;
     }
     if (object.contains("edge")
         && (!object["edge"].isString() || !edgeFromName(object["edge"].toString(), container.edge))) {
@@ -607,11 +623,39 @@ QJsonObject encodeContainer(const ContainerDocument& container)
         object["home"] = home;
     }
     object["visible"] = container.visible;
-    // Only when set: the workspace look has no Lock setting and writes none.
+    // Only when set: an unlocked container writes no lock keys, so existing
+    // documents keep their exact bytes.
     if (container.locked) {
         object["locked"] = true;
     }
+    if (container.lockItemPositions) {
+        object["lockItemPositions"] = true;
+    }
+    if (container.linkedHfAuto) {
+        object["linkedHfAuto"] = true;
+    }
+    if (container.linkedWaveNode) {
+        object["linkedWaveNode"] = true;
+    }
     object["autoHeight"] = container.autoHeight;
+    // Fill height defaults to on for a vertical stack and off otherwise, so
+    // only a value that differs from that default is written.
+    if (container.fillHeight != (container.layout == ContentLayout::VerticalStack)) {
+        object["fillHeight"] = container.fillHeight;
+    }
+    if (!container.groupParentId.isEmpty()) {
+        object["groupParentId"] = container.groupParentId;
+    }
+    if (container.groupLayout != QLatin1String("none")) {
+        object["groupLayout"] = container.groupLayout;
+    }
+    if (container.allowAmpView) {
+        object["allowAmpView"] = true;
+    }
+    // Group Fill defaults to on; only an explicit off is written.
+    if (!container.groupFill) {
+        object["groupFill"] = false;
+    }
     object["popOutShell"] = container.popOutShell;
     // Only when folded. Every other document keeps its bytes, and a
     // missing key loads as open.
@@ -662,6 +706,37 @@ DocumentResult ContainerDocumentCodec::decode(const QByteArray& json)
     const QString error = validate(document);
     if (!error.isEmpty()) {
         return {false, {}, error};
+    }
+    // Self-heal: a group that actually hosts an AmpView child is allowed to
+    // host it, even when an older document never set the group's own flag.
+    // Without this, opening Container Settings on that group and pressing
+    // Apply would read the unchecked "Allow AmpView" box as "remove it" and
+    // detach the child.
+    QSet<QString> ampViewParents;
+    for (const auto& container : document.containers) {
+        if (container.config.value(QStringLiteral("helperContainer")).toString()
+                == QLatin1String("helper.ampview")
+            && !container.groupParentId.isEmpty()) {
+            ampViewParents.insert(container.groupParentId);
+        }
+    }
+    for (auto& container : document.containers) {
+        if (ampViewParents.contains(container.id)) {
+            container.allowAmpView = true;
+        }
+    }
+    // The main pallet's vertical stack keeps its applet rows at their own
+    // layout heights. Forcing a complex applet (RX filter grid, TX controls)
+    // shorter makes its internal rows overlap, so the stack scrolls at the
+    // shortfall instead. Fill height remains an explicit per-pallet choice.
+    if (!document.extensions.contains(QStringLiteral("mainStackNatural"))) {
+        for (auto& container : document.containers) {
+            if (container.id == document.mainContainerId
+                && container.layout == ContentLayout::VerticalStack) {
+                container.fillHeight = false;
+            }
+        }
+        document.extensions[QStringLiteral("mainStackNatural")] = true;
     }
     return {true, document, {}};
 }
@@ -735,6 +810,54 @@ QString ContainerDocumentCodec::validate(const WorkspaceDocument& document)
             if (entry.returnLocation && collides(entry.returnLocation->extensions, kReturnFields)) {
                 return QStringLiteral("Return location extensions collide with known fields: %1").arg(entry.id);
             }
+        }
+    }
+    // Group containers: a child names an existing group host, cannot be the
+    // main container, must be panel-docked, and the parent chain must not
+    // loop or exceed a sane nesting depth.
+    QHash<QString, const ContainerDocument*> byId;
+    for (const ContainerDocument& container : document.containers) {
+        byId.insert(container.id, &container);
+    }
+    for (const ContainerDocument& container : document.containers) {
+        if (container.groupLayout != QLatin1String("none")
+            && container.groupLayout != QLatin1String("vertical")
+            && container.groupLayout != QLatin1String("horizontal")) {
+            return QStringLiteral("Invalid group layout in container %1").arg(container.id);
+        }
+        if (container.groupParentId.isEmpty()) {
+            continue;
+        }
+        if (container.groupParentId == container.id) {
+            return QStringLiteral("A group container cannot parent itself: %1").arg(container.id);
+        }
+        if (container.id == document.mainContainerId) {
+            return QStringLiteral("The main container cannot be a group child: %1").arg(container.id);
+        }
+        const auto parent = byId.constFind(container.groupParentId);
+        if (parent == byId.constEnd()) {
+            return QStringLiteral("Group parent does not exist: %1").arg(container.groupParentId);
+        }
+        if ((*parent)->groupLayout == QLatin1String("none")) {
+            return QStringLiteral("Group parent is not a group container: %1").arg(container.groupParentId);
+        }
+        if (container.dockMode != DockMode::PanelDocked) {
+            return QStringLiteral("A group child must be panel-docked: %1").arg(container.id);
+        }
+        int depth = 0;
+        QString walk = container.groupParentId;
+        while (!walk.isEmpty()) {
+            if (++depth > 8) {
+                return QStringLiteral("Group nesting is too deep: %1").arg(container.id);
+            }
+            if (walk == container.id) {
+                return QStringLiteral("Group parent chain loops: %1").arg(container.id);
+            }
+            const auto next = byId.constFind(walk);
+            if (next == byId.constEnd()) {
+                break;
+            }
+            walk = (*next)->groupParentId;
         }
     }
     for (auto it = document.arrangement.strips.constBegin(); it != document.arrangement.strips.constEnd(); ++it) {

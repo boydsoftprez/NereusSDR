@@ -259,6 +259,9 @@
 //============================================================================================//
 
 #include "RxApplet.h"
+#include "RxEqDialog.h"
+#include "AudioChainDialog.h"
+#include <QDateTime>
 #include "RxControlSections.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
@@ -268,11 +271,15 @@
 
 #include <QFontMetrics>
 #include <QEvent>
+#include <QMouseEvent>
 #include <QGuiApplication>
 
 #include "core/BoardCapabilities.h"
+#include "core/AppSettings.h"
 #include "core/ControlRanges.h"
 #include "core/HpsdrModel.h"
+#include "core/RxChannel.h"
+#include "core/ParaEqCurve.h"
 #include "core/SkuUiProfile.h"
 #include "core/P2RadioConnection.h"
 #include "gui/AntennaPopupBuilder.h"
@@ -292,10 +299,13 @@
 #include "models/PanadapterModel.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
+#include "models/RxEqModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
 #include "gui/widgets/FilterPresetEditDialog.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QAction>
 #include <QAbstractItemView>
@@ -306,6 +316,8 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QSizePolicy>
+#include <QTimer>
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
@@ -318,6 +330,43 @@
 namespace NereusSDR {
 
 namespace {
+
+// Attack preset shared with the TX drive guard. The settings key stores
+// "fast", "normal" (default) or "slow"; a step is confirmed by hot polls
+// first, then the step interval applies.
+struct GuardAttackPreset {
+    int confirmPolls = 2;
+    qint64 stepMs = 250;
+};
+
+GuardAttackPreset guardAttackPreset(const QString& key)
+{
+    const QString value =
+        AppSettings::instance().value(key, QStringLiteral("normal"))
+            .toString().trimmed().toLower();
+    if (value == QStringLiteral("fast")) { return {1, 100}; }
+    if (value == QStringLiteral("slow")) { return {3, 500}; }
+    return {2, 250};
+}
+
+// Release preset shared with the TX drive guard. The settings key stores
+// "fast", "normal" (default), "slow" or "hold".
+struct GuardReleasePreset {
+    qint64 holdMs = 3000;
+    qint64 stepMs = 1000;
+    bool enabled = true;
+};
+
+GuardReleasePreset guardReleasePreset(const QString& key)
+{
+    const QString value =
+        AppSettings::instance().value(key, QStringLiteral("normal"))
+            .toString().trimmed().toLower();
+    if (value == QStringLiteral("fast")) { return {1000, 500, true}; }
+    if (value == QStringLiteral("slow")) { return {10000, 2000, true}; }
+    if (value == QStringLiteral("hold")) { return {0, 0, false}; }
+    return {3000, 1000, true};
+}
 
 // Fixed controls retain their classic geometry when the look is switched off.
 class RxControlFit final : public QObject {
@@ -860,6 +909,91 @@ void RxApplet::buildUi()
         row->addWidget(m_lockBtn);
         // Lock is live in S2.9 — no NYI badge.
 
+        // RX equalizer: opens the RX EQ dialog (global curve, applied in
+        // WDSP's RXAEQ stage after demodulation). The button mirrors the
+        // model: lit while the equalizer is on, dark while it is off - which
+        // includes the TX/N check, which disables it for the monitored path.
+        m_eqBtn = new QPushButton(QStringLiteral("EQ"), this);
+        m_eqBtn->setObjectName(QStringLiteral("RxEqButton"));
+        m_eqBtn->setFlat(true);
+        m_eqBtn->setCheckable(true);
+        m_eqBtn->setStyleSheet(QStringLiteral(
+            "QPushButton {"
+            "  color: #4488ff; background: transparent; border: none;"
+            "  font-size: 10px; font-weight: bold; padding: 0 2px;"
+            "}"
+            "QPushButton:hover { color: #66aaff; }"
+            "QPushButton:checked { color: #00e0ff; }"));
+        const auto syncEqButton = [this] {
+            if (!m_model || !m_eqBtn) { return; }
+            const bool on = m_model->rxEqModel().rxEqEnabled();
+            const bool txCheck = m_model->transmitModel().txAudioCheckEnabled();
+            {
+                const QSignalBlocker block(m_eqBtn);
+                m_eqBtn->setChecked(on);
+            }
+            m_eqBtn->setToolTip(
+                txCheck
+                    ? tr("Receive equalizer is off while TX audio check (TX/N) is on; "
+                         "right-click to adjust")
+                    : tr("Click to turn the receive equalizer on or off; "
+                         "right-click to adjust (applies to all slices)"));
+            refreshRxEqBadges();
+        };
+        connect(&m_model->rxEqModel(), &RxEqModel::rxEqEnabledChanged, this,
+                [syncEqButton](bool) { syncEqButton(); });
+        connect(&m_model->transmitModel(), &TransmitModel::txAudioCheckEnabledChanged,
+                this, [syncEqButton](bool) { syncEqButton(); });
+        connect(&m_model->rxEqModel(), &RxEqModel::rxEqPreampChanged, this,
+                [this](int) { refreshRxEqBadges(); });
+        connect(&m_model->rxEqModel(), &RxEqModel::rxEqBandChanged, this,
+                [this](int, int) { refreshRxEqBadges(); });
+        connect(&m_model->rxEqModel(), &RxEqModel::rxEqUseLegacyChanged, this,
+                [this](bool) { refreshRxEqBadges(); });
+        connect(&m_model->rxEqModel(), &RxEqModel::rxEqParaEqDataChanged, this,
+                [this](const QString&) { refreshRxEqBadges(); });
+        syncEqButton();
+        // Left click toggles the equalizer, exactly like the TX applet's EQ
+        // button. The dialog is the adjustment surface, opened by right-click.
+        connect(m_eqBtn, &QPushButton::clicked, this, [this, syncEqButton](bool on) {
+            if (!m_model) { return; }
+            // TX/N holds the RX EQ off for the monitored path; do not let a
+            // click re-enable it behind the check.
+            if (m_model->transmitModel().txAudioCheckEnabled()) {
+                syncEqButton();
+                return;
+            }
+            m_model->rxEqModel().setRxEqEnabled(on);
+        });
+        m_eqBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_eqBtn, &QPushButton::customContextMenuRequested, this,
+                [this](const QPoint& /*pos*/) {
+            if (!m_model) { return; }
+            RxEqDialog* dlg = RxEqDialog::instance(m_model, this);
+            dlg->show();
+            dlg->raise();
+            dlg->activateWindow();
+        });
+        row->addWidget(m_eqBtn);
+
+        m_rxStagesBtn = new QPushButton(QStringLiteral("STG"), this);
+        m_rxStagesBtn->setObjectName(QStringLiteral("RxStagesButton"));
+        m_rxStagesBtn->setFlat(true);
+        m_rxStagesBtn->setStyleSheet(QStringLiteral(
+            "QPushButton {"
+            "  color: #4488ff; background: transparent; border: none;"
+            "  font-size: 10px; font-weight: bold; padding: 0 2px;"
+            "}"
+            "QPushButton:hover { color: #66aaff; }"));
+        m_rxStagesBtn->setToolTip(tr("Open the RX audio chain: every stage in signal "
+                                     "order with a live meter."));
+        m_rxStagesBtn->setAccessibleName(tr("RX audio chain stages"));
+        connect(m_rxStagesBtn, &QPushButton::clicked, this, [this]() {
+            if (!m_model) { return; }
+            AudioChainDialog::instance(m_model, AudioChainDialog::Path::Rx, this);
+        });
+        row->addWidget(m_rxStagesBtn);
+
         // Control 3: RX antenna button (flat, color #4488ff, transparent bg)
         // From AetherSDR RxApplet.cpp lines 270-289
         // §A2 one-off: #4488ff/"#66aaff" are NereusSDR-original "live blue" accent.
@@ -914,6 +1048,76 @@ void RxApplet::buildUi()
         row->addStretch(1);
 
         m_tuningRows->addLayout(row);
+    }
+
+    // ── RX EQ badges: BOOST (curve headroom) and LVL (post-EQ level) ────────
+    // Shown only while the receive equalizer is on. BOOST is the largest
+    // boost in the curve; LVL is the live peak after the WDSP RX EQ stage.
+    // Right-click the EQ button (or click here) to open the editor.
+    {
+        m_rxEqBadgeRow = new QWidget(this);
+        auto* badges = new QHBoxLayout(m_rxEqBadgeRow);
+        badges->setContentsMargins(0, 0, 0, 0);
+        badges->setSpacing(2);
+
+        const auto makeBadge = [this](const QString& name,
+                                      const QString& title,
+                                      const QString& tip) {
+            auto* badge = new QLabel(QStringLiteral("--"), m_rxEqBadgeRow);
+            badge->setObjectName(name);
+            badge->setAlignment(Qt::AlignCenter);
+            badge->setFixedHeight(15);
+            badge->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            badge->setAccessibleName(title);
+            badge->setProperty("baseTip", tip);
+            badge->setToolTip(tip);
+            badge->setProperty("stageLevel", 0);
+            badge->setStyleSheet(QStringLiteral(
+                "QLabel { background: #333333; color: #9a9a9a;"
+                " border-radius: 3px; font-size: 7.5pt; font-weight: 600;"
+                " padding: 0 2px; }"));
+            return badge;
+        };
+
+        m_rxEqBoostBadge = makeBadge(
+            QStringLiteral("RxEqBoostBadge"), tr("RX EQ maximum boost"),
+            tr("Largest boost in the RX EQ curve (preamp plus the highest band).\n"
+               "Yellow: no boost (flat or cutting).\n"
+               "Green: up to +9 dB.\n"
+               "Red: above +9 dB (clipping and ringing risk)."));
+        m_rxEqLevelBadge = makeBadge(
+            QStringLiteral("RxEqLevelBadge"), tr("Post-EQ level"),
+            tr("Peak level after the RX EQ stage for this slice, in dBFS.\n"
+               "Yellow: below -30 dBFS (low).\n"
+               "Green: -30 to -3 dBFS.\n"
+               "Red: above -3 dBFS (clipping risk)."));
+        m_rxPanelBadge = makeBadge(
+            QStringLiteral("RxPanelBadge"), tr("Post-panel level"),
+            tr("Peak level after the RX panel/output stage, in dBFS.\n"
+               "Yellow: below -30 dBFS (low).\n"
+               "Green: -30 to -3 dBFS.\n"
+               "Red: above -3 dBFS (clipping risk).\n"
+               "A slash adds the panel guard trim, e.g. -18/-2."));
+        m_rxGuardBadge = makeBadge(
+            QStringLiteral("RxGuardBadge"), tr("RX audio guard"),
+            tr("Deepest active RX stage-guard trim.\n"
+               "Dim: idle.\nRed: correcting / overdriven.\nGreen: clean and holding.\n"
+               "The EQ and panel stages carry their own trim after a slash."));
+        m_rxGuardBadge->setFixedWidth(90);
+        m_rxGuardBadge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        badges->addWidget(m_rxEqBoostBadge, 1);
+        badges->addWidget(m_rxEqLevelBadge, 1);
+        badges->addWidget(m_rxPanelBadge, 1);
+        badges->addWidget(m_rxGuardBadge, 0);
+        m_rxEqBadgeRow->setVisible(false);
+        root->addWidget(m_rxEqBadgeRow);
+
+        m_rxEqMeterTimer = new QTimer(this);
+        m_rxEqMeterTimer->setInterval(100);
+        connect(m_rxEqMeterTimer, &QTimer::timeout,
+                this, &RxApplet::pollRxEqMeters);
+        m_rxEqMeterTimer->start();
+        refreshRxEqBadges();
     }
 
     // ── Control 6: Mode combo ─────────────────────────────────────────────
@@ -1254,7 +1458,7 @@ void RxApplet::buildUi()
 
         headerRow->addStretch(1);
 
-        m_agcTLabel = new QLabel(QStringLiteral("-20"), m_agcTContainer);
+        m_agcTLabel = new QLabel(QStringLiteral("-100"), m_agcTContainer);
         m_agcTLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;").arg(Style::kTextPrimary));
         m_agcTLabel->setFixedWidth(32);
         m_agcTLabel->setAlignment(Qt::AlignRight);
@@ -1298,6 +1502,20 @@ void RxApplet::buildUi()
         headerRow->addWidget(m_agcAutoLabel);
 
         containerLayout->addLayout(headerRow);
+        // AUTO info sub-line: above the slider so the applet bottom row is
+        // the RF control, which cannot clip text at the container edge.
+        m_agcInfoLabel = new QLabel(m_agcTContainer);
+        // §A2 one-off: #33aa33 is NereusSDR-original AGC-info green (one location).
+        // Not in StyleConstants; distinct from kGreenBg/kGreenText. Kept as one-off.
+        m_agcInfoLabel->setStyleSheet(QStringLiteral("color: #33aa33; font-size: 7px; padding: 0 2px;"));
+        m_agcInfoLabel->hide();
+        // Click the live values to reach the ± Offset in Setup. Right-click
+        // follows the same path as the AGC-T slider and the AUTO button.
+        m_agcInfoLabel->installEventFilter(this);
+        m_agcInfoLabel->setCursor(Qt::PointingHandCursor);
+        m_agcInfoLabel->setToolTip(tr("Click to open Setup \u2192 DSP \u2192 AGC/ALC "
+                                      "and adjust the \u00b1 Offset."));
+        containerLayout->addWidget(m_agcInfoLabel);
 
         // Slider row: full container width — no sibling widgets.
         // From Thetis Project Files/Source/Console/console.cs:46048-46049 [v2.10.3.15] — agc_thresh_point, -160..+2
@@ -1306,27 +1524,93 @@ void RxApplet::buildUi()
         m_agcTSlider->setRange(ControlRanges::kAgcThresholdMinDb,
                                ControlRanges::kAgcThresholdMaxDb);
         m_agcTSlider->setSingleStep(ControlRanges::kAgcThresholdStepDb);
-        m_agcTSlider->setValue(-20);
+        m_agcTSlider->setValue(-100);
         m_agcTSlider->setFixedHeight(18);
         m_agcTSlider->setStyleSheet(
             QStringLiteral("QSlider::groove:horizontal { background: %1; height: 6px; border-radius: 3px; }"
                             "QSlider::handle:horizontal { background: %2; width: 12px; margin: -3px 0; border-radius: 6px; }")
                 .arg(Style::kButtonBg, Style::kAccent));
         // From Thetis console.resx:8397 — ptbRF.ToolTip (ptbRF is the AGC-T slider)
-        m_agcTSlider->setToolTip(QStringLiteral("AGC Max Gain - Operates similarly to traditional RF Gain. Right click AUTO based on noise floor."));
-        containerLayout->addWidget(m_agcTSlider);
+        m_agcTSlider->setToolTip(QStringLiteral("AGC-T threshold in dBm (Thetis range -160..+2). Lower = more gain, higher = less. Right-click AUTO from the noise floor."));
 
-        // Second row: info sub-line (hidden by default)
-        m_agcInfoLabel = new QLabel(m_agcTContainer);
-        // §A2 one-off: #33aa33 is NereusSDR-original AGC-info green (one location).
-        // Not in StyleConstants; distinct from kGreenBg/kGreenText. Kept as one-off.
-        m_agcInfoLabel->setStyleSheet(QStringLiteral("color: #33aa33; font-size: 7px; padding: 0 2px;"));
-        m_agcInfoLabel->hide();
-        containerLayout->addWidget(m_agcInfoLabel);
+        // The floor calibration shares the AGC-T row so the applet does not
+        // grow a row at the bottom, where the container is already tight.
+        m_floorCalSpin = new QSpinBox(m_agcTContainer);
+        m_floorCalSpin->setRange(-30, 30);
+        m_floorCalSpin->setSingleStep(1);
+        m_floorCalSpin->setSuffix(QStringLiteral(" dB"));
+        m_floorCalSpin->setPrefix(QStringLiteral("CAL "));
+        m_floorCalSpin->setValue(7);
+        m_floorCalSpin->setFixedHeight(18);
+        m_floorCalSpin->setFixedWidth(80);
+        m_floorCalSpin->setAccessibleName(tr("AGC floor calibration"));
+        m_floorCalSpin->setToolTip(tr("Calibration added to the measured noise "
+                                      "floor before the AUTO offset. Nereus's "
+                                      "estimator reads low; +7 dB matches the "
+                                      "display-referred floor."));
+        auto* agcTRow = new QHBoxLayout;
+        agcTRow->setSpacing(2);
+        agcTRow->addWidget(m_agcTSlider, 1);
+        agcTRow->addWidget(m_floorCalSpin);
+        containerLayout->addLayout(agcTRow);
+
+        // RF gain / AGC top (Thetis ptbRF). This is the value that moves as
+        // the AGC tracks the signal; the AGC-T slider above is the threshold.
+        auto* rfRow = new QHBoxLayout;
+        rfRow->setSpacing(2);
+        auto* rfCaption = new QLabel(QStringLiteral("RF"), m_agcTContainer);
+        rfCaption->setStyleSheet(QStringLiteral("color: %1; font-size: 8px;")
+                                     .arg(Style::kLabelMid));
+        rfCaption->setFixedWidth(14);
+        rfRow->addWidget(rfCaption);
+        m_rfGainSlider = new QSlider(Qt::Horizontal, m_agcTContainer);
+        m_rfGainSlider->setRange(-20, 120);
+        m_rfGainSlider->setSingleStep(1);
+        m_rfGainSlider->setValue(80);
+        m_rfGainSlider->setFixedHeight(12);
+        m_rfGainSlider->setStyleSheet(
+            QStringLiteral("QSlider::groove:horizontal { background: %1; height: 4px; border-radius: 2px; }"
+                            "QSlider::handle:horizontal { background: %2; width: 9px; margin: -3px 0; border-radius: 4px; }")
+                .arg(Style::kButtonBg, Style::kLabelMid));
+        m_rfGainSlider->setToolTip(QStringLiteral(
+            "RF gain / AGC top (Thetis ptbRF). Follows the AGC as it tracks the signal."));
+        rfRow->addWidget(m_rfGainSlider, 1);
+        m_rfGainLabel = new QLabel(QStringLiteral("80"), m_agcTContainer);
+        m_rfGainLabel->setFixedWidth(24);
+        m_rfGainLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_rfGainLabel->setStyleSheet(
+            QStringLiteral("color: #8fa8c0; font-size: 8px; font-family: Consolas;"));
+        rfRow->addWidget(m_rfGainLabel);
+        containerLayout->addLayout(rfRow);
+
+
+        connect(m_floorCalSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+                this, [this](int v) {
+            if (m_updatingFromModel || !m_slice || isListening()) { return; }
+            m_slice->setAutoAgcFloorCalDb(static_cast<double>(v));
+        });
+
+        connect(m_rfGainSlider, &QSlider::valueChanged, this, [this](int v) {
+            if (m_rfGainLabel) { m_rfGainLabel->setText(QString::number(v)); }
+            if (m_updatingFromModel || !m_slice || isListening()) { return; }
+            // A manual RF/top move is a manual AGC instruction. Without this,
+            // the next AUTO tick pulls the slider back to the computed top.
+            if (m_slice->autoAgcEnabled()) {
+                m_slice->setAutoAgcEnabled(false);
+            }
+            m_slice->setRfGain(v);
+        });
+
 
         connect(m_agcTSlider, &QSlider::valueChanged, this, [this](int v) {
             m_agcTLabel->setText(QString::number(v));
             if (m_updatingFromModel || !m_slice || isListening()) { return; }
+            // A manual AGC-T move releases AUTO immediately; the radio model
+            // also does this, but doing it here keeps the button and the
+            // slider consistent even before the model round-trip.
+            if (m_slice->autoAgcEnabled()) {
+                m_slice->setAutoAgcEnabled(false);
+            }
             m_slice->setAgcThreshold(v);
         });
 
@@ -1695,6 +1979,21 @@ QString RxApplet::formatFilterWidth(int low, int high)
 void RxApplet::setSlice(SliceModel* slice)
 {
     if (m_slice == slice) { return; }
+    // 2026.11.29: release the guards that belonged to the outgoing slice, so
+    // its temporary trims cannot outlive the applet's view of it.
+    if (m_model && m_slice) {
+        const int oldIndex = m_slice->sliceIndex();
+        if (RxChannel* old = m_model->rxChannelForSlice(oldIndex)) {
+            old->setEqPreampTrimDb(0.0);
+        }
+        m_model->setRxPanelGuardTrimDb(oldIndex, 0.0);
+    }
+    m_rxEqGuard.reset();
+    m_rxPanelGuard.reset();
+    m_rxGuardTrimDb = 0.0;
+    m_rxGuardHot = false;
+    m_rxPanelTrimDb = 0.0;
+    m_rxPanelHot = false;
     disconnectSlice(m_slice);
     m_slice = slice;
     connectSlice(m_slice);
@@ -1706,7 +2005,7 @@ void RxApplet::setSlice(SliceModel* slice)
     // AUTO and its noise floor line follow the slice shown. The floor comes
     // from the window (MainWindow::refreshAutoAgcVisuals), which listens for
     // sliceChanged; with no slice there is nothing to light.
-    if (!m_slice) { updateAgcAutoVisuals(false, m_noiseFloorDbm, 0.0, false); }
+    if (!m_slice) { updateAgcAutoVisuals(false, m_noiseFloorDbm, 7.0, 0.0, false); }
     emit sliceChanged();
 }
 
@@ -2299,6 +2598,32 @@ void RxApplet::connectSlice(SliceModel* s)
         pushStateToCopies();
     });
 
+    // RF gain / AGC top → the slim RF slider (Thetis ptbRF). Wired from the
+    // slice so the lane readback that follows SetRXAAGCThresh moves it.
+    if (m_rfGainSlider) {
+        QSignalBlocker block(m_rfGainSlider);
+        m_rfGainSlider->setValue(s->rfGain());
+        if (m_rfGainLabel) { m_rfGainLabel->setText(QString::number(s->rfGain())); }
+    }
+    connect(s, &SliceModel::rfGainChanged, this, [this](int v) {
+        if (m_rfGainSlider) {
+            QSignalBlocker block(m_rfGainSlider);
+            m_rfGainSlider->setValue(v);
+        }
+        if (m_rfGainLabel) { m_rfGainLabel->setText(QString::number(v)); }
+        pushStateToCopies();
+    });
+
+    if (m_floorCalSpin) {
+        QSignalBlocker block(m_floorCalSpin);
+        m_floorCalSpin->setValue(static_cast<int>(s->autoAgcFloorCalDb()));
+    }
+    connect(s, &SliceModel::autoAgcFloorCalDbChanged, this, [this](double db) {
+        if (!m_floorCalSpin) { return; }
+        QSignalBlocker block(m_floorCalSpin);
+        m_floorCalSpin->setValue(static_cast<int>(db));
+    });
+
     // Filter change → update label + buttons + passband widget
     connect(s, &SliceModel::filterChanged, this, [this](int lo, int hi) {
         updateFilterLabel();
@@ -2531,8 +2856,8 @@ void RxApplet::disconnectSlice(SliceModel* s)
 }
 
 // --- Auto AGC-T visual update (Task 7 — exact match of VfoWidget) ---
-void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double offset,
-                                   bool noiseFloorValid)
+void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double floorCalDb,
+                                   double offset, bool noiseFloorValid)
 {
     m_autoAgcActive = autoOn;
     m_noiseFloorDbm = noiseFloorDbm;
@@ -2552,14 +2877,23 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
                                 "QPushButton:hover { background: #2a3a2a; }");
             setStyleSheetIfChanged(m_agcAutoLabel, style);
         }
+        // AUTO drives these; disable them so a brush cannot switch AUTO off.
+        // The values still follow the model (setValue works while disabled).
+        if (m_agcTSlider) { m_agcTSlider->setEnabled(false); }
+        if (m_rfGainSlider) { m_rfGainSlider->setEnabled(false); }
 
         // Show info sub-line
         if (m_agcInfoLabel) {
+            const int cal = static_cast<int>(floorCalDb);
+            const int off = static_cast<int>(offset);
             m_agcInfoLabel->setText(
                 noiseFloorValid
-                    ? QStringLiteral("NF %1 dB \u00b7 offset +%2")
+                    ? QStringLiteral("NF %1 dB \u00b7 cal %2%3 \u00b7 offset %4%5")
                           .arg(static_cast<int>(noiseFloorDbm))
-                          .arg(static_cast<int>(offset))
+                          .arg(cal >= 0 ? QStringLiteral("+") : QString())
+                          .arg(cal)
+                          .arg(off >= 0 ? QStringLiteral("+") : QString())
+                          .arg(off)
                     : QStringLiteral("NF awaiting measurement"));
             m_agcInfoLabel->show();
         }
@@ -2576,6 +2910,8 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
         if (m_agcInfoLabel) {
             m_agcInfoLabel->hide();
         }
+        if (m_agcTSlider) { m_agcTSlider->setEnabled(true); }
+        if (m_rfGainSlider) { m_rfGainSlider->setEnabled(true); }
     }
     pushStateToCopies();
 }
@@ -3391,5 +3727,410 @@ QString RxApplet::attLabelTextForTest() const
     return m_attLabel ? m_attLabel->text() : QString();
 }
 #endif
+
+// ---------------------------------------------------------------------------
+// RX EQ badges
+//
+// BOOST is the largest boost in the current curve (preamp plus the highest
+// band), the headroom guide: a big boost is what makes an RX EQ clip or ring.
+// LVL is the peak of this slice's receive audio after the WDSP RX EQ stage,
+// read from the engine's block tap at 10 Hz with a slow peak-hold. Both are
+// hidden while the equalizer is off (or held off by TX/N).
+// ---------------------------------------------------------------------------
+namespace {
+
+enum class RxGuardOutline { None, Holding, Correcting };
+
+void paintRxEqBadge(QLabel* badge, const QString& prefix, const QString& value,
+                    int level,
+                    RxGuardOutline guardOutline = RxGuardOutline::None)
+{
+    if (badge == nullptr) {
+        return;
+    }
+    const QString text = value.isEmpty() ? prefix
+                                         : prefix + QLatin1Char(' ') + value;
+    if (badge->text() != text) {
+        badge->setText(text);
+    }
+    const int outlineCode = static_cast<int>(guardOutline);
+    if (badge->property("stageLevel").toInt() == level
+        && badge->property("stageText").toString() == text
+        && badge->property("stageGuardOutline").toInt() == outlineCode) {
+        return;
+    }
+    badge->setProperty("stageLevel", level);
+    badge->setProperty("stageText", text);
+    badge->setProperty("stageGuardOutline", outlineCode);
+    QString background;
+    QString foreground;
+    switch (level) {
+    case 1:  background = QStringLiteral("#8a6d00"); foreground = QStringLiteral("#ffffff"); break;
+    case 2:  background = QStringLiteral("#1f7a34"); foreground = QStringLiteral("#ffffff"); break;
+    case 3:  background = QStringLiteral("#b3261e"); foreground = QStringLiteral("#ffffff"); break;
+    default: background = QStringLiteral("#333333"); foreground = QStringLiteral("#9a9a9a"); break;
+    }
+    QString border = QStringLiteral(" border: none;");
+    if (guardOutline == RxGuardOutline::Correcting) {
+        border = QStringLiteral(" border: 1px solid #ff7777;");
+    } else if (guardOutline == RxGuardOutline::Holding) {
+        border = QStringLiteral(" border: 1px solid #66cc77;");
+    }
+    badge->setStyleSheet(QStringLiteral(
+        "QLabel { background: %1; color: %2; border-radius: 3px;"
+        " font-size: 7.5pt; font-weight: 600; padding: 0 2px;%3 }")
+        .arg(background, foreground, border));
+}
+
+} // namespace
+
+double RxApplet::rxEqMaxBoostDb() const
+{
+    if (!m_model) {
+        return 0.0;
+    }
+    const RxEqModel& eq = m_model->rxEqModel();
+    const double preamp = eq.rxEqPreamp();
+    if (eq.rxEqUseLegacy()) {
+        int maxBand = RxEqModel::kBandDbMin;
+        for (int i = 0; i < RxEqModel::kBandCount; ++i) {
+            maxBand = std::max(maxBand, eq.rxEqBand(i));
+        }
+        return preamp + maxBand;
+    }
+    const ParaEqCurve::TxEqPoints points =
+        ParaEqCurve::txEqPointsFromParaEqData(eq.rxEqParaEqData());
+    double maxBand = 0.0;
+    for (double gain : points.g) {
+        maxBand = std::max(maxBand, gain);
+    }
+    return points.preampDb + maxBand;
+}
+
+void RxApplet::refreshRxEqBadges()
+{
+    if (!m_model || m_rxEqBadgeRow == nullptr) {
+        return;
+    }
+    const bool eqOn = m_model->rxEqModel().rxEqEnabled()
+                      && !m_model->transmitModel().txAudioCheckEnabled();
+    const bool eqGuardOn =
+        AppSettings::instance().value(QStringLiteral("rx/audioGuard"),
+                                      QStringLiteral("False")).toString()
+        != QStringLiteral("False");
+    const bool panelGuardOn =
+        AppSettings::instance().value(QStringLiteral("rx/stageGuard/panel/enabled"),
+                                      QStringLiteral("True")).toString()
+        != QStringLiteral("False");
+    // The badge row and the PNL reading stay visible even when a guard is
+    // off, just like the TX stage badges. The reading is the post-panel
+    // level; a guard only adds the "/trim" after it.
+    m_rxEqBadgeRow->setVisible(true);
+    if (m_rxEqBoostBadge) { m_rxEqBoostBadge->setVisible(eqOn); }
+    if (m_rxEqLevelBadge) { m_rxEqLevelBadge->setVisible(eqOn); }
+    if (m_rxPanelBadge) { m_rxPanelBadge->setVisible(true); }
+    if (m_rxGuardBadge) {
+        m_rxGuardBadge->setVisible(eqGuardOn || panelGuardOn);
+    }
+
+    RxChannel* channel = m_slice
+        ? m_model->rxChannelForSlice(m_slice->sliceIndex()) : nullptr;
+
+    if (!eqOn || !eqGuardOn) {
+        m_rxEqGuard.reset();
+        m_rxGuardTrimDb = 0.0;
+        m_rxGuardHot = false;
+        m_rxEqGuardHotUntilMs = 0;
+        if (channel) { channel->setEqPreampTrimDb(0.0); }
+    }
+    if (!panelGuardOn) {
+        m_rxPanelGuard.reset();
+        m_rxPanelTrimDb = 0.0;
+        m_rxPanelHot = false;
+        m_rxPanelHotUntilMs = 0;
+        if (m_slice) {
+            m_model->setRxPanelGuardTrimDb(m_slice->sliceIndex(), 0.0);
+        }
+    }
+
+    if (eqOn) {
+        const double boost = rxEqMaxBoostDb();
+        const int level = boost > 9.0 ? 3 : (boost <= 0.0 ? 1 : 2);
+        paintRxEqBadge(m_rxEqBoostBadge, QStringLiteral("BOOST"),
+                       QString::number(qRound(boost)), level);
+    }
+}
+
+void RxApplet::pollRxEqMeters()
+{
+    if (!m_model || !m_slice || m_rxEqBadgeRow == nullptr) {
+        return;
+    }
+    // Keep the row's visibility in step with the guard settings, including a
+    // panel-only configuration where the RX EQ itself is off.
+    refreshRxEqBadges();
+    // WD5Y overlay: the guards must keep trimming while the RX applet is not
+    // on screen (hidden behind another applet tab, collapsed or in a hidden
+    // container): the RX audio still flows. isHidden() checks the row's own
+    // explicit visibility only; isVisible() was false whenever an ancestor
+    // hid the applet, which stopped the RX stage guards silently.
+    if (m_rxEqBadgeRow->isHidden()) {
+        return;
+    }
+
+    const double peak =
+        static_cast<double>(m_model->sliceRxAudioPeak(m_slice->sliceIndex()));
+    const double levelDb =
+        peak > 1.0e-7 ? 20.0 * std::log10(peak) : -120.0;
+    const double panelPeak =
+        static_cast<double>(m_model->sliceRxPanelPeak(m_slice->sliceIndex()));
+    const double panelDb =
+        panelPeak > 1.0e-7 ? 20.0 * std::log10(panelPeak) : -120.0;
+
+    // Peak hold: the loudest of the last second, falling 15 dB/s.
+    m_rxEqLevelHoldDb = std::max(levelDb, m_rxEqLevelHoldDb - 1.5);
+    m_rxPanelMeterDb = std::max(panelDb, m_rxPanelMeterDb - 1.5);
+
+    const bool eqOn = m_model->rxEqModel().rxEqEnabled()
+                      && !m_model->transmitModel().txAudioCheckEnabled();
+    const bool eqGuardOn =
+        AppSettings::instance().value(QStringLiteral("rx/audioGuard"),
+                                      QStringLiteral("False")).toString()
+        != QStringLiteral("False");
+    const bool panelGuardOn =
+        AppSettings::instance().value(QStringLiteral("rx/stageGuard/panel/enabled"),
+                                      QStringLiteral("True")).toString()
+        != QStringLiteral("False");
+
+    RxChannel* channel = m_model->rxChannelForSlice(m_slice->sliceIndex());
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const GuardAttackPreset attack =
+        guardAttackPreset(QStringLiteral("rx/guardAttack"));
+    const GuardReleasePreset release =
+        guardReleasePreset(QStringLiteral("rx/guardRelease"));
+
+    StageGuard::Policy policy;
+    policy.attackConfirmPolls = attack.confirmPolls;
+    policy.attackStepMs = attack.stepMs;
+    policy.releaseStepMs = release.stepMs;
+    policy.releaseHoldMs = release.holdMs;
+    policy.releaseHysteresisDb = 3.0;
+    policy.maxTrimDb = -12.0;
+    if (!release.enabled) {
+        // "Hold" means Reset only: make the release hold effectively infinite.
+        policy.releaseHoldMs = 24LL * 60 * 60 * 1000;
+        policy.releaseStepMs = policy.releaseHoldMs;
+    }
+
+    // EQ stage: its meter is the post-EQ peak. Only its own preamp trim moves.
+    if (channel && eqOn && eqGuardOn) {
+        policy.ceilingDb = std::clamp(
+            AppSettings::instance()
+                .value(QStringLiteral("rx/stageGuard/eq/ceilingDb"), -3.0)
+                .toDouble(), -24.0, 0.0);
+        m_rxEqGuard.setPolicy(policy);
+        // Adopt a Test/Reset or a rebuilt channel's trim before stepping, so
+        // the guard does not fight an externally applied value.
+        const double actualTrim = channel->eqPreampTrimDb();
+        if (!qFuzzyCompare(actualTrim + 1.0, m_rxEqGuard.trimDb() + 1.0)) {
+            m_rxEqGuard.adoptTrimDb(actualTrim, now);
+        }
+        const double before = m_rxEqGuard.trimDb();
+        if (m_rxEqGuard.step(m_rxEqLevelHoldDb, now)) {
+            channel->setEqPreampTrimDb(m_rxEqGuard.trimDb());
+        }
+        if (m_rxEqGuard.trimDb() < before - 0.01 || m_rxEqGuard.hot()) {
+            m_rxEqGuardHotUntilMs = now + 1500;
+        }
+        m_rxGuardTrimDb = m_rxEqGuard.trimDb();
+        m_rxGuardHot = m_rxEqGuard.hot() || now < m_rxEqGuardHotUntilMs;
+    } else {
+        m_rxEqGuard.reset();
+        m_rxGuardTrimDb = 0.0;
+        m_rxGuardHot = false;
+        if (channel) { channel->setEqPreampTrimDb(0.0); }
+    }
+
+    // Panel/output stage: AudioEngine applies the temporary gain after the
+    // post-EQ tap. Its own peak is measured after that gain, so the guard
+    // sees the effect of its correction.
+    if (panelGuardOn) {
+        policy.ceilingDb = std::clamp(
+            AppSettings::instance()
+                .value(QStringLiteral("rx/stageGuard/panel/ceilingDb"), -3.0)
+                .toDouble(), -24.0, 0.0);
+        m_rxPanelGuard.setPolicy(policy);
+        const double actualTrim =
+            m_model->rxPanelGuardTrimDb(m_slice->sliceIndex());
+        if (!qFuzzyCompare(actualTrim + 1.0, m_rxPanelGuard.trimDb() + 1.0)) {
+            m_rxPanelGuard.adoptTrimDb(actualTrim, now);
+        }
+        const double before = m_rxPanelGuard.trimDb();
+        if (m_rxPanelGuard.step(panelDb, now)) {
+            m_model->setRxPanelGuardTrimDb(m_slice->sliceIndex(),
+                                           m_rxPanelGuard.trimDb());
+        }
+        if (m_rxPanelGuard.trimDb() < before - 0.01 || m_rxPanelGuard.hot()) {
+            m_rxPanelHotUntilMs = now + 1500;
+        }
+        m_rxPanelTrimDb = m_rxPanelGuard.trimDb();
+        m_rxPanelHot = m_rxPanelGuard.hot() || now < m_rxPanelHotUntilMs;
+    } else {
+        m_rxPanelGuard.reset();
+        m_rxPanelTrimDb = 0.0;
+        m_rxPanelHot = false;
+        m_model->setRxPanelGuardTrimDb(m_slice->sliceIndex(), 0.0);
+    }
+
+    const auto whole = [](double value) {
+        return QString::number(qRound(value));
+    };
+    const auto withGuard = [&whole](QString value, double trim, bool hot) {
+        if (value.isEmpty()) { return value; }
+        if (trim < -0.5) {
+            value += QLatin1Char('/') + whole(trim);
+        } else if (hot) {
+            value += QLatin1Char('!');
+        }
+        return value;
+    };
+    const auto outlineFor = [](double trim, bool hot) {
+        if (trim < -0.5) {
+            return hot ? RxGuardOutline::Correcting : RxGuardOutline::Holding;
+        }
+        return hot ? RxGuardOutline::Correcting : RxGuardOutline::None;
+    };
+    const auto setGuardTip = [this, &whole](QLabel* badge, double trim,
+                                            bool hot) {
+        if (badge == nullptr) { return; }
+        const QString base = badge->property("baseTip").toString();
+        if (base.isEmpty()) { return; }
+        QString tip = base;
+        if (trim < -0.5) {
+            tip += tr("\n\nGuard: %1 dB (%2).")
+                       .arg(whole(trim),
+                            hot ? tr("correcting") : tr("holding"));
+        } else if (hot) {
+            tip += tr("\n\nGuard: over the ceiling, correcting.");
+        } else {
+            tip += tr("\n\nGuard: idle.");
+        }
+        if (badge->toolTip() != tip) { badge->setToolTip(tip); }
+    };
+
+    if (eqOn) {
+        QString value = QStringLiteral("--");
+        int level = 0;
+        if (m_rxEqLevelHoldDb > -60.0) {
+            value = whole(m_rxEqLevelHoldDb);
+            level = m_rxEqLevelHoldDb < -30.0 ? 1
+                  : m_rxEqLevelHoldDb > -3.0  ? 3
+                                              : 2;
+        }
+        value = withGuard(value, m_rxGuardTrimDb, m_rxGuardHot);
+        paintRxEqBadge(m_rxEqLevelBadge, QStringLiteral("LVL"), value, level,
+                       outlineFor(m_rxGuardTrimDb, m_rxGuardHot));
+        setGuardTip(m_rxEqLevelBadge, m_rxGuardTrimDb, m_rxGuardHot);
+    }
+
+    {
+        // Always read the post-panel level. When the DAC-protection guard is
+        // off, m_rxPanelTrimDb is 0 and the badge shows the level alone.
+        QString value = QStringLiteral("--");
+        int level = 0;
+        if (m_rxPanelMeterDb > -60.0) {
+            value = whole(m_rxPanelMeterDb);
+            level = m_rxPanelMeterDb < -30.0 ? 1
+                  : m_rxPanelMeterDb > -3.0  ? 3
+                                             : 2;
+        }
+        value = withGuard(value, m_rxPanelTrimDb, m_rxPanelHot);
+        paintRxEqBadge(m_rxPanelBadge, QStringLiteral("PNL"), value, level,
+                       outlineFor(m_rxPanelTrimDb, m_rxPanelHot));
+        setGuardTip(m_rxPanelBadge, m_rxPanelTrimDb, m_rxPanelHot);
+    }
+
+    // One summary pill, matching TX's GUARD: deepest trim, red correcting,
+    // green holding, with the per-stage values in the tooltip.
+    const double deepest = std::min({0.0, m_rxGuardTrimDb, m_rxPanelTrimDb});
+    const bool anyHot = m_rxGuardHot || m_rxPanelHot;
+    QStringList parts;
+    if (m_rxGuardTrimDb < -0.5) {
+        parts << tr("EQ %1").arg(whole(m_rxGuardTrimDb));
+    }
+    if (m_rxPanelTrimDb < -0.5) {
+        parts << tr("Panel %1").arg(whole(m_rxPanelTrimDb));
+    }
+    QString guardValue;
+    int guardLevel = 0;
+    if (deepest < -0.5) {
+        guardValue = whole(deepest);
+        guardLevel = anyHot ? 3 : 2;
+    } else if (anyHot) {
+        guardValue = QStringLiteral("!");
+        guardLevel = 3;
+    }
+    paintRxEqBadge(m_rxGuardBadge, QStringLiteral("GUARD"), guardValue,
+                   guardLevel,
+                   deepest < -0.5
+                       ? (anyHot ? RxGuardOutline::Correcting
+                                 : RxGuardOutline::Holding)
+                       : (anyHot ? RxGuardOutline::Correcting
+                                 : RxGuardOutline::None));
+    if (m_rxGuardBadge) {
+        m_rxGuardBadge->setToolTip(
+            parts.isEmpty()
+                ? tr("Guard summary: no RX stage is trimming.")
+                : tr("Guard summary (deepest trim shown): %1")
+                      .arg(parts.join(QStringLiteral(", "))));
+    }
+
+    m_rxGuardTrimDb = deepest;
+    m_rxGuardHot = anyHot;
+    updateRxGuardIndication();
+}
+
+void RxApplet::updateRxGuardIndication()
+{
+    if (!m_rxStagesBtn) { return; }
+    const bool trimming = m_rxGuardTrimDb < -0.5 || m_rxGuardHot;
+    const QString color = trimming
+        ? (m_rxGuardHot ? QStringLiteral("#b3261e") : QStringLiteral("#1f7a34"))
+        : QString();
+    if (m_rxStagesBtn->property("guardColor").toString() == color) {
+        return;
+    }
+    m_rxStagesBtn->setProperty("guardColor", color);
+    m_rxStagesBtn->setStyleSheet(QStringLiteral(
+        "QPushButton { color: %1; background: transparent; border: %2;"
+        " border-radius: 2px; font-size: 10px; font-weight: bold;"
+        " padding: 0 2px; }"
+        "QPushButton:hover { color: #66aaff; }")
+        .arg(color.isEmpty() ? QStringLiteral("#4488ff") : color,
+             color.isEmpty() ? QStringLiteral("none")
+                             : QStringLiteral("1px solid ") + color));
+    m_rxStagesBtn->setToolTip(
+        trimming
+            ? tr("RX audio chain - guard %1 dB (%2)")
+                  .arg(QString::number(qRound(m_rxGuardTrimDb)),
+                       m_rxGuardHot ? tr("correcting") : tr("holding"))
+            : tr("Open the RX audio chain: every stage in signal order "
+                 "with a live meter."));
+}
+
+bool RxApplet::eventFilter(QObject* watched, QEvent* event)
+{
+    // The live NF / CAL / offset line is the natural shortcut to the Setup
+    // page that holds the ± Offset. Both left and right click go there; the
+    // AGC-T slider and AUTO button already use the same signal.
+    if (watched == m_agcInfoLabel && event->type() == QEvent::MouseButtonRelease) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton || mouse->button() == Qt::RightButton) {
+            emit openSetupRequested();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
 
 } // namespace NereusSDR

@@ -135,6 +135,11 @@ void MasterMixer::setSliceMuted(int sliceId, bool muted) {
     m_slices[sliceId].muted.store(muted, std::memory_order_release);
 }
 
+void MasterMixer::setSliceTuneMuted(int sliceId, bool muted) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    m_slices[sliceId].tuneMuted.store(muted, std::memory_order_release);
+}
+
 void MasterMixer::removeSlice(int sliceId) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
     m_slices.erase(sliceId);
@@ -509,7 +514,8 @@ int MasterMixer::tryDrain(float* out, float* hpOut, int maxFrames,
         //
         // Slice control plan Task 6: the AF level too, the controller's
         // own (JJ's ruling: AF is applied here, not in WDSP).
-        const float g    = st.muted.load(std::memory_order_acquire)
+        const float g    = (st.muted.load(std::memory_order_acquire)
+                            || st.tuneMuted.load(std::memory_order_acquire))
                                ? 0.0f
                                : st.gain.load(std::memory_order_acquire)
                                      * st.level.load(std::memory_order_acquire);

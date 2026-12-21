@@ -109,6 +109,7 @@ public:
     explicit TxProcessingSection(QWidget* parent, int rowSpacing, const QMargins& outerMargins);
 
     QPushButton* twoToneButton() const { return m_twoToneBtn; }
+    QPushButton* imd3Button() const { return m_imd3Btn; }
     QPushButton* psaButton() const { return m_psaBtn; }
     QPushButton* dupButton() const { return m_dupBtn; }
     QLabel*      swrProtectionLed() const { return m_swrProtLed; }
@@ -128,6 +129,7 @@ private:
     SectionParts m_parts{this};
 
     QPushButton* m_twoToneBtn = nullptr;
+    QPushButton* m_imd3Btn   = nullptr;
     QPushButton* m_psaBtn     = nullptr;
     QPushButton* m_dupBtn     = nullptr;
     QLabel*      m_swrProtLed = nullptr;

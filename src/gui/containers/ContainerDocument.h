@@ -1,4 +1,5 @@
 #pragma once
+#include <QMetaType>
 // no-port-check: NereusSDR-original GUI presentation value records.
 // Modification history (NereusSDR):
 //   2026-12-10 - WorkspaceArrangement::scaleToWindow: free containers on
@@ -121,7 +122,31 @@ struct ContainerDocument {
     std::optional<ContainerHome> home;
     bool visible = true;
     bool locked = false;
+    // Helper-linked visibility, as Thetis's ucMeter.LinkedHFAuto /
+    // LinkedWaveNode: the container is shown only while that helper is
+    // enabled.
+    bool linkedHfAuto = false;
+    bool linkedWaveNode = false;
+    // Lock item positions inside this container: the frame and its membership
+    // stay editable, but objects cannot be dragged, nudged or resized. Thetis
+    // keeps this separate from the container Lock (ucMeter.LockItemPositions).
+    bool lockItemPositions = false;
     bool autoHeight = false;
+    // Vertical stack only: share the container's height across its applet
+    // rows so they grow and shrink with the container (and the console)
+    // instead of keeping their natural heights and scrolling. On by default
+    // for a vertical stack; untick to keep the natural heights and the bar.
+    bool fillHeight = false;
+    // Group container (workspace look): a container whose children are other
+    // containers. "none" is an ordinary container; "vertical"/"horizontal"
+    // stack its groupParentId children. A child names its host here and is
+    // laid out by the host, not by an edge strip. allowAmpView lets the group
+    // host the AmpView helper container.
+    QString groupLayout{QStringLiteral("none")};
+    QString groupParentId;
+    bool allowAmpView = false;
+    // Group host: stretch the child panels to fill the group (default on).
+    bool groupFill = true;
     bool popOutShell = false;
     // QRZ lookup only, and only while Place Free or popped out. The
     // geometry stays the expanded card; this says the frame was folded
@@ -191,3 +216,7 @@ struct CommitResult {
 };
 
 } // namespace NereusSDR
+
+// Declared where ContentEntry is defined: applet signals carry it, so every
+// translation unit that includes an applet header must see the metatype.
+Q_DECLARE_METATYPE(NereusSDR::ContentEntry)

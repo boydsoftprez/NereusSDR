@@ -631,6 +631,7 @@ private:
     Q_PROPERTY(int    agcDecay        READ agcDecay        WRITE setAgcDecay        NOTIFY agcDecayChanged)
     Q_PROPERTY(bool   autoAgcEnabled  READ autoAgcEnabled  WRITE setAutoAgcEnabled  NOTIFY autoAgcEnabledChanged)
     Q_PROPERTY(double autoAgcOffset   READ autoAgcOffset   WRITE setAutoAgcOffset   NOTIFY autoAgcOffsetChanged)
+    Q_PROPERTY(double autoAgcFloorCalDb READ autoAgcFloorCalDb WRITE setAutoAgcFloorCalDb NOTIFY autoAgcFloorCalDbChanged)
     Q_PROPERTY(int    agcFixedGain    READ agcFixedGain    WRITE setAgcFixedGain    NOTIFY agcFixedGainChanged)
     Q_PROPERTY(int    agcHangThreshold READ agcHangThreshold WRITE setAgcHangThreshold NOTIFY agcHangThresholdChanged)
     Q_PROPERTY(int    agcMaxGain      READ agcMaxGain      WRITE setAgcMaxGain      NOTIFY agcMaxGainChanged)
@@ -841,6 +842,7 @@ private:
     // Append-only wire field: measured receive input pressure, never an
     // applied NNR limit and never persisted. Empty means no current warning.
     Q_PROPERTY(QString nnrLoadWarning READ nnrLoadWarning NOTIFY nnrLoadWarningChanged)
+    Q_PROPERTY(int nnrDspLoadPercent READ nnrDspLoadPercent NOTIFY nnrDspLoadPercentChanged)
     // Receive loudness rider. Per receiver, off until the operator turns
     // it on. Separate from the transmit leveler.
     // Appended after every earlier property so each keeps its wire ordinal
@@ -1271,6 +1273,15 @@ public:
     bool   muted()           const { return m_muted; }
     void   setMuted(bool v);
 
+    // TX audio check crash recovery (2026-11-15). The check mutes every
+    // receiver and gives the operator's own mute back when it ends; a crash
+    // in between used to leave the receiver silenced on the next start. The
+    // own mute is remembered under Slice<N>/MutedBeforeCheck before the
+    // check mutes, and loadFromSettings() takes it back if the check never
+    // ended. Static so RadioModel can forget a slice that closed mid-check.
+    static void rememberMuteForAudioCheck(int sliceIndex, bool muted);
+    static void forgetMuteForAudioCheck(int sliceIndex);
+
     double audioPan()        const { return m_audioPan; }
     void   setAudioPan(double pan);
 
@@ -1315,6 +1326,22 @@ public:
     // From Thetis v2.10.3.13 console.cs:45913 — m_dAutoAGCOffsetRX1
     double autoAgcOffset()   const { return m_autoAgcOffset; }
     void   setAutoAgcOffset(double dB);
+    /// Nereus-specific floor calibration added before the operator's offset.
+    /// Default +20 dB: the FFT estimator reads about 20 dB below Thetis's
+    /// display-referred floor at the same signal.
+    double autoAgcFloorCalDb() const { return m_autoAgcFloorCalDb; }
+    void   setAutoAgcFloorCalDb(double dB);
+    /// AUTO: threshold = measured noise floor + floor calibration + offset.
+    void   applyAutoAgcThreshold();
+    /// True only while applyAutoAgcThreshold() writes the threshold, so the
+    /// manual-drag rule does not switch AUTO off behind its own back.
+    bool   autoAgcApplying() const { return m_autoAgcApplying; }
+    static constexpr double kAutoAgcFloorCalDefaultDb = 7.0;
+    static constexpr double kAutoAgcFloorCalMinDb = -30.0;
+    static constexpr double kAutoAgcFloorCalMaxDb = 30.0;
+    /// A 1 dB floor step must not move the AGC every tick (that was the
+    /// audible pumping). AUTO applies a new threshold only after 2 dB.
+    static constexpr int kAutoAgcHysteresisDb = 2;
 
     // From Thetis v2.10.3.13 setup.designer.cs:39320 — udDSPAGCFixedGaindB
     int    agcFixedGain()    const { return m_agcFixedGain; }
@@ -1436,6 +1463,9 @@ public:
     // remote GUI by the station mirror. Never saved: the operator's saved
     // choice (nnrModelSlot, activeNr) is untouched while it is in force.
     QString nnrLoadWarning() const { return m_nnrLoadWarning; }
+    /// Measured DSP worker load for this receiver, 0-100 %, or -1 when not measured.
+    int nnrDspLoadPercent() const { return m_nnrDspLoadPercent; }
+    void setNnrDspLoadPercent(int percent);
     void setNnrLoadWarning(const QString& warning);
     int nnrLimit() const { return m_nnrLimit; }
     void setNnrLimit(int limit);
@@ -1958,6 +1988,7 @@ signals:
     void agcDecayChanged(int ms);
     void autoAgcEnabledChanged(bool on);
     void autoAgcOffsetChanged(double dB);
+    void autoAgcFloorCalDbChanged(double dB);
     void agcFixedGainChanged(int dB);
     void agcHangThresholdChanged(int val);
     void agcMaxGainChanged(int dB);
@@ -1982,6 +2013,7 @@ signals:
     void nnrLastErrorChanged();
     void nnrEditRejected(const QString& reason);
     void nnrLoadWarningChanged(const QString& warning);
+    void nnrDspLoadPercentChanged(int percent);
     void nnrLimitChanged(int limit);
     // The operator wants the saved NNR choice back: "Try again", or choosing
     // a model while a limit is in force.
@@ -2183,6 +2215,9 @@ private:
     double m_amsqThresh{-150.0};      // From Thetis radio.cs:1164-1165 — rx_squelch_threshold = -150.0f (AM reuses same field)
     bool   m_fmsqEnabled{false};      // Neutral default — feature off at start
     double m_fmsqThresh{0.0};         // From Thetis console.cs:171 [v2.10.3.15] (rx1_fm_squelch_threshold_scroll = 0) and console.Designer.cs:7578 (ptbSquelch.Value = 0): -160..0 squelch slider position; RxChannel::fmsqThresholdForWdsp maps it to WDSP's linear threshold as console.cs:47295-47304 does, so 0 sends 0.01.
+    int    m_agcThreshold{-100};      // AGC-T threshold in dBm (Thetis range -160..+2).
+                                      // -100 is the Thetis-like operating point; the old
+                                      // -20 placeholder held the AGC near maximum gain.
     // The placeholder shown before the channel opens is not a gain request.
     // An explicit -20 from settings or a control is a real threshold.
     bool   m_hasAgcThreshold{false};
@@ -2192,13 +2227,15 @@ private:
     // whichever control last wrote it, keeping the Setup value separate.
     enum class PendingGain : unsigned char { None, Setup, Rf };
     PendingGain m_pendingGain{PendingGain::None};
-    int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB
     int    m_agcAttack{2};            // Thetis default — citation pending Stage 2 gate (AGC attack not exposed as explicit property in radio.cs)
     int    m_agcDecay{250};           // From Thetis radio.cs:1037-1038 — rx_agc_decay = 250 ms
-    bool   m_autoAgcEnabled{false};   // From Thetis v2.10.3.13 console.cs:45926 — m_bAutoAGCRX1
+    bool   m_autoAgcEnabled{false};   // From Thetis v2.10.3.13 console.cs:45926 - m_bAutoAGCRX1
+    bool   m_autoAgcApplying{false};
+    int    m_lastAutoAgcThreshold{-999};
     double m_autoAgcOffset{20.0};     // From Thetis v2.10.3.13 setup.designer.cs:38630 — udRX1AutoAGCOffset
+    double m_autoAgcFloorCalDb{7.0};  // Nereus estimator calibration (adjustable)
     int    m_agcFixedGain{20};        // From Thetis v2.10.3.13 setup.designer.cs:39320 — udDSPAGCFixedGaindB
     int    m_agcHangThreshold{0};     // From Thetis v2.10.3.13 setup.designer.cs:39418 — tbDSPAGCHangThreshold
     int    m_agcMaxGain{90};          // From Thetis v2.10.3.13 setup.designer.cs:39245 — udDSPAGCMaxGaindB
@@ -2239,6 +2276,7 @@ private:
     QString m_settingsRadioMac;
     QString m_nnrLastError;
     QString m_nnrLoadWarning;
+    int m_nnrDspLoadPercent{-1};
     int m_nnrLimit{0};   // R-R3-40 runtime only; see nnrLimit()
     bool m_nnrLimitFromCore{false};   // set by the station mirror; see nnrLimitText()
     void setNnrLastError(const QString& error);

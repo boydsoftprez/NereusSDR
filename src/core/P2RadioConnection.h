@@ -451,6 +451,9 @@ public:
     // The connect watchdog's budget and the established stream's silence
     // timeout: the values setSilenceTimeoutsForTest() replaces. Every build
     // sees them, as the member initializers below use them.
+    // 2 s: a radio that has just been powered up can need longer, but the
+    // startup auto-connect retries sooner with a shorter budget, so it comes
+    // up as soon as the radio is ready.
     static constexpr int kConnectTimeoutMs = 2000;
     static constexpr int kEstablishedSilenceTimeoutMs = 3000;
 
@@ -1289,6 +1292,11 @@ private:
     };
     AlexState m_alex;
 
+    // Thetis's SetAntBits sends one CmdHighPriority immediately with run only
+    // (PTT=0) so the Alex relay word lands before the keyed/TR packet. The
+    // Anvelina BYPS relay needs that first packet; see setAntennaRouting().
+    bool m_relayOnlyPacket{false};
+
     // Build Alex0 and Alex1 32-bit register values from current state.
     quint32 buildAlex0() const;
     quint32 buildAlex1() const;
@@ -1343,6 +1351,9 @@ private:
     quint64 ocBandFrequencyHz() const;
     // The OC byte byte 1401 carries (buildCodecContext's ctx.ocByte).
     quint8 composedOcByte() const;
+    // The Anvelina Pro 3 DX byte byte 1397 carries (P8..P11 = DX OUT 7..10,
+    // band matrix + TX pin actions + xPA + manual override).
+    quint8 composedOcExtrasByte() const;
     // Plan Task 14 fix wave (M2, M3): a high-priority packet when that byte
     // differs from the one last sent, as Thetis's SetOCBits.
     void pushBandOutputsIfChanged();

@@ -263,10 +263,22 @@ public:
     // Both lines as resolved now, for a refresh that compares them.
     QString presentationKey() const { return resolvedText1() + QLatin1Char('\n') + resolvedText2(); }
 
+    // Fit the selected line to this item's own rectangle: the text is scaled
+    // to the item box (single line, centred), so resizing the item resizes its
+    // text and widening the container never grows it past its row. Runtime
+    // only; the WaveNode face enables it on its text rows, and every other
+    // container keeps Thetis's canvas-width scaling.
+    void setFitTextToItem(bool on) { m_fitTextToItem = on; }
+    bool fitTextToItem() const { return m_fitTextToItem; }
+
     // The two lines paint() draws, after token substitution (R-R3-13:
     // %VALUE% is "--" with no reading).
     QString resolvedText1() const { return resolveText(m_text1); }
     QString resolvedText2() const { return resolveText(m_text2); }
+
+    // Hold: while the surface holds its peaks off-air, the resolved lines are
+    // frozen too, so a token such as %swr2% keeps the value it showed.
+    void setReadingHold(bool on) override;
 
     Layer renderLayer() const override { return Layer::OverlayDynamic; }
     void paint(QPainter& p, int widgetW, int widgetH) override;
@@ -291,9 +303,16 @@ private:
     // (time and slice tokens change with nothing else).
     bool refreshResolvedText();
     bool effectiveTransmitting() const { return transmitting() && !foreignSession(); }
+    // Hold state and the lines it froze (see setReadingHold).
+    bool m_holdText{false};
+    mutable QHash<QString, QString> m_holdResolved;
     bool coverFadeActive() const;
     bool checkPanelFlip();
     QFont swapFont(bool tx, const QPaintDevice* device, int widgetW) const;
+    // Fit-to-item line: the font that draws `text` inside `rect` on one line,
+    // scaled to the item's own box (never the shared canvas width).
+    QFont fitSwapFont(bool tx, QPaintDevice* device, const QRect& rect,
+                      const QString& text) const;
     // One frame of the Thetis scroll for the current line, `deltaMs` since
     // the last; true when the offset or count changed.
     bool stepScroll(double deltaMs);
@@ -341,6 +360,13 @@ private:
     // LED gates (saved). From Thetis MeterManager.cs:27554-27558
     // [v2.10.3.15]: both logic flags default false, both IDs "".
     bool    m_rxLedLogic{false};
+    // Centre each line in its box (the WaveNode centre column reads as a
+    // stack of centred rows). Absent from older records: left aligned.
+    bool    m_centred{false};
+    // Fit the selected line to this item's own rectangle (runtime only; see
+    // setFitTextToItem). Not saved: the WaveNode face re-enables it each
+    // rebuild.
+    bool    m_fitTextToItem{false};
     bool    m_txLedLogic{false};
     QString m_rxFourChar;
     QString m_txFourChar;

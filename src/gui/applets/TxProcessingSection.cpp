@@ -140,6 +140,21 @@ void TxProcessingSection::buildUI(int rowSpacing)
             "(configure in Settings > Test > Two-Tone IMD)."));
         row->addWidget(m_twoToneBtn, 1);
 
+        // Show the two-tone IMD3/IMD5 measurements on the RF spectrum. The
+        // WaveNode fast sampler is the transmitter envelope, so RF IMD3 lives
+        // on the spectrum display, not in the Output Spectrum panel.
+        m_imd3Btn = new QPushButton(QStringLiteral("IMD3"), this);
+        m_imd3Btn->setObjectName(QStringLiteral("TxAppletImd3Btn"));
+        m_imd3Btn->setCheckable(true);
+        m_imd3Btn->setFixedHeight(22);
+        m_imd3Btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        m_imd3Btn->setStyleSheet(Style::buttonBaseStyle() + Style::greenCheckedStyle());
+        m_imd3Btn->setAccessibleName(QStringLiteral("Two-tone IMD3 and IMD5 measurements"));
+        m_imd3Btn->setToolTip(QStringLiteral(
+            "Show two-tone IMD3/IMD5 on the RF spectrum.\n"
+            "Turning it on also enables DUP so the transmit view is shown."));
+        row->addWidget(m_imd3Btn, 1);
+
         // PS-A: green when checked — #006030/#008040 are a darker green than kGreenBg=#006040.
         // Phase 3M-4 Task 13: un-hidden under capability gating.  Visibility
         // is set by setBoardCapabilities() / MainWindow board-change handler;
@@ -216,6 +231,7 @@ void TxProcessingSection::buildUI(int rowSpacing)
 
     // The parts a container copy hides and orders (SectionParts).
     m_parts.add(QStringLiteral("twoTone"), QStringLiteral("2-Tone button"), 0, {m_twoToneBtn});
+    m_parts.add(QStringLiteral("imd3"), QStringLiteral("IMD3 button"), 0, {m_imd3Btn});
     m_parts.add(QStringLiteral("psa"), QStringLiteral("PS-A button"), 0, {m_psaBtn});
     m_parts.add(QStringLiteral("dup"), QStringLiteral("DUP button"), 0, {m_dupBtn});
     m_parts.add(QStringLiteral("swrProtection"), QStringLiteral("SWR protection"), -1, {swrInset});

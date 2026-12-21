@@ -471,6 +471,28 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer) 
             const QList<double> minor=m_flavor=="Custom" ? QList<double>{} : m_minor;
             const QList<double> major=m_flavor=="Custom" ? QList<double>{m_minimum,(m_minimum+m_maximum)/2,m_maximum} : m_major;
             for(double value:minor) { scale.setPen(QPen(value>high ? scaleHigh : scaleLow,2)); scale.drawLine(QPointF(pos(value),g.baseline+(instrument?3:0)*g.scale),QPointF(pos(value),g.baseline+(instrument?5:-6)*g.scale)); }
+            // Range-label font: the operator's saved size, or the automatic
+            // fit. The 11 px workspace floor is kept when it fits the label
+            // box; on short bars the label shrinks to the box instead of
+            // being clipped at the bottom.
+            const auto tickFont=[&](bool instrumentFace) {
+                QFont f=font;
+                if(m_scaleFontPx>0) { f.setPixelSize(m_scaleFontPx); return f; }
+                const int requested=qMax(1,qRound((instrumentFace?11.0:13.0)*g.scale));
+                f.setPixelSize(WorkspacePreview::readableTextPixelSize(requested));
+                const QFontMetricsF fm(f,scale.device());
+                if(fm.height()>18*g.scale) { f.setPixelSize(qMax(4,requested)); }
+                return f;
+            };
+            const auto drawTick=[&](const QRectF& box,const QString& label,int align,bool instrumentFace) {
+                const QFont f=tickFont(instrumentFace);
+                const QFontMetricsF fm(f,scale.device());
+                QRectF r=box;
+                r.setHeight(qMax(r.height(),fm.height()));
+                r.moveBottom(box.bottom());
+                scale.setFont(f);
+                scale.drawText(r,align,label);
+            };
             double previousLabelRight=g.left-4;
             for(double value:major) {
                 scale.setPen(QPen(value>high ? scaleHigh : scaleLow,2)); scale.drawLine(QPointF(pos(value),g.baseline+(instrument?3:0)*g.scale),QPointF(pos(value),g.baseline+(instrument?7:-12)*g.scale));
@@ -487,9 +509,8 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer) 
                 const double milli=effectivePowerLimit()<=1.0 ? 1000.0 : 1.0;
                 const QString label=isPowerFlavor() ? tidyPower(value*milli)+(index+1==major.size() ? QStringLiteral("+") : QString()) : QString::number(value,'g',4);
                 if(instrument || m_flavor==QLatin1String("SignalAvg")) {
-                    QFont tickFont=font;
-                    tickFont.setPixelSize(WorkspacePreview::readableTextPixelSize(qMax(1,qRound(11*g.scale))));
-                    const QFontMetricsF metrics(tickFont,scale.device());
+                    const QFont tick=tickFont(true);
+                    const QFontMetricsF metrics(tick,scale.device());
                     const double textWidth=metrics.horizontalAdvance(label)+1;
                     // Keep complete endpoint captions and omit intermediate
                     // captions that collide at the current readable font size.
@@ -499,9 +520,9 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer) 
                     if(text.left()<g.left) { text.moveLeft(g.left); }
                     if(text.right()>g.left+g.width) { text.moveRight(g.left+g.width); }
                     if(text.width()>g.width || text.left()<previousLabelRight+4 || (index>0 && index+1<major.size() && text.right()>lastLeft-4)) { continue; }
-                    scale.setFont(tickFont); scale.drawText(text,Qt::AlignCenter,label);
+                    drawTick(text,label,Qt::AlignCenter,true);
                     previousLabelRight=text.right();
-                } else { drawObjectText(scale,text,label,13*g.scale,value==m_maximum ? Qt::AlignRight|Qt::AlignVCenter : Qt::AlignCenter); }
+                } else { drawTick(text,label,value==m_maximum ? Qt::AlignRight|Qt::AlignVCenter : Qt::AlignCenter,false); }
             }
         }
         p.drawImage(g.face.topLeft(),m_scaleCache);
@@ -546,7 +567,14 @@ QJsonObject BarPresetItem::configuration() const {
     c["showMarker"]=m_showMarker; c["showSub"]=m_showSub; c["showTitle"]=m_showTitle;
     // Only the power bars carry a power limit; other records stay as they were.
     if(isPowerFlavor()) { c["powerLimitW"]=m_powerLimitW; } else { c.remove(QStringLiteral("powerLimitW")); }
+    // Range-label text size: absent means automatic (fit to the bar).
+    if(m_scaleFontPx>0) { c["scaleFontPx"]=m_scaleFontPx; } else { c.remove(QStringLiteral("scaleFontPx")); }
     return c;
+}
+void BarPresetItem::setScaleLabelFontPixels(int pixels) {
+    pixels=qBound(0,pixels,40);
+    if(m_scaleFontPx==pixels) { return; }
+    m_scaleFontPx=pixels; m_scaleCache={}; m_staticDirty=true;
 }
 bool BarPresetItem::setContainerFace(const QString& face) {
     const QString previous=resolvedFace();
@@ -597,9 +625,14 @@ bool BarPresetItem::deserialize(const QString& data) {
     const QString style=c.value("style").toString("Line"); if(style!="Line" && style!="Solid" && style!="Segments") { return false; }
     const int interval=c.value("updateIntervalMs").toInt(100);
     if(interval<1 || c.value("historyMs").toInt(2000)<interval || c.value("ignoreHistoryMs").toInt(2000)<0 || c.value("rowHeight").toInt(72)<72) { return false; }
+    if(c.contains("scaleFontPx")) {
+        const double v=c["scaleFontPx"].toDouble(-1);
+        if(!c["scaleFontPx"].isDouble() || v!=std::floor(v) || v<0 || v>40) { return false; }
+    }
     if(flavor=="Mic") { configureAsMic(); } else if(flavor=="Alc") { configureAsAlc(); } else if(flavor=="Custom") { configureAsCustom(c["bindingId"].toInt(),c["minValue"].toDouble(),c["maxValue"].toDouble(),c["label"].toString()); } else { configureVariant(flavor); }
     m_face=face;
     m_unknown=c; setRect(c["x"].toDouble(),c["y"].toDouble(),c["w"].toDouble(),c["h"].toDouble());
+    m_scaleFontPx=c.value("scaleFontPx").toInt(0);
     setBindingId(c["bindingId"].toInt()); m_secondary=c.value("secondaryBindingId").toInt(m_secondary);
     m_label=c.value("label").toString(m_label); m_minimum=c["minValue"].toDouble(); m_maximum=c["maxValue"].toDouble();
     m_redThreshold=c.value("redThreshold").toDouble(m_redThreshold);

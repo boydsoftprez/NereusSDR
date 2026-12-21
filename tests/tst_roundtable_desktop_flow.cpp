@@ -2970,6 +2970,7 @@ private slots:
         QCOMPARE(source("S-Meter Peak"), std::optional(SliceMeterPump::MeterSource::SignalPeak));
         QCOMPARE(source("Sig Avg"), std::optional(SliceMeterPump::MeterSource::SignalAverage));
         QCOMPARE(source("Max Bin"), std::optional(SliceMeterPump::MeterSource::MaxBin));
+        QCOMPARE(source("Signal / Max Bin"), std::optional(SliceMeterPump::MeterSource::SignalMaxBin));
         meter->setRxMode(QStringLiteral("S-Meter"));
     }
 

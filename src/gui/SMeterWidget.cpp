@@ -205,7 +205,6 @@ mw0lge@grange-lane.co.uk
 #include "SMeterWidget.h"
 #include "gui/instruments/ReadingSource.h"
 #include "gui/meters/MeterPoller.h"
-#include "gui/styles/PopupMenuStyle.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/PaintedTextureWidget.h"
 
@@ -402,9 +401,12 @@ SMeterWidget::SMeterWidget(SettingsStore store, Surface surface, QWidget* parent
     const QString txLabels[] = { "Power", "SWR", "Level", "Compression" };
     setTxMode(txLabels[qBound(0, txSel, 3)]);
 
+    // Key SMeter_RxSelect (int 0..4): Signal=0, SignalAverage=1, SignalPeak=2,
+    // MaxBin=3, SignalMaxBin=4.
     const int rxSel = s.value("SMeter_RxSelect", 0).toInt();
-    const QString rxLabels[] = { "Signal", "Sig Avg", "Signal Peak", "Max Bin" };
-    setRxMode(rxLabels[qBound(0, rxSel, 3)]);
+    const QString rxLabels[] = { "Signal", "Sig Avg", "Signal Peak", "Max Bin",
+                                 "Signal / Max Bin" };
+    setRxMode(rxLabels[qBound(0, rxSel, 4)]);
 
     const bool peakOn = s.value("PeakHoldEnabled", QString("True")).toString() == "True";
     setPeakHoldEnabled(peakOn);
@@ -600,7 +602,7 @@ float SMeterWidget::sScaleDbm(float dbm) const
     //   {
     //       value += MeterManager.dbmOffsetForAboveS9Frequency(_rx);
     //   }
-    if (!m_aboveS9Frequency || m_rxMode == RxMode::MaxBin) { return dbm; }
+    if (!m_aboveS9Frequency || m_rxMode == RxMode::MaxBin || m_rxMode == RxMode::SignalMaxBin) { return dbm; }
     return dbm + static_cast<float>(kAboveS9OffsetDb);
 }
 
@@ -667,6 +669,9 @@ void SMeterWidget::setRxMode(const QString& mode)
     } else if (mode == "Max Bin") {
         m_rxMode = RxMode::MaxBin;
         m_source = "Max Bin";
+    } else if (mode == "Signal / Max Bin" || mode == "Signal/Max Bin") {
+        m_rxMode = RxMode::SignalMaxBin;
+        m_source = "Signal / Max Bin";
     } else {
         // Default covers "S-Meter Peak" and any unrecognized string
         m_rxMode = RxMode::SMeterPeak;
@@ -674,7 +679,8 @@ void SMeterWidget::setRxMode(const QString& mode)
     }
 
     // Persist RX mode selection.
-    // Key SMeter_RxSelect (int 0..3): Signal=0, SignalAverage=1, SignalPeak=2, MaxBin=3.
+    // Key SMeter_RxSelect (int 0..4): Signal=0, SignalAverage=1, SignalPeak=2,
+    // MaxBin=3, SignalMaxBin=4.  Values 0..3 keep their existing meanings.
     // Range widened from AetherSDR's 0..1 per design doc ss5.4.2.
     if (m_settingsStore == SettingsStore::Global) {
         AppSettings::instance().setValue("SMeter_RxSelect",
@@ -911,7 +917,11 @@ QString SMeterWidget::sUnitsText() const
         const int s = qRound((level - S0_DBM) / DB_PER_S);
         return QString("S%1").arg(qBound(0, s, 9));
     }
+    // WD5Y overlay: a reading just above S9 that rounds to zero over-units
+    // stays "S9" instead of showing the odd "S9+0" (a calibrated -73 dBm
+    // reference carrier reads S9 even with a tenth of a dB of noise).
     const int over = qRound(level - S9_DBM);
+    if (over <= 0) return QStringLiteral("S9");
     return QString("S9+%1").arg(over);
 }
 
@@ -934,7 +944,11 @@ QString SMeterWidget::rxSUnitsReadout() const
     if (displayDbm <= S9_DBM) {
         return QString("S%1").arg(qBound(0, qRound((displayDbm - S0_DBM) / DB_PER_S), 9));
     }
-    return QString("S9+%1").arg(qRound(displayDbm - S9_DBM));
+    const int over = qRound(displayDbm - S9_DBM);
+    if (over <= 0) {
+        return QStringLiteral("S9");
+    }
+    return QString("S9+%1").arg(qBound(0, over, static_cast<int>(MAX_DBM - S9_DBM)));
 }
 
 QString SMeterWidget::rxDbmReadout() const
@@ -1096,11 +1110,7 @@ void SMeterWidget::paintDial(QPainter& p)
     p.setRenderHint(QPainter::Antialiasing);
 
     if (m_faceStyle == FaceStyle::Classic) {
-        if (m_uniformScale) {
-            paintClassicUniform(p);
-        } else {
-            paintClassic(p);
-        }
+        paintClassic(p);
     } else {
         paintVintage(p);
     }
@@ -1204,12 +1214,11 @@ void SMeterWidget::paintClassicUniform(QPainter& p)
 // both faces show the no-reading display.
 void SMeterWidget::paintClassic(QPainter& p)
 {
-    const int w = m_logicalPaint ? kUniformRefW : width();
-    const int h = m_logicalPaint ? kUniformRefH : height();
+    const int w = width();
+    const int h = height();
 
     // Background
-    p.fillRect(m_logicalPaint ? QRect(0, 0, kUniformRefW, kUniformRefH) : rect(),
-               WorkspacePreview::dataBackground(QColor(0x0f, 0x0f, 0x1a), "panel", this));
+    p.fillRect(rect(), WorkspacePreview::dataBackground(QColor(0x0f, 0x0f, 0x1a), "panel", this));
 
     // -- Arc geometry ---------------------------------------------------------
     // Large radius with center far below widget -> shallow ~70 deg arc segment
@@ -1616,9 +1625,7 @@ void SMeterWidget::paintVintage(QPainter& p)
         theme.green = m_powerScaleColor.rgb();
     }
     // NereusSDR-native: the plate keeps the Main Panel dial's proportions.
-    // A scaled copy paints that plate at its reference size and scales the
-    // picture; the plate it fits into is plateRect().
-    const QRectF bounds = m_uniformScale ? QRectF(0, 0, kUniformRefW, kUniformRefH) : plateRect();
+    const QRectF bounds = plateRect();
 
     // -- Static artwork, cached -----------------------------------------------
     const qreal dpr = devicePixelRatioF();
@@ -1631,19 +1638,12 @@ void SMeterWidget::paintVintage(QPainter& p)
     // (the user's colour when set) shows at the corners and beside a
     // centred plate.
     const QColor surround(Qt::transparent);
-    QString key = QString("%1x%2@%3|%4|%5|%6|%7|%8|%9")
+    const QString key = QString("%1x%2@%3|%4|%5|%6|%7|%8|%9")
         .arg(width()).arg(height()).arg(dpr)
         .arg(static_cast<int>(m_faceStyle)).arg(scaleKey).arg(bounds.width())
         .arg(WorkspacePreview::enabled())
         .arg(m_darkMode)
         .arg(m_powerScaleColor.isValid() ? m_powerScaleColor.name() : QString());
-    if (m_uniformScale) {
-        const QRectF plate = plateRect();
-        key += QLatin1Char('|');
-        key += QString::number(qRound(plate.width()));
-        key += QLatin1Char('x');
-        key += QString::number(qRound(plate.height()));
-    }
 
     if (key != m_faceCacheKey || m_faceCache.isNull()) {
         VintageScale scale;
@@ -1663,6 +1663,7 @@ void SMeterWidget::paintVintage(QPainter& p)
             case RxMode::SignalAverage: legend = QStringLiteral("S UNITS  AVERAGE"); break;
             case RxMode::SMeterPeak:    legend = QStringLiteral("S UNITS  PEAK"); break;
             case RxMode::MaxBin:        legend = QStringLiteral("S UNITS  MAX BIN"); break;
+            case RxMode::SignalMaxBin:  legend = QStringLiteral("S UNITS  SIGNAL/BIN"); break;
             }
             // Every S-unit gets a tick, odd ones a numeral; every 10 dB over
             // S9 a tick, every 20 dB a numeral.  Red from S9 up; the band
@@ -1780,45 +1781,17 @@ void SMeterWidget::paintVintage(QPainter& p)
             }
         }
 
-        if (m_uniformScale) {
-            const QRectF plate = plateRect();
-            const QSize px = (plate.size() * dpr).toSize().expandedTo(QSize(1, 1));
-            m_faceCache = QPixmap(px);
-            m_faceCache.setDevicePixelRatio(dpr);
-            m_faceCache.fill(Qt::transparent);
-            QPainter fp(&m_faceCache);
-            fp.setRenderHint(QPainter::Antialiasing, true);
-            fp.setRenderHint(QPainter::TextAntialiasing, true);
-            fp.scale(plate.width() / qreal(kUniformRefW), plate.height() / qreal(kUniformRefH));
-            VintageMeterFace::paintStatic(fp, bounds, surround, theme, scale, title, legend);
-        } else {
-            m_faceCache = QPixmap((QSizeF(size()) * dpr).toSize());
-            m_faceCache.setDevicePixelRatio(dpr);
-            // Clear outside the bezel (NereusSDR-native).
-            m_faceCache.fill(Qt::transparent);
-            QPainter fp(&m_faceCache);
-            VintageMeterFace::paintStatic(fp, bounds, surround, theme,
-                                          scale, title, legend);
-        }
+        m_faceCache = QPixmap((QSizeF(size()) * dpr).toSize());
+        m_faceCache.setDevicePixelRatio(dpr);
+        // Clear outside the bezel (NereusSDR-native).
+        m_faceCache.fill(Qt::transparent);
+        QPainter fp(&m_faceCache);
+        VintageMeterFace::paintStatic(fp, bounds, surround, theme,
+                                      scale, title, legend);
         m_faceCacheKey = key;
     }
-    if (m_uniformScale) {
-        const QRectF plate = plateRect();
-        p.drawPixmap(plate.topLeft(), m_faceCache);
-        p.save();
-        p.translate(plate.topLeft());
-        p.scale(plate.width() / qreal(kUniformRefW), plate.height() / qreal(kUniformRefH));
-        paintVintageMoving(p, bounds, theme);
-        p.restore();
-        return;
-    }
     p.drawPixmap(0, 0, m_faceCache);
-    paintVintageMoving(p, bounds, theme);
-}
 
-void SMeterWidget::paintVintageMoving(QPainter& p, const QRectF& bounds, const VintageFaceTheme& themeIn)
-{
-    VintageFaceTheme theme = themeIn;
     const VintageMeterFace::Geometry g = VintageMeterFace::geometryFor(bounds);
     const double u = g.unit;
 
@@ -1949,16 +1922,12 @@ void SMeterWidget::setFollowsSetupFace(bool follow)
 
 void SMeterWidget::updatePaintOpacity()
 {
-    // A scaled dial leaves the margin around its plate unpainted.
-    setAttribute(Qt::WA_OpaquePaintEvent, m_faceStyle == FaceStyle::Classic && !m_uniformScale);
+    setAttribute(Qt::WA_OpaquePaintEvent, m_faceStyle == FaceStyle::Classic);
 }
 
 QRectF SMeterWidget::plateRect() const
 {
     const QRectF full = rect();
-    if (m_uniformScale) {
-        return uniformPlate(full);
-    }
     const double maxWidth = std::round(full.height() * kPlateMaxAspect);
     if (full.width() <= maxWidth) {
         return full;
@@ -2299,22 +2268,6 @@ void SMeterWidget::contextMenuEvent(QContextMenuEvent* ev)
     }
 }
 
-namespace {
-// The dial can sit in a container whose background is clear, and its menu
-// must still draw solid there, in the app's popup colors. The container's
-// clear style sheets are scoped to its own widgets, so they never reach the
-// menu, and these settings keep the menu itself opaque. The dial stays the
-// menu's parent (a QMenu is its own popup window either way), so closing the
-// dial while the menu is open closes the menu with it and exec() returns.
-void sealDialMenu(QMenu* menu)
-{
-    menu->setAttribute(Qt::WA_TranslucentBackground, false);
-    menu->setAttribute(Qt::WA_NoSystemBackground, false);
-    menu->setAutoFillBackground(true);
-    menu->setStyleSheet(QString::fromLatin1(kPopupMenu));
-}
-} // namespace
-
 QMenu* SMeterWidget::buildContextMenu(QObject* parent)
 {
     auto* menu = new QMenu(qobject_cast<QWidget*>(parent));
@@ -2373,10 +2326,11 @@ QMenu* SMeterWidget::buildContextMenu(QObject* parent)
 
     struct RxEntry { const char* label; RxMode mode; };
     const RxEntry rxEntries[] = {
-        {"Signal",       RxMode::SMeter},
-        {"Sig Avg",      RxMode::SignalAverage},
-        {"Signal Peak",  RxMode::SMeterPeak},
-        {"Max Bin",      RxMode::MaxBin},
+        {"Signal",            RxMode::SMeter},
+        {"Sig Avg",           RxMode::SignalAverage},
+        {"Signal Peak",       RxMode::SMeterPeak},
+        {"Max Bin",           RxMode::MaxBin},
+        {"Signal / Max Bin",  RxMode::SignalMaxBin},
     };
     for (const auto& e : rxEntries) {
         auto* a = rxMenu->addAction(QLatin1String(e.label));
@@ -2449,11 +2403,6 @@ QMenu* SMeterWidget::buildContextMenu(QObject* parent)
         });
     }
 
-    sealDialMenu(menu);
-    const auto subs = menu->findChildren<QMenu*>();
-    for (QMenu* sub : subs) {
-        sealDialMenu(sub);
-    }
     return menu;
 }
 
@@ -2486,6 +2435,7 @@ QString SMeterWidget::rxModeToLabel(RxMode mode)
     case RxMode::SignalAverage:  return "Sig Avg";
     case RxMode::SMeterPeak:     return "Signal Peak";
     case RxMode::MaxBin:         return "Max Bin";
+    case RxMode::SignalMaxBin:   return "Signal / Max Bin";
     }
     return "Signal";
 }

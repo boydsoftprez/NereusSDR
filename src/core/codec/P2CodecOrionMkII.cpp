@@ -334,7 +334,8 @@ void P2CodecOrionMkII::composeCmdHighPriority(const CodecContext& ctx, quint8 bu
     buf[1400] = ctx.p2SpeakerAmpOff ? 0x02 : 0x00;
 
     // From Thetis network.c:1037-1038 [@501e3f5] — Mercury Attenuator
-    buf[1403] = static_cast<quint8>(ctx.p2Rx1Preamp << 1 | ctx.rxPreamp[0]);
+    buf[1403] = static_cast<quint8>((ctx.p2Rx1Preamp ? 1 : 0) << 1
+                                     | (ctx.rxPreamp[0] ? 1 : 0));
 
     // From Thetis network.c:1055-1057 [@501e3f5] — Step Attenuators
     buf[1442] = static_cast<quint8>(ctx.rxStepAttn[1]);
@@ -357,10 +358,14 @@ void P2CodecOrionMkII::composeCmdRx(const CodecContext& ctx, quint8 buf[1444]) c
     buf[4] = static_cast<quint8>(ctx.p2NumAdc);
 
     // From Thetis network.c:1080-1082 [@501e3f5] — Dither
-    buf[5] = static_cast<quint8>((ctx.dither[2] << 2 | ctx.dither[1] << 1 | ctx.dither[0]) & 0x7);
+    buf[5] = static_cast<quint8>((((ctx.dither[2] ? 1 : 0) << 2)
+                                  | ((ctx.dither[1] ? 1 : 0) << 1)
+                                  | (ctx.dither[0] ? 1 : 0)) & 0x7);
 
     // From Thetis network.c:1088-1090 [@501e3f5] — Random
-    buf[6] = static_cast<quint8>((ctx.random[2] << 2 | ctx.random[1] << 1 | ctx.random[0]) & 0x7);
+    buf[6] = static_cast<quint8>((((ctx.random[2] ? 1 : 0) << 2)
+                                  | ((ctx.random[1] ? 1 : 0) << 1)
+                                  | (ctx.random[0] ? 1 : 0)) & 0x7);
 
     // From Thetis network.c:1097-1103 [@501e3f5] — Enable bitmask
     buf[7] = static_cast<quint8>(
@@ -483,7 +488,14 @@ quint32 P2CodecOrionMkII::buildAlex0(const CodecContext& ctx) const
     //           prbpfilter->_TR_Relay = bit & 0x1;
     //       prbpfilter->_trx_status = prbpfilter->_TR_Relay; // TXRX_STATUS
     //       prbpfilter2->_trx_status = prbpfilter->_TR_Relay; // TXRX_STATUS for Alex1
-    if (ctx.mox && !ctx.txPaDisabled) {
+    // Anvelina Pro 3 bench capture (2026-11-21): Thetis's Alex0 word while
+    // keyed is 0x01401C00 with the RX bypass on. It does NOT carry bit 27
+    // (_TR_Relay) or bit 18 (_trx_status) in Alex0; Thetis puts the TR status
+    // in Alex1 only. Setting them here routed the RX path away from BYPS and
+    // the PureSignal feedback read zero. Keep them for the other boards the
+    // G2E fix needed.
+    if (ctx.mox && !ctx.txPaDisabled
+        && ctx.model != HPSDRModel::ANVELINAPRO3) {
         reg |= (1u << 27);  // _TR_Relay   (ALEX_TX_RELAY)
         reg |= (1u << 18);  // _trx_status (ALEX_PS_BIT)
     }
@@ -582,6 +594,14 @@ quint32 P2CodecOrionMkII::buildAlex0(const CodecContext& ctx) const
     if (ctx.alexHpfBits & 0x10) { reg |= (1u << 6);  }  // 1.5 MHz
     if (ctx.alexHpfBits & 0x20) { reg |= (1u << 12); }  // Bypass
     if (ctx.alexHpfBits & 0x40) { reg |= (1u << 3);  }  // 6M preamp
+
+    // Anvelina Pro 3: the BYPS / PureSignal feedback path needs the HPF
+    // bypassed, or the feedback is filtered away and calcc sees zero. Force
+    // bit 12 while PureSignal is running on this board so the operator does
+    // not have to remember the two HPF Bypass checkboxes.
+    if (ctx.model == HPSDRModel::ANVELINAPRO3 && ctx.puresignalRun && ctx.mox) {
+        reg |= (1u << 12);
+    }
 
     return reg;
 }

@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - WD5Y overlay: m_anchorWidthCheck, the width anchor for a
+//                 container in a Top or Bottom strip (the same switch as the
+//                 container menu). J.J. Boyd (KG4VCF), AI-assisted via
+//                 DeepSeek.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I1, I2, settings M7): paste keeps
@@ -79,6 +83,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include <QDialog>
+#include <optional>
 #include <QPair>
 #include <QUuid>
 #include <QVector>
@@ -205,7 +210,7 @@ private:
     void refreshItemList();
     static QString typeTagDisplayName(const QString& tag);
 
-    void addNewItem(const QString& typeTag);
+    void addNewItem(const QString& typeTag, bool styleOverlay = false, bool textBox = false);
     static MeterItem* createDefaultItem(const QString& typeTag);
     void loadPresetByName(const QString& name);
     // Phase E — Thetis-parity "Add to Container" stacking flow.
@@ -238,11 +243,27 @@ private:
     ContainerPreviewWidget* m_preview=nullptr;
     QLabel* m_transactionStatus=nullptr;
     QLabel* m_draftStatus=nullptr;
+    // Persistent move instructions for the WaveNode/HF-Auto helper containers;
+    // shown when the selected container is helper-linked or free-canvas.
+    QLabel* m_moveNote=nullptr;
     void updateDraftStatus();
     QString m_selectedId;
     ContentPropertyEditor* m_contentEditor=nullptr;
     QComboBox* m_meterFaceCombo=nullptr;
     QComboBox *m_headerCombo=nullptr, *m_layoutCombo=nullptr, *m_placementCombo=nullptr, *m_anchorCombo=nullptr;
+    QComboBox* m_waveNodeMeters=nullptr;
+    QPushButton* m_waveNodeSwrTest=nullptr;
+    QLabel* m_waveNodeSwrTestStatus=nullptr;
+    QCheckBox* m_waveNodeExciterTxProtect=nullptr;
+    QCheckBox* m_waveNodeExciterTuneBypass=nullptr;
+    void refreshWaveNodeSwrTest();
+    QComboBox *m_groupCombo=nullptr, *m_groupParentCombo=nullptr;
+    QComboBox *m_edgeCombo=nullptr;
+    QCheckBox *m_allowAmpViewCheck=nullptr;
+    QCheckBox *m_groupFillCheck=nullptr;
+    // Set by "Restore legacy canvas": forces that layout in the next apply,
+    // because UI changes are re-read and could otherwise overwrite it.
+    std::optional<ContentLayout> m_layoutOverride;
     bool insertImported(const DocumentResult& result, bool replaceContainer);
     bool m_loadingDraft=false;
     void saveCurrentDraft();
@@ -338,12 +359,22 @@ private:
     // Phase 3G-6 block 3 commit 17: additional container-level
     // controls for full Thetis parity on the property bar.
     QCheckBox*   m_lockCheck{nullptr};
+    QCheckBox*   m_lockItemsCheck{nullptr};
+    // Minimum size is set from the pallet's current size, on the axis its
+    // orientation guards: a vertical pallet keeps a minimum WIDTH, a
+    // horizontal pallet a minimum HEIGHT. Reset clears it and lets the
+    // pallet go free so a new minimum can be chosen.
+    QLabel*      m_minAxisLabel{nullptr};
+    QLabel*      m_minValueLabel{nullptr};
+    bool         m_minAxisHorizontal{true};
     QCheckBox*   m_hideTitleCheck{nullptr};   // inverse of titleBarVisible
     QCheckBox*   m_minimisesCheck{nullptr};
     QCheckBox* m_fitDock = nullptr;
     QCheckBox* m_tabbedApplets = nullptr;
     QCheckBox*   m_autoHeightCheck{nullptr};
-    QCheckBox*   m_clearFloatingCheck{nullptr};
+    QCheckBox*   m_fillHeightCheck{nullptr};
+    // WD5Y overlay: the width anchor for a Top/Bottom strip pallet.
+    QCheckBox*   m_anchorWidthCheck{nullptr};
     QCheckBox*   m_hidesWhenRxNotUsedCheck{nullptr};
     QCheckBox*   m_noControlsCheck{nullptr};
     QCheckBox*   m_highlightCheck{nullptr};

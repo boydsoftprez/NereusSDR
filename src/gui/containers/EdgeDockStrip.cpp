@@ -529,7 +529,7 @@ protected:
         const QColor accent = role("accent");
         if (bands) {
             QColor band = accent;
-            band.setAlphaF(EdgeDockArea::kTargetBandAlpha);
+            band.setAlphaF(static_cast<float>(EdgeDockArea::kTargetBandAlpha));
             for (DockEdge edge : kEdges) {
                 if (m_area->edgeTargetable(edge)) {
                     painter.fillRect(m_area->targetBandRect(edge), band);
@@ -539,7 +539,7 @@ protected:
         if (preview && previewRect.isValid()) {
             painter.setRenderHint(QPainter::Antialiasing);
             QColor fill = accent;
-            fill.setAlphaF(EdgeDockArea::kPreviewFillAlpha);
+            fill.setAlphaF(static_cast<float>(EdgeDockArea::kPreviewFillAlpha));
             QPainterPath path;
             path.addRoundedRect(QRectF(previewRect).adjusted(0.5, 0.5, -0.5, -0.5),
                                 EdgeDockArea::kPreviewRadiusPx, EdgeDockArea::kPreviewRadiusPx);
@@ -633,8 +633,9 @@ int EdgeDockArea::thickness(DockEdge edge) const
     const int i = indexOf(edge);
     const int padding = 2 * EdgeDockStrip::paddingFor(edge);
     const bool side = EdgeDockStrip::orientationFor(edge) == Qt::Vertical;
-    // A side strip is never narrower than its widest container's minimum.
-    const int floor = side && m_minimumCross[i] > 0 ? m_minimumCross[i] + padding : 0;
+    // A strip is never smaller than its containers' minimum across it, on
+    // any edge (side strips by width, top/bottom tiers by height).
+    const int floor = m_minimumCross[i] > 0 ? m_minimumCross[i] + padding : 0;
     if (m_explicit[i]) {
         return qMax(m_thickness[i], floor);
     }
@@ -658,6 +659,26 @@ void EdgeDockArea::setStripContentHint(DockEdge edge, int minimumCross, int pref
     const int floor = m_minimumCross[i] > 0 ? m_minimumCross[i] + 2 * EdgeDockStrip::paddingFor(edge) : 0;
     if (EdgeDockStrip::orientationFor(edge) == Qt::Vertical) {
         s->setMinimumWidth(floor);
+    } else {
+        // A Top/Bottom tier must not be dragged below its content's visible
+        // minimum (AmpView's grid/readouts).
+        s->setMinimumHeight(floor);
+    }
+}
+
+void EdgeDockArea::setStripResizeLocked(DockEdge edge, bool locked)
+{
+    // The tier's thickness handle is the edge-area splitter handle before the
+    // strip, not the container's own handle. A locked pallet must stop it too.
+    QSplitter* splitter = EdgeDockStrip::orientationFor(edge) == Qt::Vertical
+        ? m_middle : m_vertical;
+    EdgeDockStrip* s = strip(edge);
+    const int index = splitter->indexOf(s);
+    if (index < 0) {
+        return;
+    }
+    if (QSplitterHandle* h = splitter->handle(index)) {
+        h->setEnabled(!locked);
     }
 }
 

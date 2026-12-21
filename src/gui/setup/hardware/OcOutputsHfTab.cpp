@@ -94,6 +94,7 @@
 #include "gui/setup/SetupFit.h"
 
 #include "core/AppSettings.h"
+#include "core/HpsdrModel.h"
 #include "core/OcMatrix.h"
 #include "core/accessories/PennyLaneController.h"
 #include "gui/ComboStyle.h"
@@ -121,7 +122,8 @@ namespace NereusSDR {
 
 // Human-readable labels for each TXPinAction value.
 // Mirrors Thetis enums.cs:443-457 TXPinActions [@501e3f5].
-static const char* kActionLabels[7] = {
+static constexpr int kActionLabelsCount = 7;
+static const char* kActionLabels[kActionLabelsCount] = {
     "MOX",             // TXPinAction::Mox
     "Tune",            // TXPinAction::Tune
     "TwoTone",         // TXPinAction::TwoTone
@@ -130,6 +132,9 @@ static const char* kActionLabels[7] = {
     "Tune+TwoTone",    // TXPinAction::TuneTwoTone
     "MOX+Tune+TwoTone" // TXPinAction::MoxTuneTwoTone
 };
+
+// Pins 7..10 are the Anvelina Pro 3 DX outputs (P8..P11 in Setup, DX OUT
+// 7..10 / USEROUT7..10 on the wire).
 
 // Returns true if the band should be greyed out (GEN/WWV have no OC sense)
 static bool bandIsGrey(Band b)
@@ -280,16 +285,29 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
                 grid->addLayout(hdrRow);
             }
 
-            // One row per pin
+            // One row per pin (P1..P7, then the Anvelina Pro 3 extension
+            // P8..P11 = DX OUT 7..10)
             for (int pin = 0; pin < kPinCount; ++pin) {
                 auto* pinRow = new QHBoxLayout();
                 auto* pinLbl = new QLabel(tr("Pin %1").arg(pin + 1), actionGroup);
+                if (pin >= kDxFirstPin) {
+                    pinLbl->setToolTip(tr("Anvelina DX OUT %1 (USEROUT%1)")
+                                           .arg(pin - kDxFirstPin + 7));
+                }
+                m_actionRowLabels[static_cast<std::size_t>(pin)] = pinLbl;
                 pinRow->addWidget(pinLbl, 1);
 
                 for (int a = 0; a < kActionCount; ++a) {
                     auto* cb = new QCheckBox(actionGroup);
-                    cb->setToolTip(tr("Pin %1: %2").arg(pin + 1)
-                                        .arg(QString::fromUtf8(kActionLabels[a])));
+                    if (pin >= kDxFirstPin) {
+                        cb->setToolTip(tr("Pin %1 (Anvelina DX OUT %2): %3")
+                                           .arg(pin + 1)
+                                           .arg(pin - kDxFirstPin + 7)
+                                           .arg(QString::fromUtf8(kActionLabels[a])));
+                    } else {
+                        cb->setToolTip(tr("Pin %1: %2").arg(pin + 1)
+                                            .arg(QString::fromUtf8(kActionLabels[a])));
+                    }
                     // Mutual-exclusion: only one action active per pin
                     connect(cb, &QCheckBox::toggled, this,
                             [this, pin, a](bool checked) {
@@ -442,50 +460,63 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
             bottomRow->addWidget(bcdGroup, 1);
         }
 
-        // ── External PA control ──────────────────────────────────────────────
-        // Source: Thetis setup.designer.cs grpExtPAControlHF [@501e3f5]
+        // ── External PA control (xPA) ───────────────────────────────────────
+        // Source: Thetis setup.designer.cs grpExtPAControlHF and setup.cs:
+        // 21835-21865 (chkPin1TXPAHF ... chkPin7TXPAHF, chkPin1RXPAHF ...):
+        // a pin whose PA box is ticked only closes while the console xPA
+        // button is on (Penny.cs:277-282 and 319-324 [v2.10.3.15]).
+        // NereusSDR keeps one row of TX and one of RX boxes (Thetis repeats
+        // them per band group; NereusSDR has one flag per pin, like the pin
+        // actions).
         {
-            auto* paGroup = new QGroupBox(tr("External PA control"), this);
+            auto* paGroup = new QGroupBox(tr("External PA (xPA)"), this);
             paGroup->setObjectName(QStringLiteral("ocExternalPaGroup"));
-            // R-R3-49: saved but not applied; hidden until it is.
-            UnbuiltFeatures::hideUnlessBuilt(paGroup, UnbuiltFeature::OcExtras);
             auto* paLayout = new QVBoxLayout(paGroup);
+            paLayout->setSpacing(2);
 
-            auto* modelRow = new QHBoxLayout();
-            modelRow->addWidget(new QLabel(tr("PA model:"), paGroup));
-            m_extPaModel = new QComboBox(paGroup);
-            applyComboStyle(m_extPaModel);
-            m_extPaModel->setMinimumWidth(120);
-            m_extPaModel->setMaximumWidth(160);
-            m_extPaModel->addItem(tr("None"));
-            // Future entries (Phase H) will populate from a PA registry
-            modelRow->addWidget(m_extPaModel);
-            paLayout->addLayout(modelRow);
+            auto* note = new QLabel(tr(
+                "A pin with <b>TX PA</b> ticked closes only while the console "
+                "xPA button is on. <b>RX PA</b> does the same for receive."),
+                paGroup);
+            note->setWordWrap(true);
+            m_xpaNote = note;
+            paLayout->addWidget(note);
 
-            auto* delayRow = new QHBoxLayout();
-            delayRow->addWidget(new QLabel(tr("Bias delay (ms):"), paGroup));
-            m_biasDelayMs = new QSpinBox(paGroup);
-            m_biasDelayMs->setRange(0, 100);
-            m_biasDelayMs->setValue(5);
-            m_biasDelayMs->setSuffix(tr(" ms"));
-            delayRow->addWidget(m_biasDelayMs);
-            paLayout->addLayout(delayRow);
+            auto makePinRow = [&](const QString& label, bool tx,
+                                  std::array<QCheckBox*, kPinCount>& checks) {
+                auto* row = new QHBoxLayout();
+                row->setSpacing(4);
+                row->addWidget(new QLabel(label, paGroup));
+                for (int pin = 0; pin < kPinCount; ++pin) {
+                    auto* cb = new QCheckBox(QString::number(pin + 1), paGroup);
+                    if (pin >= kDxFirstPin) {
+                        cb->setToolTip(tr("Pin %1 (Anvelina DX OUT %2) follows xPA on %3")
+                                           .arg(pin + 1)
+                                           .arg(pin - kDxFirstPin + 7)
+                                           .arg(tx ? tr("transmit") : tr("receive")));
+                    } else {
+                        cb->setToolTip(tr("Pin %1 follows xPA on %2")
+                                           .arg(pin + 1)
+                                           .arg(tx ? tr("transmit") : tr("receive")));
+                    }
+                    connect(cb, &QCheckBox::toggled, this, [this, pin, tx](bool on) {
+                        if (m_syncing || !m_ocMatrix) { return; }
+                        if (tx) {
+                            m_ocMatrix->setTxPinPa(pin, on);
+                        } else {
+                            m_ocMatrix->setRxPinPa(pin, on);
+                        }
+                    });
+                    checks[pin] = cb;
+                    row->addWidget(cb);
+                }
+                row->addStretch();
+                paLayout->addLayout(row);
+            };
+            makePinRow(tr("TX PA:"), true, m_txPinPaChecks);
+            makePinRow(tr("RX PA:"), false, m_rxPinPaChecks);
 
             paLayout->addStretch();
-
-            // Wire PA controls → AppSettings
-            connect(m_extPaModel, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                    this, [this](int idx) {
-                        if (m_syncing) { return; }
-                        AppSettings::instance().setValue(
-                            QStringLiteral("hardware/oc/extPa/model"), idx);
-                    });
-            connect(m_biasDelayMs, QOverload<int>::of(&QSpinBox::valueChanged),
-                    this, [this](int v) {
-                        if (m_syncing) { return; }
-                        AppSettings::instance().setValue(
-                            QStringLiteral("hardware/oc/extPa/biasDelayMs"), v);
-                    });
 
             bottomRow->addWidget(paGroup, 1);
             m_transmitWidgets.append(paGroup);
@@ -500,19 +531,29 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
 
             auto* ledRow = new QHBoxLayout();
             for (int pin = 0; pin < kPinCount; ++pin) {
-                auto* pinCol = new QVBoxLayout();
-                auto* led = new QFrame(ledGroup);
+                auto* cell = new QWidget(ledGroup);
+                auto* pinCol = new QVBoxLayout(cell);
+                pinCol->setContentsMargins(0, 0, 0, 0);
+                pinCol->setSpacing(2);
+                auto* led = new QFrame(cell);
                 led->setFixedSize(12, 12);
                 // Grey stub — Phase H will set to lit-green when OC pin is high
                 led->setStyleSheet(QStringLiteral(
                     "background: rgba(255,255,255,0.1);"
                     "border: 1px solid rgba(255,255,255,0.2);"
                     "border-radius: 6px;"));
-                led->setToolTip(tr("OC pin %1: shows the last OC byte sent to the radio").arg(pin + 1));
+                if (pin >= kDxFirstPin) {
+                    led->setToolTip(tr("OC pin %1 (Anvelina DX OUT %2): shows the last OC byte sent to the radio")
+                                        .arg(pin + 1)
+                                        .arg(pin - kDxFirstPin + 7));
+                } else {
+                    led->setToolTip(tr("OC pin %1: shows the last OC byte sent to the radio").arg(pin + 1));
+                }
                 m_leds[pin] = led;
+                m_ledCells[pin] = cell;
                 pinCol->addWidget(led, 0, Qt::AlignHCenter);
-                pinCol->addWidget(new QLabel(tr("%1").arg(pin + 1), ledGroup), 0, Qt::AlignHCenter);
-                ledRow->addLayout(pinCol);
+                pinCol->addWidget(new QLabel(tr("%1").arg(pin + 1), cell), 0, Qt::AlignHCenter);
+                ledRow->addWidget(cell);
             }
             ledLayout->addLayout(ledRow);
 
@@ -585,6 +626,9 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         connect(m_model, &RadioModel::connectionStateChanged,
                 this, &OcOutputsHfTab::onLiveStateChanged);
     }
+    // The Anvelina Pro 3 extension pins P8..P11 start hidden; OcOutputsTab
+    // shows them when the radio profile and the OC mode call for it.
+    setAnvelinaDxPinsVisible(false);
     // Initial paint.
     onLiveStateChanged();
 }
@@ -618,8 +662,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
         grid->setColumnMinimumWidth(pin + 1, 28);
     }
     grid->setColumnStretch(kPinCount + 1, 1);
+    (tx ? m_txGrid : m_rxGrid) = grid;
 
-    // Column header row: "Band" + "P1" … "P7"
+    // Column header row: "Band" + "P1" … "P7" (then, on the Anvelina Pro 3
+    // profile, the extended pins "P8" … "P11").
     {
         auto* bandHdr = new QLabel(tr("Band"), inner);
         bandHdr->setFixedWidth(52);
@@ -627,6 +673,11 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
         for (int pin = 0; pin < kPinCount; ++pin) {
             auto* lbl = new QLabel(tr("P%1").arg(pin + 1), inner);
             lbl->setAlignment(Qt::AlignCenter);
+            if (pin >= kDxFirstPin) {
+                lbl->setToolTip(tr("Anvelina DX OUT %1 (USEROUT%1)")
+                                    .arg(pin - kDxFirstPin + 7));
+            }
+            m_pinHeaders[static_cast<std::size_t>(pin)] = lbl;
             grid->addWidget(lbl, 0, pin + 1, Qt::AlignHCenter);
         }
     }
@@ -649,16 +700,27 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
         for (int pin = 0; pin < kPinCount; ++pin) {
             auto* cb = new QCheckBox(inner);
             cb->setEnabled(!grey);
-            cb->setToolTip(tr("%1 OC pin %2, band %3")
-                               .arg(tx ? tr("TX") : tr("RX"))
-                               .arg(pin + 1)
-                               .arg(bandLabel(band)));
+            if (pin >= kDxFirstPin) {
+                cb->setToolTip(tr("%1 OC pin %2 (Anvelina DX OUT %3), band %4")
+                                   .arg(tx ? tr("TX") : tr("RX"))
+                                   .arg(pin + 1)
+                                   .arg(pin - kDxFirstPin + 7)
+                                   .arg(bandLabel(band)));
+            } else {
+                cb->setToolTip(tr("%1 OC pin %2, band %3")
+                                   .arg(tx ? tr("TX") : tr("RX"))
+                                   .arg(pin + 1)
+                                   .arg(bandLabel(band)));
+            }
             dest[bi][pin] = cb;
 
             // Capture band/pin/tx for the lambda (by value)
             connect(cb, &QCheckBox::toggled, this,
                     [this, band, pin, tx](bool checked) {
-                        if (m_syncing) { return; }
+                        if (m_syncing || !m_ocMatrix
+                            || !m_ocMatrix->isLoaded()) {
+                            return;
+                        }
                         if (m_ocMatrix) {
                             m_ocMatrix->setPin(band, pin, tx, checked);
                         }
@@ -710,6 +772,16 @@ void OcOutputsHfTab::syncFromMatrix()
         }
     }
 
+    // Sync the external-PA (xPA) "consider PA" rows.
+    for (int pin = 0; pin < kPinCount; ++pin) {
+        if (m_txPinPaChecks[pin]) {
+            m_txPinPaChecks[pin]->setChecked(m_ocMatrix->txPinPa(pin));
+        }
+        if (m_rxPinPaChecks[pin]) {
+            m_rxPinPaChecks[pin]->setChecked(m_ocMatrix->rxPinPa(pin));
+        }
+    }
+
     m_syncing = false;
 }
 
@@ -730,8 +802,13 @@ void OcOutputsHfTab::onMatrixChanged()
 // until a byte is known.
 void OcOutputsHfTab::onLiveStateChanged()
 {
-    if (!m_model || !m_model->bandOutputsKnown()) { setCurrentOcByte(0); return; }
+    if (!m_model || !m_model->bandOutputsKnown()) {
+        setCurrentOcByte(0);
+        setCurrentOcExtras(0);
+        return;
+    }
     setCurrentOcByte(static_cast<quint8>(m_model->bandOutputsByte()));
+    setCurrentOcExtras(static_cast<quint8>(m_model->bandOutputsExtras()));
 }
 
 // ── setCurrentOcByte / repaintLiveLeds (Phase 3P-H Task 5b) ──────────────────
@@ -742,9 +819,19 @@ void OcOutputsHfTab::setCurrentOcByte(quint8 byte)
     repaintLiveLeds();
 }
 
+void OcOutputsHfTab::setCurrentOcExtras(quint8 extras)
+{
+    m_currentOcExtras = extras;
+    repaintLiveLeds();
+}
+
 bool OcOutputsHfTab::livePinLitForTest(int pin) const
 {
     if (pin < 0 || pin >= kPinCount) { return false; }
+    if (pin >= kDxFirstPin) {
+        const int bit = pin - kDxFirstPin + 1;  // byte 1397 bits 1..4
+        return ((m_currentOcExtras >> bit) & 0x01) != 0;
+    }
     return (m_currentOcByte >> pin) & 0x01;
 }
 
@@ -752,7 +839,13 @@ void OcOutputsHfTab::repaintLiveLeds()
 {
     for (int pin = 0; pin < kPinCount; ++pin) {
         if (!m_leds[pin]) { continue; }
-        const bool lit = (m_currentOcByte >> pin) & 0x01;
+        bool lit = false;
+        if (pin >= kDxFirstPin) {
+            const int bit = pin - kDxFirstPin + 1;
+            lit = ((m_currentOcExtras >> bit) & 0x01) != 0;
+        } else {
+            lit = ((m_currentOcByte >> pin) & 0x01) != 0;
+        }
         if (lit) {
             m_leds[pin]->setStyleSheet(QStringLiteral(
                 "background: #00cc44;"
@@ -785,6 +878,31 @@ void OcOutputsHfTab::onResetClicked()
 }
 
 // ── Test seams ───────────────────────────────────────────────────────────────
+
+void OcOutputsHfTab::setAnvelinaDxPinsVisible(bool visible)
+{
+    m_dxPinsVisible = visible;
+    for (int pin = kDxFirstPin; pin < kPinCount; ++pin) {
+        if (m_pinHeaders[static_cast<std::size_t>(pin)]) {
+            m_pinHeaders[static_cast<std::size_t>(pin)]->setVisible(visible);
+        }
+        for (int bi = 0; bi < kBandCount; ++bi) {
+            if (m_rxPins[bi][pin]) { m_rxPins[bi][pin]->setVisible(visible); }
+            if (m_txPins[bi][pin]) { m_txPins[bi][pin]->setVisible(visible); }
+        }
+        if (m_actionRowLabels[static_cast<std::size_t>(pin)]) {
+            m_actionRowLabels[static_cast<std::size_t>(pin)]->setVisible(visible);
+        }
+        for (int a = 0; a < kActionCount; ++a) {
+            if (m_actionChecks[pin][a]) { m_actionChecks[pin][a]->setVisible(visible); }
+        }
+        if (m_txPinPaChecks[pin]) { m_txPinPaChecks[pin]->setVisible(visible); }
+        if (m_rxPinPaChecks[pin]) { m_rxPinPaChecks[pin]->setVisible(visible); }
+        if (m_ledCells[pin]) { m_ledCells[pin]->setVisible(visible); }
+        if (m_rxGrid) { m_rxGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
+        if (m_txGrid) { m_txGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
+    }
+}
 
 bool OcOutputsHfTab::rxPinCheckedForTest(int bandIdx, int pin) const
 {

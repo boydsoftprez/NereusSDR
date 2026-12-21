@@ -1,5 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
-project(NereusSDR VERSION 2026.12.2 LANGUAGES C CXX)
+project(NereusSDR VERSION 2026.12.20 LANGUAGES C CXX)
+
+# The project version and every user-facing surface carry the WD5Y fork
+# suffix in NEREUSSDR_DISPLAY_VERSION.
+set(NEREUSSDR_DISPLAY_VERSION "2026.12.20-wd5y")
+
+option(NEREUS_AUTO_EXPORT "Automatic DLL exports (disable for Debug object-limit workaround)" ON)
+
+if(MSVC)
+    # Debug builds add enough sections to the large generated moc files to
+    # exceed the default COFF object limit; /bigobj raises it (C1128).
+    add_compile_options("$<$<CONFIG:Debug>:/bigobj>")
+endif()
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -934,20 +946,53 @@ if(ENABLE_WDSP)
     endif()
 endif()
 
-# On Windows, generate FFTW3 import library from .def if .lib is missing
-if(WIN32 AND FFTW3_FOUND AND NOT EXISTS "${FFTW3_ROOT}/lib/fftw3.lib")
+# On Windows, generate FFTW3 import libraries from the .def files if missing.
+# Both precisions are needed: libfftw3 (double) for WDSP/libspecbleach and
+# libfftw3f (single) for FFTEngine. Append to FFTW3_LIBRARIES rather than
+# replacing it, so the float library chosen above is not dropped when the
+# double import library is generated on a fresh configure.
+if(WIN32 AND FFTW3_FOUND)
     find_program(MSVC_LIB lib.exe)
     if(MSVC_LIB)
-        execute_process(
-            COMMAND ${MSVC_LIB} /def:${FFTW3_ROOT}/lib/libfftw3-3.def
-                    /machine:x64 /out:${FFTW3_ROOT}/lib/fftw3.lib
-            WORKING_DIRECTORY ${FFTW3_ROOT}/lib
-            RESULT_VARIABLE LIB_RESULT
-        )
-        if(LIB_RESULT EQUAL 0)
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/fftw3.lib")
-            message(STATUS "Generated FFTW3 import library")
-        endif()
+        foreach(_fftw_pair IN ITEMS "fftw3|libfftw3-3" "fftw3f|libfftw3f-3")
+            string(REPLACE "|" ";" _fftw_pair_list "${_fftw_pair}")
+            list(GET _fftw_pair_list 0 _fftw_out_name)
+            list(GET _fftw_pair_list 1 _fftw_def_name)
+            set(_fftw_out "${FFTW3_ROOT}/lib/${_fftw_out_name}.lib")
+            set(_fftw_def "${FFTW3_ROOT}/lib/${_fftw_def_name}.def")
+            if(EXISTS "${_fftw_def}" AND NOT EXISTS "${_fftw_out}")
+                execute_process(
+                    COMMAND ${MSVC_LIB} /def:${_fftw_def}
+                            /machine:x64 /out:${_fftw_out}
+                    WORKING_DIRECTORY ${FFTW3_ROOT}/lib
+                    RESULT_VARIABLE _fftw_lib_result
+                )
+                if(_fftw_lib_result EQUAL 0)
+                    message(STATUS "Generated FFTW3 import library ${_fftw_out}")
+                endif()
+            endif()
+            if(EXISTS "${_fftw_out}")
+                # Replace a DLL reference or a MinGW .a for this precision.
+                if(_fftw_out_name STREQUAL "fftw3")
+                    list(REMOVE_ITEM FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
+                else()
+                    list(REMOVE_ITEM FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
+                    list(REMOVE_ITEM FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
+                endif()
+                list(FIND FFTW3_LIBRARIES "${_fftw_out}" _fftw_pos)
+                if(_fftw_pos EQUAL -1)
+                    list(APPEND FFTW3_LIBRARIES "${_fftw_out}")
+                endif()
+            endif()
+        endforeach()
+        unset(_fftw_pair)
+        unset(_fftw_pair_list)
+        unset(_fftw_out_name)
+        unset(_fftw_def_name)
+        unset(_fftw_out)
+        unset(_fftw_def)
+        unset(_fftw_lib_result)
+        unset(_fftw_pos)
     else()
         # Fallback: link directly against DLL (MinGW compatible)
         set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
@@ -983,6 +1028,19 @@ endif()
 #      explicitly to acknowledge it.
 # --------------------------------------------------------------------------
 option(NEREUS_GPU_SPECTRUM "Enable GPU-accelerated spectrum/waterfall via QRhi (requires Qt 6.7+ with ShaderTools and Gui private headers)" ON)
+
+# Experimental: draw the filter strip, bar meters, modulation meters, SSB
+# scope, S-meter dial and flag S-meter bars through QRhi.  Off by default on
+# Windows because several QRhiWidgets in one window can crash current AMD
+# drivers; the CPU QPainter path stays compiled in either way.  This is a
+# build-time choice because MeterWidget derives from QRhiWidget when it is on
+# and from QWidget when it is off.
+option(NEREUS_GPU_METERS "Draw the meter/scope/dial/filter-strip surfaces through QRhi (experimental; AMD driver risk)" OFF)
+if(NEREUS_GPU_METERS AND NOT NEREUS_GPU_SPECTRUM)
+    message(WARNING
+        "NEREUS_GPU_METERS requires NEREUS_GPU_SPECTRUM; the GPU meter path "
+        "will stay off.")
+endif()
 
 # Remember whether the caller requested it before any auto-disable, so
 # we can produce a hard failure if we can't honor the request.
@@ -2270,6 +2328,8 @@ set(GUI_SOURCES
     src/gui/containers/ContainerPreviewWidget.cpp
     src/gui/containers/ContainerContentHost.h
     src/gui/containers/ContainerContentHost.cpp
+    src/gui/containers/GroupContainerHost.h
+    src/gui/containers/GroupContainerHost.cpp
     src/gui/containers/ContainerSourceAdapter.h
     src/gui/containers/ContainerSourceAdapter.cpp
     src/gui/containers/LegacyContainerImporter.h
@@ -2330,6 +2390,10 @@ set(GUI_SOURCES
     src/gui/containers/meter_property_editors/OtherButtonItemEditor.cpp
     src/gui/containers/meter_property_editors/VoiceRecordPlayItemEditor.cpp
     src/gui/meters/MeterWidget.cpp
+    src/gui/meters/WaveNodeRoundMeterItem.cpp
+    src/gui/meters/WaveNodeRoundMeterItem.h
+    src/gui/meters/WaveNodeReadoutItem.cpp
+    src/gui/meters/WaveNodeReadoutItem.h
     src/gui/meters/presets/BarPresetItem.cpp
     src/gui/meters/presets/BarPresetItem.h
     src/gui/meters/presets/CompositePresetItem.cpp
@@ -2518,6 +2582,9 @@ set(GUI_SOURCES
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/HfAutoPanel.cpp
     src/gui/applets/RotorApplet.cpp
+    src/gui/applets/WaveNodeApplet.cpp
+    src/gui/applets/WaveNodeItemsDialog.cpp
+    src/gui/applets/HfAutoApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
     src/gui/applets/RoundtableControlsApplet.cpp
     src/gui/applets/AmpApplet.cpp
@@ -2728,7 +2795,7 @@ endif()
 # the remaining functions and the application-private GUI DLL.
 foreach(_nereus_shared_target NereusCore NereusSDRLib)
     set_target_properties(${_nereus_shared_target} PROPERTIES
-        WINDOWS_EXPORT_ALL_SYMBOLS ON)
+        WINDOWS_EXPORT_ALL_SYMBOLS ${NEREUS_AUTO_EXPORT})
     # MSVC's command-line default emits unreferenced inline COMDATs, which
     # autoexport turns into import-library members (77,416 Core exports
     # exceeded LINK's 65,535-member limit in the Windows release build).
@@ -2773,6 +2840,26 @@ if(NEREUSSDR_LTO_AVAILABLE)
         INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
 else()
     target_link_libraries(NereusSDR PRIVATE NereusSDRLib)
+endif()
+
+# The Thetis .dat bridge. The native WaveNode/HF-Auto panels fall back to the
+# shipped face when no captured layout exists, and Container Settings can still
+# import a .dat. Build it beside the executable so a clean build is complete.
+if(WIN32)
+    find_program(NEREUS_CSC_EXE NAMES csc.exe
+        HINTS "C:/Windows/Microsoft.NET/Framework64/v4.0.30319")
+    if(NEREUS_CSC_EXE)
+        # csc.exe treats forward slashes in source paths as option prefixes.
+        file(TO_NATIVE_PATH
+             "${CMAKE_SOURCE_DIR}/tools/thetis-dat-bridge/ThetisDatBridge.cs"
+             NEREUS_BRIDGE_SOURCE)
+        add_custom_command(TARGET NereusSDR POST_BUILD
+            COMMAND "${NEREUS_CSC_EXE}" /nologo /target:exe
+                    /out:"$<TARGET_FILE_DIR:NereusSDR>/thetis-dat-bridge.exe"
+                    /r:System.Drawing.dll
+                    "${NEREUS_BRIDGE_SOURCE}"
+            COMMENT "Building thetis-dat-bridge.exe")
+    endif()
 endif()
 
 if(APPLE)
@@ -3177,13 +3264,20 @@ function(nereus_apply_core_deps target)
     endif()
 
     target_compile_definitions(${target} PUBLIC
-        NEREUSSDR_VERSION="${PROJECT_VERSION}"
+        NEREUSSDR_VERSION="${NEREUSSDR_DISPLAY_VERSION}"
     )
 
     nereus_apply_warnings(${target})
 endfunction()
 
 function(nereus_apply_gui_deps target)
+    # The GPU meter surfaces (filter strip, bar meters, modulation meters, SSB
+    # scope, S-meter dial, flag S-meter bars) are a build-time choice: the
+    # MeterWidget base class changes with it. PUBLIC so every GUI consumer and
+    # the GUI tests see the same base class.
+    if(NEREUS_GPU_METERS)
+        target_compile_definitions(${target} PUBLIC NEREUS_GPU_METERS)
+    endif()
     if(APPLE)
         # QuartzCore commits the launch splash's layer without the Qt event loop.
         target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
@@ -3237,6 +3331,12 @@ function(nereus_apply_gui_deps target)
     if(NEREUS_XCB_SPLASH_AVAILABLE)
         target_compile_definitions(${target} PRIVATE NEREUS_HAVE_XCB_SPLASH)
         target_link_libraries(${target} PRIVATE PkgConfig::XCB)
+    endif()
+
+    if(WIN32)
+        # The GPU load readout (SystemUsageDialog and MainWindow's
+        # readGpuPercent) uses the Performance Data Helper.
+        target_link_libraries(${target} PUBLIC pdh)
     endif()
 
     nereus_apply_warnings(${target})
@@ -4230,4 +4330,66 @@ if(APPLE)
         COMMENT "Sign the private libraries, both helpers, and then the app bundle"
         VERBATIM
     )
+endif()
+
+# ---------------------------------------------------------------------------
+# WD5Y additions carried into 2026.12.3
+#
+# The 2026.12.0 release base does not carry these files. They are the WD5Y
+# audio-chain, helper, EQ and utility sources; each still has its own
+# modification history and attribution in its header.
+# ---------------------------------------------------------------------------
+target_sources(NereusCore PRIVATE
+    src/core/PowerServo.cpp
+    src/core/PowerServo.h
+    src/core/StageGuard.cpp
+    src/core/StageGuard.h
+    src/core/audio/TxAudioRecorder.cpp
+    src/core/platform/HybridCpu.cpp
+    src/models/FrequencyMemoryStore.cpp
+    src/models/RxEqModel.cpp
+)
+
+target_sources(NereusSDRLib PRIVATE
+    src/gui/applets/AudioChainDialog.cpp
+    src/gui/applets/AudioChainDialog.h
+    src/gui/applets/RxEqDialog.cpp
+    src/gui/containers/HfAutoControls.cpp
+    src/gui/containers/HfAutoControls.h
+    src/gui/containers/ThetisContainerFile.cpp
+    src/gui/containers/ThetisContainerFile.h
+    src/gui/HelperApps.cpp
+    src/gui/HelperApps.h
+    src/gui/HfAutoMmio.cpp
+    src/gui/HfAutoMmio.h
+    src/gui/instruments/HelperContent.cpp
+    src/gui/instruments/HelperContent.h
+    src/gui/ScriptRunner.cpp
+    src/gui/ScriptRunner.h
+    src/gui/setup/StationHelperOptions.cpp
+    src/gui/setup/StationHelperOptions.h
+    src/gui/SystemUsageDialog.cpp
+    src/gui/SystemUsageDialog.h
+    src/gui/widgets/LimitSlider.cpp
+    src/gui/widgets/LimitSlider.h
+)
+# --------------------------------------------------------------------------
+# WaveNode 2026.12.11 (WD5Y) - OPTIONAL, off by default
+# Independent WaveNode WN-2 monitor: direct FTDI/USB reader + the container
+# face, with its own executable. It is not part of the Nereus build, install
+# or release; enable explicitly with -DNEREUS_BUILD_WAVENODE=ON.
+# --------------------------------------------------------------------------
+option(NEREUS_BUILD_WAVENODE "Build the optional standalone WaveNode app" OFF)
+if(NEREUS_BUILD_WAVENODE AND TARGET Qt6::Widgets AND TARGET Qt6::SerialPort)
+    add_executable(WaveNode WIN32
+        src/wavenode/main.cpp
+        src/wavenode/WaveNodeUsb.cpp
+        src/wavenode/WaveNodeUsb.h)
+    set_target_properties(WaveNode PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(WaveNode PRIVATE src)
+    target_link_libraries(WaveNode PRIVATE Qt6::Widgets Qt6::SerialPort)
+    add_custom_command(TARGET WaveNode POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/bin/WaveNode"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WaveNode>"
+                "${CMAKE_SOURCE_DIR}/bin/WaveNode/WaveNode.exe")
 endif()

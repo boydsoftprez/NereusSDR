@@ -1585,6 +1585,7 @@ void SliceModel::setStationAutoAgcNoiseFloor(double dbm, bool valid, quint64 gen
     m_stationAutoAgcNoiseFloorValid = valid;
     m_stationAutoAgcNoiseFloorGeneration = generation;
     emit stationAutoAgcNoiseFloorChanged();
+    applyAutoAgcThreshold();
 }
 
 // ── Remote Daemon R2 Task 8: inbound mirror hook ─────────────────────────────
@@ -2082,6 +2083,7 @@ void SliceModel::setAutoAgcEnabled(bool on)
         m_autoAgcEnabled = on;
         emit autoAgcEnabledChanged(on);
     }
+    if (on) { m_lastAutoAgcThreshold = -999; applyAutoAgcThreshold(); }
 }
 
 void SliceModel::setAutoAgcOffset(double dB)
@@ -2090,6 +2092,41 @@ void SliceModel::setAutoAgcOffset(double dB)
     if (!qFuzzyCompare(m_autoAgcOffset, dB)) {
         m_autoAgcOffset = dB;
         emit autoAgcOffsetChanged(dB);
+    }
+    // A deliberate offset change must take effect now, not wait for the 2 dB
+    // floor-drift deadband.
+    m_lastAutoAgcThreshold = -999;
+    applyAutoAgcThreshold();
+}
+
+void SliceModel::setAutoAgcFloorCalDb(double dB)
+{
+    if (holdsListenerWrite(autoAgcFloorCalDb(), dB)) { return; }
+    dB = std::clamp(dB, kAutoAgcFloorCalMinDb, kAutoAgcFloorCalMaxDb);
+    if (qFuzzyCompare(m_autoAgcFloorCalDb, dB)) { return; }
+    m_autoAgcFloorCalDb = dB;
+    emit autoAgcFloorCalDbChanged(dB);
+    // 1 dB nudges must move the threshold immediately.
+    m_lastAutoAgcThreshold = -999;
+    applyAutoAgcThreshold();
+}
+
+void SliceModel::applyAutoAgcThreshold()
+{
+    if (!m_autoAgcEnabled || !m_stationAutoAgcNoiseFloorValid) { return; }
+    const int threshold = std::clamp(
+        int(std::lround(m_stationAutoAgcNoiseFloorDbm + m_autoAgcFloorCalDb
+                        + m_autoAgcOffset)),
+        -160, 2);
+    if (m_lastAutoAgcThreshold != -999
+        && std::abs(threshold - m_lastAutoAgcThreshold) < kAutoAgcHysteresisDb) {
+        return;
+    }
+    m_lastAutoAgcThreshold = threshold;
+    if (threshold != m_agcThreshold) {
+        m_autoAgcApplying = true;
+        setAgcThreshold(threshold);
+        m_autoAgcApplying = false;
     }
 }
 
@@ -2332,6 +2369,15 @@ void SliceModel::setNnrLoadWarning(const QString& warning)
     }
     m_nnrLoadWarning = warning;
     emit nnrLoadWarningChanged(warning);
+}
+
+void SliceModel::setNnrDspLoadPercent(int percent)
+{
+    if (m_nnrDspLoadPercent == percent) {
+        return;
+    }
+    m_nnrDspLoadPercent = percent;
+    emit nnrDspLoadPercentChanged(percent);
 }
 
 void SliceModel::setNnrLimit(int limit)
@@ -2621,6 +2667,7 @@ void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
     setAgcDecay(source.agcDecay());
     setAutoAgcEnabled(source.autoAgcEnabled());
     setAutoAgcOffset(source.autoAgcOffset());
+    setAutoAgcFloorCalDb(source.autoAgcFloorCalDb());
     setAgcFixedGain(source.agcFixedGain());
     setAgcHangThreshold(source.agcHangThreshold());
     setAgcMaxGain(source.agcMaxGain());
@@ -4131,6 +4178,7 @@ void SliceModel::saveToSettings(Band band)
     // captureBandSettings, since they carry no band part.
     s.setValue(sp + QStringLiteral("AgcAutoEnabled"), m_autoAgcEnabled ? QStringLiteral("True") : QStringLiteral("False"));
     s.setValue(sp + QStringLiteral("AgcAutoOffset"), m_autoAgcOffset);
+    s.setValue(sp + QStringLiteral("AgcFloorCal"), m_autoAgcFloorCalDb);
 
     // Track the most recently saved band so RadioModel::loadSliceState() on
     // the next launch can land on the user's actual last-used frequency,
@@ -4138,6 +4186,22 @@ void SliceModel::saveToSettings(Band band)
     // already store the per-band freq; this just records "which band was
     // active last." Read via SliceModel::loadLastBandFromSettings().
     s.setValue(sp + QStringLiteral("LastBand"), bandKeyName(band));
+}
+
+// TX audio check crash recovery (see the header). The check owns the mute
+// while it runs; MutedBeforeCheck is the operator's own value, kept in the
+// settings so a crash cannot make the check's mute permanent.
+void SliceModel::rememberMuteForAudioCheck(int sliceIndex, bool muted)
+{
+    AppSettings::instance().setValue(
+        slicePrefix(sliceIndex) + QStringLiteral("MutedBeforeCheck"),
+        muted ? QStringLiteral("True") : QStringLiteral("False"));
+}
+
+void SliceModel::forgetMuteForAudioCheck(int sliceIndex)
+{
+    AppSettings::instance().remove(
+        slicePrefix(sliceIndex) + QStringLiteral("MutedBeforeCheck"));
 }
 
 void SliceModel::copyFilterMemoryFrom(const SliceModel& source, Band band)
@@ -4210,8 +4274,16 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
             applyFrequency(savedFrequency, band);
         }
     }
-    if (const auto threshold = storedAgcThreshold(band)) {
-        setAgcThreshold(*threshold);
+    if (s.contains(bp + QStringLiteral("AgcThreshold"))) {
+        int threshold = s.value(bp + QStringLiteral("AgcThreshold")).toInt();
+        // 2026-11-27: the old -20 dBu placeholder (and values near it) held
+        // the AGC at maximum gain. Migrate the placeholder range to the
+        // Thetis-like -100 dBm operating point once.
+        if (threshold > -40) {
+            threshold = -100;
+            s.setValue(bp + QStringLiteral("AgcThreshold"), threshold);
+        }
+        setAgcThreshold(threshold);
     }
     if (s.contains(bp + QStringLiteral("AgcHang"))) {
         setAgcHang(s.value(bp + QStringLiteral("AgcHang")).toInt());
@@ -4253,6 +4325,18 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
         restoreAutoAgcOffset(sp + QStringLiteral("AgcAutoOffset"));
     } else if (s.contains(bp + QStringLiteral("AgcAutoOffset"))) {
         restoreAutoAgcOffset(bp + QStringLiteral("AgcAutoOffset"));
+    }
+    // Floor calibration: default +7 dB; missing keys keep the default. A
+    // non-finite value also keeps the default, and the rest is clamped.
+    const auto restoreFloorCal = [this, &s](const QString& key) {
+        bool isNumber = false;
+        const double cal = s.value(key).toString().toDouble(&isNumber);
+        if (isNumber && std::isfinite(cal)) {
+            setAutoAgcFloorCalDb(cal);
+        }
+    };
+    if (s.contains(sp + QStringLiteral("AgcFloorCal"))) {
+        restoreFloorCal(sp + QStringLiteral("AgcFloorCal"));
     }
     if (s.contains(bp + QStringLiteral("AgcFixedGain"))) {
         setAgcFixedGain(s.value(bp + QStringLiteral("AgcFixedGain")).toInt());
@@ -4597,9 +4681,11 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
                   [this](double v) { setSnbK2(v); });
     restoreInt("SnbOutputBandwidthHz", "SnbDefaultOutputBW", 6000,
                [this](int v) { setSnbOutputBandwidthHz(v); });
-    if (s.contains(sp + QStringLiteral("Locked"))) {
-        setLocked(s.value(sp + QStringLiteral("Locked")).toString() == QLatin1String("True"));
-    }
+    // The VFO lock is a live tuning guard, not a saved preference: a lock
+    // left on when the console closed must not come back silently on the
+    // next start (it would show as a lock the operator never set, and the
+    // visible flag had no event to paint it). Each session starts unlocked;
+    // a runtime lock is still saved for diagnostics but never restored.
     if (s.contains(sp + QStringLiteral("Muted"))) {
         setMuted(s.value(sp + QStringLiteral("Muted")).toString() == QLatin1String("True"));
     }
@@ -4966,6 +5052,25 @@ void SliceModel::loadFromSettings()
 {
     restoreNnrSettings();
     loadAudioRoutingFromSettings();
+
+    // A TX audio check remembers the operator's own mute before it silences
+    // the receiver (rememberMuteForAudioCheck). The key still being here
+    // means that check never ended — the app went down during it — so the
+    // mute comes back instead of the receiver starting up silenced.
+    auto& s = AppSettings::instance();
+    const QString sp = slicePrefix(m_sliceIndex);
+    if (s.contains(sp + QStringLiteral("MutedBeforeCheck"))) {
+        const bool ownMute = s.value(sp + QStringLiteral("MutedBeforeCheck"))
+                                 .toString() == QLatin1String("True");
+        setMuted(ownMute);
+        // The ordinary key, so the check's True cannot come back on the next
+        // start either.
+        s.setValue(sp + QStringLiteral("Muted"),
+                   ownMute ? QStringLiteral("True") : QStringLiteral("False"));
+        s.remove(sp + QStringLiteral("MutedBeforeCheck"));
+        qCInfo(lcDsp) << "TX audio check recovery: Slice" << m_sliceIndex
+                      << "mute restored to" << ownMute;
+    }
 }
 
 void SliceModel::loadAudioRoutingFromSettings()

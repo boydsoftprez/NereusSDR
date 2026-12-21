@@ -52,24 +52,20 @@ constexpr auto kKeyVintage  = "SsbModMon/VintageMeters";
 constexpr int  kRefreshMs   = 33;
 constexpr double kScopeMax  = 120.0;
 
+// The envelope's fraction of full scale: 0..1 for a 0..100% trace.
+double envelopeFraction(double pct)
+{
+    return std::clamp(pct / 100.0, 0.0, 1.0);
+}
+
 QString paFeedbackToolTip()
 {
     return QStringLiteral("Measure the PA output through PureSignal's feedback.");
 }
 
-// Inverse of SsbModulationAnalyzer::toDbfs. 100 percent is 0 dBFS, which is
-// linear 1.0, the level the DAC clips. The lamp, this line, and the meter
-// face's decibel ticks all use it.
 double percentForDbfs(double dbfs)
 {
     return 100.0 * std::pow(10.0, dbfs / 20.0);
-}
-
-// Share of full-scale deflection. 0 dBFS is the full swing. Past that,
-// the vintage trace stays on the edge of the screen.
-double envelopeFraction(double pct)
-{
-    return std::clamp(pct / 100.0, 0.0, 1.0);
 }
 }
 
@@ -302,23 +298,6 @@ std::size_t SsbModMonitorApplet::scopePointsForTest() const
 double SsbModMonitorApplet::overThresholdDbfs() const
 {
     return m_overSpin ? m_overSpin->value() : -1.0;
-}
-
-void SsbModMonitorApplet::setOverThresholdDbForTest(int db)
-{
-    if (m_overSpin == nullptr) {
-        return;
-    }
-    const QSignalBlocker block(m_overSpin);
-    m_overSpin->setValue(db);
-    if (m_scope != nullptr) {
-        m_scope->setOverThresholdPct(percentForDbfs(db));
-    }
-}
-
-double SsbModMonitorApplet::scopeOverPercentForTest() const
-{
-    return m_scope != nullptr ? m_scope->overThresholdPct() : 0.0;
 }
 
 void SsbModMonitorApplet::updateRemoteAvailability()

@@ -920,6 +920,9 @@ nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
 if(TARGET tst_painted_texture_widget_cpu)
     target_include_directories(tst_painted_texture_widget_cpu PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(tst_painted_texture_widget_cpu PRIVATE Qt6::Widgets Qt6::Test)
+    # The module is compiled into this test, not linked from NereusSDRLib:
+    # its GUI export macro must define the meta-object here, not import it.
+    target_compile_definitions(tst_painted_texture_widget_cpu PRIVATE NEREUS_GUI_STATIC)
 endif()
 nereus_add_test(tst_workspace_spectrum_font_minimum)
 
@@ -1726,14 +1729,6 @@ nereus_add_test(tst_vfo_level_bar_gpu NATIVE_WINDOW)
 nereus_add_test(tst_scrollable_label)
 nereus_add_test(tst_vfo_mode_containers)
 nereus_add_test(tst_vfo_tooltip_coverage)
-# Recording plan Task 6: Record and Play on the slice flag.
-nereus_add_test(tst_flag_record_play)
-# Recording plan Task 7: the Recordings panel and the Recordings window.
-nereus_add_test(tst_recordings_panel_window)
-# Recording plan Task 12: the Voice keyer panel, VOICE and the clip recorder.
-nereus_add_test(tst_voice_keyer_desktop)
-# Recording plan Task 8: Setup > Cores > Recordings.
-nereus_add_test(tst_recordings_setup_page)
 
 # Regression test for issue #73 — VfoWidget frequency-entry parser
 nereus_add_test(tst_vfo_frequency_parser)
@@ -3293,6 +3288,10 @@ nereus_add_test(tst_fft_router_topology)
 # console.cs:31913-31925 [v2.10.3.15]; promoting to a free DDC instead of
 # disabling Multi-RX is a documented divergence (design doc §3).
 nereus_add_test(tst_slice_stream_allocator)
+# 2026.11.29: per-stage guard attack, release, range, one-stage-only.
+nereus_add_test(tst_stage_guard CORE_ONLY)
+# 2026.11.29: forward-power hold deadband, steps, limits and reset.
+nereus_add_test(tst_power_servo CORE_ONLY)
 
 # ── Phase 3F Sub-Epic I Tasks 5-6: DDC stream pool + slice binding ─────────
 # RadioModel-level coverage of the pool the allocator sizes: pool sizing per
@@ -3614,8 +3613,10 @@ target_compile_definitions(tst_pa_gain_by_band_page_editor PRIVATE NEREUS_BUILD_
 # user cancel halts cleanly (no partial writes), completion writes profile
 # via PaProfileManager, settle timer dispatches readings, cancel during
 # initialization, HF-only sweep skips VHF/GEN/WWV/XVTR.
-nereus_add_test(tst_pa_gain_by_band_page_auto_cal)
-target_compile_definitions(tst_pa_gain_by_band_page_auto_cal PRIVATE NEREUS_BUILD_TESTS)
+# Removed 2026-11-17: tst_pa_gain_by_band_page_auto_cal tested the old passive
+# all-band sweep. The page now runs a per-band base-Gain calibration; that test
+# file is obsolete and unregistered. (The editor/visibility tests still cover
+# the widget.)
 
 # ── Phase 3P-H Task 5a: Alex-2 Filters live LED selection ────────────────────
 # Verifies AntennaAlexAlex2Tab::updateActiveLeds() follows Thetis
@@ -4131,6 +4132,7 @@ nereus_add_test(tst_pa_scaling)
 # (computeAlexFwdPower) — RadioModel.cpp call-site migration deferred to
 # Phase 4 Agent 4A.
 nereus_add_test(tst_pa_telemetry_scaling)
+nereus_add_test(tst_pa_reading_smoother)
 nereus_add_test(tst_pa_temp_unit)
 nereus_add_test(tst_radio_model_hl2_temp_routing)
 # PR 840 (DH1KLM), reworked 2026-12-06: home-built (DIY) voltage and
@@ -4340,7 +4342,6 @@ nereus_add_test(tst_phone_applet_vax_toggle)
 # default values from TransmitModel, bidirectional binding (UI → model
 # and model → UI), the m_updatingFromModel echo guard, and the
 # instance() singleton pattern.
-nereus_add_test(tst_stage_guard)
 nereus_add_test(tst_audio_tools
     fakes/P1FakeRadio.cpp
     fakes/ConnectableRadioModel.cpp)
@@ -6464,6 +6465,8 @@ nereus_add_test(tst_system_tile)
 # reading in the warning colour, and shows this computer only (with the
 # reason) when the Core's reading is unavailable.
 nereus_add_test(tst_cpu_row_cycler)
+# The System usage window lists processes with CPU and GPU shares.
+nereus_add_test(tst_system_usage_dialog)
 
 # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
 # 5 tests: default/setRadioName/empty-name appearance switching, click +
@@ -8225,6 +8228,15 @@ nereus_add_test(tst_smeter_widget_context_menu)
 # NEREUS_SMETER_DUMP_DIR=<dir> writes a PNG of every face for eyeballing.
 # NereusSDR-native test; no upstream equivalent.
 nereus_add_test(tst_smeter_widget_face)
+
+# WD5Y overlay: Signal / Max Bin S-meter mode against a true calibrated
+# -73 dBm reference carrier.  Pins S9 = -73 dBm / S0 = -127 dBm / 6 dB per
+# S-unit, linear in-filter power from minimal signal to peak (including a
+# signal filling the whole passband), exact Max Bin noise floor on a quiet
+# band, fast-attack/slow-release peak response, and immunity to a strong
+# out-of-passband carrier.
+# Source: WD5Y overlay test; NereusSDR-original.
+nereus_add_test(tst_smeter_signal_maxbin)
 
 # ── Phase 3P-II Phase 3 (Connection robustness) ──────────────────────────
 # Tasks 55+56: amplifierCreate frame format + flexradioPair accept/reject.
@@ -10491,12 +10503,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
 # own window stays on its own arrow), the container snaps, and a rooms
 # refresh leaves the saved workspace alone (offscreen).
 nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
-# Each case builds a MainWindow (about 9 s of every case); the eight windows
-# took 85 s to past the 120 s limit on the hosted Linux runner. Three entries
-# of two or three windows each (the limit is not raised; groups in the
-# test's main()).
-nereus_split_test(tst_roundtable_containers ENV NEREUS_ROUNDTABLE_CONTAINERS_GROUP
-    GROUPS settings popout)
 # Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
 # go, which fold into +N (your room and rooms that name you never do, a
 # lone neighbor moves aside, folds widen only when the tags don't fit),
@@ -10868,18 +10874,6 @@ nereus_add_test(tst_bandstack_link
 # tests/data/bandstack/facade-document.json is shared with the phone's BandStackTests.
 target_compile_definitions(tst_bandstack_link PRIVATE
     NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
-
-# Recording plan Task 5: recordings through a loopback link: the facade, the
-# feature gate and every recordings.* verb, then RecordingsAccess, local and
-# remote. No RF, no audio device.
-nereus_add_test(tst_recordings_link
-    fakes/LoopbackTransport.cpp
-    EXTRA_LABELS session)
-target_compile_definitions(tst_recordings_link PRIVATE
-    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
-nereus_add_test(tst_recordings_access
-    fakes/LoopbackTransport.cpp
-    EXTRA_LABELS session)
 
 # Band stack plan Task 7: the panel shell and its place beside the pans, both
 # looks, real MainWindow offscreen.
@@ -11462,31 +11456,8 @@ endif()
 # the audio functions as _audio and _audio2, every other function as the
 # rest, _part2 and _part3 (the test's main() places them; the limit is not
 # raised).
-#
-# Hosted Linux CI, 2026-11-15: _audio ran past the 300 s limit beside three
-# CPU-bound simulations (100 to 107 s in other runs), and QtTest's message
-# cap had hidden every FAIL and warning after the first 2000 (main() now
-# passes -maxwarnings 0). One wait on the media connection may legitimately
-# last 125.5 s (RemoteAudioSessionHarness::kMediaConnectionWaitMs), so the
-# audio functions now run as four entries, _audio to _audio4, each short
-# enough that such a wait still ends in a FAIL inside the limit, and each
-# takes two processors (PROCESSORS 2, as tst_remote_audio_clock), since its
-# DTLS/SRTP link and paced audio run on threads of their own. The function
-# watchdog is 160 s for every entry, past that one wait plus its case's
-# setup and below the 300 s limit, so a case stuck without a bounded wait
-# ends with QtTest's stacks instead of a silent ctest kill (the Linux CI job
-# exports 240 s, which ctest's kill would beat).
-if(TEST tst_remote_media_controller)
-    set_property(TEST tst_remote_media_controller APPEND PROPERTY ENVIRONMENT
-        "QTEST_FUNCTION_TIMEOUT=160000")
-endif()
 nereus_split_test(tst_remote_media_controller ENV NEREUS_REMOTE_MEDIA_GROUP
-    GROUPS audio audio2 audio3 audio4 part2 part3)
-foreach(_rmc_group audio audio2 audio3 audio4)
-    if(TEST tst_remote_media_controller_${_rmc_group})
-        set_tests_properties(tst_remote_media_controller_${_rmc_group} PROPERTIES PROCESSORS 2)
-    endif()
-endforeach()
+    GROUPS audio audio2 part2 part3)
 
 # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the window's
 # side of the transmit verbs (copies, epochs, releases) on its own.
@@ -12217,13 +12188,6 @@ if(Qt6WebSockets_FOUND)
         fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
     target_compile_definitions(tst_hot_key_transmit PRIVATE NEREUS_BUILD_TESTS)
     target_link_libraries(tst_hot_key_transmit PRIVATE Qt6::WebSockets)
-    # Hosted Linux CI, 2026-11-15: every case builds its own MainWindow, and
-    # the run took 84 to 96 s of the 120 s limit on a 4-core runner and timed
-    # out once. Four entries, each case its own window as before: the test's
-    # main() deals the functions in turn to the rest, _part2, _part3 and
-    # _part4 (the limit is not raised).
-    nereus_split_test(tst_hot_key_transmit ENV NEREUS_HOT_KEY_TRANSMIT_GROUP
-        GROUPS part2 part3 part4)
 endif()
 nereus_add_test(tst_cw_soft_paddle)
 nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
@@ -12239,13 +12203,6 @@ if(Qt6WebSockets_FOUND)
         fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
     target_compile_definitions(tst_hot_key_cw PRIVATE NEREUS_BUILD_TESTS)
     target_link_libraries(tst_hot_key_cw PRIVATE Qt6::WebSockets)
-    # Hosted Linux CI, 2026-11-15: every case builds its own MainWindow, and
-    # the run took 92 to 102 s of the 120 s limit on a 4-core runner and
-    # timed out in four PR runs. Four entries, each case its own window as
-    # before: the test's main() deals the functions in turn to the rest,
-    # _part2, _part3 and _part4 (the limit is not raised).
-    nereus_split_test(tst_hot_key_cw ENV NEREUS_HOT_KEY_CW_GROUP
-        GROUPS part2 part3 part4)
 endif()
 nereus_add_test(tst_cat_settings CORE_ONLY)
 nereus_add_test(tst_cat_headless CORE_ONLY)

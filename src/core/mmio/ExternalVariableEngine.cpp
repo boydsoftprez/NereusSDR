@@ -241,14 +241,31 @@ MmioEndpoint* ExternalVariableEngine::endpointByFourChar(const QString& id) cons
 
 void ExternalVariableEngine::enqueueOutbound(const QUuid& guid, const QString& message)
 {
-    QReadLocker locker(&m_registryLock);
-    MmioEndpoint* ep = m_endpoints.value(guid, nullptr);
-    if (!ep || !ep->enqueueOutbound(message)) {
-        return;
+    ITransportWorker* worker = nullptr;
+    {
+        QReadLocker locker(&m_registryLock);
+        MmioEndpoint* ep = m_endpoints.value(guid, nullptr);
+        if (!ep || !ep->enqueueOutbound(message)) {
+            return;
+        }
+        worker = m_workers.value(guid, nullptr);
     }
-    ITransportWorker* worker = m_workers.value(guid, nullptr);
     if (worker) {
         QMetaObject::invokeMethod(worker, "flushOutbound", Qt::QueuedConnection);
+    }
+    emit outboundQueued(guid, message);
+}
+
+void ExternalVariableEngine::notifyDataReceived(const QUuid& guid)
+{
+    if (guid.isNull()) { return; }
+    bool exists = false;
+    {
+        QReadLocker locker(&m_registryLock);
+        exists = m_endpoints.contains(guid);
+    }
+    if (exists) {
+        emit dataReceived(guid);
     }
 }
 
@@ -324,11 +341,18 @@ void ExternalVariableEngine::startWorker(MmioEndpoint* ep)
 {
     if (!ep) { return; }
     ITransportWorker* worker = makeWorker(ep);
-    if (!worker) { return; }
+    if (!worker) {
+        emit endpointFault(ep->guid(), QStringLiteral("The transport could not be created."));
+        return;
+    }
 
     worker->moveToThread(m_workerThread);
     connect(worker, &ITransportWorker::valueBatchReceived,
             this,   &ExternalVariableEngine::onValueBatchReceived);
+    const QUuid guid = ep->guid();
+    connect(worker, &ITransportWorker::errorOccurred, this,
+            [this, guid](const QString& message) { emit endpointFault(guid, message); },
+            Qt::QueuedConnection);
 
     {
         QWriteLocker locker(&m_registryLock);
@@ -365,6 +389,7 @@ void ExternalVariableEngine::onValueBatchReceived(const QHash<QString, QVariant>
     MmioEndpoint* ep = endpoint(guid);
     if (!ep) { return; }
     ep->mergeBatch(batch);
+    emit dataReceived(guid);
 }
 
 void ExternalVariableEngine::loadFromSettings()

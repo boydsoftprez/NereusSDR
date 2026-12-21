@@ -216,8 +216,12 @@ private slots:
 
     void anvelina_ext2Label_isRxBypass() {
         const auto profile = skuUiProfileFor(HPSDRModel::ANVELINAPRO3);
-        QCOMPARE(profile.ext2OutOnTxLabel, QStringLiteral("RX BYPASS on TX"));
-        QCOMPARE(profile.ext2OutOnTxTooltip, QStringLiteral("Enable RX Bypass during transmit."));
+        QCOMPARE(profile.ext2OutOnTxLabel, QStringLiteral("RX Bypass on TX (amp feedback)"));
+        QCOMPARE(profile.ext2OutOnTxTooltip,
+                 QStringLiteral("During transmit, route the receive/PS-feedback path to Ext 2 - "
+                                "the amplifier-output feedback tap. PureSignal and the console "
+                                "IMD3 need this to measure the amp output rather than the RX "
+                                "antenna."));
         QCOMPARE(skuUiProfileFor(HPSDRModel::ANAN7000D).ext2OutOnTxLabel,
                  QStringLiteral("Ext 2 on Tx"));
     }
