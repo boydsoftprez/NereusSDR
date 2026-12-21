@@ -25,6 +25,9 @@ warren@pratt.one
 */
 
 // Modification history (NereusSDR):
+//   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Specialize five-tap NNR convolutions on Linux ARM64. Retain TAPR
+//   accumulation order and the general path for other geometries.
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
@@ -333,6 +336,12 @@ static void flush_conv2d (CONV2D c)
 	c->head = 0;
 }
 
+#if defined(NEREUS_NNR_ARM64_CONV)
+// Geometry specialized below, independent of any future change to the
+// network defaults. From TAPR nnet.c:36-38,1240,1280 [@92e842f].
+enum { kConvTaps = 5, kConvStride = 2, kConvPadding = 2 };
+#endif
+
 static const double* run_conv2d (CONV2D c, const double* x)
 {
 	const int Cin = c->cin, Cout = c->cout;
@@ -363,6 +372,23 @@ static const double* run_conv2d (CONV2D c, const double* x)
 			{
 				const double* wk = wco + ((size_t)ci * kt + i) * kf;
 				const double* xr = c->ring + ((size_t)s * Cin + ci) * W;
+#if defined(NEREUS_NNR_ARM64_CONV)
+				// TAPR nnet.c:353-358,1232-1240 [@92e842f]. Fixed loop bounds
+				// let the compiler vectorize across independent frequency bins.
+				if (kf == kConvTaps && sf == kConvStride)
+				{
+					for (f = 0; f < Fout; f++)
+					{
+						acc = 0.0;
+						for (j = 0; j < kConvTaps; j++)
+						{
+							acc += wk[j] * xr[kConvStride * f + j];
+						}
+						yco[f] += acc;
+					}
+					continue;
+				}
+#endif
 				for (f = 0; f < Fout; f++)
 				{
 					const double* xp = xr + (size_t)f * sf;
@@ -514,6 +540,36 @@ static void flush_convt2d (CONVT2D c)
 	c->head = 0;
 }
 
+#if defined(NEREUS_NNR_ARM64_CONV)
+// The five taps alternate even and odd bins. Update each pair once in
+// ascending tap order. The first pair has no left neighbor, and the final
+// bin is even and has no right neighbor. The caller checks n >= 2.
+// From TAPR nnet.c:440,521-537,1280 [@92e842f]. The input ring, model
+// weights and decoder output have separate storage.
+static void accumulate_decoder_pairs (double* restrict y, const double* x, const double* w, int n)
+{
+	int k;
+	y[0] += w[0] * x[1];
+	y[1] += w[1] * x[1];
+	y[0] += w[2] * x[0];
+	y[1] += w[3] * x[0];
+	for (k = 1; k < n - 1; k++)
+	{
+		double even = y[2 * k];
+		double odd = y[2 * k + 1];
+		even += w[0] * x[k + 1];
+		odd += w[1] * x[k + 1];
+		even += w[2] * x[k];
+		odd += w[3] * x[k];
+		even += w[4] * x[k - 1];
+		y[2 * k] = even;
+		y[2 * k + 1] = odd;
+	}
+	y[2 * k] += w[2] * x[k];
+	y[2 * k] += w[4] * x[k - 1];
+}
+#endif
+
 static const double* run_convt2d (CONVT2D c, const double* x)
 {
 	const int Cin = c->cin, Cout = c->cout;
@@ -542,6 +598,14 @@ static const double* run_convt2d (CONVT2D c, const double* x)
 			{
 				const double* wk = c->w + (((size_t)ci * Cout + co) * kt + i) * kf;
 				double* yco = c->y + (size_t)co * Fout;
+#if defined(NEREUS_NNR_ARM64_CONV)
+				if (kf == kConvTaps && sf == kConvStride && pf == kConvPadding
+					&& Fin >= 2 && c->opad_f == 0)
+				{
+					accumulate_decoder_pairs (yco, xr, wk, Fin);
+					continue;
+				}
+#endif
 				for (j = 0; j < kf; j++)
 				{
 					const double wv = wk[j];
