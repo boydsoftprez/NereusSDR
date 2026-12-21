@@ -1,0 +1,390 @@
+// no-port-check: test-only, NereusSDR-original.
+//
+// =================================================================
+// tests/tst_rx_plugins_station.cpp  (NereusSDR)
+// =================================================================
+//
+// Receive plugins phase 2 (rxPluginsVersion 1): a remote window's FX works
+// through its Core. The Core is a RadioModel connected to a fake radio, with
+// real receive channels and Steinberg's adelay sample as the plugin; the
+// window is a remote RadioModel with a VFO flag, over the session.
+//
+// =================================================================
+// Modification history (NereusSDR):
+//   2026-12-21 - Written for NereusSDR by Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
+// =================================================================
+
+#include "MultiDeviceHarness.h"
+#include "CapabilityOrder.h"
+
+#include <QCheckBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSlider>
+#include <QTemporaryDir>
+
+#include "core/RxChannel.h"
+#include "core/plugins/PluginHost.h"
+#include "core/plugins/RxPluginSlot.h"
+#include "core/security/ClientDeviceIdentity.h"
+#include "core/session/RxPluginsFacade.h"
+#include "core/session/StationClient.h"
+#include "core/settings/SettingsProxy.h"
+#include "fakes/ConnectableRadioModel.h"
+#include "gui/plugins/PluginChooserDialog.h"
+#include "gui/setup/DspSetupPages.h"
+#include "gui/widgets/DspParamPopup.h"
+#include "gui/widgets/VfoWidget.h"
+#include "models/RxPluginController.h"
+
+using NereusSDR::Test::ConnectableRadioModel;
+using Status = SliceModel::RxPluginStatus;
+
+namespace {
+
+const QString kUnread = QStringLiteral("The Core could not read this request.");
+// adelay's Delay parameter (adelayids.h:24).
+constexpr quint32 kDelayId = 100;
+
+QHash<QByteArray, int> withPlugins()
+{
+    QHash<QByteArray, int> features = kHolder;
+    features.insert(QByteArrayLiteral("rxPlugins"), 1);
+    return features;
+}
+
+bool accepted(const QJsonObject& result) { return result.value(QStringLiteral("accepted")).toBool(false); }
+QString reason(const QJsonObject& result) { return result.value(QStringLiteral("reason")).toString(); }
+
+MirrorUpdate text(const QByteArray& name, const QString& value)
+{
+    return MirrorUpdate{0, name, MirrorWireKind::Utf8, value};
+}
+MirrorUpdate flag(const QByteArray& name, bool value)
+{
+    return MirrorUpdate{0, name, MirrorWireKind::Bool, value};
+}
+
+bool usesReservedWord(const QString& words)
+{
+    return words.contains(QStringLiteral("VST"), Qt::CaseInsensitive);
+}
+
+QString slicesDocument(const QString& status)
+{
+    return QStringLiteral("{\"slices\":[{\"slice\":0,\"id\":\"x\",\"name\":\"Clear\",\"vendor\":\"\","
+                          "\"on\":true,\"status\":\"%1\",\"delayMs\":0,\"controlCount\":0,"
+                          "\"controls\":[]}]}").arg(status);
+}
+
+// A remote window signed in to a Core over the loopback.
+struct Window {
+    QTemporaryDir keyDir;
+    std::shared_ptr<const ClientDeviceIdentity> key;
+    RadioModel model{RadioModel::Role::Remote};
+    SettingsProxy proxy;
+    std::unique_ptr<StationClient> client;
+    LoopbackTransport* stationEnd = nullptr;
+    LoopbackTransport* windowEnd = nullptr;
+
+    bool connectTo(StationServer& server, QObject* parent)
+    {
+        key = std::make_shared<const ClientDeviceIdentity>(
+            ClientDeviceIdentity::loadOrCreate(keyDir.path()));
+        PairedDevice record;
+        record.id = key->fingerprint();
+        record.publicKeySpki = key->publicKeySpki();
+        record.name = QStringLiteral("Shack MacBook");
+        record.kind = QStringLiteral("computer");
+        if (!server.deviceStore()->add(record)) { return false; }
+        client = std::make_unique<StationClient>(&model, &proxy);
+        client->setDeviceIdentity(key, QStringLiteral("Shack MacBook"), QStringLiteral("MacBook"));
+        stationEnd = new LoopbackTransport(QStringLiteral("station"), parent);
+        windowEnd = new LoopbackTransport(QStringLiteral("window"), parent);
+        stationEnd->setPeerAddress(QStringLiteral("192.0.2.30"));
+        QString pin = server.certificateFingerprint();
+        pin.remove(QLatin1Char(':'));
+        windowEnd->setPeerCertificateSha256(QByteArray::fromHex(pin.toLatin1()));
+        stationEnd->linkTo(windowEnd);
+        client->startSession(windowEnd, QString(), QString(), server.stationIdentity().fingerprint());
+        server.acceptTransport(stationEnd);
+        return QTest::qWaitFor([this]() { return client->stationLinkReady(); }, 15000);
+    }
+};
+
+} // namespace
+
+class TstRxPluginsStation : public QObject {
+    Q_OBJECT
+
+    QString m_adelayId;
+
+private slots:
+    void initTestCase()
+    {
+        AppSettings::instance().clear();
+        PluginCatalog& catalog = PluginCatalog::instance();
+        catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+        catalog.setIncludeStandardFolders(false);
+        catalog.setExtraFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+        QVERIFY(catalog.scanBlocking(true));
+        for (const PluginDescriptor& d : catalog.plugins()) {
+            if (d.name == QStringLiteral("ADelay")) { m_adelayId = d.identifier; }
+        }
+        QVERIFY(!m_adelayId.isEmpty());
+    }
+
+    // Offered only to a peer that declared it, last before the build info.
+    void capabilityAndObject_onlyToADeclaringPeer()
+    {
+        const QString savedVersion = QCoreApplication::applicationVersion();
+        const auto restore = qScopeGuard([&savedVersion]() {
+            QCoreApplication::setApplicationVersion(savedVersion);
+        });
+        QCoreApplication::setApplicationVersion(QStringLiteral("2026.12.0"));
+        Core core;
+        Device a;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        QHash<QByteArray, int> asks = withPlugins();
+        asks.insert(QByteArrayLiteral("coreBuildInfo"), 1);
+        LoopbackTransport* appA = core.signIn(a, asks);
+        LoopbackTransport* appB = core.signIn(b);
+        QVERIFY(admitted(appA) && admitted(appB));
+        QCOMPARE(capability(appA->received(), QStringLiteral("rxPluginsVersion")), 1);
+        QVERIFY(!capability(appB->received(), QStringLiteral("rxPluginsVersion")).has_value());
+        const QJsonArray caps = firstOfType(appA->received(), QStringLiteral("capabilities"))
+                                    .value(QStringLiteral("properties")).toArray();
+        QCOMPARE(capabilityEntriesAfter(capabilityEntryNames(caps), QStringLiteral("rxPluginsVersion")),
+                 QStringList{QStringLiteral("coreBuildInfo")});
+        const QString catalog = latest(appA->received(), QStringLiteral("rxPlugins"),
+                                       QStringLiteral("catalog")).toString();
+        QVERIFY(catalog.contains(m_adelayId));
+        // Where the Core keeps its plugins is not sent.
+        QVERIFY(!catalog.contains(QStringLiteral(NEREUS_TEST_VST3_DIR)));
+        QVERIFY(latest(appB->received(), QStringLiteral("rxPlugins"), QStringLiteral("catalog"))
+                    .isUndefined()
+                || latest(appB->received(), QStringLiteral("rxPlugins"),
+                          QStringLiteral("catalog")).isNull());
+        QCOMPARE(reason(core.invoke(appB, "rxPlugins.scan", {flag("force", false)})),
+                 QStringLiteral("Update this app to use plugins on this Core."));
+    }
+
+    void refusals()
+    {
+        Core core;
+        Device a;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        LoopbackTransport* appA = core.signIn(a, withPlugins());
+        LoopbackTransport* appB = core.signIn(b, withPlugins());
+        QVERIFY(admitted(appA) && admitted(appB));
+        QCOMPARE(core.model->sliceOwnership()->mark(0).owner, a.key.fingerprint());
+
+        // Another device's slice.
+        const QString belongsToA = ownedElsewhere(QStringLiteral("iPhone"));
+        QCOMPARE(reason(core.invoke(appB, "rxPlugins.choose",
+                                    {int64("sliceId", 0), text("identifier", m_adelayId)})), belongsToA);
+        QCOMPARE(reason(core.invoke(appB, "rxPlugins.clear", {int64("sliceId", 0)})), belongsToA);
+        QCOMPARE(reason(core.invoke(appB, "rxPlugins.setOn",
+                                    {int64("sliceId", 0), flag("on", true)})), belongsToA);
+        QCOMPARE(reason(core.invoke(appB, "rxPlugins.setParameter",
+                                    {int64("sliceId", 0), int64("parameterId", kDelayId),
+                                     f64("value", 0.5)})), belongsToA);
+        QVERIFY(core.model->sliceById(0)->rxPluginId().isEmpty());
+
+        // Only what the Core found; never a file.
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.choose",
+                                    {int64("sliceId", 0), text("identifier", QStringLiteral("/tmp/x.vst3"))})),
+                 QStringLiteral("This plugin is not installed on the computer running the Core."));
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.setOn",
+                                    {int64("sliceId", 0), flag("on", true)})),
+                 QStringLiteral("Choose a plugin for this slice first."));
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.setParameter",
+                                    {int64("sliceId", 0), int64("parameterId", kDelayId),
+                                     f64("value", 0.5)})),
+                 QStringLiteral("The plugin does not have this control now."));
+
+        // Arguments the verbs do not take.
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.choose", {int64("sliceId", 0)})), kUnread);
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.clear")), kUnread);
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.scan", {int64("force", 1)})), kUnread);
+        for (const double bad : {-0.1, 1.1}) {
+            QCOMPARE(reason(core.invoke(appA, "rxPlugins.setParameter",
+                                        {int64("sliceId", 0), int64("parameterId", kDelayId),
+                                         f64("value", bad)})), kUnread);
+        }
+        QCOMPARE(reason(core.invoke(appA, "rxPlugins.setParameter",
+                                    {int64("sliceId", 0), int64("parameterId", -1),
+                                     f64("value", 0.5)})), kUnread);
+    }
+
+    // The whole way round with the FX button, the chooser, the quick
+    // controls and Setup's tab.
+    void remoteWindow_roundTrip()
+    {
+        auto harness = ConnectableRadioModel::create();
+        QVERIFY(harness);
+        RadioModel& core = harness->model();
+        QTRY_VERIFY_WITH_TIMEOUT(core.isConnected(), 10000);
+        QTemporaryDir settingsDir;
+        QTemporaryDir securityDir;
+        AppSettings settings(settingsDir.filePath(QStringLiteral("NereusSDR.settings")));
+        StationServer server(&core, settings,
+                             NereusSDR::Test::withSharedTlsIdentity(
+                                 NereusSDR::Test::seedCoreIdentity(securityDir.path())));
+        server.setHeartbeatIntervalMs(0);
+
+        Window window;
+        RxPluginController* plugins = window.model.rxPlugins();
+        QVERIFY(!plugins->cannotRunReason().isEmpty());   // not connected
+        QVERIFY(window.connectTo(server, this));
+        QTRY_VERIFY(plugins->cannotRunReason().isEmpty());
+        QTRY_VERIFY(window.model.activeSlice() != nullptr);
+        SliceModel* slice = window.model.activeSlice();
+        SliceModel* coreSlice = core.sliceById(slice->sliceIndex());
+        QVERIFY(coreSlice != nullptr);
+        QTRY_VERIFY(core.wdspEngine()->rxChannel(coreSlice->sliceIndex()) != nullptr);
+
+        VfoWidget vfo;
+        vfo.setRadioModel(&window.model);
+        vfo.setSlice(slice);
+        QPushButton* fx = vfo.fxButtonForTest();
+        QVERIFY2(fx->isEnabled(), qPrintable(fx->toolTip()));
+
+        // The chooser shows the Core's plugins, and scans there once.
+        PluginChooserDialog dialog(QStringLiteral("Slice A"), plugins->pluginList());
+        QTRY_VERIFY(!PluginCatalog::instance().isScanning());
+        QTRY_VERIFY(!plugins->pluginList()->isScanning());
+        std::optional<PluginDescriptor> adelay;
+        for (const PluginDescriptor& d : plugins->pluginList()->plugins()) {
+            QVERIFY(d.path.isEmpty());
+            if (d.identifier == m_adelayId) { adelay = d; }
+        }
+        QVERIFY(adelay.has_value());
+
+        // Choose: Loading is seen here before the Core starts it, then On.
+        QStringList statuses;
+        connect(slice, &SliceModel::rxPluginStatusChanged, this, [&]() {
+            statuses << RxPluginController::statusKey(slice->rxPluginStatus());
+        });
+        plugins->choose(slice, *adelay);
+        QTRY_COMPARE(slice->rxPluginStatus(), Status::On);
+        QVERIFY2(statuses.contains(QStringLiteral("loading")), qPrintable(statuses.join(u',')));
+        QCOMPARE(slice->rxPluginName(), QStringLiteral("ADelay"));
+        QVERIFY(fx->isChecked());
+        QVERIFY(plugins->plugin(slice) == nullptr);   // none runs here
+        AudioPlugin* running = core.rxPlugins()->plugin(coreSlice);
+        QVERIFY(running != nullptr);
+
+        // The quick controls: the plugin's Delay slider, with its words.
+        emit fx->customContextMenuRequested(QPoint(1, 1));
+        auto* popup = vfo.findChild<DspParamPopup*>();
+        QVERIFY(popup != nullptr);
+        QVERIFY(popup->findChild<QPushButton*>(QStringLiteral("fxOpenWindow")) == nullptr);
+        const QString name = QStringLiteral("fxControl%1").arg(kDelayId);
+        auto* slider = popup->findChild<QSlider*>(name);
+        auto* words = popup->findChild<QLabel*>(QStringLiteral("fxControlText%1").arg(kDelayId));
+        QVERIFY(slider != nullptr && words != nullptr);
+
+        // Moved here: every step does not go out, the last one does.
+        QSignalSpy finished(window.client.get(), &StationClient::deviceCommandFinished);
+        for (int v = 1; v <= 250; ++v) { slider->setValue(v); }
+        QTRY_VERIFY(qAbs(running->parameterValue(kDelayId) - 0.25f) < 1e-6f);
+        QTRY_COMPARE(words->text(), running->parameterText(kDelayId, 0.25f));
+        QCOMPARE(slider->value(), 250);
+
+        // Moved on the Core (its own window): this window follows.
+        QTest::qWait(1100);   // FxPanel::kEchoHoldMs after the move here
+        running->setParameterValue(kDelayId, 0.75f);
+        QTRY_COMPARE_WITH_TIMEOUT(slider->value(), 750, 5000);
+        QCOMPARE(words->text(), running->parameterText(kDelayId, 0.75f));
+        popup->close();
+
+        // Off and on with the button; the button waits for the Core.
+        fx->click();
+        QTRY_VERIFY(!coreSlice->rxPluginOn());
+        QTRY_COMPARE(slice->rxPluginStatus(), Status::Off);
+        QVERIFY(!fx->isChecked());
+        fx->click();
+        QTRY_COMPARE(slice->rxPluginStatus(), Status::On);
+        QVERIFY(core.wdspEngine()->rxChannel(coreSlice->sliceIndex())->pluginSlot().isOn());
+
+        // Setup lists the Core's plugins, and offers no folder of its own.
+        NrAnfSetupPage page(&window.model);
+        auto* found = page.findChild<QLabel*>(QStringLiteral("pluginFoundList"));
+        QVERIFY(found != nullptr);
+        QVERIFY(found->text().contains(QStringLiteral("ADelay")));
+        QVERIFY(page.findChild<QWidget*>(QStringLiteral("pluginFolderEdit")) == nullptr);
+        QVERIFY(!usesReservedWord(fx->toolTip()));
+
+        // A refusal the Core sends is reported, and nothing moved.
+        QSignalSpy refused(plugins, &RxPluginController::requestRefused);
+        PluginDescriptor unknown;
+        unknown.identifier = QStringLiteral("vst3:none");
+        plugins->choose(slice, unknown);
+        QTRY_COMPARE(refused.count(), 1);
+        QCOMPARE(slice->rxPluginId(), m_adelayId);
+
+        plugins->clear(slice);
+        QTRY_COMPARE(slice->rxPluginStatus(), Status::None);
+        QVERIFY(coreSlice->rxPluginId().isEmpty());
+
+        // The link goes: FX is disabled with the reason.
+        window.client->disconnectFromStation(QStringLiteral("test"), false);
+        QTRY_VERIFY(!fx->isEnabled());
+        QVERIFY(!fx->toolTip().isEmpty());
+    }
+
+    // A Core loading a plugin cannot answer for a while. The window waits
+    // for it, though not for ever, and gives up a Core that is only silent.
+    void aLoadingCoreIsNotGivenUp()
+    {
+        Core core;
+        Window window;
+        QVERIFY(window.connectTo(*core.server, this));
+        QTRY_VERIFY(window.model.rxPlugins()->cannotRunReason().isEmpty());
+        QSignalSpy lost(window.client.get(), &StationClient::stationHeartbeatTimeout);
+        window.stationEnd->setAnswersPings(false);
+        RxPluginsFacade* state = window.model.rxPluginsFacade();
+        QVERIFY(state->applyStationValue("slices", slicesDocument(QStringLiteral("loading"))));
+        QVERIFY(state->coreIsLoading());
+        window.client->setHeartbeatIntervalMs(20);
+        QTest::qWait(400);   // 20 intervals; two missed answers end a session
+        QCOMPARE(lost.count(), 0);
+        QVERIFY(state->applyStationValue("slices", slicesDocument(QStringLiteral("on"))));
+        QVERIFY(!state->coreIsLoading());
+        QTRY_COMPARE(lost.count(), 1);
+    }
+
+    // What a window makes of a document it cannot trust to be well formed.
+    void oddDocumentsAreBounded()
+    {
+        RxPluginsFacade state;
+        QVERIFY(state.applyStationValue("slices", QStringLiteral("not a document")));
+        QCOMPARE(state.sliceState(0).status, QString());
+        QJsonArray controls;
+        for (int i = 0; i < 100; ++i) {
+            controls.append(QJsonObject{{QStringLiteral("id"), i}, {QStringLiteral("value"), 9.0},
+                                        {QStringLiteral("steps"), 2000000000}});
+        }
+        const QJsonObject slice{{QStringLiteral("slice"), 0},
+                                {QStringLiteral("status"), QStringLiteral("somethingNew")},
+                                {QStringLiteral("controls"), controls}};
+        QVERIFY(state.applyStationValue("slices", QString::fromUtf8(QJsonDocument(
+            QJsonObject{{QStringLiteral("slices"), QJsonArray{slice}}}).toJson())));
+        const RxPluginsFacade::SliceState s = state.sliceState(0);
+        QCOMPARE(s.controls.size(), kMaxPluginControls);
+        QCOMPARE(s.controls.first().value, 1.0f);
+        QVERIFY(s.controls.first().parameter.stepCount <= 10000);
+        QCOMPARE(RxPluginController::statusFromKey(s.status), Status::Unavailable);
+        QVERIFY(!state.applyStationValue("other", 1));
+    }
+};
+
+QTEST_MAIN(TstRxPluginsStation)
+#include "tst_rx_plugins_station.moc"

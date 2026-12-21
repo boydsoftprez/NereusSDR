@@ -274,6 +274,9 @@
 //   2026-12-20 - FX reads "FX…" while its plugin loads, as the window
 //                 may then stop for seconds; it is drawn at once. Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: FX in a remote window works through its Core.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -5324,7 +5327,16 @@ void VfoWidget::setRadioModel(RadioModel* model)
         // setRemoteVaxChannelStore) and RemoteVaxRouter feeds the channel
         // from the Core's receiver stream.
     }
-    // Receive plugins plan Task 8: whether FX can be chosen here.
+    // Receive plugins plan Task 8: whether FX can be chosen here; in a remote
+    // window that follows its Core (phase 2).
+    if (m_fxAvailabilityConn) {
+        disconnect(m_fxAvailabilityConn);
+        m_fxAvailabilityConn = {};
+    }
+    if (model && model->rxPlugins()) {
+        m_fxAvailabilityConn = connect(model->rxPlugins(), &RxPluginController::availabilityChanged,
+                                       this, &VfoWidget::refreshFxButton);
+    }
     refreshFxButton();
 }
 
@@ -6028,6 +6040,8 @@ void VfoWidget::refreshFxButton()
     const QString reason = (m_radioModel && m_radioModel->rxPlugins())
         ? m_radioModel->rxPlugins()->cannotRunReason()
         : tr("Plugins are not available in this window.");
+    const bool remote = m_radioModel && m_radioModel->rxPlugins()
+        && m_radioModel->rxPlugins()->isRemote();
     bool checked = false;
     bool warn = false;
     bool loading = false;
@@ -6059,8 +6073,10 @@ void VfoWidget::refreshFxButton()
             break;
         case Status::NotInstalled:
             warn = true;
-            tip = tr("FX: %1 is not installed on this computer.\n"
-                     "Left-click chooses another; right-click shows its controls.")
+            tip = (remote ? tr("FX: %1 is not installed on the computer running the Core.\n"
+                               "Left-click chooses another; right-click shows its controls.")
+                          : tr("FX: %1 is not installed on this computer.\n"
+                               "Left-click chooses another; right-click shows its controls."))
                       .arg(name);
             break;
         case Status::Unavailable:
@@ -6073,7 +6089,9 @@ void VfoWidget::refreshFxButton()
             // plugin has started, so FX says so on its face.
             loading = true;
             checked = m_slice->rxPluginOn();
-            tip = tr("FX: Loading %1. The window may not respond until it has started.")
+            tip = (remote ? tr("FX: Loading %1 on the Core. The Core may not answer until it "
+                               "has started.")
+                          : tr("FX: Loading %1. The window may not respond until it has started."))
                       .arg(name);
             break;
         }
@@ -6124,8 +6142,8 @@ void VfoWidget::onFxClicked(bool checked)
         openFxChooser();
         return;
     }
-    m_slice->setRxPluginOn(checked);
-    refreshFxButton();
+    m_radioModel->rxPlugins()->setOn(m_slice, checked);
+    refreshFxButton();   // a remote window follows once the Core has
 }
 
 void VfoWidget::openFxChooser()
@@ -6136,7 +6154,7 @@ void VfoWidget::openFxChooser()
     }
     const QString sliceName = tr("Slice %1").arg(QChar(QLatin1Char('A').unicode()
                                                        + m_slice->sliceIndex()));
-    auto* dialog = new PluginChooserDialog(sliceName, nullptr, this);
+    auto* dialog = new PluginChooserDialog(sliceName, m_radioModel->rxPlugins()->pluginList(), this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     QPointer<SliceModel> slice(m_slice);
     QPointer<RadioModel> model(m_radioModel);

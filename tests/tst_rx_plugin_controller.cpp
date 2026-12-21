@@ -263,8 +263,53 @@ private slots:
         d.identifier = m_adelayId;
         controller.choose(&slice, d);   // refused
         QVERIFY(slice.rxPluginId().isEmpty());
-        slice.setRxPluginId(m_adelayId);   // a saved one, from another computer
-        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Unavailable);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::None);
+        QVERIFY(controller.pluginList() == nullptr);
+    }
+
+    // A load holds the main thread, which also ends a transmission, so it
+    // waits for the transmission to end.
+    void aLoadWaitsWhileTransmitting()
+    {
+        auto channel = makeChannel(6);
+        RxChannel* rx = channel.get();
+        SliceModel slice(6);
+        bool transmitting = true;
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {},
+            [&transmitting]() { return transmitting; }});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTest::qWait(RxPluginController::kLoadStartDelayMs + 2 * RxPluginController::kTransmitWaitMs);
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Loading);
+        transmitting = false;
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    // The window never dials a stale channel's plugin: once the channel is
+    // gone or replaced, there is none until the next load.
+    void aReplacedChannelHasNoPlugin()
+    {
+        auto first = makeChannel(7);
+        auto second = makeChannel(8);
+        RxChannel* current = first.get();
+        SliceModel slice(7);
+        RxPluginController controller(RxPluginController::Hooks{
+            [&current](int) { return current; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        current = second.get();
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QVERIFY(controller.controls(&slice).isEmpty());
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);   // loaded again
+        QVERIFY(second->pluginSlot().plugin() != nullptr);
     }
 };
 

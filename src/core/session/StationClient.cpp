@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: rxPlugins declared, its mirror and
+//               commands; a Core that is loading a plugin is waited for, not
+//               given up. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
 //               (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -718,6 +722,7 @@
 #include "core/session/BandStackFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "models/recordings/RemoteRecordingsAccess.h"
 #include "core/session/RecordStream.h"
 
@@ -1116,6 +1121,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Zero beat: this window asks the Core to zero beat its slices (the
     // zeroBeat verb; zeroBeatVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("zeroBeat"), 1);
+    // Receive plugins phase 2: this window's FX shows and controls the
+    // Core's plugins (the `rxPlugins` object and the rxPlugins.* verbs).
+    m_declaredFeatures.insert(QByteArrayLiteral("rxPlugins"), 1);
     // R-R3-46 / R-R3-11: this window shows and sets the other ADC's own
     // attenuator for the slices on it (stepAtt rx2AttenuationDb,
     // rx2SliceMask; adcAttenuatorVersion 1).
@@ -2827,6 +2835,8 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
             // Recording plan Task 5: and its recordings. The Core keeps
             // recording; the next snapshot shows it again (section 7).
             m_radioModel->recordingsFacade()->clearStationValues();
+            // Receive plugins phase 2: and its plugins, which keep running.
+            m_radioModel->rxPluginsFacade()->clearStationValues();
         }
     }
     m_roundtableStreams.clear();
@@ -3048,6 +3058,16 @@ void StationClient::onHeartbeatTick()
     // ends a connect that stalls. The ping is still sent; only a pong
     // counts once the session is up (StationServer.h, heartbeat section).
     if (!m_handshakeComplete && m_handshakeDeadlineTimer->isActive()) {
+        m_transport->ping();
+        return;
+    }
+    // Receive plugins phase 2: the Core said it is loading a plugin, which
+    // holds the thread that answers (Clear: 10 to 27 s on Windows). A relayed
+    // path would give it up in 4 to 6 s. Missed pongs do not count until the
+    // Core speaks again, for RxPluginsFacade::kLoadingGraceMs at most.
+    if (m_radioModel != nullptr && m_radioModel->role() == RadioModel::Role::Remote
+        && m_radioModel->rxPluginsFacade()->coreIsLoading()) {
+        m_pingsAwaitingPong = 0;
         m_transport->ping();
         return;
     }
@@ -4466,6 +4486,21 @@ void StationClient::handleCapabilities(const SessionMessage& message)
         }
     }
 
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins, read
+    // only; never written back. Against a Core that does not offer them the
+    // key is not held.
+    if (m_radioModel->role() == RadioModel::Role::Remote) {
+        RxPluginsFacade* plugins = m_radioModel->rxPluginsFacade();
+        if (m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+            && m_capabilities.rxPluginsVersion >= 1) {
+            m_objects.insert(QByteArrayLiteral("rxPlugins"), plugins);
+            plugins->noteAvailabilityChanged();
+        } else {
+            m_objects.remove(QByteArrayLiteral("rxPlugins"));
+            plugins->clearStationValues();
+        }
+    }
+
     // Parity Task 19 (recordStreamVersion 1): the Core's spot sources, read
     // only; never written back. Against a Core that does not send them the
     // key is not held and the station's sources read off.
@@ -5810,6 +5845,10 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         auto* recordings = qobject_cast<RecordingsFacade*>(target);
         return recordings != nullptr && recordings->applyStationValue(propertyName, native);
     }
+    if (className == "RxPluginsFacade") {
+        auto* plugins = qobject_cast<RxPluginsFacade*>(target);
+        return plugins != nullptr && plugins->applyStationValue(propertyName, native);
+    }
     if (className != "SliceModel") {
         return false;
     }
@@ -6811,6 +6850,41 @@ StationClient::CommandOutcome StationClient::requestZeroBeat(int sliceId)
     }
     return sendCommand("zeroBeat", -1, { intArgument("sliceId", sliceId) },
                        QStringLiteral("the zero beat"));
+}
+
+bool StationClient::rxPluginsAvailable() const
+{
+    // The Core sends rxPluginsVersion only to a window that declared rxPlugins.
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.rxPluginsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::sendRxPluginsCommand(const QString& verb,
+                                                                  const QJsonObject& arguments)
+{
+    if (!rxPluginsAvailable()) {
+        return IStationLink::sendRxPluginsCommand(verb, arguments);
+    }
+    QList<MirrorUpdate> wire;
+    int sliceId = -1;
+    for (auto it = arguments.constBegin(); it != arguments.constEnd(); ++it) {
+        const QByteArray name = it.key().toUtf8();
+        const QJsonValue value = it.value();
+        if (name == "value") {
+            wire.append(doubleArgument(name, value.toDouble()));
+        } else if (value.isString()) {
+            wire.append(stringArgument(name, value.toString()));
+        } else if (value.isBool()) {
+            wire.append(boolArgument(name, value.toBool()));
+        } else {
+            wire.append(MirrorUpdate{0, name, MirrorWireKind::Int64,
+                                     QVariant(static_cast<qlonglong>(value.toInteger()))});
+            if (name == "sliceId") {
+                sliceId = value.toInt(-1);
+            }
+        }
+    }
+    return sendCommand(verb.toUtf8(), sliceId, wire, QStringLiteral("the plugin change"));
 }
 
 StationClient::CommandOutcome StationClient::requestCancelLevelCalibration()

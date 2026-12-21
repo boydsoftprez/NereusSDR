@@ -17,12 +17,19 @@
 //   2026-12-21 - Emits pluginLoadStarted / pluginLoadFinished around the
 //                 load. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-21 - Phase 2: the remote window's side, and what the rxPlugins
+//                 object reads. Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "models/RxPluginController.h"
 
 #include "core/RxChannel.h"
+#include "core/session/RxPluginsFacade.h"
 #include "models/SliceModel.h"
+
+#include <algorithm>
+#include <cmath>
 
 #ifdef HAVE_PLUGIN_HOST
 #include "core/plugins/PluginHost.h"
@@ -53,11 +60,75 @@ std::pair<QString, QString> knownNames(const SliceModel* slice)
     return {};
 }
 
+// The Core's list of plugins, in a remote window.
+class RemotePluginList final : public PluginListSource {
+public:
+    RemotePluginList(RxPluginsFacade* state, std::function<void(bool)> scan)
+        : m_state(state), m_scan(std::move(scan))
+    {
+        connect(state, &RxPluginsFacade::catalogChanged, this, [this]() {
+            if (!m_state->hasCatalog()) {
+                setScannedForChooser(false);   // another Core may be next
+            }
+            if (m_state->scanning()) {
+                emit scanStarted();
+            } else {
+                emit scanFinished();
+            }
+        });
+    }
+    bool isScanning() const override { return m_state && m_state->scanning(); }
+    void startScan(bool force) override { m_scan(force); }
+    QVector<PluginDescriptor> plugins() const override
+    {
+        return m_state ? m_state->plugins() : QVector<PluginDescriptor>();
+    }
+    QVector<Failure> failures() const override
+    {
+        return m_state ? m_state->failures() : QVector<Failure>();
+    }
+
+private:
+    QPointer<RxPluginsFacade> m_state;
+    std::function<void(bool)> m_scan;
+};
+
+const std::pair<Status, const char*> kStatusKeys[] = {
+    {Status::None, "none"},           {Status::Off, "off"},
+    {Status::On, "on"},               {Status::Bypassed, "bypassed"},
+    {Status::NotInstalled, "notInstalled"}, {Status::Unavailable, "unavailable"},
+    {Status::Loading, "loading"},
+};
+
 } // namespace
+
+QString RxPluginController::statusKey(Status status)
+{
+    for (const auto& [value, key] : kStatusKeys) {
+        if (value == status) {
+            return QString::fromLatin1(key);
+        }
+    }
+    return QStringLiteral("none");
+}
+
+Status RxPluginController::statusFromKey(const QString& key)
+{
+    for (const auto& [value, name] : kStatusKeys) {
+        if (key == QLatin1String(name)) {
+            return value;
+        }
+    }
+    // A status a newer Core added: say only that it cannot run.
+    return key.isEmpty() ? Status::None : Status::Unavailable;
+}
 
 RxPluginController::RxPluginController(Hooks hooks, QObject* parent)
     : QObject(parent), m_hooks(std::move(hooks))
 {
+    m_remoteSend.setInterval(kRemoteSendMs);
+    m_remoteSend.setSingleShot(true);
+    connect(&m_remoteSend, &QTimer::timeout, this, &RxPluginController::flushRemoteParameters);
     m_timer.setInterval(kTickMs);
     connect(&m_timer, &QTimer::timeout, this, &RxPluginController::tick);
 }
@@ -78,14 +149,117 @@ const RxPluginController::Entry* RxPluginController::entryFor(const SliceModel* 
 
 QString RxPluginController::cannotRunReason() const
 {
+    if (isRemote()) {
+        const QString link = m_hooks.remoteReason
+            ? m_hooks.remoteReason() : tr("Not connected to a Core.");
+        if (!link.isEmpty()) {
+            return link;
+        }
+        if (m_remote.isNull() || !m_remote->hasCatalog()) {
+            return tr("Waiting for the Core's list of plugins.");
+        }
+        return m_remote->available() ? QString()
+                                     : tr("Plugins are not part of this Core.");
+    }
 #ifndef HAVE_PLUGIN_HOST
     return tr("Plugins are not part of this build.");
 #else
-    if (m_hooks.isRemote && m_hooks.isRemote()) {
-        return tr("Plugins can be chosen only on the computer running the Core.");
-    }
     return {};
 #endif
+}
+
+PluginListSource* RxPluginController::pluginList() const
+{
+    if (isRemote()) {
+        return m_remoteList.get();
+    }
+#ifdef HAVE_PLUGIN_HOST
+    return &PluginCatalog::instance();
+#else
+    return nullptr;
+#endif
+}
+
+// ── Remote window ──────────────────────────────────────────────────────
+
+void RxPluginController::setRemoteState(RxPluginsFacade* state)
+{
+    m_remote = state;
+    m_remoteList = std::make_unique<RemotePluginList>(state, [this](bool force) {
+        sendRemote(QStringLiteral("rxPlugins.scan"), {{QStringLiteral("force"), force}});
+    });
+    connect(state, &RxPluginsFacade::slicesChanged, this, [this]() {
+        for (const auto& [key, entry] : m_entries) {
+            if (entry.slice) {
+                applyRemote(entry.slice.data());
+            }
+        }
+        emit controlsChanged();
+    });
+    connect(state, &RxPluginsFacade::availabilityChanged, this,
+            &RxPluginController::availabilityChanged);
+}
+
+void RxPluginController::reportRefusal(const QString& reason)
+{
+    // What FX shows never moved ahead of the Core, so there is nothing to
+    // put back; a control's own place is, with the Core's values.
+    emit requestRefused(reason);
+    emit controlsChanged();
+}
+
+void RxPluginController::sendRemote(const QString& verb, const QJsonObject& arguments)
+{
+    const QString reason = m_hooks.sendRemote ? m_hooks.sendRemote(verb, arguments)
+                                              : tr("Not connected to a Core.");
+    if (!reason.isEmpty()) {
+        emit requestRefused(reason);
+    }
+}
+
+void RxPluginController::applyRemote(SliceModel* slice)
+{
+    const RxPluginsFacade::SliceState s =
+        m_remote ? m_remote->sliceState(slice->sliceIndex()) : RxPluginsFacade::SliceState{};
+    const bool another = slice->rxPluginId() != s.id;
+    slice->setRxPluginId(s.id);
+    slice->setRxPluginOn(s.on);
+    const Status status = statusFromKey(s.status);
+    QString text;
+    switch (status) {
+    case Status::Bypassed:
+        text = tr("Bypassed: the plugin was too slow, so the other "
+                  "receivers could keep up. Turn FX off and on to try again.");
+        break;
+    case Status::NotInstalled:
+        text = tr("This plugin is not installed on the computer running the Core.");
+        break;
+    case Status::Unavailable:
+        text = tr("This plugin does not run on receive audio.");
+        break;
+    case Status::Loading:
+        text = tr("Loading on the Core, which may not answer until the plugin has started.");
+        break;
+    case Status::None:
+    case Status::Off:
+    case Status::On:
+        break;
+    }
+    slice->setRxPluginStatus(status, text, s.name, s.vendor);
+    if (another) {
+        emit pluginChanged(slice);
+    }
+}
+
+void RxPluginController::flushRemoteParameters()
+{
+    const auto pending = std::exchange(m_remoteParameters, {});
+    for (const auto& [key, value] : pending) {
+        sendRemote(QStringLiteral("rxPlugins.setParameter"),
+                   {{QStringLiteral("sliceId"), key.first},
+                    {QStringLiteral("parameterId"), static_cast<qint64>(key.second)},
+                    {QStringLiteral("value"), static_cast<double>(value)}});
+    }
 }
 
 void RxPluginController::attachSlice(SliceModel* slice)
@@ -100,7 +274,13 @@ void RxPluginController::attachSlice(SliceModel* slice)
     connect(slice, &QObject::destroyed, this, [this, slice]() {
         // The channel, and the plugin in its slot, go with the receiver.
         m_entries.erase(slice);
+        emit stateChanged();
     });
+    if (isRemote()) {
+        applyRemote(slice);
+        return;
+    }
+    connect(slice, &SliceModel::rxPluginStatusChanged, this, &RxPluginController::stateChanged);
     connect(slice, &SliceModel::rxPluginIdChanged, this, [this, slice]() {
         applyToChannel(slice);
         if (m_hooks.scheduleSave) { m_hooks.scheduleSave(slice); }
@@ -116,12 +296,14 @@ void RxPluginController::attachSlice(SliceModel* slice)
         Q_UNUSED(on);
 #endif
         updateStatus(slice);
+        emit stateChanged();
         if (m_hooks.scheduleSave) { m_hooks.scheduleSave(slice); }
     });
     connect(slice, &SliceModel::rxPluginStateChanged, this, [this, slice]() {
         if (m_hooks.scheduleSave) { m_hooks.scheduleSave(slice); }
     });
     updateStatus(slice);
+    emit stateChanged();
 }
 
 void RxPluginController::unload(Entry& entry, RxChannel* rx)
@@ -151,6 +333,10 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     if (entry == nullptr) {
         attachSlice(slice);
         entry = entryFor(slice);
+    }
+    if (isRemote()) {
+        applyRemote(slice);
+        return;
     }
     RxChannel* rx = m_hooks.channelFor ? m_hooks.channelFor(slice->sliceIndex()) : nullptr;
     if (entry->channel != rx) {
@@ -209,6 +395,16 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     Entry* entry = entryFor(slice);
     if (entry == nullptr || !entry->loadPending || entry->loadGeneration != generation) {
         return;   // overtaken: a later applyToChannel decided again
+    }
+    if (m_hooks.isTransmitting && m_hooks.isTransmitting()) {
+        // The load holds this thread, which also ends the transmission.
+        const QPointer<SliceModel> guard(slice);
+        QTimer::singleShot(kTransmitWaitMs, this, [this, guard, generation]() {
+            if (guard) {
+                loadNow(guard.data(), generation);
+            }
+        });
+        return;
     }
     entry->loadPending = false;
     RxChannel* rx = m_hooks.channelFor ? m_hooks.channelFor(slice->sliceIndex()) : nullptr;
@@ -319,6 +515,12 @@ void RxPluginController::choose(SliceModel* slice, const PluginDescriptor& chose
     if (slice == nullptr || !cannotRunReason().isEmpty()) {
         return;
     }
+    if (isRemote()) {
+        sendRemote(QStringLiteral("rxPlugins.choose"),
+                   {{QStringLiteral("sliceId"), slice->sliceIndex()},
+                    {QStringLiteral("identifier"), chosen.identifier}});
+        return;
+    }
     slice->setRxPluginStatus(slice->rxPluginStatus(), slice->rxPluginStatusText(), chosen.name,
                              chosen.vendor);
     slice->setRxPluginState({});
@@ -334,9 +536,94 @@ void RxPluginController::clear(SliceModel* slice)
     if (slice == nullptr) {
         return;
     }
+    if (isRemote()) {
+        sendRemote(QStringLiteral("rxPlugins.clear"),
+                   {{QStringLiteral("sliceId"), slice->sliceIndex()}});
+        return;
+    }
     slice->setRxPluginOn(false);
     slice->setRxPluginState({});
     slice->setRxPluginId({});
+}
+
+void RxPluginController::setOn(SliceModel* slice, bool on)
+{
+    if (slice == nullptr) {
+        return;
+    }
+    if (isRemote()) {
+        sendRemote(QStringLiteral("rxPlugins.setOn"),
+                   {{QStringLiteral("sliceId"), slice->sliceIndex()},
+                    {QStringLiteral("on"), on}});
+        return;
+    }
+    slice->setRxPluginOn(on);
+}
+
+QVector<PluginControl> RxPluginController::controls(const SliceModel* slice) const
+{
+    if (slice == nullptr) {
+        return {};
+    }
+    if (isRemote()) {
+        return m_remote ? m_remote->sliceState(slice->sliceIndex()).controls
+                        : QVector<PluginControl>();
+    }
+    QVector<PluginControl> out;
+    if (const AudioPlugin* p = plugin(slice)) {
+        for (const PluginParameter& parameter : p->parameters()) {
+            if (out.size() >= kMaxPluginControls) {
+                break;
+            }
+            const float value = p->parameterValue(parameter.id);
+            out.push_back({parameter, value, p->parameterText(parameter.id, value)});
+        }
+    }
+    return out;
+}
+
+int RxPluginController::controlCount(const SliceModel* slice) const
+{
+    if (slice == nullptr) {
+        return 0;
+    }
+    if (isRemote()) {
+        return m_remote ? m_remote->sliceState(slice->sliceIndex()).controlCount : 0;
+    }
+    const AudioPlugin* p = plugin(slice);
+    return p == nullptr ? 0 : static_cast<int>(p->parameters().size());
+}
+
+QString RxPluginController::controlText(const SliceModel* slice, quint32 id, float value) const
+{
+    if (!isRemote()) {
+        if (const AudioPlugin* p = plugin(slice)) {
+            return p->parameterText(id, value);
+        }
+        return QString::number(static_cast<double>(value), 'f', 2);
+    }
+    // The Core's words, when they are for this value (the slider's places
+    // are 1/1000 apart).
+    for (const PluginControl& c : controls(slice)) {
+        if (c.parameter.id == id && std::fabs(c.value - value) < 0.0006f) {
+            return c.text;
+        }
+    }
+    return tr("%1%").arg(std::lround(static_cast<double>(value) * 100.0));
+}
+
+QList<const SliceModel*> RxPluginController::attachedSlices() const
+{
+    QList<const SliceModel*> out;
+    for (const auto& [key, entry] : m_entries) {
+        if (entry.slice) {
+            out.push_back(entry.slice.data());
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const SliceModel* a, const SliceModel* b) {
+        return a->sliceIndex() < b->sliceIndex();
+    });
+    return out;
 }
 
 AudioPlugin* RxPluginController::plugin(const SliceModel* slice) const
@@ -344,6 +631,10 @@ AudioPlugin* RxPluginController::plugin(const SliceModel* slice) const
 #ifdef HAVE_PLUGIN_HOST
     const Entry* entry = entryFor(slice);
     if (entry == nullptr || entry->channel == nullptr || entry->loadedId.isEmpty()) {
+        return nullptr;
+    }
+    // A channel closed or rebuilt since the last look took its plugin along.
+    if (!m_hooks.channelFor || m_hooks.channelFor(slice->sliceIndex()) != entry->channel) {
         return nullptr;
     }
     return entry->channel->pluginSlot().plugin();
@@ -355,13 +646,28 @@ AudioPlugin* RxPluginController::plugin(const SliceModel* slice) const
 
 void RxPluginController::setParameter(SliceModel* slice, quint32 id, float value)
 {
+    if (slice == nullptr) {
+        return;
+    }
+    if (isRemote()) {
+        m_remoteParameters[{slice->sliceIndex(), id}] = value;
+        if (!m_remoteSend.isActive()) {
+            m_remoteSend.start();
+        }
+        return;
+    }
     if (AudioPlugin* p = plugin(slice)) {
         p->setParameterValue(id, value);
+        emit stateChanged();
     }
 }
 
 double RxPluginController::latencyMs(const SliceModel* slice) const
 {
+    if (isRemote()) {
+        return m_remote && slice != nullptr
+            ? m_remote->sliceState(slice->sliceIndex()).delayMs : 0.0;
+    }
     const AudioPlugin* p = plugin(slice);
     return p == nullptr ? 0.0 : 1000.0 * p->latencyFrames() / kSampleRate;
 }

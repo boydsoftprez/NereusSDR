@@ -11,8 +11,10 @@
 // Design: docs/architecture/2026-12-19-rx-vst3-plugins-design.md (4.3,
 // 4.5, 4.8); plan Task 7.
 //
-// Phase 1: plugins run only where this app runs the Core. In a remote
-// window FX says why it cannot be chosen (plan, corrections table).
+// In a remote window (phase 2) no plugin is loaded: the slices' plugin
+// fields, the controls and the list of plugins are what the Core last sent
+// (RxPluginsFacade), and every change goes to the Core as an rxPlugins.*
+// command. The GUI makes the same calls on either side.
 //
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
@@ -24,24 +26,33 @@
 //   2026-12-21 - pluginLoadStarted / pluginLoadFinished, for the window's
 //                 loading overlay. Brian Sutton (W4KZO), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-21 - Phase 2: works in a remote window through the Core; the
+//                 controls, setOn and the plugin list for either side; a
+//                 load waits while the radio transmits, and starts 250 ms
+//                 after Loading so remote windows hear of it first. Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
 
 #include "core/NereusCoreExport.h"
 #include "core/plugins/AudioPlugin.h"
+#include "core/plugins/PluginListSource.h"
+#include "models/SliceModel.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
 
 #include <functional>
 #include <map>
+#include <memory>
 
 namespace NereusSDR {
 
 class RxChannel;
-class SliceModel;
+class RxPluginsFacade;
 
 class NEREUS_CORE_EXPORT RxPluginController : public QObject {
     Q_OBJECT
@@ -57,40 +68,80 @@ public:
     // How long after a slice says Loading its plugin's load starts: time
     // for the window to redraw first, since the load runs on this thread
     // (VST 3 wants a plugin's initialize and setActive there) and a slow
-    // plugin holds it for seconds (Clear: 10-25 s on Windows).
-    static constexpr int kLoadStartDelayMs = 50;
+    // plugin holds it for seconds (Clear: 10-25 s on Windows). Long enough
+    // too for the station link to tell remote windows (its deltas go every
+    // 50 ms, StationServer::kDefaultDeltaFlushMs), which then wait for the
+    // Core instead of giving it up.
+    static constexpr int kLoadStartDelayMs = 250;
+    // How often a load that waits for the end of a transmission looks again.
+    static constexpr int kTransmitWaitMs = 250;
+    // A remote window sends a moving control at most this often.
+    static constexpr int kRemoteSendMs = 50;
 
     struct Hooks {
         std::function<RxChannel*(int sliceIndex)> channelFor;
         std::function<bool()> isRemote;
         std::function<void(SliceModel*)> scheduleSave;
+        // The radio is transmitting: no load may start, since it would hold
+        // this thread, and with it the end of the transmission.
+        std::function<bool()> isTransmitting = {};
+        // Remote window: why its Core cannot take plugin commands, or empty.
+        std::function<QString()> remoteReason = {};
+        // Remote window: sends an rxPlugins.* command; empty when sent,
+        // else why not.
+        std::function<QString(const QString& verb, const QJsonObject& arguments)>
+            sendRemote = {};
     };
 
     explicit RxPluginController(Hooks hooks, QObject* parent = nullptr);
     ~RxPluginController() override;
 
     // ── RadioModel ───────────────────────────────────────────────────
+    // Remote window: follow what the Core sends.
+    void setRemoteState(RxPluginsFacade* state);
+    // Remote window: the Core refused a command this window sent.
+    void reportRefusal(const QString& reason);
     void attachSlice(SliceModel* slice);
     // (Re)loads the slice's plugin into its current channel; call after
     // the channel is built and its settings pushed.
     void applyToChannel(SliceModel* slice);
 
     // ── The GUI ──────────────────────────────────────────────────────
+    // This window controls a Core on another computer.
+    bool isRemote() const { return m_hooks.isRemote && m_hooks.isRemote(); }
     // Why plugins cannot be chosen here, in plain words, or empty.
     QString cannotRunReason() const;
+    // The plugins that can be chosen: this computer's, or in a remote
+    // window the Core's. Null when neither can be had.
+    PluginListSource* pluginList() const;
     // Chooses a plugin for the slice (its id; any saved state is dropped)
     // and turns FX on.
     void choose(SliceModel* slice, const PluginDescriptor& plugin);
     // Removes the slice's plugin.
     void clear(SliceModel* slice);
-    // The slice's loaded plugin, or null. For parameters and its window;
-    // do not keep the pointer past pluginChanged.
+    void setOn(SliceModel* slice, bool on);
+    // The slice's plugin's controls as they stand, at most
+    // kMaxPluginControls of them, and how many the plugin has.
+    QVector<PluginControl> controls(const SliceModel* slice) const;
+    int controlCount(const SliceModel* slice) const;
+    // The plugin's own words for a control at value (0..1). In a remote
+    // window, a percentage until the Core has said it.
+    QString controlText(const SliceModel* slice, quint32 id, float value) const;
+    // The slice's loaded plugin, or null; always null in a remote window.
+    // For its window; do not keep the pointer past pluginChanged.
     AudioPlugin* plugin(const SliceModel* slice) const;
     void setParameter(SliceModel* slice, quint32 id, float value);
     // The plugin's delay in milliseconds, 0 without one.
     double latencyMs(const SliceModel* slice) const;
     // Saves the plugin's state into the slice now (the window closed).
     void captureState(SliceModel* slice);
+
+    // ── The station link ─────────────────────────────────────────────
+    // Every slice, by index.
+    QList<const SliceModel*> attachedSlices() const;
+    // A status as the rxPlugins object carries it, and back.
+    static QString statusKey(SliceModel::RxPluginStatus status);
+    static SliceModel::RxPluginStatus statusFromKey(const QString& key);
 
     // Tests: one look after the slots, as the timer does.
     void tickForTest() { tick(); }
@@ -108,6 +159,14 @@ signals:
     // draw a notice first; name is the plugin's, or empty when unknown.
     void pluginLoadStarted(NereusSDR::SliceModel* slice, const QString& name);
     void pluginLoadFinished(NereusSDR::SliceModel* slice);
+    // cannotRunReason may have changed (a remote window's Core).
+    void availabilityChanged();
+    // Remote window: the Core sent the controls' values and words.
+    void controlsChanged();
+    // Something the rxPlugins object shows changed (the Core).
+    void stateChanged();
+    // Remote window: a change did not happen, and why.
+    void requestRefused(const QString& reason);
 
 private:
     struct Entry {
@@ -128,8 +187,18 @@ private:
     void unload(Entry& entry, RxChannel* rx);
     void tick();
     void startTimerIfNeeded();
+    // Remote window.
+    void sendRemote(const QString& verb, const QJsonObject& arguments);
+    void applyRemote(SliceModel* slice);
+    void flushRemoteParameters();
 
     Hooks m_hooks;
+    QPointer<RxPluginsFacade> m_remote;
+    std::unique_ptr<PluginListSource> m_remoteList;
+    // The latest value of each control moved since the last send.
+    std::map<std::pair<int, quint32>, float> m_remoteParameters;
+    QTimer m_remoteSend;
+
     std::map<const SliceModel*, Entry> m_entries;
     QTimer m_timer;
     int m_ticks{0};

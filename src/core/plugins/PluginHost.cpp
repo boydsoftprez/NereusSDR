@@ -9,6 +9,9 @@
 //   2026-12-20 - load() says which file it loads, and warns when more
 //                 than one installed file carries the plugin. Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: PluginCatalog is a PluginListSource.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "core/plugins/PluginHost.h"
@@ -57,7 +60,7 @@ QString locatePluginScanHelper(const QString& applicationDir)
     return {};
 }
 
-PluginCatalog::PluginCatalog(QObject* parent) : QObject(parent) {}
+PluginCatalog::PluginCatalog(QObject* parent) : PluginListSource(parent) {}
 
 PluginCatalog::~PluginCatalog()
 {

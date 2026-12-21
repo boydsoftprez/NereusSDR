@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: the read-only rxPlugins object
+//               (RxPluginsFacade). Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-22: Receive leveler: rxLevelerMaxCutDb in place of the pause
 //               hold, and rxLevelerGainDb Outbound (the live gain). J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -1135,6 +1138,11 @@ const MirrorPolicy::Entry kEntries[] = {
     // read-only; the recordings.* verbs change them.
     { "RecordingsFacade", "json", MirrorDirection::Outbound },
     { "RecordingsFacade", "revision", MirrorDirection::Outbound },
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins,
+    // read-only; the rxPlugins.* verbs change them.
+    { "RxPluginsFacade", "catalog", MirrorDirection::Outbound },
+    { "RxPluginsFacade", "slices", MirrorDirection::Outbound },
+    { "RxPluginsFacade", "revision", MirrorDirection::Outbound },
 
     // R-IOS-25 / R-R3-49 (parity Task 19, recordStreamVersion 1): the Core's
     // spot sources, read-only. They change only through spots.connect,

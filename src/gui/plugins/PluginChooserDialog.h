@@ -12,13 +12,17 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 8). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: reads a PluginListSource.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
 
-#include "core/plugins/AudioPlugin.h"
+#include "core/plugins/PluginListSource.h"
 
 #include <QDialog>
+#include <QPointer>
 #include <QVector>
 
 #include <optional>
@@ -30,14 +34,12 @@ class QPushButton;
 
 namespace NereusSDR {
 
-class PluginCatalog;
-
 class PluginChooserDialog : public QDialog {
     Q_OBJECT
 
 public:
-    // catalog null: the app's own.
-    explicit PluginChooserDialog(const QString& sliceName, PluginCatalog* catalog = nullptr,
+    // list: RxPluginController::pluginList(), this computer's or the Core's.
+    explicit PluginChooserDialog(const QString& sliceName, PluginListSource* list,
                                  QWidget* parent = nullptr);
 
     // The plugin chosen when the dialog was accepted.
@@ -51,7 +53,7 @@ private:
     void refill();
     void updateStatus();
 
-    PluginCatalog* m_catalog{nullptr};
+    QPointer<PluginListSource> m_catalog;
     QLineEdit* m_search{nullptr};
     QListWidget* m_list{nullptr};
     QLabel* m_status{nullptr};

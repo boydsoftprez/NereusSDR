@@ -117,12 +117,25 @@ as `"True"`/`"False"`:
 Restoring sets the state blob. If the plugin gives no state, each parameter is set instead (Longpath
 does the same).
 
-### 4.6 Remote clients (phase 2)
+### 4.6 Remote clients (phase 2, built 2026-12-21 for the desktop's remote window)
 
-The Core sends the slot, the plugin's name and its parameter list. Values are mirrored both ways, as
-DFNR's tuning is (`MirrorPolicy.cpp:449-450`). The Core also sends which plugins it has installed, so
-a remote client chooses only from what that Core can load. The plugin's own window is not offered
+The Core sends the slot, the plugin's name and its controls, and which plugins it has installed, so a
+remote client chooses only from what that Core can load. The plugin's own window is not offered
 remotely: it would open on the Core's screen, or nowhere on `nereusd`.
+
+As built: one read-only object, `rxPlugins` (`RxPluginsFacade`), and five commands
+(`rxPlugins.choose`, `clear`, `setOn`, `setParameter`, `scan`), behind the capability
+`rxPluginsVersion` 1. It is an object with commands, not slice properties mirrored both ways as
+first written here: every change then passes the Core's checks (whose slice, a plugin it found, a
+control it showed), and a control's words come with its value. The link document (sections 6.3, 7.1
+and 9) is the contract. The phone does not use it yet.
+
+Two things follow from a plugin starting on the Core's main thread (Clear: up to 27 s on Windows):
+
+- The Core says `loading` 250 ms before the load, and the window then does not count missed answers
+  for up to 90 s. Without that a relayed session is given up in 4 to 6 s.
+- No load starts while the radio transmits: the load would hold the thread that ends the
+  transmission. A choice from a remote window is refused then; any other load waits.
 
 ### 4.7 Where plugins are found
 

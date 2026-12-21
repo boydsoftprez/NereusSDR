@@ -1,6 +1,9 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: rxPluginsVersion 1, the rxPlugins
+//               object and the rxPlugins.* gate (peerGetsRxPlugins). Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -1320,6 +1323,7 @@
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/PaProfileManager.h"
 #include "core/session/StationDevicesFacade.h"
@@ -1768,6 +1772,16 @@ constexpr const char* kBandStackKey = "bandStack";
 
 // Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
 constexpr const char* kRecordingsKey = "recordings";
+
+// Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins (FX).
+constexpr const char* kRxPluginsKey = "rxPlugins";
+
+bool isRxPluginsMessage(const SessionMessage& message)
+{
+    return message.objectKey == kRxPluginsKey
+        || (message.kind == SessionMessageKind::Schema
+            && message.className == "RxPluginsFacade");
+}
 
 bool isRecordingsMessage(const SessionMessage& message)
 {
@@ -7251,6 +7265,16 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("Update this app to zero beat on this Core."), {}));
             break;
         }
+        // Receive plugins phase 2 (rxPluginsVersion 1): to a peer that
+        // declared rxPlugins on a Core that runs its own radio.
+        if (message.commandVerb.startsWith("rxPlugins.") && !peerGetsRxPlugins(transport)) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Remote
+                    ? QStringLiteral("This Core cannot run plugins for this app.")
+                    : QStringLiteral("Update this app to use plugins on this Core."), {}));
+            break;
+        }
         if (message.commandVerb.startsWith("bandStack.") && !peerGetsBandStack(transport)) {
             send(transport, SessionMessages::commandResult(
                 message.commandVerb, message.commandId, false,
@@ -8959,6 +8983,10 @@ void StationServer::buildMirror()
         connect(recordings, &RecordingService::playbackRefused, this,
                 &StationServer::sendRecordingsPlayRefusal);
     }
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins, only
+    // to a peer that declared rxPlugins (sendToPeer). Serving starts no scan.
+    m_radioModel->rxPluginsFacade()->publish();
+    m_mirror->watch(QByteArray(kRxPluginsKey), m_radioModel->rxPluginsFacade());
     m_setupDescription->setRadioContext(m_radioModel->boardCapabilities(),
                                         m_radioModel->hardwareProfile().model,
                                         m_radioModel->currentRadioInfo());
@@ -10855,6 +10883,11 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
         if (isRecordingsMessage(message) && !peerGetsRecordings(transport)) {
             return;
         }
+        // Receive plugins phase 2: nor the plugins to a peer that did not
+        // declare rxPlugins.
+        if (isRxPluginsMessage(message) && !peerGetsRxPlugins(transport)) {
+            return;
+        }
         // iPhone app Task 19: nor the catalogue to an older app.
         if (isCatalogMessage(message)
             && (minor < kRadioIdentitySessionProtocolMinor || stationCatalogVersion() < 1)) {
@@ -10939,6 +10972,16 @@ bool StationServer::peerGetsRecordings(SessionTransport* transport) const
         && m_radioModel->recordingService() != nullptr
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, QByteArrayLiteral("recordings"), 1);
+}
+
+bool StationServer::peerGetsRxPlugins(SessionTransport* transport) const
+{
+    // peerPtr, not m_peers: the station device's own peer is not in m_peers.
+    const Peer* peer = peerPtr(transport);
+    return peer != nullptr && !m_radioModel.isNull()
+        && m_radioModel->role() != RadioModel::Role::Remote
+        && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && peerDeclares(transport, QByteArrayLiteral("rxPlugins"), 1);
 }
 
 bool StationServer::peerGetsZeroBeat(SessionTransport* transport) const
@@ -15725,6 +15768,9 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // Zero beat: the zeroBeat verb, to a peer that declared zeroBeat 1
             // (after txSsbModMonitorVersion on the wire).
             caps.zeroBeatVersion = peerGetsZeroBeat(transport) ? 1 : 0;
+            // Receive plugins phase 2: the Core's plugins, to a peer that
+            // declared rxPlugins 1 (the last entry before coreBuildInfo).
+            caps.rxPluginsVersion = peerGetsRxPlugins(transport) ? RxPluginsFacade::kVersion : 0;
             // R-R3-47 / R-R3-22: the Tuner Genius's own settings.
             caps.remoteTgxlControlVersion = tgxlControlVersion();
             // iPhone app Task 12 (R-IOS-08): device sign-in by key, last.

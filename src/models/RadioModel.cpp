@@ -1764,6 +1764,10 @@
 //                 handler, so activateSliceChannel never reached its plugin
 //                 step. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-21 - Receive plugins phase 2: the rxPlugins object, and a remote window's
+//                 plugin commands.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2114,6 +2118,7 @@ mw0lge@grange-lane.co.uk
 #include "models/PureSignalSettings.h"
 #include "models/CwKeyerController.h"
 #include "models/RxPluginController.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/CwxSender.h"
 #include "core/safety/RemoteCwSafetyState.h"
 #include "core/CwSerialKeyInput.h"
@@ -2744,8 +2749,38 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 return m_wdspEngine ? m_wdspEngine->rxChannel(sliceIndex) : nullptr;
             },
             [this]() { return m_role == Role::Remote; },
-            [this](SliceModel* slice) { scheduleSettingsSave(slice); }},
+            [this](SliceModel* slice) { scheduleSettingsSave(slice); },
+            [this]() { return isTransmitting(); },
+            [this]() -> QString {
+                if (m_station == nullptr || !m_station->stationLinkReady()) {
+                    return QStringLiteral("Not connected to a Core.");
+                }
+                return m_station->rxPluginsAvailable()
+                    ? QString() : IStationLink::rxPluginsUnavailableReason();
+            },
+            [this](const QString& verb, const QJsonObject& arguments) -> QString {
+                if (m_station == nullptr) {
+                    return QStringLiteral(
+                        "Not connected to a Core, so the plugin change was not sent.");
+                }
+                const IStationLink::CommandOutcome outcome =
+                    m_station->sendRxPluginsCommand(verb, arguments);
+                if (!outcome.sent) {
+                    return outcome.reason;
+                }
+                m_rxPluginCommands.insert(outcome.commandId);
+                return {};
+            }},
         this);
+    // Receive plugins phase 2: the `rxPlugins` object. The Core fills it
+    // from the controller once a StationServer serves it; a remote window's
+    // controller reads what the Core sent.
+    m_rxPluginsFacade = new RxPluginsFacade(this);
+    if (m_role == Role::Remote) {
+        m_rxPlugins->setRemoteState(m_rxPluginsFacade);
+    } else {
+        m_rxPluginsFacade->bind(m_rxPlugins);
+    }
     connect(m_dspAssets, &DspAssetService::configurationChanged, this, [this]() {
         scheduleSettingsSave();
     });
@@ -5897,6 +5932,11 @@ RadioModel::~RadioModel()
     // Recording plan Task 5: the facade stops following it first.
     if (m_recordingsFacade != nullptr) {
         m_recordingsFacade->bind(nullptr);
+    }
+    // Receive plugins phase 2: nor may it read a plugin while the slices
+    // and channels go.
+    if (m_rxPluginsFacade != nullptr) {
+        m_rxPluginsFacade->bind(nullptr);
     }
     // Recording plan Task 10: no transmit block may still read its on-air
     // source.
@@ -12435,6 +12475,10 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
     // Follow-up 3: the command is over, so no page's claim on it remains
     // (a refusal's claim was already taken by reportStationAccessoryRefusal).
     m_pageShownAccessoryRequests.remove(commandId);
+    // Receive plugins phase 2: the Core refused a plugin change.
+    if (m_rxPluginCommands.remove(commandId) && !accepted) {
+        m_rxPlugins->reportRefusal(reason);
+    }
     // Zero beat: the Core refused the request this window sent.
     if (commandId != 0 && commandId == m_zeroBeatCommandId) {
         m_zeroBeatCommandId = 0;

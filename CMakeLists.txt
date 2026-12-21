@@ -1754,6 +1754,8 @@ list(APPEND CORE_SOURCES
     src/core/session/BandStackFacade.cpp
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
+    src/core/session/RxPluginsFacade.cpp
+    src/core/plugins/PluginListSource.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's
     # tools read (the desktop's hide helpers stay in src/gui).
     src/core/UnbuiltFeatureList.cpp
@@ -2906,8 +2908,8 @@ add_dependencies(NereusSDR nereus-audio-capture)
 # Task 6; design V10). Reads plugin modules in its own process so one that
 # crashes cannot take NereusSDR down. Links NereusCore only, like
 # nereus-audio-capture, and is found beside its parent the same way
-# (locatePluginScanHelper). Not in the nereusd component: phase 1 chooses
-# plugins only in the desktop app.
+# (locatePluginScanHelper), and beside nereusd, whose plugins a remote
+# window chooses (phase 2).
 # The option has to be declared here: this target, and the warnings and
 # install rules below, are decided before the VST 3 SDK block.
 # --------------------------------------------------------------------------
@@ -4062,6 +4064,11 @@ if(APPLE)
     set_target_properties(nereus-audio-capture PROPERTIES
         INSTALL_RPATH "@executable_path/../Frameworks;@executable_path/../${CMAKE_INSTALL_LIBDIR}"
     )
+    if(NEREUS_ENABLE_PLUGINS)
+        set_target_properties(nereus-plugin-scan PROPERTIES
+            INSTALL_RPATH "@executable_path/../Frameworks;@executable_path/../${CMAKE_INSTALL_LIBDIR}"
+        )
+    endif()
 elseif(UNIX)
     file(RELATIVE_PATH NEREUS_BIN_TO_LIB
          "${CMAKE_INSTALL_FULL_BINDIR}"
@@ -4160,10 +4167,20 @@ if(NOT APPLE)
 endif()
 
 # nereus-plugin-scan -- the receive plugin scan helper (plan Task 6), found
-# beside NereusSDR like the capture helper; default component only.
-if(NEREUS_ENABLE_PLUGINS AND NOT APPLE)
+# beside NereusSDR like the capture helper. The nereusd component carries it
+# too: a remote window chooses the daemon's plugins (receive plugins phase
+# 2), so nereusd depends on it and a daemon-only build makes it.
+if(NEREUS_ENABLE_PLUGINS)
+    if(NOT APPLE)
+        install(TARGETS nereus-plugin-scan
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    endif()
+    add_dependencies(nereusd nereus-plugin-scan)
     install(TARGETS nereus-plugin-scan
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        COMPONENT nereusd
+        EXCLUDE_FROM_ALL
     )
 endif()
 

@@ -1401,6 +1401,9 @@
 //   2026-12-21 - Covers the window with "Loading FX plugin…" while a
 //                 receive plugin loads (PluginLoadingOverlay). Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: a plugin change the Core refused is toasted.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -13767,6 +13770,13 @@ void MainWindow::buildUI()
     // as Thetis's btnZeroBeat_Click (console.cs:36095-36182 [v2.10.3.15]).
     connect(m_radioModel, &RadioModel::zeroBeatRefused, this,
             [this](const QString& reason) { showContainerButtonReason(reason); });
+    // Receive plugins phase 2: a plugin change the Core did not take.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        connect(plugins, &RxPluginController::requestRefused, this,
+                [this](const QString& reason) {
+            showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
+        });
+    }
 
     // Phase 3F Sub-Epic I closeout, defect F4.
     //

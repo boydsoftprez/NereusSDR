@@ -9,6 +9,30 @@ design and plan beside it:
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
 
+## Phase 2, from the Mac (2026-12-21)
+
+FX now works in a remote window: it runs the plugins on the Core. This is on its own branch,
+**`feature/rx-plugins-remote`**, on top of `feature/rx-plugins`. **Both computers need a build of it**:
+against an older Core the window's FX stays disabled and says the Core may need updating.
+
+**To do on Windows (the Core):** build this branch in the desktop app there, then from the Mac's remote
+window press FX and choose Clear. What to look for, none of it checked yet on a real pair of computers:
+
+- The Core stops answering for the 10 to 27 s Clear takes. The Mac's FX should read `FX…`, and the
+  session should survive (`RxPluginsFacade::coreIsLoading`, `StationClient::onHeartbeatTick`). Whether
+  receive audio pauses meanwhile is unknown.
+- The three Gain controls move from the Mac, with Clear's own words for the value.
+- Moving a wheel in Clear's own window on the Core moves the Mac's slider within a second.
+
+**Known gap:** a key pressed in a remote window while the Core is loading a plugin reaches the radio only
+when the load ends, followed at once by its release. Not handled; ask the maintainer.
+
+How it works: design 4.6, and the station link document (sections 6.3, 7.1 and 9). Code:
+`src/core/session/RxPluginsFacade.*`, `handleRxPlugins` in `SessionCommandDispatcher.cpp`, the remote side
+of `src/models/RxPluginController.*`, `src/core/plugins/PluginListSource.*`. Test: `tst_rx_plugins_station`.
+
+Also changed: a plugin file may take 60 s to read in a scan (was 20 s; Clear took 25 s on Windows).
+
 ## Back from Windows (2026-12-20, updated 2026-12-21)
 
 ### What the maintainer saw
@@ -142,13 +166,13 @@ The maintainer has answered all of these:
 | A plugin that is too slow | Bypass it and say so (FX turns amber, tooltip gives the reason) |
 | Slots | One per slice, including diversity and multi-RX |
 | Naming | Plain words only: "FX", "plugin". No "VST" anywhere user-facing (UI, CHANGELOG, release notes). Code and dev docs may say VST3 |
-| Remote control of plugin knobs | Phase 2. Phase 1 is local only |
+| Remote control of plugin knobs | Phase 2, built 2026-12-21 (see the top) |
 
 The maintainer also said to work through tasks without asking at each step.
 
 ## Things that are expected, not bugs
 
-- **Remote Core.** Phase 1 only works when the Core runs inside the desktop
+- **Remote Core** (before phase 2; see the top). Phase 1 only works when the Core runs inside the desktop
   app. A window connected to a remote Core, or to `nereusd`, shows FX disabled
   with the reason. `nereusd` doesn't ship the scan helper. If "on the core"
   meant a remote or headless Core, this is the cause. Remote plugin controls

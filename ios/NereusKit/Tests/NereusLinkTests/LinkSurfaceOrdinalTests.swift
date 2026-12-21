@@ -42,7 +42,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 128)
+        #expect(capabilities.count == 129)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -120,7 +120,10 @@ import Testing
             (124, "audioToolsVersion", "i64"),
             (125, "usbBcdVersion", "i64"),
             (126, "manualRadioModel", "bool"),
-            (127, "coreBuildInfo", "utf8"),
+            // Receive plugins (feature `rxPlugins` 1, which the phone does not
+            // declare) go last, before the build info, which moves to 128.
+            (127, "rxPluginsVersion", "i64"),
+            (128, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -140,7 +143,8 @@ import Testing
         #expect((capabilities[124]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[125]["value"] as? NSNumber)?.intValue == 1)
         #expect(capabilities[126]["value"] as? Bool == true)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 128)
+        #expect((capabilities[127]["value"] as? NSNumber)?.intValue == 1)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 129)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")

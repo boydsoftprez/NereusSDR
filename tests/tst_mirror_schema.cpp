@@ -100,6 +100,7 @@
 #include "core/session/TransmitStateFacade.h"
 #include "core/session/BandStackFacade.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/roundtable/RoundtableState.h"
 
@@ -1002,6 +1003,8 @@ private:
                  &BandStackFacade::staticMetaObject,
                  // Recording plan Task 5: the Core's recordings, read-only.
                  &RecordingsFacade::staticMetaObject,
+                 // Receive plugins phase 2: the Core's plugins, read-only.
+                 &RxPluginsFacade::staticMetaObject,
                  // Rotor control plan Task 4b: the Core's rotor, read-only.
                  &RotorLink::RotorModel::staticMetaObject,
                  // Roundtable plan Task 11: the Core's Roundtable connection.

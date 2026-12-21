@@ -12,9 +12,14 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 8). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: the controls work in a remote window.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
+
+#include "core/plugins/PluginListSource.h"
 
 #include <functional>
 
@@ -30,9 +35,12 @@ namespace FxPanel {
 
 // The most plugin parameters shown as controls; the rest are in the
 // plugin's own window.
-constexpr int kMaxControls = 24;
+constexpr int kMaxControls = kMaxPluginControls;
 // Slider resolution for a plugin's 0..1 values.
 constexpr int kSliderSteps = 1000;
+// Remote window: after a control was moved here, the Core's older values
+// for it are not taken back for this long.
+constexpr int kEchoHoldMs = 1000;
 
 // Fills popup for slice. openChooser lets the operator pick a plugin;
 // openSetup goes to Setup's plugin page. finalize() is called here.

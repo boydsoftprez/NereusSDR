@@ -16,12 +16,17 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - A PluginListSource, so a remote window's chooser reads the
+//                 Core's list the same way (phase 2); a module may take 60 s
+//                 to read (Clear took 25 s on Windows). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
 
 #include "core/NereusCoreExport.h"
 #include "core/plugins/AudioPlugin.h"
+#include "core/plugins/PluginListSource.h"
 
 #include <QCoreApplication>
 #include <QObject>
@@ -41,20 +46,15 @@ namespace NereusSDR {
 //   Windows  <appDir>/nereus-plugin-scan.exe
 QString locatePluginScanHelper(const QString& applicationDir = QCoreApplication::applicationDirPath());
 
-class NEREUS_CORE_EXPORT PluginCatalog : public QObject {
+class NEREUS_CORE_EXPORT PluginCatalog : public PluginListSource {
     Q_OBJECT
 
 public:
-    struct Failure {
-        QString module;
-        QString reason;
-    };
-
     // AppSettings keys.
     static constexpr const char* kCacheKey = "PluginScanCache";
     static constexpr const char* kExtraFolderKey = "PluginExtraFolder";
     // A module that takes longer than this to read is given up on.
-    static constexpr int kDescribeTimeoutMs = 20000;
+    static constexpr int kDescribeTimeoutMs = 60000;
 
     explicit PluginCatalog(QObject* parent = nullptr);
     ~PluginCatalog() override;
@@ -66,16 +66,16 @@ public:
     QString extraFolder() const;
     void setExtraFolder(const QString& folder);
 
-    bool isScanning() const { return m_scanning; }
+    bool isScanning() const override { return m_scanning; }
     // Starts a scan unless one is running. Unchanged modules come from the
     // cache unless force is set.
-    void startScan(bool force = false);
+    void startScan(bool force = false) override;
     // Runs a scan and waits for it (PluginHost::scan(), tests).
     bool scanBlocking(bool force = false, int timeoutMs = 120000);
 
     // What the last scan (or the cache) holds, sorted by name.
-    QVector<PluginDescriptor> plugins() const;
-    QVector<Failure> failures() const { return m_failures; }
+    QVector<PluginDescriptor> plugins() const override;
+    QVector<Failure> failures() const override { return m_failures; }
     std::optional<PluginDescriptor> find(const QString& identifier) const;
 
     // Tests: the helper to run, whether to include the standard folders,
@@ -83,10 +83,6 @@ public:
     void setHelperPathForTest(const QString& path) { m_helperPath = path; }
     void setIncludeStandardFolders(bool include) { m_includeStandard = include; }
     int describeRunsForTest() const { return m_describeRuns; }
-
-signals:
-    void scanStarted();
-    void scanFinished();
 
 private:
     struct CacheEntry {

@@ -969,6 +969,13 @@ the peer's own playback comes back as `recordings.playback` (section 9); a
 peer that does not sees none of them. The desktop's remote window declares
 it.
 
+**`rxPlugins` 1** (receive plugins design,
+2026-12-19-rx-vst3-plugins-design.md, section 4.6): the client shows and
+controls the Core's receive plugins (FX). A peer that declares it at minor
+11 is sent `rxPluginsVersion` (section 6.3) and the read-only `rxPlugins`
+object, and the Core takes its `rxPlugins.*` verbs (section 9); a peer that
+does not sees none of them. The desktop's remote window declares it.
+
 **`txInhibitReason` 1** (HL2 I/O board fault): the client shows why the
 Core holds transmit off. A peer that declares it at minor 11 is sent
 `txInhibitReasonVersion` (section 6.3) and `radio`'s `txInhibitReason`
@@ -1337,6 +1344,7 @@ table.
 | `hfAutoVersion` | 1 |
 | `audioToolsVersion` | 1 |
 | `usbBcdVersion` | 1 |
+| `rxPluginsVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2326,6 +2334,15 @@ When a feature is off, its version is 0:
   window on a Core that sends no entry refuses its own zero beat with "This
   Core cannot zero beat for this app. Updating the Core may help.".
 
+- `rxPluginsVersion`: optional, sent at 1 only at agreed minor 11 to a peer
+  whose hello declared `rxPlugins` 1, on a Core that runs its own radio,
+  after every earlier entry, whose positions stay, and immediately before
+  `coreBuildInfo`. At 1 the Core sends the `rxPlugins` object (section 7.1)
+  and takes the `rxPlugins.*` verbs (section 9). A Core built without
+  plugins sends it too, with the object's `available` false. A window on a
+  Core that sends no entry shows FX disabled with "This Core cannot run
+  plugins for this app. Updating the Core may help.".
+
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
   readings). This unpublished field was ordered here at trunk integration
@@ -2853,7 +2870,8 @@ older window sees only the values it was built for.
 | 125 | `audioToolsVersion` | `i64` |
 | 126 | `usbBcdVersion` | `i64` |
 | 127 | `manualRadioModel` | `bool` |
-| 128 | `coreBuildInfo` | `utf8` |
+| 128 | `rxPluginsVersion` | `i64` |
+| 129 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3246,6 +3264,14 @@ resume below 250 ms remains independent of warning presentation.
 | 3 | `hidden` | `bool` | outbound |  |
 | 4 | `mentionCounts` | `utf8` | outbound |  |
 | 5 | `sliceRooms` | `utf8` | outbound |  |
+
+**RxPluginsFacade** (3 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `catalog` | `utf8` | outbound |  |
+| 1 | `slices` | `utf8` | outbound |  |
+| 2 | `revision` | `i64` | outbound |  |
 
 **SetupDescription** (12 properties)
 
@@ -3844,6 +3870,7 @@ destroyed during the session.
 | `paProfiles` | `PaProfilesFacade` |
 | `bandStack` | `BandStackFacade` |
 | `recordings` | `RecordingsFacade` |
+| `rxPlugins` | `RxPluginsFacade` |
 | `setup` | `SetupDescription` |
 | `spotSources` | `SpotSourceHost` |
 | `pan:<i>` | `PanadapterModel` |
@@ -3855,6 +3882,33 @@ destroyed during the session.
 
 Notes on the keys:
 
+- **`rxPlugins`** (`RxPluginsFacade`, `rxPluginsVersion` 1). The Core's
+  receive plugins, read-only (a write is refused; the `rxPlugins.*` verbs
+  change them), sent only to a peer at agreed minor 11 that declared
+  `rxPlugins` 1. Two JSON documents, apart so that moving a control does not
+  send the plugin list again, and `revision`, which moves by one each time
+  either changes.
+  - `catalog`: `available` (false on a Core built without plugins),
+    `scanning`, `plugins` (`id`, `name`, `vendor`; the `id` is what
+    `rxPlugins.choose` takes) and `failures` (the file names the last scan
+    could not read; an empty one means the search itself did not finish).
+    No folder is sent.
+  - `slices`: `slices`, one entry for each of the Core's slices: `slice`,
+    `id` (empty when none is chosen), `name`, `vendor`, `on`, `status`
+    (`none`, `off`, `on`, `bypassed` for a plugin too slow for its receiver,
+    `notInstalled`, `unavailable` for one that does not run on receive audio,
+    `loading`), `delayMs`, `controlCount`, and `controls`, the first 24
+    (`id`, `name`, `unit`, `value` and `default` from 0 to 1, `steps`: 0
+    continuous, 1 a switch, more for that many steps, and `text`, the
+    plugin's own words for `value`). A client words each status itself and
+    shows one it does not know as unavailable. A control the plugin moves by
+    itself, or that is moved in the plugin's own window, is sent within a
+    second.
+  - **`loading` and the heartbeat.** A plugin starts on the thread that also
+    answers this link, and may hold it for half a minute. The Core sends
+    `loading` 250 ms before it starts one. From then until the document
+    says otherwise a client does not count unanswered pings, for at most 90
+    seconds.
 - **`recordings`** (`RecordingsFacade`, `recordingsVersion` 4). The Core's
   recordings, read-only (a write is refused; the `recordings.*` verbs change
   them), sent only to a peer at agreed minor 11 that declared `recordings` 1.
@@ -6823,6 +6877,11 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
 | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
 | `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
+| `rxPlugins.choose` | `sliceId` i64, `identifier` utf8 | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.clear` | `sliceId` i64 | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.setOn` | `sliceId` i64, `on` bool | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.setParameter` | `sliceId` i64, `parameterId` i64, `value` f64 | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.scan` | `force` bool | `rxPluginsVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
 | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
@@ -7477,6 +7536,30 @@ These command groups need a sentence beyond the table:
   that did not declare `zeroBeat` is answered "Update this app to zero beat
   on this Core.". "The Core could not read this request." answers
   arguments the verb does not take.
+- **Receive plugins** (`rxPluginsVersion` 1). They change the plugin (FX)
+  on one slice of the Core; the outcome arrives as the `rxPlugins` object.
+  All but `rxPlugins.scan` name a slice, and a device names only a slice it
+  may change (ruling 5.9).
+  - `rxPlugins.choose` (`sliceId`, `identifier`) puts a plugin on the slice
+    and turns it on. Only an `id` in the object's `plugins` is taken: "This
+    plugin is not installed on the computer running the Core.". Refused
+    while the radio transmits: "The radio is transmitting. Choose the plugin
+    when it stops.". `accepted` comes before the plugin starts.
+  - `rxPlugins.clear` (`sliceId`) removes it.
+  - `rxPlugins.setOn` (`sliceId`, `on`): "Choose a plugin for this slice
+    first." when there is none.
+  - `rxPlugins.setParameter` (`sliceId`, `parameterId`, `value` from 0 to 1)
+    moves a control in the object's `controls`; any other is answered "The
+    plugin does not have this control now.". A client sends a moving
+    control at most every 50 ms.
+  - `rxPlugins.scan` (`force`: read unchanged files again) looks for
+    plugins; while a scan runs it is accepted and does nothing more.
+
+  "The slice for this plugin is not open." answers a slice the Core does not
+  have, "The Core could not read this request." arguments a verb does not
+  take, "Plugins are not part of this Core." every verb on a Core built
+  without them, and "Update this app to use plugins on this Core." a peer
+  that did not declare `rxPlugins`.
 - **The amp's and tuner's own settings.** `setPgxlName`,
   `setPgxlHardware`, `setPgxlNetwork`, `savePgxlSettings` and
   `readPgxlSettings`, and `setTgxlName`, `setTgxlNetwork`,
@@ -8967,7 +9050,7 @@ same on every machine.
 | `settings-write` | A station-scoped write echoed with its origin; an operator-local write rejected; a removal sent as `settings.value` with no entry; on the receive-only Core, a DSP > Options TX key and a PA forward-power table key (`paCalibration/calPoint1`, version 6) taken off the air, an OC transmit pin (`oc/tx/20m/pin3`), an OC pin action (`oc/actions/pin1/action`) and TX Display Cal (`cal/txDisplayOffset`) taken off the air (version 8), and a transmit hardware key refused |
 | `unknown-verb` | `command.result` refused, "The Core does not know this request. Updating the Core may help."; the connection stays up |
 | `unknown-kind` | `session.end` "The Core could not read a message from this app.", `retryable` false, `code` `protocolError` |
-| `verbs-*` | Each verb in `commands`, grouped by the capability that gates it, invoked with its own arguments (for `setPgxlHardware`, one of its three optional ones) and, where it takes any, with one argument renamed (and nothing else changed: the same values and kinds); the two get different answers, so each shows the station read the arguments (a PureSignal action with arguments it does not take is refused "The Core could not read this PureSignal request." before the transmit gate is asked); `verbs-ps3` (which requires `psAlgorithmVersion` 3) invokes the PureSignal verbs whose answers do not depend on arming (`ps3.off`, `ps3.twoTone` off and `ps3.saveCorrection`), and `verbs-ps3-arming` (which also requires `transmitSettingsVersion` 7) invokes `ps3.twoTone` with `enabled` true, a key (section 18.6) refused on that receive-only Core "This Core is set to receive only." (`refusalCode` `stationReceiveOnly`), and the arming verbs (`ps3.single`, `ps3.automatic`, `ps3.applyCurrent`, `ps3.restoreCorrection`), taken and then failing on the static station, which has no PureSignal running ("PureSignal is unavailable until the radio is ready."); `nnr.applyModelSelection` names the revision `dspAssets` gave in the snapshot; `verbs-tgxl-control` (which requires `remoteTgxlControlVersion` 2) invokes the antenna, operate and bypass switches, and `verbs-tgxl-relays` (which requires `remoteTgxlControlVersion` 4) matches `scanTgxlLan`'s `devicesJson` as any text, since a real Tuner Genius on the test computer's network may answer, and its accepted `setTgxlAddress` is followed by the `tuner` delta carrying the saved address, then a blank host, saved and shown as blank, and the address again; `verbs-pgxl-control` (which requires `remotePgxlControlVersion` 4) does the same for `scanPgxlLan` and `setPgxlAddress` (the `amplifier` delta, and the blank host), and its `setPgxlOperate` is refused on the static station, which has no amp connected ("The Core is not connected to the Power Genius."); `verbs-rfkit` (which requires `remoteRfKitControlVersion` 2) connects, disconnects and switches the RF-Kit, and `verbs-rfkit-control` (which requires `remoteRfKitControlVersion` 4) invokes `setRfKitOperate`, `setRfKitAntenna` and `setRfKitTciMode`, refused on the static station with no amp admitted ("The Core is not connected to the RF-Kit amplifier."), and its accepted `setRfKitAddress` is followed by the `rfkit` delta carrying the saved address, then the blank host and the address again; `verbs-tx-antenna` (which requires `radioHardwareVersion` 6) invokes `setAlexTxAntenna` with a band's current antenna (taken, no delta) and with `band` renamed; `verbs-io-board` (which requires `radioHardwareVersion` 7) invokes `requestIoBoardI2c` and `setIoBoardOutput`, each refused on the static station, which has no radio connection to reach the I2C bus through ("The radio is not connected, so its I2C bus cannot be reached."), and each with one argument renamed; `verbs-radio-sample-rate` (which requires `radioHardwareVersion` 9, run by the station only) invokes `setRadioSampleRate` as a paired device, refused on the static station, which has no radio connection ("The radio is not connected, so its sample rate cannot change."), and with its argument renamed; `verbs-level-calibration` (which requires `radioHardwareVersion` 12, run by the station only) invokes `resetLevelCalibration` (taken) and with an argument it does not take (refused "The Core could not read this request."); `verbs-dsp-info` (which requires `dspInfoVersion` 1) invokes `dsp.filterResponse` with `highResolution` false (taken, `stepHz` 0 and an empty `magnitudesDbJson`), with `highResolution` true (refused on the static station, which runs no receiver channel: "The Core's receiver for this slice is not running.") and with one argument renamed; `verbs-records` (which requires `recordStreamVersion` 1) subscribes to `spots` with a backlog (taken, then the `record.batch` reset, empty on the static station), to a stream the Core does not keep (refused "The Core does not keep that list."), and with one argument renamed, then unsubscribes right and wrong; `verbs-station-radios` (which requires `stationRadiosVersion` 1, on a station set up with `stationRadios`: its static radio and a second "Bench G2" in sight, signed in as a paired device, since the Core refuses these verbs to a pairing-token sign-in) subscribes to `stationRadios`, sets the second radio's model (taken, then the record's upsert), refuses forgetting the Core's radio, rescans, refuses a radio it cannot see and takes the second radio, each with one argument renamed where it takes any; `station-radio-confirm` chooses the second radio with another device listening, is asked (`confirm.request`, `change` "Radio"), proceeds, and the other device is told (`notice`); `verbs-spots` (which requires `recordStreamVersion` 1) invokes `spots.connect` for the DX cluster with no callsign saved (refused "Enter your callsign in Spot Hub first."), `spots.disconnect` for POTA (taken: it is not running), `spots.sendCommand` to a cluster that is not connected (refused "The DX cluster is not connected."), each with one argument renamed, and `spots.clearAll` (taken; no station source is ever dialled); `verbs-support` (which requires `supportBundleVersion` 1) invokes `support.collect` (taken, its `bundle` matched as any text) and with an argument it does not take (refused "The Core could not read this request."), `support.setLogCategories` with one category and then with none (each taken, then the `radio` delta carrying `logCategories`) and with its argument renamed, and subscribes to `coreLog` with a backlog of 0 (taken, then an empty reset) and unsubscribes. A version's new verbs go in a fixture of their own, so an app at the older version still runs the older file |
+| `verbs-*` | Each verb in `commands`, grouped by the capability that gates it, invoked with its own arguments (for `setPgxlHardware`, one of its three optional ones) and, where it takes any, with one argument renamed (and nothing else changed: the same values and kinds); the two get different answers, so each shows the station read the arguments (a PureSignal action with arguments it does not take is refused "The Core could not read this PureSignal request." before the transmit gate is asked); `verbs-ps3` (which requires `psAlgorithmVersion` 3) invokes the PureSignal verbs whose answers do not depend on arming (`ps3.off`, `ps3.twoTone` off and `ps3.saveCorrection`), and `verbs-ps3-arming` (which also requires `transmitSettingsVersion` 7) invokes `ps3.twoTone` with `enabled` true, a key (section 18.6) refused on that receive-only Core "This Core is set to receive only." (`refusalCode` `stationReceiveOnly`), and the arming verbs (`ps3.single`, `ps3.automatic`, `ps3.applyCurrent`, `ps3.restoreCorrection`), taken and then failing on the static station, which has no PureSignal running ("PureSignal is unavailable until the radio is ready."); `nnr.applyModelSelection` names the revision `dspAssets` gave in the snapshot; `verbs-tgxl-control` (which requires `remoteTgxlControlVersion` 2) invokes the antenna, operate and bypass switches, and `verbs-tgxl-relays` (which requires `remoteTgxlControlVersion` 4) matches `scanTgxlLan`'s `devicesJson` as any text, since a real Tuner Genius on the test computer's network may answer, and its accepted `setTgxlAddress` is followed by the `tuner` delta carrying the saved address, then a blank host, saved and shown as blank, and the address again; `verbs-pgxl-control` (which requires `remotePgxlControlVersion` 4) does the same for `scanPgxlLan` and `setPgxlAddress` (the `amplifier` delta, and the blank host), and its `setPgxlOperate` is refused on the static station, which has no amp connected ("The Core is not connected to the Power Genius."); `verbs-rfkit` (which requires `remoteRfKitControlVersion` 2) connects, disconnects and switches the RF-Kit, and `verbs-rfkit-control` (which requires `remoteRfKitControlVersion` 4) invokes `setRfKitOperate`, `setRfKitAntenna` and `setRfKitTciMode`, refused on the static station with no amp admitted ("The Core is not connected to the RF-Kit amplifier."), and its accepted `setRfKitAddress` is followed by the `rfkit` delta carrying the saved address, then the blank host and the address again; `verbs-tx-antenna` (which requires `radioHardwareVersion` 6) invokes `setAlexTxAntenna` with a band's current antenna (taken, no delta) and with `band` renamed; `verbs-io-board` (which requires `radioHardwareVersion` 7) invokes `requestIoBoardI2c` and `setIoBoardOutput`, each refused on the static station, which has no radio connection to reach the I2C bus through ("The radio is not connected, so its I2C bus cannot be reached."), and each with one argument renamed; `verbs-radio-sample-rate` (which requires `radioHardwareVersion` 9, run by the station only) invokes `setRadioSampleRate` as a paired device, refused on the static station, which has no radio connection ("The radio is not connected, so its sample rate cannot change."), and with its argument renamed; `verbs-level-calibration` (which requires `radioHardwareVersion` 12, run by the station only) invokes `resetLevelCalibration` (taken) and with an argument it does not take (refused "The Core could not read this request."); `verbs-dsp-info` (which requires `dspInfoVersion` 1) invokes `dsp.filterResponse` with `highResolution` false (taken, `stepHz` 0 and an empty `magnitudesDbJson`), with `highResolution` true (refused on the static station, which runs no receiver channel: "The Core's receiver for this slice is not running.") and with one argument renamed; `verbs-records` (which requires `recordStreamVersion` 1) subscribes to `spots` with a backlog (taken, then the `record.batch` reset, empty on the static station), to a stream the Core does not keep (refused "The Core does not keep that list."), and with one argument renamed, then unsubscribes right and wrong; `verbs-station-radios` (which requires `stationRadiosVersion` 1, on a station set up with `stationRadios`: its static radio and a second "Bench G2" in sight, signed in as a paired device, since the Core refuses these verbs to a pairing-token sign-in) subscribes to `stationRadios`, sets the second radio's model (taken, then the record's upsert), refuses forgetting the Core's radio, rescans, refuses a radio it cannot see and takes the second radio, each with one argument renamed where it takes any; `station-radio-confirm` chooses the second radio with another device listening, is asked (`confirm.request`, `change` "Radio"), proceeds, and the other device is told (`notice`); `verbs-spots` (which requires `recordStreamVersion` 1) invokes `spots.connect` for the DX cluster with no callsign saved (refused "Enter your callsign in Spot Hub first."), `spots.disconnect` for POTA (taken: it is not running), `spots.sendCommand` to a cluster that is not connected (refused "The DX cluster is not connected."), each with one argument renamed, and `spots.clearAll` (taken; no station source is ever dialled); `verbs-support` (which requires `supportBundleVersion` 1) invokes `support.collect` (taken, its `bundle` matched as any text) and with an argument it does not take (refused "The Core could not read this request."), `support.setLogCategories` with one category and then with none (each taken, then the `radio` delta carrying `logCategories`) and with its argument renamed, and subscribes to `coreLog` with a backlog of 0 (taken, then an empty reset) and unsubscribes. `verbs-rx-plugins` (which requires `rxPluginsVersion` 1, run by the station only) names a slice the Core does not have in each `rxPlugins.*` verb that takes one (refused), each again with its last argument renamed, and ends with `rxPlugins.scan` (taken, then the `rxPlugins` delta: the runner has no scan helper beside it, so nothing is looked at). A version's new verbs go in a fixture of their own, so an app at the older version still runs the older file |
 
 `tst_link_conformance_session` also checks that every verb in the
 `commands` table is invoked both ways by some fixture, and that the two

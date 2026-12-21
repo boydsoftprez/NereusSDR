@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: the rxPlugins.* verbs
+//               (rxPluginsVersion 1); all but scan are slice verbs. Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -440,6 +443,7 @@
 #include "core/SliceOwnership.h"
 #include "core/session/SliceAccessPolicy.h"
 #include "models/bandstack/BandStackController.h"
+#include "models/RxPluginController.h"
 #include "core/recordings/RecordingDisks.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/recordings/RecordingService.h"
@@ -782,6 +786,10 @@ bool findBoolArgument(const QList<MirrorUpdate>& arguments, const QByteArray& na
 //                          requestCancelLevelCalibration)
 //   zeroBeat               zeroBeatVersion 1, to a peer whose hello declared
 //                          zeroBeat (requestZeroBeat)
+//   rxPlugins.choose, rxPlugins.clear, rxPlugins.setOn,
+//   rxPlugins.setParameter, rxPlugins.scan
+//                          rxPluginsVersion 1, to a peer whose hello declared
+//                          rxPlugins (sendRxPluginsCommand)
 //   dsp.filterResponse     dspInfoVersion 1 (requestFilterResponse)
 //   records.subscribe, records.unsubscribe, spots.connect, spots.disconnect,
 //   spots.sendCommand, spots.clearAll
@@ -1322,6 +1330,18 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          kRadioIdentitySessionProtocolMinor},
         // Zero beat: Thetis's zero beat on one slice, run by the Core.
         {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        // Receive plugins phase 2: a slice's plugin (FX) on the Core.
+        {"rxPlugins.choose", {arg("sliceId", kInt), arg("identifier", kUtf8)},
+         "rxPluginsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.clear", {arg("sliceId", kInt)}, "rxPluginsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.setOn", {arg("sliceId", kInt), arg("on", kBool)},
+         "rxPluginsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.setParameter",
+         {arg("sliceId", kInt), arg("parameterId", kInt), arg("value", kDouble)},
+         "rxPluginsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.scan", {arg("force", kBool)}, "rxPluginsVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The filter graph's curve (R-R3-49, parity Task 16).
         {"dsp.filterResponse", {arg("sliceId", kInt), arg("highResolution", kBool)},
@@ -2060,6 +2080,12 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleCancelLevelCalibration(invoke);
     } else if (invoke.commandVerb == "zeroBeat") {
         handleZeroBeat(invoke);
+    } else if (invoke.commandVerb == "rxPlugins.choose"
+               || invoke.commandVerb == "rxPlugins.clear"
+               || invoke.commandVerb == "rxPlugins.setOn"
+               || invoke.commandVerb == "rxPlugins.setParameter"
+               || invoke.commandVerb == "rxPlugins.scan") {
+        handleRxPlugins(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
         handleFilterResponse(invoke);
     } else if (invoke.commandVerb == "records.subscribe"
@@ -2588,6 +2614,9 @@ bool SessionCommandDispatcher::refusedForAnotherDevice(const SessionMessage& inv
         QByteArrayLiteral("requestStreamCtunPinned"), QByteArrayLiteral("slice.selectBand"),
         QByteArrayLiteral("notch.addAtSlice"), QByteArrayLiteral("startLevelCalibration"),
         QByteArrayLiteral("zeroBeat"),
+        // Receive plugins phase 2: a plugin changes its slice's audio.
+        QByteArrayLiteral("rxPlugins.choose"), QByteArrayLiteral("rxPlugins.clear"),
+        QByteArrayLiteral("rxPlugins.setOn"), QByteArrayLiteral("rxPlugins.setParameter"),
         // Band stack plan Task 4: a recall or a save acts on its own slice only.
         QByteArrayLiteral("bandStack.press"), QByteArrayLiteral("bandStack.step"),
         QByteArrayLiteral("bandStack.goTo"), QByteArrayLiteral("bandStack.add"),
@@ -6570,6 +6599,144 @@ void SessionCommandDispatcher::handleZeroBeat(const SessionMessage& invoke)
     }
     const QString refusal = m_radioModel->requestZeroBeat(sliceId);
     emitResult(invoke.commandVerb, invoke.commandId, refusal.isEmpty(), refusal, {});
+}
+
+// Receive plugins phase 2: a slice's plugin on the Core. A device chooses
+// only from what the Core found (its id), so no file name comes from the
+// link. The answer says the change was taken; the plugin, its controls and
+// a load's outcome arrive as the rxPlugins object.
+void SessionCommandDispatcher::handleRxPlugins(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto refuse = [&](const QString& reason) {
+        emitResult(verb, invoke.commandId, false, reason, {});
+    };
+    const auto accept = [&]() {
+        emitResult(verb, invoke.commandId, true, QString(), {QByteArrayLiteral("rxPlugins")});
+    };
+    const QString unread = QStringLiteral("The Core could not read this request.");
+    RxPluginController* const plugins = m_radioModel->rxPlugins();
+    PluginListSource* const list = plugins != nullptr ? plugins->pluginList() : nullptr;
+    if (list == nullptr || !plugins->cannotRunReason().isEmpty()) {
+        refuse(QStringLiteral("Plugins are not part of this Core."));
+        return;
+    }
+
+    if (verb == "rxPlugins.scan") {
+        bool force = false;
+        if (!hasExactlyArguments(invoke.arguments, {"force"})
+            || !findBoolArgument(invoke.arguments, "force", &force)) {
+            refuse(unread);
+            return;
+        }
+        list->startScan(force);
+        accept();
+        return;
+    }
+
+    int sliceId = -1;
+    if (findIntArgument(invoke.arguments, "sliceId", &sliceId) != ArgumentStatus::Ok) {
+        refuse(unread);
+        return;
+    }
+    SliceModel* const slice = m_radioModel->sliceById(sliceId);
+    const QString noSlice = QStringLiteral("The slice for this plugin is not open.");
+
+    if (verb == "rxPlugins.choose") {
+        QString identifier;
+        if (!hasExactlyArguments(invoke.arguments, {"sliceId", "identifier"})
+            || !findUtf8Argument(invoke.arguments, "identifier", &identifier)) {
+            refuse(unread);
+            return;
+        }
+        if (slice == nullptr) {
+            refuse(noSlice);
+            return;
+        }
+        if (m_radioModel->isTransmitting()) {
+            // Starting a plugin holds the Core for up to half a minute.
+            refuse(QStringLiteral("The radio is transmitting. Choose the plugin when it stops."));
+            return;
+        }
+        const QVector<PluginDescriptor> found = list->plugins();
+        const auto chosen = std::find_if(found.cbegin(), found.cend(),
+                                         [&identifier](const PluginDescriptor& d) {
+            return d.identifier == identifier;
+        });
+        if (chosen == found.cend()) {
+            refuse(QStringLiteral("This plugin is not installed on the computer running the Core."));
+            return;
+        }
+        accept();   // before the load, which starts later and holds the Core
+        plugins->choose(slice, *chosen);
+        return;
+    }
+    if (verb == "rxPlugins.clear") {
+        if (!hasExactlyArguments(invoke.arguments, {"sliceId"})) {
+            refuse(unread);
+            return;
+        }
+        if (slice == nullptr) {
+            refuse(noSlice);
+            return;
+        }
+        plugins->clear(slice);
+        accept();
+        return;
+    }
+    if (verb == "rxPlugins.setOn") {
+        bool on = false;
+        if (!hasExactlyArguments(invoke.arguments, {"sliceId", "on"})
+            || !findBoolArgument(invoke.arguments, "on", &on)) {
+            refuse(unread);
+            return;
+        }
+        if (slice == nullptr) {
+            refuse(noSlice);
+            return;
+        }
+        if (slice->rxPluginId().isEmpty()) {
+            refuse(QStringLiteral("Choose a plugin for this slice first."));
+            return;
+        }
+        plugins->setOn(slice, on);
+        accept();
+        return;
+    }
+
+    // rxPlugins.setParameter
+    qint64 parameterId = -1;
+    double value = 0.0;
+    QVariant rawId;
+    if (!hasExactlyArguments(invoke.arguments, {"sliceId", "parameterId", "value"})
+        || !hasWireKind(invoke.arguments, "parameterId", MirrorWireKind::Int64)
+        || !findArgument(invoke.arguments, "parameterId", &rawId)
+        || !findFiniteDoubleArgument(invoke.arguments, "value", &value)) {
+        refuse(unread);
+        return;
+    }
+    parameterId = rawId.toLongLong();
+    if (parameterId < 0 || parameterId > std::numeric_limits<quint32>::max()
+        || value < 0.0 || value > 1.0) {
+        refuse(unread);
+        return;
+    }
+    if (slice == nullptr) {
+        refuse(noSlice);
+        return;
+    }
+    // Only the controls the window was shown: never a hidden one.
+    const QVector<PluginControl> controls = plugins->controls(slice);
+    const bool offered = std::any_of(controls.cbegin(), controls.cend(),
+                                     [parameterId](const PluginControl& c) {
+        return static_cast<qint64>(c.parameter.id) == parameterId;
+    });
+    if (!offered) {
+        refuse(QStringLiteral("The plugin does not have this control now."));
+        return;
+    }
+    plugins->setParameter(slice, static_cast<quint32>(parameterId), static_cast<float>(value));
+    accept();
 }
 
 // Level Cal: Cancel, Thetis closing the progress window. It only stops a

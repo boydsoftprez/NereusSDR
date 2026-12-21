@@ -635,6 +635,11 @@
             "value": true
         },
         {
+            "kind": "i64",
+            "name": "rxPluginsVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -3532,6 +3537,91 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "zeroBeat"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "identifier",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.choose"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.clear"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.setOn"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "parameterId",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "value",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.setParameter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "force",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.scan"
         },
         {
             "arguments": [
@@ -7646,6 +7736,28 @@
                 }
             ]
         },
+        "RxPluginsFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "catalog",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "slices",
+                    "ordinal": 1
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 2
+                }
+            ]
+        },
         "SetupDescription": {
             "properties": [
                 {
@@ -10939,6 +11051,10 @@
         {
             "class": "RecordingsFacade",
             "key": "recordings"
+        },
+        {
+            "class": "RxPluginsFacade",
+            "key": "rxPlugins"
         },
         {
             "class": "SetupDescription",

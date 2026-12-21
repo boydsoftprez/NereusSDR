@@ -3355,6 +3355,16 @@ if(NEREUS_ENABLE_PLUGINS)
     target_compile_definitions(tst_rx_plugin_controller PRIVATE
         NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
         NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Phase 2: a remote window's FX over the session (rxPluginsVersion 1):
+    # the Core's list, choosing, on and off, controls both ways, refusals,
+    # slice ownership, and waiting for a Core that is loading.
+    nereus_add_test(tst_rx_plugins_station
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp fakes/LoopbackTransport.cpp
+        EXTRA_LABELS session gui)
+    add_dependencies(tst_rx_plugins_station adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugins_station PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
     # Slice A's saved plugin is loaded when the app connects (its channel is
     # activated by connectToRadio, not activateSliceChannel).
     nereus_add_test(tst_rx_plugin_restore_at_connect

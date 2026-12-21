@@ -123,6 +123,9 @@
 //                 column 3 of the DSP grid, its quick controls and the
 //                 chooser (receive plugins plan Task 8). Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: FX follows its Core's availability.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1112,6 +1115,8 @@ private:
     std::array<QMetaObject::Connection, 3> m_nrAvailabilityConns;
     // Receive plugins plan Task 8: the FX button follows the slice.
     std::array<QMetaObject::Connection, 3> m_fxSliceConns;
+    // Receive plugins phase 2: whether FX can be used follows the Core.
+    QMetaObject::Connection m_fxAvailabilityConn;
     QMetaObject::Connection m_radeV2AvailabilityConn;
     void refreshRadeV2Modes();
 

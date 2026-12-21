@@ -307,6 +307,7 @@
 #include "core/session/MirrorSchema.h"
 #include "core/session/BandStackFacade.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/session/PureSignalSessionFacade.h"
 #include "core/session/SessionCommandDispatcher.h"
@@ -783,6 +784,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   {"recordings", 1},
                                   // Zero beat: the zeroBeat verb.
                                   {"zeroBeat", 1},
+                                  // Receive plugins phase 2: the `rxPlugins` object.
+                                  {"rxPlugins", 1},
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz.
                                   {"radeStatus", 1},
@@ -927,6 +930,8 @@ QJsonArray captureCapabilities()
     caps.recordingsVersion = 4;
     // Zero beat: sent to a peer that declared zeroBeat.
     caps.zeroBeatVersion = 1;
+    // Receive plugins phase 2: sent to a peer that declared rxPlugins.
+    caps.rxPluginsVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
     caps.radeStatusVersion = 1;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
@@ -2171,6 +2176,8 @@ QList<const QMetaObject*> LinkSurface::mirroredMetaObjects()
             &PaProfilesFacade::staticMetaObject,
             &BandStackFacade::staticMetaObject,
             &RecordingsFacade::staticMetaObject,
+            // Receive plugins phase 2: the Core's plugins, read-only.
+            &RxPluginsFacade::staticMetaObject,
             &RotorLink::RotorModel::staticMetaObject,
             &RoundtableState::staticMetaObject};
 }

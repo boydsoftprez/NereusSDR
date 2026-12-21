@@ -9,9 +9,11 @@
   controls, or open its own window. Plugins come from the standard plugin
   folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
   empty until you choose one, and nothing is scanned at startup. A plugin
-  that is too slow or misbehaves is bypassed and FX says why. This first
-  version works where NereusSDR runs its own Core; remote windows show FX
-  disabled for now.
+  that is too slow or misbehaves is bypassed and FX says why. A remote
+  window's FX runs the Core's plugins: choose one, turn it on and off and
+  move its controls from there. The plugin is installed on the computer
+  running the Core, and its own window opens only there. Both ends need this
+  version.
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
   zoom after reconnects and restarts

@@ -6,13 +6,12 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 8). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: reads a PluginListSource, here or the Core's.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "gui/plugins/PluginChooserDialog.h"
-
-#ifdef HAVE_PLUGIN_HOST
-#include "core/plugins/PluginHost.h"
-#endif
 
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -23,23 +22,12 @@
 
 namespace NereusSDR {
 
-namespace {
-// One scan per run of the app happens on the first opening; later
-// openings use what it found (Rescan is on Setup's NR/ANF page).
-bool g_scannedThisRun = false;
-}
-
-PluginChooserDialog::PluginChooserDialog(const QString& sliceName, PluginCatalog* catalog,
+PluginChooserDialog::PluginChooserDialog(const QString& sliceName, PluginListSource* list,
                                          QWidget* parent)
-    : QDialog(parent)
+    : QDialog(parent), m_catalog(list)
 {
     setWindowTitle(tr("Choose a plugin for %1").arg(sliceName));
     setMinimumSize(420, 360);
-#ifdef HAVE_PLUGIN_HOST
-    m_catalog = catalog != nullptr ? catalog : &PluginCatalog::instance();
-#else
-    Q_UNUSED(catalog);
-#endif
 
     auto* layout = new QVBoxLayout(this);
     m_search = new QLineEdit(this);
@@ -87,29 +75,31 @@ PluginChooserDialog::PluginChooserDialog(const QString& sliceName, PluginCatalog
             return;
         }
         const PluginDescriptor& d = m_plugins.at(item->data(Qt::UserRole).toInt());
-        m_detail->setText(tr("From %1").arg(d.path));
+        m_detail->setText(d.path.isEmpty() ? tr("On the computer running the Core")
+                                           : tr("From %1").arg(d.path));
     });
     connect(m_search, &QLineEdit::textChanged, this, [this]() { refill(); });
 
-#ifdef HAVE_PLUGIN_HOST
-    connect(m_catalog, &PluginCatalog::scanFinished, this, [this]() {
+    if (m_catalog) {
+        connect(m_catalog, &PluginListSource::scanStarted, this, [this]() { updateStatus(); });
+        connect(m_catalog, &PluginListSource::scanFinished, this, [this]() {
+            refill();
+            updateStatus();
+        });
         refill();
-        updateStatus();
-    });
-    refill();
-    if (!g_scannedThisRun && !m_catalog->isScanning()) {
-        g_scannedThisRun = true;
-        m_catalog->startScan();
+        // One scan happens on the first opening in a run; later openings use
+        // what it found (Rescan is on Setup's NR/ANF page).
+        if (!m_catalog->scannedForChooser() && !m_catalog->isScanning()) {
+            m_catalog->setScannedForChooser(true);
+            m_catalog->startScan();
+        }
     }
-#endif
     updateStatus();
 }
 
 void PluginChooserDialog::refill()
 {
-#ifdef HAVE_PLUGIN_HOST
-    m_plugins = m_catalog->plugins();
-#endif
+    m_plugins = m_catalog ? m_catalog->plugins() : QVector<PluginDescriptor>();
     const QString filter = m_search->text().trimmed();
     m_list->clear();
     for (int i = 0; i < m_plugins.size(); ++i) {
@@ -127,7 +117,10 @@ void PluginChooserDialog::refill()
 
 void PluginChooserDialog::updateStatus()
 {
-#ifdef HAVE_PLUGIN_HOST
+    if (!m_catalog) {
+        m_status->setText(tr("Plugins are not part of this build."));
+        return;
+    }
     if (m_catalog->isScanning()) {
         m_status->setText(tr("Looking for plugins..."));
         return;
@@ -143,9 +136,6 @@ void PluginChooserDialog::updateStatus()
                     static_cast<int>(failures.size()));
     }
     m_status->setText(lines.join(QLatin1Char('\n')));
-#else
-    m_status->setText(tr("Plugins are not part of this build."));
-#endif
 }
 
 } // namespace NereusSDR

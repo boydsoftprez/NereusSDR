@@ -315,7 +315,8 @@ the reason. CI builds it; a hand check on a Linux desktop is noted in the PR.
 
 Each gets its own plan from the spec's section 6:
 
-- **Phase 2, remote:** parameter list, values and installed plugins over the station link (mirrored like
-  `dfnrAttenLimit`, `MirrorPolicy.cpp:449-450`); FX enabled in remote windows and the phone.
+- **Phase 2, remote:** built 2026-12-21 on `feature/rx-plugins-remote` for the desktop's remote window
+  (spec 4.6 says how; `tst_rx_plugins_station` covers it end to end). `nereusd`'s install carries the scan
+  helper. Left: the phone, and plugins on `nereusd` on a real Linux Core.
 - **Phase 3, isolation:** plugins in a helper process with a shared-memory ring.
 - **Phase 4, more:** several slots per slice, Longpath's Audio Unit backend on the Mac, CLAP.
