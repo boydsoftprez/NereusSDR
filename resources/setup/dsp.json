@@ -943,7 +943,7 @@
             {
               "id": "dsp.nrAnf.nnrModelSlot",
               "label": "Model",
-              "tooltip": "This preference remains editable while offline.",
+              "tooltip": "CW and other modes remember separate model choices, even offline.",
               "kind": "choice",
               "binding": {
                 "property": {

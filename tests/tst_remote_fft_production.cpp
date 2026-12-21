@@ -576,7 +576,7 @@ private slots:
         double referencePower = 0.0;
         double referenceMaxBin = 0.0;
         double referenceWaterfall = 0.0;
-        const auto check = [&](double scale) {
+        const auto check = [&](double scale, double initialScale) {
             local.clear();
             independent.clear();
             raw.clear();
@@ -623,7 +623,13 @@ private slots:
             QCOMPARE(display.size(), primary.size() * kBlocks);
             QCOMPARE(other.size(), secondary.size() * kBlocks);
             for (int i = 0; i < display.size(); ++i) {
-                QVERIFY(std::abs(display[i] - scale * primary[i % primary.size()]) < 1e-6);
+                // TAPR div.c:147-164 [@92e842f] interpolates an active
+                // rotation over one block. Both components of each I/Q
+                // pair use the same weight, reaching the target at its end.
+                const double fraction = double(i / 2 + 1) / kChunk;
+                const double weight = i < primary.size()
+                    ? initialScale + fraction * (scale - initialScale) : scale;
+                QVERIFY(std::abs(display[i] - weight * primary[i % primary.size()]) < 1e-6);
                 QCOMPARE(other[i], secondary[i % secondary.size()]);
             }
 
@@ -675,7 +681,7 @@ private slots:
             }
             QVERIFY(std::abs(power / referencePower - scale * scale) < 1e-4);
         };
-        check(1.0);
+        check(1.0, 1.0);
         target->setDiversityGainDb(0.0);
         target->setDiversityPhaseDeg(90.0);
         target->setDiversityEnabled(true);
@@ -683,7 +689,7 @@ private slots:
         QVERIFY(target->diversityEnabled());
         QVERIFY(receivers->isExternalDiversityActive(0));
         QVERIFY(receivers->isExternalDiversityActive(1));
-        check(0.5);
+        check(0.5, 0.5);
 
         // P2RadioConnection.cpp:5400-5406. Both sides of one loss may
         // arrive in the same drain. Put it inside a single WDSP chunk.
@@ -723,11 +729,11 @@ private slots:
         }
         target->setDiversityPhaseDeg(270.0);
         QVERIFY(model.waitForReceiveLaneForTest());
-        check(1.5);
+        check(1.5, 0.5);
         target->setDiversityPhaseDeg(90.0);
         target->setDiversityGainDb(20.0 * std::log10(2.0));
         QVERIFY(model.waitForReceiveLaneForTest());
-        check(0.0);
+        check(0.0, 1.5);
 
         // Begin a radio drain before the switch and finish after restart.
         // Both legs carry the retired generation even if the DDCs match.
@@ -746,7 +752,7 @@ private slots:
         local.clear();
         hold->flushAll();
         QCOMPARE(local.size(), 0);
-        check(0.0);
+        check(0.0, 0.0);
 
         // Leave a partial mixed block queued across the switch.
         receivers->feedIqData(0, primary);
@@ -754,7 +760,7 @@ private slots:
         model.forkIqToTapsForTest(0, primary);
         target->setDiversityEnabled(false);
         QVERIFY(model.waitForReceiveLaneForTest());
-        check(1.0);
+        check(1.0, 1.0);
 #endif
     }
 

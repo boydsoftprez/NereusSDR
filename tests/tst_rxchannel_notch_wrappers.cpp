@@ -18,6 +18,7 @@
 #include <QList>
 
 #include "core/RxChannel.h"
+#include "core/SampleRateCatalog.h"
 #include "core/WdspEngine.h"
 #include "core/dsp/Notch.h"
 #include "core/wdsp_api.h"
@@ -38,8 +39,8 @@ constexpr int kOutOfRangeChannel = 99;
 
 // Geometry the fixture opens the channel with. Both values are load-bearing
 // for the min-notch-width expectation in the last cycle: WDSP derives the
-// filter's coefficient count as max(2048, dsp_size) (RXA.c:96) and reads the
-// rate straight off the channel (RXA.c:102).
+// filter's coefficient count as max(2048, dsp_size) (firmin.c:529) and reads the
+// rate straight off the channel (RXA.c:159).
 constexpr int kDspBufferSize   = 4096;
 constexpr int kDspSampleRateHz = 48000;
 
@@ -86,7 +87,7 @@ private:
     {
         engine.m_initialized = true;   // friend access (NEREUS_BUILD_TESTS)
         return engine.createRxChannel(kNotchTestChannel,
-                                      /*inputBufferSize*/ 238,
+                                      bufferSizeForRate(kDspSampleRateHz),
                                       /*dspBufferSize*/ kDspBufferSize,
                                       /*inputSampleRate*/ kDspSampleRateHz,
                                       /*dspSampleRate*/ kDspSampleRateHz,
@@ -409,11 +410,11 @@ private slots:
         ChannelCloser closer{&engine};
         QVERIFY(ch != nullptr);
 
-        // min_notch_width (third_party/wdsp/src/nbp.c:82-95) for wintype 0 is
+        // min_notch_width (third_party/wdsp/src/nbp.c:91-105) for wintype 0 is
         //   1600.0 / (nc / 256) * (rate / 48000)
-        // create_nbp gives this channel wintype 0 (RXA.c:103),
-        // nc = max(2048, dsp_size) = 4096 (RXA.c:96) and rate = dsp_rate
-        // = 48000 (RXA.c:102), so 1600.0 / 16 * 1 = 100.0 Hz.
+        // create_nbp gives this channel wintype 0 (RXA.c:160),
+        // nc = max(2048, dsp_size) = 4096 (firmin.c:529) and rate = dsp_rate
+        // = 48000 (RXA.c:159), so 1600.0 / 16 * 1 = 100.0 Hz.
         QCOMPARE(ch->minNotchWidthHz(), 100.0);
 #endif
     }
