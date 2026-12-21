@@ -635,11 +635,15 @@ void TxAnalyzer::applySetAnalyzer()
     // R-R3-39: on the transmit lane with the values as they stand now.
     runWdsp([dispId = m_dispId, args]() {
         int flpOnLane[1] = {0};
-        SetAnalyzer(dispId, args.nPixout, args.nFft, args.typ, flpOnLane, args.sz,
+        // TAPR 2.2.0 analyzer.h [@92e842f] returns DISPLAY_OK (0) on success.
+        const int result = SetAnalyzer(dispId, args.nPixout, args.nFft, args.typ, flpOnLane, args.sz,
                     args.bfSz, args.winType, args.pi, args.ovrlp, args.clp,
                     args.fscLin, args.fscHin, args.nPix, args.nStch, args.calset,
                     args.fmin, args.fmax, args.maxW);
-
+        if (result != 0) {
+            qCWarning(lcDsp) << "WDSP rejected analyzer configuration" << dispId << result;
+            return;
+        }
         SetDisplaySampleRate(dispId, static_cast<int>(args.sampleRateHz));
     });
     ++m_analyzerConfigCount;

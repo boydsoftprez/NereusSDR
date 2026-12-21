@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
@@ -84,7 +88,7 @@ struct _rxa
 	} rsmpin;
 	struct
 	{
-		RESAMPLE p;
+		HBResampler p;
 	} rsmpout;
 	struct
 	{
@@ -164,6 +168,10 @@ struct _rxa
 	} sbnr;
 	struct
 	{
+		NNRBYPASS p;
+	} nnrbypass;
+	struct
+	{
 		WCPAGC p;
 	} agc;
 	struct
@@ -226,13 +234,10 @@ extern void setDSPSamplerate_rxa (int channel);
 
 extern void setDSPBuffsize_rxa (int channel);
 
-// RXA Properties
+extern int getMinNC_rxa (int channel);
 
-extern __declspec (dllexport) void SetRXAMode (int channel, int mode);
-
-extern void RXAResCheck (int channel);
-
-extern void RXAbp1Check (int channel);
+extern void RXAbp1Check (int channel, int amd_run, int snba_run, 
+	int emnr_run, int nnrbypass_run, int anf_run, int anr_run);
 
 extern void RXAbp1Set (int channel);
 

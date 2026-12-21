@@ -1955,6 +1955,8 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                                     QStringLiteral("dsp.nrAnf.nnrRunning")}},
             {"nnrModelsReadback", {QStringLiteral("dsp.nrAnf.nnrStandardAvailable"),
                                    QStringLiteral("dsp.nrAnf.nnrPremiumAvailable"),
+                                   QStringLiteral("dsp.nrAnf.nnrModel2Available"),
+                                   QStringLiteral("dsp.nrAnf.nnrModel3Available"),
                                    QStringLiteral("dsp.nrAnf.nnrActualModelSlot")}},
             {"nnrRateLatencyReadback", {QStringLiteral("dsp.nrAnf.nnrDspRateHz"),
                                         QStringLiteral("dsp.nrAnf.nnrNetworkRateHz"),

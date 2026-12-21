@@ -2360,7 +2360,7 @@ void SliceModel::updateNnrDiagnostics(const NnrDiagnostics& diagnostics)
 QString SliceModel::nnrModelSource() const
 {
     const int slot = m_nnrDiagnostics.actualModelSlot;
-    if (slot < 0 || slot >= 2) return QStringLiteral("Unavailable");
+    if (!NnrSettings::validModelSlot(slot)) { return QStringLiteral("Unavailable"); }
     switch (m_nnrDiagnostics.modelSources[slot]) {
     case NnrModelSource::Bundled: return QStringLiteral("Bundled");
     case NnrModelSource::File: return QStringLiteral("Station asset");
@@ -2392,6 +2392,8 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
     else if (name == "nnrRateSupported") status.rateSupported = value.toBool();
     else if (name == "nnrStandardAvailable") status.modelAvailable[0] = value.toBool();
     else if (name == "nnrPremiumAvailable") status.modelAvailable[1] = value.toBool();
+    else if (name == "nnrModel2Available") { status.modelAvailable[2] = value.toBool(); }
+    else if (name == "nnrModel3Available") { status.modelAvailable[3] = value.toBool(); }
     else if (name == "nnrActualModelSlot") status.actualModelSlot = value.toInt();
     else if (name == "nnrDspRateHz") status.dspRateHz = value.toInt();
     else if (name == "nnrNetworkRateHz") status.networkRateHz = value.toInt();
@@ -2420,13 +2422,13 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
         return true;
     }
     else if (name == "nnrModelSource") {
-        if (status.actualModelSlot >= 0 && status.actualModelSlot < 2) {
+        if (NnrSettings::validModelSlot(status.actualModelSlot)) {
             status.modelSources[status.actualModelSlot] = value.toString() == QStringLiteral("Bundled")
                 ? NnrModelSource::Bundled : value.toString() == QStringLiteral("Station asset")
                 ? NnrModelSource::File : NnrModelSource::Unavailable;
         }
     } else return false;
-    if (status.actualModelSlot < -1 || status.actualModelSlot > 1
+    if (status.actualModelSlot < -1 || status.actualModelSlot >= NnrSettings::kModelCount
         || status.dspRateHz < 0 || status.networkRateHz < 0 || status.delaySamples < 0
         || !std::isfinite(status.latencyMs) || status.latencyMs < 0
         || status.testMode < 0 || status.testMode > 2 || status.outputMode < 0 || status.outputMode > 1) {

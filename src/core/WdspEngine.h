@@ -164,6 +164,7 @@ warren@wpratt.com
 
 #include "core/NereusCoreExport.h"
 #include "dsp/ChannelConfig.h"
+#include "SampleRateCatalog.h"
 
 #include <QObject>
 #include <QString>
@@ -433,12 +434,12 @@ public:
     // channelId: WDSP channel number (0-31). Must be unique.
     //
     // Default parameters match our P2 DDC configuration:
-    //   inputBufferSize=238 (one P2 packet), dspBufferSize=4096,
+    //   inputBufferSize=kBufferBaseSize (48 kHz receive chunk), dspBufferSize=4096,
     //   all rates=48000 (no resampling needed)
     //
     // From Thetis cmaster.c:72-86 (OpenChannel call in create_rcvr)
     RxChannel* createRxChannel(int channelId,
-                               int inputBufferSize = 238,
+                               int inputBufferSize = kBufferBaseSize,
                                int dspBufferSize = 4096,
                                int inputSampleRate = 48000,
                                int dspSampleRate = 48000,
@@ -1004,13 +1005,13 @@ private:
     std::function<void()> quiesceRxWorker();
     // The rate change's WDSP half on the lane (NB, SetInputSamplerate,
     // SetInputBuffsize), for a wrapper whose carry is in place.
-    void applyRateOnLane(RxChannel* channel, int rateHz, int bufferSize);
+    bool applyRateOnLane(RxChannel* channel, int rateHz, int bufferSize);
     // Queues `channel` for deletion here and schedules the reaping.
     void retireRxChannel(std::shared_ptr<RxChannel> channel);
     void reapRetiredRxChannels();
     // The OpenChannel call and the default seeds createRxChannel and
     // rebuildRxChannel make.
-    void openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+    bool openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                            int inputSampleRate, int dspSampleRate, int outputSampleRate);
 
     // R-R3-39: the transmit lane and the TX wrappers it has retired (deleted
@@ -1022,7 +1023,7 @@ private:
     void reapRetiredTxChannels();
     // The WDSP half of createTxChannel before its wrapper exists: OpenChannel,
     // the default seeds and create_dexp on `dexpBuf`.
-    void openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+    bool openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                            int inputSampleRate, int dspSampleRate, int outputSampleRate,
                            double* dexpBuf);
     // The seeds createTxChannel and rebuildTxChannel make after OpenChannel.

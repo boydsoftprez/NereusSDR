@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2013 Warren Pratt, NR0V
+Copyright (C) 2013, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 // Modification history (NereusSDR)
 // 2026-12-16: Sigi (DH1KLM), integrated by J.J. Boyd with OpenAI Codex.
@@ -30,7 +34,22 @@ warren@wpratt.com
 
 #include "comm.h"
 
-void calc_shift (SHIFT a)
+typedef struct _shift
+{
+	int run;
+	int size;
+	double* in;
+	double* out;
+	double rate;
+	double shift;
+	double phase;
+	double delta;
+	double cos_delta;
+	double sin_delta;
+	double previous_delta;
+} shift, *SHIFT;
+
+static void calc_shift (SHIFT a)
 {
 	a->delta = TWOPI * a->shift / a->rate;
 	a->previous_delta = a->delta;
@@ -138,15 +157,10 @@ void setSize_shift (SHIFT a, int size)
 	flush_shift (a);
 }
 
-/********************************************************************************************************
-*																										*
-*											RXA Properties												*
-*																										*
-********************************************************************************************************/
-
 PORT
 void SetRXAShiftRun (int channel, int run)
 {
+	if (!unit_open (channel, 0)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
 	rxa[channel].shift.p->run = run;
 	LeaveCriticalSection (&ch[channel].csDSP);
@@ -155,7 +169,14 @@ void SetRXAShiftRun (int channel, int run)
 PORT
 void SetRXAShiftFreq (int channel, double fshift)
 {
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (fshift)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	{
+		double nyq = 0.5 * rxa[channel].shift.p->rate;
+		if (fshift < -nyq) fshift = -nyq;
+		if (fshift > nyq) fshift = nyq;
+	}
 	rxa[channel].shift.p->shift = fshift;
 	calc_shift (rxa[channel].shift.p);
 	LeaveCriticalSection (&ch[channel].csDSP);

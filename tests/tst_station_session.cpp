@@ -1423,6 +1423,25 @@ void TstStationSession::nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt()
     NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), 0);
     QVERIFY(guiSlice->nnrLastError().isEmpty());
     QCOMPARE(coreSlice->nnrModelSlot(), standard.modelSlot);   // saved choice unchanged
+#ifdef HAVE_WDSP
+    QCOMPARE(client.capabilities().wdspVersion, 220);
+#endif
+    for (const int slot : {2, 3}) {
+        NnrSettings selected = coreSlice->nnrSettings();
+        selected.modelSlot = slot;
+        QVERIFY(coreSlice->applyNnrSettings(selected));
+        NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), slot);
+        coreSlice->setNnrLimit(static_cast<int>(NnrLimit::StandardOnly));
+        NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), static_cast<int>(NnrLimit::StandardOnly));
+        const QString reason = QStringLiteral(
+            "Noise reduction is using the Standard model. The Core computer could not keep up with Model %1.").arg(slot);
+        NEREUS_TRY_COMPARE(guiSlice->nnrStatus(), reason);
+        QCOMPARE(guiSlice->nnrLimitText(), reason);
+        guiSlice->requestNnrRetry();
+        NEREUS_TRY_COMPARE(coreSlice->nnrLimit(), 0);
+        NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), 0);
+        QCOMPARE(coreSlice->nnrModelSlot(), slot);
+    }
     for (const QString& line : std::as_const(lines)) {
         QVERIFY2(!line.contains(QStringLiteral("schema skew")), qPrintable(line));
         QVERIFY2(!(line.contains(QStringLiteral("No way to apply"))

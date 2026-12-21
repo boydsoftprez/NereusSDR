@@ -65,10 +65,10 @@
 #include "core/WdspEngine.h"
 #include "core/wdsp_api.h"
 
-// WDSP's analyzer table and its per-display state (analyzer.h), read to
-// count what the siphon pushed.
 extern "C" {
-#include "../third_party/wdsp/src/comm.h"
+int WdspTestAnalyzerBlock(int disp);
+int WdspTestAnalyzerIndex(int disp, int* capacity);
+void WdspTestAnalyzerSample(int disp, int index, double* i, double* q);
 }
 // linux_port.h defines min/max as macros; this file uses std::min/std::max.
 #undef min
@@ -418,9 +418,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tx->isRunning(), kLaneIdleTimeoutMs);
         QVERIFY(lane.waitIdleForTest(kLaneIdleTimeoutMs));
 
-        auto* a = static_cast<DP>(pdisp[kDisp]);
-        QVERIFY(a != nullptr);
-        const int inStart = a->IQin_index[0][0];
+        const int analyzerBlock = WdspTestAnalyzerBlock(kDisp);
+        QVERIFY(analyzerBlock > 0);
+        int capacity = 0;
+        const int inStart = WdspTestAnalyzerIndex(kDisp, &capacity);
+        QVERIFY(inStart >= 0 && capacity > 0);
 
         // TxWorkerThread's pump: a zero microphone block, DEXP, fexchange0.
         std::vector<double> mic(static_cast<std::size_t>(2 * kTxInSize), 0.0);
@@ -443,8 +445,8 @@ private slots:
         // Continuity: the samples the siphon handed the analyzer, read back
         // from its input ring, are one unbroken tone. A skipped or repeated
         // block breaks the phase step at its edge.
-        const int inEnd = a->IQin_index[0][0];
-        const int pushed = ((inEnd - inStart + a->bsize) % a->bsize) / a->buff_size;
+        const int inEnd = WdspTestAnalyzerIndex(kDisp, &capacity);
+        const int pushed = ((inEnd - inStart + capacity) % capacity) / analyzerBlock;
         const long dspBlocksFed = calls.load() * kTxInSize * 2 / block;
         qInfo("fexchange0 calls %ld, DSP blocks fed %ld, siphon pushes %d",
               calls.load(), dspBlocksFed, pushed);
@@ -458,10 +460,13 @@ private slots:
         int checked = 0;
         std::complex<double> prev;
         bool havePrev = false;
-        for (int k = 0; k < pushed * a->buff_size; ++k) {
-            const int idx = (inStart + k) % a->bsize;
+        for (int k = 0; k < pushed * analyzerBlock; ++k) {
+            const int idx = (inStart + k) % capacity;
             // Spectrum0 stores I = in[2i+1], Q = in[2i] (analyzer.c:1741-1742).
-            const std::complex<double> z(a->Q_samples[0][0][idx], a->I_samples[0][0][idx]);
+            double sampleI = 0.0;
+            double sampleQ = 0.0;
+            WdspTestAnalyzerSample(kDisp, idx, &sampleI, &sampleQ);
+            const std::complex<double> z(sampleQ, sampleI);
             if (std::abs(z) < 0.5) {   // the up-slew ramp at key-up
                 havePrev = false;
                 continue;
@@ -483,7 +488,7 @@ private slots:
         }
         qInfo("continuity: %d sample steps checked, %d breaks, first at sample %d "
               "(block %d)", checked, breaks, firstBreak,
-              firstBreak < 0 ? -1 : firstBreak / a->buff_size);
+              firstBreak < 0 ? -1 : firstBreak / analyzerBlock);
 
         tx->setTuneTone(false, kToneHz, TxChannel::kMaxToneMag);
         tx->setRunningAsync(false);

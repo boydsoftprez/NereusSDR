@@ -1274,6 +1274,7 @@
 #include <QElapsedTimer>
 #include "core/station/StationRadios.h"
 #include "core/WdspEngine.h"
+#include "core/wdsp_api.h"
 #include "core/dsp/NnrSettings.h"
 #include "core/security/CertificateStore.h"
 #include "core/security/DeviceAuthenticator.h"
@@ -1444,8 +1445,10 @@ QVariant coreWordedNnrStatus(const QVariant& value)
 {
     const QString text = value.toString();
     for (const NnrLimit limit : {NnrLimit::StandardOnly, NnrLimit::Off}) {
-        if (text == nnrLimitExplanation(static_cast<int>(limit))) {
-            return nnrLimitExplanation(static_cast<int>(limit), NnrLimitSite::CoreComputer);
+        for (int slot = 1; slot < NnrSettings::kModelCount; ++slot) {
+            if (text == nnrLimitExplanation(static_cast<int>(limit), NnrLimitSite::ThisComputer, slot)) {
+                return nnrLimitExplanation(static_cast<int>(limit), NnrLimitSite::CoreComputer, slot);
+            }
         }
     }
     return value;
@@ -16143,7 +16146,7 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
     // also notch.addAtSlice, the desktop's +TNF on a slice.
     caps.notchControlVersion = 2;
 #ifdef HAVE_WDSP
-    caps.wdspVersion = 210;
+    caps.wdspVersion = GetWDSPVersion();
     caps.wdspCompatibilityVersion = 1;
     caps.nnrVersion = 1;
     caps.psAlgorithmVersion = 3;

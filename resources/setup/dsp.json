@@ -958,7 +958,9 @@
               },
               "choices": [
                 "Standard",
-                "Premium"
+                "Premium",
+                "Model 2",
+                "Model 3"
               ]
             },
             {
@@ -1283,6 +1285,42 @@
                 "property": {
                   "object": "slice:active",
                   "name": "nnrPremiumAvailable"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "nnrVersion",
+                "min": 1
+              }
+            },
+            {
+              "id": "dsp.nrAnf.nnrModel2Available",
+              "label": "Model 2",
+              "tooltip": "",
+              "kind": "readout",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "nnrModel2Available"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "nnrVersion",
+                "min": 1
+              }
+            },
+            {
+              "id": "dsp.nrAnf.nnrModel3Available",
+              "label": "Model 3",
+              "tooltip": "",
+              "kind": "readout",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "nnrModel3Available"
                 }
               },
               "applies": "live",

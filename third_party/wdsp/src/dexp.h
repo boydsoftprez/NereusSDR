@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2018, 2019 Warren Pratt, NR0V
+Copyright (C) 2018, 2019, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,24 +20,19 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 #ifndef _dexp_h
 #define _dexp_h
+#include "firmin.h"
 
-typedef struct _delring
-{
-	int rsize;							// ringsize (measured in complex samples)
-	double* ring;						// ring buffer
-	int inptr;							// ring input pointer (counts in complex samples)
-	int outptr;							// ring output pointer (counts in complex samples)
-	int rdelay;							// ring delay (measured in complex samples)
-	int size;							// input/output size in complex samples
-	double* in;							// source buffer
-	double* out;						// destination buffer
-} delring, *DELRING;
+typedef struct _delring* DELRING;
 
 typedef struct _dexp
 {
@@ -64,34 +59,39 @@ typedef struct _dexp
 	double thold;						// hold time
 	int nhold;							// hold count
 	double exp_ratio;					// expander ratio (high-gain to low-gain)
-	double hysteresis_ratio;			// ratio hold_thresh/attack_thresh.  0.0 < ratio < 1.0
+	double hysteresis_ratio;			// ratio hold_thresh/attack_thresh.  0.0 < ratio <= 1.0
 	double low_gain;					// gain when gate is closed
-	double* trigsig;					// buffer for trigger signal (signal after side-channel filter)
-	double* delsig;						// buffer for signal delayed to match trigger signal
+	double* trigsig;					// buffer for trigger signal
+	double* delsig;						// the audio, read from audring
+	double* gbuf;						// this block's gains
+	double* gdel;						// the gains in force, read from gainring
 	double peak;						// peak signal value to return to console
-	// side-channel bandpass filter & and buffer for compensating delay
-	int run_filt;						// 1 = side-channel filter and compensating delay are ON, 0 = OFF
-	int nc;								// number of coefficients
+	int run_filt;						// 1=>side-channel filter and compensating delay ON, 0=>OFF
+	int nc;								// number of coefficients, as set
+	int nc_use;							// number in use, raised to fit size
 	int wintype;						// window type
 	double low_cut;						// low cutoff frequency
 	double high_cut;					// high cutoff frequency
 	FIRCORE p;							// filter structure
-	DELRING scdring;					// delay ring for side channel
-	// output audio delay to cover RF_Delay + Xmtr_delay_and_upslew
-	double* audbuffer;					// buffer to serve as input to audring
-	int run_audelay;					// 'run' variable for audio delay ring
+	int ncomp;							// the filter delay, samples
+	int run_audelay;					// 'run' variable for audio delay
 	double audelay;						// audio output delay in seconds
-	DELRING audring;					// audio delay ring
-	// vox
+	int naudelay;						// the audio delay, samples
+	DELRING audring;					// the audio history
+	DELRING gainring;					// the gains history
+	int T;								// audio delay:  filter and look-ahead
+	int Q;								// gain delay:  look-ahead after the gate
+	int Lg;								// look-ahead before the gate
 	int run_vox;
 	void (__stdcall *pushvox)(int channel, int active);
-	int vox_count;
-	// update critical section
+	int vox_count;						// samples to VOX off;  -1, none due
+	int vox_on;							// 1 from VOX 'on' until 'off'
+	int vox_wait;						// samples from the release's end to VOX off
 	CRITICAL_SECTION cs_update;
-	// anti-vox
 	int antivox_run;					// 'run' for anti-vox
-	int antivox_new;					// internal variable indicating new anti-vox data is available
+	int antivox_new;					// new anti-vox data is available
 	int antivox_size;					// size of anti-vox data buffer
+	int antivox_n;						// samples of the latest anti-vox data
 	double antivox_rate;				// sample-rate of anti-vox data
 	double antivox_tau;					// time-constant of anti-vox smoothing
 	double antivox_gain;				// anti-vox gain factor
@@ -100,24 +100,23 @@ typedef struct _dexp
 	double antivox_level;				// current anti-vox smoothed signal level
 	double* antivox_data;				// buffer to hold new anti-vox data
 } dexp, *DEXP;
-
 extern DEXP pdexp[];
 
-__declspec (dllexport) void create_dexp (int id, int run_dexp, int size, double* in, double* out, int rate, double dettau, double tattack, double tdecay, 
+#include "wdsp_platform.h"
+
+PORT void create_dexp (int id, int run_dexp, int size, double* in, double* out, int rate, double dettau, double tattack, double tdecay, 
 	double thold, double exp_ratio, double hyst_ratio, double attack_thresh, int nc, int wtype, double lowcut, double highcut, 
 	int run_filt, int run_vox, int run_audelay, double audelay, void (__stdcall *pushvox)(int id, int active),
 	int antivox_run, int antivox_size, int antivox_rate, double antivox_gain, double antivox_tau);
 
-__declspec (dllexport) void destroy_dexp (int id);
+PORT void destroy_dexp (int id);
 
-__declspec (dllexport) void flush_dexp (int id);
+PORT void xdexp (int id);
 
-__declspec (dllexport) void xdexp (int id);
+PORT void SetDEXPSize (int id, int size);
 
-__declspec (dllexport) void SetDEXPSize (int id, int size);
+PORT void SetDEXPRate (int id, double rate);
 
-__declspec (dllexport) void SetDEXPRate (int id, double rate);
-
-__declspec (dllexport) void SendAntiVOXData (int id, int nsamples, double* data);
+PORT void SendAntiVOXData (int id, int nsamples, double* data);
 
 #endif

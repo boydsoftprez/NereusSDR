@@ -537,6 +537,8 @@ extension SetupControlDispatcher {
             switch Self.number(raw) {
             case 0?: return .text("Standard")
             case 1?: return .text("Premium")
+            case 2?: return .text("Model 2")
+            case 3?: return .text("Model 3")
             default: return Self.plain(raw, control: control)
             }
         case "nnrStatus":

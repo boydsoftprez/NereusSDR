@@ -24,11 +24,9 @@ warren@pratt.one
 
 */
 
-/********************************************************************************************************
-*																										*
-*									Partitioned Overlap-Save Equalizer									*
-*																										*
-********************************************************************************************************/
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 #ifndef _eqp_h
 #define _eqp_h
@@ -41,7 +39,6 @@ warren@pratt.one
 #define EQ_MAXIMUM_U_VALUES                                       1024
 #define EQ_MAXIMUM_FPTS              (EQ_MAXIMUM_COEFFICIENTS / 2 + 1)
 
-// forward definitions
 typedef struct _eqimp* EQIMP;
 
 typedef struct _eqp
@@ -89,66 +86,7 @@ extern void setSamplerate_eqp (EQP a, int rate);
 
 extern void setSize_eqp (EQP a, int size);
 
-__declspec (dllexport) void SetRXAEQNC (int channel, int nc);
-
-__declspec (dllexport) void SetRXAEQMP (int channel, int mp);
-
-__declspec (dllexport) void SetTXAEQNC (int channel, int nc);
-
-__declspec (dllexport) void SetTXAEQMP (int channel, int mp);
+extern int* getRunPtr_eqp (EQP a);
 
 #endif
 
-
-
-/********************************************************************************************************
-*																										*
-*											Overlap-Save Equalizer										*
-*																										*
-********************************************************************************************************/
-
-#ifndef _eq_h
-#define _eq_h
-
-typedef struct _eq
-{
-	int run;				
-	int size;
-	double* in;
-	double* out;
-	int nfreqs;
-	double* F;
-	double* G;
-	double* infilt;
-	double* product;
-	double* mults;
-	double scale;
-	int ctfmode;
-	int wintype;
-	double samplerate;
-	fftw_plan CFor;
-	fftw_plan CRev;
-	int deg;
-	EQIMP peqimp;
-	double* impulse;
-}eq, *EQ;
-
-extern double* eq_mults(EQIMP peqimp, int size, int nfreqs, double* F, double* G, double samplerate,
-	double scale, int ctfmode, int wintype, int deg, double* impulse);
-
-extern EQ create_eq (int run, int size, double *in, double *out, int nfreqs, 
-	double* F, double* G, int ctfmode, int wintype, int samplerate);
-
-extern void destroy_eq (EQ a);
-
-extern void flush_eq (EQ a);
-
-extern void xeq (EQ a);
-
-extern void setBuffers_eq (EQ a, double* in, double* out);
-
-extern void setSamplerate_eq (EQ a, int rate);
-
-extern void setSize_eq (EQ a, int size);
-
-#endif

@@ -212,15 +212,11 @@ private:
     std::atomic<int> m_txBlocks{0};
 };
 
-// WDSP's analyzer table (third_party/wdsp/src/analyzer.c: DP pdisp[]).
-// XCreateAnalyzer fills a slot; Spectrum0 dereferences it unchecked.
-extern "C" {
-extern void* pdisp[];
-}
+extern "C" int WdspTestAnalyzerBlock(int disp);
 
 bool wdspDisplayExists(int disp)
 {
-    return pdisp[disp] != nullptr;
+    return WdspTestAnalyzerBlock(disp) >= 0;
 }
 
 // An idle event loop on its own thread, ticking every kTimerIntervalMs at the

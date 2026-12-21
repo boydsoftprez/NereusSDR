@@ -98,6 +98,20 @@ private slots:
         QCOMPARE(restored.activeNr(), NrSlot::NR2);
     }
 
+    void newBundledModelsPersist()
+    {
+        for (const int slot : {2, 3}) {
+            SliceModel slice;
+            slice.setSettingsRadioIdentity(radioA);
+            slice.setNnrModelSlot(slot);
+            slice.saveNnrSettings();
+            SliceModel restored;
+            restored.setSettingsRadioIdentity(radioA);
+            restored.restoreNnrSettings();
+            QCOMPARE(restored.nnrModelSlot(), slot);
+        }
+    }
+
     void refusedEditCannotChangeOrPersistAnyField()
     {
         SliceModel slice;
@@ -134,7 +148,7 @@ private slots:
         slice.setNnrAlpha(std::numeric_limits<double>::quiet_NaN());
         slice.setNnrMaskFloorDb(-51.0);
         slice.setNnrTauSeconds(std::numeric_limits<double>::infinity());
-        slice.setNnrModelSlot(2);
+        slice.setNnrModelSlot(NnrSettings::kModelCount);
         slice.setNnrPosition(static_cast<NrPosition>(8));
         slice.setNnrAttackMs(-1.0);
         slice.setNnrReleaseMs(501.0);

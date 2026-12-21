@@ -1,8 +1,8 @@
 # WDSP DSP Library — static build for NereusSDR
 #
-# Based on TAPR/OpenHPSDR-wdsp 2.10 by Warren Pratt, NR0V
+# Based on TAPR/OpenHPSDR-wdsp 2.2.0 by Warren Pratt, NR0V
 # Pinned source and retained extensions: docs/attribution/WDSP-PROVENANCE.md
-# Cross-platform support via linux_port.h/c from g0orx/wdsp (John Melton, G0ORX)
+# TAPR platform layer with NereusSDR thread placement hooks
 #
 # WDSP is licensed under GPL-2.0-or-later. NereusSDR distributes the
 # combined work under GPLv3 via GPLv3 §5(b) upgrade. See
@@ -11,7 +11,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(wdsp C)
 
-# Reviewed WDSP 2.10 source inventory. Keep this explicit so dormant debug
+# Reviewed WDSP 2.2.0 source inventory. Keep this explicit so dormant debug
 # sources (notably upstream snoop.c) and future vendor additions do not enter
 # the library without review.
 set(WDSP_SOURCES
@@ -23,6 +23,7 @@ set(WDSP_SOURCES
     src/analyzer.c
     src/anf.c
     src/anr.c
+    src/anull.c
     src/apfshadow.c
     src/bandpass.c
     src/calcc.c
@@ -49,6 +50,7 @@ set(WDSP_SOURCES
     src/fmd.c
     src/fmmod.c
     src/fmsq.c
+    src/functions.c
     src/gain.c
     src/gaussian.c
     src/gen.c
@@ -70,6 +72,9 @@ set(WDSP_SOURCES
     src/nnr.c
     src/nnr_model_0.c
     src/nnr_model_1.c
+    src/nnr_model_2.c
+    src/nnr_model_3.c
+    src/nnrbypass.c
     src/nob.c
     src/nobII.c
     src/nurbs.c
@@ -97,13 +102,14 @@ set(WDSP_SOURCES
     src/version.c
     src/wbfm.c
     src/wcpAGC.c
+    src/wdsp_platform_posix.c
     src/wisdom.c
     src/zetaHat.c
 )
 
-# linux_port.c is only compiled on non-Windows
+# The POSIX backend and thread hooks are compiled only on non-Windows
 if(WIN32)
-    list(FILTER WDSP_SOURCES EXCLUDE REGEX "linux_port\\.c$")
+    list(FILTER WDSP_SOURCES EXCLUDE REGEX "(linux_port|wdsp_platform_posix)\\.c$")
 endif()
 
 add_library(wdsp_static STATIC ${WDSP_SOURCES})
@@ -167,6 +173,8 @@ endif()
 # Static build: PORT macro is empty (no dllexport)
 target_compile_definitions(wdsp_static PRIVATE
     WDSP_STATIC_BUILD
+    NNET_NSLOTS=4
+    $<$<BOOL:${NEREUS_BUILD_TESTS}>:NEREUS_BUILD_TESTS>
 )
 
 # Platform-specific configuration
@@ -188,13 +196,10 @@ if(WIN32)
 else()
     target_link_libraries(wdsp_static PRIVATE pthread m)
     target_compile_definitions(wdsp_static PRIVATE _GNU_SOURCE)
-    if(APPLE)
-        # macOS: dispatch framework not needed — linux_port uses named sem_open
-    endif()
 endif()
 
 # Warnings are suppressed only in sources that are byte-identical to the
-# pinned WDSP 2.10 tree. Sources NereusSDR edits or adds (the "Modified" and
+# pinned WDSP 2.2.0 tree. Sources NereusSDR edits or adds (the "Modified" and
 # "NereusSDR-original" rows of docs/attribution/WDSP-PROVENANCE.md) build with
 # the compiler's default warnings, so a problem in our own changes shows up.
 # On Clang the edited upstream files still use WDSP's `if (x = f())` idiom,
@@ -205,41 +210,48 @@ endif()
 set(WDSP_EDITED_SOURCES
     src/RXA.c
     src/TXA.c
-    src/amd.c
-    src/anf.c
-    src/anr.c
+    src/amsq.c
+    src/analyzer.c
     src/calcc.c
     src/cfcomp.c
     src/cfir.c
     src/channel.c
-    src/delay.c
+    src/dexp.c
     src/dsplock.c
-    src/emnr.c
     src/emph.c
     src/eq.c
-    src/extrapolate.c
+    src/fir.c
     src/fmd.c
+    src/fmsq.c
+    src/gen.c
+    src/impulse_cache.c
     src/iobuffs.c
     src/iqc.c
     src/linux_port.c
     src/main.c
     src/meter.c
+    src/nbp.c
     src/netinterface_stub.c
     src/nnet.c
     src/nnio.c
     src/nnr.c
-    src/nurbs_fit.c
     src/nurbs_spline.c
+    src/patchpanel.c
+    src/phrot.c
     src/ps_sync_stub.c
     src/resample.c
+    src/reshb.c
     src/rnnr.c
     src/sbnr.c
     src/shift.c
     src/siphon.c
-    src/snb.c
+    src/ssql.c
+    src/syncbuffs.c
     src/txgain_stub.c
     src/varsamp.c
     src/wbfm.c
+    src/wcpAGC.c
+    src/wdsp_platform_posix.c
 )
 set(WDSP_PINNED_SOURCES ${WDSP_SOURCES})
 list(REMOVE_ITEM WDSP_PINNED_SOURCES ${WDSP_EDITED_SOURCES})

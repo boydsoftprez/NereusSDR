@@ -7,7 +7,7 @@ import SwiftUI
 
 /// The Noise section's Settings row (I10, D78: a visible row, no press
 /// and hold) and NNR's settings group, as the desktop's NNR controls show
-/// them: the Standard or Premium model, Suppression, and the advanced
+/// them: the selected model, Suppression, and the advanced
 /// settings, each on the slice; and NR1 to MNR's settings, each slot's
 /// controls as the Core's catalogue describes them (`noiseReduction`: the
 /// desktop flag's popups, their ranges, readouts and Reset). NNR takes the
@@ -61,7 +61,7 @@ struct NnrSettingsSection: View {
     static let nnrSlot = "nnr"
     static let undescribedText =
         "This Core does not describe these settings to a phone. A desktop connected to the Core changes them."
-    /// The two NNR models (`nnrModelSlot`).
+    /// Fallback for older Cores without a model catalogue.
     static let models = ["Standard", "Premium"]
     /// NNR's model property: the model buttons above its settings write it.
     static let nnrModelProperty = "nnrModelSlot"
@@ -142,19 +142,27 @@ struct NnrSettingsSection: View {
         .accessibilityIdentifier("modes\(name)SettingsGroup")
     }
 
+    private var modelChoices: [(id: Int, label: String)] {
+        if let control = model.noiseReduction?[Self.nnrSlot]?.first(where: { $0.property == Self.nnrModelProperty }),
+           case .choice(let choices) = control.kind, !choices.options.isEmpty {
+            return choices.options.map { ($0.id, $0.label) }
+        }
+        return Self.models.enumerated().map { ($0.offset, $0.element) }
+    }
+
     private func nnrGroup(_ nnr: RxPanelModel.Nnr) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             ModesChrome.caption("NNR model:")
             ModesChrome.grid(columns: 2) {
-                ForEach(Self.models.indices, id: \.self) { index in
-                    PanelButton(label: Self.models[index], lit: nnr.modelSlot == Int64(index), style: .blue,
+                ForEach(modelChoices, id: \.id) { choice in
+                    PanelButton(label: choice.label, lit: nnr.modelSlot == Int64(choice.id), style: .blue,
                                 disabled: nnr.modelSlot == nil) {
-                        rx.selectNnrModel(Int64(index))
+                        rx.selectNnrModel(Int64(choice.id))
                     }
-                    .accessibilityIdentifier("modesNnrModel\(index)")
+                    .accessibilityIdentifier("modesNnrModel\(choice.id)")
                 }
             }
-            if let slot = nnr.modelSlot, !(slot == 0 ? nnr.standardReady : nnr.premiumReady) {
+            if let slot = nnr.modelSlot, !nnr.isReady(slot) {
                 ModesChrome.note(RxPanelModel.nnrModelNotReadyText)
                     .accessibilityIdentifier("modesNnrModelNotReady")
             }

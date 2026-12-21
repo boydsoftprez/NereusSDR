@@ -1172,6 +1172,27 @@ struct ModesTabBindingTests {
         await model.disconnect()
     }
 
+    @Test("Model 2 and Model 3 report availability independently and keep their slot ids")
+    func nnrAdditionalModels() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let rx = model.main.rx
+        var schema = try FakeStation.schema(ofClass: "SliceModel")
+        let next = (schema.fields.map(\.ordinal).max() ?? 0) + 1
+        schema.fields.append(.init(ordinal: next, name: "nnrModel2Available", kind: .bool))
+        schema.fields.append(.init(ordinal: next + 1, name: "nnrModel3Available", kind: .bool))
+        await station.deliver(.schema(schema))
+        await station.deliver(.delta(.init(key: "slice:0", properties: [
+            .init(ordinal: 60, name: "nnrModelSlot", value: .i64(2)),
+            .init(ordinal: next, name: "nnrModel2Available", value: .bool(true)),
+            .init(ordinal: next + 1, name: "nnrModel3Available", value: .bool(false)),
+        ])))
+        #expect(await settle { rx.nnr?.modelSlot == 2 && rx.nnr?.isReady(2) == true })
+        #expect(rx.nnr?.isReady(3) == false)
+        rx.selectNnrModel(3)
+        #expect(await answer(station, key: "slice:0", "nnrModelSlot") == .i64(3))
+        await model.disconnect()
+    }
+
     @Test("Measured NNR warning preserves Premium and offers explicit existing writes once")
     func nnrMeasuredWarning() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)

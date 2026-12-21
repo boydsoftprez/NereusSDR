@@ -51,7 +51,7 @@ struct NnrStepBack: View {
                         .foregroundStyle(ChromeColours.noticeWarn)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(identifier + "LoadWarning")
-                    if nnr.modelSlot == 1 && nnr.standardReady {
+                    if (nnr.modelSlot ?? 0) > 0 && nnr.standardReady {
                         PanelButton(label: "Use Standard", lit: false, style: .blue, disabled: !rx.nnrCanUseStandard) {
                             rx.useStandardForNnrWarning()
                         }

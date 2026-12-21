@@ -24,6 +24,10 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 #ifndef _fmsq_h
 #define _fmsq_h
 #include "eq.h"
@@ -35,7 +39,7 @@ typedef struct _fmsq
 	int size;							// size of input/output buffers
 	double* insig;						// squelch input signal buffer
 	double* outsig;						// squelch output signal buffer
-	double* trigger;					// buffer used to trigger mute/unmute (may be same as input; matches timing of input buffer)
+	double* trigger;					// buffer of trigger samples, mute/unmute
 	double rate;						// sample rate
 	double* noise;
 	double fc;							// corner frequency for sig / noise detection
@@ -67,6 +71,7 @@ typedef struct _fmsq
 	double rstep;
 	double tdelay;
 	int nc;
+	int nc_req;
 	int mp;
 	FIRCORE p;
 	EQIMP peqimp;
@@ -89,12 +94,12 @@ extern void setSamplerate_fmsq (FMSQ a, int rate);
 
 extern void setSize_fmsq (FMSQ a, int size);
 
-// RXA Properties
+extern int getNc_fmsq (FMSQ a);
 
-extern __declspec (dllexport) void SetRXAFMSQThreshold (int channel, double threshold);
+#include "wdsp_platform.h"
 
-extern __declspec (dllexport) void SetRXAFMSQNC (int channel, int nc);
+extern PORT int SetRXAFMSQNC (int channel, int nc);
 
-extern __declspec (dllexport) void SetRXAFMSQMP (int channel, int mp);
+extern PORT void SetRXAFMSQMP (int channel, int mp);
 
 #endif

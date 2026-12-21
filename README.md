@@ -420,9 +420,9 @@ tuning inside the current receiver window. See [the receive guide](docs/manual/0
   CTUN and per-band settings keep each receiver easy to follow. The native
   3D spectrum/waterfall adds depth and history; the transmit receiver has
   its own spectrum and waterfall settings.
-- **Receive DSP.** WDSP 2.10 brings the processing engine forward. NNR offers
-  Standard and Premium station-owned models, with per-radio and per-receiver
-  tuning and a Models manager. AGC, noise reduction, squelch and other DSP
+- **Receive DSP.** WDSP 2.2.0 offers four NNR models with per-radio and
+  per-receiver tuning. Standard is the default. The Models manager accepts
+  station files for Standard and Premium. Model 2 and Model 3 are bundled. AGC, noise reduction, squelch and other DSP
   controls remain available alongside Core-owned Diversity on eligible receivers.
 - **Transmit audio.** Microphone profiles carry Graphic and Parametric EQ,
   5/10/18-band curves, CFC and the rest of the transmit processing chain.

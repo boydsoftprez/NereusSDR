@@ -155,8 +155,7 @@ warren@wpratt.com
 
 #ifdef HAVE_WDSP
 extern "C" {
-// Exact declarations from third_party/wdsp/src/varsamp.h:61-68 (WDSP 2.10),
-// flush_varsamp from varsamp.h:66.
+// Exact declarations from third_party/wdsp/src/varsamp.h (TAPR 2.2.0 [@92e842f]).
 // The struct stays opaque here, as RemoteAudioRateMatcher.cpp keeps WDSP's
 // private types out of the C++ side.
 typedef struct _varsamp varsamp, *VARSAMP;
@@ -165,7 +164,7 @@ VARSAMP create_varsamp(int run, int size, double* in, double* out,
                        double gain, double var, int varmode);
 void destroy_varsamp(VARSAMP a);
 int xvarsamp(VARSAMP a, double var);
-void flush_varsamp(VARSAMP a);
+void setSize_varsamp(VARSAMP a, int size);
 }
 #endif
 
@@ -673,9 +672,9 @@ struct DeviceRateMatcher::Writer {
         // reset rmatch resamples from an empty history.  NereusSDR keeps the
         // resampler and clears its history in place, on the writer's thread.
 #ifdef HAVE_WDSP
-        // From WDSP varsamp.c:106
+        // TAPR 2.2.0 varsamp.c:267-271 [@92e842f] flushes even at the same size.
         if (v != nullptr) {
-            flush_varsamp(v);
+            setSize_varsamp(v, cfg.writeBlockFrames);
         }
 #endif
         const std::uint64_t readNow = ring().read.load(std::memory_order_acquire);

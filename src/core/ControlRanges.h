@@ -1001,9 +1001,12 @@ static_assert(kMnrOversub.reset == 4 && kMnrBias.reset == 12 && kMnrFloor.reset 
 // with the operator ranges of 2026-09-21-wdsp210-nnr-ps3-design.md section
 // 6. NnrSettings holds a slice's values to these and "Reset tuning"
 // restores the defaults, leaving the model as it is.
-inline constexpr std::array<NrChoiceItem, 2> kNnrModels{{
+inline constexpr std::array<NrChoiceItem, 4> kNnrModels{{
     {0, "Standard"},
     {1, "Premium"},
+    // TAPR WDSP 2.2.0 nnet.c, nnr_builtin [@92e842f].
+    {2, "Model 2"},
+    {3, "Model 3"},
 }};
 inline constexpr NrControl kNnrModel = nrChoice("nnrModelSlot", "Model", kNnrModels, 0);
 inline constexpr NrControl kNnrMaskFloor = nrSliderWithReset(

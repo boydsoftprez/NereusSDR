@@ -81,17 +81,30 @@ final class RxPanelModel: ObservableObject {
     }
 
     /// NNR as the desktop's NNR controls show it: the Core's step-back and
-    /// its reason, Try again, and the Standard or Premium model.
+    /// its reason, Try again, and the selected model.
     struct Nnr: Equatable {
         /// The Core's step-back (`nnrLimit`: 1 held at Standard, 2 off),
         /// 0 while none holds.
         let limit: Int64
         /// The step-back's reason in the Core's words (`nnrStatus`).
         let limitText: String?
-        /// The saved model (`nnrModelSlot`: 0 Standard, 1 Premium).
+        /// The saved model from the Core catalogue.
         let modelSlot: Int64?
         let standardReady: Bool
         let premiumReady: Bool
+        let model2Ready: Bool
+        let model3Ready: Bool
+
+        func isReady(_ slot: Int64) -> Bool {
+            switch slot {
+            case 0: standardReady
+            case 1: premiumReady
+            case 2: model2Ready
+            case 3: model3Ready
+            default: false
+            }
+        }
+
         /// Why Try again cannot be sent; nil when it can.
         let tryAgainReason: String?
         /// Separate measured backlog warning; nil is no observed warning, not proof of health.
@@ -470,7 +483,7 @@ final class RxPanelModel: ObservableObject {
     }
 
     var nnrCanUseStandard: Bool {
-        canActOnNnrWarning && nnr?.modelSlot == 1 && nnr?.standardReady == true
+        canActOnNnrWarning && (nnr?.modelSlot ?? 0) > 0 && nnr?.standardReady == true
     }
 
     var nnrCanTurnOff: Bool { canActOnNnrWarning }
@@ -514,7 +527,7 @@ final class RxPanelModel: ObservableObject {
         }
     }
 
-    /// The NNR model: 0 Standard, 1 Premium (`nnrModelSlot`).
+    /// The model id from the Core’s NNR choices.
     func selectNnrModel(_ slot: Int64) {
         guard nnr?.modelSlot != nil, nnr?.modelSlot != slot else {
             return
@@ -710,6 +723,8 @@ final class RxPanelModel: ObservableObject {
         return Nnr(limit: limit, limitText: limitText, modelSlot: whole(slice[nnrModelSlot]),
                    standardReady: flag(slice[nnrStandardAvailable]) ?? false,
                    premiumReady: flag(slice[nnrPremiumAvailable]) ?? false,
+                   model2Ready: flag(slice["nnrModel2Available"]) ?? false,
+                   model3Ready: flag(slice["nnrModel3Available"]) ?? false,
                    tryAgainReason: offered ? nil : nnrTryAgainOlderCoreText, loadWarning: warning)
     }
 

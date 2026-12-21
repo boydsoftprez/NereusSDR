@@ -43,6 +43,10 @@ https://gitlab.xiph.org/xiph/rnnoise
 
 It uses a non modified version of rmnoise and implements a ringbuffer to handle input/output frame size differences.
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 //
 //============================================================================================//
 // Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
@@ -201,7 +205,9 @@ void SetRXARNNRRun (int channel, int run)
 	{
 		EnterCriticalSection (&ch[channel].csDSP);
 		a->run = run;
-		RXAbp1Check (channel); // NR3 + NR4 support [original inline comment from rnnr.c:169]
+		RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), getRun_snba (rxa[channel].snba.p),
+			getRun_emnr (rxa[channel].emnr.p), getRun_nnrbypass (rxa[channel].nnrbypass.p),
+			getRun_anf (rxa[channel].anf.p), getRun_anr (rxa[channel].anr.p)); // NR3 + NR4 support [original inline comment from rnnr.c:169]
 		RXAbp1Set (channel);
 		LeaveCriticalSection (&ch[channel].csDSP);
 	}
@@ -425,7 +431,7 @@ void SetRXARNNRPosition(int channel, int position)
 {
     EnterCriticalSection(&ch[channel].csDSP);
     rxa[channel].rnnr.p->position = position;
-    rxa[channel].bp1.p->position = position;
+    setPosition_bandpass (rxa[channel].bp1.p, position);
     LeaveCriticalSection(&ch[channel].csDSP);
 }
 

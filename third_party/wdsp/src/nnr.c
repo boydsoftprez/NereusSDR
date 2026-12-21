@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 // NereusSDR modifications (2026-09-21, J.J. Boyd KG4VCF, with OpenAI Codex):
 // accepted configuration/readback under the channel DSP lock; safe optional
@@ -45,14 +49,45 @@ warren@wpratt.com
 #include "comm.h"
 #include "nnet.h"
 
-#if NNET_NSLOTS != 2
-#error Review the Nereus NNR status ABI when changing the number of model slots
-#endif
+_Static_assert (NNET_NSLOTS == NNR_MODEL_COUNT, "NNR status must cover every model");
 
 #define NNR_PI			3.14159265358979323846
 #define NNR_TWOPI		6.28318530717958647692
 #define NNR_KAISER_BETA	7.857
 #define NNR_PHASELEN	51
+
+#define NNR_NRATE_DEFAULT		16000
+#define NNR_FFTSIZE_DEFAULT		512
+#define NNR_HOP_DEFAULT			256
+#define NNR_DCB_TAU				0.02
+
+typedef struct _nnrstft
+{
+	int valid;
+	int fftsize;
+	int overlap;
+	int hop;
+	int nbins;
+	int lookahead;
+	double olascale;
+	double* inacc;
+	double* abuf;
+	double* oacc;
+	double* awin;
+	double* swin;
+	double* tdin;
+	double* tdout;
+	double* fdout;
+	double* fdin;
+	double* xre;
+	double* xim;
+	double* yre;
+	double* yim;
+	fftw_plan pfor;
+	fftw_plan prev;
+	int prime;
+	int delay;
+} nnrstft;
 
 typedef struct _nnr
 {
@@ -103,6 +138,7 @@ typedef struct _nnr
 	double* yim;
 	NNET net;
 	NNET nets[NNET_NSLOTS];
+	nnrstft st[NNET_NSLOTS];
 	int  model;
 
 	double* orbuf;
@@ -119,13 +155,24 @@ typedef struct _nnr
 	/* NereusSDR (R-R3-40): runtime limit. requested_model is the caller's
 	 * accepted model; limit is the applied limit (0 none, 1 standard model
 	 * only, 2 off), changed only under the channel DSP lock. limit_request
-	 * and owner_channel are written without the lock by RequestRXANNRLimit. */
+	 * is written without the lock by RequestRXANNRLimit. */
+	int requested_position;
 	int requested_model;
 	int limit;
 	volatile long limit_request;
-	volatile long owner_channel;
+
+	int has_mode, has_alpha, has_knee, has_tau, has_gmax, has_smooth;
+	int test_mode;
+	double alpha, knee_db, tau, gmax_db, att_ms, rel_ms;
+
+	int dcblock;					// 1:  AM or SAM, NNR's input DC-blocked
+	int dcb_primed;					// 0:  the next input sample starts the DC block
+	double dcb_mult;				// exp (-1 / (rate * NNR_DCB_TAU))
+	double dcb_xm1;					// the DC block's last input
+	double dcb_ym1;					// the DC block's last output
 } nnr, * NNR;
 
+int setModel_nnr (NNR a, int slot);
 /* NereusSDR: these helpers expose values without leaking the opaque NNR or
  * NNET objects. Callers of exported functions own the channel lifetime. */
 static int nnr_rate_supported (NNR a)
@@ -155,7 +202,7 @@ static int nnr_copy_configuration (NNR a, NNRConfiguration* out)
 {
 	memset (out, 0, sizeof (*out));
 	out->model_slot = a->requested_model;
-	out->position = a->position;
+	out->position = a->requested_position;
 	out->mask_floor_db = a->mask_floor;
 	if (!ok_nnet (a->net)) return 0;
 	out->alpha = getAlpha_nnet (a->net);
@@ -172,7 +219,7 @@ static void nnr_copy_status (NNR a, NNRRuntimeStatus* out)
 	out->ready = nnr_copy_configuration (a, &out->configuration);
 	out->running = a->run != 0;
 	out->rate_supported = nnr_rate_supported (a);
-	for (int k = 0; k < 2; ++k)
+	for (int k = 0; k < NNR_MODEL_COUNT; ++k)
 	{
 		out->model_available[k] = ok_nnet (a->nets[k]);
 		out->model_source[k] = getSource_nnet (a->nets[k]);
@@ -198,7 +245,7 @@ static int nnr_between (double value, double lo, double hi)
 
 static int nnr_configuration_valid (const NNRConfiguration* p)
 {
-	return p && p->model_slot >= 0 && p->model_slot < NNET_NSLOTS
+	return p && p->model_slot >= 0 && p->model_slot < NNR_MODEL_COUNT
 		&& (p->position == 0 || p->position == 1)
 		&& nnr_between (p->mask_floor_db, -50.0, -10.0)
 		&& nnr_between (p->alpha, 0.0, 4.0)
@@ -215,9 +262,9 @@ static void nnr_apply_configuration (NNR a, const NNRConfiguration* p)
 	int reset;
 	a->requested_model = p->model_slot;
 	slot = nnr_effective_slot (a);
-	reset = a->model != slot || a->position != p->position;
+	reset = a->model != slot || a->requested_position != p->position;
 	setModel_nnr (a, slot);
-	a->position = p->position;
+	a->requested_position = p->position;
 	a->mask_floor = p->mask_floor_db;
 	for (int k = 0; k < NNET_NSLOTS; ++k)
 	{
@@ -237,29 +284,23 @@ static void nnr_apply_configuration (NNR a, const NNRConfiguration* p)
 /* NereusSDR (R-R3-40): apply a pending limit request. Caller holds the
  * channel DSP lock. Model switches and NNR on/off take the same steps the
  * locked setters take (setModel_nnr, flush_nnr, RXAbp1Check/RXAbp1Set). */
-static void nnr_sync_limit (NNR a, int channel)
+void nnr_sync_limit (NNR a, int channel)
 {
 	int want = (int)_InterlockedAnd (&a->limit_request, ~0L);
-	int slot, was_run;
+	int slot, was_run, was_model;
 	if (want == a->limit || want < 0 || want > 2) return;
-	/* RequestRXANNRLimit's two stores are separate, so the worker can see a
-	 * request before its owner channel. It stays pending until the owner is
-	 * seen, so the bandpass update below is never skipped. */
 	if (channel < 0 || channel >= MAX_CHANNELS) return;
 	a->limit = want;
 	was_run = a->run;
+	was_model = a->model;
 	slot = nnr_effective_slot (a);
 	if (slot != a->model)
-	{
 		setModel_nnr (a, slot);
-		flush_nnr (a);
-	}
 	a->run = nnr_effective_run (a);
-	if (a->run != was_run)
+	if (a->run != was_run || a->model != was_model)
 	{
 		flush_nnr (a);
-		RXAbp1Check (channel);
-		RXAbp1Set (channel);
+		setNNRbypassRun (channel);
 	}
 }
 
@@ -281,7 +322,7 @@ static void nnr_design_proto (NNR a)
 {
 	int n, M = a->nproto;
 	double c = 0.5 * (double)(M - 1);
-	double ic = 1.0 / nnr_i0 (NNR_KAISER_BETA);
+	double ic = 1.0 / bessel_i0 (NNR_KAISER_BETA);
 	double fc = 0.45 * (double)a->nrate / (double)a->rate;
 	double x, u, s, w, sum = 0.0;
 
@@ -293,25 +334,108 @@ static void nnr_design_proto (NNR a)
 		u = 2.0 * (double)n / (double)(M - 1) - 1.0;
 		u = 1.0 - u * u;
 		if (u < 0.0) u = 0.0;
-		w = nnr_i0 (NNR_KAISER_BETA * sqrt (u)) * ic;
+		w = bessel_i0 (NNR_KAISER_BETA * sqrt (u)) * ic;
 		a->proto[n] = s * w;
 		sum += a->proto[n];
 	}
 	for (n = 0; n < M; n++) a->proto[n] /= sum;
 }
 
-static void nnr_design_windows (NNR a)
+static void nnr_design_windows (nnrstft* t)
 {
 	int n;
 	double h;
-	for (n = 0; n < a->fftsize; n++)
+	for (n = 0; n < t->fftsize; n++)
 	{
-		h = 0.5 * (1.0 - cos (NNR_TWOPI * (double)n / (double)a->fftsize));
-		a->awin[n] = sqrt (h);
-		a->swin[n] = sqrt (h);
+		h = hann (cos (NNR_TWOPI * (double)n / (double)t->fftsize));
+		t->awin[n] = sqrt (h);
+		t->swin[n] = sqrt (h);
 	}
-	a->olascale = (2.0 / (double)a->overlap) / (double)a->fftsize;
+	t->olascale = (2.0 / (double)t->overlap) / (double)t->fftsize;
 }
+
+
+static int nnr_build_stft (NNR a, int slot, int fftsize, int hop,
+	int lookahead)
+{
+	nnrstft* t = &a->st[slot];
+
+	if (fftsize < 16 || hop < 1 || fftsize % hop != 0) return 0;
+
+	t->fftsize   = fftsize;
+	t->hop       = hop;
+	t->overlap   = fftsize / hop;
+	t->nbins     = fftsize / 2 + 1;
+	t->lookahead = lookahead;
+
+	t->inacc = (double*) malloc0 (hop            * sizeof (double));
+	t->abuf  = (double*) malloc0 (fftsize        * sizeof (double));
+	t->oacc  = (double*) malloc0 (fftsize        * sizeof (double));
+	t->awin  = (double*) malloc0 (fftsize        * sizeof (double));
+	t->swin  = (double*) malloc0 (fftsize        * sizeof (double));
+	t->tdin  = (double*) malloc0 (fftsize        * sizeof (double));
+	t->tdout = (double*) malloc0 (fftsize        * sizeof (double));
+	t->fdout = (double*) malloc0 (2 * t->nbins   * sizeof (double));
+	t->fdin  = (double*) malloc0 (2 * t->nbins   * sizeof (double));
+	t->xre   = (double*) malloc0 (t->nbins       * sizeof (double));
+	t->xim   = (double*) malloc0 (t->nbins       * sizeof (double));
+	t->yre   = (double*) malloc0 (t->nbins       * sizeof (double));
+	t->yim   = (double*) malloc0 (t->nbins       * sizeof (double));
+
+	nnr_design_windows (t);
+
+	t->pfor = wdsp_plan_dft_r2c_1d (fftsize, t->tdin,
+		(fftw_complex*)t->fdout, FFTW_PATIENT);
+	t->prev = wdsp_plan_dft_c2r_1d (fftsize, (fftw_complex*)t->fdin,
+		t->tdout, FFTW_PATIENT);
+
+	t->prime = a->decim * hop;
+	t->delay = a->decim * (fftsize - hop + lookahead * hop)
+			 + a->nproto - 1
+			 + t->prime;
+
+	t->valid = 1;
+	return 1;
+}
+
+
+static void nnr_free_stft (NNR a, int slot)
+{
+	nnrstft* t = &a->st[slot];
+	if (!t->valid) return;
+	wdsp_destroy_plan (t->prev);
+	wdsp_destroy_plan (t->pfor);
+	_aligned_free (t->yim);   _aligned_free (t->yre);
+	_aligned_free (t->xim);   _aligned_free (t->xre);
+	_aligned_free (t->fdin);  _aligned_free (t->fdout);
+	_aligned_free (t->tdout); _aligned_free (t->tdin);
+	_aligned_free (t->swin);  _aligned_free (t->awin);
+	_aligned_free (t->oacc);  _aligned_free (t->abuf);
+	_aligned_free (t->inacc);
+	memset (t, 0, sizeof (nnrstft));
+}
+
+
+static void nnr_activate (NNR a, int slot)
+{
+	nnrstft* t = &a->st[slot];
+	a->fftsize   = t->fftsize;
+	a->overlap   = t->overlap;
+	a->hop       = t->hop;
+	a->nbins     = t->nbins;
+	a->lookahead = t->lookahead;
+	a->olascale  = t->olascale;
+	a->inacc = t->inacc;  a->abuf  = t->abuf;   a->oacc  = t->oacc;
+	a->awin  = t->awin;   a->swin  = t->swin;
+	a->tdin  = t->tdin;   a->tdout = t->tdout;
+	a->fdout = t->fdout;  a->fdin  = t->fdin;
+	a->xre   = t->xre;    a->xim   = t->xim;
+	a->yre   = t->yre;    a->yim   = t->yim;
+	a->pfor  = t->pfor;   a->prev  = t->prev;
+	a->prime = t->prime;  a->delay = t->delay;
+}
+
+
 
 static void nnr_fifo_put (NNR a, double v)
 {
@@ -427,6 +551,8 @@ static void nnr_reset_state (NNR a)
 {
 	int i;
 
+	a->dcb_primed = 0;
+
 	memset (a->dline_dec, 0, 2 * a->nproto  * sizeof (double));
 	memset (a->dline_int, 0, 2 * a->nphase  * sizeof (double));
 	memset (a->inacc,     0,     a->hop     * sizeof (double));
@@ -451,8 +577,21 @@ static void nnr_reset_state (NNR a)
 
 static void calc_nnr (NNR a)
 {
-	a->hop    = a->fftsize / a->overlap;
-	a->nbins  = a->fftsize / 2 + 1;
+	{
+		int snb, snr, snf, shp, sla, k;
+		double band_lo, band_hi;
+
+		for (k = 0; k < NNET_NSLOTS; k++)
+			if (nnet_probe_slot (k, &snb, &snr, &snf, &shp, &sla, &band_lo, &band_hi))
+			{
+				if (snr != a->nrate)
+					dprintf ("nnr: slot %d sets the network rate to %d Hz "
+							 "(was %d)\n", k, snr, a->nrate);
+				a->nrate = snr;
+				break;
+			}
+	}
+
 	a->decim  = a->rate / a->nrate;
 
 	if (a->decim < 1 || a->decim * a->nrate != a->rate)
@@ -466,112 +605,127 @@ static void calc_nnr (NNR a)
 	a->nphase = NNR_PHASELEN;
 	a->nproto = a->nphase * a->decim;
 
-	a->prime = a->decim * a->hop;
-
-	a->delay = a->decim * (a->fftsize - a->hop + a->lookahead * a->hop)
-			 + a->nproto - 1
-			 + a->prime;
-
-	a->orsize = a->prime + 2 * a->size + a->decim * (a->fftsize + a->hop) + 64;
-
 	a->proto     = (double*) malloc0 (a->nproto      * sizeof (double));
 	a->dline_dec = (double*) malloc0 (2 * a->nproto  * sizeof (double));
 	a->dline_int = (double*) malloc0 (2 * a->nphase  * sizeof (double));
-	a->inacc     = (double*) malloc0 (a->hop         * sizeof (double));
-	a->abuf      = (double*) malloc0 (a->fftsize     * sizeof (double));
-	a->oacc      = (double*) malloc0 (a->fftsize     * sizeof (double));
-	a->awin      = (double*) malloc0 (a->fftsize     * sizeof (double));
-	a->swin      = (double*) malloc0 (a->fftsize     * sizeof (double));
-	a->tdin      = (double*) malloc0 (a->fftsize     * sizeof (double));
-	a->tdout     = (double*) malloc0 (a->fftsize     * sizeof (double));
-	a->fdout     = (double*) malloc0 (2 * a->nbins   * sizeof (double));
-	a->fdin      = (double*) malloc0 (2 * a->nbins   * sizeof (double));
-	a->xre       = (double*) malloc0 (a->nbins       * sizeof (double));
-	a->xim       = (double*) malloc0 (a->nbins       * sizeof (double));
-	a->yre       = (double*) malloc0 (a->nbins       * sizeof (double));
-	a->yim       = (double*) malloc0 (a->nbins       * sizeof (double));
-	a->orbuf     = (double*) malloc0 (a->orsize      * sizeof (double));
-
-	nnr_design_proto   (a);
-	nnr_design_windows (a);
-
-	a->pfor = fftw_plan_dft_r2c_1d (a->fftsize, a->tdin, (fftw_complex*)a->fdout, FFTW_PATIENT);
-	a->prev = fftw_plan_dft_c2r_1d (a->fftsize, (fftw_complex*)a->fdin, a->tdout, FFTW_PATIENT);
+	nnr_design_proto (a);
 
 	{
-		int k;
-		for (k = 0; k < NNET_NSLOTS; k++) a->nets[k] = 0;
+		int k, first = -1, maxor = 0;
 
-		a->nets[0] = create_nnet_slot (0, a->nbins, a->lookahead,
-									   a->mask_floor);
-		for (k = 1; k < NNET_NSLOTS; k++)
+		for (k = 0; k < NNET_NSLOTS; k++)
 		{
-			NNET m = create_nnet_slot (k, a->nbins, a->lookahead,
-									   a->mask_floor);
-			if (m == 0) continue;
-			if (!ok_nnet (m) || getBins_nnet (m) != a->nbins)
+			a->nets[k] = 0;
+			memset (&a->st[k], 0, sizeof (nnrstft));
+		}
+
+		for (k = 0; k < NNET_NSLOTS; k++)
+		{
+			NNET m;
+			int snb, snr, snf, shp, sla, or;
+			double band_low, band_high;
+
+			if (!nnet_probe_slot (k, &snb, &snr, &snf, &shp, &sla, &band_low, &band_high))
+				continue;
+
+			if (snr != a->nrate)
 			{
-				dprintf ("nnr: model slot %d rejected - it wants %d bins, "
-						 "the channel is built for %d\n",
-						 k, getBins_nnet (m), a->nbins);
-				destroy_nnet (m);
+				dprintf ("nnr: model slot %d rejected - it wants %d Hz and "
+						 "the channel resamples to %d\n", k, snr, a->nrate);
 				continue;
 			}
+
+			if (!nnr_build_stft (a, k, snf, shp, sla))
+			{
+				dprintf ("nnr: model slot %d rejected - N %d with hop %d is "
+						 "not a usable transform\n", k, snf, shp);
+				continue;
+			}
+
+			m = create_nnet_slot (k, a->st[k].nbins, a->st[k].lookahead,
+								  a->mask_floor,
+								  (double)a->nrate / (double)a->st[k].hop,
+		                          band_low, band_high);
+			if (m == 0 || !ok_nnet (m)
+				|| getBins_nnet (m) != a->st[k].nbins)
+			{
+				if (m)
+				{
+					dprintf ("nnr: model slot %d rejected - it wants %d "
+							 "bins, its transform gives %d\n",
+							 k, getBins_nnet (m), a->st[k].nbins);
+					destroy_nnet (m);
+				}
+				nnr_free_stft (a, k);
+				continue;
+			}
+
 			a->nets[k] = m;
-			dprintf ("nnr: model slot %d ready, %d frame(s) of lookahead\n",
-					 k, getLookahead_nnet (m));
+			if (a->has_mode)   setMode_nnet     (m, a->test_mode);
+			if (a->has_alpha)  setAlpha_nnet    (m, a->alpha);
+			if (a->has_knee)   setKnee_nnet     (m, a->knee_db);
+			if (a->has_tau)    setTau_nnet      (m, a->tau);
+			if (a->has_gmax)   setMaxGain_nnet  (m, a->gmax_db);
+			if (a->has_smooth) setSmooth_nnet   (m, a->att_ms, a->rel_ms);
+			if (first < 0) first = k;
+
+			or = a->st[k].prime + 2 * a->size
+			   + a->decim * (a->st[k].fftsize + a->st[k].hop) + 64;
+			if (or > maxor) maxor = or;
+
+			dprintf ("nnr: model slot %d ready - N %d, hop %d (overlap %d), "
+					 "%.1f frames/s, %d frame(s) of lookahead, delay %d "
+					 "(%.2f ms)\n", k, a->st[k].fftsize, a->st[k].hop,
+					 a->st[k].overlap,
+					 (double)a->nrate / (double)a->st[k].hop,
+					 a->st[k].lookahead, a->st[k].delay,
+					 1000.0 * (double)a->st[k].delay / (double)a->rate);
 		}
-		a->model = 0;
-		a->net   = a->nets[0];
+
+		if (first < 0)
+		{
+			dprintf ("nnr: no usable model in any slot - passing audio "
+					 "through\n");
+			nnr_build_stft (a, 0, NNR_FFTSIZE_DEFAULT, NNR_HOP_DEFAULT, 0);
+			first = 0;
+			maxor = a->st[0].prime + 2 * a->size
+				  + a->decim * (a->st[0].fftsize + a->st[0].hop) + 64;
+		}
+
+		a->orsize = maxor;
+		a->orbuf  = (double*) malloc0 (a->orsize * sizeof (double));
+
+		a->model = first;
+		a->net   = a->nets[first];
+		nnr_activate (a, first);
 	}
 
-	{
-		int la = getLookahead_nnet (a->net);
-		if (la != a->lookahead)
-		{
-			dprintf ("nnr: model uses %d frame(s) of lookahead, channel was "
-					 "created for %d - using the model's\n", la, a->lookahead);
-			a->lookahead = la;
-		}
-		a->delay = a->decim * (a->fftsize - a->hop + a->lookahead * a->hop)
-				 + a->nproto - 1
-				 + a->prime;
-	}
+	a->dcb_mult = exp (-1.0 / ((double)a->rate * NNR_DCB_TAU));
 
 	nnr_reset_state (a);
 	a->run = nnr_effective_run (a);
 
-	dprintf ("nnr: rate=%d nrate=%d decim=%d N=%d hop=%d bins=%d proto=%d prime=%d delay=%d (%.2f ms)\n",
+	dprintf ("nnr: rate=%d nrate=%d decim=%d N=%d hop=%d bins=%d proto=%d "
+		"prime=%d delay=%d (%.2f ms)\n",
 		a->rate, a->nrate, a->decim, a->fftsize, a->hop, a->nbins, a->nproto,
 		a->prime, a->delay, 1000.0 * (double)a->delay / (double)a->rate);
 }
 
 static void decalc_nnr (NNR a)
 {
-	{
-		int k;
-		for (k = 0; k < NNET_NSLOTS; k++)
-			if (a->nets[k]) { destroy_nnet (a->nets[k]); a->nets[k] = 0; }
-		a->net = 0;
-	}
+	int k;
 
-	fftw_destroy_plan (a->prev);
-	fftw_destroy_plan (a->pfor);
+	for (k = 0; k < NNET_NSLOTS; k++)
+		if (a->nets[k]) { destroy_nnet (a->nets[k]); a->nets[k] = 0; }
+	a->net = 0;
+
+	for (k = 0; k < NNET_NSLOTS; k++) nnr_free_stft (a, k);
+
+	a->inacc = a->abuf = a->oacc = a->awin = a->swin = 0;
+	a->tdin = a->tdout = a->fdout = a->fdin = 0;
+	a->xre = a->xim = a->yre = a->yim = 0;
 
 	_aligned_free (a->orbuf);
-	_aligned_free (a->yim);
-	_aligned_free (a->yre);
-	_aligned_free (a->xim);
-	_aligned_free (a->xre);
-	_aligned_free (a->fdin);
-	_aligned_free (a->fdout);
-	_aligned_free (a->tdout);
-	_aligned_free (a->tdin);
-	_aligned_free (a->swin);
-	_aligned_free (a->awin);
-	_aligned_free (a->oacc);
-	_aligned_free (a->abuf);
-	_aligned_free (a->inacc);
 	_aligned_free (a->dline_int);
 	_aligned_free (a->dline_dec);
 	_aligned_free (a->proto);
@@ -585,29 +739,27 @@ NNR create_nnr
 	double* in_buff,
 	double* out_buff,
 	int rate,
-	int nrate,
-	int fftsize,
-	int overlap,
-	int lookahead,
 	double mask_floor,
 	int cmode
 	)
 {
 	NNR a = (NNR) malloc0 (sizeof (nnr));
+
 	a->run        = run;
 	a->requested_run = run != 0;
-	a->position   = position;
+	a->requested_position = a->position = position;
 	a->size       = size;
 	a->in_buff    = in_buff;
 	a->out_buff   = out_buff;
 	a->rate       = rate;
-	a->nrate      = nrate;
-	a->fftsize    = fftsize;
-	a->overlap    = overlap;
-	a->lookahead  = lookahead;
 	a->mask_floor = mask_floor;
 	a->cmode      = cmode;
-	a->owner_channel = -1;
+
+	a->nrate      = NNR_NRATE_DEFAULT;
+	a->fftsize    = NNR_FFTSIZE_DEFAULT;
+	a->overlap    = NNR_FFTSIZE_DEFAULT / NNR_HOP_DEFAULT;
+	a->lookahead  = 0;
+
 	calc_nnr (a);
 	return a;
 }
@@ -623,19 +775,40 @@ void flush_nnr (NNR a)
 	nnr_reset_state (a);
 }
 
+void xnnrq (NNR a, BANDPASS bp1, int pos)
+{
+	if (a->run && a->position == pos && a->cmode == 0
+		&& getRun_bandpass (bp1) && getPosition_bandpass (bp1) == pos && !getQI_bandpass (bp1))
+	{
+		for (int i = 0; i < a->size; i++)
+			a->out_buff[2 * i + 1] = 0.0;
+	}
+}
+
+static double nnr_dcblock (NNR a, double x)
+{
+	double y;
+	if (!a->dcb_primed)
+	{
+		a->dcb_xm1    = x;
+		a->dcb_ym1    = 0.0;
+		a->dcb_primed = 1;
+	}
+	y = x - a->dcb_xm1 + a->dcb_mult * a->dcb_ym1;
+	a->dcb_xm1 = x;
+	a->dcb_ym1 = (fabs (y) < 1.0e-100) ? 0.0 : y;
+	return y;
+}
+
 void xnnr (NNR a, int pos)
 {
-	/* NereusSDR (R-R3-40): one atomic read per call; a pending limit is
-	 * applied here, by the worker, under the DSP lock it already holds. */
-	if (_InterlockedAnd (&a->limit_request, ~0L) != a->limit)
-		nnr_sync_limit (a, (int)_InterlockedAnd (&a->owner_channel, ~0L));
 	if (a->run && a->position == pos)
 	{
 		int i;
 		double y;
 
 		for (i = 0; i < a->size; i++)
-			nnr_push_input (a, a->in_buff[2 * i + 0]);
+			nnr_push_input (a, a->dcblock ? nnr_dcblock (a, a->in_buff[2 * i + 0]) : a->in_buff[2 * i + 0]);
 
 		for (i = 0; i < a->size; i++)
 		{
@@ -703,7 +876,8 @@ void setSize_nnr (NNR a, int size)
 
 int setModel_nnr (NNR a, int slot)
 {
-	if (slot < 0 || slot >= NNET_NSLOTS || !ok_nnet (a->nets[slot]))
+	if (slot < 0 || slot >= NNET_NSLOTS || a->nets[slot] == 0
+		|| !a->st[slot].valid)
 	{
 		dprintf ("nnr: model slot %d is not loaded - staying on slot %d\n",
 				 slot, a->model);
@@ -713,20 +887,19 @@ int setModel_nnr (NNR a, int slot)
 
 	a->model = slot;
 	a->net   = a->nets[slot];
-	flush_nnet (a->net);
 
-	a->lookahead = getLookahead_nnet (a->net);
-	a->delay = a->decim * (a->fftsize - a->hop + a->lookahead * a->hop)
-			 + a->nproto - 1
-			 + a->prime;
+	nnr_activate (a, slot);
+	nnr_reset_state (a);
 
-	dprintf ("nnr: switched to model slot %d, lookahead %d, delay %d (%.2f ms)\n",
-			 slot, a->lookahead, a->delay,
+	dprintf ("nnr: switched to model slot %d - N %d, hop %d (overlap %d), "
+			 "%.1f frames/s, lookahead %d, delay %d (%.2f ms)\n",
+			 slot, a->fftsize, a->hop, a->overlap,
+			 (double)a->nrate / (double)a->hop, a->lookahead, a->delay,
 			 1000.0 * (double)a->delay / (double)a->rate);
 	return a->model;
 }
 
-int getModel_nnr (NNR a)
+static int getModel_nnr (NNR a)
 {
 	return a->model;
 }
@@ -736,7 +909,7 @@ int getDelay_nnr (NNR a)
 	return a->delay;
 }
 
-int getRun_nnr(NNR a)
+int getRun_nnr (NNR a)
 {
 	return a->run;
 }
@@ -745,25 +918,99 @@ int getRun_nnr(NNR a)
  * under the channel DSP lock. nnr_log_stage: the model running at this
  * position (dsplock.h WDSP_NR_STAGE_NNR_*), 0 when NNR does not run there.
  * nnr_log_state: the applied limit and the model running anywhere,
- * (limit << 2) | (run ? model + 1 : 0); it changes inside an xnnr call only
+ * (limit << 3) | (run ? model + 1 : 0); it changes inside an xnnr call only
  * when the worker applies a limit there. */
 int nnr_log_stage (NNR a, int pos)
 {
 	if (!a->run || a->position != pos) return 0;
-	return a->model == 1 ? WDSP_NR_STAGE_NNR_PREMIUM : WDSP_NR_STAGE_NNR_STANDARD;
+	static const int stages[NNR_MODEL_COUNT] = {
+		WDSP_NR_STAGE_NNR_STANDARD, WDSP_NR_STAGE_NNR_PREMIUM,
+		WDSP_NR_STAGE_NNR_MODEL2, WDSP_NR_STAGE_NNR_MODEL3
+	};
+	return stages[a->model];
 }
 
 int nnr_log_state (NNR a)
 {
-	return (a->limit << 2) | (a->run ? a->model + 1 : 0);
+	return (a->limit << 3) | (a->run ? a->model + 1 : 0);
+}
+
+int getPosition_nnr (NNR a)
+{
+	return a->position;
+}
+
+static int getNNRTrainingBand (NNR a, double* band_low, double* band_high)
+{
+	NNET n = a->nets[a->model];
+	*band_low = *band_high = 0.0;
+	if (n == 0) return 0;
+	return getTrainingBand (n, band_low, band_high);
 }
 
 
-/********************************************************************************************************
-*																										*
-*											RXA Properties												*
-*																										*
-********************************************************************************************************/
+void setNNRbypassRun (int channel)
+{
+	double band_low = 0.0, band_high = 0.0;
+	NNR a = rxa[channel].nnr.p;
+	NNRBYPASS b = rxa[channel].nnrbypass.p;
+	int was = getRun_nnrbypass (b);
+	if (getRun_nnr (a) &&
+		getNNRTrainingBand (a, &band_low, &band_high))
+	{
+		switch (rxa[channel].mode)
+		{
+			case RXA_CWU:
+			case RXA_USB:
+			case RXA_DIGU:
+				setRun_nnrbypass (b, 1, +band_low, +band_high);
+				break;
+			case RXA_CWL:
+			case RXA_LSB:
+			case RXA_DIGL:
+				setRun_nnrbypass (b, 1, -band_high, -band_low);
+				break;
+			default:
+				setRun_nnrbypass (b, 0, band_low, band_high);
+				break;
+		}
+	}
+	else   setRun_nnrbypass (b, 0,  band_low,  band_high);
+
+	if (was && !getRun_nnrbypass(b))
+	{
+		flush_bpsnba(rxa[channel].bpsnba.p);
+		flush_snba(rxa[channel].snba.p);
+		flush_eqp(rxa[channel].eqp.p);
+		if (getPosition_anf (rxa[channel].anf.p) == 0) flush_anf(rxa[channel].anf.p);
+		if (getPosition_anr (rxa[channel].anr.p) == 0) flush_anr(rxa[channel].anr.p);
+		if (getPosition_emnr (rxa[channel].emnr.p) == 0) flush_emnr(rxa[channel].emnr.p);
+	}
+
+	{
+		int position = getRun_nnrbypass (b) ? 0 : a->requested_position;
+		if (a->position != position)
+		{
+			a->position = position;
+			flush_nnr (a);
+		}
+	}
+
+	{
+		int dcblock = (rxa[channel].mode == RXA_AM || rxa[channel].mode == RXA_SAM);
+		if (a->dcblock != dcblock)
+		{
+			a->dcblock    = dcblock;
+			a->dcb_primed = 0;
+		}
+	}
+
+	RXAbp1Check (channel, 
+		getRun_amd (rxa[channel].amd.p), getRun_snba (rxa[channel].snba.p),
+		getRun_emnr (rxa[channel].emnr.p), getRun_nnrbypass (b), 
+		getRun_anf (rxa[channel].anf.p), getRun_anr (rxa[channel].anr.p));
+	RXAbp1Set (channel);
+}
 
 PORT void
 SetRXANNRRun (int channel, int setit)
@@ -779,8 +1026,7 @@ SetRXANNRRun (int channel, int setit)
 		a->run = setit;
 		flush_nnr (a);
 	}
-	RXAbp1Check (channel);
-	RXAbp1Set (channel);
+	setNNRbypassRun (channel);
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
 
@@ -789,16 +1035,19 @@ SetRXANNRPosition (int channel, int position)
 {
 	if (!nnr_channel_valid (channel) || (position != 0 && position != 1)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
-	rxa[channel].nnr.p->position = position;
+	rxa[channel].nnr.p->requested_position = position;
 	flush_nnr (rxa[channel].nnr.p);
-	RXAbp1Check (channel);
+	setNNRbypassRun (channel);
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
 
 PORT void
 SetRXANNRMaskFloor (int channel, double floor_db)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (floor_db)) return;
+	if (floor_db < -60.0) floor_db = -60.0;
+	if (floor_db >   0.0) floor_db =   0.0;
 	EnterCriticalSection (&ch[channel].csDSP);
 	rxa[channel].nnr.p->mask_floor = floor_db;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setFloor_nnet (n, floor_db));
@@ -808,7 +1057,7 @@ SetRXANNRMaskFloor (int channel, double floor_db)
 PORT int
 SetRXANNRModel (int channel, int slot)
 {
-	if (!nnr_channel_valid (channel)) return -1;
+	if (!unit_open (channel, 0)) return -1;
 	int now;
 	NNR a;
 	EnterCriticalSection (&ch[channel].csDSP);
@@ -820,6 +1069,8 @@ SetRXANNRModel (int channel, int slot)
 	if (slot >= 0 && slot < NNET_NSLOTS && ok_nnet (a->nets[slot]))
 		a->requested_model = slot;
 	now = setModel_nnr (a, nnr_effective_slot (a));
+	a->run = nnr_effective_run (a);
+	setNNRbypassRun (channel);
 	LeaveCriticalSection (&ch[channel].csDSP);
 	return now;
 }
@@ -827,7 +1078,7 @@ SetRXANNRModel (int channel, int slot)
 PORT int
 GetRXANNRModel (int channel)
 {
-	if (!nnr_channel_valid (channel)) return -1;
+	if (!unit_open (channel, 0)) return -1;
 	int now;
 	EnterCriticalSection (&ch[channel].csDSP);
 	now = getModel_nnr (rxa[channel].nnr.p);
@@ -838,7 +1089,7 @@ GetRXANNRModel (int channel)
 PORT void
 SetRXANNRcmode (int channel, int cmode)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
 	rxa[channel].nnr.p->cmode = cmode;
 	LeaveCriticalSection (&ch[channel].csDSP);
@@ -847,8 +1098,9 @@ SetRXANNRcmode (int channel, int cmode)
 PORT void
 SetRXANNRTestMode (int channel, int mode)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].nnr.p->test_mode = mode;  rxa[channel].nnr.p->has_mode = 1;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setMode_nnet (n, mode));
 	flush_nnr (rxa[channel].nnr.p);
 	LeaveCriticalSection (&ch[channel].csDSP);
@@ -857,8 +1109,10 @@ SetRXANNRTestMode (int channel, int mode)
 PORT void
 SetRXANNRAlpha (int channel, double alpha)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (alpha)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].nnr.p->alpha = alpha;  rxa[channel].nnr.p->has_alpha = 1;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setAlpha_nnet (n, alpha));
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
@@ -866,8 +1120,10 @@ SetRXANNRAlpha (int channel, double alpha)
 PORT void
 SetRXANNRAlphaKnee (int channel, double knee_db)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (knee_db)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].nnr.p->knee_db = knee_db;  rxa[channel].nnr.p->has_knee = 1;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setKnee_nnet (n, knee_db));
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
@@ -875,8 +1131,10 @@ SetRXANNRAlphaKnee (int channel, double knee_db)
 PORT void
 SetRXANNRTau (int channel, double tau)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (tau)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].nnr.p->tau = tau;  rxa[channel].nnr.p->has_tau = 1;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setTau_nnet (n, tau));
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
@@ -884,8 +1142,10 @@ SetRXANNRTau (int channel, double tau)
 PORT void
 SetRXANNRMaxGain (int channel, double gmax_db)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (gmax_db)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].nnr.p->gmax_db = gmax_db;  rxa[channel].nnr.p->has_gmax = 1;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setMaxGain_nnet (n, gmax_db));
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
@@ -893,8 +1153,11 @@ SetRXANNRMaxGain (int channel, double gmax_db)
 PORT void
 SetRXANNRSmooth (int channel, double att_ms, double rel_ms)
 {
-	if (!nnr_channel_valid (channel)) return;
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (att_ms) || !is_finite (rel_ms)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
+	rxa[channel].nnr.p->att_ms = att_ms;  rxa[channel].nnr.p->rel_ms = rel_ms;
+	rxa[channel].nnr.p->has_smooth = 1;
 	NNR_ALL_MODELS (rxa[channel].nnr.p, setSmooth_nnet (n, att_ms, rel_ms));
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
@@ -925,8 +1188,7 @@ PORT int ConfigureRXANNR (int channel, const NNRConfiguration* requested,
         return 0;
     }
     nnr_apply_configuration (a, requested);
-    RXAbp1Check (channel);
-    RXAbp1Set (channel);
+    setNNRbypassRun (channel);
     nnr_copy_status (a, accepted);
     LeaveCriticalSection (&ch[channel].csDSP);
     return 1;
@@ -958,6 +1220,5 @@ PORT void RequestRXANNRLimit (int channel, int limit)
     NNR a;
     if (limit < 0 || limit > 2 || !nnr_channel_valid (channel)) return;
     a = rxa[channel].nnr.p;
-    InterlockedExchange (&a->owner_channel, (long)channel);
     InterlockedExchange (&a->limit_request, (long)limit);
 }

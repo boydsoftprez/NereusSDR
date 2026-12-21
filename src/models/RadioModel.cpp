@@ -17644,7 +17644,7 @@ QString sliceLogName(int sliceIndex)
     return QStringLiteral("index %1").arg(sliceIndex);
 }
 
-QString nnrModelNames(int stages, int standardBit, int premiumBit)
+QString nnrModelNames(int stages, int standardBit, int premiumBit, int model2Bit, int model3Bit)
 {
     QStringList names;
     if ((stages & standardBit) != 0) {
@@ -17653,6 +17653,8 @@ QString nnrModelNames(int stages, int standardBit, int premiumBit)
     if ((stages & premiumBit) != 0) {
         names << QStringLiteral("Premium");
     }
+    if ((stages & model2Bit) != 0) { names << QStringLiteral("Model 2"); }
+    if ((stages & model3Bit) != 0) { names << QStringLiteral("Model 3"); }
     return names.isEmpty() ? QStringLiteral("off") : names.join('/');
 }
 
@@ -17671,6 +17673,8 @@ QString RadioModel::nrStagesLogName(int stages)
         {WDSP_NR_STAGE_SBNR, "NR4"},
         {WDSP_NR_STAGE_NNR_STANDARD, "NNR Standard"},
         {WDSP_NR_STAGE_NNR_PREMIUM, "NNR Premium"},
+        {WDSP_NR_STAGE_NNR_MODEL2, "NNR Model 2"},
+        {WDSP_NR_STAGE_NNR_MODEL3, "NNR Model 3"},
         {WDSP_NR_STAGE_DFNR, "DFNR"},
         {WDSP_NR_STAGE_MNR, "MNR"},
     };
@@ -17683,9 +17687,9 @@ QString RadioModel::nrStagesLogName(int stages)
     if ((stages & WDSP_NR_NNR_LIMIT_APPLIED) != 0) {
         names << QStringLiteral("the NNR limit switched NNR from %1 to %2 inside the call")
                      .arg(nnrModelNames(stages, WDSP_NR_NNR_FROM_STANDARD,
-                                        WDSP_NR_NNR_FROM_PREMIUM),
+                                        WDSP_NR_NNR_FROM_PREMIUM, WDSP_NR_NNR_FROM_MODEL2, WDSP_NR_NNR_FROM_MODEL3),
                           nnrModelNames(stages, WDSP_NR_NNR_TO_STANDARD,
-                                        WDSP_NR_NNR_TO_PREMIUM));
+                                        WDSP_NR_NNR_TO_PREMIUM, WDSP_NR_NNR_TO_MODEL2, WDSP_NR_NNR_TO_MODEL3));
     }
     return names.isEmpty() ? QStringLiteral("no stage recorded") : names.join(QStringLiteral(", "));
 }
@@ -17801,8 +17805,8 @@ void RadioModel::applyNnrLimit(SliceModel* slice, NnrLimit limit)
                                      channel->dspLoad(counters) ? counters.blocks : 0);
     slice->setNnrLimit(static_cast<int>(limit));
     qCInfo(lcDsp) << "Receiver" << slice->sliceIndex() << "could not keep up with"
-                  << (slice->nnrModelSlot() == 1 && limit == NnrLimit::StandardOnly
-                          ? "Premium noise reduction; using Standard"
+                  << (slice->nnrModelSlot() > 0 && limit == NnrLimit::StandardOnly
+                          ? "the selected noise reduction model, using Standard"
                           : "noise reduction; turned it off")
                   << "until the operator tries again";
 }

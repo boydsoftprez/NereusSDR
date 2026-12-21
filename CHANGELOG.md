@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Receive DSP
+
+- Updated WDSP from 2.10 to 2.2.0. The NNR model selector now includes
+  **Model 2** and **Model 3**. Both are bundled. Standard remains the default
+  and existing Standard and Premium selections and station files carry over.
+  The new models use a 200–3000 Hz training band in sideband modes. Model 3
+  processes frames twice as often as Model 2.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the
@@ -4585,6 +4593,14 @@ J.J. Boyd ~ KG4VCF
 
 ## [Unreleased]
 
+### Receive DSP
+
+- Updated WDSP from 2.10 to 2.2.0. The NNR model selector now includes
+  **Model 2** and **Model 3**. Both are bundled. Standard remains the default
+  and existing Standard and Premium selections and station files carry over.
+  The new models use a 200–3000 Hz training band in sideband modes. Model 3
+  processes frames twice as often as Model 2.
+
 ### Added (Phase 3Q — Connection Workflow Refactor / connect-flow rebuild)
 
 Triggered by an April 2026 user report: an HL2 across a WireGuard
@@ -5440,6 +5456,14 @@ persistence).
   DeepFilterNet on Linux/macOS/Windows.
 
 ## [Unreleased]
+
+### Receive DSP
+
+- Updated WDSP from 2.10 to 2.2.0. The NNR model selector now includes
+  **Model 2** and **Model 3**. Both are bundled. Standard remains the default
+  and existing Standard and Premium selections and station files carry over.
+  The new models use a 200–3000 Hz training band in sideband modes. Model 3
+  processes frames twice as often as Model 2.
 
 ## [0.2.2] - 2026-04-22
 

@@ -411,7 +411,7 @@ def _wdsp(root: Path, _args: argparse.Namespace) -> SourceSet:
     text = (base / "CMakeLists.txt").read_text(encoding="utf-8")
     names = cmake_list(text, "set", "WDSP_SOURCES")
     files = resolve_includes([base / n for n in names], [base / "src"])
-    return SourceSet("WDSP", base, "third_party/wdsp", "TAPR v1.29 with NereusSDR changes",
+    return SourceSet("WDSP", base, "third_party/wdsp", "TAPR 2.2.0 with NereusSDR changes",
                      files, ["wdsp.txt", "GPLv2.txt"])
 
 

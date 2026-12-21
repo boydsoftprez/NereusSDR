@@ -91,6 +91,10 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
 // pinned TAPR WDSP 2.10 tree at b02d5bac): bounds the PS3 correction display
@@ -232,10 +236,17 @@ typedef struct _calcc
 	int     s_y_pin_valid;
 	int     s_pin_cycle;
 
-	double* m_prev_sol;
-	double* c_prev_sol;
-	double* s_prev_sol;
-	int     scheck_valid;
+	double* m_prev_sol;		// accepted solution, magnitude (the last pass passing every check)
+	double* c_prev_sol;		// accepted solution, cosine
+	double* s_prev_sol;		// accepted solution, sine;  written only at COMMIT in calc ()
+	int     scheck_valid;	// 1 when the accepted solution above is valid
+	double* m_last;			// last raw fit, magnitude (confirms a deviation persists;  scheck ())
+	double* c_last;			// last raw fit, cosine
+	double* s_last;			// last raw fit, sine
+	int     last_valid;		// 1 when the last raw fit above is valid
+	int     reseed_count;	// times a confirmed change re-seeded the averages (diagnostic)
+	int     hold_count;		// passes whose fit was held out of the averages (diagnostic)
+	double  scheck_dev_typ;	// typical raw-fit deviation from the accepted solution (fit noise)
 
 	struct _ctrl
 	{
@@ -299,15 +310,23 @@ typedef struct _calcc
 		CurveEMA      m_calavg_save, c_calavg_save, s_calavg_save;
 	} util;
 	HANDLE hCorrChangeExited;
+	int corr_thread;
+	int capture_count;
+	double coll_xtop;					// TOP-BUCKET REACH, this collection:  largest |iqc input|
+	double coll_ztop;					// largest |iqc output|
+	double coll_obspk;					// largest reference magnitude received (|tx| * hw_scale)
+	int    coll_grow;					// ctrl.count when coll_xtop or coll_ztop last grew;  pscc ()'s, under cs_update
 } calcc, * CALCC;
 
-void __cdecl doPSCorrChange(void* arg);
+static void __cdecl doPSCorrChange(void* arg);
 
 void print_FitResult_and_Data(CALCC a, char* type, int printWhat);
 
 void print_OriginalAndFitSamples(CALCC a);
 
 void print_EQ_Samples(CALCC a);
+
+static void capture_calibration (CALCC a, int eq_used);
 
 #define SAMPLE_NBUCKS			  16           
 #define SAMPLE_ACCEPT_OVERRANGE	  1             
@@ -377,6 +396,13 @@ void print_EQ_Samples(CALCC a);
 #define PS_NF_IRLS_ITERS          2                          
 #define PS_NF_IRLS_EPSILON        1e-6                     
 
+#define PS_NF_CV_SPARE_ENDS       1
+#define PS_NF_OUTLIER_MIN_PER_SPAN 2
+#define PS_NF_IRLS_SQRT           1
+
+#define PS_CAPTURE_N              0
+#define PS_CAPTURE_DIR            ""
+
 #define PS_NF_MAG_YMIN            0.0                   
 #define PS_NF_MAG_YMAX            0.0
 #define PS_NF_PHS_YMIN           (-1.05)         
@@ -397,7 +423,11 @@ void print_EQ_Samples(CALCC a);
 #define EXTREMA_X_HI              0.85		       
 
 #define SCHECK_PTS                40             
-#define SCHECK_TOL                0.10        
+#define SCHECK_X_LO               0.05
+#define SCHECK_TOL_LO             0.05
+#define SCHECK_TOL_HI             0.30
+#define SCHECK_NOISE_MULT         3.0
+#define SCHECK_NOISE_ALPHA        0.10
 #define TOP_BUCKET_PTS            100          
 #define DEADLOCK_MIN_FRAC         0.06           
 #define SC_IDENTITY_PTS           20           
@@ -878,33 +908,95 @@ static double detect_clean_boundary(DCBY a, const double* x, const double* y,
 	return result;
 }
 
-static int scheck(CALCC a)
+static void scheck_eval_raw(NS_WS ws, const NF_Curve* nurb, const NF_FitResult* res,
+	double y0, double* out)
 {
-	int scheck_fail = 0;
+	NS_Spline* t = ns_build(ws, nurb, res, 0);
+	double py = y0;
+	for (int k = 0; k < SCHECK_PTS; k++)
+	{
+		double xk = SCHECK_X_LO + (1.0 - SCHECK_X_LO) * (double)k / (double)(SCHECK_PTS - 1);
+		out[k] = ns_eval_near_clamped(t, xk, py);
+		py = out[k];
+	}
+	ns_free(t);
+}
+
+static void scheck_store_accepted(CALCC a)
+{
 	double m_py = a->m_calavg.ys[0];
 	double c_py = a->c_calavg.ys[0];
 	double s_py = a->s_calavg.ys[0];
 	for (int k = 0; k < SCHECK_PTS; k++)
 	{
-		double xk = (double)k / (double)(SCHECK_PTS - 1);
-		double m_y = ns_eval_near_clamped(a->m_spline, xk, m_py);
-		double c_y = ns_eval_near_clamped(a->c_spline, xk, c_py);
-		double s_y = ns_eval_near_clamped(a->s_spline, xk, s_py);
-		m_py = m_y; c_py = c_y; s_py = s_y;
-		if (a->scheck_valid)
-		{
-			if (fabs(m_y - a->m_prev_sol[k]) > SCHECK_TOL) scheck_fail = 1;
-			if (fabs(c_y - a->c_prev_sol[k]) > SCHECK_TOL) scheck_fail = 1;
-			if (fabs(s_y - a->s_prev_sol[k]) > SCHECK_TOL) scheck_fail = 1;
-		}
-		a->m_prev_sol[k] = m_y;
-		a->c_prev_sol[k] = c_y;
-		a->s_prev_sol[k] = s_y;
+		double xk = SCHECK_X_LO + (1.0 - SCHECK_X_LO) * (double)k / (double)(SCHECK_PTS - 1);
+		a->m_prev_sol[k] = m_py = ns_eval_near_clamped(a->m_spline, xk, m_py);
+		a->c_prev_sol[k] = c_py = ns_eval_near_clamped(a->c_spline, xk, c_py);
+		a->s_prev_sol[k] = s_py = ns_eval_near_clamped(a->s_spline, xk, s_py);
 	}
 	a->scheck_valid = 1;
-	if (scheck_fail)
-		dprintf("***** PS: Solution Deviation\n");
-	return scheck_fail;
+}
+
+static int scheck(CALCC a)
+{
+	double m_raw[SCHECK_PTS], c_raw[SCHECK_PTS], s_raw[SCHECK_PTS];
+	double dev_acc  = 0.0;
+	double dev_last = 1.0e30;
+	int    result;
+	scheck_eval_raw(a->m_ns_ws, a->m_nurb, a->m_nfres, a->m_calavg.ys[0], m_raw);
+	scheck_eval_raw(a->c_ns_ws, a->c_nurb, a->c_nfres, a->c_calavg.ys[0], c_raw);
+	scheck_eval_raw(a->s_ns_ws, a->s_nurb, a->s_nfres, a->s_calavg.ys[0], s_raw);
+	for (int k = 0; k < SCHECK_PTS; k++)
+	{
+		dev_acc = fmax(dev_acc, fabs(m_raw[k] - a->m_prev_sol[k]));
+		dev_acc = fmax(dev_acc, fabs(c_raw[k] - a->c_prev_sol[k]));
+		dev_acc = fmax(dev_acc, fabs(s_raw[k] - a->s_prev_sol[k]));
+	}
+	if (a->last_valid)
+	{
+		dev_last = 0.0;
+		for (int k = 0; k < SCHECK_PTS; k++)
+		{
+			dev_last = fmax(dev_last, fabs(m_raw[k] - a->m_last[k]));
+			dev_last = fmax(dev_last, fabs(c_raw[k] - a->c_last[k]));
+			dev_last = fmax(dev_last, fabs(s_raw[k] - a->s_last[k]));
+		}
+	}
+	double typ = (a->scheck_dev_typ == 0.0) ? dev_acc : a->scheck_dev_typ;
+	double thr = fmin(SCHECK_TOL_HI, fmax(SCHECK_TOL_LO, SCHECK_NOISE_MULT * typ));
+	if (dev_acc <= thr)
+		result = 0;
+	else if (dev_last <= fmin(SCHECK_TOL_HI, 0.5 * dev_acc))
+	{
+		dprintf("***** PS: Solution Deviation %.3f confirmed, new solution adopted\n", dev_acc);
+		result = 1;
+	}
+	else if (dev_acc > SCHECK_TOL_HI)
+	{
+		a->m_y_pin_valid = 0;
+		a->c_y_pin_valid = 0;
+		a->s_y_pin_valid = 0;
+		dprintf("***** PS: Solution Deviation %.3f\n", dev_acc);
+		result = 2;
+	}
+	else
+	{
+		a->hold_count++;
+		result = 3;
+	}
+	if (result != 2)
+	{
+		if (a->scheck_dev_typ == 0.0)
+			a->scheck_dev_typ = dev_acc;
+		else
+			a->scheck_dev_typ = SCHECK_NOISE_ALPHA * dev_acc
+			                  + (1.0 - SCHECK_NOISE_ALPHA) * a->scheck_dev_typ;
+	}
+	memcpy(a->m_last, m_raw, SCHECK_PTS * sizeof(double));
+	memcpy(a->c_last, c_raw, SCHECK_PTS * sizeof(double));
+	memcpy(a->s_last, s_raw, SCHECK_PTS * sizeof(double));
+	a->last_valid = 1;
+	return result;
 }
 
 static int sin_cos_identity_check(CALCC a)
@@ -945,6 +1037,8 @@ static double top_bucket_useful_frac(const CurveEMA* m, double bottom)
 		dprintf("***** PS: Top Bucket Available Fraction = %.4f\n", frac_top_bucket);
 	return frac_top_bucket;
 }
+
+#define PS_REACH_HOLD		0.5
 
 static void size_calcc (CALCC a)
 {
@@ -1052,6 +1146,13 @@ static void size_calcc (CALCC a)
 	a->c_prev_sol  = (double*)malloc0(SCHECK_PTS * sizeof(double));
 	a->s_prev_sol  = (double*)malloc0(SCHECK_PTS * sizeof(double));
 	a->scheck_valid = 0;
+	a->m_last      = (double*)malloc0(SCHECK_PTS * sizeof(double));
+	a->c_last      = (double*)malloc0(SCHECK_PTS * sizeof(double));
+	a->s_last      = (double*)malloc0(SCHECK_PTS * sizeof(double));
+	a->last_valid  = 0;
+	a->reseed_count = 0;
+	a->hold_count   = 0;
+	a->scheck_dev_typ = 0.0;
 }
 
 static void desize_calcc (CALCC a)
@@ -1113,6 +1214,9 @@ static void desize_calcc (CALCC a)
 	_aligned_free(a->m_prev_sol); a->m_prev_sol = NULL;
 	_aligned_free(a->c_prev_sol); a->c_prev_sol = NULL;
 	_aligned_free(a->s_prev_sol); a->s_prev_sol = NULL;
+	_aligned_free(a->m_last); a->m_last = NULL;
+	_aligned_free(a->c_last); a->c_last = NULL;
+	_aligned_free(a->s_last); a->s_last = NULL;
 
 	_aligned_free(a->s_config);
 	_aligned_free(a->c_config);
@@ -1186,7 +1290,9 @@ CALCC create_calcc (int channel, int runcal, int size, int rate, double hw_scale
 		a->SemsPSCorr[i] = CreateSemaphoreW(0, 0, 1, 0);
 	}
 	a->hCorrChangeExited = CreateEvent(NULL, FALSE, FALSE, NULL);
-	_beginthread(doPSCorrChange, 0, (void*)a);
+	a->corr_thread = (_beginthread(doPSCorrChange, 0, (void*)a) != (uintptr_t)-1);
+	if (!a->corr_thread)
+		dprintf ("WDSP:  PureSignal (channel %d):  its correction thread could not be started\n", a->channel);
 	return a;
 }
 
@@ -1211,7 +1317,7 @@ void destroy_calcc (CALCC a)
 		while (WaitForSingleObject(a->SemsPSCorr[i], 0) == WAIT_OBJECT_0);
 	InterlockedBitTestAndReset(&b->busy, 0);
 	ReleaseSemaphore(a->SemsPSCorr[4], 1, 0);
-	WaitForSingleObject(a->hCorrChangeExited, INFINITE);
+	if (a->corr_thread) WaitForSingleObject(a->hCorrChangeExited, INFINITE);
 
 	ns_free(a->util.m_spline_restore); a->util.m_spline_restore = NULL;
 	ns_free(a->util.c_spline_restore); a->util.c_spline_restore = NULL;
@@ -1260,13 +1366,18 @@ static void calc (CALCC a)
 	a->c_nurb = NULL;
 	a->s_nurb = NULL;
 	
-	a->ctrl.env_maxtx = 0.0;
-	for (int i = 0; i < a->nsamps; i++)
 	{
-		a->env_TX[i]  = b->smps[i].envTX;
-		a->env_RX[i]  = b->smps[i].envRX;
-		a->norm_TX[i] = b->smps[i].normTX;
-		if (a->env_TX[i] > a->ctrl.env_maxtx) a->ctrl.env_maxtx = a->env_TX[i];
+		double maxtx = 0.0;
+		for (int i = 0; i < a->nsamps; i++)
+		{
+			a->env_TX[i]  = b->smps[i].envTX;
+			a->env_RX[i]  = b->smps[i].envRX;
+			a->norm_TX[i] = b->smps[i].normTX;
+			if (a->env_TX[i] > maxtx) maxtx = a->env_TX[i];
+		}
+		EnterCriticalSection (&txa[a->channel].calcc.cs_update);
+		a->ctrl.env_maxtx = maxtx;
+		LeaveCriticalSection (&txa[a->channel].calcc.cs_update);
 	}
 
 	ExtrapolationResult Extrapolate_Res = extrapolate_y_at_1(a->m_extrap1, a->norm_TX, a->env_RX, a->nsamps);
@@ -1332,6 +1443,8 @@ static void calc (CALCC a)
 		a->eq_n = equalize_density(a);
 		if (a->eq_n >= EQ_MIN_PTS) eq_used = 1;
 	}
+	if (PS_CAPTURE_N > 0 && a->capture_count < PS_CAPTURE_N)
+		capture_calibration (a, eq_used);
 
 	for (int k = 0; k < a->nsamps; k++)
 	{
@@ -1396,6 +1509,9 @@ static void calc (CALCC a)
 	a->m_config->min_pts_per_ctrl    = PS_NF_MIN_PTS_PER_CTRL;
 	a->m_config->irls_iters          = PS_NF_IRLS_ITERS;
 	a->m_config->irls_epsilon        = PS_NF_IRLS_EPSILON;
+	a->m_config->cv_spare_ends       = PS_NF_CV_SPARE_ENDS;
+	a->m_config->outlier_min_per_span= PS_NF_OUTLIER_MIN_PER_SPAN;
+	a->m_config->irls_sqrt_weights   = PS_NF_IRLS_SQRT;
 	a->m_config->y_min               = PS_NF_MAG_YMIN;
 	a->m_config->y_max               = PS_NF_MAG_YMAX;
 	a->m_ctrl_n = a->m_config->n_ctrl;
@@ -1474,6 +1590,9 @@ static void calc (CALCC a)
 	a->c_config->min_pts_per_ctrl    = PS_NF_MIN_PTS_PER_CTRL;
 	a->c_config->irls_iters          = PS_NF_IRLS_ITERS;
 	a->c_config->irls_epsilon        = PS_NF_IRLS_EPSILON;
+	a->c_config->cv_spare_ends       = PS_NF_CV_SPARE_ENDS;
+	a->c_config->outlier_min_per_span= PS_NF_OUTLIER_MIN_PER_SPAN;
+	a->c_config->irls_sqrt_weights   = PS_NF_IRLS_SQRT;
 	a->c_config->y_min               = PS_NF_PHS_YMIN;
 	a->c_config->y_max               = PS_NF_PHS_YMAX;
 	a->c_ctrl_n = a->c_config->n_ctrl;
@@ -1552,6 +1671,9 @@ static void calc (CALCC a)
 	a->s_config->min_pts_per_ctrl    = PS_NF_MIN_PTS_PER_CTRL;
 	a->s_config->irls_iters          = PS_NF_IRLS_ITERS;
 	a->s_config->irls_epsilon        = PS_NF_IRLS_EPSILON;
+	a->s_config->cv_spare_ends       = PS_NF_CV_SPARE_ENDS;
+	a->s_config->outlier_min_per_span= PS_NF_OUTLIER_MIN_PER_SPAN;
+	a->s_config->irls_sqrt_weights   = PS_NF_IRLS_SQRT;
 	a->s_config->y_min               = PS_NF_PHS_YMIN;
 	a->s_config->y_max               = PS_NF_PHS_YMAX;
 	a->s_ctrl_n = a->s_config->n_ctrl;
@@ -1571,124 +1693,119 @@ static void calc (CALCC a)
 	}
 
 	{
-		a->m_y_pin_ema   = a->m_y_pin_try;
-		a->m_y_pin_valid = 1;
-		a->c_y_pin_ema   = a->c_y_pin_try;
-		a->c_y_pin_valid = 1;
-		a->s_y_pin_ema   = a->s_y_pin_try;
-		a->s_y_pin_valid = 1;
+		const double COLD_START_LEFT_MAX = 1.8;
+		const double COLD_START_COS_MAX  = 1.1;
+		const double COLD_START_SIN_MAX  = 1.1;
+		NS_Spline* cold;
+		double left_val;
+		if (!a->m_ctrl_ema_valid)
+		{
+			cold = ns_build(a->m_ns_ws, a->m_nurb, a->m_nfres, 0);
+			left_val = ns_eval_near_clamped(cold, 0.04, a->m_calavg.ys[0]);
+			ns_free(cold);
+			if (left_val > COLD_START_LEFT_MAX)
+				a->binfo[1] |= 0b00100000;
+		}
+		if (!a->c_ctrl_ema_valid)
+		{
+			cold = ns_build(a->c_ns_ws, a->c_nurb, a->c_nfres, 0);
+			left_val = ns_eval_near_clamped(cold, 0.04, a->c_calavg.ys[0]);
+			ns_free(cold);
+			if (fabs(left_val) > COLD_START_COS_MAX)
+				a->binfo[2] |= 0b00100000;
+		}
+		if (!a->s_ctrl_ema_valid)
+		{
+			cold = ns_build(a->s_ns_ws, a->s_nurb, a->s_nfres, 0);
+			left_val = ns_eval_near_clamped(cold, 0.04, a->s_calavg.ys[0]);
+			ns_free(cold);
+			if (fabs(left_val) > COLD_START_SIN_MAX)
+				a->binfo[3] |= 0b00100000;
+		}
+		if ((a->binfo[1] | a->binfo[2] | a->binfo[3]) & 0b00100000)
+			goto cleanup;
+	}
+
+	int reseed = 0;
+	int hold   = 0;
+	if (a->m_ctrl_ema_valid && a->c_ctrl_ema_valid && a->s_ctrl_ema_valid && a->scheck_valid)
+	{
+		int sc = scheck(a);
+		if (sc == 2)
+		{
+			a->binfo[6] |= 0b0001;
+			goto cleanup;
+		}
+		reseed = (sc == 1);
+		hold   = (sc == 3);
 	}
 
 	{
 		const double alpha = 0.10;
 		int nc = a->m_nurb->n_ctrl;
-		if (!a->m_ctrl_ema_valid)
+		if (hold)
 		{
-			const double COLD_START_LEFT_MAX = 1.8;
-			double left_val = ns_eval_near_clamped(a->m_spline, 0.04,
-				a->m_calavg.ys[0]);
-			if (left_val > COLD_START_LEFT_MAX)
-			{
-				a->binfo[1] |= 0b00100000;
-				goto cleanup;
-			}
 			for (int k = 0; k < nc; k++)
 			{
-				a->m_ctrl_ema_x[k] = a->m_nurb->ctrl_wx[k];
-				a->m_ctrl_ema_y[k] = a->m_nurb->ctrl_wy[k];
+				a->m_nurb->ctrl_wx[k] = a->m_ctrl_ema_x[k];
+				a->m_nurb->ctrl_wy[k] = a->m_ctrl_ema_y[k];
 			}
-			a->m_ctrl_n = nc;
-			a->m_ctrl_ema_valid = 1;
 		}
-		else
+		else if (a->m_ctrl_ema_valid && !reseed)
 		{
 			for (int k = 0; k < nc; k++)
 			{
-				a->m_ctrl_ema_x[k] = alpha * a->m_nurb->ctrl_wx[k]
+				a->m_nurb->ctrl_wx[k] = alpha * a->m_nurb->ctrl_wx[k]
 					+ (1.0 - alpha) * a->m_ctrl_ema_x[k];
-				a->m_ctrl_ema_y[k] = alpha * a->m_nurb->ctrl_wy[k]
+				a->m_nurb->ctrl_wy[k] = alpha * a->m_nurb->ctrl_wy[k]
 					+ (1.0 - alpha) * a->m_ctrl_ema_y[k];
 			}
-		}
-		for (int k = 0; k < nc; k++)
-		{
-			a->m_nurb->ctrl_wx[k] = a->m_ctrl_ema_x[k];
-			a->m_nurb->ctrl_wy[k] = a->m_ctrl_ema_y[k];
 		}
 	}
 
 	{
 		const double alpha = 0.10;
 		int nc = a->c_nurb->n_ctrl;
-		if (!a->c_ctrl_ema_valid)
+		if (hold)
 		{
-			const double COLD_START_COS_MAX = 1.1;
-			double c_left_val = ns_eval_near_clamped(a->c_spline, 0.04,
-				a->c_calavg.ys[0]);
-			if (fabs(c_left_val) > COLD_START_COS_MAX)
-			{
-				a->binfo[2] |= 0b00100000;
-				goto cleanup;
-			}
 			for (int k = 0; k < nc; k++)
 			{
-				a->c_ctrl_ema_x[k] = a->c_nurb->ctrl_wx[k];
-				a->c_ctrl_ema_y[k] = a->c_nurb->ctrl_wy[k];
+				a->c_nurb->ctrl_wx[k] = a->c_ctrl_ema_x[k];
+				a->c_nurb->ctrl_wy[k] = a->c_ctrl_ema_y[k];
 			}
-			a->c_ctrl_n = nc;
-			a->c_ctrl_ema_valid = 1;
 		}
-		else
+		else if (a->c_ctrl_ema_valid && !reseed)
 		{
 			for (int k = 0; k < nc; k++)
 			{
-				a->c_ctrl_ema_x[k] = alpha * a->c_nurb->ctrl_wx[k]
+				a->c_nurb->ctrl_wx[k] = alpha * a->c_nurb->ctrl_wx[k]
 					+ (1.0 - alpha) * a->c_ctrl_ema_x[k];
-				a->c_ctrl_ema_y[k] = alpha * a->c_nurb->ctrl_wy[k]
+				a->c_nurb->ctrl_wy[k] = alpha * a->c_nurb->ctrl_wy[k]
 					+ (1.0 - alpha) * a->c_ctrl_ema_y[k];
 			}
-		}
-		for (int k = 0; k < nc; k++)
-		{
-			a->c_nurb->ctrl_wx[k] = a->c_ctrl_ema_x[k];
-			a->c_nurb->ctrl_wy[k] = a->c_ctrl_ema_y[k];
 		}
 	}
 
 	{
 		const double alpha = 0.10;
 		int nc = a->s_nurb->n_ctrl;
-		if (!a->s_ctrl_ema_valid)
-		{
-			const double COLD_START_SIN_MAX = 1.1;
-			double s_left_val = ns_eval_near_clamped(a->s_spline, 0.04,
-			                        a->s_calavg.ys[0]);
-			if (fabs(s_left_val) > COLD_START_SIN_MAX)
-			{
-				a->binfo[3] |= 0b00100000;
-				goto cleanup;
-			}
-			for (int k = 0; k < nc; k++)
-			{
-				a->s_ctrl_ema_x[k] = a->s_nurb->ctrl_wx[k];
-				a->s_ctrl_ema_y[k] = a->s_nurb->ctrl_wy[k];
-			}
-			a->s_ctrl_n         = nc;
-			a->s_ctrl_ema_valid = 1;
-		} else
+		if (hold)
 		{
 			for (int k = 0; k < nc; k++)
 			{
-				a->s_ctrl_ema_x[k] = alpha * a->s_nurb->ctrl_wx[k]
-				                   + (1.0 - alpha) * a->s_ctrl_ema_x[k];
-				a->s_ctrl_ema_y[k] = alpha * a->s_nurb->ctrl_wy[k]
-				                   + (1.0 - alpha) * a->s_ctrl_ema_y[k];
+				a->s_nurb->ctrl_wx[k] = a->s_ctrl_ema_x[k];
+				a->s_nurb->ctrl_wy[k] = a->s_ctrl_ema_y[k];
 			}
 		}
-		for (int k = 0; k < nc; k++)
+		else if (a->s_ctrl_ema_valid && !reseed)
 		{
-			a->s_nurb->ctrl_wx[k] = a->s_ctrl_ema_x[k];
-			a->s_nurb->ctrl_wy[k] = a->s_ctrl_ema_y[k];
+			for (int k = 0; k < nc; k++)
+			{
+				a->s_nurb->ctrl_wx[k] = alpha * a->s_nurb->ctrl_wx[k]
+					+ (1.0 - alpha) * a->s_ctrl_ema_x[k];
+				a->s_nurb->ctrl_wy[k] = alpha * a->s_nurb->ctrl_wy[k]
+					+ (1.0 - alpha) * a->s_ctrl_ema_y[k];
+			}
 		}
 	}
 
@@ -1775,10 +1892,64 @@ static void calc (CALCC a)
 		goto cleanup;
 	}
 
-	if (scheck(a))
 	{
-		a->binfo[6] |= 0b0001;
-		goto cleanup;
+		CurveEMA m_try = a->m_calavg;
+		if (reseed && !hold) m_try.count = 0;
+		curve_ema_update(&m_try, a->m_spline);
+		if (top_bucket_useful_frac(&m_try, a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < DEADLOCK_MIN_FRAC)
+		{
+			a->binfo[6] |= 0b0010;
+			goto cleanup;
+		}
+	}
+
+	if (!hold)
+	{
+		int nc = a->m_nurb->n_ctrl;
+		for (int k = 0; k < nc; k++)
+		{
+			a->m_ctrl_ema_x[k] = a->m_nurb->ctrl_wx[k];
+			a->m_ctrl_ema_y[k] = a->m_nurb->ctrl_wy[k];
+		}
+		a->m_ctrl_n = nc;
+		a->m_ctrl_ema_valid = 1;
+
+		nc = a->c_nurb->n_ctrl;
+		for (int k = 0; k < nc; k++)
+		{
+			a->c_ctrl_ema_x[k] = a->c_nurb->ctrl_wx[k];
+			a->c_ctrl_ema_y[k] = a->c_nurb->ctrl_wy[k];
+		}
+		a->c_ctrl_n = nc;
+		a->c_ctrl_ema_valid = 1;
+
+		nc = a->s_nurb->n_ctrl;
+		for (int k = 0; k < nc; k++)
+		{
+			a->s_ctrl_ema_x[k] = a->s_nurb->ctrl_wx[k];
+			a->s_ctrl_ema_y[k] = a->s_nurb->ctrl_wy[k];
+		}
+		a->s_ctrl_n = nc;
+		a->s_ctrl_ema_valid = 1;
+
+		a->m_y_pin_ema   = a->m_y_pin_try;
+		a->m_y_pin_valid = 1;
+		a->c_y_pin_ema   = a->c_y_pin_try;
+		a->c_y_pin_valid = 1;
+		a->s_y_pin_ema   = a->s_y_pin_try;
+		a->s_y_pin_valid = 1;
+
+		if (reseed)
+		{
+			a->m_calavg.count = 0;
+			a->c_calavg.count = 0;
+			a->s_calavg.count = 0;
+			a->m_y_pin_valid = 0;
+			a->c_y_pin_valid = 0;
+			a->s_y_pin_valid = 0;
+			a->reseed_count++;
+		}
+		scheck_store_accepted(a);
 	}
 
 	curve_ema_update(&a->m_calavg, a->m_spline);
@@ -1915,18 +2086,19 @@ static void free_restore_values(CALCC a)
 	ns_free(a->util.s_spline_restore); a->util.s_spline_restore = NULL;
 }
 
-void __cdecl doPSCorrChange(void* arg)
+static void __cdecl doPSCorrChange(void* arg)
 {
 	CALCC a = (CALCC)arg;
 	uint32_t num_sems = 5;
+	flush_to_zero_on ();
+	wdsp_set_thread_name ("WPSCalcCorr", -1);
 	while (1)
 	{
 		uint32_t waitstat = WaitForMultipleObjects(num_sems, a->SemsPSCorr, FALSE, INFINITE);
-		if ((waitstat >= WAIT_OBJECT_0) && (waitstat < (WAIT_OBJECT_0 + num_sems)))
+		if (waitstat - WAIT_OBJECT_0 < num_sems)
 		{
 			uint32_t index = waitstat - WAIT_OBJECT_0;
 			int error = 0;
-			FILE* file = NULL;
 			IQC b = NULL;
 			if (index != 4 && _InterlockedAnd(&a->stopping, 1))
 				continue;
@@ -2100,7 +2272,7 @@ void __cdecl doPSCorrChange(void* arg)
 
 			case 4:
 				b = txa[a->channel].iqc.p;
-				InterlockedBitTestAndReset(&b->busy, 0);
+				clearBusy_iqc(b);
 				SetEvent(a->hCorrChangeExited);
 				return;
 
@@ -2129,13 +2301,14 @@ enum _calcc_state
 PORT
 void pscc (int channel, int size, double* tx, double* rx)
 {
+	if (!unit_open (channel, 1)) return;
 	int i;
 	CALCC a = txa[channel].calcc.p;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	if (a->runcal)
 	{
 		a->size = size;
-		if (InterlockedAnd (&a->mox, 1) && (a->txdelay->tdelay != 0.0 || a->rxdelay->tdelay != 0.0))
+		if (InterlockedAnd (&a->mox, 1) && (GetDelayValue (a->txdelay) != 0.0 || GetDelayValue (a->rxdelay) != 0.0))
 		{
 			SetDelayBuffs (a->rxdelay, a->size, rx, rx);
 			xdelay (a->rxdelay);
@@ -2169,6 +2342,8 @@ void pscc (int channel, int size, double* tx, double* rx)
 				a->c_y_pin_valid = 0; a->c_y_pin_ema = 1.0; a->c_pin_cycle = 0;
 				a->s_y_pin_valid = 0; a->s_y_pin_ema = 0.0; a->s_pin_cycle = 0;
 				a->scheck_valid = 0;
+				a->last_valid = 0;
+				a->scheck_dev_typ = 0.0;
 				a->ctrl.reset = 0;
 				if (!a->ctrl.turnon)
 					if (InterlockedBitTestAndReset(&a->ctrl.running, 0))
@@ -2209,6 +2384,12 @@ void pscc (int channel, int size, double* tx, double* rx)
 				a->ctrl.count = 0;
 				a->ctrl.waitcount = 0;
 				sampleCollectClear(a->ps_colct);
+				InterlockedExchange (&txa[channel].ps_inpeak, 0);
+				InterlockedExchange (&txa[channel].ps_outpeak, 0);
+				a->coll_xtop = 0.0;
+				a->coll_ztop = 0.0;
+				a->coll_obspk = 0.0;
+				a->coll_grow = 0;
 				if (a->ctrl.reset)
 					a->ctrl.state = LRESET;
 				else if (a->ctrl.turnon)
@@ -2230,6 +2411,29 @@ void pscc (int channel, int size, double* tx, double* rx)
 					if (full) break;
 				}
 				a->ctrl.count += a->size;
+				{
+					double pk2 = 0.0, xp, zp;
+					for (i = 0; i < a->size; i++)
+						if (tx[2 * i] * tx[2 * i] + tx[2 * i + 1] * tx[2 * i + 1] > pk2)
+							pk2 = tx[2 * i] * tx[2 * i] + tx[2 * i + 1] * tx[2 * i + 1];
+					if (sqrt (pk2) * a->hw_scale > a->coll_obspk) a->coll_obspk = sqrt (pk2) * a->hw_scale;
+					xp = (double)InterlockedExchange (&txa[channel].ps_inpeak,  0) / IQC_PEAK_SCALE;
+					zp = (double)InterlockedExchange (&txa[channel].ps_outpeak, 0) / IQC_PEAK_SCALE;
+					if (xp > a->coll_xtop * (1.0 + 1.0 / 1024.0) || zp > a->coll_ztop * (1.0 + 1.0 / 1024.0))
+						a->coll_grow = a->ctrl.count;
+					if (xp > a->coll_xtop) a->coll_xtop = xp;
+					if (zp > a->coll_ztop) a->coll_ztop = zp;
+					if (!_InterlockedAnd (&a->ctrl.running, 1))
+						a->info[6] &= ~0b0100;
+					else if (a->coll_ztop > 0.0 && a->ctrl.count - a->coll_grow >= PS_REACH_HOLD * a->rate)
+					{
+						double fl = a->ps_colct->bbtm[SAMPLE_NBUCKS - 1];
+						if (a->coll_obspk < fl && a->coll_xtop * a->coll_obspk >= fl * a->coll_ztop)
+							a->info[6] |= 0b0100;
+						else
+							a->info[6] &= ~0b0100;
+					}
+				}
 				if (a->ctrl.reset)
 					a->ctrl.state = LRESET;
 				else if (a->ctrl.turnon)
@@ -2248,6 +2452,10 @@ void pscc (int channel, int size, double* tx, double* rx)
 				{
 					a->ctrl.count = 0;
 					sampleCollectClear(a->ps_colct);
+					a->coll_xtop = 0.0;
+					a->coll_ztop = 0.0;
+					a->coll_obspk = 0.0;
+					a->coll_grow = 0;
 				}
 				break;
 			case MOXCHECK:
@@ -2278,19 +2486,14 @@ void pscc (int channel, int size, double* tx, double* rx)
 						a->ctrl.state = LRESET;
 					else if (a->ctrl.turnon)
 						a->ctrl.state = LTURNON;
+					else if (a->info[6] & 0b0010)
+					{
+						a->ctrl.state = LRESET;
+					}
 					else if (a->scOK)
 					{
-						if (top_bucket_useful_frac(&a->m_calavg,
-							a->ps_colct->bbtm[SAMPLE_NBUCKS - 1]) < DEADLOCK_MIN_FRAC)
-						{
-							a->ctrl.state = LRESET;
-							a->info[6] |= 2;
-						}
-						else
-						{
-							a->ctrl.bs_count = 0;
-							a->ctrl.state = LDELAY;
-						}
+						a->ctrl.bs_count = 0;
+						a->ctrl.state = LDELAY;
 					}
 					else if (++(a->ctrl.bs_count) >= 3)
 						a->ctrl.state = LRESET;
@@ -2339,6 +2542,7 @@ void pscc (int channel, int size, double* tx, double* rx)
 PORT
 void PSSaveCorr (int channel, char* filename)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	size_t length;
 	if (channel < 0 || channel >= MAX_CHANNELS) return;
@@ -2373,6 +2577,7 @@ void PSSaveCorr (int channel, char* filename)
 PORT
 void PSRestoreCorr (int channel, char* filename)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	size_t length;
 	if (channel < 0 || channel >= MAX_CHANNELS) return;
@@ -2611,6 +2816,7 @@ int GetPSCorrectionAvailable (int channel, int* available)
 PORT
 void SetPSRunCal (int channel, int run)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2634,6 +2840,7 @@ int GetPSRunCal (int channel, int* run)
 PORT
 void SetPSMox (int channel, int mox)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a = txa[channel].calcc.p;;
 	if (mox)
 		InterlockedBitTestAndSet (&a->mox, 0);
@@ -2644,6 +2851,7 @@ void SetPSMox (int channel, int mox)
 PORT
 void GetPSInfo (int channel, int *info)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2654,6 +2862,7 @@ void GetPSInfo (int channel, int *info)
 PORT
 void SetPSReset (int channel, int reset)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2664,6 +2873,7 @@ void SetPSReset (int channel, int reset)
 PORT
 void SetPSMancal (int channel, int mancal)
 {
+	if (!unit_open (channel, 1)) return;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	txa[channel].calcc.p->ctrl.mancal = mancal;
 	if (mancal)
@@ -2674,6 +2884,7 @@ void SetPSMancal (int channel, int mancal)
 PORT
 void SetPSAutomode (int channel, int automode)
 {
+	if (!unit_open (channel, 1)) return;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	txa[channel].calcc.p->ctrl.automode = automode;
 	if (automode)
@@ -2684,6 +2895,7 @@ void SetPSAutomode (int channel, int automode)
 PORT
 void SetPSTurnon (int channel, int turnon)
 {
+	if (!unit_open (channel, 1)) return;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	txa[channel].calcc.p->ctrl.turnon = turnon;
 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
@@ -2692,6 +2904,7 @@ void SetPSTurnon (int channel, int turnon)
 PORT
 void SetPSControl (int channel, int reset, int mancal, int automode, int turnon)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2707,6 +2920,7 @@ void SetPSControl (int channel, int reset, int mancal, int automode, int turnon)
 PORT
 void SetPSLoopDelay (int channel, double delay)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2718,6 +2932,7 @@ void SetPSLoopDelay (int channel, double delay)
 PORT
 void SetPSMoxDelay (int channel, double delay)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2729,6 +2944,7 @@ void SetPSMoxDelay (int channel, double delay)
 PORT
 double SetPSTXDelay (int channel, double delay)
 {
+	if (!unit_open (channel, 1)) return 0.0;
 	CALCC a;
 	double adelay;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
@@ -2751,6 +2967,7 @@ double SetPSTXDelay (int channel, double delay)
 PORT
 void SetPSHWPeak (int channel, double peak)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a = txa[channel].calcc.p;
@@ -2761,6 +2978,7 @@ void SetPSHWPeak (int channel, double peak)
 PORT
 void GetPSHWPeak (int channel, double* peak)
 {
+	if (!unit_open (channel, 1)) return;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	*peak = 1.0 / txa[channel].calcc.p->hw_scale;
 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
@@ -2769,6 +2987,7 @@ void GetPSHWPeak (int channel, double* peak)
 PORT
 void GetPSMaxTX (int channel, double* maxtx)
 {
+	if (!unit_open (channel, 1)) return;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	*maxtx = txa[channel].calcc.p->ctrl.env_maxtx;
 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
@@ -2808,6 +3027,7 @@ void GetPSDisp (int channel, double* x, double* ym, double* yc, double* ys,
 PORT
 void SetPSFeedbackRate (int channel, int rate)
 {
+	if (!unit_open (channel, 1)) return;
 	CALCC a = txa[channel].calcc.p;
 	EnterCriticalSection (&txa[channel].calcc.cs_update);
 	a->rate = rate;
@@ -2822,7 +3042,7 @@ void SetPSFeedbackRate (int channel, int rate)
 		0,
 		a->rate,
 		20.0e-09,
-		0.0);
+		(a->txdel < 0.0) ? -a->txdel : 0.0);
 	a->txdelay = create_delay (
 		1,
 		0,
@@ -2830,7 +3050,7 @@ void SetPSFeedbackRate (int channel, int rate)
 		0,
 		a->rate,
 		20.0e-09,
-		a->txdel);
+		(a->txdel > 0.0) ? a->txdel : 0.0);
 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
 }
 
@@ -3023,6 +3243,35 @@ void print_OriginalAndFitSamples (CALCC a)
 		}
 		fflush(f);
 		fclose(f);
+	}
+}
+
+static void capture_calibration (CALCC a, int eq_used)
+{
+	char name[512];
+	FILE* f;
+	int n = ++a->capture_count;
+	snprintf (name, sizeof (name), "%sPS_raw_%03d.txt", PS_CAPTURE_DIR, n);
+	if ((f = fopen (name, "w")) != NULL)
+	{
+		fprintf (f, "# PureSignal capture %d of %d (calcc.c, PS_CAPTURE_N)\n", n, PS_CAPTURE_N);
+		fprintf (f, "# hw_scale %.10e\n# rx_scale %.10e\n", a->hw_scale, a->rx_scale);
+		fprintf (f, "# nsamps %d\n# eq_n %d\n# eq_used %d\n", a->nsamps, a->eq_n, eq_used);
+		fprintf (f, "# anchors (m c s) %.6e %.6e %.6e\n", a->m_anchor_ema, a->c_anchor_ema, a->s_anchor_ema);
+		fprintf (f, "# bucket env_tx env_rx x ym yc ys\n");
+		for (int i = 0, k = 0; i < SAMPLE_NBUCKS; i++)
+			for (int j = 0; j < a->ps_colct->tpb[i] && k < a->nsamps; j++, k++)
+				fprintf (f, "%d %.10e %.10e %.10e %.10e %.10e %.10e\n", i,
+					a->ps_colct->smps[k].envTX, a->ps_colct->smps[k].envRX, a->x[k], a->ym[k], a->yc[k], a->ys[k]);
+		fclose (f);
+	}
+	snprintf (name, sizeof (name), "%sPS_eq_%03d.txt", PS_CAPTURE_DIR, n);
+	if ((f = fopen (name, "w")) != NULL)
+	{
+		fprintf (f, "# PureSignal capture %d:  equalized points (eq_used %d)\n# x ym yc ys\n", n, eq_used);
+		for (int i = 0; i < a->eq_n; i++)
+			fprintf (f, "%.10e %.10e %.10e %.10e\n", a->m_eqd[i].x, a->m_eqd[i].y, a->c_eqd[i].y, a->s_eqd[i].y);
+		fclose (f);
 	}
 }
 
