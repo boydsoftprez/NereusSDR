@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original. Network queue policy; no DSP algorithm.
 //
 // Modification history (NereusSDR):
+//   2026-12-21: Keep tracking a stall while WDSP drains its backlog.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Mark the packet that rewound the queue for playback.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-10: hasReady(); takeReady() reads the same due time through
@@ -95,7 +97,12 @@ void AudioJitterBuffer::shedExcess(qint64 nowNs)
         // JJ 2026-10-16: an outage's arming outlasts its first empty wake
         // by one shed interval (see insert()).
         const bool outageLanding = m_outageArmedNs && nowNs - *m_outageArmedNs < kShrinkIntervalNs;
-        if (m_holdNs <= kHoldNs && !outageLanding) { // paid: disarm
+        // A packet in flight can put the total inside the reserve while
+        // the matcher is still above its working level. WDSP 2.2 can take
+        // several seconds to drain that backlog. Restart the timer above,
+        // but keep watching until the matcher or total delay recovers.
+        const bool draining = m_downstreamExcessNs > 0 && content > m_holdNs;
+        if (m_holdNs <= kHoldNs && !outageLanding && !draining) { // paid: disarm
             m_lastLateNs.reset();
             m_stallArmed = false;
             m_outageArmedNs.reset();

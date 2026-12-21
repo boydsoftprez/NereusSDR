@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original network ordering regression.
 //
 // Modification history (NereusSDR):
+//   2026-12-21: Cover a transient queue dip during WDSP matcher recovery.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-16: stopped arrivals conceal an empty queue at the base hold;
 //               an outage's late packet leaves the hold.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -628,6 +630,48 @@ private slots:
                  qPrintable(evidence));
         QVERIFY2(endMs < baselineMs + double(AudioJitterBuffer::kShedStepNs / ms),
                  qPrintable(evidence));
+    }
+    // A packet in flight can briefly bring the span back to the hold
+    // while the matcher still carries part of the stall. A dip restarts
+    // the full quiet interval. Complete recovery also disarms shedding.
+    void matcherBacklogSurvivesAPacketDip_data()
+    {
+        QTest::addColumn<qint64>("extraMs");
+        QTest::addColumn<quint64>("expectedSkips");
+        QTest::newRow("matcher still high") << qint64(30) << quint64(1);
+        QTest::newRow("matcher recovered") << qint64(0) << quint64(0);
+    }
+    void matcherBacklogSurvivesAPacketDip()
+    {
+        QFETCH(qint64, extraMs);
+        QFETCH(quint64, expectedSkips);
+        constexpr qint64 ms = 1'000'000;
+        AudioJitterBuffer queue;
+        queue.reset(0);
+        queue.tick(0);
+        for (quint32 packet = 0; packet < 3; ++packet) {
+            QCOMPARE(queue.insert("p", packet * 1920u, 0), Admission::Accepted);
+        }
+        qint64 now = AudioJitterBuffer::kStallNs + ms;
+        queue.setDownstreamExcessNs(30 * ms);
+        queue.tick(now);
+        const auto advance = [&](qint64 duration) {
+            for (qint64 elapsed = 0; elapsed < duration; elapsed += ms) {
+                now += ms;
+                queue.tick(now);
+            }
+        };
+        advance(AudioJitterBuffer::kShrinkIntervalNs / 2);
+        QVERIFY(queue.takeReady(now));
+        queue.setDownstreamExcessNs(extraMs * ms);
+        advance(ms);
+        QCOMPARE(queue.insert("p", 3 * 1920u, now), Admission::Accepted);
+        queue.setDownstreamExcessNs(30 * ms);
+        queue.tick(now);
+        advance(AudioJitterBuffer::kShrinkIntervalNs - ms);
+        QCOMPARE(queue.skippedIntervals(), quint64(0));
+        advance(ms);
+        QCOMPARE(queue.skippedIntervals(), expectedSkips);
     }
     // Load findings 2: only a stall arms it. The same standing excess with
     // the consumer waking every millisecond (and wakes 20 ms apart, the
