@@ -33,16 +33,25 @@ in order.
   `SMeterWidget` adds the fifth RX mode **Signal / Max Bin** (right-click
   menu, legend, `SMeter_RxSelect` value 4). `SpectrumWidget::hybridDbmInPassband`
   computes total FFT channel power inside the active filter width, estimates
-  and removes the in-filter noise floor from the lower-quartile bins, keeps
-  the exact Max Bin reading at idle, and never reads below the strongest bin;
-  S9 remains -73 dBm (S0 -127 dBm, 6 dB/S-unit) with the normal RX offset.
+  the noise PSD from bins outside the passband with a window-mainlobe guard,
+  subtracts it linearly with a 4-sigma significance gate, peak-detects the
+  significant signal with fast attack and 10 dB/s release, keeps the exact
+  Max Bin reading at idle, and never reads below the strongest bin; S9
+  remains -73 dBm (S0 -127 dBm, 6 dB/S-unit) with the slice RX offset applied
+  once (the main S-meter's earlier double offset is removed).
   `MeterPoller`, `SliceMeterPump`, `MainWindow` and `VfoWidget` route the
-  local, adapted, remote and per-slice flag readings; tests cover the menu,
-  persistence, tags and face modes. Patch groups: `0001` (CHANGELOG/release
+  local, adapted, remote and per-slice flag readings, with Max Bin as the
+  flag pump's fallback when no hybrid source is attached; tests cover the
+  menu, persistence, tags, face modes and the calibrated -73 dBm reference
+  carrier, linearity, quiet-band floor and peak hold
+  (`tests/tst_smeter_signal_maxbin.cpp`). Patch groups: `0001` (CHANGELOG/release
   notes), `0008` (MainWindow/VfoWidget), `0009` (SliceMeterPump),
   `0010` (MeterPoller), `0012` (tests), `0015` (SpectrumWidget, SMeterWidget,
-  SMeterDialContent, MainWindow helpers). `overlay/verify.ps1` guards the
-  feature markers and patch contents.
+  SMeterDialContent, MainWindow helpers). `0007` (`TxChannel` test helpers)
+  and `0013` (`third_party/wdsp/src/nbp.c/.h` read-only `getMp_nbp`) carry
+  the WDSP 2.2.0 test-build fix that keeps `-DNEREUS_BUILD_TESTS=ON`
+  compiling after 2.2.0 moved the `_nbp`/`_bandpass` structs into `.c`
+  files. `overlay/verify.ps1` guards the feature markers and patch contents.
 - **PA Gain settings** (WD5Y): `src/gui/setup/PaSetupPages.cpp/.h` is in group
   `0011`; `CalibrationController.*` is in group `0009`; the RF Power/Tune Power
   LimitSlider rows are in groups `0006` and `0015`. The inventory lists the

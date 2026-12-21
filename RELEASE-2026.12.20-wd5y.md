@@ -69,12 +69,18 @@ feature on branch `wd5y/2026.12.20` (after the published release tag):
 - Quiet band: keeps the exact Max Bin reading, so an 80 m noise floor near
   -115 dBm stays at the traditional low S reading instead of the wideband
   Signal meter's roughly -81 to -83 dBm.
-- Signal present in the active filter width: adds the true in-filter channel
-  power (total FFT power in the passband with the estimated in-filter noise
-  floor removed, never below the strongest bin). SSB shows total in-filter
-  signal power; CW tracks the peak bin.
-- S9 remains calibrated at -73 dBm (S0 -127 dBm, 6 dB per S-unit); the choice
-  persists in `SMeter_RxSelect` as value 4.
+- Signal present in the active filter width: reads the true in-filter channel
+  power (total FFT power in the passband minus the noise PSD estimated from
+  bins **outside** the passband, never below the strongest bin), so wideband
+  or SSB signals filling the filter stay linear instead of over-subtracting
+  their own energy as noise. A fast-attack, 10 dB/s-release peak hold makes
+  the mode reach true signal peaks rather than following an average.
+- S9 remains calibrated at -73 dBm (S0 -127 dBm, 6 dB per S-unit); the main
+  S-meter now applies the slice RX offset once (a double offset on this mode
+  was removed). A true calibrated -73 dBm reference carrier, the linear
+  scale, the exact quiet-band Max Bin floor and the peak hold are covered by
+  `tests/tst_smeter_signal_maxbin.cpp`.
+- The choice persists in `SMeter_RxSelect` as value 4.
 - Carried by WD5Y overlay patch groups `0001`, `0008`, `0009`, `0010`,
   `0012` and `0015`; documented in `overlay/GROUPS.md`,
   `overlay/INVENTORY.md`, `overlay/UPSTREAM-PR.md`, `WD5Y-README.md`,

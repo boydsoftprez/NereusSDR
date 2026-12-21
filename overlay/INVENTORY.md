@@ -20,23 +20,30 @@ history. This inventory is the feature map used by the overlay.
 
 ## Release timeline
 
-- **Post-2026.12.20 WD5Y overlay addition — Signal / Max Bin S-meter mode.**
+- **Post-2026.12.20 WD5Y overlay addition - Signal / Max Bin S-meter mode.**
   Fifth S-meter RX mode selected by right-click on the S-meter (and in the
   VFO-flag S-meter menu). A WD5Y-original hybrid: quiet-band reading follows
   the exact Max Bin floor (traditional low S reading; e.g. 80 m noise near
   -115 dBm does not jump to the wideband Signal meter's -81 to -83 dBm);
   when a signal is present in the active filter width the reading is the true
-  in-filter channel power (total FFT power in the passband with the estimated
-  noise floor removed, never below the strongest bin). SSB uses total
-  in-filter signal power; CW peaks track the strongest bin. Calibration is
-  S9 = -73 dBm, S0 = -127 dBm, 6 dB per S-unit (same RX offset as the other
-  signal readings). Persisted as `SMeter_RxSelect = 4`; existing modes and
-  values 0-3 are unchanged. Files: `src/gui/SpectrumWidget.cpp/.h`,
-  `src/gui/SMeterWidget.cpp/.h`, `src/gui/meters/MeterPoller.cpp/.h`,
-  `src/core/meters/SliceMeterPump.cpp/.h`, `src/gui/MainWindow.cpp`,
-  `src/gui/widgets/VfoWidget.cpp`, `src/gui/instruments/SMeterDialContent.cpp/.h`,
-  tests, `CHANGELOG.md`, `WD5Y-README.md`; overlay groups `0001`, `0008`,
-  `0009`, `0010`, `0012`, `0015`.
+  in-filter channel power (total FFT power in the passband minus noise PSD
+  estimated from bins outside the passband with a window-mainlobe guard,
+  linear with a 4-sigma significance gate), peak-detected with fast attack
+  and 10 dB/s release so it reaches true peaks rather than following an
+  average, and never below the strongest bin. SSB/wideband signals filling
+  the filter stay linear and aligned (no in-passband q25 self-compression).
+  Calibration is S9 = -73 dBm, S0 = -127 dBm, 6 dB per S-unit (same RX offset
+  as the other signal readings, applied once in the main S-meter).
+  Persisted as `SMeter_RxSelect = 4`; existing modes and values 0-3 are
+  unchanged. Verified against a true calibrated -73 dBm reference carrier by
+  `tests/tst_smeter_signal_maxbin.cpp`. Files:
+  `src/gui/SpectrumWidget.cpp/.h`, `src/gui/SMeterWidget.cpp/.h`,
+  `src/gui/meters/MeterPoller.cpp/.h`, `src/core/meters/SliceMeterPump.cpp/.h`,
+  `src/gui/MainWindow.cpp`, `src/gui/widgets/VfoWidget.cpp`,
+  `src/gui/instruments/SMeterDialContent.cpp/.h`,
+  `tests/tst_smeter_signal_maxbin.cpp`, tests, `CHANGELOG.md`,
+  `WD5Y-README.md`; overlay groups `0001`, `0007`, `0008`, `0009`, `0010`,
+  `0012`, `0013`, `0015` (`0007`/`0013`: WDSP 2.2.0 test-build getter fix).
 - **2026.12.20-wd5y** – upgrades the WDSP library to official WDSP 2.2.0
   (release 2026-12-15, version 220) while retaining the full WD5Y overlay and
   every Nereus/WD5Y WDSP extension. WDSP 2.2.0 adds Adaptive/Automatic Nulling

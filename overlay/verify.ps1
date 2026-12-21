@@ -242,8 +242,27 @@ Check-Contains "RELEASE-2026.12.20-wd5y.md" "Post-release WD5Y overlay addition"
 Check-Contains "src/gui/SMeterWidget.cpp" "Signal / Max Bin" "S-meter right-click Signal / Max Bin mode"
 Check-Contains "src/gui/SMeterWidget.cpp" "RxMode::SignalMaxBin" "S-meter SignalMaxBin mode"
 Check-Contains "src/gui/SpectrumWidget.cpp" "hybridDbmInPassband" "Signal / Max Bin in-filter hybrid reading"
+Check-Contains "src/gui/SpectrumWidget.cpp" "measureHybridSignal" "Signal / Max Bin linear outside-band noise estimate"
+Check-Contains "src/gui/SpectrumWidget.cpp" "updateHybridPeakForOwnPassband" "Signal / Max Bin frame-rate peak hold"
+Check-Contains "src/gui/SpectrumWidget.cpp" "kHybridPeakDecayDbPerSec" "Signal / Max Bin peak release rate"
+Check-Contains "src/gui/SpectrumWidget.cpp" "kHybridNoiseSigmas" "Signal / Max Bin noise significance gate"
+Check-Contains "src/gui/meters/MeterPoller.cpp" "already returns calibrated antenna" "Signal / Max Bin single RX offset"
 Check-Contains "src/gui/meters/MeterPoller.cpp" "pollAdaptedSMeter" "Signal / Max Bin meter polling"
 Check-Contains "src/core/meters/SliceMeterPump.cpp" "MeterSource::SignalMaxBin" "Signal / Max Bin flag pump"
+Check-Contains "src/core/meters/SliceMeterPump.cpp" "documented fallback" "Signal / Max Bin flag Max Bin fallback"
+Check-Exists "tests/tst_smeter_signal_maxbin.cpp" "Signal / Max Bin reference-signal test"
+Check-Contains "tests/tst_smeter_signal_maxbin.cpp" "trueMinus73DbmCarrierReadsS9" "Signal / Max Bin true -73 dBm S9 alignment test"
+Check-Contains "tests/tst_smeter_signal_maxbin.cpp" "quietBandKeepsExactMaxBinFloor" "Signal / Max Bin quiet-band Max Bin floor test"
+Check-Contains "tests/tst_smeter_signal_maxbin.cpp" "burstReachesAndHoldsTruePeak" "Signal / Max Bin peak-response test"
+Check-Contains "tests/tst_smeter_signal_maxbin.cpp" "kHybridPeakDecayDbPerSec" "Signal / Max Bin peak release covered by test"
+Check-Contains "tests/CMakeLists.txt" "nereus_add_test(tst_smeter_signal_maxbin)" "Signal / Max Bin reference-signal test registered"
+Check-Contains "docs/manual/10-customize.md" "fast attack and 10 dB/s release" "manual documents Signal / Max Bin peak response"
+Check-Contains "docs/manual/17-hardware-antennas-calibration.md" "S9 = -73 dBm" "manual documents true -73 dBm level calibration reference"
+Check-Contains "CHANGELOG.md" "tst_smeter_signal_maxbin.cpp" "CHANGELOG records Signal / Max Bin reference test"
+Check-Contains "third_party/wdsp/src/nbp.c" "int getMp_nbp" "WDSP 2.2.0 test-build getMp_nbp accessor"
+Check-Contains "third_party/wdsp/src/nbp.h" "extern int getMp_nbp" "WDSP 2.2.0 test-build getMp_nbp declaration"
+Check-Contains "src/core/TxChannel.cpp" "getMp_nbp(rxa" "TxChannel test helper uses getMp_nbp"
+Check-Contains "src/core/TxChannel.cpp" "getMp_bandpass(txa" "TxChannel test helper uses getMp_bandpass"
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "PaReadingSmoother" "2026.12.19 release note PA smoothing"
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "Text and text box items" "2026.12.19 release note text items"
 Check-Exists "overlay/UPSTREAM-PR.md" "upstream PR notes"
@@ -306,6 +325,9 @@ if (-not $patches) {
                           "styleOverlay", "Edit text / box",
                           "VERSION 2026.12.20", "RELEASE-2026.12.20-wd5y.md", "WDSP 2.2.0",
                           "Signal / Max Bin", "hybridDbmInPassband",
+                          "tst_smeter_signal_maxbin", "measureHybridSignal",
+                          "kHybridPeakDecayDbPerSec", "outside-passband",
+                          "getMp_nbp", "getMp_bandpass",
                           "49005f8ae", "placeNewCanvasPanel", "setTabGroups",
                           "m_fitDock", "applyHeldPowerValues", "restoreFitted")) {
         $checks++

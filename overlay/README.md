@@ -28,7 +28,7 @@ groups so it can be replayed onto a future upstream pull. See `GROUPS.md`, `INVE
 | WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026.12.19 upstream merge + 2026-12-18 PA reading smoothing + 2026-12-19 text/box items |
 | Re-versioned tree | `wd5y/2026.12.20` (`2026.12.20-wd5y`) |
 | WDSP upgraded in 2026.12.20 | Official WDSP 2.2.0 (release 2026-12-15, version 220) with the retained Nereus/WD5Y extensions |
-| Post-2026.12.20 WD5Y overlay addition | **Signal / Max Bin** fifth S-meter mode (in-filter channel-power + Max Bin hybrid, S9 = -73 dBm), carried by overlay groups `0001`, `0008`, `0009`, `0010`, `0012`, `0015` |
+| Post-2026.12.20 WD5Y overlay addition | **Signal / Max Bin** fifth S-meter mode (linear, peak-responding in-filter channel-power + Max Bin hybrid, true -73 dBm S9 reference, S9 = -73 dBm), carried by overlay groups `0001`, `0008`, `0009`, `0010`, `0012`, `0015` |
 | Patch series | `overlay/patches/0001…0015` |
 | Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
 
@@ -40,10 +40,13 @@ The post-2026.12.20 WD5Y overlay feature **Signal / Max Bin** is included in
 the series as well: the S-meter right-click menu and VFO-flag S-meter menu
 gain the fifth RX mode (`SMeterWidget`, `SpectrumWidget::hybridDbmInPassband`,
 `MeterPoller`, `SliceMeterPump`, `MainWindow`, `VfoWidget`,
-`SMeterDialContent` and tests). It is a WD5Y-original hybrid: Max Bin's
-low noise floor is kept; a signal in the active filter width adds its true
-in-filter channel power (noise-floor subtracted, never below the strongest
-bin); S9 stays -73 dBm, S0 -127 dBm, 6 dB per S-unit.
+`SMeterDialContent` and tests, including `tests/tst_smeter_signal_maxbin.cpp`).
+It is a WD5Y-original hybrid: Max Bin's exact low noise floor is kept; a
+signal in the active filter width reads true in-filter channel power (noise
+PSD estimated from bins outside the passband, subtracted linearly, never
+below the strongest bin), peak-detected with fast attack and 10 dB/s release
+so it reaches true peaks instead of an average; S9 stays -73 dBm, S0 -127 dBm,
+6 dB per S-unit, with the slice RX offset applied once.
 
 ## Apply it
 

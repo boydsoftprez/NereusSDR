@@ -7,17 +7,32 @@
 - **S-meter Signal / Max Bin mode (WD5Y overlay/patch feature).** The S-meter
   right-click menu (and the VFO-flag S-meter menu) gains **Signal / Max Bin**,
   a fifth RX mode beside Signal, Sig Avg, Signal Peak and Max Bin. It keeps
-  the Max Bin noise-floor reading on a quiet band (traditional low S reading,
-  e.g. about -115 dBm 80 m noise stays low instead of the wideband Signal
-  meter's -81 to -83 dBm) and, when a signal is present in the active filter
-  width, adds the true in-filter channel power (total FFT power in the
-  passband with the estimated noise floor removed, never below the strongest
-  bin). SSB gets total in-filter signal power; CW tracks the peak bin. S9
-  remains calibrated at -73 dBm (S0 -127 dBm, 6 dB per S-unit). The menu
-  choice persists in `SMeter_RxSelect` as value 4; existing modes and values
-  0-3 are unchanged. Carried by the WD5Y overlay patch groups `0001`, `0008`,
-  `0009`, `0010`, `0012` and `0015`, documented in `overlay/INVENTORY.md`,
-  `overlay/GROUPS.md` and `overlay/UPSTREAM-PR.md`, and guarded by
+  the exact Max Bin noise-floor reading on a quiet band (traditional low S
+  reading, e.g. about -115 dBm 80 m noise stays low instead of the wideband
+  Signal meter's -81 to -83 dBm) and, when a signal is present in the active
+  filter width, reads the true in-filter channel power: total FFT power in
+  the passband with the noise power estimated from FFT bins *outside* the
+  passband removed, never below the strongest bin. A fast-attack, 10 dB/s
+  release peak hold makes the mode reach true signal peaks instead of
+  following the average, and the outside-passband noise estimate keeps the
+  response linear in signal power from minimal signal to the top of scale,
+  including wideband/SSB signals filling the filter. S9 remains calibrated
+  at -73 dBm (S0 -127 dBm, 6 dB per S-unit); the main S-meter now applies the
+  slice RX offset once for this mode (an earlier double offset was removed),
+  and the flag pump falls back to Max Bin when no hybrid source is attached.
+  The menu choice persists in `SMeter_RxSelect` as value 4; existing modes
+  and values 0-3 are unchanged. Verified against a true calibrated -73 dBm
+  reference carrier, linearity and peak hold by
+  `tests/tst_smeter_signal_maxbin.cpp`. A WDSP 2.2.0 test-build follow-up
+  added the read-only `getMp_nbp` accessor beside `getNc_nbp`
+  (`third_party/wdsp/src/nbp.c/.h`) and made the `NEREUS_BUILD_TESTS`-only
+  `TxChannel` helpers use `getMp_nbp` / the existing `getMp_bandpass`,
+  because WDSP 2.2.0 moved the `_nbp` and `_bandpass` structs into their
+  `.c` files; with that, test builds (`-DNEREUS_BUILD_TESTS=ON`) compile
+  again. Carried by the WD5Y overlay patch groups `0001`, `0007`, `0008`,
+  `0009`, `0010`, `0012`, `0013` and `0015`, documented in
+  `overlay/INVENTORY.md`, `overlay/GROUPS.md`, `overlay/UPSTREAM-PR.md`,
+  `WD5Y-README.md` and `docs/manual/10-customize.md`, and guarded by
   `overlay/verify.ps1`.
 
 ## [2026.12.2] - 2026-12-19

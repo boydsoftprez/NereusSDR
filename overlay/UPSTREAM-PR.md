@@ -73,12 +73,21 @@ Bin:
 - Quiet band: keeps the exact Max Bin reading (traditional low S floor; an
   80 m noise floor near -115 dBm stays low rather than showing the wideband
   Signal mode's -81 to -83 dBm).
-- Signal in the active filter width: adds true in-filter channel power
-  (total FFT power in the passband minus the estimated in-filter noise
-  floor, never below the strongest bin), so SSB reads its total in-filter
-  signal power and CW tracks the strongest bin.
+- Signal in the active filter width: reads true in-filter channel power
+  (total FFT power in the passband minus noise PSD estimated from bins
+  outside the passband, never below the strongest bin), so SSB/wideband
+  signals filling the filter stay linear and CW tracks the strongest bin. A
+  fast-attack, 10 dB/s-release peak hold makes the reading follow true
+  signal peaks instead of an average.
 - S9 remains -73 dBm (S0 -127 dBm, 6 dB per S-unit), with the same RX offset
-  and persistence (`SMeter_RxSelect = 4`; existing values 0-3 unchanged).
+  applied once in the main S-meter and persistence (`SMeter_RxSelect = 4`;
+  existing values 0-3 unchanged). `tests/tst_smeter_signal_maxbin.cpp` checks
+  the mode against a true calibrated -73 dBm reference carrier, linearity,
+  the exact Max Bin floor and peak hold. Test builds also carry the WDSP
+  2.2.0 compatibility getter (`getMp_nbp` in `nbp.c/.h`, used with
+  `getMp_bandpass` by the `NEREUS_BUILD_TESTS`-only `TxChannel` helpers) so
+  `-DNEREUS_BUILD_TESTS=ON` compiles after 2.2.0 moved the `_nbp` and
+  `_bandpass` structs private; overlay groups `0007` and `0013`.
 
 ## What's new in 2026.12.20-over-2026.12.19
 
