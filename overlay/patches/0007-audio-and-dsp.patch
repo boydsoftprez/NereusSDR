@@ -1130,7 +1130,7 @@ index 000000000..a7ef7074d
 +
 +} // namespace NereusSDR
 diff --git a/src/core/TxChannel.cpp b/src/core/TxChannel.cpp
-index 1e0a551d1..625ba7d83 100644
+index 1e0a551d1..9f33fd341 100644
 --- a/src/core/TxChannel.cpp
 +++ b/src/core/TxChannel.cpp
 @@ -421,6 +421,7 @@ warren@wpratt.com
@@ -2110,6 +2110,35 @@ index 1e0a551d1..625ba7d83 100644
  #endif
  }
  
+@@ -5592,14 +6077,17 @@ void TxChannel::setTxFilterSizeSamples(int nc)
+ 
+ #ifdef NEREUS_BUILD_TESTS
+ // R-IOS-13: RxChannel::bandpassMinimumPhaseForTest's read of rxa[] (no
+-// getter in the WDSP API); this file already includes WDSP's headers.
++// getter for the minimum-phase flag in the older WDSP API).  WDSP 2.2.0
++// made the _nbp and _bandpass structs private to their .c files, so read
++// the flag through getMp_nbp (added beside getNc_nbp) and WDSP's existing
++// getMp_bandpass instead of dereferencing the structs here.
+ int wdspRxBandpassMinimumPhaseForTest(int channelId)
+ {
+ #ifdef HAVE_WDSP
+     if (channelId < 0 || channelId >= MAX_CHANNELS || rxa[channelId].nbp0.p == nullptr) {
+         return -1;
+     }
+-    return rxa[channelId].nbp0.p->mp;
++    return getMp_nbp(rxa[channelId].nbp0.p);
+ #else
+     Q_UNUSED(channelId);
+     return -1;
+@@ -5612,7 +6100,7 @@ int TxChannel::bandpassMinimumPhaseForTest() const
+     if (m_channelId < 0 || m_channelId >= MAX_CHANNELS || txa[m_channelId].bp0.p == nullptr) {
+         return -1;
+     }
+-    return txa[m_channelId].bp0.p->mp;
++    return getMp_bandpass(txa[m_channelId].bp0.p);
+ #else
+     return -1;
+ #endif
 diff --git a/src/core/TxChannel.h b/src/core/TxChannel.h
 index 498f02514..a3b6b12ff 100644
 --- a/src/core/TxChannel.h

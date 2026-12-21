@@ -2366,7 +2366,7 @@ index 8392c98ed..6da3439c8 100644
 +
  For RADE receive and FreeDV Reporter, see [chapter 15](15-rade-freedv.md). For Spot Hub sources, see [chapter 16](16-spots-reporters.md). For receiver noise reduction and filter setup, see [chapter 13](13-receiver-dsp.md).
 diff --git a/docs/manual/10-customize.md b/docs/manual/10-customize.md
-index 1b92576ef..82078d4f0 100644
+index 1b92576ef..d3a89070a 100644
 --- a/docs/manual/10-customize.md
 +++ b/docs/manual/10-customize.md
 @@ -47,6 +47,12 @@ Open **File > Settings... > Display > Levels** for the waterfall's levels and **
@@ -2518,7 +2518,7 @@ index 1b92576ef..82078d4f0 100644
 +
 +Right-click an **ANAN multi meter** or open its header’s **…** menu. Changes apply to the meter you clicked.
 +
-+* **RX Mode** selects Signal, Sig Avg, Signal Peak, Max Bin or **Signal / Max Bin**. Signal Peak follows a falling peak. Signal follows the current reading across the pre-filter DSP bandwidth. Max Bin reports the strongest FFT bin in the active filter, giving a traditional low noise floor and clean CW carrier reading. **Signal / Max Bin** is the WD5Y hybrid: on a quiet band it keeps the exact Max Bin noise-floor reading; when a signal is present in the filter width it uses the true in-filter channel power above the estimated noise floor (and never reads below the strongest bin), so SSB shows total in-filter signal power and CW follows the peak. The S scale is calibrated S9 = -73 dBm, S0 = -127 dBm, 6 dB per S-unit. Use **Meter settings…** to change a custom MMIO source.
++* **RX Mode** selects Signal, Sig Avg, Signal Peak, Max Bin or **Signal / Max Bin**. Signal Peak follows a falling peak. Signal follows the current reading across the pre-filter DSP bandwidth. Max Bin reports the strongest FFT bin in the active filter, giving a traditional low noise floor and clean CW carrier reading. **Signal / Max Bin** is the WD5Y peak-responding hybrid: on a quiet band it keeps the exact Max Bin noise-floor reading; when a signal is present in the filter width it reads the true in-filter channel power above a noise estimate taken from FFT bins outside the passband (so the response stays linear from minimal signal to full peaks, including SSB filling the filter), peak-held with a fast attack and 10 dB/s release, and never lower than the strongest bin. S9 is calibrated at -73 dBm, S0 at -127 dBm, 6 dB per S-unit, with the slice RX offset applied once. Use **Meter settings…** to change a custom MMIO source.
 +* **TX Mode** selects the transmit inset. Choose Power, SWR, Level, Compression, ALC Compression, ALC Group, Volts or Amps. **TX group** selects which analog needles appear during transmit.
 +* **Show insets** puts the source and value at the lower left and the S reading (for example, **S9 +20**) or **TX** at the lower right. **Show readouts** controls the separate rows below the face.
 +* **Peak Hold** adds a receive peak mark. After a second it falls at 20, 10 or 5 dB per second. **Reset** clears the current peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample.
@@ -2872,7 +2872,7 @@ index 2f887b067..de08e5aac 100644
 +**Messages** again for the same frequency to close the window or bring
 +back a minimized one.
 diff --git a/docs/manual/17-hardware-antennas-calibration.md b/docs/manual/17-hardware-antennas-calibration.md
-index 8ccc79580..dc454e6bc 100644
+index 8ccc79580..d7178abef 100644
 --- a/docs/manual/17-hardware-antennas-calibration.md
 +++ b/docs/manual/17-hardware-antennas-calibration.md
 @@ -44,7 +44,58 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
@@ -2935,7 +2935,14 @@ index 8ccc79580..dc454e6bc 100644
  
  ## Configure Hermes Lite 2 options and I/O
  
-@@ -68,6 +119,12 @@ Use **Reset** only when you intend to return receive level calibration and displ
+@@ -62,12 +113,18 @@ The page's **Bandwidth monitor** shows **EP6 ingress (RX I/Q)** and **EP2 egress
+ 
+ ## Run the supported receive level calibration
+ 
+-Use level calibration only with a known signal source connected and its frequency and level measured. Open **Hardware Config > Calibration > Level Cal**. Enter the source **Frequency** and its known **Level (dBm)**. The **Rx1 6m LNA** value is the receive calibration adjustment for the six-meter LNA; **Rx2 6m LNA** is disabled because this build uses one shared receive calibration. Confirm the calibration source and settings, then press **Start** and accept the confirmation. Follow the progress bar and status text until completion. The Core performs the routine; do not disconnect or change the source while it is running. If the status reports a refusal or failure, read it, correct the stated radio/readiness condition, and retry only when the source is stable.
++Use level calibration only with a known signal source connected and its frequency and level measured. Open **Hardware Config > Calibration > Level Cal**. Enter the source **Frequency** and its known **Level (dBm)**. The receive S-meter reference is S9 = -73 dBm (50 µV in 50 ohms), with S0 = -127 dBm and 6 dB per S-unit; entering the true source level (for example **-73** for an S9 reference source) aligns the calibrated meter and display offset to it, and the **Signal / Max Bin** RX mode then reads S9 at -73 dBm with the same calibration. The **Rx1 6m LNA** value is the receive calibration adjustment for the six-meter LNA; **Rx2 6m LNA** is disabled because this build uses one shared receive calibration. Confirm the calibration source and settings, then press **Start** and accept the confirmation. Follow the progress bar and status text until completion. The Core performs the routine; do not disconnect or change the source while it is running. If the status reports a refusal or failure, read it, correct the stated radio/readiness condition, and retry only when the source is stable.
+ 
+ Use **Reset** only when you intend to return receive level calibration and display offsets to that radio's defaults. Confirm the reset prompt, then check the status and resulting meter/display behavior. **Cancel** stops a running calibration. The **Freq Cal** group may show a frequency and accuracy note, but its **Start** control is explicitly unbuilt and hidden. Do not treat **HPSDR Freq Cal Diagnostic** values as an automatic frequency calibration sequence.
  
  The HPSDR diagnostic includes **Correction factor**, **Using external 10 MHz ref**, and a separate **10 MHz factor** with their own **Reset** controls. These fields affect frequency correction; use only a correction factor established for this radio/reference. The 10 MHz field becomes available when the external-reference option is selected. **TX Display Cal > Offset** adjusts the TX display calibration in dB, not RF output power. **Volts/Amps Calibration** contains hardware-specific **Sensitivity**, **Offset**, **Default**, and **Log Volts/Amps to VALog.txt** controls. These affect PA voltage/current calculation or logging; restore **Default** only when you intend to return board defaults. Do not use these diagnostic values as a substitute for RF power measurement.
  

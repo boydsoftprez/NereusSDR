@@ -337,7 +337,7 @@ index c8d7ec0ec..326b59e19 100644
      virtual void resetRxSource();
      virtual void setPowerScale(int watts);
 diff --git a/src/gui/meters/MeterPoller.cpp b/src/gui/meters/MeterPoller.cpp
-index 381afeee2..e34488a5a 100644
+index 381afeee2..b7b8a204c 100644
 --- a/src/gui/meters/MeterPoller.cpp
 +++ b/src/gui/meters/MeterPoller.cpp
 @@ -7,6 +7,10 @@
@@ -765,16 +765,16 @@ index 381afeee2..e34488a5a 100644
          }
          break;
 +    case SMeterWidget::RxMode::SignalMaxBin:
-+        // Signal / Max Bin hybrid from the active pan passband.  Same raw
-+        // dBm reference and RX offset as Max Bin; falls back to Max Bin
-+        // when no hybrid source is attached.
++        // Signal / Max Bin hybrid from the active pan passband.  The source
++        // (MainWindow::setSMeterHybridSource -> panHybridSourceForSlice plus
++        // the slice's own RX meter offset) already returns calibrated antenna
++        // dBm, so rxOffsetDb must NOT be added here a second time: that
++        // double offset moved the S9 = -73 dBm reference up by the station
++        // calibration.  Falls back to Max Bin when no hybrid source is
++        // attached.
 +        if (m_sMeterHybridSource) {
-+            const float hybridRaw = static_cast<float>(m_sMeterHybridSource(m_sMeterContext));
-+            if (std::isfinite(hybridRaw) && hybridRaw > -400.0f) {
-+                dbm = hybridRaw + rxOffsetDb;
-+            } else {
-+                dbm = hybridRaw;
-+            }
++            const float hybridDbm = static_cast<float>(m_sMeterHybridSource(m_sMeterContext));
++            dbm = std::isfinite(hybridDbm) ? hybridDbm : static_cast<float>(kNoMeterReadingDbm);
 +        } else if (m_wdspEngine) {
 +            const float maxBinRaw = static_cast<float>(m_wdspEngine->getMaxBinDbm(/*disp=*/0));
 +            dbm = (maxBinRaw > -400.0f) ? (maxBinRaw + rxOffsetDb) : maxBinRaw;
@@ -863,7 +863,7 @@ index 381afeee2..e34488a5a 100644
          m_waveformTimer.start();
      }
 diff --git a/src/gui/meters/MeterPoller.h b/src/gui/meters/MeterPoller.h
-index 189cd550c..6ce03ca64 100644
+index 189cd550c..29dcb0b74 100644
 --- a/src/gui/meters/MeterPoller.h
 +++ b/src/gui/meters/MeterPoller.h
 @@ -9,6 +9,8 @@
@@ -884,19 +884,24 @@ index 189cd550c..6ce03ca64 100644
  
      // R-R3-49 (parity Task 33): Max Bin stays a measurement each window
      // makes from its own display (the controller's ruling of 2026-09-27):
-@@ -277,6 +281,11 @@ public:
+@@ -277,6 +281,16 @@ public:
      // remote window to resolve an empty Core pan key by its actual slice host.
      static std::function<double(const SliceModel*)> panMaxBinSourceForSlice(
          std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
 +    // The Signal / Max Bin hybrid from a slice's own pan and passband.
++    // Raw pan dBm (like panMaxBinSourceForSlice): callers add the slice's
++    // RX meter offset once.
 +    static std::function<double(const SliceModel*)> panHybridSourceForSlice(
 +        std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
-+    // Resolve the adapted S-meter's Signal / Max Bin level (local window).
++    // Resolve the adapted/main S-meter's Signal / Max Bin level (local
++    // window).  The source returns calibrated antenna dBm: the raw pan
++    // hybrid plus the resolved slice's own RX meter offset, so pollSMeter
++    // uses it directly while pollAdaptedSMeter reads it directly too.
 +    void setSMeterHybridSource(std::function<double(const QJsonObject&)> source);
  
      // R-R3-13 / R-R3-49 (remote-window parity Task 15): whether the Core
      // sends its ADC and AGC readings on its slices (meterReadingsVersion 1).
-@@ -403,6 +412,7 @@ public:
+@@ -403,6 +417,7 @@ public:
      void setUnitMode(MeterItem::MeterUnit unit);
      void rescalePowerMeters(int watts);
      void setMainPowerMeter(MainPowerMeter* meter);
@@ -904,7 +909,7 @@ index 189cd550c..6ce03ca64 100644
      static const QList<int>& remoteTxPeakBindingsNotSent();
  
      // ── Polling interval (Task 3.1, MultimeterPage wire-up) ──────────────────
-@@ -560,16 +570,21 @@ private:
+@@ -560,16 +575,21 @@ private:
      // From Thetis udDisplayMeterAvg (display.cs) [v2.10.3.13].
      int    m_avgWindow{1};
  
@@ -930,7 +935,7 @@ index 189cd550c..6ce03ca64 100644
      void publishAvailability(int binding, const QString& reason);
      void publishSupport(int binding, MeterItem::BindingSupport support);
      void refreshBindingSupport();
-@@ -596,11 +611,14 @@ private:
+@@ -596,11 +616,14 @@ private:
      QHash<QByteArray, QHash<int, double>> m_contextReadings;
      QHash<QByteArray, QJsonObject> m_knownContexts;
      QHash<int, double> m_globalReadings;
@@ -945,7 +950,7 @@ index 189cd550c..6ce03ca64 100644
      std::function<QByteArray(const QJsonObject&)> m_rxSourceIdentitySource;
      std::function<QString()> m_sessionIdSource;
      QString m_cachedSessionId;
-@@ -636,6 +654,7 @@ private:
+@@ -636,6 +659,7 @@ private:
      // disconnected on re-set or when status is nullptr.
      QPointer<RadioStatus>   m_radioStatus;
      QMetaObject::Connection m_powerConn;
@@ -953,7 +958,7 @@ index 189cd550c..6ce03ca64 100644
  
      // SMeterWidget + WdspEngine (Task 41, Phase 3P-II).
      // Both are non-owning raw pointers.  QPointer for SMeterWidget matches
-@@ -657,6 +676,7 @@ private:
+@@ -657,6 +681,7 @@ private:
      void pollHardwareTelemetry();
      std::function<bool()> m_remoteSnapshotReady;
      std::function<double(const SliceModel*)> m_remoteMaxBinSource;

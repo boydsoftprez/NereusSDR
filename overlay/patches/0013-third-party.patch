@@ -103204,7 +103204,7 @@ index 8e6b9f30d..b524bdba8 100644
  */
  
 diff --git a/third_party/wdsp/src/nbp.c b/third_party/wdsp/src/nbp.c
-index a924be7f8..9afb93245 100644
+index a924be7f8..5fb562dc4 100644
 --- a/third_party/wdsp/src/nbp.c
 +++ b/third_party/wdsp/src/nbp.c
 @@ -2,7 +2,7 @@
@@ -103483,10 +103483,11 @@ index a924be7f8..9afb93245 100644
 +		_aligned_free (a->impulse);
 +	}
 +	unlock_fircore (a->p);
-+}
-+
+ }
+ 
+-void setNc_nbp (NBP a)
 +void setMp_nbp (NBP a, int mp)
-+{
+ {
 +	lock_fircore (a->p);
 +	a->mp = mp;
 +	setMp_fircore (a->p, a->mp);
@@ -103541,11 +103542,10 @@ index a924be7f8..9afb93245 100644
 +void setAutoincr_nbp (NBP a, int autoincr)
 +{
 +	a->autoincr = autoincr;
- }
- 
--void setNc_nbp (NBP a)
++}
++
 +void setImpulse_nbp (NBP a, int update)
- {
++{
 +	lock_fircore (a->p);
  	calc_nbp_impulse (a);
 -	setNc_fircore (a->p, a->nc, a->impulse);
@@ -103559,8 +103559,13 @@ index a924be7f8..9afb93245 100644
  {
 -	setMp_fircore (a->p, a->mp);
 +	lock_fircore (a->p);
-+}
-+
+ }
+ 
+-/********************************************************************************************************
+-*																										*
+-*											RXA Properties												*
+-*																										*
+-********************************************************************************************************/
 +void unlock_nbp (NBP a)
 +{
 +	unlock_fircore (a->p);
@@ -103569,13 +103574,8 @@ index a924be7f8..9afb93245 100644
 +void setUpdate_nbp (NBP a)
 +{
 +	setUpdate_fircore (a->p);
- }
- 
--/********************************************************************************************************
--*																										*
--*											RXA Properties												*
--*																										*
--********************************************************************************************************/
++}
++
 +static void lock_notchdb (int channel)
 +{
 +	lock_nbp (rxa[channel].nbp0.p);
@@ -103788,7 +103788,7 @@ index a924be7f8..9afb93245 100644
  	NBP a;
  	EnterCriticalSection (&ch[channel].csDSP);
  	a = rxa[channel].nbp0.p;
-@@ -530,93 +680,109 @@ void RXANBPSetRun (int channel, int run)
+@@ -530,93 +680,114 @@ void RXANBPSetRun (int channel, int run)
  PORT
  void RXANBPSetFreqs (int channel, double flow, double fhigh)
  {
@@ -103867,6 +103867,11 @@ index a924be7f8..9afb93245 100644
 +int getNc_nbp (NBP a)
 +{
 +	return a->nc;
++}
++
++int getMp_nbp (NBP a)
++{
++	return a->mp;
  }
  
  PORT
@@ -103923,7 +103928,7 @@ index a924be7f8..9afb93245 100644
  	}
  }
 diff --git a/third_party/wdsp/src/nbp.h b/third_party/wdsp/src/nbp.h
-index 83af25cae..89cbe2acf 100644
+index 83af25cae..e1e519f21 100644
 --- a/third_party/wdsp/src/nbp.h
 +++ b/third_party/wdsp/src/nbp.h
 @@ -2,7 +2,7 @@
@@ -103996,7 +104001,7 @@ index 83af25cae..89cbe2acf 100644
  
  extern NBP create_nbp(int run, int fnfrun, int position, int size, int nc, int mp, double* in, double* out, 
  	double flow, double fhigh, int rate, int wintype, double gain, int autoincr, int maxpb, NOTCHDB* ptraddr);
-@@ -87,16 +50,46 @@ extern void setSamplerate_nbp (NBP a, int rate);
+@@ -87,16 +50,48 @@ extern void setSamplerate_nbp (NBP a, int rate);
  
  extern void setSize_nbp (NBP a, int size);
  
@@ -104004,18 +104009,20 @@ index 83af25cae..89cbe2acf 100644
 +extern int getNc_nbp (NBP a);
  
 -extern void setNc_nbp (NBP a);
-+extern void setNc_nbp (NBP a, int nc);
++extern int getMp_nbp (NBP a);
  
 -extern void setMp_nbp (NBP a);
-+extern void setMp_nbp (NBP a, int mp);
++extern void setNc_nbp (NBP a, int nc);
  
 -__declspec (dllexport) void RXANBPSetFreqs (int channel, double flow, double fhigh);
-+#include "wdsp_platform.h"
++extern void setMp_nbp (NBP a, int mp);
  
 -__declspec (dllexport) void RXANBPSetNC (int channel, int nc);
-+PORT void RXANBPSetFreqs (int channel, double flow, double fhigh);
++#include "wdsp_platform.h"
  
 -__declspec (dllexport) void RXANBPSetMP (int channel, int mp);
++PORT void RXANBPSetFreqs (int channel, double flow, double fhigh);
++
 +PORT int RXANBPSetNC (int channel, int nc);
 +
 +PORT void RXANBPSetMP (int channel, int mp);

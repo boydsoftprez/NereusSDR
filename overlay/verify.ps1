@@ -364,6 +364,12 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "m_fitDock" "upstream fit-to-dock in group 0002"
     Check-Contains "overlay\patches\0008-chrome-and-status.patch" "HelperApps.h" "WD5Y helper includes in group 0008"
     Check-Contains "overlay\patches\0010-meters-and-presets.patch" "applyHeldPowerValues" "WD5Y held power values in group 0010"
+    Check-Contains "overlay\patches\0015-misc-gui-and-root.patch" "measureHybridSignal" "Signal / Max Bin linear peak hybrid in group 0015"
+    Check-Contains "overlay\patches\0015-misc-gui-and-root.patch" "kHybridPeakDecayDbPerSec" "Signal / Max Bin peak hold in group 0015"
+    Check-Contains "overlay\patches\0012-tests.patch" "tst_smeter_signal_maxbin" "Signal / Max Bin reference test in group 0012"
+    Check-Contains "overlay\patches\0007-audio-and-dsp.patch" "getMp_nbp(rxa" "WDSP 2.2.0 test-build RX getter in group 0007"
+    Check-Contains "overlay\patches\0007-audio-and-dsp.patch" "getMp_bandpass(txa" "WDSP 2.2.0 test-build TX getter in group 0007"
+    Check-Contains "overlay\patches\0013-third-party.patch" "getMp_nbp" "WDSP 2.2.0 test-build getter in group 0013"
 }
 
 if ($failures.Count -eq 0) {
