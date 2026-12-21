@@ -1835,6 +1835,16 @@ void SetEXTDIVOutput(int id, int output);
 // From Thetis wdsp/div.c:180 [v2.10.3.15].
 void SetEXTDIVRotate(int id, int nr, double* Irotate, double* Qrotate);
 
+// TAPR WDSP 2.2.0 div.c:283 and anull.h:91-108 [@92e842f].
+void SetEXTDIVAutoNull(int id, int anull_id);
+void create_anullEXT(int id, int run, int nr, int ref, int rate);
+void destroy_anullEXT(int id);
+void flush_anullEXT(int id);
+void SetEXTANULLRun(int id, int run);
+void SetEXTANULLPassband(int id, double f_low, double f_high);
+void SetEXTANULLShift(int id, double fshift);
+void GetEXTANULLInfo(int id, double* info);
+
 } // extern "C"
 
 #endif // HAVE_WDSP

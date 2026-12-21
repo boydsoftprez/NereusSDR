@@ -2,13 +2,16 @@
 
 ## [Unreleased]
 
-### Receive DSP
+### WDSP 2.2.0
 
-- Updated WDSP from 2.10 to 2.2.0. The NNR model selector now includes
-  **Model 2** and **Model 3**. Both are bundled. Standard remains the default
-  and existing Standard and Premium selections and station files carry over.
-  The new models use a 200–3000 Hz training band in sideband modes. Model 3
-  processes frames twice as often as Model 2.
+- Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
+  Each receiver remembers one choice for CWU and CWL and one for other modes.
+  Voice Standard remains the default. Existing choices and voice model files carry over.
+- With a synchronized diversity pair running, the station computer can use
+  **Auto null broadband noise** in Tools → Diversity. Switch it off to resume
+  the saved manual phase and gain.
+- The PureSignal applet and bench show when low TX peaks are holding up
+  recalibration. The existing correction stays applied.
 
 ## [2026.12.2] - 2026-12-19
 
@@ -4593,14 +4596,6 @@ J.J. Boyd ~ KG4VCF
 
 ## [Unreleased]
 
-### Receive DSP
-
-- Updated WDSP from 2.10 to 2.2.0. The NNR model selector now includes
-  **Model 2** and **Model 3**. Both are bundled. Standard remains the default
-  and existing Standard and Premium selections and station files carry over.
-  The new models use a 200–3000 Hz training band in sideband modes. Model 3
-  processes frames twice as often as Model 2.
-
 ### Added (Phase 3Q — Connection Workflow Refactor / connect-flow rebuild)
 
 Triggered by an April 2026 user report: an HL2 across a WireGuard
@@ -5456,14 +5451,6 @@ persistence).
   DeepFilterNet on Linux/macOS/Windows.
 
 ## [Unreleased]
-
-### Receive DSP
-
-- Updated WDSP from 2.10 to 2.2.0. The NNR model selector now includes
-  **Model 2** and **Model 3**. Both are bundled. Standard remains the default
-  and existing Standard and Premium selections and station files carry over.
-  The new models use a 200–3000 Hz training band in sideband modes. Model 3
-  processes frames twice as often as Model 2.
 
 ## [0.2.2] - 2026-04-22
 

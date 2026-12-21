@@ -87,7 +87,7 @@ typedef struct
 
 static const char* slotName(int slot)
 {
-    static const char* const names[] = {"Standard", "Premium", "Model 2", "Model 3"};
+    static const char* const names[] = {"Voice Standard", "Voice Premium", "CW Standard", "CW Premium"};
     return names[slot];
 }
 

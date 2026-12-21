@@ -525,6 +525,10 @@ public:
     bool processExternalDiversity(int id, int complexSamples,
                                   double** inputs, double* output);
     void setExternalDiversityRunning(int id, bool running);
+    // Called on the same control lane as mixer configuration and teardown.
+    void configureAutoNull(int id, int rateHz, double lowHz, double highHz,
+                           double shiftHz, bool restart);
+    void disableAutoNull(int id);
     void destroyExternalDiversity(int id);
 
 #ifdef NEREUS_BUILD_TESTS
@@ -1034,6 +1038,7 @@ private:
         std::atomic_bool running{false};
         int inputs{0};
         int complexSamples{0};
+        int autoNullRateHz{0}; // Control lane only. Zero while unlinked.
     };
     static constexpr int kExternalDiversitySlots = 2;
     static bool validExternalDiversityId(int id)

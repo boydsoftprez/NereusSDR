@@ -560,18 +560,20 @@ void NnrControls::refresh()
     const int selected = m_slice->nnrModelSlot();
     const bool selectedAvailable = m_slice->nnrModelAvailable(selected);
     m_model->setToolTip(!m_slice->nnrAvailable() || selectedAvailable
-        ? tr("This preference remains editable while offline.")
+        ? tr("CW and other modes remember separate model choices, even offline.")
         : tr("The selected model is not available in the live runtime; the runtime may reject it."));
 
     m_runtime->setText(tr("available %1 · ready %2 · running %3")
                            .arg(yesNo(m_slice->nnrAvailable()), yesNo(m_slice->nnrReady()),
                                 yesNo(m_slice->nnrRunning())));
-    m_models->setText(tr("standard %1 · premium %2 · model 2 %3 · model 3 %4 · actual %5")
+    const int actualIndex = m_model->findData(m_slice->nnrActualModelSlot());
+    const QString actual = actualIndex < 0 ? QStringLiteral("–") : m_model->itemText(actualIndex);
+    m_models->setText(tr("Voice Standard %1 · Voice Premium %2 · CW Standard %3 · CW Premium %4 · In use %5")
                           .arg(yesNo(m_slice->nnrStandardAvailable()),
                                yesNo(m_slice->nnrPremiumAvailable()),
                                yesNo(m_slice->nnrModel2Available()),
                                yesNo(m_slice->nnrModel3Available()))
-                          .arg(m_slice->nnrActualModelSlot()));
+                          .arg(actual));
     m_rateLatency->setText(tr("NNR processing %1 Hz / model %2 Hz (%3) · %4 samples · %5 ms")
                                .arg(m_slice->nnrDspRateHz())
                                .arg(m_slice->nnrNetworkRateHz())

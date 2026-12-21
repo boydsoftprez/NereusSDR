@@ -1043,6 +1043,62 @@ void WdspEngine::setExternalDiversityRunning(int id, bool running)
     }
 }
 
+void WdspEngine::configureAutoNull(int id, int rateHz, double lowHz, double highHz,
+                                   double shiftHz, bool restart)
+{
+#ifdef HAVE_WDSP
+    if (!validExternalDiversityId(id) || m_extDivCreate != &create_divEXT) { return; }
+    auto& slot = m_externalDiversity[static_cast<size_t>(id)];
+    if (!slot.created.load(std::memory_order_acquire) || slot.inputs != 2) { return; }
+    if (rateHz <= 0 || !std::isfinite(lowHz + shiftHz)
+        || !std::isfinite(highHz + shiftHz) || lowHz >= highHz) {
+        disableAutoNull(id);
+        return;
+    }
+    // WDSP 2.2.0 Guide §§8.7.1, 8.7.4–5. The default floor estimator
+    // excludes the wanted passband in the synchronized streams' coordinates.
+    const bool create = slot.autoNullRateHz != rateHz;
+    if (create) {
+        disableAutoNull(id);
+        constexpr int kReferenceStream = 0;
+        create_anullEXT(id, 0, slot.inputs, kReferenceStream, rateHz);
+    }
+    SetEXTANULLPassband(id, lowHz + shiftHz, highHz + shiftHz);
+    SetEXTANULLShift(id, shiftHz);
+    if (create) {
+        SetEXTANULLRun(id, 1);
+        SetEXTDIVAutoNull(id, id);
+        slot.autoNullRateHz = rateHz;
+    } else if (restart) {
+        flush_anullEXT(id);
+    }
+#else
+    Q_UNUSED(id)
+    Q_UNUSED(rateHz)
+    Q_UNUSED(lowHz)
+    Q_UNUSED(highHz)
+    Q_UNUSED(shiftHz)
+    Q_UNUSED(restart)
+#endif
+}
+
+void WdspEngine::disableAutoNull(int id)
+{
+#ifdef HAVE_WDSP
+    if (!validExternalDiversityId(id)) { return; }
+    auto& slot = m_externalDiversity[static_cast<size_t>(id)];
+    if (!slot.autoNullRateHz) { return; }
+    // div.c:210-230,283-290 [@92e842f]. Unlink under WDSP's mixer lock
+    // before freeing the worker. The saved manual rotation takes over.
+    constexpr int kUnlinked = -1;
+    SetEXTDIVAutoNull(id, kUnlinked);
+    destroy_anullEXT(id);
+    slot.autoNullRateHz = 0;
+#else
+    Q_UNUSED(id)
+#endif
+}
+
 void WdspEngine::destroyExternalDiversity(int id)
 {
     if (!validExternalDiversityId(id) || !m_extDivDestroy) {
@@ -1060,6 +1116,7 @@ void WdspEngine::destroyExternalDiversity(int id)
         m_extDivSetRun(id, 0);
     }
     slot.created.store(false, std::memory_order_release);
+    disableAutoNull(id);
     m_extDivDestroy(id);
     slot.inputs = 0;
     slot.complexSamples = 0;

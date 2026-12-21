@@ -24,7 +24,7 @@ which excludes `linux_port.c` and `wdsp_platform_posix.c`. As before,
 
 The release's `version.c` reports 220. TAPR supplies the common platform layer,
 half-band resampling, the updated PureSignal engine, analyzer, automatic
-nulling and broadcast FM sources. The latter two keep their existing
+nulling and broadcast FM sources. Broadcast FM keeps its existing
 application controls. The following choices carry Nereus behaviour forward.
 
 | Area | Downstream integration |
@@ -34,6 +34,41 @@ application controls. The following choices carry Nereus behaviour forward.
 | Model switching | TAPR's `nnet_probe_slot` reads geometry and training bands. Both new networks specify 200–3000 Hz at 16 kHz and a 512-point FFT. Their respective hops are 256 and 128 samples. `setNNRbypassRun` selects the passband and processing position for the current mode. The operator's requested position and model survive temporary changes. The worker applies pending load limits before the input side of the bypass. The default output mode remains 1 as in 2.10. |
 | Filters | Linear EQ retains the 2.10 half-bin grid for even-length filters. The new integer grid could divide by zero at DC with Nereus profiles. Spline EQ uses the new grid. Thetis Q handling and the 2048-point CFC default remain. The 2.10 impulse cache replaces TAPR's no-op exports and uses versioned keys for bandpass and minimum-phase impulses. |
 | Platform and diagnostics | Nereus retains thread placement, lock scheduling, timed drain and worker exit checks, wait-any rotation, slow-stage counters, PS3 lifecycle and display access, and the NR3 and NR4 stages. Selected private structs remain in internal headers for existing diagnostics. Read-only analyzer probes are compiled only in test builds. |
+
+### Operator controls and verification
+
+The [WDSP 2.2.0 Guide](https://raw.githubusercontent.com/TAPR/OpenHPSDR-wdsp/92e842f90aa903f56f48a5df9a9375cdb1db7c38/wdsp%202.2.0/WDSP_Guide__Rev_2_2_0.pdf)
+describes the APIs used by these Nereus controls. No additional DSP algorithm
+was ported.
+
+- **NNR** uses the names and slot IDs in §5.3.20, tables 1 and 2. The Core
+  stores `NnrCwModelSlot` for CWL/CWU and `NnrVoiceModelSlot` for the
+  remaining modes under each receiver's existing prefix. Both fall back to
+  `NnrModelSlot`, which still records the active choice for older clients.
+  Mode recall uses the normal settings applier and leaves the load limit alone.
+- **Diversity** follows §§8.6–8.7 and `anull.h:91–108`. Floor mode excludes
+  the receiver passband, shifted into the incoming DDC stream. The existing
+  mixer feeds the estimator and slews between automatic and manual weights
+  (`div.c:110–166,210–230,283–290`). The receive control lane owns the
+  estimator. Changing band or antenna restarts acquisition. A PureSignal
+  resource pause destroys the estimator and recreates it on the returning
+  pair. The station desktop owns this session-only option. Passband acquisition,
+  neural interference tracking and diversity combining remain separate WDSP features.
+- **PureSignal** uses `info[6] & 4` (§6.3.20, `calcc.c:2426–2434`).
+  Both instrument views use the existing session snapshot. The indicator
+  sends no commands and leaves the current correction in place.
+- **TX evaluation** uses §6.3.11 and §6.3.15. The CFC test drives an
+  in-memory tone through the TX channel at each supported FFT size (2048,
+  4096, 8192, 16384) with true-peak detection off and on. It checks actual
+  state, finite nonzero bounded output and profile retention after returning
+  to 2048. This evaluates compatibility. The guide predicts little change
+  for normal SSB at 96 kHz. Keep the 2048 default and true-peak off pending
+  bench measurements of wideband intersample peaks and processing delay.
+
+For bench verification, compare manual and automatic nulling with a wanted
+station and a shared broadband noise source on coherent antennas. Check
+retuning and recovery after the receive pair becomes available again.
+Verify the PureSignal warning and its clearance against measured TX peaks.
 
 The earlier [2.10 inventory](../architecture/wdsp210-verification/vendor-inventory.md)
 and the following historical notes document where these adaptations came

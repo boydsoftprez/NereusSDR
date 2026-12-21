@@ -2221,6 +2221,13 @@ private:
     // See Thetis console.cs:43297-43450 SelectNR() [v2.10.3.13].
     NereusSDR::NrSlot m_activeNr{NereusSDR::NrSlot::Off};
     NnrSettings m_nnrSettings;
+    // CWU and CWL share a preference. Keep the active slot on the existing wire.
+    int m_nnrVoiceSlot{m_nnrSettings.modelSlot};
+    int m_nnrCwSlot{m_nnrSettings.modelSlot};
+    bool usesCwNnrPreference() const
+    {
+        return m_dspMode == DSPMode::CWU || m_dspMode == DSPMode::CWL;
+    }
     NnrDiagnostics m_nnrDiagnostics;
     NnrSettingsApplier m_nnrSettingsApplier;
     NrSelectionApplier m_nrSelectionApplier;

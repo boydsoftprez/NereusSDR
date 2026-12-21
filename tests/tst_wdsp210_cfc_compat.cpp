@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 #include "core/RxChannel.h"
@@ -18,6 +19,11 @@
 
 extern "C" int nereus_copy_cfc_profile(int channel, double* compression,
                                       double* postEq, int capacity);
+
+// TAPR WDSP 2.2.0 cfcomp.c:746 and wcpAGC.c:747 [@92e842f].
+extern "C" int SetTXACFCOMPFFTSize(int channel, int fsize);
+extern "C" void SetTXAALCTruePeak(int channel, int run);
+extern "C" void nereus_read_tx_options(int channel, int* size, int* truePeak);
 
 using namespace NereusSDR;
 
@@ -70,6 +76,59 @@ private slots:
                             (qMode & 1) ? compressionQ : std::vector<double>{},
                             (qMode & 2) ? postEqQ : std::vector<double>{});
         verifyResponse(qMode);
+    }
+
+    void optionalFftSizesAndTruePeakOnSyntheticAudio()
+    {
+        int size = 0;
+        int peak = 0;
+        nereus_read_tx_options(1, &size, &peak);
+        QCOMPARE(size, 2048);
+        QCOMPARE(peak, 0);
+        // WDSP 2.2.0 Guide §§6.3.11 and 6.3.15. Keep the signal in
+        // memory, with no transmitter, radio connection or keying action.
+        QVERIFY(SetTXACFCOMPFFTSize(0, 4096) < 0); // RX
+        QVERIFY(SetTXACFCOMPFFTSize(1, 1024) < 0);
+        QVERIFY(SetTXACFCOMPFFTSize(1, 3000) < 0);
+        nereus_read_tx_options(1, &size, &peak);
+        QCOMPARE(size, 2048);
+        std::array<double, 1025> beforeCompression{}, beforeEq{}, afterCompression{}, afterEq{};
+        QCOMPARE(nereus_copy_cfc_profile(1, beforeCompression.data(), beforeEq.data(), 1025), 1025);
+        m_tx->setTxCfcRunning(true);
+        std::array<double, 512> input{}, output{};
+        for (int i = 0; i < 256; ++i) {
+            input[2 * i] = 0.5 * std::sin(2.0 * std::numbers::pi * 6 * i / 256);
+        }
+        for (int fft : {2048, 4096, 8192, 16384}) {
+            QCOMPARE(SetTXACFCOMPFFTSize(1, fft), 0);
+            for (int on : {0, 1}) {
+                SetTXAALCTruePeak(1, on);
+                nereus_read_tx_options(1, &size, &peak);
+                QCOMPARE(size, fft);
+                QCOMPARE(peak, on);
+                m_tx->setRunning(true);
+                double maximum = 0.0;
+                for (int block = 0; block < 160; ++block) {
+                    int error = -1;
+                    fexchange0(1, input.data(), output.data(), &error);
+                    QCOMPARE(error, 0);
+                    for (int i = 0; i < 256; ++i) {
+                        const double magnitude = std::hypot(output[2 * i], output[2 * i + 1]);
+                        QVERIFY(std::isfinite(magnitude));
+                        maximum = std::max(maximum, magnitude);
+                    }
+                }
+                m_tx->setRunning(false);
+                QVERIFY(maximum > 0.0);
+                QVERIFY(maximum <= 1.0 + 1e-12);
+            }
+        }
+        SetTXAALCTruePeak(1, 0);
+        QCOMPARE(SetTXACFCOMPFFTSize(1, 2048), 0);
+        m_tx->setTxCfcRunning(false);
+        QCOMPARE(nereus_copy_cfc_profile(1, afterCompression.data(), afterEq.data(), 1025), 1025);
+        QVERIFY(beforeCompression == afterCompression);
+        QVERIFY(beforeEq == afterEq);
     }
 
     void filterCurveResizeRetainsReplacement()

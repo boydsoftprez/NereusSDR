@@ -2648,7 +2648,13 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // is saved with the restart manifest (ruling 5.3).
     m_sliceOwnership = new SliceOwnership(this);
     connect(m_sliceOwnership, &SliceOwnership::controlRevisionChanged, this,
-            [this](int, quint64) { publishDiversityState(); });
+            [this](int id, quint64) {
+        if (id == m_diversityTargetSliceId && m_diversityAutoNull && !canSetDiversityAutoNull()) {
+            m_diversityAutoNull = false;
+            updateDiversityAutoNull(diversityTargetSlice());
+        }
+        publishDiversityState();
+    });
     connect(this, &RadioModel::sliceAdded, this, [this](int id) {
         wireDiversitySlice(sliceById(id));
         publishDiversityState();
@@ -17653,8 +17659,8 @@ QString nnrModelNames(int stages, int standardBit, int premiumBit, int model2Bit
     if ((stages & premiumBit) != 0) {
         names << QStringLiteral("Premium");
     }
-    if ((stages & model2Bit) != 0) { names << QStringLiteral("Model 2"); }
-    if ((stages & model3Bit) != 0) { names << QStringLiteral("Model 3"); }
+    if ((stages & model2Bit) != 0) { names << QStringLiteral("CW Standard"); }
+    if ((stages & model3Bit) != 0) { names << QStringLiteral("CW Premium"); }
     return names.isEmpty() ? QStringLiteral("off") : names.join('/');
 }
 
@@ -17673,8 +17679,8 @@ QString RadioModel::nrStagesLogName(int stages)
         {WDSP_NR_STAGE_SBNR, "NR4"},
         {WDSP_NR_STAGE_NNR_STANDARD, "NNR Standard"},
         {WDSP_NR_STAGE_NNR_PREMIUM, "NNR Premium"},
-        {WDSP_NR_STAGE_NNR_MODEL2, "NNR Model 2"},
-        {WDSP_NR_STAGE_NNR_MODEL3, "NNR Model 3"},
+        {WDSP_NR_STAGE_NNR_MODEL2, "NNR CW Standard"},
+        {WDSP_NR_STAGE_NNR_MODEL3, "NNR CW Premium"},
         {WDSP_NR_STAGE_DFNR, "DFNR"},
         {WDSP_NR_STAGE_MNR, "MNR"},
     };
@@ -27375,6 +27381,7 @@ void RadioModel::pushNotchOrigin(SliceModel* slice, RxChannel* ch,
     // that produced this.
     ch->setNotchTuneFrequency(streamCentreHz);
     ch->setShiftFrequency(composedShiftHz(slice, streamCentreHz));
+    if (m_diversityAutoNull) { updateDiversityAutoNull(slice); }
     m_audioEngine->scheduleRxTuningDiagnostic();
 }
 
@@ -27861,6 +27868,7 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
         if (rxCh) {
             rxCh->setFilterFreqs(low, high);
+            if (m_diversityAutoNull) { updateDiversityAutoNull(slice); }
         }
         scheduleSettingsSave(slice);
     });
@@ -31875,6 +31883,7 @@ void RadioModel::teardownConnection()
     // its worker feed, stop Run, and destroy it before the DSP thread or any
     // target RxChannel begins teardown. WdspEngine::shutdown's global sweep is
     // then an idempotent safety net rather than the primary lifecycle owner.
+    m_diversityAutoNull = false;
     stopExternalDiversityRoute();
 
     // 2026-07-27 (ANAN-G2E lockup): quiet period for discovery.  Disconnect
@@ -40693,7 +40702,13 @@ void RadioModel::wireDiversitySlice(SliceModel* slice)
     connect(slice, &SliceModel::diversityFineNullEnabledChanged, this, blendChanged);
     connect(slice, &SliceModel::diversityPatternChanged, this, [this]() { publishDiversityState(false); });
     connect(slice, &SliceModel::frequencyChanged, this, [this]() { publishDiversityState(false); });
-    connect(slice, &SliceModel::bandChanged, this, [this]() { publishDiversityState(false); });
+    connect(slice, &SliceModel::bandChanged, this, [this, slice]() {
+        if (m_diversityAutoNull) { updateDiversityAutoNull(slice, true); }
+        publishDiversityState(false);
+    });
+    connect(slice, &SliceModel::rxAntennaChanged, this, [this, slice]() {
+        if (m_diversityAutoNull) { updateDiversityAutoNull(slice, true); }
+    });
     connect(slice, &SliceModel::streamIndexChanged, this, [this]() { publishDiversityState(); });
 }
 
@@ -40995,6 +41010,7 @@ bool RadioModel::setDiversityTarget(int sliceId, QString* reason)
         const auto committing = qScopeGuard([self, previous] {
             if (self) { self->m_diversityCommitting = previous; }
         });
+        m_diversityAutoNull = false;
         m_diversityTargetSliceId = sliceId;
         QList<QPointer<SliceModel>> slices;
         slices.reserve(m_slices.size());
@@ -41189,6 +41205,54 @@ bool RadioModel::resolveExternalDiversitySources(
     return false;
 }
 
+bool RadioModel::canSetDiversityAutoNull() const
+{
+    const SliceModel* target = sliceById(m_diversityTargetSliceId);
+    if (role() != Role::Local || !target || target->isReadOnlyListener()
+        || !target->diversityEnabled() || m_diversityCommitting || !isConnected()
+        || !boardCapabilities().hasDiversityReceiver) {
+        return false;
+    }
+    const int id = target->sliceIndex();
+    const bool controls = SliceAccessPolicy::mayChange(*m_sliceOwnership, SliceOwnership::stationDevice(), id)
+        || SliceAccessPolicy::stationMayChangeUnclaimed(*m_sliceOwnership, id);
+    return controls && (m_diversityAutoNull || (m_externalDiversityRouteActive
+        && m_externalDiversityRateHz > 0 && diversityPairAssigned()));
+}
+
+void RadioModel::setDiversityAutoNull(bool enabled)
+{
+    if (enabled == m_diversityAutoNull || !canSetDiversityAutoNull()) { return; }
+    m_diversityAutoNull = enabled;
+    updateDiversityAutoNull(diversityTargetSlice());
+    publishDiversityState(false);
+}
+
+void RadioModel::updateDiversityAutoNull(const SliceModel* target, bool restart)
+{
+    if (!target || target->sliceIndex() != m_diversityTargetSliceId
+        || !m_wdspEngine || !m_externalDiversityRouteActive) { return; }
+    WdspEngine* const engine = m_wdspEngine;
+    const RxChannel* channel = engine->rxChannel(target->sliceIndex());
+    const double low = channel ? channel->filterLow() : target->filterLow();
+    const double high = channel ? channel->filterHigh() : target->filterHigh();
+    const double shift = channel ? channel->shiftOffsetHz() : composedShiftHz(target);
+    const int rate = m_externalDiversityRateHz;
+    const bool enabled = m_diversityAutoNull;
+    const auto configure = [engine, enabled, rate, low, high, shift, restart]() {
+        if (enabled) {
+            engine->configureAutoNull(kExternalDiversityId, rate, low, high, shift, restart);
+        } else {
+            engine->disableAutoNull(kExternalDiversityId);
+        }
+    };
+    if (m_rxLane) {
+        m_rxLane->post(configure);
+    } else {
+        configure();
+    }
+}
+
 void RadioModel::configureExternalDiversityRotation(
     const SliceModel* target)
 {
@@ -41254,6 +41318,7 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_externalDiversityRouteActive
         && m_externalDiversityPrimaryDdc == primaryDdc
         && m_externalDiversitySecondaryDdc == secondaryDdc
+        && m_externalDiversityRateHz == assignment.rate[primaryDdc]
         && m_externalDiversityChunkSize == chunkSize
         && m_spectrumFeedHold->isDiversityStream(target->streamIndex());
     if (unchanged) {
@@ -41272,6 +41337,7 @@ void RadioModel::reconcileExternalDiversityRoute(
     const auto spectrum = m_spectrumFeedHold->startDiversity(
         target->streamIndex(), quint32(generation), chunkSize);
     ReceiverManager* const receivers = m_receiverManager;
+    m_externalDiversityRateHz = assignment.rate[primaryDdc];
     receivers->prepareExternalDiversityPair(quint32(generation));
     if (m_rxLane) {
         // R-R3-39: the same order as one receive-lane barrier (create, then
@@ -41296,6 +41362,7 @@ void RadioModel::reconcileExternalDiversityRoute(
             created->store(true);
         });
         configureExternalDiversityRotation(target);
+        if (m_diversityAutoNull) { updateDiversityAutoNull(target); }
         m_rxLane->postBarrier([this, engine, worker, targetSliceId, primaryDdc,
                                secondaryDdc, created, spectrum, receivers, generation]() {
             if (!created->load()) {
@@ -41361,6 +41428,7 @@ void RadioModel::reconcileExternalDiversityRoute(
     m_externalDiversityPrimaryDdc = primaryDdc;
     m_externalDiversitySecondaryDdc = secondaryDdc;
     m_externalDiversityChunkSize = chunkSize;
+    if (m_diversityAutoNull) { updateDiversityAutoNull(target); }
 }
 
 void RadioModel::stopExternalDiversityRoute()

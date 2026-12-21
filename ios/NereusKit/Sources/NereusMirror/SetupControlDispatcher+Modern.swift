@@ -529,16 +529,22 @@ extension SetupControlDispatcher {
         case "nnrLimit":
             switch Self.number(raw) {
             case 0?: return .text(Self.noLimitText)
-            case 1?: return .text("Noise reduction is using the Standard model. The Core computer could not keep up with Premium.")
+            case 1?:
+                // The station reports the selected CW model even while held at slot 0.
+                if let slot = Self.number(sibling("nnrModelSlot")), slot == 2 || slot == 3,
+                   let reason = Self.text(sibling("nnrStatus")), !reason.isEmpty {
+                    return .text(reason)
+                }
+                return .text("Noise reduction is using the Standard model. The Core computer could not keep up with Premium.")
             case 2?: return .text("Noise reduction was turned off. The Core computer could not keep up.")
             default: return Self.plain(raw, control: control)
             }
         case "nnrModelSlot":
             switch Self.number(raw) {
-            case 0?: return .text("Standard")
-            case 1?: return .text("Premium")
-            case 2?: return .text("Model 2")
-            case 3?: return .text("Model 3")
+            case 0?: return .text("Voice Standard")
+            case 1?: return .text("Voice Premium")
+            case 2?: return .text("CW Standard")
+            case 3?: return .text("CW Premium")
             default: return Self.plain(raw, control: control)
             }
         case "nnrStatus":

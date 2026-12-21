@@ -84,9 +84,10 @@ enum class NnrLimitSite : int { ThisComputer = 0, CoreComputer = 1 };
     const bool core = site == NnrLimitSite::CoreComputer;
     switch (limit) {
     case static_cast<int>(NnrLimit::StandardOnly):
-        if (modelSlot >= 2) {
-            return (core ? QStringLiteral("Noise reduction is using the Standard model. The Core computer could not keep up with Model %1.")
-                         : QStringLiteral("Noise reduction is using the Standard model. This computer could not keep up with Model %1.")).arg(modelSlot);
+        if (modelSlot >= 2 && NnrSettings::validModelSlot(modelSlot)) {
+            return (core ? QStringLiteral("Noise reduction is using the Standard model. The Core computer could not keep up with %1.")
+                         : QStringLiteral("Noise reduction is using the Standard model. This computer could not keep up with %1."))
+                .arg(QString::fromLatin1(ControlRanges::kNnrModels[modelSlot].label));
         }
         return core ? QStringLiteral("Noise reduction is using the Standard model. "
                                      "The Core computer could not keep up with Premium.")

@@ -466,7 +466,7 @@ private slots:
         QCOMPARE(controlCount(v15, 0), 138);
         QCOMPARE(controlCount(v15, 15), 33);
         QCOMPARE(controlById(v15, "dsp.nrAnf.nnrModelSlot").value("choices").toArray(),
-                 (QJsonArray{"Standard", "Premium", "Model 2", "Model 3"}));
+                 (QJsonArray{"Voice Standard", "Voice Premium", "CW Standard", "CW Premium"}));
         for (int slot : {2, 3}) {
             const QString name = QStringLiteral("nnrModel%1Available").arg(slot);
             const auto readout = controlById(v15, QStringLiteral("dsp.nrAnf.") + name);

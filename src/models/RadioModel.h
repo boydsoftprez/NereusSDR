@@ -2632,6 +2632,9 @@ public:
     /// (diversityActive, reconcileExternalDiversityRoute), published so a
     /// diversity surface edits the same slice instead of picking its own.
     SliceModel* diversityTargetSlice() const;
+    bool canSetDiversityAutoNull() const;
+    bool diversityAutoNull() const { return m_diversityAutoNull; }
+    void setDiversityAutoNull(bool enabled);
 
     /// R-R3-40: the DSP load of the slice with this ID over the latest
     /// ReceiverDspLoadSampler::kSampleIntervalMs interval, or nullopt when
@@ -8225,6 +8228,7 @@ public:
     /// Apply the target's current phase/gain rotation to an already-created
     /// external-diversity slot.
     void configureExternalDiversityRotation(const SliceModel* target);
+    void updateDiversityAutoNull(const SliceModel* target, bool restart = false);
 
     // Phase 3F Sub-Epic I Task 7b: publish a computed assignment onto the
     // client-side model. Routes each stream's hardware DDC to its logical
@@ -9109,6 +9113,8 @@ private:
     quint64 m_diversityStateRevision{1};
     QByteArray m_diversityStateShape;
     bool m_externalDiversityRouteActive{false};
+    bool m_diversityAutoNull{false}; // Session only. Retained through a PS pause.
+    int m_externalDiversityRateHz{0};
     // R-R3-39: bumped by every route start and stop, so a lane answer about
     // an older start is ignored.
     quint64 m_externalDiversityRouteGeneration{0};

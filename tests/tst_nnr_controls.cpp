@@ -132,6 +132,10 @@ void TestNnrControls::allFourModelsRoundTrip()
     NnrControls controls(nullptr, &slice, NnrControls::Presentation::Full);
     auto* combo = control<QComboBox>(controls, "nnrModelCombo");
     QCOMPARE(combo->count(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Voice Standard"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("Voice Premium"));
+    QCOMPARE(combo->itemText(2), QStringLiteral("CW Standard"));
+    QCOMPARE(combo->itemText(3), QStringLiteral("CW Premium"));
     QCOMPARE(combo->currentData().toInt(), 0);
     for (int slot : {2, 3, 1, 0}) {
         const int index = combo->findData(slot);

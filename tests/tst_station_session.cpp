@@ -1434,7 +1434,8 @@ void TstStationSession::nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt()
         coreSlice->setNnrLimit(static_cast<int>(NnrLimit::StandardOnly));
         NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), static_cast<int>(NnrLimit::StandardOnly));
         const QString reason = QStringLiteral(
-            "Noise reduction is using the Standard model. The Core computer could not keep up with Model %1.").arg(slot);
+            "Noise reduction is using the Standard model. The Core computer could not keep up with %1.")
+            .arg(slot == 2 ? QStringLiteral("CW Standard") : QStringLiteral("CW Premium"));
         NEREUS_TRY_COMPARE(guiSlice->nnrStatus(), reason);
         QCOMPARE(guiSlice->nnrLimitText(), reason);
         guiSlice->requestNnrRetry();
@@ -1442,6 +1443,18 @@ void TstStationSession::nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt()
         NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), 0);
         QCOMPARE(coreSlice->nnrModelSlot(), slot);
     }
+    coreSlice->setDspMode(DSPMode::USB);
+    coreSlice->setNnrModelSlot(1);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 1);
+    coreSlice->setDspMode(DSPMode::CWU);
+    coreSlice->setNnrModelSlot(3);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 3);
+    coreSlice->setDspMode(DSPMode::LSB);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 1);
+    coreSlice->setDspMode(DSPMode::CWL);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 3);
+    NereusSDR::Test::settleSession();
+    QCOMPARE(coreSlice->nnrModelSlot(), 3);
     for (const QString& line : std::as_const(lines)) {
         QVERIFY2(!line.contains(QStringLiteral("schema skew")), qPrintable(line));
         QVERIFY2(!(line.contains(QStringLiteral("No way to apply"))

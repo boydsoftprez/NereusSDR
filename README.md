@@ -421,9 +421,16 @@ tuning inside the current receiver window. See [the receive guide](docs/manual/0
   3D spectrum/waterfall adds depth and history; the transmit receiver has
   its own spectrum and waterfall settings.
 - **Receive DSP.** WDSP 2.2.0 offers four NNR models with per-radio and
-  per-receiver tuning. Standard is the default. The Models manager accepts
-  station files for Standard and Premium. Model 2 and Model 3 are bundled. AGC, noise reduction, squelch and other DSP
-  controls remain available alongside Core-owned Diversity on eligible receivers.
+  per-receiver tuning. Voice Standard is the default. The Models manager
+  accepts station files for Voice Standard and Voice Premium. CW Standard
+  and CW Premium are bundled. Choose a model while in CWU or CWL to save
+  the CW selection. Other modes share a separate selection. Upgrading keeps
+  the current choice for both until you change it.
+- **Diversity.** On the station desktop, enable Diversity on a supported
+  synchronized pair, then select **Tools → Diversity → Auto null broadband noise**.
+  WDSP estimates interference shared by the two antennas outside the tuned
+  passband. Clear the checkbox to resume manual phase and gain. Auto null
+  starts off each session and resets when you move or disable Diversity.
 - **Transmit audio.** Microphone profiles carry Graphic and Parametric EQ,
   5/10/18-band curves, CFC and the rest of the transmit processing chain.
   Native graph editors provide exact entry, frequency/width handles, shared
