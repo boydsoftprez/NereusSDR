@@ -106,10 +106,46 @@ if(WIN32)
     list(FILTER WDSP_SOURCES EXCLUDE REGEX "linux_port\\.c$")
 endif()
 
+option(NEREUS_WDSP_220 "Use the experimental TAPR WDSP 2.2.0 backend" OFF)
+set(WDSP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(NEREUS_WDSP_220)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    find_package(Git REQUIRED)
+    set(WDSP_TAPR_REPO "" CACHE PATH "Optional offline TAPR checkout containing WDSP 2.2.0")
+    set(_stage "${CMAKE_CURRENT_BINARY_DIR}/220")
+    set(_prepare "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/220/prepare.py" "${_stage}")
+    if(WDSP_TAPR_REPO)
+        list(APPEND _prepare --repo "${WDSP_TAPR_REPO}")
+    endif()
+    execute_process(COMMAND ${_prepare} COMMAND_ERROR_IS_FATAL ANY)
+    set(WDSP_SOURCES src/nnr_model_0.c src/nnr_model_1.c)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        220/prepare.py 220/sources.txt 220/nereus.patch)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/220/sources.txt" inventory)
+    foreach(entry IN LISTS inventory)
+        string(REGEX REPLACE "^[^ ]+ " "" file "${entry}")
+        if(entry MATCHES "^Nereus ")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WDSP_SRC}/${file}")
+        endif()
+        if(file MATCHES "[.]c$" AND NOT (WIN32 AND file STREQUAL "wdsp_platform_posix.c"))
+            list(APPEND WDSP_SOURCES "${_stage}/src/${file}")
+        endif()
+    endforeach()
+    set(WDSP_SRC "${_stage}/src")
+endif()
+
 add_library(wdsp_static STATIC ${WDSP_SOURCES})
+set_property(TARGET wdsp_static PROPERTY NEREUS_WDSP_SRC "${WDSP_SRC}")
+if(NEREUS_WDSP_220)
+    target_compile_definitions(wdsp_static PUBLIC NEREUS_WDSP_220=1)
+    add_executable(wdsp220-smoke EXCLUDE_FROM_ALL 220/smoke.cpp)
+    target_compile_definitions(wdsp220-smoke PRIVATE HAVE_WDSP)
+    target_link_libraries(wdsp220-smoke PRIVATE wdsp_static)
+    set_target_properties(wdsp220-smoke PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+endif()
 
 target_include_directories(wdsp_static
-    PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/src
+    PUBLIC "${WDSP_SRC}"
 )
 
 # Retained NR3 and NR4 backends:
@@ -241,6 +277,9 @@ set(WDSP_EDITED_SOURCES
     src/varsamp.c
     src/wbfm.c
 )
+if(NEREUS_WDSP_220)
+    return()
+endif()
 set(WDSP_PINNED_SOURCES ${WDSP_SOURCES})
 list(REMOVE_ITEM WDSP_PINNED_SOURCES ${WDSP_EDITED_SOURCES})
 set_source_files_properties(${WDSP_PINNED_SOURCES}

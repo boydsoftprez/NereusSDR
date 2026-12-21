@@ -703,8 +703,8 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
         }
         m_rxLane->postBarrier([this, ptr, channelId, inputBufferSize, dspBufferSize,
                                inputSampleRate, dspSampleRate, outputSampleRate]() {
-            openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                              inputSampleRate, dspSampleRate, outputSampleRate);
+            if (!openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                              inputSampleRate, dspSampleRate, outputSampleRate)) return;
             // NbFamily's anb/nob objects, as the constructor makes them
             // without a lane.
             ptr->createWdspObjectsOnLane();
@@ -725,8 +725,8 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
     }
 
 #ifdef HAVE_WDSP
-    openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                      inputSampleRate, dspSampleRate, outputSampleRate);
+    if (!openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                      inputSampleRate, dspSampleRate, outputSampleRate)) return nullptr;
 #endif
 
     auto channel = std::make_unique<RxChannel>(channelId, inputBufferSize,
@@ -754,13 +754,32 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
     return ptr;
 }
 
-void WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+#ifdef HAVE_WDSP
+namespace {
+template<class... Args>
+bool openChecked(int channel, Args... args)
+{
+#ifdef NEREUS_WDSP_220
+    const int status = OpenChannel(channel, args...);
+    if (status != 0) {
+        qCWarning(lcDsp) << "WDSP rejected channel" << channel << "status" << status;
+        return false;
+    }
+#else
+    OpenChannel(channel, args...);
+#endif
+    return true;
+}
+}
+#endif
+
+bool WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                                    int inputSampleRate, int dspSampleRate,
                                    int outputSampleRate)
 {
 #ifdef HAVE_WDSP
     // From Thetis cmaster.c:72-86 (create_rcvr OpenChannel call)
-    OpenChannel(
+    if (!openChecked(
         channelId,
         inputBufferSize,        // in_size
         dspBufferSize,          // dsp_size (4096 from Thetis)
@@ -773,7 +792,7 @@ void WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBu
         0.025,                  // tslewup   — from Thetis cmaster.c:83
         0.000,                  // tdelaydown — from Thetis cmaster.c:84
         0.010,                  // tslewdown — from Thetis cmaster.c:85
-        1);                     // bfo: block until output available
+        1)) return false;                     // bfo: block until output available
 
     // NB / NB2 lifecycle is owned by RxChannel::m_nb (NbFamily) — see
     // src/core/NbFamily.h. Do NOT re-add create/destroy_anbEXT/nobEXT
@@ -820,6 +839,7 @@ void WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     Q_UNUSED(dspSampleRate);
     Q_UNUSED(outputSampleRate);
 #endif
+    return true;
 }
 
 void WdspEngine::destroyRxChannel(int channelId)
@@ -1206,8 +1226,12 @@ qint64 WdspEngine::rebuildRxChannel(int channelId, const ChannelConfig& cfg)
             // NB / NB2 destroy, as ~NbFamily did in the old wrapper.
             retired->destroyWdspObjectsOnLane();
             qCInfo(lcDsp) << "Rebuild: closed RX channel" << channelId;
-            openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
-                              cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate);
+            if (!openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
+                              cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate)) {
+                if (release) release();
+                retireRxChannel(std::move(retired));
+                return;
+            }
             ptr->createWdspObjectsOnLane();
             ptr->setWdspReady(true);
             if (release) {
@@ -1249,8 +1273,8 @@ qint64 WdspEngine::rebuildRxChannel(int channelId, const ChannelConfig& cfg)
     // to match the RxChannel constructor defaults — same pattern as
     // createRxChannel() so that applyState() early-return guards fire
     // correctly for values that haven't changed.
-    openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
-                      cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate);
+    if (!openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
+                      cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate)) return -1;
 
     // Construct a new RxChannel C++ wrapper.
     auto channel = std::make_unique<RxChannel>(channelId, cfg.bufferSize,
@@ -1571,7 +1595,7 @@ void WdspEngine::setLRAudioSwap(int swap)
 // R-R3-39: the WDSP half of createTxChannel that runs before its wrapper
 // exists (OpenChannel, the default seeds, create_dexp on the channel's DEXP
 // buffer), at once without a transmit lane or in the create barrier with one.
-void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+bool WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                                    int inputSampleRate, int dspSampleRate,
                                    int outputSampleRate, double* dexpBuf)
 {
@@ -1579,7 +1603,7 @@ void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     // From Thetis cmaster.c:177-190 (create_xmtr OpenChannel call) [v2.10.3.13]
     // Differences vs. RX: type=1 (TX), bfo=1 (block-on-output), dsp_rate=96000,
     // tdelayup=0, tslewup=0.010, tdelaydown=0, tslewdown=0.010.
-    OpenChannel(
+    if (!openChecked(
         channelId,
         inputBufferSize,        // in_size — from cmaster.c:179 pcm->xcm_insize[in_id]
         dspBufferSize,          // dsp_size — from cmaster.c:180 hardcoded 4096
@@ -1592,7 +1616,7 @@ void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
         kTxTSlewUpSecs,         // tslewup 0.010 s — from cmaster.c:187 [v2.10.3.13]
         0.000,                  // tdelaydown — from cmaster.c:188
         kTxTSlewDownSecs,       // tslewdown 0.010 s — from cmaster.c:189 [v2.10.3.13]
-        kTxBlockOnOutput);      // bfo=1 (block on output) — from cmaster.c:190 [v2.10.3.13]
+        kTxBlockOnOutput)) return false;      // bfo=1 (block on output) — from cmaster.c:190 [v2.10.3.13]
 
     qCInfo(lcDsp) << "Opened TX WDSP channel" << channelId
                   << "bufSize=" << inputBufferSize
@@ -1782,6 +1806,7 @@ void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     Q_UNUSED(outputSampleRate);
     Q_UNUSED(dexpBuf);
 #endif
+    return true;
 }
 
 TxChannel* WdspEngine::createTxChannel(int channelId,
@@ -1831,8 +1856,11 @@ TxChannel* WdspEngine::createTxChannel(int channelId,
     // TX worker out until the barrier has opened the channel.
     const bool onLane = (m_txLane != nullptr && !m_txLane->isCurrentThread());
     if (!onLane) {
-        openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                          inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf);
+        if (!openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                          inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf)) {
+            m_dexpBuffers.erase(channelId);
+            return nullptr;
+        }
     }
 
     // C.2 [3M-1a]: Construct the TxChannel C++ wrapper around the WDSP TXA
@@ -1915,8 +1943,8 @@ TxChannel* WdspEngine::createTxChannel(int channelId,
                                inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf]() {
             // Runs even for a wrapper retired meanwhile: the destroy or
             // rebuild barrier queued after this one closes what it opens.
-            openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                              inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf);
+            if (!openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                              inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf)) return;
             raw->onWdspOpenedOnLane();
 #ifdef HAVE_WDSP
             TXASetSipMode(channelId, 1);
@@ -2056,7 +2084,7 @@ void WdspEngine::openPsFeedbackChannel()
     // R-R3-39: on the receive lane when there is one, as a barrier.
     auto open = [=]() {
         // From Thetis cmaster.c:72-86 (create_rcvr OpenChannel call) [v2.10.3.13]
-        OpenChannel(
+        if (!openChecked(
             kPsFeedbackChannelId,
             kPsInputBufferSize,                 // in_size
             kPsDspBufferSize,                   // dsp_size
@@ -2069,7 +2097,7 @@ void WdspEngine::openPsFeedbackChannel()
             0.025,                              // tslewup   — from cmaster.c:83
             0.000,                              // tdelaydown — from cmaster.c:84
             0.010,                              // tslewdown — from cmaster.c:85
-            1);                                 // bfo: block until output available
+            1)) return;                                 // bfo: block until output available
 
         // Activate the channel immediately.  Mirrors createRxChannel's pattern
         // where SetRXAMode et al. run on a state=0 channel and the channel is
@@ -2193,7 +2221,7 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
     // struct carries a single sampleRate field intended for the I/O rates.
     const auto reopen = [this, channelId, cfg]() {
 #ifdef HAVE_WDSP
-        OpenChannel(
+        if (!openChecked(
             channelId,
             cfg.bufferSize,             // in_size (new input block size)
             cfg.filterSize,             // dsp_size
@@ -2206,7 +2234,7 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
             kTxTSlewUpSecs,             // tslewup 0.010 s — from cmaster.c:187
             0.000,                      // tdelaydown — from cmaster.c:188
             kTxTSlewDownSecs,           // tslewdown 0.010 s — from cmaster.c:189
-            kTxBlockOnOutput);          // bfo=1 — from cmaster.c:190
+            kTxBlockOnOutput)) return false;          // bfo=1 — from cmaster.c:190
 
         seedTxChannelWdsp(channelId);
 
@@ -2216,6 +2244,7 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
 #else
         Q_UNUSED(this);
 #endif
+        return true;
     };
 
     // outputBufferSize = inputBufferSize × outputSampleRate / inputSampleRate
@@ -2256,7 +2285,10 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
             old->unregisterVoxCallbackOnLane();
             qCInfo(lcDsp) << "Rebuild: closed TX channel" << channelId;
 
-            reopen();
+            if (!reopen()) {
+                retireTxChannel(std::move(old));
+                return;
+            }
             ptr->onWdspOpenedOnLane();
             ptr->admitWorkerOnLane();
             retireTxChannel(std::move(old));
@@ -2286,7 +2318,7 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
     qCInfo(lcDsp) << "Rebuild: closed TX channel" << channelId;
 
     // Recreate the WDSP TX channel with the new config.
-    reopen();
+    if (!reopen()) return -1;
 
     // Construct a new TxChannel C++ wrapper.
     auto channel = std::make_unique<TxChannel>(channelId, cfg.bufferSize,

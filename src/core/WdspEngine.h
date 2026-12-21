@@ -1010,7 +1010,7 @@ private:
     void reapRetiredRxChannels();
     // The OpenChannel call and the default seeds createRxChannel and
     // rebuildRxChannel make.
-    void openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+    bool openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                            int inputSampleRate, int dspSampleRate, int outputSampleRate);
 
     // R-R3-39: the transmit lane and the TX wrappers it has retired (deleted
@@ -1022,7 +1022,7 @@ private:
     void reapRetiredTxChannels();
     // The WDSP half of createTxChannel before its wrapper exists: OpenChannel,
     // the default seeds and create_dexp on `dexpBuf`.
-    void openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+    bool openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                            int inputSampleRate, int dspSampleRate, int outputSampleRate,
                            double* dexpBuf);
     // The seeds createTxChannel and rebuildTxChannel make after OpenChannel.

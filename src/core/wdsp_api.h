@@ -400,27 +400,33 @@ extern "C" {
 // Channel lifecycle (channel.h)
 // ---------------------------------------------------------------------------
 
-void OpenChannel(int channel, int in_size, int dsp_size,
+// The 2.2.0 ABI returns a status for configuration changes.
+#ifdef NEREUS_WDSP_220
+#define NEREUS_WDSP_STATUS int
+#else
+#define NEREUS_WDSP_STATUS void
+#endif
+NEREUS_WDSP_STATUS OpenChannel(int channel, int in_size, int dsp_size,
                  int input_samplerate, int dsp_rate, int output_samplerate,
                  int type, int state,
                  double tdelayup, double tslewup,
                  double tdelaydown, double tslewdown, int bfo);
 
-void CloseChannel(int channel);
+NEREUS_WDSP_STATUS CloseChannel(int channel);
 
 int  SetChannelState(int channel, int state, int dmode);
 
-void SetAllRates(int channel, int in_rate, int dsp_rate, int out_rate);
+NEREUS_WDSP_STATUS SetAllRates(int channel, int in_rate, int dsp_rate, int out_rate);
 
-void SetInputBuffsize(int channel, int in_size);
+NEREUS_WDSP_STATUS SetInputBuffsize(int channel, int in_size);
 
-void SetDSPBuffsize(int channel, int dsp_size);
+NEREUS_WDSP_STATUS SetDSPBuffsize(int channel, int dsp_size);
 
-void SetInputSamplerate(int channel, int samplerate);
+NEREUS_WDSP_STATUS SetInputSamplerate(int channel, int samplerate);
 
-void SetDSPSamplerate(int channel, int samplerate);
+NEREUS_WDSP_STATUS SetDSPSamplerate(int channel, int samplerate);
 
-void SetOutputSamplerate(int channel, int samplerate);
+NEREUS_WDSP_STATUS SetOutputSamplerate(int channel, int samplerate);
 
 // Test-only (NereusSDR dsplock.c): busy-wait this many microseconds inside
 // the channel worker's csDSP section on every block, simulating an
@@ -599,9 +605,9 @@ void WDSPSetThreadStartHook(void (*hook)(int kind, int channel));
 //      third_party/wdsp/src/TXA.c:909-928 [v2.10.3.13]
 // ---------------------------------------------------------------------------
 
-void RXASetNC(int channel, int nc);
+NEREUS_WDSP_STATUS RXASetNC(int channel, int nc);
 void RXASetMP(int channel, int mp);
-void TXASetNC(int channel, int nc);
+NEREUS_WDSP_STATUS TXASetNC(int channel, int nc);
 void TXASetMP(int channel, int mp);
 
 // ---------------------------------------------------------------------------
@@ -638,7 +644,7 @@ void SetRXABandpassFreqs(int channel, double f_low, double f_high);
 // (rxa.cs:110-111, radio.cs:603-604). Call both in setFilterFreqs.
 void RXANBPSetFreqs(int channel, double flow, double fhigh);
 
-void SetRXABandpassNC(int channel, int nc);
+NEREUS_WDSP_STATUS SetRXABandpassNC(int channel, int nc);
 
 void SetRXABandpassMP(int channel, int mp);
 
@@ -1734,7 +1740,7 @@ void DestroyAnalyzer(int disp);
 // analyzer.c:1173 — SetAnalyzer (configure analyzer parameters)
 //   typ=1: complex I/Q input; typ=0: real input
 //   win_type=0..7: 0=rectangular, 1=Blackman-Harris 4-term, 4=Kaiser, etc.
-void SetAnalyzer(int disp, int n_pixout, int n_fft, int typ,
+NEREUS_WDSP_STATUS SetAnalyzer(int disp, int n_pixout, int n_fft, int typ,
                  int* flp, int sz, int bf_sz, int win_type, double pi,
                  int ovrlp, int clp, double fscLin, double fscHin,
                  int n_pix, int n_stch, int calset,
@@ -1828,6 +1834,7 @@ void SetEXTDIVRotate(int id, int nr, double* Irotate, double* Qrotate);
 
 } // extern "C"
 
+#undef NEREUS_WDSP_STATUS
 #endif // HAVE_WDSP
 
 // ---------------------------------------------------------------------------

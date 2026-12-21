@@ -3535,8 +3535,8 @@ nereus_apply_warnings(nereus-opus-bench-codec)
 # archive's nnet.c object is never pulled in. The relaxed options apply to
 # that OBJECT library only; wdsp_static and the application are unchanged.
 if(TARGET wdsp_static AND NOT WIN32)
-    add_library(wdsp_nnet_relaxed OBJECT EXCLUDE_FROM_ALL
-        third_party/wdsp/src/nnet.c)
+    get_target_property(_wdsp_src wdsp_static NEREUS_WDSP_SRC)
+    add_library(wdsp_nnet_relaxed OBJECT EXCLUDE_FROM_ALL "${_wdsp_src}/nnet.c")
     target_include_directories(wdsp_nnet_relaxed PRIVATE
         $<TARGET_PROPERTY:wdsp_static,INCLUDE_DIRECTORIES>)
     target_compile_definitions(wdsp_nnet_relaxed PRIVATE

@@ -1,0 +1,2041 @@
+--- a/RXA.c
++++ b/RXA.c
+@@ -28,8 +28,52 @@
+ 
+ struct _rxa rxa[MAX_CHANNELS];
+ 
++// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. The worker owns
++// csDSP for the block (main.c:49-62). Only inspect a block on demand.
++// Each stage uses the length of its own buffer, including the resampler.
++static struct {
++    int lateEq;
++    int requested;
++    unsigned int sequence;
++    double peaks[5];
++} rxView[MAX_CHANNELS];
++
++static double viewPeak (const double* data, int count)
++{
++    double peak = 0.0;
++    for (int i = 0; i < count * 2; ++i) {
++        double value = fabs (data[i]);
++        // A NaN loses every peak comparison, even against digital silence.
++        // AudioTools::poll requires a finite reading from every stage.
++        if (!isfinite (value)) { return value; }
++        if (value > peak) { peak = value; }
++    }
++    return peak;
++}
++
++PORT
++void NereusSetRxEqPosition (int channel, int late)
++{
++    EnterCriticalSection (&ch[channel].csDSP);
++    rxView[channel].lateEq = late;
++    LeaveCriticalSection (&ch[channel].csDSP);
++}
++
++PORT
++unsigned int NereusRequestRxPeaks (int channel, double* peaks)
++{
++    EnterCriticalSection (&ch[channel].csDSP);
++    memcpy (peaks, rxView[channel].peaks, sizeof rxView[channel].peaks);
++    unsigned int sequence = rxView[channel].sequence;
++    rxView[channel].requested = 1;
++    LeaveCriticalSection (&ch[channel].csDSP);
++    return sequence;
++}
++
+ void create_rxa (int channel)
+ {
++    memset (&rxView[channel], 0, sizeof rxView[channel]);
++
+ 	rxa[channel].mode = RXA_LSB;
+ 	rxa[channel].inbuff  = (double *) malloc0 (1 * ch[channel].dsp_insize  * sizeof (complex));
+ 	rxa[channel].outbuff = (double *) malloc0 (1 * ch[channel].dsp_outsize * sizeof (complex));
+@@ -325,8 +369,8 @@
+ 		rxa[channel].midbuff,							// input buffer
+ 		rxa[channel].midbuff,							// output buffer
+ 		ch[channel].dsp_rate,							// samplerate
+-		-25.0,											// mask floor
+-		0);												// output mode, 0 => (Q=I)
++		16000, 512, 2, 1, -25.0,
++		1); // Nereus uses real output
+ 
+ 	rxa[channel].nnrbypass.p = create_nnrbypass (
+ 		0,                                              // run
+@@ -338,6 +382,16 @@
+ 		3000.0,                                         // f_high
+ 		ch[channel].dsp_rate,							// samplerate
+ 		1.0);                                           // gain
++
++		// Retained Nereus NR3/NR4 stages.
++	rxa[channel].rnnr.p = create_rnnr (
++		0, 0, ch[channel].dsp_size,
++		rxa[channel].midbuff, rxa[channel].midbuff,
++		ch[channel].dsp_rate);
++	rxa[channel].sbnr.p = create_sbnr (
++		0, 0, ch[channel].dsp_size,
++		rxa[channel].midbuff, rxa[channel].midbuff,
++		ch[channel].dsp_rate);
+ 
+ 	rxa[channel].agc.p = create_wcpagc (
+ 		1,												// run
+@@ -542,6 +596,8 @@
+ 	destroy_bandpass     (rxa[channel].bp1.p         );
+ 	destroy_meter        (rxa[channel].agcmeter.p    );
+ 	destroy_wcpagc       (rxa[channel].agc.p         );
++		destroy_sbnr (rxa[channel].sbnr.p);
++	destroy_rnnr (rxa[channel].rnnr.p);
+ 	destroy_nnrbypass    (rxa[channel].nnrbypass.p   );
+ 	destroy_nnr          (rxa[channel].nnr.p         );
+ 	destroy_emnr         (rxa[channel].emnr.p        );
+@@ -613,68 +669,119 @@
+ 	return mode != RXA_WBFM;
+ }
+ 
++static int rxa_nr_stages (int channel, int pos)
++{
++	int stages = 0;
++	if (getRun_anr (rxa[channel].anr.p) && getPosition_anr (rxa[channel].anr.p) == pos)
++		stages |= WDSP_NR_STAGE_ANR;
++	if (getRun_emnr (rxa[channel].emnr.p) && getPosition_emnr (rxa[channel].emnr.p) == pos)
++		stages |= WDSP_NR_STAGE_EMNR;
++	if (rxa[channel].rnnr.p->run && rxa[channel].rnnr.p->position == pos)
++		stages |= WDSP_NR_STAGE_RNNR;
++	if (rxa[channel].sbnr.p->run && rxa[channel].sbnr.p->position == pos)
++		stages |= WDSP_NR_STAGE_SBNR;
++	return stages | nnr_log_stage (rxa[channel].nnr.p, pos);
++}
++
++// NereusSDR (2026-10-22): when the worker applied an NNR limit inside the
++// group (nnr_log_state before and after differ), the WDSP_NR_NNR_* bits for
++// the change and the model before and after it; 0 otherwise.
++static int rxa_nr_limit_bits (int before, int after)
++{
++	int bits;
++	if (before == after) return 0;
++	bits = WDSP_NR_NNR_LIMIT_APPLIED;
++	if ((before & 3) == 1) bits |= WDSP_NR_NNR_FROM_STANDARD;
++	if ((before & 3) == 2) bits |= WDSP_NR_NNR_FROM_PREMIUM;
++	if ((after & 3) == 1) bits |= WDSP_NR_NNR_TO_STANDARD;
++	if ((after & 3) == 2) bits |= WDSP_NR_NNR_TO_PREMIUM;
++	return bits;
++}
++
+ void xrxa (int channel)
+ {
+-	int nr_ok = RXAnrMode (rxa[channel].mode);
+-	xshift        (rxa[channel].shift.p          );
+-	xHBResampler  (rxa[channel].rsmpin.p         );
+-	xgen          (rxa[channel].gen0.p           );
+-	xmeter        (rxa[channel].adcmeter.p       );
+-	xnnrbypin     (rxa[channel].nnrbypass.p      );
+-	xbpsnbain     (rxa[channel].bpsnba.p,     0  );
+-	xnbp          (rxa[channel].nbp0.p,       0  );
+-	xmeter        (rxa[channel].smeter.p         );
+-	xsender       (rxa[channel].sender.p         );
+-	xamsqcap(rxa[channel].amsq.p);
+-
+-	if (!getRun_nnrbypass(rxa[channel].nnrbypass.p))
++	xshift (rxa[channel].shift.p);
++	xHBResampler(rxa[channel].rsmpin.p);
++	xgen (rxa[channel].gen0.p);
++	xmeter (rxa[channel].adcmeter.p);
++	xbpsnbain (rxa[channel].bpsnba.p, 0);
++	xnbp (rxa[channel].nbp0.p, 0);
++	xmeter (rxa[channel].smeter.p);
++	xsender (rxa[channel].sender.p);
++	xamsqcap (rxa[channel].amsq.p);
++	xbpsnbaout (rxa[channel].bpsnba.p, 0);
++	xamd (rxa[channel].amd.p);
++	xwbfm(rxa[channel].wbfm.p);
++	xfmd (rxa[channel].fmd.p);
++	if (rxa[channel].mode == RXA_FM) xfmsq (rxa[channel].fmsq.p);
++	xbpsnbain (rxa[channel].bpsnba.p, 1);
++	xbpsnbaout (rxa[channel].bpsnba.p, 1);
++	xsnba (rxa[channel].snba.p);
++    if (rxView[channel].requested) {
++        rxView[channel].peaks[0] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
++    }
++    if (!rxView[channel].lateEq) { xeqp (rxa[channel].eqp.p); }
++    if (rxView[channel].requested && !rxView[channel].lateEq) {
++        rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
++    }
++	xanf (rxa[channel].anf.p, 0);
+ 	{
+-		xbpsnbaout(rxa[channel].bpsnba.p,     0  );
+-		xamd      (rxa[channel].amd.p            );
+-		xwbfm     (rxa[channel].wbfm.p           );
+-		xfmd      (rxa[channel].fmd.p            );
+-		if (rxa[channel].mode == RXA_FM)
+-			xfmsq     (rxa[channel].fmsq.p           );
+-		xbpsnbain (rxa[channel].bpsnba.p,     1  );
+-		xbpsnbaout(rxa[channel].bpsnba.p,     1  );
+-		xsnba     (rxa[channel].snba.p           );
+-		xeqp      (rxa[channel].eqp.p            );
+-		if (nr_ok)
+-		{
+-			xanf      (rxa[channel].anf.p,        0  );
+-			xanr      (rxa[channel].anr.p,        0  );
+-			xemnr     (rxa[channel].emnr.p,       0  );
+-		}
++		const long long nr_start = WdspNrCallStart ();
++		const int nr_stages = rxa_nr_stages (channel, 0);
++		const int nnr_state = nnr_log_state (rxa[channel].nnr.p);
++		xanr (rxa[channel].anr.p, 0);
++		xemnr (rxa[channel].emnr.p, 0);
++		xnnr (rxa[channel].nnr.p, 0);
++		xrnnr (rxa[channel].rnnr.p, 0);
++		xsbnr (rxa[channel].sbnr.p, 0);
++		WdspNrCallEnd (channel, nr_start,
++			nr_stages | rxa_nr_limit_bits (nnr_state, nnr_log_state (rxa[channel].nnr.p)));
+ 	}
+-	xnnrbypout(rxa[channel].nnrbypass.p);
+-	if (nr_ok)
++	xbandpass (rxa[channel].bp1.p, 0);
++	xwcpagc (rxa[channel].agc.p);
++    if (rxView[channel].requested) {
++        rxView[channel].peaks[2] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
++    }
++	xanf (rxa[channel].anf.p, 1);
+ 	{
+-		xnnr          (rxa[channel].nnr.p,        0  );
+-		xnnrq         (rxa[channel].nnr.p, rxa[channel].bp1.p, 0);
++		const long long nr_start = WdspNrCallStart ();
++		const int nr_stages = rxa_nr_stages (channel, 1);
++		const int nnr_state = nnr_log_state (rxa[channel].nnr.p);
++		xanr (rxa[channel].anr.p, 1);
++		xemnr (rxa[channel].emnr.p, 1);
++		xnnr(rxa[channel].nnr.p, 1);
++		xrnnr (rxa[channel].rnnr.p, 1);
++		xsbnr (rxa[channel].sbnr.p, 1);
++		WdspNrCallEnd (channel, nr_start,
++			nr_stages | rxa_nr_limit_bits (nnr_state, nnr_log_state (rxa[channel].nnr.p)));
+ 	}
+-	xbandpass     (rxa[channel].bp1.p,        0  );
+-	xwcpagc       (rxa[channel].agc.p            );
+-	if (nr_ok)
+-	{
+-		xanf          (rxa[channel].anf.p,        1  );
+-		xanr          (rxa[channel].anr.p,        1  );
+-		xemnr         (rxa[channel].emnr.p,       1  );
+-		xnnr          (rxa[channel].nnr.p,        1  );
+-		xnnrq         (rxa[channel].nnr.p, rxa[channel].bp1.p, 1);
+-	}
+-	xbandpass     (rxa[channel].bp1.p,        1  );
+-	xmeter        (rxa[channel].agcmeter.p       );
+-	xsiphon       (rxa[channel].sip1.p,       0  );
+-	xcbl          (rxa[channel].cbl.p            );
+-	xdoublepole   (rxa[channel].doublepole.p, 0  );
+-	xmatched      (rxa[channel].matched.p,    0  );
+-	xgaussian     (rxa[channel].gaussian.p,   0  );
+-	xspeak        (rxa[channel].speak.p          );
+-	xmpeak        (rxa[channel].mpeak.p          );
+-	xssql         (rxa[channel].ssql.p           );
+-	xpanel        (rxa[channel].panel.p          );
+-	xamsq         (rxa[channel].amsq.p           );
+-	xHBResampler  (rxa[channel].rsmpout.p        );
++	xbandpass (rxa[channel].bp1.p, 1);
++	xmeter (rxa[channel].agcmeter.p);
++    if (rxView[channel].requested) {
++        rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
++    }
++    if (rxView[channel].lateEq) {
++        xeqp (rxa[channel].eqp.p);
++        if (rxView[channel].requested) {
++            rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
++        }
++    }
++	xsiphon (rxa[channel].sip1.p, 0);
++	xcbl (rxa[channel].cbl.p);
++	xdoublepole (rxa[channel].doublepole.p, 0);
++	xmatched (rxa[channel].matched.p, 0);
++	xgaussian (rxa[channel].gaussian.p, 0);
++	xspeak (rxa[channel].speak.p);
++	xmpeak (rxa[channel].mpeak.p);
++	xssql (rxa[channel].ssql.p);
++	xpanel (rxa[channel].panel.p);
++	xamsq (rxa[channel].amsq.p);
++	xHBResampler (rxa[channel].rsmpout.p);
++    if (rxView[channel].requested) {
++        rxView[channel].peaks[4] = viewPeak (rxa[channel].outbuff, ch[channel].dsp_outsize);
++        ++rxView[channel].sequence;
++        rxView[channel].requested = 0;
++    }
+ }
+ 
+ void setInputSamplerate_rxa (int channel)
+@@ -729,6 +836,8 @@
+ 	setSamplerate_anr (rxa[channel].anr.p, ch[channel].dsp_rate);
+ 	setSamplerate_emnr (rxa[channel].emnr.p, ch[channel].dsp_rate);
+ 	setSamplerate_nnr (rxa[channel].nnr.p, ch[channel].dsp_rate);
++		setSamplerate_rnnr (rxa[channel].rnnr.p, ch[channel].dsp_rate);
++	setSamplerate_sbnr (rxa[channel].sbnr.p, ch[channel].dsp_rate);
+ 	setSamplerate_nnrbypass (rxa[channel].nnrbypass.p, ch[channel].dsp_rate);
+ 	setSamplerate_bandpass (rxa[channel].bp1.p, ch[channel].dsp_rate);
+ 	setSamplerate_wcpagc (rxa[channel].agc.p, ch[channel].dsp_rate);
+@@ -745,7 +854,7 @@
+ 	setBuffers_HBResampler (rxa[channel].rsmpout.p, (complex_t*)(void*)rxa[channel].midbuff, 
+ 		(complex_t*)(void*)rxa[channel].outbuff);
+ 	setInRate_HBResampler (rxa[channel].rsmpout.p, ch[channel].dsp_rate);
+-	setNNRbypassRun (channel);
++	RXAbp1Set (channel);
+ }
+ 
+ void setDSPBuffsize_rxa (int channel)
+@@ -795,6 +904,10 @@
+ 	setSize_emnr (rxa[channel].emnr.p, ch[channel].dsp_size);
+ 	setBuffers_nnr (rxa[channel].nnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
+ 	setSize_nnr (rxa[channel].nnr.p, ch[channel].dsp_size);
++		setBuffers_rnnr (rxa[channel].rnnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
++	setSize_rnnr (rxa[channel].rnnr.p, ch[channel].dsp_size);
++	setBuffers_sbnr (rxa[channel].sbnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
++	setSize_sbnr (rxa[channel].sbnr.p, ch[channel].dsp_size);
+ 	setBuffers_nnrbypass (rxa[channel].nnrbypass.p, rxa[channel].midbuff, rxa[channel].midbuff);
+ 	setSize_nnrbypass (rxa[channel].nnrbypass.p, ch[channel].dsp_size);
+ 	setBuffers_bandpass (rxa[channel].bp1.p, rxa[channel].midbuff, rxa[channel].midbuff);
+@@ -824,7 +937,7 @@
+ 	setBuffers_HBResampler (rxa[channel].rsmpout.p, (complex_t*)(void*)rxa[channel].midbuff, 
+ 		(complex_t*)(void*)rxa[channel].outbuff);
+ 	setSize_HBResampler (rxa[channel].rsmpout.p, ch[channel].dsp_size);
+-	setNNRbypassRun (channel);
++	RXAbp1Set (channel);
+ }
+ 
+ PORT
+@@ -887,7 +1000,7 @@
+ 		}
+ 		RXAbp1Set (channel);
+ 		RXAbpsnbaSet (channel);
+-		setNNRbypassRun (channel);
++		RXAbp1Set (channel);
+ 		LeaveCriticalSection (&ch[channel].csDSP);
+ 	}
+ }
+@@ -907,6 +1020,9 @@
+ static int RXAbp1Position(int channel)
+ {
+ 	int position = 0;
++    if (rxa[channel].rnnr.p->run) return rxa[channel].rnnr.p->position;
++    if (rxa[channel].sbnr.p->run) return rxa[channel].sbnr.p->position;
++    if (getRun_nnr (rxa[channel].nnr.p)) return getPosition_nnr (rxa[channel].nnr.p);
+ 	int run_nnrbypass = getRun_nnrbypass(rxa[channel].nnrbypass.p);
+ 	int run_emnr = getRun_emnr (rxa[channel].emnr.p);
+ 	int pos_emnr = getPosition_emnr (rxa[channel].emnr.p);
+@@ -931,12 +1047,12 @@
+ 	BANDPASS a = rxa[channel].bp1.p;
+ 	int old_run = getRun_bandpass (a);
+ 	int old_pos = getPosition_bandpass (a);
+-	int run_nnrbypass = getRun_nnrbypass (rxa[channel].nnrbypass.p);
++	
+ 	if (getRun_amd (rxa[channel].amd.p)   ||
+ 		(getRun_snba (rxa[channel].snba.p) && RXAsnbaMode (rxa[channel].mode)) ||
+ 		(RXAnrMode (rxa[channel].mode) &&
+ 		 (getRun_emnr (rxa[channel].emnr.p) ||
+-		  run_nnrbypass                     ||
++		  getRun_nnr (rxa[channel].nnr.p) || rxa[channel].rnnr.p->run || rxa[channel].sbnr.p->run ||
+ 		  getRun_anf (rxa[channel].anf.p)   ||
+ 		  getRun_anr (rxa[channel].anr.p))))	setRun_bandpass (a, 1);
+ 	else							setRun_bandpass (a, 0);
+--- a/RXA.h
++++ b/RXA.h
+@@ -153,6 +153,8 @@
+ 	{
+ 		NNRBYPASS p;
+ 	} nnrbypass;
++	struct { RNNR p; } rnnr;
++	struct { SBNR p; } sbnr;
+ 	struct
+ 	{
+ 		WCPAGC p;
+--- a/TXA.c
++++ b/TXA.c
+@@ -125,7 +125,7 @@
+ 
+ 	txa[channel].eqmeter.p = create_meter (	
+ 		1,											// run
+-		getRunPtr_eqp (txa[channel].eqp.p),			// pointer to eqp 'run'
++		&txa[channel].eqp.p->run,			// pointer to eqp 'run'
+ 		ch[channel].dsp_size,						// size
+ 		txa[channel].midbuff,						// pointer to buffer
+ 		ch[channel].dsp_rate,						// samplerate
+@@ -202,7 +202,7 @@
+ 		ch[channel].dsp_size,						// size
+ 		txa[channel].midbuff,						// input buffer
+ 		txa[channel].midbuff,						// output buffer
+-		4096,										// fft size
++		2048,										// fft size
+ 		4,											// overlap
+ 		ch[channel].dsp_rate,						// samplerate
+ 		1,											// window type
+@@ -221,7 +221,7 @@
+ 
+ 	txa[channel].cfcmeter.p = create_meter (	
+ 		1,											// run
+-		getRunPtr_cfcomp (txa[channel].cfcomp.p),	// pointer to eqp 'run'
++		&txa[channel].cfcomp.p->run,	// pointer to eqp 'run'
+ 		ch[channel].dsp_size,						// size
+ 		txa[channel].midbuff,						// pointer to buffer
+ 		ch[channel].dsp_rate,						// samplerate
+@@ -232,7 +232,7 @@
+ 		TXA_CFC_AV,									// index for average value
+ 		TXA_CFC_PK,									// index for peak value
+ 		TXA_CFC_GAIN,								// index for gain value
+-		getGainPtr_cfcomp (txa[channel].cfcomp.p));	// pointer for gain computation
++		&txa[channel].cfcomp.p->gain);	// pointer for gain computation
+ 
+ 	txa[channel].bp0.p = create_bandpass (
+ 		1,											// always runs
+--- a/calcc.c
++++ b/calcc.c
+@@ -1,8 +1,33 @@
++// =================================================================
++// Historical PureSignal 2 provenance record retained by NereusSDR
++// =================================================================
++//
++// The block below describes the retired calcc.c predecessor imported from
++// Thetis v2.10.3.13 in May 2026.  On 2026-09-22 it was superseded by the
++// pinned TAPR OpenHPSDR WDSP 2.10 baseline at
++// b02d5bac675dd2f33ec2bab2b339f79a597c47dd.  The current implementation and
++// its Nereus compatibility/cancellation changes begin after this historical
++// record; the old provenance and notices remain here for attribution only.
++// =================================================================
++
++// =================================================================
++// third_party/wdsp/src/calcc.c  (NereusSDR)
++// =================================================================
++//
++// Ported from Thetis source:
++//   Project Files/Source/wdsp/calcc.c @ v2.10.3.13 (commit 501e3f5)
++//   Verbatim vendor of the PureSignal calcc engine (TAPR v1.29 has no
++//   calcc/iqc — the entire PS subsystem must come from Thetis upstream).
++//   No NereusSDR-level edits. Original NR0V GPLv2-or-later license header
++//   preserved verbatim below.  See docs/attribution/WDSP-PROVENANCE.md
++//   "Partial sync record" for the line-level scope of this vendor.
++// =================================================================
++
+ /*  calcc.c
+ 
+ This file is part of a program that implements a Software-Defined Radio.
+ 
+-Copyright (C) 2013, 2014, 2016, 2019, 2023, 2026 Warren Pratt, NR0V
++Copyright (C) 2013, 2014, 2016, 2019, 2023 Warren Pratt, NR0V
+ 
+ This program is free software; you can redistribute it and/or
+ modify it under the terms of the GNU General Public License
+@@ -20,9 +45,76 @@
+ 
+ The author can be reached by email at
+ 
++warren@wpratt.com
++
++*/
++
++// =================================================================
++// Modification history (NereusSDR):
++//   2026-05-06 — Phase 3M-4 Task 2: vendored verbatim from Thetis
++//                v2.10.3.13 @501e3f51 by J.J. Boyd (KG4VCF), with
++//                AI-assisted source-first protocol via Anthropic
++//                Claude Code. No source-level modifications.
++//                Cross-platform compatibility via existing
++//                third_party/wdsp/src/linux_port.h shim.
++//   2026-05-06 — Phase 3M-4 Task 3 attribution fix: NereusSDR-block
++//                "Ported from Thetis source" preamble added above the
++//                original NR0V license header, mirroring the cfcomp.c
++//                convention so verify-thetis-headers.py and
++//                check-new-ports.py both clear after the file landed
++//                in THETIS-PROVENANCE.md / WDSP-PROVENANCE.md.
++// =================================================================
++
++/*  calcc.c
++
++This file is part of a program that implements a Software-Defined Radio.
++
++Copyright (C) 2013, 2014, 2016, 2019, 2023, 2026 Warren Pratt, NR0V
++
++This program is free software; you can redistribute it and/or
++modify it under the terms of the GNU General Public License
++as published by the Free Software Foundation; either version 2
++of the License, or (at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with this program; if not, write to the Free Software
++Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++
++The author can be reached by email at
++
+ warren@pratt.one
+ 
+ */
++
++// NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
++// Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
++// pinned TAPR WDSP 2.10 tree at b02d5bac): bounds the PS3 correction display
++// copy (PS3_MAX_DISPLAY_SAMPLES, PS3_DISPLAY_CORRECTION_POINTS); adds the
++// state readbacks GetPSRunCal and GetPSCorrectionAvailable, the stop and
++// apply calls RequestPSCorrectionStop, StopPSCorrectionQuiescent and
++// ApplyPSCorrection, and the file-operation status and cancel calls
++// GetPSFileOperationStatus and CancelPSFileOperation; makes the save and
++// restore workers record a per-operation generation and honour
++// cancellation; cancels workers and transitions before teardown; and
++// guards IQC installation with a correction epoch and a pre-published
++// suspension flag, so a calculation or restore already in flight cannot
++// re-arm IQC after stop.
++// The "No NereusSDR-level edits" line in the historical record above
++// describes the retired May 2026 Thetis vendor only, not this file.
++
++// 2026-10-02 — NereusSDR by J.J. Boyd (KG4VCF), AI-assisted via OpenAI
++// Codex: CALCC installs correction under its update lock, transfers curve
++// ownership, then releases the lock across audio-dependent IQC waits.
++// Completion and stop retire only the captured calculation epoch.
++
++// 2026-10-03 - NereusSDR by J.J. Boyd (KG4VCF), AI-assisted via OpenAI
++// Codex: preserve both display geometry checks in the default MSVC C mode
++// using preprocessor errors instead of C11-only assertions.
+ 
+ #define _CRT_SECURE_NO_WARNINGS
+ #include "comm.h"
+@@ -63,6 +155,14 @@
+ 	double txdel;
+ 
+ 	HANDLE SemsPSCorr[5];
++	volatile long stopping;
++	volatile long correction_suspended;
++	uint64_t correction_epoch;
++	uint64_t calc_request_epoch;
++	PSFileOperationStatus file_status[2];
++	uint64_t file_epoch[2];
++	uint64_t file_request_epoch[2];
++	volatile LONG file_cancel_requested[2];
+ 
+ 	NF_Config* m_config, * c_config, * s_config;
+ 	NF_Point2* m_data, * c_data, * s_data;
+@@ -330,6 +430,13 @@
+ #define SC_IDENTITY_TOL		      0.05        
+ 
+ #define DISP_PTS                  512            
++
++#if SAMPLE_NBUCKS * 256 != PS3_MAX_DISPLAY_SAMPLES
++#error "PureSignal sample geometry changed"
++#endif
++#if DISP_PTS != PS3_DISPLAY_CORRECTION_POINTS
++#error "PureSignal correction geometry changed"
++#endif
+ 
+ 
+ typedef struct _cpt
+@@ -1188,24 +1295,25 @@
+ void destroy_calcc (CALCC a)
+ {
+ 	IQC b = txa[a->channel].iqc.p;
+-	int exited = !a->corr_thread;
+-	const double end = wdsp_seconds () + 5.0;
++	InterlockedBitTestAndSet(&a->stopping, 0);
++	SetTXAiqcStopping(a->channel, 1);
++	EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++	for (int i = 0; i < 2; ++i)
++	{
++		if (a->file_status[i].pending)
++		{
++			a->file_status[i].pending = 0;
++			a->file_status[i].result = 2;
++			++a->file_status[i].generation;
++		}
++	}
++	LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
+ 
+ 	for (int i = 0; i < 4; i++)
+ 		while (WaitForSingleObject(a->SemsPSCorr[i], 0) == WAIT_OBJECT_0);
++	InterlockedBitTestAndReset(&b->busy, 0);
+ 	ReleaseSemaphore(a->SemsPSCorr[4], 1, 0);
+-	while (!exited && wdsp_seconds () < end)
+-	{
+-		clearBusy_iqc(b);
+-		if (WaitForSingleObject(a->hCorrChangeExited, 10) == WAIT_OBJECT_0)
+-			exited = 1;
+-	}
+-	if (exited)
+-	{
+-		for (int i = 0; i < 5; i++)
+-			CloseHandle(a->SemsPSCorr[i]);
+-		CloseHandle(a->hCorrChangeExited);
+-	}
++	if (a->corr_thread) WaitForSingleObject(a->hCorrChangeExited, INFINITE);
+ 
+ 	ns_free(a->util.m_spline_restore); a->util.m_spline_restore = NULL;
+ 	ns_free(a->util.c_spline_restore); a->util.c_spline_restore = NULL;
+@@ -1213,6 +1321,8 @@
+ 	ns_free(a->util.m_spline_save);    a->util.m_spline_save = NULL;
+ 	ns_free(a->util.c_spline_save);    a->util.c_spline_save = NULL;
+ 	ns_free(a->util.s_spline_save);    a->util.s_spline_save = NULL;
++	for (int i = 0; i < 5; ++i) CloseHandle(a->SemsPSCorr[i]);
++	CloseHandle(a->hCorrChangeExited);
+ 
+ 	ns_free(a->m_spline); a->m_spline = NULL;
+ 	ns_free(a->c_spline); a->c_spline = NULL;
+@@ -1917,6 +2027,60 @@
+ 		a->binfo[5]++;
+ 	return;
+ }
++static uint64_t file_operation_epoch(CALCC a, int kind)
++{
++	uint64_t epoch;
++	EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++	epoch = a->file_request_epoch[kind];
++	LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++	return epoch;
++}
++
++static int file_operation_cancelled(CALCC a, int kind, uint64_t request_epoch)
++{
++	int cancelled;
++	if (_InterlockedAnd(&a->stopping, 1) ||
++		_InterlockedAnd(&a->file_cancel_requested[kind], 1))
++	{
++		return 1;
++	}
++	EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++	cancelled = !a->file_status[kind].pending ||
++		a->file_request_epoch[kind] != request_epoch ||
++		a->file_epoch[kind] != request_epoch;
++	LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++	return cancelled;
++}
++
++static void finish_file_operation(CALCC a, int kind, uint64_t request_epoch,
++	int error)
++{
++	int cancelled;
++	EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++	if (!a->file_status[kind].pending ||
++		a->file_request_epoch[kind] != request_epoch)
++	{
++		LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++		return;
++	}
++	cancelled = _InterlockedAnd(&a->stopping, 1) ||
++		_InterlockedAnd(&a->file_cancel_requested[kind], 1) ||
++		a->file_epoch[kind] != request_epoch;
++	a->binfo[12] = cancelled ? 0 : (error ? (kind == 0 ? 0b0001 : 0b0010) : 0);
++	a->info[12] = a->binfo[12];
++	a->file_status[kind].pending = 0;
++	a->file_status[kind].result = cancelled ? 2 : (error ? 1 : 0);
++	++a->file_status[kind].generation;
++	InterlockedBitTestAndReset(&a->file_cancel_requested[kind], 0);
++	LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++}
++
++static void free_restore_values(CALCC a)
++{
++	ns_free(a->util.m_spline_restore); a->util.m_spline_restore = NULL;
++	ns_free(a->util.c_spline_restore); a->util.c_spline_restore = NULL;
++	ns_free(a->util.s_spline_restore); a->util.s_spline_restore = NULL;
++}
+ 
+ static void __cdecl doPSCorrChange(void* arg)
+ {
+@@ -1932,6 +2096,8 @@
+ 			uint32_t index = waitstat - WAIT_OBJECT_0;
+ 			int error = 0;
+ 			IQC b = NULL;
++			if (index != 4 && _InterlockedAnd(&a->stopping, 1))
++				continue;
+ 			switch (index)
+ 			{
+ 			case 0:
+@@ -1939,87 +2105,166 @@
+ 				break;
+ 
+ 			case 1:
+-				GetTXAiqcValues(a->channel, &a->util.m_spline_save, &a->util.m_calavg_save, &a->util.m_prev_y_save,
+-					&a->util.c_spline_save, &a->util.c_calavg_save, &a->util.c_prev_y_save,
+-					&a->util.s_spline_save, &a->util.s_calavg_save, &a->util.s_prev_y_save);
+-				error = WriteCorrectionFileV2(a->util.save_file,
+-					a->util.m_spline_save,
+-					&a->util.m_calavg_save,
+-					a->util.c_spline_save,
+-					&a->util.c_calavg_save,
+-					a->util.s_spline_save,
+-					&a->util.s_calavg_save);
++			{
++				uint64_t request_epoch = file_operation_epoch(a, 0);
++				if (!file_operation_cancelled(a, 0, request_epoch))
++				{
++					GetTXAiqcValues(a->channel, &a->util.m_spline_save, &a->util.m_calavg_save, &a->util.m_prev_y_save,
++						&a->util.c_spline_save, &a->util.c_calavg_save, &a->util.c_prev_y_save,
++						&a->util.s_spline_save, &a->util.s_calavg_save, &a->util.s_prev_y_save);
++					if (!file_operation_cancelled(a, 0, request_epoch))
++					{
++						error = WriteCorrectionFileV2(a->util.save_file,
++							a->util.m_spline_save,
++							&a->util.m_calavg_save,
++							a->util.c_spline_save,
++							&a->util.c_calavg_save,
++							a->util.s_spline_save,
++							&a->util.s_calavg_save);
++					}
++				}
+ 				ns_free(a->util.m_spline_save); a->util.m_spline_save = NULL;
+ 				ns_free(a->util.c_spline_save); a->util.c_spline_save = NULL;
+ 				ns_free(a->util.s_spline_save); a->util.s_spline_save = NULL;
+-				if (error)
++				finish_file_operation(a, 0, request_epoch, error);
++				break;
++			}
++
++			case 2:
++			{
++				uint64_t request_epoch = file_operation_epoch(a, 1);
++				int accepted = 0;
++				int was_running = 0;
++				if (!file_operation_cancelled(a, 1, request_epoch))
+ 				{
+-					a->binfo[12] = 0b0001;
+-					EnterCriticalSection(&txa[a->channel].calcc.cs_update);
+-					a->info[12]  = 0b0001;
+-					LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++					error = ReadCorrectionFileV2(a->util.restore_file,
++						&a->util.m_spline_restore,
++						&a->util.m_calavg_restore,
++						&a->util.c_spline_restore,
++						&a->util.c_calavg_restore,
++						&a->util.s_spline_restore,
++						&a->util.s_calavg_restore);
+ 				}
+-				break;
+-
+-			case 2:
+-				error = ReadCorrectionFileV2(a->util.restore_file,
+-					&a->util.m_spline_restore,
+-					&a->util.m_calavg_restore,
+-					&a->util.c_spline_restore,
+-					&a->util.c_calavg_restore,
+-					&a->util.s_spline_restore,
+-					&a->util.s_calavg_restore);
+-				if (!error)
++				if (!error && !file_operation_cancelled(a, 1, request_epoch))
+ 				{
+-					if (!InterlockedBitTestAndSet(&a->ctrl.running, 0))
++					int cancelled_after_install = 0;
++					was_running = _InterlockedAnd(&a->ctrl.running, 1) ? 1 : 0;
++					if (!was_running)
+ 					{
+-						SetTXAiqcStart(a->channel,
++						accepted = SetTXAiqcStartChecked(a->channel,
+ 							a->util.m_spline_restore, &a->util.m_calavg_restore, a->util.m_prev_y_restore,
+ 							a->util.c_spline_restore, &a->util.c_calavg_restore, a->util.c_prev_y_restore,
+-							a->util.s_spline_restore, &a->util.s_calavg_restore, a->util.s_prev_y_restore);
++							a->util.s_spline_restore, &a->util.s_calavg_restore, a->util.s_prev_y_restore,
++							&a->file_cancel_requested[1]);
+ 					}
+ 					else
+ 					{
+-						SetTXAiqcSwap(a->channel,
++						accepted = SetTXAiqcSwapChecked(a->channel,
+ 							a->util.m_spline_restore, &a->util.m_calavg_restore, a->util.m_prev_y_restore,
+ 							a->util.c_spline_restore, &a->util.c_calavg_restore, a->util.c_prev_y_restore,
+-							a->util.s_spline_restore, &a->util.s_calavg_restore, a->util.s_prev_y_restore);
++							a->util.s_spline_restore, &a->util.s_calavg_restore, a->util.s_prev_y_restore,
++							&a->file_cancel_requested[1]);
+ 					}
+-					a->util.m_spline_restore = NULL;
+-					a->util.c_spline_restore = NULL;
+-					a->util.s_spline_restore = NULL;
+-				}
+-				else
+-				{
+-					a->binfo[12] = 0b0010;
+-					EnterCriticalSection(&txa[a->channel].calcc.cs_update);
+-					a->info[12]  = 0b0010;
+-					LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
+-				}
+-				break;
+-
+-			case 3:
+-				calc(a);
+-				if (a->scOK)
+-				{
+-					if (!InterlockedBitTestAndSet(&a->ctrl.running, 0))
++					if (accepted)
+ 					{
+-						SetTXAiqcStart(a->channel, a->m_spline, &a->m_calavg, a->m_prev_y,
+-							a->c_spline, &a->c_calavg, a->c_prev_y,
+-							a->s_spline, &a->s_calavg, a->s_prev_y);
++						EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++						cancelled_after_install =
++							_InterlockedAnd(&a->stopping, 1) ||
++							_InterlockedAnd(&a->file_cancel_requested[1], 1) ||
++							a->file_request_epoch[1] != request_epoch ||
++							a->file_epoch[1] != request_epoch;
++						if (!cancelled_after_install)
++							InterlockedBitTestAndSet(&a->ctrl.running, 0);
++						a->util.m_spline_restore = NULL;
++						a->util.c_spline_restore = NULL;
++						a->util.s_spline_restore = NULL;
++						LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++						if (cancelled_after_install)
++						{
++							accepted = 0;
++							error = 1;
++						}
+ 					}
+ 					else
+ 					{
+-						SetTXAiqcSwap(a->channel, a->m_spline, &a->m_calavg, a->m_prev_y,
++						error = 1;
++					}
++				}
++				if (!accepted)
++				{
++					free_restore_values(a);
++				}
++				finish_file_operation(a, 1, request_epoch, error);
++				break;
++			}
++
++			case 3:
++			{
++				uint64_t request_epoch;
++				int accepted = 0;
++				EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++				request_epoch = a->calc_request_epoch;
++				LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++				calc(a);
++				EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++				if (a->scOK && request_epoch == a->correction_epoch &&
++					!_InterlockedAnd(&a->stopping, 1) &&
++					!_InterlockedAnd(&a->correction_suspended, 1))
++				{
++					if (!_InterlockedAnd(&a->ctrl.running, 1))
++					{
++						accepted = InstallTXAiqcStartChecked(a->channel, a->m_spline, &a->m_calavg, a->m_prev_y,
+ 							a->c_spline, &a->c_calavg, a->c_prev_y,
+-							a->s_spline, &a->s_calavg, a->s_prev_y);
++							a->s_spline, &a->s_calavg, a->s_prev_y,
++							&a->correction_suspended);
+ 					}
+-					a->m_spline = NULL;
+-					a->c_spline = NULL;
+-					a->s_spline = NULL;
++					else
++					{
++						accepted = InstallTXAiqcSwapChecked(a->channel, a->m_spline, &a->m_calavg, a->m_prev_y,
++							a->c_spline, &a->c_calavg, a->c_prev_y,
++							a->s_spline, &a->s_calavg, a->s_prev_y,
++							&a->correction_suspended);
++					}
++					if (accepted)
++					{
++						a->m_spline = NULL;
++						a->c_spline = NULL;
++						a->s_spline = NULL;
++					}
+ 				}
+-				InterlockedBitTestAndSet(&a->ctrl.calcdone, 0);
++				// no-port-check: installation above keeps CALCC -> IQC lock order
++				// and transfers the curves immediately. Audio must never be awaited
++				// with cs_update held: the status/Off/start lane needs that lock.
++				while (accepted && request_epoch == a->correction_epoch &&
++					!_InterlockedAnd(&a->stopping, 1) &&
++					!_InterlockedAnd(&a->correction_suspended, 1))
++				{
++					int run = 0, busy = 0;
++					if (!GetPSCorrectionState(a->channel, &run, &busy) || !busy)
++						break;
++					LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
++					Sleep(1);
++					EnterCriticalSection(&txa[a->channel].calcc.cs_update);
++				}
++				// Off may be followed immediately by rearm, clearing suspension.
++				// The captured epoch remains invalid even after that flag clears.
++				if (request_epoch == a->correction_epoch &&
++					!_InterlockedAnd(&a->stopping, 1) &&
++					!_InterlockedAnd(&a->correction_suspended, 1))
++				{
++					if (accepted) InterlockedBitTestAndSet(&a->ctrl.running, 0);
++					InterlockedBitTestAndSet(&a->ctrl.calcdone, 0);
++				}
++				else if (a->calc_request_epoch == request_epoch)
++				{
++					// Calc and the wait are over; LRESET can now free any curves
++					// not accepted by IQC. No stale completion may reach LCALC.
++					a->ctrl.calcinprogress = 0;
++					InterlockedBitTestAndReset(&a->ctrl.calcdone, 0);
++				}
++				LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
+ 				break;
++			}
+ 
+ 			case 4:
+ 				b = txa[a->channel].iqc.p;
+@@ -2225,6 +2470,7 @@
+ 				if (!a->ctrl.calcinprogress)
+ 				{
+ 					a->ctrl.calcinprogress = 1;
++					a->calc_request_epoch = a->correction_epoch;
+ 					ReleaseSemaphore(a->SemsPSCorr[3], 1, 0);
+ 				}
+ 				if (InterlockedBitTestAndReset(&a->ctrl.calcdone, 0))
+@@ -2294,14 +2540,32 @@
+ {
+ 	if (!unit_open (channel, 1)) return;
+ 	CALCC a;
+-	size_t i;
+-	if (!filename) return;
+-	for (i = 0; i < sizeof(((CALCC)0)->util.save_file); ++i)
+-		if (filename[i] == '\0') break;
+-	if (i == sizeof(((CALCC)0)->util.save_file)) return;
++	size_t length;
++	if (channel < 0 || channel >= MAX_CHANNELS) return;
++	a = txa[channel].calcc.p;
++	if (a == 0) return;
+ 	EnterCriticalSection (&txa[channel].calcc.cs_update);
+-	a = txa[channel].calcc.p;
+-	memcpy(a->util.save_file, filename, i + 1);
++	if (_InterlockedAnd(&a->stopping, 1) || a->file_status[0].pending ||
++		a->file_status[1].pending)
++	{
++		LeaveCriticalSection (&txa[channel].calcc.cs_update);
++		return;
++	}
++	length = filename ? strlen(filename) : sizeof(a->util.save_file);
++	if (length >= sizeof(a->util.save_file))
++	{
++		a->file_status[0].pending = 0;
++		a->file_status[0].result = 1;
++		++a->file_status[0].generation;
++		a->binfo[12] = a->info[12] = 0b0001;
++		LeaveCriticalSection (&txa[channel].calcc.cs_update);
++		return;
++	}
++	memcpy(a->util.save_file, filename, length + 1);
++	++a->file_epoch[0];
++	a->file_request_epoch[0] = a->file_epoch[0];
++	InterlockedBitTestAndReset(&a->file_cancel_requested[0], 0);
++	a->file_status[0].pending = 1;
+ 	ReleaseSemaphore(a->SemsPSCorr[1], 1, 0);
+ 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+ }
+@@ -2311,17 +2575,238 @@
+ {
+ 	if (!unit_open (channel, 1)) return;
+ 	CALCC a;
+-	size_t i;
+-	if (!filename) return;
+-	for (i = 0; i < sizeof(((CALCC)0)->util.restore_file); ++i)
+-		if (filename[i] == '\0') break;
+-	if (i == sizeof(((CALCC)0)->util.restore_file)) return;
++	size_t length;
++	if (channel < 0 || channel >= MAX_CHANNELS) return;
++	a = txa[channel].calcc.p;
++	if (a == 0) return;
+ 	EnterCriticalSection (&txa[channel].calcc.cs_update);
+-	a = txa[channel].calcc.p;
+-	memcpy(a->util.restore_file, filename, i + 1);
++	if (_InterlockedAnd(&a->stopping, 1) || a->file_status[0].pending ||
++		a->file_status[1].pending)
++	{
++		LeaveCriticalSection (&txa[channel].calcc.cs_update);
++		return;
++	}
++	length = filename ? strlen(filename) : sizeof(a->util.restore_file);
++	if (length >= sizeof(a->util.restore_file))
++	{
++		a->file_status[1].pending = 0;
++		a->file_status[1].result = 1;
++		++a->file_status[1].generation;
++		a->binfo[12] = a->info[12] = 0b0010;
++		LeaveCriticalSection (&txa[channel].calcc.cs_update);
++		return;
++	}
++	memcpy(a->util.restore_file, filename, length + 1);
++	InterlockedBitTestAndReset(&a->correction_suspended, 0);
++	++a->file_epoch[1];
++	a->file_request_epoch[1] = a->file_epoch[1];
++	InterlockedBitTestAndReset(&a->file_cancel_requested[1], 0);
++	a->file_status[1].pending = 1;
+ 	a->ctrl.turnon = 1;
+ 	ReleaseSemaphore(a->SemsPSCorr[2], 1, 0);
+ 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
++}
++
++PORT
++int GetPSFileOperationStatus (int channel, int kind,
++	PSFileOperationStatus* status)
++{
++	CALCC a;
++	if (channel < 0 || channel >= MAX_CHANNELS || kind < 0 || kind > 1 ||
++		status == 0) return 0;
++	a = txa[channel].calcc.p;
++	if (a == 0) return 0;
++	EnterCriticalSection (&txa[channel].calcc.cs_update);
++	*status = a->file_status[kind];
++	LeaveCriticalSection (&txa[channel].calcc.cs_update);
++	return 1;
++}
++
++PORT
++int CancelPSFileOperation (int channel, int kind)
++{
++	CALCC a;
++	int accepted = 0;
++	if (channel < 0 || channel >= MAX_CHANNELS || kind < 0 || kind > 1)
++	{
++		return 0;
++	}
++	a = txa[channel].calcc.p;
++	if (a == 0)
++	{
++		return 0;
++	}
++
++	EnterCriticalSection(&txa[channel].calcc.cs_update);
++	if (!_InterlockedAnd(&a->stopping, 1) && a->file_status[kind].pending)
++	{
++		accepted = 1;
++		if (!_InterlockedAnd(&a->file_cancel_requested[kind], 1))
++		{
++			++a->file_epoch[kind];
++			InterlockedBitTestAndSet(&a->file_cancel_requested[kind], 0);
++			if (kind == 1)
++			{
++				a->ctrl.turnon = 0;
++			}
++		}
++	}
++	LeaveCriticalSection(&txa[channel].calcc.cs_update);
++
++	if (accepted && kind == 1)
++	{
++		// The restore worker tests the cancellation flag while csDSP is held.
++		// This short barrier ensures that any transition already inside that
++		// critical section completes before cancellation returns; it never
++		// waits for file I/O or for the IQC BEGIN/SWAP audio transition.
++		EnterCriticalSection(&ch[channel].csDSP);
++		LeaveCriticalSection(&ch[channel].csDSP);
++	}
++	return accepted;
++}
++
++#ifdef NEREUS_WDSP_PS_TEST_ACCESS
++// no-port-check: read-only native test observability. Compiled only when
++// the test target opts in; no calibration, timing or ownership is changed.
++int GetPSCalculationStateForTest(int channel, int* running, int* done,
++	int* in_progress, int* owns_curves)
++{
++	CALCC a = txa[channel].calcc.p;
++	EnterCriticalSection(&txa[channel].calcc.cs_update);
++	*running = _InterlockedAnd(&a->ctrl.running, 1) ? 1 : 0;
++	*done = _InterlockedAnd(&a->ctrl.calcdone, 1) ? 1 : 0;
++	*in_progress = a->ctrl.calcinprogress;
++	*owns_curves = a->m_spline != NULL || a->c_spline != NULL || a->s_spline != NULL;
++	LeaveCriticalSection(&txa[channel].calcc.cs_update);
++	return 1;
++}
++#endif
++
++static void prepare_correction_stop_locked(CALCC a)
++{
++	InterlockedBitTestAndSet(&a->correction_suspended, 0);
++	++a->correction_epoch;
++	// A done publication under cs_update proves the worker no longer owns
++	// CALCC's temporary curves. Retire it here if LCALC has not consumed it;
++	// unfinished work keeps calcinprogress until its epoch-aware retirement.
++	if (InterlockedBitTestAndReset(&a->ctrl.calcdone, 0))
++		a->ctrl.calcinprogress = 0;
++	if (a->file_status[1].pending &&
++		!_InterlockedAnd(&a->file_cancel_requested[1], 1))
++	{
++		++a->file_epoch[1];
++		InterlockedBitTestAndSet(&a->file_cancel_requested[1], 0);
++	}
++	a->ctrl.reset = 0;
++	a->ctrl.mancal = 0;
++	a->ctrl.automode = 0;
++	a->ctrl.turnon = 0;
++	InterlockedBitTestAndReset(&a->ctrl.running, 0);
++	a->ctrl.state = LRESET;
++	InterlockedExchange(&a->ctrl.current_state, LRESET);
++	a->info[14] = 0;
++	a->info[15] = LRESET;
++}
++
++PORT
++int RequestPSCorrectionStop (int channel)
++{
++	CALCC a;
++	int requested;
++	if (channel < 0 || channel >= MAX_CHANNELS) return 0;
++	a = txa[channel].calcc.p;
++	if (a == 0 || txa[channel].iqc.p == 0) return 0;
++	// Publish cancellation before the lock; a calc wait observes suspension
++	// and the immutable epoch, without holding cs_update across audio.
++	InterlockedBitTestAndSet(&a->correction_suspended, 0);
++	EnterCriticalSection(&txa[channel].calcc.cs_update);
++	if (_InterlockedAnd(&a->stopping, 1))
++	{
++		LeaveCriticalSection(&txa[channel].calcc.cs_update);
++		return 0;
++	}
++	prepare_correction_stop_locked(a);
++	requested = RequestTXAiqcEnd(channel);
++	LeaveCriticalSection(&txa[channel].calcc.cs_update);
++	return requested;
++}
++
++PORT
++int StopPSCorrectionQuiescent (int channel)
++{
++	CALCC a;
++	int stopped;
++	if (channel < 0 || channel >= MAX_CHANNELS) return 0;
++	a = txa[channel].calcc.p;
++	if (a == 0 || txa[channel].iqc.p == 0) return 0;
++	// Publish suspension before waiting for cs_update. Calculation installs
++	// under that lock, then releases it for IQC's audio-dependent ramp wait.
++	// Suspension and the epoch fence that wait when TXA is quiescent.
++	InterlockedBitTestAndSet(&a->correction_suspended, 0);
++	EnterCriticalSection(&txa[channel].calcc.cs_update);
++	if (_InterlockedAnd(&a->stopping, 1))
++	{
++		LeaveCriticalSection(&txa[channel].calcc.cs_update);
++		return 0;
++	}
++	prepare_correction_stop_locked(a);
++	stopped = StopTXAiqcQuiescent(channel);
++	LeaveCriticalSection(&txa[channel].calcc.cs_update);
++	return stopped;
++}
++
++PORT
++int ApplyPSCorrection (int channel)
++{
++	CALCC a;
++	int applied;
++	if (channel < 0 || channel >= MAX_CHANNELS) return 0;
++	a = txa[channel].calcc.p;
++	if (a == 0 || txa[channel].iqc.p == 0) return 0;
++	EnterCriticalSection(&txa[channel].calcc.cs_update);
++	if (_InterlockedAnd(&a->stopping, 1))
++	{
++		LeaveCriticalSection(&txa[channel].calcc.cs_update);
++		return 0;
++	}
++	applied = ApplyTXAiqcRetained(channel);
++	if (applied)
++	{
++		InterlockedBitTestAndReset(&a->correction_suspended, 0);
++		a->ctrl.reset = 0;
++		a->ctrl.mancal = 0;
++		a->ctrl.automode = 0;
++		a->ctrl.turnon = 0;
++		InterlockedBitTestAndSet(&a->ctrl.running, 0);
++		a->ctrl.state = LSTAYON;
++		InterlockedExchange(&a->ctrl.current_state, LSTAYON);
++		a->info[14] = 1;
++		a->info[15] = LSTAYON;
++	}
++	LeaveCriticalSection(&txa[channel].calcc.cs_update);
++	return applied;
++}
++
++PORT
++int GetPSCorrectionAvailable (int channel, int* available)
++{
++	CALCC a;
++	int result;
++	if (channel < 0 || channel >= MAX_CHANNELS || available == 0 ||
++		txa[channel].calcc.p == 0)
++	{
++		return 0;
++	}
++	a = txa[channel].calcc.p;
++	EnterCriticalSection(&txa[channel].calcc.cs_update);
++	if (_InterlockedAnd(&a->stopping, 1))
++	{
++		LeaveCriticalSection(&txa[channel].calcc.cs_update);
++		return 0;
++	}
++	result = GetTXAiqcCorrectionAvailable(channel, available);
++	LeaveCriticalSection(&txa[channel].calcc.cs_update);
++	return result;
+ }
+ 
+ PORT
+@@ -2336,6 +2821,19 @@
+ }
+ 
+ PORT
++int GetPSRunCal (int channel, int* run)
++{
++	CALCC a;
++	if (channel < 0 || channel >= MAX_CHANNELS || run == 0) return 0;
++	a = txa[channel].calcc.p;
++	if (a == 0) return 0;
++	EnterCriticalSection (&txa[channel].calcc.cs_update);
++	*run = a->runcal;
++	LeaveCriticalSection (&txa[channel].calcc.cs_update);
++	return 1;
++}
++
++PORT
+ void SetPSMox (int channel, int mox)
+ {
+ 	if (!unit_open (channel, 1)) return;
+@@ -2374,6 +2872,8 @@
+ 	if (!unit_open (channel, 1)) return;
+ 	EnterCriticalSection (&txa[channel].calcc.cs_update);
+ 	txa[channel].calcc.p->ctrl.mancal = mancal;
++	if (mancal)
++		InterlockedBitTestAndReset(&txa[channel].calcc.p->correction_suspended, 0);
+ 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+ }
+ 
+@@ -2383,6 +2883,8 @@
+ 	if (!unit_open (channel, 1)) return;
+ 	EnterCriticalSection (&txa[channel].calcc.cs_update);
+ 	txa[channel].calcc.p->ctrl.automode = automode;
++	if (automode)
++		InterlockedBitTestAndReset(&txa[channel].calcc.p->correction_suspended, 0);
+ 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+ }
+ 
+@@ -2406,6 +2908,8 @@
+ 	a->ctrl.mancal = mancal;
+ 	a->ctrl.automode = automode;
+ 	a->ctrl.turnon = turnon;
++	if (mancal || automode)
++		InterlockedBitTestAndReset(&a->correction_suspended, 0);
+ 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+ }
+ 
+@@ -2490,20 +2994,28 @@
+ 		double* xm_cor, double* ym_cor, double* xa_cor, double* ya_cor,
+ 		int* nsamps_out, int* cpts_out, double* phs_ref_deg_out)
+ {
+-	if (!unit_open (channel, 1)) return;
+-	CALCC a = txa[channel].calcc.p;
++	CALCC a;
++	int disp_nsamps;
++	if (channel < 0 || channel >= MAX_CHANNELS || !x || !ym || !yc || !ys ||
++		!xm_cor || !ym_cor || !xa_cor || !ya_cor || !nsamps_out ||
++		!cpts_out || !phs_ref_deg_out) return;
++	a = txa[channel].calcc.p;
++	if (a == 0) return;
+ 	EnterCriticalSection (&a->disp.cs_disp);
+-	int disp_nsamps = a->disp.nsamps;
++	disp_nsamps = a->disp.nsamps;
++	if (disp_nsamps < 0) disp_nsamps = 0;
++	if (disp_nsamps > PS3_MAX_DISPLAY_SAMPLES)
++		disp_nsamps = PS3_MAX_DISPLAY_SAMPLES;
+ 	memcpy (x,  a->disp.x,  disp_nsamps * sizeof (double));
+ 	memcpy (ym, a->disp.ym, disp_nsamps * sizeof (double));
+ 	memcpy (yc, a->disp.yc, disp_nsamps * sizeof (double));
+ 	memcpy (ys, a->disp.ys, disp_nsamps * sizeof (double));
+-	memcpy(xm_cor, a->disp.xm_cor, DISP_PTS * sizeof(double));
+-	memcpy(ym_cor, a->disp.ym_cor, DISP_PTS * sizeof(double));
+-	memcpy(xa_cor, a->disp.xa_cor, DISP_PTS * sizeof(double));
+-	memcpy(ya_cor, a->disp.ya_cor, DISP_PTS * sizeof(double));
++	memcpy(xm_cor, a->disp.xm_cor, PS3_DISPLAY_CORRECTION_POINTS * sizeof(double));
++	memcpy(ym_cor, a->disp.ym_cor, PS3_DISPLAY_CORRECTION_POINTS * sizeof(double));
++	memcpy(xa_cor, a->disp.xa_cor, PS3_DISPLAY_CORRECTION_POINTS * sizeof(double));
++	memcpy(ya_cor, a->disp.ya_cor, PS3_DISPLAY_CORRECTION_POINTS * sizeof(double));
+ 	*nsamps_out      = disp_nsamps;
+-	*cpts_out        = DISP_PTS;
++	*cpts_out        = PS3_DISPLAY_CORRECTION_POINTS;
+ 	*phs_ref_deg_out = a->disp.phs_ref_deg;
+ 	LeaveCriticalSection (&a->disp.cs_disp);
+ }
+--- a/calcc.h
++++ b/calcc.h
+@@ -108,46 +108,8 @@
+ 
+ extern void flush_calcc (CALCC a);
+ 
+-extern __declspec(dllexport) void pscc (int channel, int size, double* tx, double* rx);
++#include "wdsp_platform.h"
++
++extern PORT void pscc (int channel, int size, double* tx, double* rx);
+ 
+ #endif
+-
+-// 'info' assignments:
+-//		 0 - builder for rx_scale
+-//				0b0001 = Extrapolate_Res.confidence  ('0' good; '1' reverted to linear)
+-//		 1 - builder for cm
+-//				0b0001 = nf_fit() Failed.		 [NURB Curve]
+-//				0b0010 = nf_fit() Quality bad.   [NURB Curve] 
+-//              0b0100 = ns_build() Failed.      [Spline]
+-//              0b1000 = ns_build() Quality bad. [Spline]
+-//          0b00010000 = count_extrema() Failed. 
+-//          0b00100000 = MAG Cold Start Error
+-//		 2 - builder for cc
+-//              0b0001 = nf_fit() Failed.		 [NURB Curve]
+-// 			    0b0010 = nf_fit() Quality bad.   [NURB Curve]
+-//              0b0100 = ns_build() Failed.      [Spline]
+-//              0b1000 = ns_build() Quality bad. [Spline]
+-//          0b00010000 = sin^2 + cos^2 Error.
+-//          0b00100000 = COS Cold Start Error
+-//		 3 - builder for cs
+-//              0b0001 = nf_fit() Failed.		 [NURB Curve]
+-// 			    0b0010 = nf_fit() Quality bad.   [NURB Curve]
+-//              0b0100 = ns_build() Failed.      [Spline]
+-//              0b1000 = ns_build() Quality bad. [Spline]
+-//          0b00010000 = sin^2 + cos^2 Error.
+-//          0b00100000 = SIN Cold Start Error
+-//		 4 - feedback level
+-//		 5 - count of successful calibrations
+-//		 6 - scheck() - Final Solution Checks
+-//              0b0001 = New-Old Soln Compare Check
+-// 			    0b0010 = Can't FIll Buckets, Probable Over-Drive
+-//		 7 - count of attempted calibrations
+-// 
+-//      12 - file write/read error
+-//		13 - 
+-//		14 - indicates iqc_Run = 1
+-//		15 - control state
+-//
+-//
+-//      ** => A non-zero value in binfo[0], binfo[1], binfo[2], binfo[3], or binfo[6]
+-//            sets a->scOK==0 and the solution is rejected.
+--- a/cfir.c
++++ b/cfir.c
+@@ -314,3 +314,7 @@
+ 	setImpulse_fircore(a->p, b->impulse, 1);
+ 	LeaveCriticalSection(&ch[channel].csDSP);
+ }
++int getRun_cfir (CFIR a)
++{
++	return a ? a->run : 0;
++}
+--- a/channel.c
++++ b/channel.c
+@@ -30,11 +30,13 @@
+ 
+ static void start_thread (int channel)
+ {
++	WdspWorkerStarted (channel, 1);
+ 	InterlockedBitTestAndSet (&ch[channel].main_alive, 0);
+ 	if (_beginthread (wdspmain, 0, (void *)(uintptr_t)channel) == (uintptr_t)-1)
+ 	{
+ 		InterlockedBitTestAndReset (&ch[channel].main_alive, 0);
+ 		SetEvent (ch[channel].iob.p->Evt_MainExited);
++		WdspWorkerStarted (channel, 0);
+ 		InterlockedBitTestAndSet (&ch[channel].thread_failed, 0);
+ 		dprintf ("WDSP:  channel %d:  its DSP thread could not be started\n", channel);
+ 	}
+@@ -174,6 +176,7 @@
+ 	int type, int state, double tdelayup, double tslewup, double tdelaydown, double tslewdown, int bfo)
+ {
+ 	int rc;
++	WdspCallerCheck (channel, WDSP_CALLER_OPEN_CHANNEL);
+ 	if ((rc = check_channel (channel, 0)) != WDSP_OK)
+ 		return rc;
+ 	if ((rc = check_type (type)) != WDSP_OK)
+@@ -225,8 +228,8 @@
+ 	InterlockedBitTestAndReset (&ch[channel].run, 0);
+ 	InterlockedBitTestAndSet (&a->exec_bypass, 0);
+ 	ReleaseSemaphore (a->Sem_BuffReady, 1, 0);
+-	const double end = wdsp_seconds () + 1.0;
+-	while (WaitForSingleObject (a->Evt_MainExited, 1) != WAIT_OBJECT_0 && wdsp_seconds () < end)
++	WdspWaitWorkerExit (channel);
++	while (WaitForSingleObject (a->Evt_MainExited, 1) != WAIT_OBJECT_0)
+ 	{
+ 		ReleaseSemaphore (a->Sem_BuffReady, 1, 0);
+ 	}
+@@ -266,6 +269,7 @@
+ 	int channel = (int)(uintptr_t)p;
+ 	IOB a = ch[channel].iob.p;
+ 	wdsp_set_thread_name ("Wflush", channel);
++	NereusThreadEvent (3, channel);
+ 	while (!InterlockedAnd(&a->flush_bypass, 0xffffffff))
+ 	{
+ 		WaitForSingleObject(a->Sem_Flush, INFINITE);
+@@ -531,6 +535,7 @@
+ {
+ 	IOB a;
+ 	int prior_state, rc;
++	WdspCallerCheck (channel, WDSP_CALLER_SET_CHANNEL_STATE);
+ 	if ((rc = check_channel (channel, 1)) != WDSP_OK)
+ 		return rc;
+ 	if (state != 0 && state != 1)
+@@ -545,8 +550,11 @@
+ 		switch (ch[channel].state)
+ 		{
+ 		case 0:
++			EnterCriticalSection (&ch[channel].csEXCH);
+ 			InterlockedBitTestAndSet (&a->slew.downflag, 0);
++			WdspTestDrainHook (channel);
+ 			InterlockedBitTestAndSet (&ch[channel].flushflag, 0);
++			LeaveCriticalSection (&ch[channel].csEXCH);
+ 			if (dmode)
+ 				wait_turnoff (channel);
+ 			break;
+--- a/comm.h
++++ b/comm.h
+@@ -26,6 +26,15 @@
+ 
+ #include "wdsp_platform.h"
+ #include WDSP_FFTW3_H
++#undef EnterCriticalSection
++void WdspEnterCS (LPCRITICAL_SECTION cs);
++#define EnterCriticalSection(cs) WdspEnterCS(cs)
++#include "dsplock.h"
++#ifdef _WIN32
++#define NereusThreadEvent(kind, channel) ((void)0)
++#else
++void NereusThreadEvent (int kind, int channel);
++#endif
+ 
+ #include "amd.h"
+ #include "ammod.h"
+@@ -82,6 +91,8 @@
+ #include "resample.h"
+ #include "reshb.h"
+ #include "rmatch.h"
++#include "rnnr.h"
++#include "sbnr.h"
+ #include "RXA.h"
+ #include "sender.h"
+ #include "shift.h"
+--- a/delay.c
++++ b/delay.c
+@@ -171,6 +171,8 @@
+ 	LeaveCriticalSection (&a->cs_update);
+ }
+ 
++double GetDelayValue (DELAY a) { return a->tdelay; }
++
+ double SetDelayValue (DELAY a, double tdelay)
+ {
+ 	double adelay;
+--- a/delay.h
++++ b/delay.h
+@@ -70,6 +70,7 @@
+ 
+ extern void SetDelayRun (DELAY a, int run);
+ 
++extern double GetDelayValue (DELAY a);
+ extern double SetDelayValue (DELAY a, double delay);		// returns actual delay in seconds
+ 
+ extern void SetDelayBuffs (DELAY a, int size, double* in, double* out);
+--- a/dexp.c
++++ b/dexp.c
+@@ -430,7 +430,7 @@
+ }
+ 
+ #define MAX_DEXPS	(4)
+-static DEXP pdexp[MAX_DEXPS];
++DEXP pdexp[MAX_DEXPS];
+ 
+ static DEXP dexp_ext (int id)
+ {
+--- a/dsplock.c
++++ b/dsplock.c
+@@ -172,6 +172,9 @@
+ 
+ // This file calls the platform lock directly.
+ #undef EnterCriticalSection
++#ifndef _WIN32
++#define EnterCriticalSection(cs) pthread_mutex_lock(cs)
++#endif
+ 
+ // Longest the worker holds off for waiters before one block, in microseconds.
+ static const int64_t kDspWorkerMaxDeferUs = 20000;
+@@ -953,3 +956,16 @@
+ {
+ 	return kDspWorkerPauseNs;
+ }
++
++#ifndef _WIN32
++static void (*thread_hook)(int, int);
++PORT void WDSPSetThreadStartHook (void (*hook)(int, int))
++{
++    __atomic_store_n (&thread_hook, hook, __ATOMIC_RELEASE);
++}
++void NereusThreadEvent (int kind, int channel)
++{
++    void (*hook)(int, int) = __atomic_load_n (&thread_hook, __ATOMIC_ACQUIRE);
++    if (hook) hook (kind, channel);
++}
++#endif
+--- a/emph.c
++++ b/emph.c
+@@ -209,3 +209,9 @@
+ 	EMPHP a = txa[channel].preemph.p;
+ 	a->run = run;
+ }
++
++
++int getRun_emphp (EMPHP a)
++{
++	return a ? a->run : 0;
++}
+--- a/iobuffs.c
++++ b/iobuffs.c
+@@ -681,7 +681,8 @@
+ 	if (a->bfo && (a->r2_unqueuedsamps += a->r2_insize) >= a->out_size)
+ 	{
+ 		n = a->r2_unqueuedsamps / a->out_size;
+-		ReleaseSemaphore(a->Sem_OutReady, n, 0);	
++		ReleaseSemaphore(a->Sem_OutReady, n, 0);
++		WdspTestExchangeHook (channel);	
+ 		a->r2_unqueuedsamps -= n * a->out_size;
+ 	}
+ 	return 1;
+--- a/iqc.c
++++ b/iqc.c
+@@ -107,7 +107,7 @@
+ 
+ #include "comm.h"
+ 
+-void calc_iqc (IQC a)
++static void calc_iqc (IQC a)
+ {
+ 	a->cset = 0;
+ 	a->count = 0;
+@@ -116,13 +116,7 @@
+ 	a->stopping = 0;
+ 	a->ntup = (int)(a->tup * a->rate);
+ 	a->cup = (double *) malloc0 ((a->ntup + 1) * sizeof (double));
+-	double delta = PI / (double)a->ntup;
+-	double theta = 0.0;
+-	for (int i = 0; i <= a->ntup; i++)
+-	{
+-		a->cup[i] = 0.5 * (1.0 - cos (theta));
+-		theta += delta;
+-	}
++	cosine_ramp (a->cup, a->ntup, 0.0, 0);
+ }
+ 
+ IQC create_iqc (int run, int size, double* in, double* out, double rate, double tup)
+@@ -172,6 +166,7 @@
+ 
+ void xiqc (IQC a)
+ {
++	double ipk2 = 0.0, opk2 = 0.0;
+ 	if (_InterlockedAnd(&a->run, 1))
+ 	{
+ 		int cset, altset;
+@@ -180,6 +175,7 @@
+ 		{
+ 			I = a->in[2 * i + 0];
+ 			Q = a->in[2 * i + 1];
++			if (I * I + Q * Q > ipk2) ipk2 = I * I + Q * Q;
+ 			env = sqrt (I * I + Q * Q);
+ 			cset = a->cset;
+ 			ym = get_mag_correction_ema  (&a->m_calavg[cset], env, &a->m_prev_y[cset]);
+@@ -244,13 +240,45 @@
+ 					PRE1 *= sc;
+ 				}
+ 			}
++			if (PRE0 * PRE0 + PRE1 * PRE1 > opk2) opk2 = PRE0 * PRE0 + PRE1 * PRE1;
+ 
+ 			a->out[2 * i + 0] = PRE0;
+ 			a->out[2 * i + 1] = PRE1;
+ 		}
+ 	}
+-	else if (a->out != a->in)
+-		memcpy (a->out, a->in, a->size * sizeof (complex));
++	else
++	{
++		for (int i = 0; i < a->size; i++)
++		{
++			double m2 = a->in[2 * i + 0] * a->in[2 * i + 0] + a->in[2 * i + 1] * a->in[2 * i + 1];
++			if (m2 > ipk2) ipk2 = m2;
++		}
++		opk2 = ipk2;
++		if (a->out != a->in)
++			memcpy (a->out, a->in, a->size * sizeof (complex));
++	}
++	a->blk_inpk2  = ipk2;
++	a->blk_outpk2 = opk2;
++}
++
++static void raise_peak (volatile long* dst, double pk2)
++{
++	double pk = sqrt (pk2);
++	long q, old;
++	if (!(pk < 100.0)) pk = 100.0;
++	q = (long)(pk * IQC_PEAK_SCALE);
++	old = InterlockedAnd (dst, 0x7FFFFFFF);
++	while (q > old)
++	{
++		long seen = InterlockedCompareExchange (dst, q, old);
++		if (seen == old) break;
++		old = seen;
++	}
++}
++void publishPeak_iqc (IQC a, volatile long* in_dst, volatile long* out_dst)
++{
++	raise_peak (in_dst,  a->blk_inpk2);
++	raise_peak (out_dst, a->blk_outpk2);
+ }
+ 
+ void setBuffers_iqc (IQC a, double* in, double* out)
+@@ -271,11 +299,10 @@
+ 	a->size = size;
+ }
+ 
+-/********************************************************************************************************
+-*																										*
+-*											TXA Properties												*
+-*																										*
+-********************************************************************************************************/
++void clearBusy_iqc (IQC a)
++{
++	InterlockedBitTestAndReset (&a->busy, 0);
++}
+ 
+ void GetTXAiqcValues (int channel, NS_Spline** m_spline, CurveEMA* m_calavg, double *m_prev_y,
+ 	                               NS_Spline** c_spline, CurveEMA* c_calavg, double *c_prev_y,
+--- a/iqc.h
++++ b/iqc.h
+@@ -108,6 +108,7 @@
+ 	volatile long run;
+ 	volatile long busy;
+ 	volatile long stopping;
++	double blk_inpk2, blk_outpk2;
+ 	int size;
+ 	double* in;
+ 	double* out;
+@@ -135,7 +136,10 @@
+ 
+ extern void setSize_iqc (IQC a, int size);
+ 
+-// TXA Properties
++extern void clearBusy_iqc (IQC a);
++
++#define IQC_PEAK_SCALE		16777216.0
++extern void publishPeak_iqc (IQC a, volatile long* in_dst, volatile long* out_dst);
+ 
+ extern void GetTXAiqcValues(int channel, 
+ 	NS_Spline** m_spline, CurveEMA* m_calavg, double* m_prev_y,
+--- a/main.c
++++ b/main.c
+@@ -36,12 +36,14 @@
+ 
+ 	int channel = (int)(uintptr_t)pargs;
+ 	wdsp_set_thread_name ("Wchan", channel);
++	NereusThreadEvent (ch[channel].type == 1 ? 2 : 1, channel);
+ 	while (_InterlockedAnd (&ch[channel].run, 1))
+ 	{
+ 		WaitForSingleObject(ch[channel].iob.p->Sem_BuffReady,INFINITE);
+-		EnterCriticalSection (&ch[channel].csDSP);
++		WdspWorkerEnter (channel);
+ 		if (!_InterlockedAnd (&ch[channel].iob.p->exec_bypass, 1))
+ 		{
++			WdspWorkerTestProcessDelay (channel);
+ 			switch (ch[channel].type)
+ 			{
+ 			case 0:
+@@ -57,10 +59,12 @@
+ 				break;
+ 			}
+ 		}
+-		LeaveCriticalSection (&ch[channel].csDSP);
++		WdspWorkerLeave (channel);
+ 	}
+ 	if (hTask != 0) AvRevertMmThreadCharacteristics (hTask);
+ 	InterlockedBitTestAndReset (&ch[channel].main_alive, 0);
++	WdspWorkerExited (channel);
++	NereusThreadEvent (4, channel);
+ 	SetEvent (ch[channel].iob.p->Evt_MainExited);
+ }
+ 
+--- a/nnet.c
++++ b/nnet.c
+@@ -1061,7 +1061,7 @@
+ 
+ typedef struct _nnet
+ {
+-	int slot;
++	int slot, source;
+ 	int nbins;
+ 	int lookahead;
+ 	double frame_rate;
+@@ -1098,7 +1098,7 @@
+ 	double band_high;
+ } nnet;
+ 
+-static NNIO nnet_open_model (int slot, int verbose)
++static NNIO nnet_open_model (int slot, int verbose, int *source)
+ {
+ 	NNIO f;
+ 
+@@ -1107,6 +1107,7 @@
+ 	if (nnet_model_path[slot][0] != '\0' &&
+ 		(f = nnio_open (nnet_model_path[slot])) != 0)
+ 	{
++		if (source) *source = 2;
+ 		if (verbose)
+ 			dprintf ("nnet: slot %d using the model file '%s'\n",
+ 					 slot, nnet_model_path[slot]);
+@@ -1117,6 +1118,7 @@
+ 		(f = nnio_open_mem (nnr_builtin[slot].data, *nnr_builtin[slot].size,
+ 							"a built-in model")) != 0)
+ 	{
++		if (source) *source = 1;
+ 		if (verbose)
+ 			dprintf ("nnet: no '%s' in the working directory - slot %d is "
+ 					 "using its built-in model\n",
+@@ -1141,7 +1143,7 @@
+ 
+ 	double lbl = 0.0, lbh = 0.0;
+ 
+-	if ((f = nnet_open_model (slot, 0)) == 0) return 0;
++	if ((f = nnet_open_model (slot, 0, NULL)) == 0) return 0;
+ 
+ 	if ((v = nnio_get (f, "cfg", 7, 0, 0, 0)) != 0)
+ 		lnb = (int)v[0];
+@@ -1200,7 +1202,7 @@
+ 
+ 	if (n->slot < 0 || n->slot >= NNET_NSLOTS) n->slot = 0;
+ 
+-	if ((n->mf = nnet_open_model (n->slot, 1)) == 0) return 0;
++	if ((n->mf = nnet_open_model (n->slot, 1, &n->source)) == 0) return 0;
+ 	if ((cfg = nnio_get (n->mf, "cfg", 7, 0, 0, 0)) == 0) return 0;
+ 
+ 	if ((int)cfg[0] != n->nbins)
+@@ -1766,3 +1768,8 @@
+ {
+ 	SetNNRModelPathSlot (0, path);
+ }
++
++int getSource_nnet (NNET n)
++{
++	return n != 0 && n->ready ? n->source : 0;
++}
+--- a/nnet.h
++++ b/nnet.h
+@@ -38,7 +38,7 @@
+ #define NNET_MODE_LOWPASS	2
+ 
+ #ifndef NNET_NSLOTS
+-#define NNET_NSLOTS 8
++#define NNET_NSLOTS 2
+ #endif
+ 
+ extern void destroy_nnet (NNET n);
+@@ -120,6 +120,7 @@
+ extern void reset_profile_nnet (void);
+ #endif
+ 
++extern int getSource_nnet (NNET n);
+ extern int ok_nnet (NNET n);
+ 
+ extern int getTrainingBand(NNET n, double* band_low, double* band_high);
+--- a/nnr.c
++++ b/nnr.c
+@@ -258,7 +258,7 @@
+ 	if (a->run != was_run)
+ 	{
+ 		flush_nnr (a);
+-		RXAbp1Check (channel);
++		RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), 0, 0, 0, 0, 0);
+ 		RXAbp1Set (channel);
+ 	}
+ }
+@@ -502,12 +502,10 @@
+ 		int k;
+ 		for (k = 0; k < NNET_NSLOTS; k++) a->nets[k] = 0;
+ 
+-		a->nets[0] = create_nnet_slot (0, a->nbins, a->lookahead,
+-									   a->mask_floor);
++		a->nets[0] = create_nnet_slot (0, a->nbins, a->lookahead, a->mask_floor, 62.5, 0.0, 0.0);
+ 		for (k = 1; k < NNET_NSLOTS; k++)
+ 		{
+-			NNET m = create_nnet_slot (k, a->nbins, a->lookahead,
+-									   a->mask_floor);
++			NNET m = create_nnet_slot (k, a->nbins, a->lookahead, a->mask_floor, 62.5, 0.0, 0.0);
+ 			if (m == 0) continue;
+ 			if (!ok_nnet (m) || getBins_nnet (m) != a->nbins)
+ 			{
+@@ -736,6 +734,8 @@
+ 	return a->delay;
+ }
+ 
++int getPosition_nnr(NNR a) { return a->position; }
++
+ int getRun_nnr(NNR a)
+ {
+ 	return a->run;
+@@ -779,7 +779,7 @@
+ 		a->run = setit;
+ 		flush_nnr (a);
+ 	}
+-	RXAbp1Check (channel);
++	RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), 0, 0, 0, 0, 0);
+ 	RXAbp1Set (channel);
+ 	LeaveCriticalSection (&ch[channel].csDSP);
+ }
+@@ -791,7 +791,7 @@
+ 	EnterCriticalSection (&ch[channel].csDSP);
+ 	rxa[channel].nnr.p->position = position;
+ 	flush_nnr (rxa[channel].nnr.p);
+-	RXAbp1Check (channel);
++	RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), 0, 0, 0, 0, 0);
+ 	LeaveCriticalSection (&ch[channel].csDSP);
+ }
+ 
+@@ -925,7 +925,7 @@
+         return 0;
+     }
+     nnr_apply_configuration (a, requested);
+-    RXAbp1Check (channel);
++    RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), 0, 0, 0, 0, 0);
+     RXAbp1Set (channel);
+     nnr_copy_status (a, accepted);
+     LeaveCriticalSection (&ch[channel].csDSP);
+--- a/nnr.h
++++ b/nnr.h
+@@ -76,6 +76,7 @@
+ // diagnostics - returns algorithmic delay through the block, in dsp_rate samples
+ extern int getDelay_nnr (NNR a);
+ 
++extern int getPosition_nnr(NNR a);
+ extern int getRun_nnr(NNR a);
+ 
+ // NereusSDR (2026-10-22): for the slow NR call log (see nnr.c).
+--- a/nob.h
++++ b/nob.h
+@@ -62,7 +62,7 @@
+ 	double *legacy;																										////////////  legacy interface - remove
+ } anb, *ANB;
+ 
+-__declspec (dllexport) ANB create_anb	(
++PORT ANB create_anb	(
+ 	int run,
+ 	int buffsize,
+ 	double* in,
+@@ -75,13 +75,13 @@
+ 	double threshold
+ 						);
+ 
+-__declspec (dllexport) void destroy_anb (ANB a);
++PORT void destroy_anb (ANB a);
+ 
+-__declspec (dllexport) void flush_anb (ANB a);
++PORT void flush_anb (ANB a);
+ 
+-__declspec (dllexport) void xanb (ANB a);
++PORT void xanb (ANB a);
+ 
+-extern __declspec (dllexport) void create_anbEXT	(
++extern PORT void create_anbEXT	(
+ 	int id,
+ 	int run,
+ 	int buffsize,
+@@ -93,11 +93,11 @@
+ 	double threshold
+ 					);
+ 
+-extern __declspec (dllexport) void destroy_anbEXT (int id);
++extern PORT void destroy_anbEXT (int id);
+ 
+-extern __declspec (dllexport) void flush_anbEXT (int id);
++extern PORT void flush_anbEXT (int id);
+ 
+-extern __declspec (dllexport) void xanbEXT (int id, double* in, double* out);
++extern PORT void xanbEXT (int id, double* in, double* out);
+ 
+ extern void setBuffers_anb (ANB a, double* in, double* out);
+ 
+@@ -106,20 +106,20 @@
+ extern void setSize_anb (ANB a, int size);
+ 
+ 
+-extern __declspec (dllexport) void pSetRCVRANBRun (ANB a, int run);
++extern PORT void pSetRCVRANBRun (ANB a, int run);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBBuffsize (ANB a, int size);
++extern PORT void pSetRCVRANBBuffsize (ANB a, int size);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBSamplerate (ANB a, int rate);
++extern PORT void pSetRCVRANBSamplerate (ANB a, int rate);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBTau (ANB a, double tau);
++extern PORT void pSetRCVRANBTau (ANB a, double tau);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBHangtime (ANB a, double time);
++extern PORT void pSetRCVRANBHangtime (ANB a, double time);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBAdvtime (ANB a, double time);
++extern PORT void pSetRCVRANBAdvtime (ANB a, double time);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBBacktau (ANB a, double tau);
++extern PORT void pSetRCVRANBBacktau (ANB a, double tau);
+ 
+-extern __declspec (dllexport) void pSetRCVRANBThreshold (ANB a, double thresh);
++extern PORT void pSetRCVRANBThreshold (ANB a, double thresh);
+ 
+ #endif
+--- a/nobII.h
++++ b/nobII.h
+@@ -78,7 +78,7 @@
+ 	double *legacy;																										////////////  legacy interface - remove
+ } nob, *NOB;
+ 
+-__declspec (dllexport) NOB create_nob	(
++PORT NOB create_nob	(
+ 	int run,
+ 	int buffsize,
+ 	double* in,
+@@ -94,13 +94,13 @@
+ 	double threshold
+ 						);
+ 
+-__declspec (dllexport) void destroy_nob (NOB a);
++PORT void destroy_nob (NOB a);
+ 
+-__declspec (dllexport) void flush_nob (NOB a);
++PORT void flush_nob (NOB a);
+ 
+-__declspec (dllexport) void xnob (NOB a);
++PORT void xnob (NOB a);
+ 
+-extern __declspec (dllexport) void create_nobEXT	(
++extern PORT void create_nobEXT	(
+ 	int id,
+ 	int run,
+ 	int mode,
+@@ -113,11 +113,11 @@
+ 	double threshold
+ 					);
+ 
+-extern __declspec (dllexport) void destroy_nobEXT (int id);
++extern PORT void destroy_nobEXT (int id);
+ 
+-extern __declspec (dllexport) void flush_nobEXT (int id);
++extern PORT void flush_nobEXT (int id);
+ 
+-extern __declspec (dllexport) void xnobEXT (int id, double* in, double* out);
++extern PORT void xnobEXT (int id, double* in, double* out);
+ 
+ extern void setBuffers_nob (NOB a, double* in, double* out);
+ 
+@@ -126,22 +126,22 @@
+ extern void setSize_nob (NOB a, int size);
+ 
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBRun (NOB a, int run);
++extern PORT void pSetRCVRNOBRun (NOB a, int run);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBMode (NOB a, int mode);
++extern PORT void pSetRCVRNOBMode (NOB a, int mode);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBBuffsize (NOB a, int size);
++extern PORT void pSetRCVRNOBBuffsize (NOB a, int size);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBSamplerate (NOB a, int size);
++extern PORT void pSetRCVRNOBSamplerate (NOB a, int size);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBTau (NOB a, double tau);
++extern PORT void pSetRCVRNOBTau (NOB a, double tau);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBHangtime (NOB a, double time);
++extern PORT void pSetRCVRNOBHangtime (NOB a, double time);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBAdvtime (NOB a, double time);
++extern PORT void pSetRCVRNOBAdvtime (NOB a, double time);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBBacktau (NOB a, double tau);
++extern PORT void pSetRCVRNOBBacktau (NOB a, double tau);
+ 
+-extern __declspec (dllexport) void pSetRCVRNOBThreshold (NOB a, double thresh);
++extern PORT void pSetRCVRNOBThreshold (NOB a, double thresh);
+ 
+ #endif
+--- a/rnnr.c
++++ b/rnnr.c
+@@ -201,7 +201,7 @@
+ 	{
+ 		EnterCriticalSection (&ch[channel].csDSP);
+ 		a->run = run;
+-		RXAbp1Check (channel); // NR3 + NR4 support [original inline comment from rnnr.c:169]
++		RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), 0, 0, 0, 0, 0); // NR3 + NR4 support [original inline comment from rnnr.c:169]
+ 		RXAbp1Set (channel);
+ 		LeaveCriticalSection (&ch[channel].csDSP);
+ 	}
+@@ -256,7 +256,7 @@
+     {
+         int new_cap = _rnnr_capacity ? _rnnr_capacity * 2 : 4; // limit number of reallocs by doubling space each time, overkill but that is my middle name ;)
+         RNNR* tmp = malloc0(new_cap * sizeof(RNNR));
+-        memcpy(tmp, _rnnr_instances, _rnnr_count * sizeof(RNNR));
++        if (_rnnr_count) memcpy(tmp, _rnnr_instances, _rnnr_count * sizeof(RNNR));
+         _aligned_free(_rnnr_instances);
+         _rnnr_instances = tmp;
+         _rnnr_capacity = new_cap;
+@@ -425,7 +425,7 @@
+ {
+     EnterCriticalSection(&ch[channel].csDSP);
+     rxa[channel].rnnr.p->position = position;
+-    rxa[channel].bp1.p->position = position;
++    setPosition_bandpass (rxa[channel].bp1.p, position);
+     LeaveCriticalSection(&ch[channel].csDSP);
+ }
+ 
+--- a/sbnr.c
++++ b/sbnr.c
+@@ -180,7 +180,7 @@
+ 	{
+ 		EnterCriticalSection (&ch[channel].csDSP);
+ 		a->run = run;
+-		RXAbp1Check (channel);
++		RXAbp1Check (channel, getRun_amd (rxa[channel].amd.p), 0, 0, 0, 0, 0);
+ 		RXAbp1Set (channel);
+ 		LeaveCriticalSection (&ch[channel].csDSP);
+ 	}
+@@ -274,6 +274,6 @@
+ {
+     EnterCriticalSection(&ch[channel].csDSP);
+     rxa[channel].sbnr.p->position = position;
+-    rxa[channel].bp1.p->position = position;
++    setPosition_bandpass (rxa[channel].bp1.p, position);
+     LeaveCriticalSection(&ch[channel].csDSP);
+ }
+--- a/varsamp.c
++++ b/varsamp.c
+@@ -281,3 +281,4 @@
+ {
+ 	destroy_varsamp ( (VARSAMP)ptr );
+ }
++void setIn_varsamp (VARSAMP a, double* in) { a->in = in; }
+--- a/varsamp.h
++++ b/varsamp.h
+@@ -91,3 +91,4 @@
+ extern void setBandwidth_varsamp (VARSAMP a, double fc_low, double fc_high);
+ 
+ #endif
++extern void setIn_varsamp (VARSAMP a, double* in);
+--- a/wdsp_platform.h
++++ b/wdsp_platform.h
+@@ -52,7 +52,7 @@
+     FFTW'S HEADER.  It also chooses which fftw3.h WDSP uses.
+     comm.h and nnrbypass.c include it as WDSP_FFTW3_H, defined below:
+ 
+-        Windows         "win/fftw3.h", WDSP's own copy, in the folder win.
++        Windows         "fftw3.h", WDSP's own copy, in the folder win.
+                         A quoted name is looked for first in the folder of
+                         the file that includes it, so ChannelMaster, which
+                         includes comm.h from its own folder, finds it too,
+@@ -200,11 +200,11 @@
+ // PORT marks a function that the DLL exports.  [Spelled exactly as before, and as
+ // in ChannelMaster's obbuffs.h, so the two definitions never conflict.]
+ #ifndef PORT
+-#define PORT							__declspec( dllexport )
++#define PORT							
+ #endif
+ 
+ // FFTW's header:  WDSP's own copy (see the top of this file).
+-#define WDSP_FFTW3_H					"win/fftw3.h"
++#define WDSP_FFTW3_H					"fftw3.h"
+ 
+ // FLUSH-TO-ZERO.  The processor's flush-to-zero mode is a per-thread setting (bit 15
+ // of MXCSR on x86/x64), and a new thread starts with it off.  Each DSP thread turns
