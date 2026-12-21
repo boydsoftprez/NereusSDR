@@ -142,8 +142,7 @@ WDSP_HEADER_EXEMPTIONS = {
     # MSVC IDE artifacts (generated, no human authorship)
     "resource.h",
     "resource1.h",
-    # Minimal wrappers (version stubs, empty headers)
-    "version.c",
+    # Retained version header. TAPR 2.2.0 version.c now carries its own grant.
     "version.h",
     # FFTW3 third-party header vendored into WDSP (GPLv2-or-later; the
     # full GPLv2 text lives at third_party/fftw3/COPYING, and the
