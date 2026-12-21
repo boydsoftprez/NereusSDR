@@ -52,6 +52,8 @@ extern void setSize_nbp (NBP a, int size);
 
 extern int getNc_nbp (NBP a);
 
+extern int getMp_nbp (NBP a);
+
 extern void setNc_nbp (NBP a, int nc);
 
 extern void setMp_nbp (NBP a, int mp);

@@ -742,6 +742,11 @@ int getNc_nbp (NBP a)
 	return a->nc;
 }
 
+int getMp_nbp (NBP a)
+{
+	return a->mp;
+}
+
 PORT
 void RXANBPSetMP (int channel, int mp)
 {
