@@ -1697,16 +1697,16 @@ void MeterPoller::pollSMeter()
         }
         break;
     case SMeterWidget::RxMode::SignalMaxBin:
-        // Signal / Max Bin hybrid from the active pan passband.  Same raw
-        // dBm reference and RX offset as Max Bin; falls back to Max Bin
-        // when no hybrid source is attached.
+        // Signal / Max Bin hybrid from the active pan passband.  The source
+        // (MainWindow::setSMeterHybridSource -> panHybridSourceForSlice plus
+        // the slice's own RX meter offset) already returns calibrated antenna
+        // dBm, so rxOffsetDb must NOT be added here a second time: that
+        // double offset moved the S9 = -73 dBm reference up by the station
+        // calibration.  Falls back to Max Bin when no hybrid source is
+        // attached.
         if (m_sMeterHybridSource) {
-            const float hybridRaw = static_cast<float>(m_sMeterHybridSource(m_sMeterContext));
-            if (std::isfinite(hybridRaw) && hybridRaw > -400.0f) {
-                dbm = hybridRaw + rxOffsetDb;
-            } else {
-                dbm = hybridRaw;
-            }
+            const float hybridDbm = static_cast<float>(m_sMeterHybridSource(m_sMeterContext));
+            dbm = std::isfinite(hybridDbm) ? hybridDbm : static_cast<float>(kNoMeterReadingDbm);
         } else if (m_wdspEngine) {
             const float maxBinRaw = static_cast<float>(m_wdspEngine->getMaxBinDbm(/*disp=*/0));
             dbm = (maxBinRaw > -400.0f) ? (maxBinRaw + rxOffsetDb) : maxBinRaw;

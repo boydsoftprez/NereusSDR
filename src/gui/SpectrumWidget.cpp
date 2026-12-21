@@ -1009,6 +1009,7 @@ std::vector<SpectrumWidget*>& spectrumPeaksPans()
 SpectrumWidget::SpectrumWidget(QWidget* parent)
     : SpectrumBaseClass(parent)
 {
+    m_hybridClock.start();
     spectrumPeaksPans().push_back(this);
     setMinimumSize(400, 200);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -7766,6 +7767,10 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     // Wideband calibration compares the survey bin bandwidth with the DDC
     // detector bandwidth, so it needs the ENBW from the same frame.
     m_fftWindowEnb = qMax(windowEnb, 1e-9);
+    // WD5Y Signal / Max Bin: advance the peak hold at FFT frame rate for
+    // this pan's own slice passband, so short signal peaks between 10 Hz
+    // meter polls are not lost (meter consumers read the held value).
+    updateHybridPeakForOwnPassband();
 
     // Display pixel count -- spectrum panel width minus dBm strip column.
     // Per Thetis Display.cs:4970 DrawPanadapterDX2D(int W, ...) signature
@@ -8055,13 +8060,40 @@ double SpectrumWidget::peakDbmInPassband(double loHz, double hiHz) const
     return static_cast<double>(peak);
 }
 
-// Traditional in-filter signal reading combined with Max Bin.  The noise
-// floor comes from the strongest FFT bin (the same reading Max Bin shows);
-// when a signal raises the total power inside the active passband above the
-// estimated in-filter noise, the excess power is the true signal level in
-// the filter width.  S9 = -73 dBm stays the calibrated reference: the value
-// is in the same raw dBm units as peakDbmInPassband, and the caller applies
-// the usual RX offset once.
+// Traditional in-filter signal reading combined with Max Bin.  WD5Y overlay
+// addition (post-2026.12.20 release): a true peak-responding in-filter
+// channel-power meter.
+//
+// Reference: a true in-filter complex carrier calibrated to S9 = -73 dBm
+// (-127 dBm = S0, 6 dB per S-unit) reads -73.0 dBm in these raw spectrum
+// dBm units; the caller adds the usual RX calibration offset once, exactly
+// as it does for peakDbmInPassband.  The estimator is linear in signal
+// power (6.02 dB per doubled amplitude) from the noise floor to the top of
+// the scale.
+//
+// Per frame:
+//   * Sum the full-resolution FFT bin power over the active passband with
+//     the window coherent-gain offset and equivalent-noise-bandwidth
+//     normalisation (the same normalisation WDSP's average/sample detectors
+//     use).  This is true in-filter channel power, not a display average.
+//   * Estimate the noise power spectral density from bins OUTSIDE the
+//     passband (with a window-mainlobe guard).  The first version's
+//     in-passband lower-quartile estimate picked up signal energy whenever
+//     a signal filled much of the filter, over-subtracted the noise and
+//     compressed strong SSB; outside bins stay noise-only and make the
+//     subtraction linear across level.
+//   * Subtract that noise total from the in-filter channel power.  A
+//     residual is accepted as signal only when it exceeds four standard
+//     deviations of the passband noise sum; below that the reading is
+//     exactly the Max Bin fallback, so a quiet band keeps the traditional
+//     low Max Bin noise floor.
+//   * Fast attack / slow release peak detection: a significant signal
+//     measurement instantly raises the held peak, which then releases at
+//     kHybridPeakDecayDbPerSec.  This is what lets the mode reach the true
+//     signal peaks rather than following the average.  The hold updates at
+//     FFT frame rate for this pan's own slice passband (prepareLocalReduction)
+//     and at meter-poll rate for any other passband.
+//   The reading is max(Max Bin fallback, held peak signal).
 double SpectrumWidget::hybridDbmInSlicePassband() const
 {
     const double origin = ownPassbandOriginHz();
@@ -8069,76 +8101,254 @@ double SpectrumWidget::hybridDbmInSlicePassband() const
                                origin + static_cast<double>(m_filterHighHz));
 }
 
-double SpectrumWidget::hybridDbmInPassband(double loHz, double hiHz) const
+namespace {
+
+// Exponential noise-bin power distribution: q25 = mean * ln(4/3).
+constexpr double kHybridNoiseQuartileScale = 0.2876820724517809;
+// Residual noise in the passband sum has standard deviation
+// noiseMean * sqrt(binCount); 4 sigma keeps idle noise from lifting the
+// reading (p ~ 3e-5 per frame).
+constexpr double kHybridNoiseSigmas = 4.0;
+constexpr qint64 kHybridStateExpiryMs = 10000;
+constexpr int kHybridNoiseSampleLimit = 4096;
+
+quint64 hybridPassbandKey(double loHz, double hiHz)
 {
-    const double fallback = peakDbmInPassband(loHz, hiHz);
-    if (!std::isfinite(loHz) || !std::isfinite(hiHz) || hiHz <= loHz) {
-        return fallback;
+    const auto quantize = [](double hz) -> quint64 {
+        return static_cast<quint64>(qRound64(hz)) & 0xffffffffULL;
+    };
+    return (quantize(loHz) << 32) | quantize(hiHz);
+}
+
+} // namespace
+
+qint64 SpectrumWidget::hybridClockMs() const
+{
+    return m_hybridClockOverride ? m_hybridClockOverrideMs : m_hybridClock.elapsed();
+}
+
+void SpectrumWidget::setHybridPeakClockMsForTest(qint64 nowMs)
+{
+    m_hybridClockOverride = true;
+    m_hybridClockOverrideMs = nowMs;
+}
+
+void SpectrumWidget::clearHybridPeakStateForTest()
+{
+    m_hybridPeakStates.clear();
+}
+
+SpectrumWidget::HybridMeasurement SpectrumWidget::measureHybridSignal(double loHz,
+                                                                       double hiHz) const
+{
+    HybridMeasurement m;
+    const QVector<float>& bins = m_fullLinearBins;
+    const int n = bins.size();
+    if (m_remoteSpectrum || n < 32 || !(m_sampleRateHz > 0.0)
+        || !std::isfinite(m_ddcCenterHz) || !std::isfinite(loHz)
+        || !std::isfinite(hiHz) || hiHz <= loHz) {
+        return m;
     }
-    if (m_remoteSpectrum || m_fullLinearBins.size() < 4
-        || !(m_sampleRateHz > 0.0) || !std::isfinite(m_ddcCenterHz)) {
-        return fallback;
-    }
-    const int n = m_fullLinearBins.size();
     const double binWidth = m_sampleRateHz / static_cast<double>(n);
     const double fftLowHz = m_ddcCenterHz - m_sampleRateHz / 2.0;
     if (!(binWidth > 0.0) || !std::isfinite(fftLowHz)) {
-        return fallback;
+        return m;
     }
     int first = static_cast<int>(std::ceil((loHz - fftLowHz) / binWidth - 1.0e-9));
     int last = static_cast<int>(std::floor((hiHz - fftLowHz) / binWidth + 1.0e-9));
     if (last < 0 || first >= n) {
-        return fallback;
+        return m;
     }
     first = qBound(0, first, n - 1);
     last = qBound(0, last, n - 1);
     if (last < first) {
-        return fallback;
+        return m;
     }
     const int count = last - first + 1;
-    double maxLin = 0.0;
-    double sumLin = 0.0;
-    std::vector<float> vals;
-    vals.reserve(static_cast<size_t>(count));
-    for (int i = first; i <= last; ++i) {
-        const float v = m_fullLinearBins[i];
-        if (!(v >= 0.0f) || !std::isfinite(v)) {
-            continue;
-        }
-        if (v > maxLin) { maxLin = v; }
-        sumLin += static_cast<double>(v);
-        vals.push_back(v);
+    if (count < 2) {
+        return m;
     }
-    if (vals.empty() || !(maxLin > 0.0)) {
-        return fallback;
-    }
+
     const double dbmScale = std::pow(10.0, m_fullLinearBinsDbmOffset / 10.0);
     const double enb = qMax(m_fftWindowEnb, 1.0e-9);
     const double norm = dbmScale / enb;
-    const double channelLin = sumLin * norm;
+    if (!std::isfinite(norm) || !(norm > 0.0)) {
+        return m;
+    }
 
-    // Noise estimate from the lower quartile of the in-filter bins.  Noise
-    // power bins follow an exponential distribution: q25 = ln(4/3) * mean.
-    // Remove that estimated noise total from the channel power so a quiet
-    // band keeps the Max Bin noise floor (S1-S3 style), not the wideband
-    // Signal meter's S7-S9.
-    std::vector<float> sorted = vals;
-    const size_t q = (sorted.size() - 1) / 4;
-    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(q), sorted.end());
-    const double q25 = std::max(0.0, static_cast<double>(sorted[q]));
-    const double noiseMeanLin = q25 / 0.2876820724517809;  // -ln(0.75)
-    const double noiseTotalLin = noiseMeanLin * static_cast<double>(count) * norm;
+    double sumIn = 0.0;
+    for (int i = first; i <= last; ++i) {
+        const float v = bins[i];
+        if (v >= 0.0f && std::isfinite(v)) {
+            sumIn += static_cast<double>(v);
+        }
+    }
+    if (!(sumIn > 0.0)) {
+        return m;
+    }
+
+    // Noise PSD from outside the passband, skipping a guard band the width
+    // of the window's mainlobe so signal leakage cannot bias the estimate.
+    const int guard = qMax(4, static_cast<int>(std::ceil(4.0 * enb)));
+    const int guardLo = first - guard;
+    const int guardHi = last + guard;
+    int outsideCount = 0;
+    for (int i = 0; i < n; ++i) {
+        if (i >= guardLo && i <= guardHi) {
+            continue;
+        }
+        const float v = bins[i];
+        if (v >= 0.0f && std::isfinite(v)) {
+            ++outsideCount;
+        }
+    }
+
+    double noiseMeanRaw = 0.0;
+    bool haveNoise = false;
+    if (outsideCount >= 64) {
+        // Evenly sample at most ~4096 outside bins: a huge FFT stays cheap
+        // per poll while the quartile remains accurate to well under 0.1 dB.
+        const int stride = qMax(1, outsideCount / kHybridNoiseSampleLimit);
+        std::vector<float> sample;
+        sample.reserve(static_cast<size_t>(
+            qMin(outsideCount, kHybridNoiseSampleLimit + stride)));
+        int seen = 0;
+        for (int i = 0; i < n; ++i) {
+            if (i >= guardLo && i <= guardHi) {
+                continue;
+            }
+            const float v = bins[i];
+            if (!(v >= 0.0f) || !std::isfinite(v)) {
+                continue;
+            }
+            if ((seen % stride) == 0) {
+                sample.push_back(v);
+            }
+            ++seen;
+        }
+        if (sample.size() >= 32) {
+            const size_t q = (sample.size() - 1) / 4;
+            std::nth_element(sample.begin(),
+                             sample.begin() + static_cast<std::ptrdiff_t>(q),
+                             sample.end());
+            noiseMeanRaw = static_cast<double>(sample[q]) / kHybridNoiseQuartileScale;
+            haveNoise = std::isfinite(noiseMeanRaw) && noiseMeanRaw >= 0.0;
+        }
+    }
+    if (!haveNoise) {
+        // The passband covers nearly the whole frame: keep the first
+        // version's in-passband lower-quartile estimate rather than failing.
+        std::vector<float> vals;
+        vals.reserve(static_cast<size_t>(count));
+        for (int i = first; i <= last; ++i) {
+            const float v = bins[i];
+            if (v >= 0.0f && std::isfinite(v)) {
+                vals.push_back(v);
+            }
+        }
+        if (vals.size() < 32) {
+            return m;
+        }
+        const size_t q = (vals.size() - 1) / 4;
+        std::nth_element(vals.begin(),
+                         vals.begin() + static_cast<std::ptrdiff_t>(q),
+                         vals.end());
+        noiseMeanRaw = static_cast<double>(vals[q]) / kHybridNoiseQuartileScale;
+        if (!std::isfinite(noiseMeanRaw) || noiseMeanRaw < 0.0) {
+            return m;
+        }
+    }
+
+    const double channelLin = sumIn * norm;
+    const double noiseTotalLin = noiseMeanRaw * static_cast<double>(count) * norm;
+    const double sigmaLin =
+        noiseMeanRaw * std::sqrt(static_cast<double>(count)) * norm;
     const double signalLin = channelLin - noiseTotalLin;
-    // Keep a small guard above the noise estimate so estimator ripple cannot
-    // lift the idle reading; a real signal in the filter clears it easily.
-    const double threshold = noiseTotalLin * (std::pow(10.0, 0.75 / 10.0) - 1.0);
-    if (!(signalLin > threshold) || !std::isfinite(signalLin)) {
-        // Quiet band: keep the exact Max Bin reading (its rendered peak and
-        // smoothing), so idle noise stays at the traditional S1-S3 floor.
+    m.valid = true;
+    if (std::isfinite(signalLin) && signalLin > 0.0
+        && signalLin > kHybridNoiseSigmas * sigmaLin) {
+        const double signalDbm = 10.0 * std::log10(signalLin);
+        if (std::isfinite(signalDbm)) {
+            m.signalDbm = signalDbm;
+            m.significant = true;
+        }
+    }
+    return m;
+}
+
+void SpectrumWidget::updateHybridPeak(const HybridMeasurement& measurement,
+                                      double loHz, double hiHz, qint64 nowMs) const
+{
+    if (!measurement.valid) {
+        return;
+    }
+    const quint64 key = hybridPassbandKey(loHz, hiHz);
+    for (auto it = m_hybridPeakStates.begin(); it != m_hybridPeakStates.end();) {
+        if (it.key() != key && nowMs - it->updatedMs > kHybridStateExpiryMs) {
+            it = m_hybridPeakStates.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    auto it = m_hybridPeakStates.find(key);
+    if (it == m_hybridPeakStates.end()) {
+        HybridPeakState fresh;
+        fresh.updatedMs = nowMs;
+        it = m_hybridPeakStates.insert(key, fresh);
+    }
+    HybridPeakState& state = it.value();
+    double held = state.heldSignalDbm;
+    if (state.updatedMs >= 0 && nowMs > state.updatedMs) {
+        const double dtSec = static_cast<double>(nowMs - state.updatedMs) / 1000.0;
+        if (dtSec >= static_cast<double>(kHybridStateExpiryMs) / 1000.0) {
+            held = -400.0;
+        } else {
+            held -= kHybridPeakDecayDbPerSec * dtSec;
+        }
+    } else if (nowMs < state.updatedMs) {
+        held = -400.0;   // clock reset: start a fresh hold
+    }
+    if (measurement.significant && measurement.signalDbm > held) {
+        held = measurement.signalDbm;   // fast attack
+    }
+    if (held < -400.0) {
+        held = -400.0;
+    }
+    state.heldSignalDbm = held;
+    state.updatedMs = nowMs;
+}
+
+void SpectrumWidget::updateHybridPeakForOwnPassband() const
+{
+    // No meter has ever polled Signal / Max Bin on this pan: skip the
+    // per-frame work.  The first poll creates the passband state and
+    // frame-rate tracking starts from the next frame.
+    if (m_remoteSpectrum || m_hybridPeakStates.isEmpty()) {
+        return;
+    }
+    const double origin = ownPassbandOriginHz();
+    const double lo = origin + static_cast<double>(m_filterLowHz);
+    const double hi = origin + static_cast<double>(m_filterHighHz);
+    const HybridMeasurement measurement = measureHybridSignal(lo, hi);
+    if (measurement.valid) {
+        updateHybridPeak(measurement, lo, hi, hybridClockMs());
+    }
+}
+
+double SpectrumWidget::hybridDbmInPassband(double loHz, double hiHz) const
+{
+    const double fallback = peakDbmInPassband(loHz, hiHz);
+    const HybridMeasurement measurement = measureHybridSignal(loHz, hiHz);
+    if (!measurement.valid) {
         return fallback;
     }
-    const double signalDbm = 10.0 * std::log10(signalLin + 1.0e-40);
-    return std::max(fallback, signalDbm);
+    updateHybridPeak(measurement, loHz, hiHz, hybridClockMs());
+    double reading = fallback;
+    const auto it = m_hybridPeakStates.constFind(hybridPassbandKey(loHz, hiHz));
+    if (it != m_hybridPeakStates.constEnd() && std::isfinite(it->heldSignalDbm)) {
+        reading = std::max(reading, it->heldSignalDbm);
+    }
+    return reading;
 }
 
 // ---------------------------------------------------------------------------

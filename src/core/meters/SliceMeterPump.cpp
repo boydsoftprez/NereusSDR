@@ -278,7 +278,8 @@ void SliceMeterPump::poll()
     //       _RX1MeterValues[Reading.SIGNAL_MAX_BIN] = max_bin + offset;
     // (else the -400 "not active" sentinel passes through unchanged).
     double maxBinDbm = -400.0;
-    if (source == MeterSource::MaxBin && !m_maxBinSource) {
+    if ((source == MeterSource::MaxBin || source == MeterSource::SignalMaxBin)
+        && !m_maxBinSource) {
         const double raw = engine->getMaxBinDbm(/*disp=*/0);
         maxBinDbm = (raw > -400.0) ? (raw + rxOffsetDb) : raw;
     }
@@ -382,6 +383,11 @@ void SliceMeterPump::poll()
         case MeterSource::SignalMaxBin:
             if (m_hybridSource) {
                 const double raw = m_hybridSource(slice);
+                dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
+                    ? raw + sliceOffsetDb : kNoReadingDbm;
+            } else if (m_maxBinSource) {
+                // No hybrid source: Max Bin is the documented fallback.
+                const double raw = m_maxBinSource(slice);
                 dbm = (std::isfinite(raw) && raw > kNoReadingDbm)
                     ? raw + sliceOffsetDb : kNoReadingDbm;
             } else {

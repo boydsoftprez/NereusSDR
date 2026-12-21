@@ -8229,6 +8229,15 @@ nereus_add_test(tst_smeter_widget_context_menu)
 # NereusSDR-native test; no upstream equivalent.
 nereus_add_test(tst_smeter_widget_face)
 
+# WD5Y overlay: Signal / Max Bin S-meter mode against a true calibrated
+# -73 dBm reference carrier.  Pins S9 = -73 dBm / S0 = -127 dBm / 6 dB per
+# S-unit, linear in-filter power from minimal signal to peak (including a
+# signal filling the whole passband), exact Max Bin noise floor on a quiet
+# band, fast-attack/slow-release peak response, and immunity to a strong
+# out-of-passband carrier.
+# Source: WD5Y overlay test; NereusSDR-original.
+nereus_add_test(tst_smeter_signal_maxbin)
+
 # ── Phase 3P-II Phase 3 (Connection robustness) ──────────────────────────
 # Tasks 55+56: amplifierCreate frame format + flexradioPair accept/reject.
 # Wire formats from FlexRadio PowerGenius Ethernet API wiki spec (design §6.4).

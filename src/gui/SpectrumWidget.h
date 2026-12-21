@@ -1173,13 +1173,42 @@ public:
     double peakDbmInPassband(double lowHz, double highHz) const;
     // Traditional in-filter signal reading combined with the strongest-bin
     // reading: total FFT power inside [lowHz, highHz] with the noise floor
-    // removed, never below the strongest bin. Falls back to
-    // peakDbmInPassband when raw bins are unavailable (e.g. a remote trace).
-    // Same raw dBm reference as peakDbmInPassband; S9 = -73 dBm after the
-    // caller's normal RX offset.
+    // removed, peak-detected with a fast attack and slow release, and never
+    // below the strongest bin. Falls back to peakDbmInPassband when raw bins
+    // are unavailable (e.g. a remote trace).  Same raw dBm reference as
+    // peakDbmInPassband: a true -73 dBm in-filter carrier reads -73.0 dBm
+    // after the caller's normal RX offset (S9 = -73 dBm, S0 = -127 dBm,
+    // 6 dB per S-unit).  WD5Y overlay addition (post-2026.12.20).
     double hybridDbmInPassband(double lowHz, double highHz) const;
     double hybridDbmInSlicePassband() const;
+    // Signal / Max Bin peak-hold release rate (dB/s), matching the S-meter's
+    // default peak-hold decay class.  Attack is instantaneous on a significant
+    // in-filter signal measurement.
+    static constexpr double kHybridPeakDecayDbPerSec = 10.0;
+    // Deterministic clock and state reset for unit tests of the peak hold.
+    void setHybridPeakClockMsForTest(qint64 nowMs);
+    void clearHybridPeakStateForTest();
 
+private:
+    struct HybridPeakState {
+        double heldSignalDbm{-400.0};
+        qint64 updatedMs{-1};
+    };
+    struct HybridMeasurement {
+        double signalDbm{-400.0};
+        bool significant{false};
+        bool valid{false};
+    };
+    // Pure per-frame measurement of the calibrated in-filter signal power.
+    HybridMeasurement measureHybridSignal(double lowHz, double highHz) const;
+    // Advance one passband's peak hold to nowMs with a new measurement.
+    void updateHybridPeak(const HybridMeasurement& measurement,
+                          double lowHz, double highHz, qint64 nowMs) const;
+    // Frame-rate peak tracking for this pan's own slice passband.
+    void updateHybridPeakForOwnPassband() const;
+    qint64 hybridClockMs() const;
+
+public:
     // Static helper for detector math. Exposed for unit tests.
     // Note: legacy bin-reduction helper, kept for tst_detector_modes;
     // production rendering uses applySpectrumDetector() (free function in
@@ -4376,6 +4405,12 @@ private:
     // model (each ANALYZER_INFO[] entry has its own DetType + AvMode).
     QVector<float> m_fullLinearBins;       // FFTEngine input cache (|X[k]|²)
     double m_fullLinearBinsDbmOffset{0.0}; // FFT window-gain dBm offset for those bins
+    // Signal / Max Bin peak hold, keyed by the quantised passband in Hz.
+    // Written on the GUI thread (frame arrival and meter polling only).
+    mutable QHash<quint64, HybridPeakState> m_hybridPeakStates;
+    mutable QElapsedTimer m_hybridClock;
+    mutable bool m_hybridClockOverride{false};
+    mutable qint64 m_hybridClockOverrideMs{0};
     QVector<float> m_renderedPixels;       // spectrum avenger output (dBm)
     QVector<float> m_wfRenderedPixels;     // waterfall avenger output (dBm)
     // 3DSS wide channel feed: m_fullLinearBins converted to dBm at full

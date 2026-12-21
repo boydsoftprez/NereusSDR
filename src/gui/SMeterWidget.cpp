@@ -917,7 +917,11 @@ QString SMeterWidget::sUnitsText() const
         const int s = qRound((level - S0_DBM) / DB_PER_S);
         return QString("S%1").arg(qBound(0, s, 9));
     }
+    // WD5Y overlay: a reading just above S9 that rounds to zero over-units
+    // stays "S9" instead of showing the odd "S9+0" (a calibrated -73 dBm
+    // reference carrier reads S9 even with a tenth of a dB of noise).
     const int over = qRound(level - S9_DBM);
+    if (over <= 0) return QStringLiteral("S9");
     return QString("S9+%1").arg(over);
 }
 
@@ -940,7 +944,11 @@ QString SMeterWidget::rxSUnitsReadout() const
     if (displayDbm <= S9_DBM) {
         return QString("S%1").arg(qBound(0, qRound((displayDbm - S0_DBM) / DB_PER_S), 9));
     }
-    return QString("S9+%1").arg(qRound(displayDbm - S9_DBM));
+    const int over = qRound(displayDbm - S9_DBM);
+    if (over <= 0) {
+        return QStringLiteral("S9");
+    }
+    return QString("S9+%1").arg(qBound(0, over, static_cast<int>(MAX_DBM - S9_DBM)));
 }
 
 QString SMeterWidget::rxDbmReadout() const

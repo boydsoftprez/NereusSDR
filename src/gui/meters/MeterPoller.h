@@ -282,9 +282,14 @@ public:
     static std::function<double(const SliceModel*)> panMaxBinSourceForSlice(
         std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
     // The Signal / Max Bin hybrid from a slice's own pan and passband.
+    // Raw pan dBm (like panMaxBinSourceForSlice): callers add the slice's
+    // RX meter offset once.
     static std::function<double(const SliceModel*)> panHybridSourceForSlice(
         std::function<SpectrumWidget*(const SliceModel* slice)> spectrumFor);
-    // Resolve the adapted S-meter's Signal / Max Bin level (local window).
+    // Resolve the adapted/main S-meter's Signal / Max Bin level (local
+    // window).  The source returns calibrated antenna dBm: the raw pan
+    // hybrid plus the resolved slice's own RX meter offset, so pollSMeter
+    // uses it directly while pollAdaptedSMeter reads it directly too.
     void setSMeterHybridSource(std::function<double(const QJsonObject&)> source);
 
     // R-R3-13 / R-R3-49 (remote-window parity Task 15): whether the Core
