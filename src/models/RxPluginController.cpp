@@ -11,6 +11,12 @@
 //   2026-12-20 - Says Loading, then loads after the window has had time
 //                 to redraw (loadNow). Brian Sutton (W4KZO), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-20 - Logs when a slice waits for its receiver, shows Loading,
+//                 or has a plugin the catalog lacks. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Emits pluginLoadStarted / pluginLoadFinished around the
+//                 load. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "models/RxPluginController.h"
@@ -163,6 +169,10 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     entry->loadPending = false;
     const QString id = slice->rxPluginId();
     if (rx == nullptr || id.isEmpty() || !cannotRunReason().isEmpty()) {
+        if (rx == nullptr && !id.isEmpty() && cannotRunReason().isEmpty()) {
+            qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin" << id
+                              << "waits for its receiver";
+        }
         unload(*entry, rx);
         updateStatus(slice);
         return;
@@ -180,6 +190,8 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     // has redrawn, so FX shows why the window stopped.
     entry->loadPending = true;
     const quint64 generation = entry->loadGeneration;
+    qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "shows Loading; plugin" << id
+                      << "starts in" << kLoadStartDelayMs << "ms";
     updateStatus(slice);
     const QPointer<SliceModel> guard(slice);
     QTimer::singleShot(kLoadStartDelayMs, this, [this, guard, generation]() {
@@ -205,10 +217,16 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
         applyToChannel(slice);   // changed while waiting: decide again
         return;
     }
+    // The window covers itself with what is happening before this thread
+    // is held (PluginLoadingOverlay); finished follows on every way out.
+    emit pluginLoadStarted(slice, knownNames(slice).first);
     QElapsedTimer loadTime;
     loadTime.start();
     std::unique_ptr<AudioPlugin> plugin = PluginHost::load(id);
     if (!plugin) {
+        emit pluginLoadFinished(slice);
+        qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin" << id
+                          << "did not load (not in the catalog, or refused)";
         updateStatus(slice);
         return;   // not installed here: shown, not logged as an error (V12)
     }
@@ -217,6 +235,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
         qCInfo(lcPlugins) << "saved state not taken by" << id;
     }
     if (!plugin->prepare(kSampleRate, RxPluginSlot::kMaxBlockFrames)) {
+        emit pluginLoadFinished(slice);
         entry->loadedId.clear();
         slice->setRxPluginStatus(Status::Unavailable,
                                  tr("This plugin does not run on receive audio "
@@ -230,6 +249,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     rx->pluginSlot().setOn(slice->rxPluginOn());
     entry->loadedId = id;
     entry->lastSavedState = state;
+    emit pluginLoadFinished(slice);
     emit pluginChanged(slice);
     startTimerIfNeeded();
 #else

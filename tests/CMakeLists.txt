@@ -3340,6 +3340,8 @@ if(NEREUS_ENABLE_PLUGINS)
     target_compile_definitions(tst_plugin_scan PRIVATE
         NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
         NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # The window's loading overlay while a plugin loads.
+    nereus_add_test(tst_plugin_loading_overlay EXTRA_LABELS gui)
     # Tasks 8 and 9: the FX button, its quick controls, the chooser and
     # Setup's Plugins tab; no "VST" in what the operator sees (A10).
     nereus_add_test(tst_vfo_fx_button EXTRA_LABELS gui)

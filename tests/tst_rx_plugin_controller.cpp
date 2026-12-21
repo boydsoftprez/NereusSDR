@@ -21,6 +21,9 @@
 //                 the window can redraw before a slow plugin starts; a
 //                 load overtaken by another choice is dropped. Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - pluginLoadStarted and pluginLoadFinished bracket the
+//                 load, for the window's loading overlay. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 
@@ -210,6 +213,43 @@ private slots:
         QVERIFY(controller.plugin(&slice) == nullptr);
         QVERIFY(rx->pluginSlot().plugin() == nullptr);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::None);
+    }
+
+    void loadIsBracketedByStartedAndFinished()
+    {
+        auto channel = makeChannel(5);
+        RxChannel* rx = channel.get();
+        SliceModel slice(5);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        QStringList seen;
+        connect(&controller, &RxPluginController::pluginLoadStarted, this,
+                [&](SliceModel* s, const QString& name) {
+                    QCOMPARE(s, &slice);
+                    seen << QStringLiteral("started %1 loaded=%2")
+                                .arg(name).arg(controller.plugin(&slice) != nullptr);
+                });
+        connect(&controller, &RxPluginController::pluginLoadFinished, this,
+                [&](SliceModel* s) {
+                    QCOMPARE(s, &slice);
+                    seen << QStringLiteral("finished loaded=%1")
+                                .arg(controller.plugin(&slice) != nullptr);
+                });
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        d.name = QStringLiteral("ADelay");
+        controller.choose(&slice, d);
+        QVERIFY(seen.isEmpty());   // not before the window has redrawn
+        QTRY_COMPARE(seen.size(), 2);
+        QCOMPARE(seen.at(0), QStringLiteral("started ADelay loaded=0"));
+        QCOMPARE(seen.at(1), QStringLiteral("finished loaded=1"));
+
+        // A plugin that is not installed still finishes.
+        seen.clear();
+        slice.setRxPluginId(QStringLiteral("vst3:0123456789ABCDEF0123456789ABCDEF"));
+        QTRY_COMPARE(seen.size(), 2);
+        QVERIFY(seen.at(1).startsWith(QStringLiteral("finished")));
     }
 
     void remoteWindowSaysWhy()

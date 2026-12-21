@@ -21,6 +21,9 @@
 //                 later, so the window redraws before a slow plugin holds
 //                 it. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-21 - pluginLoadStarted / pluginLoadFinished, for the window's
+//                 loading overlay. Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -100,6 +103,11 @@ signals:
     // control holding the old one must let go. When its channel was
     // rebuilt, the old plugin is already gone (it detached its own view).
     void pluginChanged(NereusSDR::SliceModel* slice);
+    // A plugin's load is about to hold this thread, and has let go of it
+    // (loaded or not). Emitted directly around the load, so a receiver can
+    // draw a notice first; name is the plugin's, or empty when unknown.
+    void pluginLoadStarted(NereusSDR::SliceModel* slice, const QString& name);
+    void pluginLoadFinished(NereusSDR::SliceModel* slice);
 
 private:
     struct Entry {

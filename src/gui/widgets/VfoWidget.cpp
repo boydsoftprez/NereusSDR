@@ -272,8 +272,8 @@
 //                 chooser (receive plugins plan Task 8). Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-20 - FX reads "FX…" while its plugin loads, as the window
-//                 may then stop for seconds. Brian Sutton (W4KZO),
-//                 AI-assisted via Anthropic Claude Code.
+//                 may then stop for seconds; it is drawn at once. Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -6104,6 +6104,11 @@ void VfoWidget::refreshFxButton()
     }
     m_fxBtn->setStyleSheet(style);
     m_fxBtn->setProperty("fxWarning", warn && reason.isEmpty());
+    if (loading && reason.isEmpty() && m_fxBtn->isVisible()) {
+        // Drawn now, not at the next paint: the load that follows holds
+        // this thread, and a busy event loop could reach it first.
+        m_fxBtn->repaint();
+    }
 }
 
 void VfoWidget::onFxClicked(bool checked)

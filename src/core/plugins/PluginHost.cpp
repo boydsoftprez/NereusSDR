@@ -6,6 +6,9 @@
 // Modification history (NereusSDR):
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - load() says which file it loads, and warns when more
+//                 than one installed file carries the plugin. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/plugins/PluginHost.h"
@@ -354,6 +357,20 @@ std::unique_ptr<AudioPlugin> load(const QString& identifier)
     auto found = PluginCatalog::instance().find(identifier);
     if (!found) {
         return nullptr;   // not installed here: rule 2, not an error
+    }
+    // Two files can carry one plugin (an install and a copy in the extra
+    // folder); find() takes one of them, so say which.
+    int copies = 0;
+    for (const PluginDescriptor& d : PluginCatalog::instance().plugins()) {
+        if (d.identifier.compare(identifier, Qt::CaseInsensitive) == 0) {
+            ++copies;
+        }
+    }
+    if (copies > 1) {
+        qCWarning(lcPlugins) << copies << "installed files carry plugin" << identifier
+                             << "; loading" << found->path;
+    } else {
+        qCInfo(lcPlugins) << "loading" << identifier << "from" << found->path;
     }
     QString error;
     auto plugin = Vst3Plugin::load(found->path, classId, &error);

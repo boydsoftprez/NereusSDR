@@ -1398,6 +1398,9 @@
 //   2026-12-19 - Routes the FX panel's More Settings to Setup's NR/ANF
 //                 Plugins tab (receive plugins plan Task 9). Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Covers the window with "Loading FX plugin…" while a
+//                 receive plugin loads (PluginLoadingOverlay). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -1660,6 +1663,8 @@ warren@wpratt.com
 #include "core/FFTRouter.h"
 #include "StyleConstants.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
 #include "models/MainPowerMeter.h"
 #include "models/StationTciModel.h"
 #include "core/session/IStationLink.h"
@@ -11833,6 +11838,19 @@ void MainWindow::buildUI()
         setCentralWidget(m_mainSplitter);
     }
     startupStep(StartupStep::AddingControls);
+
+    // Receive plugins: a plugin's load holds this thread for seconds
+    // (Clear: 10-25 s on Windows). Cover the window with what is happening,
+    // drawn before the load starts and taken off when it ends.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        auto* loadingOverlay = new PluginLoadingOverlay(this);
+        connect(plugins, &RxPluginController::pluginLoadStarted, loadingOverlay,
+                [loadingOverlay](SliceModel*, const QString&) {
+                    loadingOverlay->showLoading();
+                });
+        connect(plugins, &RxPluginController::pluginLoadFinished, loadingOverlay,
+                [loadingOverlay](SliceModel*) { loadingOverlay->hideLoading(); });
+    }
 
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay

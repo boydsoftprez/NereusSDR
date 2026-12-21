@@ -1929,6 +1929,7 @@ set(GUI_SOURCES
     # Receive plugins plan Tasks 8-11: FX panel, chooser, plugin windows.
     src/gui/plugins/FxPanel.cpp
     src/gui/plugins/PluginChooserDialog.cpp
+    src/gui/plugins/PluginLoadingOverlay.cpp
     src/gui/plugins/PluginWindows.cpp
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
