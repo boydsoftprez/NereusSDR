@@ -1466,6 +1466,10 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         // and taking or releasing control of one, each naming the slice by
         // its id and incarnation (`access:<id>`), take and release with the
         // control revision the device saw.
+        {"diversity.setAutoNull",
+         {arg("enabled", kBool), arg("stateRevision", kInt), arg("sourceSliceId", kInt),
+          arg("sourceIncarnation", kInt), arg("sourceControlRevision", kInt)},
+         "diversityControlVersion", 2, kRadioIdentitySessionProtocolMinor},
         {"diversity.setTarget",
          {arg("enabled", kBool), arg("stateRevision", kInt), arg("sourceSliceId", kInt),
           arg("sourceIncarnation", kInt), arg("sourceControlRevision", kInt),
@@ -1691,7 +1695,7 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
     // Coordinated Diversity is admitted by StationServer with both
     // participants and the current session. Standalone dispatch has no
     // admitted peer and cannot mutate it.
-    if (invoke.commandVerb == "diversity.setTarget") {
+    if (invoke.commandVerb == "diversity.setTarget" || invoke.commandVerb == "diversity.setAutoNull") {
         emitResult(invoke.commandVerb, invoke.commandId, false,
                    QStringLiteral("Update this app and Core to move Diversity between slices."), {});
         return;

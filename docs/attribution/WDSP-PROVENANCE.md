@@ -52,7 +52,10 @@ was ported.
   (`div.c:110–166,210–230,283–290`). The receive control lane owns the
   estimator. Changing band or antenna restarts acquisition. A PureSignal
   resource pause destroys the estimator and recreates it on the returning
-  pair. The station desktop owns this session-only option. Passband acquisition,
+  pair. The controlling desktop can select this session-only option locally
+  or over [Diversity control v2](../architecture/diversity-control-v1.md).
+  The receive lane reads `GetEXTANULLInfo` state (`anull.h:32–57,108`).
+  Passband acquisition,
   neural interference tracking and diversity combining remain separate WDSP features.
 - **PureSignal** uses `info[6] & 4` (§6.3.20, `calcc.c:2426–2434`).
   Both instrument views use the existing session snapshot. The indicator

@@ -94,7 +94,7 @@ DiversityDialog::DiversityDialog(RadioModel* radioModel, QWidget* parent)
 
     m_autoNullBox = new QCheckBox(tr("Auto null broadband noise"), this);
     m_autoNullBox->setObjectName(QStringLiteral("diversityAutoNull"));
-    m_autoNullBox->setToolTip(tr("Requires a synchronized receiver pair on this computer. "
+    m_autoNullBox->setToolTip(tr("Requires two synchronized antenna inputs at the Core. "
                                  "Turn off to return to your manual phase and gain."));
     main->addWidget(m_autoNullBox);
     connect(m_autoNullBox, &QCheckBox::clicked, this, [this](bool enabled) {
@@ -246,6 +246,7 @@ void DiversityDialog::bindSlice()
         // React to external SliceModel changes (e.g. AppSettings load,
         // RadioModel T13 round-trip, future RadarWidget edits).
         if (s) {
+            connect(s, &SliceModel::readOnlyListenerChanged, this, [this] { applyOwnerPresence(); });
             connect(s, &SliceModel::diversityEnabledChanged,
                     this, &DiversityDialog::refreshFromSlice);
             connect(s, &SliceModel::diversityPhaseDegChanged,
@@ -272,11 +273,14 @@ void DiversityDialog::bindSlice()
 void DiversityDialog::applyOwnerPresence()
 {
     const bool present = sliceA() != nullptr;
-    m_enableBox->setEnabled(present);
+    const bool editable = present && !sliceA()->isReadOnlyListener();
+    const bool unsupported = present && m_radioModel->role() == RadioModel::Role::Remote
+        && m_radioModel->isConnected() && !m_radioModel->boardCapabilities().hasDiversityReceiver;
+    m_enableBox->setEnabled(editable && !unsupported);
     const bool automatic = present && m_radioModel->diversityAutoNull();
     m_autoNullBox->setChecked(automatic);
     m_autoNullBox->setEnabled(present && m_radioModel->canSetDiversityAutoNull());
-    const bool manual = present && !automatic;
+    const bool manual = editable && !automatic && !unsupported;
     m_phaseSlider->setEnabled(manual);
     m_gainSlider->setEnabled(manual);
     m_radar->setEnabled(manual);
@@ -329,8 +333,11 @@ void DiversityDialog::refreshFromSlice()
     m_gainSlider->setValue(static_cast<int>(s->diversityGainDb() * 10.0));
     m_phaseLabel->setText(QString::number(s->diversityPhaseDeg(), 'f', 1));
     m_gainLabel->setText(QString::number(s->diversityGainDb(), 'f', 1));
-    m_statusLabel->setText(m_radioModel->diversityAutoNull()
-        ? tr("Status: auto null selected · manual settings retained")
+    m_statusLabel->setText(m_radioModel->role() == RadioModel::Role::Remote
+        && m_radioModel->isConnected() && !m_radioModel->boardCapabilities().hasDiversityReceiver
+        ? tr("Diversity requires two synchronized receiver inputs. This radio has no pair.")
+        : m_radioModel->diversityAutoNull()
+        ? tr("Auto null · %1").arg(m_radioModel->diversityAutoNullStatus())
         : s->diversityEnabled()
         ? QStringLiteral("Status: engaged (DDC0+DDC1 sync; BPF auto-bypass)")
         : QStringLiteral("Status: idle"));

@@ -176,12 +176,13 @@ QString tlsSkipMessage()
 /// without a socket. Same seams every other RadioModel-level test in this
 /// suite uses; connectToRadio() is unusable from a test (it blocks on cold
 /// FFTW wisdom generation for minutes -- see DaemonApp.h's own note).
-std::unique_ptr<RadioModel> makeStationRadioModel(int extraSlices)
+std::unique_ptr<RadioModel> makeStationRadioModel(
+    int extraSlices, const QString& mac = QStringLiteral("AA:BB:CC:DD:EE:01"))
 {
     auto model = std::make_unique<RadioModel>();
     model->setBoardForTest(HPSDRHW::HermesLite);
     RadioInfo info;
-    info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
+    info.macAddress = mac;
     info.name = QStringLiteral("Bench HL2");
     info.boardType = HPSDRHW::HermesLite;
     model->setLastRadioInfoForTest(info);
@@ -1381,9 +1382,14 @@ void TstStationSession::nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt()
 {
     QTemporaryDir settingsDir;
     AppSettings settings(settingsDir.filePath(QStringLiteral("nnr-limit.settings")));
-    auto model = makeStationRadioModel(0);
+    // The mode round trip persists CW Premium through AppSettings::instance().
+    // Keep it off the simulated radio shared with the older-client cases.
+    const QString mac = QStringLiteral("AA:BB:CC:DD:EE:22");
+    const auto cleanup = qScopeGuard([mac] { AppSettings::instance().clearHardwareValues(mac); });
+    auto model = makeStationRadioModel(0, mac);
     QVERIFY(!model->slices().isEmpty());
     SliceModel* coreSlice = model->slices().first();
+    coreSlice->setNnrModelSlot(1);
     const int sliceId = coreSlice->sliceIndex();
     StationServer server(model.get(), settings, NereusSDR::Test::seedUpgradedCoreToken(m_securityDir.path()));
     RadioModel remote(RadioModel::Role::Remote);
@@ -1530,7 +1536,8 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
     // levelCalibration: Setup's calibration run; rxFilterLowPass: why the
     // receive low-pass is set for another slice; radioSpeaker: the
     // header's RADIO group and Setup's radio speaker; rxMeterStamps: the
-    // time each RX meter reading was measured) arrive.
+    // time each RX meter reading was measured, diversityControl: the
+    // remote Diversity dialog) arrive.
     const QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
                                                  QByteArrayLiteral("txInhibitReason"),
                                                  QByteArrayLiteral("alexLpf"),
@@ -1539,6 +1546,7 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
                                                  QByteArrayLiteral("rxFilterLowPass"),
                                                  QByteArrayLiteral("radeReason"),
                                                  QByteArrayLiteral("radioSpeaker"),
+                                                 QByteArrayLiteral("diversityControl"),
                                                  QByteArrayLiteral("rxMeterStamps")};
     QSet<QByteArray> arrivedGatedFeatures;
     bool sawTransmitSchema = false;
@@ -1719,6 +1727,7 @@ void TstStationSession::minorTenPeerReadsWhyInNnrStatus()
     AppSettings settings(settingsDir.filePath(QStringLiteral("nnr-limit-status.settings")));
     auto model = makeStationRadioModel(0);
     SliceModel* coreSlice = model->slices().first();
+    coreSlice->setNnrModelSlot(1);
     StationServer server(model.get(), settings, NereusSDR::Test::seedUpgradedCoreToken(m_securityDir.path()));
     auto* station = new LoopbackTransport(QStringLiteral("minor10-nnr-status-station"), this);
     auto* peer = new LoopbackTransport(QStringLiteral("minor10-nnr-status-client"), this);

@@ -9251,6 +9251,8 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             hydrating->endSettingsHydration();
         }
     });
+    const quint64 previousDiversityRevision = m_radioModel ? m_radioModel->diversityStateRevision() : 0;
+    const quint64 writerSession = peerFor(transport).sessionId;
     const QList<MirrorUpdate> before = m_mirror->snapshot(message.objectKey);
     QHash<QByteArray, MirrorUpdate> previous;
     for (const auto& value : before) {
@@ -9723,6 +9725,21 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             && fitPeerOnlyProperties(transport, delta)
             && fitAdcAttenuatorsToPeer(transport, delta)) {
             send(transport, delta);
+        }
+    }
+    // The inbound guard also suppresses the writer's cross-object delta.
+    // Enabling Diversity on a slice changes the authoritative pair on radio.
+    // Send the final revision back to the writer so it can control that pair.
+    if (message.objectKey.startsWith("slice:") && m_radioModel
+        && previousDiversityRevision != m_radioModel->diversityStateRevision()
+        && hasReplySession(transport, writerSession)
+        && peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityControl"))) {
+        for (const auto& value : m_mirror->snapshot("radio")) {
+            if (value.name == "diversityState") {
+                SessionMessage delta = SessionMessages::delta("radio", {value});
+                if (fitPeerOnlyProperties(transport, delta)) { send(transport, delta); }
+                break;
+            }
         }
     }
     return results;
@@ -10442,7 +10459,7 @@ void StationServer::handleSettingsExport(SessionTransport* transport,
 // both participants and the resource plan are re-read on the model thread.
 bool StationServer::handleDiversityControl(SessionTransport* transport, const SessionMessage& message)
 {
-    if (message.commandVerb != "diversity.setTarget") { return false; }
+    if (message.commandVerb != "diversity.setTarget" && message.commandVerb != "diversity.setAutoNull") { return false; }
     if (!m_radioModel) {
         send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
             false, QStringLiteral("Update this app and Core to move Diversity between slices."), {}));
@@ -10550,7 +10567,7 @@ StationServer::runInvoke(SessionTransport* transport, const SessionMessage& mess
     const QString antennaRefusal = radioAntennaRowRefusal(transport, message);
     const TxRefusal frozen = antennaRefusal.isEmpty() ? freezeRefusalFor(message)
                                                          : TxRefusal{};
-    if (message.commandVerb == "diversity.setTarget") {
+    if (message.commandVerb == "diversity.setTarget" || message.commandVerb == "diversity.setAutoNull") {
         // Spend this invocation's terminal result before observer-bearing
         // admission/publication; nested invokes keep their own reply frame.
         frame.resultSent = frame.terminalResultSent = true;
@@ -11392,16 +11409,22 @@ bool StationServer::fitPeerOnlyProperties(SessionTransport* transport,
     const qsizetype before = message.updates.size();
     // State remains available without pattern negotiation. Fit the nested
     // pattern as well as the independent SliceModel property.
-    if (!peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityPattern"))) {
+    const bool includePattern = peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityPattern"));
+    const bool includeAutoNull = peerDeclares(transport, QByteArrayLiteral("diversityControl"), 2);
+    if (!includePattern || !includeAutoNull) {
         for (MirrorUpdate& update : message.updates) {
             if (message.objectKey == "radio" && update.name == "diversityState") {
                 QJsonObject state = QJsonDocument::fromJson(update.value.toString().toUtf8()).object();
-                if (state.value("live").isObject()) {
+                if (!includeAutoNull) {
+                    state.remove("autoNull");
+                    state.remove("autoNullState");
+                }
+                if (!includePattern && state.value("live").isObject()) {
                     QJsonObject live = state.value("live").toObject();
                     live.insert("pattern", QJsonValue(QJsonValue::Null));
                     state.insert("live", live);
-                    update.value = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
                 }
+                update.value = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
             }
         }
     }
@@ -15992,7 +16015,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // Phone wire batch: each slice's diversityPattern, after vax,
             // for a peer that declared diversityPattern 1.
             caps.diversityControlVersion =
-                peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityControl")) ? 1 : 0;
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityControl"))
+                    ? (peerDeclares(transport, QByteArrayLiteral("diversityControl"), 2) ? 2 : 1) : 0;
             caps.diversityPatternVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityPattern")) ? 1 : 0;
             // Phone wire batch: radio's logCategoryList, for a peer that

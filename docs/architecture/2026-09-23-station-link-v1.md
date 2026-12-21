@@ -1248,7 +1248,7 @@ table.
 | `stationTelemetryVersion` | 6 |
 | `remoteTgxlConfigVersion` | 1 |
 | `remoteFourO3AControlVersion` | 1 |
-| `wdspVersion` | 210 |
+| `wdspVersion` | 220 |
 | `wdspCompatibilityVersion` | 1 |
 | `nnrVersion` | 1 |
 | `psAlgorithmVersion` | 3 |
@@ -1306,7 +1306,7 @@ table.
 | `txEqCurveVersion` | 2 |
 | `band2mVersion` | 1 |
 | `diversityPatternVersion` | 1 |
-| `diversityControlVersion` | 1 |
+| `diversityControlVersion` | 2 |
 | `logCategoryListVersion` | 1 |
 | `radioModelsVersion` | 0 |
 | `coreAddressesVersion` | 1 |
@@ -3309,7 +3309,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (166 properties)
+**SliceModel** (168 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3479,6 +3479,8 @@ resume below 250 ms remains independent of warning presentation.
 | 163 | `radeVersionHint` | `utf8` | outbound |  |
 | 164 | `radeReceivePolicy` | `i64` | bidirectional |  |
 | 165 | `radeDetectedMode` | `utf8` | outbound |  |
+| 166 | `nnrModel2Available` | `bool` | outbound |  |
+| 167 | `nnrModel3Available` | `bool` | outbound |  |
 
 **SpotSourceHost** (13 properties)
 
@@ -6918,6 +6920,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `confirm.cancel` | `id` i64 | `sessionHolderVersion` | 1 | 11 |
 | `notice.takeBack` | `id` i64 | `sessionHolderVersion` | 1 | 11 |
 | `session.pathTicket` | none | `controlSwitchVersion` | 1 | 11 |
+| `diversity.setAutoNull` | `enabled` bool, `stateRevision` i64, `sourceSliceId` i64, `sourceIncarnation` i64, `sourceControlRevision` i64 | `diversityControlVersion` | 2 | 11 |
 | `diversity.setTarget` | `enabled` bool, `stateRevision` i64, `sourceSliceId` i64, `sourceIncarnation` i64, `sourceControlRevision` i64, `targetSliceId` i64, `targetIncarnation` i64, `targetControlRevision` i64 | `diversityControlVersion` | 1 | 11 |
 | `slice.listen` | `sliceId` i64, `incarnation` i64 | `sliceAccessVersion` | 1 | 11 |
 | `slice.stopListening` | `sliceId` i64, `incarnation` i64 | `sliceAccessVersion` | 1 | 11 |

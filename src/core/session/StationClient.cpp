@@ -1186,6 +1186,21 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                 {{0, "request", MirrorWireKind::Utf8, request}}));
         });
     }
+    m_declaredFeatures.insert(QByteArrayLiteral("diversityControl"), 2);
+    if (radioModel) {
+        connect(radioModel, &RadioModel::stationAutoNullRequested, this,
+                [this](bool enabled, int id, qint64 revision, qint64 incarnation, qint64 controlRevision) {
+            if (!remoteSliceAccessAvailable() || m_capabilities.diversityControlVersion < 2
+                || !m_sliceAccess->controlledHere(id)) { return; }
+            sendCommand("diversity.setAutoNull", id,
+                        {{0, "enabled", MirrorWireKind::Bool, enabled},
+                         {0, "stateRevision", MirrorWireKind::Int64, revision},
+                         {0, "sourceSliceId", MirrorWireKind::Int64, qint64(id)},
+                         {0, "sourceIncarnation", MirrorWireKind::Int64, incarnation},
+                         {0, "sourceControlRevision", MirrorWireKind::Int64, controlRevision}},
+                        tr("the automatic nulling request"));
+        });
+    }
     m_declaredFeatures.insert(QByteArrayLiteral("nnrLoadWarning"), 1);
     // HL2 port part 2: this window shows why the Core's transmit is held
     // off (radio's txInhibitReason; txInhibitReasonVersion 1).
@@ -2638,6 +2653,10 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         input->offerCore(false);
     }
     m_handshakeComplete = false;
+    if (m_radioModel) {
+        m_radioModel->setStationDiversityController({});
+        m_radioModel->applyStationDiversityState({});
+    }
     if (auto* output = m_radioModel ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr) {
         output->setSession({}, false);
     }
@@ -3348,6 +3367,10 @@ void StationClient::onTransportText(const QByteArray& wire)
         // reconcileSlicesAgainstStation().
         reconcileSlicesAgainstStation();
         m_handshakeComplete = true;
+        if (m_radioModel && m_capabilitiesThisSession && remoteSliceAccessAvailable()
+            && m_capabilities.diversityControlVersion >= 2) {
+            m_radioModel->setStationDiversityController(thisDeviceWireId());
+        }
         if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
             input->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoVersion == 1);
         }
@@ -5712,6 +5735,10 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
                                             const QVariant& native)
 {
     if (target == m_radioModel.data() && className == "RadioModel") {
+        if (propertyName == "diversityState") {
+            m_radioModel->applyStationDiversityState(native.toString());
+            return true;
+        }
         if (propertyName == "settingsSaveError") {
             m_radioModel->applyStationSettingsSaveError(native.toString());
             return true;

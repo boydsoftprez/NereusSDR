@@ -426,11 +426,14 @@ tuning inside the current receiver window. See [the receive guide](docs/manual/0
   and CW Premium are bundled. Choose a model while in CWU or CWL to save
   the CW selection. Other modes share a separate selection. Upgrading keeps
   the current choice for both until you change it.
-- **Diversity.** On the station desktop, enable Diversity on a supported
-  synchronized pair, then select **Tools → Diversity → Auto null broadband noise**.
-  WDSP estimates interference shared by the two antennas outside the tuned
-  passband. Clear the checkbox to resume manual phase and gain. Auto null
-  starts off each session and resets when you move or disable Diversity.
+- **Diversity.** Open **Tools → Diversity** and enable the synchronized
+  receiver pair. Select **Auto null broadband noise** on the station desktop
+  or on a paired desktop controlling the slice. Remote use requires an
+  updated Core and client. WDSP estimates interference shared by the
+  antennas outside the tuned passband. Wait for **Nulling** to confirm
+  acquisition. Clear the checkbox to resume manual phase and gain.
+  Moving or disabling Diversity or changing controllers resets auto null.
+  The single-ADC ANAN-G2E cannot supply the two independent inputs.
 - **Transmit audio.** Microphone profiles carry Graphic and Parametric EQ,
   5/10/18-band curves, CFC and the rest of the transmit processing chain.
   Native graph editors provide exact entry, frequency/width handles, shared
