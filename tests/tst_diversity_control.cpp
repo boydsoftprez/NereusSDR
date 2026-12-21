@@ -10,8 +10,10 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QSlider>
-#include <random>
 #include <array>
+#include <cmath>
+#include <numbers>
+#include <random>
 #include "core/ReceiverManager.h"
 #include "core/ReceiveLayoutStore.h"
 #include "core/codec/P1CodecStandard.h"
@@ -158,24 +160,85 @@ private slots:
         GetEXTANULLInfo(0, info.data());
         QVERIFY(info[13] > 0);
         QVERIFY(automatic->isChecked());
-        // Drive the same two coherent inputs as the WDSP wrapper test.
-        // The control lane polls WDSP. Only the station delta can update the dialog.
-        constexpr int kBlock = bufferSizeForRate(192000);
+        // Put a wanted tone in just the primary passband. The second antenna
+        // sees the same broadband noise at a different amplitude and phase,
+        // plus independent noise so that perfect subtraction is impossible.
+        constexpr int kRate = 192000;
+        constexpr int kBlock = bufferSizeForRate(kRate);
         constexpr int kNulling = 2; // WDSP anull.h:53 [@92e842f].
-        std::array<double, 2 * kBlock> primary{}, reference{}, output{};
+        constexpr double kToneAmplitude = 0.04;
+        const double toneHz = (slice->filterLow() + slice->filterHigh()) * 0.5;
+        QVERIFY(slice->filterLow() < toneHz && toneHz < slice->filterHigh());
+        const double step = 2.0 * std::numbers::pi * toneHz / kRate;
+        int sampleIndex = 0;
+        std::array<double, 2 * kBlock> primary{}, reference{}, output{}, wanted{};
         double* inputs[] = {primary.data(), reference.data()};
         std::mt19937 rng(17);
         std::normal_distribution<double> noise(0.0, 0.02);
-        for (int block = 0; block < 1500 && info[0] != kNulling; ++block) {
-            for (double& sample : primary) { sample = noise(rng); }
-            reference = primary;
-            QVERIFY(core.model->wdspEngine()->processExternalDiversity(0, kBlock, inputs, output.data()));
-            QTest::qWait(1);
-            GetEXTANULLInfo(0, info.data());
-        }
-        QCOMPARE(info[0], double(kNulling));
+        const auto feed = [&] {
+            for (int i = 0; i < 2 * kBlock; i += 2) {
+                const double angle = step * sampleIndex++;
+                wanted[i] = kToneAmplitude * std::cos(angle);
+                wanted[i + 1] = kToneAmplitude * std::sin(angle);
+                const double real = noise(rng);
+                const double imag = noise(rng);
+                primary[i] = wanted[i] + real;
+                primary[i + 1] = wanted[i + 1] + imag;
+                reference[i] = -0.75 * imag + 0.075 * noise(rng);
+                reference[i + 1] = 0.75 * real + 0.075 * noise(rng);
+            }
+            return core.model->wdspEngine()->processExternalDiversity(0, kBlock, inputs, output.data());
+        };
+        const auto acquire = [&] {
+            for (int block = 0; block < 1500; ++block) {
+                if (!feed()) { return false; }
+                QTest::qWait(1);
+                GetEXTANULLInfo(0, info.data());
+                if (info[0] == kNulling) { return true; }
+            }
+            return false;
+        };
+        QVERIFY(acquire());
         QTRY_COMPARE(state(remote)["autoNullState"].toInt(), kNulling);
         QCOMPARE(remote.diversityAutoNullStatus(), QStringLiteral("Nulling"));
+        // WDSP div.c:110–166 [@92e842f] slews over one block. Measure
+        // error against the clean waveform so muting cannot pass this check.
+        QVERIFY(feed());
+        double residualPower = 0.0;
+        double inputNoisePower = 0.0;
+        for (int block = 0; block < 8; ++block) {
+            QVERIFY(feed());
+            for (size_t i = 0; i < output.size(); ++i) {
+                const double error = output[i] - wanted[i];
+                const double inputNoise = primary[i] - wanted[i];
+                residualPower += error * error;
+                inputNoisePower += inputNoise * inputNoise;
+            }
+        }
+        QVERIFY(inputNoisePower > 0.0);
+        qInfo() << "Synthetic error power / primary noise power" << residualPower / inputNoisePower;
+        QVERIFY(residualPower < inputNoisePower * 0.1);
+
+        // This model has no radio transport. Simulate PureSignal borrowing
+        // the pair, and verify that the desktop never displays stale lock.
+        core.model->setDdcContextForTest(true, true, true);
+        core.model->requestDdcAssignment();
+        QTRY_VERIFY(state(remote)["paused"].toBool());
+        QCOMPARE(state(remote)["reasonCode"].toString(), QStringLiteral("pureSignalResources"));
+        QVERIFY(automatic->isChecked());
+        QCOMPARE(state(remote)["autoNullState"].toInt(-1), 0);
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        GetEXTANULLInfo(0, info.data());
+        QCOMPARE(info[13], 0.0);
+        core.model->setDdcContextForTest(false, true, true);
+        core.model->requestDdcAssignment();
+        QTRY_VERIFY(state(remote)["running"].toBool());
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        GetEXTANULLInfo(0, info.data());
+        QVERIFY(info[13] > 0);
+        QVERIFY(automatic->isChecked());
+        QVERIFY(acquire());
+        QTRY_COMPARE(state(remote)["autoNullState"].toInt(), kNulling);
         for (const auto* slider : dialog.findChildren<QSlider*>()) { QVERIFY(!slider->isEnabled()); }
         automatic->click();
         QTRY_VERIFY(!core.model->diversityAutoNull());
@@ -185,6 +248,19 @@ private slots:
         QCOMPARE(info[13], 0.0);
         QCOMPARE(slice->diversityPhaseDeg(), 73.0);
         QCOMPARE(slice->diversityGainDb(), -4.0);
+        // Verify the actual restored rotation on I/Q, including gain.
+        QVERIFY(feed());
+        QVERIFY(feed());
+        const double gain = std::pow(10.0, -4.0 / 20.0);
+        const double phase = 73.0 * std::numbers::pi / 180.0;
+        const double real = gain * std::cos(phase);
+        const double imag = gain * std::sin(phase);
+        for (int i = 0; i < 2 * kBlock; i += 2) {
+            const double expectedI = primary[i] + real * reference[i] - imag * reference[i + 1];
+            const double expectedQ = primary[i + 1] + imag * reference[i] + real * reference[i + 1];
+            QVERIFY(std::abs(output[i] - expectedI) < 1e-12);
+            QVERIFY(std::abs(output[i + 1] - expectedQ) < 1e-12);
+        }
         QVERIFY(slice->diversityEnabled());
         for (const auto* slider : dialog.findChildren<QSlider*>()) { QVERIFY(slider->isEnabled()); }
         manual->click();

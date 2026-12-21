@@ -59,18 +59,43 @@ individual live audio glitch or predict the maximum slice count.
   seconds with error 524. The only listed playback devices were HDMI and
   both ports reported disconnected. The radio speaker and streamed desktop
   outputs are separate. If local Pi playback is required, supply a working
-  output and confirm the selection. The bench preserved all sound settings.
+  output and confirm the selection. The two-second retry follows the
+  listed-device policy in `src/core/audio/AudioStreamSupervisor.h:16–21`.
+  The bench preserved all sound settings.
+- After deploying the matching P1 builds at 09:58, the Pi consumed and
+  encoded 7,803 frames by 10:03:17 with no source drops, rejected sends,
+  radio send errors or daemon restarts. The radio-speaker counter stayed
+  at the two underruns observed during startup. The Mac reported 18
+  missing packets out of 7,475 expected at 10:03:03. It concealed all 18.
+  Its playback counters stayed at one underflow and zero overflows from
+  the first minute report through the fifth. This short receive-only
+  observation does not establish a cause for the earlier underflows.
 
 ## Nulling acceptance
 
-The [protocol contract](../diversity-control-v1.md) identifies why the
-single-ADC G2E is ineligible. The paired desktop test uses an Orion MkII
-assignment, real WDSP and coherent synthetic samples. It verifies acquisition
-through to the remote Nulling indication, manual phase and gain restoration,
-control loss, stale requests, v1 interoperability and denial on G2E.
-A separate mixer test requires residual power below 10% for its synthetic
-input. A two-antenna RF test still needs a synchronized dual-ADC radio,
-a wanted signal and a shared interferer.
+The station owner confirmed a stock single-ADC G2E. As described in the
+[protocol contract](../diversity-control-v1.md), multiple DDCs using that
+ADC cannot supply independent antenna signals. The desktop disables both
+diversity controls on this radio. The Core also rejects direct attempts.
+
+The [paired desktop test](../../../tests/tst_diversity_control.cpp) uses
+the real dialog, station link over loopback, simulated Orion MkII assignment
+and real WDSP. The primary input carries a wanted tone in the receive
+passband plus broadband noise. The reference contains the same noise
+rotated by 90 degrees and scaled by 0.75, plus independent noise at 10%
+of the scaled noise amplitude. After the remote state reaches Nulling and
+one block settles, the test compares eight blocks against the clean tone.
+Silencing the output would fail this check. Five consecutive repeats on
+the Mac measured residual error power at 1.05% of the primary noise power
+against a 10% limit.
+
+The test also simulates a PureSignal resource pause without a radio
+transport. The remote lock indication clears, automatic mode stays selected
+and WDSP reacquires on release. Returning to manual restores the saved
+73° and −4 dB mix, verified sample by sample on both I and Q. All seven
+focused diversity and audio tests passed on the follow-up run. The
+synthetic result does not predict antenna performance. An RF test requires
+two synchronized ADC inputs, a wanted signal and a shared interferer.
 
 ## Package startup
 
