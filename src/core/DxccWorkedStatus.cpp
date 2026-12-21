@@ -36,6 +36,11 @@ void DxccWorkedStatus::load(const QVector<QsoRecord>& records)
 {
     m_worked.clear();
     m_totalQsos = 0;
+    append(records);
+}
+
+void DxccWorkedStatus::append(const QVector<QsoRecord>& records)
+{
     for (const auto& r : records) {
         if (r.dxccPrefix.isEmpty() || r.band.isEmpty() || r.modeGroup.isEmpty())
             continue;

@@ -59,6 +59,7 @@ enum class DxccStatus {
 class DxccWorkedStatus {
 public:
     void load(const QVector<QsoRecord>& records);
+    void append(const QVector<QsoRecord>& records);
     void clear();
 
     // Query worked status given the resolved DXCC primary prefix, band, and

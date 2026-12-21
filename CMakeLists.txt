@@ -157,6 +157,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Core
     Widgets
     Network
+    Sql
     Multimedia
     Svg
     WebSockets
@@ -1393,6 +1394,13 @@ set(CORE_SOURCES
     # Rotor control plan Task 3c: the Core's rotor (settings, presets, hold)
     src/core/StationRotorController.cpp
     src/core/AdifParser.cpp
+    src/core/wavelog/WavelogSync.cpp
+    src/core/wavelog/WavelogUploads.cpp
+    src/core/wavelog/WavelogCredentials.cpp
+    src/models/LogEntry.cpp
+    src/core/AdifLog.cpp
+    src/core/LogbookStore.cpp
+    src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp
     # Phase 3P-II PGXL/TGXL accessories
@@ -2450,6 +2458,8 @@ set(GUI_SOURCES
     src/gui/setup/CatLogWindow.cpp
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
+    src/gui/setup/WavelogPage.cpp
+    src/gui/LogbookDialog.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp
@@ -2514,6 +2524,7 @@ set(GUI_SOURCES
     src/gui/applets/CatApplet.cpp
     src/gui/qrz/QrzClient.cpp
     src/gui/applets/QrzApplet.cpp
+    src/gui/applets/QsoLogApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/HfAutoPanel.cpp
@@ -2941,8 +2952,15 @@ function(nereus_apply_core_deps target)
         Qt6::Core
         Qt6::Network
         Qt6::Multimedia
+        Qt6::Sql
         ZLIB::ZLIB
     )
+    if(APPLE)
+        target_link_libraries(${target} PRIVATE "-framework Security" "-framework CoreFoundation")
+    elseif(WIN32)
+        target_link_libraries(${target} PRIVATE advapi32)
+    endif()
+
 
     # Qt6::Widgets is linked onto NereusCore deliberately, and it is NOT a
     # leftover waiting to be removed.

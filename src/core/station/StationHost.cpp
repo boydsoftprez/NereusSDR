@@ -8,6 +8,9 @@
 #include "core/station/StationHost.h"
 
 #include "core/AppSettings.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
 #include "core/LogCategories.h"
 #include "core/SliceOwnership.h"
 #include "core/station/StationSliceOwnershipPolicy.h"
@@ -132,6 +135,16 @@ bool StationHost::start()
     cancelStationServerListenRetry();
     m_stationListenAttemptCount = 0;
     m_stationListenNextDelayMs = m_stationListenRetryInitialMs;
+    // A desktop host already owns its configured uploader. A standalone
+    // Core resumes its own profile's queue without enabling radio reporting.
+    if (!cfg.hostingDevice && cfg.settings == &AppSettings::instance()
+        && !m_radioModel->findChild<WavelogSync*>() && WavelogCredentials::remembered()
+        && cfg.settings->value("Wavelog/Uploads").toString() == "True") {
+        auto* sync = new WavelogSync([] { return std::optional<WavelogRadio>(); }, m_radioModel);
+        WavelogCredentials::restore(*sync);
+        sync->configure(sync->server(), sync->name(), sync->key(), false);
+        sync->uploads()->restore();
+    }
     if (cfg.remotePort == 0) {
         qCInfo(lcApp) << "DaemonApp: remote control disabled (remote_port = 0)";
         return true;

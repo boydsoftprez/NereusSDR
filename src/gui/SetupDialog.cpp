@@ -326,6 +326,7 @@
 // TX Profile editor (Phase 3M-1c J.3 — under Audio)
 #include "setup/TxProfileSetupPage.h"
 #include "setup/RemoteRigctldPage.h"
+#include "setup/WavelogPage.h"
 #include "gui/RemoteRigctlServer.h"
 
 #include <QApplication>
@@ -376,8 +377,8 @@ Q_LOGGING_CATEGORY(lcSetupTiming, "nereus.setup.timing")
 
 // ── Construction ──────────────────────────────────────────────────────────────
 
-SetupDialog::SetupDialog(RadioModel* model, QWidget* parent)
-    : QDialog(parent), m_model(model)
+SetupDialog::SetupDialog(RadioModel* model, QWidget* parent, WavelogSync* wavelog)
+    : QDialog(parent), m_model(model), m_wavelog(wavelog)
 {
     m_dspReceiverSelection = new DspReceiverSelection(this);
     m_transmitPermitted = model && model->ownsLocalDsp();
@@ -2400,6 +2401,9 @@ void SetupDialog::buildTree()
             return page;
         });
     }
+    registerPage(cat, "Wavelog", SetupScope::ThisComputer, [this] {
+        return new WavelogPage(m_wavelog);
+    });
     registerPage(cat, "Remote Access", SetupScope::ThisComputer, [this] {
         auto* page = new RemoteStationPage;
         connect(page, &RemoteStationPage::connectionsRequested,

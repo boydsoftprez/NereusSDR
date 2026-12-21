@@ -208,6 +208,23 @@ void DxccColorProvider::setAutoReload(bool on, const QString& path)
     }
 }
 
+void DxccColorProvider::setEnabled(bool on)
+{
+    if (m_enabled == on) { return; }
+    m_enabled = on;
+    emit colorsChanged();
+}
+
+void DxccColorProvider::appendLocalContacts(QVector<QsoRecord> records)
+{
+    for (auto& record : records) {
+        record.dxccPrefix = m_ctyParser.resolvePrimaryPrefix(record.callsign);
+    }
+    m_workedStatus.append(records);
+    emit importFinished(qsoCount(), entityCount());
+    emit colorsChanged();
+}
+
 // From AetherSDR src/core/DxccColorProvider.cpp:109-117 [@0cd4559]
 void DxccColorProvider::onParseFinished(QVector<QsoRecord> records)
 {
@@ -216,6 +233,7 @@ void DxccColorProvider::onParseFinished(QVector<QsoRecord> records)
         r.dxccPrefix = m_ctyParser.resolvePrimaryPrefix(r.callsign);
 
     m_workedStatus.load(records);
+    emit colorsChanged();
     emit importFinished(m_workedStatus.totalQsos(), m_workedStatus.entityCount());
 }
 

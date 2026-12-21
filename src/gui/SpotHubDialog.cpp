@@ -2459,6 +2459,7 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
     m_spotProxyModel = new BandFilterProxy(this);
     m_spotProxyModel->setObjectName("spotListProxyModel");
     if (m_spotTableModel) {
+        m_spotTableModel->setColorProvider(m_dxccProvider);
         m_spotProxyModel->setSourceModel(m_spotTableModel);
     }
     m_spotProxyModel->setSortRole(Qt::UserRole);
@@ -2757,10 +2758,34 @@ void SpotHubDialog::buildDisplayTab(QTabWidget* tabs)
     m_statUniqueCallsigns = makeStatRow("Unique Callsigns", "displayStatUniqueCallsigns");
     m_statActiveSources   = makeStatRow("Active Sources",   "displayStatActiveSources");
     m_statCtyDatEntries   = makeStatRow("cty.dat entries",  "displayStatCtyDatEntries");
-    m_statAdifQsos        = makeStatRow("ADIF QSOs",        "displayStatAdifQsos");
+    m_statAdifQsos        = makeStatRow("Logbook QSOs",        "displayStatAdifQsos");
     m_statDxccEntities    = makeStatRow("DXCC entities",    "displayStatDxccEntities");
     m_statNewDxcc         = makeStatRow("New DXCC in feed", "displayStatNewDxcc");
     m_statNewBands        = makeStatRow("New bands in feed","displayStatNewBands");
+
+    if (m_dxccProvider) {
+        auto* colors = new QCheckBox(tr("Color spots by DXCC history"), page);
+        colors->setObjectName("localDxccColors");
+        colors->setChecked(m_dxccProvider->isEnabled());
+        colors->setToolTip(tr("Uses the local logbook. Override Colors takes priority on the panadapter."));
+        leftCol->addSpacing(8);
+        leftCol->addWidget(colors);
+        const auto legend = [leftCol, page](const QString& text, const QColor& color) {
+            auto* line = new QLabel(text, page);
+            line->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+            leftCol->addWidget(line);
+        };
+        legend(tr("New DXCC entity"), m_dxccProvider->colorNewDxcc);
+        legend(tr("New band for entity"), m_dxccProvider->colorNewBand);
+        legend(tr("New mode group on band"), m_dxccProvider->colorNewMode);
+        auto* worked = new QLabel(tr("Worked spots keep their usual color."), page);
+        worked->setWordWrap(true);
+        leftCol->addWidget(worked);
+        connect(colors, &QCheckBox::toggled, this, [this](bool on) {
+            AppSettings::instance().setValue(DxccColorProvider::kLocalColorsKey, on ? "True" : "False");
+            m_dxccProvider->setEnabled(on);
+        });
+    }
 
     leftCol->addStretch();
 

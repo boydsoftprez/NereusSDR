@@ -406,6 +406,8 @@ namespace NereusSDR {
 enum class ToastSeverity : int;
 
 class RadioModel;
+class WavelogSync;
+struct WavelogRadio;
 class TxHeldIndicator;
 class StartupSplash;
 enum class StartupStep;
@@ -1477,6 +1479,9 @@ private slots:
     void pushSpectrumCalToPans();
 
 private:
+    void showLogbook();
+    std::optional<WavelogRadio> logRadioSnapshot();
+    void ensureWavelog();
     friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;
     friend class MainWindowHotKeyTargets;
@@ -1796,6 +1801,7 @@ private:
     RemoteStationOptions m_station;
 
     RadioModel* m_radioModel{nullptr};
+    WavelogSync* m_wavelog{nullptr};
     QPointer<DesktopStationController> m_desktopStationController;
     QPointer<class TakeTransmitDialog> m_desktopTakeDialog;
     QPointer<class StationServer> m_desktopBoundServer;
@@ -2668,6 +2674,7 @@ private:
     // with the recording to select (empty for none).
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QsoLogApplet* m_qsoLog{nullptr};
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);
     void showQrzPanelLookup(const QString& call);

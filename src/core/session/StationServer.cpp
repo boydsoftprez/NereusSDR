@@ -1240,6 +1240,9 @@
 // =================================================================
 
 #include "core/session/StationServer.h"
+#include "core/LogbookSync.h"
+#include "core/LogbookStore.h"
+#include "core/wavelog/WavelogSync.h"
 #include "core/session/BandLinkFit.h"
 #include "core/session/RxOnlyLinkFit.h"
 
@@ -6669,6 +6672,34 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             && cache.value(message.commandId).first != SessionMessages::encode(message)) {
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 false, QStringLiteral("The Core could not read this request."), {}));
+            break;
+        }
+        if (message.commandVerb == "logbook.exchange.v1") {
+            // As with station backups, only a paired device in a complete
+            // session can read the station's private records. No file paths,
+            // credentials or Wavelog destinations come from the client.
+            const bool allowed = !m_closing && !it->dropping && it->snapshotComplete
+                && it->sessionId != 0 && peerSeesPairingCode(transport)
+                && m_radioModel && m_radioModel->role() == RadioModel::Role::Local
+                && message.commandId && message.arguments.size() == 1
+                && message.arguments.first().ordinal == 0 && message.arguments.first().name == "batch"
+                && message.arguments.first().kind == MirrorWireKind::Utf8;
+            QString output;
+            bool accepted = false;
+            if (allowed) {
+                auto* sync = m_radioModel->findChild<WavelogSync*>();
+                accepted = LogbookSync::serve(LogbookStore::corePath(m_settings.filePath()),
+                    message.arguments.first().value.toString(), output, sync ? sync->uploads() : nullptr);
+                if (accepted && QJsonDocument::fromJson(output.toUtf8()).object().value("added").toInt() > 0) {
+                    if (auto* local = m_radioModel->findChild<LogbookSync*>()) {
+                        QMetaObject::invokeMethod(local, &LogbookSync::refreshed, Qt::QueuedConnection);
+                    }
+                }
+            }
+            QList<MirrorUpdate> fields;
+            if (accepted) { fields.append({0, "batch", MirrorWireKind::Utf8, output}); }
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, accepted,
+                accepted ? QString() : QStringLiteral("Core logbook unavailable."), {}, fields));
             break;
         }
         if (message.commandVerb == "hfAuto.read") {

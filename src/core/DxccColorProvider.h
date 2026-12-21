@@ -113,7 +113,9 @@ public:
                              const QString& mode) const;
 
     bool isEnabled()    const { return m_enabled; }
-    void setEnabled(bool on) { m_enabled = on; }
+    void setEnabled(bool on);
+    void appendLocalContacts(QVector<QsoRecord> records);
+    static constexpr auto kLocalColorsKey = "SpotsLocalDxccColors";
 
     // NereusSDR addition (rotor control plan Task 3c): a callsign's
     // position from the loaded cty.dat (CtyDatParser::positionForCallsign);
@@ -135,6 +137,7 @@ public:
 signals:
     // Emitted just before async parsing begins (used to show "Updating..." in UI).
     void importStarted();
+    void colorsChanged();
     void importFinished(int qsoCount, int entityCount);
 
 private slots:

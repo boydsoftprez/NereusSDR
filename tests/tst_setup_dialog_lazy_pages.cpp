@@ -36,6 +36,8 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QLineEdit>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSpinBox>
 
@@ -45,6 +47,8 @@
 #include "core/RadioStatus.h"
 #include "core/StepAttenuatorController.h"
 #include "gui/SetupDialog.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogCredentials.h"
 #include "gui/setup/DspSetupPages.h"
 #include "gui/setup/PaSetupPages.h"
 #include "gui/setup/TransmitSetupPages.h"
@@ -116,6 +120,102 @@ private slots:
     // 3. A late-built page still sees live state.
     void lazily_realized_page_reads_live_controller_state();
     void lazily_realized_page_persists_edits_to_appsettings();
+
+    void wavelog_session_outlives_setup()
+    {
+        RadioModel model;
+        int reads = 0;
+        WavelogSync sync([&reads]() -> std::optional<WavelogRadio> {
+            ++reads;
+            return std::nullopt;
+        });
+        {
+            SetupDialog dialog(&model, nullptr, &sync);
+            QWidget* page = dialog.realizePageForTest(QStringLiteral("Wavelog"));
+            QVERIFY(page);
+            auto* url = page->findChild<QLineEdit*>("wavelogServer");
+            auto* key = page->findChild<QLineEdit*>("wavelogKey");
+            auto* enable = page->findChild<QCheckBox*>();
+            QVERIFY(url && key && enable);
+            QCOMPARE(key->echoMode(), QLineEdit::Password);
+            QVERIFY(!enable->isChecked());
+            QCOMPARE(reads, 0);
+            url->setText("https://log.example.org");
+            key->setText("fake-test-key");
+            enable->click();
+            QVERIFY(sync.enabled());
+            QVERIFY(sync.status().contains("Waiting"));
+            QVERIFY(url->isReadOnly());
+            const QString capture = qEnvironmentVariable("NEREUS_WAVELOG_CAPTURE_DIR");
+            if (!capture.isEmpty()) {
+                dialog.selectPage(QStringLiteral("Wavelog"));
+                dialog.show();
+                QApplication::processEvents();
+                QVERIFY(dialog.grab().save(capture + "/wavelog-setup.png"));
+            }
+            QCOMPARE(AppSettings::instance().value("Wavelog/Server").toString(), url->text());
+            QVERIFY(!AppSettings::instance().contains("Wavelog/ApiKey"));
+        }
+        QVERIFY(sync.enabled());
+        SetupDialog reopened(&model, nullptr, &sync);
+        QWidget* page = reopened.realizePageForTest(QStringLiteral("Wavelog"));
+        QVERIFY(page);
+        auto* enable = page->findChild<QCheckBox*>();
+        QVERIFY(enable && enable->isChecked());
+        enable->click();
+        QVERIFY(!sync.enabled());
+    }
+
+    void wavelog_remember_and_forget()
+    {
+        if (!qEnvironmentVariableIsSet("NEREUS_TEST_WAVELOG_CREDENTIALS")) {
+            QSKIP("Opt in to exercise the OS credential store with a temporary test item.");
+        }
+        QVERIFY(!WavelogCredentials::remembered());
+        const auto cleanupKey = qScopeGuard([] { WavelogCredentials::forget(); });
+        const auto offline = []() -> std::optional<WavelogRadio> { return std::nullopt; };
+        RadioModel model;
+        WavelogSync sync(offline);
+        SetupDialog dialog(&model, nullptr, &sync);
+        QWidget* page = dialog.realizePageForTest("Wavelog");
+        QVERIFY(page);
+        auto* url = page->findChild<QLineEdit*>("wavelogServer");
+        auto* key = page->findChild<QLineEdit*>("wavelogKey");
+        auto* remember = page->findChild<QCheckBox*>("wavelogRememberKey");
+        auto* enable = page->findChild<QCheckBox*>();
+        QVERIFY(url && key && remember && enable && enable != remember);
+        QVERIFY(!remember->isChecked());
+        url->setText("https://log.example.org");
+        key->setText("temporary-test-key");
+        remember->click();
+        QVERIFY(WavelogCredentials::remembered());
+        WavelogSync disabled(offline);
+        WavelogCredentials::restore(disabled);
+        QCOMPARE(disabled.key(), key->text());
+        QVERIFY(!disabled.enabled());
+        enable->click();
+        WavelogSync restarted(offline);
+        WavelogCredentials::restore(restarted);
+        QCOMPARE(restarted.key(), key->text());
+        QVERIFY(restarted.enabled());
+        AppSettings::instance().setValue("Wavelog/Server", "https://different.example.org");
+        WavelogSync different(offline);
+        WavelogCredentials::restore(different);
+        QVERIFY(different.key().isEmpty());
+        QVERIFY(!different.enabled());
+        AppSettings::instance().setValue("Wavelog/Server", url->text());
+        const QVariant reference = AppSettings::instance().value("Wavelog/CredentialId");
+        remember->click();
+        QVERIFY(!WavelogCredentials::remembered());
+        QVERIFY(sync.enabled());
+        QCOMPARE(sync.key(), key->text());
+        // Restoring an old settings backup cannot recover a deleted credential.
+        AppSettings::instance().setValue("Wavelog/CredentialId", reference);
+        WavelogSync forgotten(offline);
+        WavelogCredentials::restore(forgotten);
+        QVERIFY(forgotten.key().isEmpty());
+        AppSettings::instance().remove("Wavelog/CredentialId");
+    }
 
     // 4. Cross-page wiring survives the split.
     void pa_reset_realizes_the_values_page_on_demand();

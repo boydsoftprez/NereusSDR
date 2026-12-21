@@ -9,6 +9,60 @@ For desktop audio and meter checks, start with [Audio Chain](#trace-audio-levels
 [temporary trims](#use-temporary-transmit-audio-trims), [WaveNode](#compare-radio-and-wavenode-readings)
 or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
 
+## Log a contact
+
+Open **Containers > Applets > QSO Log**. The TX line follows your transmit slice. The RX line shows the active receive slice separately. Connect to the radio, enter a callsign and check the reports. You can also enter the station's grid, name and a comment.
+
+**Log QSO** saves the current UTC time, TX frequency, band, mode and your entries to the local SQLite logbook. USB and LSB are stored as SSB with a submode. CWU and CWL are stored as CW. The applet asks before adding a possible duplicate. An identical record is kept once. After a save, the reports stay ready for the next contact. **Clear** resets the station fields without saving. **Logbook** opens the searchable list. Live radio reporting and local contact logging work independently. Contacts are saved locally. To send new ones to Wavelog as well, enable QSO uploads below.
+
+## Browse the Core logbook
+
+Open **Tools > Logbook** on the desktop. The Core keeps the shared SQLite database in `station-logbook.sqlite` beside its settings. A desktop hosting the station uses this database directly. Each paired desktop keeps a separate SQLite copy for each Core under `logbook-replicas` in its local application data directory. All paired desktops on that Core can read and add contacts.
+
+The desktop saves locally first. If the connection drops, you can still search, export and import from the open logbook. Pending contacts are sent when the same Core reconnects. **Log QSO** requires valid radio information. Wait for **Synced with Core** before relying on another computer's copy. If the Core database is replaced, synchronization pauses to protect the existing copy.
+
+**Moving an earlier logbook** — Older builds keep `logbook.sqlite` on each desktop. Export it as ADIF from the older build and import it on the intended Core. Nereus leaves the original database untouched. Only contact records transfer through ADIF. Finish pending Wavelog uploads in the older build first.
+
+1. Choose **Import ADIF…** and open an `.adi` or `.adif` file. The original file stays in place. The status line reports imported contacts and identical records skipped.
+2. Type any part of a callsign to filter the list. Clear the search to see all contacts. **Previous** and **Next** move through the results, newest first. Times are UTC.
+3. Choose **Export ADIF…** to save the entire log, including contacts outside the search results. Choose a new filename to keep an earlier export.
+
+Two records for the same call within two minutes are possible duplicates when the band and mode agree or are missing. The logbook keeps both if the records differ, including when one carries a new confirmation. Importing contacts does not upload them to Wavelog.
+
+## Check worked history
+
+Type a callsign in **QSO Log** to see how many times you have worked that exact call and the latest contact's UTC date, time, band and mode. Case and surrounding spaces are ignored. A portable suffix such as `/P` counts separately. The history includes imported contacts and refreshes after a local save or ADIF import. On a paired desktop, history also refreshes when the local copy receives other operators' contacts from the Core.
+
+To highlight DXCC opportunities, enable **Color spots by DXCC history** on the **Display** tab of **Spot Hub**. This setting starts off. Red marks an entity you have never worked, orange a new band for that entity and gold a new mode group on that band. Calls already worked at the entity, band and mode group level keep their usual colors. A new callsign can belong to a familiar entity. **Override Colors** takes priority on the panadapter.
+
+## Upload new contacts to Wavelog
+
+On the Core computer, open **File > Settings... > CAT & Network > Wavelog** in the hosting desktop. For a headless Core, configure and remember the key using the same settings and operating system account before starting the daemon. Enter the server URL and a **v1 (Legacy) Read/Write API key**. The same connection works for live radio updates and QSO uploads. Either can be enabled on its own.
+
+1. Click **Load stations**. Wavelog v1 uses the key in the station lookup URL. Use HTTPS and keep server access logs private.
+2. Choose the **Station profile** that should receive contacts. This is a Wavelog station location, separate from the NereusSDR profile and radio name.
+3. Enable **Automatically upload new contacts from QSO Log**. To resume automatically after restarting, also enable **Remember API key on this computer**.
+
+Only the Core queues uploads. Each new QSO and its pending upload are saved together in the Core database if uploads are enabled when the Core receives the contact. An offline client's contact uses the Core's destination at synchronization time. A desktop sync confirmation means the Core has the record. Wavelog delivery is separate. Existing contacts and ADIF imports are excluded from automatic uploads.
+
+If Wavelog is unavailable, Nereus retries automatically. **Retry now** also retries rejected contacts. If Wavelog rejects one record, later contacts can still go through. Check write permission and the station if the entire queue pauses. Turn uploads off to pause delivery or change stations. Pending contacts stay with their original server and station. Select that same station and enable uploads again to resume them.
+
+## Send radio settings to Wavelog
+
+On the desktop, connect to a radio and choose the TX slice. Open **File > Settings... > CAT & Network > Wavelog**.
+
+1. Enter your Wavelog **Server URL**, including any installation subdirectory. Use HTTPS. A server on the same computer can also use HTTP on localhost.
+2. Enter a **v1 (Legacy) Read/Write API key** and a **Radio name** that identifies this operating position in Wavelog.
+3. Optionally check **Remember API key on this computer**. Nereus uses Windows Credential Manager, macOS Keychain or the Linux desktop Secret Service through `secret-tool`. If the credential store is unavailable, you can still use the key for this session.
+4. Click **Send test update**. This sends the current frequencies and modes once. Check **Last radio update** for acceptance and the UTC time.
+5. Check **Send live radio updates to Wavelog**. You can close Settings. Select the matching radio in Wavelog.
+
+The TX slice supplies the primary frequency and mode. The active receive slice in this window supplies the separate RX values. Tuning another receiver leaves the TX frequency alone. Updates pause when there is no connected radio or TX slice. This feature never keys the radio or creates a contact.
+
+With a remembered key, live updates resume at startup if you left them enabled. Clear **Remember API key on this computer** to delete the saved key and keep using it for the current session. Turn off live updates before editing the connection details. Changing the server address clears the previous key.
+
+If Wavelog rejects the key, check its write permission. If you see an unexpected response, check that the address goes directly to Wavelog without a redirect. You can also enter the complete URL ending in `/api/radio`.
+
 ## Route receive audio through VAX
 
 ### Desktop setup

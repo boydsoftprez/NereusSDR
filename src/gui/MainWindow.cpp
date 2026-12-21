@@ -1637,6 +1637,7 @@ warren@wpratt.com
 #include "gui/recordings/RecordingsWindow.h"
 #include "gui/applets/VoiceKeyerApplet.h"
 #include "gui/applets/QrzApplet.h"
+#include "gui/applets/QsoLogApplet.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
 #include "SessionEndSave.h"
 #include "gui/multidevice/DeviceWords.h"
@@ -1883,6 +1884,11 @@ warren@wpratt.com
 #endif
 #include "SpectrumOverlayPanel.h"
 #include "SetupDialog.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "LogbookDialog.h"
+#include "core/LogbookSync.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
 // writes through. Both are used only on the m_station.isRemote() path.
@@ -2500,6 +2506,15 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     if (WorkspacePreview::enabled()) {
         WorkspacePreview::themeSubtree(m_chromeBarWidget);
     }
+
+    if (!m_station.isRemote()) {
+        auto* local = new LogbookSync(nullptr, {}, m_radioModel);
+        connect(local, &LogbookSync::refreshed, this, [this] {
+            m_qsoLog->refreshHistory();
+            if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
+        });
+    }
+    if (WavelogCredentials::remembered()) { ensureWavelog(); }
 
     // Wire connection state changes to status bar
     connect(m_radioModel, &RadioModel::connectionStateChanged,
@@ -5941,6 +5956,14 @@ void MainWindow::ensureRemoteSession()
         }
 
         m_stationClient = new StationClient(m_radioModel, proxy, this);
+        if (m_station.identityFingerprint.size() == 32) {
+            auto* replica = new LogbookSync(m_stationClient, m_station.identityFingerprint, m_radioModel);
+            connect(m_qsoLog, &QsoLogApplet::contactSaved, replica, &LogbookSync::wake);
+            connect(replica, &LogbookSync::refreshed, this, [this] {
+                m_qsoLog->refreshHistory();
+                if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
+            });
+        }
         // Hot keys: the dot and dash this window reported end with its CW.
         if (RemoteTransmitClient* const remote = m_stationClient->remoteTransmit()) {
             connect(remote, &RemoteTransmitClient::cwActivityEnded, this, [this] {
@@ -11967,6 +11990,9 @@ void MainWindow::buildUI()
                 this, refreshSpots);
         connect(spotModel, &SpotModel::spotsRefreshed,
                 this, refreshSpots);
+        if (auto* colors = m_radioModel->dxccColorProvider()) {
+            connect(colors, &DxccColorProvider::colorsChanged, this, refreshSpots);
+        }
 
         // 2026-05-12 bench fix (Gap #3 follow-on).  Right-click → Remove
         // Spot on the panadapter emits spotRemoveRequested(idx) → purge
@@ -15193,6 +15219,13 @@ void MainWindow::populateDefaultMeter()
     // asks for it. The session key stays in the client.
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
     panel->addApplet(m_qrzApplet);
+    const QString logbookPath = m_station.isRemote()
+        ? LogbookStore::replicaPath(m_station.identityFingerprint) : LogbookStore::defaultPath();
+    m_qsoLog = new QsoLogApplet(m_radioModel, [this] { return logRadioSnapshot(); }, logbookPath);
+    panel->addApplet(m_qsoLog);
+    m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
+    if (m_wavelog && !m_station.isRemote()) { m_qsoLog->setUploads(m_wavelog->uploads()); }
+    connect(m_qsoLog, &QsoLogApplet::openLogbook, this, &MainWindow::showLogbook);
 
     // ── Applet visibility controller (Containers > Applets + ☰ menus) ──
     // NereusSDR-original. Backs the show/hide menu surfaces.
@@ -15254,6 +15287,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Cwx")]        = m_cwxApplet;
     m_appletsById[QStringLiteral("Recordings")] = m_recordingsApplet;
     m_appletsById[QStringLiteral("VoiceKeyer")] = m_voiceKeyerApplet;
+    m_appletsById[QStringLiteral("QsoLog")]     = m_qsoLog;
     m_appletsById[QStringLiteral("Qrz")]        = m_qrzApplet;
 #ifdef HAVE_WEBSOCKETS
     if (m_tciApplet) {
@@ -15339,6 +15373,7 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->registerApplet(QStringLiteral("VoiceKeyer"),
                                 QStringLiteral("Voice keyer"),  false);
     // Hidden until Lookup on QRZ, or Containers > Applets, asks for it.
+    m_appletVis->registerApplet(QStringLiteral("QsoLog"), tr("QSO Log"), false);
     m_appletVis->registerApplet(QStringLiteral("Qrz"),
                                 QStringLiteral("QRZ"),          false);
 #ifdef HAVE_WEBSOCKETS
@@ -17057,6 +17092,10 @@ void MainWindow::buildMenuBar()
     // TOOLS
     // =========================================================================
     QMenu* toolsMenu = menuBar()->addMenu(QStringLiteral("&Tools"));
+
+    QAction* logbook = toolsMenu->addAction(tr("&Logbook..."));
+    logbook->setObjectName(QStringLiteral("actLogbook"));
+    connect(logbook, &QAction::triggered, this, &MainWindow::showLogbook);
 
     // Phase 3J-2 H1: Spot Hub (DX cluster / RBN / POTA / WSJT-X / FreeDV /
     // PSK Reporter). Modeless singleton dialog; lazy-constructed in
@@ -21752,6 +21791,54 @@ void MainWindow::openCoreSettings(const QString& targetId)
     dialog->raise();
 }
 
+void MainWindow::showLogbook()
+{
+    auto* dialog = findChild<LogbookDialog*>(QStringLiteral("localLogbook"));
+    if (!dialog) {
+        dialog = new LogbookDialog(this, m_qsoLog->logbookPath());
+        if (m_station.isRemote()) {
+            dialog->setReplication(m_radioModel->findChild<LogbookSync*>());
+        }
+        dialog->setHistoryTarget(m_qsoLog);
+        connect(m_qsoLog, &QsoLogApplet::contactSaved, dialog, &LogbookDialog::reload);
+        dialog->setObjectName(QStringLiteral("localLogbook"));
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (dialog->isMinimized()) { dialog->showNormal(); }
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}
+
+std::optional<WavelogRadio> MainWindow::logRadioSnapshot()
+{
+    if (!m_radioModel->isConnected()) { return std::nullopt; }
+    const SliceModel* tx = m_radioModel->txBoundSlice();
+    if (!tx) { return std::nullopt; }
+    const auto snapshot = [](const SliceModel* slice) {
+        return WavelogSlice{qRound64(slice->frequency()),
+                            SliceModel::modeName(slice->dspMode()), slice->sliceLetter()};
+    };
+    WavelogRadio radio{snapshot(tx), std::nullopt};
+    if (const SliceModel* rx = windowRxSlice(false); rx && rx->frequency() > 0) {
+        radio.rx = snapshot(rx);
+    }
+    return radio;
+}
+
+void MainWindow::ensureWavelog()
+{
+    if (!m_wavelog) {
+        m_wavelog = new WavelogSync([this] { return logRadioSnapshot(); }, m_radioModel);
+        m_wavelog->setRemoteClient(m_station.isRemote());
+        WavelogCredentials::restore(*m_wavelog);
+        if (!m_station.isRemote()) {
+            m_wavelog->uploads()->restore();
+            if (m_qsoLog) { m_qsoLog->setUploads(m_wavelog->uploads()); }
+        }
+    }
+}
+
 SetupDialog* MainWindow::createSetupDialog()
 {
     // R-R3-21 / R-R3-10: Setup opens in every state. A remote window that is
@@ -21763,7 +21850,8 @@ SetupDialog* MainWindow::createSetupDialog()
     // arrive, so it cannot show (or write) this computer's ship defaults,
     // and SettingsProxy sends nothing while it is not ready. In local
     // direct mode the settings are always available and nothing changes.
-    auto* dialog = new SetupDialog(m_radioModel, this);
+    ensureWavelog();
+    auto* dialog = new SetupDialog(m_radioModel, this, m_wavelog);
     dialog->setHotKeyContext(m_hotKeyBindings.get(), [this](const QString& id) {
         return m_hotKeyTargets->setupUnavailableReason(id);
     });

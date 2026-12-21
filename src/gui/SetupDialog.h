@@ -53,6 +53,7 @@ class TciServer;
 class CatTciServerPage;
 class RemoteRigctlServer;
 class RemoteRigctldPage;
+class WavelogSync;
 class AudioVaxPage;
 class SettingsProxy;
 class RemoteStationPage;
@@ -94,7 +95,8 @@ enum class SetupScope {
 class NEREUS_GUI_EXPORT SetupDialog : public QDialog {
     Q_OBJECT
 public:
-    explicit SetupDialog(RadioModel* model, QWidget* parent = nullptr);
+    explicit SetupDialog(RadioModel* model, QWidget* parent = nullptr,
+                         WavelogSync* wavelog = nullptr);
 
     // Navigate to a page by its label text (e.g. "AGC/ALC").
     void selectPage(const QString& label);
@@ -485,6 +487,7 @@ private:
     std::function<QString(const QString&)> m_hotKeyUnavailableReason;
     QPointer<KeyboardPage> m_keyboardPage;
     ControllerHost* m_controllerHost{nullptr};
+    WavelogSync* m_wavelog{nullptr};
     QPointer<MidiSetupPage> m_midiPage;
     QPointer<KnobsSetupPage> m_knobsPage;
     AndromedaPanel* m_andromedaPanel{};

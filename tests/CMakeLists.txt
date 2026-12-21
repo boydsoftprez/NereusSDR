@@ -833,6 +833,11 @@ nereus_add_test(tst_container_document)
 nereus_add_test(tst_container_picker_catalog)
 # QRZ callsign lookup: the XML session, an encoded password, and the applet card.
 nereus_add_test(tst_qrz_lookup)
+nereus_add_test(tst_wavelog_sync)
+nereus_add_test(tst_logbook_store)
+nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+nereus_add_test(tst_logbook_dialog)
+nereus_add_test(tst_qso_log_applet)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)
