@@ -666,27 +666,38 @@ if(WIN32)
         set(FFTW3_FOUND TRUE)
         set(FFTW3_INCLUDE_DIRS "${FFTW3_ROOT}/include")
         set(FFTW3_DLL "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-        # Prefer a proper .lib import library when available. MSVC link.exe
-        # refuses to link against a DLL directly (LNK1107 "invalid or
-        # corrupt file"), while MinGW's ld is happy either way. release.yml
-        # generates third_party/fftw3/lib/fftw3.lib from the .def file;
-        # ci.yml (MinGW) skips that and links the DLL directly.
-        if(EXISTS "${FFTW3_ROOT}/lib/fftw3.lib")
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/fftw3.lib")
-            message(STATUS "FFTW3: using import library ${FFTW3_ROOT}/lib/fftw3.lib")
+        set(FFTW3F_DLL "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
+        # Joe Torrey (WD5Y), #915, adapted by J.J. Boyd with OpenAI Codex.
+        # Build the link list once. On a fresh MSVC configure generating
+        # fftw3.lib used to discard the float library needed by FFTEngine.
+        if(MSVC)
+            set(FFTW3_LIBRARIES "")
+            foreach(_fftw_name IN ITEMS fftw3 fftw3f)
+                set(_fftw_lib "${FFTW3_ROOT}/lib/${_fftw_name}.lib")
+                if(NOT EXISTS "${_fftw_lib}")
+                    set(_fftw_def "${FFTW3_ROOT}/lib/lib${_fftw_name}-3.def")
+                    if(NOT EXISTS "${_fftw_def}")
+                        message(FATAL_ERROR "Cannot generate ${_fftw_lib} without ${_fftw_def}")
+                    endif()
+                    find_program(MSVC_LIB lib.exe REQUIRED)
+                    execute_process(
+                        COMMAND "${MSVC_LIB}" "/def:${_fftw_def}" /machine:x64 "/out:${_fftw_lib}"
+                        WORKING_DIRECTORY "${FFTW3_ROOT}/lib"
+                        COMMAND_ERROR_IS_FATAL ANY)
+                    message(STATUS "Generated FFTW3 import library ${_fftw_lib}")
+                endif()
+                list(APPEND FFTW3_LIBRARIES "${_fftw_lib}")
+            endforeach()
+            unset(_fftw_def)
+            unset(_fftw_lib)
         else()
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-            message(STATUS "FFTW3: linking directly against DLL (no fftw3.lib)")
-        endif()
-        # Float precision FFTW3 for FFTEngine display FFT
-        if(EXISTS "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-            set(FFTW3F_DLL "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            message(STATUS "FFTW3F (float) found — FFTEngine enabled")
-        elseif(EXISTS "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            set(FFTW3F_DLL "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            message(STATUS "FFTW3F (float) found — FFTEngine enabled (DLL direct)")
+            # MinGW accepts a DLL directly and ships a float import archive.
+            set(FFTW3_LIBRARIES "${FFTW3_DLL}")
+            if(EXISTS "${FFTW3_ROOT}/lib/libfftw3f-3.a")
+                list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
+            else()
+                list(APPEND FFTW3_LIBRARIES "${FFTW3F_DLL}")
+            endif()
         endif()
     else()
         message(STATUS "FFTW3 not found at ${FFTW3_ROOT}. Client-side FFT disabled.")
@@ -931,33 +942,6 @@ if(ENABLE_WDSP)
     else()
         set(WDSP_FOUND FALSE)
         message(STATUS "WDSP not found at ${WDSP_DIR} — DSP engine disabled (stub mode)")
-    endif()
-endif()
-
-# On Windows, generate FFTW3 import library from .def if .lib is missing
-if(WIN32 AND FFTW3_FOUND AND NOT EXISTS "${FFTW3_ROOT}/lib/fftw3.lib")
-    find_program(MSVC_LIB lib.exe)
-    if(MSVC_LIB)
-        execute_process(
-            COMMAND ${MSVC_LIB} /def:${FFTW3_ROOT}/lib/libfftw3-3.def
-                    /machine:x64 /out:${FFTW3_ROOT}/lib/fftw3.lib
-            WORKING_DIRECTORY ${FFTW3_ROOT}/lib
-            RESULT_VARIABLE LIB_RESULT
-        )
-        if(LIB_RESULT EQUAL 0)
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/fftw3.lib")
-            message(STATUS "Generated FFTW3 import library")
-        endif()
-    else()
-        # Fallback: link directly against DLL (MinGW compatible)
-        set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-        # Re-append float import library if available
-        if(EXISTS "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-        elseif(EXISTS "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-        endif()
-        message(STATUS "FFTW3: linking directly against DLL (lib.exe not found)")
     endif()
 endif()
 
