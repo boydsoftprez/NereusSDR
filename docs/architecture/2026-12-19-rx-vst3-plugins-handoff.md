@@ -1,11 +1,93 @@
 # Receive plugins: handoff to a Windows session
 
 Written 2026-12-19 on the Mac, for a Claude Code session on Windows that picks
-this work up. Read this first, then the design and plan beside it:
+this work up. **Updated 2026-12-20 by the Windows session, for the trip back to
+the Mac: start with "Back from Windows" just below.** Read this first, then the
+design and plan beside it:
 
 - [2026-12-19-rx-vst3-plugins-design.md](2026-12-19-rx-vst3-plugins-design.md) (approved)
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
+
+## Back from Windows (2026-12-20)
+
+### What the maintainer saw
+
+Grok built the branch on Windows the night before. Clear never loaded. After
+the fixes below, Clear loaded and ran on a live radio, but:
+
+1. the window froze for a long time while it loaded, and
+2. after a relaunch FX said On, but Clear was not actually loaded.
+
+### What was wrong, and what is fixed
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| "signal not found in PluginCatalog / RxPluginController" in Grok's log | Grok's build came from before `68b743694` (the export fix). Grok had merged the branch at `5cb4d6f76` | Built from the branch tip. No code change |
+| `nereus-plugin-scan.exe` was not built by a fresh configure | `CMakeLists.txt` tested `NEREUS_ENABLE_PLUGINS` in the scan helper block about 600 lines before `option()` declared it | **`b53db22ce`**: the `option()` moved above the helper block (Grok found it; committed here) |
+| Clear crashed the scan helper ("This plugin stopped while it was being read.") | The copy in `C:\VST Plugins` was not Antinode's install. `Clear.vst3` there was a 260 KB loader that patches memory and loads a renamed `Clear.bin`. That isn't something to support | The maintainer installed Antinode's official Clear into `C:\Program Files\Common Files\VST3`. No code change |
+| After a relaunch, slice A's saved plugin was never loaded, though FX said On | `RadioModel::activateSliceChannel` loads a slice's plugin at its end, but returns early when the channel is already active. Slice A's channel is activated earlier, in `connectToRadio`'s WDSP-ready handler. FX said On because `RxPluginController::updateStatus` reports the saved choice while a slice has no channel | **`c094aa13a`**: that handler now queues `applyToChannel` for slice A. New test `tests/tst_rx_plugin_restore_at_connect.cpp` (failed before the fix) |
+| The window froze while Clear loaded | Loading runs on the GUI thread (VST 3 tags `initialize`, `setActive` and the rest `[UI-thread]`). Clear's load took 9.9 s in-process. The scan helper's `--describe`, which only loads the DLL and reads its factory and never calls `initialize`, took 25 s. So nearly all the time is in Clear's own DLL startup (`LoadLibrary`/`InitDll`/`GetPluginFactory`), not in our code. TDR Nova's describe takes 0.14 s | **`c094aa13a`**, the maintainer's choice ("loading notice only"): a new status `RxPluginStatus::Loading`. FX reads `FX…` with a tooltip saying the window may not respond, and the load starts `kLoadStartDelayMs` (50 ms) later so the window redraws first. A load overtaken by another choice or a clear is dropped (a generation counter in `RxPluginController::Entry`). Each load's time is logged: `slice N loaded "Clear" in … ms` |
+
+The freeze itself is still there. The maintainer chose the notice over moving
+work off the GUI thread. One option was discussed and **not** chosen, so don't
+build it without asking: load only the DLL and its factory on a worker thread
+(the SDK puts no thread tag on that step, `module_win32.cpp:216-238`), then
+`initialize`/`setActive` on the GUI thread. Its risks: Windows' loader lock,
+and plugins that do UI-thread work in their DLL startup.
+
+### Branch state
+
+- `fork/feature/rx-plugins` is at **`c094aa13a`**:
+  `b7c39ca71` (this handoff) → `b53db22ce` (CMake option) → `c094aa13a`
+  (restore at connect + Loading). A commit updating this file follows them.
+- No pull request is open.
+- The maintainer's Windows main checkout (`C:\Users\funsu\src\NereusSDR`, local
+  `main` with Grok's merge) has all of this as uncommitted edits, and its
+  `build/` was rebuilt with it.
+
+### Checked on Windows
+
+Windows 11, MinGW 13.1, Qt 6.8.3, Ninja, RelWithDebInfo:
+
+- The Windows-only plugin code compiled and ran for the first time.
+- Tests pass: `tst_vst3_plugin`, `tst_rx_plugin_slot`,
+  `tst_rx_channel_plugin_insert`, `tst_plugin_scan`, `tst_rx_plugin_controller`
+  (7, including Loading and the dropped load), `tst_vfo_fx_button` (8,
+  including `FX…`), and `tst_rx_plugin_restore_at_connect` (3).
+- `verify-dll-signal-exports.py` and `check-third-party-licenses.py` pass.
+  `check-new-ports.py` flags 14 files; the same 14 are flagged on the branch
+  before these changes.
+- The official Clear on Windows is
+  `vst3:ABCDEF019182FAEB5370746E636C6572`, vendor Antinode Audio, the same as
+  on the Mac. Per 64-sample block: mean 134–137 µs (budget 333 µs), p99 about
+  860 µs, one max of 10.5 ms. It sits beside `voiceclarity.dll` and
+  `voiceclarity_eco.dll`, which it loads itself.
+- On a live radio (before `c094aa13a`), Clear loaded from the chooser and
+  worked.
+
+### Not checked yet
+
+- `c094aa13a` on the radio: `FX…` at connect, then Clear actually running
+  after a relaunch. The maintainer has the build.
+- Clear's own editor window on Windows (`PluginEditorWindowWin.cpp`), HiDPI.
+- Slices other than A after a relaunch. They load through
+  `activateSliceChannel`, which wasn't changed, but no test covers them.
+- `verify-inline-tag-preservation.py` (needs `../Thetis`), and Linux.
+- `PluginExtraFolder` in the maintainer's settings pointed to
+  `C:/VST Plugins`. They were asked to remove it in Setup → NR/ANF → Plugins,
+  since every scan otherwise runs the patched loader and logs a failure.
+
+### Windows notes for the next session
+
+- Configure with `-DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/mingw_64
+  -DOPENSSL_ROOT_DIR=C:/msys64/mingw64 -DNEREUS_BUILD_TESTS=ON`.
+- A worktree's fresh `build/` lacks the FFTW, OpenSSL and FFmpeg DLLs. Put its
+  own `build/` first on PATH, then Qt and MinGW, then the main checkout's
+  `build/` for those DLLs. A test that exits 127 is missing a DLL.
+- In Git Bash, QtTest's console output was lost. `-o file.txt,txt` works.
+- Commits are GPG-signed and the passphrase prompt needs the maintainer. Run
+  `git commit` in their terminal; never skip signing.
 
 ## Where the code is
 
@@ -17,7 +99,8 @@ this work up. Read this first, then the design and plan beside it:
 - The tip when this was written is the commit that adds this file. The two
   before it are Windows fixes: `68b743694` (signal exports) and `05902cc56`
   (the timing test's path list). See "Already fixed" below. **A Windows build
-  from before `68b743694` has the export bug.**
+  from before `68b743694` has the export bug.** (2026-12-20: the tip has moved
+  on; see "Back from Windows".)
 - No pull request has been opened.
 
 ## The problem to solve
@@ -73,7 +156,7 @@ Boundaries"). The symptoms were:
 - plugin windows didn't close when the plugin changed.
 
 `scripts/verify-dll-signal-exports.py` caught it and now passes. Mac tests
-still pass. **Not yet built on Windows.**
+still pass. (2026-12-20: built and tested on Windows; it works.)
 
 `05902cc56` also fixes the timing test's plugin list: it was split
 on `:`, which breaks Windows paths, and now uses the platform's path list
@@ -97,7 +180,7 @@ Checked on the Mac (Apple Silicon, RelWithDebInfo):
 - Clear's timing per 64-sample block on the Mac: mean 124.5 µs, median 0.8 µs,
   p99 about 770 µs, max up to 1.5 ms. It works in bursts.
 
-Never compiled or run:
+Never compiled or run on the Mac (Windows has since been built and tested; see "Back from Windows"):
 
 - **Any Windows-only code**: `module_win32.cpp`, `threadchecker_win32.cpp`, the
   `Q_OS_WIN` parts of `Vst3Plugin.cpp` and `PluginHost.cpp`, and
@@ -145,7 +228,8 @@ Work in this order. Each step rules out a layer.
      state is a possible cause; clear `RxPluginState` to test without it.
 5. **The FX button's status.** The tooltip text comes from
    `SliceModel::RxPluginStatus` (`src/models/SliceModel.h`): None, Off, On,
-   Bypassed (with the reason), NotInstalled, Unavailable. Bypassed for "too
+   Bypassed (with the reason), NotInstalled, Unavailable, and (since
+   `c094aa13a`) Loading. Bypassed for "too
    slow" means the 125 ms mean went over 333 µs per block
    (`src/core/plugins/RxPluginSlot.h`: `kBudgetNs`, `kWindowBlocks`). Clear
    averaged 124.5 µs on the Mac; a slower Windows machine could cross the
@@ -200,4 +284,4 @@ These are the maintainer's standing rules from the Mac sessions:
 | Slice and controller | `src/models/SliceModel.{h,cpp}` (RxPlugin* fields), `src/models/RxPluginController.{h,cpp}`, wiring in `src/models/RadioModel.cpp` |
 | GUI | `src/gui/plugins/` (FxPanel, PluginChooserDialog, PluginWindows, PluginEditorWindow{Mac.mm,Win.cpp,Linux.cpp}); FX button in `src/gui/widgets/VfoWidget.cpp`; Plugins tab in `src/gui/setup/DspSetupPages.cpp` |
 | Timing tag | `WDSP_NR_STAGE_FX` in `src/core/wdsp_api.h` and `third_party/wdsp/src/dsplock.h` |
-| Tests | `tests/tst_vst3_plugin.cpp`, `tst_rx_plugin_slot.cpp`, `tst_rx_channel_plugin_insert.cpp`, `tst_plugin_scan.cpp`, `tst_rx_plugin_controller.cpp`, `tst_vfo_fx_button.cpp`; `tests/plugins/`; `tests/fakes/FakeAudioPlugin.h` |
+| Tests | `tests/tst_vst3_plugin.cpp`, `tst_rx_plugin_slot.cpp`, `tst_rx_channel_plugin_insert.cpp`, `tst_plugin_scan.cpp`, `tst_rx_plugin_controller.cpp`, `tst_vfo_fx_button.cpp`, `tst_rx_plugin_restore_at_connect.cpp`; `tests/plugins/`; `tests/fakes/FakeAudioPlugin.h` |
