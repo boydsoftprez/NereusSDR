@@ -35,6 +35,23 @@ application controls. The following choices carry Nereus behaviour forward.
 | Filters | Linear EQ retains the 2.10 half-bin grid for even-length filters. The new integer grid could divide by zero at DC with Nereus profiles. Spline EQ uses the new grid. Thetis Q handling and the 2048-point CFC default remain. The 2.10 impulse cache replaces TAPR's no-op exports and uses versioned keys for bandpass and minimum-phase impulses. |
 | Platform and diagnostics | Nereus retains thread placement, lock scheduling, timed drain and worker exit checks, wait-any rotation, slow-stage counters, PS3 lifecycle and display access, and the NR3 and NR4 stages. Selected private structs remain in internal headers for existing diagnostics. Read-only analyzer probes are compiled only in test builds. |
 
+### Shutdown and cache recovery contributions
+
+Joe Torrey (WD5Y) contributed the following approaches in
+[#915](https://github.com/boydsoftprez/NereusSDR/pull/915) and his earlier
+[#913](https://github.com/boydsoftprez/NereusSDR/pull/913) work. J.J. Boyd
+(KG4VCF) adapted them with OpenAI Codex assistance on 2026-12-21.
+
+| Source | Adaptation in NereusSDR |
+| --- | --- |
+| [WD5Y main.c, lines 64–66](https://github.com/boydsoftprez/NereusSDR/blob/c018c3b03bbf56b85f3f498ff7a912bdc8cc7536/third_party/wdsp/src/main.c#L64-L66) | Publish the counted worker exit last. The live flag covers the final channel event. The existing drain and scheduling code stays in place. |
+| [WD5Y calcc.c, lines 1221–1231](https://github.com/boydsoftprez/NereusSDR/blob/c018c3b03bbf56b85f3f498ff7a912bdc8cc7536/third_party/wdsp/src/calcc.c#L1221-L1231) | Only wake and join a correction worker that started. Check for IQC during shutdown. The Nereus regression test also exposed a second access on the worker itself, which now has the same guard. |
+| [WD5Y impulse_cache.c, lines 236–247](https://github.com/boydsoftprez/NereusSDR/blob/ce659fe1e4fdf90263acdffe84357fa8511e7030/third_party/wdsp/src/impulse_cache.c#L236-L247) | Validate bucket counts and coefficient lengths. A failed restore clears all entries through one cleanup path. The active cache remains the implementation carried from 2.10. |
+
+The receiver keeps TAPR 2.2.0 gain selection in `RXAbp1Check` and
+`bp1_gain`. The native recovery test measures the filtered tone before
+AGC, including both one-sided and zero-crossing passbands.
+
 ### Operator controls and verification
 
 The [WDSP 2.2.0 Guide](https://raw.githubusercontent.com/TAPR/OpenHPSDR-wdsp/92e842f90aa903f56f48a5df9a9375cdb1db7c38/wdsp%202.2.0/WDSP_Guide__Rev_2_2_0.pdf)

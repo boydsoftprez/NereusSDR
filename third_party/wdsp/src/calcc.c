@@ -94,6 +94,8 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Guard partial correction teardown following Joe Torrey (WD5Y), #915.
 
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
@@ -1313,11 +1315,24 @@ void destroy_calcc (CALCC a)
 	}
 	LeaveCriticalSection(&txa[a->channel].calcc.cs_update);
 
-	for (int i = 0; i < 4; i++)
-		while (WaitForSingleObject(a->SemsPSCorr[i], 0) == WAIT_OBJECT_0);
-	InterlockedBitTestAndReset(&b->busy, 0);
-	ReleaseSemaphore(a->SemsPSCorr[4], 1, 0);
-	if (a->corr_thread) WaitForSingleObject(a->hCorrChangeExited, INFINITE);
+	// WD5Y calcc.c [@c018c3b]. TXA creates CALCC before IQC, and
+	// the correction thread can fail to start independently of IQC.
+	if (a->corr_thread)
+	{
+		for (int i = 0; i < 4; ++i)
+		{
+			while (WaitForSingleObject(a->SemsPSCorr[i], 0) == WAIT_OBJECT_0)
+			{
+				// Discard queued requests before waking the worker to exit.
+			}
+		}
+		if (b)
+		{
+			clearBusy_iqc(b);
+		}
+		ReleaseSemaphore(a->SemsPSCorr[4], 1, 0);
+		WaitForSingleObject(a->hCorrChangeExited, INFINITE);
+	}
 
 	ns_free(a->util.m_spline_restore); a->util.m_spline_restore = NULL;
 	ns_free(a->util.c_spline_restore); a->util.c_spline_restore = NULL;
@@ -2272,7 +2287,11 @@ static void __cdecl doPSCorrChange(void* arg)
 
 			case 4:
 				b = txa[a->channel].iqc.p;
-				clearBusy_iqc(b);
+				// As in destroy_calcc, partial TX setup may have no IQC.
+				if (b)
+				{
+					clearBusy_iqc(b);
+				}
 				SetEvent(a->hCorrChangeExited);
 				return;
 

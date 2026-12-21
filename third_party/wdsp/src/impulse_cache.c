@@ -39,8 +39,13 @@ mw0lge@grange-lane.co.uk
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+// Modification history (NereusSDR):
+//   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Adapt Joe Torrey (WD5Y) [@ce659fe] cache validation and recovery.
+
 #define _CRT_SECURE_NO_WARNINGS
 #include "comm.h"
+#include <limits.h>
 
 /********************************************************************************************************
 *																										*
@@ -212,6 +217,59 @@ int save_impulse_cache(const char* path)
 	return 0;
 }
 
+// WD5Y impulse_cache.c [@ce659fe]. A save can be interrupted after
+// complete entries. The caller discards all buckets on any read failure.
+static int load_impulse_buckets(FILE* fp)
+{
+	uint32_t buckets;
+	if (fread(&buckets, sizeof(buckets), 1, fp) != 1 || buckets != CACHE_BUCKETS)
+	{
+		return -1;
+	}
+	for (size_t b = 0; b < buckets; ++b)
+	{
+		uint32_t count;
+		if (fread(&count, sizeof(count), 1, fp) != 1 || count > MAX_CACHE_ENTRIES)
+		{
+			return -1;
+		}
+		cache_entry** next = &_cache_heads[b];
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			HASH_T hash;
+			int N;
+			// malloc0 takes a signed byte count (utilities.c).
+			if (fread(&hash, sizeof(hash), 1, fp) != 1 ||
+				fread(&N, sizeof(N), 1, fp) != 1 ||
+				N <= 0 || (size_t)N > INT_MAX / sizeof(complex))
+			{
+				return -1;
+			}
+			cache_entry* e = malloc0(sizeof(cache_entry));
+			if (!e)
+			{
+				return -1;
+			}
+			e->hash = hash;
+			e->N = N;
+			e->impulse = malloc0((int)((size_t)N * sizeof(complex)));
+			if (!e->impulse)
+			{
+				_aligned_free(e);
+				return -1;
+			}
+			*next = e;
+			next = &e->next;
+			_cache_counts[b]++;
+			if (fread(e->impulse, sizeof(complex), N, fp) != (size_t)N)
+			{
+				return -1;
+			}
+		}
+	}
+	return 0;
+}
+
 PORT
 int read_impulse_cache(const char* path)
 {
@@ -227,35 +285,13 @@ int read_impulse_cache(const char* path)
 
 	FILE* fp = fopen(path, "rb");
 	if (!fp) return -1;
-	uint32_t buckets;
-	if (fread(&buckets, sizeof(buckets), 1, fp) != 1) { fclose(fp); return -1; }
-	if (buckets != CACHE_BUCKETS) { fclose(fp); return -1; }
-	for (size_t b = 0; b < buckets; b++) {
-		uint32_t count;
-		if (fread(&count, sizeof(count), 1, fp) != 1) { fclose(fp); return -1; }
-		cache_entry* tail = NULL;
-		for (uint32_t i = 0; i < count; i++) {
-			HASH_T hash;
-			int    N;
-			if (fread(&hash, sizeof(HASH_T), 1, fp) != 1) { fclose(fp); return -1; }
-			if (fread(&N, sizeof(N), 1, fp) != 1) { fclose(fp); return -1; }
-			double* data = (double*)malloc0(N * sizeof(complex));
-			if (fread(data, sizeof(complex), N, fp) != (size_t)N) { _aligned_free(data); fclose(fp); return -1; }
-			cache_entry* e = (cache_entry*)malloc0(sizeof(cache_entry));
-			e->hash = hash;
-			e->N = N;
-			e->impulse = data;
-			e->next = NULL;
-			if (tail)       
-				tail->next = e;
-			else
-				_cache_heads[b] = e;
-			tail = e;
-			_cache_counts[b]++;
-		}
-	}
+	int result = load_impulse_buckets(fp);
 	fclose(fp);
-	return 0;
+	if (result != 0)
+	{
+		free_impulse_cache();
+	}
+	return result;
 }
 
 PORT

@@ -27,6 +27,8 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Publish exit after the last channel access, following Joe Torrey (WD5Y), #915.
 
 // NereusSDR modifications (2026-09-23, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code): the worker takes and releases csDSP for each block through
@@ -76,9 +78,12 @@ void wdspmain (void *pargs)
 		WdspWorkerLeave (channel);
 	}
 	if (hTask != 0) AvRevertMmThreadCharacteristics (hTask);
-	WdspWorkerExited (channel);
-	InterlockedBitTestAndReset (&ch[channel].main_alive, 0);
+	// WD5Y main.c:64-66 [@c018c3b]. Teardown may retire the I/O
+	// buffers as soon as the counted exit is visible. Release the live
+	// bit after the event so it covers every use of those buffers.
 	SetEvent (ch[channel].iob.p->Evt_MainExited);
+	InterlockedBitTestAndReset (&ch[channel].main_alive, 0);
+	WdspWorkerExited (channel);
 }
 
 void create_main (int channel)

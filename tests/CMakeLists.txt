@@ -585,6 +585,10 @@ nereus_add_test(tst_dsp_asset_store EXTRA_LABELS core)
 nereus_add_test(tst_ps3_correction_files EXTRA_LABELS core)
 if(TARGET wdsp_static)
     nereus_add_test(tst_wdsp_nnr EXTRA_LABELS core)
+    nereus_add_test(tst_wdsp_recovery WdspRecoveryProbe.c CORE_ONLY EXTRA_LABELS core)
+    set_source_files_properties(WdspRecoveryProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_include_directories(tst_wdsp_recovery PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_wdsp_recovery PRIVATE WDSP_STATIC_BUILD)
     # One profile's close never deletes the impulse cache another profile
     # saved in the shared DSP folder.
     nereus_add_test(tst_wdsp_impulse_cache_profiles EXTRA_LABELS core)

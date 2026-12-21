@@ -407,12 +407,9 @@ private slots:
         QCOMPARE(status.active_model_slot, 1);
     }
 
-    // R-R3-40: the worker's "off" step at the start of xrxa updates the receive
-    // bandpass as the locked NNR setters do. NNR running raises that
-    // bandpass's gain to 2 (RXAbp1Check); a step that left it there would
-    // play about 6 dB louder than NNR switched off by the operator. The
-    // level is read on the AGC meter, which follows the bandpass; the AGC
-    // runs at a fixed gain so it cannot even the difference out.
+    // R-R3-40: compare the settled receive level after worker and operator
+    // off transitions. The absolute bp1 gain by mode and passband is
+    // exercised separately in tst_wdsp_recovery (WDSP 2.2.0).
     void workerOffStepUpdatesTheBandpassLikeTheOperatorsOff()
     {
         using Clock = std::chrono::steady_clock;
