@@ -263,7 +263,7 @@ public:
         m_activity->setToolTip(waiting
             ? tr("The current correction stays applied. PureSignal recalibrates automatically when the peaks reach its calibration range.")
             : QString());
-        m_activity->setText(waiting ? tr("Low TX peaks — calibration waiting")
+        m_activity->setText(waiting ? tr("Low TX peaks, calibration waiting")
             : available ? QStringLiteral("Calibration stage: %1 (%2)")
             .arg(psEngineCaption(status.engineState)).arg(status.engineState)
             : QStringLiteral("Calibration stage: –"));
