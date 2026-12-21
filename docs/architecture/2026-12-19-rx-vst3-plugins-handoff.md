@@ -1,15 +1,15 @@
 # Receive plugins: handoff to a Windows session
 
 Written 2026-12-19 on the Mac, for a Claude Code session on Windows that picks
-this work up. **Updated 2026-12-20 by the Windows session, for the trip back to
-the Mac: start with "Back from Windows" just below.** Read this first, then the
+this work up. **Updated 2026-12-20 and 2026-12-21 by the Windows session, for the trip
+back to the Mac: start with "Back from Windows" just below.** Read this first, then the
 design and plan beside it:
 
 - [2026-12-19-rx-vst3-plugins-design.md](2026-12-19-rx-vst3-plugins-design.md) (approved)
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
 
-## Back from Windows (2026-12-20)
+## Back from Windows (2026-12-20, updated 2026-12-21)
 
 ### What the maintainer saw
 
@@ -18,6 +18,10 @@ the fixes below, Clear loaded and ran on a live radio, but:
 
 1. the window froze for a long time while it loaded, and
 2. after a relaunch FX said On, but Clear was not actually loaded.
+
+After `c094aa13a` they saw no loading notice, only the freeze. A screenshot
+taken during the freeze showed FX reading `FX…`, so the notice was drawn
+but too small to notice. That led to the overlay in `c2a7b0a26`.
 
 ### What was wrong, and what is fixed
 
@@ -28,9 +32,11 @@ the fixes below, Clear loaded and ran on a live radio, but:
 | Clear crashed the scan helper ("This plugin stopped while it was being read.") | The copy in `C:\VST Plugins` was not Antinode's install. `Clear.vst3` there was a 260 KB loader that patches memory and loads a renamed `Clear.bin`. That isn't something to support | The maintainer installed Antinode's official Clear into `C:\Program Files\Common Files\VST3`. No code change |
 | After a relaunch, slice A's saved plugin was never loaded, though FX said On | `RadioModel::activateSliceChannel` loads a slice's plugin at its end, but returns early when the channel is already active. Slice A's channel is activated earlier, in `connectToRadio`'s WDSP-ready handler. FX said On because `RxPluginController::updateStatus` reports the saved choice while a slice has no channel | **`c094aa13a`**: that handler now queues `applyToChannel` for slice A. New test `tests/tst_rx_plugin_restore_at_connect.cpp` (failed before the fix) |
 | The window froze while Clear loaded | Loading runs on the GUI thread (VST 3 tags `initialize`, `setActive` and the rest `[UI-thread]`). Clear's load took 9.9 s in-process. The scan helper's `--describe`, which only loads the DLL and reads its factory and never calls `initialize`, took 25 s. So nearly all the time is in Clear's own DLL startup (`LoadLibrary`/`InitDll`/`GetPluginFactory`), not in our code. TDR Nova's describe takes 0.14 s | **`c094aa13a`**, the maintainer's choice ("loading notice only"): a new status `RxPluginStatus::Loading`. FX reads `FX…` with a tooltip saying the window may not respond, and the load starts `kLoadStartDelayMs` (50 ms) later so the window redraws first. A load overtaken by another choice or a clear is dropped (a generation counter in `RxPluginController::Entry`). Each load's time is logged: `slice N loaded "Clear" in … ms` |
+| The `FX…` notice went unnoticed during the freeze | It was drawn (the screenshot shows it), but a three-letter change on a small button is easy to miss, and its tooltip can't be read while the window is frozen | **`c2a7b0a26`**, asked for by the maintainer: `RxPluginController` emits `pluginLoadStarted`/`pluginLoadFinished` directly around the load, and `MainWindow` shows `PluginLoadingOverlay` (`src/gui/plugins/`), a translucent cover over the whole window saying **"Loading FX plugin…"** (the maintainer's wording; no plugin name) with "NereusSDR will respond again when the plugin has started." below. It is drawn with `repaint()` before the load starts and hidden when the load ends, loaded or not. Clicks pass through it. FX is also repainted at once when it says Loading. The maintainer confirmed it on screen |
+| After a relaunch Clear still failed to load at times: `LoadLibraryW failed for path C:/VST Plugins/Clear.vst3` | Setup's extra folder still pointed to `C:\VST Plugins`, and a later scan described the patched loader there with the same id as the official Clear. `PluginCatalog::find` takes the first match in a list sorted by name with `std::sort`, so with two "Clear" entries either file can win | **`c2a7b0a26`** only makes it visible: `PluginHost::load` logs `loading <id> from <file>`, and warns `2 installed files carry plugin …` naming the file it picked. The maintainer was asked to clear the extra folder and rescan. **Not fixed in code:** trying the next copy when one fails, or a fixed order, was offered and not yet chosen |
 
-The freeze itself is still there. The maintainer chose the notice over moving
-work off the GUI thread. One option was discussed and **not** chosen, so don't
+The freeze itself is still there; the overlay explains it. The maintainer
+chose a notice over moving work off the GUI thread. One option was discussed and **not** chosen, so don't
 build it without asking: load only the DLL and its factory on a worker thread
 (the SDK puts no thread tag on that step, `module_win32.cpp:216-238`), then
 `initialize`/`setActive` on the GUI thread. Its risks: Windows' loader lock,
@@ -38,9 +44,11 @@ and plugins that do UI-thread work in their DLL startup.
 
 ### Branch state
 
-- `fork/feature/rx-plugins` is at **`c094aa13a`**:
+- `fork/feature/rx-plugins` is at **`c2a7b0a26`**:
   `b7c39ca71` (this handoff) → `b53db22ce` (CMake option) → `c094aa13a`
-  (restore at connect + Loading). A commit updating this file follows them.
+  (restore at connect + Loading) → `e0958478c` (handoff update) →
+  `c2a7b0a26` (loading overlay + load logging). A commit updating this file
+  follows them.
 - No pull request is open.
 - The maintainer's Windows main checkout (`C:\Users\funsu\src\NereusSDR`, local
   `main` with Grok's merge) has all of this as uncommitted edits, and its
@@ -53,8 +61,9 @@ Windows 11, MinGW 13.1, Qt 6.8.3, Ninja, RelWithDebInfo:
 - The Windows-only plugin code compiled and ran for the first time.
 - Tests pass: `tst_vst3_plugin`, `tst_rx_plugin_slot`,
   `tst_rx_channel_plugin_insert`, `tst_plugin_scan`, `tst_rx_plugin_controller`
-  (7, including Loading and the dropped load), `tst_vfo_fx_button` (8,
-  including `FX…`), and `tst_rx_plugin_restore_at_connect` (3).
+  (8, including Loading, the dropped load and the load signals),
+  `tst_vfo_fx_button` (8, including `FX…`), `tst_rx_plugin_restore_at_connect`
+  (3) and `tst_plugin_loading_overlay` (3).
 - `verify-dll-signal-exports.py` and `check-third-party-licenses.py` pass.
   `check-new-ports.py` flags 14 files; the same 14 are flagged on the branch
   before these changes.
@@ -65,18 +74,23 @@ Windows 11, MinGW 13.1, Qt 6.8.3, Ninja, RelWithDebInfo:
   `voiceclarity_eco.dll`, which it loads itself.
 - On a live radio (before `c094aa13a`), Clear loaded from the chooser and
   worked.
+- On a live radio with `c094aa13a` and later: after a relaunch, slice A shows
+  Loading at connect and Clear loads by itself (11 s, 27 s; up to 27 s when
+  chosen). The overlay covers the window for the whole load.
 
 ### Not checked yet
 
-- `c094aa13a` on the radio: `FX…` at connect, then Clear actually running
-  after a relaunch. The maintainer has the build.
+- Two installed files with one plugin id: no code decides which wins (see
+  the table). Ask the maintainer before choosing an order.
 - Clear's own editor window on Windows (`PluginEditorWindowWin.cpp`), HiDPI.
 - Slices other than A after a relaunch. They load through
   `activateSliceChannel`, which wasn't changed, but no test covers them.
 - `verify-inline-tag-preservation.py` (needs `../Thetis`), and Linux.
 - `PluginExtraFolder` in the maintainer's settings pointed to
-  `C:/VST Plugins`. They were asked to remove it in Setup → NR/ANF → Plugins,
-  since every scan otherwise runs the patched loader and logs a failure.
+  `C:/VST Plugins`. They were asked to clear it in Setup → NR/ANF → Plugins and
+  rescan; not confirmed. Until then the catalog holds the patched copy too.
+- The overlay with several slices loading at once (each load shows and hides
+  it in turn), and with Setup or another dialog open on top.
 
 ### Windows notes for the next session
 
@@ -282,6 +296,6 @@ These are the maintainer's standing rules from the Mac sessions:
 | Real-time slot | `src/core/plugins/RxPluginSlot.{h,cpp}`; used in `src/core/RxChannel.{h,cpp}` after MNR |
 | Scan | `src/core/plugins/PluginScan.{h,cpp}`, `PluginHost.{h,cpp}`, `src/plugin_scan_main.cpp` |
 | Slice and controller | `src/models/SliceModel.{h,cpp}` (RxPlugin* fields), `src/models/RxPluginController.{h,cpp}`, wiring in `src/models/RadioModel.cpp` |
-| GUI | `src/gui/plugins/` (FxPanel, PluginChooserDialog, PluginWindows, PluginEditorWindow{Mac.mm,Win.cpp,Linux.cpp}); FX button in `src/gui/widgets/VfoWidget.cpp`; Plugins tab in `src/gui/setup/DspSetupPages.cpp` |
+| GUI | `src/gui/plugins/` (FxPanel, PluginChooserDialog, PluginWindows, PluginLoadingOverlay, PluginEditorWindow{Mac.mm,Win.cpp,Linux.cpp}); overlay wired in `src/gui/MainWindow.cpp` (`buildUI`); FX button in `src/gui/widgets/VfoWidget.cpp`; Plugins tab in `src/gui/setup/DspSetupPages.cpp` |
 | Timing tag | `WDSP_NR_STAGE_FX` in `src/core/wdsp_api.h` and `third_party/wdsp/src/dsplock.h` |
-| Tests | `tests/tst_vst3_plugin.cpp`, `tst_rx_plugin_slot.cpp`, `tst_rx_channel_plugin_insert.cpp`, `tst_plugin_scan.cpp`, `tst_rx_plugin_controller.cpp`, `tst_vfo_fx_button.cpp`, `tst_rx_plugin_restore_at_connect.cpp`; `tests/plugins/`; `tests/fakes/FakeAudioPlugin.h` |
+| Tests | `tests/tst_vst3_plugin.cpp`, `tst_rx_plugin_slot.cpp`, `tst_rx_channel_plugin_insert.cpp`, `tst_plugin_scan.cpp`, `tst_rx_plugin_controller.cpp`, `tst_vfo_fx_button.cpp`, `tst_rx_plugin_restore_at_connect.cpp`, `tst_plugin_loading_overlay.cpp`; `tests/plugins/`; `tests/fakes/FakeAudioPlugin.h` |
