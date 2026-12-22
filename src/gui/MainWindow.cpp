@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): refreshTransverterSurfaces, the
+//                transverters in the Band menu and the band flyouts;
+//                Radio > Transverters opens their tab. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter keeps
 //                its display settings on that transverter's band. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -3056,7 +3060,9 @@ void MainWindow::openBandStackPopup(SliceModel* slice, Band band, const QPoint& 
 void MainWindow::pressBand(SliceModel* slice, Band band, Qt::KeyboardModifiers mods)
 {
     if (!m_radioModel) { return; }
-    if (!m_bandStackAccess || m_bandStackAccess->state() != BandStackAccess::State::Ready) {
+    // The band stack keeps no spots for a transverter.
+    if (isTransverterBand(band) || !m_bandStackAccess
+        || m_bandStackAccess->state() != BandStackAccess::State::Ready) {
         m_radioModel->onBandButtonClicked(slice, band);
         return;
     }
@@ -7543,6 +7549,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         }
     };
     wireSliceFlagStatePresentation(slice, newFlag, std::move(hostHooks));
+    wireSliceFlagTransverter(m_radioModel, slice, newFlag);
 
 
     // ---- Moved from wireSliceToSpectrum (Slice A's private path) ----
@@ -10037,6 +10044,70 @@ void MainWindow::refreshDisplayPillBandGrid(const QString& panId)
     panel->setBandGrid(label, grid.dbMax, grid.dbMin);
 }
 
+void MainWindow::refreshTransverterSurfaces()
+{
+    if (!m_radioModel || m_shuttingDown) { return; }
+    const bool built = UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters);
+    const bool remote = !m_radioModel->ownsLocalDsp();
+    const TransverterTable& table = m_radioModel->transverterTable();
+
+    QList<SpectrumOverlayPanel::TransverterButton> buttons;
+    // Why the submenu has nothing to choose.
+    QString emptyReason;
+    if (built && remote) {
+        // The Core's transverters are not known here, set up or not.
+        emptyReason = tr("This window cannot show transverters set up on the Core.");
+        buttons.append({QStringLiteral("XVTR"), QString(), false, emptyReason});
+    } else if (built) {
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const Transverter& transverter = table.slot(slot);
+            if (!transverter.used) { continue; }
+            buttons.append({transverter.name, bandKeyName(bandForTransverterSlot(slot)),
+                            transverter.enabled,
+                            transverter.enabled ? QString() : tr("Turned off in Setup")});
+        }
+        if (buttons.isEmpty()) {
+            emptyReason = table.mac().isEmpty()
+                ? tr("Connect to a radio to use its transverters.")
+                : tr("No transverter is set up. Add one in Setup > Hardware Config > Transverters.");
+        }
+    }
+
+    if (m_transverterMenu) {
+        // Rebuilt only for a change, so an open menu stays as it is.
+        static constexpr auto kShownProperty = "shownTransverters";
+        QStringList shown;
+        for (const SpectrumOverlayPanel::TransverterButton& entry : std::as_const(buttons)) {
+            shown << entry.bandName << entry.name << entry.reason;
+        }
+        const bool changed = m_transverterMenu->property(kShownProperty).toStringList() != shown;
+        if (changed) {
+            m_transverterMenu->setProperty(kShownProperty, shown);
+            m_transverterMenu->clear();
+        }
+        for (int i = 0; changed && i < buttons.size(); ++i) {
+            const SpectrumOverlayPanel::TransverterButton& entry = buttons.at(i);
+            QString text = entry.name;
+            QAction* const action = m_transverterMenu->addAction(
+                text.replace(QLatin1Char('&'), QStringLiteral("&&")));
+            action->setEnabled(entry.enabled);
+            if (!entry.reason.isEmpty()) { action->setToolTip(entry.reason); }
+            connect(action, &QAction::triggered, this, [this, band = bandFromName(entry.bandName)] {
+                pressBand(activeSliceForWindow(), band, QGuiApplication::keyboardModifiers());
+            });
+        }
+        QAction* const entry = m_transverterMenu->menuAction();
+        entry->setVisible(built);
+        entry->setEnabled(emptyReason.isEmpty());
+        entry->setToolTip(emptyReason);
+    }
+
+    for (auto it = m_overlayPanels.constBegin(); it != m_overlayPanels.constEnd(); ++it) {
+        if (it.value()) { it.value()->setTransverterButtons(buttons); }
+        refreshDisplayPillBandGrid(it.key());
+    }
+}
+
 // Display pill plan Task 13: the size, decimation and rate of the engine
 // each pan shows, for the pan's hold after an un-key
 // (SpectrumWidget::moxHoldLengthMs). Called where MainWindow changes a size
@@ -10794,7 +10865,7 @@ void MainWindow::wirePanDisplayFlyout(SpectrumOverlayPanel* panel, SpectrumWidge
     connect(sw, &SpectrumWidget::dssMeshReadyChanged, panel, pushGpuCapabilities,
             Qt::QueuedConnection);
     refreshDisplayPillStationGates();
-    refreshDisplayPillBandGrid(panId);
+    refreshTransverterSurfaces();
 
     // A pan made after start-up draws at the station's rate too; it was
     // only the pan that was active at start-up that was given it.
@@ -15936,7 +16007,9 @@ void MainWindow::buildMenuBar()
     }
     {
         QAction* transvertersAction = radioMenu->addAction(QStringLiteral("Trans&verters…"));
-        transvertersAction->setEnabled(false);
+        transvertersAction->setToolTip(
+            QStringLiteral("Open Setup > Hardware Config > Transverters"));
+        connect(transvertersAction, &QAction::triggered, this, &MainWindow::openTransverterSetup);
         // R-R3-49: hidden until transverters are built.
         UnbuiltFeatures::hideUnlessBuilt(transvertersAction, UnbuiltFeature::Transverters);
     }
@@ -16576,9 +16649,21 @@ void MainWindow::buildMenuBar()
     }
 
     {
-        QMenu* vhfMenu = bandMenu->addMenu(QStringLiteral("&VHF"));
+        // The active slice's, as the HF entries are.
+        m_transverterMenu = bandMenu->addMenu(QStringLiteral("&Transverters"));
+        m_transverterMenu->setToolTipsVisible(true);
         // R-R3-49: hidden until transverters are built.
-        UnbuiltFeatures::hideUnlessBuilt(vhfMenu->menuAction(), UnbuiltFeature::Transverters);
+        UnbuiltFeatures::hideUnlessBuilt(m_transverterMenu->menuAction(),
+                                         UnbuiltFeature::Transverters);
+        refreshTransverterSurfaces();
+        const TransverterTable& table = m_radioModel->transverterTable();
+        connect(&table, &TransverterTable::slotChanged, this, &MainWindow::refreshTransverterSurfaces);
+        connect(&table, &TransverterTable::slotRemoved, this, &MainWindow::refreshTransverterSurfaces);
+        // Another radio, or a window that now follows a Core.
+        connect(m_radioModel, &RadioModel::connectionStateChanged, this,
+                &MainWindow::refreshTransverterSurfaces);
+        connect(m_radioModel, &RadioModel::currentRadioChanged, this,
+                &MainWindow::refreshTransverterSurfaces);
     }
 
     // R-R3-21: GEN and WWV go through the band buttons' path, like the HF
@@ -20275,6 +20360,16 @@ void MainWindow::openSetupAtPage(const QString& label)
 
 void MainWindow::openAntennaSetup()
 {
+    openHardwareConfigOn([](HardwarePage& page) { page.showAntennaTab(); });
+}
+
+void MainWindow::openTransverterSetup()
+{
+    openHardwareConfigOn([](HardwarePage& page) { page.showTransvertersTab(); });
+}
+
+void MainWindow::openHardwareConfigOn(const std::function<void(HardwarePage&)>& showTab)
+{
     auto* dialog = createSetupDialog();
     if (dialog == nullptr) {
         return;
@@ -20282,7 +20377,7 @@ void MainWindow::openAntennaSetup()
     // selectPage realizes the lazily built page before it returns.
     dialog->selectPage(QStringLiteral("Hardware Config"));
     if (auto* hw = dialog->findChild<HardwarePage*>()) {
-        hw->showAntennaTab();
+        showTab(*hw);
     }
     dialog->show();
     dialog->raise();

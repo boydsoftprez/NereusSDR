@@ -7,6 +7,8 @@
 // multi-pan flag rehoming lifecycle exercised here (no port check applies).
 //
 // Modification history (NereusSDR):
+//   2026-12-22 -- wireSliceFlagTransverter, by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-09-21 -- Extracted by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via OpenAI Codex.
 //   2026-09-23 -- Frequency, mode, filter, AGC, gain, step and
@@ -25,10 +27,13 @@
 #include "core/SkuUiProfile.h"
 #include "core/session/ReceiverPlanner.h"
 #include "models/FirstReceiverArbiter.h"
+#include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "widgets/VfoWidget.h"
 
 #include <QObject>
+#include <QPointer>
 
 namespace NereusSDR {
 
@@ -148,6 +153,34 @@ QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
     // A flag built or moved to another pan while the slice is blocked.
     showConflict();
     return connections;
+}
+
+void wireSliceFlagTransverter(const RadioModel* model, SliceModel* slice, VfoWidget* flag)
+{
+    if (!model || !slice || !flag) {
+        return;
+    }
+    // The table and the radio outlive a slice, so the slice is guarded.
+    const auto refresh = [model, slice = QPointer<const SliceModel>(slice), flag] {
+        const Transverter transverter =
+            slice ? model->transverterTable().slot(slice->transverterSlot()) : Transverter{};
+        if (!transverter.used || transverter.name.isEmpty()) {
+            flag->setTransverter({}, false, 0.0, {});
+            return;
+        }
+        flag->setTransverter(transverter.name,
+                             transverter.txThrough == TransmitThrough::ReceiveOnly,
+                             model->ifHzForSlice(*slice, slice->frequency()),
+                             jackLabel(slice->rxJackSku(), model->effectiveJack(*slice)));
+    };
+    QObject::connect(slice, &SliceModel::frequencyChanged, flag, refresh);
+    QObject::connect(slice, &SliceModel::transverterSlotChanged, flag, refresh);
+    QObject::connect(slice, &SliceModel::rxJackChanged, flag, refresh);
+    QObject::connect(slice, &SliceModel::rxAntennaChanged, flag, refresh);
+    QObject::connect(&model->transverterTable(), &TransverterTable::slotChanged, flag, refresh);
+    QObject::connect(&model->transverterTable(), &TransverterTable::slotRemoved, flag, refresh);
+    QObject::connect(model, &RadioModel::currentRadioChanged, flag, refresh);
+    refresh();
 }
 
 }  // namespace NereusSDR

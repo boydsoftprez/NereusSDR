@@ -22,6 +22,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterButtons, the band
+//                flyout's row of transverters. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-10-12 - Approved mode projections and chooser notes. J.J. Boyd,
 //                 AI-assisted via OpenAI Codex.
 //   2026-10-12 - Display-only workspace geometry refresh and retained
@@ -279,6 +282,19 @@ public slots:
     // new port list (e.g. a persisted ANT3 preserves after reconnect).
     void setBoardCapabilities(const NereusSDR::BoardCapabilities& caps);
 
+public:
+    /// One transverter's button in the band flyout. `bandName` is what
+    /// bandSelected gives for it; `reason` is why it cannot be pressed.
+    struct TransverterButton {
+        QString name;
+        QString bandName;
+        bool    enabled{false};
+        QString reason;
+        bool operator==(const TransverterButton&) const = default;
+    };
+    /// The row of transverters after WWV. None set up: no row.
+    void setTransverterButtons(const QList<TransverterButton>& buttons);
+
 signals:
     // Band flyout
     void bandSelected(const QString& bandName, double freqHz, const QString& mode);
@@ -422,6 +438,8 @@ private:
 
     // ── Band flyout ──────────────────────────────────────────────────────
     QWidget* m_bandFlyout{nullptr};
+    QList<TransverterButton> m_transverterButtons;      // as last set
+    QList<QPushButton*>      m_transverterButtonWidgets;
 
     // ── ANT flyout ───────────────────────────────────────────────────────
     QWidget*     m_antFlyout{nullptr};

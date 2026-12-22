@@ -14,6 +14,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the transverter's name tag, the IF
+//                line under the header, and the receive antenna button held
+//                on the transverter's jack. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): typing, wheel and drag reach the
 //                slice's transverters. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
@@ -543,6 +547,7 @@ warren@wpratt.com
 #include "core/accessories/AlexController.h"
 #include "gui/StyleConstants.h"
 #include "gui/styles/PopupMenuStyle.h"
+#include "gui/styles/WorkspacePalette.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/AntennaPickerMenu.h"
 #include "models/FilterPresetStore.h"
@@ -902,6 +907,8 @@ private:
 // Transparent/borderless antenna-row buttons (11px, 1px 4px padding).
 // Diverges from buttonBaseStyle(): transparent bg, no border, larger font.
 // Used with colour override suffix: e.g. vfoFlatBtnStyle() + "QPushButton { color: … }"
+constexpr int kFlatButtonPaddingPx = 8;   // both sides, as in the style below
+
 static inline QString vfoFlatBtnStyle()
 {
     return QStringLiteral(
@@ -910,6 +917,23 @@ static inline QString vfoFlatBtnStyle()
         "  padding: 1px 4px; font-size: 11px; font-weight: bold;"
         "}"
     );
+}
+
+// The header row: its spacing, and the transverter's name tag, as wide as the
+// SPLIT badge.
+constexpr int kHeaderSpacingPx = 2;
+constexpr int kTransverterTagW = 36;
+constexpr auto kTagStyleProperty = "VfoTransverterTagStyle";
+
+// What holdForListening puts back when the hold ends.
+constexpr auto kSavedTooltip = "VfoSavedAccessTooltip";
+constexpr auto kSavedDescription = "VfoSavedAccessDescription";
+constexpr auto kSavedEnabled = "VfoSavedAccessEnabled";
+
+// From Thetis console.resx:8277 — chkRxAnt.ToolTip
+static inline QString rxAntennaToolTip()
+{
+    return QStringLiteral("Toggles receive antenna between RX and TX antennas for RX1");
 }
 
 // Tab-row selector buttons (12px, underline indicator, muted-blue default).
@@ -1162,17 +1186,18 @@ void VfoWidget::buildUI()
 void VfoWidget::buildHeaderRow()
 {
     auto* hdr = new QHBoxLayout;
-    hdr->setSpacing(2);
+    hdr->setSpacing(kHeaderSpacingPx);
     hdr->setContentsMargins(0, 0, 0, 0);
 
     // RX antenna button (blue)
     m_rxAntBtn = new QPushButton(QStringLiteral("ANT1"), this);
     m_rxAntBtn->setObjectName(QStringLiteral("m_rxAntBtn"));
     m_rxAntBtn->setStyleSheet(vfoFlatBtnStyle() +
-        QStringLiteral("QPushButton { color: #4488ff; }"));
+        QStringLiteral("QPushButton { color: #4488ff; }"
+                       "QPushButton:disabled { color: %1; }")
+            .arg(NereusSDR::Style::kTextInactive));
     m_rxAntBtn->setFixedHeight(18);
-    // From Thetis console.resx:8277 — chkRxAnt.ToolTip
-    m_rxAntBtn->setToolTip(QStringLiteral("Toggles receive antenna between RX and TX antennas for RX1"));
+    m_rxAntBtn->setToolTip(rxAntennaToolTip());
     connect(m_rxAntBtn, &QPushButton::clicked, this, [this]() {
         // B3: AntennaPopupBuilder — capability-gated popup (Phase 3P-I-a T22).
         // From Longpath src/gui/ConnectionPanel.cpp:1536-1570 [@383f058]
@@ -1198,6 +1223,7 @@ void VfoWidget::buildHeaderRow()
         if (sel) {
             const QString text = sel->data().isValid() ? sel->data().toString()
                                                        : sel->text();
+            m_rxAntText = text;
             m_rxAntBtn->setText(text);
             emit rxAntennaChanged(text);
         }
@@ -1312,6 +1338,16 @@ void VfoWidget::buildHeaderRow()
     m_splitBadge->setVisible(false);
     hdr->addWidget(m_splitBadge);
 
+    // The name of the transverter the slice is on (setTransverter), in the
+    // SPLIT badge's place.
+    m_transverterTag = new QLabel(this);
+    m_transverterTag->setObjectName(QStringLiteral("VfoTransverterTag"));
+    m_transverterTag->setTextFormat(Qt::PlainText);
+    m_transverterTag->setFixedSize(kTransverterTagW, 18);
+    m_transverterTag->setAlignment(Qt::AlignCenter);
+    m_transverterTag->hide();
+    hdr->addWidget(m_transverterTag);
+
     // Slice letter badge
     m_sliceBadge = new QLabel(QStringLiteral("A"), this);
     m_sliceBadge->setFixedSize(18, 18);
@@ -1325,6 +1361,17 @@ void VfoWidget::buildHeaderRow()
     hdr->addWidget(m_sliceBadge);
 
     static_cast<QVBoxLayout*>(layout())->addLayout(hdr);
+
+    // What the radio itself tunes for a slice on a transverter, and the jack
+    // it listens on.
+    m_transverterLine = new QLabel(this);
+    m_transverterLine->setObjectName(QStringLiteral("VfoTransverterLine"));
+    m_transverterLine->setTextFormat(Qt::PlainText);
+    m_transverterLine->setContentsMargins(4, 0, 0, 0);
+    m_transverterLine->setStyleSheet(
+        QStringLiteral("color: #c8d8e8; font-size: 10px;"));
+    m_transverterLine->hide();
+    static_cast<QVBoxLayout*>(layout())->addWidget(m_transverterLine);
 
     // Task 14a: who controls this slice. Hidden while nobody else shares it.
     // It shares its line with the RXL tag at the right end; the line shows
@@ -3219,8 +3266,111 @@ void VfoWidget::setRfGain(int)
 void VfoWidget::setRxAntenna(const QString& ant)
 {
     m_updatingFromModel = true;
-    m_rxAntBtn->setText(ant);
+    m_rxAntText = ant;
+    updateRxAntennaButton();
     m_updatingFromModel = false;
+}
+
+bool VfoWidget::headerFitsRxAntenna(const QString& text) const
+{
+    const QMargins margins = layout()->contentsMargins();
+    int width = margins.left() + margins.right() + m_txBadge->width() + m_sliceBadge->width();
+    // Between the antenna button and the slice letter: transmit antenna,
+    // filter width, the stretch, TX and the name tag.
+    int gaps = 5;
+    width += m_txAntBtn->sizeHint().width() + m_transverterTag->width();
+    // The widest the filter width reads in any mode, so that a filter change
+    // never changes the antenna's name.
+    m_filterWidthLbl->ensurePolished();
+    width += std::max(m_filterWidthLbl->sizeHint().width(),
+                      m_filterWidthLbl->fontMetrics().horizontalAdvance(QStringLiteral("20.0K")));
+    if (m_hasRxBypassRelay && m_hasRxOutOnTxUi) {
+        width += m_rxBypassBtn->sizeHint().width();
+        ++gaps;
+    }
+    m_rxAntBtn->ensurePolished();
+    width += m_rxAntBtn->fontMetrics().horizontalAdvance(text) + kFlatButtonPaddingPx;
+    return width + (gaps * kHeaderSpacingPx) <= kWidgetW;
+}
+
+void VfoWidget::updateRxAntennaButton()
+{
+    const bool held = !m_transverterName.isEmpty();
+    m_rxAntBtn->setText(held && headerFitsRxAntenna(m_transverterJack) ? m_transverterJack
+                                                                       : m_rxAntText);
+    const QString reason =
+        held ? QStringLiteral("Set by %1 in Setup").arg(m_transverterName) : QString();
+    const QString tip = held ? reason : rxAntennaToolTip();
+    if (m_rxAntBtn->property(kSavedTooltip).isValid()) {
+        // Held for listening as well: this is what it goes back to.
+        m_rxAntBtn->setProperty(kSavedTooltip, tip);
+        m_rxAntBtn->setProperty(kSavedDescription, reason);
+        m_rxAntBtn->setProperty(kSavedEnabled, !held);
+        return;
+    }
+    m_rxAntBtn->setEnabled(!held);
+    m_rxAntBtn->setToolTip(tip);
+    m_rxAntBtn->setAccessibleDescription(reason);
+}
+
+void VfoWidget::setTransverter(const QString& name, bool receiveOnly, double ifHz,
+                               const QString& jack)
+{
+    const bool shown = !name.isEmpty();
+    if (!shown && m_transverterName.isEmpty()) {
+        return;
+    }
+    m_transverterName = name;
+    m_transverterJack = shown ? jack : QString();
+    if (shown) {
+        constexpr double kHzPerMhz = 1.0e6;
+        m_transverterLine->setText(QStringLiteral("IF %1 MHz \u00b7 Jack %2")
+                                       .arg(QString::number(ifHz / kHzPerMhz, 'f', 6), jack));
+        const QString style = QStringLiteral(
+            "background: %1; border: 1px %2 %3; border-radius: 3px; color: %4;"
+            "font-size: 10px; font-weight: bold;")
+            .arg(receiveOnly ? QStringLiteral("transparent")
+                             : QString::fromLatin1(Workspace::kBadgeWarnBg),
+                 receiveOnly ? QStringLiteral("dashed") : QStringLiteral("solid"),
+                 Style::kAmberBorder, Style::kAmberText);
+        if (m_transverterTag->property(kTagStyleProperty).toString() != style) {
+            m_transverterTag->setProperty(kTagStyleProperty, style);
+            m_transverterTag->setStyleSheet(style);
+        }
+        m_transverterTag->setText(name);
+        m_transverterTag->ensurePolished();
+        // A long name widens the tag, never cuts it.
+        m_transverterTag->setFixedWidth(std::max(
+            kTransverterTagW, m_transverterTag->fontMetrics().horizontalAdvance(name) + 6));
+        const QString tip = receiveOnly ? QStringLiteral("Transverter %1, receive only").arg(name)
+                                        : QStringLiteral("Transverter %1").arg(name);
+        m_transverterTag->setToolTip(tip);
+        m_transverterTag->setAccessibleName(tip);
+    }
+    updateRxAntennaButton();
+    setChildShown(m_transverterTag, shown);
+    setChildShown(m_transverterLine, shown);
+}
+
+void VfoWidget::setChildShown(QWidget* child, bool shown)
+{
+    if (m_collapsed) {
+        // The fold keeps it hidden; unfolding shows only what is not in here.
+        if (shown) {
+            m_hiddenBeforeCollapse.remove(child);
+        } else {
+            m_hiddenBeforeCollapse.insert(child);
+        }
+        return;
+    }
+    if (child->isHidden() == !shown) {
+        return;
+    }
+    child->setVisible(shown);
+    adjustSize();
+    if (parentWidget()) {
+        parentWidget()->update();
+    }
 }
 
 void VfoWidget::setTxAntenna(const QString& ant)
@@ -3237,19 +3387,10 @@ void VfoWidget::setReceiveConflict(const QString& text)
     }
     const bool shown = !text.isEmpty();
     m_receiveConflictLine->setText(text);
-    if (m_collapsed) {
-        // The fold keeps it hidden; unfolding shows it only with words.
-        if (shown) {
-            m_hiddenBeforeCollapse.remove(m_receiveConflictLine);
-        } else {
-            m_hiddenBeforeCollapse.insert(m_receiveConflictLine);
-        }
-        return;
-    }
-    m_receiveConflictLine->setVisible(shown);
-    adjustSize();
-    if (parentWidget()) {
-        parentWidget()->update();
+    setChildShown(m_receiveConflictLine, shown);
+    if (shown && !m_collapsed) {
+        // New words can need another number of lines.
+        adjustSize();
     }
 }
 
@@ -5340,6 +5481,7 @@ void VfoWidget::setBoardCapabilities(const BoardCapabilities& caps)
 
     // B3: store for AntennaPopupBuilder in popup lambdas.
     m_popupCaps = caps;
+    updateRxAntennaButton();   // BYPS came or went
 }
 
 // Phase 3P-I-b T9 — per-SKU BYPS button gate. Called by MainWindow on
@@ -5359,6 +5501,7 @@ void VfoWidget::setHpsdrSku(HPSDRModel sku)
 
     // B3: store for AntennaPopupBuilder in popup lambdas.
     m_popupSku = profile;
+    updateRxAntennaButton();   // BYPS came or went
 }
 
 // Phase 3P-I-b T9 — reflect AlexController::rxOutOnTx into the BYPS button.
@@ -5634,9 +5777,6 @@ bool VfoWidget::frequencyEditOpen() const
 void VfoWidget::holdForListening(QWidget* control) const
 {
     if (!control) { return; }
-    static constexpr auto kSavedTooltip = "VfoSavedAccessTooltip";
-    static constexpr auto kSavedDescription = "VfoSavedAccessDescription";
-    static constexpr auto kSavedEnabled = "VfoSavedAccessEnabled";
     if (isListening()) {
         if (!control->property(kSavedTooltip).isValid()) {
             control->setProperty(kSavedTooltip, control->toolTip());

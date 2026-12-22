@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): showTransvertersTab.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in
 //                 place of XVTR. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -122,6 +124,8 @@ public:
     // tab while the radio has one; otherwise the page stays on its current
     // tab. True when the antenna tab is showing.
     bool showAntennaTab();
+    // The same for Radio > Transverters and the Transverters tab.
+    bool showTransvertersTab();
     // The tab the page is showing (its QTabWidget text).
     QString currentTabText() const;
 

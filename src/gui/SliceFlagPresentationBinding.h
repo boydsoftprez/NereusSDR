@@ -15,6 +15,8 @@
 //                 antenna handlers moved here with the flag as context
 //                 (R-R3-30), by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-22 -- wireSliceFlagTransverter, by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-12-22 -- receiveConflictText and the flag's "Not receiving" line,
 //                 by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -29,6 +31,7 @@
 
 namespace NereusSDR {
 
+class RadioModel;
 class SliceModel;
 class VfoWidget;
 struct ReceiveConflict;
@@ -62,5 +65,11 @@ QString receiveConflictText(const ReceiveConflict& conflict, const SkuUiProfile&
 /// by the connections and die with the flag too.
 QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
     SliceModel* slice, VfoWidget* flag, SliceFlagHostHooks hooks);
+
+/// Keep the flag's transverter tag, IF line and receive antenna button with
+/// the transverter the slice is on, as it is set up now, and set them at once.
+/// Nothing shows for a transverter whose name this window does not have (a
+/// remote window). The flag is the context of every connection.
+void wireSliceFlagTransverter(const RadioModel* model, SliceModel* slice, VfoWidget* flag);
 
 }  // namespace NereusSDR

@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the transverters in the Band menu,
+//                the pans' band flyouts and the flags. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter keeps
 //                its display settings on that transverter's band. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -1403,6 +1406,12 @@ private slots:
     // R-R3-21: Radio > Antenna Setup. Setup > Hardware Config on its
     // Antenna / ALEX tab (the page's first tab when the radio has no ALEX).
     void openAntennaSetup();
+    // Radio > Transverters: Setup > Hardware Config on its Transverters tab.
+    void openTransverterSetup();
+    void openHardwareConfigOn(const std::function<void(class HardwarePage&)>& showTab);
+    // The transverters as they are set up now, in the Band menu's submenu and
+    // every pan's band flyout, and the names the Display pills show.
+    void refreshTransverterSurfaces();
     // R-R3-21: the Diversity dialog, shared by Tools > Diversity, DSP >
     // Diversity and the VFO flag's right-click Diversity entry.
     void openDiversityDialog();
@@ -2184,6 +2193,7 @@ private:
     DisplayPillFftState displayPillFftState(const QString& panId) const;
     void refreshDisplayPillStationGates();
     void refreshDisplayPillBandGrid(const QString& panId);
+    QMenu* m_transverterMenu{nullptr};
     std::unique_ptr<class LocalTxDisplaySource> m_localTxDisplaySource;
     std::unique_ptr<class RemoteTxDisplaySource> m_remoteTxDisplaySource;
 

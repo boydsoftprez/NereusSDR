@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): showTransvertersTab.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in
 //                 place of XVTR. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -557,6 +559,15 @@ bool HardwarePage::showAntennaTab()
         return false;
     }
     m_tabs->setCurrentIndex(m_antennaAlexIdx);
+    return true;
+}
+
+bool HardwarePage::showTransvertersTab()
+{
+    if (m_transvertersIdx < 0 || !m_tabs->isTabVisible(m_transvertersIdx)) {
+        return false;
+    }
+    m_tabs->setCurrentIndex(m_transvertersIdx);
     return true;
 }
 

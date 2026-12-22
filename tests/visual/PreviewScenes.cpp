@@ -11,6 +11,10 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters: flag-transverter (144H beside 144V), its
+//               receive-only, 1296 and "Not receiving" poses, the BAND flyout
+//               and the Band menu with their transverters. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: flag-not-receiving: slice B's flag with the "Not receiving"
 //               line while the transmit slice A listens on XVTR IN. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -11772,11 +11776,15 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
     add(QStringLiteral("container-parity-long-title"), sceneParityLongTitle);
 }
 
+// After PosedTransverters, which they stand on.
+void addTransverterScenes(QVector<Scene>& scenes);
+
 } // namespace
 
 QVector<Scene> fixedScenes()
 {
     QVector<Scene> scenes;
+    addTransverterScenes(scenes);
 
     scenes.append({QStringLiteral("baseline-default"), QStringLiteral("1"), false,
                    [](SceneContext& ctx) {
@@ -13726,6 +13734,106 @@ private:
     RadioInfo m_radio;
     QString m_profilesMac;
 };
+
+namespace {
+
+// A pan on a transverter's band: USB at `hz` with a few signals around it. The
+// radio hears them `gainDb` stronger, as the transverter sends them.
+PanPose transverterPose(int pan, double hz, int seed, double gainDb = 0.0)
+{
+    PanPose pose;
+    pose.panId = panIdAt(pan);
+    pose.sliceHz = hz;
+    pose.sMeterDbm = -84.0;
+    pose.spectrum.panId = pose.panId;
+    pose.spectrum.noiseDbm = kNoise20mDbm + gainDb;
+    pose.spectrum.seed = seed;
+    pose.spectrum.signalList = {{hz - 32000.0, -96.0 + gainDb, SignalShape::Usb},
+                                {hz, -84.0 + gainDb, SignalShape::Usb},
+                                {hz + 21000.0, -101.0 + gainDb, SignalShape::Usb}};
+    return pose;
+}
+
+// Puts the slice on pan `pan` on the transverter in `slot` by its button's
+// path, at the frequency `pose` names.
+void putOnTransverter(SceneContext& c, const PanPose& pose, int slot)
+{
+    SliceModel* const slice = sliceOnPan(c.window, pose.panId);
+    c.model->onBandButtonClicked(slice, bandForTransverterSlot(slot));
+    slice->setFrequency(pose.sliceHz);
+    if (slice->transverterSlot() != slot) {
+        c.failure = QStringLiteral("the slice on %1 is not on transverter %2").arg(pose.panId).arg(slot);
+    }
+}
+
+void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector<PanPose>& poses,
+                           const QVector<int>& onSlots,
+                           const std::function<void(SceneContext&)>& pose = {})
+{
+    const PosedTransverters set(ctx.model, true);
+    // No radio connects here, so nothing else has the slices follow their
+    // band's antennas.
+    ctx.model->enableBandTrackingForTest();
+    runWindowScene(ctx, poses, 0, [&](SceneContext& c) {
+        for (int i = 0; i < poses.size() && c.failure.isEmpty(); ++i) {
+            putOnTransverter(c, poses.at(i), onSlots.at(i));
+        }
+        if (pose && c.failure.isEmpty()) {
+            pose(c);
+        }
+    });
+    if (ctx.failure.isEmpty()) {
+        captureWindow(ctx, name);
+    }
+}
+
+void addTransverterScenes(QVector<Scene>& scenes)
+{
+    constexpr double kGainDb = 40.0;   // PosedTransverters' 2 m transverters
+    const PanPose h = transverterPose(0, 144120000.0, 144, kGainDb);
+    const PanPose v = transverterPose(1, 144300000.0, 145, kGainDb);
+    scenes.append({QStringLiteral("flag-transverter"), QStringLiteral("2v"), false,
+                   [h, v](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter"), {h, v}, {0, 1});
+    }, true});
+    scenes.append({QStringLiteral("flag-transverter-receive-only"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter-receive-only"),
+                              {transverterPose(0, 144300000.0, 145, kGainDb)}, {1});
+    }, true});
+    scenes.append({QStringLiteral("flag-transverter-1296"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter-1296"),
+                              {transverterPose(0, 1297000000.0, 129)}, {2});
+    }, true});
+    // 1296 listens on ANT1 while the transmit slice has the relays on XVTR IN.
+    scenes.append({QStringLiteral("flag-transverter-not-receiving"), QStringLiteral("2v"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter-not-receiving"),
+                              {h, transverterPose(1, 1296200000.0, 129)}, {0, 2}, [](SceneContext& c) {
+            if (VfoWidget* const flag = flagOnPan(c, 1)) {
+                flag->setReceiveConflict(receiveConflictText(
+                    ReceiveConflict{true, RxJack::Ant1, RxJack::XvtrIn, 0, true},
+                    skuUiProfileFor(HPSDRModel::ANAN_G2)));
+            }
+        });
+    }, true});
+    // On a radio that cannot receive 2 m, which keeps 1296 off.
+    scenes.append({QStringLiteral("band-flyout-transverters"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, false);
+        runPopupScene(ctx, [](SceneContext& c) {
+            shootPanFlyout(c, QStringLiteral("band-flyout-transverters"), QStringLiteral("BAND"));
+        });
+    }, true});
+    scenes.append({QStringLiteral("band-menu-transverters"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, false);
+        sceneMenuBar(ctx, QStringLiteral("band-menu-transverters"), QStringLiteral("Band"));
+    }, true});
+}
+
+} // namespace
 
 QVector<Scene> setupPageScenes(MainWindow* window)
 {

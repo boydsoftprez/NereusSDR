@@ -43,6 +43,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the Band menu's Transverters
+//                 submenu in place of VHF. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab is
 //                 the XVTR tab's successor. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -618,7 +621,7 @@ QMap<F, QList<Surface>> surfaces()
     map[F::Transverters] = {
         boxButton(QStringLiteral("antenna XVTR"), antennas, 5),
         boxButton(QStringLiteral("band XVTR"), bands, bandGroupPosition(BandGroup::Vhf, Band::XVTR)),
-        menu(QStringLiteral("Trans&verters…")), menu(QStringLiteral("&VHF")),
+        menu(QStringLiteral("Trans&verters…")), menu(QStringLiteral("&Transverters")),
         onPage(QStringLiteral("Hardware Config"), QStringLiteral("Transverters tab"), tab(QStringLiteral("Transverters"))),
         onPage(QStringLiteral("Hardware Config"), QStringLiteral("OC VHF tab"), tab(QStringLiteral("VHF")))};
     map[F::Cwx] = {

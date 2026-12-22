@@ -10002,6 +10002,11 @@ nereus_add_test(tst_slice_flag_presentation_lifetime)
 nereus_add_test(tst_vfo_widget_receive_conflict)
 target_compile_definitions(tst_vfo_widget_receive_conflict PRIVATE NEREUS_BUILD_TESTS)
 
+# The flag on a transverter: the name tag, the IF line and the held receive
+# antenna button; the band flyout's row and the Band menu's submenu.
+nereus_add_test(tst_vfo_widget_transverter)
+target_compile_definitions(tst_vfo_widget_transverter PRIVATE NEREUS_BUILD_TESTS)
+
 # R1 Task 10: DaemonApp connects the daemon to a radio (or runs discovery)
 # and creates min(cfg.sliceCount, connected-board-maxSlices) slices via
 # RadioModel's own addSlice() -- the same entry point connectToRadio()

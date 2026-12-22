@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the band flyout's row of
+//                transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the receive antenna picked here is
 //                its slice's own (comment only). J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -996,6 +999,22 @@ void SpectrumOverlayPanel::toggle()
 
 // ── Band flyout ───────────────────────────────────────────────────────────────
 
+namespace {
+
+QString bandButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: rgba(30, 40, 55, 220); "
+        "border: 1px solid #304050; border-radius: 3px; "
+        "color: #c8d8e8; font-size: 11px; font-weight: bold; }"
+        "QPushButton:hover { background: rgba(0, 112, 192, 180); "
+        "border: 1px solid #0090e0; }");
+}
+
+constexpr int kBandGridColumns = 4;
+
+} // namespace
+
 void SpectrumOverlayPanel::buildBandFlyout()
 {
     m_bandFlyout = new QWidget(parentWidget());
@@ -1007,19 +1026,15 @@ void SpectrumOverlayPanel::buildBandFlyout()
     grid->setContentsMargins(2, 2, 2, 2);
     grid->setSpacing(2);
 
-    const QString bandBtnStyle =
-        "QPushButton { background: rgba(30, 40, 55, 220); "
-        "border: 1px solid #304050; border-radius: 3px; "
-        "color: #c8d8e8; font-size: 11px; font-weight: bold; }"
-        "QPushButton:hover { background: rgba(0, 112, 192, 180); "
-        "border: 1px solid #0090e0; }";
+    const QString bandBtnStyle = bandButtonStyle();
 
     // 4-column grid layout:
     // Row 0: 160, 80, 60, 40
     // Row 1: 30, 20, 17, 15
     // Row 2: 12, 10, 6, 2
     // Row 3: WWV
-    static constexpr int kCols = 4;
+    // Row 4 on: the transverters (setTransverterButtons)
+    static constexpr int kCols = kBandGridColumns;
     for (int i = 0; i < kBandGridCount; ++i) {
         int row = i / kCols;
         int col = i % kCols;
@@ -1045,6 +1060,48 @@ void SpectrumOverlayPanel::buildBandFlyout()
         grid->addWidget(btn, row, col);
     }
 
+    m_bandFlyout->adjustSize();
+}
+
+void SpectrumOverlayPanel::setTransverterButtons(const QList<TransverterButton>& buttons)
+{
+    if (buttons == m_transverterButtons) {
+        return;
+    }
+    m_transverterButtons = buttons;
+    auto* const grid = qobject_cast<QGridLayout*>(m_bandFlyout->layout());
+    for (QPushButton* old : std::as_const(m_transverterButtonWidgets)) {
+        grid->removeWidget(old);
+        old->hide();
+        // Out of the flyout now; it may be the button being clicked.
+        old->setParent(nullptr);
+        old->deleteLater();
+    }
+    m_transverterButtonWidgets.clear();
+
+    const QString style = bandButtonStyle()
+        + QStringLiteral("QPushButton:disabled { color: %1; }").arg(Style::kTextInactive);
+    constexpr int kFirstRow = (kBandGridCount + kBandGridColumns - 1) / kBandGridColumns;
+    int index = 0;
+    for (const TransverterButton& entry : buttons) {
+        QString text = entry.name;
+        auto* const btn = new QPushButton(
+            text.replace(QLatin1Char('&'), QStringLiteral("&&")), m_bandFlyout);
+        btn->setFixedSize(kBandBtnW, kBandBtnH);
+        btn->setStyleSheet(style);
+        btn->setEnabled(entry.enabled);
+        btn->setToolTip(entry.reason);
+        btn->setAccessibleDescription(entry.reason);
+        connect(btn, &QPushButton::clicked, this, [this, bandName = entry.bandName] {
+            emit bandSelected(bandName, 0.0, QString());
+        });
+        grid->addWidget(btn, kFirstRow + (index / kBandGridColumns), index % kBandGridColumns);
+        m_transverterButtonWidgets.append(btn);
+        // A child of a widget already on screen does not show by itself.
+        btn->show();
+        ++index;
+    }
+    themeFlyout(m_bandFlyout);
     m_bandFlyout->adjustSize();
 }
 
