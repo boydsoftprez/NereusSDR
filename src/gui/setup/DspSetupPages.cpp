@@ -2124,7 +2124,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                 }
                 list->setText(lines.isEmpty()
                     ? QCoreApplication::translate("NrAnfSetupPage",
-                          "Nothing yet: press Rescan, or open the chooser from FX.")
+                          "No plugins listed. Press Rescan, or open the chooser from FX.")
                     : lines.join(QLatin1Char('\n')));
                 status->clear();
             };
