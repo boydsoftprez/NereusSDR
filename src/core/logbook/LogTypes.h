@@ -5,9 +5,11 @@
 #include "models/LogEntry.h"
 
 #include <QDateTime>
+#include <QJsonObject>
 #include <QMap>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QUuid>
 #include <QVector>
 
@@ -91,6 +93,67 @@ struct LogGroup {
     int contacts{0};
     bool undone{false};
     QString cannotUndo; // Why not. Empty when Undo works.
+};
+
+// Which contacts to show or count. Values in one list are alternatives;
+// everything else set here must hold as well.
+struct NEREUS_CORE_EXPORT LogFilter {
+    // Words that must all appear, each in the callsign, name, place, country,
+    // grid or comment. Capital letters make no difference.
+    QString text;
+    // Band and country as the log names them, mode group as
+    // ContactFields::modeGroup does. A grid also finds the squares inside it.
+    QStringList bands, modeGroups, countries, continents, states, grids, locations;
+    QDateTime from, to; // Both ends are included. Invalid means no limit.
+    QString contestId;
+    QString park, summit; // At either station.
+    int confirmed{-1};    // 1 confirmed for awards (LoTW or a card), 0 not, -1 both.
+    bool deleted{false};  // Only the contacts in Deleted. They are left out otherwise.
+    bool needsYou{false}; // Only contacts with an open question.
+    QString check;        // A Check log finding. Until there are any, a name here finds nothing.
+    QJsonObject toJson() const;
+    static LogFilter fromJson(const QJsonObject& json);
+};
+
+// `column` is utc, callsign, band, freq_hz, mode, mode_group, country,
+// continent, state, cq_zone, itu_zone, grid, park, my_park, summit, my_summit,
+// contest_id, confirmed or deleted_at. Any other name sorts by utc. Blanks come
+// last, and contacts that are equal come newest first.
+struct LogSort {
+    QString column{QStringLiteral("utc")};
+    bool descending{true};
+};
+
+struct LogPage {
+    QVector<LogContact> rows;
+    qint64 total{0}; // Of the whole filter, not of this page.
+};
+
+// Countries are DXCC entities, states the 50 of the United States (the
+// District of Columbia counts as Maryland) and zones CQ zones. LoTW and cards
+// confirm them. eQSL and QRZ do not.
+struct LogTotals {
+    qint64 contacts{0};
+    int countries{0}, countriesConfirmed{0}, states{0}, statesConfirmed{0}, zones{0}, zonesConfirmed{0};
+};
+
+// What a contact with a station would be. Of newCountry, newBand, newMode and
+// needQsl at most one is set, the first that holds: a country never worked, not
+// on this band, not in this mode group on this band, or worked and not confirmed.
+struct WorkedStatus {
+    bool newCountry{false}, newBand{false}, newMode{false}, dupe{false}, needQsl{false};
+    QString country; // Empty when the callsign does not tell.
+    QDateTime dupeAt;
+};
+
+enum class QuestionKind { SameContact, BothChanged, GoneFromWavelog };
+struct LogQuestion {
+    QUuid id;
+    QuestionKind kind{QuestionKind::SameContact};
+    QVector<QUuid> contacts;
+    QJsonObject details;
+    QDateTime askedAt;
+    QString answer; // Empty while the question is open.
 };
 
 } // namespace NereusSDR

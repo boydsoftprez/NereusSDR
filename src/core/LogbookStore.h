@@ -95,6 +95,40 @@ public:
     std::optional<LogContact> contact(const QUuid& uid);
     qint64 headSeq();
 
+    // Questions about the log. Where one could not be answered the result is
+    // empty and error() says why. In a log that could not be upgraded only
+    // `text` can be asked for.
+    LogPage page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit); // Below 0 means all.
+    LogTotals totals(const LogFilter& filter = {});
+    // `now` is when the contact would be made. A dupe is the same callsign,
+    // band and mode group in the 24 hours before it or in the named contest.
+    WorkedStatus worked(const QString& call, const QString& band, const QString& modeGroup, const QDateTime& now,
+                        const QString& contestId);
+    // Newest first.
+    QVector<LogContact> earlierWith(const QString& call, int limit);
+    // Oldest first.
+    QVector<LogQuestion> openQuestions();
+    // Asks a question or, with an answer, closes it. One that is already open
+    // for the same contacts is not asked twice: it keeps its id and takes these
+    // details and this answer. A closed question stays closed.
+    bool saveQuestion(const LogQuestion& question);
+
+    // Station locations hold id, rev, name, callsign, grid, watts, antenna,
+    // park and summit. Views and alerts hold id, rev and whatever else they
+    // were saved with. Saving replaces the row with that id, and the log counts
+    // its `rev` up by itself.
+    QVector<QJsonObject> locations();
+    bool saveLocation(const QJsonObject& location);
+    bool removeLocation(const QString& id);
+    QVector<QJsonObject> views();
+    bool saveView(const QJsonObject& view);
+    bool removeView(const QString& id);
+    QVector<QJsonObject> alerts();
+    bool saveAlert(const QJsonObject& alert);
+    bool removeAlert(const QString& id);
+    // How SQLite would find the total and the rows of a page.
+    QStringList queryPlanForTest(const LogFilter& filter, const LogSort& sort = {});
+
 private:
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
@@ -124,6 +158,15 @@ private:
     // have upgraded it since it was opened.
     bool hasHistory();
     bool failDatabase(const QSqlError& error, bool adding = true);
+    bool ask(QSqlQuery& query, const QString& sql, const QVariantList& values = {});
+    // Starts a write that is not of contacts. Refused in a log without the tables.
+    bool beginRows();
+    QVector<LogContact> readContacts(const QString& rest, const QVariantList& values);
+    // The contacts of a log that could not be upgraded, newest first.
+    QVector<LogContact> plainContacts(const LogFilter& filter);
+    QVector<QJsonObject> readRows(const QString& table);
+    bool saveRow(const QString& table, const QJsonObject& row);
+    bool removeRow(const QString& table, const QString& id);
     bool insertContacts(const QVector<LogEntry>& contacts, ImportResult& result, bool allowSimilar,
                         const QString& destination = {}, qint64* savedId = nullptr);
     // Starts a write. Another program or window may have upgraded the file

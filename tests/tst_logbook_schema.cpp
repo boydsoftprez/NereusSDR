@@ -453,6 +453,15 @@ private slots:
         int total = 0;
         QVERIFY(store.page({}, 0, -1, rows, total));
         QCOMPARE(total, 200);
+        QCOMPARE(store.page({}, {}, 0, 10).total, 200);
+        QCOMPARE(store.totals().contacts, 200);
+        QVERIFY(!store.worked("W1QRA", "20m", "PHONE", QDateTime::currentDateTimeUtc(), {}).dupe);
+        QVERIFY(store.openQuestions().isEmpty() && store.locations().isEmpty());
+        QVERIFY(!store.saveQuestion({QUuid::createUuid(), QuestionKind::SameContact, {QUuid::createUuid()}, {}, {}, {}}));
+        QCOMPARE(store.error(), store.upgradeNotice());
+        QVERIFY(!store.saveAlert({{"id", "a"}}));
+        QVERIFY(!store.removeAlert("a"));
+        QCOMPARE(store.error(), store.upgradeNotice());
         QVERIFY(store.exportAdif(dir.filePath("saved.adi")));
         QCOMPARE(AdifLog::read(dir.filePath("saved.adi")).size(), 200);
         QCOMPARE(bytesOf(path), before);
@@ -506,6 +515,9 @@ private slots:
         QVERIFY(rows.first().entry.timeOn > rows.last().entry.timeOn);
         QVERIFY(store.page("IT9", 0, 50, rows, total));
         QVERIFY(total > 0 && total == rows.size());
+        LogFilter text;
+        text.text = "it9";
+        QCOMPARE(store.page(text, {}, 0, -1).total, total);
         QVector<LogbookStore::HistoryRow> history;
         QVERIFY(store.historySince(0, history));
         QCOMPARE(history.size(), 200 - lost);

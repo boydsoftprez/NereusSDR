@@ -72,4 +72,8 @@ NEREUS_CORE_EXPORT QString plainReason(const QSqlError& error);
 // one fixed order. Excludes id, uid, rev, deleted_at and adif.
 NEREUS_CORE_EXPORT QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry);
 
+// One spelling for text that is searched, whatever its capital letters and
+// however its accents are stored. `search_text` holds it.
+NEREUS_CORE_EXPORT QString searchable(const QString& text);
+
 } // namespace NereusSDR::LogbookSchema

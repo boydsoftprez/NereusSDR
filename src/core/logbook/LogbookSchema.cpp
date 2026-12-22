@@ -262,7 +262,8 @@ QString contactsTable(const QString& name)
         "deleted_at INTEGER, callsign TEXT NOT NULL, utc INTEGER NOT NULL, band TEXT, freq_hz INTEGER, mode TEXT,"
         "mode_group TEXT, country TEXT, entity_prefix TEXT, continent TEXT, state TEXT, cq_zone INTEGER,"
         "itu_zone INTEGER, grid TEXT, location_id TEXT, my_park TEXT, park TEXT, my_summit TEXT, summit TEXT,"
-        "contest_id TEXT, qsl_rcvd TEXT, lotw_rcvd TEXT, eqsl_rcvd TEXT, qrz_rcvd TEXT, adif BLOB NOT NULL)";
+        "contest_id TEXT, qsl_rcvd TEXT, lotw_rcvd TEXT, eqsl_rcvd TEXT, qrz_rcvd TEXT,"
+        "confirmed INTEGER NOT NULL DEFAULT 0, search_text TEXT, adif BLOB NOT NULL)";
 }
 
 bool createOtherTables(QSqlDatabase& db)
@@ -307,13 +308,21 @@ bool createContactIndexes(QSqlDatabase& db)
 {
     if (!run(db, "CREATE INDEX contacts_time ON contacts(utc DESC,id DESC)")
         || !run(db, "CREATE INDEX contacts_call ON contacts(callsign,utc)")
-        || !run(db, "CREATE INDEX contacts_adif ON contacts(adif)")) {
+        || !run(db, "CREATE INDEX contacts_adif ON contacts(adif)")
+        || !run(db, "CREATE INDEX contacts_deleted_at ON contacts(deleted_at,utc)")
+        // What a station would be, asked at every key press and for every spot.
+        || !run(db, "CREATE INDEX contacts_worked ON contacts(country,band,mode_group,confirmed) "
+                    "WHERE deleted_at IS NULL")) {
         return false;
     }
-    for (const char* column : {"deleted_at", "band", "mode_group", "country", "continent", "state", "cq_zone",
+    // Every filter also says whether it wants deleted contacts, so a filtered
+    // page and its count need no other rows.
+    for (const char* column : {"band", "mode_group", "country", "continent", "state", "cq_zone",
                                "itu_zone", "grid", "location_id", "my_park", "park", "my_summit", "summit",
-                               "contest_id", "qsl_rcvd", "lotw_rcvd", "eqsl_rcvd", "qrz_rcvd"}) {
-        if (!run(db, QStringLiteral("CREATE INDEX contacts_%1 ON contacts(%1,utc)").arg(QLatin1StringView(column)))) {
+                               "contest_id", "qsl_rcvd", "lotw_rcvd", "eqsl_rcvd", "qrz_rcvd",
+                               "confirmed"}) {
+        if (!run(db, QStringLiteral("CREATE INDEX contacts_%1 ON contacts(%1,deleted_at,utc)")
+                         .arg(QLatin1StringView(column)))) {
             return false;
         }
     }
@@ -429,6 +438,11 @@ QString plainReason(const QSqlError& error)
     return isBusy(error) ? QString::fromLatin1(kBusyReason) : error.text();
 }
 
+QString searchable(const QString& text)
+{
+    return text.normalized(QString::NormalizationForm_KC).toCaseFolded();
+}
+
 QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
 {
     const ContactFields::Derived derived = ContactFields::derive(entry);
@@ -445,6 +459,13 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
                                                                : entry.myPotaRef.trimmed().toUpper();
     // QRZ's own export marks a contact both stations have logged with C.
     const bool qrz = coded("APP_QRZLOG_STATUS") == "C";
+    const auto counts = [&](const char* name) {
+        const QString received = coded(name);
+        return received == "Y" || received == "V";
+    };
+    // No word holds a line break, so none is found across two details.
+    const QString searchText = searchable(QStringList{entry.call, entry.name, entry.qth, derived.country, entry.country,
+                                                      derived.grid, entry.comment}.join(u'\n'));
     return {
         {"callsign", entry.call.trimmed().toUpper()},
         {"utc", entry.timeOn.isValid() ? entry.timeOn.toSecsSinceEpoch() : 0},
@@ -468,6 +489,9 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
         {"lotw_rcvd", text(coded("LOTW_QSL_RCVD"))},
         {"eqsl_rcvd", text(coded("EQSL_QSL_RCVD"))},
         {"qrz_rcvd", qrz ? QVariant("Y") : QVariant()},
+        // For awards, which QRZ and eQSL do not count toward.
+        {"confirmed", counts("LOTW_QSL_RCVD") || counts("QSL_RCVD") ? 1 : 0},
+        {"search_text", searchText},
     };
 }
 

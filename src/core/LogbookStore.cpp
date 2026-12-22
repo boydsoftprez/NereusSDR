@@ -49,6 +49,22 @@ QString text(const QUuid& uid) { return uid.toString(QUuid::WithoutBraces); }
 QVariant textOrNull(const QUuid& uid) { return uid.isNull() ? QVariant() : QVariant(text(uid)); }
 QVariant textOrNull(const QString& value) { return value.isEmpty() ? QVariant() : QVariant(value); }
 
+struct KindName {
+    QuestionKind kind;
+    const char* name;
+};
+constexpr KindName kKinds[] = {{QuestionKind::SameContact, "same-contact"},
+                               {QuestionKind::BothChanged, "both-changed"},
+                               {QuestionKind::GoneFromWavelog, "gone-from-wavelog"}};
+
+QString nameOf(QuestionKind kind)
+{
+    for (const KindName& known : kKinds) {
+        if (known.kind == kind) { return QString::fromLatin1(known.name); }
+    }
+    return {};
+}
+
 struct ActionName {
     LogAction action;
     const char* name;
@@ -209,6 +225,114 @@ QString titleOfUndo(const QString& title)
     if (title.isEmpty()) { return QStringLiteral("Undid a change"); }
     if (title.startsWith(undid)) { return redid + title.mid(undid.size()); }
     return undid + (title.startsWith(redid) ? title.mid(redid.size()) : title);
+}
+
+struct Condition {
+    QString sql;
+    QVariantList values;
+    void require(const QString& term, const QVariantList& with = {})
+    {
+        sql += (sql.isEmpty() ? "" : " AND ") + term;
+        values += with;
+    }
+    void anyOf(const QString& column, const QStringList& wanted)
+    {
+        if (wanted.isEmpty()) { return; }
+        QVariantList with;
+        for (const QString& value : wanted) { with << value; }
+        require(column + " IN (?" + QStringLiteral(",?").repeated(wanted.size() - 1) + ")", with);
+    }
+};
+
+// The filter's values as the columns spell them.
+QStringList spelled(const QStringList& values, const char* adifName)
+{
+    QStringList out;
+    for (const QString& value : values) { out << ContactFields::normalized(QString::fromLatin1(adifName), value); }
+    return out;
+}
+
+Condition conditionOf(const LogFilter& filter)
+{
+    Condition out;
+    out.require(filter.deleted ? "deleted_at IS NOT NULL" : "deleted_at IS NULL");
+    out.anyOf("band", spelled(filter.bands, "BAND"));
+    QStringList groups;
+    for (const QString& group : filter.modeGroups) { groups << group.trimmed().toUpper(); }
+    out.anyOf("mode_group", groups);
+    out.anyOf("country", filter.countries);
+    out.anyOf("continent", spelled(filter.continents, "CONT"));
+    out.anyOf("state", spelled(filter.states, "STATE"));
+    out.anyOf("location_id", filter.locations);
+    if (!filter.grids.isEmpty()) {
+        QStringList squares;
+        QVariantList ends;
+        for (const QString& wanted : filter.grids) {
+            // Letters 5, 6, 9 and 10 are stored small, also when only some are given.
+            QString grid = wanted.trimmed().toUpper();
+            for (const int at : {4, 5, 8, 9}) {
+                if (at < grid.size()) { grid[at] = grid.at(at).toLower(); }
+            }
+            if (grid.isEmpty()) { continue; }
+            QString end = grid;
+            end.back() = QChar(end.back().unicode() + 1);
+            squares << "(grid>=? AND grid<?)";
+            ends << grid << end;
+        }
+        out.require(squares.isEmpty() ? "0" : "(" + squares.join(" OR ") + ")", ends);
+    }
+    if (filter.from.isValid()) { out.require("utc>=?", {filter.from.toSecsSinceEpoch()}); }
+    if (filter.to.isValid()) { out.require("utc<=?", {filter.to.toSecsSinceEpoch()}); }
+    const auto reference = [&out](const QString& value, const QString& term, int times) {
+        const QString wanted = value.trimmed().toUpper();
+        if (!wanted.isEmpty()) { out.require(term, QVariantList(times, wanted)); }
+    };
+    reference(filter.contestId, "contest_id=?", 1);
+    reference(filter.park, "(park=? OR my_park=?)", 2);
+    reference(filter.summit, "(summit=? OR my_summit=?)", 2);
+    if (filter.confirmed >= 0) { out.require("confirmed=?", {filter.confirmed > 0 ? 1 : 0}); }
+    if (filter.needsYou) {
+        out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE q.answer IS NULL)");
+    }
+    if (!filter.check.isEmpty()) { out.require("0"); }
+    // Last, so that it is asked only of what the rest leaves.
+    for (const QString& word : LogbookSchema::searchable(filter.text).simplified().split(u' ', Qt::SkipEmptyParts)) {
+        out.require("instr(search_text,?)>0", {word});
+    }
+    return out;
+}
+
+// Only the names listed here reach the database.
+QString orderOf(const LogSort& sort, bool deleted)
+{
+    static const QSet<QString> kColumns{
+        "callsign", "freq_hz", "mode", "mode_group", "country", "continent", "state", "cq_zone", "itu_zone", "grid",
+        "park", "my_park", "summit", "my_summit", "contest_id", "confirmed", "deleted_at"};
+    const QString way = sort.descending ? " DESC" : " ASC";
+    QString column = sort.column;
+    if (column == "band") {
+        // By wavelength, as 160m belongs beside 80m. The lowest band is first.
+        column = "-CAST(band AS REAL)*CASE WHEN band LIKE '%cm' THEN 0.01 WHEN band LIKE '%mm' THEN 0.001 ELSE 1 END";
+    } else if (!kColumns.contains(column)) {
+        // Few contacts are deleted. The "+" has SQLite sort those, and not look
+        // for them through the whole log in time order.
+        return QString(deleted ? " ORDER BY +utc" : " ORDER BY utc") + way + ",id" + way;
+    }
+    return " ORDER BY " + column + way + (sort.descending ? "" : " NULLS LAST") + ",utc DESC,id DESC";
+}
+
+constexpr auto kContactColumns = "id,uid,rev,deleted_at,adif,callsign,utc,band,mode";
+
+QString countSql(const Condition& where) { return "SELECT count(*) FROM contacts WHERE " + where.sql; }
+QString rowsAfter(const Condition& where, const LogSort& sort, bool deleted)
+{
+    return where.sql + orderOf(sort, deleted) + " LIMIT ? OFFSET ?";
+}
+
+const QStringList& locationColumns()
+{
+    static const QStringList columns{"name", "callsign", "grid", "watts", "antenna", "park", "summit"};
+    return columns;
 }
 // The log is opened every few seconds while a device is in step. A failed
 // upgrade copies and checks the whole file, so it is not tried on every open.
@@ -1545,5 +1669,444 @@ bool LogbookStore::exportAdif(const QString& path)
     for (auto it = rows.crbegin(); it != rows.crend(); ++it) { entries.append(it->entry); }
     return AdifLog::write(path, entries, &m_error);
 }
+
+QJsonObject LogFilter::toJson() const
+{
+    QJsonObject json;
+    const auto put = [&json](const char* name, const QString& value) {
+        if (!value.isEmpty()) { json.insert(QLatin1StringView(name), value); }
+    };
+    const auto putAll = [&json](const char* name, const QStringList& values) {
+        if (!values.isEmpty()) { json.insert(QLatin1StringView(name), QJsonArray::fromStringList(values)); }
+    };
+    const auto putTime = [&put](const char* name, const QDateTime& time) {
+        if (time.isValid()) { put(name, time.toUTC().toString(Qt::ISODateWithMs)); }
+    };
+    put("text", text);
+    putAll("bands", bands);
+    putAll("modeGroups", modeGroups);
+    putAll("countries", countries);
+    putAll("continents", continents);
+    putAll("states", states);
+    putAll("grids", grids);
+    putAll("locations", locations);
+    putTime("from", from);
+    putTime("to", to);
+    put("contestId", contestId);
+    put("park", park);
+    put("summit", summit);
+    if (confirmed >= 0) { json.insert("confirmed", confirmed > 0); }
+    if (deleted) { json.insert("deleted", true); }
+    if (needsYou) { json.insert("needsYou", true); }
+    put("check", check);
+    return json;
+}
+
+LogFilter LogFilter::fromJson(const QJsonObject& json)
+{
+    const auto text = [&json](const char* name) { return json.value(QLatin1StringView(name)).toString(); };
+    const auto all = [&json](const char* name) {
+        QStringList out;
+        for (const auto& value : json.value(QLatin1StringView(name)).toArray()) {
+            if (!value.toString().isEmpty()) { out << value.toString(); }
+        }
+        return out;
+    };
+    LogFilter filter;
+    filter.text = text("text");
+    filter.bands = all("bands");
+    filter.modeGroups = all("modeGroups");
+    filter.countries = all("countries");
+    filter.continents = all("continents");
+    filter.states = all("states");
+    filter.grids = all("grids");
+    filter.locations = all("locations");
+    filter.from = QDateTime::fromString(text("from"), Qt::ISODateWithMs);
+    filter.to = QDateTime::fromString(text("to"), Qt::ISODateWithMs);
+    filter.contestId = text("contestId");
+    filter.park = text("park");
+    filter.summit = text("summit");
+    const QJsonValue confirmed = json.value("confirmed");
+    filter.confirmed = confirmed.isBool() ? (confirmed.toBool() ? 1 : 0) : -1;
+    filter.deleted = json.value("deleted").toBool();
+    filter.needsYou = json.value("needsYou").toBool();
+    filter.check = text("check");
+    return filter;
+}
+
+bool LogbookStore::ask(QSqlQuery& query, const QString& sql, const QVariantList& values)
+{
+    query.setForwardOnly(true);
+    bool ok = query.prepare(sql);
+    for (const QVariant& value : values) { query.addBindValue(value); }
+    ok = ok && query.exec();
+    return ok || failDatabase(query.lastError(), false);
+}
+
+QVector<LogContact> LogbookStore::readContacts(const QString& rest, const QVariantList& values)
+{
+    QVector<LogContact> out;
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT " + QString::fromLatin1(kContactColumns) + " FROM contacts WHERE " + rest, values)) {
+        return out;
+    }
+    while (query.next()) {
+        LogContact contact;
+        contact.id = query.value(0).toLongLong();
+        contact.uid = QUuid(query.value(1).toString());
+        contact.rev = query.value(2).toLongLong();
+        if (!query.value(3).isNull()) {
+            contact.deletedAt = QDateTime::fromSecsSinceEpoch(query.value(3).toLongLong(), QTimeZone::utc());
+        }
+        if (const std::optional<LogEntry> entry = completeEntry(query.value(4).toByteArray())) {
+            contact.entry = *entry;
+        } else {
+            contact.entry.call = query.value(5).toString();
+            contact.entry.timeOn = QDateTime::fromSecsSinceEpoch(query.value(6).toLongLong(), QTimeZone::utc());
+            contact.entry.band = query.value(7).toString();
+            contact.entry.mode = query.value(8).toString();
+        }
+        out.append(contact);
+    }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
+QVector<LogContact> LogbookStore::plainContacts(const LogFilter& filter)
+{
+    QVector<LogContact> out;
+    if (filter.deleted || filter.needsYou || !filter.check.isEmpty()) { return out; } // There are none.
+    LogFilter textOnly;
+    textOnly.text = filter.text;
+    if (filter.toJson() != textOnly.toJson()) {
+        fail("This logbook can be searched by words only, until it is upgraded.");
+        return out;
+    }
+    const QStringList words = LogbookSchema::searchable(filter.text).simplified().split(u' ', Qt::SkipEmptyParts);
+    for (const ReadableContact& row : readableContacts()) {
+        if (!words.isEmpty()) {
+            QString text;
+            for (const auto& column : LogbookSchema::searchColumns(row.contact.entry)) {
+                if (column.first == "search_text") { text = column.second.toString(); }
+            }
+            if (!std::all_of(words.cbegin(), words.cend(), [&text](const QString& word) { return text.contains(word); })) {
+                continue;
+            }
+        }
+        out.append({row.contact.id, LogbookSchema::identityFor(row.adif), 1, {}, row.contact.entry});
+    }
+    return out;
+}
+
+LogPage LogbookStore::page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit)
+{
+    m_error.clear();
+    LogPage out;
+    offset = std::max<qint64>(offset, 0);
+    if (!hasHistory()) {
+        QVector<LogContact> rows = plainContacts(filter);
+        if (sort.column == "utc" && !sort.descending) { std::reverse(rows.begin(), rows.end()); }
+        out.total = rows.size();
+        out.rows = rows.mid(std::min<qint64>(offset, rows.size()), limit < 0 ? -1 : limit);
+        return out;
+    }
+    const Condition where = conditionOf(filter);
+    {
+        QSqlQuery query(m_db);
+        if (!ask(query, countSql(where), where.values)) { return out; }
+        if (query.next()) { out.total = query.value(0).toLongLong(); }
+    }
+    if (offset < out.total && limit != 0) {
+        out.rows = readContacts(rowsAfter(where, sort, filter.deleted), where.values + QVariantList{limit, offset});
+    }
+    return out;
+}
+
+QStringList LogbookStore::queryPlanForTest(const LogFilter& filter, const LogSort& sort)
+{
+    const Condition where = conditionOf(filter);
+    QStringList out;
+    const auto explain = [&](const QString& sql, const QVariantList& values) {
+        QSqlQuery query(m_db);
+        QStringList steps;
+        if (ask(query, "EXPLAIN QUERY PLAN " + sql, values)) {
+            while (query.next()) { steps << query.value(3).toString(); }
+        }
+        out << steps.join("; ");
+    };
+    explain(countSql(where), where.values);
+    explain("SELECT " + QString::fromLatin1(kContactColumns) + " FROM contacts WHERE " + rowsAfter(where, sort, filter.deleted),
+            where.values + QVariantList{100, 0});
+    return out;
+}
+
+LogTotals LogbookStore::totals(const LogFilter& filter)
+{
+    m_error.clear();
+    LogTotals out;
+    if (!hasHistory()) {
+        out.contacts = plainContacts(filter).size();
+        return out;
+    }
+    const Condition where = conditionOf(filter);
+    const QString state = QStringLiteral(
+        "CASE WHEN entity_prefix IN ('K','KL','KH6') THEN CASE WHEN state='DC' THEN 'MD' WHEN state IN ("
+        "'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI',"
+        "'MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT',"
+        "'VT','VA','WA','WV','WI','WY') THEN state END END");
+    QString sql = "SELECT count(*)";
+    for (const QString& counted : {QStringLiteral("entity_prefix"), state, QStringLiteral("cq_zone")}) {
+        sql += ",count(DISTINCT " + counted + "),count(DISTINCT CASE WHEN confirmed=1 THEN " + counted + " END)";
+    }
+    QSqlQuery query(m_db);
+    if (!ask(query, sql + " FROM contacts WHERE " + where.sql, where.values) || !query.next()) { return out; }
+    out.contacts = query.value(0).toLongLong();
+    out.countries = query.value(1).toInt();
+    out.countriesConfirmed = query.value(2).toInt();
+    out.states = query.value(3).toInt();
+    out.statesConfirmed = query.value(4).toInt();
+    out.zones = query.value(5).toInt();
+    out.zonesConfirmed = query.value(6).toInt();
+    return out;
+}
+
+WorkedStatus LogbookStore::worked(const QString& call, const QString& band, const QString& modeGroup,
+                                  const QDateTime& now, const QString& contestId)
+{
+    m_error.clear();
+    WorkedStatus out;
+    LogEntry station;
+    station.call = call.trimmed().toUpper();
+    if (station.call.isEmpty()) { return out; }
+    out.country = ContactFields::derive(station).country;
+    if (!hasHistory()) { return out; }
+    const QString onBand = ContactFields::normalized(QStringLiteral("BAND"), band);
+    const QString inGroup = modeGroup.trimmed().toUpper();
+
+    if (!out.country.isEmpty()) {
+        // Nothing is claimed to be new when the log could not be asked.
+        const auto isMissing = [this](const QString& term, const QVariantList& values) {
+            QSqlQuery query(m_db);
+            return ask(query, "SELECT EXISTS(SELECT 1 FROM contacts WHERE deleted_at IS NULL AND " + term + ")", values)
+                && query.next() && !query.value(0).toBool();
+        };
+        out.newCountry = isMissing("country=?", {out.country});
+        out.newBand = !out.newCountry && !onBand.isEmpty() && isMissing("country=? AND band=?", {out.country, onBand});
+        out.newMode = !out.newCountry && !out.newBand && !onBand.isEmpty() && !inGroup.isEmpty()
+            && isMissing("country=? AND band=? AND mode_group=?", {out.country, onBand, inGroup});
+        out.needQsl = !out.newCountry && !out.newBand && !out.newMode
+            && isMissing("country=? AND +confirmed=1", {out.country});
+    }
+
+    const QString contest = contestId.trimmed().toUpper();
+    if (onBand.isEmpty() || inGroup.isEmpty() || (!now.isValid() && contest.isEmpty())) { return out; }
+    // The "+" leaves the callsign as the only thing to search by.
+    QString sql = "SELECT max(utc) FROM contacts WHERE callsign=? AND +band=? AND +mode_group=? AND +deleted_at IS NULL AND (";
+    QVariantList values{station.call, onBand, inGroup};
+    if (now.isValid()) {
+        constexpr qint64 kDaySeconds = 24 * 60 * 60;
+        // Another device's clock may be a little ahead.
+        constexpr qint64 kAheadSeconds = AdifLog::kDuplicateToleranceMinutes * 60;
+        const qint64 at = now.toSecsSinceEpoch();
+        sql += "utc BETWEEN ? AND ?";
+        values << at - kDaySeconds << at + kAheadSeconds;
+    }
+    if (!contest.isEmpty()) {
+        sql += now.isValid() ? " OR contest_id=?" : "contest_id=?";
+        values << contest;
+    }
+    QSqlQuery query(m_db);
+    if (ask(query, sql + ")", values) && query.next() && !query.value(0).isNull()) {
+        out.dupe = true;
+        out.dupeAt = QDateTime::fromSecsSinceEpoch(query.value(0).toLongLong(), QTimeZone::utc());
+    }
+    return out;
+}
+
+QVector<LogContact> LogbookStore::earlierWith(const QString& call, int limit)
+{
+    m_error.clear();
+    const QString wanted = call.trimmed().toUpper();
+    if (wanted.isEmpty()) { return {}; }
+    if (!hasHistory()) {
+        QVector<LogContact> rows = plainContacts({});
+        rows.removeIf([&wanted](const LogContact& row) { return row.entry.call.trimmed().toUpper() != wanted; });
+        return rows.mid(0, limit < 0 ? -1 : limit);
+    }
+    return readContacts("callsign=? AND +deleted_at IS NULL ORDER BY utc DESC,id DESC LIMIT ?", {wanted, limit});
+}
+
+QVector<LogQuestion> LogbookStore::openQuestions()
+{
+    m_error.clear();
+    QVector<LogQuestion> out;
+    if (!hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT id,kind,contacts,details,asked_at FROM questions WHERE answer IS NULL ORDER BY asked_at,rowid")) {
+        return out;
+    }
+    while (query.next()) {
+        LogQuestion question;
+        question.id = QUuid(query.value(0).toString());
+        const QString name = query.value(1).toString();
+        const auto known = std::find_if(std::cbegin(kKinds), std::cend(kKinds),
+                                        [&name](const KindName& kind) { return name == QLatin1StringView(kind.name); });
+        if (known == std::cend(kKinds)) { continue; }
+        question.kind = known->kind;
+        for (const auto& uid : QJsonDocument::fromJson(query.value(2).toByteArray()).array()) {
+            question.contacts.append(QUuid(uid.toString()));
+        }
+        question.details = QJsonDocument::fromJson(query.value(3).toByteArray()).object();
+        question.askedAt = QDateTime::fromSecsSinceEpoch(query.value(4).toLongLong(), QTimeZone::utc());
+        out.append(question);
+    }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
+bool LogbookStore::beginRows()
+{
+    m_error.clear();
+    if (!begin()) { return false; }
+    if (m_schema >= LogbookSchema::kVersion) { return true; }
+    m_db.rollback();
+    return fail("This cannot be saved until the logbook is upgraded.");
+}
+
+bool LogbookStore::saveQuestion(const LogQuestion& question)
+{
+    if (question.id.isNull() || question.contacts.isEmpty()) {
+        return fail("A question needs an identity and a contact.");
+    }
+    if (!beginRows()) { return false; }
+    auto rollback = qScopeGuard([this] { m_db.rollback(); });
+    QString id = text(question.id);
+    bool known = false;
+    {
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT answer FROM questions WHERE id=?", {id})) { return false; }
+        known = query.next();
+        if (known && !query.value(0).isNull()) {
+            return question.answer.isEmpty() || question.answer == query.value(0).toString()
+                || fail("This question was already answered.");
+        }
+    }
+    if (!known) {
+        const QSet<QUuid> about(question.contacts.cbegin(), question.contacts.cend());
+        for (const LogQuestion& open : openQuestions()) {
+            if (open.kind == question.kind && QSet<QUuid>(open.contacts.cbegin(), open.contacts.cend()) == about) {
+                id = text(open.id);
+                known = true;
+                break;
+            }
+        }
+        if (!m_error.isEmpty()) { return false; }
+    }
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const QString details = QString::fromUtf8(QJsonDocument(question.details).toJson(QJsonDocument::Compact));
+    const QVariant answeredAt = question.answer.isEmpty() ? QVariant() : QVariant(now);
+    QSqlQuery query(m_db);
+    if (known) {
+        if (!ask(query, "UPDATE questions SET details=?,answer=?,answered_at=? WHERE id=?",
+                 {details, textOrNull(question.answer), answeredAt, id})) {
+            return false;
+        }
+    } else {
+        QJsonArray contacts;
+        for (const QUuid& uid : question.contacts) { contacts.append(text(uid)); }
+        if (!ask(query, "INSERT INTO questions(id,kind,contacts,details,asked_at,answer,answered_at) VALUES(?,?,?,?,?,?,?)",
+                 {id, nameOf(question.kind), QString::fromUtf8(QJsonDocument(contacts).toJson(QJsonDocument::Compact)),
+                  details, question.askedAt.isValid() ? question.askedAt.toSecsSinceEpoch() : now,
+                  textOrNull(question.answer), answeredAt})) {
+            return false;
+        }
+    }
+    rollback.dismiss();
+    return commit(false);
+}
+
+QVector<QJsonObject> LogbookStore::readRows(const QString& table)
+{
+    m_error.clear();
+    QVector<QJsonObject> out;
+    if (!hasHistory()) { return out; }
+    const bool places = table == "locations";
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT id,rev," + (places ? locationColumns().join(u',') : QStringLiteral("body")) + " FROM " + table
+                        + (places ? " ORDER BY name COLLATE NOCASE,id" : " ORDER BY rowid"))) {
+        return out;
+    }
+    while (query.next()) {
+        QJsonObject row;
+        if (places) {
+            for (qsizetype i = 0; i < locationColumns().size(); ++i) {
+                const QVariant value = query.value(int(i) + 2);
+                if (!value.isNull()) { row.insert(locationColumns().at(i), QJsonValue::fromVariant(value)); }
+            }
+        } else {
+            row = QJsonDocument::fromJson(query.value(2).toByteArray()).object();
+        }
+        row.insert("id", query.value(0).toString());
+        row.insert("rev", query.value(1).toLongLong());
+        out.append(row);
+    }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
+bool LogbookStore::saveRow(const QString& table, const QJsonObject& row)
+{
+    const QString id = row.value("id").toString();
+    if (id.isEmpty()) { return fail("This has no identity, so it cannot be saved."); }
+    QStringList columns{"body"};
+    QVariantList values{id};
+    if (table == "locations") {
+        if (row.value("name").toString().trimmed().isEmpty()) { return fail("A station location needs a name."); }
+        columns = locationColumns();
+        for (const QString& column : columns) {
+            const QJsonValue value = row.value(column);
+            values << (value.isDouble() ? QVariant(value.toDouble()) : textOrNull(value.toString().trimmed()));
+        }
+    } else {
+        QJsonObject body = row;
+        body.remove("id");
+        body.remove("rev");
+        values << QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+    }
+    QString updates;
+    for (const QString& column : std::as_const(columns)) { updates += "," + column + "=excluded." + column; }
+    if (!beginRows()) { return false; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "INSERT INTO " + table + "(id," + columns.join(u',') + ") VALUES(?"
+                        + QStringLiteral(",?").repeated(columns.size()) + ") ON CONFLICT(id) DO UPDATE SET rev=rev+1"
+                        + updates, values)) {
+        m_db.rollback();
+        return false;
+    }
+    query.finish();
+    return commit(false);
+}
+
+bool LogbookStore::removeRow(const QString& table, const QString& id)
+{
+    if (!beginRows()) { return false; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "DELETE FROM " + table + " WHERE id=?", {id})) {
+        m_db.rollback();
+        return false;
+    }
+    query.finish();
+    return commit(false);
+}
+
+QVector<QJsonObject> LogbookStore::locations() { return readRows("locations"); }
+bool LogbookStore::saveLocation(const QJsonObject& location) { return saveRow("locations", location); }
+bool LogbookStore::removeLocation(const QString& id) { return removeRow("locations", id); }
+QVector<QJsonObject> LogbookStore::views() { return readRows("views"); }
+bool LogbookStore::saveView(const QJsonObject& view) { return saveRow("views", view); }
+bool LogbookStore::removeView(const QString& id) { return removeRow("views", id); }
+QVector<QJsonObject> LogbookStore::alerts() { return readRows("alerts"); }
+bool LogbookStore::saveAlert(const QJsonObject& alert) { return saveRow("alerts", alert); }
+bool LogbookStore::removeAlert(const QString& id) { return removeRow("alerts", id); }
 
 } // namespace NereusSDR
