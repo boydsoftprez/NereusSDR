@@ -2404,6 +2404,7 @@ void VfoWidget::buildDspTab()
     });
     connect(m_fxBtn, &QPushButton::clicked, this, [this](bool checked) { onFxClicked(checked); });
     dspGrid->addWidget(m_fxBtn, 2, 3);
+    refreshFxButton();   // its tooltip and disabled state before a slice is attached
 
     // Uniform size for all 9 grid buttons: 64×26 px.
     // User directive: natural button size (not cramped), zero gaps between
