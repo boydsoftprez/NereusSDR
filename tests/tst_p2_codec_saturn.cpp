@@ -1,6 +1,8 @@
 // no-port-check: test fixture cites Thetis source for expected values, not a port itself
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters, byte 1400 bit 0.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the codec is given each stream's ADC (SliceConfig::adc).
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
@@ -56,6 +58,22 @@ private slots:
             if (buf1444Saturn[i] != buf1444Default[i]) { differ = true; break; }
         }
         QVERIFY2(differ, "Saturn override should change Alex1 HPF bits");
+    }
+
+    // CmdHighPriority byte 1400: the transverter relay is bit 0, the speaker
+    // amplifier mute is bit 1. Source: network.c:1028 [v2.10.3.15]
+    void cmdHighPriority_byte1400_transverter_relay() {
+        P2CodecSaturn codec;
+        for (const bool relay : {false, true}) {
+            for (const bool ampOff : {false, true}) {
+                CodecContext ctx;
+                ctx.xvtrEnable = relay;
+                ctx.p2SpeakerAmpOff = ampOff;
+                quint8 buf[1444] = {};
+                codec.composeCmdHighPriority(ctx, buf);
+                QCOMPARE(int(buf[1400]), (relay ? 0x01 : 0) | (ampOff ? 0x02 : 0));
+            }
+        }
     }
 
     // Saturn output with no override must match OrionMkII output byte-for-byte.

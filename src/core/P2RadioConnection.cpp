@@ -40,6 +40,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx, byte 1400 bit
+//                0, and the drive gate passes on a transverter. The PA stays
+//                off until the unkey when a transverter is left while keyed.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-01 - Keep radio-speaker audio clocked with zero PCM when the
 //                mixer has no output, independently of computer sidetone.
 //                NereusSDR-original transport repair; J.J. Boyd KG4VCF,
@@ -898,6 +902,9 @@ void P2RadioConnection::connectToRadio(const RadioInfo& info)
     m_mox.store(false);
     m_puresignalRun = false;
     m_trxRelay = false;
+    // No key, so no transverter PA hold either.
+    m_transverterPaOffHeld = false;
+    m_tx[0].pa = radioPaDisabled() ? 1 : 0;
     m_tx[0].pttOut = 0;
     m_txIqPrimePending.store(false, std::memory_order_release);
     m_moxOffGrace = QDeadlineTimer();
@@ -1754,9 +1761,15 @@ void P2RadioConnection::setMox(bool enabled)
     }
     publishAlexLpfBits(effectiveLpfBitsAlex0());
 
+    if (!m_mox) {
+        // A transverter left while keyed: the PA may come back on now.
+        m_transverterPaOffHeld = false;
+    }
     if (m_running) {
         sendCmdHighPriority();  // immediate emit on state change for low latency
     }
+    // After the packet that clears MOX, so the PA is never on under the key.
+    applyPaState();
 }
 
 // ---------------------------------------------------------------------------
@@ -2127,7 +2140,12 @@ void P2RadioConnection::setAlexHpfBypass(bool on)
 void P2RadioConnection::setPaDisabled(bool disabled)
 {
     RadioConnection::setPaDisabled(disabled);
-    const int bit = disabled ? 1 : 0;
+    applyPaState();
+}
+
+void P2RadioConnection::applyPaState()
+{
+    const int bit = radioPaDisabled() ? 1 : 0;
     if (m_tx[0].pa == bit) {
         return;
     }
@@ -2135,6 +2153,32 @@ void P2RadioConnection::setPaDisabled(bool disabled)
     if (m_running && m_socket) {
         sendCmdGeneral();
     }
+}
+
+// ---------------------------------------------------------------------------
+// setTransverterTx: transmit through a transverter. The relay is byte 1400
+// bit 0 and the PA is CmdGeneral byte 58.
+//   From Thetis ChannelMaster/netInterface.c:1381-1389 [v2.10.3.15]
+//     SetXVTREnable sets xvtr_enable and sends CmdHighPriority on a change
+//   From Thetis ChannelMaster/netInterface.c:623-631 [v2.10.3.15]
+//     DisablePA sends CmdGeneral on a change
+// Thetis always sends the relay first (console.cs:31602-31616). Here the PA
+// goes off before the relay and the opened drive gate go out, and comes back
+// on after them.
+// ---------------------------------------------------------------------------
+void P2RadioConnection::setTransverterTx(TransverterTx tx)
+{
+    if (tx == m_transverterTx) {
+        return;
+    }
+    storeTransverterTx(tx, m_mox);
+    if (radioPaDisabled()) {
+        applyPaState();
+    }
+    if (m_running) {
+        sendCmdHighPriority();
+    }
+    applyPaState();
 }
 
 // ---------------------------------------------------------------------------
@@ -4210,6 +4254,9 @@ void P2RadioConnection::stopForEstablishedSilence()
     m_mox.store(false);
     m_puresignalRun = false;
     m_trxRelay = false;
+    // No key, so no transverter PA hold either.
+    m_transverterPaOffHeld = false;
+    m_tx[0].pa = radioPaDisabled() ? 1 : 0;
     m_tx[0].pttOut = 0;
     m_txIqPrimePending.store(false, std::memory_order_release);
     m_moxOffGrace = QDeadlineTimer();
@@ -4578,22 +4625,25 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // tx_out_of_band_allowed is not yet wired in NereusSDR; when it is,
     // this gate should pass through driveLevel unconditionally.
     //
-    // XVTR note: bandFromFrequency() never returns Band::XVTR — it falls
-    // through to Band::GEN for any unmapped frequency.  Transverter operation
-    // works because the IF frequency (radio-side) is in a ham band; the LO
-    // offset is applied by the transverter hardware.  If a future task
-    // explicitly handles XVTR with a known LO offset, revisit this gate.
+    // Transverters: m_tx[0].frequency is the IF, which says nothing about
+    // the band on the air (a 1296 MHz transverter's IF is 2 m). While the
+    // transmit slice is on a transverter the gate passes; that band's own PA
+    // gain sets the drive. Thetis has no such gate: its 100 dB PA gain rows
+    // do the zeroing (clsHardwareSpecific.cs:476-480 [v2.10.3.15]).
     {
         const Band txBand = bandFromFrequency(static_cast<double>(m_tx[0].frequency));
         // 2 m (R-IOS-26) stays out of band here, as it was while 2 m fell
         // into GEN: Thetis's IsOKToTX takes HF rows only and 2 m is a VHF
         // row, so no drive goes out on 2 m.
-        const bool txInBand = (txBand != Band::GEN && txBand != Band::WWV
-                               && txBand != Band::Band2m);
+        const bool txInBand = m_transverterTx.onTransverter
+                              || (txBand != Band::GEN && txBand != Band::WWV
+                                  && txBand != Band::Band2m);
         ctx.p2DriveLevel = txInBand ? m_tx[0].driveLevel : 0;
     }
     ctx.p2TxPa           = m_tx[0].pa;
-    ctx.txPaDisabled     = m_tx[0].pa != 0;  // "Disable HF PA": the T/R relay (buildAlex0)
+    ctx.txPaDisabled     = m_tx[0].pa != 0;  // radioPaDisabled: the T/R relay (buildAlex0)
+    ctx.xvtrEnable       = m_transverterTx.relay;          // byte 1400 bit 0
+    ctx.txOnTransverter  = m_transverterTx.onTransverter;  // the drive gate above
     ctx.bpf2GndOnTx      = m_bpf2GndKeyed;   // "Gnd BPF2 on Tx" as taken at the TX edge (setMox)
     ctx.p2TxSamplingRate = m_tx[0].samplingRate;
     ctx.p2TxPhaseShift   = m_tx[0].phaseShift;
@@ -4947,20 +4997,24 @@ void P2RadioConnection::composeCmdHighPriorityLegacy(char buf[kBufLen]) const
     // upstream; gate applied at compose time.  tx_out_of_band_allowed not yet
     // wired in NereusSDR.
     //
-    // XVTR note: bandFromFrequency() never returns Band::XVTR — it falls
-    // through to Band::GEN for any unmapped frequency.  Transverter operation
-    // works because the IF frequency (radio-side) is in a ham band; the LO
-    // offset is applied by the transverter hardware.  If a future task
-    // explicitly handles XVTR with a known LO offset, revisit this gate.
+    // Transverters: m_tx[0].frequency is the IF, which says nothing about
+    // the band on the air (a 1296 MHz transverter's IF is 2 m). While the
+    // transmit slice is on a transverter the gate passes; that band's own PA
+    // gain sets the drive. Thetis has no such gate: its 100 dB PA gain rows
+    // do the zeroing (clsHardwareSpecific.cs:476-480 [v2.10.3.15]).
     {
         const Band txBand = bandFromFrequency(static_cast<double>(m_tx[0].frequency));
         // 2 m (R-IOS-26) stays out of band here, as it was while 2 m fell
         // into GEN: Thetis's IsOKToTX takes HF rows only and 2 m is a VHF
         // row, so no drive goes out on 2 m.
-        const bool txInBand = (txBand != Band::GEN && txBand != Band::WWV
-                               && txBand != Band::Band2m);
+        const bool txInBand = m_transverterTx.onTransverter
+                              || (txBand != Band::GEN && txBand != Band::WWV
+                                  && txBand != Band::Band2m);
         buf[345] = static_cast<char>(txInBand ? m_tx[0].driveLevel : 0);
     }
+
+    // From Thetis network.c:1028 [v2.10.3.15] — bit 0, the transverter relay
+    buf[1400] = m_transverterTx.relay ? 0x01 : 0x00;
 
     // From Thetis network.c:1037-1038 — Mercury Attenuator
     buf[1403] = m_rx[1].preamp << 1 | m_rx[0].preamp;

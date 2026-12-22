@@ -40,6 +40,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx and applyPaState.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26 - m_bpf2GndKeyed: "Gnd BPF2 on Tx" taken at the TX edge
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code).
 //   2026-10-26 - onOcExtrasChanged: the Anvelina DX open collector byte
@@ -380,6 +382,9 @@ public slots:
     void setHpfBypassOnPs(bool on) override;
     void setAlexHpfBypass(bool on) override;
     void setPaDisabled(bool disabled) override;
+    // Transmit through a transverter: sent at once while running
+    // (RadioConnection::setTransverterTx).
+    void setTransverterTx(TransverterTx tx) override;
     // The speaker amplifier inputs: stored, and sent at once while running
     // (byte 1400 bit 1, buildCodecContext).
     void setSpeakerAmplifierMode(int mode) override;
@@ -1136,6 +1141,8 @@ private:
         int epwmMin{0};
     };
     std::array<TxState, kMaxTxStreams> m_tx;
+    // m_tx[0].pa from radioPaDisabled(), and CmdGeneral when it changed.
+    void applyPaState();
 
     // --- ADC state (from Thetis _radionet._adc, network.h:125-140) ---
     struct AdcState {

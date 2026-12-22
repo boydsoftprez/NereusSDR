@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): bank 16 C2 bit 0 carries the
+//               transverter relay. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Lifted from P1RadioConnection::composeCcForBank
@@ -432,13 +435,15 @@ void P1CodecStandard::composeCcForBank(int bank, const CodecContext& ctx,
         //
         // BPF2 (HL2's secondary BPF board / Hermes-class HPF2) state isn't
         // tracked in NereusSDR yet — emit C1 = 0 (no BPF2 routing) until
-        // BPF2 support lands.  xvtr_enable is also not yet plumbed —
-        // emit 0.  Only the ps_run bit is wired here; that's what the
-        // FPGA needs for PS feedback to engage.
+        // BPF2 support lands.  ps_run is what the FPGA needs for PS
+        // feedback to engage; xvtr_enable (C2 bit 0) is the transverter
+        // relay (ctx.xvtrEnable), 0 unless the transmit slice is on a
+        // transverter that uses it.
         case 16:
             out[0] = C0base | 0x24;
             out[1] = 0;     // BPF2 filter bits — not plumbed in NereusSDR yet
-            out[2] = quint8(ctx.p1PuresignalRun ? 0x40 : 0x00);  // ps_run only
+            out[2] = quint8((ctx.xvtrEnable ? 0x01 : 0x00)
+                          | (ctx.p1PuresignalRun ? 0x40 : 0x00));
             out[3] = 0;
             out[4] = 0;
             return;

@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx and the frame
+//                that carries banks 10 and 16 together. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -435,6 +438,9 @@ public slots:
     // "Disable HF PA": bank 10 C3 bit 7 (and the HL2's C2 bit 3), on the
     // next frame (RadioConnection::setPaDisabled).
     void setPaDisabled(bool disabled) override;
+    // Transmit through a transverter: banks 10 (the PA) and 16 (the relay)
+    // together in the next frame (RadioConnection::setTransverterTx).
+    void setTransverterTx(TransverterTx tx) override;
     // The Alex tab's receive filter rows: the high-pass is re-selected at
     // once (RadioConnection::setAlexHpfEdges).
     void setAlexHpfEdges(const codec::alex::AlexHpfEdges& edges) override;
@@ -1094,6 +1100,13 @@ private:
     // Set by setTrxRelay() on every call (Codex P2: safety effect before guard).
     // Cleared by sendCommandFrame() after it emits bank 10.
     bool    m_forceBank10Next{false};
+
+    // Transverters: the next frame carries banks 10 and 16, ahead of every
+    // other forced bank, so the PA bit, the transverter relay and the MOX
+    // bit of a key queued behind them leave in one frame. Set by a changed
+    // setTransverterTx, cleared by composeCommandFrame. No forced bank is
+    // lost: the others follow, and every frame carries MOX.
+    bool    m_forceTransverterBanksNext{false};
 
     // 3M-1b G.3: force the next sendCommandFrame() to jump to bank 11 so
     // the mic_trs bit (C1 bit 4) lands on the wire within ≤1 frame of

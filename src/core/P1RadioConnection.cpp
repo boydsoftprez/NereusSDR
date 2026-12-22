@@ -17,6 +17,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx. Banks 10 and
+//                16 go in one frame, and the PA stays off until the unkey
+//                when a transverter is left while keyed. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - applyDiversityAssignment sends the codec's bank 4 ADC word
 //                when a slice moves to or from the RX2 jack. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -2712,6 +2716,11 @@ void P1RadioConnection::setMox(bool enabled)
         discardTxIqOnUnkey();
     }
     m_mox = enabled;
+    if (!enabled) {
+        // A transverter left while keyed: the PA may come back on now. Bank
+        // 0 goes first with MOX clear, then bank 10 (forced below).
+        m_transverterPaOffHeld = false;
+    }
 
     // The low-pass on both MOX edges, as HdwMOXChanged re-drives it:
     //   From Thetis console.cs:29097-29099 (key) and 29146-29148 (unkey)
@@ -3671,6 +3680,26 @@ void P1RadioConnection::setPaDisabled(bool disabled)
 }
 
 // ---------------------------------------------------------------------------
+// setTransverterTx: transmit through a transverter. The relay is bank 16 C2
+// bit 0 and the PA is bank 10 C3 bit 7 (on the HL2 also C2 bit 3).
+//   From Thetis ChannelMaster/networkproto1.c:657-663 [v2.10.3.15]
+//     C2 = (xvtr_enable & 1) | ((prn->puresignal_run & 1) << 6);
+//   From mi0bot ChannelMaster/networkproto1.c:1157 [v2.10.3.13-beta2]
+//     the same on the HL2
+// Thetis lets both come round in the bank rotation. NereusSDR sends the two
+// in the next frame, ahead of the bank 0 a key forces, so the PA is off on
+// the radio no later than the MOX bit reaches it.
+// ---------------------------------------------------------------------------
+void P1RadioConnection::setTransverterTx(TransverterTx tx)
+{
+    if (tx == m_transverterTx) {
+        return;
+    }
+    storeTransverterTx(tx, m_mox);
+    m_forceTransverterBanksNext = true;
+}
+
+// ---------------------------------------------------------------------------
 // setAlexHpfEdges: the Alex tab's receive filter rows. Thetis's per-row
 // bypass setters re-select the high-pass at once:
 //   From Thetis console.cs:18823-18833 [v2.10.3.15]
@@ -4578,7 +4607,9 @@ CodecContext P1RadioConnection::buildCodecContext() const
     ctx.txDrive        = m_txDrive;
     ctx.paEnabled      = m_paEnabled;
     ctx.trxRelay       = m_trxRelay;
-    ctx.txPaDisabled   = m_paDisabled;  // "Disable HF PA" (setPaDisabled)
+    ctx.txPaDisabled   = radioPaDisabled();  // "Disable HF PA" or a transverter
+    ctx.xvtrEnable      = m_transverterTx.relay;
+    ctx.txOnTransverter = m_transverterTx.onTransverter;
     ctx.p1MicBoost     = m_micBoost;
     ctx.p1LineIn       = m_lineIn;
     ctx.p1MicTipRing   = m_micTipRing;
@@ -6088,7 +6119,14 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     // fire on the following frame (same pattern as bank 0 vs bank 10).
     // Source: deskhpsdr/src/old_protocol.c:2909-2910 [@120188f].
     // Source: Thetis ChannelMaster/networkproto1.c:597 [v2.10.3.13].
-    if (m_forceBank0Next) {
+    // Transverters: banks 10 and 16 take this whole frame, ahead of all of
+    // these (setTransverterTx). The flags wait one frame; the MOX bit does
+    // not, as every bank's C0 carries it.
+    const bool transverterBanks = m_forceTransverterBanksNext;
+    m_forceTransverterBanksNext = false;
+    if (transverterBanks) {
+        // The rotation and every waiting flag stay as they are.
+    } else if (m_forceBank0Next) {
         m_ccRoundRobinIdx = 0;
         m_forceBank0Next  = false;
     } else if (m_forceBank10Next) {
@@ -6124,14 +6162,23 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     // Subframe 0: current bank
     frame[8] = 0x7F; frame[9] = 0x7F; frame[10] = 0x7F;
     quint8 cc0[5] = {};
-    composeSubframe(cc0, maxBank);
+    if (transverterBanks) {
+        // Not composeSubframe: an HL2 I2C transaction must not take it.
+        composeBank(10, cc0);
+    } else {
+        composeSubframe(cc0, maxBank);
+    }
     frame[11] = cc0[0]; frame[12] = cc0[1]; frame[13] = cc0[2];
     frame[14] = cc0[3]; frame[15] = cc0[4];
 
     // Subframe 1: next bank
     frame[520] = 0x7F; frame[521] = 0x7F; frame[522] = 0x7F;
     quint8 cc1[5] = {};
-    composeSubframe(cc1, maxBank);
+    if (transverterBanks) {
+        composeBank(16, cc1);
+    } else {
+        composeSubframe(cc1, maxBank);
+    }
     frame[523] = cc1[0]; frame[524] = cc1[1]; frame[525] = cc1[2];
     frame[526] = cc1[3]; frame[527] = cc1[4];
 
@@ -6844,10 +6891,11 @@ void P1RadioConnection::composeCcForBankLegacy(int bankIdx, quint8 out[5]) const
         // From Thetis ChannelMaster/networkproto1.c:581 [v2.10.3.13]
         //   C2 = ((prn->mic.mic_boost & 1) | ((prn->mic.line_in & 1) << 1) | ... | 0b01000000) & 0x7f;
         out[2] = static_cast<quint8>((m_micBoost ? 0x01 : 0x00) | (m_lineIn ? 0x02 : 0x00) | 0x40); // 3M-1b G.1+G.2
-        // Bit 7 is also Thetis's DisablePA bit ("Disable HF PA",
+        // Bit 7 is also Thetis's DisablePA bit ("Disable HF PA" or a
+        // transverter that leaves the PA off, radioPaDisabled;
         // networkproto1.c:586 [v2.10.3.15]: ((prn->tx[0].pa & 1) << 7)).
         out[3] = effectiveAlexHpfBits()
-               | ((!m_trxRelay || m_paDisabled) ? 0x80 : 0x00); // 3M-1a E.4
+               | ((!m_trxRelay || radioPaDisabled()) ? 0x80 : 0x00); // 3M-1a E.4
         // C4 is the Alex0 low-pass word: transmit selection while keyed,
         // receive selection while not (networkproto1.c:587-590 +
         // netInterface.c:705-717 [v2.10.3.15]).
@@ -6916,7 +6964,8 @@ void P1RadioConnection::composeCcForBankLegacy(int bankIdx, quint8 out[5]) const
 
     case 16: // BPF2 (networkproto1.c:657-665)
         out[0] = C0base | 0x24;
-        out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0;
+        // C2 bit 0: the transverter relay (networkproto1.c:662).
+        out[1] = 0; out[2] = m_transverterTx.relay ? 0x01 : 0x00; out[3] = 0; out[4] = 0;
         return;
 
     case 17: // AnvelinaPro3 extra OC (networkproto1.c:668-673)

@@ -15,6 +15,9 @@
 //   netInterface.c:1416) without making the file a port.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - xvtrEnable and txOnTransverter: transmit through a
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - SliceConfig::adc and onRx2Jack replace antennaIndex: the
 //                jack table gives a stream's ADC. p1AdcCntrlOverridden.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -343,8 +346,8 @@ struct CodecContext {
     // Populated by buildCodecContext() from P1RadioConnection::m_trxRelay.
     bool    trxRelay{false};
 
-    // "Disable HF PA" (RadioConnection::setPaDisabled), Thetis prn->tx[0].pa
-    // = 1. P1: bank 10 C3 bit 7 set, and on the HL2 bank 10 C2 bit 3 clear.
+    // "Disable HF PA" (RadioConnection::setPaDisabled) or a transverter that
+    // leaves the PA off (radioPaDisabled), Thetis prn->tx[0].pa = 1. P1: bank 10 C3 bit 7 set, and on the HL2 bank 10 C2 bit 3 clear.
     // P2: the Alex T/R relay (Alex0 bits 27 and 18, Alex1 bit 18) left open
     // while keyed. P2's CmdGeneral byte 58 reads p2TxPa, which the P2
     // connection sets from the same flag.
@@ -355,6 +358,19 @@ struct CodecContext {
     //       prbpfilter->_TR_Relay = bit & 0x1;
     //   prbpfilter->_trx_status = prbpfilter->_TR_Relay; // TXRX_STATUS
     bool    txPaDisabled{false};
+
+    // The radio's transverter relay (TransverterTx::relay), Thetis's
+    // xvtr_enable. P1: bank 16 C2 bit 0. P2: high-priority byte 1400 bit 0.
+    // From Thetis ChannelMaster/networkproto1.c:662 [v2.10.3.15]
+    //   C2 = (xvtr_enable & 1) | ((prn->puresignal_run & 1) << 6);
+    // From Thetis ChannelMaster/netInterface.c:1381-1389 [v2.10.3.15]
+    //   SetXVTREnable stores the value it is given and sends CmdHighPriority:
+    //   it does not follow MOX. The radio joins it with its own transmit.
+    bool    xvtrEnable{false};
+
+    // The transmit slice is on a transverter (TransverterTx::onTransverter):
+    // the P2 drive gate, which reads the IF, lets the drive through.
+    bool    txOnTransverter{false};
 
     // "Gnd BPF2 on Tx" (Setup > Hardware Config > Antenna / ALEX, Thetis
     // chkBPF2Gnd): ground the BPF2 input while keyed, P2 Alex1 bit 8

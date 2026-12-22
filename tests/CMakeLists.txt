@@ -1904,6 +1904,9 @@ nereus_add_test(tst_transverter_table)
 # A slice on a transverter: the air's frequency above, the IF in the radio.
 nereus_add_test(tst_transverter_frequency)
 target_compile_definitions(tst_transverter_frequency PRIVATE NEREUS_BUILD_TESTS)
+# Transmit through a transverter on the P1 and P2 wire: relay, PA, drive gate.
+nereus_add_test(tst_transverter_tx_wire)
+target_compile_definitions(tst_transverter_tx_wire PRIVATE NEREUS_BUILD_TESTS)
 # Setup > Hardware Config > Transverters.
 nereus_add_test(tst_transverters_tab)
 target_compile_definitions(tst_transverters_tab PRIVATE NEREUS_BUILD_TESTS)

@@ -7,6 +7,10 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): TransverterTx and
+//               setTransverterTx, the transverter relay, the PA and the
+//               drive gate while the transmit slice is on a transverter.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-26: "Gnd BPF2 on Tx" (setBpf2GndOnTx, bpf2GndOnTx). J.J. Boyd
@@ -150,6 +154,16 @@ struct AntennaRouting {
     int  txAnt     {1};    // 1..3 — independent TX port (P2 Alex1)
     bool rxOut     {false}; // RX bypass relay active        (3P-I-b)
     bool tx        {false}; // current MOX state             (3M-1)
+};
+
+// What the radio must know when the transmit slice is on a transverter
+// (docs/architecture/2026-10-25-transverter-design.md section 5.6). The
+// default is a transmit slice on an ordinary band, and changes no byte.
+struct TransverterTx {
+    bool onTransverter{false};  // the transmit slice is on a transverter
+    bool relay{false};          // the radio's transverter relay (xvtr_enable)
+    bool paOff{false};          // the radio's own PA is off for it
+    bool operator==(const TransverterTx&) const = default;
 };
 
 // Per-ADC RX band-pass decision — Phase 3F.
@@ -720,6 +734,29 @@ public slots:
     /// (netInterface.c:1522 prn->tx[i].pa = 0).
     virtual void setPaDisabled(bool disabled) { m_paDisabled = disabled; }
     bool paDisabled() const noexcept { return m_paDisabled; }
+
+    /// Transmit through a transverter: its relay, the radio's PA, and the
+    /// Protocol 2 drive gate. RadioModel queues it whenever the transmit
+    /// slice's transverter, or that transverter's settings, change; it must
+    /// be queued before the setMox it belongs to.
+    ///   From Thetis console.cs:31602-31616 [v2.10.3.15] (the two calls)
+    ///     NetworkIO.SetXVTREnable(1); NetworkIO.DisablePA(1);
+    /// relay: P1 bank 16 C2 bit 0 (networkproto1.c:662), P2 high-priority
+    /// byte 1400 bit 0 (network.c:1028). paOff: the same bits as
+    /// setPaDisabled. Either one switches the PA off (radioPaDisabled).
+    ///
+    /// NereusSDR's own rule: a paOff that arrives while keyed acts at once;
+    /// one that clears while keyed waits for the unkey, so the radio's PA
+    /// never comes on under a key made for a transverter.
+    virtual void setTransverterTx(TransverterTx tx) { storeTransverterTx(tx, false); }
+    TransverterTx transverterTx() const noexcept { return m_transverterTx; }
+
+    /// The PA state both protocols put on the wire: "Disable HF PA", the
+    /// transverter's paOff, or a paOff that is waiting for the unkey.
+    bool radioPaDisabled() const noexcept
+    {
+        return m_paDisabled || m_transverterTx.paOff || m_transverterPaOffHeld;
+    }
 
     /// The radio's speaker amplifier (R-SPK-09, R-SPK-15). Three inputs to
     /// speakerAmplifierOff (SpeakerAmplifier.h): the amplifier mode (0
@@ -1691,6 +1728,19 @@ protected:
     // "Disable HF PA" (setPaDisabled), Thetis prn->tx[0].pa. Written and read
     // on the connection thread.
     bool m_paDisabled{false};
+
+    // Transmit through a transverter (setTransverterTx). Written and read
+    // on the connection thread (on Protocol 1 under its frame lock).
+    TransverterTx m_transverterTx;
+    // paOff cleared while keyed: the PA stays off until the unkey.
+    bool m_transverterPaOffHeld{false};
+    void storeTransverterTx(TransverterTx tx, bool keyed)
+    {
+        if (keyed && m_transverterTx.paOff && !tx.paOff) {
+            m_transverterPaOffHeld = true;
+        }
+        m_transverterTx = tx;
+    }
 
     // The speaker amplifier inputs (setSpeakerAmplifierMode,
     // setRadioSpeakerMuted, setSidetoneExpected). Written and read on the

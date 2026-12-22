@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): byte 1400 bit 0 carries the
+//                transverter relay. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - applyDdcAssignment takes each stream's ADC from the jack
 //                table (SliceConfig::adc). J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
@@ -326,15 +329,17 @@ void P2CodecOrionMkII::composeCmdHighPriority(const CodecContext& ctx, quint8 bu
         buf[1397] = static_cast<quint8>(ctx.ocExtrasByte & kDxWireMask);
     }
 
-    // R-SPK-09: the speaker amplifier mute. Bit 1 only: bit 0 (transverter
-    // out) and bit 2 (ATU tune) stay zero, as they always have here.
+    // Bit 0, the transverter relay (ctx.xvtrEnable), and bit 1, the speaker
+    // amplifier mute (R-SPK-09). Bit 2 (ATU tune) stays zero, as it always
+    // has here.
     // From Thetis ChannelMaster/network.c:1026-1028 [v2.10.3.15]
     //   // Enable transverter T/R relay 8   Mute Audio Amp bit 1 from J16 pin 9 IO4---DLE
     //   //packetbuf[1400] = xvtr_enable | ((!(prn->user_dig_in & 0x01)) << 1 | atu_tune << 2);
     //   packetbuf[1400] = xvtr_enable | (!audioamp_enable) << 1 | atu_tune << 2; //MW0LGE_22b  // user_dig_in was gettin overwritten by 1025 packet read
     // From piHPSDR src/alex.h:129 [@4aa95c5] (the bit's name)
     //   ANAN7000_HIPRIO1400_SPKR_MUTE  0x00000002   //  Enable/mute audio (1 = mute)
-    buf[1400] = ctx.p2SpeakerAmpOff ? 0x02 : 0x00;
+    buf[1400] = static_cast<quint8>((ctx.xvtrEnable ? 0x01 : 0x00)
+                                    | (ctx.p2SpeakerAmpOff ? 0x02 : 0x00));
 
     // From Thetis network.c:1037-1038 [@501e3f5] — Mercury Attenuator
     buf[1403] = static_cast<quint8>(ctx.p2Rx1Preamp << 1 | ctx.rxPreamp[0]);
