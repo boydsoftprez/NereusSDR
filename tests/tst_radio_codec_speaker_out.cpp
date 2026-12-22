@@ -28,6 +28,8 @@
 // transmit ring empty.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Cover P1 catch-up across passes and actual drift during a burst.
+//               J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-22: Compare delayed P1 speaker sends with on-time packets.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Compare delayed P2 speaker sends with on-time packets.
@@ -72,9 +74,11 @@
 
 #include "fakes/FakeAudioBus.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace NereusSDR;
@@ -430,6 +434,9 @@ private slots:
         QTest::newRow("trim without underrun") << 8;
         QTest::newRow("trim and underrun") << 9;
         QTest::newRow("burst cap") << 16;
+        QTest::newRow("second pass") << 17;
+        QTest::newRow("two passes with a backlog") << 24;
+        QTest::newRow("three passes") << 33;
     }
 
     void p1_senderCatchUpMatchesOnTimePackets()
@@ -468,12 +475,54 @@ private slots:
             now += kPacketNs;
             QCOMPARE(timely->serviceEp2SendForTest(now, &reference), 1);
         }
-        QCOMPARE(delayed->serviceEp2SendForTest(now, &actual), due);
+        // Service the same debt on successive passes without advancing
+        // the clock. Each individual pass must still respect the cap.
+        constexpr int kMaxBurst = 16; // P1RadioConnection::kEp2MaxBurstPerTick
+        for (int left = due; left > 0; left -= kMaxBurst) {
+            QCOMPARE(delayed->serviceEp2SendForTest(now, &actual), std::min(left, kMaxBurst));
+        }
+        QCOMPARE(delayed->serviceEp2SendForTest(now, &actual), 0);
         QCOMPARE(timely->radioAudioStats().trimmedFrames, quint64(0));
         QCOMPARE(timely->radioAudioStats().underruns, quint64(0));
         QCOMPARE(delayed->radioAudioStats().trimmedFrames, quint64(0));
         QCOMPARE(delayed->radioAudioStats().underruns, quint64(0));
         QCOMPARE(actual, reference);
+    }
+
+    void p1_driftDuringCatchUpCannotStarveTheCurrentBurst()
+    {
+        P1RadioConnection conn;
+        conn.init();
+        conn.setBoardForTest(HPSDRHW::HermesLite);
+        conn.armEp2ForTest(QHostAddress::LocalHost, 9);
+        QList<QByteArray> frames;
+        constexpr qint64 kPacketNs = 2'625'000; // P1RadioConnection::kEp2PacketIntervalUs
+        const auto block = stereo(64, kLeft, kRight);
+        QCOMPARE(conn.serviceEp2SendForTest(0, &frames), 0);
+        for (int i = 0; i < 18; ++i) { conn.pushRadioAudio(block.data(), 64); }
+        QCOMPARE(conn.serviceEp2SendForTest(kPacketNs, &frames), 1);
+
+        // 1,026 remain, then 48 mixer blocks bring the queue to 4,098.
+        // Even after 16 packets (2,016 frames) the surplus is real.
+        for (int i = 0; i < 48; ++i) { conn.pushRadioAudio(block.data(), 64); }
+        QCOMPARE(conn.serviceEp2SendForTest(17 * kPacketNs, &frames), 16);
+        // Leave 1,024 frames for the last of the 32 due 63-frame reads.
+        QCOMPARE(conn.radioAudioStats().trimmedFrames, quint64(4098 - 31 * 63 - 1024));
+        QCOMPARE(conn.radioAudioStats().underruns, quint64(0));
+        // Verify the speaker payload as well as the counters, including
+        // the final zone of the last packet. Same HL2 layout as above.
+        QCOMPARE(frames.size(), 17);
+        for (const QByteArray& packet : std::as_const(frames)) {
+            QCOMPARE(packet.size(), 1032);
+            for (const int zone : {16, 528}) {
+                for (int sample = 0; sample < 63; ++sample) {
+                    const int offset = zone + sample * 8;
+                    QCOMPARE(be16(packet, offset), kLeftWire);
+                    QCOMPARE(be16(packet, offset + 2), kRightWire);
+                }
+            }
+        }
+        QCOMPARE(conn.radioAudioStats().reprimeSilenceFrames, quint64(0));
     }
 
     void p1_senderStillTrimsDriftAndReportsStarvation()

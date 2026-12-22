@@ -31,6 +31,8 @@
 //   2026-12-25 - Bank 17 follows the band on an Anvelina PRO III set to it
 //                (OcMatrix::dxMaskFor). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22: Preserve speaker demand across capped sender passes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
@@ -662,6 +664,7 @@ mw0lge@grange-lane.co.uk
 
 #include <array>
 #include <algorithm>
+#include <limits>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -5329,10 +5332,13 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             if (due == 0) {
                 break;
             }
-            // Only count demand this pass can service. The next iteration
-            // rechecks the connection and clock under the frame lock.
-            const int remaining = int(std::min<qint64>(due, kEp2MaxBurstPerTick - burst));
-            composeCommandFrame(frame, remaining - 1);
+            // The cap limits sends per pass. Later passes still owe the
+            // remaining packets, even if the clock has not advanced.
+            // Bound the conversion to two speaker zones per packet.
+            constexpr int kMaxAudioPackets =
+                std::numeric_limits<int>::max() / (2 * kRadioAudioZoneFrames);
+            const int pending = int(std::min<qint64>(due, kMaxAudioPackets));
+            composeCommandFrame(frame, pending - 1);
             ++m_ep2PacketsSent;
             takeComposeLog(composeLog);
         }
@@ -6193,7 +6199,7 @@ void P1RadioConnection::composeCommandFrame(quint8* frame, int followingPackets)
     applyCwKeyOverlay(frame);
     // Radio codec (2026-09-30): the L/R bytes of both zones carry the
     // receive audio for the radio's own speaker out (fillRadioAudioZone).
-    // Speaker samples for later zones in this burst are already due.
+    // Speaker samples for later zones and passes are already due.
     // Exclude them from the drift check so a delayed sender can catch up.
     const int laterFrames = followingPackets * 2 * kRadioAudioZoneFrames;
     fillRadioAudioZone(frame + 16, laterFrames + kRadioAudioZoneFrames);
