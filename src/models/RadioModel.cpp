@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The transmit antenna is always the transmit slice's band's:
+//                a new slice takes it once it is on its band, a receive
+//                message carries it, and an Antenna Control edit reaches
+//                every slice on the band. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-22 - A slice that changes band while the receive antenna is kept
 //                for another device takes the new band's transmit antenna.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -2953,6 +2958,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // already on the new default.
     connect(&m_alexController, &AlexController::rxAntennaEdited,
             this, &RadioModel::resetSliceJacksForBand);
+    connect(&m_alexController, &AlexController::txAntennaEdited,
+            this, &RadioModel::followTxAntennaRow);
     connect(&m_alexController, &AlexController::antennaChanged, this,
             [this](Band b) {
         // The transmit slice's TX label follows its band's row, active or
@@ -2992,9 +2999,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             refreshRxJacksOnBand(b);
         }
         // The band whose antenna is on the relays (the kept one included), or
-        // the one whose transmit antenna goes with it. Keyed, it goes out when
-        // the radio returns to receive.
-        if (b == m_lastBand || b == rxRelayAntenna().band) {
+        // the one whose transmit antenna goes with it (transmitSliceBand).
+        // Keyed, it goes out when the radio returns to receive.
+        if (b == m_lastBand || b == rxRelayAntenna().band || b == transmitSliceBand()) {
             applyReceiveRouting();
         }
         if (b != m_lastBand) { return; }
@@ -18433,6 +18440,15 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         }
     }
 
+    // On its band now. The labels above were taken before a new slice left
+    // the constructor's frequency, and a slice handed transmit writes its
+    // transmit label into its band's row (applyTxAntennaFromBoundSlice).
+    if (m_role == Role::Local) {
+        slice->setTxAntenna(QStringLiteral("ANT%1").arg(
+            m_alexController.txAnt(bandFromFrequency(slice->frequency()))));
+        if (!currentAdded()) { return -1; }
+    }
+
     // ── Roll back a slice the allocator refused ─────────────────────────
     //
     // Codex review P1, PR #311. The return used to be discarded, so a
@@ -27690,7 +27706,9 @@ void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
         // The slice names the antenna on the relay. That is not a pick,
         // so it is not remembered as the new band's own.
         slice->followRxJack(applied.jack);
-        publishReceiveConflicts();
+        // The receive antenna is as it was; the transmit slice's new band may
+        // have another transmit antenna, which goes in the same message.
+        applyReceiveRouting();
         emit receiveAntennaKept(slice->sliceIndex(), receiveAntennaLabel(applied), listeners);
         return;
     }
@@ -27735,6 +27753,7 @@ void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
     // antenna (crossBandForSlice), so only the transmit label follows the row.
     if (m_keptRxAntenna) {
         slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
+        applyReceiveRouting();
         return;
     }
     takeRxJackOnBand(slice, band);
@@ -28108,7 +28127,10 @@ void RadioModel::applyReceiveRouting()
     // Keyed, the relays hold the transmit routing; this goes out when the
     // radio returns to receive (onMoxHardwareFlipped).
     if (!m_alexRoutingTx) {
-        applyAlexAntennaForBand(m_lastBand, /*isTx=*/false);
+        // The message carries the transmit antenna too, and break-in CW
+        // transmits on it with no key-down message of its own, so it is the
+        // transmit slice's. With one slice that is m_lastBand's.
+        applyAlexAntennaForBand(transmitSliceBand(), /*isTx=*/false);
     }
     publishReceiveConflicts();
 }
@@ -29527,8 +29549,21 @@ void RadioModel::applyTxAntennaFromBoundSlice()
     }
 
     // AlexController remains the single safety gate for blocked ANT2/ANT3.
+    const QScopedValueRollback<bool> own(m_txAntennaRowFromSlice, true);
     m_alexController.setTxAnt(
         bandFromFrequency(slice->frequency()), antNum);
+}
+
+void RadioModel::followTxAntennaRow(Band band)
+{
+    if (m_role != Role::Local || m_txAntennaRowFromSlice) {
+        return;
+    }
+    for (SliceModel* slice : std::as_const(m_slices)) {
+        if (slice != nullptr && bandFromFrequency(slice->frequency()) == band) {
+            slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
+        }
+    }
 }
 
 // Apply AlexController state to the wire. isTx is the transmit routing for

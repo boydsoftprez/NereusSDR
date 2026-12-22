@@ -398,6 +398,7 @@ void AlexController::setTxAnt(Band band, int ant)
     if ((newAnt == 2 && m_blockTxAnt2) || (newAnt == 3 && m_blockTxAnt3)) { return; }
     if (m_txAnt[b] == newAnt) { return; }
     m_txAnt[b] = newAnt;
+    emit txAntennaEdited(band);
     emit antennaChanged(band);
 }
 
@@ -472,6 +473,7 @@ void AlexController::setBlockTxAnt2(bool on)
         for (int b = 0; b < kBandCount; ++b) {
             if (m_txAnt[b] == 2) {
                 m_txAnt[b] = 1;
+                emit txAntennaEdited(bandFromPerBandStateSlot(b));
                 emit antennaChanged(bandFromPerBandStateSlot(b));
             }
         }
@@ -490,6 +492,7 @@ void AlexController::setBlockTxAnt3(bool on)
         for (int b = 0; b < kBandCount; ++b) {
             if (m_txAnt[b] == 3) {
                 m_txAnt[b] = 1;
+                emit txAntennaEdited(bandFromPerBandStateSlot(b));
                 emit antennaChanged(bandFromPerBandStateSlot(b));
             }
         }
@@ -513,9 +516,11 @@ void AlexController::setAntennasTo1(bool force)
 {
     if (!force) { return; }
     for (int b = 0; b < kBandCount; ++b) {
+        const bool txMoved = m_txAnt[b] != 1;
         m_txAnt[b] = 1;
         const bool rxMoved = m_rxAnt[b] != 1;
         m_rxAnt[b] = 1;
+        if (txMoved) { emit txAntennaEdited(bandFromPerBandStateSlot(b)); }
         if (rxMoved) { emit rxAntennaEdited(bandFromPerBandStateSlot(b)); }
         emit antennaChanged(bandFromPerBandStateSlot(b));
     }

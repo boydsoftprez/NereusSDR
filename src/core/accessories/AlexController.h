@@ -69,6 +69,9 @@
 //   2026-10-22 - RX-only antenna holds Thetis's checkbox sum, 0..5
 //                 (XVTR with RX1 or RX2), and rxOnlyLabelSlot names it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - txAntennaEdited, for the transmit antenna every slice on a
+//                band shows. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - rxAntennaEdited, for a slice's own receive jack, and
 //                rxPorts, a band's receive relays with that jack.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
@@ -434,6 +437,8 @@ signals:
     /// The band's receive antenna or receive-only input was changed, before
     /// antennaChanged says so. A transmit change and load() do not fire it.
     void rxAntennaEdited(Band band);
+    /// The same for the band's transmit antenna.
+    void txAntennaEdited(Band band);
     void antennaChanged(Band band);  // fires on any per-band assignment mutation
     void blockTxChanged();           // fires when blockTxAnt2 or blockTxAnt3 changes
     void rxOutOnTxChanged(bool on);

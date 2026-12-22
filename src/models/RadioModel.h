@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - followTxAntennaRow: an Antenna Control transmit edit reaches
+//                every slice on the band. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): p1AdcWordOverride. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRouting, which slice
@@ -7740,6 +7743,11 @@ private:
     // per-band Alex state. Called at every authority boundary (slice edit,
     // TX handoff, and immediately before MOX routing).
     void applyTxAntennaFromBoundSlice();
+    /// Antenna Control's transmit cell for `band` was edited: every slice on
+    /// the band names the new antenna, so none later writes its old one back
+    /// when it is handed transmit. Not for a row the transmit slice wrote
+    /// itself: the other slices' own transmit picks stay theirs.
+    void followTxAntennaRow(Band band);
     /// Name the slice's RX and TX antennas from Setup's per-band antenna
     /// table for the band its frequency is in. The table is the only store
     /// of a band's antennas; a slice remembers only a receive jack picked
@@ -9461,6 +9469,8 @@ private:
     /// another device listens through it; empty when FirstReceiverArbiter
     /// alone decides.
     std::optional<RxRelayAntenna> m_keptRxAntenna;
+    /// applyTxAntennaFromBoundSlice is writing the band's transmit row.
+    bool m_txAntennaRowFromSlice{false};
     /// The antenna the last applyReceiveRouting chose.
     std::optional<RxRelayAntenna> m_rxRelayAntenna;
     /// A jack or band changed and the relays have not been decided again.
