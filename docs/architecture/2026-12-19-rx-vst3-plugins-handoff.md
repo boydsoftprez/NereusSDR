@@ -1,13 +1,74 @@
 # Receive plugins: handoff to a Windows session
 
 Written 2026-12-19 on the Mac, for a Claude Code session on Windows that picks
-this work up. **Updated 2026-12-20 and 2026-12-21 by the Windows session, for the trip
-back to the Mac: start with "Back from Windows" just below.** Read this first, then the
+this work up. **Updated 2026-12-20 to 2026-12-22 by the Windows session, for the trip
+back to the Mac: start with "Phase 2 on Windows" just below.** Read this first, then the
 design and plan beside it:
 
 - [2026-12-19-rx-vst3-plugins-design.md](2026-12-19-rx-vst3-plugins-design.md) (approved)
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
+
+## Phase 2 on Windows (2026-12-22)
+
+Branch: `feature/rx-plugins-remote`. The code tip is **`77b6ceb19`**: `ff945034f` (phase 2) →
+`caf5f2d1b` (one stalled call no longer bypasses a plugin) → `77b6ceb19` (the GOTT crash fix below).
+A commit updating this file follows. No pull request is open.
+
+### The GOTT crash, fixed in `77b6ceb19`
+
+- **Seen:** the desktop app crashed at connect, twice (2026-12-21, 09:48 and 09:49). The maintainer
+  took it for Clear. Slice A's saved plugin was in fact LSP's GOTT Compressor LeftRight
+  (`vst3:647370206763316C722020206E67636C`), so each launch loaded it and crashed again.
+- **Cause:** `loadNow` called `restoreState()` before `prepare()`. GOTT then divides by zero in its own
+  `lsp::dspu::Delay::set_delay`, called from `gott_compressor::update_settings`. Reproduced under gdb
+  with the slice's saved state, at the offset Windows recorded.
+- **Fix:** `RxPluginController::prepareWithState` prepares first, then restores. In the test harness GOTT
+  with that same state then loads and runs (mean 67 µs per block). Test:
+  `savedSettingsArriveAfterThePluginIsPrepared` in `tst_rx_plugin_controller`.
+- **Not known:** how GOTT got onto slice A; no log shows it being chosen.
+- **Still open:** a plugin that crashes while loading takes the whole Core down, at every connect, until
+  its `RxPluginId` is removed from the settings. Nothing remembers a load that never finished. A guard for that
+  changes behavior, so ask the maintainer.
+
+### First run with the Mac as the remote window
+
+From the Windows Core's log, 2026-12-21 23:57 to 00:29. This Core did not have `caf5f2d1b` yet.
+
+| Question | What the log shows |
+| --- | --- |
+| Does choosing from the Mac pick the right plugin? | Yes: `rxPlugins.choose` at 23:58:19 loaded Clear, by its own id |
+| Does the session survive the load? | Yes. The load took 7.8 s with an 8.1 s gap in control messages, and the peer stayed attached until the app closed at 00:27 |
+| Does receive audio pause meanwhile? | Not at the source: the Core's audio frame count kept pace with the clock across the load. What the Mac played was not checked |
+| Do the controls work from the Mac? | The Core accepted all 134 `rxPlugins.setParameter` commands it was sent |
+| Did Clear keep stopping? | FX was switched 16 times in the half hour, often off and on within a second. That fits the bypass `caf5f2d1b` addresses, but this Core did not log bypasses |
+
+**Which Clear that was.** That run loaded `C:/VST Plugins/Clear.vst3`, the 260 KB memory-patching loader
+described in "Back from Windows", not the official install. On 2026-12-22 the official `Clear.vst3` was no
+longer in `C:\Program Files\Common Files\VST3` (its `voiceclarity*.dll` files still were), and
+`PluginExtraFolder` still named `C:/VST Plugins`, so the catalog held only the patched copy. Treat that
+run's bypasses and stability as evidence about that copy. The maintainer needs to reinstall the official
+Clear and clear the extra folder before results about Clear count. Don't add code to support the patched copy.
+
+### Checked, and still to check
+
+- With `caf5f2d1b` and `77b6ceb19` together, in the worktree and in the maintainer's build:
+  `tst_rx_plugin_slot` 9, `tst_rx_plugin_controller` 11, `tst_rx_channel_plugin_insert` 4,
+  `tst_rx_plugins_station` 7, `tst_rx_plugin_restore_at_connect` 3, all passing.
+- **Not confirmed on a radio yet:** `caf5f2d1b` (look for `plugin bypassed: too slow` in the log if Clear
+  stops), and GOTT loading at connect. The Core in the run above was built with the GOTT fix, but no log
+  shows GOTT loading since.
+- **Not checked:** the Mac's `FX…` during a load, Clear's own words for its values on the Mac, a wheel moved
+  in Clear's window on the Core reaching the Mac, and the iOS link tests.
+- The scan helper crashed once, at 23:56:38 on 2026-12-21 (access violation, module unknown). The app is
+  built to survive that; which plugin it was reading isn't known.
+
+### Merging into a newer `main`
+
+The maintainer's Windows `main` is ahead of this branch's base. Phase 2 conflicted there in four files;
+all were resolved by keeping both sides: the history blocks in `StationClient.cpp` and `StationServer.cpp`,
+`CHANGELOG.md`, and `LinkConformanceControlTests.swift`, where the command count becomes **250** (that
+main's 245 plus the five `rxPlugins.*`), not 249. Expect the same when this branch meets `origin/main`.
 
 ## Phase 2, from the Mac (2026-12-21)
 
@@ -16,7 +77,8 @@ FX now works in a remote window: it runs the plugins on the Core. This is on its
 against an older Core the window's FX stays disabled and says the Core may need updating.
 
 **To do on Windows (the Core):** build this branch in the desktop app there, then from the Mac's remote
-window press FX and choose Clear. What to look for, none of it checked yet on a real pair of computers:
+window press FX and choose Clear. What to look for (written before the first run; results are in
+"Phase 2 on Windows" above):
 
 - The Core stops answering for the 10 to 27 s Clear takes. The Mac's FX should read `FX…`, and the
   session should survive (`RxPluginsFacade::coreIsLoading`, `StationClient::onHeartbeatTick`). Whether
@@ -55,7 +117,7 @@ but too small to notice. That led to the overlay in `c2a7b0a26`.
 | `nereus-plugin-scan.exe` was not built by a fresh configure | `CMakeLists.txt` tested `NEREUS_ENABLE_PLUGINS` in the scan helper block about 600 lines before `option()` declared it | **`b53db22ce`**: the `option()` moved above the helper block (Grok found it; committed here) |
 | Clear crashed the scan helper ("This plugin stopped while it was being read.") | The copy in `C:\VST Plugins` was not Antinode's install. `Clear.vst3` there was a 260 KB loader that patches memory and loads a renamed `Clear.bin`. That isn't something to support | The maintainer installed Antinode's official Clear into `C:\Program Files\Common Files\VST3`. No code change |
 | After a relaunch, slice A's saved plugin was never loaded, though FX said On | `RadioModel::activateSliceChannel` loads a slice's plugin at its end, but returns early when the channel is already active. Slice A's channel is activated earlier, in `connectToRadio`'s WDSP-ready handler. FX said On because `RxPluginController::updateStatus` reports the saved choice while a slice has no channel | **`c094aa13a`**: that handler now queues `applyToChannel` for slice A. New test `tests/tst_rx_plugin_restore_at_connect.cpp` (failed before the fix) |
-| The window froze while Clear loaded | Loading runs on the GUI thread (VST 3 tags `initialize`, `setActive` and the rest `[UI-thread]`). Clear's load took 9.9 s in-process. The scan helper's `--describe`, which only loads the DLL and reads its factory and never calls `initialize`, took 25 s. So nearly all the time is in Clear's own DLL startup (`LoadLibrary`/`InitDll`/`GetPluginFactory`), not in our code. TDR Nova's describe takes 0.14 s | **`c094aa13a`**, the maintainer's choice ("loading notice only"): a new status `RxPluginStatus::Loading`. FX reads `FX…` with a tooltip saying the window may not respond, and the load starts `kLoadStartDelayMs` (50 ms) later so the window redraws first. A load overtaken by another choice or a clear is dropped (a generation counter in `RxPluginController::Entry`). Each load's time is logged: `slice N loaded "Clear" in … ms` |
+| The window froze while Clear loaded | Loading runs on the GUI thread (VST 3 tags `initialize`, `setActive` and the rest `[UI-thread]`). Clear's load took 9.9 s in-process. The scan helper's `--describe`, which only loads the DLL and reads its factory and never calls `initialize`, took 25 s. So nearly all the time is in Clear's own DLL startup (`LoadLibrary`/`InitDll`/`GetPluginFactory`), not in our code. TDR Nova's describe takes 0.14 s | **`c094aa13a`**, the maintainer's choice ("loading notice only"): a new status `RxPluginStatus::Loading`. FX reads `FX…` with a tooltip saying the window may not respond, and the load starts `kLoadStartDelayMs` (50 ms; 250 ms since phase 2) later so the window redraws first. A load overtaken by another choice or a clear is dropped (a generation counter in `RxPluginController::Entry`). Each load's time is logged: `slice N loaded "Clear" in … ms` |
 | The `FX…` notice went unnoticed during the freeze | It was drawn (the screenshot shows it), but a three-letter change on a small button is easy to miss, and its tooltip can't be read while the window is frozen | **`c2a7b0a26`**, asked for by the maintainer: `RxPluginController` emits `pluginLoadStarted`/`pluginLoadFinished` directly around the load, and `MainWindow` shows `PluginLoadingOverlay` (`src/gui/plugins/`), a translucent cover over the whole window saying **"Loading FX plugin…"** (the maintainer's wording; no plugin name) with "NereusSDR will respond again when the plugin has started." below. It is drawn with `repaint()` before the load starts and hidden when the load ends, loaded or not. Clicks pass through it. FX is also repainted at once when it says Loading. The maintainer confirmed it on screen |
 | After a relaunch Clear still failed to load at times: `LoadLibraryW failed for path C:/VST Plugins/Clear.vst3` | Setup's extra folder still pointed to `C:\VST Plugins`, and a later scan described the patched loader there with the same id as the official Clear. `PluginCatalog::find` takes the first match in a list sorted by name with `std::sort`, so with two "Clear" entries either file can win | **`c2a7b0a26`** only makes it visible: `PluginHost::load` logs `loading <id> from <file>`, and warns `2 installed files carry plugin …` naming the file it picked. The maintainer was asked to clear the extra folder and rescan. **Not fixed in code:** trying the next copy when one fails, or a fixed order, was offered and not yet chosen |
 
@@ -68,7 +130,8 @@ and plugins that do UI-thread work in their DLL startup.
 
 ### Branch state
 
-- `fork/feature/rx-plugins` is at **`c2a7b0a26`**:
+- Phase 1 only; for the current branch see "Phase 2 on Windows".
+- `fork/feature/rx-plugins` has its last code change at **`c2a7b0a26`**:
   `b7c39ca71` (this handoff) → `b53db22ce` (CMake option) → `c094aa13a`
   (restore at connect + Loading) → `e0958478c` (handoff update) →
   `c2a7b0a26` (loading overlay + load logging). A commit updating this file
@@ -112,7 +175,8 @@ Windows 11, MinGW 13.1, Qt 6.8.3, Ninja, RelWithDebInfo:
 - `verify-inline-tag-preservation.py` (needs `../Thetis`), and Linux.
 - `PluginExtraFolder` in the maintainer's settings pointed to
   `C:/VST Plugins`. They were asked to clear it in Setup → NR/ANF → Plugins and
-  rescan; not confirmed. Until then the catalog holds the patched copy too.
+  rescan. On 2026-12-22 it was still set, and the catalog held only the
+  patched copy (see "Phase 2 on Windows").
 - The overlay with several slices loading at once (each load shows and hides
   it in turn), and with Setup or another dialog open on top.
 
@@ -268,8 +332,10 @@ Work in this order. Each step rules out a layer.
    `SliceModel::RxPluginStatus` (`src/models/SliceModel.h`): None, Off, On,
    Bypassed (with the reason), NotInstalled, Unavailable, and (since
    `c094aa13a`) Loading. Bypassed for "too
-   slow" means the 125 ms mean went over 333 µs per block
-   (`src/core/plugins/RxPluginSlot.h`: `kBudgetNs`, `kWindowBlocks`). Clear
+   slow" means the mean went over 333 µs per block, leaving out each 125 ms
+   window's longest call, for three windows in a row (since `caf5f2d1b`; before
+   it, one window was enough). See `src/core/plugins/RxPluginSlot.h`:
+   `kBudgetNs`, `kWindowBlocks`, `kSlowWindows`. Clear
    averaged 124.5 µs on the Mac; a slower Windows machine could cross the
    line. To measure, run `tst_vst3_plugin timesPluginsPerBlock` with
    `NEREUS_PLUGIN_TIMING` set to the plugin's path (several paths are separated
