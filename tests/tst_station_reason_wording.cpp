@@ -1493,7 +1493,7 @@ const QList<ReasonSource>& reasonSources()
          {// ZeroBeatRIT's stored values, never shown.
           "True", "False"},
          6},
-        {"src/core/safety/TxRefusal.cpp", {}, {}, 15,
+        {"src/core/safety/TxRefusal.cpp", {}, {}, 16,
          {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
           QStringLiteral("bandPlanReasonIsPlain(reason) ? reason : QStringLiteral(\"The band plan does not allow transmitting here.\")")}},
@@ -2338,6 +2338,9 @@ const QList<AppSideReason>& appSideReasons()
          "why FX is disabled, shown on its own window only"},
         {"src/models/RxPluginController.cpp", "reportRefusal",
          "a remote window passes on the Core's own refusal"},
+        // Receive plugins: why this window did not send a press.
+        {"src/core/session/RemoteTransmitClient.cpp", "notSentReason",
+         "this window's own reason for a press it did not send"},
         // Hot keys: a knob binding's refusal, shown on this window's Knobs
         // Setup page only; never sent to an app.
         {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",

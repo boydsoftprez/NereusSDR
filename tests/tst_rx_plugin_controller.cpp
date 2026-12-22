@@ -25,6 +25,8 @@
 //                 load, for the window's loading overlay. Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
+#include <QSignalSpy>
+#include <QFile>
 #include <QtTest/QtTest>
 
 #include <atomic>
@@ -304,6 +306,96 @@ private slots:
         transmitting = false;
         QTRY_VERIFY(controller.plugin(&slice) != nullptr);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    // A plugin that ended the app while it was starting is skipped at the
+    // next run, and says so, until it is chosen again.
+    void aStartThatNeverFinishedIsSkipped()
+    {
+        QFile::remove(PluginLoadGuard::markerPath());
+        AppSettings::instance().remove(QString::fromLatin1(PluginLoadGuard::kSkippedKey));
+        auto channel = makeChannel(9);
+        RxChannel* rx = channel.get();
+        const auto hooks = [rx]() {
+            return RxPluginController::Hooks{
+                [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}};
+        };
+        // The run that crashed: its marker is all it left.
+        QByteArray left;
+        {
+            SliceModel slice(9);
+            RxPluginController controller(hooks());
+            controller.attachSlice(&slice);
+            bool noted = false;
+            connect(&controller, &RxPluginController::pluginLoadFinished, this, [&]() {
+                QFile marker(PluginLoadGuard::markerPath());
+                noted = marker.open(QIODevice::ReadOnly);
+                left = marker.readAll();
+            });
+            PluginDescriptor d;
+            d.identifier = m_adelayId;
+            controller.choose(&slice, d);
+            QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+            QVERIFY(noted);
+            QVERIFY(left.startsWith("run "));
+            QCOMPARE(QString::fromUtf8(left).section(QLatin1Char('\n'), 1), m_adelayId);
+            controller.clear(&slice);
+            controller.tickForTest();
+        }
+        QVERIFY(!QFile::exists(PluginLoadGuard::markerPath()));   // an ordinary quit
+        {
+            QFile marker(PluginLoadGuard::markerPath());
+            QVERIFY(marker.open(QIODevice::WriteOnly));
+            // Written by the run that crashed, not by this one.
+            marker.write("run earlier\n" + left.mid(left.indexOf('\n') + 1));
+        }
+
+        SliceModel slice(9);
+        slice.setRxPluginId(m_adelayId);
+        slice.setRxPluginOn(true);
+        RxPluginController controller(hooks());
+        controller.attachSlice(&slice);
+        controller.applyToChannel(&slice);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Skipped);
+        QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("Choose it again")));
+        QVERIFY(!controller.holdsTransmit());
+        QVERIFY(!QFile::exists(PluginLoadGuard::markerPath()));
+        QTest::qWait(2 * RxPluginController::kLoadStartDelayMs);
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QCOMPARE(slice.rxPluginId(), m_adelayId);   // still the operator's choice
+
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    // From the announcement of a load until a moment after it.
+    void transmitIsHeldWhileAPluginStarts()
+    {
+        auto channel = makeChannel(10);
+        RxChannel* rx = channel.get();
+        SliceModel slice(10);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        QSignalSpy changes(&controller, &RxPluginController::transmitHoldChanged);
+        QVERIFY(!controller.holdsTransmit());
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QVERIFY(controller.holdsTransmit());
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        QVERIFY(controller.holdsTransmit());   // keys that waited behind it
+        QTRY_VERIFY(!controller.holdsTransmit());
+        QCOMPARE(changes.count(), 2);
+        QCOMPARE(changes.at(0).at(0).toBool(), true);
+        QCOMPARE(changes.at(1).at(0).toBool(), false);
+        // Overtaken before it starts: the hold ends with it.
+        controller.choose(&slice, d);
+        controller.clear(&slice);
+        QVERIFY(!controller.holdsTransmit());
     }
 
     // The window never dials a stale channel's plugin: once the channel is

@@ -1576,6 +1576,7 @@ public:
         NotInstalled,  // chosen, not installed on this Core (design V12)
         Unavailable,   // cannot run here; rxPluginStatusText says why
         Loading,       // chosen, its load about to start or running
+        Skipped,       // its last start never finished (PluginLoadGuard)
     };
     RxPluginStatus rxPluginStatus() const { return m_rxPluginStatus; }
     QString rxPluginStatusText() const { return m_rxPluginStatusText; }

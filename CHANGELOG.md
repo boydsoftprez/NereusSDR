@@ -9,7 +9,9 @@
   controls, or open its own window. Plugins come from the standard plugin
   folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
   empty until you choose one, and nothing is scanned at startup. A plugin
-  that is too slow or misbehaves is bypassed and FX says why. A remote
+  that is too slow or misbehaves is bypassed and FX says why. One that
+  crashes NereusSDR while it starts is skipped the next time, until you
+  choose it again. Transmit waits while a plugin starts. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and
   move its controls from there. The plugin is installed on the computer
   running the Core, and its own window opens only there. Both ends need this

@@ -9,6 +9,25 @@ design and plan beside it:
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
 
+## Main merged, and two fixes (Mac, later on 2026-12-22)
+
+The maintainer confirmed on their radio that Clear no longer drops out (`caf5f2d1b`).
+
+- **`origin/main` is merged** (`b0d7e23b0`, with WDSP 2.2.0). Main had given a fourth NNR model the bit
+  `WDSP_NR_STAGE_FX` used, so FX is now `0x0800`. The link has 251 commands.
+- **A plugin that crashes the app while it starts** is skipped at the next run (`PluginLoadGuard`), and FX
+  says so until it is chosen again. The file `plugin-starting` beside the settings is the marker; the
+  skipped ids are in `RxPluginsSkipped`. Killing the app during a slow load counts too.
+- **No key while a plugin starts**, nor for half a second after (`RxPluginController::holdsTransmit`). This
+  is in `RadioModel`'s MOX check and the CW keyer gate; a remote window also refuses at once.
+- **Fixed:** moving a control sent the whole plugin list again, because the `rxPlugins` properties shared
+  one change signal.
+- `tst_link_conformance_session` runs its fixtures in parts: run `_part2` and `_part3` as well. The
+  `rxPlugins` fixture had never run until this merge.
+
+**To check on Windows:** build this branch, load GOTT and Clear, and press transmit during Clear's load.
+The Windows and Linux builds of the merge have not been made.
+
 ## Phase 2 on Windows (2026-12-22)
 
 Branch: `feature/rx-plugins-remote`. The code tip is **`77b6ceb19`**: `ff945034f` (phase 2) →
@@ -27,7 +46,7 @@ A commit updating this file follows. No pull request is open.
   with that same state then loads and runs (mean 67 µs per block). Test:
   `savedSettingsArriveAfterThePluginIsPrepared` in `tst_rx_plugin_controller`.
 - **Not known:** how GOTT got onto slice A; no log shows it being chosen.
-- **Still open:** a plugin that crashes while loading takes the whole Core down, at every connect, until
+- **Fixed since** (see above); this was the state then: a plugin that crashes while loading takes the whole Core down, at every connect, until
   its `RxPluginId` is removed from the settings. Nothing remembers a load that never finished. A guard for that
   changes behavior, so ask the maintainer.
 

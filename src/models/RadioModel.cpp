@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: no key while a receive plugin starts. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -2810,6 +2812,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 return {};
             }},
         this);
+    // The radio's own CW keyer is told before a load holds this thread.
+    connect(m_rxPlugins, &RxPluginController::transmitHoldChanged, this, [this]() {
+        if (m_cwKeyerController) {
+            m_cwKeyerController->reevaluate();
+        }
+    });
     // Receive plugins phase 2: the `rxPlugins` object. The Core fills it
     // from the controller once a StationServer serves it; a remote window's
     // controller reads what the Core sent.
@@ -26828,6 +26836,15 @@ void RadioModel::installBandPlanMoxCheck()
             safety::BandPlanGuard::MoxCheckResult refused{
                 false, StationRadios::switchingReason(), /*notQueued=*/true};
             refused.refusalCode = TxRefusals::kNotReady;
+            return refused;
+        }
+        // Receive plugins: a plugin starting holds this thread for up to
+        // half a minute, so a key pressed meanwhile, on any device, would
+        // key the radio when it ends. Never queued, as above.
+        if (m_rxPlugins != nullptr && m_rxPlugins->holdsTransmit()) {
+            const TxRefusal starting = TxRefusals::pluginStarting();
+            safety::BandPlanGuard::MoxCheckResult refused{false, starting.text, /*notQueued=*/true};
+            refused.refusalCode = starting.code;
             return refused;
         }
         // Slice control plan Task 7: a Core with no slice has nothing to

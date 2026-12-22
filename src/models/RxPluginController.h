@@ -17,6 +17,9 @@
 // command. The GUI makes the same calls on either side.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: holdsTransmit: no key while a plugin starts. A plugin whose
+//               last start never finished is skipped (PluginLoadGuard).
+//               Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-20 - A load says Loading first and starts kLoadStartDelayMs
@@ -41,6 +44,7 @@
 #include "core/NereusCoreExport.h"
 #include "core/plugins/AudioPlugin.h"
 #include "core/plugins/PluginListSource.h"
+#include "core/plugins/PluginLoadGuard.h"
 #include "models/SliceModel.h"
 
 #include <QJsonObject>
@@ -78,6 +82,12 @@ public:
     static constexpr int kLoadStartDelayMs = 250;
     // How often a load that waits for the end of a transmission looks again.
     static constexpr int kTransmitWaitMs = 250;
+    // How long after a load transmit stays held: time for every key press
+    // that waited behind it, from any device, to arrive and be refused.
+    static constexpr int kTransmitHoldAfterMs = 500;
+    // How long a started plugin is watched before its start counts as
+    // finished: a crash in its first moments of audio is one of its start.
+    static constexpr int kSettleMs = 5000;
     // A remote window sends a moving control at most this often.
     static constexpr int kRemoteSendMs = 50;
 
@@ -150,6 +160,11 @@ public:
     static QString statusKey(SliceModel::RxPluginStatus status);
     static SliceModel::RxPluginStatus statusFromKey(const QString& key);
 
+    // A plugin is starting, is about to, or has just started: nothing may
+    // key the radio. A load holds this thread, so a key pressed during one
+    // would reach the radio when it ends, however long ago it was pressed.
+    bool holdsTransmit() const;
+
     // Tests: one look after the slots, as the timer does.
     void tickForTest() { tick(); }
 
@@ -166,6 +181,8 @@ signals:
     // draw a notice first; name is the plugin's, or empty when unknown.
     void pluginLoadStarted(NereusSDR::SliceModel* slice, const QString& name);
     void pluginLoadFinished(NereusSDR::SliceModel* slice);
+    // holdsTransmit changed.
+    void transmitHoldChanged(bool holds);
     // cannotRunReason may have changed (a remote window's Core).
     void availabilityChanged();
     // Remote window: the Core sent the controls' values and words.
@@ -194,12 +211,17 @@ private:
     void unload(Entry& entry, RxChannel* rx);
     void tick();
     void startTimerIfNeeded();
+    void noteTransmitHold();
     // Remote window.
     void sendRemote(const QString& verb, const QJsonObject& arguments);
     void applyRemote(SliceModel* slice);
     void flushRemoteParameters();
 
     Hooks m_hooks;
+    PluginLoadGuard m_loadGuard;
+    bool m_loading{false};          // inside a load
+    QTimer m_holdAfterLoad;
+    bool m_transmitHeld{false};     // as last reported
     QPointer<RxPluginsFacade> m_remote;
     std::unique_ptr<PluginListSource> m_remoteList;
     // The latest value of each control moved since the last send.

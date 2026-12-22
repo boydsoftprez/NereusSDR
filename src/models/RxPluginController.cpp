@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See RxPluginController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: transmit held while a plugin starts; a plugin whose last
+//               start never finished is skipped. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-22 - Logs an overrun bypass with its figures. Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
@@ -43,6 +46,7 @@
 #include "core/plugins/RxPluginSlot.h"
 
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #endif
 
 namespace NereusSDR {
@@ -103,7 +107,7 @@ const std::pair<Status, const char*> kStatusKeys[] = {
     {Status::None, "none"},           {Status::Off, "off"},
     {Status::On, "on"},               {Status::Bypassed, "bypassed"},
     {Status::NotInstalled, "notInstalled"}, {Status::Unavailable, "unavailable"},
-    {Status::Loading, "loading"},
+    {Status::Loading, "loading"},     {Status::Skipped, "skipped"},
 };
 
 } // namespace
@@ -152,6 +156,9 @@ Status RxPluginController::statusFromKey(const QString& key)
 RxPluginController::RxPluginController(Hooks hooks, QObject* parent)
     : QObject(parent), m_hooks(std::move(hooks))
 {
+    m_holdAfterLoad.setInterval(kTransmitHoldAfterMs);
+    m_holdAfterLoad.setSingleShot(true);
+    connect(&m_holdAfterLoad, &QTimer::timeout, this, &RxPluginController::noteTransmitHold);
     m_remoteSend.setInterval(kRemoteSendMs);
     m_remoteSend.setSingleShot(true);
     connect(&m_remoteSend, &QTimer::timeout, this, &RxPluginController::flushRemoteParameters);
@@ -263,6 +270,10 @@ void RxPluginController::applyRemote(SliceModel* slice)
     case Status::Unavailable:
         text = tr("This plugin does not run on receive audio.");
         break;
+    case Status::Skipped:
+        text = tr("Skipped: the Core stopped while this plugin was starting. "
+                  "Choose it again to try it once more.");
+        break;
     case Status::Loading:
         text = tr("Loading on the Core, which may not answer until the plugin has started.");
         break;
@@ -300,6 +311,7 @@ void RxPluginController::attachSlice(SliceModel* slice)
     connect(slice, &QObject::destroyed, this, [this, slice]() {
         // The channel, and the plugin in its slot, go with the receiver.
         m_entries.erase(slice);
+        noteTransmitHold();
         emit stateChanged();
     });
     if (isRemote()) {
@@ -387,11 +399,21 @@ void RxPluginController::applyToChannel(SliceModel* slice)
         }
         unload(*entry, rx);
         updateStatus(slice);
+        noteTransmitHold();
+        return;
+    }
+    if (m_loadGuard.isSkipped(id)) {
+        qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin" << id
+                          << "skipped: its last start never finished";
+        unload(*entry, rx);
+        updateStatus(slice);
+        noteTransmitHold();
         return;
     }
     if (entry->loadedId == id && rx->pluginSlot().plugin() != nullptr) {
         rx->pluginSlot().setOn(slice->rxPluginOn());
         updateStatus(slice);
+        noteTransmitHold();
         return;
     }
 
@@ -401,6 +423,7 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     // seconds. Say Loading now and start a moment later, once the window
     // has redrawn, so FX shows why the window stopped.
     entry->loadPending = true;
+    noteTransmitHold();
     const quint64 generation = entry->loadGeneration;
     qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "shows Loading; plugin" << id
                       << "starts in" << kLoadStartDelayMs << "ms";
@@ -437,15 +460,24 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     const QString id = slice->rxPluginId();
     if (rx == nullptr || rx != entry->channel || id.isEmpty() || !cannotRunReason().isEmpty()) {
         applyToChannel(slice);   // changed while waiting: decide again
+        noteTransmitHold();
         return;
     }
     // The window covers itself with what is happening before this thread
     // is held (PluginLoadingOverlay); finished follows on every way out.
+    // Whatever way this ends, transmit stays held a moment longer.
+    m_loading = true;
+    const auto ended = qScopeGuard([this]() {
+        m_loading = false;
+        m_holdAfterLoad.start();
+    });
     emit pluginLoadStarted(slice, knownNames(slice).first);
+    m_loadGuard.starting(id);
     QElapsedTimer loadTime;
     loadTime.start();
     std::unique_ptr<AudioPlugin> plugin = PluginHost::load(id);
     if (!plugin) {
+        m_loadGuard.settled(id);
         emit pluginLoadFinished(slice);
         qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin" << id
                           << "did not load (not in the catalog, or refused)";
@@ -454,6 +486,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     }
     const QByteArray state = slice->rxPluginState();
     if (!prepareWithState(*plugin, state)) {
+        m_loadGuard.settled(id);
         emit pluginLoadFinished(slice);
         entry->loadedId.clear();
         slice->setRxPluginStatus(Status::Unavailable,
@@ -468,6 +501,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     rx->pluginSlot().setOn(slice->rxPluginOn());
     entry->loadedId = id;
     entry->lastSavedState = state;
+    QTimer::singleShot(kSettleMs, this, [this, id]() { m_loadGuard.settled(id); });
     emit pluginLoadFinished(slice);
     emit pluginChanged(slice);
     startTimerIfNeeded();
@@ -510,6 +544,13 @@ void RxPluginController::updateStatus(SliceModel* slice)
                                      knownName, knownVendor);
             return;
         }
+        if (m_loadGuard.isSkipped(id)) {
+            slice->setRxPluginStatus(Status::Skipped,
+                                     tr("Skipped: NereusSDR stopped while this plugin was "
+                                        "starting. Choose it again to try it once more."),
+                                     knownName, knownVendor);
+            return;
+        }
         if (slice->rxPluginStatus() == Status::Unavailable) {
             return;   // prepare() refused; the reason stays
         }
@@ -544,6 +585,7 @@ void RxPluginController::choose(SliceModel* slice, const PluginDescriptor& chose
                     {QStringLiteral("identifier"), chosen.identifier}});
         return;
     }
+    m_loadGuard.allow(chosen.identifier);
     slice->setRxPluginStatus(slice->rxPluginStatus(), slice->rxPluginStatusText(), chosen.name,
                              chosen.vendor);
     slice->setRxPluginState({});
@@ -706,6 +748,24 @@ void RxPluginController::captureState(SliceModel* slice)
     if (!state.isEmpty() && state != entry->lastSavedState) {
         entry->lastSavedState = state;
         slice->setRxPluginState(state);
+    }
+}
+
+bool RxPluginController::holdsTransmit() const
+{
+    if (m_loading || m_holdAfterLoad.isActive()) {
+        return true;
+    }
+    return std::any_of(m_entries.cbegin(), m_entries.cend(),
+                       [](const auto& item) { return item.second.loadPending; });
+}
+
+void RxPluginController::noteTransmitHold()
+{
+    const bool holds = holdsTransmit();
+    if (holds != m_transmitHeld) {
+        m_transmitHeld = holds;
+        emit transmitHoldChanged(holds);
     }
 }
 

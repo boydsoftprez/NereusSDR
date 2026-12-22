@@ -1757,6 +1757,7 @@ list(APPEND CORE_SOURCES
     src/core/session/RecordingsFacade.cpp
     src/core/session/RxPluginsFacade.cpp
     src/core/plugins/PluginListSource.cpp
+    src/core/plugins/PluginLoadGuard.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's
     # tools read (the desktop's hide helpers stay in src/gui).
     src/core/UnbuiltFeatureList.cpp

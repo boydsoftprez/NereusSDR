@@ -3914,7 +3914,8 @@ Notes on the keys:
     `id` (empty when none is chosen), `name`, `vendor`, `on`, `status`
     (`none`, `off`, `on`, `bypassed` for a plugin too slow for its receiver,
     `notInstalled`, `unavailable` for one that does not run on receive audio,
-    `loading`), `delayMs`, `controlCount`, and `controls`, the first 24
+    `loading`, `skipped` for one whose last start the Core did not survive,
+    not tried again until it is chosen), `delayMs`, `controlCount`, and `controls`, the first 24
     (`id`, `name`, `unit`, `value` and `default` from 0 to 1, `steps`: 0
     continuous, 1 a switch, more for that many steps, and `text`, the
     plugin's own words for `value`). A client words each status itself and
@@ -3925,7 +3926,11 @@ Notes on the keys:
     answers this link, and may hold it for half a minute. The Core sends
     `loading` 250 ms before it starts one. From then until the document
     says otherwise a client does not count unanswered pings, for at most 90
-    seconds.
+    seconds, and starts no transmission: a key would wait and reach the
+    radio when the load ends. Releases and stops still go. The Core refuses
+    every key itself from `loading` until half a second after the load ("A
+    plugin is starting. Transmit again when it has finished.", code
+    `notReady`).
 - **`recordings`** (`RecordingsFacade`, `recordingsVersion` 4). The Core's
   recordings, read-only (a write is refused; the `recordings.*` verbs change
   them), sent only to a peer at agreed minor 11 that declared `recordings` 1.

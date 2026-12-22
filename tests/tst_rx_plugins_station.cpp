@@ -29,7 +29,9 @@
 #include "core/plugins/PluginHost.h"
 #include "core/plugins/RxPluginSlot.h"
 #include "core/security/ClientDeviceIdentity.h"
+#include "core/session/RemoteTransmitClient.h"
 #include "core/session/RxPluginsFacade.h"
+#include "core/safety/TxRefusal.h"
 #include "core/session/StationClient.h"
 #include "core/settings/SettingsProxy.h"
 #include "fakes/ConnectableRadioModel.h"
@@ -293,8 +295,17 @@ private slots:
 
         // Moved here: every step does not go out, the last one does.
         QSignalSpy finished(window.client.get(), &StationClient::deviceCommandFinished);
+        const qsizetype receivedBefore = window.windowEnd->received().size();
         for (int v = 1; v <= 250; ++v) { slider->setValue(v); }
         QTRY_VERIFY(qAbs(running->parameterValue(kDelayId) - 0.25f) < 1e-6f);
+        // The plugin list does not travel with a control.
+        for (const QJsonObject& o : ofType(window.windowEnd->received().mid(receivedBefore),
+                                           QStringLiteral("delta"))) {
+            for (const QJsonValue& p : o.value(QStringLiteral("properties")).toArray()) {
+                const QString property = p.toObject().value(QStringLiteral("name")).toString();
+                QVERIFY(property != QStringLiteral("catalog"));
+            }
+        }
         QTRY_COMPARE(words->text(), running->parameterText(kDelayId, 0.25f));
         QCOMPARE(slider->value(), 250);
 
@@ -359,6 +370,77 @@ private slots:
         QVERIFY(state->applyStationValue("slices", slicesDocument(QStringLiteral("on"))));
         QVERIFY(!state->coreIsLoading());
         QTRY_COMPARE(lost.count(), 1);
+    }
+
+    // No key reaches the radio while a plugin starts, nor one that waited
+    // behind the load; afterwards keys are taken again.
+    void theCoreRefusesKeysWhileAPluginStarts()
+    {
+        auto harness = ConnectableRadioModel::create();
+        QVERIFY(harness);
+        RadioModel& core = harness->model();
+        QTRY_VERIFY_WITH_TIMEOUT(core.isConnected(), 10000);
+        SliceModel* slice = core.sliceById(0);
+        QVERIFY(slice != nullptr);
+        MoxController* mox = core.moxController();
+        QVERIFY(mox != nullptr);
+        QSignalSpy rejected(mox, &MoxController::moxRejected);
+        const QString words = TxRefusals::pluginStarting().text;
+        QVERIFY(OperatorWording::isPlain(words));
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        core.rxPlugins()->choose(slice, d);
+        mox->setMox(true);
+        QVERIFY(!mox->isMox());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.last().at(0).toString(), words);
+        // A press that waited behind the load arrives as it ends.
+        connect(core.rxPlugins(), &RxPluginController::pluginLoadFinished, mox,
+                [mox]() { mox->setMox(true); }, Qt::QueuedConnection);
+        QTRY_COMPARE(rejected.count(), 2);
+        QCOMPARE(rejected.last().at(0).toString(), words);
+        QVERIFY(!mox->isMox());
+        QTRY_VERIFY(!core.rxPlugins()->holdsTransmit());
+        mox->setMox(true);   // whatever else may refuse it, not this
+        QVERIFY(rejected.count() == 2 || rejected.last().at(0).toString() != words);
+        mox->setMox(false);
+    }
+
+    // The window refuses a press at once, and always sends a stop.
+    void theWindowHoldsPressesButNeverAStop()
+    {
+        QStringList sent;
+        quint32 id = 0;
+        RemoteTransmitClient client([&](const QByteArray& verb, const QList<MirrorUpdate>&) {
+            sent << QString::fromLatin1(verb);
+            return ++id;
+        });
+        client.setAvailable(true);
+        client.setCwAvailable(true);
+        QString hold = TxRefusals::pluginStarting().text;
+        client.setStartHold([&hold]() { return hold; });
+        QSignalSpy refused(&client, &RemoteTransmitClient::refused);
+        QSignalSpy cwRefused(&client, &RemoteTransmitClient::cwRefused);
+        client.setScreenKey(true);
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.last().at(0).toString(), hold);
+        QVERIFY(!client.screenKeyDown());
+        client.setTune(true);
+        client.setTwoTone(true);
+        QCOMPARE(refused.count(), 3);
+        QCOMPARE(client.setCwKey(true), 0u);
+        QCOMPARE(client.sendCwText(QStringLiteral("CQ")), 0u);
+        QCOMPARE(cwRefused.count(), 2);
+        QVERIFY2(sent.isEmpty(), qPrintable(sent.join(u',')));
+        client.setTune(false);
+        client.setTwoTone(false);
+        QVERIFY(client.setCwKey(false) != 0);
+        QVERIFY(client.stopCw() != 0);
+        QCOMPARE(sent, (QStringList{QStringLiteral("tx.tune"), QStringLiteral("tx.twoTone"),
+                                    QStringLiteral("cw.key"), QStringLiteral("cw.stop")}));
+        hold.clear();
+        client.setScreenKey(true);
+        QCOMPARE(sent.last(), QStringLiteral("tx.key"));
     }
 
     // What a window makes of a document it cannot trust to be well formed.

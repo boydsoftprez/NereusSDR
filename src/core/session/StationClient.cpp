@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: no transmit press is sent while the Core starts a plugin.
+//               Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-21: Receive plugins phase 2: rxPlugins declared, its mirror and
 //               commands; a Core that is loading a plugin is waited for, not
 //               given up. Brian Sutton (W4KZO), AI-assisted via Anthropic
@@ -1383,6 +1385,12 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     if (radioModel != nullptr) {
         connect(radioModel, &RadioModel::transmittingChanged, m_remoteTransmit,
                 &RemoteTransmitClient::setCoreTransmitting);
+        // Receive plugins: a Core starting a plugin would act on a key only
+        // when it is done, so the press is refused here, at once.
+        m_remoteTransmit->setStartHold([model = QPointer<RadioModel>(radioModel)]() {
+            return model && model->rxPluginsFacade()->coreIsLoading()
+                ? TxRefusals::pluginStarting().text : QString();
+        });
         // Task 37: VOX armed (the Core's, mirrored) keeps the keepalive
         // going while the window streams unkeyed.
         // Fix wave M7: a stop the Core records ends this window's key on,

@@ -46,6 +46,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: setStartHold: no press is sent while the Core starts a
+//               plugin. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-11-06: First-look fixes: a key's release ends only what that key
 //               started; cwActivityEnded. J.J. Boyd (KG4VCF), AI-assisted via
 //               Claude Code.
@@ -217,6 +220,10 @@ public:
     /// told it remoteTxVersion 1 or later. Going false forgets every key
     /// (the Core unkeys a device whose link drops, and never re-keys).
     void setAvailable(bool available);
+    /// Receive plugins: why nothing may start a transmission now, or empty
+    /// (the Core is starting a plugin and would act on a key only when it is
+    /// done). Asked at each press. A release or a stop is always sent.
+    void setStartHold(std::function<QString()> reason) { m_startHold = std::move(reason); }
     /// The station session ended. Forget its requests even when the Core
     /// already reported remote transmit unavailable.
     void retireSession();
@@ -384,6 +391,9 @@ private:
     bool m_cwPaddleAvailable{false};
     bool m_cwReleaseAvailable{false};
     bool m_cwPending{false};
+    std::function<QString()> m_startHold;
+    /// Why a press that could not be sent was not, in plain words.
+    QString notSentReason() const;
     CwOwner m_cwOwner{CwOwner::None};
     QPair<bool, bool> m_cwPaddleReported{false, false};    // dot, dash, as last sent
     quint32 m_cwEpoch{0};

@@ -6174,6 +6174,7 @@ void VfoWidget::refreshFxButton()
                       .arg(name);
             break;
         case Status::Unavailable:
+        case Status::Skipped:
             warn = true;
             tip = tr("FX: %1\nLeft-click chooses another; right-click shows its controls.")
                       .arg(m_slice->rxPluginStatusText());
@@ -6231,7 +6232,8 @@ void VfoWidget::onFxClicked(bool checked)
         return;
     }
     const Status status = m_slice->rxPluginStatus();
-    if (status == Status::None || status == Status::NotInstalled || status == Status::Unavailable) {
+    if (status == Status::None || status == Status::NotInstalled || status == Status::Unavailable
+        || status == Status::Skipped) {
         refreshFxButton();   // nothing to turn on: choose one
         openFxChooser();
         return;

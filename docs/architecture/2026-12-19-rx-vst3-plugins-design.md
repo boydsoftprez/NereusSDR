@@ -136,6 +136,13 @@ Two things follow from a plugin starting on the Core's main thread (Clear: up to
   for up to 90 s. Without that a relayed session is given up in 4 to 6 s.
 - No load starts while the radio transmits: the load would hold the thread that ends the
   transmission. A choice from a remote window is refused then; any other load waits.
+- No key starts a transmission while a plugin starts, or for half a second after: pressed meanwhile, it
+  would reach the radio when the load ended (2026-12-22). The Core refuses it in the check every key
+  passes, CW included, and a remote window does not send it. Releases and stops always go.
+
+**A plugin that crashes the app while it starts** (2026-12-22, `PluginLoadGuard`). A small file beside the
+settings names each plugin while it starts and for 5 s after. One left over at the next run means the app
+ended in between: that plugin is skipped and FX says so, until it is chosen again.
 
 ### 4.7 Where plugins are found
 
