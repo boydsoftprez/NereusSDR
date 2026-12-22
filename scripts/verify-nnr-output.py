@@ -2,7 +2,8 @@
 """Check exact NNR output across two builds on the same machine.
 
 Pass two nereus-nnr-bench binaries built with the same toolchain and FFTW.
-The benchmark forces the bundled weights and generates deterministic input.
+The benchmark forces the bundled weights and generates deterministic input. Both builds
+need the benchmark's FFTW wisdom import and export options.
 """
 import argparse
 import array
@@ -13,9 +14,10 @@ import subprocess
 import tempfile
 
 
-def render(executable, slot, seconds, path):
+def render(executable, slot, seconds, path, wisdom_option, wisdom):
     subprocess.run([str(executable), "--seconds", str(seconds), "--slot", str(slot),
-                    "--dump", str(path)], check=True, stdout=subprocess.DEVNULL)
+                    "--dump", str(path), wisdom_option, str(wisdom)],
+                   check=True, stdout=subprocess.DEVNULL)
     data = path.read_bytes()
     samples = array.array("d", data)
     # tools/nereus-nnr-bench.c rounds 48 kHz input up to whole 4096-sample blocks.
@@ -37,8 +39,9 @@ def main():
         for slot in range(4):
             a = Path(tmp) / "reference.raw"
             b = Path(tmp) / "candidate.raw"
-            ref = render(args.reference.resolve(), slot, args.seconds, a)
-            test = render(args.candidate.resolve(), slot, args.seconds, b)
+            wisdom = Path(tmp) / f"slot{slot}.wisdom"
+            ref = render(args.reference.resolve(), slot, args.seconds, a, "--wisdom-out", wisdom)
+            test = render(args.candidate.resolve(), slot, args.seconds, b, "--wisdom-in", wisdom)
             if test != ref:
                 subprocess.run([str(args.candidate.resolve()), "--compare", str(a), str(b)],
                                check=True)

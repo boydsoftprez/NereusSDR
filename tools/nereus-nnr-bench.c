@@ -22,6 +22,7 @@
 //   2026-12-21: J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //               Record thread CPU time and block deadlines independently
 //               of elapsed processing time. Allow rest between calls.
+//               Share FFTW plans between exact-output comparison runs.
 // =================================================================
 
 #if defined(__linux__) && !defined(_GNU_SOURCE)
@@ -506,11 +507,13 @@ static void usage(const char* argv0)
             "       %s --compare A B\n"
             "\n"
             "  --seconds N      audio to process per model (default 60)\n"
-            "  --slot 0|1|2|3       0 = Standard, 1 = Premium, 2/3 = new models (default: all)\n"
+            "  --slot 0|1|2|3       0/1 = Voice Standard/Premium, 2/3 = CW Standard/Premium (default: all)\n"
             "  --cpu N          pin the benchmark thread to CPU N (Linux)\n"
             "  --rest-ms N      pause between blocks outside timing (default 0 ms)\n"
             "  --dump FILE      write the output samples as native doubles; with all\n"
-            "                   models the slot is appended (FILE.slot0, FILE.slot1)\n"
+            "                   models the slot is appended (FILE.slot0 through FILE.slot3)\n"
+            "  --wisdom-in FILE   import FFTW plans from a reference run\n"
+            "  --wisdom-out FILE  save FFTW plans for comparison with another build\n"
             "  --flush-to-zero  set flush-to-zero for the benchmark thread\n"
             "  --compare A B    print the max absolute difference and SNR of B against A\n",
             argv0, argv0);
@@ -519,6 +522,8 @@ static void usage(const char* argv0)
 int main(int argc, char** argv)
 {
     Options opt = {60.0, -1, -1, NULL, 0, 0};
+    const char* wisdomIn = NULL;
+    const char* wisdomOut = NULL;
     setvbuf(stdout, NULL, _IOLBF, 0);  // keep results in order with WDSP's stderr notes
     for (int i = 1; i < argc; ++i) {
         const char* arg = argv[i];
@@ -538,6 +543,10 @@ int main(int argc, char** argv)
                 return 2;
             }
             opt.restMs = (int)ms;
+        } else if (strcmp(arg, "--wisdom-in") == 0 && i + 1 < argc) {
+            wisdomIn = argv[++i];
+        } else if (strcmp(arg, "--wisdom-out") == 0 && i + 1 < argc) {
+            wisdomOut = argv[++i];
         } else if (strcmp(arg, "--dump") == 0 && i + 1 < argc) {
             opt.dump = argv[++i];
         } else if (strcmp(arg, "--flush-to-zero") == 0) {
@@ -576,6 +585,13 @@ int main(int argc, char** argv)
     describeCpu();
     printLoad("start");
 
+    // FFTW_PATIENT can choose different plans across processes even on
+    // one machine. Compare both networks under the reference run's plans.
+    if (wisdomIn && !wdsp_import_wisdom_from_filename(wisdomIn)) {
+        fprintf(stderr, "error: cannot import FFTW wisdom from %s\n", wisdomIn);
+        return 1;
+    }
+
     // Plan the block's two FFTs here first so the FFTW planning time is
     // measured on its own; create_nnr then reuses the plans from FFTW's
     // in-process wisdom.
@@ -613,6 +629,10 @@ int main(int argc, char** argv)
     }
 
     printf("\n");
+    if (ok && wisdomOut && !wdsp_export_wisdom_to_filename(wisdomOut)) {
+        fprintf(stderr, "error: cannot save FFTW wisdom to %s\n", wisdomOut);
+        return 1;
+    }
     printLoad("end");
     return ok ? 0 : 1;
 }
