@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Conceal a gap before a delayed successor starves the
+//               device matcher. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Conceal a second stall on demand when the native matcher
 //               runs dry. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Let a single in-order packet prevent a dry device read.
@@ -1549,11 +1551,12 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
         const qint64 waitedNs = matcherRefused || behindWaited
             ? std::max<qint64>(1, jitter.readyForNs(now)) : 0;
         auto frame = due ? jitter.takeReady(now) : jitter.takeExpectedPresentEarly(now);
-        // Under a deepened hold, an early packet can run out before the
-        // next loss deadline. Use the same on-demand concealment as the
-        // receiver's own matcher only when the queue is empty. A later
-        // queued packet still anchors the deadline of a hole.
-        if (!due && !frame && jitter.queuedPackets() == 0) {
+        // The next interval is missing and the device cannot wait for
+        // another wake. A delayed successor moves the normal loss deadline
+        // later, even past the last playable callback. Conceal the hole
+        // in order, as in the receiver-owned matcher. An empty queue
+        // still follows the jitter buffer's hold policy.
+        if (!due && !frame) {
             frame = jitter.concealExpectedNow(now);
         }
         if (!frame) { break; }

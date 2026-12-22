@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-22: Check a missing packet with a delayed successor before
+//               and after the device runs short. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-12-14: Check a second stall while the native device is playing
 //               on demand. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Check playback when only one delayed packet has arrived.
@@ -2212,8 +2215,8 @@ private slots:
         }
     }
 
-    // The normal startup hold and the deadline of a genuinely missing
-    // interval still apply when the speaker has little or nothing queued.
+    // The normal startup hold and loss deadline apply while the device
+    // still has enough audio to wait for a reordered packet.
     void matcherWaitsForStartupAndNeverPlaysPastAHole()
     {
         MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
@@ -2226,19 +2229,51 @@ private slots:
         QVERIFY(rig.run(4'000 - 81));
 
         // Lose the packet due to arrive at +40 ms. Deliver the next at
-        // +108 ms. The missing packet's deadline is now +108 + 80 - 40.
+        // +88 ms. The missing packet's deadline is now +88 + 80 - 40.
         QVERIFY(rig.run(45, false));
         rig.dropUndelivered();
-        QVERIFY(rig.run(63, false));
+        QVERIFY(rig.run(43, false));
         rig.deliverHeld(1);
         QVERIFY(rig.workerPass());
         const quint64 decoded = rig.decodedPackets();
         QVERIFY(rig.run(39, false));
+        QCOMPARE(rig.underflows(), 0);
         QCOMPARE(rig.decodedPackets(), decoded);
         QCOMPARE(rig.concealedPackets(), quint64(0));
         QVERIFY(rig.tick(false));
         QCOMPARE(rig.concealedPackets(), quint64(1));
         QCOMPARE(rig.decodedPackets(), decoded);
+    }
+
+    void matcherDelayedSuccessorDoesNotStarveSpeaker_data()
+    {
+        QTest::addColumn<int>("arrivalMs");
+        QTest::newRow("delayed 28 ms") << 108;
+        QTest::newRow("delayed 39 ms") << 119;
+    }
+
+    void matcherDelayedSuccessorDoesNotStarveSpeaker()
+    {
+        QFETCH(int, arrivalMs);
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        QVERIFY(rig.run(45, false));
+        rig.dropUndelivered();
+        // Packet +40 is lost. The +80 packet moves the projected loss
+        // deadline past the last playable callback. Keep it in order and
+        // conceal only the missing interval before the device runs dry.
+        QVERIFY(rig.run(arrivalMs - 45, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QCOMPARE(rig.underflows(), 0);
+        const quint64 before = rig.decodedPackets();
+        QVERIFY(rig.run(40, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.decodedPackets(), before);
+        QCOMPARE(rig.concealedPackets(), quint64(1));
+        QVERIFY(rig.run(1'000));
+        QCOMPARE(rig.underflows(), 0);
     }
 
     void matcherPlaysSingleDelayedPacketBeforeDryCallback()
