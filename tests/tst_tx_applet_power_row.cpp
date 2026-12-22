@@ -1,9 +1,11 @@
 // no-port-check: NereusSDR-original. Approved transmit power row behavior.
 // Modification history (NereusSDR):
+// 2026-12-14 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex. Check idle repaints.
 // 2026-10-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
 #include "core/AppSettings.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/applets/TxPowerSection.h"
 #include "gui/instruments/BarInstrument.h"
 #include "models/RadioModel.h"
 #include "models/AmplifierModel.h"
@@ -26,6 +28,48 @@ private slots:
         AppSettings::setProfileOverride(QStringLiteral("tx-power-row-test"));
         AppSettings::instance().clear();
     }
+    void receiveRefreshClearsOnceThenLeavesTheWindowIdle()
+    {
+        // Drive the same refresh as the 50 ms timer, in a window with
+        // just the power section so other applet updates cannot mask it.
+        class PowerWindow final : public TxPowerSection {
+        public:
+            using TxPowerSection::TxPowerSection;
+            int updates = 0;
+            bool event(QEvent* event) override
+            {
+                if (event->type() == QEvent::UpdateRequest) { ++updates; }
+                return TxPowerSection::event(event);
+            }
+        };
+        RadioModel radio(RadioModel::Role::Remote);
+        MainPowerMeter* meter = radio.mainPowerMeter();
+        PowerWindow section(nullptr, 0, meter, {});
+        section.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&section));
+        const auto refresh = [&](bool transmitting) {
+            section.refreshPowerReadouts(meter, transmitting, HPSDRModel::FIRST);
+            QCoreApplication::sendPostedEvents(&section, QEvent::UpdateRequest);
+        };
+
+        section.setSmoothedForwardPowerW(42.0);
+        refresh(true);
+        QVERIFY(section.fwdPowerGauge()->hasValue());
+        QVERIFY(section.swrGauge()->hasValue());
+        const int beforeUnkey = section.updates;
+        refresh(false);
+        QVERIFY(section.updates > beforeUnkey);
+        QVERIFY(!section.fwdPowerGauge()->hasValue());
+        QVERIFY(!section.swrGauge()->hasValue());
+        QCOMPARE(section.smoothedForwardPowerW(), 0.0);
+
+        const int afterUnkey = section.updates;
+        for (int i = 0; i < 20; ++i) {
+            refresh(false);
+        }
+        QCOMPARE(section.updates, afterUnkey);
+    }
+
     void amplifierReadingDriveAndUnkey()
     {
         RadioModel radio(RadioModel::Role::Remote);

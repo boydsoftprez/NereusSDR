@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: Split TX reporting. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 16, the phone's link model tests, the
 // windows tested as tests/tst_roundtable_model.cpp tests the desktop's.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -588,6 +589,24 @@ struct RoundtableModelTests {
         #expect(station.messages.compactMap(AccessoryPagesTests.invoke).allSatisfy {
             !$0.verb.lowercased().contains("tune")
         })
+        #expect(station.messages.allSatisfy { if case .propertyWrite = $0 { return false }; return true })
+        await model.disconnect()
+    }
+
+    @Test("A split TX reader leaves the active slice and message inspector in place")
+    func splitReportReader() async throws {
+        let (model, station, rt, _) = try await historyConnected([Self.historyMessage(901)])
+        let active = rt.activeContext
+        let tx = try #require(rt.sliceContexts[1]?.id)
+        let detail = "usb-14200000"
+        let stream = RoundtableModel.frequencyStreamPrefix + tx
+        #expect(await rt.read(detail) == nil)
+        rt.followReports(on: 1)
+        try #require(await settle { station.roundtableFollowed.contains(stream) })
+        rt.followReports(on: nil)
+        try #require(await settle { !station.roundtableFollowed.contains(stream) })
+        #expect(rt.activeContext == active)
+        #expect(rt.readingRoomId == detail)
         #expect(station.messages.allSatisfy { if case .propertyWrite = $0 { return false }; return true })
         await model.disconnect()
     }

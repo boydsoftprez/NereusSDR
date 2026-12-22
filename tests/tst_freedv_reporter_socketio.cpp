@@ -58,6 +58,10 @@ private slots:
     void socketIOConnectAckMarksConnected();
     void newConnectionEmitsStationAdded();
     void freqChangeEmitsStationUpdatedAndSpot();
+    void dialAndQsyUseTheCurrentSideband();
+    void qsyInvitationRequiresLiveValidFields();
+    void txReportRefreshesWaveformOnlyWhenChanged();
+    void rxReportUsesOnlyTheTransmittersSideband();
     void rxReportEmitsSpotForTransmitter();
     void removeConnectionEmitsStationRemoved();
 };
@@ -174,6 +178,7 @@ void TestFreeDVReporterSocketIo::freqChangeEmitsStationUpdatedAndSpot() {
 
     QJsonObject freq;
     freq["sid"] = QStringLiteral("sid-bbb");
+    freq["sideband"] = QStringLiteral("LSB");
     freq["callsign"] = QStringLiteral("K6AQ");
     freq["grid_square"] = QStringLiteral("CM87");
     freq["freq"] = qint64(14236000);  // 14.236 MHz, FreeDV calling
@@ -195,6 +200,167 @@ void TestFreeDVReporterSocketIo::freqChangeEmitsStationUpdatedAndSpot() {
     QCOMPARE(spot.spotterCall, QStringLiteral("K6AQ"));  // self-reported
     QCOMPARE(spot.freqMhz, 14.236);
     QCOMPARE(spot.source, QStringLiteral("FreeDV"));
+    QCOMPARE(info.sideband, QStringLiteral("LSB"));
+    QCOMPARE(spot.reportedSideband, info.sideband);
+    for (const QString& value : {QStringLiteral("USB"), QStringLiteral("unknown"), QString()}) {
+        if (value.isEmpty()) {
+            freq.remove(QStringLiteral("sideband"));
+        } else {
+            freq["sideband"] = value;
+        }
+        c.handleSocketIOForTest(makeSocketIoEvent(QStringLiteral("freq_change"), freq).mid(1));
+        const auto station = updateSpy.last()[1].value<FreeDVStation>();
+        QCOMPARE(station.sideband, value == QStringLiteral("USB") ? value : QString());
+        QCOMPARE(station.frequencyHz, quint64(14236000));
+        QCOMPARE(spotSpy.last()[0].value<DxSpot>().reportedSideband, station.sideband);
+    }
+}
+
+void TestFreeDVReporterSocketIo::dialAndQsyUseTheCurrentSideband()
+{
+    FreeDVReporterClient c;
+    constexpr int kDial = 7'177'000;
+    c.setFrequency(kDial, QStringLiteral("LSB"));
+    QVERIFY(c.lastSentMessageForTest().isEmpty());
+    const auto expectedDial = [kDial](const QString& sideband) {
+        return makeSocketIoEvent(QStringLiteral("freq_change"),
+                                 {{"freq", kDial}, {"sideband", sideband}});
+    };
+    const auto connectReporter = [&c]() {
+        c.handleEngineIOForTest(QStringLiteral("40{}"));
+        c.handleEngineIOForTest(makeSocketIoEvent(QStringLiteral("connection_successful"), {}));
+    };
+    connectReporter();
+    QCOMPARE(c.lastSentMessageForTest(), expectedDial(QStringLiteral("LSB")));
+    c.setHiddenFromView(true);
+    c.setHiddenFromView(false);
+    QCOMPARE(c.lastSentMessageForTest(), expectedDial(QStringLiteral("LSB")));
+
+    for (const QString& sideband : {QStringLiteral("USB"), QStringLiteral("LSB"), QString()}) {
+        c.setFrequency(kDial, sideband.isEmpty() ? QStringLiteral("invalid") : sideband);
+        QCOMPARE(c.lastReportedSideband(), sideband);
+        QCOMPARE(c.lastSentMessageForTest(), expectedDial(sideband));
+        c.requestQSY(QStringLiteral("destination"), kDial + 500, QStringLiteral("hello"));
+        QCOMPARE(c.lastSentMessageForTest(),
+                 makeSocketIoEvent(QStringLiteral("qsy_request"),
+                                   {{"dest_sid", QStringLiteral("destination")},
+                                    {"message", QStringLiteral("hello")}, {"frequency", kDial + 500},
+                                    {"sideband", sideband}}));
+        c.handleEngineIOForTest(QStringLiteral("41"));
+        c.clearLastSentForTest();
+        connectReporter();
+        QCOMPARE(c.lastSentMessageForTest(), expectedDial(sideband));
+    }
+    c.setFrequency(kDial, QStringLiteral("LSB"));
+    c.setFrequency(kDial);
+    QCOMPARE(c.lastSentMessageForTest(), expectedDial(QString()));
+}
+
+void TestFreeDVReporterSocketIo::qsyInvitationRequiresLiveValidFields()
+{
+    FreeDVReporterClient c;
+    QSignalSpy spy(&c, &FreeDVReporterClient::qsyRequestReceived);
+    const QString event = QStringLiteral("qsy_request");
+    QJsonObject data{{"callsign", QStringLiteral("A1TEST")}, {"frequency", 7177000},
+                     {"message", QStringLiteral("hello")}, {"sideband", QStringLiteral("LSB")}};
+    const auto receive = [&]() { c.handleEngineIOForTest(makeSocketIoEvent(event, data)); };
+    receive();
+    QVERIFY(spy.isEmpty());
+    c.handleEngineIOForTest(QStringLiteral("40{}"));
+    c.clearLastSentForTest();
+    receive();
+    QCOMPARE(spy.size(), 1);
+    QCOMPARE(spy.first().at(0).toString(), QStringLiteral("A1TEST"));
+    QCOMPARE(spy.first().at(1).toULongLong(), quint64(7177000));
+    QCOMPARE(spy.first().at(2).toString(), QStringLiteral("hello"));
+    QCOMPARE(spy.first().at(3).toString(), QStringLiteral("LSB"));
+    data.remove("sideband");
+    receive();
+    QCOMPARE(spy.size(), 2);
+    QVERIFY(spy.last().at(3).toString().isEmpty());
+    data["sideband"] = 42;
+    receive();
+    QCOMPARE(spy.size(), 3);
+    QVERIFY(spy.last().at(3).toString().isEmpty());
+    QVERIFY(c.lastSentMessageForTest().isEmpty());
+
+    spy.clear();
+    c.handleEngineIOForTest(QStringLiteral("42[\"bulk_update\",[[\"qsy_request\","
+                                           "{\"callsign\":\"A1TEST\",\"frequency\":7177000,\"message\":\"\"}]]]"));
+    const QJsonObject valid = data;
+    for (const QJsonValue& value : QJsonArray{0, -1, 7.177, 1e10, QStringLiteral("7177000")}) {
+        data["frequency"] = value;
+        receive();
+    }
+    data = valid;
+    data["callsign"] = QStringLiteral("A1TEST\nSpoof");
+    receive();
+    data["callsign"] = QString(65, QLatin1Char('A'));
+    receive();
+    data = valid;
+    data["message"] = QString(1025, QLatin1Char('X'));
+    receive();
+    data.remove("message");
+    receive();
+    QVERIFY(spy.isEmpty());
+}
+
+void TestFreeDVReporterSocketIo::txReportRefreshesWaveformOnlyWhenChanged()
+{
+    FreeDVReporterClient c;
+    QSignalSpy spots(&c, &FreeDVReporterClient::spotReceived);
+    const QJsonObject station{{"sid", "tx"}, {"callsign", "A1TEST"}};
+    c.handleEngineIOForTest(makeSocketIoEvent("new_connection", station));
+    QJsonObject tx{{"sid", "tx"}, {"transmitting", false}, {"mode", "RADEV1"}};
+    c.handleEngineIOForTest(makeSocketIoEvent("tx_report", tx));
+    QVERIFY(spots.isEmpty());
+    QJsonObject dial = station;
+    dial["freq"] = 7177000;
+    dial["sideband"] = QStringLiteral("LSB");
+    c.handleEngineIOForTest(makeSocketIoEvent("freq_change", dial));
+    QCOMPARE(spots.size(), 1);
+    QCOMPARE(spots.last().first().value<DxSpot>().comment, QStringLiteral("RADEV1"));
+    tx["mode"] = QStringLiteral("RADEV2");
+    c.handleEngineIOForTest(makeSocketIoEvent("tx_report", tx));
+    QCOMPARE(spots.size(), 2);
+    const DxSpot refreshed = spots.last().first().value<DxSpot>();
+    QCOMPARE(refreshed.comment, QStringLiteral("RADEV2"));
+    QCOMPARE(refreshed.reportedSideband, QStringLiteral("LSB"));
+    QCOMPARE(refreshed.freqMhz, 7.177);
+    for (const bool transmitting : {true, false}) {
+        tx["transmitting"] = transmitting;
+        c.handleEngineIOForTest(makeSocketIoEvent("tx_report", tx));
+    }
+    QCOMPARE(spots.size(), 2);
+}
+
+void TestFreeDVReporterSocketIo::rxReportUsesOnlyTheTransmittersSideband()
+{
+    for (const QString& scenario : {QStringLiteral("exact"), QStringLiteral("off dial"),
+                                   QStringLiteral("conflict"), QStringLiteral("missing")}) {
+        FreeDVReporterClient c;
+        const auto addDial = [&](const QString& sid, const QString& call,
+                                 int hz, const QString& sideband) {
+            c.handleEngineIOForTest(makeSocketIoEvent("freq_change",
+                {{"sid", sid}, {"callsign", call}, {"freq", hz}, {"sideband", sideband}}));
+        };
+        addDial("rx", "A1TEST", 7177000, "USB");
+        if (scenario != QStringLiteral("missing")) {
+            addDial("tx", "B1TEST", scenario == QStringLiteral("off dial") ? 7177001 : 7177000, "LSB");
+        }
+        if (scenario == QStringLiteral("conflict")) {
+            addDial("tx2", "B1TEST", 7177000, "USB");
+        }
+        QSignalSpy spots(&c, &FreeDVReporterClient::spotReceived);
+        const QJsonObject rx{{"sid", "rx"}, {"receiver_callsign", "A1TEST"},
+                             {"callsign", "B1TEST"}, {"mode", "RADEV2"}, {"snr", 7}};
+        c.handleEngineIOForTest(makeSocketIoEvent("rx_report", rx));
+        c.handleEngineIOForTest(makeSocketIoEvent("rx_report", rx));
+        QCOMPARE(spots.size(), 1);
+        const DxSpot spot = spots.first().first().value<DxSpot>();
+        QCOMPARE(spot.reportedSideband, scenario == QStringLiteral("exact") ? QStringLiteral("LSB") : QString());
+        QCOMPARE(spot.comment, QStringLiteral("RADEV2"));
+    }
 }
 
 void TestFreeDVReporterSocketIo::rxReportEmitsSpotForTransmitter() {

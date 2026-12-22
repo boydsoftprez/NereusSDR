@@ -513,6 +513,9 @@ public:
     /// of its own yet (1), not yet (0: this window's switch seeds it), or
     /// its settings have not arrived on this link (-1).
     virtual int coreStationTciStored() const { return -1; }
+    // Optional one-shot notification. Older Cores keep desktop logging local.
+    virtual void notifyStationSpotClick(int /*sliceId*/, int /*index*/, const QString& /*call*/,
+                                        qint64 /*hz*/) {}
     /// Parity Task 23 (stationTciVersion 2): the Core lists the apps on
     /// its station TCI server (the `tciClients` stream), closes one on
     /// request, and takes its four options from this window.

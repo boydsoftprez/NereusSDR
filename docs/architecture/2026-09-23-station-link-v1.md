@@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
 record's `models`, and on a Core that sends none the choice is disabled
 with its reason.
 
-**`radeStatus` 1** (RADE on the phone's VFO flag): the client shows the
+**`radeStatus` 1, 2 and 3** (per-slice RADE reception): the client shows the
 RADE decoder's sync and frequency offset as the desktop's VFO flag does
 (section 7.1, "The RADE status"). A peer that declares it at minor 11 is
 sent `radeStatusVersion` (section 6.3) and each slice's `radeSynced` and
@@ -859,7 +859,9 @@ built for, with none of them. The station does not declare it. The
 desktop's remote window declares it too: its VFO flag and RADE applet show
 the Core's sync, SNR and offset as a local window's do, and it keeps the
 last offset for each fresh SNR, since the Core sends the offset only when
-it moves.
+it moves. The desktop declares version 3 to receive alternate waveform
+hints and the detected mode and to select a receive policy. The phone can
+continue to request version 1.
 
 **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
 filter the Core's radio is using, as the desktop's Alex-1 Filters tab
@@ -1253,7 +1255,7 @@ table.
 | `stationTelemetryVersion` | 6 |
 | `remoteTgxlConfigVersion` | 1 |
 | `remoteFourO3AControlVersion` | 1 |
-| `wdspVersion` | 210 |
+| `wdspVersion` | 220 |
 | `wdspCompatibilityVersion` | 1 |
 | `nnrVersion` | 1 |
 | `psAlgorithmVersion` | 3 |
@@ -1268,7 +1270,7 @@ table.
 | `radioHardwareVersion` | 14 |
 | `remotePgxlControlVersion` | 4 |
 | `remoteRfKitControlVersion` | 4 |
-| `stationTciVersion` | 2 |
+| `stationTciVersion` | 3 |
 | `accessoryDataVersion` | 3 |
 | `remoteTgxlControlVersion` | 4 |
 | `stationIdentityVersion` | 1 |
@@ -1311,7 +1313,7 @@ table.
 | `txEqCurveVersion` | 2 |
 | `band2mVersion` | 1 |
 | `diversityPatternVersion` | 1 |
-| `diversityControlVersion` | 1 |
+| `diversityControlVersion` | 2 |
 | `logCategoryListVersion` | 1 |
 | `radioModelsVersion` | 0 |
 | `coreAddressesVersion` | 1 |
@@ -1319,7 +1321,7 @@ table.
 | `stationTciSettingsVersion` | 1 |
 | `adcAttenuatorVersion` | 1 |
 | `paProfileVersion` | 1 |
-| `radeStatusVersion` | 1 |
+| `radeStatusVersion` | 3 |
 | `txInhibitReasonVersion` | 1 |
 | `paTransmitBandVersion` | 1 |
 | `sliceAccessVersion` | 3 |
@@ -1695,11 +1697,14 @@ When a feature is off, its version is 0:
   its recording controls greyed with "This Core needs an update for
   recordings." and sends nothing.
 - `radeStatusVersion` (RADE on the phone's VFO flag): optional, sent only
-  at agreed minor 11 to a peer whose hello declared `radeStatus` 1, while
+  at agreed minor 11 to a peer whose hello declared `radeStatus` 1 or higher, while
   the Core has a radio model, after `paProfileVersion` (or after the
   last entry before it when that is absent) and before `coreBuildInfo`. At 1
   every `slice:<id>` carries `radeSynced` and `radeFreqOffsetHz` (section
-  7.1, "The RADE status"). A peer that did not declare the feature is sent
+  7.1, "The RADE status"). Version 2 adds `radeVersionHint` only for a peer
+  declaring version 2 or higher. Version 3 adds `radeReceivePolicy` and
+  `radeDetectedMode` for peers declaring version 3 or higher.
+  A peer that did not declare the feature is sent
   neither this entry nor the properties. An app on a Core that sends no
   entry shows the RADE row from `snrDb` alone, as it did before.
 - `txInhibitReasonVersion` (HL2 I/O board fault): optional, sent only at
@@ -1775,7 +1780,11 @@ When a feature is off, its version is 0:
   runs a station TCI server. Version 2 adds its four read-only option
   properties, the `tciClients` record stream, `setStationTciOptions`, and
   `disconnectStationTciClient`. The Core keeps the options; a window does
-  not write `stationTci` properties.
+  not write `stationTci` properties. Version 3 adds `notifyStationSpotClick`.
+  A controlling desktop supplies the Core's spot index, the slice ID,
+  callsign and spot frequency in whole hertz. The Core matches them to
+  its current spot before notifying its own TCI clients. The command
+  never tunes the receiver. Older Cores receive no click command.
 - `stationCatVersion`: optional, sent only at agreed minor 11 to a peer
   whose hello declared `stationCat` 1, on a Core that runs CAT (the Local
   role: `nereusd`, or a desktop running its own radio) and keeps record
@@ -2263,6 +2272,9 @@ When a feature is off, its version is 0:
   window shows its FreeDV tab's Start and "Hide my station" and the FreeDV
   Reporter dialog's Send QSY, Send and Clear disabled with "This Core does
   not run FreeDV Reporter for this app. Updating the Core may help.".
+  Version 3 adds live invitations for desktops declaring `freedvQsy` 1
+  in the hello. Other peers keep version 2. The station list can include
+  optional `sideband` (USB or LSB). A missing sideband means unknown.
 - `mediaReplaceVersion` (the iPhone app plan's Task 29, R-IOS-16): sent
   only at agreed minor 11, after `stationFreedvVersion`, and 1 whenever
   media is on for that device (as `txDisplayVersion`), 0 otherwise. At 1 the Core takes the media `replace` operation (the
@@ -3323,7 +3335,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (163 properties)
+**SliceModel** (168 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3490,6 +3502,11 @@ resume below 250 ms remains independent of warning presentation.
 | 160 | `rxLevelerReleaseMs` | `i64` | bidirectional |  |
 | 161 | `rxLevelerMaxCutDb` | `i64` | bidirectional |  |
 | 162 | `rxLevelerGainDb` | `f64` | outbound |  |
+| 163 | `radeVersionHint` | `utf8` | outbound |  |
+| 164 | `radeReceivePolicy` | `i64` | bidirectional |  |
+| 165 | `radeDetectedMode` | `utf8` | outbound |  |
+| 166 | `nnrModel2Available` | `bool` | outbound |  |
+| 167 | `nnrModel3Available` | `bool` | outbound |  |
 
 **SpotSourceHost** (13 properties)
 
@@ -4072,7 +4089,9 @@ Notes on the keys:
   (f64), outbound, no WRITE, declared after `diversityPattern` in
   `SliceModel`; `radeStatusVersion` 1. The RADE decoder's sync and its
   frequency offset in Hz, below ("The RADE status"). Sent only to a peer
-  that declared `radeStatus` 1.
+  that declared `radeStatus` 1 or higher. Version 2 adds the read-only
+  alternate waveform suggestion `radeVersionHint`. Version 3 adds the
+  writable `radeReceivePolicy` and read-only `radeDetectedMode`.
 - **`slice:<id>` RADE reason.** `radeReason` (utf8, outbound, no WRITE,
   declared after `radeFreqOffsetHz` in `SliceModel`; `radeReasonVersion` 1) is why the slice is
   in RADE with no working RADE decoder, empty when it has one or is not in
@@ -5354,13 +5373,31 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   signed, as reported. The decoder reports it only while it holds sync,
   so after sync is lost this holds the last value; it is 0 until the
   first report.
-- **Read-only.** A write of either is refused as any outbound property is
+- **`radeVersionHint`** (utf8, version 2). Empty when there is no
+  suggestion. Otherwise the three fields are the alternate mode key, dial
+  frequency in integer Hz and estimated SNR in integer dB, separated by
+  vertical bars, for example `RADE2-U|7177000|8`. The suggestion does
+  not change the dial, mode or primary decoder telemetry. Discard any
+  suggestion that no longer matches the slice.
+- **`radeReceivePolicy`** (i64, version 3). Zero follows `dspMode`.
+  Values 1–3 select either waveform, 4–6 select V1 and 7–9 select V2.
+  Within each group the sideband choices are automatic, USB and LSB in
+  that order. Only the slice controller can change this setting, while
+  receiving and unlocked. Nonzero values require RADE mode and a Core
+  offering V2. A mode change resets the policy unless the same write
+  supplies a new one. The policy does not retune the dial or select TX.
+- **`radeDetectedMode`** (utf8, version 3). The detected receive mode
+  (`RADE-U`, `RADE-L`, `RADE2-U` or `RADE2-L`), or empty without a lock.
+- **Read-only telemetry.** A write to any field above except
+  `radeReceivePolicy` is refused as any outbound property is
   ("The Core sets this itself; it cannot be changed from here.").
 - **When they are sent.** When they change, no faster than the decoder
   reports (each value it reports is one the desktop's flag repaints for),
   in the same `delta` as `snrDb` when they change together.
 - **Who gets them.** Only a peer at agreed minor 11 whose hello declared
-  `radeStatus` 1. Its `SliceModel` schema, its slice snapshots and its
+  `radeStatus` 1 or higher, with hints restricted to version 2 or higher
+  and receive selection and detection restricted to version 3 or higher.
+  Its `SliceModel` schema, its slice snapshots and its
   deltas carry the fields. Every other peer's carry none of them, and a
   delta that would carry only these is not sent to them.
 
@@ -6217,6 +6254,7 @@ the Core keeps:
 | --- | --- | --- |
 | `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
 | `spotConsole:<source>` | 200 | One console line of a station source (`dxCluster`, `rbn`, `pota`, `pskReporter`, and with `stationFreedvVersion` 1 `freedvReporter`), `id` a rising number: `line` (string). A command typed from any device shows as `> <command>` |
+| `freedvQsy` | 0 | With `stationFreedvVersion` 3, each live upsert has id `invitation` and fields `callsign`, `frequencyHz`, `message` and `sideband`. No retained rows or replay. The recipient chooses whether to tune. |
 | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
 | `coreLog` | 200 | With `supportBundleVersion` 1: one line of the Core's log as its log file has it (`[HH:mm:ss.zzz] INF: text`, addresses already shortened), `id` its number in the Core's log (rising): `line` (string). Keys, tokens and pairing codes are removed as the support bundle removes them. The Core reads its log every 250 ms while a peer follows the stream, and only then; its first backlog is the newest lines at the first subscribe |
 | `txCfcCompression` | 1 | With `txReadingsVersion` 1: the CFC display, one record, `id` `"0"`, replaced each time the Core reads new data: `atMs` (number, when the Core read it, in milliseconds on its own monotonic clock) and `binsDbTenths` (string: the 1025 values of the CFC compression display, each rounded to a tenth of a dB, as little-endian int16 tenths, in base64). Bin `i` is `i * 48000 / 1024` Hz; a chart draws the bins over its own frequency range as the local CFC dialog does (Thetis's frmCFCConfig `timerTick`: `binsPerHz` = 1025 / 48000). The Core reads the display every 50 ms, Thetis's interval, only while at least one peer subscribes and its radio is on the air with CFC on, and sends a record only when WDSP says new data is ready |
@@ -6348,6 +6386,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/ChatReadMarks` | operatorLocal |
 | 2. prefix | `hardware/` | station |
 | 2. prefix | `Slice` | station |
 | 2. prefix | `Vfo` | station |
@@ -6813,6 +6852,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `rfkit.operate` | none | `accessoryTxVersion` | 1 | 11 |
 | `rfkit.standby` | none | `accessoryTxVersion` | 1 | 11 |
 | `rfkit.antenna` | `port` i64 | `accessoryTxVersion` | 1 | 11 |
+| `notifyStationSpotClick` | `sliceId` i64, `spotIndex` i64, `call` utf8, `hz` f64 | `stationTciVersion` | 3 | 11 |
 | `setStationTci` | `enabled` bool, `port` i64 | `stationTciVersion` | 1 | 11 |
 | `setStationTciOptions` | `emulateExpertSdr3` bool, `emulateSunSdr2Pro` bool, `cwluBecomesCw` bool, `sendInitialState` bool | `stationTciVersion` | 2 | 11 |
 | `disconnectStationTciClient` | `id` utf8 | `stationTciVersion` | 2 | 11 |
@@ -6939,6 +6979,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `confirm.cancel` | `id` i64 | `sessionHolderVersion` | 1 | 11 |
 | `notice.takeBack` | `id` i64 | `sessionHolderVersion` | 1 | 11 |
 | `session.pathTicket` | none | `controlSwitchVersion` | 1 | 11 |
+| `diversity.setAutoNull` | `enabled` bool, `stateRevision` i64, `sourceSliceId` i64, `sourceIncarnation` i64, `sourceControlRevision` i64 | `diversityControlVersion` | 2 | 11 |
 | `diversity.setTarget` | `enabled` bool, `stateRevision` i64, `sourceSliceId` i64, `sourceIncarnation` i64, `sourceControlRevision` i64, `targetSliceId` i64, `targetIncarnation` i64, `targetControlRevision` i64 | `diversityControlVersion` | 1 | 11 |
 | `slice.listen` | `sliceId` i64, `incarnation` i64 | `sliceAccessVersion` | 1 | 11 |
 | `slice.stopListening` | `sliceId` i64, `incarnation` i64 | `sliceAccessVersion` | 1 | 11 |

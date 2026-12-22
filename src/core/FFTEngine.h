@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
 //                primary during diversity. J.J. Boyd (KG4VCF), AI-assisted
 //                via OpenAI Codex.
@@ -269,6 +271,11 @@ public:
     // second equal the frame rate and a lower rate saves FFT work.
     void setTransformsFollowFrameRate(bool on);
     bool transformsFollowFrameRate() const { return m_transformsFollowFrameRate.load(); }
+
+    // Set on the worker thread before the first plan. Only dedicated remote
+    // displays use the large in-place plan and start-to-start pacing.
+    // Station measurements retain their original plan and timing.
+    void setRemoteDisplayMode(bool on) { m_remoteDisplay = on; }
 
     // setDecimation — the display decimation for this engine's pictures.
     // Thetis's udDisplayDecimation (setup.designer.cs:33732 [v2.10.3.13]) is
@@ -534,13 +541,12 @@ private:
     // Raw (un-windowed) I/Q ring buffer.  feedIQ writes here.  processFrame
     // copies into m_fftIn applying the window function.  Keeping the raw
     // samples in a separate buffer allows overlap-style frame advance:
-    // after each FFT we copy the trailing (fftSize - advance) samples
-    // back to the head so successive FFT frames share data.  Mirrors
+    // advance the head and retain the trailing samples in place. Mirrors
     // WDSP analyzer.c overlap behaviour driven by Thetis specHPSDR.cs:155
     // [v2.10.3.13] private int overlap = 30000.
     fftwf_complex* m_iqRaw{nullptr};
-    // Windowed FFT input + output buffers.  m_fftIn is overwritten each
-    // frame (window applied to m_iqRaw on the way in).
+    // Each frame overwrites m_fftIn. An in-place plan also returns its
+    // result there and leaves m_fftOut null.
     fftwf_complex* m_fftIn{nullptr};
     fftwf_complex* m_fftOut{nullptr};
     fftwf_plan     m_plan{nullptr};
@@ -558,7 +564,8 @@ private:
 
     // I/Q accumulation buffer (interleaved pairs)
     QVector<float> m_iqBuffer;
-    int m_iqWritePos{0};  // write position in sample pairs
+    int m_iqWritePos{0};  // occupied sample pairs, relative to the head
+    int m_iqHead{0};      // physical index of the oldest sample
     // From Longpath src/core/FFTEngine.h:343-344 [@383f058] (PR 62).
     std::atomic<bool>    m_windowResetPending{false};  // von requestWindowReset()
     std::atomic<quint64> m_windowResets{0};            // nur Diagnose
@@ -581,6 +588,7 @@ private:
     // Output rate limiting
     QElapsedTimer m_frameTimer;
     bool m_frameTimerStarted{false};
+    bool m_remoteDisplay{false};
     // setFrameGapClockForTest: the test's clock, and its reading at the
     // last frame (worker thread only).
     std::function<qint64()> m_frameGapClockForTest;

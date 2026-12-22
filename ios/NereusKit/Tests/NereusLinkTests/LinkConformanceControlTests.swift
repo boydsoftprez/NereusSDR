@@ -1,6 +1,7 @@
 // NereusSDR for iOS: the link's control fixtures, decoded and written again by the app's codec
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-19: Check station TCI v3 spot clicks. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-12-12: Pin the five negotiated Core commands for zero beat, HF-Auto,
 //   audio tools and USB BCD. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-30: Guarded version2 frequency verbs retain typed metadata. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -135,10 +136,15 @@ import Testing
         // Import of one TX profile adds txProfile.import (transmitSettingsVersion 17).
         // Zero beat adds one slice command. StationServer handles HF-Auto, the two
         // audio tools commands and USB BCD before generic command dispatch.
+        // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
+        // Diversity v2 adds automatic nulling and keeps the v1 target command.
         // Receive plugins phase 2 adds the five rxPlugins.* verbs.
-        #expect(commands.count == 249)
+        #expect(commands.count == 251)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
+            ("diversity.setAutoNull", "diversityControlVersion", 2,
+             ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision"],
+             ["bool", "i64", "i64", "i64", "i64"]),
             ("diversity.setTarget", "diversityControlVersion", 1,
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision",
               "targetSliceId", "targetIncarnation", "targetControlRevision"],
@@ -185,6 +191,8 @@ import Testing
             ("audioTools.read", "audioToolsVersion", 1, ["channel", "flags"], ["i64", "i64"]),
             ("audioTools.resetGuards", "audioToolsVersion", 1, ["token"], ["utf8"]),
             ("usbBcd.adapter", "usbBcdVersion", 1, ["request"], ["utf8"]),
+            ("notifyStationSpotClick", "stationTciVersion", 3,
+             ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
         ]
         for entry in expected {
             let command = try #require(commands.first { $0["verb"] as? String == entry.verb })
@@ -214,6 +222,11 @@ import Testing
             ]),
             .init(verb: "audioTools.resetGuards", id: 4, args: [.init(name: "token", value: .utf8("fixture-token"))]),
             .init(verb: "usbBcd.adapter", id: 5, args: [.init(name: "request", value: .utf8(#"{"action":"read"}"#))]),
+            // StationClient.cpp:7723-7726 sends hertz as a double.
+            .init(verb: "notifyStationSpotClick", id: 6, args: [
+                .init(name: "sliceId", value: .i64(1)), .init(name: "spotIndex", value: .i64(3)),
+                .init(name: "call", value: .utf8("K4ABC")), .init(name: "hz", value: .f64(14_225_000)),
+            ]),
         ]
         for command in commands {
             let message = LinkMessage.commandInvoke(command)

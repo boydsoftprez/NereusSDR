@@ -1,6 +1,6 @@
 WDSP — OpenHPSDR DSP library
 
-Copyright (C) 2012-2025 Warren Pratt (NR0V)
+Copyright (C) 2012-2026 Warren Pratt (NR0V)
 
 WDSP is the OpenHPSDR DSP engine, distributed under GNU GPLv2-or-later.
 NereusSDR vendors WDSP sources in third_party/wdsp/ (see that

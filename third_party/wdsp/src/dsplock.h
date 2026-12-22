@@ -30,6 +30,10 @@ boydsoftprez@gmail.com
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 // =================================================================
 // third_party/wdsp/src/dsplock.h (NereusSDR)
 // =================================================================
@@ -277,10 +281,16 @@ enum
 	WDSP_NR_NNR_FROM_PREMIUM = 0x0100,
 	WDSP_NR_NNR_TO_STANDARD = 0x0200,
 	WDSP_NR_NNR_TO_PREMIUM = 0x0400,
+	WDSP_NR_STAGE_FX = 0x0800,             // NereusSDR, after fexchange2: the receive plugin slot
 	WDSP_NR_STAGE_DFNR = 0x1000,           // NereusSDR, after fexchange2
 	WDSP_NR_STAGE_MNR = 0x2000,            // NereusSDR, after fexchange2
-	WDSP_NR_STAGE_FX = 0x4000,             // NereusSDR, after fexchange2: the receive plugin slot
-	WDSP_NR_STAGE_MASK = 0xFFFF
+	WDSP_NR_STAGE_NNR_MODEL2 = 0x4000,
+	WDSP_NR_STAGE_NNR_MODEL3 = 0x8000,
+	WDSP_NR_NNR_FROM_MODEL2 = 0x10000,
+	WDSP_NR_NNR_FROM_MODEL3 = 0x20000,
+	WDSP_NR_NNR_TO_MODEL2 = 0x40000,
+	WDSP_NR_NNR_TO_MODEL3 = 0x80000,
+	WDSP_NR_STAGE_MASK = 0xFFFFF
 };
 #endif
 

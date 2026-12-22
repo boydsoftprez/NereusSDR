@@ -103,7 +103,7 @@
         {
             "kind": "i64",
             "name": "wdspVersion",
-            "value": 210
+            "value": 220
         },
         {
             "kind": "i64",
@@ -223,7 +223,7 @@
         {
             "kind": "i64",
             "name": "stationTciVersion",
-            "value": 2
+            "value": 3
         },
         {
             "kind": "i64",
@@ -457,7 +457,7 @@
         {
             "kind": "i64",
             "name": "diversityControlVersion",
-            "value": 1
+            "value": 2
         },
         {
             "kind": "i64",
@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 1
+            "value": 3
         },
         {
             "kind": "i64",
@@ -2430,6 +2430,34 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "rfkit.antenna"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "spotIndex",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "call",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "hz",
+                    "optional": false
+                }
+            ],
+            "capability": "stationTciVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "notifyStationSpotClick"
         },
         {
             "arguments": [
@@ -4398,6 +4426,39 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "session.pathTicket"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "enabled",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "stateRevision",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "sourceSliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "sourceIncarnation",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "sourceControlRevision",
+                    "optional": false
+                }
+            ],
+            "capability": "diversityControlVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "diversity.setAutoNull"
         },
         {
             "arguments": [
@@ -9125,6 +9186,36 @@
                     "kind": "f64",
                     "name": "rxLevelerGainDb",
                     "ordinal": 162
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeVersionHint",
+                    "ordinal": 163
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "radeReceivePolicy",
+                    "ordinal": 164
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeDetectedMode",
+                    "ordinal": 165
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "nnrModel2Available",
+                    "ordinal": 166
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "nnrModel3Available",
+                    "ordinal": 167
                 }
             ]
         },
@@ -11161,6 +11252,10 @@
             },
             {
                 "key": "Roundtable/ChatWindowTextScale",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatReadMarks",
                 "scope": "operatorLocal"
             }
         ],

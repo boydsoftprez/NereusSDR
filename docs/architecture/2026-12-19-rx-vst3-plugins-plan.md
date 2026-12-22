@@ -74,7 +74,7 @@ These replace what the spec says; the spec is amended in the same commit as this
 | Spec | What the code or SDK says | What this plan does |
 |---|---|---|
 | 7: the test plugin is the SDK's `again` sample | `samples/vst/again/CMakeLists.txt:9-11` returns early without VSTGUI, which we do not vendor. `samples/vst/adelay` has no VSTGUI. | The fixture is **`adelay`**, built in the test tree. Its delay parameter makes processing checkable sample by sample. |
-| V6: a new NR stage in `WdspNoteNrCall` | The stage bits live twice: `src/core/wdsp_api.h:520-537` and `third_party/wdsp/src/dsplock.h:278`, guarded to stay equal. | Task 2 adds `WDSP_NR_STAGE_FX = 0x4000` to both, with a comment that this is NereusSDR's own stage. |
+| V6: a new NR stage in `WdspNoteNrCall` | The stage bits live twice: `src/core/wdsp_api.h:520-537` and `third_party/wdsp/src/dsplock.h:278`, guarded to stay equal. | Task 2 adds `WDSP_NR_STAGE_FX` to both, with a comment that this is NereusSDR's own stage. It was 0x4000 until main took that bit for a fourth NNR model (2026-12-22); it is 0x0800 now. |
 | V10: "`nereusd --scan-plugins` or a small helper" | `nereus-audio-capture` is the precedent: its own executable, linked to `NereusCore`, copied into the app bundle's `Helpers/` (`CMakeLists.txt:2825`). | A helper, **`nereus-plugin-scan`**, built and bundled the same way. `nereusd` starts it too. |
 | 4.3: plugin reset on NaN | VST3 `setActive` is not for the audio thread. The interface's `reset()` cannot be called there. | On NaN the DSP thread passes the block dry and raises a flag; the main thread resets the plugin (`setProcessing(false)`, `setActive(false/true)`, `setProcessing(true)`) and clears the bypass. |
 | V6: bypass after a run of slow calls in a row | Measured while building Task 4: Clear averages 124.5 us per 64-sample block with spikes to 0.8-1.5 ms about one call in six. A per-call limit would bypass it for spikes it pays back at once. | The limit is on the mean over 94 calls (125 ms): 333 us, a quarter of a block. Spikes are forgiven; sustained load is not. Design V6 amended. |
@@ -137,7 +137,7 @@ These replace what the spec says; the spec is amended in the same commit as this
 
 **Files:** `src/core/wdsp_api.h`, `third_party/wdsp/src/dsplock.h`.
 
-Add `WDSP_NR_STAGE_FX = 0x4000` beside `WDSP_NR_STAGE_MNR` in both, with the comment
+Add `WDSP_NR_STAGE_FX` (0x0800 since 2026-12-22, was 0x4000) beside `WDSP_NR_STAGE_MNR` in both, with the comment
 "NereusSDR, after fexchange2: the receive plugin slot". Note in `dsplock.h` why ours differs from upstream.
 Check whatever prints slow NR calls names the new bit.
 

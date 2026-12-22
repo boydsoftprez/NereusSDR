@@ -2,6 +2,7 @@
 // Modification history (NereusSDR):
 // 2026-10-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
+#include <memory>
 #include "models/MainPowerMeter.h"
 #include "models/AmplifierModel.h"
 #include "models/RfKitModel.h"
@@ -14,6 +15,89 @@ using namespace NereusSDR;
 class TstMainPowerMeterPoller : public QObject {
     Q_OBJECT
 private slots:
+    void stockCrossFollowsTheSelectedOutputOnly()
+    {
+        AmplifierModel pgxl;
+        RfKitModel rf;
+        RadioStatus radio;
+        MainPowerMeter output(&pgxl, &rf, &radio);
+        MeterPoller poller;
+        MeterWidget live;
+        MeterWidget preview;
+        const auto addDial = [](MeterWidget& widget) {
+            auto dial = std::make_unique<CrossNeedleItem>(&widget);
+            dial->applyNewItemDefaults();
+            widget.addItem(dial.get());
+            return dial.release();
+        };
+        auto* cross = addDial(live);
+        auto* draft = addDial(preview);
+        poller.setRadioStatus(&radio);
+        poller.setMainPowerMeter(&output);
+        poller.rescalePowerMeters(100);
+        poller.addTarget(&live);
+        poller.setInTx(true);
+        preview.resetForTxTransition(true);
+        qint64 clock = 0;
+        poller.setMonotonicSourceForTest([&clock] { return clock; });
+        const auto settle = [&] {
+            for (int i = 0; i < 65; ++i) {
+                clock += 200;
+                QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+                poller.copyCachedReadings(&preview, {});
+                preview.advanceMeters(clock);
+            }
+        };
+        radio.setPowerReadings(42, 2, 1.5);
+        QVERIFY(rf.applyStationValue("forwardPowerW", 900.0));
+        QVERIFY(rf.applyStationValue("reflectedPowerW", 36.0));
+        QVERIFY(rf.applyStationValue("present", true));
+        QVERIFY(rf.applyStationValue("operate", true));
+        settle();
+        for (auto* face : {cross, draft}) {
+            QVERIFY(qAbs(face->channelValue(0) - 900.0) < 0.1);
+            QVERIFY(qAbs(face->channelValue(1) - 36.0) < 0.1);
+            QVERIFY(!face->crossGuidesAvailable());
+        }
+        QVERIFY(poller.measurementDescription(cross).contains("Reflected · RF-Kit"));
+        QCOMPARE(poller.cachedReading({}, MeterBinding::TxReversePower).value(), 2.0);
+        // Reverse alone may change without an output readingChanged signal.
+        QVERIFY(rf.applyStationValue("reflectedPowerW", 18.0));
+        radio.setPowerReadings(38, 1, 1.4);
+        settle();
+        QVERIFY(qAbs(cross->channelValue(1) - 18.0) < 0.1);
+        QVERIFY(qAbs(draft->channelValue(1) - 18.0) < 0.1);
+        QCOMPARE(poller.cachedReading({}, MeterBinding::TxReversePower).value(), 1.0);
+        poller.copyCachedReadings(&preview, {{"sessionId", "another"}});
+        preview.advanceMeters(clock + 1);
+        QVERIFY(!draft->channelHasReading(0));
+        QVERIFY(!draft->channelHasReading(1));
+        QVERIFY(rf.applyStationValue("operate", false));
+        settle();
+        for (auto* face : {cross, draft}) {
+            QVERIFY(qAbs(face->channelValue(0) - 38.0) < 0.1);
+            QVERIFY(qAbs(face->channelValue(1) - 1.0) < 0.1);
+            QVERIFY(face->channelPeak(1) <= 1.01);
+            QVERIFY(!face->crossGuidesAvailable());
+        }
+        QVERIFY(pgxl.applyStationValue("present", true));
+        QVERIFY(pgxl.applyStationValue("operate", true));
+        settle();
+        QVERIFY(!cross->channelHasReading(1));
+        QVERIFY(!draft->channelHasReading(1));
+        QVERIFY(rf.applyStationValue("operate", true));
+        QVERIFY(pgxl.applyStationValue("operate", false));
+        settle();
+        QVERIFY(qAbs(cross->channelValue(1) - 18.0) < 0.1);
+        poller.setInTx(false);
+        preview.resetForTxTransition(false);
+        settle();
+        QVERIFY(!cross->channelHasReading(0));
+        QVERIFY(!cross->channelHasReading(1));
+        QVERIFY(!draft->channelHasReading(0));
+        QVERIFY(!draft->channelHasReading(1));
+    }
+
     void crossGuidesRequireTheSameRadioAndFreshPower()
     {
         AmplifierModel amp;

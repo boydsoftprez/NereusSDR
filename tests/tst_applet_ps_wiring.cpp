@@ -105,7 +105,10 @@ private slots:
         RemotePs3Harness harness;
         PureSignalApplet applet(&harness.radio);
 
-        button(applet, "PsAppletCalibrateBtn")->click();
+        auto* calibrate = button(applet, "PsAppletCalibrateBtn");
+        calibrate->click();
+        QVERIFY(!calibrate->isChecked());
+        QVERIFY(!calibrate->isCheckable());
         QCOMPARE(harness.requests.size(), 1);
         QCOMPARE(harness.requests.last().action, Ps3Action::Single);
 
@@ -159,6 +162,24 @@ private slots:
         harness.facade->resetSession();
         QVERIFY(!button(applet, "PsAppletSaveBtn")->isEnabled());
         QCOMPARE(applet.findChild<QLabel*>("PsAppletCorrectionState")->text(), QStringLiteral("Unavailable"));
+    }
+
+    void lowPeaksHoldCorrectionUntilRecalibrationCanResume()
+    {
+        RemotePs3Harness harness;
+        PureSignalApplet applet(&harness.radio);
+        auto* activity = applet.findChild<QLabel*>("PsAppletActivity");
+        QVERIFY(activity);
+        for (int bits : {2, 4, 5, 0}) {
+            const QString status = statusJson([bits](QJsonObject& object) {
+                object["solutionStatusBits"] = bits;
+                object["correctionsApplied"] = true;
+                object["engineState"] = 4;
+            });
+            QVERIFY(harness.facade->applyRemoteProperty("statusJson", status));
+            QCOMPARE(activity->text().contains(QStringLiteral("Low TX peaks")), (bits & 4) != 0);
+        }
+        QVERIFY(harness.requests.isEmpty());
     }
 
     void pureSignalApplet_consumesPs3StatusSemantics()

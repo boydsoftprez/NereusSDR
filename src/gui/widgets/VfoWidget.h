@@ -1119,6 +1119,8 @@ private:
     QMetaObject::Connection m_fxAvailabilityConn;
     QMetaObject::Connection m_radeV2AvailabilityConn;
     void refreshRadeV2Modes();
+    void refreshRadePolicy();
+    QString radeStatusPrefix() const;
 
     // Internal helper — update m_locked + drive Close-strip lock button + emit lockChanged.
     // Called by the floating m_lockBtn toggled lambda.  X/RIT-tab Lock removed (B7).
@@ -1323,6 +1325,7 @@ private:
     QPushButton* m_dfnrBtn = nullptr;
     QPushButton* m_mnrBtn  = nullptr;
     QPushButton* m_nnrBtn  = nullptr;
+    QLabel*      m_radeBypassLabel = nullptr;
     QLabel*      m_nnrLimitIndicator = nullptr;   // R-R3-40
     QString      m_nnrToolTip;
     QString      m_dfnrToolTip;   // R-R3-49: each filter's own tooltip

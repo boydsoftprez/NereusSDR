@@ -121,6 +121,11 @@ private slots:
         // Receive plugins plan Task 2: the plugin slot's own stage.
         QCOMPARE(RadioModel::nrStagesLogName(WDSP_NR_STAGE_MNR | WDSP_NR_STAGE_FX),
                  QStringLiteral("MNR, FX"));
+        // Each on its own: FX once shared a bit with an NNR model.
+        QCOMPARE(RadioModel::nrStagesLogName(WDSP_NR_STAGE_FX), QStringLiteral("FX"));
+        QCOMPARE(RadioModel::nrStagesLogName(WDSP_NR_STAGE_NNR_MODEL2),
+                 QStringLiteral("NNR CW Standard"));
+        QCOMPARE(WDSP_NR_STAGE_FX & WDSP_NR_STAGE_MASK, int(WDSP_NR_STAGE_FX));
         QCOMPARE(RadioModel::nrStagesLogName(kPremiumLimitedToStandard),
                  QStringLiteral("NNR Premium, the NNR limit switched NNR from Premium to "
                                 "Standard inside the call"));

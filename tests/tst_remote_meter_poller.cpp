@@ -126,6 +126,80 @@ private slots:
         QCOMPARE(int(poller.bindingSupport(MeterBinding::HwAmps)), int(Support::Supported));
     }
 
+    void g2eSupplyOnlyFollowsTheDefaultAnanNeedle()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        bool ready = true;
+        MeterPoller poller;
+        poller.setRemoteRadioModel(&model, [&] { return ready; });
+        poller.setPaReadingsModel(&model);
+        StationCapabilities caps;
+        caps.radioConnected = true;
+        caps.radioIdentityEntries = true;
+        caps.board = HPSDRHW::HermesC10;
+        caps.hpsdrModel = HPSDRModel::ANAN_G2E;
+        caps.macAddress = "AA:BB:CC:DD:EE:02";
+        model.applyStationCapabilities(caps);
+        QCOMPARE(model.hardwareProfile().model, HPSDRModel::ANAN_G2E);
+        MeterWidget live;
+        auto* face = new AnanMultiMeterItem(&live);
+        // A separate widget receives a synthetic external sensor directly.
+        // Registering it with this poller would replace that sample with
+        // "unavailable" on every poll because the fixture has no MMIO endpoint.
+        MeterWidget external;
+        auto* mapped = new AnanMultiMeterItem(&external);
+        mapped->setMmioBinding(1, QUuid::createUuid(), QStringLiteral("external"));
+        live.addItem(face);
+        external.addItem(mapped);
+        poller.addTarget(&live);
+        const auto saved = face->configuration();
+        RadioModel::PaReadings readings;
+        readings.paVolts = 0.0;
+        readings.supplyVolts = 13.3;
+        qint64 time = 0;
+        auto sample = [&] {
+            model.applyCorePaReadings(readings);
+            QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+            for (int i = 0; i < 60; ++i) {
+                time += 500;
+                live.advanceMeters(time);
+            }
+        };
+        external.updateMmioValue(mapped, 1, 12.4);
+        external.updateMeterValue(MeterBinding::HwVolts, 0.0, 13.3);
+        for (int i = 0; i < 60; ++i) {
+            external.advanceMeters(i * 500);
+        }
+        sample();
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("PSU"));
+        QVERIFY(face->channelHasReading(1));
+        QVERIFY(qAbs(face->channelValue(1) - 13.3) < 0.01);
+        QCOMPARE(live.lastBindingValues().value(MeterBinding::HwVolts), 0.0);
+        QCOMPARE(mapped->channelDisplayName(1), QStringLiteral("Volts"));
+        QVERIFY(qAbs(mapped->channelValue(1) - 12.4) < 0.01);
+        QCOMPARE(face->configuration(), saved);
+        auto* late = new AnanMultiMeterItem(&live);
+        live.addItem(late);
+        QCOMPARE(late->channelDisplayName(1), QStringLiteral("PSU"));
+        readings.paVolts = 12.1;
+        sample();
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("Volts"));
+        QVERIFY(qAbs(face->channelValue(1) - 12.1) < 0.01);
+        QVERIFY(face->channelPeak(1) < 12.2);
+        readings.paVolts.reset();
+        sample();
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("PSU"));
+        ready = false;
+        sample();
+        QVERIFY(!face->channelHasReading(1));
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("Volts"));
+        ready = true;
+        poller.setTargetContext(&live, {{"sessionId", "another-station"}});
+        sample();
+        QVERIFY(!face->channelHasReading(1));
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("Volts"));
+    }
+
     void ananSupportFollowsResolvedRemoteProvider() {
         using Support=MeterItem::BindingSupport;
         RadioModel model(RadioModel::Role::Remote); MeterPoller poller; bool ready=false;

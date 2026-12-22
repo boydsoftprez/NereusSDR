@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Adjust the local copy and its level indication.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 12.
@@ -102,7 +104,7 @@ void LocalMicClipRecorder::closeSource()
     }
 }
 
-void LocalMicClipRecorder::start()
+void LocalMicClipRecorder::start(int recordDb)
 {
     cancel();
     if (!m_dir) {
@@ -122,6 +124,10 @@ void LocalMicClipRecorder::start()
         emit failed(cannotWriteReason());
         return;
     }
+    // From Thetis setup.cs:36590 [v2.10.3.15] — PCInputGain is a linear
+    // recording factor. Convert the applet's dB once for this message.
+    const int db = std::clamp(recordDb, kMinRecordDb, kMaxRecordDb);
+    m_recordGain = db == 0 ? 1.0f : std::pow(10.0f, static_cast<float>(db) / 20.0f);
     m_frames = 0;
     m_sourceRate = 0;
     m_resampler.reset();
@@ -167,8 +173,15 @@ void LocalMicClipRecorder::pump()
         if (got <= 0) {
             break;
         }
+        // From Thetis clsAudioRecordPlayback.cs:2238-2274 [v2.10.3.15] —
+        // input gain belongs to the recorded copy. Here the WAV writer
+        // already limits PCM to full scale after any resampling.
         for (int i = 0; i < got; ++i) {
-            peak = std::max(peak, std::abs(m_in[static_cast<size_t>(i)]));
+            float& sample = m_in[static_cast<size_t>(i)];
+            if (m_recordGain != 1.0f) {
+                sample *= m_recordGain;
+            }
+            peak = std::max(peak, std::abs(sample));
         }
         const int rate = m_source->sampleRateHz();
         if (rate != m_sourceRate) {
@@ -191,7 +204,7 @@ void LocalMicClipRecorder::pump()
             return;   // the 2 minutes are up
         }
     }
-    m_level = std::max(peak, m_level * kLevelFall);
+    m_level = std::max(std::min(peak, 1.0f), m_level * kLevelFall);
     emit levelChanged(m_level);
 }
 

@@ -24,6 +24,10 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
 // pinned TAPR WDSP 2.10 tree at b02d5bac): declares getRun_cfir.
@@ -50,13 +54,12 @@ extern void setSamplerate_cfir (CFIR a, int rate);
 
 extern void setSize_cfir (CFIR a, int size);
 
+extern int getNc_cfir (CFIR a);
+
 extern void setOutRate_cfir (CFIR a, int rate);
 
-extern __declspec (dllexport) void SetTXACFIRRun(int channel, int run);
+#include "wdsp_platform.h"
 
-extern __declspec (dllexport) void SetTXACFIRNC(int channel, int nc);
-
-extern __declspec (dllexport) void SetTXACFIRCurve(int channel, int DD, int R, int Pairs,
-	int runrate, int cicrate, double cutoff, int xtype, double xbw);
+extern PORT int SetTXACFIRNC(int channel, int nc);
 
 #endif

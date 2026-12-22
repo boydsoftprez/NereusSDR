@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original complete-entry draft workflow regressions.
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Use a full caption for the selected text contrast check.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
@@ -29,9 +33,18 @@
 #include <QSpinBox>
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include <QListWidget>
+#include <QMenu>
+#include <QContextMenuEvent>
+#include <QTimer>
+#include "gui/containers/ContainerContentHost.h"
 #include <QComboBox>
 #include <QPushButton>
 #include <QCheckBox>
+#include <QScopeGuard>
+#include <QTabBar>
+#include <QMenu>
+#include "gui/styles/WorkspacePreview.h"
+#include "gui/containers/ContainerContentHost.h"
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -64,6 +77,130 @@ using namespace NereusSDR;
 class TstContainerSettingsWorkflow:public QObject {
  Q_OBJECT
 private slots:
+ void ananMenuTargetsClickedMeter()
+ {
+    QTemporaryDir dir;
+    AppSettings settings(dir.filePath("settings"));
+    ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;
+    QWidget root;
+    QSplitter splitter(&root);
+    ContainerManager manager(&root, &splitter);
+    manager.setWorkspaceAdapter(&store, &registry);
+    WorkspaceDocument document;
+    document.mainContainerId = "A";
+    ContainerDocument container;
+    container.id = "A";
+    container.layout = ContentLayout::VerticalStack;
+    auto first = registry.makeEntry("meter.ananMulti");
+    first.context["sliceId"] = 1;
+    auto second = registry.makeEntry("meter.ananMulti");
+    second.context["bindingId"] = MeterBinding::SignalMaxBin;
+    second.context["sliceId"] = 1;
+    second.extensions["opaque"] = 37;
+    container.contents = {first, second};
+    document.containers = {container};
+    QCOMPARE(manager.commitWorkspace(document, 0).status, CommitStatus::Saved);
+    auto* host = manager.contentHost("A");
+    QVERIFY(host);
+    QCOMPARE(host->meterSurfaces().size(), 1);
+    host->window()->resize(440, 760);
+    host->window()->show();
+    QVERIFY(QTest::qWaitForWindowExposed(host->window()));
+    const auto initial = store.snapshot().containers.first().contents;
+    const auto choose = [&](const QString& submenu, const QString& label) {
+        const auto row = host->entryRows().at(1);
+        auto* meter = qobject_cast<MeterWidget*>(row.widget.data());
+        if (!meter || !row.item) { return false; }
+        const QPoint point(meter->width() / 2, row.offset + row.height / 2);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, meter->mapToGlobal(point));
+        bool found = false;
+        QTimer timer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) { return; }
+            const auto capture = qEnvironmentVariable("TASK_EDITOR_CAPTURE_DIR");
+            if (!capture.isEmpty()) { menu->grab().save(capture + "/anan-menu.png"); }
+            QMenu* target = submenu.isEmpty() ? menu : nullptr;
+            for (auto* action : menu->actions()) {
+                if (action->menu() && action->text().startsWith(submenu) && !submenu.isEmpty()) {
+                    target = action->menu();
+                }
+            }
+            if (target) {
+                for (auto* action : target->actions()) {
+                    if (action->text() == label) {
+                        found = true;
+                        if (action->isEnabled()) { action->trigger(); }
+                        break;
+                    }
+                }
+            }
+            menu->close();
+        });
+        timer.start(60);
+        QApplication::sendEvent(meter, &event);
+        return found;
+    };
+    const auto current = [&] { return store.snapshot().containers.first().contents.at(1); };
+    QVERIFY(choose("Mapped readings", "Compression  ·  ALC Gain"));
+    QVERIFY(choose("RX Mode  ·  Max Bin", "Signal Peak"));
+    const auto property = [&](const QString& key) { return current().config["properties"].toObject().value(key); };
+    QTRY_VERIFY(property("signalPeak").toBool());
+    QVERIFY(choose("RX Mode", "Signal"));
+    QTRY_COMPARE(property("signalPeak"), QJsonValue(false));
+    QVERIFY(choose("RX Mode", "Sig Avg"));
+    QTRY_COMPARE(current().context["bindingId"].toInt(-1), MeterBinding::SignalAvg);
+    QVERIFY(choose("RX Mode", "Signal Peak"));
+    QTRY_VERIFY(property("signalPeak").toBool());
+    QVERIFY(choose("TX Mode", "Level"));
+    QTRY_COMPARE(property("txInset").toInt(), MeterBinding::TxMic);
+    QVERIFY(choose("Peak Hold", "Enabled"));
+    QTRY_VERIFY(property("rxPeakHold").toBool());
+    QVERIFY(choose("Peak Hold", "Reset"));
+    QVERIFY(choose("Meter Face", "VU Amber"));
+    QTRY_COMPARE(property("dialTheme").toInt(), 1);
+    QVERIFY(choose("Meter Face", "Classic (flat)"));
+    QTRY_COMPARE(property("dialTheme").toInt(), -2);
+    QVERIFY(choose("Meter Face", "ANAN original"));
+    QTRY_COMPARE(property("dialTheme").toInt(), -1);
+    QVERIFY(choose({}, "Show insets"));
+    QTRY_COMPARE(property("showInsets"), QJsonValue(false));
+    QTRY_COMPARE(current().context["bindingId"].toInt(-1), MeterBinding::SignalPeak);
+    QCOMPARE(current().config["properties"].toObject()["channels"].toArray().first().toObject()["bindingId"].toInt(-1),
+             MeterBinding::SignalPeak);
+    QVERIFY(choose("Needle motion  ·  Smooth", "Direct"));
+    QTRY_COMPARE(current().config["properties"].toObject()["smoothNeedles"], QJsonValue(false));
+    QVERIFY(choose("TX group", "Amps"));
+    QTRY_COMPARE(current().config["properties"].toObject()["displayGroup"].toInt(), 4);
+    const bool before = current().config["properties"].toObject()["showReadout"].toBool();
+    QVERIFY(choose({}, "Show readouts"));
+    QTRY_COMPARE(current().config["properties"].toObject()["showReadout"].toBool(), !before);
+    QCOMPARE(store.snapshot().containers.first().contents.first(), initial.first());
+    QCOMPARE(current().extensions, initial.last().extensions);
+    QCOMPARE(current().canvasRect, initial.last().canvasRect);
+    QCOMPARE(current().context["sliceId"].toInt(), 1);
+    std::unique_ptr<MeterItem> restored(registry.createMeterItem(current(), nullptr, ContentRenderMode::Validation));
+    auto* face = qobject_cast<CompositePresetItem*>(restored.get());
+    QVERIFY(face);
+    QCOMPARE(face->bindingId(), MeterBinding::SignalPeak);
+    QCOMPARE(face->configuration()["smoothNeedles"], QJsonValue(false));
+
+    int selected = -1;
+    QTimer closer;
+    connect(&closer, &QTimer::timeout, &closer, [&] {
+        auto* dialog = qobject_cast<ContainerSettingsDialog*>(QApplication::activeModalWidget());
+        if (!dialog) { return; }
+        auto* contents = dialog->findChild<QListWidget*>("containerDraftContents");
+        if (contents) { selected = contents->currentRow(); }
+        dialog->reject();
+    });
+    QVERIFY(choose({}, "Meter settings…"));
+    closer.start(250);
+    QTRY_COMPARE(selected, 1);
+ }
+
  void objectActionsHaveRoomInNativeEditor_data() {
     QTest::addColumn<QSize>("dialogSize");
     QTest::newRow("regular")<<QSize(1200,900);
@@ -345,6 +482,64 @@ private slots:
     }
     QCOMPARE(store.snapshot(),saved);QCOMPARE(poller.targetCountForTest(),0);dialog.reject();
  }
+    void dockAndTabChoicesApplyAndReload()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        QTemporaryDir dir;
+        AppSettings settings(dir.filePath("settings"));
+        ContainerWorkspaceStore store(settings);
+        ContainerContentRegistry registry;
+        QWidget root;
+        QSplitter splitter(&root);
+        ContainerManager manager(&root, &splitter);
+        manager.setWorkspaceAdapter(&store, &registry);
+        WorkspaceDocument workspace;
+        workspace.mainContainerId = "panels";
+        ContainerDocument panel;
+        panel.id = workspace.mainContainerId;
+        panel.layout = ContentLayout::VerticalStack;
+        panel.contents = {registry.makeEntry("applet:TX"), registry.makeEntry("applet:qrz")};
+        workspace.containers = {panel};
+        QCOMPARE(manager.commitWorkspace(workspace, 0).status, CommitStatus::Saved);
+        {
+            ContainerSettingsDialog dialog(manager.container(panel.id), nullptr, &manager);
+            auto* fit = dialog.findChild<QCheckBox*>("fitToDock");
+            auto* tabs = dialog.findChild<QCheckBox*>("tabbedApplets");
+            QVERIFY(fit && fit->isChecked());
+            QVERIFY(tabs && !tabs->isChecked());
+            tabs->click();
+            fit->click();
+            dialog.findChild<QListWidget*>("containerDraftContents")->setCurrentRow(1);
+            auto* group = dialog.findChild<QComboBox*>("appletTabGroup");
+            QVERIFY(group);
+            group->setEditText("Lookup");
+            QVERIFY(store.snapshot().containers.first().extensions.isEmpty());
+            QCOMPARE(dialog.applyDraft().status, CommitStatus::Saved);
+        }
+        ContainerWorkspaceStore reloaded(settings);
+        const auto result = reloaded.load();
+        QVERIFY(result.ok);
+        const auto saved = result.document.containers.first();
+        QVERIFY(!saved.extensions.value("autoFit").toBool(true));
+        QVERIFY(saved.extensions.value("tabbedApplets").toBool());
+        QCOMPARE(saved.contents.last().extensions.value("tabGroup").toString(), "Lookup");
+        auto* host = manager.container(panel.id)->findChild<ContainerContentHost*>();
+        QVERIFY(host);
+        auto* strip = host->findChild<QTabBar*>("containerAppletTabs");
+        QVERIFY(strip && !strip->isHidden());
+        QCOMPARE(strip->tabText(1), "Lookup");
+        QMenu menu;
+        host->addContentsMenu(menu);
+        for (auto* action : menu.actions()) {
+            if (action->text() == "Group applets into tabs") { action->trigger(); }
+        }
+        QTRY_VERIFY(strip->isHidden());
+        const auto updated = store.snapshot().containers.first();
+        QVERIFY(!updated.extensions.contains("tabbedApplets"));
+        QCOMPARE(updated.contents, saved.contents);
+    }
  void completeRowsPropertiesApplyReloadCancelAndInvalidImport() {
     QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);ContainerContentRegistry registry;MeterPoller poller;
     QWidget root;QSplitter splitter(&root);ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);

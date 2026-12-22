@@ -137,10 +137,7 @@ class TestSliceModelRadeSwap : public QObject {
 private slots:
     void initTestCase()
     {
-        // The V2 rows need the experimental opt-in. RadeV2Feature reads it
-        // once per process, so it is set here, before any case asks.
-        // ctest sets it too (tests/CMakeLists.txt); a direct run did not,
-        // and failed seven V2 cases.
+        // Exercise both versions even when the launching shell disables V2.
         qputenv("NEREUS_ENABLE_RADE_V2", "1");
     }
 

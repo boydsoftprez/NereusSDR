@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original offscreen regressions for the place the operator gave a container.
 // Modification history (NereusSDR):
+//   2026-12-18 - Catch intermediate moves of scaled canvas panels.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-10 - Scale to Window: the layout is shown scaled to the pane,
 //                 proportions kept, centred, no smaller than half; nothing is
 //                 saved for it, and a drag on the scaled layout is saved at
@@ -34,6 +36,7 @@
 #include <QVBoxLayout>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentRegistry.h"
@@ -543,6 +546,62 @@ private slots:
 
     // Scale to Window: the layout follows the pane, proportions kept, and
     // the content zooms with it. Nothing is saved for it.
+    void closingANeighbourNeverDisplacesAScaledPanel()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("scale.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store);
+        QVERIFY(rig.show());
+        const QRect wide(100, 80, 600, 250);
+        ContainerDocument a = freeContainer(QStringLiteral("a"), wide);
+        a.geometryPane = kPaneSize;
+        ContainerDocument b = freeContainer(QStringLiteral("b"), kSecondRect);
+        b.geometryPane = kPaneSize;
+        WorkspaceDocument document = workspace({a, b});
+        document.arrangement.scaleToWindow = true;
+        QCOMPARE(rig.manager->commitWorkspace(document, 0).status, CommitStatus::Saved);
+        QVERIFY(rig.settleCapture());
+        QVERIFY(rig.manager->canvasScaleToWindow());
+        QCOMPARE(rig.shown(QStringLiteral("a")), wide);
+
+        // 0.8 of the layout's pane, both ways: everything at 0.8.
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(80, 64, 480, 200));
+        ContainerWidget* c = rig.manager->container(QStringLiteral("a"));
+        QCOMPARE(c->windowScale(), 0.8);
+        QCOMPARE(c->contentZoom(), 1.0);
+
+        // Even when the final position is right, native children can briefly
+        // move to the unscaled rectangle during reconciliation.
+        struct GeometryProbe final : QObject {
+            QList<QRect> seen;
+            bool eventFilter(QObject* object, QEvent* event) override
+            {
+                if (event->type() == QEvent::Move || event->type() == QEvent::Resize) {
+                    seen.append(static_cast<QWidget*>(object)->geometry());
+                }
+                return false;
+            }
+        } probe;
+        QVERIFY(c->isVisible());
+        c->installEventFilter(&probe);
+        WorkspaceDocument edit = store.snapshot();
+        edit.containers.removeLast();
+        QCOMPARE(rig.manager->commitWorkspace(edit, edit.revision).status, CommitStatus::Saved);
+        QVERIFY(rig.settleCapture());
+        QVERIFY(!rig.manager->container(b.id));
+        QCOMPARE(rig.manager->container(a.id), c);
+        const QRect scaled(80, 64, 480, 200);
+        QCOMPARE(rig.shown(a.id), scaled);
+        for (const QRect& rect : std::as_const(probe.seen)) {
+            QCOMPARE(rect, scaled);
+        }
+        QCOMPARE(storedGeometry(store, a.id), wide);
+    }
+
     void scaleToWindowScalesTheLayoutAndSavesNothing()
     {
         QTemporaryDir directory;

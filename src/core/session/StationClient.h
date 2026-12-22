@@ -1491,6 +1491,7 @@ public:
     CommandOutcome requestResetRfKitError() override;
     CommandOutcome requestRfKitEnabled(bool enabled) override;
     CommandOutcome requestStationTci(bool enabled, quint16 port) override;
+    void notifyStationSpotClick(int sliceId, int index, const QString& call, qint64 hz) override;
     // Parity Task 23 (stationTciVersion 2).
     bool stationTciServerAvailable() const override;
     CommandOutcome requestStationTciOptions(bool emulateExpertSdr3, bool emulateSunSdr2Pro,
@@ -2302,6 +2303,8 @@ private:
 
     QTimer* m_heartbeatTimer = nullptr;
     QTimer* m_writeFlushTimer = nullptr;
+    /// Read the FIR after the same tick's mode and filter edits reach the wire.
+    QList<SessionMessage> m_filterReadsAfterWrites;
 
     /// R-R3-16/17. Owned single-shot, armed by attachTransport() and stopped
     /// by the snapshot-complete marker or endSession(). The heartbeat cannot

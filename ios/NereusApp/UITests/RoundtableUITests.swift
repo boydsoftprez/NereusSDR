@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: iPhone listener reports and compact landscape geometry. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, the phone's Roundtable sheet and its
 // press-and-hold PTT under a finger. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable plan Task 19, on an iPad the sheet asks through its
@@ -44,6 +45,71 @@ final class RoundtableUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
+    func testPhoneRulerAndLastTX() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "Phone-only overlay")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(frequency: true, keyed: true)
+        let ptt = app.buttons["ptt"]
+        let live = app.descendants(matching: .any)["roundtableReports"]
+        let last = app.descendants(matching: .any)["roundtableLastTX"]
+        let marker = app.descendants(matching: .any)["roundtableTag.lsb-7225000"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 30))
+        XCTAssertTrue(marker.label.contains("AA5ABC"))
+        XCTAssertFalse(live.exists)
+        waitUntil("Fixture PTT unavailable") { ptt.isEnabled }
+        ptt.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["N4XYZ"].waitForExistence(timeout: 5))
+        XCTAssertFalse(live.frame.intersects(ptt.frame))
+        try save("phone-reports-live")
+        ptt.tap()
+        XCTAssertTrue(last.waitForExistence(timeout: 2))
+        try save("phone-reports-frozen")
+        XCTAssertTrue(last.waitForNonExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testPhoneDragThroughLastTXDismissesReport() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "Phone-only overlay")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(frequency: true, keyed: true, freezeLastTX: true)
+        let ptt = app.buttons["ptt"]
+        let last = app.descendants(matching: .any)["roundtableLastTX"]
+        XCTAssertTrue(ptt.waitForExistence(timeout: 30))
+        waitUntil("Fixture PTT unavailable") { ptt.isEnabled }
+        ptt.tap()
+        XCTAssertTrue(app.staticTexts["N4XYZ"].waitForExistence(timeout: 5))
+        ptt.tap()
+        // Expiry cannot make this pass. The drag must dismiss the report.
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        let start = last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 55, dy: 0)))
+        XCTAssertTrue(last.waitForNonExistence(timeout: 1))
+    }
+
+    @MainActor
+    func testLandscapeReportsClearTheFlag() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "Phone-only overlay")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(frequency: true, keyed: true)
+        let line = app.descendants(matching: .any)["roundtableLineA"]
+        let ptt = app.buttons["ptt"]
+        XCTAssertTrue(line.waitForExistence(timeout: 30))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        waitUntil("Fixture PTT unavailable") { ptt.isEnabled }
+        ptt.tap()
+        let live = app.descendants(matching: .any)["roundtableReports"]
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["N4XYZ"].waitForExistence(timeout: 5))
+        XCTAssertTrue(line.exists)
+        XCTAssertFalse(live.frame.intersects(line.frame))
+        XCTAssertFalse(live.frame.intersects(ptt.frame))
+        try save("phone-landscape-reports")
+        ptt.tap()
+    }
+
     /// Spec 11.3: the flag's Roundtable line opens the sheet at half
     /// height, the handle makes it full height and back, and the close
     /// button puts the band's tap PTT back.
@@ -73,6 +139,8 @@ final class RoundtableUITests: XCTestCase {
     @MainActor
     func testOneSheetTogglesAndBackStaysOnYourOwn() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad shows the applet or the panel")
+        // Compact landscape has a fixed-height sheet without a drag handle.
+        XCUIDevice.shared.orientation = .portrait
         let app = launch(frequency: true)
         let flag = app.descendants(matching: .any)["flagA"]
         let line = app.descendants(matching: .any)["roundtableLineA"]
@@ -578,7 +646,8 @@ final class RoundtableUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(firstRun: Bool = false, frequency: Bool = false) -> XCUIApplication {
+    private func launch(firstRun: Bool = false, frequency: Bool = false, keyed: Bool = false,
+                        freezeLastTX: Bool = false) -> XCUIApplication {
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = .portrait
         }
@@ -587,6 +656,8 @@ final class RoundtableUITests: XCTestCase {
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture"]
             + (firstRun ? ["-NereusRoundtableFirstRun"] : [])
             + (frequency ? ["-NereusRoundtableFrequency"] : [])
+            + (keyed ? ["-NereusKeyedFixture"] : [])
+            + (freezeLastTX ? ["-NereusFreezeLastTX"] : [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()

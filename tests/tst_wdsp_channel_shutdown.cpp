@@ -38,6 +38,7 @@
 extern "C" {
 void WdspWorkerStarted(int channel, int started);
 void WdspWaitWorkerExit(int channel);
+int WDSPGetTestLiveAtExit(int channel);
 }
 
 namespace {
@@ -268,6 +269,7 @@ private slots:
         g_channelOpen = false;
         QVERIFY2(exitsAtReturn == exitsBefore + 1,
                  "CloseChannel returned without the worker leaving its loop");
+        QCOMPARE(WDSPGetTestLiveAtExit(kChannel), 0);
     }
 
     void inputSamplerateRebuildDuringAProcessedBlock()
@@ -285,6 +287,7 @@ private slots:
         QVERIFY2(returned, "SetInputSamplerate during a processed block never returned");
         QVERIFY2(exitsAtReturn == exitsBefore + 1,
                  "SetInputSamplerate rebuilt without the old worker leaving its loop");
+        QCOMPARE(WDSPGetTestLiveAtExit(kChannel), 0);
 
         WDSPSetTestProcessDelayUs(kChannel, 0);
         double closeMs = 0.0;

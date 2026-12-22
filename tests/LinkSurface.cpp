@@ -759,7 +759,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // Phone wire batch: each slice's
                                   // diversityPattern.
                                   {"diversityPattern", 1},
-                                  {"diversityControl", 1},
+                                  {"diversityControl", 2},
                                   // Phone wire batch: radio's
                                   // logCategoryList.
                                   {"logCategoryList", 1},
@@ -788,7 +788,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   {"rxPlugins", 1},
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz.
-                                  {"radeStatus", 1},
+                                  {"radeStatus", 3},
                                   // Native waveform observation media.
                                   {"waveform", 1},
                                   // The Alex-1 low-pass in use: radio's
@@ -907,7 +907,7 @@ QJsonArray captureCapabilities()
     caps.band2mVersion = 1;
     // Phone wire batch: sent to a peer that declared diversityPattern.
     caps.diversityPatternVersion = 1;
-    caps.diversityControlVersion = 1;
+    caps.diversityControlVersion = 2;
     // Phone wire batch: sent to a peer that declared logCategoryList.
     caps.logCategoryListVersion = 1;
     // Phone wire batch: sent to a peer that declared radioModels.
@@ -933,7 +933,7 @@ QJsonArray captureCapabilities()
     // Receive plugins phase 2: sent to a peer that declared rxPlugins.
     caps.rxPluginsVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
-    caps.radeStatusVersion = 1;
+    caps.radeStatusVersion = 3;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
     caps.txInhibitReasonVersion = 1;
     // PA on-air gate re-review: sent to a peer that declared paTransmitBand.

@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -1492,6 +1494,8 @@ public:
     Role role() const { return m_role; }
     /// Local: immutable process opt-in. Remote: explicit current Core catalogue.
     bool radeV2Enabled() const;
+    bool radeAutoAvailable() const;
+    void setStationRadeAutoEnabled(bool enabled);
     void setStationRadeV2Enabled(bool enabled);
 
     void setReceiveOnlyStationPolicy(bool receiveOnly);
@@ -2637,6 +2641,12 @@ public:
     /// (diversityActive, reconcileExternalDiversityRoute), published so a
     /// diversity surface edits the same slice instead of picking its own.
     SliceModel* diversityTargetSlice() const;
+    bool canSetDiversityAutoNull() const;
+    bool diversityAutoNull() const { return m_diversityAutoNull; }
+    void setDiversityAutoNull(bool enabled);
+    QString diversityAutoNullStatus() const;
+    void applyStationDiversityState(const QString& state);
+    void setStationDiversityController(const QString& device);
 
     /// R-R3-40: the DSP load of the slice with this ID over the latest
     /// ReceiverDspLoadSampler::kSampleIntervalMs interval, or nullopt when
@@ -6939,6 +6949,8 @@ public slots:
 
 signals:
     void diversityStateChanged(const QString& state);
+    void stationAutoNullRequested(bool enabled, int sliceId, qint64 revision,
+                                  qint64 incarnation, qint64 controlRevision);
     // Radio speaker (R-SPK-11).
     void radioSpeakerVolumeChanged(int volume);
     void radioSpeakerMutedChanged(bool muted);
@@ -7574,6 +7586,7 @@ private:
     // FreeDV Reporter uses, on the TX-bound slice's RADE channel and arms
     // the TX worker's drained notice. False (no tail) otherwise.
     bool startRadeEndOfOverTail();
+    bool queueRadeEndOfOver();
     // Fix wave (RADE EOO): after the EOO's samples leave the channel (now,
     // or once the decoder releases the codec): flush the 24 -> 48 kHz
     // stage and arm the TX worker's drained notice.
@@ -8191,7 +8204,7 @@ public:
     bool diversityActive() const;
     bool diversityPairAssigned() const;
     QString diversityState() const;
-    QString diversityStateForPeer(bool includePattern) const;
+    QString diversityStateForPeer(bool includePattern, bool includeAutoNull = false) const;
     quint64 diversityStateRevision() const { return m_diversityStateRevision; }
     /// Fixed station requester, synchronous on a Local model's thread.
     /// Does not create a host, listener, network identity or session.
@@ -8234,6 +8247,10 @@ public:
     /// Apply the target's current phase/gain rotation to an already-created
     /// external-diversity slot.
     void configureExternalDiversityRotation(const SliceModel* target);
+    void updateDiversityAutoNull(const SliceModel* target, bool restart = false);
+    void sampleAutoNull();
+    bool autoNullPairReady() const;
+    void commitAutoNull(bool enabled);
 
     // Phase 3F Sub-Epic I Task 7b: publish a computed assignment onto the
     // client-side model. Routes each stream's hardware DDC to its logical
@@ -9118,6 +9135,13 @@ private:
     quint64 m_diversityStateRevision{1};
     QByteArray m_diversityStateShape;
     bool m_externalDiversityRouteActive{false};
+    bool m_diversityAutoNull{false}; // Session only. Retained through a PS pause.
+    QString m_stationDiversityState;
+    QString m_stationDiversityController;
+    int m_autoNullState{0};
+    bool m_autoNullPollPending{false};
+    quint64 m_autoNullGeneration{0};
+    int m_externalDiversityRateHz{0};
     // R-R3-39: bumped by every route start and stop, so a lane answer about
     // an older start is ignored.
     quint64 m_externalDiversityRouteGeneration{0};
@@ -9282,6 +9306,7 @@ private:
     // detachStation() above.
     NereusSDR::IStationLink* m_station{nullptr};
     bool m_stationRadeV2Enabled{false};
+    bool m_stationRadeAutoEnabled{false};
     // iPhone app plan Task 78.
     bool m_stationMayCloseLastSlice{false};
     QPointer<QObject> m_stationDevices;

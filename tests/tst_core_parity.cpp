@@ -139,7 +139,7 @@ const Expected kExpectedDifferences[] = {
      "src/core/daemon/DaemonApp.cpp:315 (setVaxOutputsAllowed) and "
      "src/core/session/StationServer.cpp:13996 (vaxVersion)"},
 
-    {"cap.stationTciVersion", Kind::KnownGap, "2", "0", kTciWhy, kTciWho},
+    {"cap.stationTciVersion", Kind::KnownGap, "3", "0", kTciWhy, kTciWho},
     {"cap.stationTciSettingsVersion", Kind::KnownGap, "1", "", kTciWhy, kTciWho},
     {"stationTci.controller", Kind::KnownGap, "true", "false", kTciWhy, kTciWho},
 

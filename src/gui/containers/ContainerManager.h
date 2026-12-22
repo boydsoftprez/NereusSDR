@@ -12,6 +12,8 @@
 //   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
 //                 is centred, then fitted clear of the others. Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Scale to Window, per workspace: free containers are shown
 //                 scaled to fit the pane, proportions kept and centred, no
 //                 smaller than half size; their content zooms with them.
@@ -771,6 +773,7 @@ private:
     void setMeterFloating(ContainerWidget* container, FloatingContainer* form);
     void returnMeterFromFloating(ContainerWidget* container, FloatingContainer* form);
     void wireContainer(ContainerWidget* container);
+    void openContainerSettings(ContainerWidget* container, const QString& entryId = {});
 
     // Windows D3D11 QRhiWidget (WA_NativeWindow) cannot survive the HWND
     // recreation that setParent() triggers when moving a container between

@@ -13,6 +13,7 @@
 //               commands; a Core that is loading a plugin is waited for, not
 //               given up. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
 //               (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -1108,6 +1109,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Core's CAT (the `stationCat` object, the `catLog` stream and its four
     // commands; stationCatVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("stationCat"), 1);
+    // With stationFreedvVersion 3, the Core can deliver live QSY invitations.
+    m_declaredFeatures.insert(QByteArrayLiteral("freedvQsy"), 1);
     // Roundtable plan Task 11: this window shows the Core's Roundtable (the
     // `roundtable` object, its room streams and the roundtable.* verbs;
     // stationRoundtableVersion 1).
@@ -1130,7 +1133,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     m_declaredFeatures.insert(QByteArrayLiteral("adcAttenuators"), 1);
     // The VFO flag's RADE row shows the Core's decoder sync and frequency
     // offset (radeStatusVersion 1), as a local window's flag does.
-    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 1);
+    // Version 2 also takes the Core's per-slice alternate version suggestion.
+    // Version 3 carries receive selection and the detected receive mode.
+    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 3);
     // RADE reason: the VFO flag's RADE row says why the Core's RADE slice
     // has no working decoder (radeReasonVersion 1), as a local window's does.
     m_declaredFeatures.insert(QByteArrayLiteral("radeReason"), 1);
@@ -1187,6 +1192,21 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
             if (!output->beginRequest(id, editing)) { return; }
             send(SessionMessages::commandInvoke("usbBcd.adapter", id,
                 {{0, "request", MirrorWireKind::Utf8, request}}));
+        });
+    }
+    m_declaredFeatures.insert(QByteArrayLiteral("diversityControl"), 2);
+    if (radioModel) {
+        connect(radioModel, &RadioModel::stationAutoNullRequested, this,
+                [this](bool enabled, int id, qint64 revision, qint64 incarnation, qint64 controlRevision) {
+            if (!remoteSliceAccessAvailable() || m_capabilities.diversityControlVersion < 2
+                || !m_sliceAccess->controlledHere(id)) { return; }
+            sendCommand("diversity.setAutoNull", id,
+                        {{0, "enabled", MirrorWireKind::Bool, enabled},
+                         {0, "stateRevision", MirrorWireKind::Int64, revision},
+                         {0, "sourceSliceId", MirrorWireKind::Int64, qint64(id)},
+                         {0, "sourceIncarnation", MirrorWireKind::Int64, incarnation},
+                         {0, "sourceControlRevision", MirrorWireKind::Int64, controlRevision}},
+                        tr("the automatic nulling request"));
         });
     }
     m_declaredFeatures.insert(QByteArrayLiteral("nnrLoadWarning"), 1);
@@ -1443,7 +1463,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     // direction that table describes, so a property the
                     // station would refuse is dropped here rather than
                     // sent and argued about.
-                    if (!MirrorPolicy::inboundAllowed(className, update.name)) {
+                    if (!MirrorPolicy::inboundAllowed(className, update.name)
+                        || (className == "SliceModel" && update.name == "radeReceivePolicy"
+                            && m_capabilities.radeStatusVersion < 3)) {
                         continue;
                     }
                     m_outboundCoalescer.update(objectKey, update);
@@ -2451,7 +2473,11 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.displayBudgetReason.reset();
     m_capabilities.remotePs3DisplaySubscribed = false;
     m_capabilitiesThisSession = false;
-    if (m_radioModel) { m_radioModel->setStationRadeV2Enabled(false); }
+    m_capabilities.radeStatusVersion = 0;
+    if (m_radioModel) {
+        m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationRadeV2Enabled(false);
+    }
     m_capabilities.radioSpeakerVersion = 0;
     m_capabilities.coreSpeakerVersion = 0;
 
@@ -2635,6 +2661,10 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         input->offerCore(false);
     }
     m_handshakeComplete = false;
+    if (m_radioModel) {
+        m_radioModel->setStationDiversityController({});
+        m_radioModel->applyStationDiversityState({});
+    }
     if (auto* output = m_radioModel ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr) {
         output->setSession({}, false);
     }
@@ -2675,7 +2705,11 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     // Fix round 2: the Core's name for this window was this session's.
     m_voiceKeyerSelfWireId.clear();
     m_capabilitiesThisSession = false;
-    if (m_radioModel) { m_radioModel->setStationRadeV2Enabled(false); }
+    m_capabilities.radeStatusVersion = 0;
+    if (m_radioModel) {
+        m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationRadeV2Enabled(false);
+    }
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
     m_enrolledDeviceKey = false;
@@ -2726,6 +2760,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     // unanswered commands would suppress completions for fresh requests
     // after reconnect (including the 4O3A master and C-Tune controls).
     m_pendingCommands.clear();
+    m_filterReadsAfterWrites.clear();
     if (!m_radioModel.isNull()) {
         // Fix wave GUI-I6: nothing of the retired session is on its way.
         m_radioModel->transmitModel().setTunePowerForTxBandWriteInFlight(false);
@@ -3352,6 +3387,10 @@ void StationClient::onTransportText(const QByteArray& wire)
         // reconcileSlicesAgainstStation().
         reconcileSlicesAgainstStation();
         m_handshakeComplete = true;
+        if (m_radioModel && m_capabilitiesThisSession && remoteSliceAccessAvailable()
+            && m_capabilities.diversityControlVersion >= 2) {
+            m_radioModel->setStationDiversityController(thisDeviceWireId());
+        }
         if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
             input->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoVersion == 1);
         }
@@ -3449,6 +3488,9 @@ void StationClient::onTransportText(const QByteArray& wire)
                 }
                 subscribe(SpotSourceHost::consoleStream(SpotSourceHost::kFreedvReporter), 200);
                 subscribe(QStringLiteral("freedvStations"), 1000);
+                if (m_capabilities.stationFreedvVersion >= 3) {
+                    subscribe(QStringLiteral("freedvQsy"), 0);
+                }
             }
             // Parity Task 21 (R-IOS-18): the Core's radios, for This Core.
             if (stationRadiosAvailable()) {
@@ -3599,6 +3641,13 @@ void StationClient::onTransportText(const QByteArray& wire)
         break;
     // Parity Task 19 (R-IOS-25): a stream this window subscribed to.
     case SessionMessageKind::RecordBatch:
+        if (message.recordBatch.stream == QLatin1String("freedvQsy")) {
+            if (m_sessionPurpose == SessionPurpose::Ordinary && stationFreedvAvailable()
+                && m_capabilities.stationFreedvVersion >= 3 && !m_radioModel.isNull()) {
+                m_radioModel->applyStationRecordBatch(message.recordBatch);
+            }
+            break;
+        }
         // iPhone app plan Task 25: the Core computer's VAX meters.
         if (message.recordBatch.stream == QLatin1String(StationVax::kLevelsStream)) {
             for (const RecordUpsert& u : message.recordBatch.upserts) {
@@ -4767,6 +4816,11 @@ void StationClient::compareSchema(const QByteArray& className,
                 && m_declaredFeatures.value(QByteArray(gate->feature)) < gate->minVersion) {
                 continue;
             }
+            // Older Cores omit newer RADE properties by design.
+            if (gate && qstrcmp(gate->feature, "radeStatus") == 0
+                && m_capabilities.radeStatusVersion < gate->minVersion) {
+                continue;
+            }
             // The Core speaker's properties come only from a Core that has
             // its own speaker (StationServer::peerGetsCoreSpeaker). A
             // desktop that hosts a station leaves them out for every
@@ -5015,6 +5069,16 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         m_pendingStationSchemas.erase(pending);
     }
 
+    // A reused slice may be reconnecting to an older Core whose snapshot
+    // cannot overwrite the previous session's receive policy and lock.
+    if (auto* slice = qobject_cast<SliceModel*>(target); slice && m_capabilities.radeStatusVersion < 3) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setRadeReceivePolicy(0);
+        slice->setRadeDetectedMode({});
+        if (m_capabilities.radeStatusVersion < 2) {
+            slice->setRadeVersionHint({});
+        }
+    }
     applyUpdates(target, message.objectKey, message.updates);
 }
 
@@ -5706,6 +5770,10 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
                                             const QVariant& native)
 {
     if (target == m_radioModel.data() && className == "RadioModel") {
+        if (propertyName == "diversityState") {
+            m_radioModel->applyStationDiversityState(native.toString());
+            return true;
+        }
         if (propertyName == "settingsSaveError") {
             m_radioModel->applyStationSettingsSaveError(native.toString());
             return true;
@@ -5903,6 +5971,14 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         slice->setRadeFreqOffsetHz(native.toDouble());
         return true;
     }
+    if (propertyName == "radeVersionHint") {
+        slice->setRadeVersionHint(native.toString());
+        return true;
+    }
+    if (propertyName == "radeDetectedMode") {
+        slice->setRadeDetectedMode(native.toString());
+        return true;
+    }
     // radeReasonVersion 1: why the Core's RADE slice has no working decoder.
     // Read only on the wire, set here as the Core worded it.
     if (propertyName == "radeReason") {
@@ -6032,6 +6108,10 @@ void StationClient::onWriteFlushTick()
     if (!m_forwardLocalChanges) {
         return;
     }
+    // Snapshot reads too. A request made while sending a write belongs
+    // with the next batch of edits, never ahead of them.
+    QList<SessionMessage> filterReads;
+    filterReads.swap(m_filterReadsAfterWrites);
     const QList<QPair<QByteArray, QList<MirrorUpdate>>> pending = m_outboundCoalescer.flush();
     for (const auto& batch : pending) {
         QObject* object = m_objects.value(batch.first).data();
@@ -6092,6 +6172,9 @@ void StationClient::onWriteFlushTick()
             send(SessionMessages::propertyWrite(batch.first, resolved, writeId));
         }
     }
+    for (const auto& read : filterReads) {
+        send(read);
+    }
 }
 
 // ── Commands and send ────────────────────────────────────────────────────
@@ -6108,7 +6191,15 @@ quint32 StationClient::invokeCommand(const QByteArray& verb,
     if (m_nextCommandId == 0) {
         ++m_nextCommandId;
     }
-    send(SessionMessages::commandInvoke(verb, id, arguments));
+    const auto message = SessionMessages::commandInvoke(verb, id, arguments);
+    // filterChanged also queues a mirrored property write. An immediate
+    // query can beat that write and leave LongPath and DSP Setup showing
+    // the previous filter indefinitely. Keep drag coalescing intact.
+    if (verb == QByteArrayLiteral("dsp.filterResponse") && m_forwardLocalChanges) {
+        m_filterReadsAfterWrites.append(message);
+    } else {
+        send(message);
+    }
     return id;
 }
 
@@ -7722,6 +7813,18 @@ StationClient::CommandOutcome StationClient::requestRfKitAddress(const QString& 
     return sendCommand("setRfKitAddress", -1,
                        { stringArgument("host", host), intArgument("port", port) },
                        QStringLiteral("the RF-Kit amplifier address"));
+}
+
+void StationClient::notifyStationSpotClick(int sliceId, int index, const QString& call, qint64 hz)
+{
+    if (!stationTciServerAvailable() || m_capabilities.stationTciVersion < 3
+        || !m_radioModel || !m_radioModel->stationTciModel()->listening()) {
+        return;
+    }
+    sendCommand("notifyStationSpotClick", sliceId,
+                {intArgument("sliceId", sliceId), intArgument("spotIndex", index),
+                 stringArgument("call", call), doubleArgument("hz", static_cast<double>(hz))},
+                QStringLiteral("the spot click"));
 }
 
 // R-R3-48 (stationTciVersion 1): the one TCI switch and port.
@@ -9344,7 +9447,10 @@ void StationClient::handleCommandResult(const SessionMessage& message)
         m_radioModel.isNull() ? nullptr : m_radioModel->micProfileManager();
     const bool txProfilePageRequest = pending.verb.startsWith("txProfile.") && pageProfiles
         && pageProfiles->stationRequestClaimed(message.commandId);
+    // A stale click is an optional logger event. Its rejection must not
+    // appear as a failed radio adjustment or roll back the tune.
     if (!message.accepted && !m_radioModel.isNull() && !ioBoardRequest
+        && pending.verb != "notifyStationSpotClick"
         && !filterResponseRequest && !spotRequest && !recordRequest && !radioRequest
         && !supportRequest && !txProfilePageRequest
         && !message.commandVerb.startsWith("ps3.") && !message.commandVerb.startsWith("dspAssets.")

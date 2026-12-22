@@ -24,13 +24,16 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 #include "comm.h"
 
-void calc_fmsq (FMSQ a)
+
+
+static void calc_fmsq (FMSQ a)
 {
-	double delta, theta;
-	int i;
-	// noise filter
 	a->noise = (double *)malloc0(2 * a->size * sizeof(complex));
 	a->F[0] = 0.0;
 	a->F[1] = a->fc;
@@ -45,40 +48,25 @@ void calc_fmsq (FMSQ a)
 	eq_impulse (a->peqimp, a->nc, 3, a->F, a->G, a->rate, 1.0 / (2.0 * a->size), 0, 0, 0, 
 		a->impulse);
 	a->p = create_fircore (a->size, a->trigger, a->noise, a->nc, a->mp, 4, a->impulse);
-	// noise averaging
 	a->avm = exp(-1.0 / (a->rate * a->avtau));
 	a->onem_avm = 1.0 - a->avm;
 	a->avnoise = 100.0;
 	a->longavm = exp(-1.0 / (a->rate * a->longtau));
 	a->onem_longavm = 1.0 - a->longavm;
 	a->longnoise = 1.0;
-	// level change
 	a->ntup   = (int)(a->tup   * a->rate);
 	a->ntdown = (int)(a->tdown * a->rate);
 	a->cup   = (double *)malloc0 ((a->ntup   + 1) * sizeof(double));
 	a->cdown = (double *)malloc0 ((a->ntdown + 1) * sizeof(double));
-	delta = PI / (double)a->ntup;
-	theta = 0.0;
-	for (i = 0; i <= a->ntup; i++)
-	{
-		a->cup[i] = 0.5 * (1.0 - cos(theta));
-		theta += delta;
-	}
-	delta = PI / (double)a->ntdown;
-	theta = 0.0;
-	for (i = 0; i <= a->ntdown; i++)
-	{
-		a->cdown[i] = 0.5 * (1 + cos(theta));
-		theta += delta;
-	}
-	// control
+	cosine_ramp (a->cup,   a->ntup,   0.0, 0);
+	cosine_ramp (a->cdown, a->ntdown, 0.0, 1);
 	a->state = 0;
 	a->ready = 0;
 	a->ramp = 0.0;
 	a->rstep = 1.0 / a->rate;
 }
 
-void decalc_fmsq (FMSQ a)
+static void decalc_fmsq (FMSQ a)
 {
 	_aligned_free(a->cdown);
 	_aligned_free(a->cup);
@@ -110,7 +98,8 @@ FMSQ create_fmsq (int run, int size, double* insig, double* outsig, double* trig
 	a->unmute_thresh = unmute_thresh;
 	a->min_tail = min_tail;
 	a->max_tail = max_tail;
-	a->nc = nc;
+	a->nc_req = nc;
+	a->nc = fir_nc_for_size (a->nc_req, a->size);
 	a->mp = mp;
 	calc_fmsq (a);
 	return a;
@@ -226,18 +215,14 @@ void setSize_fmsq (FMSQ a, int size)
 {
 	decalc_fmsq (a);
 	a->size = size;
+	a->nc = fir_nc_for_size (a->nc_req, a->size);
 	calc_fmsq (a);
 }
-
-/********************************************************************************************************
-*																										*
-*											RXA Properties												*
-*																										*
-********************************************************************************************************/
 
 PORT
 void SetRXAFMSQRun (int channel, int run)
 {
+	if (!unit_open (channel, 0)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
 	rxa[channel].fmsq.p->run = run;
 	LeaveCriticalSection (&ch[channel].csDSP);
@@ -246,6 +231,8 @@ void SetRXAFMSQRun (int channel, int run)
 PORT
 void SetRXAFMSQThreshold (int channel, double threshold)
 {
+	if (!unit_open (channel, 0)) return;
+	if (!is_finite (threshold)) return;
 	EnterCriticalSection (&ch[channel].csDSP);
 	rxa[channel].fmsq.p->tail_thresh = threshold;
 	rxa[channel].fmsq.p->unmute_thresh = 0.9 * threshold;
@@ -253,11 +240,16 @@ void SetRXAFMSQThreshold (int channel, double threshold)
 }
 
 PORT
-void SetRXAFMSQNC (int channel, int nc)
+int SetRXAFMSQNC (int channel, int nc)
 {
+	int rc;
 	FMSQ a;
+	if ((rc = check_filter_nc (channel, 0, nc)) != WDSP_OK)
+		return rc;
 	EnterCriticalSection (&ch[channel].csDSP);
 	a = rxa[channel].fmsq.p;
+	a->nc_req = nc;
+	nc = fir_nc_for_size (a->nc_req, a->size);
 	if (a->nc != nc)
 	{
 		a->nc = nc;
@@ -270,11 +262,18 @@ void SetRXAFMSQNC (int channel, int nc)
 		setNc_fircore (a->p, a->nc, a->impulse);
 	}
 	LeaveCriticalSection (&ch[channel].csDSP);
+	return WDSP_OK;
+}
+
+int getNc_fmsq (FMSQ a)
+{
+	return a->nc;
 }
 
 PORT 
 void SetRXAFMSQMP (int channel, int mp)
 {
+	if (!unit_open (channel, 0)) return;
 	FMSQ a;
 	a = rxa[channel].fmsq.p;
 	if (a->mp != mp)

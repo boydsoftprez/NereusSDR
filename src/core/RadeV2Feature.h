@@ -3,7 +3,7 @@
 //   2026-10-12 — J.J. Boyd (KG4VCF), experimental V2 opt-in gate.
 //                AI-assisted implementation via OpenAI Codex.
 // no-port-check: NereusSDR-original.
-// Experimental codec opt-in belongs to the process that owns DSP.
+// The DSP host offers V2 by default. Remote clients follow its catalog.
 #pragma once
 #include "core/NereusCoreExport.h"
 

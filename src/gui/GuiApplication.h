@@ -83,6 +83,8 @@ private:
     // Either trace on: notify takes the traced path.
     bool m_traceNotify = false;
     bool m_traceMainStalls = false;
+    bool m_traceQueue = false;
+    qint64 m_nestedDeliveryNs = 0;
     bool m_tracePaintRates = false;
     // Keyed by the metaobject's static class name.
     QHash<const char*, PaintRateTally> m_paintTallies;

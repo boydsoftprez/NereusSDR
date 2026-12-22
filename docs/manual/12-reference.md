@@ -242,7 +242,7 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
 | Listen to two parts of a band or arrange multiple panes. | [Slices and panadapters](04-slices.md). |
 | Prepare a microphone and make an over. | [Transmit](05-transmit.md), then [voice profiles](14-voice-profiles.md). |
 | Connect a digital application. | [Complete VAX receive/TX/restore route](09-tools.md#worked-route-receive-through-vax-key-from-nereussdr). |
-| Use RADE digital voice and find another station. | [RADE receive](15-rade-freedv.md#receive-with-rade), [short call](15-rade-freedv.md#prepare-and-transmit-rade), then [reporter connection](15-rade-freedv.md#open-freedv-reporter). |
+| Use RADE digital voice and find another station. | [RADE receive](15-rade-freedv.md#receive-with-rade), [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop), [short call](15-rade-freedv.md#prepare-and-transmit-rade), then [reporter connection](15-rade-freedv.md#open-freedv-reporter). |
 | Watch the RADE microphone or decoded speech. | [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container). |
 | Configure the radio front end, antenna or PA readings. | [Hardware/calibration](17-hardware-antennas-calibration.md). |
 | Operate feedback calibration or two-ADC diversity. | [PureSignal/diversity](18-puresignal-diversity.md). |
@@ -266,6 +266,6 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
 
 **VAX**: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.
 
-**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are off until the Core turns them on.
+**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are available by default on updated Cores.
 
 **TXcontrol**: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.

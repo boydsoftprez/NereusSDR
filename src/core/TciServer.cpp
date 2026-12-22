@@ -6,6 +6,8 @@
 //   Project Files/Source/Console/TCIServer.cs, original licence included below
 //
 // Modification history (NereusSDR):
+//   2026-12-13 - #889. Notify connected loggers of desktop spot selections.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-01: CW compatibility reporting by J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex: live mode broadcasts share
 //                 the protocol's selected CW wire mode without changing DSP.
@@ -276,6 +278,7 @@ mw0lge@grange-lane.co.uk
 #include "LogCategories.h"
 #include "models/RadioModel.h"
 #include "core/meters/SliceMeterPump.h"
+#include "models/SpotModel.h"
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
@@ -748,6 +751,33 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
     // start() so that a stop() → start() cycle reconnects the taps that stop()
     // explicitly severs.
     hookAudioAndIqTaps();
+
+    // This sender survives stop/start. Connect once for the server lifetime.
+    // #889. Clicks are discrete events for the clients present now, not
+    // VFO state to coalesce, replay on connection or echo back to the radio.
+    if (SpotModel* spots = m_model ? m_model->spotModel() : nullptr) {
+        connect(spots, &SpotModel::spotClicked, this,
+                [this](int sliceId, int, const QString& call, qint64 hz) {
+            const int rx = m_protocol->sliceReceiver(sliceId);
+            if (m_clients.isEmpty() || !m_protocol->receiverAvailableNow(rx)) {
+                return;
+            }
+            // Match enqueueLocalBroadcastVfo: RX2 uses B unless its only
+            // advertised channel is the compatibility copy on A.
+            const bool onlyA = TciProtocol::copyRx2VfobToVfoaSetting()
+                && TciProtocol::forgetRx2VfobSetting();
+            const int channel = rx == 1 && !onlyA ? 1 : 0;
+            // Wire formats and order: Thetis TCIServer.cs:2372-2381,7512-7522 [v2.10.3.15].
+            // AetherSDR src/core/TciServer.cpp:4168-4177 [@2f447cbf5] also emits both.
+            const QString fields = call + u',' + QString::number(hz) + u';';
+            const QString legacy = QStringLiteral("clicked_on_spot:") + fields;
+            const QString qualified = QStringLiteral("rx_clicked_on_spot:%1,%2,").arg(rx).arg(channel) + fields;
+            for (const auto& client : std::as_const(m_clients)) {
+                client->sendQueue.push(TciSendQueue::Priority::Control, legacy);
+                client->sendQueue.push(TciSendQueue::Priority::Control, qualified);
+            }
+        });
+    }
 
     // Phase 3J-1 closeout (2026-05-22): wire SliceModel signals into the TCI
     // broadcast queue so operator-side tuning / mode / filter / AGC changes

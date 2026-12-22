@@ -1,6 +1,7 @@
 // NereusSDR for iOS: what transmit puts over the waterfall: the keyed gauges, and the Core's refusals and stops
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-19: iPhone Roundtable ruler and listener reports. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, the gauges' foot told to the band,
 // so the Roundtable sheet drops below them. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: PR 808 design calls, the keyed gauges know zoom sits left of
@@ -54,6 +55,7 @@ struct KeyedOverlay: View {
     /// Told where the keyed gauges end on the band while keyed, and nil
     /// once unkeyed: the Roundtable sheet drops below them (spec 11.3, U3).
     var gaugesFoot: ((CGFloat?) -> Void)?
+    var reportObstacles: (([CGRect]) -> Void)? = nil
 
     static let gaugesWidth: CGFloat = 330
     /// The narrowest the gauges go beside a held PTT: four tabs of 44 points
@@ -101,6 +103,12 @@ struct KeyedOverlay: View {
             // cut never feeds the place it came from.
             let cut = place.shortened.map { height - $0 } ?? 0
             let top = place.top
+            // The report panel uses the same placement as the gauges and latched PTT.
+            let region = proxy.size.width - place.leading - place.trailing
+            let width = min(Self.gaugesWidth, max(0, region - 20))
+            let frame = CGRect(x: place.leading + (place.alignLeading ? 10 : (region - width) / 2),
+                               y: top, width: width, height: height - cut)
+            let occupied = avoid + (transmit.ptt.transmitting ? [frame] : [])
             VStack(spacing: 8) {
                 if transmit.ptt.transmitting {
                     gauges(reasonsHeight: reasonsFull - cut)
@@ -121,6 +129,7 @@ struct KeyedOverlay: View {
             .padding(.leading, place.leading)
             .padding(.trailing, place.trailing)
             .offset(y: top)
+            .onChange(of: occupied, initial: true) { _, frames in reportObstacles?(frames) }
             .onChange(of: transmit.ptt.transmitting ? top + height : -1, initial: true) { _, foot in
                 gaugesFoot?(foot < 0 ? nil : foot)
             }

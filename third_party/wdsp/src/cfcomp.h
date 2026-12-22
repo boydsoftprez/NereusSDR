@@ -80,6 +80,10 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made on 2026-09-22 when the WDSP 2.10 re-merge put this
 // file on the pinned TAPR WDSP 2.10 tree at b02d5bac): adds the Qg and Qe arrays
@@ -95,6 +99,8 @@ warren@pratt.one
 
 typedef struct _cfcomp
 {
+	double* Qg;
+	double* Qe;
 	int run;
 	int position;
 	int bsize;
@@ -132,7 +138,6 @@ typedef struct _cfcomp
 	fftw_plan Rfor;
 	fftw_plan Rrev;
 
-	// G/g refer to compressor; E/e refer to equalizer
 	int comp_method;
 	int max_freqs;
 	int nfreqsG;
@@ -141,8 +146,6 @@ typedef struct _cfcomp
 	double* Fe;
 	double* G;
 	double* E;
-	double* Qg;
-	double* Qe;
 	double* fpG;
 	double* fpE;
 	double* gp;
@@ -161,14 +164,10 @@ typedef struct _cfcomp
 	double gain;
 	double mtau;
 	double mmult;
-	// display stuff
 	double dtau;
 	double dmult;
 	double* delta;
-	double* delta_copy;
-	double* cfc_gain_copy;
 
-	// nurbs stuff
 	int gdeg;
 	int edeg;
 	NURBS png;
@@ -191,5 +190,9 @@ extern void setBuffers_cfcomp (CFCOMP a, double* in, double* out);
 extern void setSamplerate_cfcomp (CFCOMP a, int rate);
 
 extern void setSize_cfcomp (CFCOMP a, int size);
+
+extern int* getRunPtr_cfcomp (CFCOMP a);
+
+extern double* getGainPtr_cfcomp (CFCOMP a);
 
 #endif

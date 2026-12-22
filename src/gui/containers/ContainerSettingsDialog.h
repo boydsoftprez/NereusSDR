@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I1, I2, settings M7): paste keeps
 //                 what Thetis keeps and the target's reading and layer;
 //                 the clipboard carries picked colours, fade and update
@@ -135,6 +137,7 @@ public:
     // Show next: selects the draft web image whose 4-char ID is fourChar,
     // in the current container first, then in any other. False if none.
     bool selectDraftWebImage(const QString& fourChar);
+    bool selectDraftEntry(const QString& entryId);
     void refreshDraftView();
     void reject() override;
     bool importPortableContainer(const QByteArray& bytes);
@@ -337,6 +340,8 @@ private:
     QCheckBox*   m_lockCheck{nullptr};
     QCheckBox*   m_hideTitleCheck{nullptr};   // inverse of titleBarVisible
     QCheckBox*   m_minimisesCheck{nullptr};
+    QCheckBox* m_fitDock = nullptr;
+    QCheckBox* m_tabbedApplets = nullptr;
     QCheckBox*   m_autoHeightCheck{nullptr};
     QCheckBox*   m_clearFloatingCheck{nullptr};
     QCheckBox*   m_hidesWhenRxNotUsedCheck{nullptr};

@@ -3459,8 +3459,8 @@ public:
     // A left click on a spot label, without synthesising one.
     void clickSpotForTest(int markerIdx) {
         if (markerIdx >= 0 && markerIdx < m_spotMarkers.size()) {
-            const SpotMarker& sm = m_spotMarkers[markerIdx];
-            tuneToSpot(sm.freqMhz * 1.0e6, sm.callsign, sm.bearingDeg);
+            const SpotMarker sm = m_spotMarkers[markerIdx];
+            tuneToSpot(sm.freqMhz * 1.0e6, sm.callsign, sm.bearingDeg, sm.index);
             emit spotTriggered(sm.index);
         }
     }
@@ -3676,7 +3676,7 @@ signals:
     // its Core-served bearing (-1 when none). MainWindow hands it to
     // SpotBeamTurner::spotTuned, which turns the beam only with auto-turn
     // on.
-    void spotTuned(const QString& call, double bearingDeg);
+    void spotTuned(const QString& call, double bearingDeg, int spotIndex, double hz);
 
     // 2026-05-12 bench fix (Gap #3 from adversarial audit).  Emitted
     // from the right-click context menu's "Remove Spot" action so the
@@ -4195,7 +4195,7 @@ private:
     void      buildSpotContextMenu(int markerIdx, QMenu& menu);
     // Tune to a spot through requestTune and, when the tune went out, say
     // so on spotTuned.
-    void      tuneToSpot(double hz, const QString& call, double bearingDeg);
+    void      tuneToSpot(double hz, QString call, double bearingDeg, int spotIndex);
 
     // ---- Visual notch (design section 8.3) ----
     /// True when this frame's pixels are to be dented: the toggle is on, we

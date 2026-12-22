@@ -14,6 +14,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                VoiceButton per row, gated as TUNE and MOX are, and
 //                voiceButton(), voiceKeyerPanelRequested and voiceRefused.
@@ -335,6 +336,7 @@ public:
 
     QString appletId() const override { return QStringLiteral("TX"); }
     QString appletTitle() const override { return QStringLiteral("TX"); }
+    void setCompactDock(bool compact);
     void syncFromModel() override;
 
     // Called by MainWindow when band changes so the Tune Power slider

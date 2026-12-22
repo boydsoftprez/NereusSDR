@@ -221,21 +221,20 @@ void* malloc0(int size)
     return allocation;
 }
 
-void RXAbp1Check(int) {}
+void RXAbp1Check(int, int, int, int, int, int, int) {}
 void RXAbp1Set(int) {}
+void setPosition_bandpass(BANDPASS, int) {}
+int getRun_amd(AMD) { return 0; }
+int getRun_snba(SNBA) { return 0; }
+int getRun_emnr(EMNR) { return 0; }
+int getRun_nnrbypass(NNRBYPASS) { return 0; }
+int getRun_anf(ANF) { return 0; }
+int getRun_anr(ANR) { return 0; }
 
 #if !defined(Q_OS_WIN)
-void InitializeCriticalSectionAndSpinCount(pthread_mutex_t* cs, int)
+BOOL wdsp_InitializeCriticalSectionAndSpinCount(pthread_mutex_t* cs, DWORD)
 {
-    pthread_mutex_init(cs, nullptr);
-}
-void LeaveCriticalSection(pthread_mutex_t* cs)
-{
-    pthread_mutex_unlock(cs);
-}
-void DeleteCriticalSection(pthread_mutex_t* cs)
-{
-    pthread_mutex_destroy(cs);
+    return pthread_mutex_init(cs, nullptr) == 0;
 }
 #endif
 

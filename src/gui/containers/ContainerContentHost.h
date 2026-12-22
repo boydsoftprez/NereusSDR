@@ -1,6 +1,10 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
 //                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -67,6 +71,7 @@
 #include <functional>
 class QVBoxLayout;
 class QScrollArea;
+class QTabBar;
 class QMenu;
 namespace NereusSDR {
 class ContainerArrangeController;
@@ -112,12 +117,14 @@ public:
     void setBannerMenu(QMenu* menu);
     void setArrangeController(ContainerArrangeController* controller);
     void addContentsMenu(QMenu& menu);
+    void addSingleMeterActions(QMenu& menu);
     int insertionIndex(const QPoint& position) const;
     int preferredContentHeight() const;
     QRect gripGeometry(const QString& entryId) const;
     // Workspace preview: Arrange shows every entry header; the container's
     // header mode decides whether they show outside Arrange (Always only).
     void setArrangeActive(bool active);
+    void revealApplet(const QString& typeId);
     bool arrangeActive() const { return m_arrangeActive; }
     void setContainerHeaderMode(HeaderMode mode);
     // Workspace preview: the height, from the host's top, that the
@@ -151,6 +158,7 @@ public:
     static constexpr int kBodyRightMarginPx = 8;
 signals:
     void meterSurfaceReady(MeterWidget* meter, const QJsonObject& context);
+    void meterSettingsRequested(const QString& entryId);
     void reconciled();
     void preferredContentHeightChanged();
     // The content's minimum width changed (contentMinimumWidth()).
@@ -169,8 +177,11 @@ private:
     bool rowTransmitting(const QJsonObject& context) const;
     void updateGrips();
     void scheduleStackProjection();
+    bool needsMeterViewport() const;
     void projectStackRows();
+    void refreshAppletTabs();
     void addEntryActions(QMenu& menu, const QString& entryId);
+    void addAnanActions(QMenu& menu, const EntryRow& row);
     void popOutEntry(const QString& entryId);
     void hideEntry(const QString& entryId);
     void updateEntryHeaders();
@@ -194,6 +205,7 @@ private:
     QVector<QPointer<MeterWidget>> m_meters;
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
+    QTabBar* m_tabs = nullptr;
     QScrollArea* m_scroll = nullptr;
     bool m_freeSizing = false;
     double m_zoom = 1.0;

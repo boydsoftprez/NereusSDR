@@ -1,4 +1,35 @@
-# Diversity control v1
+# Diversity control v1 and v2
+
+## Automatic broadband nulling in v2
+
+The desktop offers `diversityControl` version 2. The Core returns the highest
+shared version up to 2 under the same minor and authentication rules as v1.
+A v1 peer still sees the v1 summary. Version 2 adds `diversity.setAutoNull`.
+The command takes `enabled` (bool), then `stateRevision`, `sourceSliceId`,
+`sourceIncarnation` and `sourceControlRevision` (i64). The source must be
+the live pair. The Core verifies the current session, revision, ownership
+and on-air guards before applying the request. Enabling requires a running
+synchronized pair. Disabling also works while the pair is paused, subject
+to the same ownership and on-air guards. The command never allocates a pair.
+
+The compact summary remains JSON version 1. For a v2 peer with auto null
+selected it includes `autoNull` true and `autoNullState` at the root.
+Omitted means manual. The state follows TAPR WDSP 2.2.0 `anull.h:51–57`.
+Zero means no active estimate. States 1 through 6 indicate acquisition,
+nulling, low coherence, held, unacquired and obscured. Use `running` and
+`paused` to distinguish a resource pause. The receive control lane polls
+the estimator at the existing load sample interval. Selection changes
+advance the revision. Estimator readings do not. The Core returns the
+settled radio summary to the writer of a slice enable as well as other
+subscribers. A change of controller, move or stop clears automatic weights.
+
+The ANAN-G2E maps to HermesC10 with one ADC in Thetis
+`clsHardwareSpecific.cs:129–134` [v2.10.3.15] and
+`src/core/BoardCapabilities.cpp:839–919`. Its four digital downconverters
+share that ADC. A second DDC cannot supply an independent reference antenna.
+The Core reports `hardwareUnavailable` for each target.
+
+## Original v1 contract
 
 Authoritative movable Diversity contract, agreed 2026-10-01.
 

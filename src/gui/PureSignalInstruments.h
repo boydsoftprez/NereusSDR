@@ -7,6 +7,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reflow the applet feedback row. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-03 - Extract unchanged track/fill/marker painting operations for
 //                 the optional bar Instrument face. J.J. Boyd (KG4VCF),
 //                 assisted by OpenAI Codex.
@@ -181,10 +182,12 @@ public:
         feedbackRow->addWidget(m_classification, 1, Qt::AlignRight);
         root->addLayout(feedbackRow);
         m_feedback = label("FeedbackLevel", compact ? 26 : 40, true);
-        root->addWidget(m_feedback);
+        m_feedbackRow = new QVBoxLayout;
+        m_feedbackRow->addWidget(m_feedback);
         m_meter = new PureSignalFeedbackMeter(this);
         m_meter->setObjectName(prefix + QStringLiteral("FeedbackMeter"));
-        root->addWidget(m_meter);
+        m_feedbackRow->addWidget(m_meter);
+        root->addLayout(m_feedbackRow);
         if (!compact) {
             root->addSpacing(12);
             root->addLayout(correctionRow);
@@ -207,6 +210,18 @@ public:
         setStyleSheet(QStringLiteral("QWidget#%1 { background: %2; border: 1px solid %3; border-radius: 6px; } QLabel { color: %4; background: transparent; border: none; }")
             .arg(objectName(), PureSignalViewStyle::background(this).name(), PureSignalViewStyle::border().name(), PureSignalViewStyle::text().name()));
         setStatus({}, false);
+    }
+    void setCompactDock(bool compact)
+    {
+        if (!m_compact) {
+            return;
+        }
+        // Give the scale enough width for all five tick labels beside the
+        // live reading. Keep the full-size Bench on its own layout.
+        layout()->setSpacing(compact ? 1 : 7);
+        m_feedbackRow->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        m_feedback->setWordWrap(!compact);
+        m_meter->setMinimumWidth(compact ? 165 : 0);
     }
     void setStatus(const Ps3StatusSnapshot& status, bool available)
     {
@@ -244,7 +259,12 @@ public:
         // Engine stage is calcc state; the separate correctionBusy IQC update
         // flag remains in PsForm's raw/native diagnostics (PureSignal.cpp:1260;
         // vendored WDSP iqc.c:551-560 [@b02d5bac]).
-        m_activity->setText(available ? QStringLiteral("Calibration stage: %1 (%2)")
+        const bool waiting = available && status.insufficientPeakDrive();
+        m_activity->setToolTip(waiting
+            ? tr("The current correction stays applied. PureSignal recalibrates automatically when the peaks reach its calibration range.")
+            : QString());
+        m_activity->setText(waiting ? tr("Low TX peaks, calibration waiting")
+            : available ? QStringLiteral("Calibration stage: %1 (%2)")
             .arg(psEngineCaption(status.engineState)).arg(status.engineState)
             : QStringLiteral("Calibration stage: –"));
         m_successes->setText(QStringLiteral("Successful calibrations  %1").arg(available ? QString::number(status.successfulCalibrations) : QStringLiteral("–")));
@@ -255,6 +275,7 @@ private:
     bool m_compact{false};
     QLabel* m_correction;
     QLabel* m_classification;
+    QBoxLayout* m_feedbackRow;
     QLabel* m_feedback;
     QLabel* m_quality;
     QLabel* m_activity;

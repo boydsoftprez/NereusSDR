@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - A frequency lock added to a free canvas starts square.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-06 - Border is off unless chosen, and has a colour button.
@@ -231,6 +233,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ContainerSettingsDialog.h"
+#include "DockPresentation.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/QtCocoaAccessibleTableCache.h"
 #include "gui/styles/WorkspacePreview.h"
@@ -238,6 +241,7 @@ mw0lge@grange-lane.co.uk
 #include "ContainerContentRegistry.h"
 #include "ContainerManager.h"
 #include "ContainerContentHost.h"
+#include "MeterViewport.h"
 #include "ContainerSourceAdapter.h"
 #include "ContainerWorkspaceStore.h"
 #include "MmioEndpointsDialog.h"
@@ -595,7 +599,11 @@ void ContainerSettingsDialog::buildLayout()
             for(const auto& c:m_editSession->draft().containers) {if(c.id==m_selectedId) {for(int i=0;i<c.contents.size();++i) {if(c.contents[i].id==id) {m_itemList->setCurrentRow(i);return;}}}}
         });
         connect(m_preview,&ContainerPreviewWidget::presentationRequested,m_manager,&ContainerManager::previewPresentationRequested);
-        scroll->setWidget(m_preview); root->addWidget(scroll,1);
+        scroll->setWidget(m_preview);
+        // The preview can gain a Metal meter while the dialog is already
+        // open. Establish the clip before its first native child appears.
+        prepareMeterViewport(scroll);
+        root->addWidget(scroll, 1);
     }
     if (m_editSession) {
         m_draftStatus=new QLabel(this);m_draftStatus->setObjectName("containerDraftStatus");root->addWidget(m_draftStatus);
@@ -1330,7 +1338,18 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
         m_layoutCombo->setToolTip(tr("Canvas lets each object move and resize independently and scrolls to retain its logical size. Saved legacy canvas preserves imported normalized compositions."));
         auto* canvasActions=new QHBoxLayout;outer->addLayout(canvasActions);
         auto* seed=makeBtn(tr("Start from stacked layout"),bar);seed->setObjectName("seedFreeCanvas");canvasActions->addWidget(seed);
-        auto* savedPositions=makeBtn(tr("Use saved legacy positions"),bar);savedPositions->setObjectName("convertLegacyCanvas");canvasActions->addWidget(savedPositions);canvasActions->addStretch();
+        auto* savedPositions=makeBtn(tr("Use saved legacy positions"),bar);savedPositions->setObjectName("convertLegacyCanvas");canvasActions->addWidget(savedPositions);
+        if (WorkspacePreview::enabled()) {
+            m_fitDock = new QCheckBox(tr("Fit to dock"), bar);
+            m_fitDock->setObjectName("fitToDock");
+            m_fitDock->setToolTip(tr("Fit supported panels and meter rows to the dock. Scroll when space is too small."));
+            canvasActions->addWidget(m_fitDock);
+            m_tabbedApplets = new QCheckBox(tr("Group applets into tabs"), bar);
+            m_tabbedApplets->setObjectName("tabbedApplets");
+            m_tabbedApplets->setToolTip(tr("Select an applet and edit Tab group to put related controls together. Meters stay visible."));
+            canvasActions->addWidget(m_tabbedApplets);
+        }
+        canvasActions->addStretch();
         connect(seed,&QPushButton::clicked,this,[this]{
             saveCurrentDraft();auto draft=m_editSession->draft();
             for(auto& c:draft.containers) {if(c.id!=m_selectedId || c.locked || !m_preview) {continue;}auto stack=c;stack.layout=ContentLayout::VerticalStack;m_preview->setDocument(stack);c=m_preview->seededFromStack();}
@@ -1539,7 +1558,9 @@ void ContainerSettingsDialog::onItemSelectionChanged()
         for(const auto& c:m_editSession->draft().containers) { if(c.id!=m_selectedId || row<0 || row>=c.contents.size()) {continue;}
             const auto entry=c.contents[row];if(m_preview) {m_preview->selectEntry(entry.id);}
             auto* scroll=new QScrollArea(m_propertyStack); scroll->setWidgetResizable(true);
-            m_contentEditor=new ContentPropertyEditor(*m_manager->contentRegistry()); m_contentEditor->setLayoutPolicy(c.layout); m_contentEditor->setGeometryLocked(c.locked); m_contentEditor->setContainerDefaults(c.config); if(m_preview && c.layout==ContentLayout::FreeCanvas) {m_contentEditor->setCanvasPresentation(m_preview->resolvedFreeCanvasRect(entry.id),m_preview->freeCanvasMinimum(entry.id));} m_contentEditor->setEntry(entry);
+            m_contentEditor=new ContentPropertyEditor(*m_manager->contentRegistry()); m_contentEditor->setLayoutPolicy(c.layout); m_contentEditor->setGeometryLocked(c.locked); m_contentEditor->setContainerDefaults(c.config); if(m_preview && c.layout==ContentLayout::FreeCanvas) {m_contentEditor->setCanvasPresentation(m_preview->resolvedFreeCanvasRect(entry.id),m_preview->freeCanvasMinimum(entry.id));}
+            m_contentEditor->setTabGroups(DockPresentation::groups(c));
+            m_contentEditor->setEntry(entry);
             styleSelectorPopups(m_contentEditor);
             scroll->setWidget(m_contentEditor); m_currentTypeEditor=scroll; m_propertyStack->addWidget(scroll); m_propertyStack->setCurrentWidget(scroll);
             findChild<QPushButton*>("duplicateContent")->setEnabled(!entry.typeId.startsWith("applet:") && !c.locked);
@@ -1644,6 +1665,21 @@ void ContainerSettingsDialog::onItemSelectionChanged()
 // From Thetis setup.cs:33240-33260 [v2.10.3.15] (btnWebImage_goto_next_Click):
 // the web image the 4-char ID names, in the current container first, then
 // in any other, switching the dialog to that container.
+bool ContainerSettingsDialog::selectDraftEntry(const QString& entryId)
+{
+    if (!m_editSession || !m_itemList || entryId.isEmpty()) { return false; }
+    for (const auto& container : m_editSession->draft().containers) {
+        if (container.id != m_selectedId) { continue; }
+        for (int i = 0; i < container.contents.size(); ++i) {
+            if (container.contents[i].id == entryId) {
+                m_itemList->setCurrentRow(i);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool ContainerSettingsDialog::selectDraftWebImage(const QString& fourChar)
 {
     if (!m_editSession || fourChar.isEmpty()) { return false; }
@@ -2853,6 +2889,12 @@ void ContainerSettingsDialog::loadCurrentDraft()
         if(m_layoutCombo) {m_layoutCombo->setEnabled(!c.locked);}
         if(m_hideTitleCheck) { m_hideTitleCheck->setChecked(c.header==HeaderMode::Hidden); }
         if(m_minimisesCheck) { m_minimisesCheck->setChecked(c.config.value("containerMinimises").toBool()); }
+        if (m_fitDock) {
+            m_fitDock->setChecked(c.extensions.value("autoFit").toBool(true));
+            m_tabbedApplets->setChecked(c.extensions.value("tabbedApplets").toBool());
+            m_fitDock->setEnabled(!c.locked && c.layout == ContentLayout::VerticalStack && c.dockMode == DockMode::PanelDocked);
+            m_tabbedApplets->setEnabled(!c.locked && c.layout == ContentLayout::VerticalStack);
+        }
         if(m_autoHeightCheck) { m_autoHeightCheck->setChecked(c.autoHeight); }
         if(m_clearFloatingCheck) { m_clearFloatingCheck->setChecked(c.config.value("clearFloatingBackground").toBool()); }
         if(m_hidesWhenRxNotUsedCheck) { m_hidesWhenRxNotUsedCheck->setChecked(c.config.value("hidesWhenRxNotUsed").toBool()); }
@@ -2976,6 +3018,18 @@ void ContainerSettingsDialog::saveCurrentDraft()
             }
             if(m_anchorCombo) {d.anchor=static_cast<AxisLock>(m_anchorCombo->currentData().toInt());}
             if(m_placementCombo) {d.dockMode=static_cast<DockMode>(m_placementCombo->currentData().toInt());}
+            if (m_fitDock) {
+                const bool stack = !d.locked && d.layout == ContentLayout::VerticalStack;
+                m_fitDock->setEnabled(stack && d.dockMode == DockMode::PanelDocked);
+                m_tabbedApplets->setEnabled(stack);
+                const auto saveOption = [&d](QCheckBox* box, const QString& key, bool defaultValue) {
+                    if (!box->isEnabled() || box->isChecked() == d.extensions.value(key).toBool(defaultValue)) { return; }
+                    if (box->isChecked() == defaultValue) { d.extensions.remove(key); }
+                    else { d.extensions.insert(key, box->isChecked()); }
+                };
+                saveOption(m_fitDock, "autoFit", true);
+                saveOption(m_tabbedApplets, "tabbedApplets", false);
+            }
             break;
         }
         m_editSession->setDraft(document);

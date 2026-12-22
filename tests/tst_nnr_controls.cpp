@@ -78,10 +78,12 @@ class TestNnrControls final : public QObject
 private slots:
     void editsAllNineAcceptedPropertiesWithFractionalPrecision();
     void refusedEditSnapsBackToAcceptedReadback();
+    void allFourModelsRoundTrip();
     void resetPreservesModelAndNrSelection();
     void contextOpeningDoesNotEnableNnr();
     void refusedNrChoiceSnapsBackAndSaysWhy();
     void refusedNrChoiceIsShownOnceWhereItWasAsked();
+    void radeBypassFollowsTheSelectedReceiverInTheDspMenu();
     void bindingStaysWithOpenerAndInvalidatesOnDestruction();
     void stationSessionChangeInvalidatesBinding();
     void diagnosticActionIsTemporaryAndRequiresReadyRuntime();
@@ -122,6 +124,29 @@ void TestNnrControls::wrappedDiagnosticsRemainReadable()
     const int required = qMax(status->fontMetrics().height(), status->heightForWidth(status->width()));
     QVERIFY2(status->height() >= required, qPrintable(QStringLiteral("Wrapped status has %1 px for %2 px of text")
         .arg(status->height()).arg(required)));
+}
+
+void TestNnrControls::allFourModelsRoundTrip()
+{
+    SliceModel slice(0);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Full);
+    auto* combo = control<QComboBox>(controls, "nnrModelCombo");
+    QCOMPARE(combo->count(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Voice Standard"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("Voice Premium"));
+    QCOMPARE(combo->itemText(2), QStringLiteral("CW Standard"));
+    QCOMPARE(combo->itemText(3), QStringLiteral("CW Premium"));
+    QCOMPARE(combo->currentData().toInt(), 0);
+    for (int slot : {2, 3, 1, 0}) {
+        const int index = combo->findData(slot);
+        QVERIFY(index >= 0);
+        combo->setCurrentIndex(index);
+        emit combo->activated(index);
+        QCOMPARE(slice.nnrModelSlot(), slot);
+        slice.setNnrModelSlot((slot + 1) % 4);
+        QCOMPARE(combo->currentData().toInt(), slice.nnrModelSlot());
+    }
+    QCOMPARE(slice.activeNr(), NrSlot::Off);
 }
 
 void TestNnrControls::measuredWarningRetainsSelectionAndOffersExplicitActions()
@@ -490,6 +515,62 @@ void TestNnrControls::refusedNrChoiceSnapsBackAndSaysWhy()
 // that was clicked. A choice from the DSP > NR menu is answered by the menu
 // (the text it returns for its notice) and not by the VFO flag as well; a
 // flag click is answered at the flag. Both in plain words.
+void TestNnrControls::radeBypassFollowsTheSelectedReceiverInTheDspMenu()
+{
+    RadioModel radio;
+    SliceModel modem(0);
+    SliceModel voice(1);
+    modem.setDspMode(DSPMode::RADE_U);
+    voice.setDspMode(DSPMode::LSB);
+    for (SliceModel* slice : {&modem, &voice}) {
+        slice->setActiveNr(NrSlot::NR2);
+        slice->setAnfEnabled(true);
+        slice->setSnbEnabled(true);
+    }
+
+    QActionGroup nr(nullptr);
+    QAction off(QStringLiteral("Off"));
+    QAction nr2(QStringLiteral("NR2"));
+    QAction anf(QStringLiteral("ANF"));
+    QAction snb(QStringLiteral("SNB"));
+    for (QAction* action : {&off, &nr2, &anf, &snb}) {
+        action->setCheckable(true);
+    }
+    off.setData(static_cast<int>(NrSlot::Off));
+    nr2.setData(static_cast<int>(NrSlot::NR2));
+    nr.addAction(&off);
+    nr.addAction(&nr2);
+    QSignalSpy anfChanges(&anf, &QAction::toggled);
+    QSignalSpy snbChanges(&snb, &QAction::toggled);
+
+    MainWindow::refreshNoiseMenu(radio, &modem, nr, anf, snb);
+    QVERIFY(off.isChecked());
+    for (QAction* action : {&nr2, &anf, &snb}) {
+        QVERIFY(!action->isEnabled());
+        QVERIFY(!action->isChecked());
+        QVERIFY(action->toolTip().contains(QStringLiteral("RADE")));
+    }
+    MainWindow::refreshNoiseMenu(radio, &voice, nr, anf, snb);
+    QVERIFY(!off.isChecked());
+    for (QAction* action : {&nr2, &anf, &snb}) {
+        QVERIFY(action->isEnabled());
+        QVERIFY(action->isChecked());
+        QVERIFY(!action->toolTip().contains(QStringLiteral("RADE")));
+    }
+    QCOMPARE(anfChanges.size(), 0);
+    QCOMPARE(snbChanges.size(), 0);
+    QCOMPARE(modem.activeNr(), NrSlot::NR2);
+    MainWindow::refreshNoiseMenu(radio, &modem, nr, anf, snb);
+    QVERIFY(off.isEnabled());
+    QVERIFY(off.toolTip().contains(QStringLiteral("Clear saved")));
+    QVERIFY(MainWindow::applyNrMenuChoice(&modem, NrSlot::Off).isEmpty());
+    QCOMPARE(modem.activeNr(), NrSlot::Off);
+    QCOMPARE(modem.dspMode(), DSPMode::RADE_U);
+    QCOMPARE(voice.activeNr(), NrSlot::NR2);
+    QVERIFY(modem.anfEnabled());
+    QVERIFY(modem.snbEnabled());
+}
+
 void TestNnrControls::refusedNrChoiceIsShownOnceWhereItWasAsked()
 {
     SliceModel slice(7);

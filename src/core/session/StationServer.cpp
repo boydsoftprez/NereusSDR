@@ -4,6 +4,8 @@
 //   2026-12-21: Receive plugins phase 2: rxPluginsVersion 1, the rxPlugins
 //               object and the rxPlugins.* gate (peerGetsRxPlugins). Brian
 //               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
+//   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -1275,6 +1277,7 @@
 #include <QElapsedTimer>
 #include "core/station/StationRadios.h"
 #include "core/WdspEngine.h"
+#include "core/wdsp_api.h"
 #include "core/dsp/NnrSettings.h"
 #include "core/security/CertificateStore.h"
 #include "core/security/DeviceAuthenticator.h"
@@ -1446,8 +1449,10 @@ QVariant coreWordedNnrStatus(const QVariant& value)
 {
     const QString text = value.toString();
     for (const NnrLimit limit : {NnrLimit::StandardOnly, NnrLimit::Off}) {
-        if (text == nnrLimitExplanation(static_cast<int>(limit))) {
-            return nnrLimitExplanation(static_cast<int>(limit), NnrLimitSite::CoreComputer);
+        for (int slot = 1; slot < NnrSettings::kModelCount; ++slot) {
+            if (text == nnrLimitExplanation(static_cast<int>(limit), NnrLimitSite::ThisComputer, slot)) {
+                return nnrLimitExplanation(static_cast<int>(limit), NnrLimitSite::CoreComputer, slot);
+            }
         }
     }
     return value;
@@ -1882,6 +1887,7 @@ struct PeerOnlyProperty {
     // The phone's direct addresses: only to a connection signed in with a
     // paired device's own key (StationServer::peerGetsCoreAddresses).
     bool deviceKeyOnly = false;
+    int minVersion = 1;
 };
 
 constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
@@ -1900,6 +1906,9 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     // The RADE decoder's sync and frequency offset (radeStatusVersion 1).
     {"SliceModel", "slice:", true, "radeSynced", "radeStatus"},
     {"SliceModel", "slice:", true, "radeFreqOffsetHz", "radeStatus"},
+    {"SliceModel", "slice:", true, "radeVersionHint", "radeStatus", false, 2},
+    {"SliceModel", "slice:", true, "radeReceivePolicy", "radeStatus", false, 3},
+    {"SliceModel", "slice:", true, "radeDetectedMode", "radeStatus", false, 3},
     // Why a RADE slice has no working decoder (radeReasonVersion 1).
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
@@ -6925,6 +6934,13 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("This Core cannot share Roundtable with this app."), {}));
             break;
         }
+        if (message.commandVerb == "notifyStationSpotClick"
+            && (it->agreedMinor < kRadioIdentitySessionProtocolMinor || stationTciVersion() < 3)) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                QStringLiteral("This Core cannot report spot clicks."), {}));
+            break;
+        }
         // Parity Task 23: the station TCI server's options and apps came
         // with stationTciVersion 2.
         if ((message.commandVerb == "setStationTciOptions"
@@ -9159,6 +9175,15 @@ void StationServer::handlePropertyWrite(SessionTransport* transport,
             const int sliceId = message.objectKey.mid(6).toInt(&ok);
             if (ok) {
                 refusal = changeRefusal(requester, sliceId);
+                // Never echo values that were omitted from this peer's schema.
+                if (refusal.isEmpty()
+                    && std::any_of(message.updates.cbegin(), message.updates.cend(), [](const MirrorUpdate& u) {
+                        return u.name == "radeReceivePolicy" || u.name == "radeDetectedMode";
+                    })
+                    && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))
+                        || !peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3))) {
+                    refusal = QStringLiteral("This connection does not support choosing how to receive RADE. Update the app and Core.");
+                }
                 // Fix wave I2 (ruling 8.11): the transmit slice is frozen
                 // while the station device keys it.
                 if (refusal.isEmpty()) {
@@ -9254,6 +9279,8 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             hydrating->endSettingsHydration();
         }
     });
+    const quint64 previousDiversityRevision = m_radioModel ? m_radioModel->diversityStateRevision() : 0;
+    const quint64 writerSession = peerFor(transport).sessionId;
     const QList<MirrorUpdate> before = m_mirror->snapshot(message.objectKey);
     QHash<QByteArray, MirrorUpdate> previous;
     for (const auto& value : before) {
@@ -9357,8 +9384,20 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
     if (const QObject* target = m_mirror->watchedObject(message.objectKey)) {
         outboundClass = MirrorSchema::shortClassName(target->metaObject()->className());
     }
+    // A manual mode change resets Auto. When the operator also chose a
+    // receive policy, apply that last even if the coalescer first saw
+    // the reset and later replaced it with the operator's final value.
+    QList<MirrorUpdate> ordered = message.updates;
+    if (message.objectKey.startsWith("slice:") && ordered.size() > 1) {
+        const auto policy = std::find_if(ordered.cbegin(), ordered.cend(), [](const MirrorUpdate& update) {
+            return update.name == "radeReceivePolicy";
+        });
+        if (policy != ordered.cend()) {
+            ordered.move(policy - ordered.cbegin(), ordered.size() - 1);
+        }
+    }
     QSet<QByteArray> requested;
-    for (const MirrorUpdate& update : message.updates) {
+    for (const MirrorUpdate& update : std::as_const(ordered)) {
         if (requested.contains(update.name)) {
             refusals.insert(update.name, QStringLiteral("This change named the same setting twice."));
             continue;
@@ -9375,6 +9414,31 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
         if (known == previous.cend() || known->kind != update.kind) {
             refusals.insert(update.name, QStringLiteral("The Core does not have this setting, or not in this form."));
             continue;
+        }
+        if (message.objectKey.startsWith("slice:")
+            && (update.name == "radeReceivePolicy" || update.name == "dspMode")) {
+            const SliceModel* slice = m_radioModel
+                ? m_radioModel->sliceById(message.objectKey.mid(6).toInt()) : nullptr;
+            // Changing the mode on an Auto slice would reset the policy
+            // even without an explicit policy write.
+            const bool direct = update.name == "radeReceivePolicy";
+            const bool resets = !direct && slice && slice->radeReceivePolicy()
+                && static_cast<DSPMode>(update.value.toInt()) != slice->dspMode();
+            // Validate before the wire i64 is narrowed to a model int.
+            const qlonglong policy = direct ? update.value.toLongLong() : 0;
+            if (policy < 0 || policy > 9) {
+                refusals.insert(update.name, QStringLiteral("Unknown RADE receive policy."));
+            } else if ((direct || resets) && (!slice || slice->locked())) {
+                refusals.insert(update.name, QStringLiteral("Unlock this slice before changing RADE reception."));
+            } else if ((direct || resets)
+                       && (m_radioModel->isTransmitting() || m_radioModel->stationOnAirRefusal(nullptr))) {
+                refusals.insert(update.name, QStringLiteral("Finish transmitting before changing RADE reception."));
+            } else if (policy && (!m_radioModel->radeV2Enabled() || !isRadeDspMode(slice->dspMode()))) {
+                refusals.insert(update.name, QStringLiteral("Select RADE on a Core with RADE V2 enabled first."));
+            }
+            if (refusals.contains(update.name)) {
+                continue;
+            }
         }
         if (message.objectKey.startsWith("slice:") && update.name == "dspMode"
             && isRade2DspMode(static_cast<DSPMode>(update.value.toInt()))
@@ -9689,6 +9753,21 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             && fitPeerOnlyProperties(transport, delta)
             && fitAdcAttenuatorsToPeer(transport, delta)) {
             send(transport, delta);
+        }
+    }
+    // The inbound guard also suppresses the writer's cross-object delta.
+    // Enabling Diversity on a slice changes the authoritative pair on radio.
+    // Send the final revision back to the writer so it can control that pair.
+    if (message.objectKey.startsWith("slice:") && m_radioModel
+        && previousDiversityRevision != m_radioModel->diversityStateRevision()
+        && hasReplySession(transport, writerSession)
+        && peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityControl"))) {
+        for (const auto& value : m_mirror->snapshot("radio")) {
+            if (value.name == "diversityState") {
+                SessionMessage delta = SessionMessages::delta("radio", {value});
+                if (fitPeerOnlyProperties(transport, delta)) { send(transport, delta); }
+                break;
+            }
         }
     }
     return results;
@@ -10408,7 +10487,7 @@ void StationServer::handleSettingsExport(SessionTransport* transport,
 // both participants and the resource plan are re-read on the model thread.
 bool StationServer::handleDiversityControl(SessionTransport* transport, const SessionMessage& message)
 {
-    if (message.commandVerb != "diversity.setTarget") { return false; }
+    if (message.commandVerb != "diversity.setTarget" && message.commandVerb != "diversity.setAutoNull") { return false; }
     if (!m_radioModel) {
         send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
             false, QStringLiteral("Update this app and Core to move Diversity between slices."), {}));
@@ -10516,7 +10595,7 @@ StationServer::runInvoke(SessionTransport* transport, const SessionMessage& mess
     const QString antennaRefusal = radioAntennaRowRefusal(transport, message);
     const TxRefusal frozen = antennaRefusal.isEmpty() ? freezeRefusalFor(message)
                                                          : TxRefusal{};
-    if (message.commandVerb == "diversity.setTarget") {
+    if (message.commandVerb == "diversity.setTarget" || message.commandVerb == "diversity.setAutoNull") {
         // Spend this invocation's terminal result before observer-bearing
         // admission/publication; nested invokes keep their own reply frame.
         frame.resultSent = frame.terminalResultSent = true;
@@ -11373,16 +11452,22 @@ bool StationServer::fitPeerOnlyProperties(SessionTransport* transport,
     const qsizetype before = message.updates.size();
     // State remains available without pattern negotiation. Fit the nested
     // pattern as well as the independent SliceModel property.
-    if (!peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityPattern"))) {
+    const bool includePattern = peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityPattern"));
+    const bool includeAutoNull = peerDeclares(transport, QByteArrayLiteral("diversityControl"), 2);
+    if (!includePattern || !includeAutoNull) {
         for (MirrorUpdate& update : message.updates) {
             if (message.objectKey == "radio" && update.name == "diversityState") {
                 QJsonObject state = QJsonDocument::fromJson(update.value.toString().toUtf8()).object();
-                if (state.value("live").isObject()) {
+                if (!includeAutoNull) {
+                    state.remove("autoNull");
+                    state.remove("autoNullState");
+                }
+                if (!includePattern && state.value("live").isObject()) {
                     QJsonObject live = state.value("live").toObject();
                     live.insert("pattern", QJsonValue(QJsonValue::Null));
                     state.insert("live", live);
-                    update.value = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
                 }
+                update.value = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
             }
         }
     }
@@ -11399,7 +11484,8 @@ bool StationServer::fitPeerOnlyProperties(SessionTransport* transport,
             : feature == "coreSpeaker"                  ? peerGetsCoreSpeaker(transport)
             : feature == "roundtable"                   ? peerGetsRoundtable(transport)
                                                         : peerGetsFeatureProperties(transport, feature);
-        if (!peerOnlyPropertyApplies(entry, message) || peerGetsIt) {
+        if (!peerOnlyPropertyApplies(entry, message)
+            || (peerGetsIt && (entry.minVersion == 1 || peerDeclares(transport, feature, entry.minVersion)))) {
             continue;
         }
         const QByteArray name(entry.property);
@@ -12788,7 +12874,8 @@ TxRefusal StationServer::freezeRefusalFor(const SessionMessage& message) const
         }
         for (const MirrorUpdate& update : message.updates) {
             const QByteArray& n = update.name;
-            if (n == "frequency" || n == "dspMode" || n == "filterLow" || n == "filterHigh"
+            if (n == "frequency" || n == "dspMode" || n == "radeReceivePolicy"
+                || n == "filterLow" || n == "filterHigh"
                 || n == "txAntenna" || n == "band" || n == "xitEnabled" || n == "xitHz") {
                 return stationFreezeRefusal(sliceId);
             }
@@ -14433,9 +14520,10 @@ int StationServer::stationFreedvVersion() const
     // runs FreeDV Reporter itself, with the record streams. 2 (R-IOS-26):
     // each freedvStations record also carries the station's band
     // (FreeDVStationModel::recordFields); everything 1 brings is unchanged.
+    // 3 adds live QSY invitations only for peers that declare freedvQsy.
     return recordStreamVersion() >= 1 && m_radioModel->freeDvReporter() != nullptr
             && m_radioModel->freeDvStationModel() != nullptr
-        ? 2
+        ? 3
         : 0;
 }
 
@@ -15470,7 +15558,8 @@ int StationServer::stationTciVersion() const
     }
     // Parity Task 23: 2 with the record streams, which carry its apps
     // (`tciClients`); the options and the disconnect come with it.
-    return m_recordStreams.find(QStringLiteral("tciClients")) != m_recordStreams.end() ? 2 : 1;
+    // Version 3 lets a remote desktop report clicks on the Core's spots.
+    return m_recordStreams.find(QStringLiteral("tciClients")) != m_recordStreams.end() ? 3 : 1;
 }
 
 int StationServer::stationCatVersion() const
@@ -15823,7 +15912,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 ? waveformVersion() : 0;
             // R-IOS-26 / R-R3-49 (iPhone plan Task 22, parity Task 20): the
             // Core's FreeDV Reporter, appended after txMonitorAudioVersion.
-            caps.stationFreedvVersion = stationFreedvVersion();
+            caps.stationFreedvVersion = peerDeclares(transport, QByteArrayLiteral("freedvQsy"), 1)
+                ? stationFreedvVersion() : std::min(2, stationFreedvVersion());
             // iPhone app plan Task 29 (R-IOS-16): moving media and the
             // session, and the relay's permission.
             caps.mediaReplaceVersion = media ? mediaReplaceVersion() : 0;
@@ -15971,7 +16061,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // Phone wire batch: each slice's diversityPattern, after vax,
             // for a peer that declared diversityPattern 1.
             caps.diversityControlVersion =
-                peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityControl")) ? 1 : 0;
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityControl"))
+                    ? (peerDeclares(transport, QByteArrayLiteral("diversityControl"), 2) ? 2 : 1) : 0;
             caps.diversityPatternVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("diversityPattern")) ? 1 : 0;
             // Phone wire batch: radio's logCategoryList, for a peer that
@@ -15994,8 +16085,10 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             caps.coreAddressesVersion = peerGetsCoreAddresses(transport) ? 1 : 0;
             // RADE status: each slice's radeSynced and radeFreqOffsetHz,
             // for a peer that declared radeStatus 1.
-            caps.radeStatusVersion =
-                peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus")) ? 1 : 0;
+            if (peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))) {
+                caps.radeStatusVersion = peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3)
+                    ? 3 : (peerDeclares(transport, QByteArrayLiteral("radeStatus"), 2) ? 2 : 1);
+            }
             // PA on-air gate re-review, Important C: radio's paTransmitBand,
             // for a peer that declared paTransmitBand 1.
             caps.paTransmitBandVersion =
@@ -16123,7 +16216,7 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
     // also notch.addAtSlice, the desktop's +TNF on a slice.
     caps.notchControlVersion = 2;
 #ifdef HAVE_WDSP
-    caps.wdspVersion = 210;
+    caps.wdspVersion = GetWDSPVersion();
     caps.wdspCompatibilityVersion = 1;
     caps.nnrVersion = 1;
     caps.psAlgorithmVersion = 3;
@@ -16195,6 +16288,29 @@ void StationServer::setUpRecordStreams()
     // the Core's distance and heading.
     if (stationFreedvVersion() >= 1) {
         FreeDVStationModel* freedv = m_radioModel->freeDvStationModel();
+        // This stream tracks subscriptions only. Deliver to the desktops
+        // listening now, without ever putting invitations in a backlog.
+        auto invitations = std::make_unique<RecordStream>(QStringLiteral("freedvQsy"), 1);
+        RecordStream* qsy = invitations.get();
+        m_recordStreams.emplace(qsy->name(), std::move(invitations));
+        connect(freedv, &FreeDVStationModel::qsyRequestReceived, this,
+                [this, qsy](const QString& callsign, quint64 hz, const QString& message,
+                            const QString& sideband) {
+            RecordBatch batch;
+            batch.stream = qsy->name();
+            batch.generation = qsy->generation();
+            batch.upserts.append(RecordUpsert{QStringLiteral("invitation"),
+                QJsonObject{{QStringLiteral("callsign"), callsign},
+                            {QStringLiteral("frequencyHz"), static_cast<qint64>(hz)},
+                            {QStringLiteral("message"), message},
+                            {QStringLiteral("sideband"), sideband}}});
+            const QList<SessionTransport*> transports = m_peers.keys();
+            for (SessionTransport* transport : transports) {
+                if (qsy->isSubscribed(transport)) {
+                    send(transport, SessionMessages::recordBatch(batch));
+                }
+            }
+        });
         auto stations = std::make_unique<RecordStream>(QStringLiteral("freedvStations"),
                                                        kFreedvStationsCapacity);
         RecordStream* freedvStream = stations.get();
@@ -16361,6 +16477,11 @@ void StationServer::handleRecordsCommand(SessionTransport* transport, const Sess
         answer(false, coreLog
                    ? IStationLink::supportBundleUnavailableReason()
                    : QStringLiteral("This Core does not send its spots or console lines."));
+        return;
+    }
+    if (streamName == QLatin1String("freedvQsy")
+        && !peerDeclares(transport, QByteArrayLiteral("freedvQsy"), 1)) {
+        answer(false, QStringLiteral("Update this app to receive FreeDV QSY requests."));
         return;
     }
     // CAT setup from a connected desktop: the Core's CAT log only to a peer

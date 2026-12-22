@@ -507,6 +507,60 @@ private slots:
 
     // With highResolution false the Core takes the request and sends no
     // curve.
+    void remoteEditReadsTheNewFilterCurve_data()
+    {
+        QTest::addColumn<bool>("lower");
+        QTest::newRow("LSB") << true;
+        QTest::newRow("USB") << false;
+    }
+
+    void remoteEditReadsTheNewFilterCurve()
+    {
+        auto harness = ConnectableRadioModel::create();
+        QVERIFY(harness);
+        RadioModel& core = harness->model();
+        QFETCH(bool, lower);
+        SliceModel* receiver = core.sliceById(0);
+        QVERIFY(receiver);
+        receiver->setDspMode(lower ? DSPMode::LSB : DSPMode::USB);
+        receiver->setFilter(lower ? -3400 : 100, lower ? -100 : 3400);
+        QVERIFY(core.waitForReceiveLaneForTest());
+        Session s(&core, m_securityDir.path(), this);
+        QVERIFY(s.connect());
+        QTRY_VERIFY(s.window.sliceById(0));
+        SliceModel* slice = s.window.sliceById(0);
+        s.window.setMiniFilterResponseSlices({0});
+        QTRY_VERIFY(!s.window.miniFilterResponse(0).magnitudesDb.isEmpty());
+
+        // Drive both graphs from the remote side. The curve query must
+        // follow the edit on the wire, even within one write interval.
+        s.window.setCoreFilterResponseWanted(true);
+        QTRY_VERIFY(!s.window.coreFilterResponse().magnitudesDb.isEmpty());
+        s.client->pauseWriteFlushForTest();
+        const int low = lower ? -4100 : 100;
+        const int high = lower ? -100 : 4100;
+        slice->setFilter(low, high);
+        QCOMPARE(slice->filterLow(), low);
+        QCOMPARE(slice->filterHigh(), high);
+        s.client->flushWritesForTest();
+        QTRY_COMPARE(core.sliceById(0)->filterLow(), low);
+        QTRY_COMPARE(core.sliceById(0)->filterHigh(), high);
+        QVERIFY(core.waitForReceiveLaneForTest());
+        RadioModel::FilterResponse expected;
+        QVERIFY(core.filterResponseForStation(0, true, &expected, nullptr));
+        const auto actual = RadioModel::filterResponseFromJson(
+            RadioModel::filterResponseToJson(expected.magnitudesDb));
+        QVERIFY(actual.has_value());
+        const int inside = qRound(3800.0 / expected.stepHz);
+        QVERIFY(inside >= 0 && inside < actual->size());
+        QVERIFY(actual->at(inside) > -1.0);
+        QTRY_VERIFY(!s.window.miniFilterResponse(0).magnitudesDb.isEmpty());
+        QVERIFY(inside < s.window.miniFilterResponse(0).magnitudesDb.size());
+        QCOMPARE(s.window.miniFilterResponse(0).magnitudesDb.at(inside), actual->at(inside));
+        QTRY_COMPARE(s.window.coreFilterResponse().magnitudesDb, *actual);
+        QCOMPARE(s.window.miniFilterResponse(0).magnitudesDb, *actual);
+    }
+
     void filterResponseWithoutHighResolutionIsEmpty()
     {
         std::unique_ptr<RadioModel> core = makeStationRadioModel();

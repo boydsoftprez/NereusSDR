@@ -22,6 +22,19 @@ MainPowerMeter::MainPowerMeter(AmplifierModel* amplifier, RfKitModel* rfKit,
     refresh();
 }
 
+std::optional<double> MainPowerMeter::outputReflectedW() const
+{
+    switch (m_source) {
+    case Source::Radio:
+        return m_radio->reflectedPowerWatts();
+    case Source::RfKit:
+        return m_rfKit->reflectedPowerW();
+    case Source::PowerGenius:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 void MainPowerMeter::setHardwareModel(HPSDRModel model)
 {
     if (m_hardwareModel == model) {

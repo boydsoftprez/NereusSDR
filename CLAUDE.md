@@ -168,8 +168,8 @@ First launch generates FFTW wisdom (~15 min), cached in `~/.config/NereusSDR/`.
   (github.com/n1gp/Anvelina_PROIII, pinned), `../TAPR-OpenHPSDR-Firmware/`
   (github.com/TAPR/OpenHPSDR-Firmware, pinned), `../Longpath/`
   (github.com/oe5sos/Longpath, a GPL-3 NereusSDR fork, pinned `bb9f675c`, v0.8.2-6).
-* Vendored: `third_party/wdsp/` (WDSP 2.10, TAPR b02d5bac), `third_party/rade/` (rade_c
-  c8a3dc1, BSD-2), `third_party/r8brain/` (MIT resampler), `third_party/fftw3/`
+* Vendored: `third_party/wdsp/` (WDSP 2.2.0, TAPR 92e842f9), `third_party/rade/` (rade_c
+  aae32b9, BSD-2), `third_party/r8brain/` (MIT resampler), `third_party/fftw3/`
   (Windows DLL).
 * Version: `CMakeLists.txt`. Phase status, release history, plan index:
   [docs/development/project-status.md](docs/development/project-status.md),

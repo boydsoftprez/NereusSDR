@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(NereusSDR VERSION 2026.12.1 LANGUAGES C CXX)
+project(NereusSDR VERSION 2026.12.2 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -1421,6 +1421,7 @@ set(CORE_SOURCES
     src/models/StationTciModel.cpp
     src/models/RotorModel.cpp
     src/models/RoundtableModel.cpp
+    src/models/RoundtableReadMarks.cpp
     src/models/SpotBeamTurner.cpp
     # Rotor other-programs plan Task 1: PstRotator commands from other programs
     src/models/PstRotatorListener.cpp
@@ -3330,7 +3331,7 @@ endif()
 
 # --------------------------------------------------------------------------
 # RADE neural codec for FreeDV digital voice (Phase 3R)
-# License: BSD 2-Clause (rade_c at c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9)
+# License: BSD 2-Clause (rade_c at aae32b90a8f24188bd64f94b04a4e13e54cc7383)
 # See docs/architecture/phase3j2-3r-spots-and-rade-design.md Section 5
 #
 # radae_nopy's CMakeLists.txt fetches and builds Opus from xiph at first
@@ -3339,13 +3340,8 @@ endif()
 # are unchanged. Opus build needs autoconf, automake, libtool, and a
 # POSIX make on the build host.
 #
-# rade_api.h transitively includes opus_types.h and nnet.h from the
-# Opus source tree (under build_opus-prefix/src/build_opus). Upstream
-# adds these via directory-scope include_directories() in BuildOpus.cmake,
-# which only reaches sources compiled inside the rade subdirectory.
-# We re-expose them as target-scope include dirs on NereusCore (via
-# nereus_apply_core_deps(), called below) so any future NereusSDR consumer
-# that #includes "rade_api.h" can resolve the transitive Opus headers.
+# rade_api.h and rade_speech.h expose opaque handles. Keep Opus include
+# paths for the existing media transport and the modem internals test.
 #
 # The Opus archive and its DRED/OSCE model come from the dependency
 # manifest: OPUS_URL is the pre-fetched copy's path when there is one,
@@ -3731,7 +3727,7 @@ if(TARGET wdsp_static AND NOT WIN32)
     set_target_properties(wdsp_nnet_relaxed nereus-nnr-bench nereus-nnr-bench-relaxed
         PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     foreach(_nnr_bench nereus-nnr-bench nereus-nnr-bench-relaxed)
-        target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD)
+        target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD NNET_NSLOTS=4)
         target_include_directories(${_nnr_bench} PRIVATE ${FFTW3_INCLUDE_DIRS})
         target_link_libraries(${_nnr_bench} PRIVATE wdsp_static)
         nereus_apply_warnings(${_nnr_bench})

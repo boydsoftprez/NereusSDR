@@ -7,6 +7,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-06 - A copy measures itself as the host will leave it: themed for
 //                 text, with every layout level's height fresh, so
 //                 its free canvas size holds in the workspace look too.
@@ -368,6 +369,23 @@ PhoneCwApplet::~PhoneCwApplet()
     if (m_dexpMeterTimer) {
         m_dexpMeterTimer->stop();
     }
+}
+
+void PhoneCwApplet::setCompactDock(bool compact)
+{
+    // Workspace slider styling reserves extra space on the entire stack.
+    // In a tight dock the tallest page's actual controls set the floor.
+    if (compact) {
+        m_nativeStackMinimum = m_stack->minimumHeight();
+    }
+    m_stack->setMinimumHeight(compact ? 0 : m_nativeStackMinimum);
+    // The workspace font can push the final colon past the original box.
+    m_amCarCaption->setFixedWidth(compact ? qMax(40, m_amCarCaption->sizeHint().width()) : 40);
+    for (int i = 0; i < m_stack->count(); ++i) {
+        const int normalGap = i == 1 ? 4 : 2;
+        m_stack->widget(i)->layout()->setSpacing(compact ? 1 : normalGap);
+    }
+    m_stack->updateGeometry();
 }
 
 void PhoneCwApplet::buildUI()
@@ -746,6 +764,7 @@ void PhoneCwApplet::buildPhonePage(QWidget* page)
         row->setSpacing(4);
 
         auto* lbl = new QLabel(QStringLiteral("AM Car:"), carrierParent);
+        m_amCarCaption = lbl;
         lbl->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 10px; }").arg(NereusSDR::Style::kTextSecondary));
         lbl->setFixedWidth(40);
         if (WorkspacePreview::enabled()) {

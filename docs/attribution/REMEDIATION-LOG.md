@@ -1275,3 +1275,23 @@ reviewing constants and sequence diagrams against the upstream source.
 ---
 
 *(Subsequent entries will be appended as omissions are discovered and cured.)*
+
+## 2026-12-20 — TAPR WDSP 2.2.0
+
+J.J. Boyd (KG4VCF), with OpenAI Codex assistance, refreshed WDSP from
+2.10 (`b02d5bac`) to 2.2.0 (`92e842f9`). The source manifest and audit
+changes are in `c98462a7e`. The integration commit containing this entry
+updates the 180 rows of the [WDSP registry](WDSP-PROVENANCE.md), including
+eleven additions. No Thetis reference pin or Thetis cite was changed.
+
+All 161 current TAPR source paths in the tree were compared with the pin.
+103 match byte for byte and the other 58 preserve the release headers.
+The 19 retained files include the Nereus adapters, Thetis extensions and
+the earlier impulse cache. The header audit counted 176 full grants and four
+utility exemptions. The new `version.c` carries a grant. The packaged notices
+were regenerated from the compiled sources.
+
+Nereus retains the linear EQ grid, Q controls, NNR output default, per-profile
+impulse caching, load controls, PS3 lifecycle handling and thread hooks.
+The model arrays are unmodified. The registry explains how the Nereus
+channel and noise-blanker adapters use the new interface.

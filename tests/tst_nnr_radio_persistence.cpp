@@ -126,6 +126,38 @@ private slots:
         QCOMPARE(settings.value(prefix + "NnrAlpha").toDouble(), 2.75);
     }
 
+    void runningReceiverRecallsTheSelectedNetwork()
+    {
+        RadioModel model;
+        WdspEngine* engine = model.wdspEngine();
+        engine->m_initialized = true;
+        model.configureStreamPool(1, 1, kRateHz);
+        const int id = model.addSlice();
+        SliceModel* slice = model.sliceById(id);
+        QVERIFY(slice);
+        slice->setFrequency(14200000.0);
+        model.openRxChannelPool(1, bufferSizeForRate(kRateHz), kRateHz);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        RxChannel* channel = engine->rxChannel(id);
+        QVERIFY(channel);
+        slice->setDspMode(DSPMode::USB);
+        slice->setNnrModelSlot(1);
+        slice->setActiveNr(NrSlot::NNR);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(channel->nnrDiagnostics().actualModelSlot, 1);
+        slice->setDspMode(DSPMode::CWU);
+        slice->setNnrModelSlot(3);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(channel->nnrDiagnostics().actualModelSlot, 3);
+        slice->setDspMode(DSPMode::LSB);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(channel->nnrDiagnostics().actualModelSlot, 1);
+        slice->setDspMode(DSPMode::CWL);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(channel->nnrDiagnostics().actualModelSlot, 3);
+        QVERIFY(channel->nnrDiagnostics().running);
+    }
+
     void configuredSlicesRestoreTheirOwnSettingsBeforeUse()
     {
         const QString mac = QStringLiteral("00:1C:2D:03:04:05");

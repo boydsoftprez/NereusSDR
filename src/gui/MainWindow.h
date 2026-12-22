@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-08: roundtablePeekHostFor, rehomeRoundtablePeek: on a Blank
 //               Canvas the Roundtable inspector lives on the canvas. Brian
 //               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
@@ -759,6 +763,8 @@ public:
     // R-R3-49, Sub-epic C-1 (tx-followup-4): the DSP > NR menu's entries
     // (label, slot) in order. BNR is not among them.
     static QList<std::pair<QString, NereusSDR::NrSlot>> nrMenuEntries();
+    static void refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
+                                 QActionGroup& nr, QAction& anf, QAction& snb);
     // R-R3-43 / R-R3-44: the VAX page's note about the Core's receiver
     // streams. receiverAudioNoteFor reads it from the audio status and
     // whether the Core sends receiver streams (None without media).
@@ -1427,7 +1433,7 @@ private slots:
     void reconcileMiniDisplays();
     void presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
                           const QVector<float>& waterfallDbm, double centreHz,
-                          double spanHz, bool transmit, bool advance);
+                          double spanHz, bool transmit, bool advance, bool freshTrace = true);
     void clearMiniSlice(int sliceId);
     void watchSlicesForContainers();
     SliceModel* containerSlice(const class ContainerWidget* container) const;
@@ -1471,6 +1477,7 @@ private slots:
     void pushSpectrumCalToPans();
 
 private:
+    friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;
     friend class MainWindowHotKeyTargets;
 #ifdef NEREUS_BUILD_TESTS

@@ -201,7 +201,9 @@ private slots:
 
     void levelsGoDownOneAtATimeAndNeverUp()
     {
-        QCOMPARE(NnrLoadGovernor::nextLimit(1, NnrLimit::None), NnrLimit::StandardOnly);
+        for (int slot : {1, 2, 3}) {
+            QCOMPARE(NnrLoadGovernor::nextLimit(slot, NnrLimit::None), NnrLimit::StandardOnly);
+        }
         QCOMPARE(NnrLoadGovernor::nextLimit(0, NnrLimit::None), NnrLimit::Off);
         QCOMPARE(NnrLoadGovernor::nextLimit(1, NnrLimit::StandardOnly), NnrLimit::Off);
         QCOMPARE(NnrLoadGovernor::nextLimit(0, NnrLimit::StandardOnly), NnrLimit::Off);

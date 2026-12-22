@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
 //                 when it changes, so the auto-AGC timer no longer redraws it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -260,6 +263,7 @@
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/RadeModeHints.h"
 #include "gui/TuneStepLabel.h"
 
 #include <QFontMetrics>
@@ -402,28 +406,16 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
     const auto refreshRadeV2Modes = [this] {
         const QSignalBlocker block(m_modeCombo);
         const bool enabled = m_model && m_model->radeV2Enabled();
-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-            const int index = m_modeCombo->findText(name);
-            if (enabled && index < 0) {
-                resetItemsBeforeRowChange(m_modeCombo);
-                m_modeCombo->addItem(name);
-                m_modeCombo->setItemData(m_modeCombo->count() - 1,
-                    QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
-            } else if (!enabled && index >= 0) {
-                resetItemsBeforeRowChange(m_modeCombo);
-                m_modeCombo->removeItem(index);
-            }
-        }
+        refreshRadeChoices(m_modeCombo, enabled, m_model && m_model->radeAutoAvailable());
         if (m_slice) {
-            const QString name = SliceModel::modeName(m_slice->dspMode());
-            m_modeCombo->setPlaceholderText(name);
-            m_modeCombo->setCurrentIndex(m_modeCombo->findText(name));
+            syncModeChoice();
             if (isRade2DspMode(m_slice->dspMode())) { rebuildFilterButtons(m_slice->dspMode()); }
         }
     };
     refreshRadeV2Modes();
     if (m_model) {
         connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, refreshRadeV2Modes);
+        connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, [this] { pushStateToCopies(); });
     }
 
 
@@ -767,6 +759,13 @@ void RxApplet::ensureRx1PreampToggle()
     holdForListening(m_rx1PreampToggle);
 }
 
+void RxApplet::setCompactDock(bool compact)
+{
+    // Share the antenna row with the mode selector when extra slices
+    // and preamp controls need the height of another row.
+    m_tuningRows->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+}
+
 void RxApplet::buildUi()
 {
     // Outer layout: zero margins, zero spacing (title bar flush).
@@ -806,6 +805,9 @@ void RxApplet::buildUi()
             }
         });
     }
+
+    m_tuningRows = new QVBoxLayout;
+    root->addLayout(m_tuningRows);
 
     // ── Row 1: badge | lock | RX ant | TX ant | stretch | filter label ────
     // From AetherSDR RxApplet.cpp lines 243-336
@@ -911,7 +913,7 @@ void RxApplet::buildUi()
 
         row->addStretch(1);
 
-        root->addLayout(row);
+        m_tuningRows->addLayout(row);
     }
 
     // ── Control 6: Mode combo ─────────────────────────────────────────────
@@ -920,35 +922,23 @@ void RxApplet::buildUi()
     {
         m_modeCombo = new QComboBox(this);
         m_modeCombo->setFixedHeight(20);
-        // Mode list mirrors the MainWindow Mode menu (MainWindow.cpp
-        // 2960) -- the canonical Thetis 11 + NereusSDR-native RADE-U /
-        // RADE-L from Phase 3R Task J1.  Both spellings use a hyphen
-        // (SliceModel::modeName returns "RADE-U" / "RADE-L"), so combo
-        // text must match for modeFromName round-trip to work.
+        // RADE rows use stable keys and are added by refreshRadeChoices.
         m_modeCombo->addItems({
             QStringLiteral("USB"), QStringLiteral("LSB"),
             QStringLiteral("CWU"), QStringLiteral("CWL"),
             QStringLiteral("AM"),  QStringLiteral("SAM"),
             QStringLiteral("FM"),  QStringLiteral("DSB"),
             QStringLiteral("DIGU"),QStringLiteral("DIGL"),
-            QStringLiteral("DRM"),
-            QStringLiteral("RADE-U"), QStringLiteral("RADE-L"),
-            QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
+            QStringLiteral("DRM")
         });
-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-            m_modeCombo->setItemData(m_modeCombo->findText(name),
-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
-        }
         applyComboStyle(m_modeCombo);
 
         // Tier 1 wiring: mode combo → SliceModel::setDspMode()
         connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
                 this, [this](int) {
-            if (m_updatingFromModel || !m_slice || isListening()) { return; }
-            const QString name = m_modeCombo->currentText();
-            m_slice->setDspMode(SliceModel::modeFromName(name));
+            selectModeFrom(m_modeCombo);
         });
-        root->addWidget(m_modeCombo);
+        m_tuningRows->addWidget(m_modeCombo);
     }
 
     // ── Two-column area ───────────────────────────────────────────────────
@@ -2150,12 +2140,7 @@ void RxApplet::syncFromModel()
     m_updatingFromModel = true;
 
     // Mode combo
-    {
-        const QString name = SliceModel::modeName(m_slice->dspMode());
-        const int idx = m_modeCombo->findText(name);
-        m_modeCombo->setPlaceholderText(name);
-        m_modeCombo->setCurrentIndex(idx);
-    }
+    syncModeChoice();
 
     // AGC combo
     {
@@ -2246,13 +2231,15 @@ void RxApplet::connectSlice(SliceModel* s)
 {
     if (!s) { return; }
 
+    connect(s, &SliceModel::radeReceivePolicyChanged, this, [this] {
+        syncModeChoice();
+        pushStateToCopies();
+    });
     // Mode change → update combo + filter grid + passband widget
     connect(s, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
         m_updatingFromModel = true;
         const QString name = SliceModel::modeName(mode);
-        const int idx = m_modeCombo->findText(name);
-        m_modeCombo->setPlaceholderText(name);
-        m_modeCombo->setCurrentIndex(idx);
+        syncModeChoice();
         m_updatingFromModel = false;
         // Rebuild filter buttons for the new mode (canonical preset list from SliceModel)
         rebuildFilterButtons(mode);
@@ -2768,12 +2755,36 @@ void RxApplet::wireAntennasSection(RxAntennasSection* section)
     });
 }
 
+void RxApplet::syncModeChoice()
+{
+    if (!m_slice) { return; }
+    const QSignalBlocker block(m_modeCombo);
+    const QString name = SliceModel::modeName(m_slice->dspMode());
+    const bool automatic = radeAutoActive(m_slice) && m_model && m_model->radeAutoAvailable();
+    m_modeCombo->setPlaceholderText(name);
+    m_modeCombo->setCurrentIndex(modePickerIndex(m_modeCombo, automatic ? kRadeAutoKey : name));
+}
+
+void RxApplet::selectModeFrom(QComboBox* combo)
+{
+    if (m_updatingFromModel || !m_slice || combo->currentIndex() < 0) { return; }
+    const QString key = selectedModeKey(combo);
+    if (!isListening()) {
+        if (key == kRadeAutoKey) {
+            selectRadeAuto(m_model, m_slice);
+        } else if (!radeAutoActive(m_slice) || canChangeRade(m_model, m_slice)) {
+            selectManualMode(m_slice, SliceModel::modeFromName(key));
+        }
+    }
+    syncModeChoice();
+    pushStateToCopies();
+}
+
 void RxApplet::wireModeSection(RxModeSection* section)
 {
     connect(section->combo(), QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this, section](int) {
-        if (m_updatingFromModel || !m_slice || isListening()) { return; }
-        m_slice->setDspMode(SliceModel::modeFromName(section->combo()->currentText()));
+        selectModeFrom(section->combo());
     });
 }
 
@@ -3174,8 +3185,10 @@ void RxApplet::syncCopy(RxAntennasSection* section)
     section->rxButton()->setText(m_rxAntBtn->text());
     section->txButton()->setText(m_txAntBtn->text());
     // Through the parts: a copy that hides a button keeps it hidden.
-    section->parts().setDynamicVisible(section->rxButton(), m_rxAntBtn->isVisible());
-    section->parts().setDynamicVisible(section->txButton(), m_txAntBtn->isVisible());
+    // A different applet tab may hide the source. Independent copies
+    // follow capability visibility inside RX, regardless of its ancestors.
+    section->parts().setDynamicVisible(section->rxButton(), m_rxAntBtn->isVisibleTo(this));
+    section->parts().setDynamicVisible(section->txButton(), m_txAntBtn->isVisibleTo(this));
 }
 
 void RxApplet::syncCopy(RxModeSection* section)
@@ -3233,7 +3246,7 @@ void RxApplet::syncCopy(RxAttenuatorSection* section)
         section->stepSpin()->setValue(m_stepAttSpin->value());
     }
     if (section->rx1Preamp()) {
-        const bool show = m_rx1PreampToggle && m_rx1PreampToggle->isVisible();
+        const bool show = m_rx1PreampToggle && m_rx1PreampToggle->isVisibleTo(this);
         section->parts().setDynamicVisible(section->rx1Preamp(), show);
         if (m_rx1PreampToggle) {
             QSignalBlocker block(section->rx1Preamp());
@@ -3258,7 +3271,7 @@ void RxApplet::syncCopy(RxAgcSection* section)
     }
     if (m_agcInfoLabel && section->infoLabel()) {
         section->infoLabel()->setText(m_agcInfoLabel->text());
-        section->parts().setDynamicVisible(section->infoLabel(), m_agcInfoLabel->isVisible());
+        section->parts().setDynamicVisible(section->infoLabel(), m_agcInfoLabel->isVisibleTo(this));
     }
 }
 

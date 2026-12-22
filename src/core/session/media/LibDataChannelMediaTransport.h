@@ -10,6 +10,8 @@
 // to NereusCore.
 //
 // Modification history (NereusSDR):
+//   2026-12-14 - Expose the current diagnostic display arrival during dispatch.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-09-25: iPhone app plan Task 37 (R-IOS-13): the "tx" data channel
 //               for the transmit keepalive, and the receive-severed test
 //               seam. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -155,6 +157,9 @@ public:
         QObject* parent = nullptr,
         CandidatePolicy candidatePolicy = CandidatePolicy::HostOnly);
     ~LibDataChannelMediaTransport() override;
+
+    // Valid only during synchronous dispatch with queue tracing enabled.
+    static std::optional<std::chrono::steady_clock::time_point> displayIngressForTrace();
 
     bool start(const StartOptions& options) override;
     void stop() override;

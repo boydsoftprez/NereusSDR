@@ -98,6 +98,58 @@ private slots:
         QCOMPARE(restored.activeNr(), NrSlot::NR2);
     }
 
+    void voiceAndCwSelectionsSurviveModeChangesAndRestart()
+    {
+        SliceModel slice;
+        slice.setSettingsRadioIdentity(radioA);
+        slice.setDspMode(DSPMode::USB);
+        slice.setNnrModelSlot(1);
+        slice.setNnrMaskFloorDb(-31.0);
+        slice.setDspMode(DSPMode::CWU);
+        slice.setNnrModelSlot(3);
+        slice.setDspMode(DSPMode::CWL);
+        QCOMPARE(slice.nnrModelSlot(), 3);
+        slice.setDspMode(DSPMode::LSB);
+        QCOMPARE(slice.nnrModelSlot(), 1);
+        slice.saveNnrSettings();
+        SliceModel restored;
+        restored.setSettingsRadioIdentity(radioA);
+        restored.setDspMode(DSPMode::CWU);
+        restored.restoreNnrSettings();
+        QCOMPARE(restored.nnrModelSlot(), 3);
+        restored.setDspMode(DSPMode::USB);
+        QCOMPARE(restored.nnrModelSlot(), 1);
+        QCOMPARE(restored.nnrMaskFloorDb(), -31.0);
+        QCOMPARE(restored.activeNr(), NrSlot::Off);
+    }
+
+    void legacyModelSeedsBothPreferences()
+    {
+        SliceModel slice;
+        slice.setSettingsRadioIdentity(radioA);
+        AppSettings::instance().setValue(slice.nnrSettingsPrefix() + "NnrModelSlot", 1);
+        slice.restoreNnrSettings();
+        slice.setDspMode(DSPMode::CWU);
+        QCOMPARE(slice.nnrModelSlot(), 1);
+        slice.setNnrModelSlot(2);
+        slice.setDspMode(DSPMode::AM);
+        QCOMPARE(slice.nnrModelSlot(), 1);
+    }
+
+    void newBundledModelsPersist()
+    {
+        for (const int slot : {2, 3}) {
+            SliceModel slice;
+            slice.setSettingsRadioIdentity(radioA);
+            slice.setNnrModelSlot(slot);
+            slice.saveNnrSettings();
+            SliceModel restored;
+            restored.setSettingsRadioIdentity(radioA);
+            restored.restoreNnrSettings();
+            QCOMPARE(restored.nnrModelSlot(), slot);
+        }
+    }
+
     void refusedEditCannotChangeOrPersistAnyField()
     {
         SliceModel slice;
@@ -134,7 +186,7 @@ private slots:
         slice.setNnrAlpha(std::numeric_limits<double>::quiet_NaN());
         slice.setNnrMaskFloorDb(-51.0);
         slice.setNnrTauSeconds(std::numeric_limits<double>::infinity());
-        slice.setNnrModelSlot(2);
+        slice.setNnrModelSlot(NnrSettings::kModelCount);
         slice.setNnrPosition(static_cast<NrPosition>(8));
         slice.setNnrAttackMs(-1.0);
         slice.setNnrReleaseMs(501.0);

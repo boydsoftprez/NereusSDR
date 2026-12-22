@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-12 - Confirm a radio pair only on the same powerChanged delivery.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Every data source (MMIO) variable an item reads is polled
@@ -916,7 +918,13 @@ QString MeterPoller::measurementDescription(const MeterItem* item) const
             sources.append(tr("SWR · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Swr)));
         }
         if (bindings.contains(MeterBinding::TxReversePower)) {
-            sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Reflected)));
+            const auto* face = qobject_cast<const CompositePresetItem*>(item);
+            if (face && face->followsPowerOutput() && m_mainPowerMeter->onAmplifier()) {
+                sources.append(m_mainPowerMeter->source() == MainPowerMeter::Source::RfKit
+                    ? tr("Reflected · RF-Kit") : tr("Reflected · unavailable on Power Genius"));
+            } else {
+                sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Reflected)));
+            }
         }
     }
     return sources.join(QLatin1Char('\n'));
@@ -948,6 +956,29 @@ void MeterPoller::replayReadings(MeterWidget* widget, const QJsonObject& context
     applyMainPowerScale(widget);
     copyCachedReadings(widget, context);
 }
+// Forward watts already follow MainPowerMeter. Keep the stock cross
+// dial's return at that same measurement point without changing the
+// radio's standalone reverse binding or any custom sensor.
+static void refreshCrossOutput(CompositePresetItem* face, const MainPowerMeter* output,
+                               bool inTx, bool ready, const QHash<int, double>& readings)
+{
+    if (!output || !face || !face->followsPowerOutput()) {
+        return;
+    }
+    const bool live = inTx && ready;
+    const double forward = live ? readings.value(MeterBinding::TxPower, kNoMeterReadingDbm)
+                                : kNoMeterReadingDbm;
+    face->pushBindingValue(MeterBinding::TxPower, forward);
+    if (output->onAmplifier()) {
+        const auto reflected = live && forward > 0.0 ? output->outputReflectedW() : std::nullopt;
+        face->updateOutputReflected(reflected.value_or(kNoMeterReadingDbm));
+    } else {
+        face->pushBindingValue(MeterBinding::TxReversePower,
+                               live ? readings.value(MeterBinding::TxReversePower, kNoMeterReadingDbm)
+                                    : kNoMeterReadingDbm);
+    }
+}
+
 void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& context) const
 {
     if (!widget) { return; }
@@ -968,7 +999,11 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->updateMeterValue(b, std::isfinite(value) ? value : kNoMeterReadingDbm);
     }
     const bool sameCachedSession = m_cachedSessionId == (m_sessionIdSource ? m_sessionIdSource() : QString());
-    for (auto it = m_globalReadings.cbegin(); it != m_globalReadings.cend(); ++it) { widget->updateMeterValue(it.key(), remoteReady && sameCachedSession && acceptsGlobalReading(context) ? it.value() : kNoMeterReadingDbm); }
+    const bool deliver = remoteReady && sameCachedSession && acceptsGlobalReading(context);
+    for (auto it = m_globalReadings.cbegin(); it != m_globalReadings.cend(); ++it) {
+        widget->updateMeterValue(it.key(), deliver ? it.value() : kNoMeterReadingDbm,
+                                 deliver && it.key() == MeterBinding::HwVolts ? m_ananSupply : std::nullopt);
+    }
     for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) {
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
@@ -977,7 +1012,15 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
     }
-    for (MeterItem* item : widget->items()) { if (item->hasAnyMmioBinding()) { replayMmioReading(widget, item, context); } }
+    for (MeterItem* item : widget->items()) {
+        if (item->hasAnyMmioBinding()) {
+            replayMmioReading(widget, item, context);
+        } else if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            refreshCrossOutput(face, m_mainPowerMeter, m_inTx,
+                               remoteReady && sameCachedSession && acceptsGlobalReading(context),
+                               m_globalReadings);
+        }
+    }
 }
 void MeterPoller::publishContextReading(const QJsonObject& context, int binding, double value)
 {
@@ -991,17 +1034,19 @@ void MeterPoller::publishContextReading(const QJsonObject& context, int binding,
     }
     emit readingUpdated(context, binding, value);
 }
-void MeterPoller::publishGlobalReading(int binding, double value)
+void MeterPoller::publishGlobalReading(int binding, double value, std::optional<double> ananSupply)
 {
     refreshGlobalSession();
+    if (binding == MeterBinding::HwVolts) { m_ananSupply = ananSupply; }
     m_globalReadings[binding] = value;
     QSet<QByteArray> contexts;
     for (const auto& target : m_targets) {
         if (!target) { continue; }
         const QJsonObject context = m_targetContexts.value(target);
-        const double delivered = acceptsGlobalReading(context) ? value : kNoMeterReadingDbm;
+        const bool accepted = acceptsGlobalReading(context);
+        const double delivered = accepted ? value : kNoMeterReadingDbm;
         target->setBindingUnavailable(binding,globalAvailability(context,binding));
-        target->updateMeterValue(binding, delivered);
+        target->updateMeterValue(binding, delivered, accepted ? ananSupply : std::nullopt);
         if (!contexts.contains(contextKey(context))) { contexts.insert(contextKey(context)); emit readingUpdated(context, binding, delivered); }
     }
     for (auto it = m_knownContexts.cbegin(); it != m_knownContexts.cend(); ++it) {
@@ -1248,10 +1293,14 @@ void MeterPoller::poll()
     for (const auto& guarded : m_targets) {
         MeterWidget* target = guarded.data();
         if (!target) { continue; }
-        const bool paired = newPair && acceptsGlobalReading(m_targetContexts.value(target));
+        const bool localSession = acceptsGlobalReading(m_targetContexts.value(target));
+        const bool paired = newPair && localSession;
         for (MeterItem* item : target->items()) {
-            if (pairChanged) {
-                if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                refreshCrossOutput(face, m_mainPowerMeter, m_inTx,
+                                   localSession && (!m_remoteRole || stationReady),
+                                   m_globalReadings);
+                if (pairChanged) {
                     if (paired) {
                         face->confirmRadioPowerPair(m_radioStatus->forwardPowerWatts(),
                                                     m_radioStatus->reflectedPowerWatts());
@@ -1432,7 +1481,10 @@ void MeterPoller::pollHardwareTelemetry()
     const double volts = valueOf(readings.paVolts);
     const double amps = valueOf(readings.paCurrentAmps);
     const double temperature = valueOf(readings.paTemperatureCelsius);
-    publishGlobalReading(MeterBinding::HwVolts, volts);
+    // Use the same G2e source decision as the System tile. HwVolts stays
+    // raw for mapped meters, readingUpdated subscribers and exported data.
+    const auto row = model->paRowVolts();
+    publishGlobalReading(MeterBinding::HwVolts, volts, row.supply ? row.volts : std::nullopt);
     publishGlobalReading(MeterBinding::HwAmps, amps);
     publishGlobalReading(MeterBinding::HwTemperature, temperature);
 }

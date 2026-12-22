@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Animate ANAN needles between measured readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-10 - QRhi initialize and first frame also restart the workspace
 //                 switch cover's quiet period (WorkspaceSwitchCover). Brian
 //                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
@@ -341,6 +345,12 @@ void MeterWidget::addItem(MeterItem* item)
         item->setParent(this);
     }
     m_items.append(item);
+    if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+        disconnect(face, &CompositePresetItem::needleMoved, this, nullptr);
+        connect(face, &CompositePresetItem::needleMoved, this, [this, face]() {
+            if (isVisible()) { invalidatePresentation(face); }
+        });
+    }
     // Rotor control plan Task 5: the rotor's heading arrives outside the
     // meter poller; the dial asks to be repainted.
     if (auto* rotator = qobject_cast<RotatorItem*>(item)) {
@@ -410,7 +420,7 @@ void MeterWidget::addItem(MeterItem* item)
         if (radio) { item->setBindingSupport(binding, bindingSupport(binding)); }
         if (radio) { item->setBindingUnavailable(binding, item->property("unsupportedSourceReason").toString().isEmpty()?m_unavailableBindings.value(binding):item->property("unsupportedSourceReason").toString()); }
         const auto cached = m_lastBindingValue.constFind(binding);
-        if (!item->property("containerUnsupportedSource").toBool() && radio && cached != m_lastBindingValue.constEnd()) { item->pushBindingValue(binding, cached.value()); }
+        if (!item->property("containerUnsupportedSource").toBool() && radio && cached != m_lastBindingValue.constEnd()) { deliverReading(item, binding, cached.value()); }
     }
 #ifdef NEREUS_METER_GPU
     markOverlayDirty();
@@ -483,10 +493,23 @@ void MeterWidget::clearItems()
     update();
 }
 
-void MeterWidget::updateMeterValue(int bindingId, double value)
+void MeterWidget::deliverReading(MeterItem* item, int binding, double value)
 {
+    if (binding == MeterBinding::HwVolts) {
+        if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            face->pushHardwareVoltage(value, m_ananSupply);
+            return;
+        }
+    }
+    item->pushBindingValue(binding, value);
+}
+
+void MeterWidget::updateMeterValue(int bindingId, double value, std::optional<double> ananSupply)
+{
+    const bool supplyChanged = bindingId == MeterBinding::HwVolts && m_ananSupply != ananSupply;
+    if (bindingId == MeterBinding::HwVolts) { m_ananSupply = ananSupply; }
     const auto old = m_lastBindingValue.constFind(bindingId);
-    const bool inputChanged = old == m_lastBindingValue.constEnd() || old.value() != value;
+    const bool inputChanged = supplyChanged || old == m_lastBindingValue.constEnd() || old.value() != value;
     m_lastBindingValue[bindingId] = value;
     // Delivery precedes repaint shortcuts: repeated primitive samples keep
     // smoothing, and composites retain input for the shared frame clock.
@@ -509,7 +532,7 @@ void MeterWidget::updateMeterValue(int bindingId, double value)
         const NeedleItem* needle = qobject_cast<NeedleItem*>(item);
         const double before = bar ? bar->smoothedValue() : (needle ? needle->smoothedValue() : item->value());
         const double peakBefore = bar ? bar->peakValue() : 0.0;
-        item->pushBindingValue(bindingId, value);
+        deliverReading(item, bindingId, value);
         const double after = bar ? bar->smoothedValue() : (needle ? needle->smoothedValue() : item->value());
         // Legacy history polylines shift as samples arrive even after the
         // live marker settles; composite history reports changes on advance.
@@ -644,6 +667,7 @@ void MeterWidget::resetForTxTransition(bool inTx)
 void MeterWidget::clearReadingCache()
 {
     m_lastBindingValue.clear();
+    m_ananSupply.reset();
 }
 
 void MeterWidget::resetRxSource()

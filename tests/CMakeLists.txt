@@ -585,6 +585,10 @@ nereus_add_test(tst_dsp_asset_store EXTRA_LABELS core)
 nereus_add_test(tst_ps3_correction_files EXTRA_LABELS core)
 if(TARGET wdsp_static)
     nereus_add_test(tst_wdsp_nnr EXTRA_LABELS core)
+    nereus_add_test(tst_wdsp_recovery WdspRecoveryProbe.c CORE_ONLY EXTRA_LABELS core)
+    set_source_files_properties(WdspRecoveryProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_include_directories(tst_wdsp_recovery PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_wdsp_recovery PRIVATE WDSP_STATIC_BUILD)
     # One profile's close never deletes the impulse cache another profile
     # saved in the shared DSP folder.
     nereus_add_test(tst_wdsp_impulse_cache_profiles EXTRA_LABELS core)
@@ -818,6 +822,9 @@ nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_longpath_instruments)
+nereus_add_test(tst_longpath_trace)
+add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
+target_link_libraries(nereus_longpath_replay PRIVATE NereusSDRLib Qt6::Widgets)
 # Workspace preview: added copies of the SIGNAL STRENGTH dial (per-copy settings, own source).
 nereus_add_test(tst_smeter_dial_content)
 nereus_add_test(tst_container_document)
@@ -5064,6 +5071,13 @@ if(TEST tst_rade_v2_link_gate)
         ENVIRONMENT "${_rade_link_on_env};NEREUS_ENABLE_RADE_V2=1"
         ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:offscreen"
         TIMEOUT 120 LABELS "${_rade_link_labels}")
+    string(REPLACE "test-home/tst_rade_v2_link_gate" "test-home/tst_rade_v2_link_gate_unset" _rade_link_default_env "${_rade_link_env}")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-home/tst_rade_v2_link_gate_unset")
+    add_test(NAME tst_rade_v2_link_gate_unset COMMAND tst_rade_v2_link_gate)
+    set_tests_properties(tst_rade_v2_link_gate_unset PROPERTIES
+        ENVIRONMENT "${_rade_link_default_env}"
+        ENVIRONMENT_MODIFICATION "NEREUS_ENABLE_RADE_V2=unset:;QT_QPA_PLATFORM=set:offscreen"
+        TIMEOUT 120 LABELS "${_rade_link_labels}")
 endif()
 
 # The immutable process switch is exercised in separate processes.
@@ -5632,6 +5646,7 @@ target_compile_definitions(tst_tx_worker_rade_path_enum PRIVATE NEREUS_BUILD_TES
 # RADE branch.  Unit-tested here in isolation to pin the DSP
 # correctness contract.
 nereus_add_test(tst_rade_tx_filters)
+nereus_add_test(tst_rade_tx_conditioner ../src/core/RadeTxConditioner.cpp)
 
 # ── Phase 3M-1c TX pump v3 — TxMicSource (Thetis Inbound/cm_main port) ──
 # Verifies the ring + semaphore primitives that source the worker's
@@ -8094,6 +8109,18 @@ nereus_add_test(tst_spot_auto_start)
 # follows freedv-gui src/pipeline/RADE{Receive,Transmit}Step.{h,cpp}
 # [@77e793a]. I1 ships skeleton bodies only; no DSP yet.
 nereus_add_test(tst_rade_channel)
+
+# Upstream in-memory modem tests. The standalone tools are built on Unix.
+foreach(modem_test IN ITEMS rade_speech_test rade_v1_text_test rade_v2_text_test)
+    if(TEST tst_rade_channel AND TARGET ${modem_test})
+        add_dependencies(tst_rade_channel ${modem_test})
+        add_test(NAME ${modem_test} COMMAND ${modem_test})
+        set(_modem_home "${CMAKE_CURRENT_BINARY_DIR}/test-home/${modem_test}")
+        file(MAKE_DIRECTORY "${_modem_home}")
+        set_tests_properties(${modem_test} PROPERTIES LABELS core TIMEOUT 60
+            ENVIRONMENT "HOME=${_modem_home};CFFIXED_USER_HOME=${_modem_home};NEREUS_TEST_HOME=${_modem_home}")
+    endif()
+endforeach()
 if(TEST tst_rade_channel)
     set_property(TEST tst_rade_channel APPEND PROPERTY ENVIRONMENT "NEREUS_ENABLE_RADE_V2=1")
 endif()
@@ -8182,11 +8209,8 @@ nereus_add_test(tst_rade_channel_model_wiring)
 #   wdspPathStillReachesSendTxIq      With TxPath::Wdsp the worker still
 #                                     drives the WDSP TXA chain.  RADE
 #                                     branch must be opt-in.
-#   txModemReadyRoutesToSendTxIq      RadioModel::wireRadeChannel's
-#                                     txModemReady lambda routes the
-#                                     RADE baseband through 24 ->
-#                                     txSampleRate upsample into
-#                                     RadioConnection::sendTxIq.
+#   txModemReadyQueuesForWdsp         RadioModel upsamples 24 to 48 kHz
+#                                     for the worker to feed WDSP TXA.
 nereus_add_test(tst_rade_tx_pump)
 target_compile_definitions(tst_rade_tx_pump PRIVATE NEREUS_BUILD_TESTS)
 

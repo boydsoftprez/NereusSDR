@@ -182,7 +182,7 @@ private slots:
         // beside a window on A, so it is not the window's one-time wiring.
         QCOMPARE(spectrum->ddcCenterFrequency(), kWindowFrequencyHz);
         QVERIFY(radeOffered(window));
-        QAction* radeU = modeAction(window, QStringLiteral("RADE-U"));
+        QAction* radeU = modeAction(window, QStringLiteral("RADE V1 (USB)"));
         QVERIFY(radeU);
         QVERIFY(radeU->isChecked());
         QCOMPARE(radio->activeSlice(), b);

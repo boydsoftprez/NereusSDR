@@ -11,6 +11,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-11-04 - openSetupRequested is the right-click on the AGC-T slider
@@ -172,6 +173,7 @@
 #include <optional>
 #include <utility>
 
+class QBoxLayout;
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
@@ -231,6 +233,7 @@ public:
 
     QString appletId()    const override { return QStringLiteral("rx"); }
     QString appletTitle() const override { return QStringLiteral("RX"); }
+    void setCompactDock(bool compact);
     void    syncFromModel() override;
 
     // Container copies of this applet's jobs. The applet makes and wires
@@ -424,6 +427,8 @@ private:
     void showTxAntennaMenu(QPushButton* anchor);
     void wireAntennasSection(RxAntennasSection* section);
     void wireModeSection(RxModeSection* section);
+    void selectModeFrom(QComboBox* combo);
+    void syncModeChoice();
     void wireStepSection(RxStepSection* section);
     void wireFilterSection(RxFilterSection* section);
     void wirePanSection(RxPanSection* section);
@@ -508,6 +513,7 @@ private:
     // One checkable QToolButton per live slice (A/B/C...). Hidden when the
     // slice count is <= 1. Exclusive group; the active slice is checked.
     QWidget*               m_sliceTabRow   = nullptr;
+    QBoxLayout*            m_tuningRows = nullptr;
     QHBoxLayout*           m_sliceTabLayout= nullptr;
     QButtonGroup*          m_sliceGroup    = nullptr;
     QVector<QToolButton*>  m_sliceBtns;

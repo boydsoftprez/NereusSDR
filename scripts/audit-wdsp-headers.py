@@ -4,7 +4,7 @@
 Compliance Plan Task 11. ``verify-thetis-headers.py --kind=wdsp`` (Task 7)
 enforces the GPLv2-or-later markers with an explicit exemption set;
 this script is the independent census that re-verifies the
-WDSP-PROVENANCE.md claim (164 full-header files + 5 exempt utilities).
+WDSP-PROVENANCE.md claim (176 full-header files + 4 exempt utilities).
 
 Use this whenever the WDSP vendored tree is re-synced from upstream to
 catch drift before the verifier's exemption set goes stale.
@@ -13,7 +13,7 @@ It also checks the warning lists in third_party/wdsp/CMakeLists.txt
 (fix wave, 2026-09-30): every source in WDSP_SOURCES that is not in
 WDSP_EDITED_SOURCES builds with warnings off, so each of those must be
 byte-identical to its pinned_sha256 in
-docs/architecture/wdsp210-verification/source-manifest.csv, and each
+docs/architecture/wdsp220-verification/source-manifest.csv, and each
 edited source must differ from it. A silenced file that differs from the
 pin fails the run, as does an edited file that matches it (the list is
 stale either way).
@@ -36,17 +36,17 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 WDSP_SRC = REPO / "third_party" / "wdsp" / "src"
 WDSP_CMAKE = REPO / "third_party" / "wdsp" / "CMakeLists.txt"
-WDSP_MANIFEST = (REPO / "docs" / "architecture" / "wdsp210-verification"
+WDSP_MANIFEST = (REPO / "docs" / "architecture" / "wdsp220-verification"
                  / "source-manifest.csv")
 
-# Pinned TAPR WDSP 2.10 plus retained Nereus extensions, audited 2026-09-22.
+# TAPR WDSP 2.2.0 adds 11 files and a full grant in version.c (2026-12-20).
 # The two Nereus ABI headers have full grants; obsolete FDnoiseIQ/fastmath
 # are removed, while pinned calculus.c/.h now have upstream grants.
 # 2026-09-23: Nereus dsplock.c/.h (R-R3-39) add two full-grant files.
 EXPECTED = {
-    "gpl2-or-later": 164,
+    "gpl2-or-later": 176,
     "copyright-no-permission-block": 0,
-    "no-header": 5,
+    "no-header": 4,
 }
 
 

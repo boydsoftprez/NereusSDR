@@ -14,7 +14,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | Qt 6 | GUI / network / audio framework | LGPL-3.0 (dynamic linking) | `qt6.txt` | `LGPLv3.txt` (+ `GPLv3.txt` by LGPL §4 reference) |
 | FFTW3 | FFT library | GPL-2.0-or-later | `fftw3.txt`, `fftw3-notices.txt` | `GPLv2.txt` |
 | WDSP | DSP engine | GPL-2.0-or-later | `wdsp.txt`, `wdsp-notices.txt` | `GPLv2.txt` |
-| RADE (rade_c c8a3dc15) | RADE digital voice modem, built as the rade shared library | BSD-2-Clause | `rade.txt`, `rade-notices.txt` | `rade.txt` |
+| RADE (rade_c aae32b90) | RADE digital voice modem, built as the rade shared library | BSD-2-Clause | `rade.txt`, `rade-notices.txt` | `rade.txt` |
 | r8brain-free-src 5c44bebe | sample rate conversion for RADE transmit audio | MIT | `r8brain.txt`, `r8brain-notices.txt` | `r8brain.txt` |
 | libspecbleach 0.2.0 (41d3f583) | NR4 noise reduction | LGPL-2.1-or-later | `libspecbleach.txt` | `LGPLv2.1.txt` |
 | rnnoise 70f1d256 | NR3 noise reduction and its two bundled models | BSD-3-Clause | `rnnoise.txt`, `rnnoise-notices.txt` | `rnnoise.txt` |
@@ -61,6 +61,12 @@ Elgato's app and Ulanzi Studio (`plugins/`). Provenance: `docs/attribution/WS-PR
 | AetherSDR (ten9876/AetherSDR) | Qt6 architectural template; ~45 derived files | GPL-3.0 | `aethersdr.txt` |
 | PulseAudio v17.0 | Selected public libpulse ABI declarations for bounded Linux VAX ownership control | LGPL-2.1-or-later | `pulseaudio.txt` (+ `LGPLv2.1.txt`) |
 
+## Offline comparisons
+
+| Dependency | Role | Licence | Notice file | Full licence text |
+| --- | --- | --- | --- | --- |
+| FreeDV backend AgcStep (8fbef7e) | Speech leveler and peak limiter comparison in RadeTxConditioner, built for offline tests only | BSD-2-Clause | `freedv-agc.txt` | `freedv-agc.txt` |
+
 ## Where each library comes from
 
 Every directory under `third_party/` and every library the CMake files
@@ -73,7 +79,7 @@ directory, or when a text file here is named by no row.
 | Qt 6 | installed on the build machine; copied into packages by linuxdeploy, macdeployqt and windeployqt | the release workflow's Qt | desktop packages; the Core uses the system's Qt | `qt6.txt` |
 | FFTW3 (libfftw3, libfftw3f and libfftw3_threads, all FFTW's own libraries under its one licence) | `third_party/fftw3` (Windows headers and DLLs, fetched from fftw.org by the root CMakeLists.txt when missing; the threads functions are inside libfftw3-3.dll there); system package on Linux (libfftw3-double3 carries libfftw3_threads.so.3); Homebrew on macOS | 3.3.5 on Windows; the system or Homebrew package elsewhere | desktop packages and the Core | `fftw3.txt`, `fftw3-notices.txt` |
 | WDSP | `third_party/wdsp` | TAPR v1.29 with NereusSDR changes | desktop packages and the Core | `wdsp.txt`, `wdsp-notices.txt` |
-| RADE (rade_c) | `third_party/rade` | c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9 | desktop packages and the Core | `rade.txt`, `rade-notices.txt` |
+| RADE (rade_c) | `third_party/rade` | aae32b90a8f24188bd64f94b04a4e13e54cc7383 | desktop packages and the Core | `rade.txt`, `rade-notices.txt` |
 | Opus | ExternalProject `build_opus`, `build_opus_x86` and `build_opus_arm` in `third_party/rade/cmake/BuildOpus.cmake`, built into the rade library with its LPCNet and FARGAN parts | 940d4e5af64351ca8ba8390df3f555484c567fbb | desktop packages and the Core | `opus.txt`, `opus-notices.txt` |
 | r8brain-free-src | `third_party/r8brain` | 5c44bebe9c477d47b1dc7037fcaae2794ff2b4e1 | desktop packages and the Core | `r8brain.txt`, `r8brain-notices.txt` |
 | libspecbleach | `third_party/libspecbleach`, FetchContent `libspecbleach_upstream` | 41d3f58310391e05ecfb8b7c9efb62ea2ba8ef05 (v0.2.0) | desktop packages and the Core | `libspecbleach.txt` |
@@ -289,6 +295,7 @@ the §6(b) fallback.
 - `aethersdr.txt`       — AetherSDR upstream-port notice
 - `SOURCE-OFFER.txt`    — written source offer + corresponding-source pointers
 - `LGPLv2.1.txt`        full GNU Lesser General Public License, version 2.1
+- `freedv-agc.txt`      FreeDV backend AgcStep licence and notice
 - `rade.txt`            RADE (rade_c) full BSD-2-Clause notice
 - `opus.txt`            Opus full BSD-3-Clause notice
 - `r8brain.txt`         r8brain-free-src full MIT notice

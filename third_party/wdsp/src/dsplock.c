@@ -30,6 +30,12 @@ boydsoftprez@gmail.com
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Record the worker live bit at exit in test builds.
+
 // =================================================================
 // third_party/wdsp/src/dsplock.c (NereusSDR)
 // =================================================================
@@ -172,6 +178,9 @@ boydsoftprez@gmail.com
 
 // This file calls the platform lock directly.
 #undef EnterCriticalSection
+#ifndef _WIN32
+#define EnterCriticalSection(cs) pthread_mutex_lock (cs)
+#endif
 
 // Longest the worker holds off for waiters before one block, in microseconds.
 static const int64_t kDspWorkerMaxDeferUs = 20000;
@@ -243,7 +252,7 @@ static volatile long long block_start_ns[MAX_CHANNELS];
 // change adds 2. GetChannelDspLoad reads the pair again when it moved.
 static volatile long long load_seq[MAX_CHANNELS];
 // NR calls over kWdspSlowNrCallNs since the last TakeChannelSlowNrCalls; the
-// longest of them packed as (microseconds << 16) | its stages, so the longest
+// longest of them packed as (microseconds << 20) | its stages, so the longest
 // and its stages are raised and taken as one value; and every stage they ran.
 static volatile long long slow_nr_calls[MAX_CHANNELS];
 static volatile long long slow_nr_longest[MAX_CHANNELS];
@@ -621,10 +630,25 @@ void WdspWorkerLeave (int channel)
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
 
+#ifdef NEREUS_BUILD_TESTS
+// Observe the live bit at publication. Checking it after CloseChannel
+// returns would miss an early notification on all but a stalled worker.
+static volatile long test_live_at_exit[MAX_CHANNELS];
+
+int WDSPGetTestLiveAtExit (int channel)
+{
+	return (int)InterlockedCompareExchange (&test_live_at_exit[channel], 0, 0);
+}
+#endif
+
 void WdspWorkerExited (int channel)
 {
 	if (valid_channel (channel))
 	{
+#ifdef NEREUS_BUILD_TESTS
+		InterlockedExchange (&test_live_at_exit[channel],
+			InterlockedCompareExchange (&ch[channel].main_alive, 0, 0));
+#endif
 		InterlockedIncrement (&worker_exits[channel]);
 	}
 }
@@ -732,7 +756,7 @@ static void nr_note_call (int channel, long long elapsedNs, int stages)
 	// The stages and the longest first, then the count: a take that sees
 	// the count also sees these, or a later interval's.
 	load_or64 (&slow_nr_stages[channel], bits);
-	load_max64 (&slow_nr_longest[channel], ((elapsedNs / 1000) << 16) | bits);
+	load_max64 (&slow_nr_longest[channel], ((elapsedNs / 1000) << 20) | bits);
 	load_add64 (&slow_nr_calls[channel], 1);
 }
 
@@ -775,7 +799,7 @@ int TakeChannelSlowNrCalls (int channel, WdspSlowNrCalls* out)
 	}
 	out->count = load_exchange64 (&slow_nr_calls[channel], 0);
 	longest = load_exchange64 (&slow_nr_longest[channel], 0);
-	out->longestUs = longest >> 16;
+	out->longestUs = longest >> 20;
 	out->longestStages = (int)(longest & WDSP_NR_STAGE_MASK);
 	out->stages = (int)(load_exchange64 (&slow_nr_stages[channel], 0) & WDSP_NR_STAGE_MASK);
 	return 0;

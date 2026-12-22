@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2023 Warren Pratt, NR0V
+Copyright (C) 2023, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -24,25 +24,14 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 #ifndef _ssql_h
 #define _ssql_h
 
-typedef struct _ftov					// Frequency to Voltage Converter
-{
-	int run;							// 0 => don't run; 1 => run
-	int size;							// buffer size
-	int rate;							// sample-rate
-	int rsize;							// rate * time_to_fill_ring, e.g., 48K/s * 50ms = 2400
-	double fmax;						// frequency (Hz) for full output, e.g., 2000 (Hz)
-	double* in;							// pointer to the intput buffer for ftov
-	double* out;						// pointer to the output buffer for ftov
-	int* ring;							// pointer to the base of the ring
-	int rptr;							// index into the ring
-	double inlast;						// holds last sample from previous buffer
-	int rcount;							// count of zero-crossings currently in the ring
-	double div;							// divisor for 'rcount' to produce output of 1.0 at 'fmax'
-	double eps;							// minimum input change to count as a signal edge transition
-} ftov, *FTOV;
+typedef struct _ftov* FTOV;
 
 typedef struct _ssql					// Syllabic Squelch
 {
@@ -71,15 +60,13 @@ typedef struct _ssql					// Syllabic Squelch
 	BQLP filt;							// pointer to Bi-Quad Low-Pass Filter data structure
 	int ftov_rsize;						// ring size for f_to_v converter
 	double ftov_fmax;					// fmax for f_to_v converter
-	// window detector
 	double wdtau;						// window detector time constant
 	double wdmult;						// window detector time constant multiplier
 	double wdaverage;					// average signal value
 	double wthresh;						// window threshold above/below average
-	// trigger
 	double tr_thresh;					// trigger threshold:  100K/(100K+22K)=0.8197
 	double tr_tau_unmute;				// trigger unmute time-constant:  (100K||220K)*10uF = 0.6875
-	double tr_ss_unmute;				// trigger steady-state level for unmute:  100K/(100K+220K)=0.3125
+	double tr_ss_unmute;				// trigger steady-state level for unmute
 	double tr_tau_mute;					// trigger mute time-constant:  220K*10uF = 2.2
 	double tr_ss_mute;					// trigger steady-state level for mute:  1.0
 	double tr_voltage;					// trigger voltage

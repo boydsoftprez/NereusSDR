@@ -66,8 +66,8 @@
 #include "core/TxChannel.h"
 #ifdef HAVE_WDSP
 extern "C" {
-void OpenChannel(int, int, int, int, int, int, int, int, double, double, double, double, int);
-void CloseChannel(int);
+int OpenChannel(int, int, int, int, int, int, int, int, double, double, double, double, int);
+int CloseChannel(int);
 }
 #endif
 #include <QDir>

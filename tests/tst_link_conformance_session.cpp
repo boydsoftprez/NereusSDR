@@ -1102,7 +1102,8 @@ QStringList appConformanceProblems(const QString& id, const QJsonObject& fixture
             collectStrings(message, QStringLiteral("$"), &strings);
             for (const auto& [path, text] : strings) {
                 const bool diversityIdentity = type == QStringLiteral("command.invoke")
-                    && message.value(QStringLiteral("verb")).toString() == QStringLiteral("diversity.setTarget")
+                    && (message.value(QStringLiteral("verb")).toString() == QStringLiteral("diversity.setTarget")
+                        || message.value(QStringLiteral("verb")).toString() == QStringLiteral("diversity.setAutoNull"))
                     && (text == QStringLiteral("$ref:diversityIncarnation0")
                         || text == QStringLiteral("$ref:diversityIncarnation1"))
                     && path.startsWith(QStringLiteral("$.args[")) && path.endsWith(QStringLiteral(".value"));

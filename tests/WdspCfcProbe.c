@@ -16,3 +16,12 @@ int nereus_copy_cfc_profile(int channel, double* compression, double* post_eq,
     LeaveCriticalSection(&ch[channel].csDSP);
     return count;
 }
+
+// Test-only readback of the actual TXA settings, independent of Qt caches.
+void nereus_read_tx_options(int channel, int* size, int* true_peak)
+{
+    EnterCriticalSection(&ch[channel].csDSP);
+    *size = txa[channel].cfcomp.p->fsize;
+    *true_peak = txa[channel].alc.p->tp_run;
+    LeaveCriticalSection(&ch[channel].csDSP);
+}

@@ -21,6 +21,8 @@
 // Modification history (NereusSDR):
 //   2026-12-02: Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-18: Each case starts with no saved read point. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -44,6 +46,7 @@
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RoundtableModel.h"
+#include "models/RoundtableReadMarks.h"
 
 using namespace NereusSDR;
 
@@ -309,7 +312,12 @@ private slots:
         RoundtableModel::setClockForTest({});
     }
 
-    void init() { g_now = kNow; }
+    void init()
+    {
+        g_now = kNow;
+        // Each case starts with no saved read point (RoundtableReadMarks).
+        AppSettings::instance().remove(QLatin1String(RoundtableReadMarks::kSettingsKey));
+    }
 
     void aLiveSecondRemakesNoTurnOrMessage()
     {

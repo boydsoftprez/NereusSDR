@@ -69,6 +69,7 @@ void TestDspModeRade::legacySingularRadeMigratesToUpper() {
 
 void TestDspModeRade::serializesExperimentalModes()
 {
+    QCOMPARE(SliceModel::modeFromName(QStringLiteral("RADE2")), DSPMode::RADE2_U);
     // Appended wire IDs must persist distinctly from V1 and ordinary SSB.
     QCOMPARE(SliceModel::modeName(static_cast<DSPMode>(14)), QStringLiteral("RADE2-U"));
     QCOMPARE(SliceModel::modeName(static_cast<DSPMode>(15)), QStringLiteral("RADE2-L"));

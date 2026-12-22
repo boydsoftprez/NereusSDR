@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2011, 2012, 2013 Warren Pratt, NR0V
+Copyright (C) 2011, 2012, 2013, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 #ifndef _wcpagc_h
 #define _wcpagc_h
@@ -32,7 +36,9 @@ warren@wpratt.com
 #define MAX_TAU_ATTACK		(0.01)
 #define RB_SIZE				(int)(MAX_SAMPLE_RATE * MAX_N_TAU * MAX_TAU_ATTACK + 1)
 
-#define AGCPORT				__declspec(dllexport)
+
+#define TP_OVER		8
+#define TP_TAPS		12
 
 typedef struct _wcpagc
 {
@@ -98,9 +104,10 @@ typedef struct _wcpagc
 	double tau_hang_decay;
 	double hang_decay_mult;
 	int decay_type;
+	int tp_run;
+	int tp_index;
+	double tp_h[TP_OVER - 1][TP_TAPS];
 } wcpagc, *WCPAGC;
-
-extern void loadWcpAGC (WCPAGC a);
 
 extern void xwcpagc (WCPAGC a);
 
@@ -139,55 +146,13 @@ extern void setSamplerate_wcpagc (WCPAGC a, int rate);
 
 extern void setSize_wcpagc (WCPAGC a, int size);
 
-// RXA Properties
+extern void setRun_wcpagc (WCPAGC a, int run);
 
-extern AGCPORT void SetRXAAGCMode (int channel, int mode);
+extern void setMaxGain_wcpagc (WCPAGC a, double max_gain);
 
-extern AGCPORT void SetRXAAGCFixed (int channel, double fixed_agc);
+extern int* getRunPtr_wcpagc (WCPAGC a);
 
-extern AGCPORT void SetRXAAGCAttack (int channel, int attack);
-
-extern AGCPORT void SetRXAAGCDecay (int channel, int decay);
-
-extern AGCPORT void SetRXAAGCHang (int channel, int hang);
-
-extern AGCPORT void GetRXAAGCHangLevel(int channel, double *hangLevel);
-
-extern AGCPORT void SetRXAAGCHangLevel(int channel, double hangLevel);
-
-extern AGCPORT void GetRXAAGCHangThreshold(int channel, int *hangthreshold);
-
-extern AGCPORT void SetRXAAGCHangThreshold (int channel, int hangthreshold);
-
-extern AGCPORT void GetRXAAGCTop(int channel, double *max_agc);
-
-extern AGCPORT void SetRXAAGCTop (int channel, double max_agc);
-
-extern AGCPORT void SetRXAAGCSlope (int channel, int slope);
-
-extern AGCPORT void SetRXAAGCThresh(int channel, double thresh, double size, double rate);
-
-extern AGCPORT void GetRXAAGCThresh(int channel, double *thresh, double size, double rate);
-
-// TXA Properties
-
-extern AGCPORT void SetTXAALCSt (int channel, int state);
-
-extern AGCPORT void SetTXAALCAttack (int channel, int attack);
-
-extern AGCPORT void SetTXAALCDecay (int channel, int decay);
-
-extern AGCPORT void SetTXAALCHang (int channel, int hang);
-
-extern AGCPORT void SetTXALevelerSt (int channel, int state);
-
-extern AGCPORT void SetTXALevelerAttack (int channel, int attack);
-
-extern AGCPORT void SetTXALevelerDecay (int channel, int decay);
-
-extern AGCPORT void SetTXALevelerHang (int channel, int hang);
-
-extern AGCPORT void SetTXALevelerTop (int channel, double maxgain);
+extern double* getGainPtr_wcpagc (WCPAGC a);
 
 #endif
 

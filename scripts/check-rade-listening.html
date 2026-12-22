@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FreeDV listening bench · NereusSDR</title>
+<style>
+*{box-sizing:border-box}body{background:#0b141e;color:#eef5f9;font:16px/1.5 system-ui;margin:0}main{max-width:870px;padding:6vh 4vw;margin:auto}header{color:#73dacf;letter-spacing:2px;font:bold 12px monospace}h1{font-size:clamp(28px,5vw,44px);letter-spacing:-1.5px;margin:12px 0}p,small{color:#a6bbcd}label,legend{font-size:14px;font-weight:600}section{display:flex;gap:16px;align-items:center;flex-wrap:wrap}select,button{font:inherit;color:inherit;padding:11px 14px;background:#1a2b3b;border:1px solid #405362;border-radius:8px;cursor:pointer}select{margin:4px 0 10px;display:block}button:hover{border-color:#79e7d5}button[aria-pressed=true]{background:#97efde;color:#03231d;font-weight:650}fieldset{padding:10px 0 18px;border:none;margin:0}legend{padding-top:16px;color:#b9cddd}fieldset button{margin:0 6px 6px 0}article{padding:20px;background:#101f2c;border:1px solid #2b4151;border-radius:14px;margin-top:16px}audio{width:100%;margin-top:14px}output{font:14px monospace;color:#ffd095}input{accent-color:#92eedd}footer{font-size:14px}#note{min-height:3em}small{display:block;margin-bottom:8px}
+</style><main><header>NEREUSSDR &nbsp; / &nbsp; OFFLINE AUDIO</header><h1>FreeDV listening bench</h1>
+<p>Choose the same voice and switch treatments during playback. This page uses local recordings and never connects to a radio.</p>
+<section><label>Recording<select id="speaker"></select></label><label>Modem<select id="mode"><option value="V1">RADE</option><option value="V2">RADE2</option></select></label><label>Test<select id="test"><option value="tx">Microphone processing</option><option value="nb">8 kHz microphone</option></select></label></section>
+<article><fieldset><legend>Before encoding</legend><div id="choices"></div></fieldset>
+<fieldset><legend>After decoding</legend><div id="playback"></div></fieldset>
+<section><label><input type="checkbox" id="match" checked> Match average level</label><output id="level"></output></section>
+<audio id="sound" controls loop preload="metadata"></audio><p id="note"></p>
+<small>Matching only lowers playback gain. Turn it off to hear the recorded levels. Selecting another treatment keeps the same elapsed time where possible. The modem can change the timing of individual words.</small></article>
+<footer><p>Current RX resamples decoded speech through 24 kHz to 48 kHz. Expanded RX uses BBWENet directly at 48 kHz. Both are offline renders. The 16 kHz reference uses the original full-band mic recording through the selected modem.</p></footer></main>
+<script>
+const tracks=/*TRACKS*/{},speakers=/*SPEAKERS*/[]
+const el=id=>document.getElementById(id),audio=el('sound')
+for(const s of speakers) el('speaker').add(new Option(s.replaceAll('_',' '),s))
+const tx={k1:'Current K1',limiter:'Limiter only',leveler:'Leveler + limiter'},nb={plain:'8 kHz untreated',predict:'8 kHz reconstructed',reference:'16 kHz reference'},rx={normal:'Current RX',expand:'Expanded RX'}
+let a='k1',b='normal',file='',token=0
+function group(id,items,value,set){
+ const div=el(id)
+ div.replaceChildren()
+ for(const [key,name] of Object.entries(items)){
+  const button=document.createElement('button')
+  button.textContent=name
+  button.setAttribute('aria-pressed',key===value)
+  button.onclick=()=>{set(key);update()}
+  div.append(button)
+ }
+}
+function level(){
+ const db=tracks[file]
+ const groupTracks=Object.entries(tracks).filter(([name])=>name.startsWith(el('speaker').value+'-'))
+ const target=Math.min(...groupTracks.map(([,r])=>r))
+ audio.volume=el('match').checked?Math.min(1,10**((target-db)/20)):1
+ el('level').textContent='Recorded '+db.toFixed(1)+' dBFS RMS'
+}
+function update(reset=false){
+ const isTX=el('test').value==='tx'
+ group('choices',isTX?tx:nb,a,v=>a=v)
+ group('playback',rx,b,v=>b=v)
+ const name=[el('speaker').value,el('mode').value,a,b].join('-')
+ if(name===file)return
+ const seq=++token,playing=!audio.paused,pos=reset?0:audio.currentTime
+ file=name
+ el('note').textContent=isTX?'Listen for consonants, changes in loudness and distortion on louder syllables.':'Listen for lost words and differences in the upper speech frequencies. Try jh0pcf kanda in RADE2 to hear the early loss of sync in the untreated sample.'
+ audio.onloadedmetadata=()=>{if(seq!==token)return;audio.currentTime=pos<audio.duration?pos:0;if(playing)audio.play().catch(()=>{})}
+ audio.src=file+'.wav'
+ level()
+}
+el('test').onchange=()=>{a=el('test').value==='tx'?'k1':'plain';update(true)}
+el('mode').onchange=()=>update()
+el('speaker').onchange=()=>update(true)
+el('match').onchange=level
+if(speakers.length)update()
+</script></html>

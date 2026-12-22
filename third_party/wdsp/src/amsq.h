@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2013 Warren Pratt, NR0V
+Copyright (C) 2013, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 #ifndef _amsq_h
 #define _amsq_h
 
@@ -69,21 +73,5 @@ extern void setBuffers_amsq (AMSQ a, double* in, double* out, double* trigger);
 extern void setSamplerate_amsq (AMSQ a, int rate);
 
 extern void setSize_amsq (AMSQ a, int size);
-
-// RXA Properties
-
-extern __declspec (dllexport) void SetRXAAMSQRun (int channel, int run);
-
-extern __declspec (dllexport) void SetRXAAMSQThreshold (int channel, double threshold);
-
-extern __declspec (dllexport) void SetRXAAMSQMaxTail (int channel, double tail);
-
-// TXA Properties
-
-extern __declspec (dllexport) void SetTXAAMSQRun (int channel, int run);
-
-extern __declspec (dllexport) void SetTXAAMSQMutedGain (int channel, double dBlevel);
-
-extern __declspec (dllexport) void SetTXAAMSQThreshold (int channel, double threshold);
 
 #endif

@@ -7,9 +7,16 @@ captures and live operating checks. Passing one does not establish the others.
 
 ## Current availability
 
-The 2026.12.1 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.1.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
+The 2026.12.2 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.2.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
 
 ### December 2026 checks
+
+On 19 December the combined bench through `c29cddedf` was checked against the
+Roundtable, RADE and Voice keyer instructions. The Mac walk used the desktop
+widgets with simulated data for Clear, a later incoming message and explicit
+Match TX. The phone simulator opened another frequency without moving slice A.
+The recording test read back WAV samples from a synthetic microphone. These
+checks did not transmit over the air.
 
 The 12 December pass compared the instructions with the combined desktop and Core source through `a896bbba8`. During integration a Mac connected to a Raspberry Pi 5 Core and G2e over the local network for receive-only checks. Separate workspace checks covered panel placement, the Roundtable inspector and scrolling with native meters.
 
