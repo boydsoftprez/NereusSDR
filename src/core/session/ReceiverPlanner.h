@@ -43,6 +43,10 @@
 //               the Core's own position and a device with no name are
 //               named too. J.J. Boyd (KG4VCF), with AI-assisted
 //               implementation via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): planRestoreAfterClosing takes
+//               the saved slices, whose receive jacks decide which may
+//               share a receiver. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 // =================================================================
 
 #include <QByteArray>
@@ -53,6 +57,7 @@
 
 #include <functional>
 
+#include "core/DeviceLayoutStore.h"
 #include "models/Band.h"
 
 namespace NereusSDR {
@@ -166,7 +171,7 @@ public:
     };
     /// Predict restoring the whole saved group after the shown victims close.
     /// A refusal must leave the saved Take-back claim and victims untouched.
-    RestorePlacement planRestoreAfterClosing(const QList<double>& frequencies,
+    RestorePlacement planRestoreAfterClosing(const QList<SavedSlice>& saved,
                                               const QList<int>& closes) const;
 
     /// Whether any receiver in use carries a slice of a device other than
@@ -197,6 +202,7 @@ public:
 
 private:
     bool windowCovers(int stream, double centreHz, double frequencyHz) const;
+    int savedInputKey(const SavedSlice& saved) const;
     QByteArray subjectOf(int sliceId) const;
     QJsonArray listenerIdsJson(const QList<QByteArray>& listeners) const;
 

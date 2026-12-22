@@ -13,6 +13,9 @@
 //                receive jack, remembered per band; setRxAntenna maps a name
 //                to a jack the radio has. J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
+//   2026-12-22 - setRxJack refuses a jack no receiver is free for
+//                (RadioModel::admitRxJackPick). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
@@ -1414,7 +1417,10 @@ QString SliceModel::rxAntennaLabelFor(RxJack jack, const SkuUiProfile& sku)
 void SliceModel::setRxJack(RxJack jack)
 {
     if (holdsListenerWrite(m_rxJack, jack)) { return; }
-    if (!offersRxJack(jack)) {
+    // Slices on one receiver share its jack, so a pick may need a receiver
+    // that is not free. The radio says why.
+    auto* const owner = qobject_cast<RadioModel*>(parent());
+    if (!offersRxJack(jack) || (owner != nullptr && !owner->admitRxJackPick(*this, jack))) {
         emit rxAntennaChanged(m_rxAntenna);
         return;
     }

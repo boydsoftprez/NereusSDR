@@ -47,6 +47,9 @@
 //               codec, receivers at different rates, and the routing word
 //               cleared by a scope guard. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): slices share a receiver only on
+//               the same receive jack, and a jack change places the slice
+//               again. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QScopeGuard>
@@ -56,6 +59,7 @@
 #include "core/ConnectionState.h"
 #include "core/RadioDiscovery.h"
 #include "core/ReceiverManager.h"
+#include "core/RxJack.h"
 #include "core/SliceOwnership.h"
 #include "core/SliceStreamAllocator.h"
 #include "core/WdspTypes.h"
@@ -74,6 +78,15 @@ namespace {
 auto clearP1Word(const QString& mac)
 {
     return qScopeGuard([mac] { AppSettings::instance().clearHardwareValues(mac); });
+}
+
+// A pick is remembered: a test starts without an earlier one's, and
+// leaves none.
+auto forgetJackOn40m(const SliceModel* slice)
+{
+    const QString key = SliceModel::rxJackSettingsKey(slice->sliceIndex(), Band::Band40m);
+    AppSettings::instance().remove(key);
+    return qScopeGuard([key] { AppSettings::instance().remove(key); });
 }
 } // namespace
 
@@ -257,7 +270,7 @@ private slots:
 
         // A third pan on a frequency stream 0 already covers. Sharing would
         // succeed and is exactly what must not happen here.
-        const auto p = alloc.placeSlice(14200000.0, /*preferOwnStream*/ true);
+        const auto p = alloc.placeSlice(14200000.0, /*inputKey*/ 0, /*preferOwnStream*/ true);
         QCOMPARE(p.outcome, Outcome::Rejected);
         QVERIFY2(!p.reason.isEmpty(),
                  "a refusal must carry a reason for the operator");
@@ -267,7 +280,7 @@ private slots:
 
         // The same frequency without the flag still shares, which is what
         // keeps co-hosted slices free.
-        const auto shared = alloc.placeSlice(14200000.0, /*preferOwnStream*/ false);
+        const auto shared = alloc.placeSlice(14200000.0, /*inputKey*/ 0, /*preferOwnStream*/ false);
         QCOMPARE(shared.outcome, Outcome::JoinedExisting);
         QCOMPARE(shared.streamIndex, 0);
     }
@@ -286,11 +299,11 @@ private slots:
         using Outcome = SliceStreamAllocator::Outcome;
 
         // Same frequency, inside stream 0's window.
-        const auto shared = alloc.placeSlice(14200000.0, /*preferOwnStream*/ false);
+        const auto shared = alloc.placeSlice(14200000.0, /*inputKey*/ 0, /*preferOwnStream*/ false);
         QCOMPARE(shared.outcome, Outcome::JoinedExisting);
         QCOMPARE(shared.streamIndex, 0);
 
-        const auto dedicated = alloc.placeSlice(14200000.0, /*preferOwnStream*/ true);
+        const auto dedicated = alloc.placeSlice(14200000.0, /*inputKey*/ 0, /*preferOwnStream*/ true);
         QCOMPARE(dedicated.outcome, Outcome::NewStream);
         QVERIFY2(dedicated.streamIndex != 0,
                  "a dedicated request must not land on the occupied stream");
@@ -522,6 +535,186 @@ private slots:
         b->setRxAntenna(QStringLiteral("ANT1"));
         a->setFrequency(7269000.0);
         QCOMPARE(a->streamIndex(), b->streamIndex());
+    }
+
+    // ── The receive jack decides which slices share a receiver ───────────
+    //
+    // Two slices on one pan, both on 40 m and so on one receiver.
+    static bool sharedOn40m(RadioModel& model, SliceModel*& a, SliceModel*& b)
+    {
+        a = model.sliceById(model.addSlice(QStringLiteral("pan-0")));
+        if (!a) { return false; }
+        a->setFrequency(7150000.0);
+        b = model.sliceById(model.addSlice(QStringLiteral("pan-0")));
+        return b && a->streamIndex() == 0 && b->streamIndex() == 0;
+    }
+
+    void the_input_key_names_the_adc_and_the_relay_jack()
+    {
+        RadioModel model;
+        seed(model);
+        QCOMPARE(model.inputKeyForJack(RxJack::Ant1), 200);
+        QCOMPARE(model.inputKeyForJack(RxJack::Ant3), 400);
+        QCOMPARE(model.inputKeyForJack(RxJack::RxOnly1), 500);     // BYPS
+        QCOMPARE(model.inputKeyForJack(RxJack::RxOnly2), 10600);   // EXT1: ADC 1, on the relays
+        QCOMPARE(model.inputKeyForJack(RxJack::XvtrIn), 700);
+        QCOMPARE(model.inputKeyForJack(RxJack::Rx2), 10000);       // not on the relays
+
+        for (const HPSDRModel noAlex : {HPSDRModel::HERMESLITE, HPSDRModel::HPSDR}) {
+            model.setHpsdrModelForTest(noAlex);
+            for (const RxJack jack : {RxJack::Ant1, RxJack::Ant2, RxJack::RxOnly2, RxJack::Rx2}) {
+                QCOMPARE(model.inputKeyForJack(jack), 0);
+            }
+        }
+    }
+
+    void a_jack_change_moves_a_shared_slice_to_its_own_receiver()
+    {
+        RadioModel model;
+        seed(model);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        const auto forget = forgetJackOn40m(b);
+        QSignalSpy assigned(&model, &RadioModel::ddcAssignmentRequested);
+
+        b->setRxJack(RxJack::RxOnly1);
+
+        QCOMPARE(b->streamIndex(), 1);
+        QCOMPARE(a->streamIndex(), 0);
+        QCOMPARE(b->frequency(), 7150000.0);
+        QCOMPARE(model.streamAllocator().streamInputKey(0), 200);
+        QCOMPARE(model.streamAllocator().streamInputKey(1), 500);
+        QVERIFY(!assigned.isEmpty());
+        QVERIFY2(b->ddcIndex() >= 0, "the codec must have given the slice a DDC");
+        QVERIFY(b->ddcIndex() != a->ddcIndex());
+
+        // Tuning about the same window does not bring them together.
+        b->setFrequency(7151000.0);
+        QCOMPARE(b->streamIndex(), 1);
+        // Back on the same jack, it shares again and frees the receiver.
+        b->setRxJack(RxJack::Ant1);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
+    }
+
+    void a_jack_no_receiver_is_free_for_is_refused()
+    {
+        RadioModel model;
+        seed(model, /*ddcs*/ 1);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        QSignalSpy refused(&model, &RadioModel::sliceRetuneRejected);
+        QSignalSpy picked(b, &SliceModel::rxJackPicked);
+        const QString key = SliceModel::rxJackSettingsKey(b->sliceIndex(), Band::Band40m);
+        const auto forget = forgetJackOn40m(b);
+
+        b->setRxJack(RxJack::RxOnly1);
+
+        QCOMPARE(b->rxJack(), RxJack::Ant1);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(picked.size(), 0);
+        QVERIFY(!AppSettings::instance().contains(key));
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(refused.first().at(0).toInt(), b->sliceIndex());
+        QVERIFY(refused.first().at(1).toString().startsWith(
+            QStringLiteral("Slice B stayed on ANT1. ")));
+
+        // Alone on the receiver, the same pick takes the receiver along.
+        model.removeSlice(a->sliceIndex());
+        b->setRxJack(RxJack::RxOnly1);
+        QCOMPARE(b->rxJack(), RxJack::RxOnly1);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(model.streamAllocator().streamInputKey(0), 500);
+    }
+
+    // Antenna Control moves every slice on the band at once: they stay
+    // together, even with no receiver to spare.
+    void an_antenna_control_edit_keeps_the_slices_together()
+    {
+        RadioModel model;
+        seed(model, /*ddcs*/ 1);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        QSignalSpy refused(&model, &RadioModel::sliceRetuneRejected);
+
+        model.alexControllerMutable().setRxAnt(Band::Band40m, 2);
+
+        QCOMPARE(a->rxJack(), RxJack::Ant2);
+        QCOMPARE(b->rxJack(), RxJack::Ant2);
+        QCOMPARE(a->streamIndex(), 0);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(model.streamAllocator().streamInputKey(0), 300);
+        QCOMPARE(refused.size(), 0);
+    }
+
+    // The slices share a window across the 40 m edge, and only one band's
+    // antenna changes: with no receiver to spare the slice stays on the
+    // antenna it hears, and says so.
+    void an_antenna_control_edit_that_cannot_be_followed_is_told()
+    {
+        RadioModel model;
+        seed(model, /*ddcs*/ 1);
+        SliceModel* a = model.sliceById(model.addSlice(QStringLiteral("pan-0")));
+        QVERIFY(a);
+        a->setFrequency(6990000.0);
+        QVERIFY(bandFromFrequency(6990000.0) != Band::Band40m);
+        SliceModel* b = model.sliceById(model.addSlice(QStringLiteral("pan-0")));
+        QVERIFY(b);
+        b->setFrequency(7010000.0);
+        QCOMPARE(b->streamIndex(), a->streamIndex());
+        // The active slice on the station's band: the edit reaches it by
+        // every path there is, and is still told once.
+        model.setLastBandForTest(Band::Band40m);
+        model.setActiveSlice(b->sliceIndex());
+        QSignalSpy refused(&model, &RadioModel::sliceRetuneRejected);
+
+        model.alexControllerMutable().setRxAnt(Band::Band40m, 2);
+
+        QCOMPARE(b->streamIndex(), a->streamIndex());
+        QCOMPARE(b->rxJack(), RxJack::Ant1);
+        QCOMPARE(model.streamAllocator().streamInputKey(0), 200);
+        QCOMPARE(refused.size(), 1);
+    }
+
+    // A tune the radio had no receiver for is rolled back, and leaves the
+    // slice's jack and the station's band where they were.
+    void a_refused_tune_does_not_take_the_new_bands_jack()
+    {
+        RadioModel model;
+        seed(model, /*ddcs*/ 1);
+        model.alexControllerMutable().setRxAnt(Band::Band20m, 3);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        model.setLastBandForTest(Band::Band40m);
+        model.enableBandTrackingForTest();
+        QSignalSpy refused(&model, &RadioModel::sliceRetuneRejected);
+
+        b->setFrequency(14200000.0);
+
+        QCOMPARE(b->frequency(), 7150000.0);
+        QCOMPARE(b->rxJack(), RxJack::Ant1);
+        QCOMPARE(model.lastBand(), Band::Band40m);
+        QCOMPARE(refused.size(), 1);
+    }
+
+    // The Hermes Lite 2 has one receive input: a label changes nothing.
+    void a_radio_with_no_alex_places_by_frequency_alone()
+    {
+        RadioModel model;
+        model.setHpsdrModelForTest(HPSDRModel::HERMESLITE);
+        model.configureStreamPool(/*userDdcCount*/ 2, /*maxSlices*/ 5, 192000);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        model.alexControllerMutable().setRxAnt(Band::Band40m, 2);
+        b->setFrequency(7160000.0);
+        QCOMPARE(b->streamIndex(), a->streamIndex());
+        QCOMPARE(model.streamAllocator().streamInputKey(0), 0);
+        QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
     }
 
     // Review finding (Critical 1): A on 80 m is labelled ANT2, the 80 m

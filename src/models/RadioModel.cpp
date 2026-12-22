@@ -24,6 +24,10 @@
 //                is that slice's alone; Antenna Control is each band's
 //                default (resetSliceJacksForBand). J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): slices share a receiver only on
+//                the same receive jack (inputKeyForSlice); a jack change
+//                places the slice again. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -14472,10 +14476,10 @@ QList<QPointer<SliceModel>> sliceSnapshot(const QList<SliceModel*>& slices)
 }
 
 int panStreamCovering(const SliceStreamAllocator& allocator,
-                      const QList<int>& panStreams, double frequencyHz)
+                      const QList<int>& panStreams, double frequencyHz, int inputKey)
 {
     for (int stream : panStreams) {
-        if (allocator.joinStream(stream, frequencyHz).outcome
+        if (allocator.joinStream(stream, frequencyHz, inputKey).outcome
             == SliceStreamAllocator::Outcome::JoinedExisting) {
             return stream;
         }
@@ -14759,7 +14763,8 @@ void RadioModel::bindUnboundSlices()
             const QString pan = slice->panKey().isEmpty()
                 ? QStringLiteral("pan-0") : slice->panKey();
             const int matchingStream = panStreamCovering(
-                m_streamAllocator, recoveredPans.value(pan), slice->frequency());
+                m_streamAllocator, recoveredPans.value(pan), slice->frequency(),
+                inputKeyForSlice(*slice));
             const bool bound = matchingStream >= 0
                 ? bindSliceToStream(slice, slice->frequency(), false, matchingStream)
                 : bindSliceToStream(slice, slice->frequency(), true);
@@ -14820,7 +14825,8 @@ void RadioModel::bindReceiveLayoutSlices()
         const bool idSupported = id >= 0 && id < channelLimit;
         if (idSupported && slice->streamIndex() < 0) {
             const int covering = panStreamCovering(
-                m_streamAllocator, restoredPans.value(pan), slice->frequency());
+                m_streamAllocator, restoredPans.value(pan), slice->frequency(),
+                inputKeyForSlice(*slice));
             // A new receiver is refused only when none is free; a covering
             // one always takes the slice.
             if (covering >= 0) {
@@ -15951,9 +15957,13 @@ bool RadioModel::moveSlicesToStream(const QList<int>& sliceIds, int stream, doub
                                  : streamClaimRateHzFor(sliceIds);
     const double halfWindow = static_cast<double>(rateHz) / 2.0;
     const double centre = wasActive ? m_streamAllocator.streamCentreHz(stream) : centreHz;
+    // One receiver hears one jack.
+    const SliceModel* const firstSlice = sliceById(sliceIds.first());
+    const int inputKey = wasActive ? m_streamAllocator.streamInputKey(stream)
+                                   : (firstSlice != nullptr ? inputKeyForSlice(*firstSlice) : 0);
     for (const int id : sliceIds) {
         const SliceModel* slice = sliceById(id);
-        if (slice == nullptr) {
+        if (slice == nullptr || inputKeyForSlice(*slice) != inputKey) {
             return false;
         }
         const double offset = slice->frequency() - centre;
@@ -15963,6 +15973,7 @@ bool RadioModel::moveSlicesToStream(const QList<int>& sliceIds, int stream, doub
     }
     if (!wasActive) {
         // Slices leaving a receiver keep their rate (JJ's ruling 2026-11-05).
+        m_streamAllocator.setStreamInputKey(stream, inputKey);
         activateStreamAt(stream, centreHz, rateHz);
     }
     bool all = true;
@@ -16200,13 +16211,15 @@ RadioModel::planStreamSampleRateChange(int streamIndex, int rateHz,
         int sliceId{-1};
         double frequencyHz{0.0};
         int stream{-1};
+        int inputKey{0};
     };
     QVector<SimulatedSlice> simulated;
     simulated.reserve(m_slices.size());
     for (SliceModel* slice : m_slices) {
         if (slice && slice->streamIndex() >= 0 && !excluded.contains(slice->sliceIndex())) {
             simulated.append({
-                slice->sliceIndex(), slice->frequency(), slice->streamIndex()});
+                slice->sliceIndex(), slice->frequency(), slice->streamIndex(),
+                inputKeyForSlice(*slice)});
         }
     }
     plan.slices.reserve(simulated.size());
@@ -16228,13 +16241,14 @@ RadioModel::planStreamSampleRateChange(int streamIndex, int rateHz,
         const SliceStreamAllocator::Placement placement =
             plan.allocator.retuneSlice(
                 previousStream, occupantCount == 1, ddcPinned,
-                candidate.frequencyHz);
+                candidate.frequencyHz, candidate.inputKey);
         if (placement.outcome == Outcome::Rejected) {
             if (rejectedSliceId != nullptr) {
                 *rejectedSliceId = candidate.sliceId;
             }
             return std::nullopt;
         }
+        plan.allocator.setStreamInputKey(placement.streamIndex, candidate.inputKey);
 
         if (placement.outcome == Outcome::NewStream
             || placement.outcome == Outcome::RetunedStream) {
@@ -16592,7 +16606,7 @@ void RadioModel::activateStreamAt(int streamIndex, double centreHz, int claimRat
 
 QVector<int> RadioModel::rejoinCandidateStreams(const SliceModel* slice,
                                                 int currentStream,
-                                                const QString& joinLabel) const
+                                                int inputKey) const
 {
     QVector<int> candidates;
     if (slice == nullptr || currentStream < 0 || slice->diversityEnabled()) {
@@ -16615,25 +16629,23 @@ QVector<int> RadioModel::rejoinCandidateStreams(const SliceModel* slice,
         if (st == currentStream || !m_streamAllocator.isStreamActive(st)) {
             continue;
         }
+        // The same receive input, so neither the relays nor the receiver's
+        // ADC can move under the slices there. `inputKey` is for the jack
+        // this slice will have on its new band (its jack follows the band
+        // only after this bind; see rxJackAfterTuning).
+        if (m_streamAllocator.streamInputKey(st) != inputKey) {
+            continue;
+        }
         // Each pan keeps its own receivers: joining another pan's would
         // couple the two pans (the 2026-07-30 and 2026-08-01 bench reports
         // behind SliceStreamAllocator::placeSlice's preferOwnStream).
-        //
-        // The same receive antenna as every slice there, compared on the
-        // labels the codec reads (buildStreamConfigsForCodec takes a stream's
-        // antenna from its first slice in m_slices order, which may become
-        // this one), so the receiver's ADC cannot move under its slices.
-        // `joinLabel` is the label this slice will have on its new band (its
-        // labels are refreshed for the new band only after this bind, by
-        // crossBandForSlice, and then only when the station's band changes).
         // Diversity on the receiver would change which DDC pair carries it.
         bool qualifies = false;
         for (const SliceModel* other : m_slices) {
             if (other == nullptr || other == slice || other->streamIndex() != st) {
                 continue;
             }
-            if (panOf(other) != pan || other->rxAntenna() != joinLabel
-                || other->diversityEnabled()) {
+            if (panOf(other) != pan || other->diversityEnabled()) {
                 qualifies = false;
                 break;
             }
@@ -16642,7 +16654,7 @@ QVector<int> RadioModel::rejoinCandidateStreams(const SliceModel* slice,
         if (!qualifies) {
             continue;
         }
-        // The same ADC. The label does not decide it on Protocol 1, where the
+        // The same ADC. The jack does not decide it on Protocol 1, where the
         // bank-4 word routes each frame slot whatever the antenna (Thetis
         // P1_adc_cntrl, networkproto1.c:519-520 [v2.10.3.15]): on a 2-ADC
         // board with slot 2 on ADC1, slice B on stream 1 hears the RX2 input
@@ -16756,6 +16768,12 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
     const bool soleOccupant =
         previousStream >= 0 && slicesOnStream(previousStream).size() == 1;
 
+    // The receive input the slice will be on once this is placed. A tune onto
+    // another band changes the jack only after this bind (crossBandForSlice),
+    // and the slice must not land on a receiver it would then have to leave.
+    const RxJack arrivingJack = rxJackAfterTuning(*slice, frequencyHz);
+    const int inputKey = inputKeyForJack(arrivingJack);
+
     // preferOwnStream applies only to a first bind. A retune already owns a
     // stream, and the retune path has its own rules about when it may keep,
     // move or leave it; forcing a fresh DDC there would strand the old one.
@@ -16766,10 +16784,10 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
     auto placement =
         (previousStream < 0 || (requiredStream >= 0 && requiredStream != previousStream))
             ? (requiredStream >= 0
-                ? m_streamAllocator.joinStream(requiredStream, frequencyHz)
-                : m_streamAllocator.placeSlice(frequencyHz, preferOwnStream))
+                ? m_streamAllocator.joinStream(requiredStream, frequencyHz, inputKey)
+                : m_streamAllocator.placeSlice(frequencyHz, inputKey, preferOwnStream))
             : m_streamAllocator.retuneSlice(previousStream, soleOccupant,
-                                            ddcPinned, frequencyHz);
+                                            ddcPinned, frequencyHz, inputKey);
 
     using Outcome = NereusSDR::SliceStreamAllocator::Outcome;
 
@@ -16805,21 +16823,11 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
     const Band newBand = bandFromFrequency(frequencyHz);
     if (requiredStream < 0 && placement.outcome == Outcome::RetunedStream
         && previousStream >= 0 && placement.streamIndex == previousStream) {
-        // The receive label this slice will have on its new band, as
-        // crossBandForSlice will decide it: the relay keeps its antenna
-        // while another device listens through it, and the slice names that
-        // one then; otherwise the slice's own jack on the new band.
-        const RxRelayAntenna applied = rxRelayAntenna(m_lastBand);
-        const RxRelayAntenna arriving{newBand, slice->rxJackForBand(newBand)};
-        const bool kept = receiveAntennaDiffers(applied, arriving)
-                          && !devicesListeningThroughRelay(slice).isEmpty();
-        const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
-        const QString joinLabel =
-            SliceModel::rxAntennaLabelFor(kept ? applied.jack : arriving.jack, sku);
         const QVector<int> candidates =
-            rejoinCandidateStreams(slice, previousStream, joinLabel);
+            rejoinCandidateStreams(slice, previousStream, inputKey);
         if (const auto rejoin =
-                m_streamAllocator.rejoinStream(previousStream, frequencyHz, candidates)) {
+                m_streamAllocator.rejoinStream(previousStream, frequencyHz, inputKey,
+                                               candidates)) {
             placement = *rejoin;
             rejoined = true;
         } else {
@@ -16865,8 +16873,11 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
                 }
             }
         }
-        refreshJoinLabels = (rejoined || foldFrom >= 0) && !kept
-                            && slice->rxAntenna() != joinLabel;
+        // Not while the relay keeps another band's antenna: the slice then
+        // names that one (crossBandForSlice).
+        refreshJoinLabels = (rejoined || foldFrom >= 0)
+                            && slice->rxJack() != arrivingJack
+                            && slice->rxJackForBand(newBand) == arrivingJack;
     }
 
     // Placement diagnostic. Added 2026-08-01 chasing a bench report that a
@@ -16923,6 +16934,10 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
         }
         return false;
     }
+
+    // The slice's own when it brought a new one to a receiver it is alone on
+    // or has just claimed; on a receiver it joins, the same already.
+    m_streamAllocator.setStreamInputKey(placement.streamIndex, inputKey);
 
     if (placement.outcome == Outcome::NewStream
         || placement.outcome == Outcome::RetunedStream) {
@@ -17065,7 +17080,7 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
     // A rejoin: the slice takes its new band's receive label now, so the
     // receiver it shares reads one antenna from all its slices
     // (crossBandForSlice would refresh it later, but only when the
-    // station's band changes). The label is the one the candidates were
+    // station's band changes). It names the jack the candidates were
     // matched on, so this changes nothing on the receiver.
     if (refreshJoinLabels) {
         const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
@@ -18378,7 +18393,12 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
                 const QByteArray owner = m_sliceOwnership->creator();
                 const bool ownPan = !bindRestored && !initialPanId.isEmpty()
                     && !panHasSlicesFor(initialPanId, owner, slice);
-                useBand = m_streamAllocator.placeSlice(bandHz, ownPan).outcome
+                // The jack seedRxJackForNewReceiver will give it there.
+                const bool seedsBand = hasSeed
+                    && bandFromFrequency(seedFrom->frequency()) == bandFromFrequency(bandHz);
+                const int bandKey = seedsBand ? inputKeyForSlice(*seedFrom)
+                                              : defaultInputKeyAt(bandHz);
+                useBand = m_streamAllocator.placeSlice(bandHz, bandKey, ownPan).outcome
                     != SliceStreamAllocator::Outcome::Rejected;
                 if (!useBand) {
                     const BandGridEntry* entry =
@@ -18487,14 +18507,16 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
                 panStreams.append(other->streamIndex());
             }
         }
-        panCovering = panStreamCovering(m_streamAllocator, panStreams, slice->frequency());
+        panCovering = panStreamCovering(m_streamAllocator, panStreams, slice->frequency(),
+                                        inputKeyForSlice(*slice));
     }
     // No receiver of its own pan covers it and none is free: it joins any that
     // covers it, as placeSlice does for a live slice without preferOwnStream.
     // Without this, a layout built on a small radio with a slice inside another
     // pan's receiver was refused at every start.
     const bool noneOfItsOwn = placedByPan && panCovering < 0
-        && m_streamAllocator.placeSlice(slice->frequency(), /*preferOwnStream=*/true).outcome
+        && m_streamAllocator.placeSlice(slice->frequency(), inputKeyForSlice(*slice),
+                                        /*preferOwnStream=*/true).outcome
             == SliceStreamAllocator::Outcome::Rejected;
     const bool bound = !placementAttempted
         || (panCovering >= 0
@@ -18587,6 +18609,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // radio is the one the relay follows once there is one.
     connect(slice, &SliceModel::rxJackPicked, this,
             [this, slice](RxJack) { onSliceRxJackPicked(slice); });
+    // And the receiver follows the jack, however it changed.
+    connect(slice, &SliceModel::rxJackChanged, this, &RadioModel::settleStreamInputKeys);
     // Nobody had the relay: a slice made again on the station's band takes it
     // to the jack it remembers.
     releaseRxRelay(-1);
@@ -21904,7 +21928,8 @@ QString RadioModel::retuneRefusalFor(const SliceModel* slice, double frequencyHz
     const bool ddcPinned = streamCtunPinned(stream)
         || (m_receiverManager && m_receiverManager->ddcFrequencyLocked());
     const auto placement =
-        copy.retuneSlice(stream, slicesOnStream(stream).size() == 1, ddcPinned, frequencyHz);
+        copy.retuneSlice(stream, slicesOnStream(stream).size() == 1, ddcPinned, frequencyHz,
+                         inputKeyForSliceAt(*slice, frequencyHz));
     if (placement.outcome != SliceStreamAllocator::Outcome::Rejected) {
         return {};
     }
@@ -23029,6 +23054,16 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
     // so its addSlice-time bind was a no-op against an empty allocator. On a
     // reconnect, teardownConnection released EVERY slice's binding, so this
     // is also where Slice B and friends come back.
+    //
+    // Each on the jack it has on this radio, known now that the radio and its
+    // antenna table are, so no slice is put on a receiver it must leave again
+    // once the connection is up.
+    if (m_role == Role::Local) {
+        for (const QPointer<SliceModel>& slice : sliceSnapshot(m_slices)) {
+            if (slice && slice->streamIndex() < 0) { refreshSliceAntennasFromAlex(slice); }
+            if (!self) { return; }
+        }
+    }
     bindUnboundSlices();
     if (!self) { return; }
 
@@ -27714,9 +27749,173 @@ void RadioModel::refreshRxJacksOnBand(Band band)
     if (m_role != Role::Local) {
         return;
     }
-    for (SliceModel* slice : std::as_const(m_slices)) {
-        if (slice != nullptr && bandFromFrequency(slice->frequency()) == band) {
-            slice->followRxJack(slice->rxJackForBand(band));
+    changeRxJacksTogether([this, band] {
+        for (SliceModel* slice : std::as_const(m_slices)) {
+            if (slice != nullptr && bandFromFrequency(slice->frequency()) == band) {
+                slice->followRxJack(slice->rxJackForBand(band));
+            }
+        }
+    });
+}
+
+int RadioModel::inputKeyForJack(RxJack jack) const
+{
+    constexpr int kAdcStep = 10000;
+    constexpr int kJackStep = 100;
+    const BoardCapabilities& caps = boardCapabilities();
+    if (!caps.hasAlex) {
+        return 0;
+    }
+    // Only whether the jack uses the relays matters here, so any ANT does for
+    // the band's own.
+    const JackRoute route =
+        jackRoute(caps, skuUiProfileFor(m_hardwareProfile.model), jack, /*bandTrxAnt=*/1);
+    // A jack the table does not offer still has its own settings on the
+    // relays, so it is not shared with another.
+    const bool throughRelays = !route.offered || route.trxAnt != 0;
+    return route.adc * kAdcStep + (throughRelays ? static_cast<int>(jack) + 1 : 0) * kJackStep;
+}
+
+int RadioModel::inputKeyForSlice(const SliceModel& slice) const
+{
+    return inputKeyForJack(slice.rxJack());
+}
+
+int RadioModel::inputKeyForSliceAt(const SliceModel& slice, double frequencyHz) const
+{
+    return inputKeyForJack(rxJackAfterTuning(slice, frequencyHz));
+}
+
+int RadioModel::defaultInputKeyAt(double frequencyHz) const
+{
+    const Band band = bandFromFrequency(frequencyHz);
+    return inputKeyForJack(jackFromAlexBand(m_alexController.rxAnt(band),
+                                            m_alexController.rxOnlyAnt(band)));
+}
+
+RxJack RadioModel::rxJackAfterTuning(const SliceModel& slice, double frequencyHz) const
+{
+    // The slice's frequency already reads the new one when its tune is placed,
+    // so where it was comes from its receiver, as the rollback of a refused
+    // tune reads it (addSliceImpl).
+    const int stream = slice.streamIndex();
+    if (stream < 0 || !m_streamAllocator.isStreamActive(stream)) {
+        return slice.rxJack();
+    }
+    constexpr double kSameFrequencyHz = 0.001;
+    const double fromHz = m_streamAllocator.streamCentreHz(stream) + slice.shiftOffsetHz();
+    if (std::abs(frequencyHz - fromHz) < kSameFrequencyHz) {
+        return slice.rxJack();
+    }
+    const Band newBand = bandFromFrequency(frequencyHz);
+    if (newBand == m_lastBand
+        && (m_keptRxAntennaBand || bandFromFrequency(fromHz) == newBand)) {
+        return slice.rxJack();
+    }
+    const RxRelayAntenna applied = rxRelayAntenna(m_lastBand);
+    const RxRelayAntenna arriving{newBand, slice.rxJackForBand(newBand)};
+    const bool kept = receiveAntennaDiffers(applied, arriving)
+                      && !devicesListeningThroughRelay(&slice).isEmpty();
+    return kept ? applied.jack : arriving.jack;
+}
+
+QString RadioModel::rxJackRefusal(const SliceModel& slice, const QString& reason) const
+{
+    return QStringLiteral("Slice %1 stayed on %2. %3")
+        .arg(slice.sliceLetter())
+        .arg(slice.rxAntenna(), reason);
+}
+
+bool RadioModel::admitRxJackPick(const SliceModel& slice, RxJack jack)
+{
+    const int stream = slice.streamIndex();
+    if (m_role != Role::Local || stream < 0 || !m_streamAllocator.isStreamActive(stream)) {
+        return true;
+    }
+    const SliceStreamAllocator::Placement placement = m_streamAllocator.retuneSlice(
+        stream, slicesOnStream(stream).size() == 1, /*ddcPinned=*/false, slice.frequency(),
+        inputKeyForJack(jack));
+    if (placement.outcome != SliceStreamAllocator::Outcome::Rejected) {
+        return true;
+    }
+    emit sliceRetuneRejected(slice.sliceIndex(), rxJackRefusal(slice, placement.reason));
+    return false;
+}
+
+void RadioModel::changeRxJacksTogether(const std::function<void()>& change)
+{
+    const QPointer<RadioModel> self(this);
+    ++m_rxJackSettleHeld;
+    change();
+    if (!self) { return; }
+    --m_rxJackSettleHeld;
+    settleStreamInputKeys();
+}
+
+void RadioModel::settleStreamInputKeys()
+{
+    if (m_rxJackSettleHeld > 0 || m_role != Role::Local) {
+        return;
+    }
+    const QPointer<RadioModel> self(this);
+    ++m_rxJackSettleHeld;
+    const auto release = qScopeGuard([self] {
+        if (self) { --self->m_rxJackSettleHeld; }
+    });
+    for (int stream = 0; stream < m_streamAllocator.streamCount(); ++stream) {
+        if (!m_streamAllocator.isStreamActive(stream)) {
+            continue;
+        }
+        QList<QPointer<SliceModel>> members;
+        for (const int id : slicesOnStream(stream)) {
+            members.append(sliceById(id));
+        }
+        if (members.isEmpty()) {
+            continue;
+        }
+        const auto onReceiversInput = [this, stream](const SliceModel* slice) {
+            return inputKeyForSlice(*slice) == m_streamAllocator.streamInputKey(stream);
+        };
+        // No slice is left on the receiver's old input: it goes with the
+        // first one, and the others that changed with it stay. A slice alone
+        // is placed below, which may bring it back beside its pan's others.
+        if (members.size() > 1
+            && std::none_of(members.cbegin(), members.cend(), onReceiversInput)) {
+            m_streamAllocator.setStreamInputKey(stream, inputKeyForSlice(*members.first()));
+        }
+        for (const QPointer<SliceModel>& slice : std::as_const(members)) {
+            if (!slice || slice->streamIndex() != stream || onReceiversInput(slice)) {
+                continue;
+            }
+            // A refused tune being rolled back still needs its own reason.
+            const QString earlierReason = std::exchange(m_lastPlacementRejectReason, {});
+            const bool placed = bindSliceToStream(slice, slice->frequency());
+            if (!self) { return; }
+            const QString reason = std::exchange(m_lastPlacementRejectReason, earlierReason);
+            if (placed || !slice || reason.isEmpty()) {
+                continue;
+            }
+            // No receiver is free for its jack. It stays where it is, on the
+            // jack it really hears, and that is not remembered as a pick.
+            const auto host = std::find_if(members.cbegin(), members.cend(),
+                [&](const QPointer<SliceModel>& other) {
+                    return other && other != slice && other->streamIndex() == stream
+                        && onReceiversInput(other);
+                });
+            if (host == members.cend()) {
+                continue;
+            }
+            slice->followRxJack((*host)->rxJack());
+            if (!self) { return; }
+            if (!slice || m_rxJackRefusalTold.contains(slice->sliceIndex())) {
+                continue;
+            }
+            if (m_rxJackRefusalTold.isEmpty()) {
+                QTimer::singleShot(0, this, [this] { m_rxJackRefusalTold.clear(); });
+            }
+            m_rxJackRefusalTold.insert(slice->sliceIndex());
+            emit sliceRetuneRejected(slice->sliceIndex(), rxJackRefusal(*slice, reason));
+            if (!self) { return; }
         }
     }
 }
@@ -27745,11 +27944,13 @@ void RadioModel::resetSliceJacksForBand(Band band)
         // antennaChanged sends the kept antenna; the slices on the station's
         // band name it.
         m_keptRxJack = standard;
-        for (SliceModel* slice : std::as_const(m_slices)) {
-            if (slice != nullptr && bandFromFrequency(slice->frequency()) == m_lastBand) {
-                slice->followRxJack(standard);
+        changeRxJacksTogether([this, standard] {
+            for (SliceModel* slice : std::as_const(m_slices)) {
+                if (slice != nullptr && bandFromFrequency(slice->frequency()) == m_lastBand) {
+                    slice->followRxJack(standard);
+                }
             }
-        }
+        });
     }
     if (m_rxRelayHolder && m_rxRelayHolder->antenna.band == band) {
         m_rxRelayHolder->antenna.jack = standard;
@@ -27977,7 +28178,9 @@ void RadioModel::wireBandTrackingForTest(SliceModel* slice)
     // (wireSliceSignals runs only once a radio connects).
     connect(slice, &SliceModel::frequencyChanged, this,
             [this, slice, sliceBand = bandFromFrequency(slice->frequency())](double freq) mutable {
-        const Band newBand = bandFromFrequency(freq);
+        // Where the slice is, not where a refused tune asked for.
+        Q_UNUSED(freq);
+        const Band newBand = bandFromFrequency(slice->frequency());
         const Band oldSliceBand = std::exchange(sliceBand, newBand);
         if (newBand != m_lastBand) {
             crossBandForSlice(slice, newBand);
@@ -28037,7 +28240,11 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         // frequency into the oldBand slot — corrupting the stored value
         // for that band. Letting the coalesced scheduleSettingsSave() flush
         // keeps the CURRENT band's slot up to date without either bug.
-        Band newBand = bandFromFrequency(freq);
+        //
+        // Where the slice is, not `freq`: a tune no receiver was free for has
+        // been rolled back by now (addSliceImpl), and its band is not one the
+        // slice reached, so neither the relays nor its jack may follow it.
+        Band newBand = bandFromFrequency(slice->frequency());
         const Band oldSliceBand = std::exchange(sliceBand, newBand);
         if (newBand != m_lastBand) {
             qCDebug(lcConnection) << "T10: band crossing" << bandLabel(m_lastBand)
@@ -33019,9 +33226,11 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
         // Core's and are left alone.
         if (m_role == Role::Local) {
             m_rxRelayHolder.reset();
-            for (SliceModel* slice : std::as_const(m_slices)) {
-                refreshSliceAntennasFromAlex(slice);
-            }
+            changeRxJacksTogether([this] {
+                for (SliceModel* slice : std::as_const(m_slices)) {
+                    refreshSliceAntennasFromAlex(slice);
+                }
+            });
         }
         applyAlexAntennaForBand(m_lastBand);
         // Phase 3F: same for the per-ADC band-pass. The slice set survives a

@@ -111,6 +111,9 @@
 //               (handleBandStackRecall; checkPanMove reads its target from
 //               planRecall, again at proceed). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a retune is asked about with the
+//               slice's receive jack, as the allocator now places by it.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/session/StationServer.h"
@@ -1094,7 +1097,8 @@ bool StationServer::handleSliceRetune(SessionTransport* transport, const Session
     SliceStreamAllocator copy = live;
     const bool sole = m_radioModel->slicesOnStream(stream).size() <= 1;
     const auto placement =
-        copy.retuneSlice(stream, sole, slice->streamCtunPinned(), frequencyHz);
+        copy.retuneSlice(stream, sole, slice->streamCtunPinned(), frequencyHz,
+                         m_radioModel->inputKeyForSliceAt(*slice, frequencyHz));
     if (placement.outcome != SliceStreamAllocator::Outcome::Rejected) {
         return false;
     }
@@ -1544,7 +1548,8 @@ bool StationServer::heldFitsNow(const ConfirmStep::Question& question) const
         SliceStreamAllocator copy = live;
         const bool sole = m_radioModel->slicesOnStream(slice->streamIndex()).size() <= 1;
         return copy.retuneSlice(slice->streamIndex(), sole, slice->streamCtunPinned(),
-                                question.centreHz)
+                                question.centreHz,
+                                m_radioModel->inputKeyForSliceAt(*slice, question.centreHz))
                    .outcome
             != SliceStreamAllocator::Outcome::Rejected;
     }
@@ -2298,10 +2303,6 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
     }
     const ReceiverPlanner planner = questionPlanner(transport);
     const SliceStreamAllocator& live = m_radioModel->streamAllocator();
-    QList<double> savedFrequencies;
-    for (const SavedSlice& saved : record->closed) {
-        savedFrequencies.append(saved.frequencyHz);
-    }
     ConfirmStep::Question question;
     question.held = ConfirmStep::Held::TakeBack;
     question.noticeId = noticeId;
@@ -2332,7 +2333,7 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
         for (int i = 0; i < choices.size(); ++i) {
             choices[i].choice = i;
             const ReceiverPlanner::RestorePlacement placement =
-                planner.planRestoreAfterClosing(savedFrequencies, choices.at(i).closes);
+                planner.planRestoreAfterClosing(record->closed, choices.at(i).closes);
             choices[i].takeable = placement.fits;
             choices[i].why = placement.reason;
             question.choiceTargets.append(choices.at(i).stream);
@@ -2359,7 +2360,7 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
         for (int i = 0; i < choices.size(); ++i) {
             choices[i].choice = i;
             const ReceiverPlanner::RestorePlacement placement =
-                planner.planRestoreAfterClosing(savedFrequencies, choices.at(i).closes);
+                planner.planRestoreAfterClosing(record->closed, choices.at(i).closes);
             choices[i].takeable = placement.fits;
             choices[i].why = placement.reason;
         }
@@ -2375,7 +2376,7 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
         if (m_radioModel->slices().size() < m_radioModel->sliceCapForDevices()) {
             // A slice free by then disturbs nobody.
             const ReceiverPlanner::RestorePlacement placement =
-                planner.planRestoreAfterClosing(savedFrequencies, {});
+                planner.planRestoreAfterClosing(record->closed, {});
             json.append(QJsonObject{{QStringLiteral("choice"), json.size()},
                                     {QStringLiteral("sliceId"), -1},
                                     {QStringLiteral("takeable"), placement.fits},
@@ -2461,12 +2462,8 @@ SessionMessage StationServer::proceedTakeBack(SessionTransport* transport,
             return again.reason == QLatin1String(kWaitingReason) ? askAgain(invoke) : again;
         }
     }
-    QList<double> savedFrequencies;
-    for (const SavedSlice& saved : record->closed) {
-        savedFrequencies.append(saved.frequencyHz);
-    }
     const ReceiverPlanner::RestorePlacement placement =
-        receiverPlanner().planRestoreAfterClosing(savedFrequencies, closes);
+        receiverPlanner().planRestoreAfterClosing(record->closed, closes);
     if (!placement.fits) {
         return SessionMessages::commandResult(invoke.commandVerb, invoke.commandId, false,
                                               placement.reason, {});

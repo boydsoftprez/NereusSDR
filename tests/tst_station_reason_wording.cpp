@@ -139,6 +139,9 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): RadioModel's
+//                                    rxJackRefusal scanned. AI-assisted
+//                                    via Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the service's refusals
 //                                    scanned, the zeroBeat forward named,
 //                                    and the window's reason for an older
@@ -1861,6 +1864,12 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("slice->sliceLetter()"),
           QStringLiteral("slice->frequency() / 1.0e6, 0, 'f', 4"),
           QStringLiteral("placement.reason")}},
+        // Transverters: a receive jack no receiver is free for. A slice
+        // letter, the antenna's name on the radio, and the allocator's
+        // refusal (SliceStreamAllocator.cpp, scanned).
+        {"src/models/RadioModel.cpp", {QStringLiteral("rxJackRefusal")}, {}, 1,
+         {QStringLiteral("slice.sliceLetter()"),
+          QStringLiteral("slice.rxAntenna(), reason")}},
         // Band stack plan: a window whose Core has no band stack, or that is
         // not connected to a radio. The window's own words, read here so
         // that they are checked like the Core's.

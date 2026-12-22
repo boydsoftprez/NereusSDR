@@ -39,10 +39,17 @@ void SliceStreamAllocator::activateStream(int streamIndex, double centreHz,
     s.sampleRateHz = sampleRateHz;
 }
 
+void SliceStreamAllocator::setStreamInputKey(int streamIndex, int inputKey)
+{
+    if (streamIndex < 0 || streamIndex >= m_streams.size()) { return; }
+    m_streams[streamIndex].inputKey = inputKey;
+}
+
 void SliceStreamAllocator::deactivateStream(int streamIndex)
 {
     if (streamIndex < 0 || streamIndex >= m_streams.size()) { return; }
     m_streams[streamIndex].active = false;
+    m_streams[streamIndex].inputKey = 0;
 }
 
 bool SliceStreamAllocator::windowContains(const Stream& s,
@@ -68,7 +75,7 @@ int SliceStreamAllocator::firstFreeStream() const
 }
 
 SliceStreamAllocator::Placement SliceStreamAllocator::joinStream(
-    int streamIndex, double frequencyHz) const
+    int streamIndex, double frequencyHz, int inputKey) const
 {
     Placement placement;
     if (streamIndex < 0 || streamIndex >= m_streams.size()
@@ -81,6 +88,12 @@ SliceStreamAllocator::Placement SliceStreamAllocator::joinStream(
             .arg(QString::number(frequencyHz / 1.0e6, 'f', 4));
         return placement;
     }
+    if (m_streams.at(streamIndex).inputKey != inputKey) {
+        placement.reason = QStringLiteral(
+            "The radio receiver this panadapter uses is on another receive antenna. "
+            "Choose that antenna, or give this receiver a panadapter of its own.");
+        return placement;
+    }
     placement.outcome = Outcome::JoinedExisting;
     placement.streamIndex = streamIndex;
     placement.shiftOffsetHz = frequencyHz - m_streams.at(streamIndex).centreHz;
@@ -88,7 +101,7 @@ SliceStreamAllocator::Placement SliceStreamAllocator::joinStream(
 }
 
 SliceStreamAllocator::Placement
-SliceStreamAllocator::placeSlice(double frequencyHz,
+SliceStreamAllocator::placeSlice(double frequencyHz, int inputKey,
                                  bool preferOwnStream) const
 {
     Placement p;
@@ -116,14 +129,19 @@ SliceStreamAllocator::placeSlice(double frequencyHz,
     // independent window" is simply the truth, and a toast that says so beats
     // a third pan that lies. Hence the skip below rather than an early claim.
 
-    // 1. Prefer sharing: an active stream whose window already covers this
-    //    frequency costs no extra DDC and no extra bus bandwidth.
+    // 1. Prefer sharing: an active stream on the same receive input whose
+    //    window already covers this frequency costs no extra DDC and no
+    //    extra bus bandwidth.
     //
     //    Skipped when the caller asked for its own window. See the header for
     //    why a pan and a slice want different answers here.
+    bool coveredOnAnotherInput = false;
     if (!preferOwnStream) {
         for (int i = 0; i < m_streams.size(); ++i) {
-            if (windowContains(m_streams.at(i), frequencyHz)) {
+            if (!windowContains(m_streams.at(i), frequencyHz)) { continue; }
+            if (m_streams.at(i).inputKey != inputKey) {
+                coveredOnAnotherInput = true;
+            } else {
                 p.outcome       = Outcome::JoinedExisting;
                 p.streamIndex   = i;
                 p.shiftOffsetHz = frequencyHz - m_streams.at(i).centreHz;
@@ -157,6 +175,18 @@ SliceStreamAllocator::placeSlice(double frequencyHz,
             + QStringLiteral(", so a new panadapter cannot have its own. Close a "
                              "panadapter, or add this receiver to an existing "
                              "panadapter instead.");
+    } else if (coveredOnAnotherInput) {
+        // Retuning would not help here: a receiver covers the frequency, but
+        // on another antenna.
+        p.reason = allReceiversInUse(m_streams.size())
+            + (m_streams.size() == 1
+                   ? QStringLiteral(" and it is on another receive antenna. Choose that "
+                                    "antenna for both, or close the other slice.")
+                   : QStringLiteral(" and none that covers ")
+                         + QString::number(frequencyHz / 1.0e6, 'f', 4)
+                         + QStringLiteral("\u00A0MHz is on this receive antenna. Choose the "
+                                          "antenna one of them uses, or close another "
+                                          "receiver."));
     } else {
         // U+00A0 keeps the number and its unit on one line.
         p.reason = allReceiversInUse(m_streams.size())
@@ -173,7 +203,8 @@ SliceStreamAllocator::Placement
 SliceStreamAllocator::retuneSlice(int currentStream,
                                   bool soleOccupant,
                                   bool ddcPinned,
-                                  double frequencyHz) const
+                                  double frequencyHz,
+                                  int inputKey) const
 {
     Placement p;
 
@@ -205,21 +236,25 @@ SliceStreamAllocator::retuneSlice(int currentStream,
         return p;
     }
 
-    // Still inside its own window: nothing moves but the shift oscillator.
-    if (inWindow) {
+    // Still inside its own window and on its receiver's input: nothing moves
+    // but the shift oscillator. Alone (and pinned, by here), the slice takes
+    // the receiver to a new input with it.
+    if (inWindow
+        && (soleOccupant || m_streams.at(currentStream).inputKey == inputKey)) {
         p.outcome       = Outcome::JoinedExisting;
         p.streamIndex   = currentStream;
         p.shiftOffsetHz = frequencyHz - m_streams.at(currentStream).centreHz;
         return p;
     }
 
-    // Outside it, and the window belongs to someone else too: this slice
-    // must leave. Same policy as a fresh placement.
-    return placeSlice(frequencyHz);
+    // Outside it, or on another input, and the receiver belongs to someone
+    // else too: this slice must leave. Same policy as a fresh placement.
+    return placeSlice(frequencyHz, inputKey);
 }
 
 std::optional<SliceStreamAllocator::Placement>
 SliceStreamAllocator::rejoinStream(int currentStream, double frequencyHz,
+                                   int inputKey,
                                    const QVector<int>& candidateStreams) const
 {
     if (currentStream < 0 || currentStream >= m_streams.size()
@@ -239,7 +274,8 @@ SliceStreamAllocator::rejoinStream(int currentStream, double frequencyHz,
         const Stream& s = m_streams.at(candidate);
         // The same rate, so the slice's channel keeps its geometry and the
         // pan its width; a different rate keeps today's own-receiver retune.
-        if (!s.active || s.sampleRateHz <= 0 || s.sampleRateHz != rateHz) {
+        if (!s.active || s.sampleRateHz <= 0 || s.sampleRateHz != rateHz
+            || s.inputKey != inputKey) {
             continue;
         }
         const double inner =
@@ -319,6 +355,12 @@ int SliceStreamAllocator::streamSampleRateHz(int streamIndex) const
 {
     if (streamIndex < 0 || streamIndex >= m_streams.size()) { return 0; }
     return m_streams.at(streamIndex).sampleRateHz;
+}
+
+int SliceStreamAllocator::streamInputKey(int streamIndex) const
+{
+    if (streamIndex < 0 || streamIndex >= m_streams.size()) { return 0; }
+    return m_streams.at(streamIndex).inputKey;
 }
 
 } // namespace NereusSDR

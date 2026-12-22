@@ -27,6 +27,9 @@
 //               position on a Core no desktop hosts and left a gap for a
 //               device with no name. J.J. Boyd (KG4VCF), with AI-assisted
 //               implementation via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): plans with each slice's receive
+//               jack, as the allocator now places by it. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/session/ReceiverPlanner.h"
@@ -37,6 +40,7 @@
 
 #include <cmath>
 
+#include "core/RxJack.h"
 #include "core/SliceOwnership.h"
 #include "core/SliceStreamAllocator.h"
 #include "models/RadioModel.h"
@@ -103,8 +107,11 @@ ReceiverPlanner::WindowMove ReceiverPlanner::planWindowMove(int stream, double c
         d.sliceId = id;
         d.device = subject;
         d.listeners = m_model.sliceOwnership()->listenersOf(id);
-        const SliceStreamAllocator::Placement placement = copy.placeSlice(slice->frequency());
+        const int inputKey = m_model.inputKeyForSlice(*slice);
+        const SliceStreamAllocator::Placement placement =
+            copy.placeSlice(slice->frequency(), inputKey);
         if (placement.outcome == SliceStreamAllocator::Outcome::NewStream) {
+            copy.setStreamInputKey(placement.streamIndex, inputKey);
             copy.activateStream(placement.streamIndex, placement.newStreamCentreHz,
                                 live.streamSampleRateHz(stream));
         }
@@ -282,7 +289,10 @@ ReceiverPlanner::AddPlacement ReceiverPlanner::planAddAfterClosing(
         return plan;
     }
     const double frequency = seed != nullptr ? seed->frequency() : 14225000.0;
-    const auto placement = copy.placeSlice(frequency, !panId.isEmpty() && !ownPan);
+    // The new slice opens on the seed's jack.
+    const int inputKey = seed != nullptr ? m_model.inputKeyForSlice(*seed)
+                                         : m_model.defaultInputKeyAt(frequency);
+    const auto placement = copy.placeSlice(frequency, inputKey, !panId.isEmpty() && !ownPan);
     plan.receiverFits = placement.outcome != SliceStreamAllocator::Outcome::Rejected;
     plan.reason = !plan.sliceSpace ? QStringLiteral("All slice places are in use.")
                                    : placement.reason;
@@ -309,9 +319,15 @@ bool ReceiverPlanner::panMoveFitsAfterClosing(int stream, double centreHz,
         return false;
     }
     const double halfWindow = static_cast<double>(rateHz) / 2.0;
+    // One receiver hears one jack: the one its remaining slices are on, or
+    // the carried slices' own.
+    const SliceModel* const firstMoving = m_model.sliceById(moving.first());
+    const int inputKey = staysActive ? live.streamInputKey(stream)
+        : (firstMoving != nullptr ? m_model.inputKeyForSlice(*firstMoving) : 0);
     for (int id : moving) {
         const SliceModel* slice = m_model.sliceById(id);
-        if (slice == nullptr || removed.contains(id)) {
+        if (slice == nullptr || removed.contains(id)
+            || m_model.inputKeyForSlice(*slice) != inputKey) {
             return false;
         }
         const double offset = slice->frequency() - centreHz;
@@ -322,11 +338,22 @@ bool ReceiverPlanner::panMoveFitsAfterClosing(int stream, double centreHz,
     return true;
 }
 
+int ReceiverPlanner::savedInputKey(const SavedSlice& saved) const
+{
+    // The jack the slice remembers on its band, where this radio has it
+    // (SliceModel::storedRxJack), else the band's default.
+    const Band band = bandFromFrequency(saved.frequencyHz);
+    const std::optional<RxJack> jack = jackFromKey(saved.settings.value(
+        QStringLiteral("Slice/Band%1/RxJack").arg(bandKeyName(band))));
+    return jack && m_model.sliceRxJacks().contains(*jack)
+        ? m_model.inputKeyForJack(*jack) : m_model.defaultInputKeyAt(saved.frequencyHz);
+}
+
 ReceiverPlanner::RestorePlacement ReceiverPlanner::planRestoreAfterClosing(
-    const QList<double>& frequencies, const QList<int>& closes) const
+    const QList<SavedSlice>& saved, const QList<int>& closes) const
 {
     RestorePlacement plan;
-    if (frequencies.isEmpty()) {
+    if (saved.isEmpty()) {
         plan.reason = QStringLiteral("There are no saved slices to restore.");
         return plan;
     }
@@ -338,7 +365,7 @@ ReceiverPlanner::RestorePlacement ReceiverPlanner::planRestoreAfterClosing(
         }
     }
     const int survivors = m_model.slices().size() - removed.size();
-    if (survivors <= 0 || survivors + frequencies.size() > m_model.sliceCapForDevices()) {
+    if (survivors <= 0 || survivors + saved.size() > m_model.sliceCapForDevices()) {
         plan.reason = survivors <= 0
             ? QStringLiteral("The Core must keep its last receiver slice.")
             : QStringLiteral("All slice places are in use.");
@@ -363,17 +390,20 @@ ReceiverPlanner::RestorePlacement ReceiverPlanner::planRestoreAfterClosing(
         plan.reason = QStringLiteral("The receiver has no usable sample rate.");
         return plan;
     }
-    for (double frequency : frequencies) {
+    for (const SavedSlice& entry : saved) {
+        const double frequency = entry.frequencyHz;
         if (!std::isfinite(frequency) || frequency <= 0.0) {
             plan.reason = QStringLiteral("A saved slice has no usable frequency.");
             return plan;
         }
-        const auto placement = copy.placeSlice(frequency);
+        const int inputKey = savedInputKey(entry);
+        const auto placement = copy.placeSlice(frequency, inputKey);
         if (placement.outcome == SliceStreamAllocator::Outcome::Rejected) {
             plan.reason = placement.reason;
             return plan;
         }
         if (placement.outcome == SliceStreamAllocator::Outcome::NewStream) {
+            copy.setStreamInputKey(placement.streamIndex, inputKey);
             copy.activateStream(placement.streamIndex, placement.newStreamCentreHz, newRateHz);
         }
     }

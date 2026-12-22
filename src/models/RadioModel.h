@@ -16,6 +16,10 @@
 //                is that slice's alone; Antenna Control is each band's
 //                default (resetSliceJacksForBand). J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): slices share a receiver only on
+//                the same receive jack (inputKeyForSlice); a jack change
+//                places the slice again. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -2395,6 +2399,22 @@ public:
     {
         return m_role == Role::Local && !sliceKeysAreHeld(sliceId);
     }
+    /// The receive input a slice is on, for the stream allocator: slices
+    /// share a receiver only when their keys are equal.
+    /// adc * 10000 + relayJack * 100, where relayJack is int(RxJack) + 1 for
+    /// a jack that goes through the Alex relays and 0 for the RX2 jack. 0 on
+    /// a radio with no Alex, which has one receive input.
+    int inputKeyForSlice(const SliceModel& slice) const;
+    int inputKeyForJack(RxJack jack) const;
+    /// The key the slice will have once tuned to `frequencyHz`, on the jack
+    /// band tracking gives it there.
+    int inputKeyForSliceAt(const SliceModel& slice, double frequencyHz) const;
+    /// The key of a slice at `frequencyHz` on its band's default jack.
+    int defaultInputKeyAt(double frequencyHz) const;
+    /// Whether a jack picked for `slice` can be had. It cannot when the slice
+    /// shares its receiver and none is free for the new jack: the operator is
+    /// told why (sliceRetuneRejected) and nothing changes.
+    bool admitRxJackPick(const SliceModel& slice, RxJack jack);
     /// Antenna Control's receive cell for `band` changed: every slice
     /// forgets the jack it was given on that band and takes the new default.
     void resetSliceJacksForBand(Band band);
@@ -7720,6 +7740,18 @@ private:
     void seedRxJackForNewReceiver(SliceModel* slice, const SliceModel* seedFrom);
     /// The memory to go with it, once the new receiver is sure to stay.
     void rememberSeededRxJack(const SliceModel* slice, const SliceModel* seedFrom);
+    /// The jack `slice` will be on once tuned to `frequencyHz`, as
+    /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
+    /// after the tune is placed. Its own jack when it is not moving.
+    RxJack rxJackAfterTuning(const SliceModel& slice, double frequencyHz) const;
+    /// Place again every slice whose jack is no longer its receiver's
+    /// (SliceModel::rxJackChanged). Slices that changed together stay
+    /// together. One that needs a receiver of its own when none is free goes
+    /// back to the jack its receiver is on, and the operator is told.
+    void settleStreamInputKeys();
+    /// Several slices' jacks change as one: settled once, at the end.
+    void changeRxJacksTogether(const std::function<void()>& change);
+    QString rxJackRefusal(const SliceModel& slice, const QString& reason) const;
     /// SliceModel::rxJackPicked: the relay follows the last pick or band
     /// crossing, whichever slice made it.
     void onSliceRxJackPicked(SliceModel* slice);
@@ -8341,14 +8373,14 @@ public:
     /// `currentStream` and retuning, may share with it (either way round;
     /// SliceStreamAllocator::rejoinStream and canFoldDown decide geometry
     /// and which receiver is freed). A receiver qualifies only when the
-    /// move changes nothing for anyone already on it: every slice there is
-    /// on the same pan, has the receive label `joinLabel` (the label `slice`
-    /// will have on its new band), and is not in Diversity; its DDC reads
+    /// move changes nothing for anyone already on it: its input key is
+    /// `inputKey` (the one `slice` will have on its new band); every slice
+    /// there is on the same pan and not in Diversity; its DDC reads
     /// the same ADC as `currentStream`'s (receiveAdcForStream, both known);
     /// its C-Tune pin equals `currentStream`'s; and, where slices have
     /// owners, the receiver's anchoring device is the slice's own.
     QVector<int> rejoinCandidateStreams(const SliceModel* slice, int currentStream,
-                                        const QString& joinLabel) const;
+                                        int inputKey) const;
 
     /// The ADC the radio has been told `stream`'s DDC reads: the codec's
     /// published assignment (adcForStream), which is what the wire carries
@@ -9402,6 +9434,11 @@ private:
     /// The jack on the relay while m_keptRxAntennaBand is set.
     RxJack m_keptRxJack{RxJack::Ant1};
     std::optional<RxRelayHolder> m_rxRelayHolder;
+    /// Above 0 while jacks change together or are being settled.
+    int m_rxJackSettleHeld{0};
+    /// Slices told this pass that no receiver is free for their jack: one
+    /// Antenna Control edit reaches a slice by more than one path.
+    QSet<int> m_rxJackRefusalTold;
     bool m_bandTrackingForTest{false};
 
     // Settings save coalescing: a save is wanted (m_settingsSaveScheduled),
