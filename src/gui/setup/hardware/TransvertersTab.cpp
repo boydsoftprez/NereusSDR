@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The selected row's on box is easy to read. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original implementation, in
 //                place of the XVTR tab. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -89,6 +91,15 @@ constexpr double kHzPerMhz       = 1.0e6;
 QLabel* plainLabel(const QString& text, QWidget* parent)
 {
     return new QLabel(text, parent);
+}
+
+// A ticked box is the selected row's own blue and reads as empty there, so
+// on that row its cell keeps the window's background.
+QString enabledCellStyle(bool selected)
+{
+    return QStringLiteral("QWidget#hotKeyCell { background: %1; }")
+        .arg(selected ? WorkspacePreview::roleColourName(Style::kAppBg, "app-bg")
+                      : QStringLiteral("transparent"));
 }
 
 QLabel* helpLabel(QWidget* parent)
@@ -772,6 +783,7 @@ void TransvertersTab::refreshList()
         const bool complete = t.beginMhz < t.endMhz && ifTunable(t);
         box->setChecked(t.enabled);
         box->setEnabled(complete || t.enabled);
+        box->parentWidget()->setStyleSheet(enabledCellStyle(used.at(row) == m_slot));
         box->setAccessibleName(tr("%1 on").arg(t.name));
         box->setToolTip(complete ? tr("Off keeps the settings but takes %1 out of use.").arg(t.name)
                                  : ifText(t));
