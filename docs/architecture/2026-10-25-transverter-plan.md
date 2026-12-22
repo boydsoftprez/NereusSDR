@@ -30,6 +30,12 @@ This plan is how it gets built.
 16 (transmit routing and safety) are flagged for an independent review when they land, before
 later tasks build on them. JJ decides whether to take it.
 
+**Updated 2026-12-22** against main at `b0d7e23b0`, with the spec. Every file and line below was
+traced to that commit. What the update changed: Task 11 (2 m rule, saved layouts, more band sites),
+Tasks 14 to 16 (CW), Task 17 (pin actions already on main), Task 19 (band stacks for older peers),
+and a new Task 22 for the features that landed since October. The bench task is now Task 23. If main
+has moved when this runs, trace the lines again first.
+
 ## Global Constraints
 
 - Read `CLAUDE.md`, `CONTRIBUTING.md`, `docs/development/fast-test-loop.md` and
@@ -65,7 +71,7 @@ later tasks build on them. JJ decides whether to take it.
 - With no transverter and one slice on its band's default jack, every P1 and P2 frame stays byte
   for byte (`tst_p1_regression_freeze`, `tst_p2_regression_freeze`). A task that changes a frozen
   byte names it and why; it never regenerates a baseline to make a test pass.
-- The `Transverters` entry in `UnbuiltFeatureList` stays until Task 22. Every new surface is
+- The `Transverters` entry in `UnbuiltFeatureList` stays until Task 23. Every new surface is
   gated by it until then; tests turn it on through the existing test seam.
 - Disabled, never hidden: a control that cannot act shows disabled with the reason as its tooltip.
 - Slices are slices: never "VFO A/B" in code, strings or docs.
@@ -104,11 +110,11 @@ later tasks build on them. JJ decides whether to take it.
   and passes `-maxwarnings 0`. New tests are registered with `nereus_add_test(<name>)` in
   `tests/CMakeLists.txt` above the `all_tests` block. New sources join the list in the root
   `CMakeLists.txt` next to their neighbors (for example `src/core/SliceStreamAllocator.cpp` at
-  `:1030`, `src/gui/setup/hardware/XvtrTab.cpp` at `:2150`).
+  `:1091`, `src/gui/setup/hardware/XvtrTab.cpp` at `:2417`).
 - UI captures: `cmake --build build --target nereus_visual_preview`, then
   `python3 tests/visual/capture.py --out <run-dir> --scenes '<scene>' --jobs 4`. New scenes go in
-  `tests/visual/PreviewScenes.cpp` next to the Setup hardware scenes (`:8665-8696`) and
-  `pa-gain` (`:8721`). Captures are looked at, magnified where a detail matters, before a task
+  `tests/visual/PreviewScenes.cpp` next to the Setup hardware scenes (`:12770-12807`) and
+  `pa-gain` (`:12832`). Captures are looked at, magnified where a detail matters, before a task
   reports them.
 - Swift tests: `ios/scripts/swift-test.sh --jobs 2 --filter <SuiteOrTest>`. App tests:
   `ios/scripts/generate-project.sh`, then
@@ -116,7 +122,7 @@ later tasks build on them. JJ decides whether to take it.
   The simulator lock stays: one simulator run at a time.
 - A failed test is never ignored or retried away. A failure under load is a finding: record the
   load average and the assertion.
-- Hardware evidence is never claimed from software. The bench checks in Task 22 stay pending
+- Hardware evidence is never claimed from software. The bench checks in Task 23 stay pending
   until a person at the radio reports them.
 - JJ's own NereusSDR settings are off limits except read-only logs. The STRIX is read-only to
   agents unless JJ says yes in chat.
@@ -125,10 +131,10 @@ later tasks build on them. JJ decides whether to take it.
 
 - `src/models/Band.h` / `.cpp`: `enum class Band` (`Band2m = 27`, `Count = 28`, `XVTR = 13`),
   `kPerBandStateCount = 15`, `kPerBandStateBands`, `perBandStateSlot`, `bandFromPerBandStateSlot`,
-  `hasPerBandState`, `bandLabel` (falls back to `"GEN"`, `:211-213`), `bandKeyName`,
+  `hasPerBandState`, `bandLabel` (falls back to `"GEN"`, `:215-217`), `bandKeyName`,
   `bandFromFrequency`, `bandFromName`, `bandFromUiIndex`, `uiIndexFromBand`.
-- `src/models/BandDefaults.cpp`: per-band first-visit seed (`Band2m` USB 144.2 MHz at `:96-98`;
-  `XVTR` no seed at `:108`).
+- `src/models/BandDefaults.cpp`: per-band first-visit seed (`Band2m` USB 144.2 MHz at `:190-192`;
+  `XVTR` no seed at `:202`).
 - `src/core/accessories/AlexController.{h,cpp}`: per-band `txAnt`, `rxAnt`, `rxOnlyAnt` arrays sized
   `kPerBandStateCount`, flags (`rxOutOnTx`, `ext1OutOnTx`, `ext2OutOnTx`, `rxOutOverride`,
   `useTxAntForRx`), `setXvtrActive`, `antennaChanged(Band)`, keys under
@@ -141,47 +147,48 @@ later tasks build on them. JJ decides whether to take it.
 - `src/core/SliceStreamAllocator.{h,cpp}`: `configure`, `placeSlice`, `joinStream`, `retuneSlice`,
   `rejoinStream`, `canFoldDown`, `Stream {active, centreHz, sampleRateHz}`.
 - `src/models/RadioModel.{h,cpp}`:
-  - `applyAlexAntennaForBand(Band, bool)` (`:25821-25954`), `m_lastBand`, `m_keptRxAntennaBand`,
-    `crossBandForSlice` (`:24533-24600`), `onMoxHardwareFlipped` (`:32277-32303`).
-  - The per-slice antenna handler (`:25533-25595`), `applyTxAntennaFromBoundSlice` (`:25789`).
-  - `rejoinCandidateStreams` (`:14800-14877`), `bindSliceToStream` (`:14898`),
-    `buildStreamConfigsForCodec` (`:35705-35718`), `publishDdcAssignment` (`:36923`).
-  - `transmitSliceBand` (`:7894`), `applyTransmitBand` (`:7926`), `paOnAirBandIndex`
-    (`:7107-7133`), `pushTxFrequencyFromTxSlice` (`:24458`), `installBandPlanMoxCheck` (`:23730`),
-    `applyDisableHfPaSetting` (`:11053`), `calibrationXvtr` (`:31714`, returns 0).
-- `src/models/SliceModel.{h,cpp}`: `setFrequency` (`:420`), `applyFrequency` (`:463`),
-  `m_currentBand`, `band()`, `kMaxReceiveFrequencyHz` (`.h:788`), `rxAntenna`/`setRxAntenna`,
-  per-slice keys `Slice<N>/...` with the NB migration pattern (`:3855-3885`).
-- `src/core/RadioConnection.h`: `AntennaRouting` (`:122-128`), `setAntennaRouting` (`:408`),
-  `setPaDisabled` (`:687`).
-- `src/core/codec/CodecContext.h`: `txPaDisabled` (`:310`), `ocByte` (`:437`), `rxOnlyAnt` (`:489`),
-  `SliceConfig::bandIndex` (`:42`); no transverter field.
-- Codecs writing `xvtr_enable` as 0: `P1CodecStandard.cpp:383-389`, `P1CodecHl2.cpp:413-419`,
-  `P1RadioConnection::composeCcBankAlexRx` (`:858`), `P2CodecOrionMkII.cpp:300-308`.
-- `src/core/OcMatrix.{h,cpp}`: `pinEnabled`, `setPin`, `maskFor` (ignores actions), `pinAction`,
+  - `applyAlexAntennaForBand(Band, bool)` (`:29060-29193`), `m_lastBand`, `m_keptRxAntennaBand`,
+    `crossBandForSlice` (`:27561-27628`), `onMoxHardwareFlipped` (`:37066-37092`).
+  - The per-slice antenna handler (`:28599-28661`), `applyTxAntennaFromBoundSlice` (`:29028`).
+  - `rejoinCandidateStreams` (`:16579-16656`), `bindSliceToStream` (`:16677`),
+    `buildStreamConfigsForCodec` (`:40550-40563`), `publishDdcAssignment` (`:41989`).
+  - `transmitSliceBand` (`:9034`), `applyTransmitBand` (`:9066`), `paOnAirBandIndex`
+    (`:8161-8187`), `pushTxFrequencyFromTxSlice` (`:27461`), `installBandPlanMoxCheck` (`:26701`),
+    `applyDisableHfPaSetting` (`:12427`), `calibrationXvtr` (`:35386`, returns 0).
+- `src/models/SliceModel.{h,cpp}`: `setFrequency` (`:498`), `applyFrequency(freq, memory)`
+  (`:557`), `m_currentBand`, `m_receiverBand` (the band its settings are saved under), `band()`, `kMaxReceiveFrequencyHz` (`.h:883`), `rxAntenna`/`setRxAntenna`,
+  per-slice keys `Slice<N>/...` with the NB migration pattern (`:4584-4614`).
+- `src/core/RadioConnection.h`: `AntennaRouting` (`:147-153`), `setAntennaRouting` (`:433`),
+  `setPaDisabled` (`:721`).
+- `src/core/codec/CodecContext.h`: `txPaDisabled` (`:353`), `ocByte` (`:491`), `rxOnlyAnt` (`:548`),
+  `SliceConfig::bandIndex` (`:75`); no transverter field.
+- Codecs writing `xvtr_enable` as 0: `P1CodecStandard.cpp:434-440`, `P1CodecHl2.cpp:475-481`,
+  `P1RadioConnection::composeCcBankAlexRx` (`:892`), `P2CodecOrionMkII.cpp:326-334`.
+- `src/core/OcMatrix.{h,cpp}`: `pinEnabled`, `setPin`, `maskFor` (four arguments, applies one action
+  per pin for every band; no groups), `pinAction`,
   `setPinAction`, `enum class TXPinAction { Mox, Tune, TwoTone, MoxTune, MoxTwoTone, TuneTwoTone,
   MoxTuneTwoTone, Count }`, `extCtrlBandIndex`, keys under `hardware/<mac>/oc/...`.
 - `src/core/PaProfile.{h,cpp}` (`kBandCount = 14`, fixed field count at `:419`),
   `src/core/PaGainProfile.cpp` (`defaultPaGainsForBand` `:357`, `lookupHfBand` `:295-336`),
   `src/gui/setup/PaSetupPages.{h,cpp}` (`PaGainByBandPage`, `kPaBandCount = 14`).
 - `src/models/TransmitModel.{h,cpp}`: power, tune power, limits and FM offset by band;
-  `setPowerUsingTargetDbm` (`:1851`).
-- `src/core/safety/BandPlanGuard.{h,cpp}` (`checkMoxAllowed` `:913`, mode allow-list `:880-911`),
+  `setPowerUsingTargetDbm` (`:2001`).
+- `src/core/safety/BandPlanGuard.{h,cpp}` (`checkMoxAllowed` `:921`, mode allow-list `:883-919`),
   `src/core/safety/SwrProtectionController.{h,cpp}` (`setHfPaDisabled`, trip at `:258-265`).
-- P2 drive gate: `P2RadioConnection.cpp:4338-4346` (`buildCodecContext`) and `:4693-4701`
+- P2 drive gate: `P2RadioConnection.cpp:4586-4594` (`buildCodecContext`) and `:4955-4963`
   (`composeCmdHighPriorityLegacy`).
-- Setup: `src/gui/setup/HardwarePage.cpp` (tabs `:173-194`, gates `:197`, `:377-378`),
+- Setup: `src/gui/setup/HardwarePage.cpp` (tabs `:179-200`, gates `:203`, `:383-384`),
   `src/gui/setup/hardware/XvtrTab.{h,cpp}` (hidden), `AntennaAlexAntennaControlTab.cpp`,
-  `OcOutputsTab.cpp` (VHF placeholder `:150-166`), `OcOutputsHfTab.cpp`.
-- Main window: `MainWindow.cpp` band menu (`:12650`, empty VHF menu `:12661-12665`, Radio >
-  Transverters `:12068-12073`); `src/gui/widgets/VfoWidget.{h,cpp}` (the slice flag);
+  `OcOutputsTab.cpp` (VHF placeholder `:170-186`), `OcOutputsHfTab.cpp`.
+- Main window: `MainWindow.cpp` band menu (`:16526`, empty VHF menu `:16537-16541`, Radio >
+  Transverters `:15896-15901`); `src/gui/widgets/VfoWidget.{h,cpp}` (the slice flag);
   `src/gui/SliceFlagPresentationBinding.cpp`; `src/gui/AntennaPopupBuilder.cpp`.
 - Remote: `src/core/session/StationServer.cpp`, `StationClient.cpp` (band re-derived at
-  `:5415-5420`), `StationCatalog.cpp` (`Offer::Transverters` `:885`), `MirrorEnumDomain.cpp`
-  (`:217-226`), `BandLinkFit.{h,cpp}` (`band2m`), `src/core/accessories/AlexAntennaFacade.{h,cpp}`.
-- CAT and TCI: `src/core/cat/CatGlobalCommands.cpp` (`ZZUA` unavailable `:741`),
-  `src/core/cat/CatRxCommands.cpp`, `src/core/TciProtocol.cpp` (`:1081-1082`, `:4060`).
-- Gate: `src/core/UnbuiltFeatureList.{h,cpp}` (`Transverters` `:57`), `src/gui/UnbuiltFeatures.h`.
+  `:5955-5960`), `StationCatalog.cpp` (`Offer::Transverters` `:908`), `MirrorEnumDomain.cpp`
+  (`:234-243`), `BandLinkFit.{h,cpp}` (`band2m`), `src/core/accessories/AlexAntennaFacade.{h,cpp}`.
+- CAT and TCI: `src/core/cat/CatGlobalCommands.cpp` (`ZZUA` unavailable `:945`),
+  `src/core/cat/CatRxCommands.cpp`, `src/core/TciProtocol.cpp` (`:1107-1108`, `:4119`).
+- Gate: `src/core/UnbuiltFeatureList.{h,cpp}` (`Transverters` `.h:68`, `.cpp:53`), `src/gui/UnbuiltFeatures.h`.
 
 ## File Structure
 
@@ -208,7 +215,7 @@ later tasks build on them. JJ decides whether to take it.
 | `tests/tst_vfo_widget_transverter.cpp` | Task 13. |
 | `tests/tst_transverter_tx_model.cpp` | Task 15. |
 | `tests/tst_oc_outputs_transverters_tab.cpp` | Task 17. |
-| `docs/architecture/2026-10-25-transverter-bench.md` | Task 22: bench results. |
+| `docs/architecture/2026-10-25-transverter-bench.md` | Task 23: bench results. |
 
 **Modify** (main ones; each task lists its own)
 
@@ -227,7 +234,7 @@ later tasks build on them. JJ decides whether to take it.
 | `src/gui/setup/HardwarePage.cpp`, `AntennaAlexAntennaControlTab.*`, `OcOutputsTab.cpp` | New tabs, column, XVTR rows gone. |
 | `src/core/session/*` | Link feature, catalog, enum domain, older peers. |
 | `src/core/cat/*`, `src/core/TciProtocol.cpp` | `ZZUA`, `ZZBS`/`ZZBT` V codes, `ZZBG`, `ZZSM`, `calibration_ex`. |
-| `ios/NereusApp/Main/PanSheet.swift`, `PanSheetModel.swift`, `ios/NereusApp/Band/VfoFlagView.swift`, `ios/NereusKit/Sources/NereusModels/StationCatalog.swift` | Phone. |
+| `ios/NereusApp/Band/BandStackModel.swift`, `ios/NereusApp/Main/PanSheetModel.swift`, `ios/NereusApp/Band/VfoFlagView.swift`, `ios/NereusKit/Sources/NereusModels/StationCatalog.swift` | Phone. |
 
 ---
 
@@ -259,7 +266,7 @@ later tasks build on them. JJ decides whether to take it.
 - 7000D profile: `Ant1..3` give `{adc 0, trxAnt 1..3, rxOnlyAnt 0, offered}`; `RxOnly1` labeled
   "BYPS", `RxOnly2` "EXT1", `XvtrIn` "XVTR IN" with `rxOnlyAnt 3`; `Rx2` gives `{adc 1, offered}`.
 - `RxOnly1` and `RxOnly2` keep today's P2 ADC rule: their `adc` equals what
-  `P2CodecOrionMkII.cpp:1296-1312` gives for antenna index 6 and 4 today (BYPS is ADC 0, EXT1 is
+  `P2CodecOrionMkII.cpp:1351-1367` gives for antenna index 6 and 4 today (BYPS is ADC 0, EXT1 is
   ADC 1 on the 7000D profile). A test names this as pending hardware check 1.
 - 100D: `Rx2` not offered (`rxFilterChainCount == 1`) though `adcCount == 2`. G2E: not offered.
 - HL2 without the I/O board and Atlas: only `Ant1` offered. `Hl2AltRx` is not offered in this task
@@ -286,11 +293,11 @@ parallel with Task 7.
 
 **Files:**
 - Modify: `src/models/SliceModel.h`, `.cpp` (jack property, keys, migration)
-- Modify: `src/models/RadioModel.cpp` (the per-slice antenna handler `:25533-25595`; the
-  `antennaChanged` connect `:2405-2455`)
-- Modify: `src/gui/MainWindow.cpp` (`:5592` and `onContainerAntennaSelected` `:15363-15390`),
-  `src/gui/widgets/VfoWidget.cpp` (`:888-914`), `src/gui/applets/RxApplet.cpp` (`:2580-2622`,
-  `:2659`), `src/gui/SliceFlagPresentationBinding.cpp` (`:102-104`)
+- Modify: `src/models/RadioModel.cpp` (the per-slice antenna handler `:28599-28661`; the
+  `antennaChanged` connect `:2933-2994`)
+- Modify: `src/gui/MainWindow.cpp` (`:7306` and `onContainerAntennaSelected` `:20164-20192`),
+  `src/gui/widgets/VfoWidget.cpp` (`:1139-1165`), `src/gui/applets/RxApplet.cpp` (`:2596-2638`,
+  `:2675`), `src/gui/SliceFlagPresentationBinding.cpp` (`:102-104`)
 - Test: `tests/tst_slice_rx_jack.cpp`; update `tests/tst_antenna_routing_model.cpp`,
   `tests/tst_slice_persistence_per_band.cpp`
 
@@ -326,7 +333,7 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
 
 - [ ] **Step 1:** Write `tst_slice_rx_jack` with the cases above and update the #257 cases.
 - [ ] **Step 2:** Add the jack property and keys to `SliceModel`, using the `restoreInt` fallback
-  shape at `SliceModel.cpp:3855-3885`.
+  shape at `SliceModel.cpp:4584-4614`.
 - [ ] **Step 3:** Replace the band-wide writes in the per-slice handler with `setRxJack`; route the
   flag, RX applet, meter antenna buttons and spectrum overlay picks through it.
 - [ ] **Step 4:** Add `resetSliceJacksForBand` on Antenna Control receive edits.
@@ -338,8 +345,8 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
 
 **Files:**
 - Modify: `src/core/SliceStreamAllocator.h`, `.cpp`
-- Modify: `src/models/RadioModel.cpp` (`rejoinCandidateStreams` `:14800-14877`,
-  `bindSliceToStream` `:14898`, the jack change path)
+- Modify: `src/models/RadioModel.cpp` (`rejoinCandidateStreams` `:16579-16656`,
+  `bindSliceToStream` `:16677`, the jack change path)
 - Test: `tests/tst_slice_stream_allocator.cpp`, `tests/tst_new_pan_is_its_own_receiver.cpp`
 
 **Interfaces:**
@@ -433,9 +440,9 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
 **Requirements:** spec 5.4 ("ADC selection on the wire", "Regression invariant"); AC8, AC9.
 
 **Files:**
-- Modify: `src/models/RadioModel.cpp` (`buildStreamConfigsForCodec` `:35705-35718`)
-- Modify: `src/core/codec/P2CodecOrionMkII.cpp` (`:1279-1319`), `src/core/P1RadioConnection.cpp`
-  (bank 4 word, `:4087-4096`), `src/core/codec/P1CodecStandard.cpp` (`:1385-1440`)
+- Modify: `src/models/RadioModel.cpp` (`buildStreamConfigsForCodec` `:40550-40563`)
+- Modify: `src/core/codec/P2CodecOrionMkII.cpp` (`:1334-1374`), `src/core/P1RadioConnection.cpp`
+  (bank 4 word, `:4264-4273`), `src/core/codec/P1CodecStandard.cpp` (`:1600-1655`)
 - Test: `tests/tst_p2_codec_orionmkii.cpp`, `tests/tst_p2_codec_saturn.cpp`,
   `tests/tst_p1_codec_standard.cpp`, `tests/tst_p1_regression_freeze.cpp`,
   `tests/tst_p2_regression_freeze.cpp`
@@ -455,7 +462,7 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
 - `tst_p2_codec_saturn` EXT1 cases (`:139`, `:167`) still pass.
 
 **Verification:** high risk (bytes on the wire). Unit: the five tests above. Hardware: check 1 in
-Task 22 (pending).
+Task 23 (pending).
 
 **Execution note (advisory):** opus. Core receive path and protocol bytes: early-review group.
 Requires Task 4.
@@ -483,7 +490,7 @@ Requires Task 4.
   "Not receiving: the first receiver is listening on XVTR IN for the transmit slice. This slice
   needs ANT2." With a non-transmit holder: "... for slice A. ...".
 - Look: the flag's existing output-notice convention (`m_outputNotice`,
-  `src/gui/widgets/VfoWidget.cpp:1734-1740`): `kAmberText` from
+  `src/gui/widgets/VfoWidget.cpp:2076-2082`): `kAmberText` from
   `src/gui/styles/WorkspacePalette.h`, `font-size: 10px`, word wrap, no fill, at the foot of the
   flag, as in the mockup.
 - The line clears when the conflict ends.
@@ -508,12 +515,12 @@ worktree (different files), building only when admitted.
 **Files:**
 - Modify: `src/models/Band.h`, `src/models/Band.cpp`
 - Modify: `src/core/accessories/AlexController.h`, `.cpp`, `src/core/accessories/AlexAntennaFacade.h`,
-  `.cpp` (list parse at `:195`), `src/models/TransmitModel.h`, `.cpp` (arrays `.h:2723-2749`, link
-  JSON `.cpp:1022-1060`), `src/core/StepAttenuatorController.h`, `.cpp` (`:2502-2761`),
+  `.cpp` (list parse at `:195`), `src/models/TransmitModel.h`, `.cpp` (arrays `.h:3064-3093`, link
+  JSON `.cpp:1122-1160`), `src/core/StepAttenuatorController.h`, `.cpp` (`:2517-2776`),
   `src/models/PanadapterModel.cpp` (`:158, 419, 464, 480`), `src/models/SliceModel.cpp`
-  (band memory), `src/core/session/SessionCommandDispatcher.cpp` (`:1198, 4556, 4596`)
-- Modify: `src/gui/setup/hardware/AntennaAlexAntennaControlTab.cpp` (row order `:204`, drop the XVTR
-  row), `src/gui/setup/hardware/OcOutputsHfTab.cpp` (`:140`, drop the XVTR row),
+  (band memory), `src/core/session/SessionCommandDispatcher.cpp` (`:1533, 6007, 6047`)
+- Modify: `src/gui/setup/hardware/AntennaAlexAntennaControlTab.cpp` (row order `:209`, drop the XVTR
+  row), `src/gui/setup/hardware/OcOutputsHfTab.cpp` (`:144`, drop the XVTR row),
   `src/gui/SetupDescriptionService.cpp` (`:675`)
 - Test: `tests/tst_band_transverter_slots.cpp`; update `tests/tst_band_2m.cpp` (`:41`, `:94`),
   `tests/tst_band_2m_stores.cpp`, `tests/tst_band_from_name.cpp`, `tests/tst_band_link_fit.cpp`,
@@ -569,8 +576,8 @@ Gain); AC4.
 **Files:**
 - Modify: `src/core/PaProfile.h`, `.cpp`, `src/core/PaGainProfile.cpp` (`:295-336`, `:357`),
   `src/core/PaProfileManager.cpp`, `src/gui/setup/PaSetupPages.h`, `.cpp` (rows `:635-700`,
-  `currentOnAirBandIndex` `:1046`), `src/models/RadioModel.cpp` (`:5292, 7133, 7685`,
-  `paOnAirBandIndex` `:7107-7133`)
+  `currentOnAirBandIndex` `:1046`), `src/models/RadioModel.cpp` (`:6101, 8187, 8795`,
+  `paOnAirBandIndex` `:8161-8187`)
 - Modify: `tests/visual/PreviewScenes.cpp` (`pa-gain` shows the transverter rows)
 - Test: `tests/tst_pa_profile.cpp`
 
@@ -606,6 +613,7 @@ Gain); AC4.
 
 **Files:**
 - Create: `src/models/TransverterTable.h`, `.cpp`
+- Modify: `src/core/BoardCapabilities.h`, `.cpp` (`receives2m`)
 - Modify: `src/models/RadioModel.h`, `.cpp` (own it, load and save per MAC), `CMakeLists.txt`,
   `docs/attribution/THETIS-PROVENANCE.md`
 - Test: `tests/tst_transverter_table.cpp`
@@ -646,7 +654,8 @@ Gain); AC4.
 - `setSlot` refuses `beginMhz >= endMhz`, a name of 0 or more than 5 characters, an LO error
   outside -1000..1000, and enabling a slot whose `ifTunable` is false.
 - `ifTunable`: 144H on a 7000D true; 1296 (IF 144-146) true on a 7000D and false on an HL2 if the
-  HL2 does not receive 2 m (read `BoardCapabilities` for the fact; do not assume).
+  HL2 does not receive 2 m. Nothing records this today: this task adds
+  `BoardCapabilities::receives2m`, true only for a board with a cited source, false otherwise.
 - Persistence round trip of every field under `hardware/<mac>/Transverters/Slot<n>/...` with
   `Input` and `TransmitThrough` stored as names; old `xvtr/row<n>/...` keys deleted on load.
 - `removeSlot(1)` leaves slots 0 and 2 where they were.
@@ -669,8 +678,8 @@ errors, overlap note); AC18 (Setup pages).
 
 **Files:**
 - Create: `src/gui/setup/hardware/TransvertersTab.h`, `.cpp`
-- Modify: `src/gui/setup/HardwarePage.cpp` (replace `XvtrTab` at `:173/190, 228, 340, 352`; gate at
-  `:197, 377-378`), `src/gui/setup/hardware/AntennaAlexAntennaControlTab.cpp` (new column),
+- Modify: `src/gui/setup/HardwarePage.cpp` (replace `XvtrTab` at `:179/190, 228, 340, 352`; gate at
+  `:203, 383-384`), `src/gui/setup/hardware/AntennaAlexAntennaControlTab.cpp` (new column),
   `src/gui/setup/PaSetupPages.cpp` (receive only), `CMakeLists.txt`
 - Delete: `src/gui/setup/hardware/XvtrTab.h`, `.cpp` (the spec retires it)
 - Modify: `tests/visual/PreviewScenes.cpp` (scenes `setup-transverters`, `setup-antenna-control`)
@@ -702,7 +711,7 @@ errors, overlap note); AC18 (Setup pages).
 - Overlapping enabled ranges show the overlap note from spec 6.
 - Antenna Control loses the XVTR row in both grids; the RX grid's columns close up and a new
   Transverters column names the transverters that use each row (spec 5.10).
-- The tab is gated by `Transverters` until Task 22.
+- The tab is gated by `Transverters` until Task 23.
 - Captures `setup-transverters` and `setup-antenna-control` looked at against the mockup.
 
 **Verification:** medium (UI). Unit for the binding and validation; UI captures; JJ looks.
@@ -717,17 +726,22 @@ errors, overlap note); AC18 (Setup pages).
 
 ## Task 11: Sky and IF boundary, admission, band ownership
 
-**Requirements:** spec 5.3 (all), 5.2 (band seed), 5.4 ("While on a transverter"), 6 (disabled or
+**Requirements:** spec 5.3 (all), 5.1 (selection rule, V1), 5.2 (band seed), 5.4 ("While on a transverter"), 6 (disabled or
 removed transverter); AC1 in the running model.
 
 **Files:**
 - Modify: `src/models/SliceModel.h`, `.cpp` (transverter slot, `band()`, `maxReceiveFrequencyHz`,
   `setFrequency` selection)
-- Modify: `src/models/RadioModel.cpp` (conversion at `:14518, 21612, 21785, 24087, 24458, 30700,
-  31908`; the 26 band-from-frequency sites; input key adds the slot; pan axis offset)
+- Modify: `src/models/RadioModel.cpp` (conversion at `:16297, 24491, 24664, 27080, 27461, 34343,
+  35587`; the 26 band-from-frequency sites; input key adds the slot; pan axis offset)
 - Modify: `src/models/BandDefaults.cpp` (transverter seed), `src/gui/widgets/VfoWidget.cpp`
-  (`:1079, 4201, 4224, 4488`), `src/gui/instruments/FrequencyInstrument.cpp` (`:749`),
-  `src/models/NotchModel.h` (`:245`), `src/core/session/StationClient.cpp` (`:5415-5420`)
+  (`:1345, 4870, 4893, 5184`), `src/gui/instruments/FrequencyInstrument.cpp` (`:756`),
+  `src/models/NotchModel.h` (`:245`), `src/core/session/StationClient.cpp` (`:5955-5960`)
+- Modify: `src/core/DeviceLayoutStore.cpp` (`:54`), `src/core/ReceiveLayoutStore.cpp` (`:169`),
+  `src/core/cat/CatReporter.cpp` (`:204`), `src/core/cat/CatRxCommands.cpp` (`:837`)
+- Modify: the slice band sites outside `RadioModel` that spec 5.3 lists (`MainWindow.cpp`,
+  `ContainerButtonDispatcher.cpp`, `VfoDisplayItem.cpp`, `StationReceivers.cpp`,
+  `TwoToneController.cpp`); the band stack and hot key ones are Task 22's
 - Test: `tests/tst_transverter_frequency.cpp`
 
 **Interfaces:**
@@ -742,6 +756,12 @@ removed transverter); AC1 in the running model.
 - Typing 144.120 on an HF slice selects 144H (lowest covering), sets `band() == VHF0`, and the
   receiver frequency pushed to a fake connection is 28.120 MHz.
 - On 144V, typing 145.000 stays on 144V.
+- A slice put on `Band2m` by its button and tuned from 144.100 to 144.200 stays on `Band2m`;
+  a call that names `Band2m` goes there and never to 144H (AC20).
+- `streamCentreHz()` and `streamCentreChanged` for a stream on 144H read sky frequencies, and a
+  recording made there names 144 MHz; the allocator and the connection see the IF (AC23).
+- A receiver layout with a slice on 144H saves and restores it on 144H; with 144H disabled it
+  restores at the IF on the IF band (AC23).
 - Typing 150.000 with no covering transverter is refused as today's admission refuses above
   61.44 MHz (148 MHz is 2 m's top on boards with 2 m).
 - RIT +500 Hz on 144H: the pushed IF is 28.1205 MHz.
@@ -773,10 +793,10 @@ Tasks 3, 7, 9.
 
 **Files:**
 - Modify: `src/models/RadioModel.h`, `.cpp`: the transverter offset joins the receive calibration
-  part of `rxMeterOffsetDb()` (`RadioModel.h:4630-4656`, whose comment already says "the XVTR offset
+  part of `rxMeterOffsetDb()` (`RadioModel.h:5193-5219`, whose comment already says "the XVTR offset
   rides a future transverter epic"), per receiver as Thetis's `RXCalibrationOffset` does for RX1
   and RX2; "same as the IF band" jack resolution; filters and TX antenna by the IF band;
-  `calibrationXvtr` (`:31714`)
+  `calibrationXvtr` (`:35386`)
 - Modify: every consumer of `rxMeterOffsetDb()` and its receiver-2 counterpart (`MeterPoller`, the
   panadapter level scale, squelch, peak readout); list them with
   `grep -rn "rxMeterOffsetDb" src` and cover each in the test
@@ -812,7 +832,7 @@ headers as the Global Constraints say. Requires Tasks 4, 9, 11.
 flag).
 
 **Files:**
-- Modify: `src/gui/MainWindow.cpp` (band menu `:12650-12665`; Radio > Transverters `:12068-12073`
+- Modify: `src/gui/MainWindow.cpp` (band menu `:16526-16541`; Radio > Transverters `:15896-15901`
   opens the Transverters tab), the pan BAND flyout, `src/gui/widgets/VfoWidget.h`, `.cpp`,
   `src/gui/SliceFlagPresentationBinding.cpp`
 - Modify: `tests/visual/PreviewScenes.cpp` (scenes `band-menu-transverters`, `flag-transverter`,
@@ -828,7 +848,7 @@ flag).
 - The pan BAND flyout shows a row of transverter buttons after WWV, one per used slot in the
   flyout's own 48 x 26 buttons, named as set up; it acts on that pan's slice.
 - The menu bar's Band menu shows a Transverters submenu in place of the hidden "&VHF" one
-  (`MainWindow.cpp:12661-12665`); it acts on the active slice.
+  (`MainWindow.cpp:16537-16541`); it acts on the active slice.
 - In both, a disabled transverter is disabled with "Turned off in Setup"; a click moves the slice
   to the transverter (to its remembered frequency, or the middle of the range if that is outside).
 - The flag shows the amber name tag in the header after the TX badge, in the SPLIT badge's place
@@ -837,7 +857,7 @@ flag).
   convention, matching the mockup.
 - Above 1 GHz the frequency reads as `updateFreqLabel` already formats it ("1297.000.000").
 - The receive antenna button shows the transverter's jack and is disabled with "Set by 144H in
-  Setup". `m_rxAntBtn`'s flat style (`VfoWidget.cpp:632-640`) has no disabled rule today, so add
+  Setup". `m_rxAntBtn`'s flat style (`VfoWidget.cpp:879-887`) has no disabled rule today, so add
   `QPushButton:disabled { color: kTextInactive; }` to it; the disabled button must read grey, not
   `#4488ff`.
 - Captures looked at against the mockup.
@@ -857,11 +877,11 @@ flag).
 
 **Files:**
 - Modify: `src/core/RadioConnection.h` (new virtual), `src/core/P1RadioConnection.h`, `.cpp`
-  (`:3487`, `:4381`, `composeCcBankAlexRx` `:858`), `src/core/P2RadioConnection.h`, `.cpp`
-  (`:1938`, `:4338-4346`, `:4693-4701`, `buf[58]` `:4633`)
-- Modify: `src/core/codec/CodecContext.h`, `src/core/codec/P1CodecStandard.cpp` (`:383-389`,
-  `:462`), `src/core/codec/P1CodecHl2.cpp` (`:413-419`, `:231-258`),
-  `src/core/codec/P2CodecOrionMkII.cpp` (`:300-308`, `:304`, `:460`, `:596`)
+  (`:3664`, `:4573`, `composeCcBankAlexRx` `:892`), `src/core/P2RadioConnection.h`, `.cpp`
+  (`:2127`, `:4586-4594`, `:4955-4963`, `buf[58]` `:4894`)
+- Modify: `src/core/codec/CodecContext.h`, `src/core/codec/P1CodecStandard.cpp` (`:434-440`,
+  `:513`), `src/core/codec/P1CodecHl2.cpp` (`:475-481`, `:236-263`),
+  `src/core/codec/P2CodecOrionMkII.cpp` (`:326-334`, `:330`, `:486`, `:622`)
 - Test: `tests/tst_transverter_tx_wire.cpp`; update `tests/tst_p1_codec_standard.cpp`,
   `tests/tst_p1_codec_hl2.cpp`, `tests/tst_p2_codec_orionmkii.cpp`, `tests/tst_p2_codec_saturn.cpp`,
   `tests/tst_p2_drive_level_wire.cpp`, `tests/tst_disable_hf_pa.cpp`
@@ -885,14 +905,16 @@ flag).
   `networkproto1.c:1157`).
 - `paOff = true`: P1 frame `0x12` C3 bit 7 shows PA disabled as `networkproto1.c:578-586` encodes
   `prn->tx[0].pa`; P2 byte 58 as `network.c:904`; HL2 through the Apollo bit
-  (`P1CodecHl2.cpp:228-242`, mi0bot `netInterface.c:623-633`).
+  (`P1CodecHl2.cpp:233-247`, mi0bot `netInterface.c:623-633`).
 - `Disable HF PA` on and `paOff` false: PA disabled (existing behavior wins).
 - P2 drive gate: transmit at 144.050 MHz with `txOnTransverter` true gives nonzero drive; with it
   false, zero (today's 2 m behavior); GEN and WWV unchanged.
 - Regression freezes pass unchanged with the default `TransverterTx`.
+- CW: with the PA off and the relay on, the P2 CW fields and P1 banks 12 to 14 are unchanged from
+  HF; only the relay, PA and drive bytes differ.
 
 **Verification:** high (makes RF; protocol bytes). Unit byte-lock tests above. Hardware: checks 2,
-3 and 4 in Task 22 (pending).
+3 and 4 in Task 23 (pending).
 
 **Execution note (advisory):** opus. Transmit path: early-review group. Read the cited
 ChannelMaster lines first; the codec files already carry their headers, so check whether
@@ -912,10 +934,10 @@ when admitted.
 
 **Files:**
 - Modify: `src/models/RadioModel.cpp` (push `TransverterTx` on transmit-slice, transverter and
-  route changes and before the MOX flip in `onMoxHardwareFlipped` `:32277-32303`; PA gain lookup by
+  route changes and before the MOX flip in `onMoxHardwareFlipped` `:37066-37092`; PA gain lookup by
   the transmit band; power load on the transmit band; ReceiveOnly refusals for MOX, TUNE, 2-Tone,
   VOX and PTT)
-- Modify: `src/models/TransmitModel.cpp` (`setPowerUsingTargetDbm` `:1851` uses the transverter
+- Modify: `src/models/TransmitModel.cpp` (`setPowerUsingTargetDbm` `:2001` uses the transverter
   band; TUNE power with the setting)
 - Modify: `src/gui/MainWindow.cpp` and the TX applet's MOX, TUNE, VOX and 2-Tone buttons (disabled
   with the reason, in the applet's existing disabled look, as SWR Prot shows it)
@@ -931,6 +953,11 @@ when admitted.
   `{onTransverter true, relay true, paOff true}` before the MOX flip; on 1296 `AntennaOutput`:
   `{true, false, false}`; on HF: `{false, false, false}`.
 - Moving the transmit slice from 144H to 20 m pushes the HF struct before the next key-down.
+- The struct is pushed when the transmit slice or its transverter changes, not only at the MOX flip,
+  and the CW keyer gate stays closed until it has been sent (AC24). Files:
+  `src/models/CwKeyerController.h`, `.cpp`; tests `tst_cw_keyer_controller`, `tst_cw_keyer_gate`.
+- `CwKeyerController::txOnTransverterBand()` (`CwKeyerController.h:129`, returns false today) answers
+  from the transmit slice, so QSK is refused on a transverter with its existing words.
 - Transmit slice on 144V (receive only): MOX, TUNE, 2-Tone, VOX and PTT refused; the controls are
   disabled with "144V is receive only" (`console.cs:15312-15334`, `:25470`, `:29378-29382`).
 - Drive on 144H uses VHF0's PA gain (59.0 in OZ1CT's profile), never 10 m's
@@ -955,8 +982,9 @@ when admitted.
 **Requirements:** spec 5.7 (all); AC13.
 
 **Files:**
-- Modify: `src/core/safety/BandPlanGuard.h`, `.cpp` (`checkMoxAllowed` `:913`),
-  `src/models/RadioModel.cpp` (`installBandPlanMoxCheck` `:23730`, `:23816`, `:23899`)
+- Modify: `src/core/safety/BandPlanGuard.h`, `.cpp` (`checkMoxAllowed` `:921`),
+  `src/models/RadioModel.cpp` (`installBandPlanMoxCheck` `:26701`,
+  `bandPlanCheckForTxSlice` `:26796`, `:26828`, `:26911`)
 - Modify: `src/core/safety/SwrProtectionController.h`, `.cpp` (`:258-265`)
 - Test: `tests/tst_band_plan_guard.cpp`, `tests/tst_swr_protection_controller.cpp`
 
@@ -968,7 +996,9 @@ when admitted.
 **Acceptance:**
 - On 144H: 145.999 MHz allowed; 146.001 refused with "Outside 144H's range"; extended transmit on
   does not change either.
-- Mode allow-list unchanged: CW and FM still refused on a transverter.
+- Mode allow-list unchanged: CW allowed on a transverter inside its range, checked on the carrier
+  alone; FM still refused.
+- The MOX check and the CW gate both get the transverter answer from `bandPlanCheckForTxSlice`.
 - SWR: a trip condition while `setTransverterXvtrOutput(true)` does not trip; with
   `AntennaOutput` it trips as on HF; `setHfPaDisabled` keeps its bypass.
 
@@ -987,13 +1017,14 @@ Requires Task 15.
 **Requirements:** spec 5.8 (all), 5.10 (OC Outputs); AC14.
 
 **Files:**
-- Modify: `src/core/OcMatrix.h`, `.cpp` (groups, `maskFor`, VHF rows, keys, `extCtrlBandIndex`
-  `:206-221`)
-- Modify: `src/core/RadioConnection.h`, `src/core/P1RadioConnection.cpp` (`:4426-4438`, `:2982`),
-  `src/core/P2RadioConnection.cpp` (`:2107-2146`; remove `ocBandFrequencyHz`)
-- Modify: `src/models/RadioModel.cpp` (compute and push masks; `bandOutputsBand` `:19460`)
+- Modify: `src/core/OcMatrix.h`, `.cpp` (groups in `pinAction`, `setPinAction` and
+  `adjustForTxAction` `:226`; VHF rows; keys; `extCtrlBandIndex` `.h:228-243`). `maskFor` already
+  has the signature below and applies the actions
+- Modify: `src/core/RadioConnection.h`, `src/core/P1RadioConnection.cpp` (`:4618-4635`, `:3159`),
+  `src/core/P2RadioConnection.cpp` (`:2296-2341`; remove `ocBandFrequencyHz`)
+- Modify: `src/models/RadioModel.cpp` (compute and push masks; `bandOutputsBand` `:22229`)
 - Create: `src/gui/setup/hardware/OcOutputsTransvertersTab.h`, `.cpp`
-- Modify: `src/gui/setup/hardware/OcOutputsTab.cpp` (`:150-166`), `src/gui/setup/hardware/OcOutputsHfTab.cpp`
+- Modify: `src/gui/setup/hardware/OcOutputsTab.cpp` (`:170-186`), `src/gui/setup/hardware/OcOutputsHfTab.cpp`
   (actions now per group), `tests/visual/PreviewScenes.cpp` (scene `setup-oc-transverters`)
 - Test: `tests/tst_oc_matrix.cpp`, `tests/tst_oc_outputs_transverters_tab.cpp` (new)
 
@@ -1017,8 +1048,8 @@ Requires Task 15.
   `MoxTuneTwoTone` (`Penny.cs:59`).
 - Receiving with A (144H, transmit slice, first receiver) and B (144V on RX2): `rx` is 144H's
   receive pins only. Keyed: `tx` is 144H's transmit pins with the Transverter group's actions.
-- Keyed on HF: today's bits (HF actions now applied; existing HF tests updated only where an action
-  other than the default was set).
+- Keyed on HF: today's bits, unchanged.
+- The USB band output sends 0 on every transverter band (`tst_usb_bcd_output`, AC25).
 - VHF12 and VHF13 pins work (not copied: Thetis's missing handlers and `0x70` mask).
 - `extCtrlBandIndex(VHF0) == 13`, `(VHF13) == 26`.
 - The connection sends `rx` or `tx` by its MOX state; masks are pushed before the MOX flip.
@@ -1078,9 +1109,9 @@ Tasks 1, 4, 14.
 **Files:**
 - Create: `src/core/accessories/TransverterFacade.h`, `.cpp`
 - Modify: `src/core/session/BandLinkFit.h`, `.cpp`, `src/core/session/StationServer.cpp`
-  (`:2307, 2718, 4652-4659, 11008, 11717`), `src/core/session/StationClient.cpp` (`:995, 8495`),
-  `src/core/session/MirrorEnumDomain.cpp` (`:217-226`), `src/core/session/StationCatalog.cpp`
-  (`:885, 921, 946-947, 984, 1031`), `src/models/BandGrid.h`, `tests/data/link/v1/surface.json`
+  (`:2595, 3047, 5459-5466, 12915, 13642`), `src/core/session/StationClient.cpp` (`:1095, 9607`),
+  `src/core/session/MirrorEnumDomain.cpp` (`:234-243`), `src/core/session/StationCatalog.cpp`
+  (`:908, 950, 975-976, 1015, 1062`), `src/models/BandGrid.h`, `tests/data/link/v1/surface.json`
 - Modify: `src/gui/setup/hardware/TransvertersTab.cpp` (read and write through the facade)
 - Test: `tests/tst_transverter_link.cpp`, `tests/tst_band_link_fit.cpp`, `tests/tst_station_catalog.cpp`,
   the link conformance tests
@@ -1096,6 +1127,8 @@ Tasks 1, 4, 14.
 - An older peer (no `transverters` feature) gets 15-entry per-band lists, sees a slice on 144H at
   144.120 MHz, and gets "Update NereusSDR to control transverter slices" when it tries to change it.
 - `MirrorEnumDomain` accepts VHF0..VHF13.
+- An older peer never receives a transverter's band stack, and its command naming one is refused with
+  the same words (AC21).
 - The catalog offers Transverters and lists enabled ones by name in its band list.
 - Link conformance fixtures change only where this task names the new fields.
 
@@ -1113,9 +1146,9 @@ Tasks 1, 4, 14.
 
 **Files:**
 - Modify: `ios/NereusKit/Sources/NereusModels/StationCatalog.swift` (`:721`),
-  `ios/NereusApp/Main/PanSheet.swift` (`:65-83`), `ios/NereusApp/Main/PanSheetModel.swift`
-  (`:46, 50`), `ios/NereusApp/Band/VfoFlagView.swift`,
-  `ios/NereusKit/Sources/NereusKitTesting/FakeStation.swift` (`:117`)
+  `ios/NereusApp/Band/BandStackModel.swift` (the band list, `:217`, `:356`), `ios/NereusApp/Main/PanSheetModel.swift`
+  (`:48, 52`), `ios/NereusApp/Band/VfoFlagView.swift`,
+  `ios/NereusKit/Sources/NereusKitTesting/FakeStation.swift` (`:119`)
 - Test: NereusKit suites for the catalog and pan sheet model; app UI test if the band picker has one
 
 **Interfaces:**
@@ -1140,8 +1173,8 @@ Tasks 1, 4, 14.
 **Requirements:** spec 5.11 (CAT, TCI); AC16, AC15 (CAT and TCI parts).
 
 **Files:**
-- Modify: `src/core/cat/CatGlobalCommands.cpp` (`ZZUA` `:741`, list `:224`), `src/core/cat/CatRxCommands.cpp`
-  (`ZZBS`, `ZZBT`, `ZZBG`, `ZZSM`), `src/core/TciProtocol.cpp` (`:1081-1082`, `:4060`)
+- Modify: `src/core/cat/CatGlobalCommands.cpp` (`ZZUA` `:945`, list `:428`), `src/core/cat/CatRxCommands.cpp`
+  (`ZZBS`, `ZZBT`, `ZZBG`, `ZZSM`), `src/core/TciProtocol.cpp` (`:1107-1108`, `:4119`)
 - Test: `tests/tst_cat_rx_commands.cpp`, a CAT global test, `tests/tst_tci_init_burst_live_state.cpp`
 
 **Interfaces:**
@@ -1167,7 +1200,51 @@ Requires Tasks 9, 11, 12.
 - [ ] **Step 1:** Read the cited lines; write the tests.
 - [ ] **Step 2:** Implement; commit signed.
 
-## Task 22: Bench checks and lifting the gate
+## Task 22: Band stacks, band keys, diversity, amplifiers and band zoom
+
+**Requirements:** spec 2.1, 3.1 (V2 to V6), 5.2 (band stack), 5.5 (diversity), 5.6 (amplifier and
+tuner), 5.10 (band stack, Next band, band zoom); AC21, AC22, AC25, AC26.
+
+**Files:**
+- Modify: `src/models/bandstack/BandStackController.cpp` (`:243, 356, 549, 853, 1030`),
+  `src/models/bandstack/RemoteBandStackAccess.cpp` (`:254`), `src/gui/bandstack/BandStackRowList.cpp`
+  (`:396`)
+- Modify: `src/gui/hotkeys/MainWindowHotKeyTargets.cpp` (`walkBand` `:1079-1098`)
+- Modify: `src/models/RadioModel.cpp` (`publishAccessoryBand` `:7372`, the 4O3A listener wiring
+  around `:7320`; diversity refusal), the diversity control's disabled state
+- Modify: `src/gui/MainWindow.cpp` (`bandZoomSettingsKey` `:3156`, `updateBandZoom` `:3188`)
+- Test: `tests/tst_bandstack_controller.cpp`, `tests/tst_bandstack_store.cpp`,
+  `tests/tst_bandstack_panel.cpp`, `tests/tst_hot_key_window_actions.cpp`,
+  `tests/tst_diversity_control.cpp`, an accessory band test
+
+**Interfaces:**
+- Consumes: Tasks 4, 7, 9, 11, 13, 19.
+- Produces: no new public names.
+
+**Acceptance:**
+- First press on 144H goes to the middle of its range in USB; saving, cycling and recalling stay on
+  VHF0. A region change leaves the list alone. `Band::XVTR` keeps its refusal.
+- After the range is narrowed in Setup, an entry outside it is listed disabled with "Outside 144H's
+  range" and the cycle skips it. Removing the transverter clears its list.
+- Next band from the last band in `kBandGrid` goes to the first enabled transverter, from the last
+  transverter to the first band; Previous band mirrors it. With no transverters both walk as today.
+- Diversity on 144H (XVTR IN) works, its first leg on the slice's jack. On 144V (RX2) the control is
+  disabled with "144V already uses the RX2 jack", and moving a slice there turns diversity off.
+- With the transmit slice on a transverter, the 4O3A amplifier and tuner get no band or frequency;
+  back on 20 m they get 20 m.
+- Band zoom on 144H shows 144 to 146 MHz, and its saved state is kept under VHF0.
+- Captures of the band stack panel and the disabled diversity control, looked at against the mockup.
+
+**Verification:** medium. Unit: the tests above. UI captures.
+
+**Execution note (advisory):** opus. Requires Tasks 4, 7, 9, 11, 13, 19.
+
+- [ ] **Step 1:** Tests above.
+- [ ] **Step 2:** Band stack and band keys by the slice's band.
+- [ ] **Step 3:** Diversity refusal, accessory hold, band zoom.
+- [ ] **Step 4:** Captures; commit signed.
+
+## Task 23: Bench checks and lifting the gate
 
 **Requirements:** spec 7 (all), 5.12; AC19.
 
@@ -1188,6 +1265,7 @@ Requires Tasks 9, 11, 12.
   low drive first.
 - Check 4 (1296's IF at 144 MHz, drive gate passes): observed.
 - OZ1CT's dual-polarization receive (144H on XVTR IN, 144V on RX2, one frequency): reported.
+- Checks 5 to 7 (amplifiers and tuner, CW from the key jack, diversity on 144H): observed.
 - With all observed, the `Transverters` gate is removed and every gated surface shows; band button
   13 and antenna button 5 stay hidden.
 

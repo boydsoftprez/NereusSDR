@@ -1,14 +1,17 @@
 # Transverter support: spec
 
-**Status:** Spec, written 2026-10-25 at JJ's go-ahead. Waiting for JJ's review. Nothing is built
-until he signs off.
-**Requested by:** OZ1CT (EME and microwave), on an ANAN-7000DLE.
-**Mockup:** [`2026-10-25-transverter-mockups/transverters.html`](2026-10-25-transverter-mockups/transverters.html)
+**Status:** Spec, written 2026-10-25 at JJ's go-ahead and brought up to date on 2026-12-22 against
+main at `b0d7e23b0`. Waiting for JJ's review. Nothing is built until he signs off. Section 2.1
+says what changed in the update, and section 3.1 lists the calls it settled for his veto.
+**Requested by:** OZ1CT (EME and microwave), on an ANAN-7000DLE. PA0XHF asked for transverters
+"like in Thetis" on 2026-11-14 (issue 782). **Mockup:**
+[`2026-10-25-transverter-mockups/transverters.html`](2026-10-25-transverter-mockups/transverters.html)
 (interactive, in the workspace look: Setup pages and the main window). The spec was settled on
 this mockup. A screen or shape not in it goes back to JJ as a mockup before it enters the plan.
-**Thetis baseline:** v2.10.3.15 (`3759d09`). Thetis cites are relative to
-`Project Files/Source/`. mi0bot-Thetis cites (HL2) are at v2.10.3.13-beta2 and marked "mi0bot".
-NereusSDR cites are at `c8510c42a`.
+**Thetis baseline:** v2.10.3.15 (`3759d09`). Thetis cites are relative to `Project Files/Source/`.
+mi0bot-Thetis cites (HL2) are at v2.10.3.13-beta2 and marked "mi0bot". NereusSDR cites are at
+`b0d7e23b0`. The mockup's captures are still from October (section 5.10 lists what has to be
+captured again).
 
 **Early independent review.** Sections 5.6 (transmit routing) and 5.7 (transmit safety) decide
 what makes the radio put out RF and where. Section 5.4 (per-slice receive routing) changes the
@@ -27,9 +30,9 @@ OZ1CT runs three transverters in Thetis:
 | 144V | 144-146 | 116 | 28-30 MHz (10 m) | 40 dB | EME, vertical, receive only |
 | 1296 | 1296-1298 | 1152 | 144-146 MHz (2 m) | 40 dB | |
 
-He listens to 144H and 144V together at one frequency (dual-polarization EME). 144H comes in
-on the XVTR IN jack and 144V on the RX2 jack. He transmits from the low-level XVTR SMA output.
-He asked for:
+They listen to 144H and 144V together at one frequency (dual-polarization EME). 144H comes in
+on the XVTR IN jack and 144V on the RX2 jack. They transmit from the low-level XVTR SMA output.
+They asked for:
 
 1. Thetis-style transverter setup.
 2. A choice of input jack for each transverter, not just "default" or ANT 1-3.
@@ -37,40 +40,67 @@ He asked for:
 4. Antenna control that covers the transverter bands.
 5. Drive gain set per transverter.
 
-In Thetis, his 144V row is never used. `XVTRForm.XVTRFreq` returns the first enabled row whose
-range holds the frequency (`Console/xvtr.cs:5314-5325`), and 144H covers the same range. His
+In Thetis, OZ1CT's 144V row is never used. `XVTRForm.XVTRFreq` returns the first enabled row whose
+range holds the frequency (`Console/xvtr.cs:5314-5325`), and 144H covers the same range. That
 setup works because the two rows are identical and the RX2 jack is wired to the second receiver.
 
 ## 2. What NereusSDR has today
 
 - One `Band::XVTR` slot (13), which nothing ever switches a slice into.
   `AlexController::setXvtrActive` has no callers. `Band::Count` is 28 and `Band2m` is 27
-  (`src/models/Band.h:114-151`).
-- `bandLabel()` returns `"GEN"` for any band it does not list (`src/models/Band.cpp:211-213`), and
+  (`src/models/Band.h:118-155`).
+- `bandLabel()` returns `"GEN"` for any band it does not list (`src/models/Band.cpp:213-215`), and
   `bandKeyName()` calls it. A new band added without a label would write into GEN's keys.
 - A hidden one-row XVTR table (`src/gui/setup/hardware/XvtrTab.cpp`). Nothing reads it, and its
   save keys and restore keys differ (`:263-266` against `:290-303`).
-- No frequency translation. Receive admission stops at 61.44 MHz (`SliceModel.h:782-788`), with
-  more hard-coded 61.44 MHz clamps in `VfoWidget.cpp:1079, 4201, 4224, 4488`,
-  `FrequencyInstrument.cpp:749` and `NotchModel.h:245`.
-- The transverter relay bit is always sent as 0: P1 bank 16 C2 bit 0 (`P1CodecStandard.cpp:383-389`,
-  `P1CodecHl2.cpp:413-419`, legacy `P1RadioConnection::composeCcBankAlexRx` `:858`), P2 byte 1400
-  bit 0 (`P2CodecOrionMkII.cpp:300-308`). `CodecContext` has no transverter field.
+- No frequency translation. Receive admission stops at 61.44 MHz (`SliceModel.h:877-883`), with
+  more hard-coded 61.44 MHz clamps in `VfoWidget.cpp:1345, 4870, 4893, 5184`,
+  `FrequencyInstrument.cpp:756` and `NotchModel.h:245`.
+- The transverter relay bit is always sent as 0: P1 bank 16 C2 bit 0 (`P1CodecStandard.cpp:434-440`,
+  `P1CodecHl2.cpp:475-481`, legacy `P1RadioConnection::composeCcBankAlexRx` `:892`), P2 byte 1400
+  bit 0 (`P2CodecOrionMkII.cpp:326-334`). `CodecContext` has no transverter field.
 - The antenna is stored per band and shared by every slice on that band. Receive routing is one
   value per radio, built from the band alone (`RadioModel::applyAlexAntennaForBand`,
-  `RadioModel.cpp:25821-25954`). The stream allocator places slices by frequency only. This is the
-  known defect in [`2026-07-30-per-slice-antenna-adc-routing.md`](2026-07-30-per-slice-antenna-adc-routing.md).
-- On P2 2-ADC boards, EXT1 and EXT2 put a DDC on the second ADC (`P2CodecOrionMkII.cpp:1279-1319`,
+  `RadioModel.cpp:29060-29193`). The stream allocator places slices by frequency only. This is the
+  known defect in
+  [`2026-07-30-per-slice-antenna-adc-routing.md`](2026-07-30-per-slice-antenna-adc-routing.md).
+- On P2 2-ADC boards, EXT1 and EXT2 put a DDC on the second ADC (`P2CodecOrionMkII.cpp:1334-1374`,
   a NereusSDR rule). Labels other than ANT1-3, EXT1, EXT2 and BYPS fall to ADC0
-  (`RadioModel.cpp:35705-35718`). Nothing names the RX2 jack as an input.
+  (`RadioModel.cpp:40550-40563`). Nothing names the RX2 jack as an input.
 - Band outputs come from the band of a frequency (`P2RadioConnection::ocBandFrequencyHz`,
-  `:2107-2117`), so the XVTR row is never selected. `OcMatrix::maskFor` ignores the transmit pin
-  actions. The VHF tab is a placeholder.
+  `:2296-2306`), so the XVTR row is never selected. `OcMatrix::maskFor` applies the transmit pin
+  actions (since 2026-10-26), but keeps one action per pin for every band, where Thetis keeps three
+  groups. The VHF tab is a placeholder.
 - `PaProfile` holds 14 bands (no 2 m, no transverters), with a fixed field count
   (`PaProfile.h:115`, `PaProfile.cpp:419`).
 - The P2 drive gate zeroes drive on GEN, WWV and 2 m by the IF frequency
-  (`P2RadioConnection.cpp:4338-4346`, `:4693-4701`). P1 has no such gate.
-- CW transmit and FM transmit are both refused today (`BandPlanGuard.cpp:880-911`).
+  (`P2RadioConnection.cpp:4586-4594`, `:4955-4963`). P1 has no such gate.
+- CW transmits (since 2026-10-27). FM transmit is still refused (`BandPlanGuard.cpp:883-919`).
+- A slice keeps the band its settings are saved under (`SliceModel::m_receiverBand`) apart from the
+  band its frequency falls in (`m_currentBand`), and `applyFrequency` takes an explicit band for it
+  (`SliceModel.cpp:557-593`). It was added on 2026-12-12 for shortwave.
+
+- The 2 m band button puts a slice on 2 m directly (`BandGrid.h:70`, 144.2 MHz), but typing and wheel
+  tuning on the flag stop at 61.44 MHz, a saved layout refuses a slice there, and no
+  `BoardCapabilities` field says which boards receive 2 m.
+
+### 2.1 What landed since October, and what it changes here
+
+| Landed | Effect on this design |
+|---|---|
+| Band stacking (November) | A band press now goes through the band stack, which refuses XVTR (`BandStackController.cpp:356-361`). Transverter bands get stacks of their own (5.2). |
+| Hot keys, controllers and front panels (November, December) | Next band and Previous band walk a fixed list and find their place by frequency (`MainWindowHotKeyTargets.cpp:1079-1098`). They take in the transverters (5.10). |
+| CW transmit (October) | CW works on a transverter. The radio's own keyer can key without the app's MOX, so the relay and PA bits have to be in place before any key (5.6, 5.7). |
+| Transmit pin actions on the wire (October) | That part of 5.8 is done. The three groups and the transverter rows remain. |
+| USB band output cable (December) | Follows a slice's band and sends 0 for any band outside its table (`UsbBcdOutput.cpp:349-360`), so it sends 0 on a transverter (5.8). |
+| Combined diversity display and nulling (December) | Diversity pairs the first and second receivers, which are the two jacks OZ1CT uses (5.5). |
+| Recording and rewind (November) | Recordings store each receiver's center frequency, which has to be the sky frequency (5.3). |
+| Band zoom fits the band plan (December) | No band plan has most transverter bands, so zoom uses the transverter's range (5.10). |
+| Separate settings band per slice (December) | The slice half of 5.3 builds on it instead of adding its own. |
+| Saved receiver layouts, CAT reports | More checks stop at 61.44 MHz. Two would refuse a transverter slice when a layout is restored (5.3). |
+
+The defect that per-slice receive routing fixes (5.4) is still on main. The allocator still places
+slices by frequency alone.
 
 ## 3. Decisions made by JJ
 
@@ -79,16 +109,28 @@ setup works because the two rows are identical and the RX2 jack is wired to the 
 | 1 | How a slice gets onto a transverter | Each transverter is a band of its own with its own band button. A typed frequency picks the first transverter whose range holds it, but a slice already on a transverter that covers the frequency stays on it. The slice's transverter decides its input jack, band output pins, drive and power. The slice flag names the transverter. |
 | 2 | Which input jacks a transverter can use | Every receive jack the radio has, named as on its back panel, plus "same as the IF band" as the default. RX2 puts the slice on the second hardware receiver; every other jack is on the first. |
 | 3 | Two slices want different jacks on the first receiver | The transmit slice keeps the jack. With no transmit slice, A comes before B, B before C. A slice that loses stays on screen with an amber "Not receiving" line naming the jack it lost to. |
-| - | FM and CW transmit | Their own designs, in a separate session. Both are must-haves before this ships to OZ1CT. |
+| - | FM and CW transmit | Their own designs, in a separate session. Both are must-haves before this ships to OZ1CT. CW transmit has shipped. FM transmit has a design (branch `claude/fm-cw-transmit-brainstorm-835b20`) and is not built. |
 
 On 2026-10-25 JJ handed the remaining calls to the manager ("I believe in you and trust your
-judgment"). Every call in section 5 not covered by the table above was settled by this session
-and is open to JJ's veto. Calls that are NereusSDR's own design, with no Thetis behavior behind
-them, say so.
+judgment"). Row 3 is one of those: it is the recommended answer, adopted, not a pick JJ made.
+Every call in section 5 not covered by the table above was settled by this session and is open to
+JJ's veto. Calls that are NereusSDR's own design, with no Thetis behavior behind them, say so.
+
+### 3.1 Settled in the December update, for JJ to veto
+
+| # | Call | Why |
+|---|---|---|
+| V1 | A slice put on 2 m directly (the 2 m band button) stays there while it is tuned within 2 m. It moves to a transverter only from its band button, or when a frequency is typed from another band. | Same idea as decision 1: a slice stays where it is while that still covers the frequency. The October text would have moved it on the first turn of the knob. |
+| V2 | Each transverter has its own band stack. It starts empty, and the first press goes to the middle of the range in USB. | Same behavior as every other band. There are no regional spots to load for a transverter. |
+| V3 | Next band and Previous band step through the enabled transverters after the last regular band, then wrap. | Otherwise a key press on 144H would jump as if it were on 2 m. |
+| V4 | Diversity works on a transverter whose input is on the first receiver. It is disabled, with the reason, on one whose input is RX2. | Diversity always adds the RX2 jack as its second signal. On 144H that combines OZ1CT's two polarizations. On 144V there is no second signal to add. |
+| V5 | The 4O3A amplifier and tuner are not told a transverter's frequency. They keep the last regular band. | They would be sent 144 or 1296 MHz. Neither is in a transverter's signal path. |
+| V6 | Band zoom on a transverter shows the transverter's whole range. | The range is what the operator set, and the band plans do not cover it. |
+| V7 | A recording made on a transverter is stored and played at the frequency the operator saw. | A 144 MHz contact should not be filed as 28 MHz. |
 
 ## 4. Goals
 
-- OZ1CT can set up his three transverters, receive 144H and 144V at once on two slices, and
+- OZ1CT can set up all three transverters, receive 144H and 144V at once on two slices, and
   transmit 144H and 1296 from the XVTR output with the PA off, each with its own drive and band
   output pins.
 - Every OpenHPSDR radio NereusSDR supports gets the same model, sized to what the board has.
@@ -130,9 +172,13 @@ A new slot starts disabled with a 0 to 0 MHz range, and the editor refuses to en
 range and LO give an IF the radio can tune (5.3). NereusSDR's own call: Thetis's defaults are not
 used, because OZ1CT's table is the only one we have seen.
 
-**Selection rule** (decision 1): `int TransverterTable::selectFor(double skyHz, int currentSlot) const`
-returns `currentSlot` if that slot is enabled and its range holds `skyHz`, otherwise the lowest
-enabled slot whose range holds it (as `XVTRForm.XVTRFreq`, `xvtr.cs:5314-5325`), otherwise -1.
+**Selection rule** (decision 1, V1):
+`int TransverterTable::selectFor(double skyHz, int currentSlot, bool direct2mHolds) const` returns
+`currentSlot` if that slot is enabled and its range holds `skyHz`; otherwise -1 if `direct2mHolds`;
+otherwise the lowest enabled slot whose range holds it (as `XVTRForm.XVTRFreq`,
+`xvtr.cs:5314-5325`); otherwise -1. `direct2mHolds` is true when the slice is on no transverter, its
+band is `Band2m` and `skyHz` is also in 2 m. A call that names a band
+(a band button, a band stack entry, CAT, the phone) uses that band and does not run this rule.
 Ranges are inclusive at both ends, as in Thetis.
 
 **Translation.** `double toIfHz(int slot, double skyHz) const` is
@@ -176,12 +222,12 @@ save.
   - `AlexController` (TX antenna; the receive side is 5.4), `AlexAntennaFacade`;
   - `TransmitModel` power, tune power, power limit, tune power limit and FM offset by band;
   - `StepAttenuatorController` RX1 and RX2 memory. Its RX2 memory skips every band at or above
-    `SwlFirst` today (`StepAttenuatorController.cpp:2541-2738`), which would drop transverters.
+    `SwlFirst` today (`StepAttenuatorController.cpp:2556-2753`), which would drop transverters.
     That test becomes `!hasPerBandState(band)`;
   - `OcMatrix`, `TuneMemoryStore`, `SharedInputLowPass`, `N2adrPreset`;
   - the display grid per band, whose loops stop at `SwlFirst` (`PanadapterModel.cpp:158, 419, 464,
     480`);
-  - slice band memory (`Slice<N>/Band<key>/...`, `SliceModel.cpp:3167-3190, 728-741`).
+  - slice band memory (`Slice<N>/Band<key>/...`, `SliceModel.cpp:3683-3706, 863-876`).
 - **PaProfile** grows by 14 transverter rows, each with a gain and nine drive-adjust steps. A
   profile string in today's field count still loads, with the transverter rows at the board's
   defaults (5.6). `PaGainByBandPage::kPaBandCount` and the `RadioModel` loops bound by
@@ -190,41 +236,68 @@ save.
   Its rows leave Antenna Control, Band Outputs and PA Gain by Band, and its band button (button 13,
   already hidden) and antenna button 5 stay hidden. No data is migrated from it: its table was
   never readable.
-- **Band seed.** On a transverter band's first visit, the slice goes to the middle of the
-  transverter's range, as Thetis does when a VHF band has no stack entries
-  (`console.cs:45708-45726`: `GetBegin + (GetEnd - GetBegin) / 2`). Thetis leaves the mode
-  unset. NereusSDR uses USB, the same seed as 2 m (`BandDefaults.cpp:96-98`). After that, the
-  band's own memory applies, as on HF.
+- **Band stack.** `BandStackStore` keys its lists by `bandKeyName` over `Band::Count`, so VHF0 to
+  VHF13 get lists without a format change. The XVTR refusal and skip
+  (`BandStackController.cpp:356, 1030`) stay for `Band::XVTR` only. The controller, the row list and
+  the remote access read the slice's band where they compare bands by frequency today
+  (`BandStackController.cpp:243, 549, 853`, `BandStackRowList.cpp:396`,
+  `RemoteBandStackAccess.cpp:254`). A transverter's list has no seeds, and a region change leaves it
+  alone. An entry outside the transverter's range (after an edit in Setup) is listed disabled with
+  "Outside <name>'s range", and the cycle skips it. Removing a transverter clears its list. This
+  replaces V12 of the band stack design.
+- **Band seed.** With an empty stack, on a transverter band's first visit, the slice goes to the
+  middle of the transverter's range, as Thetis does when a VHF band has no stack entries
+  (`console.cs:45708-45726`: `GetBegin + (GetEnd - GetBegin) / 2`). Thetis leaves the mode unset.
+  NereusSDR uses USB, the same seed as 2 m (`BandDefaults.cpp:190-192`). After that, the band's
+  own memory applies, as on HF.
 
 ### 5.3 Frequency: sky and IF
 
 - **One boundary.** Models and the UI hold the sky frequency (what the operator tunes and reads).
   The stream allocator, `ReceiverManager`, the connections and the codecs hold the IF. `RadioModel`
   converts at the points where it pushes frequencies down (`setReceiverFrequency` callers at
-  `RadioModel.cpp:14518, 21612, 21785, 24087`; `pushTxFrequencyFromTxSlice` `:24458` and the other
-  `setTxFrequency` callers at `:30700, :31908`) and where the allocator's stream centers come back
-  up for the panadapter axis.
+  `RadioModel.cpp:16297, 24491, 24664, 27080`; `pushTxFrequencyFromTxSlice` `:27461` and the other
+  `setTxFrequency` callers at `:34343, :35587`) and where the allocator's stream centers come back
+  up for the panadapter axis. `RadioModel::streamCentreHz()` and `streamCentreChanged` report the
+  sky frequency, so the pans and the recorder (`RecordingService.cpp:163, 268, 1700`) need no change
+  of their own; the allocator keeps the IF internally.
+- **Recordings.** A recording holds sky frequencies (V7) and plays at them whether or not its
+  transverter still exists, because playback does not go through the radio's receivers.
 - **One transverter per stream.** A stream's input key (5.4) includes the transverter slot, so all
   slices on one stream share one offset and the panadapter axis is the IF axis plus that offset.
 - **Order of offsets.** RIT, XIT and the CW pitch apply to the IF after translation, as Thetis does
   (`console.cs:31734-31867`).
 - **Admission.** A slice may tune above 61.44 MHz only while it is on a transverter whose range
   holds the frequency. All the 61.44 MHz clamps listed in section 2 use one helper,
-  `SliceModel::maxReceiveFrequencyHz()`, which returns the transverter's end while on one and
-  `kMaxReceiveFrequencyHz` otherwise.
+  `SliceModel::maxReceiveFrequencyHz()`, which returns the transverter's end while on one, the top
+  of 2 m while on `Band2m`, and `kMaxReceiveFrequencyHz` otherwise. `CatReporter.cpp:204`,
+  `CatRxCommands.cpp:837` and `SliceModel.cpp:3740` use it too. The two saved-layout checks
+  (`DeviceLayoutStore.cpp:54`, `ReceiveLayoutStore.cpp:169`) have no `SliceModel` and take the
+  limit from the saved transverter slot. A saved layout records each slice's transverter slot.
+  Restoring one whose transverter is gone or disabled follows section 6.
 - **Band from frequency.** `SliceModel` owns its band. While on a transverter, `band()` is that
-  transverter's band, never `bandFromFrequency()`. The `RadioModel` sites that recompute a slice's
-  band from its frequency (26 of them; the main ones are `transmitSliceBand` `:7894`,
-  `bindSliceToStream` `:15012`, the antenna handlers `:25555, :25562`,
-  `applyTxAntennaFromBoundSlice` `:25806`, `republishAlexAdcSlices`, `saveSliceState` `:28324`,
-  the band-plan check `:23816, :23899`, `onSliceBandChanged` `:35687`) read `slice->band()`
-  instead. The remote window does the same: today it re-derives the band from frequency
-  (`StationClient.cpp:5415-5420`).
-- **Which IF the radio can tune.** `bool TransverterTable::ifTunable(int slot, const BoardCapabilities&)`
-  is true when the whole IF range lies inside the board's receive coverage: 0 to 61.44 MHz, plus
-  144 to 148 MHz on boards that receive 2 m. The editor shows the IF range and its band, and
-  refuses to enable a transverter whose IF fails this check (mockup: the green and amber line under
-  Frequencies).
+  transverter's band, never `bandFromFrequency()`. `applyFrequency(freq, memory)`
+  (`SliceModel.cpp:557-593`) already takes an explicit band and keeps it in `m_receiverBand`; on a
+  transverter, both `m_receiverBand` and `m_currentBand` hold the transverter's band. The
+  `RadioModel` sites that recompute a slice's band from its frequency (26 of them; the main ones
+  are `transmitSliceBand` `:9034`, `bindSliceToStream` `:16791`, the antenna handlers `:28621,
+  :28628`, `applyTxAntennaFromBoundSlice` `:29045`, `republishAlexAdcSlices` and the band-plan
+  check `:26828, :26911`) read `slice->band()` instead. `saveSliceState` (`:31713`) already uses
+  the settings band. The codec's per-stream band (`:40532`) comes from the IF and stays as it is.
+  The remote window does the same: today it re-derives the band from frequency
+  (`StationClient.cpp:5955-5960`). Outside `RadioModel`, these also take a slice's band from its
+  frequency and change the same way: `MainWindow.cpp:3058, 3158, 3550, 3815, 7384, 19279, 19792,
+  19954, 21063`, `ContainerButtonDispatcher.cpp:1249, 1366`, `VfoDisplayItem.cpp:500, 523, 1050`,
+  `MainWindowHotKeyTargets.cpp:1095`, `StationReceivers.cpp:446` and `TwoToneController.cpp:717,
+  1097`. Without this, a slice on 144H reads as 2 m and one on 1296 reads as GEN. A frequency with
+  no slice behind it (a band plan segment, a FreeDV spot) keeps `bandFromFrequency()`.
+- **Which IF the radio can tune.** `bool TransverterTable::ifTunable(int slot, const
+  BoardCapabilities&)` is true when the whole IF range lies inside the board's receive coverage: 0
+  to 61.44 MHz, plus 144 to 148 MHz on boards that receive 2 m. That needs a new
+  `BoardCapabilities::receives2m`, since nothing records it today. Its value per board comes from
+  Thetis and the gateware, cited, and hardware check 4 confirms it for the 7000DLE; a board with
+  no source stays false. The editor shows the IF range and its band, and refuses to enable a
+  transverter whose IF fails this check (mockup: the green and amber line under Frequencies).
 
 ### 5.4 Per-slice receive routing (core receive path; early review)
 
@@ -270,7 +343,7 @@ offer falls back to the band default, silently, since the slice keys are not per
 
 - **Picking on a flag** sets only that slice's jack, through the flag's existing receive antenna
   menu (the same popup, listing the jacks the board offers). The band-wide clear from issue #257
-  (`RadioModel.cpp:25533-25595`) goes: picking ANT1 on slice A no longer changes slice B.
+  (`RadioModel.cpp:28599-28661`) goes: picking ANT1 on slice A no longer changes slice B.
 - **Editing a row in Antenna Control** changes that band's default and clears every slice's
   memory for that band, so the grid stays authoritative as in Thetis and a flag pick is a per-slice
   override until the grid changes. NereusSDR's own call.
@@ -281,7 +354,7 @@ offer falls back to the band default, silently, since the slice keys are not per
 
 **Arbitration** (decision 3). The Alex receive selection is one value per radio and feeds only the
 first ADC; there is no per-DDC antenna bit on either protocol (`buildAlex0`,
-`P2CodecOrionMkII.cpp:411`; P1 bank 0 C3 and C4, `P1RadioConnection.cpp:2798`). So:
+`P2CodecOrionMkII.cpp:437`; P1 bank 0 C3 and C4, `P1RadioConnection.cpp:2975`). So:
 
 - `int firstReceiverOwner(slices, txSlice)` is a pure function: among bound slices whose jack is on
   ADC 0, the transmit slice wins, otherwise the lowest slice index. -1 when none.
@@ -307,15 +380,15 @@ first ADC; there is no per-DDC antenna bit on either protocol (`buildAlex0`,
 `retuneSlice` and `rejoinStream` take the slice's key and only co-host slices with equal keys;
 otherwise they claim a free DDC, or return Rejected with a reason through the existing path. The
 key is built from (ADC, jack on ADC 0, transverter slot). It is constant on boards with no Alex, so
-placement there is exactly today's. `rejoinCandidateStreams` (`RadioModel.cpp:14800-14877`)
+placement there is exactly today's. `rejoinCandidateStreams` (`RadioModel.cpp:16579-16656`)
 compares keys instead of antenna labels. A jack change re-places the slice through
 `bindSliceToStream`, not only `requestDdcAssignment()`.
 
-**ADC selection on the wire.** `buildStreamConfigsForCodec` (`RadioModel.cpp:35705-35718`) stops
+**ADC selection on the wire.** `buildStreamConfigsForCodec` (`RadioModel.cpp:40550-40563`) stops
 reading the first slice's label and passes each stream's ADC from the jack table.
-- P2: the per-DDC ADC bits in `adcCtrl1/adcCtrl2` (`P2CodecOrionMkII.cpp:1279-1319`) come from the
+- P2: the per-DDC ADC bits in `adcCtrl1/adcCtrl2` (`P2CodecOrionMkII.cpp:1334-1374`) come from the
   stream's ADC. `P2CodecHermes` keeps ADC 0.
-- P1: the bank 4 word starts from today's default (`P1RadioConnection.cpp:4087-4096`), and the
+- P1: the bank 4 word starts from today's default (`P1RadioConnection.cpp:4264-4273`), and the
   slot of each stream on `Rx2` is set to ADC 1. Every other slot keeps its default bits, so with no
   slice on `Rx2` the word is unchanged byte for byte. When the per-MAC override
   `hardware/<mac>/p1AdcCntrl` is set, it still wins, as today.
@@ -339,6 +412,14 @@ transverter, every P1 and P2 frame matches today's (`tst_p1_regression_freeze`,
   and BPF selection, and the TX antenna from the IF band's row, as Thetis's `AntBandFromFreq`
   translates first.
 
+- **Diversity (V4).** The pair is the first receiver and the second, on ADC 0 and ADC 1
+  (`RadioModel::diversityActive`, `RadioModel.cpp:41165-41177`). On a transverter both legs tune the
+  same IF. The first leg takes the slice's jack through the arbiter in 5.4 and the second hears the
+  RX2 jack. When the transverter's input is `Rx2`, the diversity control is disabled with "<name>
+  already uses the RX2 jack".
+- **Receive leveler and S-meter.** The gain offset goes into `RadioModel::rxMeterOffsetDb()`
+  (`RadioModel.cpp:12680`), which already feeds the meters, so nothing else applies it a second time.
+
 ### 5.6 Transmit routing (early review)
 
 **`enum class TransmitThrough { XvtrOutput, AntennaOutput, ReceiveOnly }`** replaces Thetis's
@@ -346,8 +427,9 @@ Disable PA, XVTR RF and RX Only columns:
 
 - **XvtrOutput** ("XVTR output, radio PA off"): sets the transverter relay bit and disables the PA,
   as `console.cs:31602-31616` does with `GetDisablePA` driving both `SetXVTREnable` and `DisablePA`.
-  - Relay: P1 frame `C0 |= 0x24`, `C2 = (xvtr_enable & 1) | ...` (`ChannelMaster/networkproto1.c:657-663`);
-    P2 byte 1400 bit 0 (`ChannelMaster/network.c:1028`).
+  - Relay: P1 frame `C0 |= 0x24`, `C2 = (xvtr_enable & 1) | ...`
+    (`ChannelMaster/networkproto1.c:657-663`); P2 byte 1400 bit 0
+    (`ChannelMaster/network.c:1028`).
   - PA off: P1 frame `C0 |= 0x12`, C3 bit 7 from `prn->tx[0].pa` (`networkproto1.c:578-586`); P2
     byte 58 (`network.c:904`). With the PA disabled the main T/R relay never closes on transmit
     (`ChannelMaster/netInterface.c:378`).
@@ -367,9 +449,26 @@ transmit pins, as Thetis's TX transverter follows the TX VFO (`console.cs:31585-
 `struct TransverterTx { bool onTransverter{false}; bool relay{false}; bool paOff{false}; }`, pushed
 whenever the transmit slice, its transverter or that transverter's `txThrough` changes, and before
 the MOX flip in the same place the transmit antenna is applied today (`onMoxHardwareFlipped`,
-`RadioModel.cpp:32277-32303`). `CodecContext` gains `bool xvtrEnable` and `bool txOnTransverter`.
+`RadioModel.cpp:37066-37092`). `CodecContext` gains `bool xvtrEnable` and `bool txOnTransverter`.
 Every codec writes `xvtrEnable` where it writes 0 today (section 2). The PA bit becomes
 `disableHfPa || transverterTx.paOff`, so the existing "Disable HF PA" setting still wins.
+
+**CW and the radio's own keyer.** A key in the radio's jack can key the transmitter without the
+app's MOX. So `setTransverterTx` is pushed when the transmit slice or its transverter changes, never
+only at the MOX flip, and the CW keyer gate holds the radio's keyer off until that push has gone out.
+On a receive-only transverter the gate stays off with the same reason as MOX: it already asks the
+transmit check first (`CwKeyerController.cpp:217`, `RadioModel::bandPlanCheckForTxSlice`,
+`RadioModel.cpp:26796`). Full break-in (QSK) stays off on a transverter, as the CW work already
+decided: its rule and its words exist ("QSK is off on transverter bands."), waiting on
+`CwKeyerController::txOnTransverterBand()` (`CwKeyerController.h:129`), which returns false until
+this work fills it in.
+
+**Amplifier and tuner (V5).** While the transmit slice is on a transverter,
+`RadioModel::publishAccessoryBand` (`RadioModel.cpp:7372`) and the 4O3A listener's
+`setSliceFrequencyHz` (`:7320`) send nothing, so both keep the last regular band. The RF2K-S follows
+as a TCI client and sees the sky frequency like any TCI program; what it does with one outside its
+bands is hardware check 5. The HL2 I/O board gets the sky frequency, as mi0bot sends its VFO
+frequency (mi0bot `console.cs:25893`).
 
 **Drive gain and adjust.** Each transverter band has a PA gain and nine drive-adjust steps (10% to
 90%) in the active PA profile, the same model as an HF band (`Console/setup.cs:24020-24065`). The
@@ -405,8 +504,11 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   6818`). `BandPlanGuard::checkMoxAllowed` gains a transverter arm: inside the range, allowed;
   outside, refused with "Outside <name>'s range". The extended transmit setting does not widen a
   transverter's range.
-- **Mode.** The mode allow-list is unchanged. CW and FM transmit stay refused until their own
-  designs land (section 9).
+- **Mode.** The mode allow-list is unchanged. CW transmits on a transverter as it does on HF, checked
+  on the carrier alone (`BandPlanGuard::isValidTxPassband`). FM transmit stays refused until its own
+  design lands (section 9).
+- **Two checks, one answer.** The MOX check and the CW keyer gate share
+  `RadioModel::bandPlanCheckForTxSlice`, so the transverter arm goes there once.
 - **SWR protection.** Skipped while transmitting through `XvtrOutput`, because the radio's SWR bridge
   is not in that path. Thetis skips it for every transverter (`console.cs:26109`).
   `SwrProtectionController` gains `setTransverterXvtrOutput(bool)` next to `setHfPaDisabled`, and the
@@ -423,8 +525,9 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   Today's single set becomes the Hf group's. The others default to MOX, TUNE and 2-Tone, Thetis's
   initial value (`Penny.cs:59`). Keys gain the group: `.../oc/actions/<group>/pin<n>/action`, with
   today's key read once as the Hf group's.
-- **maskFor applies the actions.** `quint8 OcMatrix::maskFor(Band band, bool tx, bool tune,
-  bool twoTone) const` ports `adjustForTXAction` exactly:
+- **maskFor applies the actions.** Done on main since 2026-10-26 (`OcMatrix.cpp:157-240`), with one
+  action per pin. What is left is to look the action up in the band's group. The rule it ports, for
+  reference:
 
   ```
   // From Thetis Console/HPSDR/Penny.cs:332-352 [v2.10.3.15]
@@ -443,16 +546,17 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   case TXPinActions.MOX_TUNE_TWOTONE: // tx or tune or twoTone
       nBit = tx || tune || twoTone ? 1 : 0;
   ```
-
-  This also fixes HF, where the actions are ignored today.
 - **Which band drives the pins.** Thetis: transmitting, the TX VFO's band; receiving, RX1's band
   (`Penny.cs:174-177`). NereusSDR: transmitting, the transmit slice's band; receiving, the band of
   the slice that owns the first receiver (5.4). On a transverter that band is the transverter's.
   `RadioModel` computes both masks and pushes them through
-  `RadioConnection::setBandOutputs(BandOutputs)`, `struct BandOutputs { quint8 rx{0}; quint8 tx{0}; }`,
-  where `tx` already has the actions applied for the current TUNE and 2-Tone state. It pushes on
-  any change to those inputs and before the MOX flip. The connections pick `rx` or `tx` by their
-  MOX state and stop reading the band from a frequency (`ocBandFrequencyHz` goes).
+  `RadioConnection::setBandOutputs(BandOutputs)`, `struct BandOutputs { quint8 rx{0}; quint8
+  tx{0}; }`, where `tx` already has the actions applied for the current TUNE and 2-Tone state. It
+  pushes on any change to those inputs and before the MOX flip. The connections pick `rx` or `tx`
+  by their MOX state and stop reading the band from a frequency (`ocBandFrequencyHz` goes).
+- **USB band output cable.** It sends 0 on a transverter, because Thetis's table has no code for one
+  (`UsbBcdOutput.cpp:349-360`). A test pins it, so growing the band list cannot change it.
+- **Anvelina DX outputs** 7 to 10 are plain switches with no band, so nothing changes.
 - **Not copied from Thetis.** Its setup has no handlers for VHF12 and VHF13 (`setup.cs:14507-14888`),
   so their pins are always 0; ours work for all 14. Its transverter B mask is hard-coded to `0x70`
   (`setup.cs:14519`).
@@ -465,7 +569,7 @@ row, which is never the 100 dB sentinel unless the operator sets it.
 
 - **PA off** on HL2 is the Apollo tuner bit: `EnableApolloTuner(!bit)`, "This call used on HL2 to
   enable/disable PA" (mi0bot `netInterface.c:623-633`, setting `0x8` in bank 10 C2). NereusSDR
-  already ports it (`P1CodecHl2.cpp:228-242`). `TransverterTx::paOff` feeds it.
+  already ports it (`P1CodecHl2.cpp:233-247`). `TransverterTx::paOff` feeds it.
 - **The relay bit** is still sent in bank 16 C2 bit 0 (mi0bot `networkproto1.c:1157`), harmless on
   HL2.
 - **Labels.** HL2 has no XVTR jack. Its "Transmit through" first choice reads "RF output, radio PA
@@ -480,7 +584,14 @@ row, which is never the 100 dB sentinel unless the operator sets it.
 - **Ext-ctrl band index.** `OcMatrix::extCtrlBandIndex` maps VHF0 to VHF13 to 13 to 26, as mi0bot
   does.
 
-### 5.10 Screens (all in the mockup)
+### 5.10 Screens
+
+**To add or capture again before JJ looks.** The mockup is from October 25 and these parts of the app
+have changed since: the slice flag (Record and Play, the leveler tag, the S-meter), the pan's slimmer
+frequency row, the Band flyout (it stays open, and right-click opens the stack), the Band Stack panel,
+PA Gain and Calibration. Not in it yet: a transverter's band stack, the disabled diversity control and
+band zoom on a transverter.
+
 
 The mockup is built from captures of the running app (`nereus_visual_preview --workspace-preview`,
 1512 x 869 at 2x; Setup at 900 x 650). Existing screens are the real captures; a new part is drawn
@@ -510,6 +621,14 @@ piece as a real capture, a moved real part, or new, and the build it was capture
   Transverters submenu in place of the hidden VHF one (`MainWindow.cpp`, R-R3-49). A disabled
   transverter shows disabled with the tooltip "Turned off in Setup". The flyout acts on its pan's
   slice; the menu acts on the active slice.
+- **Band stack:** the panel and the right-click popup list a transverter's spots under its name, with
+  the same rows and menus as any band.
+- **Next band and Previous band** (keys, controllers and front panels): after the last band in
+  `kBandGrid` come the enabled transverters in slot order, then it wraps (V3). The step starts from
+  the slice's band, not its frequency.
+- **Band zoom:** on a transverter, `BandPlanManager::bandViewEdgesHz` is not asked; the view is the
+  transverter's range (V6), with the same margin and rate choice. The saved zoom is kept under the
+  transverter's band.
 - **Slice flag:** an amber tag with the transverter's name in the header, after the TX badge, in
   the SPLIT badge's place and geometry (36 x 18, header spacing 2) and the workspace amber colours
   (`kBadgeWarnBg`, `kAmberBorder`, `kAmberText`); outlined when receive only. While on a
@@ -538,9 +657,11 @@ piece as a real capture, a moved real part, or new, and the build it was capture
   lists sent to an older peer drop the transverter entries, as `kListEntriesWithout2m` does for
   2 m. An older peer sees a slice on a transverter at its sky frequency, and the server refuses
   that peer's changes to it with "Update NereusSDR to control transverter slices".
+- **Band stack for older peers.** The mirrored band stack drops transverter lists for a peer that did
+  not declare `transverters`, and a command naming one is refused with the same words.
 - **Catalog.** `StationCatalog` offers Transverters, and its band list gains the enabled
   transverters by name.
-- **Phone.** The band picker (`ios/NereusApp/Main/PanSheet.swift`) gets the Transverters row; the
+- **Phone.** The band list (`ios/NereusApp/Band/BandStackModel.swift`) gets the Transverters row; the
   flag (`ios/NereusApp/Band/VfoFlagView.swift`) gets the tag and the "Not receiving" line. Editing
   the table from the phone is out of scope.
 - **CAT.** `ZZUA` returns the 14 names, each padded to 5, blanks for unused or disabled slots
@@ -549,13 +670,13 @@ piece as a real capture, a moved real part, or new, and the build it was capture
   `CATBandGroup` `console.cs:7352-7368`). `ZZSM`
   includes the gain offset. Band up and down (`ZZBU`, `ZZBD`) are unchanged.
 - **TCI.** `calibration_ex` fills its transverter field from `RadioModel::calibrationXvtr`, which
-  returns the receiver's gain offset instead of 0 (`TciProtocol.cpp:1081-1082`). Thetis sends it
+  returns the receiver's gain offset instead of 0 (`TciProtocol.cpp:1107-1108`). Thetis sends it
   under the wrong receiver index (`TCIServer.cs:5106-5110` against `console.cs:11795, 11808`);
   NereusSDR sends it under the right one.
 
 ### 5.12 Shipping gate
 
-The `Transverters` entry in `UnbuiltFeatureList` (`src/core/UnbuiltFeatureList.h:57`) lifts when the
+The `Transverters` entry in `UnbuiltFeatureList` (`src/core/UnbuiltFeatureList.h:68`) lifts when the
 feature ships. Until then every surface stays gated as today: the Radio menu entry, the band
 menu row, the Setup tab and the OC subtab. Band button 13 and antenna button 5 on the meter items
 belong to the retired `Band::XVTR` and stay hidden after the gate lifts (5.2). Transverter buttons
@@ -572,6 +693,8 @@ on the meter's band button item are not in the mockup and are out of scope.
 | Transmit slice on a receive-only transverter | MOX, TUNE, 2-Tone, VOX and PTT refused with the reason. |
 | Transmit outside the transverter's range | Refused: "Outside <name>'s range". |
 | A transverter is disabled or removed while a slice is on it | The slice leaves the transverter: it moves to the IF frequency on the IF band, with the band's antenna. NereusSDR's own call: the slice stays audible rather than jumping elsewhere. |
+| A saved layout or band stack entry names a transverter that is gone or disabled | The slice opens at the IF frequency on the IF band, as in the row above. |
+| Diversity is on when the slice moves to a transverter on RX2 | Diversity turns off, and the control says why (V4). |
 | An older remote peer | As 5.11. |
 
 ## 7. Hardware checks (pending hardware)
@@ -587,6 +710,13 @@ Each needs a person at a radio. None is assumed.
 3. **ANAN-G2 (JJ's bench):** checks 1 and 2. **Pending hardware.**
 4. **1296's IF:** the 7000DLE receives and transmits at 144 MHz with the relay bit and PA-off set,
    and the drive gate passes. **Pending hardware.**
+
+5. **4O3A amplifier and tuner, and RF2K-S:** what each does while the transmit slice is on a
+   transverter. **Pending hardware.**
+6. **CW from the radio's key jack on a transverter:** the first element goes out of the XVTR output,
+   with none on ANT1 to ANT3. **Pending hardware.**
+7. **Diversity on 144H:** the null and the peak move with phase and gain, with XVTR IN and RX2 as the
+   two legs. **Pending hardware.**
 
 Plus OZ1CT's own check: 144H and 144V received at one frequency at once, on XVTR IN and RX2.
 
@@ -612,13 +742,22 @@ Plus OZ1CT's own check: 144H and 144V received at one frequency at once, on XVTR
 | AC16 | CAT `ZZUA`, `ZZBS V00`, `ZZBT V01`, `ZZBG` behave as 5.11. | Unit (CAT tests) |
 | AC17 | Remote: a current peer sees and drives transverters; an older peer gets 15-entry lists and a clear refusal. | Integration (link tests) |
 | AC18 | Screens: the four Setup pages, the band menu, and the slice flag in each state (on a transverter, receive only, not receiving) match the mockup in the workspace look. | UI captures (`tests/visual`, new scenes), JJ looks |
-| AC19 | Section 7 checks 1 to 4 and OZ1CT's dual-polarization receive. | Hardware, pending |
+| AC19 | Section 7 checks 1 to 7 and OZ1CT's dual-polarization receive. | Hardware, pending |
+| AC20 | A slice on 2 m directly, tuned from 144.100 to 144.200 stays on 2 m; the same frequency typed from 20 m picks 144H; the 2 m button and a 2 m stack entry go to 2 m. | Unit |
+| AC21 | A transverter's stack saves, cycles and recalls on its own band; an entry outside the range is skipped; a region change leaves the list alone; an older peer never receives it. | Unit (band stack tests) |
+| AC22 | Next band from the last grid band goes to the first enabled transverter, and from the last transverter wraps to the first band. | Unit (hot key targets) |
+| AC23 | A layout with a slice on 144H saves and restores it on 144H. `streamCentreHz()` for its stream reads 144 MHz, and a recording made there names 144 MHz. | Unit |
+| AC24 | The CW keyer gate stays closed until the transverter bits are sent, and closed on a receive-only transverter; QSK is refused with its existing reason on any transverter. | Unit (CW keyer tests) |
+| AC25 | With the transmit slice on a transverter, the amplifier and tuner get no band or frequency, and the USB band output sends 0. | Unit |
+| AC26 | Diversity is refused on a transverter whose input is RX2, and its first leg follows the slice's jack otherwise. | Unit |
 
 ## 9. Out of scope
 
-- CW transmit and FM transmit: separate designs (session "Brainstorm FM and CW transmit"). Both are
-  needed before OZ1CT can use NereusSDR as he uses Thetis.
-- External PA and USB BCD band outputs: still the separate unbuilt `OcExtras` feature.
+- FM transmit: its own design, not built. It is needed before OZ1CT can use NereusSDR as they use
+  Thetis. CW transmit has shipped.
+- External PA and hot switching of the band outputs: still the separate unbuilt `OcExtras` feature.
+- FlexRadio transverters. Flex radios hold their own transverter list, so the Flex design covers them.
+  This table is for OpenHPSDR radios.
 - Split Pins and per-pin PA state in Band Outputs (5.8).
 - Editing the transverter table from the phone.
 - CAT band up and down across transverters.
@@ -633,8 +772,10 @@ One plan, ordered by dependency:
 3. The transverter table, its persistence and the Setup editor (5.1, 5.10).
 4. Sky and IF boundary, admission, band ownership on the slice (5.3), receive on a transverter
    (5.5), band menu and flag.
-5. Transmit routing, drive, power and the drive gate (5.6). Early review.
+5. Transmit routing, drive, power, CW and the drive gate (5.6). Early review.
 6. Transmit safety (5.7). Early review.
 7. Band outputs (5.8) and HL2 (5.9).
 8. Remote, phone, CAT and TCI (5.11).
-9. Lift the gate (5.12) once section 7's checks pass.
+9. Band stacks, band keys, saved layouts, recordings, diversity, amplifiers and band zoom
+   (2.1, 3.1).
+10. Lift the gate (5.12) once section 7's checks pass.
