@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - A slice that changes band while the receive antenna is kept
+//                for another device takes the new band's transmit antenna.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): FirstReceiverArbiter decides
 //                which slice the receive antenna relays serve
 //                (applyReceiveRouting); a slice back on the first ADC's
@@ -27672,6 +27675,10 @@ void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
     const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
     if (mustKeepRxAntenna(slice, arriving)) {
         m_keptRxAntenna = applied;
+        // Only the receive antenna is kept. Key-down writes the transmit
+        // slice's label into this band's row (applyTxAntennaFromBoundSlice),
+        // so the old band's label would be stored here and transmitted on.
+        slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
         // The slice names the antenna on the relay. That is not a pick,
         // so it is not remembered as the new band's own.
         slice->followRxJack(applied.jack);
@@ -27721,9 +27728,6 @@ void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
     if (m_keptRxAntenna) {
         slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
         return;
-    }
-    if (mustKeepRxAntenna(slice, {band, slice->rxJackForBand(band)})) {
-        slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
     }
     takeRxJackOnBand(slice, band);
 }
