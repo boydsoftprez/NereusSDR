@@ -3,6 +3,7 @@
 #include "LogbookStore.h"
 #include "AdifLog.h"
 #include "AppSettings.h"
+#include "logbook/ContactFields.h"
 #include "logbook/LogbookSchema.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -10,11 +11,16 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QLoggingCategory>
 #include <QMutex>
+#include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QSet>
+#include <QThread>
+#include <QTimeZone>
 #include <QUuid>
 
 #include <algorithm>
@@ -23,6 +29,187 @@
 
 namespace NereusSDR {
 namespace {
+Q_LOGGING_CATEGORY(lcLogbook, "nereus.logbook")
+
+constexpr int kLargestContact = 144 * 1024;
+constexpr int kDiskFull = 13; // SQLite's own number.
+constexpr auto kNoRoomToAdd = "There is no room to save. The contact is not logged.";
+constexpr auto kNoRoomToChange = "There is no room to save. Nothing was changed.";
+constexpr auto kIncomplete = "A contact needs a callsign and a valid date and time.";
+constexpr auto kTooLarge = "This contact is too large to save.";
+constexpr auto kAlreadyUndone = "This was already undone.";
+constexpr auto kNothingToUndo = "There is nothing to undo.";
+constexpr auto kRestoredByEdit = "Put back in the log with this change, which was made before the delete was known";
+constexpr auto kDeleteNotMade = "Kept in the log. Another device had changed it before this delete arrived";
+// A history entry that says why nothing changed. It is never undone and never
+// stops an undo.
+constexpr auto kIsNote = "(kind='edit' AND fields='{}')";
+
+QString text(const QUuid& uid) { return uid.toString(QUuid::WithoutBraces); }
+QVariant textOrNull(const QUuid& uid) { return uid.isNull() ? QVariant() : QVariant(text(uid)); }
+QVariant textOrNull(const QString& value) { return value.isEmpty() ? QVariant() : QVariant(value); }
+
+struct ActionName {
+    LogAction action;
+    const char* name;
+};
+constexpr ActionName kActions[] = {
+    {LogAction::Add, "add"}, {LogAction::Edit, "edit"}, {LogAction::Delete, "delete"}, {LogAction::Restore, "restore"}};
+struct SourceName {
+    LogSource source;
+    const char* name;
+};
+constexpr SourceName kSources[] = {
+    {LogSource::Operator, "operator"}, {LogSource::OldDevice, "old-device"}, {LogSource::Wavelog, "wavelog"},
+    {LogSource::QrzLogbook, "qrz"}, {LogSource::Eqsl, "eqsl"}, {LogSource::Lotw, "lotw"},
+    {LogSource::Wsjtx, "wsjtx"}, {LogSource::Import, "import"}, {LogSource::Backup, "backup"}};
+
+QString nameOf(LogAction action)
+{
+    for (const ActionName& known : kActions) {
+        if (known.action == action) { return QString::fromLatin1(known.name); }
+    }
+    return {};
+}
+LogAction actionOf(const QString& name)
+{
+    for (const ActionName& known : kActions) {
+        if (name == QLatin1StringView(known.name)) { return known.action; }
+    }
+    return LogAction::Edit;
+}
+QString nameOf(LogSource source)
+{
+    for (const SourceName& known : kSources) {
+        if (known.source == source) { return QString::fromLatin1(known.name); }
+    }
+    return {};
+}
+LogSource sourceOf(const QString& name)
+{
+    for (const SourceName& known : kSources) {
+        if (name == QLatin1StringView(known.name)) { return known.source; }
+    }
+    return LogSource::Operator;
+}
+
+// One field of a stored ADIF record, by position, so that a change to it can
+// leave every other byte alone.
+struct RecordField {
+    QString name; // Upper case.
+    qsizetype start{0};
+    qsizetype valueStart{0};
+    qsizetype end{0};
+};
+
+// Finds the same fields AdifLog::parse does. `eor` is where the record ends.
+QVector<RecordField> recordFields(const QByteArray& record, qsizetype& eor)
+{
+    QVector<RecordField> out;
+    eor = record.size();
+    qsizetype pos = 0;
+    while (pos < record.size()) {
+        const qsizetype open = record.indexOf('<', pos);
+        const qsizetype close = open < 0 ? -1 : record.indexOf('>', open);
+        if (close < 0) { break; }
+        const QByteArray tag = record.mid(open + 1, close - open - 1);
+        pos = close + 1;
+        if (tag.compare("EOR", Qt::CaseInsensitive) == 0) {
+            eor = open;
+            break;
+        }
+        if (tag.compare("EOH", Qt::CaseInsensitive) == 0) {
+            out.clear();
+            continue;
+        }
+        const QList<QByteArray> parts = tag.split(':');
+        bool ok = false;
+        const int length = parts.size() < 2 ? -1 : parts.at(1).toInt(&ok);
+        if (!ok || length < 0 || length > record.size() - pos) { continue; }
+        out.append({QString::fromLatin1(parts.at(0)).toUpper(), open, pos, pos + length});
+        pos += length;
+    }
+    return out;
+}
+
+QString valueOf(const QByteArray& record, const RecordField& field)
+{
+    const QByteArray raw = record.mid(field.valueStart, field.end - field.valueStart);
+    QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+    const QString value = utf8.decode(raw);
+    return utf8.hasError() ? QString::fromLatin1(raw) : value;
+}
+
+QByteArray newField(const QString& name, const QString& value)
+{
+    const QByteArray bytes = value.toUtf8();
+    return "<" + name.toLatin1() + ":" + QByteArray::number(bytes.size()) + ">" + bytes + " ";
+}
+
+// Changes one field and nothing else. Returns the value it had.
+QString setField(QByteArray& record, const QString& name, const QString& value)
+{
+    qsizetype eor = 0;
+    QVector<RecordField> same = recordFields(record, eor);
+    same.removeIf([&name](const RecordField& field) { return field.name != name; });
+    if (same.isEmpty()) {
+        if (!value.isEmpty()) { record.insert(eor, newField(name, value)); }
+        return {};
+    }
+    // ADIF allows a name once. Where a record repeats it, the last one counts.
+    const RecordField field = same.takeLast();
+    const QString before = valueOf(record, field);
+    if (before == value) { return before; }
+    if (value.isEmpty()) {
+        const bool spaced = field.end < record.size() && record.at(field.end) == ' ';
+        record.remove(field.start, field.end - field.start + (spaced ? 1 : 0));
+    } else {
+        const QByteArray bytes = value.toUtf8();
+        QList<QByteArray> tag = record.mid(field.start + 1, field.valueStart - field.start - 2).split(':');
+        tag[1] = QByteArray::number(bytes.size());
+        record.replace(field.start, field.end - field.start, "<" + tag.join(':') + ">" + bytes);
+    }
+    for (auto it = same.crbegin(); it != same.crend(); ++it) { record.remove(it->start, it->end - it->start); }
+    return before;
+}
+
+bool isFieldName(const QString& name)
+{
+    static const QRegularExpression legal(QStringLiteral("^[!-~]([ -~]*[!-~])?$"));
+    static const QRegularExpression reserved(QStringLiteral("[<>:,{}]"));
+    return legal.match(name).hasMatch() && !reserved.match(name).hasMatch() && name != u"EOR" && name != u"EOH";
+}
+
+// A new contact's record: who and when first, the rest by name.
+QByteArray recordOf(const QMap<QString, QString>& fields)
+{
+    static const QStringList first{"CALL", "QSO_DATE", "TIME_ON"};
+    QByteArray record;
+    for (const QString& name : first) {
+        if (!fields.value(name).isEmpty()) { record += newField(name, fields.value(name)); }
+    }
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
+        if (!first.contains(it.key()) && !it.value().isEmpty()) { record += newField(it.key(), it.value()); }
+    }
+    return record + "<EOR>";
+}
+
+// The contact in a record, or nothing when it has no callsign or no time.
+std::optional<LogEntry> completeEntry(const QByteArray& record)
+{
+    const auto parsed = AdifLog::parse(record);
+    if (parsed.size() != 1 || !parsed.first().isValid() || !parsed.first().timeOn.isValid()) { return std::nullopt; }
+    return parsed.first();
+}
+
+QString titleOfUndo(const QString& title)
+{
+    static const QString undid = QStringLiteral("Undid: ");
+    static const QString redid = QStringLiteral("Redid: ");
+    if (title.isEmpty()) { return QStringLiteral("Undid a change"); }
+    if (title.startsWith(undid)) { return redid + title.mid(undid.size()); }
+    return undid + (title.startsWith(redid) ? title.mid(redid.size()) : title);
+}
 // The log is opened every few seconds while a device is in step. A failed
 // upgrade copies and checks the whole file, so it is not tried on every open.
 constexpr qint64 kUpgradeRetryMs = 10 * 60 * 1000;
@@ -50,6 +237,40 @@ UpgradeFailures& upgradeFailures()
     return failures;
 }
 } // namespace
+
+struct LogbookStore::Stored {
+    qint64 id{0};
+    QUuid uid;
+    qint64 rev{0};
+    QVariant deletedAt;
+    QByteArray record;
+    LogEntry columns; // What the columns say, for a record that cannot be read.
+    bool deleted() const { return !deletedAt.isNull(); }
+};
+
+struct LogbookStore::Writing {
+    Writing(const ChangeSet& changeSet, const QString& uploadTo, QSqlDatabase& db)
+        : set(changeSet), destination(uploadTo), insert(db), history(db)
+    {
+        for (const ContactChange& change : set.changes) { adding = adding || change.action == LogAction::Add; }
+    }
+    ChangeSet set;
+    QString destination;
+    QSqlQuery insert;
+    QSqlQuery history;
+    qint64 at{QDateTime::currentSecsSinceEpoch()};
+    qint64 seq{0};
+    int written{0};
+    bool adding{false};
+    bool forCore{true}; // On a device: new contacts are waiting to be sent.
+};
+
+struct LogbookStore::Match {
+    bool identical{false};
+    bool similar{false};
+    bool deleted{false}; // The identical contact is in Deleted.
+    QUuid uid;
+};
 
 void LogbookStore::setUpgradeFaultForTest(std::function<bool(int step)> fault)
 {
@@ -100,6 +321,30 @@ LogbookStore::~LogbookStore()
 bool LogbookStore::fail(const QString& reason)
 {
     m_error = reason;
+    return false;
+}
+
+bool LogbookStore::failDatabase(const QSqlError& error, bool adding)
+{
+    qCWarning(lcLogbook) << "logbook database:" << error.text();
+    if ((error.nativeErrorCode().toInt() & 0xff) == kDiskFull) {
+        return fail(QString::fromLatin1(adding ? kNoRoomToAdd : kNoRoomToChange));
+    }
+    return fail(LogbookSchema::plainReason(error));
+}
+
+bool LogbookStore::hasHistory()
+{
+    return !m_damaged && LogbookSchema::version(m_db) >= LogbookSchema::kVersion;
+}
+
+// QSqlDatabase::commit does not pass on SQLite's error number.
+bool LogbookStore::commit(bool adding)
+{
+    QSqlQuery query(m_db);
+    if (query.exec("COMMIT")) { return true; }
+    failDatabase(query.lastError(), adding);
+    m_db.rollback();
     return false;
 }
 
@@ -236,14 +481,12 @@ QVector<LogbookStore::ReadableContact> LogbookStore::readableContacts()
     return out;
 }
 
-// Until every writer sends identities, a contact saved here is known to the
-// other side only by its ADIF text. Its identity comes from that text, so a
-// device and the Core still agree.
-bool LogbookStore::prepareInsert(QSqlQuery& insert)
+bool LogbookStore::startWriting(Writing& writing)
 {
     if (m_schema == 1) {
-        return insert.prepare("INSERT INTO contacts(callsign,utc,band,mode,adif) "
-                              "VALUES(?,?,?,?,?) ON CONFLICT(adif) DO NOTHING");
+        return writing.insert.prepare("INSERT INTO contacts(callsign,utc,band,mode,adif) "
+                                      "VALUES(?,?,?,?,?) ON CONFLICT(adif) DO NOTHING")
+            || failDatabase(writing.insert.lastError(), writing.adding);
     }
     QString names = "uid,rev,adif";
     QString marks = "?,1,?";
@@ -251,12 +494,49 @@ bool LogbookStore::prepareInsert(QSqlQuery& insert)
         names += "," + column.first;
         marks += ",?";
     }
-    return insert.prepare("INSERT INTO contacts(" + names + ") SELECT " + marks
-                          + " WHERE NOT EXISTS(SELECT 1 FROM contacts WHERE adif=?) ON CONFLICT(uid) DO NOTHING");
+    if (!writing.insert.prepare("INSERT INTO contacts(" + names + ") VALUES(" + marks + ") ON CONFLICT(uid) DO NOTHING")) {
+        return failDatabase(writing.insert.lastError(), writing.adding);
+    }
+    if (!writing.history.prepare("INSERT INTO changes(seq,uid,rev,kind,fields,at,device,source,group_id,op_id,undoes,"
+                                 "title) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")) {
+        return failDatabase(writing.history.lastError(), writing.adding);
+    }
+    QSqlQuery query(m_db);
+    if (!query.exec("SELECT value FROM meta WHERE key='head_seq'") || !query.next()) {
+        return failDatabase(query.lastError(), writing.adding);
+    }
+    writing.seq = query.value(0).toLongLong();
+    return true;
 }
 
-bool LogbookStore::insertContact(QSqlQuery& insert, const LogEntry& entry, const QByteArray& record)
+bool LogbookStore::finishWriting(Writing& writing)
 {
+    if (m_schema == 1 || writing.written == 0) { return true; }
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE meta SET value=? WHERE key='head_seq'");
+    query.addBindValue(QString::number(writing.seq));
+    return query.exec() || failDatabase(query.lastError(), writing.adding);
+}
+
+bool LogbookStore::addHistory(Writing& writing, const QUuid& uid, qint64 rev, LogAction action,
+                              const QJsonObject& fields, const QString& title)
+{
+    const ChangeSet& set = writing.set;
+    const QVariantList values{++writing.seq, text(uid), rev, nameOf(action),
+                              QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)), writing.at,
+                              textOrNull(set.device), nameOf(set.source), text(set.groupId), text(set.opId),
+                              textOrNull(set.undoes), textOrNull(title)};
+    for (int i = 0; i < values.size(); ++i) { writing.history.bindValue(i, values.at(i)); }
+    if (!writing.history.exec()) { return failDatabase(writing.history.lastError(), writing.adding); }
+    if (++writing.written % kBatch == 0) { QThread::yieldCurrentThread(); }
+    return true;
+}
+
+bool LogbookStore::addContact(Writing& writing, const QUuid& uid, const QByteArray& record, const LogEntry& entry,
+                              bool live, qint64& id)
+{
+    id = 0;
+    QSqlQuery& insert = writing.insert;
     int at = 0;
     if (m_schema == 1) {
         insert.bindValue(at++, entry.call.trimmed().toUpper());
@@ -265,12 +545,583 @@ bool LogbookStore::insertContact(QSqlQuery& insert, const LogEntry& entry, const
         insert.bindValue(at++, entry.mode);
         insert.bindValue(at++, record);
     } else {
-        insert.bindValue(at++, LogbookSchema::identityFor(record).toString(QUuid::WithoutBraces));
+        insert.bindValue(at++, text(uid));
         insert.bindValue(at++, record);
         for (const auto& column : LogbookSchema::searchColumns(entry)) { insert.bindValue(at++, column.second); }
-        insert.bindValue(at++, record);
     }
-    return insert.exec();
+    if (!insert.exec()) { return failDatabase(insert.lastError()); }
+    if (insert.numRowsAffected() == 0) { return true; }
+    id = insert.lastInsertId().toLongLong();
+    if (m_schema == 1) {
+        ++writing.written; // This layout has no history.
+    } else {
+        QJsonObject fields;
+        qsizetype eor = 0;
+        for (const RecordField& field : recordFields(record, eor)) {
+            const QString value = valueOf(record, field);
+            if (!value.isEmpty()) { fields.insert(field.name, QJsonArray{QString(), value}); }
+        }
+        if (!addHistory(writing, uid, 1, LogAction::Add, fields, writing.set.title)) { return false; }
+    }
+    QSqlQuery queue(m_db);
+    if (m_replica) {
+        if (!writing.forCore) { return true; }
+        queue.prepare("INSERT INTO pending_core(contact_id,live) VALUES(?,?)");
+        queue.addBindValue(id);
+        queue.addBindValue(live);
+    } else {
+        if (!live || writing.destination.isEmpty()) { return true; }
+        if (!ensureQueue()) { return false; }
+        queue.prepare("INSERT INTO wavelog_pending(destination,contact_id) VALUES(?,?)");
+        queue.addBindValue(writing.destination);
+        queue.addBindValue(id);
+    }
+    return queue.exec() || failDatabase(queue.lastError());
+}
+
+// Changes fields, moves the contact in or out of Deleted, or both. Writes
+// nothing when it is already so. With `checked`, a result that is not a
+// contact is refused there; an undo only puts back what was accepted before.
+bool LogbookStore::changeContact(Writing& writing, const Stored& before, bool deleted,
+                                 const QMap<QString, QString>& fields, const QString& title, ApplyResult* checked)
+{
+    QByteArray record = before.record;
+    QJsonObject changed;
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
+        const QString old = setField(record, it.key(), it.value());
+        if (old != it.value()) { changed.insert(it.key(), QJsonArray{old, it.value()}); }
+    }
+    if (changed.isEmpty() && deleted == before.deleted()) { return true; }
+    QSqlQuery query(m_db);
+    if (!changed.isEmpty()) {
+        const std::optional<LogEntry> entry = completeEntry(record);
+        if (checked && (!entry || record.size() > kLargestContact)) {
+            checked->status = ApplyResult::Status::Refused;
+            checked->blocking = {before.uid};
+            return fail(QString::fromLatin1(entry ? kTooLarge : kIncomplete));
+        }
+        const auto columns = LogbookSchema::searchColumns(entry.value_or(before.columns));
+        QString sql = "UPDATE contacts SET adif=?";
+        for (const auto& column : columns) { sql += "," + column.first + "=?"; }
+        query.prepare(sql + " WHERE id=?");
+        query.addBindValue(record);
+        for (const auto& column : columns) { query.addBindValue(column.second); }
+        query.addBindValue(before.id);
+        if (!query.exec()) { return failDatabase(query.lastError(), writing.adding); }
+    }
+    query.prepare("UPDATE contacts SET rev=?,deleted_at=? WHERE id=?");
+    query.addBindValue(before.rev + 1);
+    query.addBindValue(deleted ? (before.deleted() ? before.deletedAt : QVariant(writing.at)) : QVariant());
+    query.addBindValue(before.id);
+    if (!query.exec()) { return failDatabase(query.lastError(), writing.adding); }
+    const LogAction action = deleted == before.deleted() ? LogAction::Edit
+        : deleted                                        ? LogAction::Delete
+                                                         : LogAction::Restore;
+    return addHistory(writing, before.uid, before.rev + 1, action, changed, title);
+}
+
+bool LogbookStore::load(const QUuid& uid, std::optional<Stored>& stored)
+{
+    stored.reset();
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id,rev,deleted_at,adif,callsign,utc,band,mode FROM contacts WHERE uid=?");
+    query.addBindValue(text(uid));
+    if (!query.exec()) { return failDatabase(query.lastError(), false); }
+    if (query.next()) {
+        Stored found{query.value(0).toLongLong(), uid, query.value(1).toLongLong(), query.value(2),
+                     query.value(3).toByteArray(), {}};
+        found.columns.call = query.value(4).toString();
+        found.columns.timeOn = QDateTime::fromSecsSinceEpoch(query.value(5).toLongLong(), QTimeZone::utc());
+        found.columns.band = query.value(6).toString();
+        found.columns.mode = query.value(7).toString();
+        stored = found;
+    }
+    return !query.lastError().isValid() || failDatabase(query.lastError(), false);
+}
+
+// A contact sent or imported again is the same one, even after an edit here
+// has left its fields in another order than an export writes them.
+bool LogbookStore::findMatch(const QUuid& uid, const QByteArray& record, const LogEntry& entry, Match& match)
+{
+    match = {};
+    const bool history = m_schema != 1;
+    QSqlQuery query(m_db);
+    query.prepare(history ? "SELECT uid,deleted_at FROM contacts WHERE adif=? OR uid=? ORDER BY deleted_at IS NOT NULL"
+                          : "SELECT NULL,NULL FROM contacts WHERE adif=?");
+    query.addBindValue(record);
+    if (history) { query.addBindValue(text(uid)); }
+    if (!query.exec()) { return failDatabase(query.lastError()); }
+    if (query.next()) {
+        match = {true, false, !query.value(1).isNull(), QUuid(query.value(0).toString())};
+        return true;
+    }
+    constexpr int kWindowSeconds = AdifLog::kDuplicateToleranceMinutes * 60;
+    const qint64 utc = entry.timeOn.toSecsSinceEpoch();
+    query.prepare(QStringLiteral("SELECT adif,%1 FROM contacts WHERE callsign=? AND utc BETWEEN ? AND ?")
+                      .arg(QLatin1StringView(history ? "uid,deleted_at" : "NULL,NULL")));
+    query.addBindValue(entry.call.trimmed().toUpper());
+    query.addBindValue(utc - kWindowSeconds);
+    query.addBindValue(utc + kWindowSeconds);
+    if (!query.exec()) { return failDatabase(query.lastError()); }
+    const auto reread = completeEntry(record);
+    const QString spelled = reread ? reread->toAdifRecord() : QString();
+    while (query.next()) {
+        const auto candidates = AdifLog::parse(query.value(0).toByteArray());
+        if (candidates.size() != 1) { continue; }
+        const bool deleted = !query.value(2).isNull();
+        if (candidates.first().toAdifRecord() == spelled) {
+            // One in the log counts before one in Deleted.
+            if (!match.identical || match.deleted) {
+                match.identical = true;
+                match.deleted = deleted;
+                match.uid = QUuid(query.value(1).toString());
+            }
+        } else if (!deleted && AdifLog::isSameQso(entry, candidates.first())) {
+            match.similar = true;
+        }
+    }
+    return !query.lastError().isValid() || failDatabase(query.lastError());
+}
+
+ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destination,
+                                const std::function<bool(Writing&, ApplyResult&)>& changes)
+{
+    using Status = ApplyResult::Status;
+    m_error.clear();
+    ApplyResult result;
+    const auto stop = [&](Status status, const QString& reason) {
+        fail(reason);
+        result.status = status;
+        result.reason = reason;
+        return result;
+    };
+    if (asked.opId.isNull()) {
+        return stop(Status::Refused, QStringLiteral("This change has no identity, so it cannot be saved."));
+    }
+    ChangeSet set = asked;
+    if (set.groupId.isNull()) { set.groupId = set.opId; }
+    if (!begin()) { return stop(m_damaged ? Status::Refused : Status::Failed, m_error); }
+    // Every way out below but the last leaves the log as it was.
+    auto rollback = qScopeGuard([this] { m_db.rollback(); });
+    Writing writing(set, destination, m_db);
+    if (m_schema != 1) {
+        QSqlQuery query(m_db);
+        query.prepare("SELECT seq FROM applied_ops WHERE op_id=?");
+        query.addBindValue(text(set.opId));
+        if (!query.exec()) { failDatabase(query.lastError(), writing.adding); return stop(Status::Failed, m_error); }
+        if (query.next()) {
+            result.status = Status::AlreadyApplied;
+            result.headSeq = query.value(0).toLongLong();
+            return result;
+        }
+        // An undo is one set, and a group that is undone is closed. Otherwise
+        // what Undo reverses would not be the whole group.
+        query.prepare("SELECT count(*),count(undoes) FROM changes WHERE group_id=?");
+        query.addBindValue(text(set.groupId));
+        bool undone = false;
+        if (!query.exec() || !query.next()) {
+            failDatabase(query.lastError(), writing.adding);
+            return stop(Status::Failed, m_error);
+        }
+        const bool used = query.value(0).toInt() > 0;
+        const bool isUndo = query.value(1).toInt() > 0;
+        query.finish();
+        if (!isUndone(text(set.groupId), undone)) { return stop(Status::Failed, m_error); }
+        if (isUndo || undone || (used && !set.undoes.isNull())) {
+            return stop(Status::Refused, QStringLiteral("This belongs to a change that was undone, "
+                                                        "so nothing more can be added to it."));
+        }
+    }
+    if (!startWriting(writing)) { return stop(Status::Failed, m_error); }
+    if (!changes(writing, result)) { return stop(result.status, m_error); }
+    if (!finishWriting(writing)) { return stop(Status::Failed, m_error); }
+    if (m_schema != 1) {
+        QSqlQuery query(m_db);
+        query.prepare("INSERT INTO applied_ops(op_id,seq) VALUES(?,?)");
+        query.addBindValue(text(set.opId));
+        query.addBindValue(writing.seq);
+        if (!query.exec()) { failDatabase(query.lastError(), writing.adding); return stop(Status::Failed, m_error); }
+    }
+    writing.insert.finish();
+    writing.history.finish();
+    rollback.dismiss();
+    if (!commit(writing.adding)) { return stop(Status::Failed, m_error); }
+    result.headSeq = writing.seq;
+    // A log that could not be upgraded has no list of what was applied. There,
+    // finding every contact already logged says the same.
+    result.status = m_schema == 1 && writing.written == 0 ? Status::AlreadyApplied : Status::Applied;
+    return result;
+}
+
+ApplyResult LogbookStore::apply(const ChangeSet& set, const QString& destination)
+{
+    if (!set.undoes.isNull()) {
+        ChangeSet undoing = set;
+        undoing.changes.clear();
+        return write(undoing, {}, [this](Writing& writing, ApplyResult& result) { return undoGroup(writing, result); });
+    }
+    return write(set, destination, [this](Writing& writing, ApplyResult& result) {
+        for (const ContactChange& change : writing.set.changes) {
+            if (!applyChange(writing, change, result)) { return false; }
+        }
+        return true;
+    });
+}
+
+ApplyResult LogbookStore::undo(const QUuid& groupId, const QUuid& opId, const QString& device)
+{
+    ChangeSet set;
+    set.opId = opId;
+    set.device = device;
+    set.undoes = groupId;
+    if (groupId.isNull()) {
+        ApplyResult result;
+        result.status = ApplyResult::Status::Refused;
+        result.reason = QString::fromLatin1(kNothingToUndo);
+        fail(result.reason);
+        return result;
+    }
+    return apply(set);
+}
+
+bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, ApplyResult& result)
+{
+    const auto refuse = [&](const QString& reason) {
+        result.status = ApplyResult::Status::Refused;
+        result.blocking = {change.uid};
+        return fail(reason);
+    };
+    if (change.uid.isNull()) { return refuse(QStringLiteral("This contact has no identity, so it cannot be saved.")); }
+    QMap<QString, QString> fields;
+    for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) {
+        const QString name = it.key().toUpper();
+        if (!isFieldName(name)) { return refuse(QStringLiteral("A detail of this contact has a name ADIF does not allow.")); }
+        fields.insert(name, it.value());
+    }
+    const bool byOperator = writing.set.source == LogSource::Operator;
+    if (change.action == LogAction::Add) {
+        const QByteArray record = recordOf(fields);
+        const std::optional<LogEntry> entry = completeEntry(record);
+        if (!entry) { return refuse(QString::fromLatin1(kIncomplete)); }
+        if (record.size() > kLargestContact) { return refuse(QString::fromLatin1(kTooLarge)); }
+        // One already in the log or in Deleted stays as it is: this is a set
+        // sent again under another name.
+        qint64 id = 0;
+        const bool live = byOperator || writing.set.source == LogSource::Wsjtx;
+        return addContact(writing, change.uid, record, *entry, live, id);
+    }
+    if (m_schema == 1) {
+        return refuse(QStringLiteral("Contacts can be added to this logbook, but not changed, until it is upgraded."));
+    }
+    std::optional<Stored> stored;
+    if (!load(change.uid, stored)) { return false; }
+    if (!stored) { return refuse(QStringLiteral("That contact is not in this log.")); }
+    if (change.action == LogAction::Delete) {
+        bool changed = false;
+        if (stored->deleted()) { return true; }
+        if (!changedElsewhere(*stored, change, writing.set.device, changed)) { return false; }
+        if (changed) {
+            return addHistory(writing, stored->uid, stored->rev, LogAction::Edit, {}, QString::fromLatin1(kDeleteNotMade));
+        }
+        return changeContact(writing, *stored, true, {}, writing.set.title, nullptr);
+    }
+    if (byOperator && fields.contains("COUNTRY")) {
+        fields.insert(QString::fromLatin1(ContactFields::kCountryCorrected),
+                      fields.value("COUNTRY").trimmed().isEmpty() ? QString() : QStringLiteral("Y"));
+    }
+    QString title = writing.set.title;
+    if (change.action == LogAction::Edit && stored->deleted()) {
+        if (fields.isEmpty()) { return true; }
+        // Nothing changes a contact while it is in Deleted, so its revision is
+        // the delete's.
+        if (change.baseRev >= stored->rev) {
+            return refuse(QStringLiteral("%1 is in Deleted. Restore it before changing it.").arg(stored->columns.call));
+        }
+        title = QString::fromLatin1(kRestoredByEdit);
+    }
+    return changeContact(writing, *stored, false, fields, title, &result);
+}
+
+bool LogbookStore::changedElsewhere(const Stored& stored, const ContactChange& change, const QString& device,
+                                    bool& changed)
+{
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT 1 FROM changes WHERE uid=? AND rev>? AND kind IN ('edit','restore') "
+                                 "AND NOT %1 AND coalesce(device,'')<>? LIMIT 1").arg(QLatin1StringView(kIsNote)));
+    query.addBindValue(text(stored.uid));
+    query.addBindValue(change.baseRev);
+    query.addBindValue(device.isEmpty() ? QStringLiteral("") : device);
+    if (!query.exec()) { return failDatabase(query.lastError(), false); }
+    changed = query.next();
+    return true;
+}
+
+bool LogbookStore::isUndone(const QString& group, bool& undone)
+{
+    undone = false;
+    QStringList undoing;
+    {
+        QSqlQuery query(m_db);
+        query.prepare("SELECT DISTINCT group_id FROM changes WHERE undoes=?");
+        query.addBindValue(group);
+        if (!query.exec()) { return failDatabase(query.lastError(), false); }
+        while (query.next()) { undoing << query.value(0).toString(); }
+    }
+    // An undo that was itself undone no longer counts. An undo is always newer
+    // than what it reverses, so this ends.
+    for (const QString& undo : std::as_const(undoing)) {
+        bool gone = false;
+        if (!isUndone(undo, gone)) { return false; }
+        if (!gone) {
+            undone = true;
+            return true;
+        }
+    }
+    return true;
+}
+
+bool LogbookStore::laterChanges(const QString& group, QVector<QUuid>& blocking, QString& reason)
+{
+    blocking.clear();
+    reason.clear();
+    struct Later {
+        QString uid;
+        QString group;
+        QString undoes;
+        qint64 first; // Where the group being undone first touched the contact.
+    };
+    QVector<Later> later;
+    {
+        QSqlQuery query(m_db);
+        query.prepare(QStringLiteral(
+            "SELECT DISTINCT c.uid,c.group_id,c.undoes,g.first FROM "
+            "(SELECT uid,min(seq) AS first FROM changes WHERE group_id=? AND NOT %1 GROUP BY uid) g "
+            "JOIN changes c ON c.uid=g.uid AND c.seq>g.first WHERE c.group_id<>? AND NOT %1 ORDER BY g.first")
+                          .arg(QLatin1StringView(kIsNote)));
+        query.addBindValue(group);
+        query.addBindValue(group);
+        if (!query.exec()) { return failDatabase(query.lastError(), false); }
+        while (query.next()) {
+            later.append({query.value(0).toString(), query.value(1).toString(), query.value(2).toString(),
+                          query.value(3).toLongLong()});
+        }
+    }
+    QHash<QString, bool> undoneGroups;
+    for (const Later& change : std::as_const(later)) {
+        const QUuid uid(change.uid);
+        if (!blocking.isEmpty() && blocking.last() == uid) { continue; }
+        auto known = undoneGroups.constFind(change.group);
+        if (known == undoneGroups.constEnd()) {
+            bool undone = false;
+            if (!isUndone(change.group, undone)) { return false; }
+            known = undoneGroups.insert(change.group, undone);
+        }
+        if (*known) { continue; }
+        if (!change.undoes.isEmpty()) {
+            // Undoing something that also came later put the contact back as
+            // this group left it.
+            QSqlQuery query(m_db);
+            query.prepare("SELECT min(seq) FROM changes WHERE uid=? AND group_id=?");
+            query.addBindValue(change.uid);
+            query.addBindValue(change.undoes);
+            if (!query.exec() || !query.next()) { return failDatabase(query.lastError(), false); }
+            if (query.value(0).toLongLong() > change.first) { continue; }
+        }
+        blocking.append(uid);
+    }
+    if (blocking.isEmpty()) { return true; }
+    std::optional<Stored> first;
+    if (!load(blocking.first(), first)) { return false; }
+    const QString call = first ? first->columns.call : QStringLiteral("A contact");
+    const qsizetype others = blocking.size() - 1;
+    if (others == 0) {
+        reason = QStringLiteral("%1 was changed after this. Undo that change first.").arg(call);
+    } else {
+        reason = QStringLiteral("%1 and %2 %3 were changed after this. Undo those changes first.")
+                     .arg(call).arg(others).arg(QLatin1StringView(others == 1 ? "other" : "others"));
+    }
+    return true;
+}
+
+bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result)
+{
+    const auto refuse = [&](const QString& reason) {
+        result.status = ApplyResult::Status::Refused;
+        return fail(reason);
+    };
+    if (m_schema == 1) {
+        return refuse(QStringLiteral("Nothing can be undone in this logbook until it is upgraded."));
+    }
+    const QString group = text(writing.set.undoes);
+    bool undone = false;
+    if (!isUndone(group, undone)) { return false; }
+    if (undone) { return refuse(QString::fromLatin1(kAlreadyUndone)); }
+
+    struct Reversal {
+        QUuid uid;
+        LogAction first;
+        QMap<QString, QString> fields;
+    };
+    QVector<Reversal> reversals;
+    {
+        QHash<QUuid, qsizetype> places;
+        QSqlQuery query(m_db);
+        query.setForwardOnly(true);
+        query.prepare(QStringLiteral("SELECT uid,kind,fields,title FROM changes WHERE group_id=? AND NOT %1 ORDER BY seq")
+                          .arg(QLatin1StringView(kIsNote)));
+        query.addBindValue(group);
+        if (!query.exec()) { return failDatabase(query.lastError(), false); }
+        while (query.next()) {
+            const QUuid uid(query.value(0).toString());
+            if (reversals.isEmpty()) { writing.set.title = titleOfUndo(query.value(3).toString()); }
+            if (!places.contains(uid)) {
+                places.insert(uid, reversals.size());
+                reversals.append({uid, actionOf(query.value(1).toString()), {}});
+            }
+            Reversal& reversal = reversals[places.value(uid)];
+            if (reversal.first == LogAction::Add) { continue; } // It goes to Deleted as it is.
+            const QJsonObject fields = QJsonDocument::fromJson(query.value(2).toString().toUtf8()).object();
+            for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+                if (!reversal.fields.contains(it.key())) {
+                    reversal.fields.insert(it.key(), it.value().toArray().at(0).toString());
+                }
+            }
+        }
+        if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
+    }
+    if (reversals.isEmpty()) { return refuse(QString::fromLatin1(kNothingToUndo)); }
+    QString reason;
+    if (!laterChanges(group, result.blocking, reason)) { return false; }
+    if (!result.blocking.isEmpty()) { return refuse(reason); }
+    for (const Reversal& reversal : std::as_const(reversals)) {
+        std::optional<Stored> stored;
+        if (!load(reversal.uid, stored)) { return false; }
+        if (!stored) { return refuse(QStringLiteral("That contact is not in this log.")); }
+        const bool deleted = reversal.first == LogAction::Add || reversal.first == LogAction::Restore;
+        if (!changeContact(writing, *stored, deleted, reversal.fields, writing.set.title, nullptr)) { return false; }
+    }
+    return true;
+}
+
+QVector<LogChange> LogbookStore::readChanges(const QString& filter, const QVariantList& values)
+{
+    m_error.clear();
+    QVector<LogChange> out;
+    if (!hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    query.setForwardOnly(true);
+    query.prepare("SELECT seq,uid,rev,kind,fields,at,device,source,group_id,op_id,undoes,title FROM changes " + filter);
+    for (const QVariant& value : values) { query.addBindValue(value); }
+    if (!query.exec()) {
+        failDatabase(query.lastError(), false);
+        return out;
+    }
+    while (query.next()) {
+        LogChange change;
+        change.seq = query.value(0).toLongLong();
+        change.uid = QUuid(query.value(1).toString());
+        change.rev = query.value(2).toLongLong();
+        change.action = actionOf(query.value(3).toString());
+        const QJsonObject fields = QJsonDocument::fromJson(query.value(4).toString().toUtf8()).object();
+        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+            const QJsonArray pair = it.value().toArray();
+            change.fields.insert(it.key(), {pair.at(0).toString(), pair.at(1).toString()});
+        }
+        change.at = QDateTime::fromSecsSinceEpoch(query.value(5).toLongLong(), QTimeZone::utc());
+        change.device = query.value(6).toString();
+        change.source = sourceOf(query.value(7).toString());
+        change.groupId = QUuid(query.value(8).toString());
+        change.opId = QUuid(query.value(9).toString());
+        change.undoes = QUuid(query.value(10).toString());
+        change.title = query.value(11).toString();
+        out.append(change);
+    }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
+QVector<LogChange> LogbookStore::changesSince(qint64 seq, int limit)
+{
+    return readChanges("WHERE seq>? ORDER BY seq LIMIT ?", {seq, limit});
+}
+
+QVector<LogChange> LogbookStore::historyOf(const QUuid& uid)
+{
+    return readChanges("WHERE uid=? ORDER BY seq", {text(uid)});
+}
+
+QVector<LogGroup> LogbookStore::groups(int offset, int limit)
+{
+    m_error.clear();
+    QVector<LogGroup> out;
+    if (!hasHistory()) { return out; }
+    {
+        // With one min(), SQLite takes the other columns from that same row.
+        QSqlQuery query(m_db);
+        query.prepare(QStringLiteral("SELECT group_id,min(seq),count(DISTINCT CASE WHEN NOT %1 THEN uid END),"
+                                     "title,device,source,at FROM changes GROUP BY group_id "
+                                     "ORDER BY min(seq) DESC LIMIT ? OFFSET ?").arg(QLatin1StringView(kIsNote)));
+        query.addBindValue(limit);
+        query.addBindValue(offset);
+        if (!query.exec()) {
+            failDatabase(query.lastError(), false);
+            return out;
+        }
+        while (query.next()) {
+            LogGroup group;
+            group.groupId = QUuid(query.value(0).toString());
+            group.contacts = query.value(2).toInt();
+            group.title = query.value(3).toString();
+            group.device = query.value(4).toString();
+            group.source = sourceOf(query.value(5).toString());
+            group.at = QDateTime::fromSecsSinceEpoch(query.value(6).toLongLong(), QTimeZone::utc());
+            out.append(group);
+        }
+    }
+    for (LogGroup& group : out) {
+        QVector<QUuid> blocking;
+        if (!isUndone(text(group.groupId), group.undone)
+            || (!group.undone && !laterChanges(text(group.groupId), blocking, group.cannotUndo))) {
+            group.cannotUndo = m_error;
+        } else if (group.undone) {
+            group.cannotUndo = QString::fromLatin1(kAlreadyUndone);
+        } else if (group.contacts == 0) {
+            group.cannotUndo = QString::fromLatin1(kNothingToUndo);
+        }
+    }
+    return out;
+}
+
+std::optional<LogContact> LogbookStore::contact(const QUuid& uid)
+{
+    m_error.clear();
+    if (!hasHistory()) {
+        // This layout does not hold identities, but each can be worked out.
+        for (const ReadableContact& row : readableContacts()) {
+            if (LogbookSchema::identityFor(row.adif) == uid) {
+                return LogContact{row.contact.id, uid, 1, {}, row.contact.entry};
+            }
+        }
+        return std::nullopt;
+    }
+    std::optional<Stored> stored;
+    if (!load(uid, stored) || !stored) { return std::nullopt; }
+    LogContact out{stored->id, uid, stored->rev, {}, completeEntry(stored->record).value_or(stored->columns)};
+    if (stored->deleted()) {
+        out.deletedAt = QDateTime::fromSecsSinceEpoch(stored->deletedAt.toLongLong(), QTimeZone::utc());
+    }
+    return out;
+}
+
+qint64 LogbookStore::headSeq()
+{
+    if (!hasHistory()) { return 0; }
+    QSqlQuery query(m_db);
+    if (!query.exec("SELECT value FROM meta WHERE key='head_seq'") || !query.next()) {
+        failDatabase(query.lastError(), false);
+        return 0;
+    }
+    return query.value(0).toLongLong();
 }
 
 bool LogbookStore::importAdif(const QString& path, ImportResult& result)
@@ -300,9 +1151,12 @@ bool LogbookStore::nextUpload(const QString& destination, PendingUpload& pending
     pending = {};
     if (refusedAsDamaged() || !ensureQueue()) { return false; }
     QSqlQuery query(m_db);
-    query.prepare("SELECT c.id,c.adif,(SELECT count(*) FROM wavelog_pending WHERE destination=?) "
-                  "FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id "
-                  "WHERE p.destination=? AND p.contact_id>? ORDER BY p.contact_id LIMIT 1");
+    // A contact deleted before it was sent waits, in case it is restored.
+    const QString waiting = QStringLiteral("FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id "
+                                           "WHERE p.destination=?")
+        + (hasHistory() ? " AND c.deleted_at IS NULL" : "");
+    query.prepare("SELECT c.id,c.adif,(SELECT count(*) " + waiting + ") " + waiting
+                  + " AND p.contact_id>? ORDER BY p.contact_id LIMIT 1");
     query.addBindValue(destination);
     query.addBindValue(destination);
     query.addBindValue(afterId);
@@ -357,72 +1211,63 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
         m_db.rollback();
         return fail(reason);
     };
+    const bool live = savedId != nullptr;
+    ChangeSet set;
+    set.opId = QUuid::createUuid();
+    set.groupId = set.opId;
+    set.source = live ? LogSource::Operator : LogSource::Import;
+    set.title = live ? QStringLiteral("Logged %1").arg(contacts.first().call.trimmed().toUpper())
+                     : QStringLiteral("Imported contacts");
+    Writing writing(set, destination, m_db);
+    writing.adding = true;
+    if (!startWriting(writing)) { return rollback(m_error); }
     ImportResult pending;
-    QSqlQuery insert(m_db);
-    QSqlQuery nearTime(m_db);
-    QSqlQuery outbox(m_db);
-    if (m_replica && !outbox.prepare("INSERT INTO pending_core(contact_id,live) VALUES(?,?)")) {
-        return rollback(outbox.lastError().text());
-    }
-    if (!prepareInsert(insert)) { return rollback(insert.lastError().text()); }
-    if (!nearTime.prepare("SELECT adif FROM contacts WHERE callsign=? AND utc BETWEEN ? AND ? AND id<>?")) {
-        return rollback(nearTime.lastError().text());
-    }
-    constexpr int kWindowSeconds = AdifLog::kDuplicateToleranceMinutes * 60;
+    qint64 id = 0;
     for (const LogEntry& entry : contacts) {
         if (!entry.isValid() || !entry.timeOn.isValid()) {
             return rollback("A contact is missing its callsign or a valid date. Nothing was imported.");
         }
-        const QString call = entry.call.trimmed().toUpper();
-        const qint64 utc = entry.timeOn.toSecsSinceEpoch();
         const QByteArray record = entry.toAdifRecord().toUtf8();
-        if (record.size() > 144 * 1024) {
+        if (record.size() > kLargestContact) {
             return rollback("A contact exceeds the 144 KiB sync limit. Nothing was saved.");
         }
-        if (!insertContact(insert, entry, record)) { return rollback(insert.lastError().text()); }
-        if (insert.numRowsAffected() == 0) {
+        // Until every writer sends identities, the other side knows this contact
+        // only by its ADIF text. An identity made from that text is the same on
+        // a device and on the Core.
+        const QUuid uid = LogbookSchema::identityFor(record);
+        Match match;
+        if (!findMatch(uid, record, entry, match)) { return rollback(m_error); }
+        if (match.identical && match.deleted && live) {
+            // The operator has logged it again, so it comes out of Deleted.
+            std::optional<Stored> stored;
+            if (!load(match.uid, stored)
+                || !changeContact(writing, *stored, false, {}, writing.set.title, nullptr)) {
+                return rollback(m_error);
+            }
+            id = stored->id;
+            ++pending.inserted;
+            continue;
+        }
+        if (match.identical) {
             ++pending.duplicates;
             continue;
         }
-        ++pending.inserted;
-        if (m_replica) {
-            outbox.bindValue(0, insert.lastInsertId());
-            outbox.bindValue(1, savedId != nullptr);
-            if (!outbox.exec()) { return rollback(outbox.lastError().text()); }
-        }
         // A time match can be a second contact or an updated confirmation.
         // Report these to the operator and retain both records.
-        nearTime.bindValue(0, call);
-        nearTime.bindValue(1, utc - kWindowSeconds);
-        nearTime.bindValue(2, utc + kWindowSeconds);
-        nearTime.bindValue(3, insert.lastInsertId());
-        if (!nearTime.exec()) { return rollback(nearTime.lastError().text()); }
-        while (nearTime.next()) {
-            const auto candidates = AdifLog::parse(nearTime.value(0).toByteArray());
-            if (candidates.size() == 1 && AdifLog::isSameQso(entry, candidates.first())) {
-                ++pending.similar;
-                break;
+        if (match.similar) {
+            // Release the write lock before asking about a single live contact.
+            if (!allowSimilar) {
+                if (!m_db.rollback()) { return fail(m_db.lastError().text()); }
+                result.similar = 1;
+                return true;
             }
+            ++pending.similar;
         }
-        if (nearTime.lastError().isValid()) { return rollback(nearTime.lastError().text()); }
-        nearTime.finish();
-        // Release the write lock before asking about a single live contact.
-        if (!allowSimilar && pending.similar) {
-            if (!m_db.rollback()) { return fail(m_db.lastError().text()); }
-            result.similar = 1;
-            return true;
-        }
+        if (!addContact(writing, uid, record, entry, live, id)) { return rollback(m_error); }
+        ++pending.inserted;
     }
-    const qint64 id = insert.lastInsertId().toLongLong();
-    if (!m_replica && !destination.isEmpty() && pending.inserted) {
-        if (!ensureQueue()) { return rollback(m_error); }
-        QSqlQuery queue(m_db);
-        queue.prepare("INSERT INTO wavelog_pending(destination,contact_id) VALUES(?,?)");
-        queue.addBindValue(destination);
-        queue.addBindValue(id);
-        if (!queue.exec()) { return rollback(queue.lastError().text()); }
-    }
-    if (!m_db.commit()) { return rollback(m_db.lastError().text()); }
+    if (!finishWriting(writing)) { return rollback(m_error); }
+    if (!commit(true)) { return false; }
     if (savedId && pending.inserted) { *savedId = id; }
     result = pending;
     return true;
@@ -447,10 +1292,12 @@ bool LogbookStore::configureReplica()
 bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)
 {
     QSqlQuery query(m_db);
+    // Version 1 messages cannot say that a contact is deleted, so it is left out.
+    const QString kept = hasHistory() ? " AND c.deleted_at IS NULL" : "";
     const QString sql = outbox
         ? "SELECT c.id,c.adif,p.live FROM pending_core p JOIN contacts c ON c.id=p.contact_id "
-          "WHERE p.contact_id>? ORDER BY p.contact_id LIMIT ?"
-        : "SELECT id,adif,0 FROM contacts WHERE id>? ORDER BY id LIMIT ?";
+          "WHERE p.contact_id>?" + kept + " ORDER BY p.contact_id LIMIT ?"
+        : "SELECT c.id,c.adif,0 FROM contacts c WHERE c.id>?" + kept + " ORDER BY c.id LIMIT ?";
     if (!query.prepare(sql)) { return fail(query.lastError().text()); }
     query.addBindValue(after);
     query.addBindValue(kBatch);
@@ -486,15 +1333,23 @@ bool LogbookStore::request(QJsonObject& packet)
 bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination, int& added)
 {
     if (rows.size() > kBatch) { return fail("Invalid logbook batch."); }
-    QSqlQuery insert(m_db);
-    if (!prepareInsert(insert)) { return fail(insert.lastError().text()); }
+    if (rows.isEmpty()) { return true; }
+    ChangeSet set;
+    set.opId = QUuid::createUuid();
+    set.groupId = set.opId;
+    set.source = LogSource::OldDevice;
+    set.title = m_replica ? QStringLiteral("Received from the Core") : QStringLiteral("Received from a device");
+    Writing writing(set, destination, m_db);
+    writing.adding = true;
+    writing.forCore = false;
+    if (!startWriting(writing)) { return false; }
     qint64 previous = 0;
     for (const auto& item : rows) {
         const QJsonObject row = item.toObject();
         const qint64 id = row.value("id").toString().toLongLong();
         const QByteArray data = QByteArray::fromBase64(row.value("adif").toString().toLatin1(),
                                                        QByteArray::AbortOnBase64DecodingErrors);
-        if (id <= previous || data.isEmpty() || data.size() > 144 * 1024 || !row.value("live").isBool()) {
+        if (id <= previous || data.isEmpty() || data.size() > kLargestContact || !row.value("live").isBool()) {
             return fail("Invalid logbook record.");
         }
         previous = id;
@@ -503,19 +1358,17 @@ bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination
             return fail("Invalid ADIF in shared logbook.");
         }
         const auto& e = parsed.first();
-        if (!insertContact(insert, e, e.toAdifRecord().toUtf8())) { return fail(insert.lastError().text()); }
-        if (!insert.numRowsAffected()) { continue; }
+        const QByteArray record = e.toAdifRecord().toUtf8();
+        const QUuid uid = LogbookSchema::identityFor(record);
+        Match match;
+        if (!findMatch(uid, record, e, match)) { return false; }
+        // One that is in Deleted stays there: this may be a message sent again.
+        if (match.identical) { continue; }
+        qint64 newId = 0;
+        if (!addContact(writing, uid, record, e, row.value("live").toBool(), newId)) { return false; }
         ++added;
-        if (!m_replica && !destination.isEmpty() && row.value("live").toBool()) {
-            if (!ensureQueue()) { return false; }
-            QSqlQuery queue(m_db);
-            queue.prepare("INSERT INTO wavelog_pending(destination,contact_id) VALUES(?,?)");
-            queue.addBindValue(destination);
-            queue.addBindValue(insert.lastInsertId());
-            if (!queue.exec()) { return fail(queue.lastError().text()); }
-        }
     }
-    return true;
+    return finishWriting(writing);
 }
 
 bool LogbookStore::bookAndLastId(QString& book, qint64& lastId)
@@ -560,7 +1413,7 @@ bool LogbookStore::exchange(const QJsonObject& packet, QJsonObject& reply, const
         m_db.rollback();
         return false;
     }
-    if (!m_db.commit()) { m_db.rollback(); return fail("Cannot commit shared contacts."); }
+    if (!commit(true)) { return false; }
     reply = {{"book", book}, {"after", QString::number(after)}, {"rows", rows}, {"added", added}};
     return true;
 }
@@ -599,7 +1452,7 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
         query.bindValue(0, item.toObject().value("id").toString());
         if (!query.exec()) { return rollback(query.lastError().text()); }
     }
-    if (!m_db.commit()) { return rollback("Cannot save local copy."); }
+    if (!commit(true)) { return false; }
     added = inserted;
     return true;
 }
@@ -622,7 +1475,8 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
     // Only fetch the full record if the band needs inferring or normalization.
     if (!query.prepare("SELECT id,callsign,utc,band,mode,"
                        "CASE WHEN lower(band) NOT LIKE '%m' OR band IS NULL THEN adif END "
-                       "FROM contacts WHERE id>? ORDER BY id")) {
+                       "FROM contacts WHERE id>?" + QString(hasHistory() ? " AND deleted_at IS NULL" : "")
+                       + " ORDER BY id")) {
         return fail(query.lastError().text());
     }
     query.addBindValue(id);
@@ -636,12 +1490,15 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
     return true;
 }
 
-bool LogbookStore::page(const QString& call, int offset, int limit, QVector<Contact>& rows, int& total)
+bool LogbookStore::page(const QString& call, int offset, int limit, QVector<Contact>& rows, int& total,
+                        bool deleted)
 {
     rows.clear();
     total = 0;
     m_error.clear();
     const QString needle = call.trimmed().toUpper();
+    const bool history = hasHistory();
+    if (deleted && !history) { return true; }
     if (m_damaged) {
         for (const ReadableContact& row : readableContacts()) {
             if (!row.contact.entry.call.trimmed().toUpper().contains(needle)) { continue; }
@@ -649,7 +1506,10 @@ bool LogbookStore::page(const QString& call, int offset, int limit, QVector<Cont
         }
         return true;
     }
-    const QString filter = needle.isEmpty() ? QString() : QStringLiteral(" WHERE instr(callsign, ?) > 0");
+    QStringList wanted;
+    if (history) { wanted << (deleted ? "deleted_at IS NOT NULL" : "deleted_at IS NULL"); }
+    if (!needle.isEmpty()) { wanted << "instr(callsign, ?) > 0"; }
+    const QString filter = wanted.isEmpty() ? QString() : " WHERE " + wanted.join(" AND ");
     QSqlQuery query(m_db);
     if (!query.prepare("SELECT count(*) FROM contacts" + filter)) { return fail(query.lastError().text()); }
     if (!needle.isEmpty()) { query.addBindValue(needle); }

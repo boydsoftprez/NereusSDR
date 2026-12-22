@@ -3,11 +3,13 @@
 #pragma once
 #include "core/NereusCoreExport.h"
 
+#include "core/logbook/LogTypes.h"
 #include "models/LogEntry.h"
 #include <QSqlDatabase>
 #include <QJsonObject>
 
 #include <functional>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -73,9 +75,55 @@ public:
         QByteArray adif;
     };
     bool historySince(qint64 id, QVector<HistoryRow>& rows);
-    bool page(const QString& call, int offset, int limit, QVector<Contact>& rows, int& total);
+    // The contacts in the log or, with `deleted`, only those in Deleted.
+    bool page(const QString& call, int offset, int limit, QVector<Contact>& rows, int& total, bool deleted = false);
+
+    // Every change to a contact is made here or by the version 1 functions
+    // above, which write in the same way: the contact, its history and its
+    // place in the upload queue together, or nothing. New contacts are queued
+    // for `destination`, as saveContact does.
+    ApplyResult apply(const ChangeSet& set, const QString& destination = {});
+    // Reverses a whole group as a new group named by `opId`, which can itself
+    // be undone.
+    ApplyResult undo(const QUuid& groupId, const QUuid& opId, const QString& device);
+    // Oldest first. A limit below 0 means all.
+    QVector<LogChange> changesSince(qint64 seq, int limit);
+    // Empty for a contact that has not changed since the log was upgraded.
+    QVector<LogChange> historyOf(const QUuid& uid);
+    // Newest first.
+    QVector<LogGroup> groups(int offset, int limit);
+    std::optional<LogContact> contact(const QUuid& uid);
+    qint64 headSeq();
 
 private:
+    struct Stored;  // A contact as the file holds it.
+    struct Writing; // One change set on its way into the file.
+    struct Match;   // What the log already holds of a new contact.
+    ApplyResult write(const ChangeSet& set, const QString& destination,
+                      const std::function<bool(Writing&, ApplyResult&)>& changes);
+    bool startWriting(Writing& writing);
+    bool finishWriting(Writing& writing);
+    bool commit(bool adding);
+    bool applyChange(Writing& writing, const ContactChange& change, ApplyResult& result);
+    bool undoGroup(Writing& writing, ApplyResult& result);
+    // `id` is the new row, or 0 when the contact was already there.
+    bool addContact(Writing& writing, const QUuid& uid, const QByteArray& record, const LogEntry& entry, bool live,
+                    qint64& id);
+    bool changeContact(Writing& writing, const Stored& before, bool deleted, const QMap<QString, QString>& fields,
+                       const QString& title, ApplyResult* checked);
+    bool addHistory(Writing& writing, const QUuid& uid, qint64 rev, LogAction action, const QJsonObject& fields,
+                    const QString& title);
+    bool load(const QUuid& uid, std::optional<Stored>& stored);
+    bool changedElsewhere(const Stored& stored, const ContactChange& change, const QString& device, bool& changed);
+    bool isUndone(const QString& group, bool& undone);
+    // The contacts a later change stops this group being undone for.
+    bool laterChanges(const QString& group, QVector<QUuid>& blocking, QString& reason);
+    bool findMatch(const QUuid& uid, const QByteArray& record, const LogEntry& entry, Match& match);
+    QVector<LogChange> readChanges(const QString& filter, const QVariantList& values);
+    // Whether the file has deleted contacts and a history. Another program may
+    // have upgraded it since it was opened.
+    bool hasHistory();
+    bool failDatabase(const QSqlError& error, bool adding = true);
     bool insertContacts(const QVector<LogEntry>& contacts, ImportResult& result, bool allowSimilar,
                         const QString& destination = {}, qint64* savedId = nullptr);
     // Starts a write. Another program or window may have upgraded the file
@@ -91,8 +139,6 @@ private:
     // Reads a damaged log one contact at a time, newest first, leaving out
     // what cannot be read.
     QVector<ReadableContact> readableContacts();
-    bool insertContact(QSqlQuery& insert, const LogEntry& entry, const QByteArray& record);
-    bool prepareInsert(QSqlQuery& insert);
     bool bookAndLastId(QString& book, qint64& lastId);
     bool ensureQueue();
     bool configureReplica();

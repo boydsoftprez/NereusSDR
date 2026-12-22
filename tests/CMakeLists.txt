@@ -839,6 +839,8 @@ nereus_add_test(tst_logbook_store)
 # operator's log, with a forced failure after each step.
 nereus_add_test(tst_logbook_schema)
 target_compile_definitions(tst_logbook_schema PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: change sets, history, undo, and two devices at odds.
+nereus_add_test(tst_logbook_changes)
 nereus_add_test(tst_contact_fields)
 target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
