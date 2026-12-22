@@ -59,9 +59,9 @@ class RxPluginController;
 
 class NEREUS_CORE_EXPORT RxPluginsFacade final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QString catalog READ catalog NOTIFY changed)
-    Q_PROPERTY(QString slices READ slices NOTIFY changed)
-    Q_PROPERTY(quint32 revision READ revision NOTIFY changed)
+    Q_PROPERTY(QString catalog READ catalog NOTIFY catalogChanged)
+    Q_PROPERTY(QString slices READ slices NOTIFY slicesChanged)
+    Q_PROPERTY(quint32 revision READ revision NOTIFY revisionChanged)
 
 public:
     static constexpr int kVersion = 1;
@@ -116,7 +116,9 @@ public:
     quint32 revision() const { return m_revision; }
 
 signals:
-    void changed();
+    // One each: the mirror sends every property a signal belongs to, so a
+    // shared one would send the plugin list with every control moved.
+    void revisionChanged();
     void catalogChanged();
     void slicesChanged();
     void availabilityChanged();

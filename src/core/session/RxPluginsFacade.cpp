@@ -109,7 +109,8 @@ void RxPluginsFacade::rebuildCatalog()
     }
     m_catalog = next;
     ++m_revision;
-    emit changed();
+    emit catalogChanged();
+    emit revisionChanged();
 }
 
 void RxPluginsFacade::rebuildSlices()
@@ -155,7 +156,8 @@ void RxPluginsFacade::rebuildSlices()
     }
     m_slices = next;
     ++m_revision;
-    emit changed();
+    emit slicesChanged();
+    emit revisionChanged();
 }
 
 void RxPluginsFacade::parseCatalog()
@@ -241,7 +243,6 @@ bool RxPluginsFacade::applyStationValue(const QByteArray& propertyName, const QV
             const bool wasAvailable = m_available;
             m_catalog = next;
             parseCatalog();
-            emit changed();
             emit catalogChanged();
             if (m_available != wasAvailable) {
                 emit availabilityChanged();
@@ -254,7 +255,6 @@ bool RxPluginsFacade::applyStationValue(const QByteArray& propertyName, const QV
         if (!m_controller && next != m_slices) {
             m_slices = next;
             parseSlices();
-            emit changed();
             emit slicesChanged();
         }
         return true;
@@ -263,7 +263,7 @@ bool RxPluginsFacade::applyStationValue(const QByteArray& propertyName, const QV
         const quint32 next = value.toUInt();
         if (!m_controller && next != m_revision) {
             m_revision = next;
-            emit changed();
+            emit revisionChanged();
         }
         return true;
     }
@@ -286,9 +286,9 @@ void RxPluginsFacade::clearStationValues()
     m_states.clear();
     m_loadingSince.invalidate();
     if (had) {
-        emit changed();
         emit catalogChanged();
         emit slicesChanged();
+        emit revisionChanged();
     }
     emit availabilityChanged();
 }
