@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): forgetBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-16 — Issue #434: a second hardware key with no unkey between
 //                 (a key again inside MoxController's unkey wait) no longer
 //                 saves the TX S-ATT or forced-off preamp as the RX value.
@@ -533,6 +536,9 @@ public:
     // console.cs:205/48012-48022 [v2.10.3.13]).
     // Default 0 dB for all bands.
     void setTxAttenuationForBand(Band band, int dB);
+    /// Forgets the attenuators and preamp modes remembered for `band`, in
+    /// memory and in the settings of the radio `mac`.
+    void forgetBand(const QString& mac, Band band);
     int txAttenuationForBand(Band band) const;
 
     /// Set the step-attenuator value applied during TX (MOX-engaged) on

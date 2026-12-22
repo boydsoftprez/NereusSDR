@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-05-03 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code. Phase 2 Agent 2A of issue #167 PA-cal
@@ -260,6 +263,10 @@ public:
     /// (setup.cs DataFromString silently swallows parse errors).
     bool dataFromString(const QString& data, HPSDRModel boardModel = HPSDRModel::FIRST);
 
+    /// Puts `b`'s values back to the factory ones: its gain, no adjusts and
+    /// no max power. `boardModel` is the connected radio's.
+    void resetBandToFactory(Band b, HPSDRModel boardModel);
+
 private:
     /// 9-step drive-adjust lerp. Faithful port of Thetis calcDriveAdjust
     /// (setup.cs:23923-23959 [v2.10.3.13]).
@@ -274,6 +281,10 @@ private:
 
     /// Factory gain, no adjusts and no max power in row `row`.
     void resetRowForModel(int row, HPSDRModel m);
+
+    /// The model whose factory gains a row takes: a copied profile has none
+    /// of its own and takes the connected radio's.
+    HPSDRModel factoryGainModel(HPSDRModel boardModel) const noexcept;
 
     QString    m_name;
     HPSDRModel m_model;

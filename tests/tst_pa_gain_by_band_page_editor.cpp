@@ -34,6 +34,8 @@
 //   - setDeleteConfirmedForTest(bool)    — bypass QMessageBox confirm
 //   - setResetConfirmedForTest(bool)     — bypass QMessageBox confirm
 //
+// 2026-12-22: Transverters (VHF0-VHF13): an edit in the Transverters tab shows.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Transverters (VHF0-VHF13): the rows follow the radio's table.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Transverters (VHF0-VHF13): a row for each one in use, and no
@@ -134,6 +136,7 @@ private slots:
     void transverter_rows_follow_the_radios_table();
     void transverter_row_edits_its_own_band_and_keeps_xvtr();
     void on_air_opens_the_transmitting_transverters_row();
+    void an_edit_from_the_transverters_tab_shows();
 };
 
 // ---------------------------------------------------------------------------
@@ -942,6 +945,21 @@ void TstPaGainByBandPageEditor::on_air_opens_the_transmitting_transverters_row()
     QTRY_VERIFY(!model.isCoreOnAir());
     QVERIFY(page.gainSpinForTest(Band::VHF2)->isEnabled());
     QVERIFY(page.gainSpinForTest(Band::VHF2)->toolTip().contains(QStringLiteral("1296")));
+}
+
+// The Transverters tab edits the same profile and saves it itself.
+void TstPaGainByBandPageEditor::an_edit_from_the_transverters_tab_shows()
+{
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    RadioModel model;
+    primeModelWithProfiles(model);
+    PaGainByBandPage page(&model);
+    page.setTransverterRows({{0, QStringLiteral("144H"), false}});
+    PaProfileManager* const profiles = model.paProfileManager();
+    PaProfile edited = *profiles->activeProfile();
+    edited.setGainForBand(Band::VHF0, 51.7f);
+    profiles->saveProfile(edited.name(), edited);
+    QCOMPARE(page.gainSpinForTest(Band::VHF0)->value(), 51.7);
 }
 
 QTEST_MAIN(TstPaGainByBandPageEditor)

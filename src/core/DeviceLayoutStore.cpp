@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): forgetSliceBand, for a removed
+//               one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: forgetSliceSetting, one setting out of every saved slice.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
@@ -220,8 +222,12 @@ QString DeviceLayoutStore::relativeKey(const QString& sliceKey)
     return kGlobalPrefix + sliceKey.section(QLatin1Char('/'), 1);
 }
 
-void DeviceLayoutStore::forgetSliceSetting(AppSettings& settings, const QString& mac,
-                                           const QString& relativeKey)
+namespace {
+
+// Runs `forget` on every device's saved slices for this radio and saves the
+// layouts it changed.
+template <typename Forget>
+void forgetInLayouts(AppSettings& settings, const QString& mac, Forget forget)
 {
     const QString normalized = AppSettings::normalizedRadioMac(mac);
     if (normalized.isEmpty()) {
@@ -236,15 +242,40 @@ void DeviceLayoutStore::forgetSliceSetting(AppSettings& settings, const QString&
         const QByteArray deviceId = QByteArray::fromBase64(
             key.mid(prefix.size()).toLatin1(),
             QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-        QList<SavedSlice> slices = load(settings, normalized, deviceId);
+        QList<SavedSlice> slices = DeviceLayoutStore::load(settings, normalized, deviceId);
         bool changed = false;
         for (SavedSlice& slice : slices) {
-            changed = slice.settings.remove(relativeKey) > 0 || changed;
+            changed = forget(slice.settings) || changed;
         }
         if (changed) {
-            replace(settings, normalized, deviceId, slices, static_cast<int>(slices.size()));
+            DeviceLayoutStore::replace(settings, normalized, deviceId, slices, static_cast<int>(slices.size()));
         }
     }
+}
+
+} // namespace
+
+void DeviceLayoutStore::forgetSliceSetting(AppSettings& settings, const QString& mac,
+                                           const QString& relativeKey)
+{
+    forgetInLayouts(settings, mac, [&relativeKey](QMap<QString, QString>& saved) {
+        return saved.remove(relativeKey) > 0;
+    });
+}
+
+void DeviceLayoutStore::forgetSliceBand(AppSettings& settings, const QString& mac, Band band)
+{
+    forgetInLayouts(settings, mac, [band](QMap<QString, QString>& saved) {
+        return forgetBandIn(saved, band);
+    });
+}
+
+bool DeviceLayoutStore::forgetBandIn(QMap<QString, QString>& settings, Band band)
+{
+    const QString prefix = kGlobalPrefix + QStringLiteral("Band%1/").arg(bandKeyName(band));
+    return settings.removeIf([&prefix](const auto& entry) {
+        return entry.key().startsWith(prefix);
+    }) > 0;
 }
 
 QMap<QString, QString> DeviceLayoutStore::captureSliceSettings(const AppSettings& settings,

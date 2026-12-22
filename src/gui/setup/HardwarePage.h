@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in
+//                 place of XVTR. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -86,7 +89,7 @@ struct BoardCapabilities;
 class RadioInfoTab;
 class AntennaAlexTab;
 class OcOutputsTab;
-class XvtrTab;
+class TransvertersTab;
 class CalibrationTab;
 class Hl2IoBoardTab;
 class Hl2OptionsTab;
@@ -106,7 +109,7 @@ public:
 
 #ifdef NEREUS_BUILD_TESTS
     enum class Tab {
-        RadioInfo, AntennaAlex, OcOutputs, Xvtr,
+        RadioInfo, AntennaAlex, OcOutputs, Transverters,
         Calibration, Hl2Options, Hl2IoBoard, BandwidthMonitor
     };
     bool isTabVisibleForTest(Tab t) const;
@@ -191,7 +194,7 @@ private:
     RadioInfoTab*        m_radioInfoTab{nullptr};
     AntennaAlexTab*      m_antennaAlexTab{nullptr};
     OcOutputsTab*        m_ocOutputsTab{nullptr};
-    XvtrTab*             m_xvtrTab{nullptr};
+    TransvertersTab*     m_transvertersTab{nullptr};
     CalibrationTab*      m_paCalTab{nullptr};
     Hl2OptionsTab*       m_hl2OptionsTab{nullptr};
     Hl2IoBoardTab*       m_hl2IoTab{nullptr};
@@ -200,7 +203,7 @@ private:
     int m_radioInfoIdx{-1};
     int m_antennaAlexIdx{-1};
     int m_ocOutputsIdx{-1};
-    int m_xvtrIdx{-1};
+    int m_transvertersIdx{-1};
     int m_paCalIdx{-1};
     int m_hl2OptionsIdx{-1};
     int m_hl2IoIdx{-1};

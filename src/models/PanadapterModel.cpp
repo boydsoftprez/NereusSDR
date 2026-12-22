@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -398,6 +401,31 @@ void PanadapterModel::setDss3DFloorDepthForBand(Band b, int depth)
     shareWithOtherModels(this, [b, depth](PanadapterModel* pan) {
         pan->setDss3DFloorDepthForBand(b, depth);
     });
+}
+
+void PanadapterModel::resetBandToDefaults(Band b)
+{
+    if (!ownsGridSlot(b)) {
+        return;
+    }
+    AppSettings& s = AppSettings::instance();
+    for (const QString& key : {gridMaxKey(b), gridMinKey(b), clarityFloorKey(b),
+                               bandNFKey(b), dss3DFloorDepthKey(b)}) {
+        s.remove(key);
+    }
+    const std::vector<PanadapterModel*> models = allPanModels();
+    for (PanadapterModel* pan : models) {
+        const BandGridSettings unset = pan->unsetBandGridDefault();
+        BandGridSettings& slot = pan->m_perBandGrid[b];
+        const bool depthChanged = slot.dss3DFloorDepth != unset.dss3DFloorDepth;
+        slot.clarityFloor = unset.clarityFloor;
+        slot.bandNFEstimate = unset.bandNFEstimate;
+        slot.dss3DFloorDepth = unset.dss3DFloorDepth;
+        pan->takePerBandDb(b, unset.dbMax, unset.dbMin);
+        if (depthChanged) {
+            emit pan->dss3DFloorDepthStored(b, unset.dss3DFloorDepth);
+        }
+    }
 }
 
 void PanadapterModel::setGridStep(int step)

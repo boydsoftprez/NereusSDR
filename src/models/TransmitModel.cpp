@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 - pureSignalActive() reads the PS-A state
 //                (PureSignal::isAutoCalEnabled) for the power-change
 //                force-31 dB gate, as Thetis console.cs:46819-46826
@@ -1609,6 +1612,20 @@ void TransmitModel::setLimitTunePowerForBand(Band band, int watts)
         writeForRadio(QStringLiteral("limitTunePowerByBand/%1").arg(bandKeyName(band)),
                       QString::number(clamped));
     }
+}
+
+void TransmitModel::resetBandToDefaults(Band band)
+{
+    if (perBandStateSlot(band) < 0) {
+        return;
+    }
+    // The constructor's values.
+    setPowerForBand(band, 50);
+    setTunePowerForBand(band, 50);
+    setLimitPowerForBand(band, 100);
+    setLimitTunePowerForBand(band, 100);
+    setFmTxOffsetForBandMhz(band, defaultFmTxOffsetMhz(band));
+    save();  // tune power is not saved by its setter
 }
 
 // PrettyTrackBar LimitValue setter (PrettyTrackBar.cs [v2.10.3.15]) clamps

@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): showTransverters. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-04-17 — Initial placeholder stub. J.J. Boyd (KG4VCF).
 //   2026-04-20 — Refactored into parent QTabWidget hosting two sub-sub-tabs:
 //                HF (OcOutputsHfTab — full RX/TX matrix + actions + USB BCD
@@ -279,6 +281,15 @@ void OcOutputsTab::setTransmitPinsPermitted(bool permitted, const QString& reaso
     }
     if (m_swlTab) {
         m_swlTab->setTransmitPinsPermitted(permitted, reason);
+    }
+}
+
+void OcOutputsTab::showTransverters()
+{
+    for (int i = 0; i < m_subTabs->count(); ++i) {
+        if (m_subTabs->isTabVisible(i) && m_subTabs->tabText(i) == tr("Transverters")) {
+            m_subTabs->setCurrentIndex(i);
+        }
     }
 }
 

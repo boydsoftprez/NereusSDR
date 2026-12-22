@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): showTransverters. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-04-17 — Initial placeholder stub. J.J. Boyd (KG4VCF).
 //   2026-04-20 — Refactored into parent QTabWidget hosting two sub-sub-tabs:
 //                HF (OcOutputsHfTab — full RX/TX matrix + actions + USB BCD
@@ -133,6 +135,8 @@ public:
     // OcOutputsSwlTab), each with its own gate and reason.
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
     void setPinActionsPermitted(bool permitted, const QString& reason);
+    // Selects the Transverters subtab, if there is one.
+    void showTransverters();
     // The HF tab's "N2ADR Filter (HL2)" pointer, shown on an HL2 only
     // (HardwarePage passes caps.hasIoBoardHl2).
     void setN2adrHintVisible(bool visible);

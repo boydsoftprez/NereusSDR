@@ -43,6 +43,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab is
+//                 the XVTR tab's successor. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-11-15  Recording plan Task 6: the slice flag's Record and Play
 //               are built and leave the Voice entry. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -616,7 +619,7 @@ QMap<F, QList<Surface>> surfaces()
         boxButton(QStringLiteral("antenna XVTR"), antennas, 5),
         boxButton(QStringLiteral("band XVTR"), bands, bandGroupPosition(BandGroup::Vhf, Band::XVTR)),
         menu(QStringLiteral("Trans&verters…")), menu(QStringLiteral("&VHF")),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("XVTR tab"), tab(QStringLiteral("XVTR"))),
+        onPage(QStringLiteral("Hardware Config"), QStringLiteral("Transverters tab"), tab(QStringLiteral("Transverters"))),
         onPage(QStringLiteral("Hardware Config"), QStringLiteral("OC VHF tab"), tab(QStringLiteral("VHF")))};
     map[F::Cwx] = {
         menu(QStringLiteral("C&WX...")), status(QStringLiteral("statusCwxLabel")),

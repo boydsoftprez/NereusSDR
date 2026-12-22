@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in
+//                 place of XVTR. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -117,7 +120,7 @@
 #include "hardware/RadioInfoTab.h"
 #include "hardware/AntennaAlexTab.h"
 #include "hardware/OcOutputsTab.h"
-#include "hardware/XvtrTab.h"
+#include "hardware/TransvertersTab.h"
 #include "hardware/CalibrationTab.h"
 #include "hardware/Hl2IoBoardTab.h"
 #include "hardware/Hl2OptionsTab.h"
@@ -176,7 +179,7 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
     m_radioInfoTab    = new RadioInfoTab(model, this);
     m_antennaAlexTab  = new AntennaAlexTab(model, this);
     m_ocOutputsTab    = new OcOutputsTab(model, this);
-    m_xvtrTab         = new XvtrTab(model, this);
+    m_transvertersTab = new TransvertersTab(model, this);
     m_paCalTab        = new CalibrationTab(model, this);
     m_hl2OptionsTab   = new Hl2OptionsTab(model, this);
     m_hl2IoTab        = new Hl2IoBoardTab(model, this);
@@ -193,14 +196,15 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
     m_radioInfoIdx   = m_tabs->addTab(scrollingTab(m_radioInfoTab),   tr("Radio Info"));
     m_antennaAlexIdx = m_tabs->addTab(m_antennaAlexTab, tr("Antenna / ALEX"));
     m_ocOutputsIdx   = m_tabs->addTab(m_ocOutputsTab,   tr("OC Outputs"));
-    m_xvtrIdx        = m_tabs->addTab(scrollingTab(m_xvtrTab),        tr("XVTR"));
+    m_transvertersIdx = m_tabs->addTab(scrollingTab(m_transvertersTab), tr("Transverters"));
     m_paCalIdx       = m_tabs->addTab(m_paCalTab,       tr("Calibration"));
     m_hl2OptionsIdx  = m_tabs->addTab(scrollingTab(m_hl2OptionsTab),  tr("HL2 Options"));
     m_hl2IoIdx       = m_tabs->addTab(scrollingTab(m_hl2IoTab),       tr("HL2 I/O"));
     m_bwMonitorIdx   = m_tabs->addTab(scrollingTab(m_bwMonitorTab),   tr("Bandwidth Monitor"));
     // R-R3-49: tabs whose feature is not built yet stay hidden, before and
     // after a radio is known (onCurrentRadioChanged ANDs the same check).
-    m_tabs->setTabVisible(m_xvtrIdx, UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters));
+    m_tabs->setTabVisible(m_transvertersIdx,
+                          UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters));
     m_tabs->setTabVisible(m_bwMonitorIdx,
                           UnbuiltFeatures::isBuilt(UnbuiltFeature::BandwidthMonitor));
 
@@ -231,7 +235,10 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
     connect(m_antennaAlexTab, &AntennaAlexTab::hpfBypassOnPsChanged,
             this,             &HardwarePage::hpfBypassOnPsChanged);
     wire(m_ocOutputsTab,   QStringLiteral("ocOutputs"));
-    wire(m_xvtrTab,        QStringLiteral("xvtr"));
+    connect(m_transvertersTab, &TransvertersTab::ocOutputsRequested, this, [this]() {
+        m_ocOutputsTab->showTransverters();
+        m_tabs->setCurrentIndex(m_ocOutputsIdx);
+    });
     wire(m_paCalTab,       QStringLiteral("paCalibration"));
     wire(m_hl2OptionsTab,  QStringLiteral("hl2Options"));
     wire(m_hl2IoTab,       QStringLiteral("hl2IoBoard"));
@@ -343,7 +350,6 @@ void HardwarePage::onCurrentRadioChanged(const RadioInfo& info)
     m_radioInfoTab->populate(info, caps);
     m_antennaAlexTab->populate(info, caps);
     m_ocOutputsTab->populate(info, caps);
-    m_xvtrTab->populate(info, caps);
     m_paCalTab->populate(info, caps);
     m_hl2OptionsTab->populate(info, caps);
     m_hl2IoTab->populate(info, caps);
@@ -355,7 +361,6 @@ void HardwarePage::onCurrentRadioChanged(const RadioInfo& info)
         m_radioInfoTab->restoreSettings(   filterPrefix(all, QStringLiteral("radioInfo/")));
         m_antennaAlexTab->restoreSettings( filterPrefix(all, QStringLiteral("antennaAlex/")));
         m_ocOutputsTab->restoreSettings(   filterPrefix(all, QStringLiteral("ocOutputs/")));
-        m_xvtrTab->restoreSettings(        filterPrefix(all, QStringLiteral("xvtr/")));
         m_paCalTab->restoreSettings(       filterPrefix(all, QStringLiteral("paCalibration/")));
         m_hl2OptionsTab->restoreSettings(  filterPrefix(all, QStringLiteral("hl2Options/")));
         m_hl2IoTab->restoreSettings(       filterPrefix(all, QStringLiteral("hl2IoBoard/")));
@@ -380,8 +385,10 @@ void HardwarePage::applyBoardTabs(const BoardCapabilities& caps)
     m_tabs->setTabText(m_ocOutputsIdx,
         caps.hasIoBoardHl2 ? tr("Hermes Lite Control") : tr("OC Outputs"));
 
-    m_tabs->setTabVisible(m_xvtrIdx,        caps.xvtrJackCount > 0
-                                            && UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters));
+    // Every board: one with no transverter jack drives a transverter from its
+    // antenna output or, on the HL2, its RF output.
+    m_tabs->setTabVisible(m_transvertersIdx,
+                          UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters));
     // Calibration tab is always visible — its 4 remaining groups (Freq Cal,
     // Level Cal, HPSDR Diag, TX Display) apply to every board, and Group 5
     // (Volts/Amps Cal) is harmless on boards without integrated PA. PA-cal
@@ -567,7 +574,7 @@ bool HardwarePage::isTabVisibleForTest(Tab t) const
         case Tab::RadioInfo:        return m_tabs->isTabVisible(m_radioInfoIdx);
         case Tab::AntennaAlex:      return m_tabs->isTabVisible(m_antennaAlexIdx);
         case Tab::OcOutputs:        return m_tabs->isTabVisible(m_ocOutputsIdx);
-        case Tab::Xvtr:             return m_tabs->isTabVisible(m_xvtrIdx);
+        case Tab::Transverters:     return m_tabs->isTabVisible(m_transvertersIdx);
         case Tab::Calibration:      return m_tabs->isTabVisible(m_paCalIdx);
         case Tab::Hl2Options:       return m_tabs->isTabVisible(m_hl2OptionsIdx);
         case Tab::Hl2IoBoard:       return m_tabs->isTabVisible(m_hl2IoIdx);
@@ -582,7 +589,7 @@ QWidget* HardwarePage::tabWidgetForTest(Tab t) const
         case Tab::RadioInfo:        return m_radioInfoTab;
         case Tab::AntennaAlex:      return m_antennaAlexTab;
         case Tab::OcOutputs:        return m_ocOutputsTab;
-        case Tab::Xvtr:             return m_xvtrTab;
+        case Tab::Transverters:     return m_transvertersTab;
         case Tab::Calibration:      return m_paCalTab;
         case Tab::Hl2Options:       return m_hl2OptionsTab;
         case Tab::Hl2IoBoard:       return m_hl2IoTab;
@@ -602,7 +609,7 @@ QString HardwarePage::tabTextForTest(Tab t) const
         case Tab::RadioInfo:        return m_tabs->tabText(m_radioInfoIdx);
         case Tab::AntennaAlex:      return m_tabs->tabText(m_antennaAlexIdx);
         case Tab::OcOutputs:        return m_tabs->tabText(m_ocOutputsIdx);
-        case Tab::Xvtr:             return m_tabs->tabText(m_xvtrIdx);
+        case Tab::Transverters:     return m_tabs->tabText(m_transvertersIdx);
         case Tab::Calibration:      return m_tabs->tabText(m_paCalIdx);
         case Tab::Hl2Options:       return m_tabs->tabText(m_hl2OptionsIdx);
         case Tab::Hl2IoBoard:       return m_tabs->tabText(m_hl2IoIdx);

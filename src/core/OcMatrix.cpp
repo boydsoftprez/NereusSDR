@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): clearBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -138,6 +141,25 @@ void OcMatrix::setPin(Band band, int pin, bool tx, bool enabled)
     // Issue #191: persist immediately. The HF / SWL OC tab toggle handlers
     // call setPin() directly and don't follow up with save(); without this,
     // user edits never reach AppSettings and are lost on app restart.
+    save();
+    emit changed();
+}
+
+void OcMatrix::clearBand(Band band)
+{
+    const int b = int(band);
+    if (b < 0 || b >= kBandCount) { return; }
+    {
+        QWriteLocker locker(&m_lock);
+        bool any = false;
+        for (auto& pin : m_pins[b]) {
+            for (auto& on : pin) {
+                any = any || on;
+                on = false;
+            }
+        }
+        if (!any) { return; }
+    }
     save();
     emit changed();
 }

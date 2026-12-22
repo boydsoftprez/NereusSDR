@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetTransverterBand, a
+//                 removed one leaves nothing in its slot. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): transverterTable, the radio's
 //                transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -2458,6 +2461,11 @@ public:
     /// every change that can move them. While the radio transmits nothing is
     /// sent: the return to receive runs it again.
     void applyReceiveRouting();
+    /// Everything remembered for a transverter's band goes back to what a new
+    /// radio starts with, for a removed transverter: the next one in its slot
+    /// inherits nothing. The band stack keeps its own list. A slice still on
+    /// the band would store its settings there again: move it first.
+    void resetTransverterBand(int slot);
     /// Antenna Control's receive cell for `band` changed: every slice
     /// forgets the jack it was given on that band and takes the new default.
     void resetSliceJacksForBand(Band band);
@@ -4973,6 +4981,10 @@ public:
     { m_otherDeviceHoldsRefusal = std::move(probe); }
     QString otherDeviceHoldsRefusal() const
     { return m_otherDeviceHoldsRefusal ? m_otherDeviceHoldsRefusal() : QString(); }
+    /// Whether this window's device holds transmit. The Core's own window
+    /// does unless another device does; a remote one only while the Core
+    /// names this device the holder.
+    bool holdsTransmitHere() const;
     void reportTransmitHolderChanged() { emit transmitHolderChanged(); }
     /// The amplifier is changing over: from any operate=0 or operate=1
     /// written to it (PgxlConnection::operateCommanded) until its status
@@ -6221,6 +6233,10 @@ public:
     // of BoardCapsTable::all(), including rows no HPSDRModel resolves to).
     void setBoardRowForTest(const BoardCapabilities& caps) {
         m_testWidebandCaps = caps;
+        reconcileWidebandDemand();
+    }
+    void clearBoardRowForTest() {
+        m_testWidebandCaps.reset();
         reconcileWidebandDemand();
     }
 

@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): forgetBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 — Key-down store-through: onMoxHardwareFlipped writes the
 //                 key's TX ATT (31 when forced) to the TX band's slot via
 //                 setAttOnTxValue, as Thetis console.cs:29619 [v2.10.3.15]
@@ -818,6 +821,27 @@ void StepAttenuatorController::setTxAttenuationForBand(Band band, int dB)
     if (dB < 0)            { dB = 0; }
     if (dB > m_maxAttDb)   { dB = m_maxAttDb; }
     m_txAttByBand[static_cast<size_t>(idx)] = dB;
+}
+
+void StepAttenuatorController::forgetBand(const QString& mac, Band band)
+{
+    const int slot = perBandStateSlot(band);
+    if (slot < 0) { return; }
+    // After a disconnect no radio is loaded, but the TX values stay in memory
+    // and a load that finds none stored would keep them.
+    if (m_loadedMac.isEmpty() || m_loadedMac == mac) {
+        m_bandState.erase(static_cast<int>(band));
+        m_rx2BandAttDb.erase(static_cast<int>(band));
+        m_rx2BandPreamp.erase(static_cast<int>(band));
+        m_txAttByBand[static_cast<size_t>(slot)] = 0;
+    }
+    if (mac.isEmpty()) { return; }
+    AppSettings& settings = AppSettings::instance();
+    for (const char* store : {"stepAtt/rx1Band", "preamp/rx1Band", "stepAtt/rx2Band",
+                              "preamp/rx2Band", "stepAtt/txBand"}) {
+        settings.remove(QStringLiteral("hardware/%1/options/%2/%3")
+                            .arg(mac, QLatin1String(store), bandKeyName(band)));
+    }
 }
 
 int StepAttenuatorController::txAttenuationForBand(Band band) const

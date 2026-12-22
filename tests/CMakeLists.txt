@@ -1901,6 +1901,9 @@ nereus_add_test(tst_band_2m_stores)
 nereus_add_test(tst_band_transverter_slots)
 # The table of transverters: selection, translation, checks and storage.
 nereus_add_test(tst_transverter_table)
+# Setup > Hardware Config > Transverters.
+nereus_add_test(tst_transverters_tab)
+target_compile_definitions(tst_transverters_tab PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_band_link_fit EXTRA_LABELS session)
 nereus_add_test(tst_slice_has_settings_for)
 nereus_add_test(tst_band_defaults)

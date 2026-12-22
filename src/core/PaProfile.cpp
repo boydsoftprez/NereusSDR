@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-05-03 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code. Phase 2 Agent 2A of issue #167.
@@ -294,6 +297,16 @@ void PaProfile::resetRowForModel(int row, HPSDRModel m) {
     m_gainValues[row] = defaultPaGainsForBand(m, bandForRow(row));
 }
 
+HPSDRModel PaProfile::factoryGainModel(HPSDRModel boardModel) const noexcept {
+    return (!m_isFactoryDefault && m_model == HPSDRModel::FIRST) ? boardModel : m_model;
+}
+
+void PaProfile::resetBandToFactory(Band b, HPSDRModel boardModel) {
+    if (const int row = rowForBand(b); row >= 0) {
+        resetRowForModel(row, factoryGainModel(boardModel));
+    }
+}
+
 // ── calcDriveAdjust ────────────────────────────────────────────────────────
 //
 // From Thetis setup.cs:23923-23959 [v2.10.3.13] — calcDriveAdjust(Band, int).
@@ -493,9 +506,8 @@ bool PaProfile::dataFromString(const QString& data, HPSDRModel boardModel) {
     }
 
     // A string from before the transverter rows: factory gains for them.
-    const bool noModelOfItsOwn = !m_isFactoryDefault && m_model == HPSDRModel::FIRST;
     for (int n = rows; n < kBandCount; ++n) {
-        resetRowForModel(n, noModelOfItsOwn ? boardModel : m_model);
+        resetRowForModel(n, factoryGainModel(boardModel));
     }
 
     return true;

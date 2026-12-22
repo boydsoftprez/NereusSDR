@@ -375,6 +375,8 @@
 //                dsr-rewind--roundtable (rewind with the Roundtable strip and panel paused) and
 //                voice-button--switched-off (VOICE off, TUNE and MOX close up).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF): setup-transverters and setup-antenna-control, on the
+//                transverter mockup's radio. AI-assisted via Claude Code.
 //   2026-12-22 - J.J. Boyd (KG4VCF): the PA Gain scenes pose three transverters: 144H, 144V
 //                (receive only) and 1296. AI-assisted via Claude Code.
 
@@ -515,7 +517,13 @@
 #include "gui/multidevice/TakeReceiverDialog.h"
 #include "gui/multidevice/TakeTransmitDialog.h"
 #include "gui/setup/AppearanceSetupPages.h"
+#include "core/OcMatrix.h"
+#include "core/PaProfile.h"
+#include "core/PaProfileManager.h"
+#include "models/TransverterTable.h"
+#include "core/BoardCapabilities.h"
 #include "gui/setup/HardwarePage.h"
+#include "gui/setup/hardware/TransvertersTab.h"
 #include "gui/setup/KnobsSetupPage.h"
 #include "core/recordings/dsr/DsrRingFile.h"
 #include "gui/setup/DsrSetupPage.h"
@@ -13641,6 +13649,84 @@ void posePaGainTransverters(SceneContext& ctx, SetupDialog* d)
     ctx.notes.append(QStringLiteral("three transverters posed: 144H, 144V (receive only), 1296"));
 }
 
+// The transverter mockup's radio: 144H and 144V on 2 m and 1296, on a radio
+// that can receive 2 m (or cannot, which keeps 1296 off). The feature is on
+// while this lives; afterwards the table, the bands' stores and the radio are
+// as they were.
+class PosedTransverters {
+public:
+    PosedTransverters(RadioModel* model, bool receives2m)
+        : m_model(model)
+        , m_radio(model->currentRadioInfo())
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        BoardCapabilities caps = model->boardCapabilities();
+        caps.receives2m = receives2m;
+        model->setBoardRowForTest(caps);
+        const RadioInfo radio = posedRadio(HPSDRHW::Saturn);
+        model->setLastRadioInfoForTest(radio);
+        PaProfileManager* const profiles = model->paProfileManager();
+        m_profilesMac = profiles->macAddress();
+        profiles->setMacAddress(radio.macAddress);
+        profiles->load(HPSDRModel::ANAN_G2);
+        model->loadTransverterTable(radio.macAddress);
+
+        TransverterTable& table = model->transverterTable();
+        table.setSlot(0, transverter(QStringLiteral("144H"), 144.0, 116.0, 40.0, RxJack::XvtrIn, true));
+        Transverter vertical = transverter(QStringLiteral("144V"), 144.0, 116.0, 40.0, RxJack::Rx2, true);
+        vertical.txThrough = TransmitThrough::ReceiveOnly;
+        table.setSlot(1, vertical);
+        table.setSlot(2, transverter(QStringLiteral("1296"), 1296.0, 1152.0, 0.0, RxJack::SameAsIfBand,
+                                     receives2m));
+        PaProfile drive = *profiles->activeProfile();
+        drive.setGainForBand(Band::VHF0, 59.0f);
+        profiles->saveProfile(drive.name(), drive);
+    }
+    // After the page opens: telling it its radio loads that radio's pins.
+    void posePins() const
+    {
+        OcMatrix& pins = m_model->ocMatrixMutable();
+        pins.setPin(Band::VHF0, 0, false, true);
+        pins.setPin(Band::VHF0, 0, true, true);
+        pins.setPin(Band::VHF0, 1, true, true);
+        pins.setPin(Band::VHF1, 1, false, true);
+        pins.setPin(Band::VHF2, 2, false, true);
+        pins.setPin(Band::VHF2, 2, true, true);
+        pins.setPin(Band::VHF2, 3, true, true);
+    }
+    ~PosedTransverters()
+    {
+        for (int slot = 0; slot < 3; ++slot) {
+            m_model->transverterTable().removeSlot(slot);
+        }
+        m_model->clearBoardRowForTest();
+        m_model->setLastRadioInfoForTest(m_radio);
+        m_model->paProfileManager()->setMacAddress(m_profilesMac);
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, false);
+    }
+    Q_DISABLE_COPY_MOVE(PosedTransverters)
+
+private:
+    static Transverter transverter(const QString& name, double beginMhz, double loMhz, double rxGainDb,
+                                   RxJack input, bool enabled)
+    {
+        Transverter t;
+        t.used = true;
+        t.enabled = enabled;
+        t.name = name;
+        t.beginMhz = beginMhz;
+        t.endMhz = beginMhz + 2.0;
+        t.loMhz = loMhz;
+        t.rxGainDb = rxGainDb;
+        t.input = input;
+        return t;
+    }
+
+    RadioModel* m_model;
+    RadioInfo m_radio;
+    QString m_profilesMac;
+};
+
 QVector<Scene> setupPageScenes(MainWindow* window)
 {
     QVector<Scene> scenes;
@@ -13787,6 +13873,51 @@ QVector<Scene> setupPageScenes(MainWindow* window)
                     {QStringLiteral("to"), QJsonArray{d->width(), d->height()}}};
             }
         }});
+    }
+    // Hardware Config with the mockup's transverters: the Transverters tab on
+    // 144H, on 1296 with a radio that cannot receive 2 m, and Antenna Control.
+    if (leafByStem.contains(QStringLiteral("hardware-config"))) {
+        const SetupLeaf leaf = leafByStem.value(QStringLiteral("hardware-config"));
+        struct TransverterScene {
+            QString name;
+            QStringList path;
+            int slot;
+            bool receives2m;
+            bool scrolled;
+        };
+        const QStringList transverters{QStringLiteral("Transverters")};
+        const QList<TransverterScene> posed{
+            {QStringLiteral("transverters"), transverters, 0, true, false},
+            {QStringLiteral("transverters--scrolled"), transverters, 0, true, true},
+            {QStringLiteral("transverters--receive-only"), transverters, 1, true, false},
+            {QStringLiteral("transverters--no-2m"), transverters, 2, false, false},
+            {QStringLiteral("antenna-control"), {QStringLiteral("Antenna / ALEX")}, 0, true, false},
+        };
+        for (const TransverterScene& spec : posed) {
+            const QString name = QStringLiteral("dialog-setup-") + spec.name;
+            const QString title = where(leaf, spec.path);
+            scenes.append({name, QStringLiteral("2v"), true, [name, leaf, spec, title](SceneContext& ctx) {
+                const PosedTransverters set(ctx.model, spec.receives2m);
+                SetupDialog* d = openSetupTabScene(ctx, leaf.index, leaf.label, spec.path, HPSDRHW::Saturn);
+                if (d == nullptr) {
+                    return;
+                }
+                set.posePins();
+                if (auto* const tab = d->findChild<TransvertersTab*>()) {
+                    tab->selectSlot(spec.slot);
+                }
+                pump(kFinalSettleMs);
+                ctx.notes.append(QStringLiteral("%1 (registry index %2), three transverters posed: 144H, 144V "
+                                                "(receive only), 1296; the radio %3 receive 2 m")
+                                     .arg(title).arg(leaf.index)
+                                     .arg(spec.receives2m ? QStringLiteral("can") : QStringLiteral("cannot")));
+                if (spec.scrolled) {
+                    captureSetupScrollSteps(ctx, d, name, title);
+                } else {
+                    captureDialog(ctx, d, name);
+                }
+            }});
+        }
     }
     // Each knob device's drawing and rows, then one with a plain fix to read.
     if (leafByStem.contains(QStringLiteral("knobs"))) {

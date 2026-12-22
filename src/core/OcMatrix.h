@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): clearBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -246,6 +249,9 @@ public:
     // (group dimension collapsed: NereusSDR tracks one action per pin)
     TXPinAction pinAction(int pin) const;
     void        setPinAction(int pin, TXPinAction action);
+
+    // Clears every RX and TX pin of one band.
+    void clearBand(Band band);
 
     // ── Persistence ─────────────────────────────────────────────────────────
     void setMacAddress(const QString& mac);

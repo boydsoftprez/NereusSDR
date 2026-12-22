@@ -55,6 +55,9 @@
 //                the models Thetis shows it, saved per MAC and applied by
 //                the radio at the next transmit (J.J. Boyd KG4VCF,
 //                AI-assisted: Claude Code).
+//   2026-12-22 - Transverters (VHF0-VHF13): the RX grid names the ones that
+//                 use each row. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -184,8 +187,10 @@
 #include "core/SkuUiProfile.h"
 #include "core/HardwareProfile.h"
 #include "core/RadioDiscovery.h"
+#include "core/RxJack.h"
 #include "models/RadioModel.h"
 #include "models/Band.h"
+#include "models/TransverterTable.h"
 
 #include <QAbstractButton>
 #include <QButtonGroup>
@@ -203,6 +208,12 @@
 namespace NereusSDR {
 
 namespace {
+
+// The RX grid's column of transverter names, after the RX-only boxes, and the
+// width of an antenna column while it shows.
+constexpr int kTransvertersColumn    = 8;
+constexpr int kTightColumnWidth      = 40;
+constexpr int kTransverterNamesWidth = 90;
 // The rows, top to bottom: 160m .. 6m, 2m, GEN, WWV. 2 m keeps its
 // own antennas, as in Thetis (Alex.cs:56-58, B160M .. B2M [v2.10.3.15];
 // setup.cs:13679 ProcessAlexAntCheckBox(sender, Band.B2M)), and sits after
@@ -291,7 +302,15 @@ AntennaAlexAntennaControlTab::AntennaAlexAntennaControlTab(RadioModel* model, QW
 
     // Re-sync when the connected radio changes (may switch HPSDRModel).
     connect(m_model, &RadioModel::currentRadioChanged,
-            this, [this](const NereusSDR::RadioInfo&) { applySkuProfile(); });
+            this, [this](const NereusSDR::RadioInfo&) {
+                applySkuProfile();
+                refreshTransverterNames();
+            });
+    const TransverterTable& table = m_model->transverterTable();
+    connect(&table, &TransverterTable::slotChanged, this,
+            &AntennaAlexAntennaControlTab::refreshTransverterNames);
+    connect(&table, &TransverterTable::slotRemoved, this,
+            &AntennaAlexAntennaControlTab::refreshTransverterNames);
 }
 
 // ── buildBlockTxStrip ─────────────────────────────────────────────────────────
@@ -506,6 +525,10 @@ void AntennaAlexAntennaControlTab::buildRxGrid(QBoxLayout* outerLayout)
         layout->addWidget(h, 1, 5 + i);
         m_rxOnlyColumnLabels[i] = h;
     }
+    m_rxGrid = layout;
+    m_transvertersHeader = new QLabel(tr("Transverters"), grp);
+    m_transvertersHeader->setObjectName(QStringLiteral("antennaTransvertersHeader"));
+    layout->addWidget(m_transvertersHeader, 0, kTransvertersColumn, Qt::AlignLeft | Qt::AlignVCenter);
 
     // Band rows
     int gridRow = 2;
@@ -570,6 +593,11 @@ void AntennaAlexAntennaControlTab::buildRxGrid(QBoxLayout* outerLayout)
             });
         }
 
+        auto* names = new QLabel(grp);
+        names->setProperty("nereusTransverterRow", static_cast<int>(band));
+        layout->addWidget(names, gridRow, kTransvertersColumn, Qt::AlignLeft | Qt::AlignVCenter);
+        m_transverterNames[b] = names;
+
         ++gridRow;
     }
     // The RX-only boxes show the stored value (0..5).
@@ -579,6 +607,39 @@ void AntennaAlexAntennaControlTab::buildRxGrid(QBoxLayout* outerLayout)
 
     layout->setRowStretch(gridRow, 1);
     outerLayout->addWidget(grp, 2);
+    refreshTransverterNames();
+}
+
+void AntennaAlexAntennaControlTab::refreshTransverterNames()
+{
+    const bool built = UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters);
+    std::array<QStringList, kBandCount> names;
+    const TransverterTable& table = m_model->transverterTable();
+    for (int slot = 0; built && slot < kTransverterCount; ++slot) {
+        const Transverter& transverter = table.slot(slot);
+        // The transverter input is chosen on the row of the IF band.
+        const bool usesRow = transverter.input == RxJack::SameAsIfBand
+            || transverter.input == RxJack::XvtrIn;
+        if (usesRow && TransverterTable::ifTunable(transverter, m_model->boardCapabilities())) {
+            if (const int row = perBandStateSlot(TransverterTable::ifBand(transverter)); row >= 0) {
+                names[row].append(transverter.name);
+            }
+        }
+    }
+    m_transvertersHeader->setVisible(built);
+    for (int row = 0; row < kBandCount; ++row) {
+        if (m_transverterNames[row]) {
+            m_transverterNames[row]->setText(names[row].join(QStringLiteral(", ")));
+            m_transverterNames[row]->setVisible(built);
+        }
+    }
+    // The antenna columns close up to give the names their room.
+    for (const int column : {1, 2, 3, 5, 6, 7}) {
+        m_rxGrid->setColumnStretch(column, built ? 0 : 1);
+        m_rxGrid->setColumnMinimumWidth(column, built ? kTightColumnWidth : 0);
+    }
+    m_rxGrid->setColumnStretch(kTransvertersColumn, built ? 1 : 0);
+    m_rxGrid->setColumnMinimumWidth(kTransvertersColumn, built ? kTransverterNamesWidth : 0);
 }
 
 // ── processRxOnlyCheckBox ─────────────────────────────────────────────────────

@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the IF, its band and whether it
+//               can be tuned, for one still being typed in. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): ported XVTRFreq and TranslateFreq
 //               into the table of transverters. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -146,6 +149,15 @@ public:
     /// True when the radio can receive the transverter's whole IF range.
     bool ifTunable(int slot, const BoardCapabilities& caps) const;
 
+    /// The same for a transverter the table does not hold, one still being
+    /// typed in.
+    static double toIfHz(const Transverter& transverter, double skyHz);
+    static bool ifTunable(const Transverter& transverter, const BoardCapabilities& caps);
+
+    /// The band the transverter's IF starts on: the Antenna Control row a
+    /// transverter on the IF band's antenna uses.
+    static Band ifBand(const Transverter& transverter);
+
     /// TUNE uses the transverter's own power.
     bool tunePowerFromTransverter() const { return m_tunePowerFromTransverter; }
     void setTunePowerFromTransverter(bool on);
@@ -162,6 +174,9 @@ public:
 
     /// Writes the table to settings for the radio last loaded.
     void save() const;
+
+    /// The radio last loaded, empty before the first.
+    const QString& mac() const { return m_mac; }
 
 signals:
     /// A field of the slot changed, or the slot was taken.

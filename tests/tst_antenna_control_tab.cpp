@@ -1,4 +1,6 @@
 // no-port-check: smoke test for Antenna Control sub-sub-tab UI construction + AlexController wiring
+// 2026-12-22: Transverters (VHF0-VHF13): the Transverters column.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Transverters (VHF0-VHF13): no XVTR row.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
@@ -13,6 +15,8 @@
 #include "core/accessories/AlexController.h"
 #include "models/Band.h"
 #include "core/AppSettings.h"
+#include "core/UnbuiltFeatureList.h"
+#include "models/TransverterTable.h"
 
 #include "GridHeaderAlignment.h"
 #include "core/RadioDiscovery.h"
@@ -63,6 +67,57 @@ private slots:
         // A change to a band without a row is kept and shown nowhere.
         model.alexControllerMutable().setRxAnt(Band::VHF3, 2);
         QCOMPARE(model.alexController().rxAnt(Band::VHF3), 2);
+    }
+
+    // Each row names the transverters that hear through its antenna: those on
+    // the IF band's antenna or on XVTR IN, by the band of their IF.
+    void transverters_column_names_each_rows_transverters()
+    {
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        RadioModel model;
+        BoardCapabilities caps = BoardCapsTable::forModel(HPSDRModel::ANAN7000D);
+        caps.receives2m = true;
+        model.setBoardRowForTest(caps);
+        TransverterTable& table = model.transverterTable();
+        table.setBoardCapabilities(caps);
+        const auto put = [&table](int slot, const QString& name, double begin, double lo, RxJack input) {
+            Transverter t;
+            t.used = true;
+            t.name = name;
+            t.beginMhz = begin;
+            t.endMhz = begin + 2.0;
+            t.loMhz = lo;
+            t.input = input;
+            return table.setSlot(slot, t);
+        };
+        QVERIFY(put(0, QStringLiteral("144H"), 144, 116, RxJack::XvtrIn));
+
+        AntennaAlexAntennaControlTab tab(&model);
+        const auto names = [&tab](Band band) -> const QLabel* {
+            for (const QLabel* label : tab.findChildren<QLabel*>()) {
+                if (label->property("nereusTransverterRow") == QVariant(static_cast<int>(band))) {
+                    return label;
+                }
+            }
+            return nullptr;
+        };
+        const auto* const header = tab.findChild<QLabel*>(QStringLiteral("antennaTransvertersHeader"));
+        QVERIFY(header && names(Band::Band10m) && names(Band::Band2m));
+        QVERIFY(header->isHidden());  // Transverters is not built yet
+        QVERIFY(names(Band::Band10m)->isHidden());
+
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        QVERIFY(put(1, QStringLiteral("144V"), 144, 116, RxJack::Rx2));
+        QVERIFY(put(2, QStringLiteral("1296"), 1296, 1152, RxJack::SameAsIfBand));
+        QVERIFY(put(3, QStringLiteral("432"), 432, 404, RxJack::SameAsIfBand));
+        QVERIFY(!header->isHidden());
+        QCOMPARE(header->text(), QStringLiteral("Transverters"));
+        QCOMPARE(names(Band::Band10m)->text(), QStringLiteral("144H, 432"));
+        QCOMPARE(names(Band::Band2m)->text(), QStringLiteral("1296"));
+        QCOMPARE(names(Band::Band20m)->text(), QString());
+
+        table.removeSlot(0);
+        QCOMPARE(names(Band::Band10m)->text(), QStringLiteral("432"));
     }
 
     // The controller() accessor returns the model's AlexController.

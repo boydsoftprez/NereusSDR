@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-05-03 — Original implementation for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted implementation via
 //                 Anthropic Claude Code. Phase 2 Agent 2B of issue #167.
@@ -579,6 +582,30 @@ bool PaProfileManager::saveProfile(const QString& rawName, const PaProfile& prof
     }
     emit profileSaved(name);
     return true;
+}
+
+void PaProfileManager::resetBandToFactory(const QString& mac, Band band)
+{
+    if (mac.isEmpty()) {
+        return;
+    }
+    // A disconnect clears the MAC but keeps the radio's profiles in memory.
+    const QString connectedMac = m_mac;
+    m_mac = mac;
+    bool changed = false;
+    for (auto it = m_profiles.begin(); it != m_profiles.end(); ++it) {
+        PaProfile reset = it.value();
+        reset.resetBandToFactory(band, m_connectedModel);
+        if (reset.dataToString() != it.value().dataToString()) {
+            it.value() = reset;
+            writeProfileBlob(it.key(), reset);
+            changed = true;
+        }
+    }
+    m_mac = connectedMac;
+    if (changed) {
+        emit profileDataChanged();
+    }
 }
 
 QString PaProfileManager::defaultProfileName(HPSDRModel model)

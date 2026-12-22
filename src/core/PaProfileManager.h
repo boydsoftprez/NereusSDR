@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-05-03 — Original implementation for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted implementation via Anthropic
 //                 Claude Code. Phase 2 Agent 2B of issue #167 PA-cal
@@ -137,6 +140,7 @@ public:
     /// Set the per-MAC scope (hardware/<mac>/pa/profile/...). Must be called
     /// before any other op.
     void setMacAddress(const QString& mac);
+    const QString& macAddress() const { return m_mac; }
 
     /// Load the profile bank from AppSettings. On first launch, seeds 16
     /// `"Default - <HPSDRModel>"` factory profiles + one `"Bypass"` profile,
@@ -218,6 +222,11 @@ public:
     /// manifest (overwrites do not emit). This matches MicProfileManager.
     bool saveProfile(const QString& name, const PaProfile& profile);
 
+    /// Puts `band`'s values back to the factory ones in every profile of the
+    /// radio `mac` (the one last loaded, connected or not). Emits
+    /// profileDataChanged when a profile changed.
+    void resetBandToFactory(const QString& mac, Band band);
+
     /// Delete a profile by name. Refuses to delete the LAST remaining
     /// profile and returns false (Thetis precedent: setup.cs:9617-9624
     /// [v2.10.3.13] btnTXProfileDelete_Click — "It is not possible to
@@ -252,7 +261,8 @@ signals:
     void activeProfileChanged(const QString& name);
 
     /// Emitted by reloadFromSettings() when a profile's stored values
-    /// changed (another window, or the Core, saved it).
+    /// changed (another window, or the Core, saved it), and by
+    /// resetBandToFactory().
     void profileDataChanged();
 
     /// R-R3-49: saveProfile() stored `name`'s values (a new profile or an

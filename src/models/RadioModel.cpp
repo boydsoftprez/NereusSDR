@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetTransverterBand, a
+//                 removed one leaves nothing in its slot. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the table of transverters is
 //                loaded per radio and saved with the other settings.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -3110,6 +3113,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     };
     connect(&m_transverterTable, &TransverterTable::slotChanged, this, saveTransverters);
     connect(&m_transverterTable, &TransverterTable::slotRemoved, this, saveTransverters);
+    connect(&m_transverterTable, &TransverterTable::slotRemoved, this,
+            &RadioModel::resetTransverterBand);
     connect(&m_transverterTable, &TransverterTable::tunePowerFromTransverterChanged, this,
             saveTransverters);
     // Shared-input filters, ruling (d): on the HL2 the receive low-pass is
@@ -8275,6 +8280,15 @@ void RadioModel::announcePaTransmitBand()
     if (band == m_announcedPaTransmitBand) { return; }
     m_announcedPaTransmitBand = band;
     emit paTransmitBandChanged(band);
+}
+
+bool RadioModel::holdsTransmitHere() const
+{
+    if (ownsLocalDsp()) {
+        return otherDeviceHoldsRefusal().isEmpty();
+    }
+    const IStationLink* const link = stationLink();
+    return link != nullptr && link->holdsTransmitHere();
 }
 
 bool RadioModel::paOnAirNow() const
@@ -28078,6 +28092,69 @@ void RadioModel::settleStreamInputKeys()
             m_rxJackRefusalTold.insert(slice->sliceIndex());
             emit sliceRetuneRejected(slice->sliceIndex(), rxJackRefusal(*slice, reason));
             if (!self) { return; }
+        }
+    }
+}
+
+void RadioModel::resetTransverterBand(int slot)
+{
+    const Band band = bandForTransverterSlot(slot);
+    if (m_role != Role::Local || !isTransverterBand(band)) {
+        return;
+    }
+    // The table's radio, which stays after a disconnect.
+    const QString radioMac = m_transverterTable.mac();
+    AppSettings& settings = AppSettings::instance();
+
+    m_transmitModel.resetBandToDefaults(band);
+    if (m_paProfileManager) {
+        m_paProfileManager->resetBandToFactory(radioMac, band);
+    }
+    m_ocMatrix.clearBand(band);
+    m_alexController.setTxAnt(band, 1);
+    m_alexController.setRxAnt(band, 1);
+    m_alexController.setRxOnlyAnt(band, 0);
+    if (m_stepAttController) {
+        m_stepAttController->forgetBand(radioMac, band);
+    }
+    PanadapterModel::resetBandToDefaults(band);
+    if (m_tuneMemoryStore) {
+        const QVector<TuneMemory> memories = m_tuneMemoryStore->listAll();
+        for (const TuneMemory& memory : memories) {
+            if (memory.band == band) {
+                m_tuneMemoryStore->clear(memory.antenna, band);
+            }
+        }
+    }
+
+    // Every letter's memory of the band, open or closed, and the copies kept
+    // for a device that is away (resetSliceJacksForBand, below).
+    const QRegularExpression bandKey(
+        QStringLiteral("^Slice\\d+/Band%1/").arg(bandKeyName(band)));
+    const QStringList keys = settings.allKeys();
+    for (const QString& key : keys) {
+        if (bandKey.match(key).hasMatch()) {
+            settings.remove(key);
+        }
+    }
+    for (QMap<QString, QVariant>& pending : m_pendingBandSettings) {
+        pending.removeIf([&bandKey](const auto& entry) {
+            return bandKey.match(entry.key()).hasMatch();
+        });
+    }
+    const QString mac = AppSettings::normalizedRadioMac(radioMac);
+    if (mac.isEmpty()) {
+        return;
+    }
+    DeviceLayoutStore::forgetSliceBand(settings, mac, band);
+    if (AppSettings::normalizedRadioMac(m_deviceLetterSnapshotMac) == mac) {
+        for (QMap<QString, QString>& letter : m_deviceLetterSnapshot) {
+            DeviceLayoutStore::forgetBandIn(letter, band);
+        }
+    }
+    if (m_deviceReservationsMac == mac) {
+        for (DeviceSliceReservation& reservation : m_deviceSliceReservations) {
+            DeviceLayoutStore::forgetBandIn(reservation.settings, band);
         }
     }
 }

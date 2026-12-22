@@ -121,6 +121,9 @@
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 - pureSignalActive() is the PS-A state
 //                (PureSignal::isAutoCalEnabled), as Thetis console.cs:
 //                46819-46826 [v2.10.3.15] gates on chkFWCATUBypass.Checked.
@@ -621,6 +624,10 @@ public:
     int  limitTunePowerForBand(Band band) const;
     /// Store a band's tune slider limit, clamped to 0..100.
     void setLimitTunePowerForBand(Band band, int watts);
+
+    /// Puts a band's power, tune power, slider limits and FM offset back to
+    /// what a radio starts with, and saves them.
+    void resetBandToDefaults(Band band);
 
     /// The PWR slider's current limit (ptbPWR.LimitValue).  The band change
     /// assigns it from limitPowerForBand; setPowerUsingTargetDbm constrains

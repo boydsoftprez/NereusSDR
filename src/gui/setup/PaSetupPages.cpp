@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): PA Gain follows an edit made
+//                 in the Transverters tab. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-05-02 — Original implementation.  PA top-level category for
 //                 Setup IA reshape Phase 2.  AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -888,6 +891,13 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
             loadProfileIntoUi(*active);
         }
     });
+    // Setup > Hardware Config > Transverters edits the same profile.
+    connect(m_paProfileManager, &PaProfileManager::profileSaved, this, [this](const QString& name) {
+        const PaProfile* const active = m_paProfileManager->activeProfile();
+        if (active && name == m_paProfileManager->activeProfileName()) {
+            loadProfileIntoUi(*active);
+        }
+    });
     // In a remote window the editor starts closed until SetupDialog pushes
     // the version 6 gate and the transmit permission.
     if (!model->ownsLocalDsp()) {
@@ -1223,16 +1233,7 @@ void PaGainByBandPage::applyPaSettingsGate()
 bool PaGainByBandPage::holdsTransmitHere()
 {
     const RadioModel* const radio = model();
-    if (!radio) {
-        return false;
-    }
-    // The Core's own window holds it unless another device does; a remote
-    // window only while the Core names this device the holder.
-    if (radio->ownsLocalDsp()) {
-        return radio->otherDeviceHoldsRefusal().isEmpty();
-    }
-    const IStationLink* const link = radio->stationLink();
-    return link && link->holdsTransmitHere();
+    return radio != nullptr && radio->holdsTransmitHere();
 }
 
 QList<QWidget*> PaGainByBandPage::paKeyingControls() const
@@ -1454,18 +1455,26 @@ void PaGainByBandPage::loadProfileIntoUi(const PaProfile& profile)
 {
     m_updatingFromProfile = true;
 
+    // A box that already shows the value is left alone: this runs after the
+    // page's own edits too, while the box is being typed in.
+    const auto show = [](QDoubleSpinBox* spin, double value) {
+        if (std::abs(spin->value() - value) >= 0.05) {  // one decimal shown
+            spin->setValue(value);
+        }
+    };
+
     for (int n = 0; n < kPaBandCount; ++n) {
         const Band band = PaProfile::bandForRow(n);
         if (m_gainSpins[n]) {
-            m_gainSpins[n]->setValue(profile.getGainForBand(band, /*driveValue=*/-1));
+            show(m_gainSpins[n], profile.getGainForBand(band, /*driveValue=*/-1));
         }
         for (int step = 0; step < kColAdjustCount; ++step) {
             if (m_adjustSpins[n][step]) {
-                m_adjustSpins[n][step]->setValue(profile.getAdjust(band, step));
+                show(m_adjustSpins[n][step], profile.getAdjust(band, step));
             }
         }
         if (m_maxPowerSpins[n]) {
-            m_maxPowerSpins[n]->setValue(profile.getMaxPower(band));
+            show(m_maxPowerSpins[n], profile.getMaxPower(band));
         }
         if (m_useMaxPowerChecks[n]) {
             m_useMaxPowerChecks[n]->setChecked(profile.getMaxPowerUse(band));

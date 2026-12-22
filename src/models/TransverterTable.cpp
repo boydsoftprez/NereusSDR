@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the IF, its band and whether it
+//               can be tuned, for one still being typed in. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): ported XVTRFreq and TranslateFreq
 //               into the table of transverters. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -320,8 +323,17 @@ int TransverterTable::selectFor(double skyHz, int currentSlot, bool direct2mHold
 // caller names the transverter; Thetis finds it by frequency again.
 double TransverterTable::toIfHz(int slot, double skyHz) const
 {
-    const Transverter& t = this->slot(slot);
-    return t.used ? skyHz - offsetHz(t) : skyHz;
+    return toIfHz(this->slot(slot), skyHz);
+}
+
+double TransverterTable::toIfHz(const Transverter& transverter, double skyHz)
+{
+    return transverter.used ? skyHz - offsetHz(transverter) : skyHz;
+}
+
+Band TransverterTable::ifBand(const Transverter& transverter)
+{
+    return bandFromFrequency(std::round(toIfHz(transverter, transverter.beginMhz * kHzPerMhz)));
 }
 
 double TransverterTable::toSkyHz(int slot, double ifHz) const
@@ -333,6 +345,11 @@ double TransverterTable::toSkyHz(int slot, double ifHz) const
 bool TransverterTable::ifTunable(int slot, const BoardCapabilities& caps) const
 {
     return ifRangeTunable(this->slot(slot), caps);
+}
+
+bool TransverterTable::ifTunable(const Transverter& transverter, const BoardCapabilities& caps)
+{
+    return ifRangeTunable(transverter, caps);
 }
 
 void TransverterTable::setTunePowerFromTransverter(bool on)
