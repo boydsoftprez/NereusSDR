@@ -236,7 +236,7 @@ private slots:
             QVERIFY(id > 0);
             responses.append("HTTP/1.1 503 Offline\r\nConnection: close\r\n\r\n");
             queue.wake();
-            QTRY_VERIFY(queue.status().contains("Retrying"));
+            QTRY_VERIFY(queue.status().contains("keeps trying"));
             QCOMPARE(posts.size(), 1);
             QCOMPARE(posts.first()["key"].toString(), "test-key");
             QCOMPARE(posts.first()["station_profile_id"].toString(), "3");
@@ -255,7 +255,11 @@ private slots:
         QTRY_COMPARE(queue.stations().size(), 2);
         responses.append("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"status\":\"failed\"}");
         queue.select(3, true);
-        QTRY_VERIFY(queue.status().contains("unconfirmed"));
+        // It still waits after the failure before the restart.
+        QTRY_VERIFY(queue.status().contains("keeps trying"));
+        QCOMPARE(posts.size(), 1);
+        queue.retry();
+        QTRY_VERIFY(queue.status().contains("cannot use"));
         QVERIFY(store.nextUpload(destination, pending));
         QCOMPARE(pending.count, 1);
         entry.call = "W2ABC";

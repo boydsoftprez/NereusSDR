@@ -254,6 +254,7 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
     });
     connect(key, &QLineEdit::textEdited, this, [=] {
         uploads->reset();
+        uploads->signInReplaced();
         AppSettings::instance().remove("Wavelog/Uploads");
     });
     connect(remember, &QCheckBox::toggled, this, [=](bool checked) {

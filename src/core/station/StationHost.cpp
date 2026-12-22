@@ -168,8 +168,10 @@ bool StationHost::start()
     startLogbook();
     // A desktop host already owns its configured uploader. A standalone
     // Core resumes its own profile's queue without enabling radio reporting.
-    if (!cfg.hostingDevice && cfg.settings == &AppSettings::instance()
-        && !m_radioModel->findChild<WavelogSync*>()) {
+    if (auto* const running = m_radioModel->findChild<WavelogSync*>()) {
+        // This Core was stopped and starts again, with its log opened anew.
+        if (m_logbook) { running->uploads()->setLogbook(m_logbook.get()); }
+    } else if (!cfg.hostingDevice && cfg.settings == &AppSettings::instance()) {
         QString directory;
 #ifdef Q_OS_LINUX
         directory = qEnvironmentVariable("CREDENTIALS_DIRECTORY");
@@ -184,6 +186,7 @@ bool StationHost::start()
                     qCWarning(lcApp) << "Wavelog uploads off. Check the service credential.";
                 }
             } else if (saved) {
+                sync->uploads()->setSignIns(SignInStore::forDesktop(), false);
                 WavelogCredentials::restore(*sync);
                 sync->configure(sync->server(), sync->name(), sync->key(), false);
                 sync->uploads()->restore();

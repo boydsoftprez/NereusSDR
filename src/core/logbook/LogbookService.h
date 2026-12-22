@@ -4,6 +4,7 @@
 #include "core/NereusCoreExport.h"
 #include "core/logbook/LogTypes.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 
@@ -14,6 +15,7 @@ namespace NereusSDR {
 
 class LogbookBackups;
 class LogbookWorker;
+class LogService;
 
 struct NEREUS_CORE_EXPORT LogbookPlaces {
     QString logPath;
@@ -52,8 +54,16 @@ public:
     // again with the same one it restores nothing more and is answered as the
     // first time. The answer has "ok" and, when that is false, a
     // "reason" for the operator, and "unknown" when it is not such a request.
+    //
+    // {"request":"service","service":"<id>","do":"..."} goes to that service,
+    // as LogService::request takes it.
     void request(const QJsonObject& request, const LogDevice& device, QObject* context,
                  std::function<void(QJsonObject)> answer);
+
+    // The logging services this program runs, one for each id. A service takes
+    // itself off before it goes.
+    void addService(LogService* service);
+    void removeService(LogService* service);
 
     // Answers the text of one logbook.exchange.v2 request (LogbookWire) from a
     // paired device. `changed` says that the log is different now, and
@@ -81,6 +91,7 @@ private:
     std::function<QDateTime()> m_now;
     std::unique_ptr<LogbookWorker> m_worker;
     std::unique_ptr<LogbookBackups> m_backups;
+    QHash<QString, LogService*> m_services;
     bool m_ready{false};
     bool m_usable{false};
     bool m_readable{false};

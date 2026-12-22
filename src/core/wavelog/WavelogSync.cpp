@@ -3,12 +3,12 @@
 #include "WavelogSync.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "core/logbook/ServiceHttp.h"
 #include "core/session/StationClient.h"
 #include "core/session/TransmitStateFacade.h"
 #include "WavelogUploads.h"
 
 #include <QDateTime>
-#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -25,15 +25,10 @@ WavelogSync::WavelogSync(Reader read, QObject* parent)
     connect(&m_timer, &QTimer::timeout, this, &WavelogSync::poll);
 }
 
-QUrl WavelogSync::endpoint() const
+QUrl WavelogSync::endpointOf(const QString& server)
 {
-    QUrl url(m_server, QUrl::StrictMode);
-    const bool local = QHostAddress(url.host()).isLoopback() || url.host() == "localhost";
-    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
-        || url.hasQuery() || url.hasFragment()
-        || (url.scheme() != "https" && !(local && url.scheme() == "http"))) {
-        return {};
-    }
+    QUrl url(server, QUrl::StrictMode);
+    if (!ServiceHttp::isAllowed(url) || url.hasQuery() || url.hasFragment()) { return {}; }
     QString path = url.path();
     while (path.endsWith('/')) { path.chop(1); }
     if (!path.endsWith("/api/radio")) {
@@ -69,8 +64,12 @@ void WavelogSync::configure(QString server, QString name, QString key, bool enab
 {
     m_timer.stop();
     cancel();
-    if (m_server != server.trimmed() || m_key != key.trimmed()) {
+    const QString next = key.trimmed();
+    if (m_server != server.trimmed() || m_key != next) {
         m_uploads->reset();
+    }
+    if (!next.isEmpty() && next != m_key && (!m_key.isEmpty() || !m_refusedKey.isEmpty()) && next != m_refusedKey) {
+        m_uploads->signInReplaced();
     }
     m_server = server.trimmed();
     m_name = name.trimmed();
@@ -126,6 +125,11 @@ void WavelogSync::poll()
         report(tr("Enter an HTTPS server URL, write-enabled API key and radio name."));
         return;
     }
+    if (keyIsRefused()) {
+        m_timer.stop();
+        report(tr("Check the API key and write permission."));
+        return;
+    }
     const std::optional<WavelogRadio> radio = m_read();
     if (!radio || radio->tx.hz <= 0 || radio->tx.mode.isEmpty()) {
         cancel();
@@ -179,6 +183,7 @@ void WavelogSync::poll()
             return;
         }
         m_timer.stop();
+        if (code == 401 || code == 403) { refuseKey(); }
         report(code == 401 || code == 403 ? tr("Check the API key and write permission.")
             : tr("Unexpected Wavelog response (HTTP %1). Check the server URL.").arg(code));
     });

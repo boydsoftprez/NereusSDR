@@ -651,7 +651,7 @@ bool LogbookStore::openFile(const QString& path)
     m_replica = isReplica(path);
     m_db.setDatabaseName(path);
     m_db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(LogbookSchema::kBusyWaitMs));
-    if (!m_db.open()) { return fail(m_db.lastError().text()); }
+    if (!m_db.open()) { return failDatabase(m_db.lastError(), false); }
     m_schema = LogbookSchema::version(m_db);
     if (m_schema == 0) {
         // Another window may be making the same new log, so look again inside.
@@ -665,9 +665,9 @@ bool LogbookStore::openFile(const QString& path)
             m_schema = LogbookSchema::kVersion;
         }
         if (!m_db.commit()) {
-            const QString reason = m_db.lastError().text();
+            failDatabase(m_db.lastError(), false);
             m_db.rollback();
-            return fail(reason);
+            return false;
         }
     }
     const QString problem = LogbookSchema::versionProblem(m_schema);
@@ -777,7 +777,7 @@ bool LogbookStore::begin()
     if (isBeingOpenedElsewhere(m_place)) { return fail(QString::fromLatin1(kBeingOpened)); }
     if (refusedAsDamaged()) { return false; }
     QSqlQuery query(m_db);
-    if (!query.exec("BEGIN IMMEDIATE")) { return fail(LogbookSchema::plainReason(query.lastError())); }
+    if (!query.exec("BEGIN IMMEDIATE")) { return failDatabase(query.lastError(), false); }
     m_schema = LogbookSchema::version(m_db);
     const QString problem = LogbookSchema::versionProblem(m_schema);
     if (!problem.isEmpty()) {
@@ -791,8 +791,48 @@ bool LogbookStore::begin()
     if (m_schema == LogbookSchema::kVersion) {
         m_notice.clear();
         m_damaged = false;
+        if (!moveOlderQueue()) {
+            m_db.rollback();
+            return false;
+        }
     }
     return true;
+}
+
+// What waited for Wavelog in the first version's own table goes to the queue
+// that all services share, and that table goes away. Part of the caller's
+// transaction, so nothing is lost and nothing is there twice.
+bool LogbookStore::moveOlderQueue()
+{
+    bool there = false;
+    return hasOlderQueue(there)
+        && (!there || (runs("INSERT OR IGNORE INTO service_queue(service,destination,uid,action) "
+                            "SELECT 'wavelog',p.destination,c.uid,'add' FROM wavelog_pending p "
+                            "JOIN contacts c ON c.id=p.contact_id ORDER BY p.contact_id")
+                       && runs("DROP TABLE wavelog_pending")));
+}
+
+bool LogbookStore::hasOlderQueue(bool& there)
+{
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='wavelog_pending'")) { return false; }
+    there = query.next();
+    return true;
+}
+
+bool LogbookStore::runs(const QString& sql)
+{
+    QSqlQuery query(m_db);
+    return ask(query, sql);
+}
+
+bool LogbookStore::takeOlderQueue()
+{
+    if (refusedAsDamaged()) { return false; }
+    if (!hasHistory()) { return fail(m_notice.isEmpty() ? QStringLiteral("The logbook is not open.") : m_notice); }
+    bool there = false;
+    if (!hasOlderQueue(there)) { return false; }
+    return !there || (begin() && commit(false)); // begin() moves it.
 }
 
 QVector<LogbookStore::ReadableContact> LogbookStore::readableContacts()
@@ -924,10 +964,16 @@ bool LogbookStore::addContact(Writing& writing, const QUuid& uid, const QByteArr
         queue.addBindValue(live);
     } else {
         if (!live || writing.destination.isEmpty()) { return true; }
-        if (!ensureQueue()) { return false; }
-        queue.prepare("INSERT INTO wavelog_pending(destination,contact_id) VALUES(?,?)");
-        queue.addBindValue(writing.destination);
-        queue.addBindValue(id);
+        if (m_schema == 1) {
+            if (!ensureQueue()) { return false; }
+            queue.prepare("INSERT INTO wavelog_pending(destination,contact_id) VALUES(?,?)");
+            queue.addBindValue(writing.destination);
+            queue.addBindValue(id);
+        } else {
+            queue.prepare("INSERT INTO service_queue(service,destination,uid,action) VALUES('wavelog',?,?,'add')");
+            queue.addBindValue(writing.destination);
+            queue.addBindValue(text(uid));
+        }
     }
     return queue.exec() || failDatabase(queue.lastError());
 }
@@ -1793,7 +1839,7 @@ bool LogbookStore::importAdif(const QString& path, ImportResult& result)
     return importContacts(contacts, result);
 }
 
-// Additive table so earlier desktop builds can still open the same logbook.
+// Where new contacts wait in a log that is still as the first version made it.
 // The destination contains only the API endpoint and station ID.
 bool LogbookStore::ensureQueue()
 {
@@ -1801,7 +1847,7 @@ bool LogbookStore::ensureQueue()
     if (!query.exec("CREATE TABLE IF NOT EXISTS wavelog_pending ("
                     "destination TEXT NOT NULL, contact_id INTEGER NOT NULL REFERENCES contacts(id),"
                     "PRIMARY KEY(destination,contact_id))")) {
-        return fail(query.lastError().text());
+        return failDatabase(query.lastError(), false);
     }
     return true;
 }
@@ -1809,36 +1855,23 @@ bool LogbookStore::ensureQueue()
 bool LogbookStore::nextUpload(const QString& destination, PendingUpload& pending, qint64 afterId)
 {
     pending = {};
-    if (refusedAsDamaged() || !ensureQueue()) { return false; }
+    if (refusedAsDamaged()) { return false; }
+    const bool history = hasHistory();
+    if (history ? !takeOlderQueue() : !ensureQueue()) { return false; }
     QSqlQuery query(m_db);
     // A contact deleted before it was sent waits, in case it is restored.
-    const QString waiting = QStringLiteral("FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id "
-                                           "WHERE p.destination=?")
-        + (hasHistory() ? " AND c.deleted_at IS NULL" : "");
-    query.prepare("SELECT c.id,c.adif,(SELECT count(*) " + waiting + ") " + waiting
-                  + " AND p.contact_id>? ORDER BY p.contact_id LIMIT 1");
-    query.addBindValue(destination);
-    query.addBindValue(destination);
-    query.addBindValue(afterId);
-    if (!query.exec()) { return fail(query.lastError().text()); }
+    const QString waiting = history
+        ? QStringLiteral("FROM service_queue q JOIN contacts c ON c.uid=q.uid "
+                         "WHERE q.service='wavelog' AND q.destination=? AND c.deleted_at IS NULL")
+        : QStringLiteral("FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id WHERE p.destination=?");
+    if (!ask(query, "SELECT c.id,c.adif,(SELECT count(*) " + waiting + ") " + waiting + " AND c.id>? ORDER BY c.id LIMIT 1",
+             {destination, destination, afterId})) { return false; }
     if (query.next()) {
         pending.id = query.value(0).toLongLong();
         pending.adif = QString::fromUtf8(query.value(1).toByteArray());
         pending.count = query.value(2).toInt();
     }
-    if (query.lastError().isValid()) { return fail(query.lastError().text()); }
-    return true;
-}
-
-bool LogbookStore::completeUpload(const QString& destination, qint64 id)
-{
-    if (refusedAsDamaged()) { return false; }
-    QSqlQuery query(m_db);
-    query.prepare("DELETE FROM wavelog_pending WHERE destination=? AND contact_id=?");
-    query.addBindValue(destination);
-    query.addBindValue(id);
-    if (!query.exec()) { return fail(query.lastError().text()); }
-    return true;
+    return !query.lastError().isValid() || failDatabase(query.lastError(), false);
 }
 
 LogbookStore::SaveResult LogbookStore::saveContact(const LogEntry& entry, bool allowSimilar,
@@ -1918,7 +1951,7 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
         if (match.similar) {
             // Release the write lock before asking about a single live contact.
             if (!allowSimilar) {
-                if (!m_db.rollback()) { return fail(m_db.lastError().text()); }
+                if (!m_db.rollback()) { return failDatabase(m_db.lastError()); }
                 result.similar = 1;
                 return true;
             }
@@ -2648,10 +2681,10 @@ bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)
         ? "SELECT c.id,c.adif,p.live FROM pending_core p JOIN contacts c ON c.id=p.contact_id "
           "WHERE p.contact_id>?" + kept + " ORDER BY p.contact_id LIMIT ?"
         : "SELECT c.id,c.adif,0 FROM contacts c WHERE c.id>?" + kept + " ORDER BY c.id LIMIT ?";
-    if (!query.prepare(sql)) { return fail(query.lastError().text()); }
+    if (!query.prepare(sql)) { return failDatabase(query.lastError(), false); }
     query.addBindValue(after);
     query.addBindValue(kBatch);
-    if (!query.exec()) { return fail(query.lastError().text()); }
+    if (!query.exec()) { return failDatabase(query.lastError(), false); }
     int bytes = 0;
     while (query.next()) {
         const QByteArray adif = query.value(1).toByteArray();
@@ -2662,7 +2695,7 @@ bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)
         rows.append(QJsonObject{{"id", query.value(0).toString()}, {"adif", data},
                                 {"live", query.value(2).toBool()}});
     }
-    if (query.lastError().isValid()) { return fail(query.lastError().text()); }
+    if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
     return true;
 }
 
@@ -2672,7 +2705,7 @@ bool LogbookStore::request(QJsonObject& packet)
     if (refusedAsDamaged()) { return false; } // What it holds may not be what was logged.
     QSqlQuery query(m_db);
     if (!query.exec("SELECT book,seq FROM core_cursor WHERE singleton=1") || !query.next()) {
-        return fail(query.lastError().text());
+        return failDatabase(query.lastError(), false);
     }
     QJsonArray rows;
     if (!readBatch(true, 0, rows) || !useOnlyCoreIdentities(rows)) { return false; }
@@ -2815,12 +2848,12 @@ bool LogbookStore::bookAndLastId(QString& book, qint64& lastId)
     if (m_schema == 1
         && (!query.exec("CREATE TABLE IF NOT EXISTS book_identity (singleton INTEGER PRIMARY KEY,book TEXT)")
             || !query.exec("INSERT OR IGNORE INTO book_identity VALUES(1,lower(hex(randomblob(16))))"))) {
-        return fail(query.lastError().text());
+        return failDatabase(query.lastError(), false);
     }
     const QString source = m_schema == 1 ? "(SELECT book FROM book_identity WHERE singleton=1)"
                                          : "(SELECT value FROM meta WHERE key='book')";
     if (!query.exec("SELECT " + source + ",coalesce((SELECT max(id) FROM contacts),0)") || !query.next()) {
-        return fail(query.lastError().text());
+        return failDatabase(query.lastError(), false);
     }
     book = query.value(0).toString();
     lastId = query.value(1).toLongLong();
@@ -2882,7 +2915,10 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
     if (m_schema >= 2) {
         query.prepare("UPDATE meta SET value=? WHERE key='book'");
         query.addBindValue(book);
-        if (!query.exec()) { return rollback(query.lastError().text()); }
+        if (!query.exec()) {
+            failDatabase(query.lastError());
+            return rollback(m_error);
+        }
     }
     int inserted = 0;
     if (!writeBatch(rows, {}, {}, inserted)) { return rollback(m_error); }
@@ -2912,16 +2948,16 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
                        "CASE WHEN lower(band) NOT LIKE '%m' OR band IS NULL THEN adif END "
                        "FROM contacts WHERE id>?" + QString(hasHistory() ? " AND deleted_at IS NULL" : "")
                        + " ORDER BY id")) {
-        return fail(query.lastError().text());
+        return failDatabase(query.lastError(), false);
     }
     query.addBindValue(id);
-    if (!query.exec()) { return fail(query.lastError().text()); }
+    if (!query.exec()) { return failDatabase(query.lastError(), false); }
     while (query.next()) {
         rows.append(HistoryRow{query.value(0).toLongLong(), query.value(1).toString(),
                               query.value(2).toLongLong(), query.value(3).toString().trimmed().toLower(),
                               query.value(4).toString().trimmed().toUpper(), query.value(5).toByteArray()});
     }
-    if (query.lastError().isValid()) { return fail(query.lastError().text()); }
+    if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
     return true;
 }
 
@@ -2946,24 +2982,24 @@ bool LogbookStore::page(const QString& call, int offset, int limit, QVector<Cont
     if (!needle.isEmpty()) { wanted << "instr(callsign, ?) > 0"; }
     const QString filter = wanted.isEmpty() ? QString() : " WHERE " + wanted.join(" AND ");
     QSqlQuery query(m_db);
-    if (!query.prepare("SELECT count(*) FROM contacts" + filter)) { return fail(query.lastError().text()); }
+    if (!query.prepare("SELECT count(*) FROM contacts" + filter)) { return failDatabase(query.lastError(), false); }
     if (!needle.isEmpty()) { query.addBindValue(needle); }
-    if (!query.exec() || !query.next()) { return fail(query.lastError().text()); }
+    if (!query.exec() || !query.next()) { return failDatabase(query.lastError(), false); }
     total = query.value(0).toInt();
     query.finish();
     if (!query.prepare("SELECT id,adif FROM contacts" + filter + " ORDER BY utc DESC,id DESC LIMIT ? OFFSET ?")) {
-        return fail(query.lastError().text());
+        return failDatabase(query.lastError(), false);
     }
     if (!needle.isEmpty()) { query.addBindValue(needle); }
     query.addBindValue(limit);
     query.addBindValue(offset);
-    if (!query.exec()) { return fail(query.lastError().text()); }
+    if (!query.exec()) { return failDatabase(query.lastError(), false); }
     while (query.next()) {
         const auto parsed = AdifLog::parse(query.value(1).toByteArray());
         if (parsed.size() != 1) { return fail("Unreadable contact in logbook."); }
         rows.append(Contact{query.value(0).toLongLong(), parsed.first()});
     }
-    if (query.lastError().isValid()) { return fail(query.lastError().text()); }
+    if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
     return true;
 }
 

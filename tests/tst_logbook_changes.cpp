@@ -108,7 +108,7 @@ QStringList everything(const QString& path)
                             "SELECT value FROM meta WHERE key='head_seq'"}) {
         out << raw.one(QString::fromLatin1(sql)).toString();
     }
-    for (const char* table : {"wavelog_pending", "outbox"}) {
+    for (const char* table : {"service_queue", "outbox"}) {
         const QString name = QString::fromLatin1(table);
         const bool there = raw.one("SELECT count(*) FROM sqlite_master WHERE name='" + name + "'").toInt() == 1;
         out << (there ? raw.one("SELECT count(*) FROM " + name).toString() : QStringLiteral("0"));
@@ -150,7 +150,7 @@ private slots:
         QTest::addColumn<QString>("when");
         QTest::addColumn<bool>("device");
         QTest::newRow("history") << "INSERT ON changes" << false;
-        QTest::newRow("upload queue") << "INSERT ON wavelog_pending" << false;
+        QTest::newRow("upload queue") << "INSERT ON service_queue" << false;
         QTest::newRow("newest number") << "UPDATE ON meta" << false;
         QTest::newRow("list of applied sets") << "INSERT ON applied_ops" << false;
         QTest::newRow("waiting for the Core") << "INSERT ON outbox" << true;
@@ -171,6 +171,7 @@ private slots:
         const ApplyResult failed = store.apply(set, kWavelog);
         QCOMPARE(failed.status, Status::Failed);
         QVERIFY(!failed.reason.isEmpty());
+        QVERIFY2(!failed.reason.contains("fault"), qPrintable(failed.reason)); // SQLite's own words.
         QCOMPARE(everything(path), before);
         if (!when.contains("applied_ops")) {
             QCOMPARE(store.saveContact(entryOf("K2ABC"), false, kWavelog), LogbookStore::SaveResult::Error);

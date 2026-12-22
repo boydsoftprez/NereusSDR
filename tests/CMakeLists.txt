@@ -847,6 +847,10 @@ target_compile_definitions(tst_logbook_queries PRIVATE NEREUS_TEST_DATA_DIR="${C
 # Station logbook: its own thread, the service around it, and the backups.
 nereus_add_test(tst_logbook_worker)
 nereus_add_test(tst_logbook_backups)
+# Station logbook: service sign-ins, their requests, and what waits to be sent.
+nereus_add_test(tst_logbook_sign_ins fakes/FakeHttpService.cpp)
+target_link_libraries(tst_logbook_sign_ins PRIVATE nereus_sodium) # Reads the first version's file on its own.
+nereus_add_test(tst_logbook_service_queue fakes/FakeHttpService.cpp)
 nereus_add_test(tst_contact_fields)
 target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: the messages a device and the Core exchange, and who may.

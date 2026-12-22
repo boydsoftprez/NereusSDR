@@ -69,9 +69,7 @@ void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, i
     const QJsonObject backup = document.value("backup").toObject();
     const bool on = m_uploads && m_uploads->enabled();
     const QString problem = on ? m_uploads->problem() : QString();
-    const QString state = !on ? QStringLiteral("off")
-        : m_uploads->stopped() ? QStringLiteral("broken")
-        : waiting > 0 || !problem.isEmpty() ? QStringLiteral("waiting") : QStringLiteral("ok");
+    const QString state = on ? m_uploads->state(waiting) : QStringLiteral("off");
     const QDateTime lastOk = on ? m_uploads->lastSuccess() : QDateTime();
     const QJsonObject wavelog{{"id", "wavelog"}, {"state", state}, {"problem", problem}, {"waiting", waiting},
                               {"lastOk", lastOk.isValid() ? lastOk.toUTC().toString(Qt::ISODate) : QString()}};

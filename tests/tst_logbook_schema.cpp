@@ -3,6 +3,7 @@
 #include "core/AdifLog.h"
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookSchema.h"
+#include "core/logbook/ServiceQueue.h"
 
 #include <QDir>
 #include <QFile>
@@ -365,7 +366,7 @@ private slots:
         QCOMPARE(reply.value("added").toInt(), 0);
         QVERIFY2(deviceStore.acknowledge(packet, reply, added), qPrintable(deviceStore.error()));
         QCOMPARE(added, 0);
-        QCOMPARE(Raw(core).one("SELECT count(*) FROM wavelog_pending").toInt(), 3);
+        QCOMPARE(Raw(core).one("SELECT count(*) FROM service_queue").toInt(), 3);
 
         // A contact logged on the device has the same identity on the Core.
         LogEntry entry;
@@ -470,7 +471,7 @@ private slots:
         QCOMPARE(store.error(), store.upgradeNotice());
         LogbookStore::PendingUpload pending;
         QVERIFY(!store.nextUpload(kWavelog, pending));
-        QVERIFY(!store.completeUpload(kWavelog, 42));
+        QVERIFY(!ServiceQueue(store, "wavelog", kWavelog).sent({42}, QDateTime::currentDateTimeUtc()));
         QCOMPARE(store.error(), store.upgradeNotice());
         QJsonObject reply;
         QVERIFY(!store.exchange({{"book", kBook}, {"after", "0"}, {"rows", QJsonArray{}}}, reply, kWavelog));

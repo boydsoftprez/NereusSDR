@@ -84,8 +84,9 @@ public:
         qint64 id = 0;
         QString adif;
     };
+    // How many contacts wait for Wavelog at `destination` and the first of them
+    // that was logged after `afterId`. ServiceQueue says what may be sent.
     bool nextUpload(const QString& destination, PendingUpload& pending, qint64 afterId = 0);
-    bool completeUpload(const QString& destination, qint64 id);
     bool importContacts(const QVector<LogEntry>& contacts, ImportResult& result);
     bool importAdif(const QString& path, ImportResult& result);
     bool exportAdif(const QString& path);
@@ -224,6 +225,7 @@ public:
     QStringList queryPlanForTest(const LogFilter& filter, const LogSort& sort = {});
 
 private:
+    friend class ServiceQueue; // Its tables are in this file.
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.
@@ -287,6 +289,10 @@ private:
     QVector<ReadableContact> readableContacts();
     bool bookAndLastId(QString& book, qint64& lastId);
     bool ensureQueue();
+    bool hasOlderQueue(bool& there);
+    bool moveOlderQueue();
+    bool takeOlderQueue(); // The same, in a transaction of its own.
+    bool runs(const QString& sql);
     bool configureReplica();
     std::optional<QString> meta(const char* key);
     bool setMeta(const char* key, const QString& value);

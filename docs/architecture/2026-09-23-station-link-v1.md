@@ -7658,6 +7658,20 @@ These command groups need a sentence beyond the table:
   and is answered as it was the first time, with `headSeq` and `groupId`, the
   group that Undo takes back.
 
+  `service` has `service`, the id of one (`wavelog`, `qrz`, `qrzLogbook`,
+  `eqsl`, `lotw`, `wsjtx`, `cluster`, `pota` or `sota`), and `do`. One this
+  Core does not run answers `state` with `off` and refuses the rest. For
+  `wavelog`, `state` answers `state` as the mirrored document has it,
+  `problem`, `waiting`, `refused` (contacts Wavelog will not take: `uid`,
+  `call`, `attempts` and `reason`), `lastOk`, `nextTry`, `signedIn`,
+  `canSignIn`, `address` (the name of the computer only), `station` and
+  `enabled`. `test` tries `server` and `key`, or without them the ones in use,
+  and answers `stations` (`id` and `name`). `signIn` also has `station` and
+  may have `enabled`. It tries the sign-in first, and until that works the
+  one before stays in use. `set` changes `station`, `enabled` or both,
+  `retry` tries everything again now, and `signOut` forgets the sign-in. No
+  answer ever holds a key, a password or a whole address.
+
   A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
   more is answered with an error and `"tooLarge": true`, and the device sends
   fewer changes at a time. A single change is never held up that way: one

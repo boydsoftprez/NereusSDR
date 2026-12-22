@@ -45,7 +45,14 @@ public:
     void setRemoteClient(bool remote) { m_remoteClient = remote; }
     bool remoteClient() const { return m_remoteClient; }
     WavelogUploads* uploads() const { return m_uploads; }
-    QUrl endpoint() const;
+    QUrl endpoint() const { return endpointOf(m_server); }
+    /// Empty for an address that a key may not be sent to.
+    static QUrl endpointOf(const QString& server);
+    /// Wavelog refused the key in use. Nothing more is sent with it, here or by
+    /// the uploads, until another is set or the operator enters it again.
+    bool keyIsRefused() const { return !m_key.isEmpty() && m_key == m_refusedKey; }
+    void refuseKey() { m_refusedKey = m_key; }
+    void allowKey() { m_refusedKey.clear(); }
     bool enabled() const { return m_timer.isActive(); }
     bool validServer() const { return !endpoint().isEmpty(); }
     QString server() const { return m_server; }
@@ -70,6 +77,7 @@ private:
     QString m_server;
     QString m_name;
     QString m_key;
+    QString m_refusedKey;
     QString m_status;
     QString m_lastUpdate;
     std::optional<WavelogRadio> m_sent;

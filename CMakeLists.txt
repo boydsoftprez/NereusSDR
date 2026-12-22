@@ -1406,6 +1406,9 @@ set(CORE_SOURCES
     src/core/logbook/LogbookService.cpp
     src/core/logbook/LogbookWire.cpp
     src/core/logbook/LogbookWorker.cpp
+    src/core/logbook/ServiceHttp.cpp
+    src/core/logbook/ServiceQueue.cpp
+    src/core/logbook/SignInStore.cpp
     src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp

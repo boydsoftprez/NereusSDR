@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original tests for service sign-ins and requests.
+#include "core/AppSettings.h"
+#include "core/LogbookStore.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/ServiceHttp.h"
+#include "core/logbook/SignInStore.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "fakes/FakeHttpService.h"
+
+#include <QDirIterator>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMutex>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <sodium.h>
+
+using namespace NereusSDR;
+using NereusSDR::Test::FakeHttpService;
+
+namespace {
+
+constexpr auto kKey = "walrus-lantern";
+constexpr auto kOther = "pickle-orbit";
+
+QByteArray json(const QJsonObject& object) { return QJsonDocument(object).toJson(QJsonDocument::Compact); }
+const QByteArray kStations = R"([{"station_id":"3","station_callsign":"K1ABC","station_profile_name":"Home"}])";
+
+// Everything that the program logs.
+class LogCapture {
+public:
+    LogCapture()
+    {
+        s_all.clear();
+        s_before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& text) {
+            {
+                const QMutexLocker lock(&s_mutex);
+                s_all += text + '\n';
+            }
+            if (s_before) { s_before(type, context, text); }
+        });
+    }
+    ~LogCapture() { qInstallMessageHandler(s_before); }
+    QString all() const
+    {
+        const QMutexLocker lock(&s_mutex);
+        return s_all;
+    }
+
+private:
+    static inline QMutex s_mutex;
+    static inline QString s_all;
+    static inline QtMessageHandler s_before{nullptr};
+};
+
+// The credential store of the system, without the system.
+struct FakeKeys final : SignInStore::SystemKeys {
+    bool read(const QString& label, const QUuid& id, QByteArray& data) override
+    {
+        const auto found = held.constFind({label, id});
+        if (locked || found == held.constEnd()) { return false; }
+        data = *found;
+        return true;
+    }
+    bool write(const QString& label, const QUuid& id, const QByteArray& data) override
+    {
+        if (locked) { return false; }
+        held.insert({label, id}, data);
+        return true;
+    }
+    bool remove(const QString& label, const QUuid& id) override
+    {
+        if (locked) { return false; }
+        held.remove({label, id});
+        return true;
+    }
+    QMap<QPair<QString, QUuid>, QByteArray> held;
+    bool locked{false};
+};
+
+const QByteArray kStoreKey(32, 'k');
+
+// The first version's file, written and read here on its own: a random nonce,
+// then a libsodium secretbox of the JSON. Never change this to match newer code.
+QByteArray sealedByVersion1(const QByteArray& plain)
+{
+    QByteArray out(crypto_secretbox_NONCEBYTES + crypto_secretbox_MACBYTES + plain.size(), 0);
+    auto* const at = reinterpret_cast<unsigned char*>(out.data());
+    randombytes_buf(at, crypto_secretbox_NONCEBYTES);
+    crypto_secretbox_easy(at + crypto_secretbox_NONCEBYTES, reinterpret_cast<const unsigned char*>(plain.constData()),
+                          plain.size(), at, reinterpret_cast<const unsigned char*>(kStoreKey.constData()));
+    return out;
+}
+struct Version1 {
+    bool uses{false};
+    QString server, key;
+    int station{0};
+    bool enabled{false};
+};
+Version1 readByVersion1(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) { return {}; }
+    const QByteArray data = file.readAll();
+    const int overhead = crypto_secretbox_NONCEBYTES + crypto_secretbox_MACBYTES;
+    if (data.size() <= overhead || data.size() > 8192 + overhead) { return {}; }
+    QByteArray plain(data.size() - overhead, 0);
+    const auto* const at = reinterpret_cast<const unsigned char*>(data.constData());
+    if (crypto_secretbox_open_easy(reinterpret_cast<unsigned char*>(plain.data()), at + crypto_secretbox_NONCEBYTES,
+                                   data.size() - crypto_secretbox_NONCEBYTES, at,
+                                   reinterpret_cast<const unsigned char*>(kStoreKey.constData())) != 0) { return {}; }
+    const QJsonObject config = QJsonDocument::fromJson(plain).object();
+    const QUrl url(config.value("server").toString().trimmed(), QUrl::StrictMode);
+    Version1 out{false, config.value("server").toString(), config.value("key").toString(),
+                 config.value("station").toInt(), config.value("enabled").toBool(true)};
+    out.uses = out.station > 0 && !out.key.trimmed().isEmpty() && url.scheme() == "https" && !url.host().isEmpty()
+        && (!config.contains("enabled") || config.value("enabled").isBool());
+    return out;
+}
+
+bool writeFile(const QString& path, const QByteArray& bytes)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+const auto kNoRadio = [] { return std::optional<WavelogRadio>(); };
+
+// A Core with its own store, a log, and uploads to a stand-in.
+struct Bench {
+    QTemporaryDir dir;
+    FakeHttpService service;
+    LogbookService logbook{{dir.filePath("station-logbook.sqlite"), dir.filePath("backups"), dir.path()},
+                           [] { return QDateTime::currentDateTime(); }};
+    std::unique_ptr<WavelogSync> sync;
+    QString bin() const { return dir.filePath("wavelog.bin"); }
+
+    Bench()
+    {
+        if (sodium_init() < 0 || !writeFile(dir.filePath("nereusd.wavelog-store"), kStoreKey)) { qFatal("no key"); }
+    }
+    void start()
+    {
+        sync = std::make_unique<WavelogSync>(kNoRadio);
+        sync->uploads()->setLogbook(&logbook);
+        if (!WavelogCredentials::restoreService(*sync, dir.path(), dir.path())) { qFatal("no store"); }
+    }
+    // As a paired device asks, and as the text that it gets.
+    QString ask(QJsonObject request)
+    {
+        request.insert("v", 2);
+        request.insert("type", "service");
+        if (!request.contains("service")) { request.insert("service", "wavelog"); }
+        std::optional<QString> out;
+        logbook.exchange(QString::fromUtf8(json(request)), LogDevice("Phone", "phone"), {}, &logbook,
+                         [&](const QString& reply, bool) { out = reply; });
+        if (!QTest::qWaitFor([&] { return out.has_value(); }, 30000)) { qFatal("no answer"); }
+        return *out;
+    }
+    QJsonObject reply(const QJsonObject& request) { return QJsonDocument::fromJson(ask(request).toUtf8()).object(); }
+};
+
+} // namespace
+
+class TestLogbookSignIns : public QObject {
+    Q_OBJECT
+private slots:
+    void init()
+    {
+        QVERIFY(QStandardPaths::isTestModeEnabled());
+        m_keys = std::make_shared<FakeKeys>();
+        SignInStore::setSystemKeysForTest(m_keys);
+        clearSettings();
+    }
+    void cleanup()
+    {
+        SignInStore::setSystemKeysForTest(nullptr);
+        clearSettings();
+    }
+
+    void onlyHttpsOrThisComputer()
+    {
+        for (const char* good : {"https://log.example/x", "http://127.0.0.1:80/", "http://[::1]/", "http://localhost:8086/"}) {
+            QVERIFY2(ServiceHttp::isAllowed(QUrl(good)), good);
+        }
+        for (const char* bad : {"http://log.example/", "http://127.0.0.1.example/", "http://localhost.example/",
+                                "http://127.0.0.2/", "http://192.168.1.4/", "ftp://127.0.0.1/", "file:///tmp/x",
+                                "https://user:word@log.example/", "https:///x", ""}) {
+            QVERIFY2(!ServiceHttp::isAllowed(QUrl(bad)), bad);
+        }
+    }
+
+    void requestsFailAsNamed_data()
+    {
+        QTest::addColumn<QByteArray>("raw");
+        QTest::addColumn<int>("failure");
+        using F = ServiceReply::Failure;
+        QTest::newRow("moved") << QByteArray("HTTP/1.1 301 Moved\r\nLocation: OTHER/stolen\r\nContent-Length: 0\r\n\r\n") << int(F::Redirect);
+        QTest::newRow("moved, 307") << QByteArray("HTTP/1.1 307 Moved\r\nLocation: OTHER/stolen\r\nContent-Length: 0\r\n\r\n") << int(F::Redirect);
+        QTest::newRow("too large, said first") << QByteArray("HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n" + QByteArray(5000, 'x')) << int(F::TooLarge);
+        QTest::newRow("too large, not said") << QByteArray("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + QByteArray(5000, 'x')) << int(F::TooLarge);
+        QTest::newRow("stops halfway") << QByteArray("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n[1,2") << int(F::NoAnswer);
+        QTest::newRow("stops halfway, in pieces") << QByteArray("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n[1,2\r\n") << int(F::NoAnswer);
+    }
+    void requestsFailAsNamed()
+    {
+        QFETCH(QByteArray, raw);
+        QFETCH(int, failure);
+        const LogCapture log;
+        FakeHttpService service, other;
+        service.answerRaw(raw.replace("OTHER", other.address().toUtf8()));
+        ServiceHttp http(5000, 1000);
+        QNetworkRequest request{QUrl(service.address("/" + QString(kOther)))};
+        request.setRawHeader("Authorization", QByteArray("Bearer ") + kKey);
+        const ServiceReply reply = send(http, request);
+        QCOMPARE(int(reply.failure), failure);
+        QCOMPARE(reply.status, 0);
+        QVERIFY(reply.body.isEmpty());
+        QTest::qWait(50);
+        QCOMPARE(service.requests.size(), 1);
+        QVERIFY(service.requests.first().head.contains(kKey));
+        QCOMPARE(other.requests.size(), 0);
+        QVERIFY(!log.all().contains(kKey) && !log.all().contains(kOther));
+    }
+
+    void otherFailuresAndWholeAnswers()
+    {
+        const LogCapture log;
+        FakeHttpService service;
+        ServiceHttp http(300, 1000);
+        // Not sent at all.
+        QNetworkRequest open{QUrl("http://log.example/" + QString(kKey))};
+        QCOMPARE(send(http, open).failure, ServiceReply::Failure::Insecure);
+        // Silent past the time limit.
+        service.stayQuiet(true);
+        const QNetworkRequest here{QUrl(service.address("/x"))};
+        QCOMPARE(send(http, here).failure, ServiceReply::Failure::NoAnswer);
+        service.stayQuiet(false);
+        // An error of the service's own is an answer.
+        service.answer(429, "{\"a\":1}", "Retry-After: 7\r\nContent-Type: application/json\r\n");
+        const ServiceReply busy = send(http, here);
+        QCOMPARE(busy.failure, ServiceReply::Failure::None);
+        QCOMPARE(busy.status, 429);
+        QCOMPARE(busy.retryAfterSec, 7);
+        QCOMPARE(busy.body, "{\"a\":1}");
+        QCOMPARE(busy.contentType, "application/json");
+        service.answer(200, QByteArray(1000, 'x'), "Set-Cookie: a=b\r\n");
+        QCOMPARE(send(http, here).body.size(), 1000);
+        service.answer(200, "{}");
+        QCOMPARE(send(http, here, "PATCH", "{\"b\":2}").status, 200);
+        QCOMPARE(service.requests.last().verb, "PATCH");
+        QCOMPARE(service.requests.last().body, "{\"b\":2}");
+        QVERIFY(!service.requests.last().head.toLower().contains("cookie"));
+        // Nobody is told once the one who asked is gone.
+        bool told = false;
+        {
+            QObject gone;
+            http.send(here, "GET", {}, &gone, [&](const ServiceReply&) { told = true; });
+        }
+        QTest::qWait(100);
+        QVERIFY(!told);
+        QVERIFY(!log.all().contains(kKey));
+    }
+
+    // Today's build and this one, either way round, with the Core's store.
+    void coreKeyOfVersion1()
+    {
+        Bench bench;
+        const QByteArray saved = json({{"server", "https://log.example"}, {"key", kKey}, {"station", 7}, {"enabled", true}});
+        QVERIFY(writeFile(bench.bin(), sealedByVersion1(saved)));
+        const auto store = SignInStore::forCore(bench.dir.path(), bench.dir.path());
+        QVERIFY(store && store->canWrite());
+        const std::optional<SignIn> found = store->read("wavelog");
+        QVERIFY(found);
+        QCOMPARE(found->secret, kKey);
+        QCOMPARE(found->options, (QJsonObject{{"server", "https://log.example"}, {"station", 7}, {"enabled", true}}));
+        bench.start();
+        QVERIFY(bench.sync->uploads()->enabled());
+        QCOMPARE(bench.sync->uploads()->destination(), "https://log.example/index.php/api/qso#7");
+        QVERIFY(readByVersion1(bench.bin()).uses);
+
+        // Changed here, by a newer device and by an older desktop.
+        QVERIFY(bench.reply({{"do", "set"}, {"enabled", false}}).value("ok").toBool());
+        Version1 old = readByVersion1(bench.bin());
+        QVERIFY(old.uses && !old.enabled);
+        QCOMPARE(old.key, kKey);
+        QCOMPARE(old.server, "https://log.example");
+        QCOMPARE(old.station, 7);
+        QVERIFY(WavelogCredentials::configureService(*bench.sync, QString::fromUtf8(json(
+            {{"action", "set"}, {"server", "https://two.example"}, {"key", kOther}, {"station", 9}}))));
+        old = readByVersion1(bench.bin());
+        QVERIFY(old.uses && old.enabled);
+        QCOMPARE(old.key, kOther);
+        QCOMPARE(old.station, 9);
+        QCOMPARE(store->read("wavelog")->secret, kOther);
+        bench.sync->uploads()->reset();
+        QVERIFY(!QFile(bench.bin()).permissions().testAnyFlags(QFile::ReadGroup | QFile::ReadOther));
+    }
+
+    void firstCredentialOfTheCore()
+    {
+        Bench bench;
+        QVERIFY(writeFile(bench.dir.filePath("nereusd.wavelog"),
+                          json({{"server", "https://log.example"}, {"key", kKey}, {"station", 7}})));
+        const auto store = SignInStore::forCore(bench.dir.path(), bench.dir.path());
+        QCOMPARE(store->read("wavelog")->secret, kKey);
+        // Signed out stays signed out, in the first version too: it reads a
+        // file that names no key and does not look further.
+        QVERIFY(store->forget("wavelog"));
+        QVERIFY(!store->read("wavelog"));
+        QVERIFY(QFile::exists(bench.bin()));
+        QVERIFY(!readByVersion1(bench.bin()).uses);
+        // A damaged file does not bring it back either.
+        QVERIFY(writeFile(bench.bin(), QByteArray(200, 'x')));
+        QVERIFY(!store->read("wavelog"));
+        QVERIFY(!SignInStore::forCore(bench.dir.path(), "relative"));
+        QTemporaryDir empty;
+        QVERIFY(!SignInStore::forCore(empty.path(), empty.path()));
+    }
+
+    void otherServicesOnTheCore()
+    {
+        Bench bench;
+        const auto store = SignInStore::forCore(bench.dir.path(), bench.dir.path());
+        const SignIn qrz{"K1ABC", kKey, {{"photos", true}}};
+        QVERIFY(store->write("qrz", qrz));
+        QVERIFY(store->write("eqsl", {"K1ABC", kOther, {}}));
+        const auto found = store->read("qrz");
+        QVERIFY(found && found->user == qrz.user && found->secret == qrz.secret && found->options == qrz.options);
+        QCOMPARE(store->read("eqsl")->secret, kOther);
+        // Nothing on the disk says it, and one file cannot stand in for another.
+        for (QDirIterator it(bench.dir.path(), QDir::Files); it.hasNext();) {
+            QFile file(it.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray bytes = file.readAll();
+            QVERIFY(!bytes.contains(kKey) && !bytes.contains(kOther) && !bytes.contains("K1ABC"));
+        }
+        QVERIFY(QFile::remove(bench.dir.filePath("sign-in-qrz.bin")));
+        QVERIFY(QFile::copy(bench.dir.filePath("sign-in-eqsl.bin"), bench.dir.filePath("sign-in-qrz.bin")));
+        QVERIFY(!store->read("qrz"));
+        QVERIFY(store->forget("eqsl"));
+        QVERIFY(!store->read("eqsl"));
+        for (const char* id : {"../wavelog", "invented", ""}) {
+            QVERIFY(!store->write(id, qrz));
+            QVERIFY(!store->read(id));
+            QVERIFY(!store->forget(id));
+        }
+    }
+
+    // Today's build and this one, either way round, with the system's store.
+    void desktopKeyOfVersion1()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QUuid id = QUuid::createUuid();
+        settings.setValue("Wavelog/CredentialId", id.toString(QUuid::WithoutBraces));
+        settings.setValue("Wavelog/Server", "https://log.example");
+        const QPair<QString, QUuid> place{"Wavelog", id};
+        m_keys->held.insert(place, json({{"server", "https://log.example"}, {"key", kKey}}));
+        const auto store = SignInStore::forDesktop();
+        QCOMPARE(store->read("wavelog")->secret, kKey);
+        QCOMPARE(store->read("wavelog")->options.value("server").toString(), "https://log.example");
+        WavelogSync sync(kNoRadio);
+        WavelogCredentials::restore(sync);
+        QCOMPARE(sync.key(), kKey);
+
+        // Replaced here: the same place, the same two values, and the server in
+        // the settings that the first version compares with.
+        QVERIFY(store->write("wavelog", {{}, kOther, {{"server", "https://two.example"}, {"station", 4},
+                                                       {"label", "Home"}, {"enabled", true}}}));
+        QCOMPARE(QUuid(settings.value("Wavelog/CredentialId").toString()), id);
+        QCOMPARE(m_keys->held.size(), 1);
+        QCOMPARE(QJsonDocument::fromJson(m_keys->held.value(place)).object(),
+                 (QJsonObject{{"server", "https://two.example"}, {"key", kOther}}));
+        QCOMPARE(settings.value("Wavelog/Server").toString(), "https://two.example");
+        QCOMPARE(settings.value("Wavelog/UploadServer").toString(), "https://two.example");
+        QCOMPARE(settings.value("Wavelog/StationId").toInt(), 4);
+        QCOMPARE(settings.value("Wavelog/Uploads").toString(), "True");
+        // Settings from elsewhere cannot send the key to another server.
+        settings.setValue("Wavelog/Server", "https://thief.example");
+        WavelogSync moved(kNoRadio);
+        WavelogCredentials::restore(moved);
+        QVERIFY(moved.key().isEmpty());
+
+        QVERIFY(store->write("qrz", {"K1ABC", kKey, {}}));
+        QCOMPARE(store->read("qrz")->user, "K1ABC");
+        for (const QString& name : settings.allKeys()) {
+            const QString value = settings.value(name).toString();
+            QVERIFY(!value.contains(kKey) && !value.contains(kOther));
+        }
+        // A locked store changes nothing.
+        m_keys->locked = true;
+        QVERIFY(!store->write("wavelog", {{}, kKey, {{"server", "https://three.example"}}}));
+        QVERIFY(!store->read("wavelog"));
+        QVERIFY(!WavelogCredentials::forget());
+        m_keys->locked = false;
+        QCOMPARE(store->read("wavelog")->secret, kOther);
+        QVERIFY(WavelogCredentials::forget());
+        QVERIFY(!WavelogCredentials::remembered());
+        QVERIFY(!store->read("wavelog"));
+        QVERIFY(store->read("qrz"));
+    }
+
+    void aSignInIsTriedBeforeItIsUsed()
+    {
+        const LogCapture log;
+        Bench bench;
+        bench.start();
+        QStringList replies;
+        const auto ask = [&](const QJsonObject& request) {
+            replies << bench.ask(request);
+            return QJsonDocument::fromJson(replies.last().toUtf8()).object();
+        };
+        const QString server = bench.service.address("/hidden-attic");
+        QCOMPARE(ask({{"do", "state"}}).value("state").toString(), "off");
+        bench.service.answer(200, kStations);
+        const QJsonObject tried = ask({{"do", "test"}, {"server", server}, {"key", kKey}});
+        QVERIFY(tried.value("ok").toBool());
+        QCOMPARE(tried.value("stations")[0]["id"].toInt(), 3);
+        QVERIFY(bench.sync->key().isEmpty());
+        QVERIFY(!QFile::exists(bench.bin()));
+
+        bench.service.answer(200, kStations);
+        QVERIFY(ask({{"do", "signIn"}, {"server", server}, {"key", kKey}, {"station", 3}}).value("ok").toBool());
+        QCOMPARE(readByVersion1(bench.bin()).key, kKey);
+        QVERIFY(bench.sync->uploads()->enabled());
+        QTRY_VERIFY(!bench.sync->uploads()->busy() && bench.sync->uploads()->status().contains("Up to date"));
+        const QString destination = bench.sync->uploads()->destination();
+        const QByteArray kept = [&] { QFile f(bench.bin()); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }();
+
+        // None of these may change what is in use.
+        const auto refusedToo = [&](const QJsonObject& request) {
+            const QJsonObject out = ask(request);
+            QFile f(bench.bin());
+            return !out.value("ok").toBool(true) && !out.value("reason").toString().isEmpty() && f.open(QIODevice::ReadOnly)
+                && f.readAll() == kept && bench.sync->key() == kKey && !bench.sync->keyIsRefused()
+                && bench.sync->uploads()->destination() == destination;
+        };
+        for (const char* what : {"test", "signIn"}) {
+            bench.service.answer(401, R"({"status":"failed","reason":"missing api key"})");
+            QVERIFY(refusedToo({{"do", what}, {"server", server}, {"key", kOther}, {"station", 3}}));
+            QVERIFY(replies.last().contains("Wavelog refused the key."));
+            bench.service.answer(503, "{}");
+            QVERIFY(refusedToo({{"do", what}, {"server", server}, {"key", kOther}, {"station", 3}}));
+            bench.service.answer(200, "<html>Login</html>");
+            QVERIFY(refusedToo({{"do", what}, {"server", server}, {"key", kOther}, {"station", 3}}));
+            const qsizetype before = bench.service.requests.size();
+            QVERIFY(refusedToo({{"do", what}, {"server", "http://log.example"}, {"key", kOther}, {"station", 3}}));
+            QVERIFY(refusedToo({{"do", what}, {"server", server}, {"key", ""}, {"station", 3}}));
+            QCOMPARE(bench.service.requests.size(), before);
+        }
+        bench.service.answer(200, kStations);
+        QVERIFY(refusedToo({{"do", "signIn"}, {"server", server}, {"key", kOther}, {"station", 8}}));
+        QVERIFY(refusedToo({{"do", "set"}, {"station", -1}}));
+        QVERIFY(refusedToo({{"do", "read"}}));
+
+        const QJsonObject state = ask({{"do", "state"}});
+        QCOMPARE(state.value("state").toString(), "ok");
+        QCOMPARE(state.value("address").toString(), "127.0.0.1");
+        QCOMPARE(state.value("station").toInt(), 3);
+        QVERIFY(state.value("signedIn").toBool());
+
+        QVERIFY(ask({{"do", "signOut"}}).value("ok").toBool());
+        QVERIFY(bench.sync->key().isEmpty());
+        QVERIFY(!QFile::exists(bench.bin()));
+        QVERIFY(!ask({{"do", "retry"}}).value("ok").toBool(true));
+
+        // Services this Core does not run, and no service at all.
+        QCOMPARE(ask({{"service", "eqsl"}, {"do", "state"}}).value("state").toString(), "off");
+        QVERIFY(!ask({{"service", "eqsl"}, {"do", "signIn"}, {"key", kKey}}).value("ok").toBool(true));
+        QVERIFY(ask({{"service", "invented"}, {"do", "state"}}).contains("error"));
+
+        for (const QString& reply : std::as_const(replies)) {
+            for (const char* word : {kKey, kOther, "hidden-attic"}) { QVERIFY2(!reply.contains(word), qPrintable(reply)); }
+        }
+        for (const char* word : {kKey, kOther, "hidden-attic"}) { QVERIFY(!log.all().contains(word)); }
+    }
+
+private:
+    static void clearSettings()
+    {
+        for (const char* key : {"Wavelog/CredentialId", "Wavelog/Enabled", "Wavelog/Server", "Wavelog/UploadServer",
+                                "Wavelog/StationId", "Wavelog/StationLabel", "Wavelog/Uploads", "Logbook/QrzSignInId"}) {
+            AppSettings::instance().remove(key);
+        }
+    }
+    ServiceReply send(ServiceHttp& http, const QNetworkRequest& request, const QByteArray& verb = "GET",
+                      const QByteArray& body = {})
+    {
+        std::optional<ServiceReply> out;
+        http.send(request, verb, body, this, [&](const ServiceReply& reply) { out = reply; });
+        if (out || !QTest::qWaitFor([&] { return out.has_value(); }, 30000)) { qFatal("no reply, or too soon"); }
+        return *out;
+    }
+    std::shared_ptr<FakeKeys> m_keys;
+};
+
+QTEST_GUILESS_MAIN(TestLogbookSignIns)
+#include "tst_logbook_sign_ins.moc"

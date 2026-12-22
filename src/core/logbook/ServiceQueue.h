@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original queue of contacts for the logging services.
+#pragma once
+#include "core/NereusCoreExport.h"
+
+#include <QByteArray>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QString>
+#include <QUuid>
+#include <QVector>
+
+#include <functional>
+#include <optional>
+
+namespace NereusSDR {
+
+class LogbookStore;
+
+// What keeps a service from working. It is stored by name.
+enum class ServiceProblem { None, KeyRefused, NoAnswer, KeyLacksPermission, TooOld, PasswordRefused,
+                            SubscriptionEnded, CertificateExpired, ProgramMissing, NotHeard, BadAnswer, StorageFull };
+
+// The service as the operator knows it, or empty when there is no such id. The
+// ids are wavelog, qrz, qrzLogbook, eqsl, lotw, wsjtx, cluster, pota and sota.
+NEREUS_CORE_EXPORT QString serviceName(const QString& id);
+// The service refused the sign-in. No request is made with that one again.
+NEREUS_CORE_EXPORT bool isSignInRefused(ServiceProblem problem);
+// What to tell the operator, and the only place where that is written. It ends
+// with how many contacts wait, and says that nothing is lost only when they
+// are kept here. The service "core" is the Core as a device sees it. `missing`
+// names a permission that a key lacks, when that is known.
+NEREUS_CORE_EXPORT QString problemText(const QString& service, ServiceProblem problem, qint64 waiting,
+                                       const QString& missing = {});
+
+// One logging service on the program that owns the log. It lives on that
+// program's main thread and waits for nothing there.
+class NEREUS_CORE_EXPORT LogService {
+public:
+    virtual ~LogService() = default;
+    virtual QString id() const = 0;
+    // Does what is due, one request at a time. Called when there may be work.
+    virtual void work() = 0;
+    // {"service":"<id>","do":"state|set|test|signIn|signOut|retry"} and what
+    // each of them needs. The answer has "ok" and, when that is false, a
+    // "reason" for the operator. It never holds a key or a password.
+    virtual void request(const QJsonObject& request, std::function<void(QJsonObject)> answer) = 0;
+};
+
+// What waits for one service and destination, and how sending it has gone. All
+// of it is in the log, so a restart changes nothing. For the log's thread: make
+// one for each use. Where a function returns false or nothing, the store's
+// error() says why.
+class NEREUS_CORE_EXPORT ServiceQueue {
+public:
+    struct Contact {
+        qint64 row{0};
+        qint64 id{0}; // The log's own number.
+        QUuid uid;
+        QString action; // "add"
+        int attempts{0};
+        QByteArray adif;
+    };
+    struct Refusal {
+        QUuid uid;
+        QString call;
+        int attempts{0};
+        QString reason;
+    };
+    struct Status {
+        int waiting{0}; // Those that were refused too.
+        int refused{0};
+        int attempts{0}; // Failures since something last went well.
+        ServiceProblem problem{ServiceProblem::None};
+        QDateTime nextAttempt; // Invalid when nothing has to be waited for.
+        QDateTime lastSuccess;
+    };
+    struct Look {
+        Status status;
+        // What to send now. Nothing while the service has to be left alone.
+        std::optional<Contact> next;
+    };
+
+    ServiceQueue(LogbookStore& store, const QString& service, const QString& destination);
+
+    std::optional<Look> look(const QDateTime& now);
+    // Contacts that the service will not take, in the order they were logged.
+    std::optional<QVector<Refusal>> refusals();
+    // The service has it.
+    bool sent(const Contact& contact, const QDateTime& now);
+    // The service will not take this one, for the reason it gave. Others go on.
+    bool refused(const Contact& contact, const QString& reason);
+    // Nothing got through. The next try is after a wait that grows, or after
+    // `retryAfterSec` when the service named one. After a refused sign-in there
+    // is no next try until signInReplaced(). `contact` can be an empty one.
+    bool failed(const Contact& contact, ServiceProblem problem, const QDateTime& now, int retryAfterSec = 0);
+    // The operator asks for everything to be tried now, refused contacts too.
+    // A refused sign-in stays refused.
+    bool retry();
+    bool signInReplaced();
+
+    static int waitSec(int attempts); // After this many failures.
+
+private:
+    bool write(const std::function<bool()>& changes);
+    bool run(const QString& sql, const QVariantList& values = {});
+    LogbookStore& m_store;
+    const QString m_service;
+    const QString m_destination;
+};
+
+} // namespace NereusSDR

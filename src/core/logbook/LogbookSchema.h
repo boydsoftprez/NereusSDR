@@ -90,7 +90,8 @@ constexpr int kBusy = -2;
 NEREUS_CORE_EXPORT int version(QSqlDatabase& db);
 // Why a file of that version cannot be used here. Empty when it can.
 NEREUS_CORE_EXPORT QString versionProblem(int version);
-// What to tell the operator about a database error.
+// What to tell the operator about a database error. SQLite's own words are for
+// the program's log.
 NEREUS_CORE_EXPORT QString plainReason(const QSqlError& error);
 
 // Every column of `contacts` worked out from the record, with its value, in

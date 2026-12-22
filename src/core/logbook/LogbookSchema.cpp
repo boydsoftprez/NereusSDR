@@ -25,6 +25,9 @@ constexpr int kUpgradeBusyMs = 10000;
 constexpr auto kNewerVersion = "This logbook was made by a newer version.";
 constexpr auto kBusyReason = "The logbook is busy. Try again in a moment.";
 constexpr auto kUnreadableReason = "The logbook could not be read.";
+constexpr auto kNotOpenedReason = "The logbook file could not be opened.";
+constexpr auto kFileReason = "The logbook file could not be used. Try again in a moment.";
+constexpr int kCannotOpen = 14; // SQLite's own number.
 constexpr auto kFailed = "The logbook could not be upgraded. Your log is unchanged.";
 constexpr auto kDamaged = "The logbook file is damaged, so nothing can be saved to it. "
                           "Contacts that can still be read can be exported.";
@@ -520,7 +523,9 @@ QString versionProblem(int version)
 
 QString plainReason(const QSqlError& error)
 {
-    return isBusy(error) ? QString::fromLatin1(kBusyReason) : error.text();
+    if (isBusy(error)) { return QString::fromLatin1(kBusyReason); }
+    const int code = error.nativeErrorCode().toInt() & 0xff;
+    return QString::fromLatin1(code == kCannotOpen ? kNotOpenedReason : kFileReason);
 }
 
 QString searchable(const QString& text)
