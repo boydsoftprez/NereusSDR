@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Cover a repeated worker delay with the next available
+//               packet. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Distinguish late audio arrivals and late worker wakes.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Cover consecutive arrival gaps and single-interval
@@ -253,7 +255,7 @@ struct RemoteAudioReceiver::WorkerState {
     // R-AUD-15: the rest of a wake when the output's bus has its own clock
     // matcher (intoMatcher): released by the jitter hold once the matcher
     // has room for the packet, written as 48 kHz stereo.
-    bool passIntoMatcher(qint64 now, std::optional<int> queuedFrames);
+    bool passIntoMatcher(qint64 now, std::optional<int> queuedFrames, qint64 wakeGapNs);
     // R-AUD-15: whether the bus's matcher has room for one more packet.
     bool matcherTakesPacket() const;
 
@@ -1342,7 +1344,7 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
         else { decoder->decodeRtp(shed, ssrc); }
     }
     if (intoMatcher) {
-        return passIntoMatcher(now, queuedFrames);
+        return passIntoMatcher(now, queuedFrames, wakeGap);
     }
     // At most the bounded jitter window per wake, never an
     // unbounded catch-up burst.
@@ -1530,7 +1532,8 @@ bool RemoteAudioReceiver::WorkerState::matcherTakesPacket() const
     return bus->queuedFrames + bus->packetOutFrames <= bus->packetHighWaterFrames;
 }
 
-bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional<int> queuedFrames)
+bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional<int> queuedFrames,
+                                                      qint64 wakeGapNs)
 {
     // A running device can change its callback size. Read this pass's
     // pacing before release and reuse it for the progress check below.
@@ -1539,10 +1542,19 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
     // a read racing the next timed wake. At 48 kHz a 64-frame device can
     // read twice in 2 ms, even with 96 frames (2 ms of audio) queued.
     bool shortBeforeWake = false;
+    bool needsPresentPacket = false;
     if (queuedFrames && pacing && pacing->callbackFrames > 0) {
         const int quantum = pacing->callbackFrames;
         const qint64 usableFrames = *queuedFrames - *queuedFrames % quantum;
-        shortBeforeWake = usableFrames * 1'000 <= qint64(deviceRate) * kReceiverWait.count();
+        constexpr qint64 kWaitNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            kReceiverWait).count();
+        // Scheduling can extend the interval between passes beyond the
+        // timeout. Cover a repeat of this wake gap with the exact next
+        // packet if available, up to the existing worker stall threshold.
+        // Keep the normal deadline for declaring a packet missing.
+        const qint64 coverNs = std::clamp(wakeGapNs, kWaitNs, AudioJitterBuffer::kStallNs);
+        shortBeforeWake = usableFrames * 1'000'000'000 <= qint64(deviceRate) * kWaitNs;
+        needsPresentPacket = usableFrames * 1'000'000'000 <= qint64(deviceRate) * coverNs;
     }
     // R-AUD-15, settled call 30 as amended 2026-10-10: released by the
     // jitter hold (the Core's RTP clock paces the release, the bus's
@@ -1566,7 +1578,7 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
         // the source clock backwards and keeps its existing deadline.
         const bool rewindsPastLast = jitter.hasLoneRewind()
             && matcherLastTimestamp != jitter.nextTimestamp();
-        if (!due && (i != 0 || !shortBeforeWake || rewindsPastLast)) {
+        if (!due && (i != 0 || !needsPresentPacket || rewindsPastLast)) {
             break;
         }
         if (!matcherTakesPacket()) {
@@ -1587,7 +1599,7 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
         // leave a second stall uncovered. At the base hold, wait for
         // the next packet's expected arrival before concealing an empty
         // queue. The dry-read check above still gates demand release.
-        if (!due && !frame) {
+        if (!due && !frame && shortBeforeWake) {
             const bool arrivalOverdue = now - lastAdmitted > jitter.packetDurationNs();
             frame = jitter.concealExpectedNow(now, arrivalOverdue);
         }

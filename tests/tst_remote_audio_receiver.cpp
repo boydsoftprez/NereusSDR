@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-22: Cover a repeated worker delay with the next available
+//               packet. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Distinguish late audio arrivals and late worker wakes.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Cover consecutive arrival gaps and single-interval
@@ -2430,6 +2432,65 @@ private slots:
         QCOMPARE(after.underflows, 0);
         QCOMPARE(after.overflows, 0);
         QVERIFY(after.decodedPackets > stalled.decodedPackets);
+    }
+
+    void matcherCoversRepeatedLateWorkerWakes_data()
+    {
+        QTest::addColumn<int>("frames");
+        QTest::newRow("64 frames") << 64;
+        QTest::newRow("128 frames") << 128;
+        QTest::newRow("256 frames") << 256;
+    }
+
+    void matcherCoversRepeatedLateWorkerWakes()
+    {
+        QFETCH(int, frames);
+        // Start each phase on a packet boundary. Only the two delayed
+        // packets should be due for delivery before the late wakes begin.
+        for (int phase = 0; phase < 6; ++phase) {
+            MatcherPlaybackRig rig(RemoteAudioProfile::Opus, 1, 0, 0, frames);
+            QVERIFY(rig.start());
+            QVERIFY(rig.run(4'000));
+            QVERIFY(rig.run(96 + phase, false));
+            rig.deliverHeld(2);
+            QVERIFY(rig.workerPass());
+            const quint64 decoded = rig.decodedPackets();
+            for (int pass = 0; pass < 10; ++pass) {
+                QVERIFY(rig.run(6, false, false));
+                QVERIFY(rig.workerPass());
+                QCOMPARE(rig.underflows(), 0);
+            }
+            QCOMPARE(rig.decodedPackets(), decoded + 1);
+            QCOMPARE(rig.concealedPackets(), quint64(0));
+            QVERIFY(rig.run(1'000));
+            QCOMPARE(rig.overflows(), 0);
+        }
+    }
+
+    void matcherLateWakeDoesNotShortenReorderWait()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        // Lose +40 and submit +80 at +88. Its predecessor can still
+        // arrive until +128. The worker misses the preceding 20 ms,
+        // but the speaker has enough audio for a normal wake.
+        QVERIFY(rig.run(45, false));
+        rig.dropUndelivered();
+        QVERIFY(rig.run(43, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QVERIFY(rig.run(19, false));
+        QVERIFY(rig.run(20, false, false));
+        const auto stats = rig.device->matcherStats();
+        QVERIFY(stats);
+        QVERIFY(stats->queuedFrames >= MatcherPlaybackRig::kCallbackFrames);
+        QVERIFY(stats->queuedFrames < 20 * 48);
+        QVERIFY(rig.workerPass());
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.concealedPackets(), quint64(0));
+        QVERIFY(rig.tick(false));
+        QCOMPARE(rig.concealedPackets(), quint64(1));
     }
 
     void matcherRescueCoversTwoSmallCallbacks_data()

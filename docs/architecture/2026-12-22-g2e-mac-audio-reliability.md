@@ -157,6 +157,46 @@ independent count from the rounded kernel timestamps, including gaps
 across missing packets. The path table above compares consecutive
 sequence numbers only.
 
+### When the worker wakes late
+
+The nominal wait is 2 ms. In a deterministic test with 6 ms between
+passes the native matcher ran short even with the next two packets
+already present. It now checks how many complete callbacks the live
+queue can supply if the last wake interval repeats. Only an available
+next packet can use this extra time, capped at the existing 20 ms
+worker stall threshold. Missing packets use the same 2 ms demand
+check as before. This leaves reordering time, initial buffering, rate
+matching, the wake timer and the device callback unchanged.
+
+The regression covers all six offsets of the delayed batch for each
+of 64, 128 and 256 frames. A second case wakes the worker 1 ms before
+a missing interval is due, after a 20 ms pause. It checks that the
+worker waits the last millisecond when the queue still covers the
+normal wake. Both cases use simulated time.
+
+A further local comparison ran the third trace through six processes
+at once, with real receiver threads and separately scheduled simulated
+48 kHz callbacks. This deliberately includes scheduler variability.
+Each process encoded its test tone in advance. The table counts dry
+reads, with a four-second warmup and two seconds of steady arrivals
+after the trace.
+
+| Run | 64 frames | 128 frames | 256 frames |
+| --- | ---: | ---: | ---: |
+| Original Wavelog library, first run | 219 | 139 | 65 |
+| Audio branch before wake adjustment, first run | 12 | 12 | 4 |
+| Original Wavelog library, second run | 246 | 156 | 104 |
+| Audio branch with wake adjustment, second run | 50 | 19 | 9 |
+
+Both comparisons had zero overflows, errors or restarts and detected
+26 missing packets per process. The longest interval between worker
+passes reached 54 ms in the first run and 74 ms in the second.
+Device and source threads also ran late. The trials show residual
+scheduling risk and improvement relative to Wavelog in those runs.
+The different scheduler conditions preclude estimating the marginal
+effect of the wake adjustment from these counts. The deterministic
+cases isolate that change. No physical speaker was exercised.
+
 ## G2E radio speaker
 
 The [earlier two-stream test](https://github.com/boydsoftprez/NereusSDR/blob/217561a684c30819c5c9def888fad22592a8f2dd/docs/architecture/wdsp220-verification/pi5-nnr-cpu.md)
@@ -190,6 +230,22 @@ the sender queue. They cannot measure audio at the physical speaker.
 The P2 regression counts silent samples in captured radio packets
 independently of the diagnostics and checks the depth of the returning
 burst. It exercises the existing buffer size, pacing and trim rules.
+
+### Scheduling on the stock Pi
+
+During an 80 s receive-only observation starting at 11:31:50, the
+installed Wavelog Core accepted 2,000 sends and supplied 3,839,936
+frames. No new speaker underruns, trims, dropped frames, source
+drops, rejected sends or radio socket errors appeared. The maximum
+reported gap between remote sends was 52.9 ms.
+
+Per-thread Linux scheduling counters sampled at 20 ms intervals
+showed WDSP rx0 running for 90.1% of one CPU. For the 3,978 sample
+intervals within 1 ms of target, its 99th percentile total runnable
+wait was 0.012 ms, versus 0.105 ms for DspThread and 3.155 ms for
+P2TxIqSender. The values sum waits over each sample and cannot time
+individual mixer writes. This is a high-load comparison without a
+speaker fault. No CPU optimization from PR #921 was installed.
 
 ## Focused verification
 
