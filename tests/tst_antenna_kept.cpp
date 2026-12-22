@@ -20,8 +20,10 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-22: the receive message sent at a kept crossing carries the new
-//               band's transmit antenna. J.J. Boyd (KG4VCF), AI-assisted via
-//               Claude Code.
+//               band's transmit antenna; a slice added or closed keeps the
+//               antenna too; which devices a receive pick asks; an Antenna
+//               Control edit reaches saved layouts. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: the transmit slice takes the new band's transmit antenna even
 //               when the receive antenna is kept. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -43,6 +45,7 @@
 #include <QSignalSpy>
 
 #include "core/DdcAssignment.h"
+#include "core/DeviceLayoutStore.h"
 #include "core/RadioConnection.h"
 #include "core/StepAttenuatorController.h"
 #include "core/accessories/AlexAntennaFacade.h"
@@ -100,14 +103,14 @@ struct Bench {
     RadioModel model;
     RoutingConnection* connection = new RoutingConnection();
 
-    explicit Bench(int adcs = 1)
+    explicit Bench(int adcs = 1, int streams = 2)
     {
         model.setCapsForTest(true);
         if (adcs > 1) {
             model.setWidebandTopologyForTest(adcs, adcs, adcs);
         }
         model.injectConnectionForTest(connection);
-        model.configureStreamPool(2, 5, 192000);
+        model.configureStreamPool(streams, 5, 192000);
         AlexController& alex = model.alexControllerMutable();
         alex.setRxAnt(Band::Band40m, 2);
         alex.setRxAnt(Band::Band80m, 3);
@@ -134,6 +137,40 @@ struct Bench {
     }
 
     SliceModel* a() { return model.sliceById(0); }
+};
+
+// A Protocol 2 ANAN-7000D with four slices on 20 m, whose Antenna Control row
+// is ANT2: A's 0 on ANT2 (it holds the relays), A's 1 on ANT1, B's 2 on ANT2,
+// and A's 3, which transmits, on the RX2 jack.
+struct SharedRelays {
+    RoutingConnection connection;
+    RadioModel model;
+
+    SharedRelays()
+    {
+        model.setBoardForTest(HPSDRHW::OrionMKII);
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol2;
+        model.setLastRadioInfoForTest(info);
+        model.injectConnectionForTest(&connection);
+        model.configureStreamPool(5, 5, 192000);
+        model.alexControllerMutable().setRxAnt(Band::Band20m, 2);
+        for (const char* pan : {"pan-0", "pan-1", "pan-2", "pan-3"}) {
+            model.addSlice(QString::fromLatin1(pan));
+        }
+        // Before the owners are set: the handoff is the station's own.
+        model.requestTxHandoffToSlice(3);
+        for (int id = 0; id < 4; ++id) {
+            model.sliceOwnership()->setOwner(id, id == 2 ? kB : kA);
+        }
+        slice(3)->setRxJack(RxJack::Rx2);
+        slice(1)->setRxJack(RxJack::Ant1);
+        slice(2)->setRxJack(RxJack::Ant2);
+        slice(0)->setRxJack(RxJack::Ant2);
+    }
+    ~SharedRelays() { model.injectConnectionForTest(nullptr); }
+
+    SliceModel* slice(int id) { return model.sliceById(id); }
 };
 
 } // namespace
@@ -375,6 +412,181 @@ private slots:
         QVERIFY(!bench.model.keptReceiveAntennaBandForTest().has_value());
         QCOMPARE(bench.connection->calls.last().trxAnt, 2);
         QVERIFY(bench.model.sliceById(1)->receiveConflict().blocked);
+    }
+
+    // A slice tuned onto the station's band while the antenna is kept is on the
+    // kept one, not on its old band's.
+    void aSliceOnAnotherJackTakesTheKeptOneOnTheStationsBand()
+    {
+        Bench bench(1, /*streams=*/3);
+        SliceModel* const c = bench.model.sliceById(bench.model.addSlice(QStringLiteral("pan-2")));
+        QVERIFY(c);
+        bench.model.sliceOwnership()->setOwner(c->sliceIndex(), kA);
+        c->setFrequency(3573000.0);
+        c->setRxJack(RxJack::Ant3);
+        QCOMPARE(c->rxJack(), RxJack::Ant3);
+        QVERIFY(c->receiveConflict().blocked);
+        bench.a()->setFrequency(14076000.0);
+        bench.a()->setFrequency(7074000.0);
+        QCOMPARE(bench.model.keptReceiveAntennaBandForTest(), std::optional<Band>(Band::Band20m));
+        c->setFrequency(7100000.0);
+        QCOMPARE(c->rxJack(), RxJack::Ant1);
+        QVERIFY(!c->receiveConflict().blocked);
+        QVERIFY(c->streamIndex() >= 0);
+        QCOMPARE(bench.model.keptReceiveAntennaBandForTest(), std::optional<Band>(Band::Band20m));
+        QCOMPARE(bench.connection->calls.last().trxAnt, 1);
+    }
+
+    // Ruling 5.11a for a slice added: it would have first call on the relays,
+    // and another device listens on them.
+    void addingASliceWhileAnotherDeviceListensKeepsTheAntenna()
+    {
+        SharedRelays bench;
+        QCOMPARE(bench.model.txBoundSlice(), bench.slice(3));
+        bench.model.removeSlice(0);
+        bench.slice(1)->setRxJack(RxJack::Ant1);
+        bench.slice(2)->setRxJack(RxJack::Ant1);
+        QCOMPARE(bench.connection.calls.last().trxAnt, 1);
+        bench.connection.calls.clear();
+        QByteArray told;
+        connect(&bench.model, &RadioModel::receiveAntennaKept, &bench.model,
+                [&](int id, const QString& antenna, const QList<QByteArray>& listeners) {
+                    QCOMPARE(antenna, QStringLiteral("ANT1"));
+                    QCOMPARE(listeners, QList<QByteArray>{kB});
+                    told = bench.model.sliceOwnership()->mark(id).subject();
+                });
+        int id = -1;
+        {
+            const SliceOwnership::CreatorScope creator(bench.model.sliceOwnership(), kA);
+            id = bench.model.addSlice(QStringLiteral("pan-0"));  // on 20 m's ANT2
+        }
+        QCOMPARE(id, 0);
+        // The person who added it is told, and the new slice hears ANT1 too.
+        QCOMPARE(told, kA);
+        QCOMPARE(bench.slice(0)->rxJack(), RxJack::Ant1);
+        for (const AntennaRouting& r : std::as_const(bench.connection.calls)) {
+            QCOMPARE(r.trxAnt, 1);
+        }
+        QVERIFY(!bench.slice(2)->receiveConflict().blocked);
+        QVERIFY(bench.model.keptReceiveAntennaBandForTest().has_value());
+    }
+
+    // And for a slice closed: the one next in line is on another antenna.
+    void closingASliceWhileAnotherDeviceListensKeepsTheAntenna()
+    {
+        SharedRelays bench;
+        QCOMPARE(bench.model.txBoundSlice(), bench.slice(3));
+        QCOMPARE(bench.connection.calls.last().trxAnt, 2);
+        QVERIFY(bench.slice(1)->receiveConflict().blocked);
+        bench.connection.calls.clear();
+        QByteArray told;
+        connect(&bench.model, &RadioModel::receiveAntennaKept, &bench.model,
+                [&](int id, const QString& antenna, const QList<QByteArray>& listeners) {
+                    QCOMPARE(antenna, QStringLiteral("ANT2"));
+                    QCOMPARE(listeners, QList<QByteArray>{kB});
+                    told = bench.model.sliceOwnership()->mark(id).subject();
+                });
+        bench.model.removeSlice(0);
+        QCOMPARE(told, kA);
+        for (const AntennaRouting& r : std::as_const(bench.connection.calls)) {
+            QCOMPARE(r.trxAnt, 2);
+        }
+        QVERIFY(!bench.slice(2)->receiveConflict().blocked);
+        QVERIFY(bench.slice(1)->receiveConflict().blocked);
+    }
+
+    // With nobody else on it, closing the slice moves the relays at once.
+    void closingASliceWithNobodyElseOnItsAntennaSwitches()
+    {
+        SharedRelays bench;
+        QCOMPARE(bench.model.txBoundSlice(), bench.slice(3));
+        bench.slice(2)->setRxJack(RxJack::Ant3);
+        QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
+        bench.model.removeSlice(0);
+        QCOMPARE(kept.size(), 0);
+        QCOMPARE(bench.connection.calls.last().trxAnt, 1);
+    }
+
+    // A receive pick reaches another slice only by taking the relays from it.
+    void aPickReachesOnlyTheSlicesThatLoseTheRelays()
+    {
+        Bench bench;
+        SliceModel* const b = bench.model.sliceById(1);
+        QCOMPARE(bench.model.slicesLosingRelaysTo(*bench.a(), RxJack::Ant2), QList<int>{1});
+        QCOMPARE(bench.model.slicesLosingRelaysTo(*bench.a(), RxJack::Ant1), QList<int>{});
+        QCOMPARE(bench.model.slicesLosingRelaysTo(*b, RxJack::Ant2), QList<int>{});
+        // Every band transmits on ANT1 here, so with "Use TX antenna for RX"
+        // the pick changes nothing the relays do.
+        bench.model.alexControllerMutable().setUseTxAntForRx(true);
+        QCOMPARE(bench.model.slicesLosingRelaysTo(*bench.a(), RxJack::Ant2), QList<int>{});
+    }
+
+    // An Antenna Control edit puts the row back for every slice, the ones
+    // saved for a device that is away included.
+    void anAntennaControlEditReachesTheSavedLayouts()
+    {
+        Bench bench;
+        const QString mac = QStringLiteral("AA:BB:CC:DD:EE:01");
+        RadioInfo info;
+        info.macAddress = mac;
+        bench.model.setLastRadioInfoForTest(info);
+        AppSettings& settings = AppSettings::instance();
+        SavedSlice saved;
+        saved.id = 1;
+        saved.frequencyHz = 7074000.0;
+        saved.settings.insert(QStringLiteral("Slice/Band40m/RxJack"), QStringLiteral("Ant3"));
+        saved.settings.insert(QStringLiteral("Slice/Band20m/RxJack"), QStringLiteral("Ant3"));
+        QVERIFY(DeviceLayoutStore::append(settings, mac, kB, saved, 5));
+        bench.model.alexControllerMutable().setRxAnt(Band::Band40m, 1);
+        const QList<SavedSlice> after = DeviceLayoutStore::load(settings, mac, kB);
+        QCOMPARE(after.size(), 1);
+        QVERIFY(!after.first().settings.contains(QStringLiteral("Slice/Band40m/RxJack")));
+        QVERIFY(after.first().settings.contains(QStringLiteral("Slice/Band20m/RxJack")));
+    }
+
+    // Over the link: the other device is asked only when its slice would lose
+    // the antenna.
+    void aDevicesReceivePickAsksOnlyWhenAnotherWouldLoseTheAntenna()
+    {
+        Core core;
+        core.model->setBoardForTest(HPSDRHW::OrionMKII);
+        core.model->setCapsForTest(true);
+        core.model->configureStreamPool(5, 5, 192000);
+        RoutingConnection connection;
+        core.model->injectConnectionForTest(&connection);
+        const auto unplug = qScopeGuard([&core] { core.model->injectConnectionForTest(nullptr); });
+        core.model->wireSliceSignalsForTest();
+        core.model->sliceById(0)->setFrequency(14074000.0);
+        Device a;
+        Device b(QStringLiteral("Grant's iPad"), QStringLiteral("tablet"), QStringLiteral("Grant's iPad"));
+        core.pair(a);
+        core.pair(b);
+        LoopbackTransport* appA = core.signIn(a);
+        LoopbackTransport* appB = core.signIn(b);
+        QVERIFY(admitted(appA));
+        QVERIFY(admitted(appB));
+        const int bSlice = core.model->sliceOwnership()->ownedBy(b.key.fingerprint()).first();
+        core.model->sliceById(bSlice)->setFrequency(21074000.0);
+        QVERIFY(core.model->sliceById(bSlice)->streamIndex() >= 0);
+        QCOMPARE(core.model->txBoundSlice(), core.model->sliceById(0));
+
+        const auto pick = [](LoopbackTransport* app, int slice, const QString& antenna, quint32 id) {
+            app->sendText(SessionMessages::encode(SessionMessages::propertyWrite(
+                "slice:" + QByteArray::number(slice), {utf8("rxAntenna", antenna)}, id)));
+            const bool answered =
+                QTest::qWaitFor([app, id]() { return !propertyResult(app, id).isEmpty(); }, 5000);
+            Q_UNUSED(answered);
+            return propertyResult(app, id).value(QStringLiteral("results")).toArray().first()
+                .toObject().value(QStringLiteral("accepted")).toBool(false);
+        };
+        // B waits for the relays on ANT2: A's slice keeps ANT1.
+        QVERIFY(pick(appB, bSlice, QStringLiteral("ANT2"), 61));
+        QVERIFY(pick(appB, bSlice, QStringLiteral("ANT1"), 62));
+        QCOMPARE(countOfType(appB->received(), 0, QStringLiteral("confirm.request")), 0);
+        // A's slice transmits, so its pick moves the relays off B's.
+        QVERIFY(!pick(appA, 0, QStringLiteral("ANT2"), 63));
+        QTRY_COMPARE(countOfType(appA->received(), 0, QStringLiteral("confirm.request")), 1);
+        QCOMPARE(core.model->sliceById(0)->rxJack(), RxJack::Ant1);
     }
 
     // ── Over the link: the person tuning gets antennaKept ────────────────

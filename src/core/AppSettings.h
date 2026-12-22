@@ -66,6 +66,9 @@
 //                AI-assisted transformation via Claude Code.
 //   2026-11-25 - keySurvivesFile(). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the slice key list names
+//                Slice<N>/Band<key>/RxJack. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 // =================================================================
 
 //=================================================================

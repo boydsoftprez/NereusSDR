@@ -10,9 +10,8 @@
 // Modification history (NereusSDR):
 //   2026-12-22: the transmit antenna a new slice, a receive message and an
 //               Antenna Control edit give; antennas shared under "Use TX
-//               antenna for RX"; the relays held for a listening device when
-//               a slice is added or closed; which slices a pick reaches.
-//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//               antenna for RX". J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: Transverters (VHF0-VHF13): first version. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -408,6 +407,32 @@ private slots:
         QCOMPARE(bench.b->txAntenna(), QStringLiteral("ANT3"));
         QVERIFY(bench.model.requestTxHandoffToSlice(1));
         QCOMPARE(bench.alex().txAnt(Band::Band80m), 3);
+    }
+
+    // With "Use TX antenna for RX" the relays go to each band's transmit
+    // antenna whichever ANT a slice names, so what is compared is that.
+    void slicesHearingOneAntennaAreNotInConflict()
+    {
+        Bench bench;
+        bench.alex().setUseTxAntForRx(true);
+        bench.b->setRxJack(RxJack::Ant2);
+        QVERIFY(!bench.b->receiveConflict().blocked);
+        QCOMPARE(bench.model.inputKeyForJackAt(RxJack::Ant2, k80mHz),
+                 bench.model.inputKeyForJackAt(RxJack::Ant1, k80mHz));
+        // Another band on another transmit antenna is in conflict, though both
+        // slices name ANT1.
+        bench.alex().setTxAnt(Band::Band40m, 3);
+        bench.c->setFrequency(k40mHz);
+        QCOMPARE(bench.c->rxJack(), RxJack::Ant1);
+        QCOMPARE(bench.c->receiveConflict(),
+                 (ReceiveConflict{true, RxJack::Ant3, RxJack::Ant1, 0, true}));
+        // The transmit row edited to the same antenna ends it.
+        bench.alex().setTxAnt(Band::Band40m, 1);
+        QVERIFY(!bench.c->receiveConflict().blocked);
+        // Off, each slice's own jack decides again.
+        bench.alex().setUseTxAntForRx(false);
+        QVERIFY(bench.b->receiveConflict().blocked);
+        QVERIFY(!bench.c->receiveConflict().blocked);
     }
 
     // Antenna Control edited for the owner's band while the station is on

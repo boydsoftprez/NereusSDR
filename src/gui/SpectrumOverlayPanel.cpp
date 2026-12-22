@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the receive antenna picked here is
+//                its slice's own (comment only). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-15 - The Waterfall tab's Overlays row gains a Passband pill
 //                (DisplayShowRxPassband). Brian Sutton (W4KZO),
 //                AI-assisted via Anthropic Claude Code.

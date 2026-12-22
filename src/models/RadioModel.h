@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRoutingAfter,
+//                heardRxJack and slicesLosingRelaysTo. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - followTxAntennaRow: an Antenna Control transmit edit reaches
 //                every slice on the band. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
@@ -2415,6 +2418,9 @@ public:
     /// a radio with no Alex, which has one receive input.
     int inputKeyForSlice(const SliceModel& slice) const;
     int inputKeyForJack(RxJack jack) const;
+    /// The key of a slice at `frequencyHz` on `jack`. With "Use TX antenna for
+    /// RX" that is the antenna the band transmits on, whichever ANT it names.
+    int inputKeyForJackAt(RxJack jack, double frequencyHz) const;
     /// The key the slice will have once tuned to `frequencyHz`, on the jack
     /// band tracking gives it there.
     int inputKeyForSliceAt(const SliceModel& slice, double frequencyHz) const;
@@ -2424,6 +2430,9 @@ public:
     /// shares its receiver and none is free for the new jack: the operator is
     /// told why (sliceRetuneRejected) and nothing changes.
     bool admitRxJackPick(const SliceModel& slice, RxJack jack);
+    /// The other slices that hear their antenna now and would not once `jack`
+    /// is picked for `slice`: the pick takes the relays from them.
+    QList<int> slicesLosingRelaysTo(const SliceModel& slice, RxJack jack) const;
     /// Decide which slice the receive antenna relays serve, send their
     /// routing, and tell each slice whether it hears its own jack. Runs on
     /// every change that can move them. While the radio transmits nothing is
@@ -7763,10 +7772,6 @@ private:
     void seedRxJackForNewReceiver(SliceModel* slice, const SliceModel* seedFrom);
     /// The memory to go with it, once the new receiver is sure to stay.
     void rememberSeededRxJack(const SliceModel* slice, const SliceModel* seedFrom);
-    /// The jack `slice` will be on once tuned to `frequencyHz`, as
-    /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
-    /// after the tune is placed. Its own jack when it is not moving.
-    RxJack rxJackAfterTuning(const SliceModel& slice, double frequencyHz) const;
     /// Place again every slice whose jack is no longer its receiver's
     /// (SliceModel::rxJackChanged). Slices that changed together stay
     /// together. One that needs a receiver of its own when none is free goes
@@ -7781,8 +7786,7 @@ private:
     /// ends the keeping of an antenna for another device.
     void onSliceRxJackPicked(SliceModel* slice);
     // A slice tuned onto the station's current band (no crossing) takes
-    // that band's antenna labels; while the receive antenna is kept, the
-    // transmit label only.
+    // that band's antennas, or the kept receive antenna, as at a crossing.
     void refreshSliceLabelsOnStationBand(SliceModel* slice, Band band);
 
     void connectToRadioImpl(const RadioInfo& info, bool preserveSlices);
@@ -7815,6 +7819,24 @@ private:
         Band   band{Band::Band20m};
         RxJack jack{RxJack::Ant1};
     };
+    /// The antenna `slice` will be on once tuned to `frequencyHz`, as
+    /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
+    /// after the tune is placed. Its own when it is not moving.
+    RxRelayAntenna rxAntennaAfterTuning(const SliceModel& slice, double frequencyHz) const;
+    /// The antenna a slice on `band` means by `jack`: the kept one when it
+    /// names that, otherwise its band's.
+    static RxRelayAntenna namedRxAntenna(const std::optional<RxRelayAntenna>& kept, Band band,
+                                         RxJack jack);
+    RxRelayAntenna rxAntennaOf(const SliceModel& slice) const;
+    /// What the relays are set to for `antenna` in receive, "Use TX antenna
+    /// for RX" included. Every comparison of two antennas goes through this.
+    AlexController::RxPorts rxRelayPorts(const RxRelayAntenna& antenna) const;
+    /// The jack really heard on `antenna`: with that switch on, an ANT jack is
+    /// the ANT its band transmits on.
+    RxJack heardRxJack(const RxRelayAntenna& antenna) const;
+    int inputKeyForAntenna(const RxRelayAntenna& antenna) const;
+    /// Whether `slice` hears its own antenna with the relays on `onRelays`.
+    bool hearsRelays(const SliceModel& slice, const RxRelayAntenna& onRelays) const;
     /// Which antenna the relays should be on, and the slice they serve there:
     /// -1 when no slice is on it.
     struct RxRelayChoice {
@@ -7824,6 +7846,22 @@ private:
     };
     /// FirstReceiverArbiter's answer for the slices as they are now.
     RxRelayChoice rxRelayChoice() const;
+    /// The same with `kept` kept and, when `picking` is not null, that slice
+    /// on `picked`.
+    RxRelayChoice rxRelayChoice(const std::optional<RxRelayAntenna>& kept,
+                                const SliceModel* picking, RxJack picked) const;
+    /// m_keptRxAntenna once `jack` is picked for `slice`: a pick on the
+    /// station's band ends the keeping, one on the kept band moves it.
+    std::optional<RxRelayAntenna> keptRxAntennaAfterPick(const SliceModel& slice,
+                                                         RxJack jack) const;
+    /// What makes the relays be decided again, other than tuning.
+    enum class RxRoutingCause { SliceAdded, SliceRemoved, TransmitHandoff };
+    /// applyReceiveRouting after `slice` was added, removed or handed
+    /// transmit. While another device listens through the relays an add or a
+    /// remove leaves the antenna, and the slice's device is told
+    /// (receiveAntennaKept), as when it tunes (ruling 5.11a). A handoff moves
+    /// it. The choice is one condition there.
+    void applyReceiveRoutingAfter(RxRoutingCause cause, SliceModel* slice);
     /// The antenna the last applyReceiveRouting chose.
     RxRelayAntenna rxRelayAntenna() const;
     /// Tell each slice whether it hears its own jack

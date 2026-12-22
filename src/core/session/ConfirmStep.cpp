@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: forgetSliceSetting, for a closed slice's saved receive jack.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 74 (R-IOS-30), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -112,6 +114,19 @@ void ConfirmStep::forgetTakeBacks(const QByteArray& device,
     it->removeIf(which);
     if (it->isEmpty()) {
         m_takeBack.erase(it);
+    }
+}
+
+void ConfirmStep::forgetSliceSetting(const QString& relativeKey)
+{
+    for (QHash<QByteArray, QList<Notice>>* records : {&m_takeBack, &m_pending}) {
+        for (QList<Notice>& notices : *records) {
+            for (Notice& notice : notices) {
+                for (SavedSlice& slice : notice.closed) {
+                    slice.settings.remove(relativeKey);
+                }
+            }
+        }
     }
 }
 

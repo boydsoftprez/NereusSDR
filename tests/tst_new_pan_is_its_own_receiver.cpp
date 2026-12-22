@@ -29,6 +29,8 @@
 // operator-visible half (drag pan A, pan B stays put) is bench row 26.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: slices sharing a receiver under "Use TX antenna for RX".
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the RX2 jack on Protocol 1. J.J. Boyd (KG4VCF), AI-assisted
 //               via Claude Code.
 //   2026-10-22: a lone slice that tunes well inside another receiver of its
@@ -599,6 +601,27 @@ private slots:
         QCOMPARE(b->streamIndex(), 1);
         // Back on the same jack, it shares again and frees the receiver.
         b->setRxJack(RxJack::Ant1);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
+    }
+
+    // With "Use TX antenna for RX" ANT1 and ANT2 are the same antenna on one
+    // band, so the two slices share; turned off, they part.
+    void use_tx_antenna_for_rx_lets_two_jacks_share_a_receiver()
+    {
+        RadioModel model;
+        seed(model);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        const auto forget = forgetJackOn40m(b);
+        model.alexControllerMutable().setUseTxAntForRx(true);
+        b->setRxJack(RxJack::Ant2);
+        QCOMPARE(b->streamIndex(), 0);
+        model.alexControllerMutable().setUseTxAntForRx(false);
+        QCOMPARE(b->streamIndex(), 1);
+        QCOMPARE(a->streamIndex(), 0);
+        model.alexControllerMutable().setUseTxAntForRx(true);
         QCOMPARE(b->streamIndex(), 0);
         QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
     }

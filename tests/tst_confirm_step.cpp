@@ -45,6 +45,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: forgetSliceSetting. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-11-05: waitForLast uses kHarnessWaitMs. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
@@ -4290,6 +4292,31 @@ private slots:
         step.forgetTakeBacks("x", onSlice(1));
         QVERIFY(!step.takeBackRecord("x", 2).has_value());
         QVERIFY(step.takeBackRecord("y", 3).has_value());
+    }
+
+    // One setting goes from every slice kept for Take it back, waiting
+    // notices included; the rest of what was kept stays.
+    void forgetSliceSettingReachesEveryKeptSlice()
+    {
+        const QString gone = QStringLiteral("Slice/Band40m/RxJack");
+        const QString stays = QStringLiteral("Slice/Band20m/RxJack");
+        ConfirmStep::Notice notice;
+        notice.id = 1;
+        notice.device = "x";
+        SavedSlice closed;
+        closed.settings.insert(gone, QStringLiteral("Ant3"));
+        closed.settings.insert(stays, QStringLiteral("Ant3"));
+        notice.closed = {closed};
+        ConfirmStep step;
+        step.keepTakeBack(notice);
+        step.keepPending(notice);
+        step.forgetSliceSetting(gone);
+        for (const ConfirmStep::Notice& kept :
+             {step.takeBackRecord("x", 1).value(), step.takePending("x").value(0)}) {
+            QCOMPARE(kept.closed.size(), 1);
+            QVERIFY(!kept.closed.first().settings.contains(gone));
+            QVERIFY(kept.closed.first().settings.contains(stays));
+        }
     }
 };
 

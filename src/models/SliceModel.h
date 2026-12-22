@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - rxJackNamed, a receive antenna's jack by its name. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): receiveConflict, why a slice
 //                does not hear its own jack. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -1064,6 +1066,8 @@ public:
     /// The jack this slice uses on `band`: the remembered one, otherwise the
     /// band's Antenna Control row.
     RxJack rxJackForBand(NereusSDR::Band band) const;
+    /// The jack this radio calls `label`; none when it has no such jack.
+    std::optional<RxJack> rxJackNamed(const QString& label) const;
     /// `jack` as a slice shows it: ANT1 to ANT3, the radio's name for a
     /// receive-only input (BYPS, EXT1, XVTR and so on), or RX2.
     static QString rxAntennaLabelFor(RxJack jack, const NereusSDR::SkuUiProfile& sku);

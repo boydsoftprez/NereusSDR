@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: forgetSliceSetting, one setting out of every saved slice.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 73 (R-IOS-02), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -209,6 +211,38 @@ void DeviceLayoutStore::forgetDevice(AppSettings& settings, const QByteArray& de
     for (const QString& key : keys) {
         if (key.startsWith(QLatin1String("hardware/")) && key.endsWith(suffix)) {
             settings.remove(key);
+        }
+    }
+}
+
+QString DeviceLayoutStore::relativeKey(const QString& sliceKey)
+{
+    return kGlobalPrefix + sliceKey.section(QLatin1Char('/'), 1);
+}
+
+void DeviceLayoutStore::forgetSliceSetting(AppSettings& settings, const QString& mac,
+                                           const QString& relativeKey)
+{
+    const QString normalized = AppSettings::normalizedRadioMac(mac);
+    if (normalized.isEmpty()) {
+        return;
+    }
+    const QString prefix = QStringLiteral("hardware/%1/deviceLayouts/").arg(normalized);
+    const QStringList keys = settings.allKeys();
+    for (const QString& key : keys) {
+        if (!key.startsWith(prefix)) {
+            continue;
+        }
+        const QByteArray deviceId = QByteArray::fromBase64(
+            key.mid(prefix.size()).toLatin1(),
+            QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        QList<SavedSlice> slices = load(settings, normalized, deviceId);
+        bool changed = false;
+        for (SavedSlice& slice : slices) {
+            changed = slice.settings.remove(relativeKey) > 0 || changed;
+        }
+        if (changed) {
+            replace(settings, normalized, deviceId, slices, static_cast<int>(slices.size()));
         }
     }
 }

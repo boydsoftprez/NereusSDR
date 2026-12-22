@@ -27,6 +27,9 @@
 //               position on a Core no desktop hosts and left a gap for a
 //               device with no name. J.J. Boyd (KG4VCF), with AI-assisted
 //               implementation via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a saved slice's jack is judged on
+//               its band ("Use TX antenna for RX"). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): plans with each slice's receive
 //               jack, as the allocator now places by it. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -346,7 +349,7 @@ int ReceiverPlanner::savedInputKey(const SavedSlice& saved) const
     const std::optional<RxJack> jack = jackFromKey(saved.settings.value(
         QStringLiteral("Slice/Band%1/RxJack").arg(bandKeyName(band))));
     return jack && m_model.sliceRxJacks().contains(*jack)
-        ? m_model.inputKeyForJack(*jack) : m_model.defaultInputKeyAt(saved.frequencyHz);
+        ? m_model.inputKeyForJackAt(*jack, saved.frequencyHz) : m_model.defaultInputKeyAt(saved.frequencyHz);
 }
 
 ReceiverPlanner::RestorePlacement ReceiverPlanner::planRestoreAfterClosing(

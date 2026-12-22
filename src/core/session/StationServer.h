@@ -182,6 +182,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: closeSliceFor names whose change closes the slice.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -2324,8 +2326,11 @@ private:
     /// connected such a slice is not closed when it would be saved for a
     /// paired device: it is held for that device instead, and this returns
     /// false.
+    /// `causedBy` is the device whose change closes it, told when the receive
+    /// antenna stays for another device (onReceiveAntennaKept); empty when no
+    /// device's change does.
     bool closeSliceFor(int sliceId, const QByteArray& saveFor, SavedSlice* closed = nullptr,
-                       bool unclaimed = false);
+                       bool unclaimed = false, const QByteArray& causedBy = {});
     /// Fix wave C2 (ruling 5.2, its last paragraph): the paired device a
     /// slice another device's take, pan move or rate change is about to
     /// close must be saved for, because it has left (no registry entry)
@@ -2670,7 +2675,8 @@ private:
     /// Slice control plan Task 9: `listenedBy`, when given, gets each
     /// closed slice under every other device that was listening to it.
     QHash<QByteArray, QList<SavedSlice>> closeForTake(
-        const QList<int>& sliceIds, QHash<QByteArray, QList<SavedSlice>>* listenedBy = nullptr);
+        const QList<int>& sliceIds, const QByteArray& taker,
+        QHash<QByteArray, QList<SavedSlice>>* listenedBy = nullptr);
     /// Slice control plan Task 9: a sliceClosed notice to each listener of
     /// a slice `by` closed, never to `by`. `why` is receiverTaken,
     /// sliceTaken or panMove.
@@ -3031,8 +3037,10 @@ private:
     /// True when `result`, keyed `key`, finished a deferred proceed (and
     /// was consumed).
     bool finishDeferredProceed(const ResultKey& key, const SessionMessage& result);
-    /// Ruling 5.11a: RadioModel kept the receive antenna; the person tuning
-    /// is told.
+    /// Set while closeSliceFor closes a slice: its `causedBy`.
+    std::optional<QByteArray> m_sliceClosedBy;
+    /// Ruling 5.11a: RadioModel kept the receive antenna; the person tuning,
+    /// adding or closing a slice is told.
     void onReceiveAntennaKept(int sliceId, const QString& antenna,
                               const QList<QByteArray>& listeners);
 

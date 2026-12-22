@@ -1,4 +1,5 @@
 // no-port-check: NereusSDR-original production CAT DSP regressions.
+// 2026-12-22 J.J. Boyd (KG4VCF), AI-assisted via Claude Code: ZZOA reads the slice's own antenna.
 // 2026-10-04 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
 #define private public
@@ -122,6 +123,19 @@ private slots:
 
  void init() { AppSettings::instance().clear(); }
  void cleanup() { AppSettings::instance().clear(); }
+ // ZZOA reads the slice's own receive antenna, not its band's Antenna Control
+ // row; on a receive-only input, the row's ANT.
+ void receiveAntennaReadbackIsTheSlicesOwn() {
+  P2CodecOrionMkII codec; StepAttenuatorController controller; RadioModel model;
+  const quint64 id=start(model); QVERIFY(id); prepare(model,controller,codec);
+  SliceModel* slice=model.sliceById(0); AlexController& alex=model.alexControllerMutable();
+  alex.setRxAnt(slice->band(),2); QCOMPARE(model.catService()->processFrame(id,"ZZOA;"),QByteArray("ZZOA2;"));
+  slice->setRxJack(RxJack::Ant3); QCOMPARE(alex.rxAnt(slice->band()),2);
+  QCOMPARE(model.catService()->processFrame(id,"ZZOA;"),QByteArray("ZZOA3;"));
+  slice->setRxJack(RxJack::RxOnly1); QCOMPARE(slice->rxJack(),RxJack::RxOnly1);
+  QCOMPARE(model.catService()->processFrame(id,"ZZOA;"),QByteArray("ZZOA2;"));
+  model.setStepAttController(nullptr);
+ }
  void nativeReadbackAndScaling() {
   RadioModel model; const quint64 id=start(model); CatService& service=*model.catService();
   QCOMPARE(service.processFrame(id,"ZZAG075;"),QByteArray()); QCOMPARE(model.audioEngine()->volume(),0.75f); QCOMPARE(model.sliceById(0)->afGain(),50);

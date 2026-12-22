@@ -20,6 +20,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): adding or closing a slice leaves
+//                the receive antenna where another device listens on it
+//                (applyReceiveRoutingAfter); slices that hear one antenna
+//                through "Use TX antenna for RX" share it (heardRxJack); an
+//                Antenna Control edit reaches the slices saved for devices.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The transmit antenna is always the transmit slice's band's:
 //                a new slice takes it once it is on its band, a receive
 //                message carries it, and an Antenna Control edit reaches
@@ -2998,11 +3004,19 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             m_keptRxAntenna.reset();
             refreshRxJacksOnBand(b);
         }
+        // With "Use TX antenna for RX" a transmit antenna decides which slices
+        // hear one antenna, and so which share a receiver or are in conflict.
+        const bool receivesOnTxAntenna = m_alexController.useTxAntForRx();
+        if (receivesOnTxAntenna) {
+            settleStreamInputKeys();
+        }
         // The band whose antenna is on the relays (the kept one included), or
         // the one whose transmit antenna goes with it (transmitSliceBand).
         // Keyed, it goes out when the radio returns to receive.
         if (b == m_lastBand || b == rxRelayAntenna().band || b == transmitSliceBand()) {
             applyReceiveRouting();
+        } else if (receivesOnTxAntenna) {
+            publishReceiveConflicts();
         }
         if (b != m_lastBand) { return; }
         // T13 — keep the slice's cached ANT labels in sync so UI
@@ -3138,7 +3152,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(&m_alexController, &AlexController::rxOutOverrideChanged,
             this, [reapplyAndPersist](bool) { reapplyAndPersist(); });
     connect(&m_alexController, &AlexController::useTxAntForRxChanged,
-            this, [reapplyAndPersist](bool) { reapplyAndPersist(); });
+            this, [this, reapplyAndPersist](bool) {
+        // It changes which slices hear one antenna, so which share a receiver.
+        const QPointer<RadioModel> self(this);
+        settleStreamInputKeys();
+        if (self) { reapplyAndPersist(); }
+    });
     connect(&m_alexController, &AlexController::xvtrActiveChanged,
             this, [reapplyAndPersist](bool) { reapplyAndPersist(); });
 
@@ -3643,7 +3662,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             }
         }
         // The transmit slice has first call on the receive antenna relays.
-        applyReceiveRouting();
+        applyReceiveRoutingAfter(RxRoutingCause::TransmitHandoff, txBoundSlice());
     });
 
     // Phase 3F Sub-Epic D Task 13: FFT fan-out router. NereusSDR-original
@@ -16656,7 +16675,7 @@ QVector<int> RadioModel::rejoinCandidateStreams(const SliceModel* slice,
         // The same receive input, so neither the relays nor the receiver's
         // ADC can move under the slices there. `inputKey` is for the jack
         // this slice will have on its new band (its jack follows the band
-        // only after this bind; see rxJackAfterTuning).
+        // only after this bind; see rxAntennaAfterTuning).
         if (m_streamAllocator.streamInputKey(st) != inputKey) {
             continue;
         }
@@ -16796,8 +16815,9 @@ bool RadioModel::bindSliceToStream(SliceModel* slice, double frequencyHz,
     // The receive input the slice will be on once this is placed. A tune onto
     // another band changes the jack only after this bind (crossBandForSlice),
     // and the slice must not land on a receiver it would then have to leave.
-    const RxJack arrivingJack = rxJackAfterTuning(*slice, frequencyHz);
-    const int inputKey = inputKeyForJack(arrivingJack);
+    const RxRelayAntenna arriving = rxAntennaAfterTuning(*slice, frequencyHz);
+    const RxJack arrivingJack = arriving.jack;
+    const int inputKey = inputKeyForAntenna(arriving);
 
     // preferOwnStream applies only to a first bind. A retune already owns a
     // stream, and the retune path has its own rules about when it may keep,
@@ -18648,8 +18668,6 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         m_rxRoutingDue = true;
         settleChangedRxJacks();
     });
-    applyReceiveRouting();
-    if (!currentAdded()) { return -1; }
 
     // Retuning re-runs the allocator: the slice may stay on its stream
     // (shift only), move its stream's centre if it is the sole occupant, or
@@ -18988,6 +19006,11 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         emitActiveSliceChanged(0);
         if (!currentAdded()) { return -1; }
     }
+
+    // The new slice may have first call on the relays. After its owner is
+    // known: the antenna stays when another device listens on it.
+    applyReceiveRoutingAfter(RxRoutingCause::SliceAdded, slice);
+    if (!currentAdded()) { return -1; }
 
     // Wire this slice's DSP controls to its OWN WDSP channel.
     //
@@ -19336,7 +19359,7 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
         }
     }
     // The relays may have been this slice's.
-    applyReceiveRouting();
+    applyReceiveRoutingAfter(RxRoutingCause::SliceRemoved, slice);
     if (!currentVictim()) { return; }
 
     // No explicit wideband push here. removeSlice reaches
@@ -27749,13 +27772,8 @@ void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
 // slice it would write that TX label into this band's row at key-down.
 void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
 {
-    // While the receive antenna is kept, the receive label names the relay's
-    // antenna (crossBandForSlice), so only the transmit label follows the row.
-    if (m_keptRxAntenna) {
-        slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
-        applyReceiveRouting();
-        return;
-    }
+    // A receive antenna already kept for another device is kept again there,
+    // or goes when nobody listens on it any more, as at a crossing.
     takeRxJackOnBand(slice, band);
 }
 
@@ -27814,44 +27832,87 @@ bool RadioModel::rxJackUsesRelays(RxJack jack) const
     return !route.offered || route.trxAnt != 0;
 }
 
+RadioModel::RxRelayAntenna RadioModel::namedRxAntenna(
+    const std::optional<RxRelayAntenna>& kept, Band band, RxJack jack)
+{
+    return kept && kept->jack == jack ? *kept : RxRelayAntenna{band, jack};
+}
+
+RadioModel::RxRelayAntenna RadioModel::rxAntennaOf(const SliceModel& slice) const
+{
+    return namedRxAntenna(m_keptRxAntenna, bandFromFrequency(slice.frequency()), slice.rxJack());
+}
+
+AlexController::RxPorts RadioModel::rxRelayPorts(const RxRelayAntenna& antenna) const
+{
+    AlexController::RxPorts ports = m_alexController.rxPorts(antenna.band, antenna.jack);
+    if (m_alexController.useTxAntForRx()) {
+        ports.rxAnt = m_alexController.txAnt(antenna.band);
+    }
+    return ports;
+}
+
+RxJack RadioModel::heardRxJack(const RxRelayAntenna& antenna) const
+{
+    switch (antenna.jack) {
+    case RxJack::Ant1:
+    case RxJack::Ant2:
+    case RxJack::Ant3:
+        return jackFromAlexBand(rxRelayPorts(antenna).rxAnt, 0);
+    default:
+        return antenna.jack;
+    }
+}
+
+int RadioModel::inputKeyForAntenna(const RxRelayAntenna& antenna) const
+{
+    return inputKeyForJack(heardRxJack(antenna));
+}
+
 int RadioModel::inputKeyForSlice(const SliceModel& slice) const
 {
-    return inputKeyForJack(slice.rxJack());
+    return inputKeyForAntenna(rxAntennaOf(slice));
+}
+
+int RadioModel::inputKeyForJackAt(RxJack jack, double frequencyHz) const
+{
+    return inputKeyForAntenna({bandFromFrequency(frequencyHz), jack});
 }
 
 int RadioModel::inputKeyForSliceAt(const SliceModel& slice, double frequencyHz) const
 {
-    return inputKeyForJack(rxJackAfterTuning(slice, frequencyHz));
+    return inputKeyForAntenna(rxAntennaAfterTuning(slice, frequencyHz));
 }
 
 int RadioModel::defaultInputKeyAt(double frequencyHz) const
 {
     const Band band = bandFromFrequency(frequencyHz);
-    return inputKeyForJack(jackFromAlexBand(m_alexController.rxAnt(band),
-                                            m_alexController.rxOnlyAnt(band)));
+    return inputKeyForAntenna({band, jackFromAlexBand(m_alexController.rxAnt(band),
+                                                      m_alexController.rxOnlyAnt(band))});
 }
 
-RxJack RadioModel::rxJackAfterTuning(const SliceModel& slice, double frequencyHz) const
+RadioModel::RxRelayAntenna RadioModel::rxAntennaAfterTuning(const SliceModel& slice,
+                                                           double frequencyHz) const
 {
+    const Band newBand = bandFromFrequency(frequencyHz);
+    const RxRelayAntenna unchanged = namedRxAntenna(m_keptRxAntenna, newBand, slice.rxJack());
     // The slice's frequency already reads the new one when its tune is placed,
     // so where it was comes from its receiver, as the rollback of a refused
     // tune reads it (addSliceImpl).
     const int stream = slice.streamIndex();
     if (stream < 0 || !m_streamAllocator.isStreamActive(stream)) {
-        return slice.rxJack();
+        return unchanged;
     }
     constexpr double kSameFrequencyHz = 0.001;
     const double fromHz = m_streamAllocator.streamCentreHz(stream) + slice.shiftOffsetHz();
     if (std::abs(frequencyHz - fromHz) < kSameFrequencyHz) {
-        return slice.rxJack();
+        return unchanged;
     }
-    const Band newBand = bandFromFrequency(frequencyHz);
-    if (newBand == m_lastBand
-        && (m_keptRxAntenna || bandFromFrequency(fromHz) == newBand)) {
-        return slice.rxJack();
+    if (newBand == m_lastBand && bandFromFrequency(fromHz) == newBand) {
+        return unchanged;
     }
     const RxRelayAntenna arriving{newBand, slice.rxJackForBand(newBand)};
-    return mustKeepRxAntenna(&slice, arriving) ? rxRelayAntenna().jack : arriving.jack;
+    return mustKeepRxAntenna(&slice, arriving) ? rxRelayAntenna() : arriving;
 }
 
 QString RadioModel::rxJackRefusal(const SliceModel& slice, const QString& reason) const
@@ -27869,7 +27930,7 @@ bool RadioModel::admitRxJackPick(const SliceModel& slice, RxJack jack)
     }
     const SliceStreamAllocator::Placement placement = m_streamAllocator.retuneSlice(
         stream, slicesOnStream(stream).size() == 1, /*ddcPinned=*/false, slice.frequency(),
-        inputKeyForJack(jack));
+        inputKeyForJackAt(jack, slice.frequency()));
     if (placement.outcome != SliceStreamAllocator::Outcome::Rejected) {
         return true;
     }
@@ -27984,6 +28045,23 @@ void RadioModel::resetSliceJacksForBand(Band band)
             settings.remove(key);
         }
     }
+    // And every copy of a letter's memory kept for a device that is away: its
+    // saved layout, and the letters a window keeps for it.
+    const QString mac = AppSettings::normalizedRadioMac(m_lastRadioInfo.macAddress);
+    const QString saved = DeviceLayoutStore::relativeKey(SliceModel::rxJackSettingsKey(0, band));
+    if (!mac.isEmpty()) {
+        DeviceLayoutStore::forgetSliceSetting(settings, mac, saved);
+        if (AppSettings::normalizedRadioMac(m_deviceLetterSnapshotMac) == mac) {
+            for (QMap<QString, QString>& letter : m_deviceLetterSnapshot) {
+                letter.remove(saved);
+            }
+        }
+        if (m_deviceReservationsMac == mac) {
+            for (DeviceSliceReservation& reservation : m_deviceSliceReservations) {
+                reservation.settings.remove(saved);
+            }
+        }
+    }
     const RxJack standard = jackFromAlexBand(m_alexController.rxAnt(band),
                                              m_alexController.rxOnlyAnt(band));
     refreshRxJacksOnBand(band);
@@ -28067,20 +28145,63 @@ void RadioModel::onSliceRxJackPicked(SliceModel* slice)
     if (rxJackUsesRelays(slice->rxJack())) {
         // With nothing kept, rxJackChanged has moved the relays already.
         if (m_keptRxAntenna) {
-            const Band band = bandFromFrequency(slice->frequency());
-            if (m_keptRxAntenna->band == band && band != m_lastBand) {
-                m_keptRxAntenna->jack = slice->rxJack();
-            } else {
-                m_keptRxAntenna.reset();
-            }
+            m_keptRxAntenna = keptRxAntennaAfterPick(*slice, slice->rxJack());
+            const QPointer<RadioModel> self(this);
+            const QPointer<SliceModel> picked(slice);
+            settleStreamInputKeys();
+            if (!self) { return; }
             applyReceiveRouting();
+            if (!self || !picked) { return; }
         }
     }
     scheduleSettingsSave(slice);
 }
 
+std::optional<RadioModel::RxRelayAntenna> RadioModel::keptRxAntennaAfterPick(
+    const SliceModel& slice, RxJack jack) const
+{
+    if (!m_keptRxAntenna || !rxJackUsesRelays(jack)) {
+        return m_keptRxAntenna;
+    }
+    const Band band = bandFromFrequency(slice.frequency());
+    if (m_keptRxAntenna->band == band && band != m_lastBand) {
+        return RxRelayAntenna{band, jack};
+    }
+    return std::nullopt;
+}
+
+QList<int> RadioModel::slicesLosingRelaysTo(const SliceModel& slice, RxJack jack) const
+{
+    QList<int> losing;
+    if (m_role != Role::Local || !boardCapabilities().hasAlex) {
+        return losing;
+    }
+    const RxRelayAntenna before = rxRelayAntenna();
+    const RxRelayAntenna after =
+        rxRelayChoice(keptRxAntennaAfterPick(slice, jack), &slice, jack).antenna;
+    if (heardRxJack(before) == heardRxJack(after)) {
+        return losing;
+    }
+    for (const SliceModel* other : std::as_const(m_slices)) {
+        if (other != nullptr && other != &slice && hearsRelays(*other, before)) {
+            losing.append(other->sliceIndex());
+        }
+    }
+    return losing;
+}
+
 RadioModel::RxRelayChoice RadioModel::rxRelayChoice() const
 {
+    return rxRelayChoice(m_keptRxAntenna, nullptr, RxJack::Ant1);
+}
+
+RadioModel::RxRelayChoice RadioModel::rxRelayChoice(const std::optional<RxRelayAntenna>& kept,
+                                                    const SliceModel* picking,
+                                                    RxJack picked) const
+{
+    const auto jackOf = [picking, picked](const SliceModel* slice) {
+        return slice == picking ? picked : slice->rxJack();
+    };
     const SliceModel* const txSlice = txBoundSlice();
     QVector<ArbiterSlice> slices;
     if (m_role == Role::Local) {
@@ -28089,21 +28210,24 @@ RadioModel::RxRelayChoice RadioModel::rxRelayChoice() const
         const bool noPool = m_streamAllocator.streamCount() <= 0;
         for (const SliceModel* slice : m_slices) {
             if (slice != nullptr) {
-                slices.append({slice->sliceIndex(), slice->rxJack(),
-                               rxJackUsesRelays(slice->rxJack()), slice == txSlice,
+                const RxJack jack = jackOf(slice);
+                const RxRelayAntenna named =
+                    namedRxAntenna(kept, bandFromFrequency(slice->frequency()), jack);
+                slices.append({slice->sliceIndex(), heardRxJack(named),
+                               rxJackUsesRelays(jack), slice == txSlice,
                                noPool || slice->streamIndex() >= 0});
             }
         }
     }
     RxRelayChoice choice;
     choice.ownerId = firstReceiverOwner(
-        slices, m_keptRxAntenna ? std::optional(m_keptRxAntenna->jack) : std::nullopt);
+        slices, kept ? std::optional(heardRxJack(*kept)) : std::nullopt);
     const SliceModel* const owner = choice.ownerId >= 0 ? sliceById(choice.ownerId) : nullptr;
     choice.ownerIsTx = owner != nullptr && owner == txSlice;
-    if (m_keptRxAntenna) {
-        choice.antenna = *m_keptRxAntenna;
+    if (kept) {
+        choice.antenna = *kept;
     } else if (owner != nullptr) {
-        choice.antenna = {bandFromFrequency(owner->frequency()), owner->rxJack()};
+        choice.antenna = {bandFromFrequency(owner->frequency()), jackOf(owner)};
     } else {
         // No slice needs the relays: the station's band's own antenna.
         choice.antenna = {m_lastBand, jackFromAlexBand(m_alexController.rxAnt(m_lastBand),
@@ -28135,6 +28259,36 @@ void RadioModel::applyReceiveRouting()
     publishReceiveConflicts();
 }
 
+void RadioModel::applyReceiveRoutingAfter(RxRoutingCause cause, SliceModel* slice)
+{
+    // Ruling 5.11a (D61): whether the antenna stays for a device listening
+    // through the relays when `cause` would move it.
+    const bool staysForListeners = cause != RxRoutingCause::TransmitHandoff;
+    const RxRelayAntenna applied = rxRelayAntenna();
+    if (!staysForListeners || slice == nullptr || m_role != Role::Local || m_keptRxAntenna
+        || !receiveAntennaDiffers(applied, rxRelayChoice().antenna)) {
+        applyReceiveRouting();
+        return;
+    }
+    const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
+    if (listeners.isEmpty()) {
+        applyReceiveRouting();
+        return;
+    }
+    const QPointer<RadioModel> self(this);
+    const int sliceId = slice->sliceIndex();
+    m_keptRxAntenna = applied;
+    if (cause == RxRoutingCause::SliceAdded && rxJackUsesRelays(slice->rxJack())) {
+        // As a slice tuned here would (takeRxJackOnBand): it hears the
+        // antenna on the relays, which is not a pick.
+        slice->followRxJack(applied.jack);
+        if (!self) { return; }
+    }
+    applyReceiveRouting();
+    if (!self) { return; }
+    emit receiveAntennaKept(sliceId, receiveAntennaLabel(applied), listeners);
+}
+
 void RadioModel::publishReceiveConflicts()
 {
     if (m_role != Role::Local) {
@@ -28142,6 +28296,7 @@ void RadioModel::publishReceiveConflicts()
     }
     const bool live = m_connection && m_connection->isConnected() && boardCapabilities().hasAlex;
     const RxRelayChoice choice = rxRelayChoice();
+    const RxJack held = heardRxJack(choice.antenna);
     const QPointer<RadioModel> self(this);
     QList<QPointer<SliceModel>> slices;
     for (SliceModel* slice : std::as_const(m_slices)) {
@@ -28151,11 +28306,11 @@ void RadioModel::publishReceiveConflicts()
         if (!slice) {
             continue;
         }
-        const RxJack wanted = slice->rxJack();
+        const RxJack wanted = heardRxJack(rxAntennaOf(*slice));
         const bool bound = m_streamAllocator.streamCount() <= 0 || slice->streamIndex() >= 0;
         ReceiveConflict conflict;
-        if (live && bound && rxJackUsesRelays(wanted) && wanted != choice.antenna.jack) {
-            conflict = {true, wanted, choice.antenna.jack, choice.ownerId, choice.ownerIsTx};
+        if (live && bound && rxJackUsesRelays(wanted) && wanted != held) {
+            conflict = {true, wanted, held, choice.ownerId, choice.ownerIsTx};
         }
         slice->setReceiveConflict(conflict);
         if (!self) { return; }
@@ -28176,12 +28331,9 @@ bool RadioModel::receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAnt
     if (!boardCapabilities().hasAlex) {
         return false;
     }
-    const AlexController& alex = m_alexController;
-    const AlexController::RxPorts aPorts = alex.rxPorts(a.band, a.jack);
-    const AlexController::RxPorts bPorts = alex.rxPorts(b.band, b.jack);
-    const bool rxAntDiffers = alex.useTxAntForRx() ? alex.txAnt(a.band) != alex.txAnt(b.band)
-                                                   : aPorts.rxAnt != bPorts.rxAnt;
-    return rxAntDiffers || aPorts.rxOnlyAnt != bPorts.rxOnlyAnt
+    const AlexController::RxPorts aPorts = rxRelayPorts(a);
+    const AlexController::RxPorts bPorts = rxRelayPorts(b);
+    return aPorts.rxAnt != bPorts.rxAnt || aPorts.rxOnlyAnt != bPorts.rxOnlyAnt
         || (a.band == Band::XVTR) != (b.band == Band::XVTR);
 }
 
@@ -28192,7 +28344,7 @@ QString RadioModel::receiveAntennaLabel(const RxRelayAntenna& antenna) const
     // the bypass input is chosen, otherwise ANT1..ANT3.
     // 4 and 5 (XVTR with an input) are named by the XVTR box, as Thetis
     // names the winning box (AlexController::rxOnlyLabelSlot).
-    const AlexController::RxPorts ports = m_alexController.rxPorts(antenna.band, antenna.jack);
+    const AlexController::RxPorts ports = rxRelayPorts(antenna);
     const int slot = AlexController::rxOnlyLabelSlot(ports.rxOnlyAnt);
     if (slot >= 0) {
         const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
@@ -28201,9 +28353,22 @@ QString RadioModel::receiveAntennaLabel(const RxRelayAntenna& antenna) const
             return label;
         }
     }
-    const int ant = m_alexController.useTxAntForRx() ? m_alexController.txAnt(antenna.band)
-                                                      : ports.rxAnt;
+    const int ant = ports.rxAnt;
     return QStringLiteral("ANT%1").arg(ant >= 1 && ant <= 3 ? ant : 1);
+}
+
+bool RadioModel::hearsRelays(const SliceModel& slice, const RxRelayAntenna& onRelays) const
+{
+    if (slice.streamIndex() < 0 || !rxJackUsesRelays(slice.rxJack())
+        || !rxJackUsesRelays(onRelays.jack)
+        || heardRxJack(rxAntennaOf(slice)) != heardRxJack(onRelays)) {
+        return false;
+    }
+    // On a 2-ADC board a receiver can be pointed at the second ADC whatever
+    // its slice's jack (Protocol 1's routing word), and then it does not hear
+    // a jack the relays feed to the first.
+    return boardCapabilities().adcCount < 2 || rxJackRoute(onRelays.jack).adc != 0
+        || adcForStream(slice.streamIndex()) == 0;
 }
 
 QList<QByteArray> RadioModel::devicesListeningThroughRelay(const SliceModel* tuner) const
@@ -28218,24 +28383,13 @@ QList<QByteArray> RadioModel::devicesListeningThroughRelay(const SliceModel* tun
         return devices;
     }
     const QByteArray self = m_sliceOwnership->mark(tuner->sliceIndex()).subject();
-    const bool oneAdc = boardCapabilities().adcCount < 2;
-    const RxJack onRelays = rxRelayAntenna().jack;
+    const RxRelayAntenna onRelays = rxRelayAntenna();
     for (const SliceModel* other : std::as_const(m_slices)) {
-        if (other == nullptr || other == tuner || other->streamIndex() < 0) {
+        if (other == nullptr || other == tuner || !hearsRelays(*other, onRelays)) {
             continue;
         }
         const QByteArray who = m_sliceOwnership->mark(other->sliceIndex()).subject();
         if (who.isEmpty() || who == self || devices.contains(who)) {
-            continue;
-        }
-        if (other->rxJack() != onRelays || !rxJackUsesRelays(onRelays)) {
-            continue;
-        }
-        // On a 2-ADC board a receiver can be pointed at the second ADC
-        // whatever its slice's jack (Protocol 1's routing word), and then it
-        // does not hear a jack the relays feed to the first.
-        if (!oneAdc && rxJackRoute(onRelays).adc == 0
-            && adcForStream(other->streamIndex()) != 0) {
             continue;
         }
         devices.append(who);
@@ -29674,9 +29828,9 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
 
         rxOut = (rxOnlyAnt != 0);
 
-        trxAnt = m_alexController.useTxAntForRx()
-                   ? m_alexController.txAnt(rxBand)
-                   : rxPorts.rxAnt;
+        // useTxAntForRx is in rxRelayPorts, which every comparison of two
+        // antennas uses too.
+        trxAnt = rxRelayPorts(receive).rxAnt;
     }
 
     // From Thetis Alex.cs:368-375 rx_out_override [@501e3f5].

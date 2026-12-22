@@ -129,6 +129,10 @@
 //               AI-assisted implementation via Anthropic Claude Code.
 //   2026-10-26: "Gnd BPF2 on Tx" is worded in Antenna Control's words.
 //               J.J. Boyd (KG4VCF), AI-assisted: Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a slice's receive antenna pick
+//               asks only the devices whose slices would lose their antenna
+//               to it; the antennaKept notice also covers a slice added or
+//               closed. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): an antenna list's entry is named
 //               by its per-band state slot, so 2 m and the transverters'
 //               bands read right. J.J. Boyd (KG4VCF), AI-assisted via
@@ -400,13 +404,6 @@ QList<int> bandList(const QString& text)
         values.append(part.trimmed().toInt());
     }
     return values;
-}
-
-// On a 2-ADC board a receiver's antenna picks its ADC: ANT1 to ANT3 feed
-// ADC0, the receive-only inputs (EXT1, EXT2, ...) ADC1 (6.5).
-int adcOfAntennaLabel(const QString& label)
-{
-    return label.startsWith(QLatin1String("ANT")) ? 0 : 1;
 }
 
 } // namespace
@@ -755,18 +752,16 @@ StationServer::SharedChange StationServer::classifyShared(const SessionMessage& 
             for (const MirrorUpdate& u : message.updates) {
                 const QByteArray& n = u.name;
                 if (n == "rxAntenna") {
-                    // The ADC the relay feeds, and the receiver's other
-                    // slices.
+                    // The pick is this slice's own. It reaches another only by
+                    // taking the relays from it, which the jack table and the
+                    // slices' jacks decide (RadioModel::slicesLosingRelaysTo).
                     c.scope.transmitPath = true;
                     mark(SharedCategory::ReceiveAntenna);
-                    if (stream >= 0) {
-                        c.scope.receivers.insert(stream);
-                    }
-                    if (oneAdc) {
-                        everyReceiver();
-                    } else {
-                        c.scope.adcs.insert(adcOfAntennaLabel(slice->rxAntenna()));
-                        c.scope.adcs.insert(adcOfAntennaLabel(u.value.toString()));
+                    c.scope.planned.insert(sliceId, DisturbanceCheck::Effect::Changes);
+                    if (const std::optional<RxJack> jack = slice->rxJackNamed(u.value.toString())) {
+                        for (const int id : model.slicesLosingRelaysTo(*slice, *jack)) {
+                            c.scope.planned.insert(id, DisturbanceCheck::Effect::Changes);
+                        }
                     }
                     if (listed(u)) {
                         words(QStringLiteral("Receive antenna"), currentWords(u, {}),
@@ -1472,7 +1467,9 @@ bool StationServer::applySharedNow(SessionTransport* transport, const SessionMes
                     return;
                 }
                 const QByteArray who = self->m_radioModel->sliceOwnership()->mark(id).subject();
-                if (!self->closeSliceFor(id, self->saveForAbsentSubject(id), nullptr)) {
+                const QByteArray causedBy = self->m_deferredProceeds.value(key).requester;
+                if (!self->closeSliceFor(id, self->saveForAbsentSubject(id), nullptr,
+                                         /*unclaimed=*/false, causedBy)) {
                     return;
                 }
                 const auto entry = self->m_deferredProceeds.find(key);
@@ -1808,7 +1805,8 @@ SessionMessage StationServer::proceedSharedSetting(SessionTransport* transport,
     if (!rateChange) {
         for (int id : now.closes) {
             const QByteArray who = m_radioModel->sliceOwnership()->mark(id).subject();
-            if (closeSliceFor(id, saveForAbsentSubject(id), nullptr)
+            if (closeSliceFor(id, saveForAbsentSubject(id), nullptr, /*unclaimed=*/false,
+                              requester)
                 && !closedDevices.contains(who)) {
                 closedDevices.append(who);
             }
@@ -1857,7 +1855,9 @@ SessionMessage StationServer::proceedSharedSetting(SessionTransport* transport,
                     return;
                 }
                 const QByteArray who = self->m_radioModel->sliceOwnership()->mark(id).subject();
-                if (!self->closeSliceFor(id, self->saveForAbsentSubject(id), nullptr)) {
+                const QByteArray causedBy = self->m_deferredProceeds.value(deferred).requester;
+                if (!self->closeSliceFor(id, self->saveForAbsentSubject(id), nullptr,
+                                         /*unclaimed=*/false, causedBy)) {
                     return;
                 }
                 const auto entry = self->m_deferredProceeds.find(deferred);
@@ -2017,12 +2017,18 @@ void StationServer::onReceiveAntennaKept(int sliceId, const QString& antenna,
     if (m_radioModel.isNull()) {
         return;
     }
-    const QByteArray device = m_radioModel->sliceOwnership()->mark(sliceId).subject();
+    // Whoever changed the slice: its own device, or the one whose change is
+    // closing it (closeSliceFor).
+    const QByteArray device = m_sliceClosedBy
+        ? *m_sliceClosedBy : m_radioModel->sliceOwnership()->mark(sliceId).subject();
     if (device.isEmpty()) {
         return;  // nobody to tell
     }
     QStringList names;
     for (const QByteArray& listener : listeners) {
+        if (listener == device) {
+            continue;
+        }
         // A name reads as it did, its short form first; a device with none
         // takes its words from sliceHolderWords, so the Core's own position
         // on a Core no desktop hosts is named ("the Core") and not left out.

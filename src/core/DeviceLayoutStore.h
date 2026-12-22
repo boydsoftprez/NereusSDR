@@ -34,6 +34,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: forgetSliceSetting, one setting out of every saved slice.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 73 (R-IOS-02), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -90,6 +92,13 @@ public:
     /// Clears slice `sliceId`'s own settings, then writes `copy` to them.
     static void writeSliceSettings(AppSettings& settings, const QString& mac, int sliceId,
                                    const QMap<QString, QString>& copy);
+
+    /// Removes one setting from every device's saved slices for this radio.
+    static void forgetSliceSetting(AppSettings& settings, const QString& mac,
+                                   const QString& relativeKey);
+    /// "Slice3/Band20m/RxJack" as SavedSlice::settings names it, for any slice:
+    /// "Slice/Band20m/RxJack".
+    static QString relativeKey(const QString& sliceKey);
 
     /// The AppSettings key (under hardware/<mac>/) a device's record lives
     /// at, for tests and the provenance of what is stored.

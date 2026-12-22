@@ -368,6 +368,10 @@
 //               cwQskUnavailableReason only to a peer that declared
 //               cwSettings 1. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2026-12-22: Transverters (VHF0-VHF13): an Antenna Control receive edit
+//               reaches the slices kept for Take it back; who is told when
+//               closing a slice keeps the receive antenna (closeSliceFor).
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): a per-band map or list written
 //               without them is still taken whole. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -4467,6 +4471,13 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
         connect(m_radioModel, &RadioModel::receiveAntennaKept, this,
                 [this](int sliceId, const QString& antenna, const QList<QByteArray>& listeners) {
                     onReceiveAntennaKept(sliceId, antenna, listeners);
+                });
+        // Antenna Control's receive cell is every slice's default again
+        // (RadioModel::resetSliceJacksForBand), a closed one's too.
+        connect(&m_radioModel->alexControllerMutable(), &AlexController::rxAntennaEdited, this,
+                [this](Band band) {
+                    m_confirm->forgetSliceSetting(DeviceLayoutStore::relativeKey(
+                        SliceModel::rxJackSettingsKey(0, band)));
                 });
     }
 
@@ -13065,7 +13076,7 @@ void StationServer::placeSlicesForAdmission(const QByteArray& deviceId)
 }
 
 bool StationServer::closeSliceFor(int sliceId, const QByteArray& saveFor, SavedSlice* closed,
-                                  bool unclaimed)
+                                  bool unclaimed, const QByteArray& causedBy)
 {
     const QPointer<StationServer> self(this);
     if (m_radioModel.isNull()) {
@@ -13097,13 +13108,16 @@ bool StationServer::closeSliceFor(int sliceId, const QByteArray& saveFor, SavedS
         m_radioModel->requestSettingsSave();
         return false;
     }
-    // Removing saves the slice's own settings to its keys first.
+    // Removing saves the slice's own settings to its keys first. The slice's
+    // device did not ask for this, so an antenna kept is `causedBy`'s to know.
+    m_sliceClosedBy = causedBy;
     if (unclaimed) {
         m_radioModel->closeUnclaimedSlice(sliceId);
     } else {
         m_radioModel->removeSlice(sliceId);
     }
     if (!self || !m_radioModel) return false;
+    m_sliceClosedBy.reset();
     if (m_radioModel->sliceById(sliceId) != nullptr) {
         return false;
     }

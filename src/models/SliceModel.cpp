@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - rxJackNamed, out of setRxAntenna. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setReceiveConflict. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setRxJack, the slice's own
@@ -1437,20 +1439,24 @@ void SliceModel::setRxJack(RxJack jack)
     emit rxJackPicked(jack);
 }
 
-void SliceModel::setRxAntenna(const QString& ant)
+std::optional<RxJack> SliceModel::rxJackNamed(const QString& label) const
 {
-    if (holdsListenerWrite(rxAntenna(), ant)) { return; }
     // Only the jacks this radio has: on Hermes "RX2" is a receive-only input,
     // on a radio with a second filter chain it is that chain's own jack.
     const SkuUiProfile sku = rxJackSku();
-    std::optional<RxJack> named;
     for (const RxJack jack : kSliceRxJacks) {
         if (offersRxJack(jack)
-            && (rxAntennaLabelFor(jack, sku) == ant || jackLabel(sku, jack) == ant)) {
-            named = jack;
-            break;
+            && (rxAntennaLabelFor(jack, sku) == label || jackLabel(sku, jack) == label)) {
+            return jack;
         }
     }
+    return std::nullopt;
+}
+
+void SliceModel::setRxAntenna(const QString& ant)
+{
+    if (holdsListenerWrite(rxAntenna(), ant)) { return; }
+    const std::optional<RxJack> named = rxJackNamed(ant);
     const auto* const radio = qobject_cast<const RadioModel*>(parent());
     if (radio != nullptr && radio->role() != RadioModel::Role::Local && ant != kRxOutOnTxEntry) {
         // The Core's name for its slice's jack, kept as it was sent.

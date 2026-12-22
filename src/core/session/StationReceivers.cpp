@@ -111,6 +111,8 @@
 //               (handleBandStackRecall; checkPanMove reads its target from
 //               planRecall, again at proceed). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-22: a slice closed by a take or a pan move names the device that
+//               asked. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): a retune is asked about with the
 //               slice's receive jack, as the allocator now places by it.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -1389,7 +1391,7 @@ void StationServer::applyPanMove(const PanMoveCheck& check, const QByteArray& re
     const auto close = [&](int id, const QByteArray& device) {
         const QList<QByteArray> listeners = m_radioModel->sliceOwnership()->listenersOf(id);
         SavedSlice closed;
-        if (closeSliceFor(id, saveForAbsentSubject(id), &closed)) {
+        if (closeSliceFor(id, saveForAbsentSubject(id), &closed, /*unclaimed=*/false, requester)) {
             closedBy[device].append(closed);
             for (const QByteArray& listener : listeners) {
                 if (listener != device) {
@@ -1558,7 +1560,8 @@ bool StationServer::heldFitsNow(const ConfirmStep::Question& question) const
 }
 
 QHash<QByteArray, QList<SavedSlice>> StationServer::closeForTake(
-    const QList<int>& sliceIds, QHash<QByteArray, QList<SavedSlice>>* listenedBy)
+    const QList<int>& sliceIds, const QByteArray& taker,
+    QHash<QByteArray, QList<SavedSlice>>* listenedBy)
 {
     QHash<QByteArray, QList<SavedSlice>> closedBy;
     for (const int id : sliceIds) {
@@ -1568,7 +1571,7 @@ QHash<QByteArray, QList<SavedSlice>> StationServer::closeForTake(
         // Ruling 5.2's last paragraph: a slice held for a device that has
         // left is saved in its layout store; its notice has nobody to
         // reach, so the store is where its owner finds it again.
-        if (closeSliceFor(id, saveForAbsentSubject(id), &closed)) {
+        if (closeSliceFor(id, saveForAbsentSubject(id), &closed, /*unclaimed=*/false, taker)) {
             closedBy[device].append(closed);
             if (listenedBy != nullptr) {
                 for (const QByteArray& listener : listeners) {
@@ -2141,7 +2144,7 @@ SessionMessage StationServer::proceedTakeReceiver(SessionTransport* transport,
     // Ruling 6.7: every other device's slice on it closes, then the held
     // request is applied on the freed receiver, before anyone can claim it.
     QHash<QByteArray, QList<SavedSlice>> listenedBy;
-    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(now->closes, &listenedBy);
+    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(now->closes, question.device, &listenedBy);
     if (!m_radioModel->slicesOnStream(target).isEmpty()
         && (request.need == ReceiverPlanner::Need::Retune
             || request.need == ReceiverPlanner::Need::PanMove)) {
@@ -2213,7 +2216,7 @@ SessionMessage StationServer::proceedTakeSlice(SessionTransport* transport,
             panId ? placement.reason : QStringLiteral("The Core could not read this request."), {});
     }
     QHash<QByteArray, QList<SavedSlice>> listenedBy;
-    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake({target}, &listenedBy);
+    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake({target}, question.device, &listenedBy);
     const SessionMessage result = applyHeld(transport, question, -1, invoke);
     int takerSlice = -1;
     for (const QByteArray& key : result.affectedKeys) {
@@ -2469,7 +2472,7 @@ SessionMessage StationServer::proceedTakeBack(SessionTransport* transport,
                                               placement.reason, {});
     }
     QHash<QByteArray, QList<SavedSlice>> listenedBy;
-    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(closes, &listenedBy);
+    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(closes, question.device, &listenedBy);
     // On proceed the Core recreates the device's closed slices at their
     // frequencies, modes and pans, with their settings (5.3).
     QList<QByteArray> affected;
