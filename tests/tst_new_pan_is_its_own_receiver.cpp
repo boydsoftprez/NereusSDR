@@ -29,6 +29,8 @@
 // operator-visible half (drag pan A, pan B stays put) is bench row 26.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: the RX2 jack on Protocol 1. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-10-22: a lone slice that tunes well inside another receiver of its
 //               pan goes back onto it (JJ's ruling 2026-10-22). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1024,6 +1026,31 @@ private slots:
             QCOMPARE(b->streamIndex(), 0);
             QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
         }
+    }
+
+    // On Protocol 1 the RX2 jack puts the slice's receiver on the second ADC,
+    // and only that one. Back on ANT1 it shares again at once.
+    void the_rx2_jack_moves_its_receiver_on_protocol_1()
+    {
+        static P1CodecStandard codec;
+        const QString mac = QStringLiteral("00:1c:c0:a2:61:0c");
+        const auto cleanup = clearP1Word(mac);
+        RadioModel model;
+        p1Station(model, HPSDRModel::ANAN7000D, 4, &codec, mac, QString());
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        const auto forget = forgetJackOn40m(b);
+
+        b->setRxJack(RxJack::Rx2);
+        QCOMPARE(b->streamIndex(), 1);
+        QCOMPARE(model.receiveAdcForStream(0), 0);
+        QCOMPARE(model.receiveAdcForStream(1), 1);
+
+        b->setRxJack(RxJack::Ant1);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(model.receiveAdcForStream(0), 0);
+        QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
     }
 
     // Third review round (N1). Protocol 1 Diversity moves the receivers onto

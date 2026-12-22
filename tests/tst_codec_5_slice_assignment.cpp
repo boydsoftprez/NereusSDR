@@ -10,6 +10,9 @@
 // 2026-10-12: the Anvelina Pro 3's stream order on Protocol 2 (third stream
 // on DDC5, DDC4 last). J.J. Boyd (KG4VCF), with AI-assisted implementation
 // via Anthropic Claude Code.
+// 2026-12-22: the codec is given each stream's ADC (SliceConfig::adc); the
+// jack table says which jack is on it. J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -35,7 +38,7 @@ private slots:
         sc.frequencyHz = 14225000;
         sc.bandIndex = 5;  // 20m
         sc.sampleRateHz = 192000;
-        sc.antennaIndex = 1;
+        sc.adc = 0;
         sc.txBound = true;
         sc.diversityRequested = false;
         sc.live = true;
@@ -85,7 +88,7 @@ private slots:
         slices[0].frequencyHz = 14225000;
         slices[0].bandIndex = 5;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 1;
+        slices[0].adc = 0;
         slices[0].txBound = true;
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
@@ -115,12 +118,12 @@ private slots:
         slices[0].live = true;
         slices[0].frequencyHz = 14225000;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 1;
+        slices[0].adc = 0;
         slices[0].txBound = true;
         slices[1].live = true;
         slices[1].frequencyHz = 7150000;
         slices[1].sampleRateHz = 96000;
-        slices[1].antennaIndex = 1;
+        slices[1].adc = 0;
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -262,7 +265,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = (14000000 + i * 1000000);
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -285,7 +288,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = (7000000 + i * 3000000);
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -326,7 +329,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = (7000000 + i * 3000000);
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -348,7 +351,7 @@ private slots:
         slices[0].live = true;
         slices[0].frequencyHz = 14225000;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 1;
+        slices[0].adc = 0;
         slices[0].txBound = true;
 
         const auto a = codec.applyDdcAssignment(ctx, slices);
@@ -383,7 +386,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = (3600000 + i * 7000000);
             slices[i].sampleRateHz = kRates[i];
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -417,7 +420,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = 3600000 + i * 7000000;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
 
         const auto a = codec.applyDdcAssignment(ctx, slices);
@@ -443,7 +446,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = 3600000 + i * 7000000;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         // BoardCapsTable::ddcIndexLimit gives 8 for a report of 8, 0 for none.
         for (int limit : {8, 0}) {
@@ -471,7 +474,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = 3600000 + i * 7000000;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         const auto a = codec.applyDdcAssignment(ctx, slices);
         QCOMPARE(a.streamDdc[2], 5);
@@ -491,7 +494,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = 3600000 + i * 7000000;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         const auto a = codec.applyDdcAssignment(ctx, slices);
         QCOMPARE(a.streamDdc[2], 4);
@@ -509,7 +512,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = (3600000 + i * 3500000);
             slices[i].sampleRateHz = kRates[i];
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -539,7 +542,7 @@ private slots:
         for (int i = 0; i < 4; ++i) {
             slices[i].live = true;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
 
         const auto a = codec.applyDdcAssignment(ctx, slices);
@@ -564,9 +567,9 @@ private slots:
         for (int i = 0; i < 3; ++i) {
             slices[i].live = true;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;   // ANT1 -> ADC0
+            slices[i].adc = 0;   // ANT1 -> ADC0
         }
-        slices[2].antennaIndex = 4;       // third stream -> DDC5, EXT1 -> ADC1
+        slices[2].adc = 1;       // third stream -> DDC5, EXT1 -> ADC1
 
         const auto a = codec.applyDdcAssignment(ctx, slices);
 
@@ -589,7 +592,7 @@ private slots:
         for (int i = 0; i < 3; ++i) {
             slices[i].live = true;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -617,7 +620,7 @@ private slots:
         for (int i = 0; i < 3; ++i) {
             slices[i].live = true;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[2].sampleRateHz = 96000;
         slices[2].diversityRequested = true;
@@ -667,7 +670,7 @@ private slots:
         for (int i = 0; i < 5; ++i) {
             slices[i].live = true;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
 
         const auto a = codec.applyDdcAssignment(ctx, slices);
@@ -709,7 +712,7 @@ private slots:
         slices[0].live = true;
         slices[0].frequencyHz = 14225000;
         slices[0].sampleRateHz = 96000;
-        slices[0].antennaIndex = 1;
+        slices[0].adc = 0;
         slices[0].txBound = true;
 
         const auto a = codec.applyDdcAssignment(ctx, slices);
@@ -780,7 +783,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = (7000000 + i * 3000000);
             slices[i].sampleRateHz = 96000;
-            slices[i].antennaIndex = 1;
+            slices[i].adc = 0;
         }
         slices[0].txBound = true;
 
@@ -1255,7 +1258,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = 14225000 - i * 7000000;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;   // ANT1
+            slices[i].adc = 0;   // ANT1
         }
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
@@ -1275,11 +1278,11 @@ private slots:
         slices[0].live = true;
         slices[0].frequencyHz = 7150000;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 1;   // ANT1 -> ADC0
+        slices[0].adc = 0;   // ANT1 -> ADC0
         slices[1].live = true;
         slices[1].frequencyHz = 14225000;
         slices[1].sampleRateHz = 192000;
-        slices[1].antennaIndex = 4;   // EXT1 -> ADC1
+        slices[1].adc = 1;   // EXT1 -> ADC1
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1296,7 +1299,7 @@ private slots:
         std::array<SliceConfig, 5> slices{};
         slices[0].live = true;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 5;   // EXT2
+        slices[0].adc = 1;   // EXT2
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1314,7 +1317,7 @@ private slots:
         std::array<SliceConfig, 5> slices{};
         slices[0].live = true;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 6;   // BYPS
+        slices[0].adc = 0;   // BYPS
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1340,7 +1343,7 @@ private slots:
             slices[i].live = true;
             slices[i].frequencyHz = 14225000 - i * 7000000;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;   // ANT1
+            slices[i].adc = 0;   // ANT1
         }
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
@@ -1358,11 +1361,11 @@ private slots:
         slices[0].live = true;
         slices[0].frequencyHz = 7150000;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 1;   // ANT1 -> ADC0
+        slices[0].adc = 0;   // ANT1 -> ADC0
         slices[1].live = true;
         slices[1].frequencyHz = 14225000;
         slices[1].sampleRateHz = 192000;
-        slices[1].antennaIndex = 4;   // EXT1 -> ADC1
+        slices[1].adc = 1;   // EXT1 -> ADC1
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1377,7 +1380,7 @@ private slots:
         std::array<SliceConfig, 5> slices{};
         slices[0].live = true;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 5;   // EXT2
+        slices[0].adc = 1;   // EXT2
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1391,7 +1394,7 @@ private slots:
         std::array<SliceConfig, 5> slices{};
         slices[0].live = true;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 6;   // BYPS
+        slices[0].adc = 0;   // BYPS
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1410,9 +1413,9 @@ private slots:
         for (int i = 0; i < 5; ++i) {
             slices[i].live = true;
             slices[i].sampleRateHz = 192000;
-            slices[i].antennaIndex = 1;   // ANT1 -> ADC0
+            slices[i].adc = 0;   // ANT1 -> ADC0
         }
-        slices[2].antennaIndex = 4;       // stream 2 -> DDC4, EXT1 -> ADC1
+        slices[2].adc = 1;       // stream 2 -> DDC4, EXT1 -> ADC1
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 
@@ -1446,7 +1449,7 @@ private slots:
         slices[0].frequencyHz = 14225000;
         slices[0].sampleRateHz = 192000;
         slices[0].diversityRequested = true;
-        slices[0].antennaIndex = 1;
+        slices[0].adc = 0;
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 

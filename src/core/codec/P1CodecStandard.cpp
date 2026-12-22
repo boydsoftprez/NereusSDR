@@ -31,6 +31,9 @@
 //                (Hermes10E_v1.5 reports 15). Helper renamed to
 //                hermesHasTwoReceivers. J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code / Opus 5.5.
+//   2026-12-22 - ddcAssignmentOrionClass puts the frame slot of a stream on
+//                the RX2 jack on the second ADC. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-02 - hermesHasTwoReceivers moves here and also covers a Hermes
 //                II board byte and code 13: TAPR's ANAN-10E firmware v1.3 to
 //                v1.5 reports a Hermes board byte with two receivers and
@@ -1566,6 +1569,12 @@ DdcAssignment P1CodecStandard::ddcAssignmentHermesIIClass(
 // rx_adc_ctrl1 / rx_adc_ctrl2 there, its Protocol 2 per-DDC word; on
 // Protocol 1 neither value reaches the wire.
 //
+// NereusSDR-original: the slot of a stream on the RX2 jack is put on ADC1,
+// the ADC that jack feeds. Every other slot keeps its bits, and a per-MAC
+// override word (p1AdcCntrlOverridden) is left as it is. Thetis has no
+// per-receiver jack and leaves the word to the Setup buttons. No other jack
+// moves a slot: which ADC EXT1 and EXT2 are on is a Protocol 2 rule here.
+//
 // Phase 3F extension (NereusSDR): streams 2 and 3 ride slots 3 and 4 in
 // plain receive, the PureSignal pair's slots while the pair is not running;
 // banks 6 and 7 tune them to slices C and D then, and to the TX frequency
@@ -1575,6 +1584,15 @@ DdcAssignment P1CodecStandard::ddcAssignmentHermesIIClass(
 // runs two and tunes slots 3 and 4 to the TX frequency always. There is no
 // stream 4 on Protocol 1 (BoardCapsTable::userDdcCountFor): slot 1 is tied
 // to RX1's frequency and the frame carries five slots.
+namespace {
+// The ADC word (2 bits per frame slot) with `slot` on the second ADC.
+int withSlotOnSecondAdc(int word, int slot)
+{
+    const int shift = 2 * slot;
+    return (word & ~(3 << shift)) | (1 << shift);
+}
+} // namespace
+
 DdcAssignment P1CodecStandard::ddcAssignmentOrionClass(
     const CodecContext& ctx,
     const std::array<SliceConfig, 5>& slices,
@@ -1630,8 +1648,9 @@ DdcAssignment P1CodecStandard::ddcAssignmentOrionClass(
             a.ddcEnable |= 1 << slot;
             a.rate[slot] = slices[st].sampleRateHz;
             const int old = kOrdinarySlots[st];
-            const int adc = old < 0 ? 0 : old < 4 ? (ctrl1 >> (2 * old)) & 3
-                                                                 : ctrl2 & 3;
+            const int word = old < 0 ? 0 : old < 4 ? (ctrl1 >> (2 * old)) & 3
+                                                                  : ctrl2 & 3;
+            const int adc = slices[st].onRx2Jack && !ctx.p1AdcCntrlOverridden ? 1 : word;
             if (slot < 4) {
                 a.adcCtrl1 = (a.adcCtrl1 & ~(3 << (2 * slot))) | (adc << (2 * slot));
             } else {
@@ -1728,6 +1747,25 @@ DdcAssignment P1CodecStandard::ddcAssignmentOrionClass(
     if (rx2Live) {
         a.ddcEnable += kDDC3;
         a.rate[3]    = rx2Rate;
+    }
+
+    if (!ctx.p1AdcCntrlOverridden) {
+        int wire      = ctx.p1AdcCntrl;
+        int published = a.adcCtrl1 | (a.adcCtrl2 << 8);
+        for (int st = 0; st < 5; ++st) {
+            const int slot = a.streamDdc[st];
+            // A stream with no slot has given it up, to the PureSignal pair
+            // for one. A Diversity pair keeps its two ADCs.
+            if (!slices[st].live || !slices[st].onRx2Jack || slot < 0
+                || (ctx.diversity && slot == 0)) {
+                continue;
+            }
+            wire      = withSlotOnSecondAdc(wire, slot);
+            published = withSlotOnSecondAdc(published, slot);
+        }
+        a.p1AdcWord = wire;
+        a.adcCtrl1  = published & 0xff;
+        a.adcCtrl2  = (published >> 8) & 0x3f;
     }
     return a;
 }

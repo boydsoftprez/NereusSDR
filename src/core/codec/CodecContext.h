@@ -15,6 +15,9 @@
 //   netInterface.c:1416) without making the file a port.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - SliceConfig::adc and onRx2Jack replace antennaIndex: the
+//                jack table gives a stream's ADC. p1AdcCntrlOverridden.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-06 - ddcIndexLimit: the first DDC the radio does not have
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code).
 //   2026-10-26 - ocExtrasByte and kDxWireMask: the Anvelina PRO3 DX open
@@ -74,7 +77,8 @@ struct SliceConfig {
     qint64 frequencyHz {0};            ///< slice's current freq
     int    bandIndex {-1};             ///< 0..13 for HF bands + WWV/GEN/XVTR, see Band enum
     int    sampleRateHz {192000};      ///< per-slice DDC rate (SampleRateCatalog::kDefaultSampleRate default)
-    int    antennaIndex {1};           ///< ANT1=1, ANT2=2, ANT3=3, EXT1=4, EXT2=5, BYPS=6
+    int    adc {0};                    ///< ADC that hears the stream's receive jack (jackRoute, RxJack.h)
+    bool   onRx2Jack {false};          ///< the stream is on RxJack::Rx2; the only jack Protocol 1 moves a slot for
     bool   txBound {false};            ///< only one slice is txBound at any moment
     bool   diversityRequested {false}; ///< this stream hosts the requested Diversity owner
     bool   live {false};               ///< false = dormant placeholder, codec skips
@@ -537,6 +541,11 @@ struct CodecContext {
     // matches Thetis fresh-install (console.cs:15120 initializer). Per-MAC
     // AppSettings override via `hardware/<mac>/p1AdcCntrl`.
     quint16 p1AdcCntrl{0};
+
+    // p1AdcCntrl is that per-MAC override, which is sent unchanged: no slot
+    // follows a slice onto the RX2 jack. RadioModel::currentCodecContext
+    // sets it.
+    bool p1AdcCntrlOverridden{false};
 
     // Antenna selection (bank 0 C4 low 2 bits).
     int     antennaIdx{0};

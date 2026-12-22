@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - applyDdcAssignment takes each stream's ADC from the jack
+//                table (SliceConfig::adc). J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-11-06 - applyDdcAssignment leaves out DDCs at or above the radio's
 //                reported count (ctx.ddcIndexLimit). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -1345,14 +1348,9 @@ DdcAssignment P2CodecOrionMkII::applyDdcAssignment(
         // and console.cs:15117-15131 [v2.10.3.15] decodes it the same way
         // (`mask = 3 << (ddc * 2)`), with adcCtrl2 covering DDC4-7 as DDC(n-4).
         //
-        // Mapping: the RX-only inputs are the ones wired to the second
-        // chain's front end -- on an ANAN-G2 the block diagram shows ADC1 fed
-        // from the RX2 ant jack while the Ant/TR switch feeds ADC0 only. So
-        // EXT1/EXT2 land a slice on ADC1; ANT1/2/3 stay on ADC0.
-        //
-        // BYPS deliberately stays on ADC0: it is a bypass relay rather than a
-        // distinct feed, and putting it on the second chain is a guess this
-        // code should not make.
+        // Which jack is on which ADC is the jack table's to say (jackRoute,
+        // src/core/RxJack.cpp): RX2, EXT1 and EXT2 are on ADC1; ANT1 to
+        // ANT3, BYPS and XVTR IN are on ADC0.
         //
         // No adcCount gate is needed: this codec serves only the 2-ADC
         // boards (Saturn / OrionMkII / AnvelinaPro3 / RedPitaya), Saturn by
@@ -1364,8 +1362,7 @@ DdcAssignment P2CodecOrionMkII::applyDdcAssignment(
         // The field is CLEARED and then written, not OR-ed: the antenna is
         // authoritative for a DDC we assign, so a stale ADC1 bit left in the
         // incoming rx_adc_ctrl1 must not survive a move back to ANT1.
-        const int ant = slices[i].antennaIndex;
-        const int adc = (ant == 4 || ant == 5) ? 1 : 0;  // EXT1/EXT2 -> chain 1
+        const int adc = slices[i].adc;
         if (ddc < 4) {
             a.adcCtrl1 = (a.adcCtrl1 & ~(3 << (ddc * 2))) | (adc << (ddc * 2));
         } else {

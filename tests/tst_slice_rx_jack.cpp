@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the RX2 jack on both protocols,
+//               and the ADC each jack gives its receiver. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the relays serve the transmit
 //               slice, not the last pick. J.J. Boyd (KG4VCF), AI-assisted
 //               via Claude Code.
@@ -269,6 +272,58 @@ private slots:
         // Hermes names its second receive-only input RX2.
         slice->setRxAntenna(QStringLiteral("RX2"));
         QCOMPARE(slice->rxJack(), RxJack::RxOnly2);
+    }
+
+    // The 7000D's RX2 jack is on the second ADC, on either protocol.
+    void theRx2JackIsOfferedOnBothProtocols()
+    {
+        for (const ProtocolVersion protocol : {ProtocolVersion::Protocol1,
+                                               ProtocolVersion::Protocol2}) {
+            AppSettings::instance().clear();
+            Bench bench;
+            RadioInfo info;
+            info.protocol = protocol;
+            info.macAddress = QStringLiteral("00:11:22:33:44:0D");
+            bench.model.setLastRadioInfoForTest(info);
+            QVERIFY(bench.model.sliceRxJacks().contains(RxJack::Rx2));
+            bench.a->setRxAntenna(QStringLiteral("RX2"));
+            QCOMPARE(bench.a->rxJack(), RxJack::Rx2);
+        }
+    }
+
+    // A routing word stored for a Protocol 1 radio is sent unchanged, so the
+    // pick could not do anything.
+    void theRx2JackIsRefusedOverAStoredRoutingWord()
+    {
+        Bench bench;
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol1;
+        info.macAddress = QStringLiteral("00:11:22:33:44:0E");
+        bench.model.setLastRadioInfoForTest(info);
+        AppSettings::instance().setHardwareValue(info.macAddress, QStringLiteral("p1AdcCntrl"),
+                                                 QStringLiteral("0x10"));
+        bench.a->setRxJack(RxJack::Rx2);
+        QCOMPARE(bench.a->rxJack(), RxJack::Ant1);
+    }
+
+    void aReceiverIsGivenTheAdcOfItsSlicesJack()
+    {
+        Bench bench;
+        bench.model.configureStreamPool(/*userDdcCount*/ 5, /*maxSlices*/ 5, 192000);
+        bench.b->setFrequency(k20mHz);
+        bench.a->setFrequency(k40mHz);
+        const int stream = bench.a->streamIndex();
+        QVERIFY(stream >= 0);
+        for (const auto& [jack, adc] : {std::pair{RxJack::Ant2, 0}, std::pair{RxJack::RxOnly1, 0},
+                                        std::pair{RxJack::RxOnly2, 1}, std::pair{RxJack::XvtrIn, 0},
+                                        std::pair{RxJack::Rx2, 1}}) {
+            bench.a->setRxJack(jack);
+            QCOMPARE(bench.a->rxJack(), jack);
+            const SliceConfig config =
+                bench.model.buildStreamConfigsForCodecForTest()[size_t(bench.a->streamIndex())];
+            QCOMPARE(config.adc, adc);
+            QCOMPARE(config.onRx2Jack, jack == RxJack::Rx2);
+        }
     }
 
     void aNameThatIsNoJackGivesTheControlTheRealOneBack()

@@ -19,6 +19,8 @@
 //               Extension of existing PsDdcConfig (Phase 3M-4) to carry
 //               up to 5 user slices' DDC assignments per Phase 3F design
 //               docs/architecture/2026-05-26-phase3f-multi-pan-multi-slice-design.md §4.
+//   2026-12-22. p1AdcWord: the Protocol 1 ADC word with the slices on the
+//               RX2 jack. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 #pragma once
 
@@ -55,6 +57,12 @@ struct DdcAssignment {
 
     /// P1 receiver count (typically 1-7).
     int p1RxCount {0};
+
+    /// P1 bank 4 ADC word to send (2 bits per frame slot, 14 bits), or -1 to
+    /// leave the word the connection has. Only the Orion class sets it.
+    /// adcCtrl1/2 differ from it while PureSignal transmits: they then carry
+    /// UpdateDDCs' cntrl1, which on P1 does not reach the wire.
+    int p1AdcWord {-1};
 
     /// Total enabled DDC count (sum of bits in ddcEnable).
     int nDdc {0};

@@ -23,6 +23,9 @@
 //   2026-12-22 - A slice that changes band while the receive antenna is kept
 //                for another device takes the new band's transmit antenna.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the jack table gives the codec
+//                each stream's ADC, and the RX2 jack works on Protocol 1.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): FirstReceiverArbiter decides
 //                which slice the receive antenna relays serve
 //                (applyReceiveRouting); a slice back on the first ADC's
@@ -16632,6 +16635,10 @@ QVector<int> RadioModel::rejoinCandidateStreams(const SliceModel* slice,
     // would keep a receiver of its own until its next tune.
     if (m_lastRadioInfo.protocol == ProtocolVersion::Protocol2) {
         currentAdc = inputKey / kInputKeyAdcStep;
+    } else if (m_receiverManager && m_receiverManager->p1Codec()
+               && rxJackRoute(RxJack::Rx2).offered && !p1AdcWordOverride()) {
+        // On Protocol 1 only the RX2 jack moves a receiver to the second ADC.
+        currentAdc = inputKey == inputKeyForJack(RxJack::Rx2) ? 1 : 0;
     }
     const QByteArray subject = m_sliceOwnership != nullptr
         ? m_sliceOwnership->mark(slice->sliceIndex()).subject() : QByteArray();
@@ -16664,9 +16671,10 @@ QVector<int> RadioModel::rejoinCandidateStreams(const SliceModel* slice,
         if (!qualifies) {
             continue;
         }
-        // The same ADC. The jack does not decide it on Protocol 1, where the
-        // bank-4 word routes each frame slot whatever the antenna (Thetis
-        // P1_adc_cntrl, networkproto1.c:519-520 [v2.10.3.15]): on a 2-ADC
+        // The same ADC. The jack does not decide it on Protocol 1 when a
+        // routing word is stored for the radio: that word routes each frame
+        // slot whatever the antenna (Thetis P1_adc_cntrl,
+        // networkproto1.c:519-520 [v2.10.3.15]): on a 2-ADC
         // board with slot 2 on ADC1, slice B on stream 1 hears the RX2 input
         // and stream 0 the Alex ports. Moving a slice between the two would
         // move it to another input. Either way round (a join or a fold) the
@@ -27740,9 +27748,9 @@ QList<RxJack> RadioModel::sliceRxJacks() const
     QList<RxJack> jacks = offeredJacks(*m_hardwareProfile.caps,
                                        skuUiProfileFor(m_hardwareProfile.model));
     // The RX2 jack is reached by pointing a receiver at the second ADC. On
-    // Protocol 1 a receiver's ADC does not follow its slice's antenna yet, so
-    // a pick there would do nothing.
-    if (m_lastRadioInfo.protocol != ProtocolVersion::Protocol2) {
+    // Protocol 1 a stored routing word is sent unchanged, so a pick there
+    // would do nothing.
+    if (m_lastRadioInfo.protocol != ProtocolVersion::Protocol2 && p1AdcWordOverride()) {
         jacks.removeAll(RxJack::Rx2);
     }
     return jacks;
@@ -29115,7 +29123,7 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
     connect(slice, &SliceModel::rxAntennaChanged, this,
             [this, slice](const QString&) {
         // Defect D1: the antenna is a codec input, so the codec has to run
-        // again when it moves. SliceConfig::antennaIndex is what
+        // again when it moves. SliceConfig::adc is what
         // P2CodecOrionMkII::applyDdcAssignment turns into the DDC's ADC
         // selector, and nothing here asked for a recompute, so picking EXT1
         // left the DDC on ADC0 until the operator happened to retune, rebind
@@ -41042,27 +41050,31 @@ RadioModel::buildStreamConfigsForCodec() const
 
             if (first) {
                 first = false;
-                // Antenna comes from the first slice on the stream: they
-                // share one RF chain, so they share its antenna.
-                //
-                // Map rxAntenna() string to the integer index used by
-                // CodecContext:
-                //   ANT1=1, ANT2=2, ANT3=3, EXT1=4, EXT2=5, BYPS=6, fallback=1.
-                const QString ant = s->rxAntenna();
-                if      (ant == QLatin1String("ANT1")) { cfg.antennaIndex = 1; }
-                else if (ant == QLatin1String("ANT2")) { cfg.antennaIndex = 2; }
-                else if (ant == QLatin1String("ANT3")) { cfg.antennaIndex = 3; }
-                else if (ant == QLatin1String("EXT1")) { cfg.antennaIndex = 4; }
-                else if (ant == QLatin1String("EXT2")) { cfg.antennaIndex = 5; }
-                else if (ant == QLatin1String("BYPS")) { cfg.antennaIndex = 6; }
-                // The RX2 jack feeds the second ADC, as the codec takes 4.
-                else if (s->rxJack() == RxJack::Rx2)   { cfg.antennaIndex = 4; }
-                else                                   { cfg.antennaIndex = 1; }
+                // Slices share a stream only on one jack (inputKeyForSlice),
+                // so the first one's stands for all of them.
+                const JackRoute route = rxJackRoute(s->rxJack());
+                cfg.adc       = route.adc;
+                cfg.onRx2Jack = route.offered && s->rxJack() == RxJack::Rx2;
             }
         }
     }
 
     return configs;
+}
+
+std::optional<quint16> RadioModel::p1AdcWordOverride() const
+{
+    // Read as connectToRadio reads it for the connection
+    // (P1RadioConnection::setP1AdcCntrl keeps 14 bits), so the model and the
+    // wire agree.
+    const QVariant stored = AppSettings::instance().hardwareValue(
+        currentRadioMac(), QStringLiteral("p1AdcCntrl"));
+    if (!stored.isValid()) {
+        return std::nullopt;
+    }
+    bool ok = false;
+    const int bits = stored.toString().toInt(&ok, 0);
+    return ok ? std::optional<quint16>(static_cast<quint16>(bits & 0x3fff)) : std::nullopt;
 }
 
 NereusSDR::CodecContext RadioModel::currentCodecContext() const
@@ -41091,12 +41103,9 @@ NereusSDR::CodecContext RadioModel::currentCodecContext() const
     // 1-ADC SKU is never handed an ADC1 selector.
     ctx.adcCtrl = NereusSDR::defaultRxAdcCtrl(boardCapabilities().adcCount);
     ctx.p1AdcCntrl = ctx.adcCtrl;
-    const QVariant p1Routing = AppSettings::instance().hardwareValue(
-        currentRadioMac(), QStringLiteral("p1AdcCntrl"));
-    if (p1Routing.isValid()) {
-        bool ok = false;
-        const int bits = p1Routing.toString().toInt(&ok, 0);
-        if (ok && bits >= 0 && bits <= 0x3fff) { ctx.p1AdcCntrl = quint16(bits); }
+    if (const std::optional<quint16> word = p1AdcWordOverride()) {
+        ctx.p1AdcCntrl = *word;
+        ctx.p1AdcCntrlOverridden = true;
     }
 
     // The model decides which Protocol 1 models keep slice B's DDC while

@@ -31,6 +31,8 @@
 // something — investigate before merging.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: bank 4 with and without a slice on the RX2 jack. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, the bank 12-14 CW defaults note (R-CW-14).
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
@@ -39,6 +41,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include "core/DdcAssignment.h"
 #include "core/P1RadioConnection.h"
 #include "core/HpsdrModel.h"
 
@@ -94,6 +97,44 @@ private slots:
         qInfo() << "regression-freeze: compared" << compared
                 << "non-HL2 tuples;" << hl2Skipped << "HL2 tuples skipped (bug fix).";
         QVERIFY2(compared > 200, "expected > 200 non-HL2 tuples — baseline may be corrupt");
+    }
+
+    // The word the codec sends is the board default until a slice is on the
+    // RX2 jack, and is again once none is.
+    void bank4FollowsTheRx2JackAndNothingElse() {
+        P1RadioConnection conn(nullptr);
+        conn.setBoardForTest(HPSDRHW::OrionMKII);
+        const QByteArray before = conn.captureBank4ForTest();
+        QCOMPARE(int(quint8(before[1])), 0x04);
+
+        DdcAssignment none;
+        none.p1AdcWord = 0x0004;
+        conn.applyDiversityAssignment(none);
+        QCOMPARE(conn.captureBank4ForTest(), before);
+        QVERIFY(!conn.forceBank4NextForTest());
+
+        DdcAssignment slot4;
+        slot4.p1AdcWord = 0x0104;
+        conn.applyDiversityAssignment(slot4);
+        QVERIFY(conn.forceBank4NextForTest());
+        const QByteArray moved = conn.captureBank4ForTest();
+        QCOMPARE(int(quint8(moved[1])), 0x04);
+        QCOMPARE(int(quint8(moved[2])), 0x01);
+        QCOMPARE(moved.mid(3), before.mid(3));
+
+        conn.applyDiversityAssignment(none);
+        QCOMPARE(conn.captureBank4ForTest(), before);
+    }
+
+    // A stored word: the codec leaves the word alone (-1).
+    void aStoredAdcWordIsSentUnchanged() {
+        P1RadioConnection conn(nullptr);
+        conn.setBoardForTest(HPSDRHW::OrionMKII);
+        conn.setP1AdcCntrl(0x0240);
+        conn.applyDiversityAssignment(DdcAssignment{});
+        const QByteArray bank4 = conn.captureBank4ForTest();
+        QCOMPARE(int(quint8(bank4[1])), 0x40);
+        QCOMPARE(int(quint8(bank4[2])), 0x02);
     }
 };
 

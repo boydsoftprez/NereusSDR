@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): p1AdcWordOverride. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRouting, which slice
 //                the receive antenna relays serve. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -8259,6 +8261,11 @@ public:
     // NereusSDR-original; no Thetis equivalent (Thetis builds UpdateDDCs
     // inputs inline in console.cs:8186-8538 [v2.10.3.15]).
     std::array<NereusSDR::SliceConfig, 5> buildStreamConfigsForCodec() const;
+
+    /// The Protocol 1 ADC routing word stored for this radio
+    /// (hardware/<mac>/p1AdcCntrl), when there is one. It is sent unchanged
+    /// and wins over the slices' jacks.
+    std::optional<quint16> p1AdcWordOverride() const;
 
     // Phase 3F Sub-Epic I Task 7b: run the per-board codec over the current
     // stream set and return its DdcAssignment. Pure: no wire I/O, no model

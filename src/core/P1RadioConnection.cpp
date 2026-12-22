@@ -17,6 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - applyDiversityAssignment sends the codec's bank 4 ADC word
+//                when a slice moves to or from the RX2 jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-19 - The Hermes codec learns the discovery firmware version
@@ -4119,6 +4122,11 @@ void P1RadioConnection::applyDiversityAssignment(const DdcAssignment& assignment
             // follow a remap before the normal round-robin reaches them.
             m_diversityFrequencyBanks |= (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7);
         }
+    } else if (assignment.p1AdcWord >= 0 && assignment.p1AdcWord != m_p1AdcCntrl) {
+        // A slice moved to or from the RX2 jack. With none on it this is the
+        // board default, which the connection already has.
+        setP1AdcCntrl(assignment.p1AdcWord);
+        m_forceBank4Next = true;
     }
     m_diversityStreamMap = streamMap;
     setDiversity(active);
