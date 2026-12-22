@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -725,7 +727,7 @@ private:
     // sequence number and the round-robin. Called with the frame lock held
     // (the sender thread, or the connection thread while the sender is
     // stopped). frame holds kEp2FrameBytes.
-    void composeCommandFrame(quint8* frame);
+    void composeCommandFrame(quint8* frame, int followingPackets = 0);
     // The size of the EP2 frame (the Metis header and two 512-byte
     // USB frames), sendCommandFrame's buffer before the sender thread.
     // From Thetis networkproto1.c:219 [v2.10.3.15]:
@@ -754,9 +756,9 @@ private:
     // when the run flag drops; otherwise (the test seam) as the connection
     // thread takes it.
     int serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx, bool onSenderThread);
-    // The guard and pacer arithmetic of one frame: true when a frame is due
+    // The guard and pacer arithmetic of one frame: number of packets due
     // at nowNs. Starts the pacer clock if it has not started. Frame lock held.
-    bool ep2FrameDue(qint64 nowNs);
+    qint64 ep2FramesDue(qint64 nowNs);
     // Starts the sender (stopping any that runs first, so there is never
     // more than one). Connection thread.
     void startEp2Sender();
@@ -1533,7 +1535,9 @@ private:
     // Radio codec (2026-09-30): writes 63 samples of the radio's receive
     // audio into the L/R bytes (0-3) of each 8-byte slot of an EP2 zone,
     // after fillTxZone. Leaves them zero while the audio ring has none due.
-    void fillRadioAudioZone(quint8* zone63) noexcept;
+    // From mi0bot ChannelMaster/networkproto1.c:1231-1239 [@c26a8a4].
+    static constexpr int kRadioAudioZoneFrames = 63;
+    void fillRadioAudioZone(quint8* zone63, int otherDueFrames = 0) noexcept;
     // G-05 follow-up: setMox(false) drops whatever is still queued (and an
     // unused key cushion), so none of it leads the next key.
     void discardTxIqOnUnkey() noexcept;

@@ -28,6 +28,8 @@
 // transmit ring empty.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Compare delayed P1 speaker sends with on-time packets.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Compare delayed P2 speaker sends with on-time packets.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Record the age of mixer output at radio underrun.
@@ -70,6 +72,7 @@
 
 #include "fakes/FakeAudioBus.h"
 
+#include <array>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -417,6 +420,86 @@ private slots:
         QCOMPARE(be16(capture.frames.last(), 4), kLeftWire);
         QCOMPARE(be16(capture.frames.last(), 6), kRightWire);
         QCOMPARE(conn.radioAudioStats().underruns, quint64(1));
+    }
+
+    void p1_senderCatchUpMatchesOnTimePackets_data()
+    {
+        QTest::addColumn<int>("due");
+        QTest::newRow("on time") << 1;
+        QTest::newRow("just below trim") << 7;
+        QTest::newRow("trim without underrun") << 8;
+        QTest::newRow("trim and underrun") << 9;
+        QTest::newRow("burst cap") << 16;
+    }
+
+    void p1_senderCatchUpMatchesOnTimePackets()
+    {
+        QFETCH(int, due);
+        auto timely = std::make_unique<P1RadioConnection>();
+        auto delayed = std::make_unique<P1RadioConnection>();
+        QList<QByteArray> reference, actual;
+        for (P1RadioConnection* conn : {timely.get(), delayed.get()}) {
+            conn->init();
+            conn->setBoardForTest(HPSDRHW::HermesLite);
+            conn->armEp2ForTest(QHostAddress::LocalHost, 9);
+        }
+        // P1RadioConnection::kEp2PacketIntervalUs, two 63-frame zones.
+        constexpr qint64 kPacketNs = 2'625'000;
+        qint64 now = 0;
+        QCOMPARE(timely->serviceEp2SendForTest(now, &reference), 0);
+        QCOMPARE(delayed->serviceEp2SendForTest(now, &actual), 0);
+        int tag = 0;
+        const auto pushBoth = [&]() {
+            std::array<float, 128> block;
+            block.fill(float(++tag) / 128.0f);
+            timely->pushRadioAudio(block.data(), 64);
+            delayed->pushRadioAudio(block.data(), 64);
+        };
+        // 18 * 64 - 126 leaves 1,026 frames in a flowing ring. After
+        // eight missed wakeups 2,050 are queued, above the 2,048 trim
+        // threshold only because the sender still owes those packets.
+        for (int i = 0; i < 18; ++i) { pushBoth(); }
+        now += kPacketNs;
+        QCOMPARE(timely->serviceEp2SendForTest(now, &reference), 1);
+        QCOMPARE(delayed->serviceEp2SendForTest(now, &actual), 1);
+        for (int i = 0; i < due; ++i) {
+            pushBoth();
+            pushBoth();
+            now += kPacketNs;
+            QCOMPARE(timely->serviceEp2SendForTest(now, &reference), 1);
+        }
+        QCOMPARE(delayed->serviceEp2SendForTest(now, &actual), due);
+        QCOMPARE(timely->radioAudioStats().trimmedFrames, quint64(0));
+        QCOMPARE(timely->radioAudioStats().underruns, quint64(0));
+        QCOMPARE(delayed->radioAudioStats().trimmedFrames, quint64(0));
+        QCOMPARE(delayed->radioAudioStats().underruns, quint64(0));
+        QCOMPARE(actual, reference);
+    }
+
+    void p1_senderStillTrimsDriftAndReportsStarvation()
+    {
+        auto conn = std::make_unique<P1RadioConnection>();
+        conn->init();
+        conn->setBoardForTest(HPSDRHW::HermesLite);
+        conn->armEp2ForTest(QHostAddress::LocalHost, 9);
+        QList<QByteArray> frames;
+        constexpr qint64 kPacketNs = 2'625'000; // P1RadioConnection::kEp2PacketIntervalUs
+        const auto block = stereo(64, kLeft, kRight);
+        QCOMPARE(conn->serviceEp2SendForTest(0, &frames), 0);
+        for (int i = 0; i < 18; ++i) { conn->pushRadioAudio(block.data(), 64); }
+        QCOMPARE(conn->serviceEp2SendForTest(kPacketNs, &frames), 1);
+
+        // An actual surplus remains even after the other three zones
+        // due in this pass. Trim to the normal 1,024-frame cushion.
+        for (int i = 0; i < 20; ++i) { conn->pushRadioAudio(block.data(), 64); }
+        QCOMPARE(conn->serviceEp2SendForTest(3 * kPacketNs, &frames), 2);
+        QCOMPARE(conn->radioAudioStats().trimmedFrames, quint64(38 * 64 - 126 - 1024));
+        QCOMPARE(conn->radioAudioStats().underruns, quint64(0));
+
+        // Stop the mixer. The remaining 772 frames cover six packets.
+        QCOMPARE(conn->serviceEp2SendForTest(10 * kPacketNs, &frames), 7);
+        QCOMPARE(conn->radioAudioStats().underruns, quint64(1));
+        QCOMPARE(conn->radioAudioStats().reprimeSilenceFrames, quint64(126));
     }
 
     void p2_senderCatchUpMatchesOnTimePackets_data()

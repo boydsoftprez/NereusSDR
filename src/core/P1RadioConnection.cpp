@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-19 - The Hermes codec learns the discovery firmware version
@@ -3583,11 +3585,11 @@ bool P1RadioConnection::fillTxZone(quint8* zone63) noexcept
 // EER mode, so that branch is not ported. While the audio ring holds none
 // due (takeRadioAudio), the zone's L/R bytes stay zero.
 // ---------------------------------------------------------------------------
-void P1RadioConnection::fillRadioAudioZone(quint8* zone63) noexcept
+void P1RadioConnection::fillRadioAudioZone(quint8* zone63, int otherDueFrames) noexcept
 {
-    static constexpr int kSamplesPerZone = 63;
+    static constexpr int kSamplesPerZone = kRadioAudioZoneFrames;
     float lr[kSamplesPerZone * 2];
-    if (!takeRadioAudio(lr, kSamplesPerZone)) {
+    if (!takeRadioAudio(lr, kSamplesPerZone, otherDueFrames)) {
         return;
     }
     const bool swap = isHl2() ? m_hl2SwapAudioChannels : true;
@@ -5235,12 +5237,12 @@ void P1RadioConnection::resetMaxLiveEp2SendersForTest()
 // consult m_hl2Throttled. Thetis never pauses sends, and pausing egress is
 // a weak remedy for an HL2 ingress PHY stall. The throttle flag and
 // bandwidth monitor logic remain in place for future use.
-bool P1RadioConnection::ep2FrameDue(qint64 nowNs)
+qint64 P1RadioConnection::ep2FramesDue(qint64 nowNs)
 {
-    if (!m_running || !m_socket || m_radioInfo.address.isNull()) { return false; }
+    if (!m_running || !m_socket || m_radioInfo.address.isNull()) { return 0; }
 
     const ConnectionState cs = state();
-    if (cs != ConnectionState::Connected && cs != ConnectionState::Connecting) { return false; }
+    if (cs != ConnectionState::Connected && cs != ConnectionState::Connecting) { return 0; }
 
     // Catch-up loop: compute how many packets should have been sent by now at
     // the 380.95 pps target, and emit the missing ones. On Windows the Qt
@@ -5255,7 +5257,7 @@ bool P1RadioConnection::ep2FrameDue(qint64 nowNs)
 
     const qint64 elapsedUs = (nowNs - m_ep2PacerStartNs) / 1000;
     const qint64 due       = elapsedUs / kEp2PacketIntervalUs;
-    return m_ep2PacketsSent < due;
+    return std::max<qint64>(0, due - m_ep2PacketsSent);
 }
 
 int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx,
@@ -5280,10 +5282,14 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             } else {
                 threadLock.emplace(*this);
             }
-            if (!ep2FrameDue(nowNs)) {
+            const qint64 due = ep2FramesDue(nowNs);
+            if (due == 0) {
                 break;
             }
-            composeCommandFrame(frame);
+            // Only count demand this pass can service. The next iteration
+            // rechecks the connection and clock under the frame lock.
+            const int remaining = int(std::min<qint64>(due, kEp2MaxBurstPerTick - burst));
+            composeCommandFrame(frame, remaining - 1);
             ++m_ep2PacketsSent;
             takeComposeLog(composeLog);
         }
@@ -6049,7 +6055,7 @@ void P1RadioConnection::sendCommandFrame()
     notePingSent();
 }
 
-void P1RadioConnection::composeCommandFrame(quint8* frame)
+void P1RadioConnection::composeCommandFrame(quint8* frame, int followingPackets)
 {
     // Phase 3P-D follow-up: drive the bank ceiling from the active codec's
     // maxBank() so HL2 (18) and AnvelinaPro3 (17) both emit their full bank
@@ -6141,8 +6147,11 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     applyCwKeyOverlay(frame);
     // Radio codec (2026-09-30): the L/R bytes of both zones carry the
     // receive audio for the radio's own speaker out (fillRadioAudioZone).
-    fillRadioAudioZone(frame + 16);
-    fillRadioAudioZone(frame + 528);
+    // Speaker samples for later zones in this burst are already due.
+    // Exclude them from the drift check so a delayed sender can catch up.
+    const int laterFrames = followingPackets * 2 * kRadioAudioZoneFrames;
+    fillRadioAudioZone(frame + 16, laterFrames + kRadioAudioZoneFrames);
+    fillRadioAudioZone(frame + 528, laterFrames);
 }
 
 // ---------------------------------------------------------------------------
