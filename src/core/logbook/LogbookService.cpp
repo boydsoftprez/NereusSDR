@@ -162,28 +162,38 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
                 || result.status == ApplyResult::Status::AlreadyApplied;
             answer(ok ? QJsonObject{{"ok", true}, {"headSeq", result.headSeq}} : refused(result.reason));
         });
-    } else if (const QString service = request.value("service").toString();
-               request.value("request").toString() == "service" && !serviceName(service).isEmpty()
+    } else if (request.value("request").toString() == "lookup" && request.value("call").isString()) {
+        askService({{"service", "qrz"}, {"do", "lookup"}, {"call", request.value("call")}, {"photo", request.value("photo")}},
+                   device, context, std::move(answer));
+    } else if (request.value("request").toString() == "service"
+               && !serviceName(request.value("service").toString()).isEmpty()
                && !request.value("do").toString().isEmpty()) {
-        const auto reply = [to = QPointer<QObject>(context), answer = std::move(answer)](const QJsonObject& out) {
-            if (to) { QMetaObject::invokeMethod(to.data(), [answer, out] { answer(out); }, Qt::QueuedConnection); }
-        };
-        LogService* const running = m_services.value(service);
-        if (device.isRemoved()) {
-            reply(refused(QStringLiteral("This device is no longer paired with the Core.")));
-        } else if (running) {
-            running->request(request, device, reply);
-        } else if (request.value("do").toString() == "state") {
-            reply({{"ok", true}, {"service", service}, {"state", "off"}, {"problem", ""}, {"waiting", 0}});
-        } else {
-            reply(refused(QStringLiteral("%1 is not set up on this Core.").arg(serviceName(service))));
-        }
+        askService(request, device, context, std::move(answer));
     } else {
         m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
             QJsonObject unknown = refused(QStringLiteral("This logbook does not know that request."));
             unknown.insert("unknown", true);
             answer(unknown);
         });
+    }
+}
+
+void LogbookService::askService(const QJsonObject& request, const LogDevice& device, QObject* context,
+                                std::function<void(QJsonObject)> answer)
+{
+    const QString service = request.value("service").toString();
+    const auto reply = [to = QPointer<QObject>(context), answer = std::move(answer)](const QJsonObject& out) {
+        if (to) { QMetaObject::invokeMethod(to.data(), [answer, out] { answer(out); }, Qt::QueuedConnection); }
+    };
+    LogService* const running = m_services.value(service);
+    if (device.isRemoved()) {
+        reply(refused(QStringLiteral("This device is no longer paired with the Core.")));
+    } else if (running) {
+        running->request(request, device, reply);
+    } else if (request.value("do").toString() == "state") {
+        reply({{"ok", true}, {"service", service}, {"state", "off"}, {"problem", ""}, {"waiting", 0}});
+    } else {
+        reply(refused(QStringLiteral("%1 is not set up on this Core.").arg(serviceName(service))));
     }
 }
 

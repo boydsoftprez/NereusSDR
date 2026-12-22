@@ -1409,6 +1409,8 @@ set(CORE_SOURCES
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
+    src/core/qrz/QrzClient.cpp
+    src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp
@@ -1948,6 +1950,7 @@ set(MODEL_SOURCES
 )
 
 set(GUI_SOURCES
+    src/photo/SmallPhoto.cpp
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/PortalThemeChoice.h
@@ -2536,7 +2539,6 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/VoiceKeyerApplet.cpp
     src/gui/applets/CatApplet.cpp
-    src/gui/qrz/QrzClient.cpp
     src/gui/applets/QrzApplet.cpp
     src/gui/applets/QsoLogApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
@@ -2879,7 +2881,7 @@ endif()
 # non-behavioural follow-up whenever the daemon's own performance profile
 # asks for it, not a Task 9 concern.
 # --------------------------------------------------------------------------
-add_executable(nereusd src/server_main.cpp)
+add_executable(nereusd src/server_main.cpp src/photo/SmallPhoto.cpp)
 target_compile_definitions(nereusd PRIVATE NEREUS_DAEMON_EXECUTABLE=1)
 target_link_libraries(nereusd PRIVATE NereusCore)
 add_dependencies(NereusSDR nereusd)

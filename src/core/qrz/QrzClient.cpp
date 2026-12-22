@@ -2,10 +2,13 @@
 // no-port-check: NereusSDR-original. QRZ XML Logbook Data, spec 1.34
 // (https://www.qrz.com/XML/current_spec.html).
 // =================================================================
-// src/gui/qrz/QrzClient.cpp  (NereusSDR)
+// src/core/qrz/QrzClient.cpp  (NereusSDR)
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Moved from src/gui/qrz to the core library, so the Core can
+//                 look callsigns up for every device. Reads the birth year.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - restoreSession() puts a saved key back. A lookup with that
 //                 key and no password asks QRZ once; Session Timeout emits
 //                 sessionExpired instead of logging in. Brian Sutton
@@ -32,7 +35,7 @@
 //   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 // =================================================================
 
-#include "gui/qrz/QrzClient.h"
+#include "core/qrz/QrzClient.h"
 
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -157,6 +160,7 @@ QrzReply parseQrzXml(const QByteArray& xml)
                 else if (name == QLatin1String("ituzone")) { call.ituZone = text; }
                 else if (name == QLatin1String("iota")) { call.iota = text; }
                 else if (name == QLatin1String("email")) { call.email = text; }
+                else if (name == QLatin1String("born")) { call.born = text; }
                 else if (name == QLatin1String("qslmgr")) { call.qslMgr = text; }
                 else if (name == QLatin1String("eqsl")) { call.eqsl = text; }
                 else if (name == QLatin1String("mqsl")) { call.paperQsl = text; }

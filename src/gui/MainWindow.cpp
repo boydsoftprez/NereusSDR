@@ -1895,7 +1895,9 @@ warren@wpratt.com
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
+#include "core/qrz/QrzLookupService.h"
 #include "models/logbook/RemoteLogbookAccess.h"
+#include "photo/SmallPhoto.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
 // writes through. Both are used only on the m_station.isRemote() path.
@@ -2323,6 +2325,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         if (!places.logPath.isEmpty()) {
             m_radioModel->setLogbookService(new LogbookService(
                 places, [] { return QDateTime::currentDateTime(); }, m_radioModel));
+            // For this window and the devices paired with it.
+            QrzLookupService::setPhotoMaker(smallPhoto);
+            new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
         }
     } else if (m_station.identityFingerprint.size() == 32) {
         auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
@@ -21414,9 +21419,9 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     restackToasts();
 }
 
-// Lookup on QRZ from a spot. With this operator's QRZ username and password
-// at hand, shows the QRZ container and looks the call up; otherwise opens
-// the call's QRZ page in the browser.
+// Lookup on QRZ from a spot. With a QRZ sign-in on the Core or here, shows the
+// QRZ container and looks the call up; otherwise opens the call's QRZ page in
+// the browser.
 void MainWindow::showQrzLookup(const QString& call)
 {
     const QrzApplet* qrz = (m_appletVis != nullptr) ? m_qrzApplet : nullptr;
@@ -21450,12 +21455,12 @@ void MainWindow::showQrzPanelLookup(const QString& call)
 QrzBeam::Lookup MainWindow::qrzPositionLookup()
 {
     return [this](const QString& call, const QrzBeam::Answer& answer) -> bool {
-        // The same rule as Lookup on QRZ: only with a username and password
-        // at hand. The panel shows nothing of it and keeps its own lookup.
+        // The same rule as Lookup on QRZ: only with a sign-in on the Core or
+        // here. The panel shows nothing of it and keeps its own lookup.
         if (m_qrzApplet == nullptr || !m_qrzApplet->credentialsAvailable()) {
             return false;
         }
-        m_qrzApplet->client()->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
+        m_qrzApplet->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
             answer(found ? QrzBeam::position({record.lat, record.lon, record.grid})
                          : std::nullopt);
         });

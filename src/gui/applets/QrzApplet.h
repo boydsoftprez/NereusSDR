@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Lookups go through the Core when it is signed in to QRZ, and
+//                 a saved sign-in is offered to the Core once. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - m_panelLookupPending: the rotor's quiet lookup no longer
 //                 arms m_sessionJustExpired. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code / Opus 5.5.
@@ -51,9 +54,11 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/applets/AppletWidget.h"
 #include "core/GreatCircle.h"
-#include "gui/qrz/QrzClient.h"
+#include "core/qrz/QrzClient.h"
 
 #include <QByteArray>
+#include <QJsonObject>
+#include <QPointer>
 #include <QStringList>
 #include <QUrl>
 
@@ -72,6 +77,7 @@ class QWidget;
 
 namespace NereusSDR {
 
+class LogbookAccess;
 class RotorCommandSink;
 
 class NEREUS_GUI_EXPORT QrzApplet : public AppletWidget {
@@ -90,7 +96,10 @@ public:
     // The sentence shown in the photo area when there is no photo, or
     // empty while a photo shows or none has been asked for.
     QString photoReasonForTest() const;
-    // A username and password, or a saved QRZ session, are at hand.
+    // Looks the call up for the rotor, and shows nothing of it.
+    void lookupQuietly(const QString& callsign, QrzClient::RecordHandler done);
+    // The Core signs in, or a username and password or a saved QRZ session are
+    // at hand here.
     bool credentialsAvailable() const;
 
     // Replaces the photo download. deliver(body, error) is the image bytes,
@@ -101,6 +110,8 @@ public:
     // Tests: the rotor Turn beam sends to. The default is the window's
     // RadioModel.
     void setRotorCommandsForTest(RotorCommandSink* commands);
+    // Where the Core is asked. The default is the window's RadioModel's.
+    void setLogbook(LogbookAccess* logbook);
 
     static QString noLocationReason() { return tr("QRZ has no location for this callsign."); }
     static QString noStationGridReason() { return tr("Set your grid square in Setup to aim the beam."); }
@@ -115,7 +126,15 @@ private:
     void showSignedIn();
     void showAccountForm();
     void signOut();
-    void showRecord(const QrzRecord& record, const QString& notice);
+    void showRecord(const QrzRecord& record, const QString& notice, bool fromCore = false);
+    void askCore(const QJsonObject& request, std::function<void(const QJsonObject&)> done);
+    void lookupHere(const QString& call);
+    void lookupOnCore(const QString& call);
+    void fetchCorePhoto(const QString& call, int generation);
+    bool signedInHere() const { return m_client->hasCredentials() || m_client->hasSession(); }
+    void refreshCore();
+    void showCore();
+    void offerToCore();
     void showFailure(const QString& error);
     void clearDetails();
     void clearLookup();
@@ -132,6 +151,16 @@ private:
     bool event(QEvent* event) override;
 
     QrzClient* m_client = nullptr;
+    QPointer<LogbookAccess> m_logbook;
+    bool m_coreSignedIn = false; // With a password that QRZ takes.
+    QString m_coreProblem;
+    bool m_coreCanSignIn = false;
+    bool m_showsCore = false; // The signed-in line is about the Core.
+    QWidget* m_offer = nullptr;
+    QLabel* m_offerText = nullptr;
+    QPushButton* m_offerUse = nullptr;
+    QPushButton* m_offerLater = nullptr;
+    QPushButton* m_signOut = nullptr;
     QNetworkAccessManager* m_network = nullptr;
     QLineEdit* m_call = nullptr;
     QPushButton* m_lookupButton = nullptr;

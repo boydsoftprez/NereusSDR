@@ -15,6 +15,7 @@
 #include "core/wavelog/WavelogUploads.h"
 #include "core/LogCategories.h"
 #include "core/logbook/LogbookService.h"
+#include "core/qrz/QrzLookupService.h"
 #include "core/SliceOwnership.h"
 #include "core/station/StationSliceOwnershipPolicy.h"
 #include "core/daemon/DaemonTelemetryController.h"
@@ -118,6 +119,7 @@ void StationHost::stop()
         if (m_radioModel && m_radioModel->logbookService() == m_logbook.get()) {
             m_radioModel->setLogbookService(nullptr);
         }
+        m_qrz.reset();
         m_logbook.reset();
     }
     // The window no longer hosts the Core: the model stages the paired
@@ -148,6 +150,15 @@ void StationHost::startLogbook()
     if (places.logPath.isEmpty()) { return; }
     m_logbook = std::make_unique<LogbookService>(places, [] { return QDateTime::currentDateTime(); });
     m_radioModel->setLogbookService(m_logbook.get());
+    if (m_options.hostingDevice || m_options.settings != &AppSettings::instance()) { return; }
+    // A Core that systemd gave a folder for credentials keeps sign-ins there or
+    // nowhere. Any other one uses the system's store, as a window does.
+    QString credentials;
+#ifdef Q_OS_LINUX
+    credentials = qEnvironmentVariable("CREDENTIALS_DIRECTORY");
+#endif
+    m_qrz = std::make_unique<QrzLookupService>(m_logbook.get(), credentials.isEmpty()
+        ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
 }
 
 bool StationHost::start()

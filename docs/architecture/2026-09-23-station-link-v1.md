@@ -7677,6 +7677,21 @@ These command groups need a sentence beyond the table:
   unpaired meanwhile. No
   answer ever holds a key, a password or a whole address.
 
+  For `qrz`, `state` answers `state` (`off`, `ok`, `waiting` or `broken`),
+  `problem`, `signedIn` and `canSignIn`. `signIn` and `test` take `user` and
+  `password`; `retry` and `signOut` are as above. No answer has the user.
+
+  `lookup` has a `call`, and asks QRZ with the Core's own sign-in. The answer
+  has `found`, `source` (`qrz` or `cache`), `problem`, `signedIn` and
+  `record`, whose fields are all text: `call`, `name`, `attn`, `street`,
+  `city`, `state`, `zip`, `county`, `country`, `grid`, `lat`, `lon`, `class`,
+  `previousCall`, `born`, `email`, `web`, `qslVia`, `lotw`, `eqsl` and
+  `mailQsl` (these three `yes`, `no` or empty), and `photoUrl`. A callsign that
+  QRZ does not have is `ok` with `found` false. `ok` is false when QRZ could
+  not be asked or gave no answer. With `photo` true the answer has `photo`
+  instead: a JPEG in base64 of at most 480 px a side and 96 KiB, or nothing. A
+  device never loads `photoUrl` itself.
+
   A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
   more is answered with an error and `"tooLarge": true`, and the device sends
   fewer changes at a time. A single change is never held up that way: one

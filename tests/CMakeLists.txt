@@ -833,6 +833,9 @@ nereus_add_test(tst_container_document)
 nereus_add_test(tst_container_picker_catalog)
 # QRZ callsign lookup: the XML session, an encoded password, and the applet card.
 nereus_add_test(tst_qrz_lookup)
+# As nereusd is built: the core library and the photo code, and no window.
+nereus_add_test(tst_qrz_lookup_service CORE_ONLY fakes/FakeHttpService.cpp
+    ${CMAKE_SOURCE_DIR}/src/photo/SmallPhoto.cpp)
 nereus_add_test(tst_wavelog_sync)
 nereus_add_test(tst_logbook_store)
 # Station logbook: schema 2, permanent identities and the upgrade of an

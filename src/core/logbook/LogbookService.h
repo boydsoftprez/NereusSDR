@@ -57,6 +57,9 @@ public:
     //
     // {"request":"service","service":"<id>","do":"..."} goes to that service,
     // as LogService::request takes it.
+    //
+    // {"request":"lookup","call":"K1ABCD","photo":false} asks QRZ about a
+    // station. QrzLookupService says how it is answered.
     void request(const QJsonObject& request, const LogDevice& device, QObject* context,
                  std::function<void(QJsonObject)> answer);
 
@@ -85,6 +88,8 @@ signals:
     void documentChanged();
 
 private:
+    void askService(const QJsonObject& request, const LogDevice& device, QObject* context,
+                    std::function<void(QJsonObject)> answer);
     void logOpened(bool ok, bool readOnly, const QString& reason);
 
     LogbookPlaces m_places;

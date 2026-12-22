@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original. QRZ XML Logbook Data, spec 1.34.
 // =================================================================
-// src/gui/qrz/QrzClient.h  (NereusSDR)
+// src/core/qrz/QrzClient.h  (NereusSDR)
 // =================================================================
 //
 // One operator's callsign lookup against xmldata.qrz.com. The username
@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Moved from src/gui/qrz to the core library, so the Core can
+//                 look callsigns up for every device. Reads the birth year.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - A restored session key looks up with no password. When
 //                 QRZ drops that key and there is no password, sessionExpired
 //                 is sent instead of logging in again. Brian Sutton (W4KZO),
@@ -38,7 +41,7 @@
 //   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 // =================================================================
 
-#include "gui/NereusGuiExport.h"
+#include "core/NereusCoreExport.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -56,7 +59,7 @@ class QNetworkAccessManager;
 
 namespace NereusSDR {
 
-struct NEREUS_GUI_EXPORT QrzRecord {
+struct NEREUS_CORE_EXPORT QrzRecord {
     QString call;
     QString nameFmt;
     QString fname;
@@ -82,6 +85,7 @@ struct NEREUS_GUI_EXPORT QrzRecord {
     QString ituZone;
     QString iota;
     QString email;
+    QString born;
     QString qslMgr;
     QString eqsl;
     QString paperQsl;
@@ -94,7 +98,7 @@ struct NEREUS_GUI_EXPORT QrzRecord {
 
 // What one QRZ XML reply said. parseError is set when the body was not
 // the QRZ document; error and message are QRZ's own Session fields.
-struct NEREUS_GUI_EXPORT QrzReply {
+struct NEREUS_CORE_EXPORT QrzReply {
     QString sessionKey;
     QString error;
     QString message;
@@ -104,20 +108,20 @@ struct NEREUS_GUI_EXPORT QrzReply {
     QrzRecord callsign;
 };
 
-NEREUS_GUI_EXPORT QrzReply parseQrzXml(const QByteArray& xml);
+NEREUS_CORE_EXPORT QrzReply parseQrzXml(const QByteArray& xml);
 // A callsign as QRZ wants it: trimmed, letters upper case.
-NEREUS_GUI_EXPORT QString qrzNormalizeCall(const QString& call);
+NEREUS_CORE_EXPORT QString qrzNormalizeCall(const QString& call);
 // The query string sent to QRZ: each name=value with every byte outside
 // A-Z a-z 0-9 - . _ ~ percent-encoded from UTF-8, so "+" is %2B and an
 // existing "%41" goes out as %2541.
-NEREUS_GUI_EXPORT QByteArray qrzEncodeQuery(
+NEREUS_CORE_EXPORT QByteArray qrzEncodeQuery(
     const QList<std::pair<QString, QString>>& fields);
 // What the operator sees when a request to QRZ fails. Fixed words built
 // from the error code and HTTP status only, never from the request URL,
 // which carries the password.
-NEREUS_GUI_EXPORT QString qrzNetworkErrorText(QNetworkReply::NetworkError error, int httpStatus);
+NEREUS_CORE_EXPORT QString qrzNetworkErrorText(QNetworkReply::NetworkError error, int httpStatus);
 
-class NEREUS_GUI_EXPORT QrzClient : public QObject {
+class NEREUS_CORE_EXPORT QrzClient : public QObject {
     Q_OBJECT
 public:
     explicit QrzClient(QObject* parent = nullptr);
@@ -155,7 +159,8 @@ public:
     // reply body, or with an empty body and the reason it did not arrive.
     using ReplyHandler = std::function<void(const QByteArray& body, const QString& error)>;
     using Transport = std::function<void(const QUrl& url, const ReplyHandler& deliver)>;
-    void setTransportForTest(Transport transport) { m_transport = std::move(transport); }
+    void setTransport(Transport transport) { m_transport = std::move(transport); }
+    void setTransportForTest(Transport transport) { setTransport(std::move(transport)); }
     // Points the real network path at another server, such as a local
     // one in a test. The default is https://xmldata.qrz.com/xml/current/.
     void setEndpointForTest(const QUrl& endpoint) { m_endpoint = endpoint; }
