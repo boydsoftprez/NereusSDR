@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: the words for an antenna kept for listening devices. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): first version. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -157,6 +159,26 @@ private slots:
                  QStringLiteral("Not receiving: the first receiver is staying on ANT1. "
                                 "This slice needs EXT1."));
         QVERIFY(receiveConflictText({}, sku).isEmpty());
+    }
+
+    void anAntennaKeptForListenersNamesTheirDevices()
+    {
+        const SkuUiProfile sku = skuUiProfileFor(HPSDRModel::ANAN7000D);
+        ReceiveConflict kept{true, RxJack::RxOnly2, RxJack::Ant1, 0, true, true,
+                             {QStringLiteral("the iPad")}};
+        QCOMPARE(receiveConflictText(kept, sku),
+                 QStringLiteral("Not receiving: the first receiver is staying on ANT1 while "
+                                "the iPad listens on it. This slice needs EXT1."));
+        kept.listenerNames = {QStringLiteral("the iPad"), QStringLiteral("JJ's iPhone"),
+                              QStringLiteral("the Core")};
+        QCOMPARE(receiveConflictText(kept, sku),
+                 QStringLiteral("Not receiving: the first receiver is staying on ANT1 while "
+                                "the iPad, JJ's iPhone and the Core listen on it. "
+                                "This slice needs EXT1."));
+        kept.listenerNames.clear();
+        QCOMPARE(receiveConflictText(kept, sku),
+                 QStringLiteral("Not receiving: the first receiver is staying on ANT1. "
+                                "This slice needs EXT1."));
     }
 
     void theFlagGrowsByTheWholeLineAndBack()

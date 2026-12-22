@@ -182,6 +182,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: listeningDeviceName. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-12-22: closeSliceFor names whose change closes the slice.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
@@ -2327,8 +2329,8 @@ private:
     /// paired device: it is held for that device instead, and this returns
     /// false.
     /// `causedBy` is the device whose change closes it, told when the receive
-    /// antenna stays for another device (onReceiveAntennaKept); empty when no
-    /// device's change does.
+    /// antenna stays for another device (onReceiveAntennaKept), and whose own
+    /// listening does not hold it; empty when no device's change does.
     bool closeSliceFor(int sliceId, const QByteArray& saveFor, SavedSlice* closed = nullptr,
                        bool unclaimed = false, const QByteArray& causedBy = {});
     /// Fix wave C2 (ruling 5.2, its last paragraph): the paired device a
@@ -3043,6 +3045,9 @@ private:
     /// adding or closing a slice is told.
     void onReceiveAntennaKept(int sliceId, const QString& antenna,
                               const QList<QByteArray>& listeners);
+    /// What the antennaKept notice and a blocked slice's flag call a device
+    /// listening on the kept antenna.
+    QString listeningDeviceName(const QByteArray& device) const;
 
     std::unique_ptr<ConfirmStep> m_confirm;
     bool m_holdQuestions = false;

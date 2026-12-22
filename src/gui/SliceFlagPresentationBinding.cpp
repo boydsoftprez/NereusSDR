@@ -13,6 +13,8 @@
 //                 antenna handlers moved here with the flag as context
 //                 (R-R3-30), by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-22 -- receiveConflictText names the devices the antenna is kept
+//                 for, by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 -- receiveConflictText and the flag's "Not receiving" line,
 //                 by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -21,6 +23,7 @@
 
 #include "core/RxJack.h"
 #include "core/SkuUiProfile.h"
+#include "core/session/ReceiverPlanner.h"
 #include "models/FirstReceiverArbiter.h"
 #include "models/SliceModel.h"
 #include "widgets/VfoWidget.h"
@@ -76,8 +79,17 @@ QString receiveConflictText(const ReceiveConflict& conflict, const SkuUiProfile&
     }
     const QString held = jackLabel(sku, conflict.held);
     const QString wanted = jackLabel(sku, conflict.wanted);
-    if (!conflict.holderIsTx && conflict.holderSliceIndex < 0) {
-        // No slice holds the antenna: it stays where it is for another device.
+    if (!conflict.listenerNames.isEmpty()) {
+        return QStringLiteral("Not receiving: the first receiver is staying on %1 while %2 "
+                              "%3 on it. This slice needs %4.")
+            .arg(held, ReceiverPlanner::joinWords(conflict.listenerNames),
+                 conflict.listenerNames.size() == 1 ? QStringLiteral("listens")
+                                                    : QStringLiteral("listen"),
+                 wanted);
+    }
+    if (conflict.keptForListeners
+        || (!conflict.holderIsTx && conflict.holderSliceIndex < 0)) {
+        // Kept for a device with no name here, or for one that has gone.
         return QStringLiteral("Not receiving: the first receiver is staying on %1. "
                               "This slice needs %2.").arg(held, wanted);
     }

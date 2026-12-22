@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - removeSlice names the device that caused it;
+//                m_slicesOnKeptRxAntenna; setListeningDeviceName. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - followKeyedTransmitSlice. J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRoutingAfter,
@@ -3205,7 +3208,11 @@ public:
     /// when the station's object.destroy arrives at
     /// removeSliceWithStationId(). The session's own inbound path must
     /// call that one, never this.
-    void removeSlice(int sliceId);
+    ///
+    /// `causedBy` (Local): the device whose change closes a slice that is
+    /// not its own. Its own listening then does not hold the receive antenna
+    /// (ruling 5.11a); empty, that is the slice's device.
+    void removeSlice(int sliceId, const QByteArray& causedBy = {});
 
     /// Slice control plan Task 7 (Local role): closes the slice only when
     /// SliceOwnership reports it unclaimed (no controller, nobody
@@ -3260,6 +3267,17 @@ public:
     /// otherDeviceHoldsRefusal() and a device's read empty.
     using CwxHolderRefusalFn = std::function<QString(const QByteArray& device)>;
     void setCwxHolderRefusal(CwxHolderRefusalFn probe) { m_cwxHolderRefusal = std::move(probe); }
+    /// What a sentence calls a device listening on the kept receive antenna
+    /// (ReceiveConflict::listenerNames). The Core's session server installs
+    /// it; unset, nobody is named.
+    using ListeningDeviceNameFn = std::function<QString(const QByteArray& device)>;
+    void setListeningDeviceName(ListeningDeviceNameFn name)
+    {
+        m_listeningDeviceName = std::move(name);
+    }
+    /// The devices or their names changed: a blocked slice's conflict names
+    /// the ones the antenna is kept for.
+    void refreshKeptAntennaListeners();
     QString cwxHolderRefusal(const QByteArray& device) const;
     /// CW transmit (R-CW-04, R-CW-36): the serial key reader on
     /// TransmitModel::cwSerialPort, reading while a connection is up and
@@ -7828,10 +7846,12 @@ private:
     /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
     /// after the tune is placed. Its own when it is not moving.
     RxRelayAntenna rxAntennaAfterTuning(const SliceModel& slice, double frequencyHz) const;
-    /// The antenna a slice on `band` means by `jack`: the kept one when it
-    /// names that, otherwise its band's.
-    static RxRelayAntenna namedRxAntenna(const std::optional<RxRelayAntenna>& kept, Band band,
-                                         RxJack jack);
+    /// The antenna `slice` means by `jack` on `band`: the kept one when it
+    /// was put on that, otherwise its band's.
+    RxRelayAntenna namedRxAntenna(const std::optional<RxRelayAntenna>& kept,
+                                  const SliceModel& slice, Band band, RxJack jack) const;
+    /// `slice` takes `other`'s jack, and is on the kept antenna if `other` is.
+    void followRxJackOf(SliceModel* slice, const SliceModel& other);
     RxRelayAntenna rxAntennaOf(const SliceModel& slice) const;
     /// What the relays are set to for `antenna` in receive, "Use TX antenna
     /// for RX" included. Every comparison of two antennas goes through this.
@@ -7865,8 +7885,9 @@ private:
     /// transmit. While another device listens through the relays an add or a
     /// remove leaves the antenna, and the slice's device is told
     /// (receiveAntennaKept), as when it tunes (ruling 5.11a). A handoff moves
-    /// it. The choice is one condition there.
-    void applyReceiveRoutingAfter(RxRoutingCause cause, SliceModel* slice);
+    /// it. The choice is one condition there. `causedBy` as in removeSlice.
+    void applyReceiveRoutingAfter(RxRoutingCause cause, SliceModel* slice,
+                                  const QByteArray& causedBy = {});
     /// The antenna the last applyReceiveRouting chose.
     RxRelayAntenna rxRelayAntenna() const;
     /// Tell each slice whether it hears its own jack
@@ -7881,7 +7902,10 @@ private:
     void takeRxJackOnBand(SliceModel* slice, Band band);
     bool receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAntenna& b) const;
     QString receiveAntennaLabel(const RxRelayAntenna& antenna) const;
-    QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
+    /// The devices listening on the relays' antenna, leaving out `causedBy`,
+    /// or the tuner's own device when that is empty.
+    QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner,
+                                                   const QByteArray& causedBy = {}) const;
     void wireBandTrackingForTest(SliceModel* slice);
 
     /// The transmitter's RADE passband snap: entering RADE_U/RADE_L keeps the
@@ -8794,7 +8818,7 @@ private:
     /// `mayCloseLast` (slice control plan Task 7): the claims rule's close
     /// of an unclaimed slice, which may leave the Core with no slice.
     void removeSliceImpl(int sliceId, bool persist = true, bool mayCloseLast = false,
-                         bool requireUnclaimed = false);
+                         bool requireUnclaimed = false, const QByteArray& causedBy = {});
     void bindReceiveLayoutSlices();
     bool activateRestoredRadeReceiveOwner(QString* error);
     void setReceiveLayoutRestoreStatus(const QString& state, const QString& message);
@@ -9512,6 +9536,11 @@ private:
     /// another device listens through it; empty when FirstReceiverArbiter
     /// alone decides.
     std::optional<RxRelayAntenna> m_keptRxAntenna;
+    /// The slices put on m_keptRxAntenna (tuned or added while it was kept).
+    /// Any other slice whose jack has the same name means its own band's
+    /// antenna, which "Use TX antenna for RX" can make another one. Means
+    /// nothing while no antenna is kept.
+    QSet<int> m_slicesOnKeptRxAntenna;
     /// applyTxAntennaFromBoundSlice is writing the band's transmit row.
     bool m_txAntennaRowFromSlice{false};
     /// The antenna the last applyReceiveRouting chose.
@@ -10839,6 +10868,7 @@ private:
     QByteArray m_cwxRequestDevice;
     QByteArray m_cwxSendingFor;
     CwxHolderRefusalFn m_cwxHolderRefusal;
+    ListeningDeviceNameFn m_listeningDeviceName;
     // ── CW transmit: the serial key reader (R-CW-04, R-CW-36) ─────────────
     // Made after the CWX sender (its straight key keys through it); its
     // settings, the keyer gate and the PTT line. `input` null: the

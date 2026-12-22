@@ -12,12 +12,14 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-22: Transverters (VHF0-VHF13): the slice the receive antenna
-//               relays serve. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               relays serve; ReceiveConflict says which devices listening
+//               keep the antenna. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
 // =================================================================
 
 #include "core/RxJack.h"
 
+#include <QStringList>
 #include <QVector>
 
 #include <optional>
@@ -46,6 +48,10 @@ struct ReceiveConflict {
     RxJack held{RxJack::Ant1};
     int    holderSliceIndex{-1};
     bool   holderIsTx{false};
+    /// The relays stay on `held` for other devices listening on it, whoever
+    /// else holds it.
+    bool        keptForListeners{false};
+    QStringList listenerNames;  ///< Those devices, as a sentence names them.
     bool operator==(const ReceiveConflict&) const = default;
 };
 

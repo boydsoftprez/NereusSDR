@@ -19,6 +19,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: a slice closed by another device's change; which slices are on
+//               the kept antenna with "Use TX antenna for RX"; the listening
+//               devices in a blocked slice's conflict. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: the receive message sent at a kept crossing carries the new
 //               band's transmit antenna; a slice added or closed keeps the
 //               antenna too; which devices a receive pick asks; an Antenna
@@ -507,6 +511,94 @@ private slots:
         QCOMPARE(bench.connection.calls.last().trxAnt, 1);
     }
 
+    // B's change closes A's slice 0. A's other slice listens on the same
+    // antenna, so it stays, and A is the one listening.
+    void aSliceClosedByAnotherDeviceKeepsItsOwnersAntenna()
+    {
+        SharedRelays bench;
+        bench.model.sliceOwnership()->setOwner(1, kB);
+        bench.model.sliceOwnership()->setOwner(2, kA);
+        bench.connection.calls.clear();
+        QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
+        bench.model.removeSlice(0, kB);
+        QCOMPARE(kept.size(), 1);
+        QCOMPARE(kept.first().at(1).toString(), QStringLiteral("ANT2"));
+        QCOMPARE(kept.first().at(2).value<QList<QByteArray>>(), QList<QByteArray>{kA});
+        for (const AntennaRouting& r : std::as_const(bench.connection.calls)) {
+            QCOMPARE(r.trxAnt, 2);
+        }
+        QVERIFY(!bench.slice(2)->receiveConflict().blocked);
+        QVERIFY(bench.slice(1)->receiveConflict().blocked);
+    }
+
+    // The other way: only B's own slice listens on it, so B's change moves it.
+    void aSliceClosedByTheOnlyListeningDeviceSwitches()
+    {
+        SharedRelays bench;
+        QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
+        bench.model.removeSlice(0, kB);
+        QCOMPARE(kept.size(), 0);
+        QVERIFY(!bench.model.keptReceiveAntennaBandForTest().has_value());
+        QCOMPARE(bench.connection.calls.last().trxAnt, 1);
+        QVERIFY(bench.slice(2)->receiveConflict().blocked);
+    }
+
+    // With "Use TX antenna for RX" a slice on another band can name the kept
+    // jack and still need another antenna. Keeping changes nothing for it; a
+    // slice tuned while the antenna is kept is on the kept one.
+    void onlyASliceTunedOntoTheKeptAntennaIsOnIt()
+    {
+        SharedRelays bench;
+        AlexController& alex = bench.model.alexControllerMutable();
+        alex.setTxAnt(Band::Band20m, 2);
+        alex.setTxAnt(Band::Band40m, 3);
+        alex.setTxAnt(Band::Band80m, 1);
+        bench.slice(1)->setFrequency(7074000.0);
+        bench.slice(1)->setRxJack(RxJack::Ant2);
+        bench.slice(0)->setFrequency(14076000.0);
+        alex.setUseTxAntForRx(true);
+        QCOMPARE(bench.slice(1)->rxJack(), bench.slice(2)->rxJack());
+        const ReceiveConflict before = bench.slice(1)->receiveConflict();
+        QVERIFY(before.blocked);
+        QCOMPARE(before.wanted, RxJack::Ant3);
+        const int keyBefore = bench.model.inputKeyForSlice(*bench.slice(1));
+
+        QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
+        bench.model.removeSlice(0);
+        QCOMPARE(kept.size(), 1);
+        QVERIFY(bench.slice(1)->receiveConflict().blocked);
+        QCOMPARE(bench.slice(1)->receiveConflict().wanted, RxJack::Ant3);
+        QCOMPARE(bench.slice(1)->receiveConflict().held, RxJack::Ant2);
+        QVERIFY(bench.slice(1)->receiveConflict().keptForListeners);
+        QCOMPARE(bench.model.inputKeyForSlice(*bench.slice(1)), keyBefore);
+
+        bench.slice(1)->setFrequency(3573000.0);
+        QCOMPARE(kept.size(), 2);
+        QVERIFY(!bench.slice(1)->receiveConflict().blocked);
+        QCOMPARE(bench.model.inputKeyForSlice(*bench.slice(1)),
+                 bench.model.inputKeyForSlice(*bench.slice(2)));
+    }
+
+    // The conflict names the devices the antenna is kept for, except the
+    // blocked slice's own, and follows them.
+    void aBlockedSliceIsToldWhoTheAntennaIsKeptFor()
+    {
+        SharedRelays bench;
+        bench.model.setListeningDeviceName([](const QByteArray& device) {
+            return device == kA ? QStringLiteral("the iPhone") : QStringLiteral("the iPad");
+        });
+        QVERIFY(bench.slice(1)->receiveConflict().blocked);
+        QVERIFY(!bench.slice(1)->receiveConflict().keptForListeners);
+        bench.model.removeSlice(0);
+        QVERIFY(bench.slice(1)->receiveConflict().keptForListeners);
+        QCOMPARE(bench.slice(1)->receiveConflict().listenerNames,
+                 QStringList{QStringLiteral("the iPad")});
+        bench.model.sliceOwnership()->setOwner(1, kB);
+        QVERIFY(bench.slice(1)->receiveConflict().blocked);
+        QVERIFY(!bench.slice(1)->receiveConflict().keptForListeners);
+        QVERIFY(bench.slice(1)->receiveConflict().listenerNames.isEmpty());
+    }
+
     // A receive pick reaches another slice only by taking the relays from it.
     void aPickReachesOnlyTheSlicesThatLoseTheRelays()
     {
@@ -648,6 +740,92 @@ private slots:
         QCOMPARE(core.model->sliceById(0)->rxAntenna(), QStringLiteral("ANT3"));
         QTest::qWait(3 * StationServer::kDefaultDeltaFlushMs);
         QCOMPARE(countOfType(appA->received(), 0, QStringLiteral("notice")), 1);
+    }
+
+    // B takes the receiver of A's slice that holds the antenna relays. A's
+    // other slice listens on the same antenna, so it stays there; B, who
+    // caused it, is told, and so is B's slice waiting for another antenna.
+    void takingAReceiverKeepsTheAntennaItsOwnersOtherSliceIsOn()
+    {
+        Core core;
+        core.model->setBoardForTest(HPSDRHW::OrionMKII);
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol2;
+        core.model->setLastRadioInfoForTest(info);
+        core.model->configureStreamPool(5, 6, 192000);
+        RoutingConnection connection;
+        core.model->injectConnectionForTest(&connection);
+        const auto unplug = qScopeGuard([&core] { core.model->injectConnectionForTest(nullptr); });
+        for (const char* pan : {"pan-1", "pan-2", "pan-3"}) {
+            core.model->addSlice(QString::fromLatin1(pan));
+        }
+        // Before anyone signs in: the handoff is the Core's own.
+        QVERIFY(core.model->requestTxHandoffToSlice(3));
+        core.model->sliceById(0)->setFrequency(14074000.0);
+        core.model->sliceById(1)->setFrequency(21074000.0);
+        core.model->sliceById(2)->setFrequency(18100000.0);
+        core.model->sliceById(3)->setFrequency(28074000.0);
+        core.model->sliceById(3)->setRxJack(RxJack::Rx2);
+        core.model->sliceById(2)->setRxJack(RxJack::Ant2);
+        core.model->sliceById(0)->setRxJack(RxJack::Ant2);
+        Device a;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        QVERIFY(admitted(core.signIn(a)));
+        LoopbackTransport* const appB = core.signIn(b);
+        QVERIFY(admitted(appB));
+        SliceOwnership* const ownership = core.model->sliceOwnership();
+        const QList<int> own = ownership->ownedBy(b.key.fingerprint());
+        QCOMPARE(own.size(), 1);
+        core.model->sliceById(own.first())->setFrequency(3573000.0);
+        ownership->setOwner(1, b.key.fingerprint());
+        ownership->setOwner(3, b.key.fingerprint());
+        QCOMPARE(ownership->ownedBy(a.key.fingerprint()), (QList<int>{0, 2}));
+        QCOMPARE(connection.calls.last().trxAnt, 2);
+        const int taken = core.model->sliceById(0)->streamIndex();
+
+        // Every receiver is in use, so B's new slice asks which to take.
+        QVERIFY(!core.invoke(appB, "addSliceOnPan", {utf8("panId", QStringLiteral("pan-b2"))})
+                     .value(QStringLiteral("accepted")).toBool(true));
+        QTRY_COMPARE(countOfType(appB->received(), 0, QStringLiteral("confirm.request")), 1);
+        const QJsonObject ask = ofType(appB->received(), QStringLiteral("confirm.request")).first();
+        int choice = -1;
+        for (const QJsonValue& value : ask.value(QStringLiteral("choices")).toArray()) {
+            if (value.toObject().value(QStringLiteral("streamIndex")).toInt(-1) == taken) {
+                choice = value.toObject().value(QStringLiteral("choice")).toInt(-1);
+            }
+        }
+        QVERIFY2(choice >= 0, QJsonDocument(ask).toJson().constData());
+        const QJsonObject done = core.invoke(appB, "confirm.proceed",
+            {int64("id", ask.value(QStringLiteral("id")).toInteger()), int64("choice", choice)});
+        QVERIFY2(done.value(QStringLiteral("accepted")).toBool(false),
+                 QJsonDocument(done).toJson().constData());
+
+        QVERIFY(core.model->keptReceiveAntennaBandForTest().has_value());
+        QCOMPARE(connection.calls.last().trxAnt, 2);
+        QVERIFY(!core.model->sliceById(2)->receiveConflict().blocked);
+        const ReceiveConflict waiting = core.model->sliceById(1)->receiveConflict();
+        QVERIFY(waiting.blocked);
+        QVERIFY(waiting.keptForListeners);
+        const auto antennaNotices = [appB] {
+            QStringList reasons;
+            for (const QJsonObject& notice : ofType(appB->received(), QStringLiteral("notice"))) {
+                if (notice.value(QStringLiteral("kind")).toString()
+                    == QLatin1String("antennaKept")) {
+                    reasons.append(notice.value(QStringLiteral("reason")).toString());
+                }
+            }
+            return reasons;
+        };
+        QTRY_COMPARE(antennaNotices().size(), 1);
+        QCOMPARE(waiting.listenerNames.size(), 1);
+        // One name for the device in both sentences.
+        QCOMPARE(antennaNotices().first(),
+                 QStringLiteral("The antenna stays on ANT2 while %1 listens on it.")
+                     .arg(waiting.listenerNames.first()));
+        QVERIFY(waiting.listenerNames.first().contains(QStringLiteral("Phone"),
+                                                       Qt::CaseInsensitive));
     }
 
     // Remote parity with the desktop: a device's antenna pick on its slice

@@ -370,7 +370,9 @@
 //               Code.
 //   2026-12-22: Transverters (VHF0-VHF13): an Antenna Control receive edit
 //               reaches the slices kept for Take it back; who is told when
-//               closing a slice keeps the receive antenna (closeSliceFor).
+//               closing a slice keeps the receive antenna, and that that
+//               device's own listening does not hold it (closeSliceFor); a
+//               blocked slice's flag names the devices listening.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): a per-band map or list written
 //               without them is still taken whole. J.J. Boyd (KG4VCF),
@@ -3413,6 +3415,10 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
             }
             return TxRefusals::otherDeviceHolds(holder->name).text;
         });
+        // Ruling 5.11a: a blocked slice's flag names who the receive
+        // antenna is kept for.
+        m_radioModel->setListeningDeviceName(
+            [this](const QByteArray& device) { return listeningDeviceName(device); });
         // CW transmit (R-CW-49): the CWX sender's holder rule, for the
         // device a request is for (empty: the station's own window).
         m_radioModel->setCwxHolderRefusal([this](const QByteArray& device) {
@@ -5166,6 +5172,10 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
     connect(m_connectedDevices.get(), &ConnectedDevicesFacade::connectedDevicesChanged,
             this, [this]() { QMetaObject::invokeMethod(this, [this]() { refreshHeld(); },
                                                   Qt::QueuedConnection); });
+    connect(m_connectedDevices.get(), &ConnectedDevicesFacade::connectedDevicesChanged,
+            this, [this]() {
+        if (m_radioModel) { m_radioModel->refreshKeptAntennaListeners(); }
+    }, Qt::QueuedConnection);
     // Last fully constructed Core server is canonical for this local model.
     // A caller cannot install admission/freeze callbacks through this association.
     if (m_radioModel && m_radioModel->role() == RadioModel::Role::Local) {
@@ -5241,6 +5251,7 @@ StationServer::~StationServer()
         m_radioModel->setAmpKeyPendingProbe({});
         m_radioModel->setOtherDeviceHoldsRefusal({});
         m_radioModel->setCwxHolderRefusal({});
+        m_radioModel->setListeningDeviceName({});
     }
     // Parity Task 32: MON back on the Core's own outputs, as without a
     // station server.
@@ -13114,7 +13125,7 @@ bool StationServer::closeSliceFor(int sliceId, const QByteArray& saveFor, SavedS
     if (unclaimed) {
         m_radioModel->closeUnclaimedSlice(sliceId);
     } else {
-        m_radioModel->removeSlice(sliceId);
+        m_radioModel->removeSlice(sliceId, causedBy);
     }
     if (!self || !m_radioModel) return false;
     m_sliceClosedBy.reset();

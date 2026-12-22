@@ -133,6 +133,8 @@
 //               asks only the devices whose slices would lose their antenna
 //               to it; the antennaKept notice also covers a slice added or
 //               closed. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: listeningDeviceName, from the antennaKept notice. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): an antenna list's entry is named
 //               by its per-band state slot, so 2 m and the transverters'
 //               bands read right. J.J. Boyd (KG4VCF), AI-assisted via
@@ -2011,6 +2013,15 @@ void StationServer::tellSettingChanged(const QList<DisturbanceCheck::Affected>& 
 
 // ── Ruling 5.11a: the receive antenna kept ──────────────────────────────
 
+QString StationServer::listeningDeviceName(const QByteArray& device) const
+{
+    // A name reads as it did, its short form first; a device with none
+    // takes its words from sliceHolderWords, so the Core's own position
+    // on a Core no desktop hosts is named ("the Core") and not left out.
+    const ReceiverPlanner::DeviceInfo info = planDevice(device);
+    return info.shortName.isEmpty() ? sliceHolderWords(device) : info.shortName;
+}
+
 void StationServer::onReceiveAntennaKept(int sliceId, const QString& antenna,
                                          const QList<QByteArray>& listeners)
 {
@@ -2029,12 +2040,7 @@ void StationServer::onReceiveAntennaKept(int sliceId, const QString& antenna,
         if (listener == device) {
             continue;
         }
-        // A name reads as it did, its short form first; a device with none
-        // takes its words from sliceHolderWords, so the Core's own position
-        // on a Core no desktop hosts is named ("the Core") and not left out.
-        const ReceiverPlanner::DeviceInfo info = planDevice(listener);
-        const QString name =
-            info.shortName.isEmpty() ? sliceHolderWords(listener) : info.shortName;
+        const QString name = listeningDeviceName(listener);
         if (!names.contains(name)) {
             names.append(name);
         }
