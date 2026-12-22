@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original desktop logbook window.
 #include "LogbookDialog.h"
-#include "core/LogbookSync.h"
+#include "models/logbook/RemoteLogbookAccess.h"
 #include "gui/applets/QsoLogApplet.h"
 #include "StyleConstants.h"
 
@@ -126,14 +126,14 @@ LogbookDialog::LogbookDialog(QWidget* parent, QString path)
     reload();
 }
 
-void LogbookDialog::setReplication(LogbookSync* replica)
+void LogbookDialog::setReplication(RemoteLogbookAccess* replica)
 {
     if (!replica) {
         m_location->setText(tr("Pair with the Core to sync"));
         return;
     }
     m_location->setText(replica->status().isEmpty() ? tr("Local copy") : replica->status());
-    connect(replica, &LogbookSync::statusChanged, m_location, &QLabel::setText);
+    connect(replica, &RemoteLogbookAccess::statusChanged, m_location, &QLabel::setText);
 }
 
 void LogbookDialog::reload()
@@ -207,7 +207,7 @@ void LogbookDialog::transfer(const QString& file, bool importing)
     // Keep the refresh alive even when the operator closes the browser during import.
     if (importing && m_historyTarget) {
         auto* refresh = new QFutureWatcher<QString>(m_historyTarget);
-        connect(refresh, &QFutureWatcher<QString>::finished, m_historyTarget, &QsoLogApplet::refreshHistory);
+        connect(refresh, &QFutureWatcher<QString>::finished, m_historyTarget, &QsoLogApplet::contactSaved);
         connect(refresh, &QFutureWatcher<QString>::finished, refresh, &QObject::deleteLater);
         refresh->setFuture(promise->future());
     }

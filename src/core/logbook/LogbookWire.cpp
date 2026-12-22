@@ -124,9 +124,16 @@ Answer exchange(LogbookStore& store, const QJsonObject& request, const Asker& as
     qsizetype sent = 0;
     while (sent < later.size() && fits(rows, bytes, toJson(later.at(sent)))) { ++sent; }
     head = std::max(head, later.isEmpty() ? known : later.last().seq);
-    out.text = textOf(QJsonObject{{"v", kVersion}, {"type", "exchange"}, {"book", book}, {"head", head},
-                                  {"more", sent < later.size()},
-                                  {"results", results}, {"changes", rows}});
+    const bool more = sent < later.size();
+    QJsonObject reply{{"v", kVersion}, {"type", "exchange"}, {"book", book}, {"head", head}, {"more", more},
+                      {"results", results}, {"changes", rows}};
+    if (!more) {
+        // They may be about contacts that the device has only now.
+        QJsonArray questions;
+        for (const LogQuestion& question : store.openQuestions().mid(0, kMaxQuestions)) { questions.append(toJson(question)); }
+        reply.insert("questions", questions);
+    }
+    out.text = textOf(reply);
     return out;
 }
 
@@ -188,6 +195,14 @@ QString serviceReply(const QJsonObject& request, const QJsonObject& answer)
     return textOf(reply);
 }
 
+QJsonObject readReply(const QString& text)
+{
+    const QJsonObject json = QJsonDocument::fromJson(text.toUtf8()).object();
+    if (!json.isEmpty() && !json.contains("error")) { return json; }
+    const QString reason = json.value("error").toString();
+    return {{"ok", false}, {"reason", reason.isEmpty() ? QStringLiteral("The Core did not answer.") : reason}};
+}
+
 Answer answer(LogbookStore& store, const QString& request, const Asker& asker)
 {
     const QByteArray bytes = request.toUtf8();
@@ -209,6 +224,7 @@ std::optional<ChangeSet> changeSetFrom(const QJsonObject& json)
     set.title = json.value("title").toString().left(kMaxTitle);
     if (!set.title.isEmpty() && set.title.back().isHighSurrogate()) { set.title.chop(1); }
     set.madeAt = QDateTime::fromString(json.value("at").toString(), Qt::ISODate);
+    set.offline = json.value("offline").toBool();
     // The only two that a device may name.
     const QString source = json.value("source").toString(QStringLiteral("operator"));
     if (source == LogbookStore::nameOf(LogSource::Import)) {
@@ -237,6 +253,72 @@ std::optional<ChangeSet> changeSetFrom(const QJsonObject& json)
         set.changes.append(change);
     }
     return set;
+}
+
+QJsonObject toJson(const ChangeSet& set)
+{
+    QJsonArray contacts;
+    for (const ContactChange& change : set.changes) {
+        QJsonObject fields;
+        for (auto field = change.fields.constBegin(); field != change.fields.constEnd(); ++field) {
+            fields.insert(field.key(), field.value());
+        }
+        contacts.append(QJsonObject{{"uid", textOf(change.uid)}, {"action", LogbookStore::nameOf(change.action)},
+                                    {"base", change.baseRev}, {"fields", fields}});
+    }
+    const LogSource source = set.source == LogSource::Import ? LogSource::Import : LogSource::Operator;
+    QJsonObject json{{"op", textOf(set.opId)}, {"group", textOf(set.groupId)}, {"undoes", textOf(set.undoes)},
+                     {"title", set.title}, {"at", textOf(set.madeAt)}, {"source", LogbookStore::nameOf(source)},
+                     {"contacts", contacts}};
+    if (set.offline) { json.insert("offline", true); }
+    return json;
+}
+
+std::optional<LogChange> changeFrom(const QJsonObject& json)
+{
+    LogChange change;
+    change.seq = json.value("seq").toInteger();
+    change.uid = QUuid(json.value("uid").toString());
+    change.rev = json.value("rev").toInteger();
+    const std::optional<LogAction> action = LogbookStore::actionNamed(json.value("action").toString());
+    if (change.seq <= 0 || change.uid.isNull() || change.rev <= 0 || !action) { return std::nullopt; }
+    change.action = *action;
+    const QJsonObject fields = json.value("fields").toObject();
+    for (auto field = fields.constBegin(); field != fields.constEnd(); ++field) {
+        const QJsonArray values = field.value().toArray();
+        change.fields.insert(field.key(), {values.at(0).toString(), values.at(1).toString()});
+    }
+    change.at = QDateTime::fromString(json.value("received").toString(), Qt::ISODate);
+    change.madeAt = QDateTime::fromString(json.value("at").toString(), Qt::ISODate);
+    if (!change.at.isValid()) { return std::nullopt; }
+    change.device = json.value("device").toString();
+    change.source = LogbookStore::sourceNamed(json.value("source").toString());
+    change.groupId = QUuid(json.value("group").toString());
+    change.opId = QUuid(json.value("op").toString());
+    change.undoes = QUuid(json.value("undoes").toString());
+    change.title = json.value("title").toString();
+    return change;
+}
+
+QJsonObject toJson(const LogQuestion& question)
+{
+    QJsonArray contacts;
+    for (const QUuid& uid : question.contacts) { contacts.append(textOf(uid)); }
+    return {{"id", textOf(question.id)}, {"kind", LogbookStore::nameOf(question.kind)}, {"contacts", contacts},
+            {"details", question.details}, {"at", textOf(question.askedAt)}};
+}
+
+std::optional<LogQuestion> questionFrom(const QJsonObject& json)
+{
+    LogQuestion question;
+    question.id = QUuid(json.value("id").toString());
+    const std::optional<QuestionKind> kind = LogbookStore::questionNamed(json.value("kind").toString());
+    for (const QJsonValue& uid : json.value("contacts").toArray()) { question.contacts.append(QUuid(uid.toString())); }
+    if (question.id.isNull() || !kind || question.contacts.isEmpty()) { return std::nullopt; }
+    question.kind = *kind;
+    question.details = json.value("details").toObject();
+    question.askedAt = QDateTime::fromString(json.value("at").toString(), Qt::ISODate);
+    return question;
 }
 
 QJsonObject toJson(const LogChange& change)

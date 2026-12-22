@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-22 - The Core's own window hears of log changes from the logbook itself.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
@@ -11247,27 +11249,21 @@ void StationServer::handleLogbookExchange(SessionTransport* transport, const Ses
     WavelogUploads* const uploads = wavelogUploads();
     const auto answer = [this, to = QPointer<SessionTransport>(transport), sessionId, waiting,
                          verb = message.commandVerb, id = message.commandId](bool accepted, const QString& batch,
-                                                                             bool changed, bool nothingCarried) {
+                                                                             bool nothingCarried) {
         --waiting->waiting;
-        if (changed) {
-            // Whoever shows the log on this computer reads it again.
-            if (auto* local = m_radioModel ? m_radioModel->findChild<LogbookSync*>() : nullptr) {
-                QMetaObject::invokeMethod(local, &LogbookSync::refreshed, Qt::QueuedConnection);
-            }
-        }
         answerLogbook(to, sessionId, verb, id, accepted, batch, nothingCarried);
     };
     if (!second) {
         LogbookSync::serve(*logbook, request, uploads, session.group, device, this,
                            [answer](const LogbookSync::Served& served) {
-                               answer(served.accepted, served.reply, served.added > 0, served.nothingCarried);
+                               answer(served.accepted, served.reply, served.nothingCarried);
                            });
         return;
     }
     logbook->exchange(request, device, uploads ? uploads->destination() : QString(), this,
                       [answer, uploads = QPointer<WavelogUploads>(uploads)](const QString& reply, bool changed) {
                           if (changed && uploads) { uploads->wake(); }
-                          answer(true, reply, changed, false);
+                          answer(true, reply, false);
                       });
 }
 

@@ -446,8 +446,9 @@
 //   2026-10-12: Refresh CTUN container state on mirrored pan changes without
 //               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
 //   2026-12-22 - A window with its own radio starts the station logbook's
-//                 service. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
-//                 Claude Code.
+//                 service, and one with a paired Core the copy of that Core's
+//                 log. What the Core did not do is shown as a toast. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
 //                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1894,6 +1895,7 @@ warren@wpratt.com
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
+#include "models/logbook/RemoteLogbookAccess.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
 // writes through. Both are used only on the m_station.isRemote() path.
@@ -2322,6 +2324,13 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             m_radioModel->setLogbookService(new LogbookService(
                 places, [] { return QDateTime::currentDateTime(); }, m_radioModel));
         }
+    } else if (m_station.identityFingerprint.size() == 32) {
+        auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
+                                             m_station.identityFingerprint, m_radioModel);
+        m_radioModel->setLogbook(copy);
+        connect(copy, &RemoteLogbookAccess::notice, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 6000);
+        });
     }
     buildUI();
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
@@ -2521,12 +2530,14 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         WorkspacePreview::themeSubtree(m_chromeBarWidget);
     }
 
+    // The logging panel and the dialog write to the log's file themselves, and
+    // read it again when something else has changed it.
+    connect(m_qsoLog, &QsoLogApplet::contactSaved, m_radioModel->logbook(), &LogbookAccess::wake);
+    connect(m_radioModel->logbook(), &LogbookAccess::changed, this, [this] {
+        m_qsoLog->refreshHistory();
+        if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
+    });
     if (!m_station.isRemote()) {
-        auto* local = new LogbookSync(nullptr, {}, m_radioModel);
-        connect(local, &LogbookSync::refreshed, this, [this] {
-            m_qsoLog->refreshHistory();
-            if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
-        });
         if (const LogbookService* logbook = m_radioModel->logbookService()) {
             connect(logbook->worker(), &LogbookWorker::opened, m_qsoLog, &QsoLogApplet::refreshHistory);
         }
@@ -5974,12 +5985,11 @@ void MainWindow::ensureRemoteSession()
 
         m_stationClient = new StationClient(m_radioModel, proxy, this);
         if (m_station.identityFingerprint.size() == 32) {
-            auto* replica = new LogbookSync(m_stationClient, m_station.identityFingerprint, m_radioModel);
-            connect(m_qsoLog, &QsoLogApplet::contactSaved, replica, &LogbookSync::wake);
-            connect(replica, &LogbookSync::refreshed, this, [this] {
-                m_qsoLog->refreshHistory();
-                if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
-            });
+            auto* uploads = new LogbookSync(m_stationClient, m_station.identityFingerprint, m_radioModel);
+            if (auto* copy = qobject_cast<RemoteLogbookAccess*>(m_radioModel->logbook())) {
+                connect(copy, &RemoteLogbookAccess::uploadsReported, uploads, &LogbookSync::takeUploads);
+                copy->setClient(m_stationClient);
+            }
         }
         // Hot keys: the dot and dash this window reported end with its CW.
         if (RemoteTransmitClient* const remote = m_stationClient->remoteTransmit()) {
@@ -21814,7 +21824,7 @@ void MainWindow::showLogbook()
     if (!dialog) {
         dialog = new LogbookDialog(this, m_qsoLog->logbookPath());
         if (m_station.isRemote()) {
-            dialog->setReplication(m_radioModel->findChild<LogbookSync*>());
+            dialog->setReplication(qobject_cast<RemoteLogbookAccess*>(m_radioModel->logbook()));
         }
         dialog->setHistoryTarget(m_qsoLog);
         connect(m_qsoLog, &QsoLogApplet::contactSaved, dialog, &LogbookDialog::reload);

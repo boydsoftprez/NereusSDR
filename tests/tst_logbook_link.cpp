@@ -698,11 +698,16 @@ private slots:
         QCOMPARE(backups.value("v").toInt(), 2);
         QCOMPARE(backups.value("type").toString(), "backup");
         QVERIFY(backups.value("ok").toBool());
-        for (const char* const type : {"lookup", "answer", "service", "spot", "invented"}) {
+        for (const char* const type : {"lookup", "service", "spot", "invented"}) {
             const QJsonObject reply = bench.ask(app, {{"v", 2}, {"type", type}, {"request", "backup"}, {"action", "make"}});
             QCOMPARE(reply.keys(), QStringList({"error", "v"}));
             QVERIFY(!reply.value("error").toString().isEmpty());
         }
+        const QJsonObject unasked = bench.ask(app, {{"v", 2}, {"type", "answer"}, {"choice", "keepOne"},
+                                                    {"question", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
+        QCOMPARE(unasked.value("type").toString(), "answer");
+        QVERIFY(!unasked.value("ok").toBool(true));
+        QVERIFY(!unasked.value("reason").toString().isEmpty());
         // Too long to be read, and not JSON.
         QVERIFY(bench.ask(app, {{"v", 2}, {"type", "snapshot"}, {"after", 0}, {"pad", QString(256 * 1024, 'x')}}).contains("error"));
         const QJsonObject result = bench.core.invoke(app, "logbook.exchange.v2", {utf8("batch", "not JSON")});

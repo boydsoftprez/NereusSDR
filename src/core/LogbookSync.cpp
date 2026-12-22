@@ -7,40 +7,76 @@
 #include "core/logbook/LogbookSchema.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
+#include "core/session/LogbookFacade.h"
 #include "core/session/StationClient.h"
 #include "core/session/SessionMessages.h"
 #include "core/wavelog/WavelogUploads.h"
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QTimer>
+
+#include <utility>
 
 namespace NereusSDR {
 namespace {
 constexpr auto kVerb = "logbook.exchange.v1";
 constexpr auto kConfigure = "wavelog.configure.v1";
-constexpr int kPollMs = 3000;
 constexpr int kRetryMs = 10000;
 }
 
 LogbookSync::LogbookSync(StationClient* client, QByteArray identity, QObject* parent)
-    : QObject(parent), m_client(client), m_identity(std::move(identity)),
-      m_path(LogbookStore::replicaPath(m_identity))
+    : QObject(parent), m_client(client), m_identity(std::move(identity))
 {
     if (!client) { return; } // A hosted desktop observes the master directly.
-    m_timer.setSingleShot(true);
-    connect(&m_timer, &QTimer::timeout, this, &LogbookSync::poll);
     // A loopback transport can reply inside invokeCommand, before it returns its ID.
     connect(client, &StationClient::commandResponse, this, &LogbookSync::receive, Qt::QueuedConnection);
-    connect(client, &StationClient::stateSnapshotApplied, this, &LogbookSync::wake);
-    wake();
+    connect(client, &StationClient::stateSnapshotApplied, this, &LogbookSync::linkChanged, Qt::QueuedConnection);
+    connect(client, &StationClient::mediaSessionEnded, this, &LogbookSync::linkChanged, Qt::QueuedConnection);
+    connect(client, &StationClient::sessionEnded, this, &LogbookSync::linkChanged, Qt::QueuedConnection);
+    connect(client->stationLogbook(), &LogbookFacade::changed, this, &LogbookSync::stateArrived, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &LogbookSync::linkChanged, Qt::QueuedConnection);
 }
 
-void LogbookSync::schedule(const QString& status, int ms)
+bool LogbookSync::isLinked() const
 {
-    m_timer.start(ms);
-    if (status != m_status) {
-        m_status = status;
-        emit statusChanged(status);
+    return m_client && m_client->stationLinkReady() && m_identity.size() == 32
+        && m_client->stationIdentityFingerprint() == m_identity;
+}
+
+void LogbookSync::linkChanged()
+{
+    if (!isLinked()) {
+        m_requestId = 0;
+        m_epoch = 0;
+        m_seenState.clear();
+        setUploadStatus({});
+        return;
     }
+    if (m_epoch == m_client->sessionEpoch()) { return; }
+    m_epoch = m_client->sessionEpoch();
+    askForUploads();
+}
+
+// A version 2 Core says when its uploads start, stop or meet a problem, but not
+// for which station. That is only in a version 1 answer.
+void LogbookSync::stateArrived()
+{
+    if (!isLinked()) { return; }
+    const QJsonArray services = QJsonDocument::fromJson(m_client->stationLogbook()->json().toUtf8()).object()
+                                    .value("services").toArray();
+    for (const QJsonValue& service : services) {
+        if (service["id"].toString() != "wavelog") { continue; }
+        const QString state = service["state"].toString() + u'|' + service["problem"].toString();
+        if (state == std::exchange(m_seenState, state) || m_epoch != m_client->sessionEpoch()) { return; }
+        askForUploads();
+        return;
+    }
+}
+
+void LogbookSync::askForUploads()
+{
+    m_requestId = m_client->invokeCommand(kVerb, {{0, "batch", MirrorWireKind::Utf8,
+                                                    QStringLiteral("{\"book\":\"\",\"after\":\"0\",\"rows\":[]}")}});
 }
 
 void LogbookSync::setUploadStatus(const QString& status)
@@ -74,17 +110,10 @@ bool LogbookSync::configureUploads(const QJsonObject& request)
         if (id == m_configurationId && epoch == m_configurationEpoch) {
             m_configurationId = 0;
             emit configurationFinished(false);
-            wake();
+            if (isLinked()) { askForUploads(); }
         }
     });
     return true;
-}
-
-void LogbookSync::wake()
-{
-    if (m_client && (!m_requestId || m_epoch != m_client->sessionEpoch())) {
-        m_timer.start(0);
-    }
 }
 
 namespace {
@@ -141,42 +170,13 @@ void LogbookSync::serve(LogbookService& logbook, const QString& input, WavelogUp
     });
 }
 
-void LogbookSync::poll()
-{
-    if (m_requestId) { setUploadStatus({}); }
-    m_requestId = 0;
-    if (!m_client || !m_client->stationLinkReady()) {
-        setUploadStatus({});
-        schedule(tr("Offline · Using local copy"), kPollMs);
-        return;
-    }
-    if (m_identity.size() != 32 || m_client->stationIdentityFingerprint() != m_identity) {
-        setUploadStatus({});
-        schedule(tr("Pair with this Core to sync the logbook."), kRetryMs);
-        return;
-    }
-    LogbookStore db;
-    QJsonObject request;
-    if (!db.open(m_path) || !db.request(request)) {
-        setUploadStatus({});
-        schedule(tr("Cannot read local copy. %1").arg(db.error()), kRetryMs);
-        return;
-    }
-    // Bind a new copy to the station book before forwarding any offline contacts.
-    if (request.value("book").toString().isEmpty()) { request.insert("rows", QJsonArray{}); }
-    m_packet = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
-    m_epoch = m_client->sessionEpoch();
-    m_requestId = m_client->invokeCommand(kVerb, {{0, "batch", MirrorWireKind::Utf8, m_packet}});
-    m_timer.start(kRetryMs);
-}
-
 void LogbookSync::receive(const SessionMessage& answer)
 {
     if (m_configurationId && m_client && m_configurationEpoch == m_client->sessionEpoch()
         && answer.commandId == m_configurationId && answer.commandVerb == kConfigure) {
         m_configurationId = 0;
         emit configurationFinished(answer.accepted);
-        wake();
+        if (isLinked()) { askForUploads(); }
         return;
     }
     if (!m_requestId || !m_client || m_epoch != m_client->sessionEpoch()
@@ -185,18 +185,13 @@ void LogbookSync::receive(const SessionMessage& answer)
     if (!answer.accepted || answer.updates.size() != 1 || answer.updates.first().name != "batch"
         || answer.updates.first().kind != MirrorWireKind::Utf8) {
         setUploadStatus({});
-        schedule(tr("Core sync unavailable · Contacts kept locally"), kRetryMs);
         return;
     }
-    const auto response = QJsonDocument::fromJson(answer.updates.first().value.toString().toUtf8()).object();
-    const auto request = QJsonDocument::fromJson(m_packet.toUtf8()).object();
-    LogbookStore db;
-    int added = 0;
-    if (!db.open(m_path) || !db.acknowledge(request, response, added)) {
-        setUploadStatus({});
-        schedule(tr("Sync paused · %1").arg(db.error()), kRetryMs);
-        return;
-    }
+    takeUploads(QJsonDocument::fromJson(answer.updates.first().value.toString().toUtf8()).object());
+}
+
+void LogbookSync::takeUploads(const QJsonObject& response)
+{
     const int station = response.value("uploadStation").toInt(-1);
     m_serviceManaged = response.value("uploadManaged").toBool();
     m_savedStation = response.value("savedStation").toInt();
@@ -211,8 +206,5 @@ void LogbookSync::receive(const SessionMessage& answer)
     } else {
         setUploadStatus(tr("This Core does not report Wavelog upload status."));
     }
-    const bool more = request.value("book").toString().isEmpty() || !request.value("rows").toArray().isEmpty() || !response.value("rows").toArray().isEmpty();
-    schedule(more ? tr("Syncing with Core…") : tr("Synced with Core"), more ? 30 : kPollMs);
-    if (added) { emit refreshed(); }
 }
 } // namespace NereusSDR

@@ -6,10 +6,12 @@
 #include "LogCategories.h"
 #include "logbook/ContactFields.h"
 #include "logbook/LogbookSchema.h"
+#include "logbook/LogbookWire.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QLoggingCategory>
@@ -27,6 +29,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <utility>
 
 namespace NereusSDR {
 namespace {
@@ -43,6 +46,23 @@ constexpr auto kDeleteNotMade = "Kept in the log. Another device had changed it 
 // A history entry that says why nothing changed. It is never undone and never
 // stops an undo.
 constexpr auto kIsNote = "(kind='edit' AND fields='{}')";
+// A question that is still for the operator to answer. Whether two contacts are
+// the same does not matter while one of them is in Deleted.
+constexpr auto kIsOpen =
+    "(q.answer IS NULL AND NOT (q.kind='same-contact' AND EXISTS(SELECT 1 FROM json_each(q.contacts) j "
+    "JOIN contacts t ON t.uid=j.value WHERE t.deleted_at IS NOT NULL)))";
+
+// On a device, what is numbered above this is its own, and gives way when the
+// same comes back from the Core with the Core's number.
+constexpr qint64 kOwnNumbers = qint64(1) << 40;
+constexpr auto kIsOwn = "seq>1099511627776";
+static_assert(kOwnNumbers == 1099511627776);
+constexpr auto kCoreSeq = "core_seq"; // The last of the Core's changes that a copy has.
+// What is sent at once: less than LogbookWire takes, as the history that comes
+// back says more than the change did.
+constexpr int kLargestSet = 128 * 1024;
+constexpr int kLargestOne = 240 * 1024;
+constexpr int kLargestSend = 176 * 1024;
 
 QString text(const QUuid& uid) { return uid.toString(QUuid::WithoutBraces); }
 QVariant textOrNull(const QUuid& uid) { return uid.isNull() ? QVariant() : QVariant(text(uid)); }
@@ -308,7 +328,7 @@ Condition conditionOf(const LogFilter& filter)
     reference(filter.summit, "(summit=? OR my_summit=?)", 2);
     if (filter.confirmed >= 0) { out.require("confirmed=?", {filter.confirmed > 0 ? 1 : 0}); }
     if (filter.needsYou) {
-        out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE q.answer IS NULL)");
+        out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE " + QString::fromLatin1(kIsOpen) + ")");
     }
     if (!filter.check.isEmpty()) { out.require("0"); }
     // Last, so that it is asked only of what the rest leaves.
@@ -438,6 +458,28 @@ struct LogbookStore::Stored {
     bool deleted() const { return !deletedAt.isNull(); }
 };
 
+struct LogbookStore::Queued {
+    ContactChange change;
+    bool live{false};
+    QByteArray record; // Of a new contact, as it was logged.
+};
+
+struct LogbookStore::Incoming {
+    ~Incoming()
+    {
+        const QString name = db.connectionName();
+        db = {};
+        QSqlDatabase::removeDatabase(name);
+        for (const char* end : {"", "-journal", "-wal", "-shm"}) { QFile::remove(path + QLatin1StringView(end)); }
+    }
+    QString path;
+    QSqlDatabase db;
+    QString book;
+    qint64 head{-1};
+    qint64 last{0}; // The Core's number of the last contact.
+    bool complete{false};
+};
+
 struct LogbookStore::Writing {
     Writing(const ChangeSet& changeSet, const QString& uploadTo, QSqlDatabase& db)
         : set(changeSet), destination(uploadTo), insert(db), history(db)
@@ -452,7 +494,12 @@ struct LogbookStore::Writing {
     qint64 seq{0};
     int written{0};
     bool adding{false};
-    bool forCore{true}; // On a device: new contacts are waiting to be sent.
+    bool forCore{true}; // On a device: this is to be sent.
+    QVector<Queued> queued;
+    // On a device, contacts keep their numbers while they are taken out and put
+    // back, and new ones are numbered from here.
+    qint64 nextId{0};
+    QHash<QUuid, qint64> ids;
 };
 
 struct LogbookStore::Match {
@@ -545,8 +592,11 @@ void LogbookStore::assertThread() const
     Q_ASSERT(!wrong);
 }
 
+LogbookStore::LogbookStore() = default;
+
 LogbookStore::~LogbookStore()
 {
+    m_incoming.reset();
     const QString name = m_db.connectionName();
     m_db = {};
     if (!name.isEmpty()) { QSqlDatabase::removeDatabase(name); }
@@ -795,7 +845,7 @@ bool LogbookStore::startWriting(Writing& writing)
         return failDatabase(writing.insert.lastError(), writing.adding);
     }
     if (!writing.history.prepare("INSERT INTO changes(seq,uid,rev,kind,fields,at,device,source,group_id,op_id,undoes,"
-                                 "title,device_id,made_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                                 "title,device_id,made_at,offline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
         return failDatabase(writing.history.lastError(), writing.adding);
     }
     QSqlQuery query(m_db);
@@ -809,6 +859,7 @@ bool LogbookStore::startWriting(Writing& writing)
 bool LogbookStore::finishWriting(Writing& writing)
 {
     if (m_schema == 1 || writing.written == 0) { return true; }
+    if (m_replica && writing.forCore && !sendQueued(writing)) { return false; }
     QSqlQuery query(m_db);
     query.prepare("UPDATE meta SET value=? WHERE key='head_seq'");
     query.addBindValue(QString::number(writing.seq));
@@ -824,7 +875,7 @@ bool LogbookStore::addHistory(Writing& writing, const QUuid& uid, qint64 rev, Lo
                               QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)), writing.at,
                               textOrNull(set.device), nameOf(set.source), text(set.groupId), text(set.opId),
                               textOrNull(set.undoes), textOrNull(title), textOrNull(set.deviceId),
-                              dated ? QVariant(set.madeAt.toSecsSinceEpoch()) : QVariant()};
+                              dated ? QVariant(set.madeAt.toSecsSinceEpoch()) : QVariant(), set.offline ? 1 : 0};
     for (int i = 0; i < values.size(); ++i) { writing.history.bindValue(i, values.at(i)); }
     if (!writing.history.exec()) { return failDatabase(writing.history.lastError(), writing.adding); }
     if (++writing.written % kBatch == 0) { QThread::yieldCurrentThread(); }
@@ -854,17 +905,20 @@ bool LogbookStore::addContact(Writing& writing, const QUuid& uid, const QByteArr
     if (m_schema == 1) {
         ++writing.written; // This layout has no history.
     } else {
+        if (!putInPlace(writing, uid, id) || !keepBase(writing, uid, nullptr)) { return false; }
         QJsonObject fields;
         qsizetype eor = 0;
         for (const RecordField& field : recordFields(record, eor)) {
             const QString value = valueOf(record, field);
             if (!value.isEmpty()) { fields.insert(field.name, QJsonArray{QString(), value}); }
         }
-        if (!addHistory(writing, uid, 1, LogAction::Add, fields, writing.set.title)) { return false; }
+        if (!addHistory(writing, uid, 1, LogAction::Add, fields, writing.set.title)
+            || !queue(writing, {uid, LogAction::Add, 0, fieldsOf(record)}, live, record)) { return false; }
+        if (!m_replica && live && !askIfSame(writing, id)) { return false; }
     }
     QSqlQuery queue(m_db);
     if (m_replica) {
-        if (!writing.forCore) { return true; }
+        if (!writing.forCore || m_schema != 1) { return true; }
         queue.prepare("INSERT INTO pending_core(contact_id,live) VALUES(?,?)");
         queue.addBindValue(id);
         queue.addBindValue(live);
@@ -891,6 +945,7 @@ bool LogbookStore::changeContact(Writing& writing, const Stored& before, bool de
         if (old != it.value()) { changed.insert(it.key(), QJsonArray{old, it.value()}); }
     }
     if (changed.isEmpty() && deleted == before.deleted()) { return true; }
+    if (!keepBase(writing, before.uid, &before)) { return false; }
     QSqlQuery query(m_db);
     if (!changed.isEmpty()) {
         const std::optional<LogEntry> entry = completeEntry(record);
@@ -1012,8 +1067,9 @@ ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destinati
             result.status = Status::AlreadyApplied;
             result.headSeq = query.value(0).toLongLong();
             // A delete that was not made is still not made.
-            query.prepare("SELECT uid,title FROM changes WHERE op_id=? AND kind='edit' AND fields='{}' ORDER BY seq");
+            query.prepare("SELECT uid,title FROM changes WHERE op_id=? AND kind='edit' AND fields='{}' AND title=? ORDER BY seq");
             query.addBindValue(text(set.opId));
+            query.addBindValue(QString::fromLatin1(kDeleteNotMade));
             if (!query.exec()) { failDatabase(query.lastError(), writing.adding); return stop(Status::Failed, m_error); }
             while (query.next()) {
                 result.status = Status::Kept;
@@ -1082,7 +1138,11 @@ ApplyResult LogbookStore::apply(const ChangeSet& set, const QString& destination
     }
     return write(set, destination, [this](Writing& writing, ApplyResult& result) {
         for (const ContactChange& change : writing.set.changes) {
+            const int written = writing.written;
+            const qsizetype kept = result.blocking.size();
             if (!applyChange(writing, change, result)) { return false; }
+            if (change.action != LogAction::Add && writing.written > written && result.blocking.size() == kept
+                && !queue(writing, change, false, {})) { return false; }
         }
         return true;
     });
@@ -1116,8 +1176,10 @@ bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, Ap
     QMap<QString, QString> fields;
     for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) {
         const QString name = it.key().toUpper();
-        // A backup may hold a name that was stored before names were checked.
-        const bool stored = writing.set.source == LogSource::Backup && isStoredName(name);
+        // A backup may hold a name that was stored before names were checked,
+        // and a file that is imported one from another program.
+        const bool stored = (writing.set.source == LogSource::Backup || writing.set.source == LogSource::Import)
+            && isStoredName(name);
         if (!stored && !isFieldName(name)) { return refuse(QStringLiteral("A detail of this contact has a name ADIF does not allow.")); }
         fields.insert(name, it.value());
     }
@@ -1268,7 +1330,7 @@ bool LogbookStore::laterChanges(const QString& group, QVector<QUuid>& blocking, 
     return true;
 }
 
-bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result)
+bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result, const QSet<QUuid>* only)
 {
     const auto refuse = [&](const QString& reason) {
         result.status = ApplyResult::Status::Refused;
@@ -1279,7 +1341,7 @@ bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result)
     }
     const QString group = text(writing.set.undoes);
     bool undone = false;
-    if (!isUndone(group, undone)) { return false; }
+    if (!only && !isUndone(group, undone)) { return false; }
     if (undone) { return refuse(QString::fromLatin1(kAlreadyUndone)); }
 
     struct Reversal {
@@ -1299,6 +1361,7 @@ bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result)
         while (query.next()) {
             const QUuid uid(query.value(0).toString());
             if (reversals.isEmpty()) { writing.set.title = titleOfUndo(query.value(3).toString()); }
+            if (only && !only->contains(uid)) { continue; }
             if (!places.contains(uid)) {
                 places.insert(uid, reversals.size());
                 reversals.append({uid, actionOf(query.value(1).toString()), {}});
@@ -1314,18 +1377,154 @@ bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result)
         }
         if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
     }
-    if (reversals.isEmpty()) { return refuse(QString::fromLatin1(kNothingToUndo)); }
+    if (reversals.isEmpty()) {
+        // An answer that changed no contact is written as notes, and so is this.
+        QVector<QUuid> noted;
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT uid,title FROM changes WHERE group_id=? AND title<>? ORDER BY seq",
+                 {group, QString::fromLatin1(kDeleteNotMade)})) { return false; }
+        while (query.next()) {
+            const QUuid uid(query.value(0).toString());
+            writing.set.title = titleOfUndo(query.value(1).toString());
+            if (!noted.contains(uid) && (!only || only->contains(uid))) { noted.append(uid); }
+        }
+        if (noted.isEmpty()) { return only || refuse(QString::fromLatin1(kNothingToUndo)); }
+        for (const QUuid& uid : std::as_const(noted)) {
+            std::optional<Stored> stored;
+            if (!load(uid, stored)
+                || (stored && !addHistory(writing, uid, stored->rev, LogAction::Edit, {}, writing.set.title))) {
+                return false;
+            }
+        }
+        return only || turnAnswer(group);
+    }
     QString reason;
-    if (!laterChanges(group, result.blocking, reason)) { return false; }
+    if (!only && !laterChanges(group, result.blocking, reason)) { return false; }
     if (!result.blocking.isEmpty()) { return refuse(reason); }
     for (const Reversal& reversal : std::as_const(reversals)) {
         std::optional<Stored> stored;
         if (!load(reversal.uid, stored)) { return false; }
+        if (!stored && only) { continue; }
         if (!stored) { return refuse(QStringLiteral("That contact is not in this log.")); }
         const bool deleted = reversal.first == LogAction::Add || reversal.first == LogAction::Restore;
         if (!changeContact(writing, *stored, deleted, reversal.fields, writing.set.title, nullptr)) { return false; }
     }
-    return true;
+    return only || turnAnswer(group);
+}
+
+bool LogbookStore::turnAnswer(const QString& group)
+{
+    if (m_replica) { return true; } // The Core says which questions are open.
+    QString answered = group;
+    bool open = true;
+    while (true) {
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT undoes FROM changes WHERE group_id=? AND undoes IS NOT NULL LIMIT 1", {answered})) { return false; }
+        if (!query.next()) { break; }
+        answered = query.value(0).toString();
+        open = !open;
+    }
+    QSqlQuery query(m_db);
+    return open ? ask(query, "UPDATE questions SET undone_answer=answer,answer=NULL,answered_at=NULL "
+                             "WHERE answer_group=? AND answer IS NOT NULL", {answered})
+                : ask(query, "UPDATE questions SET answer=undone_answer,undone_answer=NULL,answered_at=? "
+                             "WHERE answer_group=? AND answer IS NULL", {QDateTime::currentSecsSinceEpoch(), answered});
+}
+
+// Two devices can log one contact, when at least one of them could not see what
+// the other had. Both stay in the log, and the operator is asked.
+bool LogbookStore::askIfSame(const Writing& writing, qint64 newId)
+{
+    constexpr int kSameSeconds = 10 * 60;
+    QSqlQuery query(m_db);
+    if (!ask(query, QStringLiteral(
+                 "SELECT n.uid,c.uid,n.callsign FROM contacts n JOIN contacts c ON c.callsign=n.callsign "
+                 "AND c.utc BETWEEN n.utc-%1 AND n.utc+%1 AND c.id<>n.id AND c.deleted_at IS NULL "
+                 "AND c.band=n.band AND c.mode_group=n.mode_group "
+                 "JOIN changes h ON h.uid=c.uid AND h.kind='add' AND h.source NOT IN ('import','backup') "
+                 "AND coalesce(h.device_id,'')<>? AND (h.offline<>0 OR ?) "
+                 "WHERE n.id=? AND n.band<>'' AND n.mode_group<>'' ORDER BY abs(c.utc-n.utc),c.id LIMIT 1").arg(kSameSeconds),
+             {writing.set.deviceId.isEmpty() ? QStringLiteral("") : writing.set.deviceId, writing.set.offline, newId})) {
+        return false;
+    }
+    if (!query.next()) { return true; }
+    const QJsonArray contacts{query.value(0).toString(), query.value(1).toString()};
+    const QJsonObject details{{"call", query.value(2).toString()}};
+    query.finish();
+    return ask(query, "INSERT INTO questions(id,kind,contacts,details,asked_at) VALUES(?,?,?,?,?)",
+               {text(QUuid::createUuid()), nameOf(QuestionKind::SameContact),
+                QString::fromUtf8(QJsonDocument(contacts).toJson(QJsonDocument::Compact)),
+                QString::fromUtf8(QJsonDocument(details).toJson(QJsonDocument::Compact)), writing.at});
+}
+
+ApplyResult LogbookStore::answerQuestion(const QUuid& id, const QString& choice, const QUuid& opId, const LogDevice& device)
+{
+    assertThread();
+    using Status = ApplyResult::Status;
+    m_error.clear();
+    const auto refused = [this](const QString& reason) {
+        fail(reason);
+        ApplyResult result;
+        result.status = Status::Refused;
+        result.reason = reason;
+        return result;
+    };
+    if (!m_db.isOpen() || m_damaged) { return refused(m_notice); }
+    if (m_replica || !hasHistory()) { return refused(QStringLiteral("Questions are answered on the Core's logbook.")); }
+    ChangeSet set;
+    set.opId = opId;
+    set.device = device.name;
+    set.deviceId = device.id;
+    bool answered = false;
+    const ApplyResult result = write(set, {}, [&](Writing& writing, ApplyResult& outcome) {
+        const auto refuse = [&](const char* reason) {
+            outcome.status = Status::Refused;
+            return fail(QString::fromLatin1(reason));
+        };
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT kind,contacts,answer FROM questions WHERE id=?", {text(id)})) { return false; }
+        if (!query.next()) { return refuse("That question is no longer in the log."); }
+        if (!query.value(2).isNull()) {
+            answered = query.value(2).toString() == choice;
+            return refuse("This question was already answered.");
+        }
+        const bool one = choice == "keepOne";
+        if (query.value(0).toString() != nameOf(QuestionKind::SameContact) || (!one && choice != "keepBoth")) {
+            return refuse("This question cannot be answered like that.");
+        }
+        const QJsonArray contacts = QJsonDocument::fromJson(query.value(1).toByteArray()).array();
+        query.finish();
+        std::optional<Stored> kept;
+        std::optional<Stored> other;
+        if (!load(QUuid(contacts.at(0).toString()), kept) || !load(QUuid(contacts.at(1).toString()), other)) { return false; }
+        if (!kept || !other || kept->deleted() || other->deleted()) {
+            return refuse("One of these contacts is no longer in the log.");
+        }
+        writing.set.title = (one ? QStringLiteral("Kept one contact with %1") : QStringLiteral("Kept both contacts with %1"))
+                                .arg(kept->columns.call);
+        if (one) {
+            const QMap<QString, QString> has = fieldsOf(kept->record);
+            QMap<QString, QString> blanks = fieldsOf(other->record);
+            // These say something about another detail, and are only true with it.
+            if (has.value("MODE") != blanks.value("MODE")) { blanks.remove("SUBMODE"); }
+            if (has.contains("COUNTRY")) { blanks.remove(QString::fromLatin1(ContactFields::kCountryCorrected)); }
+            blanks.removeIf([&has](const auto& field) { return has.contains(field.key()); });
+            if (!changeContact(writing, *kept, false, blanks, writing.set.title, &outcome)
+                || !changeContact(writing, *other, true, {}, writing.set.title, nullptr)) { return false; }
+        } else {
+            for (const Stored& contact : {*kept, *other}) {
+                if (!addHistory(writing, contact.uid, contact.rev, LogAction::Edit, {}, writing.set.title)) { return false; }
+            }
+        }
+        return ask(query, "UPDATE questions SET answer=?,answered_at=?,answer_group=?,undone_answer=NULL WHERE id=?",
+                   {choice, writing.at, text(writing.set.groupId), text(id)});
+    });
+    if (!answered) { return result; }
+    ApplyResult already;
+    already.status = Status::AlreadyApplied;
+    already.headSeq = headSeq();
+    m_error.clear();
+    return already;
 }
 
 QVector<LogChange> LogbookStore::readChanges(const QString& filter, const QVariantList& values)
@@ -1413,7 +1612,10 @@ QVector<LogGroup> LogbookStore::groups(int offset, int limit)
         } else if (group.undone) {
             group.cannotUndo = QString::fromLatin1(kAlreadyUndone);
         } else if (group.contacts == 0) {
-            group.cannotUndo = QString::fromLatin1(kNothingToUndo);
+            QSqlQuery query(m_db);
+            const bool answer = ask(query, "SELECT 1 FROM changes WHERE group_id=? AND title<>? LIMIT 1",
+                                    {text(group.groupId), QString::fromLatin1(kDeleteNotMade)}) && query.next();
+            if (!answer) { group.cannotUndo = QString::fromLatin1(kNothingToUndo); }
         }
     }
     return out;
@@ -1472,6 +1674,15 @@ std::optional<LogAction> LogbookStore::actionNamed(const QString& name)
 {
     for (const ActionName& known : kActions) {
         if (name == QLatin1StringView(known.name)) { return known.action; }
+    }
+    return std::nullopt;
+}
+QString LogbookStore::nameOf(QuestionKind kind) { return NereusSDR::nameOf(kind); }
+LogSource LogbookStore::sourceNamed(const QString& name) { return sourceOf(name); }
+std::optional<QuestionKind> LogbookStore::questionNamed(const QString& name)
+{
+    for (const KindName& known : kKinds) {
+        if (name == QLatin1StringView(known.name)) { return known.kind; }
     }
     return std::nullopt;
 }
@@ -1690,7 +1901,8 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
             // The operator has logged it again, so it comes out of Deleted.
             std::optional<Stored> stored;
             if (!load(match.uid, stored)
-                || !changeContact(writing, *stored, false, {}, writing.set.title, nullptr)) {
+                || !changeContact(writing, *stored, false, {}, writing.set.title, nullptr)
+                || !queue(writing, {match.uid, LogAction::Restore, stored->rev, {}}, true, {})) {
                 return rollback(m_error);
             }
             id = stored->id;
@@ -1722,20 +1934,706 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
     return true;
 }
 
-// The master sequence is the immutable contacts.id. The current logbook
-// supports appends and imports only. Neither endpoint copies SQLite files.
 bool LogbookStore::configureReplica()
 {
     QSqlQuery query(m_db);
-    if (query.exec("SELECT 1 FROM core_cursor WHERE singleton=1") && query.next()) { return true; }
-    if (!query.exec("CREATE TABLE IF NOT EXISTS pending_core("
+    const bool history = m_schema >= LogbookSchema::kVersion;
+    if (query.exec(history ? "SELECT 1 FROM core_cursor WHERE singleton=1 AND NOT EXISTS(SELECT 1 FROM pending_core) "
+                             "AND (SELECT CAST(value AS INTEGER) FROM meta WHERE key='head_seq')>=" + QString::number(kOwnNumbers)
+                           : QStringLiteral("SELECT 1 FROM core_cursor WHERE singleton=1"))
+        && query.next()) { return true; }
+    query.finish();
+    if (!begin()) { return false; }
+    auto rollback = qScopeGuard([this, &query] {
+        query.finish();
+        m_db.rollback();
+    });
+    if (!ask(query, "CREATE TABLE IF NOT EXISTS pending_core("
                     "contact_id INTEGER PRIMARY KEY REFERENCES contacts(id),live INTEGER NOT NULL)")
-        || !query.exec("CREATE TABLE IF NOT EXISTS core_cursor("
+        || !ask(query, "CREATE TABLE IF NOT EXISTS core_cursor("
                        "singleton INTEGER PRIMARY KEY CHECK(singleton=1),book TEXT NOT NULL,seq INTEGER NOT NULL)")
-        || !query.exec("INSERT OR IGNORE INTO core_cursor VALUES(1,'',0)")) {
-        return fail(query.lastError().text());
+        || !ask(query, "INSERT OR IGNORE INTO core_cursor VALUES(1,'',0)")) { return false; }
+    if (m_schema >= LogbookSchema::kVersion) {
+        // What waited before there was an outbox moves there, once.
+        if (!ask(query, "SELECT c.uid,c.adif,p.live,c.callsign FROM pending_core p JOIN contacts c ON c.id=p.contact_id "
+                        "WHERE c.deleted_at IS NULL ORDER BY p.contact_id")) { return false; }
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        QVector<Queued> imported;
+        QVector<QPair<QString, Queued>> logged;
+        while (query.next()) {
+            const QByteArray record = query.value(1).toByteArray();
+            const Queued item{{QUuid(query.value(0).toString()), LogAction::Add, 0, fieldsOf(record)}, query.value(2).toBool(), record};
+            if (item.live) {
+                logged.append({query.value(3).toString(), item});
+            } else {
+                imported.append(item);
+            }
+        }
+        if (query.lastError().isValid()) { return failDatabase(query.lastError()); }
+        const auto add = [&](const QString& title, LogSource source, const QVector<Queued>& items) {
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.groupId = set.opId;
+            set.source = source;
+            set.title = title;
+            return addToOutbox(set, items, now);
+        };
+        for (const auto& [call, item] : std::as_const(logged)) {
+            if (!add(QStringLiteral("Logged %1").arg(call), LogSource::Operator, {item})) { return false; }
+        }
+        if (!add(QStringLiteral("Imported contacts"), LogSource::Import, imported)
+            || !ask(query, "INSERT OR IGNORE INTO outbox_base(uid,rev) SELECT uid,0 FROM outbox_contacts WHERE adif IS NOT NULL")
+            || !ask(query, "DELETE FROM pending_core")
+            || !ask(query, "UPDATE meta SET value=? WHERE key='head_seq' AND CAST(value AS INTEGER)<?",
+                    {QString::number(kOwnNumbers), kOwnNumbers})) { return false; }
+    }
+    query.finish();
+    rollback.dismiss();
+    return commit(true);
+}
+
+std::optional<QString> LogbookStore::meta(const char* key)
+{
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT value FROM meta WHERE key=?", {QString::fromLatin1(key)}) || !query.next()) { return std::nullopt; }
+    return query.value(0).toString();
+}
+
+bool LogbookStore::setMeta(const char* key, const QString& value)
+{
+    QSqlQuery query(m_db);
+    return ask(query, "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", {QString::fromLatin1(key), value});
+}
+
+bool LogbookStore::keepBase(const Writing& writing, const QUuid& uid, const Stored* before)
+{
+    if (!m_replica || !writing.forCore || m_schema == 1) { return true; }
+    QSqlQuery query(m_db);
+    return ask(query, "INSERT OR IGNORE INTO outbox_base(uid,rev,deleted_at,adif) VALUES(?,?,?,?)",
+               before ? QVariantList{text(uid), before->rev, before->deletedAt, before->record}
+                      : QVariantList{text(uid), 0, QVariant(), QVariant()});
+}
+
+bool LogbookStore::queue(Writing& writing, ContactChange change, bool live, const QByteArray& record)
+{
+    if (!m_replica || !writing.forCore || m_schema == 1) { return true; }
+    // The Core counts revisions without the changes that wait here, so the
+    // latest that this one can have been based on is the Core's.
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT rev FROM outbox_base WHERE uid=?", {text(change.uid)})) { return false; }
+    if (query.next()) { change.baseRev = std::min(change.baseRev, query.value(0).toLongLong()); }
+    writing.queued.append({std::move(change), live, record});
+    return true;
+}
+
+bool LogbookStore::sendQueued(Writing& writing)
+{
+    if (writing.set.undoes.isNull()) { return writing.queued.isEmpty() || addToOutbox(writing.set, writing.queued, writing.at); }
+    // The Core works out for itself what an undo changes.
+    ChangeSet set = writing.set;
+    set.changes.clear();
+    if (!set.madeAt.isValid()) { set.madeAt = QDateTime::fromSecsSinceEpoch(writing.at, QTimeZone::utc()); }
+    QSqlQuery query(m_db);
+    if (!ask(query, "INSERT INTO outbox(op_id,group_id,change_set,queued_at) VALUES(?,?,?,?)",
+             {text(set.opId), text(set.groupId),
+              QString::fromUtf8(QJsonDocument(LogbookWire::toJson(set)).toJson(QJsonDocument::Compact)), writing.at})) {
+        return false;
+    }
+    const qint64 row = query.lastInsertId().toLongLong();
+    return ask(query, "INSERT INTO outbox_contacts(outbox_id,uid,live) SELECT DISTINCT ?,uid,0 FROM changes WHERE op_id=?",
+               {row, text(set.opId)});
+}
+
+// The Core takes only so much at once. What is over that goes in further sets
+// of the same group, so Undo still reverses all of it.
+bool LogbookStore::addToOutbox(const ChangeSet& set, const QVector<Queued>& queued, qint64 at)
+{
+    ChangeSet part = set;
+    if (!part.madeAt.isValid()) { part.madeAt = QDateTime::fromSecsSinceEpoch(at, QTimeZone::utc()); }
+    QSqlQuery query(m_db);
+    int parts = 0;
+    for (qsizetype next = 0; next < queued.size(); ++parts) {
+        part.changes.clear();
+        part.opId = parts == 0 ? set.opId : QUuid::createUuidV5(set.opId, QByteArray::number(parts));
+        const qsizetype first = next;
+        qsizetype bytes = 0;
+        while (next < queued.size() && next - first < kBatch) {
+            ChangeSet one;
+            one.changes = {queued.at(next).change};
+            const qsizetype size = QJsonDocument(LogbookWire::toJson(one)).toJson(QJsonDocument::Compact).size();
+            if (size > kLargestOne) { return fail(QString::fromLatin1(kTooLarge)); }
+            if (next > first && bytes + size > kLargestSet) { break; }
+            bytes += size;
+            part.changes.append(queued.at(next).change);
+            ++next;
+        }
+        if (!ask(query, "INSERT INTO outbox(op_id,group_id,change_set,queued_at) VALUES(?,?,?,?)",
+                 {text(part.opId), text(part.groupId),
+                  QString::fromUtf8(QJsonDocument(LogbookWire::toJson(part)).toJson(QJsonDocument::Compact)), at})) {
+            return false;
+        }
+        const qint64 row = query.lastInsertId().toLongLong();
+        for (qsizetype i = first; i < next; ++i) {
+            const Queued& item = queued.at(i);
+            if (!ask(query, "INSERT INTO outbox_contacts(outbox_id,uid,live,adif) VALUES(?,?,?,?) "
+                            "ON CONFLICT(outbox_id,uid) DO NOTHING",
+                     {row, text(item.change.uid), item.live ? 1 : 0, item.record.isEmpty() ? QVariant() : QVariant(item.record)})) {
+                return false;
+            }
+        }
+        QThread::yieldCurrentThread();
     }
     return true;
+}
+
+bool LogbookStore::removeFromOutbox(const QVector<qint64>& rows)
+{
+    QSqlQuery query(m_db);
+    for (const qint64 row : rows) {
+        if (!ask(query, "DELETE FROM outbox_contacts WHERE outbox_id=?", {row})
+            || !ask(query, "DELETE FROM outbox WHERE id=?", {row})) { return false; }
+    }
+    return true;
+}
+
+bool LogbookStore::needsCopy()
+{
+    return m_replica && hasHistory() && (!meta(kCoreSeq) || book().isEmpty());
+}
+
+int LogbookStore::waitingForCore()
+{
+    if (!m_replica || !m_db.isOpen() || m_damaged) { return 0; }
+    QSqlQuery query(m_db);
+    const QString sql = hasHistory()
+        ? "SELECT coalesce(sum(CASE WHEN json_extract(o.change_set,'$.undoes')<>'' THEN 1 "
+          "ELSE (SELECT count(*) FROM outbox_contacts c WHERE c.outbox_id=o.id) END),0) FROM outbox o WHERE o.confirmed=0"
+        : "SELECT count(*) FROM pending_core";
+    return ask(query, sql) && query.next() ? query.value(0).toInt() : 0;
+}
+
+bool LogbookStore::markOffline()
+{
+    if (!m_replica || !hasHistory()) { return true; }
+    QSqlQuery query(m_db);
+    return ask(query, "UPDATE outbox SET offline=1 WHERE offline=0 AND confirmed=0");
+}
+
+bool LogbookStore::exchangeRequest(QJsonObject& request, int mostChanges)
+{
+    m_error.clear();
+    if (!m_replica) { return fail("A Core logbook cannot be used as a client copy."); }
+    if (refusedAsDamaged()) { return false; }
+    if (!hasHistory()) { return fail(m_notice); }
+    const std::optional<QString> after = meta(kCoreSeq);
+    if (!after) { return fail(m_error.isEmpty() ? QStringLiteral("This copy of the logbook is not complete.") : m_error); }
+    QJsonArray changes;
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT change_set,offline FROM outbox WHERE confirmed=0 ORDER BY id LIMIT ?",
+             {std::clamp(mostChanges, 0, LogbookWire::kMaxContacts)})) { return false; }
+    qsizetype contacts = 0;
+    qsizetype bytes = 0;
+    while (query.next()) {
+        const QByteArray text = query.value(0).toByteArray();
+        QJsonObject change = QJsonDocument::fromJson(text).object();
+        contacts += change.value("contacts").toArray().size();
+        bytes += text.size();
+        if (!changes.isEmpty() && (contacts > LogbookWire::kMaxContacts || bytes > kLargestSend)) { break; }
+        if (query.value(1).toBool()) { change.insert("offline", true); }
+        changes.append(change);
+    }
+    if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
+    request = {{"v", LogbookWire::kVersion}, {"type", "exchange"}, {"book", book()}, {"after", after->toLongLong()},
+               {"changes", changes}};
+    return m_error.isEmpty();
+}
+
+bool LogbookStore::startReceiving(Writing& writing)
+{
+    writing.forCore = false;
+    if (!startWriting(writing)) { return false; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT coalesce(max(id),0)+1 FROM contacts") || !query.next()) { return false; }
+    writing.nextId = query.value(0).toLongLong();
+    return true;
+}
+
+bool LogbookStore::finishReceiving(Writing& writing)
+{
+    // What waits is numbered again, so the number always moves on.
+    ++writing.seq;
+    ++writing.written;
+    return finishWriting(writing);
+}
+
+bool LogbookStore::putInPlace(const Writing& writing, const QUuid& uid, qint64& id)
+{
+    if (writing.nextId == 0) { return true; }
+    qint64 wanted = writing.ids.value(uid, 0);
+    QSqlQuery query(m_db);
+    if (wanted == 0) {
+        // The highest there is may be one that was taken out for a moment.
+        if (!ask(query, "SELECT max(?,coalesce(max(id),0)+1) FROM contacts WHERE id<>?", {writing.nextId, id}) || !query.next()) {
+            return false;
+        }
+        wanted = query.value(0).toLongLong();
+    }
+    if (wanted == id) { return true; }
+    if (!ask(query, "UPDATE contacts SET id=? WHERE id=?", {wanted, id})) { return false; }
+    id = wanted;
+    return true;
+}
+
+bool LogbookStore::putContact(Writing& writing, const QUuid& uid, qint64 rev, const QVariant& deletedAt,
+                              const QByteArray& record)
+{
+    std::optional<Stored> stored;
+    if (!load(uid, stored)) { return false; }
+    const auto columns = LogbookSchema::searchColumns(
+        completeEntry(record).value_or(stored ? stored->columns : LogEntry()));
+    QSqlQuery query(m_db);
+    qint64 id = stored ? stored->id : 0;
+    if (stored) {
+        QString sql = "UPDATE contacts SET adif=?";
+        QVariantList values{record};
+        for (const auto& column : columns) {
+            sql += "," + column.first + "=?";
+            values << column.second;
+        }
+        if (!ask(query, sql + " WHERE id=?", values + QVariantList{id})) { return false; }
+    } else {
+        int at = 0;
+        writing.insert.bindValue(at++, text(uid));
+        writing.insert.bindValue(at++, record);
+        for (const auto& column : columns) { writing.insert.bindValue(at++, column.second); }
+        if (!writing.insert.exec()) { return failDatabase(writing.insert.lastError()); }
+        id = writing.insert.lastInsertId().toLongLong();
+        if (!putInPlace(writing, uid, id)) { return false; }
+    }
+    return ask(query, "UPDATE contacts SET rev=?,deleted_at=? WHERE id=?", {rev, deletedAt, id});
+}
+
+bool LogbookStore::backToCore(Writing& writing, const QUuid& uid)
+{
+    const QString name = text(uid);
+    QSqlQuery query(m_db);
+    if (!ask(query, QStringLiteral("DELETE FROM changes WHERE uid=? AND ") + QLatin1StringView(kIsOwn), {name})
+        || !ask(query, "SELECT rev,deleted_at,adif FROM outbox_base WHERE uid=?", {name})) { return false; }
+    if (!query.next()) { return true; } // It is as the Core has it.
+    const qint64 rev = query.value(0).toLongLong();
+    const QVariant deletedAt = query.value(1);
+    const QVariant record = query.value(2);
+    query.finish();
+    if (!record.isNull()) {
+        if (!putContact(writing, uid, rev, deletedAt, record.toByteArray())) { return false; }
+    } else {
+        std::optional<Stored> stored;
+        if (!load(uid, stored)) { return false; }
+        if (stored) { writing.ids.insert(uid, stored->id); }
+        if (!ask(query, "DELETE FROM contacts WHERE uid=?", {name})) { return false; }
+    }
+    return ask(query, "DELETE FROM outbox_base WHERE uid=?", {name});
+}
+
+bool LogbookStore::addReceived(Writing& writing, const LogChange& change, bool& missing)
+{
+    QJsonObject fields;
+    for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) {
+        fields.insert(it.key(), QJsonArray{it.value().first, it.value().second});
+    }
+    const qint64 at = change.at.toSecsSinceEpoch();
+    const QVariantList values{change.seq, text(change.uid), change.rev, NereusSDR::nameOf(change.action),
+                              QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)), at,
+                              textOrNull(change.device), NereusSDR::nameOf(change.source), text(change.groupId),
+                              text(change.opId), textOrNull(change.undoes), textOrNull(change.title), QVariant(),
+                              change.madeAt.isValid() ? QVariant(change.madeAt.toSecsSinceEpoch()) : QVariant(), 0};
+    for (int i = 0; i < values.size(); ++i) { writing.history.bindValue(i, values.at(i)); }
+    if (!writing.history.exec()) { return failDatabase(writing.history.lastError()); }
+    std::optional<Stored> stored;
+    if (!load(change.uid, stored)) { return false; }
+    // A whole copy can be newer than the changes that follow it.
+    if (stored && change.rev <= stored->rev) { return true; }
+    if (!stored && change.action != LogAction::Add) {
+        missing = true;
+        return true;
+    }
+    if (stored && change.rev != stored->rev + 1) {
+        missing = true;
+        return true;
+    }
+    if (!stored) {
+        QMap<QString, QString> added;
+        for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) { added.insert(it.key(), it.value().second); }
+        return putContact(writing, change.uid, change.rev, QVariant(), recordOf(added));
+    }
+    QByteArray record = stored->record;
+    for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) { setField(record, it.key(), it.value().second); }
+    const QVariant deletedAt = change.action == LogAction::Delete ? QVariant(at)
+        : change.action == LogAction::Edit                        ? stored->deletedAt
+                                                                  : QVariant();
+    return putContact(writing, change.uid, change.rev, deletedAt, record);
+}
+
+// Does what is still in the outbox for these contacts again, on top of what the
+// Core has now.
+bool LogbookStore::changeAgain(Writing& writing, const QSet<QUuid>& uids)
+{
+    QMap<qint64, QSet<QUuid>> rows;
+    QSqlQuery query(m_db);
+    for (const QUuid& uid : uids) {
+        const QString name = text(uid);
+        if (!ask(query, "SELECT outbox_id FROM outbox_contacts WHERE uid=?", {name})) { return false; }
+        bool waits = false;
+        while (query.next()) {
+            rows[query.value(0).toLongLong()].insert(uid);
+            waits = true;
+        }
+        if (!waits) { continue; }
+        std::optional<Stored> stored;
+        if (!load(uid, stored)
+            || !ask(query, "INSERT OR REPLACE INTO outbox_base(uid,rev,deleted_at,adif) VALUES(?,?,?,?)",
+                    stored ? QVariantList{name, stored->rev, stored->deletedAt, stored->record}
+                           : QVariantList{name, 0, QVariant(), QVariant()})) {
+            return false;
+        }
+    }
+    const qint64 now = writing.at;
+    for (auto row = rows.cbegin(); row != rows.cend(); ++row) {
+        if (!ask(query, "SELECT change_set,queued_at,offline FROM outbox WHERE id=?", {row.key()}) || !query.next()) { return false; }
+        const std::optional<ChangeSet> set =
+            LogbookWire::changeSetFrom(QJsonDocument::fromJson(query.value(0).toByteArray()).object());
+        if (!set) { continue; }
+        writing.set = *set;
+        writing.set.offline = query.value(2).toBool();
+        if (writing.set.groupId.isNull()) { writing.set.groupId = writing.set.opId; }
+        writing.at = query.value(1).toLongLong();
+        QSet<QUuid> left;
+        for (const QUuid& uid : row.value()) {
+            // The Core may have done it already, and is only still to say so.
+            if (!ask(query, QStringLiteral("SELECT 1 FROM changes WHERE uid=? AND op_id=? AND NOT ") + QLatin1StringView(kIsOwn),
+                     {text(uid), text(writing.set.opId)})) { return false; }
+            if (!query.next()) { left.insert(uid); }
+        }
+        ApplyResult result;
+        if (!writing.set.undoes.isNull()) {
+            if (!left.isEmpty() && !undoGroup(writing, result, &left)) { return false; }
+            continue;
+        }
+        for (const ContactChange& change : set->changes) {
+            if (!left.contains(change.uid)) { continue; }
+            result = {};
+            bool ok = false;
+            if (change.action == LogAction::Add) {
+                if (!ask(query, "SELECT adif,live FROM outbox_contacts WHERE outbox_id=? AND uid=?", {row.key(), text(change.uid)})
+                    || !query.next()) { return false; }
+                const QByteArray record = query.value(0).isNull() ? recordOf(change.fields) : query.value(0).toByteArray();
+                const std::optional<LogEntry> entry = completeEntry(record);
+                qint64 id = 0;
+                ok = !entry || addContact(writing, change.uid, record, *entry, query.value(1).toBool(), id);
+            } else {
+                // Here it can be refused, as the Core will when it gets there.
+                ok = applyChange(writing, change, result) || result.status == ApplyResult::Status::Refused;
+            }
+            if (!ok) { return false; }
+        }
+    }
+    writing.at = now;
+    m_error.clear();
+    return true;
+}
+
+// What the Core said of each change that was sent. `touched` are the contacts
+// that no longer have it waiting.
+bool LogbookStore::settle(Writing& writing, const QJsonArray& results, bool complete, QSet<QUuid>& touched, Received& out)
+{
+    Q_UNUSED(writing);
+    QSqlQuery query(m_db);
+    QVector<qint64> gone;
+    QSet<QString> stopped;
+    const auto aboutWhat = [&](qint64 row, const QJsonObject& set, QString& words) {
+        if (!ask(query, "SELECT c.callsign FROM outbox_contacts o JOIN contacts c ON c.uid=o.uid WHERE o.outbox_id=? ORDER BY o.id",
+                 {row})) { return false; }
+        QStringList calls;
+        while (query.next()) { calls << query.value(0).toString(); }
+        words = calls.isEmpty()    ? set.value("title").toString()
+            : calls.size() == 1    ? calls.first()
+                                   : QStringLiteral("%1 and %2 more").arg(calls.first()).arg(calls.size() - 1);
+        if (words.isEmpty()) { words = QStringLiteral("A change"); }
+        return true;
+    };
+    for (const QJsonValue& item : results) {
+        const QString status = item["status"].toString();
+        if (status == "failed") {
+            out.failed = true;
+            continue;
+        }
+        if (!ask(query, "SELECT id,change_set,group_id FROM outbox WHERE op_id=?", {item["op"].toString()})) { return false; }
+        if (!query.next()) { continue; }
+        const qint64 row = query.value(0).toLongLong();
+        const QJsonObject set = QJsonDocument::fromJson(query.value(1).toByteArray()).object();
+        const QString group = query.value(2).toString();
+        QString words;
+        if ((status == "kept" || status == "refused") && !aboutWhat(row, set, words)) { return false; }
+        const QString reason = item["reason"].toString();
+        if (status == "applied" || status == "already" || status == "kept") {
+            if (status == "kept") { out.notices << QStringLiteral("%1: %2").arg(words, reason); }
+            if (!ask(query, "UPDATE outbox SET confirmed=1 WHERE id=?", {row})) { return false; }
+            continue;
+        }
+        if (status != "refused") { continue; }
+        gone.append(row);
+        if (!ask(query, "DELETE FROM applied_ops WHERE op_id=?", {item["op"].toString()})) { return false; }
+        bool undone = false;
+        const bool import = set.value("source").toString() == NereusSDR::nameOf(LogSource::Import);
+        if (stopped.contains(group)) { continue; }
+        if (import && !isUndone(group, undone)) { return false; }
+        if (!undone) {
+            out.notices << QStringLiteral("%1: %2").arg(words, reason);
+            continue;
+        }
+        // Someone undid the import while it was still being sent. None of the
+        // rest of it can be saved.
+        stopped.insert(group);
+        if (!ask(query, "SELECT id FROM outbox WHERE group_id=? AND confirmed=0", {group})) { return false; }
+        while (query.next()) {
+            if (!gone.contains(query.value(0).toLongLong())) { gone.append(query.value(0).toLongLong()); }
+        }
+        if (!ask(query, QStringLiteral("SELECT count(DISTINCT uid) FROM changes WHERE group_id=? AND kind='add' AND NOT ")
+                            + QLatin1StringView(kIsOwn), {group}) || !query.next()) { return false; }
+        out.notices << QStringLiteral("The import stopped because it was undone. %1 contacts had been added, and are in Deleted.")
+                           .arg(query.value(0).toLongLong());
+    }
+    if (complete) {
+        if (!ask(query, "SELECT id FROM outbox WHERE confirmed=1")) { return false; }
+        while (query.next()) { gone.append(query.value(0).toLongLong()); }
+    }
+    for (const qint64 row : std::as_const(gone)) {
+        if (!ask(query, "SELECT uid FROM outbox_contacts WHERE outbox_id=?", {row})) { return false; }
+        while (query.next()) { touched.insert(QUuid(query.value(0).toString())); }
+    }
+    if (!out.notices.isEmpty()) { qCWarning(lcLogbook) << "changes that the Core did not make:" << out.notices.size(); }
+    for (const QUuid& uid : std::as_const(touched)) {
+        if (!backToCore(writing, uid)) { return false; }
+    }
+    return removeFromOutbox(gone);
+}
+
+LogbookStore::Received LogbookStore::receive(const QJsonObject& request, const QJsonObject& reply)
+{
+    Received out;
+    m_error.clear();
+    if (!m_replica) {
+        fail("A Core logbook cannot be used as a client copy.");
+        return out;
+    }
+    const auto needCopy = [&out] {
+        out = {};
+        out.ok = true;
+        out.needsCopy = true;
+        return out;
+    };
+    const QJsonArray received = reply.value("changes").toArray();
+    QVector<LogChange> changes;
+    qint64 last = request.value("after").toInteger(-1);
+    for (const QJsonValue& item : received) {
+        const std::optional<LogChange> change = LogbookWire::changeFrom(item.toObject());
+        if (!change) {
+            fail("The Core's logbook sent something that cannot be read.");
+            return out;
+        }
+        if (change->seq != ++last) { return needCopy(); }
+        changes.append(*change);
+    }
+    const bool complete = !reply.value("more").toBool();
+    if (reply.value("book") != request.value("book") || (complete && last != reply.value("head").toInteger(-1))) { return needCopy(); }
+    if (changes.isEmpty() && reply.value("results").toArray().isEmpty() && !reply.contains("questions")) {
+        out.ok = true;
+        return out;
+    }
+    if (!begin()) { return out; }
+    auto rollback = qScopeGuard([this] { m_db.rollback(); });
+    if (m_schema == 1 || meta(kCoreSeq) != QString::number(request.value("after").toInteger())
+        || meta("book") != request.value("book").toString()) {
+        fail("This copy of the logbook changed while the Core was asked.");
+        return out;
+    }
+    ChangeSet none;
+    Writing writing(none, {}, m_db);
+    writing.adding = true;
+    if (!startReceiving(writing)) { return out; }
+    QSet<QUuid> touched;
+    for (const LogChange& change : std::as_const(changes)) { touched.insert(change.uid); }
+    QSqlQuery query(m_db);
+    Received answer;
+    for (const QUuid& uid : std::as_const(touched)) {
+        if (!backToCore(writing, uid)) { return out; }
+    }
+    bool missing = false;
+    for (const LogChange& change : std::as_const(changes)) {
+        if (!addReceived(writing, change, missing)) { return out; }
+        if (missing) { return needCopy(); }
+        if (++writing.written % kBatch == 0) { QThread::yieldCurrentThread(); }
+    }
+    if (!settle(writing, reply.value("results").toArray(), complete, touched, answer) || !changeAgain(writing, touched)) {
+        return out;
+    }
+    if (reply.contains("questions")) {
+        if (!ask(query, "DELETE FROM questions")) { return out; }
+        for (const QJsonValue& item : reply.value("questions").toArray()) {
+            const std::optional<LogQuestion> question = LogbookWire::questionFrom(item.toObject());
+            if (!question) { continue; }
+            QJsonArray contacts;
+            for (const QUuid& uid : question->contacts) { contacts.append(text(uid)); }
+            if (!ask(query, "INSERT OR REPLACE INTO questions(id,kind,contacts,details,asked_at) VALUES(?,?,?,?,?)",
+                     {text(question->id), nameOf(question->kind),
+                      QString::fromUtf8(QJsonDocument(contacts).toJson(QJsonDocument::Compact)),
+                      QString::fromUtf8(QJsonDocument(question->details).toJson(QJsonDocument::Compact)),
+                      question->askedAt.toSecsSinceEpoch()})) { return out; }
+        }
+    }
+    if (!setMeta(kCoreSeq, QString::number(last))) { return out; }
+    if ((!changes.isEmpty() || !touched.isEmpty()) && !finishReceiving(writing)) { return out; }
+    writing.insert.finish();
+    writing.history.finish();
+    query.finish();
+    rollback.dismiss();
+    if (!commit(true)) { return out; }
+    answer.ok = true;
+    return answer;
+}
+
+LogbookStore::Received LogbookStore::refuse(const QString& opId, const QString& reason)
+{
+    QJsonObject request;
+    Received out;
+    if (!exchangeRequest(request, 0)) { return out; }
+    return receive(request, {{"book", request.value("book")}, {"head", request.value("after")}, {"more", true},
+                             {"results", QJsonArray{QJsonObject{{"op", opId}, {"status", "refused"}, {"reason", reason}}}},
+                             {"changes", QJsonArray()}});
+}
+
+bool LogbookStore::startCopy()
+{
+    m_error.clear();
+    m_incoming.reset();
+    if (!m_replica || !hasHistory()) { return fail("A Core logbook cannot be used as a client copy."); }
+    auto incoming = std::make_unique<Incoming>();
+    incoming->path = m_db.databaseName() + QStringLiteral(".incoming");
+    for (const char* end : {"", "-journal", "-wal", "-shm"}) { QFile::remove(incoming->path + QLatin1StringView(end)); }
+    incoming->db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
+    incoming->db.setDatabaseName(incoming->path);
+    if (!incoming->db.open()) { return failDatabase(incoming->db.lastError()); }
+    QSqlQuery query(incoming->db);
+    if (!query.exec("CREATE TABLE incoming(n INTEGER PRIMARY KEY,uid TEXT NOT NULL UNIQUE,rev INTEGER NOT NULL,"
+                    "deleted_at INTEGER,adif BLOB NOT NULL)")) { return failDatabase(query.lastError()); }
+    query.finish();
+    m_incoming = std::move(incoming);
+    return true;
+}
+
+bool LogbookStore::addToCopy(const QJsonObject& page)
+{
+    m_error.clear();
+    if (!m_incoming || m_incoming->complete) { return fail("No copy of the logbook was started."); }
+    Incoming& in = *m_incoming;
+    const QString from = page.value("book").toString();
+    if (from.isEmpty() || !page.value("rows").isArray() || page.value("head").toInteger(-1) < 0
+        || (in.head >= 0 && from != in.book)) { return fail("The Core's logbook changed while it was being copied."); }
+    if (in.head < 0) {
+        in.book = from;
+        in.head = page.value("head").toInteger();
+    }
+    if (!in.db.transaction()) { return failDatabase(in.db.lastError()); }
+    auto rollback = qScopeGuard([&in] { in.db.rollback(); });
+    {
+        QSqlQuery query(in.db);
+        query.prepare("INSERT INTO incoming(n,uid,rev,deleted_at,adif) VALUES(?,?,?,?,?)");
+        for (const QJsonValue& row : page.value("rows").toArray()) {
+            const QUuid uid(row["uid"].toString());
+            const qint64 number = row["n"].toInteger();
+            if (uid.isNull() || number <= in.last || row["rev"].toInteger() <= 0) {
+                return fail("The Core's logbook sent something that cannot be read.");
+            }
+            const QDateTime deletedAt = QDateTime::fromString(row["deleted"].toString(), Qt::ISODate);
+            query.bindValue(0, number);
+            query.bindValue(1, text(uid));
+            query.bindValue(2, row["rev"].toInteger());
+            query.bindValue(3, deletedAt.isValid() ? QVariant(deletedAt.toSecsSinceEpoch()) : QVariant());
+            query.bindValue(4, row["adif"].toString().toUtf8());
+            if (!query.exec()) { return failDatabase(query.lastError()); }
+            in.last = number;
+        }
+    }
+    rollback.dismiss();
+    if (!in.db.commit()) { return failDatabase(in.db.lastError()); }
+    in.complete = page.value("next").toInteger() == 0;
+    return true;
+}
+
+void LogbookStore::dropCopy() { m_incoming.reset(); }
+
+bool LogbookStore::useCopy(QStringList& notices)
+{
+    m_error.clear();
+    if (!m_incoming || !m_incoming->complete) { return fail("This copy of the logbook is not complete."); }
+    const std::unique_ptr<Incoming> incoming = std::move(m_incoming);
+    incoming->db.close();
+    const QString before = book();
+    if (!before.isEmpty() && before != incoming->book) {
+        // Another log on that Core. What was here is kept beside this one.
+        const QString kept = m_db.databaseName() + QDateTime::currentDateTime().toString(QStringLiteral("'.replaced-'yyyyMMdd-HHmmss"));
+        if (!copyTo(kept)) {
+            return m_error.isEmpty() ? fail("The old copy of the logbook could not be kept, so it was not replaced.") : false;
+        }
+        notices << QStringLiteral("This Core has another logbook now. The copy of the old one was kept on this computer.");
+    }
+    QSqlQuery query(m_db);
+    if (!ask(query, "ATTACH DATABASE ? AS fresh", {incoming->path})) { return false; }
+    const auto detach = qScopeGuard([this] {
+        QSqlQuery last(m_db);
+        last.exec("DETACH DATABASE fresh");
+    });
+    if (!begin()) { return false; }
+    auto rollback = qScopeGuard([this, &query] {
+        query.finish();
+        m_db.rollback();
+    });
+    if (m_schema == 1) { return fail(m_notice); }
+    ChangeSet none;
+    Writing writing(none, {}, m_db);
+    writing.adding = true;
+    if (!startReceiving(writing)) { return false; }
+    QSet<QUuid> waiting;
+    if (!ask(query, "DELETE FROM outbox_contacts WHERE outbox_id IN (SELECT id FROM outbox WHERE confirmed=1)")
+        || !ask(query, "DELETE FROM outbox WHERE confirmed=1")
+        || !ask(query, "SELECT DISTINCT o.uid,coalesce(c.id,0) FROM outbox_contacts o LEFT JOIN contacts c ON c.uid=o.uid")) {
+        return false;
+    }
+    while (query.next()) {
+        const QUuid uid(query.value(0).toString());
+        waiting.insert(uid);
+        if (query.value(1).toLongLong() > 0) { writing.ids.insert(uid, query.value(1).toLongLong()); }
+    }
+    if (!ask(query, "DELETE FROM contacts WHERE uid NOT IN (SELECT uid FROM fresh.incoming)")
+        || !ask(query, "DELETE FROM changes") || !ask(query, "DELETE FROM outbox_base") || !ask(query, "DELETE FROM questions")
+        || !ask(query, "SELECT i.n FROM fresh.incoming i LEFT JOIN contacts c ON c.uid=i.uid WHERE c.id IS NULL OR c.rev<>i.rev "
+                       "OR c.adif<>i.adif OR c.deleted_at IS NOT i.deleted_at ORDER BY i.n")) { return false; }
+    QVector<qint64> different;
+    while (query.next()) { different.append(query.value(0).toLongLong()); }
+    for (qsizetype i = 0; i < different.size(); ++i) {
+        if (!ask(query, "SELECT uid,rev,deleted_at,adif FROM fresh.incoming WHERE n=?", {different.at(i)}) || !query.next()
+            || !putContact(writing, QUuid(query.value(0).toString()), query.value(1).toLongLong(), query.value(2),
+                           query.value(3).toByteArray())) { return false; }
+        if (i % kBatch == kBatch - 1) { QThread::yieldCurrentThread(); }
+    }
+    if (!changeAgain(writing, waiting) || !setMeta("book", incoming->book) || !setMeta(kCoreSeq, QString::number(incoming->head))
+        || !ask(query, "UPDATE core_cursor SET book=?,seq=? WHERE singleton=1", {incoming->book, incoming->last})
+        || !finishReceiving(writing)) { return false; }
+    writing.insert.finish();
+    writing.history.finish();
+    query.finish();
+    rollback.dismiss();
+    return commit(true);
 }
 
 bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)
@@ -1743,7 +2641,10 @@ bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)
     QSqlQuery query(m_db);
     // Version 1 messages cannot say that a contact is deleted, so it is left out.
     const QString kept = hasHistory() ? " AND c.deleted_at IS NULL" : "";
-    const QString sql = outbox
+    const QString sql = outbox && hasHistory()
+        ? "SELECT p.id,p.adif,p.live FROM outbox_contacts p JOIN outbox o ON o.id=p.outbox_id JOIN contacts c ON c.uid=p.uid "
+          "WHERE p.adif IS NOT NULL AND o.confirmed=0 AND p.id>?" + kept + " ORDER BY p.id LIMIT ?"
+        : outbox
         ? "SELECT c.id,c.adif,p.live FROM pending_core p JOIN contacts c ON c.id=p.contact_id "
           "WHERE p.contact_id>?" + kept + " ORDER BY p.contact_id LIMIT ?"
         : "SELECT c.id,c.adif,0 FROM contacts c WHERE c.id>?" + kept + " ORDER BY c.id LIMIT ?";
@@ -1774,9 +2675,95 @@ bool LogbookStore::request(QJsonObject& packet)
         return fail(query.lastError().text());
     }
     QJsonArray rows;
-    if (!readBatch(true, 0, rows)) { return false; }
+    if (!readBatch(true, 0, rows) || !useOnlyCoreIdentities(rows)) { return false; }
     packet = {{"book", query.value(0).toString()}, {"after", query.value(1).toString()}, {"rows", rows}};
     return true;
+}
+
+// Version 1 cannot say which contact it means, and the Core works that out from
+// the text. A contact that has another identity here takes that one before it is
+// sent, so that it is one contact also when the answer is lost.
+bool LogbookStore::useOnlyCoreIdentities(const QJsonArray& rows)
+{
+    if (!hasHistory()) { return true; }
+    QVector<QPair<QString, QString>> renamed;
+    QSqlQuery query(m_db);
+    for (const QJsonValue& row : rows) {
+        const auto parsed = AdifLog::parse(QByteArray::fromBase64(row["adif"].toString().toLatin1()));
+        if (parsed.size() != 1) { continue; }
+        const QString theirs = text(LogbookSchema::identityFor(parsed.first().toAdifRecord().toUtf8()));
+        if (!ask(query, "SELECT uid FROM outbox_contacts WHERE id=? AND uid<>?", {row["id"].toString().toLongLong(), theirs})) {
+            return false;
+        }
+        if (query.next()) { renamed.append({query.value(0).toString(), theirs}); }
+    }
+    query.finish();
+    if (renamed.isEmpty()) { return true; }
+    if (!begin()) { return false; }
+    auto rollback = qScopeGuard([this, &query] {
+        query.finish();
+        m_db.rollback();
+    });
+    for (const auto& [ours, theirs] : std::as_const(renamed)) {
+        if (!ask(query, "SELECT 1 FROM contacts WHERE uid=?", {theirs})) { return false; }
+        if (query.next()) { continue; } // It is here twice, and will be one on the Core.
+        if (!ask(query, "UPDATE outbox SET change_set=replace(change_set,?,?) WHERE id IN "
+                        "(SELECT outbox_id FROM outbox_contacts WHERE uid=?)", {ours, theirs, ours})) { return false; }
+        for (const char* table : {"contacts", "changes", "outbox_contacts", "outbox_base"}) {
+            if (!ask(query, QStringLiteral("UPDATE %1 SET uid=? WHERE uid=?").arg(QLatin1StringView(table)), {theirs, ours})) {
+                return false;
+            }
+        }
+    }
+    query.finish();
+    rollback.dismiss();
+    return commit(false);
+}
+
+// The Core has these new contacts now. Whatever else is waiting for them stays.
+bool LogbookStore::sentByVersion1(const QJsonArray& rows)
+{
+    QSqlQuery query(m_db);
+    for (const QJsonValue& row : rows) {
+        const qint64 id = row["id"].toString().toLongLong();
+        const QByteArray record = QByteArray::fromBase64(row["adif"].toString().toLatin1());
+        if (m_schema == 1) {
+            if (!ask(query, "DELETE FROM pending_core WHERE contact_id=?", {id})) { return false; }
+            continue;
+        }
+        // The numbers mean something else since the log was upgraded, so the
+        // contact itself is asked for as well.
+        if (!ask(query, "SELECT c.outbox_id,c.uid,o.change_set FROM outbox_contacts c JOIN outbox o ON o.id=c.outbox_id "
+                        "WHERE c.id=? AND c.adif=?", {id, record})) { return false; }
+        if (!query.next()) { continue; }
+        const qint64 set = query.value(0).toLongLong();
+        const QString uid = query.value(1).toString();
+        QJsonObject json = QJsonDocument::fromJson(query.value(2).toByteArray()).object();
+        QJsonArray left;
+        bool others = false;
+        for (const QJsonValue& contact : json.value("contacts").toArray()) {
+            const bool same = contact["uid"].toString() == uid;
+            if (same && contact["action"].toString() == NereusSDR::nameOf(LogAction::Add)) { continue; }
+            others = others || same;
+            left.append(contact);
+        }
+        json.insert("contacts", left);
+        const auto parsed = AdifLog::parse(record);
+        const QByteArray theirs = parsed.size() == 1 ? parsed.first().toAdifRecord().toUtf8() : record;
+        const bool ok = others ? ask(query, "UPDATE outbox_contacts SET adif=NULL WHERE id=?", {id})
+                               : ask(query, "DELETE FROM outbox_contacts WHERE id=?", {id});
+        if (!ok
+            || !(left.isEmpty() ? ask(query, "DELETE FROM outbox WHERE id=?", {set})
+                                : ask(query, "UPDATE outbox SET change_set=? WHERE id=?",
+                                      {QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)), set}))
+            || !ask(query, "UPDATE outbox_base SET rev=1,deleted_at=NULL,adif=? WHERE uid=?", {theirs, uid})
+            || !ask(query, "DELETE FROM outbox_base WHERE uid=? AND uid NOT IN (SELECT uid FROM outbox_contacts)", {uid})) {
+            return false;
+        }
+    }
+    // What came this way has no history, so a Core that can send changes is
+    // asked for a whole copy first.
+    return m_schema == 1 || ask(query, "DELETE FROM meta WHERE key=?", {QString::fromLatin1(kCoreSeq)});
 }
 
 bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination, const LogDevice& device, int& added)
@@ -1899,11 +2886,7 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
     }
     int inserted = 0;
     if (!writeBatch(rows, {}, {}, inserted)) { return rollback(m_error); }
-    query.prepare("DELETE FROM pending_core WHERE contact_id=?");
-    for (const auto& item : packet.value("rows").toArray()) {
-        query.bindValue(0, item.toObject().value("id").toString());
-        if (!query.exec()) { return rollback(query.lastError().text()); }
-    }
+    if (!sentByVersion1(packet.value("rows").toArray())) { return rollback(m_error); }
     if (!commit(true)) { return false; }
     added = inserted;
     return true;
@@ -2276,17 +3259,17 @@ QVector<LogQuestion> LogbookStore::openQuestions()
     QVector<LogQuestion> out;
     if (!hasHistory()) { return out; }
     QSqlQuery query(m_db);
-    if (!ask(query, "SELECT id,kind,contacts,details,asked_at FROM questions WHERE answer IS NULL ORDER BY asked_at,rowid")) {
+    if (!ask(query, "SELECT id,kind,contacts,details,asked_at FROM questions q WHERE " + QString::fromLatin1(kIsOpen)
+                        + " ORDER BY asked_at,rowid")) {
         return out;
     }
     while (query.next()) {
         LogQuestion question;
         question.id = QUuid(query.value(0).toString());
         const QString name = query.value(1).toString();
-        const auto known = std::find_if(std::cbegin(kKinds), std::cend(kKinds),
-                                        [&name](const KindName& kind) { return name == QLatin1StringView(kind.name); });
-        if (known == std::cend(kKinds)) { continue; }
-        question.kind = known->kind;
+        const std::optional<QuestionKind> kind = questionNamed(name);
+        if (!kind) { continue; }
+        question.kind = *kind;
         for (const auto& uid : QJsonDocument::fromJson(query.value(2).toByteArray()).array()) {
             question.contacts.append(QUuid(uid.toString()));
         }
@@ -2302,7 +3285,7 @@ int LogbookStore::openQuestionCount()
 {
     if (!hasHistory()) { return 0; }
     QSqlQuery query(m_db);
-    return ask(query, "SELECT count(*) FROM questions WHERE answer IS NULL") && query.next() ? query.value(0).toInt() : 0;
+    return ask(query, "SELECT count(*) FROM questions q WHERE " + QString::fromLatin1(kIsOpen)) && query.next() ? query.value(0).toInt() : 0;
 }
 
 bool LogbookStore::beginRows()

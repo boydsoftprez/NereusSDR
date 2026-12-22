@@ -853,6 +853,11 @@ target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CM
 nereus_add_test(tst_logbook_wire)
 target_compile_definitions(tst_logbook_wire PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_link fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: a device's copy and outbox, and its access against a Core.
+nereus_add_test(tst_logbook_access fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: two devices and a Core at odds, from the cases Swift reads too.
+nereus_add_test(tst_logbook_merge fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_logbook_merge PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 nereus_add_test(tst_logbook_dialog)
 nereus_add_test(tst_qso_log_applet)

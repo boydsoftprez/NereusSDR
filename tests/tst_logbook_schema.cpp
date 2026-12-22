@@ -345,8 +345,16 @@ private slots:
         QCOMPARE(Raw(device).column(identities), onCore);
         QCOMPARE(Raw(core).one("SELECT count(DISTINCT uid) FROM contacts").toInt(), 200);
         QCOMPARE(Raw(device).one("SELECT value FROM meta WHERE key='book'").toString(), kBook);
-        QCOMPARE(Raw(device).column("SELECT contact_id*10+live FROM pending_core ORDER BY 1"),
+        // They wait in the outbox now, each once.
+        QCOMPARE(Raw(device).one("SELECT count(*) FROM pending_core").toInt(), 0);
+        QCOMPARE(Raw(device).column("SELECT c.id*10+o.live FROM outbox_contacts o JOIN contacts c ON c.uid=o.uid ORDER BY 1"),
                  QVariantList({1991, 2050}));
+        QCOMPARE(Raw(device).column("SELECT json_extract(change_set,'$.source') FROM outbox ORDER BY id"),
+                 QVariantList({"operator", "import"}));
+        QCOMPARE(deviceStore.waitingForCore(), 2);
+        QVERIFY(deviceStore.needsCopy());
+        QVERIFY(LogbookStore().open(device));
+        QCOMPARE(deviceStore.waitingForCore(), 2);
         QJsonObject packet, reply;
         int added = 0;
         QVERIFY(deviceStore.request(packet));

@@ -44,6 +44,9 @@ public:
     void undo(const QUuid& groupId, const QUuid& opId, const LogDevice& device, QObject* context,
               std::function<void(ApplyResult)> done);
 
+    // {"request":"answer","question":"<uuid>","choice":"keepOne"} answers an
+    // open question. LogbookStore::answerQuestion says what each choice does.
+    //
     // {"request":"backup","action":"list"}, "make", or "preview" or "restore"
     // with an "id". A restore may carry an "opId", a UUID of its own. Sent
     // again with the same one it restores nothing more and is answered as the

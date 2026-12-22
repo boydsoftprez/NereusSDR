@@ -78,6 +78,8 @@ struct ChangeSet {
     // order and revisions decide who wins. A time that is still to come is
     // left out.
     QDateTime madeAt;
+    // Made on a device that had no connection to the Core.
+    bool offline{false};
     QVector<ContactChange> changes;
 };
 

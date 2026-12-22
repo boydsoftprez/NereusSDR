@@ -57,7 +57,18 @@ NEREUS_CORE_EXPORT QString serviceReply(const QJsonObject& request, const QJsonO
 
 // One entry of a request's "changes". Nothing when it cannot be read.
 NEREUS_CORE_EXPORT std::optional<ChangeSet> changeSetFrom(const QJsonObject& json);
+// What a device was answered to a request of the service's: the answer, or one
+// with "ok" false and the "reason" where there was an error.
+NEREUS_CORE_EXPORT QJsonObject readReply(const QString& text);
+
+NEREUS_CORE_EXPORT QJsonObject toJson(const ChangeSet& set);
 // One entry of a reply's "changes".
 NEREUS_CORE_EXPORT QJsonObject toJson(const LogChange& change);
+NEREUS_CORE_EXPORT std::optional<LogChange> changeFrom(const QJsonObject& json);
+// One entry of a reply's "questions", which are all those that are open, oldest
+// first, up to kMaxQuestions.
+constexpr int kMaxQuestions = 100;
+NEREUS_CORE_EXPORT QJsonObject toJson(const LogQuestion& question);
+NEREUS_CORE_EXPORT std::optional<LogQuestion> questionFrom(const QJsonObject& json);
 
 } // namespace NereusSDR::LogbookWire

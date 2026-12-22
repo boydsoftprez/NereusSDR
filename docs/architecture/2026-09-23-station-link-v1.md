@@ -7593,7 +7593,9 @@ These command groups need a sentence beyond the table:
   back, or empty; it then names no contacts), `title` (cut at 200
   characters), `at` (when it was made, or empty), `source` (`operator`, which
   is meant when it is left out, or `import`, whose contacts are never sent to
-  a service; nothing else is taken) and `contacts`: `uid`, `action` (`add`,
+  a service; nothing else is taken), `offline` (true when it was made while the
+  device had no connection to the Core; left out otherwise) and `contacts`:
+  `uid`, `action` (`add`,
   `edit`, `delete` or `restore`), `base` (the revision it was made on, or 0)
   and `fields`, by ADIF name, only what changed, with an empty value for a
   field taken away. A `group` belongs to the device and source that began it.
@@ -7620,6 +7622,14 @@ These command groups need a sentence beyond the table:
   `head`. The Core names the device in the history by its pairing. Nothing in
   the message does. Two devices of one name are still two devices to the Core.
 
+  When `more` is false the answer also has `questions`, those that are open,
+  oldest first and up to 100: `id`, `kind`, `contacts` (the `uid` of each),
+  `details` and `at`. They replace the ones a device held. A `same-contact`
+  question asks whether two contacts are one: the same callsign, band and mode
+  group within 10 minutes, logged on two devices of which at least one was
+  `offline`. The first of its `contacts` is the one that raised it, and
+  `details` has the `call`.
+
   An `edit` with no `fields` is a note: nothing about the contact changed, its
   `rev` is the one it had, and `title` says why, as when a delete was kept. A
   device shows it in the contact's history.
@@ -7637,7 +7647,12 @@ These command groups need a sentence beyond the table:
 
   `lookup`, `answer`, `service`, `backup` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
-  that is false. `backup` has `action` `list`, `make`, `preview` or `restore`,
+  that is false. `answer` has `question`, its `id`, and `choice`. For
+  `same-contact` that is `keepOne`, which fills only what is blank in the
+  first contact from the second and moves the second to Deleted, or
+  `keepBoth`. Either is a group of its own, and undoing it opens the question
+  again. The same answer sent again is accepted, and another one is not.
+  `backup` has `action` `list`, `make`, `preview` or `restore`,
   the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
   made once. Sent again with it after a lost answer, it restores nothing more
   and is answered as it was the first time, with `headSeq` and `groupId`, the

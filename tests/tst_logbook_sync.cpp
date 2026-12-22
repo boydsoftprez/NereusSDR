@@ -17,6 +17,7 @@
 #include "core/session/StationServer.h"
 #include "core/settings/SettingsProxy.h"
 #include "models/RadioModel.h"
+#include "models/logbook/RemoteLogbookAccess.h"
 #include "fakes/LoopbackTransport.h"
 #include "fakes/UpgradedCoreToken.h"
 
@@ -135,16 +136,21 @@ private slots:
         entry.call = "JA1ABC";
         QCOMPARE(replica.saveContact(entry), LogbookStore::SaveResult::Saved);
         LogbookSync sync(&client, identity, nullptr);
-        QTRY_VERIFY_WITH_TIMEOUT(sync.status().contains("Synced"), 10000);
+        RemoteLogbookAccess copy(LogbookStore::replicaPath(identity), identity);
+        copy.setClient(&client);
+        copy.wake();
+        QTRY_VERIFY_WITH_TIMEOUT(copy.status().contains("Synced") && copy.waiting() == 0, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(sync.uploadStatus().contains("off on the Core"), 10000);
         QVERIFY(sync.uploadStatus().contains("off on the Core"));
         QVector<LogbookStore::Contact> rows;
         int count = 0;
-        QVERIFY(master.page({}, 0, 10, rows, count));
-        QCOMPARE(count, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(master.page({}, 0, 10, rows, count) && count == 2, 10000);
         QVERIFY(replica.page({}, 0, 10, rows, count));
         QCOMPARE(count, 2);
         LogbookSync mismatch(&client, QByteArray(32, 'x'), nullptr);
-        QTRY_VERIFY(mismatch.status().contains("Pair"));
+        RemoteLogbookAccess other(dir.filePath("logbook-replicas/other.sqlite"), QByteArray(32, 'x'));
+        other.setClient(&client);
+        QTRY_VERIFY(other.status().contains("Pair"));
         QVERIFY(sync.canConfigureUploads());
         QSignalSpy finished(&sync, &LogbookSync::configurationFinished);
         const QJsonObject config{{"action", "set"}, {"server", "https://log.example"},

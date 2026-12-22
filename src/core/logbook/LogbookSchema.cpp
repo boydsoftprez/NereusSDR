@@ -281,7 +281,7 @@ bool createOtherTables(QSqlDatabase& db)
         // `fields` is JSON: each changed ADIF field with its value before and after.
         "CREATE TABLE changes (seq INTEGER PRIMARY KEY, uid TEXT NOT NULL, rev INTEGER NOT NULL, kind TEXT NOT NULL,"
         "fields TEXT NOT NULL, at INTEGER NOT NULL, device TEXT, source TEXT NOT NULL, group_id TEXT, op_id TEXT,"
-        "undoes TEXT, title TEXT, device_id TEXT, made_at INTEGER)",
+        "undoes TEXT, title TEXT, device_id TEXT, made_at INTEGER, offline INTEGER NOT NULL DEFAULT 0)",
         "CREATE INDEX changes_uid ON changes(uid,seq)",
         "CREATE INDEX changes_group ON changes(group_id,seq)",
         "CREATE INDEX changes_op ON changes(op_id)",
@@ -299,13 +299,24 @@ bool createOtherTables(QSqlDatabase& db)
         "CREATE TABLE wavelog_links (destination TEXT NOT NULL, contact_number INTEGER NOT NULL, uid TEXT NOT NULL,"
         "reported TEXT NOT NULL, PRIMARY KEY(destination,contact_number), UNIQUE(destination,uid))",
         "CREATE TABLE questions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, contacts TEXT NOT NULL,"
-        "details TEXT NOT NULL, asked_at INTEGER NOT NULL, answer TEXT, answered_at INTEGER)",
+        "details TEXT NOT NULL, asked_at INTEGER NOT NULL, answer TEXT, answered_at INTEGER, answer_group TEXT, undone_answer TEXT)",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE alerts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE activations (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE contest_sessions (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
-        "CREATE TABLE outbox (id INTEGER PRIMARY KEY, op_id TEXT NOT NULL UNIQUE, change_set TEXT NOT NULL,"
-        "queued_at INTEGER NOT NULL)",
+        // What a device has still to send to the Core, one change set a row, as
+        // logbook.exchange.v2 spells it. `confirmed` has been answered and stays
+        // until its effect has come back.
+        "CREATE TABLE outbox (id INTEGER PRIMARY KEY, op_id TEXT NOT NULL UNIQUE, group_id TEXT NOT NULL,"
+        "change_set TEXT NOT NULL, queued_at INTEGER NOT NULL, offline INTEGER NOT NULL DEFAULT 0,"
+        "confirmed INTEGER NOT NULL DEFAULT 0)",
+        // The contacts each of them changes. A new one has its record as it was
+        // logged, for a Core that only takes new contacts.
+        "CREATE TABLE outbox_contacts (id INTEGER PRIMARY KEY, outbox_id INTEGER NOT NULL, uid TEXT NOT NULL,"
+        "live INTEGER NOT NULL, adif BLOB, UNIQUE(outbox_id,uid))",
+        "CREATE INDEX outbox_contacts_uid ON outbox_contacts(uid)",
+        // Those contacts as the Core has them. No `adif` means that it does not.
+        "CREATE TABLE outbox_base (uid TEXT PRIMARY KEY, rev INTEGER NOT NULL, deleted_at INTEGER, adif BLOB)",
     };
     for (const char* sql : kTables) {
         if (!run(db, QString::fromLatin1(sql))) { return false; }

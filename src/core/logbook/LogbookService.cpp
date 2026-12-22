@@ -141,6 +141,19 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
                                     {"groupId", opId.toString(QUuid::WithoutBraces)}}
                       : refused(result.reason));
         });
+    } else if (request.value("request").toString() == "answer") {
+        const QUuid question(request.value("question").toString());
+        const QString choice = request.value("choice").toString();
+        m_worker->ask<ApplyResult>(context, [question, choice, device](LogbookStore& store) {
+            if (question.isNull() || device.isRemoved()) {
+                return ApplyResult{ApplyResult::Status::Refused, 0, QStringLiteral("The Core could not read this answer."), {}};
+            }
+            return store.answerQuestion(question, choice, QUuid::createUuid(), device);
+        }, [answer = std::move(answer)](const ApplyResult& result) {
+            const bool ok = result.status == ApplyResult::Status::Applied
+                || result.status == ApplyResult::Status::AlreadyApplied;
+            answer(ok ? QJsonObject{{"ok", true}, {"headSeq", result.headSeq}} : refused(result.reason));
+        });
     } else {
         m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
             QJsonObject unknown = refused(QStringLiteral("This logbook does not know that request."));

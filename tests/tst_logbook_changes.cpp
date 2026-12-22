@@ -108,7 +108,7 @@ QStringList everything(const QString& path)
                             "SELECT value FROM meta WHERE key='head_seq'"}) {
         out << raw.one(QString::fromLatin1(sql)).toString();
     }
-    for (const char* table : {"wavelog_pending", "pending_core"}) {
+    for (const char* table : {"wavelog_pending", "outbox"}) {
         const QString name = QString::fromLatin1(table);
         const bool there = raw.one("SELECT count(*) FROM sqlite_master WHERE name='" + name + "'").toInt() == 1;
         out << (there ? raw.one("SELECT count(*) FROM " + name).toString() : QStringLiteral("0"));
@@ -153,7 +153,7 @@ private slots:
         QTest::newRow("upload queue") << "INSERT ON wavelog_pending" << false;
         QTest::newRow("newest number") << "UPDATE ON meta" << false;
         QTest::newRow("list of applied sets") << "INSERT ON applied_ops" << false;
-        QTest::newRow("waiting for the Core") << "INSERT ON pending_core" << true;
+        QTest::newRow("waiting for the Core") << "INSERT ON outbox" << true;
     }
     void faultLeavesNothing()
     {

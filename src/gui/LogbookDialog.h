@@ -14,7 +14,7 @@ class QPushButton;
 namespace NereusSDR {
 
 class QsoLogApplet;
-class LogbookSync;
+class RemoteLogbookAccess;
 
 class LogbookDialog final : public QDialog {
     Q_OBJECT
@@ -24,7 +24,7 @@ public:
     void exportFile(const QString& file);
 
     void reload();
-    void setReplication(LogbookSync* replica);
+    void setReplication(RemoteLogbookAccess* replica);
     void setHistoryTarget(QsoLogApplet* applet);
 
 private:

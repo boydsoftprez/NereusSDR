@@ -10,6 +10,7 @@
 #include <QSet>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QThread;
@@ -28,7 +29,7 @@ public:
         int similar = 0;
     };
 
-    LogbookStore() = default;
+    LogbookStore();
     ~LogbookStore();
     Q_DISABLE_COPY_MOVE(LogbookStore)
 
@@ -44,7 +45,7 @@ public:
     static void keeperHasOpened(const QString& path, const QThread* thread);
     static void letGo(const QString& path, const QThread* thread);
     static bool isKeptElsewhere(const QString& path);
-    // Replication is append-only, matching the logbook's save/import operations.
+    // Version 1 of the exchange with a Core, which carries new contacts only.
     bool request(QJsonObject& packet);
     bool exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination = {},
                   const LogDevice& device = {});
@@ -141,10 +142,43 @@ public:
     };
     QVector<CopyRow> rowsToCopy(qint64 afterNumber, int limit);
 
+    // A device's copy of the Core's log. Every contact here is as the Core has
+    // it, with what is still to be sent done on top of that. What is changed
+    // here is put in the outbox in the same write, and stays there until the
+    // Core has answered and its history has come back.
+    //
+    // Whether the log has to be copied whole before changes can be exchanged.
+    bool needsCopy();
+    // Changes to contacts that the Core has not confirmed. An undo is one.
+    int waitingForCore();
+    // Says that what is in the outbox now was changed without a connection.
+    bool markOffline();
+    // The next logbook.exchange.v2 request, with up to `mostChanges` changes.
+    bool exchangeRequest(QJsonObject& request, int mostChanges);
+    struct Received {
+        bool ok = false;
+        bool needsCopy = false; // Changes were missed, or this is another log.
+        bool failed = false;    // The Core could not save something. Try again.
+        QStringList notices;    // What the Core did not do, for the operator.
+    };
+    // Takes in the reply to such a request: all of it, or nothing.
+    Received receive(const QJsonObject& request, const QJsonObject& reply);
+    // Lets go of one change that can never be sent, as if the Core refused it.
+    Received refuse(const QString& opId, const QString& reason);
+    // A whole copy of the log. The pages go into a file of their own, and
+    // replace what is here in one write when the last one is in.
+    bool startCopy();
+    bool addToCopy(const QJsonObject& page);
+    bool useCopy(QStringList& notices);
+    void dropCopy();
+
     // Names as the history and the exchange with devices spell them.
     static QString nameOf(LogAction action);
     static QString nameOf(LogSource source);
+    static QString nameOf(QuestionKind kind);
     static std::optional<LogAction> actionNamed(const QString& name);
+    static LogSource sourceNamed(const QString& name); // The operator, when it is not known.
+    static std::optional<QuestionKind> questionNamed(const QString& name);
     // What a record says, by ADIF name, and a record made from that.
     static QMap<QString, QString> fieldsIn(const QByteArray& record);
     static QByteArray recordFrom(const QMap<QString, QString>& fields);
@@ -167,6 +201,11 @@ public:
     // for the same contacts is not asked twice: it keeps its id and takes these
     // details and this answer. A closed question stays closed.
     bool saveQuestion(const LogQuestion& question);
+    // Answers whether two contacts are the same one: "keepOne" fills what is
+    // blank in the first from the second, which goes to Deleted, and "keepBoth"
+    // leaves them. Either is a group named by `opId`. Undoing it opens the
+    // question again.
+    ApplyResult answerQuestion(const QUuid& id, const QString& choice, const QUuid& opId, const LogDevice& device);
 
     // Station locations hold id, rev, name, callsign, grid, watts, antenna,
     // park and summit. Views and alerts hold id, rev and whatever else they
@@ -194,7 +233,12 @@ private:
     bool finishWriting(Writing& writing);
     bool commit(bool adding);
     bool applyChange(Writing& writing, const ContactChange& change, ApplyResult& result);
-    bool undoGroup(Writing& writing, ApplyResult& result);
+    // With `only`, for those contacts and without asking whether it may be undone.
+    bool undoGroup(Writing& writing, ApplyResult& result, const QSet<QUuid>* only = nullptr);
+    // After `group` was undone: opens the question it answered, or closes it
+    // again when what was undone is itself an undo.
+    bool turnAnswer(const QString& group);
+    bool askIfSame(const Writing& writing, qint64 newId);
     // `id` is the new row, or 0 when the contact was already there.
     bool addContact(Writing& writing, const QUuid& uid, const QByteArray& record, const LogEntry& entry, bool live,
                     qint64& id);
@@ -244,6 +288,27 @@ private:
     bool bookAndLastId(QString& book, qint64& lastId);
     bool ensureQueue();
     bool configureReplica();
+    std::optional<QString> meta(const char* key);
+    bool setMeta(const char* key, const QString& value);
+    // Remembers how the Core has a contact, before its first change here.
+    // `before` is null for a new one.
+    bool keepBase(const Writing& writing, const QUuid& uid, const Stored* before);
+    bool queue(Writing& writing, ContactChange change, bool live, const QByteArray& record);
+    bool sendQueued(Writing& writing);
+    struct Queued;
+    bool addToOutbox(const ChangeSet& set, const QVector<Queued>& queued, qint64 at);
+    bool removeFromOutbox(const QVector<qint64>& rows);
+    // Puts a contact in the log as the Core has it, whatever is here.
+    bool putContact(Writing& writing, const QUuid& uid, qint64 rev, const QVariant& deletedAt, const QByteArray& record);
+    bool backToCore(Writing& writing, const QUuid& uid);
+    bool addReceived(Writing& writing, const LogChange& change, bool& missing);
+    bool changeAgain(Writing& writing, const QSet<QUuid>& uids);
+    bool putInPlace(const Writing& writing, const QUuid& uid, qint64& id);
+    bool startReceiving(Writing& writing);
+    bool settle(Writing& writing, const QJsonArray& results, bool complete, QSet<QUuid>& touched, Received& out);
+    bool finishReceiving(Writing& writing);
+    bool useOnlyCoreIdentities(const QJsonArray& rows);
+    bool sentByVersion1(const QJsonArray& rows);
     bool writeBatch(const QJsonArray& rows, const QString& destination, const LogDevice& device, int& added);
     bool readBatch(bool outbox, qint64 after, QJsonArray& rows);
     bool m_replica = false;
@@ -255,5 +320,7 @@ private:
     QString m_key; // The file, as failed upgrades and damage are remembered.
     QString m_place; // The file, as the thread it is kept on is remembered.
     bool m_damaged = false;
+    struct Incoming;
+    std::unique_ptr<Incoming> m_incoming;
 };
 } // namespace NereusSDR

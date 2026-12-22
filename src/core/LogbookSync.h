@@ -4,7 +4,6 @@
 
 #include "core/NereusCoreExport.h"
 #include <QObject>
-#include <QTimer>
 #include <QPointer>
 #include <QUuid>
 
@@ -17,6 +16,9 @@ class StationClient;
 class WavelogUploads;
 struct SessionMessage;
 
+// The Core's half of logbook.exchange.v1 and, in a window with a paired Core,
+// the state and settings of that Core's Wavelog uploads. The contacts are
+// RemoteLogbookAccess's.
 class NEREUS_CORE_EXPORT LogbookSync final : public QObject {
     Q_OBJECT
 public:
@@ -33,30 +35,29 @@ public:
         bool nothingCarried = false;
     };
     static void serve(LogbookService& logbook, const QString& input, WavelogUploads* uploader, const QUuid& session,
-                      const LogDevice& device,                      QObject* context, std::function<void(Served)> done);
-    void wake();
-    QString status() const { return m_status; }
+                      const LogDevice& device, QObject* context, std::function<void(Served)> done);
     bool canConfigureUploads() const;
     bool configureUploads(const QJsonObject& request);
     int savedStation() const { return m_savedStation; }
     bool uploadsEnabled() const { return m_uploadsEnabled; }
     QString uploadStatus() const { return m_uploadStatus; }
+public slots:
+    // What a version 1 answer says about the uploads.
+    void takeUploads(const QJsonObject& answer);
 signals:
-    void refreshed();
     void configurationFinished(bool accepted);
     void uploadStatusChanged(const QString& status);
-    void statusChanged(const QString& status);
 private:
     void setUploadStatus(const QString& status);
-    void poll();
+    void linkChanged();
+    void stateArrived();
+    void askForUploads();
+    bool isLinked() const;
     void receive(const SessionMessage& answer);
-    void schedule(const QString& status, int ms);
     QPointer<StationClient> m_client;
     const QByteArray m_identity;
-    const QString m_path;
-    QString m_status;
     QString m_uploadStatus;
-    QTimer m_timer;
+    QString m_seenState; // Of the Core's uploads, as it last sent it.
     quint32 m_epoch = 0;
     quint32 m_requestId = 0;
     quint32 m_configurationId = 0;
@@ -64,6 +65,5 @@ private:
     bool m_serviceManaged = false;
     bool m_uploadsEnabled = false;
     int m_savedStation = 0;
-    QString m_packet;
 };
 } // namespace NereusSDR

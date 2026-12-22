@@ -2181,6 +2181,8 @@ mw0lge@grange-lane.co.uk
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
 #include "core/logbook/LogbookService.h"
+#include "core/wavelog/WavelogSync.h"
+#include "models/logbook/LocalLogbookAccess.h"
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
@@ -2513,6 +2515,10 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     , m_audioEngine(new AudioEngine(this))
     , m_wdspEngine(new WdspEngine(this))
 {
+    m_ownLogbook = std::make_unique<LocalLogbookAccess>([this]() -> WavelogUploads* {
+        auto* const sync = findChild<WavelogSync*>();
+        return sync ? sync->uploads() : nullptr;
+    });
     m_role = role;
     m_audioEngine->setRxDiagnosticContext([this](int id) -> QString {
         const RxChannel* ch = m_wdspEngine->rxChannel(id);
@@ -5947,7 +5953,13 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
 }
 
 LogbookService* RadioModel::logbookService() const { return m_logbookService.data(); }
-void RadioModel::setLogbookService(LogbookService* service) { m_logbookService = service; }
+void RadioModel::setLogbookService(LogbookService* service)
+{
+    m_logbookService = service;
+    m_ownLogbook->setService(service);
+}
+LogbookAccess* RadioModel::logbook() const { return m_logbook ? m_logbook.data() : m_ownLogbook.get(); }
+void RadioModel::setLogbook(LogbookAccess* logbook) { m_logbook = logbook; }
 
 RadioModel::~RadioModel()
 {

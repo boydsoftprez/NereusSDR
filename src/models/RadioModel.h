@@ -12,7 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-22 - Holds the station logbook's service for its radio.
+//   2026-12-22 - Holds the station logbook's service for its radio, and the
+//                access that every window uses the log through.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -1278,6 +1279,8 @@ class DsrRecorder;
 class DsrReplay;
 class RecordingsFacade;
 class RecordingsAccess;
+class LocalLogbookAccess;
+class LogbookAccess;
 class LogbookService;
 class StationCatModel;
 class CatControl;
@@ -3931,6 +3934,11 @@ public:
     // window, whose log is on its Core.
     LogbookService* logbookService() const;
     void setLogbookService(LogbookService* service);
+    // The station log as the windows use it. Never null. It is this program's
+    // own unless setLogbook gave another, which a remote window does with its
+    // copy of the Core's.
+    LogbookAccess* logbook() const;
+    void setLogbook(LogbookAccess* logbook); // Not owned.
     // Task 3.2: ContainerManager view hook so MultimeterPage can broadcast
     // unit-mode changes to all live MeterItems via forEachMeterItem().
     // Non-owning; MainWindow calls setContainerManager() after creating
@@ -9581,6 +9589,8 @@ private:
     // Task 3.1 view hook — non-owning, set by MainWindow.
     class MeterPoller*      m_meterPoller{nullptr};
     QPointer<LogbookService> m_logbookService; // Not owned.
+    std::unique_ptr<LocalLogbookAccess> m_ownLogbook;
+    QPointer<LogbookAccess> m_logbook; // Not owned.
     // Task 3.2 view hook — non-owning, set by MainWindow.
     class ContainerManager* m_containerManager{nullptr};
 

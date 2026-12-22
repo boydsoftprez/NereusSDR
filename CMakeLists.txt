@@ -1769,6 +1769,9 @@ list(APPEND CORE_SOURCES
     src/core/session/BandStackFacade.cpp
     # logbookVersion 2: the state of the Core's station log.
     src/core/session/LogbookFacade.cpp
+    src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/RemoteLogbookAccess.cpp
+    src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's
