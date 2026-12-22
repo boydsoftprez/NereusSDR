@@ -1232,7 +1232,8 @@ tuner), 5.10 (band stack, Next band, band zoom); AC21, AC22, AC25, AC26.
   disabled with "144V already uses the RX2 jack", and moving a slice there turns diversity off.
 - With the transmit slice on a transverter, the 4O3A amplifier and tuner get no band or frequency;
   back on 20 m they get 20 m.
-- Band zoom on 144H shows 144 to 146 MHz, and its saved state is kept under VHF0.
+- Band zoom on 144H (144 to 146 MHz) at a highest rate of 1536 kHz shows 1.413 MHz that holds the slice and
+  stays inside the range; a transverter covering 1 MHz shows all of it. The saved state is kept under VHF0.
 - Captures of the band stack panel and the disabled diversity control, looked at against the mockup.
 
 **Verification:** medium. Unit: the tests above. UI captures.

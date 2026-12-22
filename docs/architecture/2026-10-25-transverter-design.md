@@ -125,7 +125,7 @@ JJ's veto. Calls that are NereusSDR's own design, with no Thetis behavior behind
 | V3 | Next band and Previous band step through the enabled transverters after the last regular band, then wrap. | Otherwise a key press on 144H would jump as if it were on 2 m. |
 | V4 | Diversity works on a transverter whose input is on the first receiver. It is disabled, with the reason, on one whose input is RX2. | Diversity always adds the RX2 jack as its second signal. On 144H that combines OZ1CT's two polarizations. On 144V there is no second signal to add. |
 | V5 | The 4O3A amplifier and tuner are not told a transverter's frequency. They keep the last regular band. | They would be sent 144 or 1296 MHz. Neither is in a transverter's signal path. |
-| V6 | Band zoom on a transverter shows the transverter's whole range. | The range is what the operator set, and the band plans do not cover it. |
+| V6 | Band zoom on a transverter shows the transverter's range, or as much of it as one receiver can show (about 1.4 MHz at 1536 kHz), following the tuning. | The range is what the operator set, and the band plans do not cover it. |
 | V7 | A recording made on a transverter is stored and played at the frequency the operator saw. | A 144 MHz contact should not be filed as 28 MHz. |
 
 ## 4. Goals
@@ -586,12 +586,8 @@ row, which is never the 100 dB sentinel unless the operator sets it.
 
 ### 5.10 Screens
 
-**To add or capture again before JJ looks.** The mockup is from October 25 and these parts of the app
-have changed since: the slice flag (Record and Play, the leveler tag, the S-meter), the pan's slimmer
-frequency row, the Band flyout (it stays open, and right-click opens the stack), the Band Stack panel,
-PA Gain and Calibration. Not in it yet: a transverter's band stack, the disabled diversity control and
-band zoom on a transverter.
-
+The mockup was rebuilt on December 22 from captures of `25f72b44c`, and now also shows a transverter's band
+stack (the panel and the right-click list), the disabled Diversity window and band zoom on a transverter.
 
 The mockup is built from captures of the running app (`nereus_visual_preview --workspace-preview`,
 1512 x 869 at 2x; Setup at 900 x 650). Existing screens are the real captures; a new part is drawn
@@ -627,7 +623,9 @@ piece as a real capture, a moved real part, or new, and the build it was capture
   `kBandGrid` come the enabled transverters in slot order, then it wraps (V3). The step starts from
   the slice's band, not its frequency.
 - **Band zoom:** on a transverter, `BandPlanManager::bandViewEdgesHz` is not asked; the view is the
-  transverter's range (V6), with the same margin and rate choice. The saved zoom is kept under the
+  transverter's range (V6), with the same margin and rate choice as `BandPlanManager::bandView`: a range
+  wider than 92% of the highest rate (1.413 MHz at 1536 kHz) shows that much, clamped inside the range
+  and following the slice, as for a wide band today. 144H's 2 MHz is such a range. The saved zoom is kept under the
   transverter's band.
 - **Slice flag:** an amber tag with the transverter's name in the header, after the TX badge, in
   the SPLIT badge's place and geometry (36 x 18, header spacing 2) and the workspace amber colours

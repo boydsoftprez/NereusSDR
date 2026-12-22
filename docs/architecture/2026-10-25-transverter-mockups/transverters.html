@@ -103,6 +103,26 @@ body.mark .moved { outline: 1px dotted #7fb3e0; }
 .fbtn:hover { background: rgba(0,112,192,.7); border-color: #0090e0; }
 .fbtn.dis { color: #58585e; cursor: default; }
 .fbtn.dis:hover { background: #18181c; border-color: #2c2c31; }
+/* Band stack, from BandStackRowList.cpp's sizes and colors. */
+.bssec { position: absolute; border-radius: 3px; cursor: pointer; color: #a6a6ac; }
+.bssec:hover { background: #17171b; } .bssec.cur { color: #dcdce1; } .bssec.dis { color: #58585e; cursor: default; background: none; }
+.bssec .ar { position: absolute; left: 4px; top: 0; width: 9px; font: 600 9px/22px system-ui; color: #58585e; text-align: center; }
+.bssec .nm { position: absolute; left: 17px; top: 0; font: 600 12px/22px system-ui; }
+.bssec .ct { position: absolute; right: 4px; top: 0; font: 11px/22px system-ui; color: #58585e; }
+.bssec .lk { display: inline-block; margin-right: 4px; vertical-align: -1px; line-height: 0; }
+.bsrow { position: absolute; border: 1px solid #1f1f23; border-radius: 4px; background: #111114; cursor: pointer; overflow: hidden; }
+.bsrow.plan { background: linear-gradient(90deg, rgba(180,95,20,.18), rgba(180,95,20,0) 75%), #111114; }
+.bsrow:hover { border-color: #3d3d41; background-color: #17171b; }
+.bsrow.on { border-color: #4d89c1; background: linear-gradient(#20344c, #182638); }
+.bsrow.dis { opacity: .45; cursor: default; }
+.bsrow div { position: absolute; left: 7px; white-space: nowrap; }
+.bsrow .f { top: 4px; font: bold 14px/17px Menlo, monospace; color: #dcdce1; } .bsrow.on .f { color: #fff; }
+.bsrow .d { top: 21px; font: 10.5px/13px system-ui; color: #a6a6ac; }
+.bsrow .n { top: 34px; font: italic 10.5px/13px system-ui; color: #7fb2e0; }
+.bsrow .ab { left: auto; }
+.bsadd { position: absolute; border: 1px dashed #3d3d41; border-radius: 4px; color: #a6a6ac; font: 10.5px/18px system-ui; text-align: center; cursor: pointer; }
+.bsadd.dis { color: #58585e; cursor: default; }
+.bspop { background: #0c0c0e; border: 1px solid #2c2c31; border-radius: 6px; }
 /* Disabled applet button, sampled from the real disabled SWR Prot button. */
 .txdis { position: absolute; background: #0c0c0e; border: 1px solid #232329; border-radius: 4px; color: #58585e;
   font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; }
@@ -118,12 +138,18 @@ body.mark .moved { outline: 1px dotted #7fb3e0; }
     <button data-v="main" class="on">Main window</button>
     <button data-v="menubar">Menu bar: Band</button>
     <button data-v="setup">Setup</button>
+    <button data-v="div">Diversity</button>
   </div>
   <div class="grp" id="scenarios"><span>Scenario</span>
     <button class="chip" data-s="eme">EME: 144H and 144V</button>
     <button class="chip" data-s="rxonlytx">Transmit slice on 144V</button>
     <button class="chip" data-s="conflict">Not receiving</button>
+    <button class="chip" data-s="stack">Band stack</button>
+    <button class="chip" data-s="zoom">Band zoom</button>
     <button class="chip" data-s="captured">As captured (no transverter)</button>
+  </div>
+  <div class="grp" id="keys"><span>Band keys</span>
+    <button class="chip" id="kPrev">Previous band</button><button class="chip" id="kNext">Next band</button>
   </div>
   <label><input type="checkbox" id="markNew"> Mark new parts</label>
   <label><input type="checkbox" id="actual"> Actual size</label>
@@ -140,10 +166,10 @@ const IM = {
   'look-two-band': [3024, 1738], 'hw-radio-info': [1800, 1300], 'hw-antenna': [1800, 1300],
   'hw-alex1': [1800, 1300], 'hw-alex2': [1800, 1300], 'hw-oc-hf': [1800, 1300], 'hw-oc-hf-scrolled': [1800, 1300],
   'hw-oc-swl': [1800, 1300], 'hw-calibration': [1800, 1300], 'pa-gain': [1800, 1300], 'pa-gain-scrolled': [1800, 1300],
-  'look-menu-pan-flyout-band--popup': [404, 228], 'look-menubar-band--popup': [152, 148],
+  'look-menu-pan-flyout-band--popup': [404, 228], 'look-menubar-band--popup': [280, 200],
   'look-menubar-band--sub-hf--popup': [152, 580], 'mb-topstrip': [3024, 64], 'mb-menus': [400, 600],
-  'tx-applet': [616, 908], 'flyout-toolbar-active': [144, 340], 'rx-ant-popup': [246, 356],
-  'tree-strip': [372, 2688], 'tree-sel': [372, 2184],
+  'tx-applet': [616, 758], 'band-stack': [3024, 1738], 'diversity': [920, 1238], 'noise-wf': [760, 434], 'noise-trace': [620, 72], 'flyout-toolbar-active': [144, 340], 'rx-ant-popup': [246, 356],
+  'tree-strip': [372, 3024], 'tree-sel': [372, 2478],
 };
 const $ = (s, r = document) => r.querySelector(s);
 function el(tag, cls, parent, css) {
@@ -226,10 +252,24 @@ function ifTunable(t) {
 
 // Slices: band is an HF band name or a transverter slot number.
 const S = {
-  A: { band: '40m', sky: 7.185, rxAnt: 'Ant1', mem: { 0: 144.120, 1: 144.120 } },
-  B: { band: '20m', sky: 14.225, rxAnt: 'Ant1', mem: { 0: 144.120, 1: 144.120 } },
+  A: { band: '40m', hf: '40m', sky: 7.185, rxAnt: 'Ant1', place: {} },
+  B: { band: '20m', hf: '20m', sky: 14.225, rxAnt: 'Ant1', place: {} },
   tx: 'A',
 };
+// Band stacks. 40m and 20m are the captured sample; a transverter starts empty (V2).
+function freshStacks() {
+  return {
+    '40m': [{ f: 7.185, m: 'LSB', w: '2.7K', plan: 1 }, { f: 7.2, m: 'LSB', w: '2.7K', name: 'Evening net', plan: 1 }, { f: 7.2555, m: 'LSB', w: '2.3K', lock: 1, plan: 1 }],
+    '20m': [{ f: 14.225, m: 'USB', w: '2.7K', plan: 1 }],
+    0: [{ f: 144.12, m: 'USB', w: '2.7K', name: 'EME' }, { f: 144.3, m: 'USB', w: '2.7K', lock: 1 }],
+    1: [{ f: 144.12, m: 'USB', w: '2.7K', name: 'EME' }],
+  };
+}
+let STACK = freshStacks();
+const stackOf = b => STACK[b] || (STACK[b] = []);
+const hfShown = sl => sl === 'A' ? '40m' : '20m';
+const bandName = b => typeof b === 'number' ? (slotOf(b) ? slotOf(b).name : '') : b;
+const inRange = (b, e) => { const t = typeof b === 'number' ? slotOf(b) : null; return !t || (e.f >= t.begin && e.f <= t.end); };
 function onXvtr(sl) { return typeof S[sl].band === 'number'; }
 function sliceJack(sl) {
   if (!onXvtr(sl)) { return { adc: 0, jack: S[sl].rxAnt }; }   // spec 5.4: the slice's own pick
@@ -248,20 +288,31 @@ function conflictFor(sl) {
   const holder = owner === S.tx ? 'the transmit slice' : 'slice ' + owner;
   return `Not receiving: the first receiver is listening on ${jackLabel(them.jack)} for ${holder}. This slice needs ${jackLabel(me.jack)}.`;
 }
-function moveSlice(sl, band) {
+function moveSlice(sl, band, back) {
   const s = S[sl];
   if (typeof band === 'number') {
     const t = slotOf(band);
     if (!t || !t.enabled) { return; }
-    let f = s.mem[band];
-    if (f === undefined || f < t.begin || f > t.end) { f = t.begin + (t.end - t.begin) / 2; }
-    s.band = band; s.sky = f; s.mem[band] = f;
+    const st = stackOf(band);
+    if (!st.length) { st.push({ f: t.begin + (t.end - t.begin) / 2, m: 'USB', w: '2.7K' }); }   // V2: mid-range, USB
+    const ok = st.map((e, i) => i).filter(i => inRange(band, st[i]));
+    let i = s.place[band] || 0;
+    if (s.band === band) { i = ok[(ok.indexOf(i) + (back ? ok.length - 1 : 1)) % ok.length]; }   // same band: step its stack
+    if (i === undefined || !st[i] || !inRange(band, st[i])) { i = ok[0]; }
+    s.band = band; s.place[band] = i === undefined ? 0 : i;
+    s.sky = i === undefined ? t.begin + (t.end - t.begin) / 2 : st[i].f;
   } else {
-    s.band = sl === 'A' ? '40m' : '20m';
-    s.sky = sl === 'A' ? 7.185 : 14.225;
-    if (band !== s.band) { toast(`Only the captured ${s.band} state exists for slice ${sl}; ${band} lands there in this mockup.`); }
+    s.band = hfShown(sl); s.hf = band; s.sky = sl === 'A' ? 7.185 : 14.225;
+    if (band !== s.band) { toast(`Slice ${sl} is on ${band}. This mockup only has the ${s.band} picture for it, so it shows that.`); }
   }
   render();
+}
+// Next band and Previous band keys (V3): the band buttons in order, then the enabled transverters, then around.
+function walkBand(step) {
+  const list = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV',
+    ...M.slots.filter(t => t.enabled).map(t => t.slot).sort((a, b) => a - b)];
+  const at = list.indexOf(onXvtr('A') ? S.A.band : S.A.hf);
+  moveSlice('A', list[(at + step + list.length) % list.length]);
 }
 
 // Spec 6: a transverter switched off or removed under a slice sends the slice to the
@@ -272,7 +323,7 @@ function leaveXvtr(t) {
     if (S[k].band !== t.slot) { continue; }
     const f = ifOf(t, S[k].sky);
     const b = ifBandOf(f);
-    S[k].band = k === 'A' ? '40m' : '20m';
+    S[k].band = hfShown(k); S[k].hf = b || 'GEN';
     S[k].sky = k === 'A' ? 7.185 : 14.225;
     toast(`Slice ${k} leaves ${t.name} for ${f.toFixed(3)} MHz${b ? ' on ' + b : ''}. This mockup only has the captured ${S[k].band} view, so it shows that.`);
   }
@@ -280,12 +331,35 @@ function leaveXvtr(t) {
 
 // ------------------------------------------------------------------ view state
 const V = { view: 'main', setupPage: 'hw', hwTab: 'xvtr', antSub: 'ctrl', ocSub: 'xvtr', paScroll: 'left',
-  sel: 0, flyout: null, antPop: null, menu: null, menuSub: null, combo: null, treeTop: 0, collapsed: {} };
+  sel: 0, stack: false, open: {}, zoom: { A: false, B: false }, div: { A: false }, popup: null, flyout: null, antPop: null, menu: null, menuSub: null, combo: null, treeTop: 0, collapsed: {} };
 let scale = 1;
 
 // ------------------------------------------------------------------ main window
-const FLAG = { A: { x: 571, y: 32, sx: 1142, sy: 64 }, B: { x: 319, y: 422, sx: 638, sy: 844 } };
-const PAN = { A: { strip: 157, scaleTop: 176, labelY: 186, ox: 0 }, B: { strip: 546, scaleTop: 565, labelY: 575 } };
+// The Band Stack panel narrows the pans, so there are two real captures of the window.
+const base = () => V.stack ? 'band-stack' : 'look-two-band';
+const GX = () => V.stack ? { ox: 158, pw: 985, line: 649.5 } : { ox: 0, pw: 1143, line: 570.5 };
+const PAN = { A: { top: 32, strip: 161, scale: 180, wf: 196 }, B: { top: 422, strip: 551, scale: 570, wf: 586 } };
+// Band zoom: the app's rule (BandPlanManager::bandView) on the transverter's range. The widest
+// rate shows 1536 kHz x 0.92, so a wider range shows that much and follows the tuning.
+function viewOf(sl) {
+  const f = S[sl].sky;
+  if (!V.zoom[sl] || !onXvtr(sl)) { return { c: f, span: 0.192 }; }
+  const t = slotOf(S[sl].band), usable = 1.536 * 0.92, w = t.end - t.begin;
+  if (w <= usable) { return { c: (t.begin + t.end) / 2, span: w, whole: true }; }
+  return { c: Math.max(t.begin + usable / 2, Math.min(t.end - usable / 2, f)), span: usable };
+}
+function lineX(sl) { const g = GX(), v = viewOf(sl); return v.span === 0.192 && !V.zoom[sl] ? g.line : g.ox + (S[sl].sky - v.c + v.span / 2) / v.span * g.pw; }
+// Where slice sl's flag is drawn, and where its pixels are in the capture.
+function FLAGOF(sl) {
+  const g = GX(), src = g.line + 0.5 - (sl === 'B' ? 252 : 0), y = PAN[sl].top;
+  let x = src, right = sl === 'A';
+  if (V.zoom[sl] && onXvtr(sl)) {
+    const l = Math.round(lineX(sl));
+    right = sl === 'A' ? l + 252 < g.ox + g.pw : l - 252 < g.ox + 80;
+    x = right ? l + 1 : l - 252;
+  }
+  return { x, y, right, sx: src * 2, sy: y * 2 };
+}
 function fmtFreq(mhz) {
   const hz = Math.round(mhz * 1e6);
   const mh = Math.floor(hz / 1e6), k = Math.floor((hz % 1e6) / 1e3), h = hz % 1e3;
@@ -294,47 +368,63 @@ function fmtFreq(mhz) {
 function measure(str, font) { const c = measure.c || (measure.c = document.createElement('canvas').getContext('2d')); c.font = font; return c.measureText(str).width; }
 
 function drawPanForXvtr(root, sl) {
-  // Band-plan strip: the captured ARRL plan has nothing above 54 MHz, so the strip
-  // draws nothing and the spectrum fill shows (SpectrumWidget::drawBandPlan).
-  // RAC Canada has 2 m segments, which would show here.
-  const p = PAN[sl];
-  fill(root, 0, p.strip, 1141, 15.5, 'linear-gradient(#054952, #054c55)', 'new');
-  // Scale labels: 25 kHz lines, two decimals (SpectrumWidget::drawFreqScale).
-  fill(root, 0, p.scaleTop + 1, 1141, 26, '#101520', 'new');
-  const f0 = S[sl].sky;
-  const k = 5946.5; // logical px per MHz, measured from the captured scale
-  const first = Math.ceil((f0 - 0.1) / 0.025) * 0.025;
-  for (let f = first; f < f0 + 0.1; f += 0.025) {
-    const x = 570.5 + (f - f0) * k;
-    if (x < 20 || x > 1125) { continue; }
-    const lab = (Math.round(f * 100) / 100).toFixed(2);
-    const w = measure(lab, '12px system-ui');
-    text(root, x - w / 2, p.labelY, lab, { fontSize: '12px', color: '#ffff00', lineHeight: '14px' }, 'new');
+  const p = PAN[sl], g = GX(), v = viewOf(sl), zoomed = V.zoom[sl], off = sl === 'A' ? 0 : 390;
+  const col = sl === 'A' ? '#02bae0' : '#701f72', x0 = v.c - v.span / 2, X = f => g.ox + (f - x0) / v.span * g.pw;
+  const step = v.span > 0.5 ? 0.05 : v.span < 0.05 ? 0.005 : v.span < 0.1 ? 0.01 : 0.025;   // scaleFreqStepHz
+  const lx = lineX(sl);
+  if (zoomed) {
+    // Spectrum and waterfall at the zoomed width: grid drawn, noise tiled from a clear part of the capture.
+    fill(root, g.ox, p.top, g.pw, p.strip - p.top, '#08080a', 'new');
+    for (let i = Math.ceil(x0 / step * 5); i * step / 5 < x0 + v.span; i++) {
+      fill(root, X(i * step / 5), p.top, 1, p.strip - p.top, i % 5 ? '#1b1b1d' : '#3f3f41');
+    }
+    for (let i = 0; i < 5; i++) { fill(root, g.ox, 54.5 + off + 19 * i, g.pw, 1, '#2f2f30'); }
+    for (const [im, y, h] of [['noise-trace', p.strip - 36, 36], ['noise-wf', p.wf, 217]]) {
+      el('div', 'ab moved', root, { left: px(g.ox), top: px(y), width: px(g.pw), height: px(h), backgroundImage: `url(img/${im}.webp)`,
+        backgroundSize: `${IM[im][0] / 2}px ${IM[im][1] / 2}px`, backgroundRepeat: 'repeat-x' });
+    }
+    fill(root, lx, p.top, 2, p.strip - p.top, 'rgba(2,186,224,.45)');
+    fill(root, lx, p.wf, 2, 217, 'rgba(120,225,140,.75)');
+    fill(root, lx, p.top, 1, p.strip - p.top, col);
+    fill(root, g.ox, p.strip + 15, g.pw, 4, '#304050');
   }
-  // Slice line drawn over the scale, as the capture shows it over "14.22".
-  fill(root, 570.5, p.scaleTop + 1, 1, 26, sl === 'A' ? '#02bae0' : '#701f72');
-  // Pan toolbar buttons back on top, one 68x22 button at a time (rects from the
-  // capture's geometry), so nothing of the 40m/20m strip behind them comes along.
-  const off = sl === 'A' ? 0 : 390;
-  for (let k = 0; k < 5; k++) {
-    const y = 38 + 24 * k + off;
-    sl_(root, 'look-two-band', 12, 2 * y, 136, 44, 6, y);
+  // Band-plan strip: no plan here has anything above 54 MHz, so the spectrum's fill shows
+  // (SpectrumWidget::drawBandPlan). RAC Canada has 2 m segments, which would show.
+  fill(root, g.ox, p.strip, g.pw, 15, 'linear-gradient(#054851, #054c55)', 'new');
+  // Frequency row (SpectrumWidget::drawFreqScale): label every step, five ticks to a label.
+  fill(root, g.ox, p.scale, g.pw, 16, '#101520', 'new');
+  for (let i = Math.ceil(x0 / step * 5); i * step / 5 < x0 + v.span; i++) { fill(root, X(i * step / 5), p.scale, 1, 2, '#76787f'); }
+  for (let i = Math.ceil(x0 / step); i * step < x0 + v.span; i++) {
+    const lab = (i * step).toFixed(2), w = measure(lab, '10.5px system-ui'), x = X(i * step);
+    if (x - w / 2 < g.ox + 2 || x + w / 2 > g.ox + g.pw - 4) { continue; }
+    text(root, x - w / 2, p.scale + 2.5, lab, { fontSize: '10.5px', color: '#dcdce1', lineHeight: '13px' }, 'new');
   }
-  // VAX and ATT sit over the old strip and scale, which shows through the
-  // buttons' slight translucency, so they are the clean +TNF button relabelled.
-  plainToolButton(root, 'look-two-band', 12, 2 * (86 + off), 6, 158 + off, 'VAX');
-  plainToolButton(root, 'look-two-band', 12, 2 * (86 + off), 6, 182 + off, 'ATT');
+  fill(root, lx, p.strip, 1, 35, col);
+  // Pan buttons back on top, one 68x22 button at a time, so nothing of the HF strip comes along.
+  for (let k = 0; k < 5; k++) { const y = 38 + 24 * k + off; sl_(root, base(), 2 * (g.ox + 6), 2 * y, 136, 44, g.ox + 6, y); }
+  // VAX and ATT sit over the old strip, which shows through them: the clean +TNF button relabelled.
+  plainToolButton(root, base(), 2 * (g.ox + 6), 2 * (86 + off), g.ox + 6, 158 + off, 'VAX');
+  plainToolButton(root, base(), 2 * (g.ox + 6), 2 * (86 + off), g.ox + 6, 182 + off, 'ATT');
+  if (zoomed) {
+    const by = sl === 'A' ? 368 : 757;
+    for (let k = 0; k < 4; k++) { if (k !== 1) { sl_(root, base(), 2 * (g.ox + 6 + 26 * k), 2 * by, 48, 40, g.ox + 6 + 26 * k, by); } }
+    const b = el('div', 'ab new', root, { left: px(g.ox + 32), top: px(by), width: '24px', height: '20px', borderRadius: '4px', background: 'linear-gradient(#2e5d90, #1f3f62)',
+      border: '1px solid #3d78b0', color: '#fff', font: 'bold 11px system-ui, -apple-system', textAlign: 'center', lineHeight: '18px' });
+    b.textContent = 'B';
+    // Pan chips (CH 0, TX, WIDE) back on the redrawn spectrum.
+    if (sl === 'A') { sl_(root, base(), 1926, 80, 344, 44, 963, 40); } else { sl_(root, base(), 2054, 860, 216, 44, 1027, 430); }
+  }
 }
 function plainToolButton(root, img, sx, sy, x, y, label) {
   sl_(root, img, sx, sy, 136, 44, x, y, 'moved');
-  fill(root, x + 4, y + 3, 60, 16, 'linear-gradient(#1e1e24, #141418)');
+  fill(root, x + 5, y + 4, 58, 14, 'linear-gradient(#1e1e24, #151519)');
   const w = measure(label, 'bold 11px system-ui, -apple-system');
   text(root, x + 34 - w / 2, y + 4, label, { font: 'bold 11px system-ui, -apple-system', color: '#dcdce1', lineHeight: '14px' }, 'moved');
 }
 const sl_ = sl;
 
 function drawFlag(root, slc) {
-  const F = FLAG[slc];
+  const F = FLAGOF(slc);
   const s = S[slc];
   const x = onXvtr(slc);
   const conflict = conflictFor(slc);
@@ -345,10 +435,16 @@ function drawFlag(root, slc) {
   const ifH = x ? 14 : 0;
   const cH = conflict ? 44 : 0;
   const txX = x ? 160 : 198;   // header spacing 2: [TX][tag][A], the SPLIT badge's place
+  if (V.zoom[slc] && x) {
+    // The flag's round side buttons go with it, on its other side.
+    const cs = slc === 'A' ? [84, 128, 172, 215] : [864, 909, 952, 996, 1039];
+    const cx = F.sx + (slc === 'A' ? -24.5 : 527);
+    cs.forEach(cy => { const c = sl(root, base(), cx - 18, cy - 18, 36, 36, F.right ? F.x - 21 : F.x + 254, cy / 2 - 9, 'moved'); c.style.borderRadius = '50%'; });
+  }
   const box = el('div', 'ab', root, { left: px(F.x), top: px(F.y), width: '252px', height: px(119 + ifH + cH) });
   // Header row (real), then the new IF line, then the rest of the flag (real, moved down).
-  sl(box, 'look-two-band', F.sx, F.sy, 504, 42, 0, 0);
-  sl(box, 'look-two-band', F.sx, F.sy + 42, 504, 196, 0, 21 + ifH, ifH ? 'moved' : '');
+  sl(box, base(), F.sx, F.sy, 504, 42, 0, 0);
+  sl(box, base(), F.sx, F.sy + 42, 504, 196, 0, 21 + ifH, ifH ? 'moved' : '');
   let jl = '';
   if (x || hfAnt) {
     const t = x ? slotOf(s.band) : null;
@@ -361,8 +457,8 @@ function drawFlag(root, slc) {
       cursor: x ? 'default' : 'pointer' }, x ? 'new' : 'moved');
     if (x) { tip(rx, `Set by ${t.name} in Setup`); }
     const d = rxW - 28;
-    sl(box, 'look-two-band', F.sx + 98, F.sy + 8, 64, 36, 49.5 + d, 4, 'moved');   // TX antenna (real)
-    sl(box, 'look-two-band', F.sx + 166, F.sy + 8, 64, 36, 83.5 + d, 4, 'moved');  // filter width (real)
+    sl(box, base(), F.sx + 98, F.sy + 8, 64, 36, 49.5 + d, 4, 'moved');   // TX antenna (real)
+    sl(box, base(), F.sx + 166, F.sy + 8, 64, 36, 83.5 + d, 4, 'moved');  // filter width (real)
   }
   if (x) {
     const t = slotOf(s.band);
@@ -379,18 +475,18 @@ function drawFlag(root, slc) {
       borderLeft: '.5px solid #2c2c2d', borderRight: '.5px solid #2c2c2d', fontSize: '10px', lineHeight: '13px', paddingLeft: '10px', color: '#c8d8e8' });
     ifl.textContent = `IF ${ifOf(t, s.sky).toFixed(6)} MHz · Jack ${jl}`;
     // Frequency (sky), same font as the flag: Menlo bold 24px, #00e5ff.
-    fill(box, 70, 21 + ifH + 4, 166, 24, '#0c0c0e', 'new');
+    fill(box, 70, 21 + ifH + 4, 166, 23, '#0c0c0e', 'new');
     const fs = fmtFreq(s.sky);
     const fw = measure(fs, 'bold 24px Menlo');
-    text(box, 234.5 - fw, 21 + ifH + 2, fs, { font: 'bold 24px Menlo, monospace', color: '#00e5ff', lineHeight: '28px' }, 'new');
+    text(box, 232.5 - fw, 21 + ifH + 1.5, fs, { font: 'bold 24px Menlo, monospace', color: '#00e5ff', lineHeight: '28px' }, 'new');
     // Mode: the band seed is USB; the glyphs come from slice B's real "USB".
-    if (slc === 'A') { sl(box, 'look-two-band', 862, 1045, 52, 24, 113, 101 + ifH, 'moved'); }
+    if (slc === 'A') { const fb = GX().line + 0.5 - 252; sl(box, base(), 2 * fb + 224, 1045, 52, 24, 113, 101 + ifH, 'moved'); }
   }
   // TX badge follows the transmit slice (real lit and unlit badges swapped).
   if (isTx !== capturedTx || x) {
-    const lit = [1538, 68], unlit = [1034, 848];
+    const l0 = GX().line + 0.5, lit = [2 * (l0 + 198), 68], unlit = [2 * (l0 - 54), 848];
     const src = isTx ? lit : unlit;
-    sl(box, 'look-two-band', src[0], src[1], 56, 36, txX, 2, 'moved');
+    sl(box, base(), src[0], src[1], 56, 36, txX, 2, 'moved');
   }
   if (conflict) {
     // The flag grows by the line: its background and side borders extend and its
@@ -407,55 +503,189 @@ function drawFlag(root, slc) {
   }
 }
 
-function drawMain(root) {
-  const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
-  sl(frame, 'look-two-band', 0, 0, 3024, 1738, 0, 0);
+// Everything both window views share: the capture, the pans and flags, the panel, the status bar.
+function drawWindow(frame) {
+  const g = GX();
+  sl(frame, base(), 0, 0, 3024, 1738, 0, 0);
   if (onXvtr('A')) { drawPanForXvtr(frame, 'A'); }
   if (onXvtr('B')) { drawPanForXvtr(frame, 'B'); }
   // Pan status chips: the red TX chip follows the transmit slice.
   if (S.tx === 'B') {
-    sl(frame, 'look-two-band', 1798, 80, 128, 44, 899 + 64, 40, 'moved');     // spectrum where the chip was
-    sl(frame, 'look-two-band', 2054, 860, 216, 44, 1027, 40, 'moved');       // pan B's chip set on pan A
-    sl(frame, 'look-two-band', 1926, 80, 344, 44, 963, 430, 'moved');        // pan A's chip set (with TX) on pan B
+    sl(frame, base(), 1798, 80, 128, 44, 899 + 64, 40, 'moved');     // spectrum where the chip was
+    sl(frame, base(), 2054, 860, 216, 44, 1027, 40, 'moved');       // pan B's chip set on pan A
+    sl(frame, base(), 1926, 80, 344, 44, 963, 430, 'moved');        // pan A's chip set (with TX) on pan B
   }
   drawFlag(frame, 'A');
   drawFlag(frame, 'B');
   if (onXvtr('A')) {
-    // Status bar mode follows slice A (USB seed).
-    fill(frame, 462, 840, 24, 14, '#0a0a0c', 'new');
-    text(frame, 463, 839, 'USB', { font: 'bold 12px system-ui, -apple-system', color: '#4a7ba8', lineHeight: '15px' }, 'new');
-    // RX applet mode combo follows the active slice (A).
-    fill(frame, 1192, 292, 28, 16, 'linear-gradient(#1e1e23, #18181b)', 'new');
-    text(frame, 1194, 293, 'USB', { font: '12px system-ui, -apple-system', color: '#dcdce1', lineHeight: '15px' }, 'new');
+    // Status bar and RX applet follow the active slice (A).
+    fill(frame, 613.5, 839, 22, 13, '#11161c', 'new');
+    text(frame, 614, 838.5, 'USB', { font: '600 10.5px system-ui, -apple-system', color: '#4a7ba8', lineHeight: '13px' }, 'new');
+    fill(frame, 1387, 273, 26, 12, '#1b1b1f', 'new');
+    text(frame, 1388.5, 272.5, 'USB', { font: '10.5px system-ui, -apple-system', color: '#dcdce1', lineHeight: '13px' }, 'new');
+    fill(frame, 64, 832, 76, 28, '#0a0a0c', 'new');
+    text(frame, 66, 838, bandName(S.A.band), { font: 'bold 13px system-ui, -apple-system', color: V.stack ? '#6fa384' : '#58585e', lineHeight: '16px' }, 'new');
+    if (V.stack) {
+      const w = measure(bandName(S.A.band), 'bold 13px system-ui');
+      text(frame, 70 + w, 839, `${(S.A.place[S.A.band] || 0) + 1}/${stackOf(S.A.band).length}`, { font: '600 11px system-ui', color: '#a6a6ac', lineHeight: '15px' }, 'new');
+    }
   }
+  if (onXvtr('A') || onXvtr('B')) {
+    // Receive filter label (AlexController): it lists the bands the first receiver hears.
+    const order = HF_ROWS.map(r => r[0]);
+    const bands = [...new Set(['A', 'B'].filter(k => sliceJack(k).adc === 0 && !conflictFor(k))
+      .map(k => onXvtr(k) ? ifBandOf(ifOf(slotOf(S[k].band), S[k].sky)) : S[k].band))].filter(Boolean).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    fill(frame, 145, 848, 196, 17, '#0a0a0c', 'new');
+    if (bands.length > 1) { text(frame, 146, 849, `BYPASS (multi-band: ${bands.join(' + ')})`, { font: 'bold 11px system-ui', color: '#a8853f', lineHeight: '15px' }, 'new'); }
+  }
+  if (V.stack) { drawStackPanel(frame); }
+  const n = el('div', 'hot', frame, { left: '4px', top: '828px', width: '136px', height: '36px' });
+  n.addEventListener('click', () => { V.stack = !V.stack; render(); });
+  void g;
+}
+function drawMain(root) {
+  const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
+  const g = GX();
+  drawWindow(frame);
   // Receive antenna buttons on HF open the real antenna menu (spec 5.4: each slice picks its own).
   for (const slc of ['A', 'B']) {
     if (onXvtr(slc)) { continue; }
-    const F = FLAG[slc];
+    const F = FLAGOF(slc);
     const w = measure(jackLabel(S[slc].rxAnt).toUpperCase(), 'bold 11px system-ui, -apple-system') + 12;
     const h = el('div', 'hot', frame, { left: px(F.x + 4), top: px(F.y + 2), width: px(w), height: '18px' });
     h.addEventListener('click', e => { e.stopPropagation(); V.antPop = V.antPop === slc ? null : slc; render(); });
   }
   if (V.antPop) { drawAntPopup(frame, V.antPop); }
-  // BAND buttons open the real band flyout.
-  for (const [slc, y] of [['A', 110], ['B', 500]]) {
-    const h = el('div', 'hot', frame, { left: '8px', top: px(y), width: '68px', height: '22px' });
-    h.addEventListener('click', e => { e.stopPropagation(); V.flyout = V.flyout === slc ? null : slc; render(); });
+  // BAND opens the real band flyout; B in the corner is band zoom.
+  for (const [slc, y, by] of [['A', 110, 368], ['B', 500, 757]]) {
+    const h = el('div', 'hot', frame, { left: px(g.ox + 8), top: px(y), width: '68px', height: '22px' });
+    h.addEventListener('click', e => { e.stopPropagation(); V.flyout = V.flyout === slc ? null : slc; V.popup = null; render(); });
+    const z = el('div', 'hot', frame, { left: px(g.ox + 32), top: px(by), width: '24px', height: '20px' });
+    z.addEventListener('click', () => {
+      if (!onXvtr(slc)) { toast('Band zoom on a regular band works as today. This mockup shows it on a transverter.'); return; }
+      V.zoom[slc] = !V.zoom[slc]; render();
+    });
+    tip(z, 'Band zoom');
   }
   // TX badges move the transmit slice, as the real badge does.
   for (const slc of ['A', 'B']) {
-    const F = FLAG[slc];
+    const F = FLAGOF(slc);
     const h = el('div', 'hot', frame, { left: px(F.x + (onXvtr(slc) ? 160 : 198)), top: px(F.y + 2), width: '28px', height: '18px' });
     h.addEventListener('click', () => { S.tx = slc; render(); });
     tip(h, 'Indicates this slice is the TX slice');
   }
   if (V.flyout) { drawFlyout(frame, V.flyout); }
+  if (V.popup) { drawStackPopup(frame); }
   // TX applet (real capture from the TX Processing layout), shown beside the window.
   drawTxApplet(root, 1528, 0);
 }
 
+// ------------------------------------------------------------------ band stack
+const LOCK = '<svg width="10" height="11" viewBox="0 0 10 11"><rect x="1" y="5" width="8" height="6" rx="1" fill="#c9a24a"/><path d="M3 5V3.2a2 2 0 0 1 4 0V5" fill="none" stroke="#c9a24a" stroke-width="1.3"/></svg>';
+function stackFreq(f) { const [a, b] = f.toFixed(6).split('.'); return a + '.' + b.slice(0, 3) + (b.slice(3) === '000' ? '' : '.' + b.slice(3)); }
+// One band's rows, to BandStackRowList's sizes and colors. Returns the y below them.
+function drawStackRows(box, sl, band, y, w) {
+  const isX = typeof band === 'number', cls = isX ? ' new' : '';
+  stackOf(band).forEach((e, i) => {
+    const active = S[sl].band === band && (S[sl].place[band] || 0) === i, h = e.name ? 53 : 40, ok = inRange(band, e);
+    const r = el('div', 'bsrow' + (active ? ' on' : '') + (ok ? '' : ' dis') + (e.plan ? ' plan' : '') + cls, box, { left: '3px', top: px(y + 2), width: px(w - 3), height: px(h) });
+    el('div', 'f', r).textContent = stackFreq(e.f);
+    el('div', 'd', r).textContent = `${e.m} · ${e.w}`;
+    if (e.name) { el('div', 'n', r).textContent = e.name; }
+    if (e.lock) { const k = el('div', 'ab', r, { right: '4px', top: '4px', lineHeight: '0' }); k.innerHTML = LOCK; }
+    if (ok) {
+      r.addEventListener('click', ev => { ev.stopPropagation(); S[sl].place[band] = i;
+        if (isX) { S[sl].band = band; S[sl].sky = e.f; render(); } else { moveSlice(sl, band); if (e.f !== S[sl].sky) { toast('Regular bands recall as today; only the captured picture is shown.'); } } });
+    } else { tip(r, `Outside ${bandName(band)}'s range`); }
+    y += h + 2;
+  });
+  const here = S[sl].band === band;
+  const a = el('div', 'bsadd' + cls + (here ? '' : ' dis'), box, { left: '3px', top: px(y + 2), width: px(w - 3), height: '20px' });
+  a.textContent = '+ Add current spot';
+  a.addEventListener('click', ev => { ev.stopPropagation(); if (!here) { return; }
+    if (stackOf(band).some(e => e.f === S[sl].sky)) { toast('This spot is already in the stack.'); return; }
+    stackOf(band).push({ f: S[sl].sky, m: isX ? 'USB' : 'LSB', w: '2.7K' }); render(); });
+  return y + 25;
+}
+function drawStackPanel(frame) {
+  // Header row is the real capture; the band line and the list are drawn so they can change.
+  fill(frame, 0, 59, 156, 23, '#0c0c0e');
+  sl(frame, 'band-stack', 0, 116, 60, 46, 0, 58);
+  const on = text(frame, 32, 61.5, 'on ' + bandName(S.A.band), { fontSize: '11px', color: '#a6a6ac', lineHeight: '16px' }, onXvtr('A') ? 'new' : '');
+  void on;
+  const vp = el('div', 's-scroll', frame, { left: '0', top: '85px', width: '155px', height: '738px', background: '#0c0c0e' });
+  vp.id = 'bsvp';
+  const box = el('div', 'ab', vp, { left: '3px', top: '0', width: '137px' });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot).map(t => t.slot);
+  const list = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV', ...used,
+    'GEN', '120m', '90m', '61m', '49m', '41m', '31m', '25m', '22m', '19m', '16m', '14m', '13m', '11m'];
+  let y = 0;
+  for (const b of list) {
+    const isX = typeof b === 'number', cur = S.A.band === b, open = V.open[b] === undefined ? cur : V.open[b];
+    const off = isX && !slotOf(b).enabled;
+    const s = el('div', 'bssec' + (cur ? ' cur' : '') + (off ? ' dis' : '') + (isX ? ' new' : ''), box, { left: '0', top: px(y + 1), width: '137px', height: '22px' });
+    el('div', 'ar', s).textContent = open ? '\u25BE' : '\u25B8';
+    el('div', 'nm', s).textContent = bandName(b);
+    const locked = stackOf(b).filter(e => e.lock).length;
+    el('div', 'ct', s).innerHTML = (locked ? `<span class="lk">${LOCK}</span>${locked}&nbsp; ` : '') + stackOf(b).length;
+    if (off) { tip(s, 'Turned off in Setup'); }
+    s.addEventListener('click', () => { if (!off) { V.open[b] = !open; render(); } });
+    y += 23;
+    if (open && !off) { y = drawStackRows(box, 'A', b, y, 137); }
+  }
+  box.style.height = px(y);
+  vp.scrollTop = V.bsTop || 0;
+  vp.addEventListener('scroll', () => { V.bsTop = vp.scrollTop; });
+  const x = el('div', 'hot', frame, { left: '132px', top: '34px', width: '20px', height: '20px' });
+  x.addEventListener('click', () => { V.stack = false; render(); });
+}
+// The list a band button's right-click opens (BandStackPopup, 190 wide).
+function drawStackPopup(frame) {
+  const { sl: slc, band, x, y } = V.popup;
+  const n = stackOf(band);
+  const h = 28 + n.reduce((a, e) => a + (e.name ? 55 : 42), 0) + 25;
+  const p = el('div', 'ab bspop' + (typeof band === 'number' ? ' new' : ''), frame, { left: px(x), top: px(y), width: '190px', height: px(h), zIndex: 30 });
+  const c = el('div', 'ab', p, { left: '8px', top: '4px', width: '18px', height: '18px', borderRadius: '3px', background: slc === 'A' ? '#00d4ff' : '#ff40ff', color: '#fff',
+    font: 'bold 11px system-ui', textAlign: 'center', lineHeight: '18px' });
+  c.textContent = slc;
+  text(p, 31, 5, bandName(band), { font: '600 11px system-ui', letterSpacing: '1px', color: '#dcdce1', lineHeight: '16px' });
+  const k = text(p, 0, 5, String(n.length), { fontSize: '11px', color: '#58585e', lineHeight: '16px' }); k.style.left = ''; k.style.right = '9px';
+  const box = el('div', 'ab', p, { left: '4px', top: '25px', width: '182px' });
+  drawStackRows(box, slc, band, 0, 182);
+}
+
+// ------------------------------------------------------------------ diversity window
+function drawDiversity(root) {
+  const f = el('div', 'frame', root, { left: '0', top: '0', width: '460px', height: '619px' });
+  sl(f, 'diversity', 0, 0, 920, 1238, 0, 0);
+  const t = onXvtr('A') ? slotOf(S.A.band) : null, blocked = t && t.input === 'Rx2';
+  if (blocked) { V.div.A = false; }
+  const why = blocked ? `${t.name} already uses the RX2 jack` : '';
+  if (blocked) {
+    // Everything that needs the second signal greys out; Close and the reason stay lit.
+    const veil = el('div', 'ab new', f, { left: '10px', top: '12px', width: '440px', height: '548px', background: 'rgba(12,12,14,.62)' });
+    tip(veil, why);
+  } else {
+    const on = V.div.A;
+    checkbox(f, 14, 16, on, () => { V.div.A = !on; render(); });
+  }
+  fill(f, 12, 564, 330, 20, '#0c0c0e');
+  text(f, 14, 564, blocked ? `Status: ${why}.` : V.div.A ? 'Status: engaged (DDC0+DDC1 sync; BPF auto-bypass)' : 'Status: idle',
+    { fontSize: '13px', color: '#909096', lineHeight: '17px' }, blocked ? 'new' : '');
+  const seg = el('div', 'ab', root, { left: '484px', top: '10px', width: '380px' });
+  const bands = [['40m', '40m'], ...M.slots.filter(x => x.enabled).map(x => [x.slot, x.name])];
+  seg.innerHTML = '<div style="color:#909096;margin-bottom:8px">Put slice A on:</div>';
+  for (const [b, n] of bands) {
+    const c = el('button', 'chip' + (S.A.band === b ? ' on' : ''), seg, { marginRight: '6px' }); c.textContent = n;
+    c.addEventListener('click', () => { if (S.A.band !== b) { moveSlice('A', b); } });
+  }
+  const note = el('div', '', seg, { marginTop: '14px', color: '#a6a6ac', lineHeight: '1.5' });
+  note.textContent = blocked ? `${t.name} listens on the RX2 jack. Diversity adds the RX2 jack as its second signal, so there is nothing left to combine.`
+    : t ? `${t.name} listens on ${jackLabel(sliceJack('A').jack)}. Diversity adds the signal on the RX2 jack to it.` : 'As today: slice A and the RX2 jack.';
+}
+
 function drawAntPopup(frame, slc) {
-  const F = FLAG[slc];
+  const F = FLAGOF(slc);
   const box = el('div', 'ab', frame, { left: px(F.x + 4), top: px(F.y + 21), width: '123px', height: '178px', zIndex: 20 });
   sl(box, 'rx-ant-popup', 0, 0, 246, 356, 0, 0);
   // Rows from the capture (24 px pitch; a separator between the RX/TX and RX-only jacks).
@@ -473,14 +703,17 @@ function drawAntPopup(frame, slc) {
 }
 
 function drawFlyout(frame, slc) {
-  const oy = slc === 'A' ? 36 : 426;
+  const oy = slc === 'A' ? 36 : 426, ox = GX().ox;
   // Toolbar with BAND lit (real), button by button as in drawPanForXvtr.
-  for (let k = 0; k < 5; k++) { sl(frame, 'flyout-toolbar-active', 4, 4 + 48 * k, 136, 44, 6, oy + 2 + 24 * k); }
-  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, 6, oy + 2 + 24 * 5, 'VAX');
-  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, 6, oy + 2 + 24 * 6, 'ATT');
+  for (let k = 0; k < 5; k++) { sl(frame, 'flyout-toolbar-active', 4, 4 + 48 * k, 136, 44, ox + 6, oy + 2 + 24 * k); }
+  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, ox + 6, oy + 2 + 24 * 5, 'VAX');
+  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, ox + 6, oy + 2 + 24 * 6, 'ATT');
+  // A press keeps the flyout open; a right-click opens that band's stack (both as in the app).
+  const rightClick = (n, band, c, r) => n.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation();
+    V.popup = { sl: slc, band, x: ox + 76 + 50 * c + 30, y: Math.min(oy + 28 * r + 20, 640) }; render(); });
   const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
   const extraRows = Math.ceil(used.length / 4);
-  const box = el('div', 'ab', frame, { left: '76px', top: px(oy), width: '202px', height: px(114 + 28 * extraRows), zIndex: 20 });
+  const box = el('div', 'ab', frame, { left: px(ox + 76), top: px(oy), width: '202px', height: px(114 + 28 * extraRows), zIndex: 20 });
   sl(box, 'look-menu-pan-flyout-band--popup', 0, 0, 404, 226, 0, 0);
   // New row(s): same 48x26 buttons on the same 50x28 pitch, then the popup's bottom edge.
   fill(box, 0, 113, 202, 28 * extraRows, 'rgba(11, 11, 14, 0.863)', 'new');   // panelStyle(): alpha 220
@@ -491,63 +724,62 @@ function drawFlyout(frame, slc) {
     const b = el('div', 'fbtn new' + (t.enabled ? '' : ' dis'), box, { left: px(2 + 50 * (i % 4)), top: px(114 + 28 * Math.floor(i / 4)) });
     b.textContent = t.name;
     if (!t.enabled) { tip(b, 'Turned off in Setup'); }
-    b.addEventListener('click', e => { e.stopPropagation(); if (!t.enabled) { return; } V.flyout = null; moveSlice(slc, t.slot); });
+    b.addEventListener('click', e => { e.stopPropagation(); if (!t.enabled) { return; } moveSlice(slc, t.slot); });
+    if (t.enabled) { rightClick(b, t.slot, i % 4, 4 + Math.floor(i / 4)); }
   });
   // Real HF buttons stay clickable.
   const grid = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV'];
   grid.forEach((b, i) => {
     const h = el('div', 'hot', box, { left: px(2 + 50 * (i % 4)), top: px(2 + 28 * Math.floor(i / 4)), width: '48px', height: '26px' });
-    h.addEventListener('click', e => { e.stopPropagation(); V.flyout = null; moveSlice(slc, b); });
+    h.addEventListener('click', e => { e.stopPropagation(); moveSlice(slc, b); });
+    rightClick(h, b, i % 4, Math.floor(i / 4));
   });
 }
 
 function drawTxApplet(root, x, y) {
-  const box = el('div', 'frame', root, { left: px(x), top: px(y), width: '308px', height: '454px' });
-  sl(box, 'tx-applet', 0, 0, 616, 908, 0, 0);
+  const box = el('div', 'frame', root, { left: px(x), top: px(y), width: '308px', height: '379px' });
+  sl(box, 'tx-applet', 0, 0, 616, 758, 0, 0);
   const t = onXvtr(S.tx) ? slotOf(S[S.tx].band) : null;
   const ro = t && t.tx === 'ReceiveOnly';
   // A / B transmit-slice buttons follow the transmit slice.
   if (S.tx === 'B') {
-    const a = el('div', 'txbtn moved', box, { left: '6px', top: '188px', width: '141px', height: '20px', lineHeight: '18px' }); a.textContent = 'A';
-    const b = el('div', 'txbtn green moved', box, { left: '150px', top: '188px', width: '141px', height: '20px', lineHeight: '18px' }); b.textContent = 'B';
+    const a = el('div', 'txbtn moved', box, { left: '6px', top: '158px', width: '141px', height: '20px', lineHeight: '18px' }); a.textContent = 'A';
+    const b = el('div', 'txbtn green moved', box, { left: '149px', top: '158px', width: '141px', height: '20px', lineHeight: '18px' }); b.textContent = 'B';
     a.addEventListener('click', () => { S.tx = 'A'; render(); });
   } else {
-    const h = el('div', 'hot', box, { left: '150px', top: '188px', width: '141px', height: '20px' });
+    const h = el('div', 'hot', box, { left: '149px', top: '158px', width: '141px', height: '20px' });
     h.addEventListener('click', () => { S.tx = 'B'; render(); });
   }
   if (ro) {
     const why = `${t.name} is receive only`;
-    for (const [lx, ly, w, h, s] of [[6, 160, 141, 22, 'TUNE'], [150, 160, 141, 22, 'MOX'], [6, 403, 93, 22, '2-Tone'], [6, 216, 47, 22, 'VOX']]) {
+    for (const [lx, ly, w, h, s] of [[6, 135, 93, 22, 'TUNE'], [101, 135, 94, 22, 'MOX'], [197, 135, 93, 22, 'VOICE'], [6, 333, 93, 22, '2-Tone'], [6, 180, 48, 22, 'VOX']]) {
       const d = el('div', 'txdis new', box, { left: px(lx), top: px(ly), width: px(w), height: px(h), lineHeight: px(h - 2) });
       d.textContent = s;
       tip(d, why);
     }
   }
-  const cap = el('div', 'qt', box, {});
-  void cap;
 }
 
 // ------------------------------------------------------------------ menu bar view
 function drawMenubar(root) {
   const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
-  sl(frame, 'look-two-band', 0, 0, 3024, 1738, 0, 0);
-  if (onXvtr('A')) { drawPanForXvtr(frame, 'A'); }
-  if (onXvtr('B')) { drawPanForXvtr(frame, 'B'); }
-  drawFlag(frame, 'A');
-  drawFlag(frame, 'B');
+  drawWindow(frame);
   sl(frame, 'mb-topstrip', 0, 0, 3024, 64, 0, 0);
   // Band menu: real rows, one new row; the popup widens to fit "Transverters".
-  const W = 128, mx = 201, my = 25;
-  const pop = el('div', 'ab', frame, { left: px(mx), top: px(my), width: px(W), height: px(98), background: '#0c0c0e', border: '1px solid #2c2c31', zIndex: 20 });
+  const W = 140, mx = 201, my = 25;
+  const pop = el('div', 'ab', frame, { left: px(mx), top: px(my), width: px(W), height: px(124), background: '#0c0c0e', border: '1px solid #2c2c31', zIndex: 20 });
   pop.classList.add('moved');
-  sl(pop, 'look-menubar-band--popup', 2, 2, 116, 48, 0, 0);              // HF (real, normal)
-  sl(pop, 'look-menubar-band--popup', 124, 2, 26, 48, W - 15, 0);        // its arrow
+  sl(pop, 'look-menubar-band--popup', 2, 2, 234, 48, 0, 0);              // HF (real, normal)
+  sl(pop, 'look-menubar-band--popup', 252, 2, 26, 48, W - 15, 0);        // its arrow
   const tr = el('div', 'ab new qt', pop, { left: '0', top: '24px', width: px(W - 2), height: '24px', background: V.menuSub === 'xvtr' ? '#2f5f92' : 'transparent',
     fontSize: '13px', lineHeight: '24px', paddingLeft: '21px', color: V.menuSub === 'xvtr' ? '#ffffff' : '#dcdce1' });
   tr.innerHTML = '<u>T</u>ransverters';
   const arr = el('div', 'ab', tr, { right: '9px', top: '8px', width: '0', height: '0', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', borderLeft: '5px solid #a6a6ac' });
   void arr;
-  sl(pop, 'mb-menus', 22, 50, 116, 96, 0, 48);                            // GEN, WWV (real)
+  sl(pop, 'mb-menus', 22, 50, 116, 48, 0, 48);                            // GEN, not highlighted (October capture, same pixels)
+  sl(pop, 'look-menubar-band--popup', 2, 98, 276, 100, 0, 72);            // WWV and Band Stacking... (real)
+  const bs = el('div', 'hot', pop, { left: '0', top: '98px', width: px(W), height: '24px' });
+  bs.addEventListener('click', () => { V.stack = !V.stack; V.view = 'main'; render(); });
   const hfHot = el('div', 'hot', pop, { left: '0', top: '0', width: px(W), height: '24px' });
   hfHot.addEventListener('mouseenter', () => { if (V.menuSub !== 'hf') { V.menuSub = 'hf'; render(); } });
   tr.style.cursor = 'pointer';
@@ -615,12 +847,12 @@ function drawTabStrip(page, sel) {
   }
 }
 
-// ----- Setup tree. Stitched from the 52 Setup page captures: 64 rows of 42 device px, the
+// ----- Setup tree. Stitched from the 59 Setup page captures: 72 rows of 42 device px, the
 // tree scrolling by whole rows as the real one does. tree-strip holds every row unselected;
 // tree-sel holds each leaf's own selected row, in tree order.
-const TREE_ROWS = 64, TREE_VIS = 30, TREE_TRACK = 646;
-const TREE_CATS = [0, 4, 7, 9, 13, 19, 30, 39, 43, 46, 56, 58];
-const TREE_LEAVES = [['startup-preferences', 1], ['general-options', 2], ['filters', 3], ['your-cores', 5], ['audio-with-the-core', 6], ['hw', 8], ['pa', 10], ['watt-meter', 11], ['pa-values', 12], ['outputs', 14], ['microphone', 15], ['digital-modes', 16], ['tx-profile', 17], ['advanced', 18], ['agc-alc', 20], ['nr-anf', 21], ['nb-snb', 22], ['cw', 23], ['am-sam', 24], ['fm', 25], ['cfc', 26], ['tnf', 27], ['filter-presets', 28], ['dsp-options', 29], ['spectrum', 31], ['levels', 32], ['waterfall', 33], ['view', 34], ['peaks-markers', 35], ['fft-engine', 36], ['transmit-display', 37], ['multimeter', 38], ['power', 40], ['speech-processor', 41], ['dexp-vox', 42], ['colors-theme', 44], ['meter-styles', 45], ['serial-ports', 47], ['tci-server', 48], ['4o3a', 49], ['remote-access', 50], ['rf-kit', 51], ['rotor', 52], ['tcp-ip-cat', 53], ['cat-options', 54], ['cat-ptt', 55], ['two-tone-imd', 57], ['radio-status', 59], ['connection-quality', 60], ['settings-validation', 61], ['export-import', 62], ['logs', 63]];
+const TREE_ROWS = 72, TREE_VIS = 30, TREE_TRACK = 646;
+const TREE_CATS = [0, 5, 10, 12, 16, 22, 33, 42, 46, 49, 59, 64, 66];
+const TREE_LEAVES = [['startup-preferences', 1], ['general-options', 2], ['filters', 3], ['new-slice', 4], ['your-cores', 6], ['audio-with-the-core', 7], ['digital-spectrum-recorder', 8], ['recordings', 9], ['hw', 11], ['pa', 13], ['watt-meter', 14], ['pa-values', 15], ['outputs', 17], ['microphone', 18], ['digital-modes', 19], ['tx-profile', 20], ['advanced', 21], ['agc-alc', 23], ['nr-anf', 24], ['nb-snb', 25], ['cw', 26], ['am-sam', 27], ['fm', 28], ['cfc', 29], ['tnf', 30], ['filter-presets', 31], ['dsp-options', 32], ['spectrum', 34], ['levels', 35], ['waterfall', 36], ['view', 37], ['peaks-markers', 38], ['fft-engine', 39], ['transmit-display', 40], ['multimeter', 41], ['power', 43], ['speech-processor', 44], ['dexp-vox', 45], ['colors-theme', 47], ['meter-styles', 48], ['serial-ports', 50], ['tci-server', 51], ['4o3a', 52], ['remote-access', 53], ['rf-kit', 54], ['rotor', 55], ['tcp-ip-cat', 56], ['cat-options', 57], ['cat-ptt', 58], ['keyboard', 60], ['midi', 61], ['knobs', 62], ['deck-plugins', 63], ['two-tone-imd', 65], ['radio-status', 67], ['connection-quality', 68], ['settings-validation', 69], ['export-import', 70], ['logs', 71]];
 function treeVisible() {
   const out = [];
   let hidden = false;
@@ -668,7 +900,7 @@ function drawTree(page) {
     if (step) { V.treeAcc -= step * 21; V.treeTop += step; render(); }
   }, { passive: false });
   if (maxTop > 0) {
-    const th = Math.min(TREE_TRACK, Math.round(19200 / vis.length));   // 300 at 64 rows, as captured
+    const th = Math.min(TREE_TRACK, Math.round(19150 / vis.length));   // 266 at 72 rows, as captured
     const tt = 2 + (TREE_TRACK - th) * V.treeTop / maxTop;
     const track = el('div', 'hot', page, { left: '188px', top: '2px', width: '10px', height: px(TREE_TRACK) });
     track.addEventListener('mousedown', e => {
@@ -725,7 +957,7 @@ function drawAntenna(page) {
   fill(page, 445, 467, 438, 72, '#08080a', 'moved');     // RX: one row lower
   sl(page, S0, 440, 934, 450, 70, 220, 449, 'moved');      // TX box after its XVTR row
   sl(page, S0, 890, 970, 872, 34, 445, 467, 'moved');      // RX box foot
-  sl(page, S0, 440, 1000, 900, 56, 220, 482, 'moved');     // Ext 1/2 on Tx, Use TX antenna for RX
+  sl(page, S0, 440, 1000, 1000, 56, 220, 482, 'moved');    // Ext 1/2 on Tx, Gnd BPF2 on Tx, Use TX antenna for RX
   // RX grid: same columns on a tighter pitch, then a new column for transverters.
   fill(page, 522, 178, 352, 289, '#08080a', 'moved');
   const cols = [[1076, 1066], [1194, 1150], [1312, 1234], [1442, 1330], [1560, 1414], [1678, 1498]];
@@ -781,15 +1013,15 @@ function drawOcSubtabs(page, sel) {
 }
 function drawOcXvtr(page) {
   const S0 = 'hw-oc-swl';
-  fill(page, 216, 144, 669, 494, '#08080a');
+  fill(page, 216, 144, 669, 497, '#08080a');
   // Pane edges from the SWL page.
   sl(page, S0, 1760, 286, 20, 994, 880, 143);
   const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
   const n = used.length;
   const top = 143;
   // Titles in the SWL page's wording pattern.
-  text(page, 227, 152, 'Transverters — RX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
-  text(page, 558, 152, 'Transverters — TX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
+  text(page, 227, 152, 'Transverters: RX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
+  text(page, 558, 152, 'Transverters: TX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
   for (const [bx, bw] of [[450, 644], [1112, 640]]) {
     sl(page, S0, bx, 336, bw, 52, bx / 2, 168);                          // box top + header row
     for (let i = 0; i < n; i++) { sl(page, S0, bx, 388 + 34 * (i % 13), bw, 34, bx / 2, 194 + 17 * i, 'moved'); }
@@ -815,8 +1047,8 @@ function drawOcXvtr(page) {
   // Transverter group's own TX pin actions (Penny.cs group 1), real box from the HF page.
   const ay = yb + 40;
   sl(page, 'hw-oc-hf-scrolled', 440, 806, 960, 460, 220, ay, 'moved');   // the action box only; the live pin state stays on HF
-  fill(page, 222, ay, 300, 17, '#08080a', 'new');
-  text(page, 227, ay + 1, 'Transverters — TX pin actions', { fontSize: '13px', lineHeight: '17px' }, 'new');
+  fill(page, 220, ay, 482, 28, '#08080a', 'new');
+  text(page, 227, ay + 11, 'Transverters: TX pin actions', { fontSize: '13px', lineHeight: '17px' }, 'new');
   const colX = [286, 346, 406, 466, 526, 586, 646];
   for (let pin = 0; pin < 7; pin++) {
     for (let a = 0; a < 7; a++) {
@@ -950,7 +1182,7 @@ function drawXvtrPage(page) {
   rem.addEventListener('click', () => {
     const gone = slotOf(V.sel);
     if (gone) { leaveXvtr(gone); }
-    M.slots = M.slots.filter(t => t.slot !== V.sel);
+    M.slots = M.slots.filter(t => t.slot !== V.sel); delete STACK[V.sel];
     render();
   });
   text(L, 200, 116, `${used.length} of 14`, { fontSize: '13px', color: '#909096' });
@@ -1061,7 +1293,7 @@ function fit() {
     return;
   }
   const w = V.view === 'main' ? 1836 : V.view === 'menubar' ? 1512 : 900;
-  const h = V.view === 'setup' ? 650 : 869;
+  const h = V.view === 'setup' ? 650 : V.view === 'div' ? 620 : 869;
   const avail = sb.clientWidth || window.innerWidth - 32;
   scale = $('#actual').checked ? 1 : Math.min(1, avail / w);
   st.style.width = px(w); st.style.height = px(h);
@@ -1075,15 +1307,19 @@ function render() {
   if (V.view === 'main') { drawMain(st); }
   if (V.view === 'menubar') { drawMenubar(st); }
   if (V.view === 'setup') { drawSetup(st); }
-  $('#scenarios').style.display = V.view === 'setup' ? 'none' : '';
+  if (V.view === 'div') { drawDiversity(st); }
+  $('#scenarios').style.display = V.view === 'main' ? '' : 'none';
+  $('#keys').style.display = V.view === 'main' ? '' : 'none';
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === V.view));
   fit();
 }
 function scenario(k) {
-  S.A.rxAnt = 'Ant1'; S.B.rxAnt = 'Ant1'; V.antPop = null; V.flyout = null;
-  if (k === 'eme' || k === 'rxonlytx') {
+  S.A.rxAnt = 'Ant1'; S.B.rxAnt = 'Ant1'; V.antPop = null; V.flyout = null; V.popup = null; V.div.A = false;
+  S.A.place = {}; S.B.place = {}; S.A.hf = '40m'; S.B.hf = '20m'; STACK = freshStacks(); V.open = {}; V.bsTop = 0;
+  V.stack = k === 'stack'; V.zoom = { A: k === 'zoom', B: false };
+  if (['eme', 'rxonlytx', 'stack', 'zoom'].includes(k)) {
     S.A.band = 0; S.A.sky = 144.120; S.B.band = 1; S.B.sky = 144.120;
-    S.tx = k === 'eme' ? 'A' : 'B';
+    S.tx = k === 'rxonlytx' ? 'B' : 'A';
   } else if (k === 'conflict') {
     S.A.band = 0; S.A.sky = 144.120; S.B.band = '20m'; S.B.sky = 14.225; S.tx = 'A';
   } else {
@@ -1096,9 +1332,12 @@ document.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('cl
   V.view = b.dataset.v; V.flyout = null; V.menuSub = b.dataset.v === 'menubar' ? 'xvtr' : null; render();
 }));
 document.querySelectorAll('#scenarios .chip').forEach(c => c.addEventListener('click', () => scenario(c.dataset.s)));
+$('#kPrev').addEventListener('click', () => walkBand(-1));
+$('#kNext').addEventListener('click', () => walkBand(1));
 $('#markNew').addEventListener('change', e => document.body.classList.toggle('mark', e.target.checked));
 $('#actual').addEventListener('change', fit);
-document.addEventListener('click', e => { if ((V.flyout || V.antPop) && !e.target.closest('.hot,.fbtn')) { V.flyout = null; V.antPop = null; render(); } });
+document.addEventListener('click', e => { if (!e.target.isConnected || e.target.closest('.chrome')) { return; }
+  if ((V.flyout || V.antPop || V.popup) && !e.target.closest('.hot,.fbtn,.bspop')) { V.flyout = null; V.antPop = null; V.popup = null; render(); } });
 window.addEventListener('resize', fit);
 scenario('eme');
 // Review aid: #v=setup&hw=oc&oc=xvtr&s=conflict&z=x,y,k opens a state and zooms the stage.
@@ -1114,6 +1353,8 @@ function applyHash() {
   if (q.get('fly')) { V.flyout = q.get('fly'); }
   if (q.get('sub')) { V.menuSub = q.get('sub'); }
   if (q.get('pas')) { V.paScroll = q.get('pas'); }
+  if (q.get('pop') !== null) { V.popup = { sl: 'A', band: +q.get('pop'), x: 180, y: 160 }; }
+  if (q.get('a')) { const b = q.get('a'); moveSlice('A', /^\d$/.test(b) ? +b : b); }
   const z = q.get('z');
   ZOOM = z ? z.split(',').map(Number) : null;
   render();

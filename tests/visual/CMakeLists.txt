@@ -8,6 +8,7 @@ add_executable(nereus_visual_preview EXCLUDE_FROM_ALL
     ControlsSheet.cpp
     PreviewData.cpp
     ../fakes/RemoteWindowHarness.cpp
+    ../fakes/FakeBandStackAccess.h
     $<TARGET_OBJECTS:nereus_test_sandbox>)
 target_include_directories(nereus_visual_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(nereus_visual_preview PRIVATE NereusSDRLib Qt6::Test)

@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: menu-band-stack: the Band Stack panel open beside pan 1 with
+//               sample spots, and the list a band's right-click opens. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
 //               rotor--scrolled) shows the new "Other programs" group.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -516,6 +519,8 @@
 #include "gui/widgets/FilterPolicyDialog.h"
 #include "gui/widgets/FilterPresetEditDialog.h"
 #include "gui/widgets/TxBoundConfirmDialog.h"
+#include "fakes/FakeBandStackAccess.h"
+#include "gui/bandstack/BandStackPanel.h"
 #include "models/Band.h"
 #include "core/WdspTypes.h"
 #include "core/meters/SliceMeterPump.h"
@@ -6388,6 +6393,53 @@ void runPopupScene(SceneContext& ctx, const std::function<void(SceneContext&)>& 
     shoot(ctx);
 }
 
+// Three spots on 40m (slice A's place, a named one and a locked one) and one
+// on 20m, in the shape BandStackAccess::document() gives.
+QJsonObject sampleBandStack()
+{
+    auto entry = [](const char* id, const char* band, qint64 hz, const char* mode, int low, int high,
+                    bool locked, const QString& name) {
+        return QJsonObject{{QStringLiteral("id"), QLatin1String(id)},
+                           {QStringLiteral("band"), QLatin1String(band)},
+                           {QStringLiteral("frequencyHz"), hz},
+                           {QStringLiteral("mode"), QLatin1String(mode)},
+                           {QStringLiteral("filterLowHz"), low},
+                           {QStringLiteral("filterHighHz"), high},
+                           {QStringLiteral("centerHz"), hz},
+                           {QStringLiteral("spanHz"), 192000},
+                           {QStringLiteral("locked"), locked},
+                           {QStringLiteral("seeded"), false},
+                           {QStringLiteral("name"), name},
+                           {QStringLiteral("lastUsedMs"), 0}};
+    };
+    auto order = [](const QStringList& ids) {
+        return QJsonObject{{QStringLiteral("order"), QJsonArray::fromStringList(ids)},
+                           {QStringLiteral("returnMode"), QStringLiteral("current")},
+                           {QStringLiteral("specificId"), QString()}};
+    };
+    return QJsonObject{
+        {QStringLiteral("schema"), 1},
+        {QStringLiteral("region"), QStringLiteral("United States")},
+        {QStringLiteral("options"), QJsonObject{{QStringLiteral("dupeProtection"), true},
+                                                {QStringLiteral("expiryMinutes"), 15},
+                                                {QStringLiteral("dwellSeconds"), 0}}},
+        {QStringLiteral("bands"),
+         QJsonObject{{QStringLiteral("40m"), order({QStringLiteral("a"), QStringLiteral("b"),
+                                                    QStringLiteral("c")})},
+                     {QStringLiteral("20m"), order({QStringLiteral("d")})}}},
+        {QStringLiteral("entries"),
+         QJsonArray{entry("a", "40m", 7185000, "LSB", -2800, -100, false, {}),
+                    entry("b", "40m", 7200000, "LSB", -2800, -100, false, QStringLiteral("Evening net")),
+                    entry("c", "40m", 7255500, "LSB", -2400, -100, true, {}),
+                    entry("d", "20m", 14225000, "USB", 100, 2800, false, {})}},
+        {QStringLiteral("places"),
+         QJsonObject{{QStringLiteral("A"), QJsonObject{{QStringLiteral("40m"), QStringLiteral("a")}}},
+                     {QStringLiteral("B"), QJsonObject{{QStringLiteral("20m"), QStringLiteral("d")}}}}},
+        {QStringLiteral("lastExpiry"), QJsonObject{{QStringLiteral("batchId"), QString()},
+                                                   {QStringLiteral("count"), 0}}},
+        {QStringLiteral("lastRecall"), QJsonObject{}}};
+}
+
 VfoWidget* flagA(SceneContext& ctx)
 {
     return flagForSlice(ctx.window, sliceOnPan(ctx.window, panIdAt(0)));
@@ -8507,6 +8559,36 @@ void appendMenuScenes(QVector<Scene>& scenes)
         // C27: the BAND flyout of pan 1's toolbar (a child panel, not a popup).
         runPopupScene(ctx, [](SceneContext& c) {
             shootPanFlyout(c, QStringLiteral("menu-pan-flyout-band"), QStringLiteral("BAND"));
+        });
+    });
+    add(QStringLiteral("menu-band-stack"), [](SceneContext& ctx) {
+        // The Band Stack panel beside the pans, then a band's right-click list.
+        // The stack is a sample: no Core runs here to hold one.
+        runPopupScene(ctx, [](SceneContext& c) {
+            captureWindow(c, QStringLiteral("menu-band-stack"));
+            if (!c.failure.isEmpty()) {
+                return;
+            }
+            SpectrumWidget* s = panOne(c);
+            SliceModel* slice = sliceOnPan(c.window, panIdAt(0));
+            if (s == nullptr || slice == nullptr) {
+                c.failure = QStringLiteral("no slice on pan 1");
+                return;
+            }
+            const QPoint at = globalAt(s, QPoint(s->width() / 3, s->height() / 4));
+            shootPopup(c, QStringLiteral("menu-band-stack--right-click"),
+                       [&c, slice, at] { c.window->openBandStackPopup(slice, Band::Band40m, at); },
+                       {.anchor = at});
+        }, [](SceneContext& c) {
+            auto* panel = c.window->findChild<BandStackPanel*>();
+            if (panel == nullptr) {
+                c.failure = QStringLiteral("no Band Stack panel");
+                return;
+            }
+            auto* stack = new FakeBandStackAccess(c.window);
+            stack->setDocument(sampleBandStack());
+            c.window->setBandStackAccessForTest(stack);
+            panel->setOpen(true, false);
         });
     });
     add(QStringLiteral("menu-pan-flyout-ant"), [](SceneContext& ctx) {
