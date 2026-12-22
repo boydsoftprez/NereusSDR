@@ -3550,10 +3550,28 @@ if(TARGET wdsp_static AND NOT WIN32)
         tools/nereus-nnr-bench.c $<TARGET_OBJECTS:wdsp_nnet_relaxed>)
     target_compile_definitions(nereus-nnr-bench-relaxed PRIVATE
         NEREUS_NNR_BENCH_RELAXED=1)
+    set(_nnr_benches nereus-nnr-bench nereus-nnr-bench-relaxed)
+    # On Linux ARM64, build an optional control with the same sources and
+    # compiler flags. Only nnet.c uses the original general loops. Like the
+    # relaxed experiment above, the object precedes the static archive.
+    get_target_property(_nnr_definitions wdsp_static COMPILE_DEFINITIONS)
+    if("NEREUS_NNR_ARM64_CONV" IN_LIST _nnr_definitions)
+        list(REMOVE_ITEM _nnr_definitions NEREUS_NNR_ARM64_CONV)
+        add_library(wdsp_nnet_reference OBJECT EXCLUDE_FROM_ALL third_party/wdsp/src/nnet.c)
+        target_include_directories(wdsp_nnet_reference PRIVATE
+            $<TARGET_PROPERTY:wdsp_static,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(wdsp_nnet_reference PRIVATE ${_nnr_definitions})
+        target_compile_options(wdsp_nnet_reference PRIVATE
+            $<TARGET_PROPERTY:wdsp_static,COMPILE_OPTIONS>)
+        set_target_properties(wdsp_nnet_reference PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+        add_executable(nereus-nnr-bench-reference EXCLUDE_FROM_ALL
+            tools/nereus-nnr-bench.c $<TARGET_OBJECTS:wdsp_nnet_reference>)
+        list(APPEND _nnr_benches nereus-nnr-bench-reference)
+    endif()
     # Plain C: keep the project-wide Qt code generators off these targets.
-    set_target_properties(wdsp_nnet_relaxed nereus-nnr-bench nereus-nnr-bench-relaxed
+    set_target_properties(wdsp_nnet_relaxed ${_nnr_benches}
         PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    foreach(_nnr_bench nereus-nnr-bench nereus-nnr-bench-relaxed)
+    foreach(_nnr_bench IN LISTS _nnr_benches)
         target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD NNET_NSLOTS=4)
         target_include_directories(${_nnr_bench} PRIVATE ${FFTW3_INCLUDE_DIRS})
         target_link_libraries(${_nnr_bench} PRIVATE wdsp_static)
