@@ -1088,6 +1088,7 @@ set(CORE_SOURCES
     src/core/BoardCapabilities.cpp
     src/core/BuildIdentity.cpp
     src/core/FFTRouter.cpp
+    src/core/RxJack.cpp
     src/core/SliceStreamAllocator.cpp
     # iPhone app Task 73 (R-IOS-02): whose each slice is, the held-for mark
     # and each owner's active slice.

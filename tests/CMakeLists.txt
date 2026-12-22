@@ -3753,6 +3753,10 @@ target_compile_definitions(tst_popup_style_coverage PRIVATE
 # anan8000d, anan_g2, anan_g2_1k, hermeslite.
 nereus_add_test(tst_sku_ui_profile)
 
+# Transverter plan Task 1: which receive jacks each radio offers, and the ADC
+# and antenna relays each one uses (src/core/RxJack.h).
+nereus_add_test(tst_rx_jack_table)
+
 # ── Phase 3P-I-b T2: AntennaLabels facade — antennaLabels() + rxOnlyLabels() ─
 # Exercises the delegator surface: antennaLabels(caps) empty-on-no-alex,
 # three-port ANT1/2/3 list, and rxOnlyLabels(sku) for hermes / anan_g2 /
