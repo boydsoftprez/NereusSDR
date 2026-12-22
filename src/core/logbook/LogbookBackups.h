@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original station logbook backups.
+#pragma once
+#include "core/NereusCoreExport.h"
+#include "core/logbook/LogTypes.h"
+
+#include <QObject>
+#include <QSet>
+#include <QTimer>
+
+#include <functional>
+#include <optional>
+
+namespace NereusSDR {
+
+class LogbookStore;
+class LogbookWorker;
+
+struct BackupEntry {
+    QString id; // The file's name without its ending.
+    QDateTime at;
+    QString why; // For the operator: "Nightly", "Before an import".
+    qint64 bytes{0};
+    qint64 contacts{0}; // Outside Deleted.
+};
+
+// What restoring a backup would do to the log as it is now.
+struct BackupPreview {
+    int bringsBack{0};
+    int movesToDeleted{0};
+    int changes{0};
+    QVector<QUuid> samples; // A few of each, in that order.
+    // Contacts in the backup without a callsign or a time. They stay behind.
+    int leftOut{0};
+};
+
+// Whole copies of the log in one folder. Copies are made and read on the log's
+// thread. `now` gives local time and is called on the thread this lives on.
+// The worker must be deleted before this is.
+class NEREUS_CORE_EXPORT LogbookBackups final : public QObject {
+    Q_OBJECT
+public:
+    static constexpr int kNightlyKept = 14;
+    static constexpr int kWeeklyKept = 8; // The first of each week, from Monday.
+    static constexpr int kBeforeChangeKept = 10;
+    static constexpr int kAskedForKept = 10;
+    static constexpr int kLargeChange = 20;
+    static constexpr qint64 kSpareBytes = 500LL * 1024 * 1024;
+
+    LogbookBackups(LogbookWorker& worker, const QString& folder, std::function<QDateTime()> now,
+                   QObject* parent = nullptr);
+
+    // Makes one now if the last is over a day old, then one each night at 03:00.
+    void start();
+    // Makes the nightly one if it is due. Asked every minute.
+    void checkTime();
+
+    // Newest first.
+    QVector<BackupEntry> entries() const { return m_entries; }
+    // Why no new backups are made. Empty when they are.
+    QString problem() const { return m_problem; }
+
+    // As entries(), but after everything asked before this is done.
+    void list(QObject* context, std::function<void(QVector<BackupEntry>)> done);
+    // One the operator asked for. An empty reason means it was made.
+    void make(QObject* context, std::function<void(QString reason)> done);
+    // Nothing, with the reason, when the backup cannot be restored.
+    void preview(const QString& id, QObject* context,
+                 std::function<void(std::optional<BackupPreview>, QString reason)> done);
+    // One change group, which Undo reverses. A second request with the same
+    // `opId` changes nothing.
+    void restore(const QString& id, const QUuid& opId, const QString& device, QObject* context,
+                 std::function<void(ApplyResult)> done);
+    // For a log that is damaged: the newest backup that is whole.
+    void findNewestGood(QObject* context, std::function<void(std::optional<BackupEntry>)> done);
+
+    // On the log's thread, before a set is applied: makes a backup before an
+    // import and before one action reaches 20 contacts. An action is a group,
+    // however many sets it comes in, and has one backup.
+    void beforeChange(LogbookStore& store, const ChangeSet& set, const QDateTime& now);
+
+    // The free space the next backups find.
+    void setFreeBytesForTest(qint64 bytes);
+
+signals:
+    void changed();
+
+private:
+    enum class Kind { Nightly, Weekly, Asked, Import, Restore, Change };
+    struct File {
+        Kind kind;
+        BackupEntry entry;
+    };
+    static std::optional<File> fileOf(const QString& path);
+    static QString wordsFor(Kind kind);
+    void makeNightly(bool onlyIfOld);
+
+    // The rest runs on the log's thread.
+    QVector<File> files() const;
+    QVector<BackupEntry> allEntries() const;
+    QString pathOf(const QString& id) const; // Empty when there is none.
+    // The reason it was not made, or empty. `keep` is never removed.
+    QString makeNow(LogbookStore& store, Kind kind, const QDateTime& now, const QString& keep = {});
+    void removeOld(const QStringList& keep);
+    void say(const QString& problem);
+
+    LogbookWorker& m_worker;
+    const QString m_folder;
+    std::function<QDateTime()> m_now;
+    QTimer m_timer;
+    QDateTime m_next;
+    QVector<BackupEntry> m_entries;
+    QString m_problem;
+    // On the log's thread only.
+    std::optional<qint64> m_freeBytesForTest;
+    QSet<QUuid> m_backedUp; // Groups that have had their backup.
+};
+
+} // namespace NereusSDR

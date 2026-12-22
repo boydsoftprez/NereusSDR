@@ -2,6 +2,8 @@
 // borrowed model.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Owns the station logbook's service and gives it to the model.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-22: NSDC v2 negotiation: the Core's RemoteDisplayCodecV2
 //               setting is read once at start, before the server listens.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -12,6 +14,7 @@
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
 #include "core/LogCategories.h"
+#include "core/logbook/LogbookService.h"
 #include "core/SliceOwnership.h"
 #include "core/station/StationSliceOwnershipPolicy.h"
 #include "core/daemon/DaemonTelemetryController.h"
@@ -110,6 +113,13 @@ void StationHost::stop()
     m_hostSampler.reset();
     m_mediaHub.reset();
     m_stationServer.reset();
+    if (m_logbook) {
+        // What was asked of the log is finished first.
+        if (m_radioModel && m_radioModel->logbookService() == m_logbook.get()) {
+            m_radioModel->setLogbookService(nullptr);
+        }
+        m_logbook.reset();
+    }
     // The window no longer hosts the Core: the model stages the paired
     // devices' layout one last time and stops keeping their letters.
     if (m_options.hostingDevice && m_radioModel) {
@@ -118,6 +128,26 @@ void StationHost::stop()
     m_started = false;
     m_stopPending = false;
     m_stopping = false;
+}
+
+LogbookService* StationHost::logbook() const
+{
+    return m_radioModel ? m_radioModel->logbookService() : nullptr;
+}
+
+void StationHost::startLogbook()
+{
+    // One log for every radio this Core runs. A window that hosts the Core has
+    // opened it already.
+    if (m_radioModel->logbookService()) { return; }
+    QString stateFolder;
+#ifdef Q_OS_LINUX
+    if (!m_options.hostingDevice) { stateFolder = qEnvironmentVariable("STATE_DIRECTORY"); }
+#endif
+    const LogbookPlaces places = LogbookPlaces::beside(m_options.settings->filePath(), stateFolder);
+    if (places.logPath.isEmpty()) { return; }
+    m_logbook = std::make_unique<LogbookService>(places, [] { return QDateTime::currentDateTime(); });
+    m_radioModel->setLogbookService(m_logbook.get());
 }
 
 bool StationHost::start()
@@ -135,6 +165,7 @@ bool StationHost::start()
     cancelStationServerListenRetry();
     m_stationListenAttemptCount = 0;
     m_stationListenNextDelayMs = m_stationListenRetryInitialMs;
+    startLogbook();
     // A desktop host already owns its configured uploader. A standalone
     // Core resumes its own profile's queue without enabling radio reporting.
     if (!cfg.hostingDevice && cfg.settings == &AppSettings::instance()

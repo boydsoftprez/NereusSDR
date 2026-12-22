@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original station logbook service.
+#include "LogbookService.h"
+#include "LogbookBackups.h"
+#include "LogbookWorker.h"
+#include "core/LogbookStore.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QLocale>
+
+namespace NereusSDR {
+namespace {
+
+QJsonObject refused(const QString& reason) { return {{"ok", false}, {"reason", reason}}; }
+
+QJsonObject jsonOf(const BackupEntry& entry)
+{
+    return {{"id", entry.id}, {"at", entry.at.toUTC().toString(Qt::ISODate)}, {"why", entry.why},
+            {"bytes", entry.bytes}, {"contacts", entry.contacts}};
+}
+
+} // namespace
+
+LogbookPlaces LogbookPlaces::beside(const QString& settingsPath, const QString& stateFolder)
+{
+    const QString log = LogbookStore::corePath(settingsPath);
+    if (log.isEmpty()) { return {}; }
+    const QString state = stateFolder.isEmpty() ? QFileInfo(log).absolutePath() : stateFolder;
+    return {log, QDir(state).filePath("logbook-backups"), state};
+}
+
+LogbookService::LogbookService(const LogbookPlaces& places, std::function<QDateTime()> now, QObject* parent)
+    : QObject(parent), m_places(places), m_now(std::move(now)),
+      m_worker(std::make_unique<LogbookWorker>(places.logPath)),
+      m_backups(std::make_unique<LogbookBackups>(*m_worker, places.backupFolder, m_now))
+{
+    connect(m_worker.get(), &LogbookWorker::opened, this, &LogbookService::logOpened);
+    connect(m_worker.get(), &LogbookWorker::changed, this, [this](qint64 headSeq) {
+        m_headSeq = headSeq;
+        emit documentChanged();
+    });
+    connect(m_worker.get(), &LogbookWorker::questionsChanged, this, [this](int open) {
+        m_questions = open;
+        emit documentChanged();
+    });
+    connect(m_backups.get(), &LogbookBackups::changed, this, &LogbookService::documentChanged);
+    m_backups->start();
+}
+
+LogbookService::~LogbookService()
+{
+    // What is still asked of the log uses the backups.
+    m_worker.reset();
+    m_backups.reset();
+}
+
+void LogbookService::logOpened(bool ok, bool readOnly, const QString& reason)
+{
+    m_ready = true;
+    m_usable = ok;
+    m_readable = ok || readOnly;
+    m_problem = reason;
+    emit documentChanged();
+    if (ok) { return; }
+    m_backups->findNewestGood(this, [this, reason](const std::optional<BackupEntry>& newest) {
+        if (!newest || m_usable || m_problem != reason) { return; }
+        const QString at = QLocale::c().toString(newest->at.toTimeZone(m_now().timeZone()), QStringLiteral("d MMM yyyy HH:mm"));
+        m_problem += QStringLiteral(" The newest good backup is from %1 and has %2 %3.")
+                         .arg(at, QLocale::c().toString(newest->contacts),
+                              newest->contacts == 1 ? QStringLiteral("contact") : QStringLiteral("contacts"));
+        emit documentChanged();
+    });
+}
+
+void LogbookService::apply(const ChangeSet& set, const QString& destination, QObject* context,
+                           std::function<void(ApplyResult)> done)
+{
+    m_worker->ask<ApplyResult>(context, [backups = m_backups.get(), set, destination, now = m_now()](LogbookStore& store) {
+        backups->beforeChange(store, set, now);
+        return store.apply(set, destination);
+    }, std::move(done));
+}
+
+void LogbookService::undo(const QUuid& groupId, const QUuid& opId, const QString& device, QObject* context,
+                          std::function<void(ApplyResult)> done)
+{
+    m_worker->ask<ApplyResult>(context, [backups = m_backups.get(), groupId, opId, device, now = m_now()](LogbookStore& store) {
+        ChangeSet set;
+        set.opId = opId;
+        set.undoes = groupId;
+        backups->beforeChange(store, set, now);
+        return store.undo(groupId, opId, device);
+    }, std::move(done));
+}
+
+void LogbookService::request(const QJsonObject& request, const QString& device, QObject* context,
+                             std::function<void(QJsonObject)> answer)
+{
+    const QString action = request.value("action").toString();
+    const QString id = request.value("id").toString();
+    const bool backup = request.value("request").toString() == "backup";
+    if (backup && action == "list") {
+        m_backups->list(context, [answer = std::move(answer)](const QVector<BackupEntry>& entries) {
+            QJsonArray rows;
+            for (const BackupEntry& entry : entries) { rows.append(jsonOf(entry)); }
+            answer({{"ok", true}, {"backups", rows}});
+        });
+    } else if (backup && action == "make") {
+        m_backups->make(context, [answer = std::move(answer)](const QString& reason) {
+            answer(reason.isEmpty() ? QJsonObject{{"ok", true}} : refused(reason));
+        });
+    } else if (backup && action == "preview") {
+        m_backups->preview(id, context, [answer = std::move(answer)](const std::optional<BackupPreview>& preview,
+                                                                    const QString& reason) {
+            if (!preview) {
+                answer(refused(reason));
+                return;
+            }
+            QJsonArray samples;
+            for (const QUuid& uid : preview->samples) { samples.append(uid.toString(QUuid::WithoutBraces)); }
+            answer({{"ok", true}, {"bringsBack", preview->bringsBack}, {"movesToDeleted", preview->movesToDeleted},
+                    {"changes", preview->changes}, {"leftOut", preview->leftOut}, {"samples", samples}});
+        });
+    } else if (backup && action == "restore") {
+        QUuid opId(request.value("opId").toString());
+        if (opId.isNull()) { opId = QUuid::createUuid(); }
+        m_backups->restore(id, opId, device, context, [answer = std::move(answer), opId](const ApplyResult& result) {
+            const bool ok = result.status == ApplyResult::Status::Applied
+                || result.status == ApplyResult::Status::AlreadyApplied;
+            answer(ok ? QJsonObject{{"ok", true}, {"headSeq", result.headSeq},
+                                    {"groupId", opId.toString(QUuid::WithoutBraces)}}
+                      : refused(result.reason));
+        });
+    } else {
+        m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
+            answer(refused(QStringLiteral("This logbook does not know that request.")));
+        });
+    }
+}
+
+QJsonObject LogbookService::document() const
+{
+    const QVector<BackupEntry> entries = m_backups->entries();
+    QJsonObject backup{{"problem", m_backups->problem()}, {"count", entries.size()}};
+    if (!entries.isEmpty()) { backup.insert("last", jsonOf(entries.first())); }
+    return {{"ready", m_ready}, {"usable", m_usable}, {"readable", m_readable}, {"problem", m_problem},
+            {"headSeq", m_headSeq}, {"questions", m_questions}, {"backup", backup}};
+}
+
+} // namespace NereusSDR

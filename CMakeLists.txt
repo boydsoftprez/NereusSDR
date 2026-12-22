@@ -1401,7 +1401,10 @@ set(CORE_SOURCES
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
     src/core/logbook/ContactFields.cpp
+    src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp
+    src/core/logbook/LogbookService.cpp
+    src/core/logbook/LogbookWorker.cpp
     src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp

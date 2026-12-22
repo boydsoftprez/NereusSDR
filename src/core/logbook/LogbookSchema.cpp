@@ -3,6 +3,7 @@
 #include "LogbookSchema.h"
 #include "ContactFields.h"
 #include "core/AdifLog.h"
+#include "core/LogCategories.h"
 
 #include <QDir>
 #include <QFile>
@@ -17,8 +18,6 @@
 namespace NereusSDR::LogbookSchema {
 namespace {
 
-Q_LOGGING_CATEGORY(lcLogbook, "nereus.logbook")
-
 constexpr QUuid kIdentityNamespace(0x7a0c3a0e, 0x6f0b, 0x5d1c, 0x9b, 0x1e, 0x4e, 0x65, 0x72, 0x65, 0x75, 0x73);
 constexpr qint64 kSpareBytes = 50LL * 1024 * 1024;
 constexpr int kBatch = 64;
@@ -29,10 +28,6 @@ constexpr auto kUnreadableReason = "The logbook could not be read.";
 constexpr auto kFailed = "The logbook could not be upgraded. Your log is unchanged.";
 constexpr auto kDamaged = "The logbook file is damaged, so nothing can be saved to it. "
                           "Contacts that can still be read can be exported.";
-
-// The answer to a question about the file. Unknown when it could not be asked,
-// which is never taken for damage or for its absence.
-enum class Answer { No, Yes, Unknown };
 
 // SQLite's own numbers: 5 busy, 6 locked, 11 corrupt, 26 not a database.
 bool isBusy(const QSqlError& error)
@@ -73,14 +68,6 @@ bool hasTable(QSqlDatabase& db, const QString& name)
     return one(db, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='" + name + "'").toInt() == 1;
 }
 
-Answer isSound(QSqlDatabase& db)
-{
-    QSqlError error;
-    const QVariant found = one(db, "PRAGMA integrity_check(1)", &error);
-    if (found.isValid()) { return found.toString() == "ok" ? Answer::Yes : Answer::No; }
-    return isDamage(error) ? Answer::No : Answer::Unknown;
-}
-
 // Is every contact of `from` in `to`, under the same row number, with the same
 // bytes?
 Answer holdsAll(QSqlDatabase& db, const QString& from, const QString& to)
@@ -102,11 +89,12 @@ bool sameContacts(QSqlDatabase& db, const QString& from, const QString& to)
 // A second connection, closed and forgotten when it goes out of scope.
 class Connection {
 public:
-    explicit Connection(const QString& path) : m_name(QUuid::createUuid().toString())
+    explicit Connection(const QString& path, bool readOnly = false) : m_name(QUuid::createUuid().toString())
     {
         db = QSqlDatabase::addDatabase("QSQLITE", m_name);
         db.setDatabaseName(path);
-        db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(kUpgradeBusyMs));
+        db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(kUpgradeBusyMs)
+                             + (readOnly ? ";QSQLITE_OPEN_READONLY" : ""));
         if (!db.open()) { qCWarning(lcLogbook) << "logbook database:" << db.lastError().text(); }
     }
     ~Connection()
@@ -251,6 +239,27 @@ UpgradeResult afterFailure(QSqlDatabase& db, const QString& path, const QString&
     return damaged(QStringLiteral("The logbook may be damaged, so nothing can be saved to it. "
                                   "A copy made just before is in the same folder: %1.")
                        .arg(QFileInfo(copyPath).fileName()), copyPath);
+}
+
+QString contactsOf(int version)
+{
+    return version >= kVersion ? QStringLiteral("contacts WHERE deleted_at IS NULL") : QStringLiteral("contacts");
+}
+
+// A copy made before an earlier upgrade that holds more contacts than the log
+// does now. The log has lost some since.
+QString fullerCopy(const QString& path, qint64 contacts)
+{
+    const QFileInfo info(path);
+    const QDir dir = info.absoluteDir();
+    for (const QString& name : dir.entryList({info.completeBaseName() + "-before-upgrade-*.sqlite"},
+                                             QDir::Files | QDir::NoSymLinks, QDir::Name | QDir::Reversed)) {
+        Connection copy(dir.filePath(name), true);
+        if (version(copy.db) != 1) { continue; }
+        const QVariant held = one(copy.db, "SELECT count(*) FROM contacts");
+        if (held.isValid() && held.toLongLong() > contacts) { return dir.filePath(name); }
+    }
+    return {};
 }
 
 QString contactsTable(const QString& name)
@@ -408,6 +417,71 @@ bool replaceContacts(QSqlDatabase& db)
 
 } // namespace
 
+Answer isSound(QSqlDatabase& db)
+{
+    QSqlError error;
+    const QVariant found = one(db, "PRAGMA integrity_check(1)", &error);
+    if (found.isValid()) { return found.toString() == "ok" ? Answer::Yes : Answer::No; }
+    return isDamage(error) ? Answer::No : Answer::Unknown;
+}
+
+QString damagedReason() { return QString::fromLatin1(kDamaged); }
+
+std::optional<qint64> makeCopy(const QString& path, const QString& copyPath)
+{
+    if (!writeCopy(path, copyPath)) { return std::nullopt; }
+    Connection copy(copyPath);
+    const int found = version(copy.db);
+    // As in checkCopy, writing the version number again flushes the whole file.
+    if (found < 1 || isSound(copy.db) != Answer::Yes || !run(copy.db, "PRAGMA fullfsync=ON")
+        || !run(copy.db, "PRAGMA synchronous=FULL") || !run(copy.db, QStringLiteral("PRAGMA user_version=%1").arg(found))) {
+        return std::nullopt;
+    }
+    const QVariant contacts = one(copy.db, "SELECT count(*) FROM " + contactsOf(found));
+    return contacts.isValid() ? std::optional(contacts.toLongLong()) : std::nullopt;
+}
+
+std::optional<qint64> soundCopy(const QString& copyPath)
+{
+    if (!QFileInfo::exists(copyPath)) { return std::nullopt; }
+    Connection copy(copyPath, true);
+    const int found = version(copy.db);
+    if (found < 1 || !versionProblem(found).isEmpty() || isSound(copy.db) != Answer::Yes) { return std::nullopt; }
+    const QVariant contacts = one(copy.db, "SELECT count(*) FROM " + contactsOf(found));
+    return contacts.isValid() ? std::optional(contacts.toLongLong()) : std::nullopt;
+}
+
+bool readCopy(const QString& copyPath, const std::function<bool(const QUuid& uid, const QByteArray& adif)>& contact,
+              QString* reason)
+{
+    const auto refuse = [reason](const QString& why) {
+        if (reason) { *reason = why; }
+        return false;
+    };
+    const QString damagedCopy = QStringLiteral("This backup is damaged, so it cannot be restored.");
+    if (!QFileInfo::exists(copyPath)) { return refuse(QStringLiteral("This backup is no longer there.")); }
+    Connection copy(copyPath, true);
+    const int found = version(copy.db);
+    if (found > kVersion) { return refuse(QStringLiteral("This backup was made by a newer version.")); }
+    if (found < 1 || isSound(copy.db) != Answer::Yes) { return refuse(damagedCopy); }
+    QSqlQuery query(copy.db);
+    query.setForwardOnly(true);
+    // Schema 1 does not hold identities, but each can be worked out.
+    if (!query.exec(QStringLiteral("SELECT adif,%1 FROM ").arg(QLatin1StringView(found >= kVersion ? "uid" : "NULL"))
+                    + contactsOf(found) + " ORDER BY id")) {
+        qCWarning(lcLogbook) << "logbook backup:" << query.lastError().text();
+        return refuse(damagedCopy);
+    }
+    int done = 0;
+    while (query.next()) {
+        const QByteArray adif = query.value(0).toByteArray();
+        const QUuid uid = query.value(1).isNull() ? identityFor(adif) : QUuid(query.value(1).toString());
+        if (!contact(uid, adif)) { return false; }
+        if (++done % kBatch == 0) { QThread::yieldCurrentThread(); }
+    }
+    return !query.lastError().isValid() || refuse(damagedCopy);
+}
+
 QUuid identityFor(const QByteArray& storedAdif)
 {
     return QUuid::createUuidV5(kIdentityNamespace, storedAdif);
@@ -546,6 +620,13 @@ UpgradeResult upgrade(QSqlDatabase& db, const QString& path, const std::function
     }
 
     const QVariant before = one(db, "SELECT count(*) FROM contacts");
+    const QString fuller = before.isValid() ? fullerCopy(path, before.toLongLong()) : QString();
+    if (!fuller.isEmpty()) {
+        db.rollback();
+        return damaged(QStringLiteral("This logbook has lost contacts, so nothing can be saved to it. "
+                                      "A copy that still has them is in the same folder: %1.")
+                           .arg(QFileInfo(fuller).fileName()), fuller);
+    }
     removePartials(path);
     // Negative when the system cannot say. The copy then finds out.
     const qint64 freeBytes = QStorageInfo(QFileInfo(path).absolutePath()).bytesAvailable();

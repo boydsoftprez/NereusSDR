@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Holds the station logbook's service for its radio.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -1276,6 +1278,7 @@ class DsrRecorder;
 class DsrReplay;
 class RecordingsFacade;
 class RecordingsAccess;
+class LogbookService;
 class StationCatModel;
 class CatControl;
 class SliceOwnership;
@@ -3923,6 +3926,11 @@ public:
     // creating MeterPoller (see MainWindow.cpp construction block).
     class MeterPoller* meterPoller() const { return m_meterPoller; }
     void setMeterPoller(class MeterPoller* p) { m_meterPoller = p; }
+
+    // The station log, shared by every radio of this program. Null in a remote
+    // window, whose log is on its Core.
+    LogbookService* logbookService() const;
+    void setLogbookService(LogbookService* service);
     // Task 3.2: ContainerManager view hook so MultimeterPage can broadcast
     // unit-mode changes to all live MeterItems via forEachMeterItem().
     // Non-owning; MainWindow calls setContainerManager() after creating
@@ -9572,6 +9580,7 @@ private:
     QMap<int, NoiseFloorTracker*> m_streamNoiseFloors;
     // Task 3.1 view hook — non-owning, set by MainWindow.
     class MeterPoller*      m_meterPoller{nullptr};
+    QPointer<LogbookService> m_logbookService; // Not owned.
     // Task 3.2 view hook — non-owning, set by MainWindow.
     class ContainerManager* m_containerManager{nullptr};
 

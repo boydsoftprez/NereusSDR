@@ -2180,6 +2180,7 @@ mw0lge@grange-lane.co.uk
 #include <utility>
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
+#include "core/logbook/LogbookService.h"
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
@@ -5944,6 +5945,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // Hot keys (R-HK-13): dot and dash from a key.
     wireCwSoftPaddle();
 }
+
+LogbookService* RadioModel::logbookService() const { return m_logbookService.data(); }
+void RadioModel::setLogbookService(LogbookService* service) { m_logbookService = service; }
 
 RadioModel::~RadioModel()
 {

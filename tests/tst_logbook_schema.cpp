@@ -417,6 +417,26 @@ private slots:
         QVERIFY(!LogbookSchema::hasRoom(1000, 1999 + kFifty));
     }
 
+    // Contacts missing from a log leave nothing for an integrity check to find.
+    void logWithFewerContactsThanAnEarlierCopyIsNotUpgraded()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        const QString copy = dir.filePath("station-logbook-before-upgrade-20261201-010203.sqlite");
+        QVERIFY(QFile::copy(path, copy));
+        QVERIFY(Raw(path).run("DELETE FROM contacts WHERE id=150"));
+        const QByteArray before = bytesOf(path);
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.damaged());
+        QVERIFY(store.upgradeNotice().contains(QFileInfo(copy).fileName()));
+        QCOMPARE(store.saveContact(invented().first()), LogbookStore::SaveResult::Error);
+        QCOMPARE(store.error(), store.upgradeNotice());
+        QCOMPARE(bytesOf(path), before);
+        QCOMPARE(copies(dir.path()).size(), 1);
+    }
+
     // Nothing may be written to a damaged log: SQLite can report success while
     // it writes over older contacts.
     void damagedLogIsNotUpgraded()

@@ -7,9 +7,12 @@
 #include "models/LogEntry.h"
 #include <QSqlDatabase>
 #include <QJsonObject>
+#include <QSet>
 
 #include <functional>
 #include <optional>
+
+class QThread;
 
 namespace NereusSDR {
 
@@ -33,6 +36,14 @@ public:
     static QString corePath(const QString& settingsPath);
     static QString replicaPath(const QByteArray& identity);
     static bool isReplica(const QString& path);
+    // A log with a worker is kept on that worker's thread. The worker says so
+    // before it opens the log and until it has closed it. Elsewhere the log is
+    // then never upgraded, cannot be opened while the worker opens it, and
+    // apply(ChangeSet) and page(LogFilter) must not be called.
+    static void keepOn(const QString& path, const QThread* thread);
+    static void keeperHasOpened(const QString& path, const QThread* thread);
+    static void letGo(const QString& path, const QThread* thread);
+    static bool isKeptElsewhere(const QString& path);
     // Replication is append-only, matching the logbook's save/import operations.
     bool request(QJsonObject& packet);
     bool exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination = {});
@@ -42,10 +53,20 @@ public:
     QString error() const { return m_error; }
     // The log could not be upgraded and is still in use as it was. Contacts
     // can be read and added, and the next upgrade carries them over.
-    bool readAndAddOnly() const { return !m_notice.isEmpty() && !m_damaged; }
+    bool readAndAddOnly() const { return m_db.isOpen() && !m_notice.isEmpty() && !m_damaged; }
     // The file is damaged. What can still be read is read and exported, and
     // every write is refused with upgradeNotice().
     bool damaged() const { return m_damaged; }
+    // Reads the whole file for damage. False when it is damaged, and from then
+    // on nothing in this process writes to it. For the worker, as it opens.
+    bool checkForDamage();
+    // Copies the log to a new file and checks the copy. Returns how many
+    // contacts it has outside Deleted, or nothing when no good copy was made.
+    std::optional<qint64> copyTo(const QString& copyPath);
+    // The changes that would leave this log with the contacts of a copy, each
+    // as it is there. `leftOut` counts those of the copy that have no callsign
+    // or no time, which cannot be put in a log.
+    bool differencesFrom(const QString& copyPath, QVector<ContactChange>& changes, int& leftOut);
     // Why, in words for the operator. Empty when there is nothing to say.
     QString upgradeNotice() const { return m_notice; }
     // Passed to LogbookSchema::upgrade by every open. Setting it, or clearing
@@ -94,6 +115,10 @@ public:
     QVector<LogGroup> groups(int offset, int limit);
     std::optional<LogContact> contact(const QUuid& uid);
     qint64 headSeq();
+    // Whether the set with this name is already in the log.
+    bool hasApplied(const QUuid& opId);
+    // Every contact a group has changed.
+    QSet<QUuid> contactsIn(const QUuid& groupId);
 
     // Questions about the log. Where one could not be answered the result is
     // empty and error() says why. In a log that could not be upgraded only
@@ -108,6 +133,7 @@ public:
     QVector<LogContact> earlierWith(const QString& call, int limit);
     // Oldest first.
     QVector<LogQuestion> openQuestions();
+    int openQuestionCount();
     // Asks a question or, with an answer, closes it. One that is already open
     // for the same contacts is not asked twice: it keeps its id and takes these
     // details and this answer. A closed question stays closed.
@@ -172,12 +198,16 @@ private:
     // Starts a write. Another program or window may have upgraded the file
     // since it was opened, so each write learns the layout again.
     bool begin();
+    bool openFile(const QString& path);
     bool upgradeIfDue(const QString& path);
+    void assertThread() const;
     // True, with the reason as error(), when nothing may be written.
     bool refusedAsDamaged();
     struct ReadableContact {
         Contact contact;
         QByteArray adif;
+        QUuid uid;
+        qint64 rev{1};
     };
     // Reads a damaged log one contact at a time, newest first, leaving out
     // what cannot be read.
@@ -193,7 +223,8 @@ private:
     int m_schema = 0;
     QString m_error;
     QString m_notice;
-    QString m_key; // The file, as failed upgrades are remembered.
+    QString m_key; // The file, as failed upgrades and damage are remembered.
+    QString m_place; // The file, as the thread it is kept on is remembered.
     bool m_damaged = false;
 };
 } // namespace NereusSDR

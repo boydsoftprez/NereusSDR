@@ -445,6 +445,9 @@
 //               AI-assisted via OpenAI Codex.
 //   2026-10-12: Refresh CTUN container state on mirrored pan changes without
 //               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
+//   2026-12-22 - A window with its own radio starts the station logbook's
+//                 service. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
 //                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1889,6 +1892,8 @@ warren@wpratt.com
 #include "core/wavelog/WavelogCredentials.h"
 #include "LogbookDialog.h"
 #include "core/LogbookSync.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWorker.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
 // writes through. Both are used only on the m_station.isRemote() path.
@@ -2309,6 +2314,15 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 #endif
 
     traceStartup("before building UI");
+    if (!m_station.isRemote()) {
+        // Before anything in the window opens the log, so that an upgrade of it
+        // never keeps the window waiting.
+        const LogbookPlaces places = LogbookPlaces::beside(AppSettings::instance().filePath());
+        if (!places.logPath.isEmpty()) {
+            m_radioModel->setLogbookService(new LogbookService(
+                places, [] { return QDateTime::currentDateTime(); }, m_radioModel));
+        }
+    }
     buildUI();
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
     if (DeviceInput::realDevicesAllowed()) {
@@ -2513,6 +2527,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             m_qsoLog->refreshHistory();
             if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
         });
+        if (const LogbookService* logbook = m_radioModel->logbookService()) {
+            connect(logbook->worker(), &LogbookWorker::opened, m_qsoLog, &QsoLogApplet::refreshHistory);
+        }
     }
     if (WavelogCredentials::remembered()) { ensureWavelog(); }
 

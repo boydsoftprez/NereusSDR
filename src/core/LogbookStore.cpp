@@ -3,6 +3,7 @@
 #include "LogbookStore.h"
 #include "AdifLog.h"
 #include "AppSettings.h"
+#include "LogCategories.h"
 #include "logbook/ContactFields.h"
 #include "logbook/LogbookSchema.h"
 #include <QJsonArray>
@@ -29,8 +30,6 @@
 
 namespace NereusSDR {
 namespace {
-Q_LOGGING_CATEGORY(lcLogbook, "nereus.logbook")
-
 constexpr int kLargestContact = 144 * 1024;
 constexpr int kDiskFull = 13; // SQLite's own number.
 constexpr auto kNoRoomToAdd = "There is no room to save. The contact is not logged.";
@@ -196,6 +195,23 @@ bool isFieldName(const QString& name)
     return legal.match(name).hasMatch() && !reserved.match(name).hasMatch() && name != u"EOR" && name != u"EOH";
 }
 
+// A name that a stored record can carry and be read back with.
+bool isStoredName(const QString& name)
+{
+    return !name.trimmed().isEmpty() && !name.contains(u'<') && !name.contains(u'>') && !name.contains(u':')
+        && name != u"EOR" && name != u"EOH";
+}
+
+// What a record says, by name.
+QMap<QString, QString> fieldsOf(const QByteArray& record)
+{
+    QMap<QString, QString> out;
+    qsizetype eor = 0;
+    for (const RecordField& field : recordFields(record, eor)) { out.insert(field.name, valueOf(record, field)); }
+    out.removeIf([](const auto& field) { return field.value().isEmpty(); });
+    return out;
+}
+
 // A new contact's record: who and when first, the rest by name.
 QByteArray recordOf(const QMap<QString, QString>& fields)
 {
@@ -343,6 +359,7 @@ struct UpgradeFailures {
         qint64 retryAt = 0;
         QString reason;
         bool damaged = false;
+        int schema = 1; // The layout it was found in.
     };
     QMutex mutex;
     QHash<QString, Failure> byPath;
@@ -360,6 +377,55 @@ UpgradeFailures& upgradeFailures()
     static UpgradeFailures failures;
     return failures;
 }
+
+// The logs that have a worker, and its thread. More than one for a moment when
+// one window takes over from another.
+struct Keepers {
+    struct Keeper {
+        const QThread* thread = nullptr;
+        bool opening = true;
+    };
+    QMutex mutex;
+    QHash<QString, QVector<Keeper>> byPlace;
+    // Null when the log is not kept, or is kept on this thread.
+    const Keeper* elsewhere(const QString& place) const
+    {
+        const auto found = byPlace.constFind(place);
+        if (found == byPlace.constEnd()) { return nullptr; }
+        for (const Keeper& keeper : *found) {
+            if (keeper.thread == QThread::currentThread()) { return nullptr; }
+        }
+        return &found->first();
+    }
+    void setOpening(const QString& place, const QThread* thread, bool opening)
+    {
+        const auto found = byPlace.find(place);
+        if (found == byPlace.end()) { return; }
+        for (Keeper& keeper : *found) {
+            if (keeper.thread == thread) { keeper.opening = opening; }
+        }
+    }
+};
+Keepers& keepers()
+{
+    static Keepers all;
+    return all;
+}
+bool isBeingOpenedElsewhere(const QString& place)
+{
+    Keepers& all = keepers();
+    const QMutexLocker lock(&all.mutex);
+    const Keepers::Keeper* keeper = all.elsewhere(place);
+    return keeper && keeper->opening;
+}
+// The same for every spelling of the path, whether or not the file exists yet.
+QString placeOf(const QString& path)
+{
+    const QFileInfo info(path);
+    const QString folder = info.absoluteDir().canonicalPath();
+    return folder.isEmpty() ? QDir::cleanPath(info.absoluteFilePath()) : folder + u'/' + info.fileName();
+}
+constexpr auto kBeingOpened = "The logbook is being opened. Try again in a moment.";
 } // namespace
 
 struct LogbookStore::Stored {
@@ -435,6 +501,50 @@ bool LogbookStore::isReplica(const QString& path)
         && QFileInfo(path).dir().dirName() == "logbook-replicas";
 }
 
+void LogbookStore::keepOn(const QString& path, const QThread* thread)
+{
+    Keepers& all = keepers();
+    const QMutexLocker lock(&all.mutex);
+    all.byPlace[placeOf(path)].append({thread, true});
+}
+
+void LogbookStore::keeperHasOpened(const QString& path, const QThread* thread)
+{
+    Keepers& all = keepers();
+    const QMutexLocker lock(&all.mutex);
+    all.setOpening(placeOf(path), thread, false);
+}
+
+void LogbookStore::letGo(const QString& path, const QThread* thread)
+{
+    Keepers& all = keepers();
+    const QMutexLocker lock(&all.mutex);
+    // The folder may be gone, and with it the spelling the log was kept under.
+    for (auto it = all.byPlace.begin(); it != all.byPlace.end();) {
+        it->removeIf([thread](const Keepers::Keeper& keeper) { return keeper.thread == thread; });
+        it = it->isEmpty() ? all.byPlace.erase(it) : std::next(it);
+    }
+}
+
+bool LogbookStore::isKeptElsewhere(const QString& path)
+{
+    Keepers& all = keepers();
+    const QMutexLocker lock(&all.mutex);
+    return all.elsewhere(placeOf(path)) != nullptr;
+}
+
+void LogbookStore::assertThread() const
+{
+    Keepers& all = keepers();
+    const QMutexLocker lock(&all.mutex);
+    const bool wrong = all.elsewhere(m_place) != nullptr;
+#ifdef NEREUS_BUILD_TESTS
+    // Test builds are optimized, and Q_ASSERT is then left out.
+    if (wrong) { qFatal("The logbook was used on a thread other than its worker's."); }
+#endif
+    Q_ASSERT(!wrong);
+}
+
 LogbookStore::~LogbookStore()
 {
     const QString name = m_db.connectionName();
@@ -459,7 +569,7 @@ bool LogbookStore::failDatabase(const QSqlError& error, bool adding)
 
 bool LogbookStore::hasHistory()
 {
-    return !m_damaged && LogbookSchema::version(m_db) >= LogbookSchema::kVersion;
+    return !m_damaged && m_db.isOpen() && LogbookSchema::version(m_db) >= LogbookSchema::kVersion;
 }
 
 // QSqlDatabase::commit does not pass on SQLite's error number.
@@ -475,7 +585,18 @@ bool LogbookStore::commit(bool adding)
 bool LogbookStore::open(const QString& path)
 {
     if (path.isEmpty() || m_db.isValid()) { return fail("Invalid logbook path or already open."); }
+    if (openFile(path)) { return true; }
+    // Nothing can be asked of a log that did not open, and each answer says why.
+    m_db.close();
+    m_notice = m_error;
+    return false;
+}
+
+bool LogbookStore::openFile(const QString& path)
+{
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) { return fail("Cannot create logbook directory."); }
+    m_place = placeOf(path);
+    if (isBeingOpenedElsewhere(m_place)) { return fail(QString::fromLatin1(kBeingOpened)); }
     m_db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
     m_replica = isReplica(path);
     m_db.setDatabaseName(path);
@@ -500,25 +621,45 @@ bool LogbookStore::open(const QString& path)
         }
     }
     const QString problem = LogbookSchema::versionProblem(m_schema);
+    m_damaged = m_schema == LogbookSchema::kUnreadable;
     if (!problem.isEmpty()) { return fail(problem); }
-    if (m_schema < LogbookSchema::kVersion && !upgradeIfDue(path)) { return false; }
+    m_key = QFileInfo(path).canonicalFilePath();
+    if (m_schema < LogbookSchema::kVersion) {
+        if (!upgradeIfDue(path)) { return false; }
+    } else {
+        UpgradeFailures& failures = upgradeFailures();
+        const QMutexLocker lock(&failures.mutex);
+        const auto found = failures.byPath.constFind(m_key);
+        // When it is time to look again, the worker does, with checkForDamage.
+        if (found != failures.byPath.constEnd() && found->damaged && found->schema == m_schema
+            && (failures.now() < found->retryAt || isKeptElsewhere(path))) {
+            m_notice = found->reason;
+            m_damaged = true;
+        }
+    }
     return !m_replica || m_damaged || configureReplica();
 }
 
 bool LogbookStore::upgradeIfDue(const QString& path)
 {
     UpgradeFailures& failures = upgradeFailures();
-    m_key = QFileInfo(path).canonicalFilePath();
+    const bool elsewhere = isKeptElsewhere(path);
     std::function<bool(int)> fault;
     {
         const QMutexLocker lock(&failures.mutex);
         const auto failed = failures.byPath.constFind(m_key);
-        if (failed != failures.byPath.constEnd() && failures.now() < failed->retryAt) {
+        if (failed != failures.byPath.constEnd() && (elsewhere || failures.now() < failed->retryAt)) {
             m_notice = failed->reason;
             m_damaged = failed->damaged;
             return true;
         }
         fault = failures.faultForTest;
+    }
+    if (elsewhere) { return fail(QString::fromLatin1(kBeingOpened)); }
+    {
+        Keepers& all = keepers();
+        const QMutexLocker lock(&all.mutex);
+        all.setOpening(m_place, QThread::currentThread(), true);
     }
     const LogbookSchema::UpgradeResult result = LogbookSchema::upgrade(m_db, path, fault);
     const QMutexLocker lock(&failures.mutex);
@@ -539,7 +680,7 @@ bool LogbookStore::upgradeIfDue(const QString& path)
 
 bool LogbookStore::refusedAsDamaged()
 {
-    if (m_schema >= LogbookSchema::kVersion) { return false; }
+    int schema = 0;
     {
         // Another window may have found the damage since this one opened.
         UpgradeFailures& failures = upgradeFailures();
@@ -547,16 +688,43 @@ bool LogbookStore::refusedAsDamaged()
         const auto failed = failures.byPath.constFind(m_key);
         if (failed == failures.byPath.constEnd() || !failed->damaged) { return false; }
         m_notice = failed->reason;
+        schema = failed->schema;
     }
     // Another program may have put it right.
-    if (LogbookSchema::version(m_db) == LogbookSchema::kVersion) { return false; }
+    if (LogbookSchema::version(m_db) > schema) { return false; }
     m_damaged = true;
     fail(m_notice);
     return true;
 }
 
+bool LogbookStore::checkForDamage()
+{
+    if (m_damaged || !m_db.isOpen() || m_schema < LogbookSchema::kVersion) { return !m_damaged; }
+    const LogbookSchema::Answer sound = LogbookSchema::isSound(m_db);
+    if (sound == LogbookSchema::Answer::Unknown) { return true; }
+    UpgradeFailures& failures = upgradeFailures();
+    const QMutexLocker lock(&failures.mutex);
+    if (sound == LogbookSchema::Answer::Yes) {
+        failures.byPath.remove(m_key);
+        return true;
+    }
+    m_notice = LogbookSchema::damagedReason();
+    m_damaged = true;
+    failures.byPath.insert(m_key, {failures.now() + kUpgradeRetryMs, m_notice, true, m_schema});
+    qCWarning(lcLogbook) << m_notice;
+    return false;
+}
+
+std::optional<qint64> LogbookStore::copyTo(const QString& copyPath)
+{
+    if (!m_db.isOpen() || refusedAsDamaged()) { return std::nullopt; }
+    return LogbookSchema::makeCopy(m_db.databaseName(), copyPath);
+}
+
 bool LogbookStore::begin()
 {
+    if (!m_db.isOpen()) { return fail(m_notice.isEmpty() ? QStringLiteral("The logbook is not open.") : m_notice); }
+    if (isBeingOpenedElsewhere(m_place)) { return fail(QString::fromLatin1(kBeingOpened)); }
     if (refusedAsDamaged()) { return false; }
     QSqlQuery query(m_db);
     if (!query.exec("BEGIN IMMEDIATE")) { return fail(LogbookSchema::plainReason(query.lastError())); }
@@ -566,12 +734,13 @@ bool LogbookStore::begin()
         m_db.rollback();
         return fail(problem);
     }
+    if (refusedAsDamaged()) {
+        m_db.rollback();
+        return false;
+    }
     if (m_schema == LogbookSchema::kVersion) {
         m_notice.clear();
         m_damaged = false;
-    } else if (refusedAsDamaged()) {
-        m_db.rollback();
-        return false;
     }
     return true;
 }
@@ -590,12 +759,16 @@ QVector<LogbookStore::ReadableContact> LogbookStore::readableContacts()
     QVector<ReadableContact> out;
     for (const qint64 id : std::as_const(ids)) {
         QSqlQuery query(m_db);
-        query.prepare("SELECT adif FROM contacts NOT INDEXED WHERE id=?");
+        query.prepare(m_schema >= LogbookSchema::kVersion
+                          ? "SELECT adif,uid,rev FROM contacts NOT INDEXED WHERE id=? AND deleted_at IS NULL"
+                          : "SELECT adif,NULL,1 FROM contacts NOT INDEXED WHERE id=?");
         query.addBindValue(id);
         if (!query.exec() || !query.next()) { continue; }
         const QByteArray adif = query.value(0).toByteArray();
         const auto parsed = AdifLog::parse(adif);
-        if (parsed.size() == 1) { out.append({{id, parsed.first()}, adif}); }
+        if (parsed.size() != 1) { continue; }
+        const QUuid uid = query.value(1).isNull() ? LogbookSchema::identityFor(adif) : QUuid(query.value(1).toString());
+        out.append({{id, parsed.first()}, adif, uid, query.value(2).toLongLong()});
     }
     std::sort(out.begin(), out.end(), [](const ReadableContact& a, const ReadableContact& b) {
         const QDateTime left = a.contact.entry.timeOn;
@@ -879,6 +1052,7 @@ ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destinati
 
 ApplyResult LogbookStore::apply(const ChangeSet& set, const QString& destination)
 {
+    assertThread();
     if (!set.undoes.isNull()) {
         ChangeSet undoing = set;
         undoing.changes.clear();
@@ -919,7 +1093,9 @@ bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, Ap
     QMap<QString, QString> fields;
     for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) {
         const QString name = it.key().toUpper();
-        if (!isFieldName(name)) { return refuse(QStringLiteral("A detail of this contact has a name ADIF does not allow.")); }
+        // A backup may hold a name that was stored before names were checked.
+        const bool stored = writing.set.source == LogSource::Backup && isStoredName(name);
+        if (!stored && !isFieldName(name)) { return refuse(QStringLiteral("A detail of this contact has a name ADIF does not allow.")); }
         fields.insert(name, it.value());
     }
     const bool byOperator = writing.set.source == LogSource::Operator;
@@ -1222,9 +1398,7 @@ std::optional<LogContact> LogbookStore::contact(const QUuid& uid)
     if (!hasHistory()) {
         // This layout does not hold identities, but each can be worked out.
         for (const ReadableContact& row : readableContacts()) {
-            if (LogbookSchema::identityFor(row.adif) == uid) {
-                return LogContact{row.contact.id, uid, 1, {}, row.contact.entry};
-            }
+            if (row.uid == uid) { return LogContact{row.contact.id, uid, row.rev, {}, row.contact.entry}; }
         }
         return std::nullopt;
     }
@@ -1246,6 +1420,75 @@ qint64 LogbookStore::headSeq()
         return 0;
     }
     return query.value(0).toLongLong();
+}
+
+bool LogbookStore::hasApplied(const QUuid& opId)
+{
+    if (!hasHistory()) { return false; }
+    QSqlQuery query(m_db);
+    return ask(query, "SELECT 1 FROM applied_ops WHERE op_id=?", {text(opId)}) && query.next();
+}
+
+QSet<QUuid> LogbookStore::contactsIn(const QUuid& groupId)
+{
+    QSet<QUuid> out;
+    if (!hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT DISTINCT uid FROM changes WHERE group_id=?", {text(groupId)})) { return out; }
+    while (query.next()) { out.insert(QUuid(query.value(0).toString())); }
+    return out;
+}
+
+bool LogbookStore::differencesFrom(const QString& copyPath, QVector<ContactChange>& changes, int& leftOut)
+{
+    changes.clear();
+    leftOut = 0;
+    m_error.clear();
+    if (!m_db.isOpen() || m_damaged) { return fail(m_notice); }
+    if (refusedAsDamaged()) { return false; }
+    if (!hasHistory()) { return fail("A backup can be restored once this logbook is upgraded."); }
+    QSet<QUuid> held;
+    QString reason;
+    const bool read = LogbookSchema::readCopy(copyPath, [&](const QUuid& uid, const QByteArray& adif) {
+        held.insert(uid);
+        std::optional<Stored> stored;
+        if (!load(uid, stored)) { return false; }
+        if (stored && !stored->deleted() && stored->record == adif) { return true; }
+        const QMap<QString, QString> wanted = fieldsOf(adif);
+        const bool complete = completeEntry(adif).has_value() && adif.size() <= kLargestContact;
+        if (!stored) {
+            if (complete) {
+                changes.append({uid, LogAction::Add, 0, wanted});
+            } else {
+                ++leftOut;
+            }
+            return true;
+        }
+        QMap<QString, QString> different;
+        const QMap<QString, QString> now = fieldsOf(stored->record);
+        for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
+            if (now.value(it.key()) != it.value()) { different.insert(it.key(), it.value()); }
+        }
+        for (auto it = now.cbegin(); it != now.cend(); ++it) {
+            if (!wanted.contains(it.key())) { different.insert(it.key(), QString()); }
+        }
+        if (!different.isEmpty() && !complete) {
+            ++leftOut;
+        } else if (stored->deleted()) {
+            changes.append({uid, LogAction::Restore, stored->rev, different});
+        } else if (!different.isEmpty()) {
+            changes.append({uid, LogAction::Edit, stored->rev, different});
+        }
+        return true;
+    }, &reason);
+    if (!read) { return m_error.isEmpty() ? fail(reason) : false; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT uid,rev FROM contacts WHERE deleted_at IS NULL ORDER BY id")) { return false; }
+    while (query.next()) {
+        const QUuid uid(query.value(0).toString());
+        if (!held.contains(uid)) { changes.append({uid, LogAction::Delete, query.value(1).toLongLong(), {}}); }
+    }
+    return !query.lastError().isValid() || failDatabase(query.lastError(), false);
 }
 
 bool LogbookStore::importAdif(const QString& path, ImportResult& result)
@@ -1736,6 +1979,7 @@ LogFilter LogFilter::fromJson(const QJsonObject& json)
 
 bool LogbookStore::ask(QSqlQuery& query, const QString& sql, const QVariantList& values)
 {
+    if (!m_db.isOpen()) { return fail(m_notice); }
     query.setForwardOnly(true);
     bool ok = query.prepare(sql);
     for (const QVariant& value : values) { query.addBindValue(value); }
@@ -1775,6 +2019,10 @@ QVector<LogContact> LogbookStore::readContacts(const QString& rest, const QVaria
 QVector<LogContact> LogbookStore::plainContacts(const LogFilter& filter)
 {
     QVector<LogContact> out;
+    if (!m_db.isOpen()) {
+        fail(m_notice);
+        return out;
+    }
     if (filter.deleted || filter.needsYou || !filter.check.isEmpty()) { return out; } // There are none.
     LogFilter textOnly;
     textOnly.text = filter.text;
@@ -1793,13 +2041,14 @@ QVector<LogContact> LogbookStore::plainContacts(const LogFilter& filter)
                 continue;
             }
         }
-        out.append({row.contact.id, LogbookSchema::identityFor(row.adif), 1, {}, row.contact.entry});
+        out.append({row.contact.id, row.uid, row.rev, {}, row.contact.entry});
     }
     return out;
 }
 
 LogPage LogbookStore::page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit)
 {
+    assertThread();
     m_error.clear();
     LogPage out;
     offset = std::max<qint64>(offset, 0);
@@ -1962,6 +2211,13 @@ QVector<LogQuestion> LogbookStore::openQuestions()
     }
     if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
     return out;
+}
+
+int LogbookStore::openQuestionCount()
+{
+    if (!hasHistory()) { return 0; }
+    QSqlQuery query(m_db);
+    return ask(query, "SELECT count(*) FROM questions WHERE answer IS NULL") && query.next() ? query.value(0).toInt() : 0;
 }
 
 bool LogbookStore::beginRows()

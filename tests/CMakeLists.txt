@@ -844,6 +844,9 @@ nereus_add_test(tst_logbook_changes)
 # Station logbook: filters, pages, totals, dupes, questions and saved rows.
 nereus_add_test(tst_logbook_queries)
 target_compile_definitions(tst_logbook_queries PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: its own thread, the service around it, and the backups.
+nereus_add_test(tst_logbook_worker)
+nereus_add_test(tst_logbook_backups)
 nereus_add_test(tst_contact_fields)
 target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)

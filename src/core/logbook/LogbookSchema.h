@@ -11,6 +11,7 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 namespace NereusSDR::LogbookSchema {
 
@@ -45,7 +46,9 @@ struct UpgradeResult {
     bool damaged{false};
 };
 // Upgrades an open schema 1 log in one transaction, after copying it beside
-// itself. Any failure leaves the file at schema 1 with every contact. When
+// itself. Any failure leaves the file at schema 1 with every contact. A log with
+// fewer contacts than a copy made before an earlier upgrade has lost some, and
+// is reported as damaged with that copy. When
 // neither readOnly nor damaged is set the log was not looked at (it is busy, or
 // from a newer version) and must not be used.
 // `faultForTest` returns true to fail after the step it is given.
@@ -58,6 +61,28 @@ NEREUS_CORE_EXPORT bool hasRoom(qint64 fileBytes, qint64 freeBytes);
 // Lays out an empty log inside the caller's transaction. A device's copy
 // starts with no book identity and takes the Core's.
 NEREUS_CORE_EXPORT bool create(QSqlDatabase& db, bool deviceCopy, QString* reason);
+
+// The answer to a question about the file. Unknown when it could not be asked,
+// which is never taken for damage or for its absence.
+enum class Answer { No, Yes, Unknown };
+// Reads the whole file, which takes seconds for a large log.
+NEREUS_CORE_EXPORT Answer isSound(QSqlDatabase& db);
+// What to tell the operator about a file that is not.
+NEREUS_CORE_EXPORT QString damagedReason();
+
+// Copies the log at `path` to a new file with SQLite's own copy operation,
+// checks the copy and waits for the disk to have it. Returns how many contacts
+// the copy has outside Deleted, or nothing when it is not a good copy.
+NEREUS_CORE_EXPORT std::optional<qint64> makeCopy(const QString& path, const QString& copyPath);
+// The same count for an existing copy, or nothing when it is not whole. Never
+// writes to it.
+NEREUS_CORE_EXPORT std::optional<qint64> soundCopy(const QString& copyPath);
+// Gives each contact of a whole copy that is not in Deleted to `contact`, which
+// returns false to stop. Never writes to the copy. False with the reason when
+// it could not be read to the end.
+NEREUS_CORE_EXPORT bool readCopy(const QString& copyPath,
+                                 const std::function<bool(const QUuid& uid, const QByteArray& adif)>& contact,
+                                 QString* reason);
 
 constexpr int kUnreadable = -1;
 constexpr int kBusy = -2;

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original station logbook service.
+#pragma once
+#include "core/NereusCoreExport.h"
+#include "core/logbook/LogTypes.h"
+
+#include <QJsonObject>
+#include <QObject>
+
+#include <functional>
+#include <memory>
+
+namespace NereusSDR {
+
+class LogbookBackups;
+class LogbookWorker;
+
+struct NEREUS_CORE_EXPORT LogbookPlaces {
+    QString logPath;
+    QString backupFolder;
+    QString stateFolder;
+    // The log is beside the settings. The backups are in the service's state
+    // folder on a Core that has one, and beside the log otherwise.
+    static LogbookPlaces beside(const QString& settingsPath, const QString& stateFolder = {});
+};
+
+// The station log of a program that owns a radio: one for all its radios. It
+// runs the same on a Core and inside a desktop window. Every answer comes on
+// the thread of its `context`, and not at all once that is gone.
+class NEREUS_CORE_EXPORT LogbookService final : public QObject {
+    Q_OBJECT
+public:
+    // `now` gives local time.
+    LogbookService(const LogbookPlaces& places, std::function<QDateTime()> now, QObject* parent = nullptr);
+    ~LogbookService() override;
+
+    const LogbookPlaces& places() const { return m_places; }
+    LogbookWorker* worker() const { return m_worker.get(); }
+    LogbookBackups* backups() const { return m_backups.get(); }
+
+    // As LogbookStore::apply and undo, with a backup first where one is due.
+    void apply(const ChangeSet& set, const QString& destination, QObject* context,
+               std::function<void(ApplyResult)> done);
+    void undo(const QUuid& groupId, const QUuid& opId, const QString& device, QObject* context,
+              std::function<void(ApplyResult)> done);
+
+    // {"request":"backup","action":"list"}, "make", or "preview" or "restore"
+    // with an "id". A restore may carry an "opId" of its own, which makes it
+    // safe to send again. The answer has "ok" and, when that is false, a
+    // "reason" for the operator.
+    void request(const QJsonObject& request, const QString& device, QObject* context,
+                 std::function<void(QJsonObject)> answer);
+
+    // The state of the log, without any contact:
+    //   ready      the log has been opened, or could not be
+    //   usable     contacts can be added
+    //   readable   contacts can be read
+    //   problem    why not everything works, for the operator
+    //   headSeq, questions
+    //   backup     {problem, count, last: {id, at, why, bytes, contacts}}
+    QJsonObject document() const;
+
+signals:
+    void documentChanged();
+
+private:
+    void logOpened(bool ok, bool readOnly, const QString& reason);
+
+    LogbookPlaces m_places;
+    std::function<QDateTime()> m_now;
+    std::unique_ptr<LogbookWorker> m_worker;
+    std::unique_ptr<LogbookBackups> m_backups;
+    bool m_ready{false};
+    bool m_usable{false};
+    bool m_readable{false};
+    QString m_problem;
+    qint64 m_headSeq{0};
+    int m_questions{0};
+};
+
+} // namespace NereusSDR
