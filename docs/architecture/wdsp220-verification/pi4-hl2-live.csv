@@ -1,0 +1,9 @@
+build,run,slot,seconds,blocks64,frames_per_second,busy_percent,over_1333us,radio_frames_dropped,radio_underruns,radio_frames_trimmed
+final,live,-1,52.000,39000,48000.1,8.82,0,0,0,1027
+final,live,0,22.998,17250,48003.2,45.45,1438,0,0,0
+final,live,1,83.000,62244,47995.6,82.01,5187,0,2,2192
+final,live,2,24.000,18000,47999.8,58.19,1506,0,2,1137
+final,live,3,63.000,46092,46823.9,98.70,7690,0,70,0
+base,baseline,1,42.000,26856,40923.4,99.62,2238,0,293,0
+final,longer,1,176.000,132000,47999.9,81.26,11000,0,1,1145
+final,first42s,1,42.000,31500,48000.1,81.20,2625,0,0,0
