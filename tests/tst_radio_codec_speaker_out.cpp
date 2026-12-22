@@ -28,6 +28,8 @@
 // transmit ring empty.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Measure radio speaker recovery
+//                                    after mixer stalls. AI-assisted via OpenAI Codex.
 //   2026-11-01  J.J. Boyd / KG4VCF  Radio audio clock regression coverage
 //                                    during only-slice CW TX, with the
 //                                    computer oscillator unkeyed.
@@ -411,6 +413,65 @@ private slots:
         QCOMPARE(be16(capture.frames.last(), 4), kLeftWire);
         QCOMPARE(be16(capture.frames.last(), 6), kRightWire);
         QCOMPARE(conn.radioAudioStats().underruns, quint64(1));
+    }
+
+    void p2_recoveryStatsExcludeStartupAndMeasureBeforeTrim()
+    {
+        P2RadioConnection conn;
+        const std::vector<float> block = stereo(64, kLeft, kRight);
+        P2RadioConnection::TxIqCapture capture;
+        qint64 now = 1'000'000'000LL;
+        // Prime the radio FIFO with paced silence before the mixer starts.
+        QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), 15);
+        const auto push = [&](int packets) {
+            for (int i = 0; i < packets; ++i) {
+                conn.pushRadioAudio(block.data(), 64);
+            }
+        };
+        const auto tick = [&]() {
+            // 64 frames at 48 kHz, rounded up to the next nanosecond.
+            now += 1'333'334;
+            QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), 1);
+        };
+        push(16);
+        for (int cycle = 0; cycle < 4; ++cycle) {
+            // A producer stalls for 17 packets, then resumes at its normal
+            // rate for 15 packets and hands over the entire backlog.
+            for (int i = 0; i < 17; ++i) {
+                tick();
+            }
+            for (int i = 0; i < 15; ++i) {
+                push(1);
+                tick();
+            }
+            push(18);
+            tick();
+            for (int i = 0; i < 42; ++i) {
+                push(1);
+                tick();
+            }
+            const auto stats = conn.radioAudioStats();
+            // Count silent wire packets after startup independently of
+            // the diagnostic counters. The mixer always supplies nonzero samples.
+            int silentFrames = 0;
+            for (int i = 15; i < capture.frames.size(); ++i) {
+                if (be16(capture.frames.at(i), 4) == 0) {
+                    silentFrames += 64;
+                }
+            }
+            QVERIFY(silentFrames > 0);
+            const QString text = RadioConnection::radioAudioStatsText(stats);
+            QVERIFY2(text.contains(QStringLiteral("reprimeSilenceFrames=%1 ").arg(silentFrames)),
+                     qPrintable(text));
+            // The first returning burst has 15 packets saved plus 18
+            // new ones. A trim hides their actual depth from later reads.
+            if (cycle == 0) {
+                QVERIFY2(text.contains(QStringLiteral("lastReprimeQueued=2112")), qPrintable(text));
+            }
+            QCOMPARE(stats.droppedFrames, quint64(0));
+            QCOMPARE(stats.sendErrors, quint64(0));
+        }
+        QCOMPARE(conn.radioAudioStats().packetsSent, quint64(315));
     }
 
     void ring_sendErrorsCountedAndStatsText()

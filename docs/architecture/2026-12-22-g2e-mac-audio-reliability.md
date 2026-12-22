@@ -94,3 +94,27 @@ in the station log. It does not establish the original producer timing,
 which the two-second station reports cannot resolve. Measure the time
 between mixer writes and the queue at re-prime before changing the
 radio's latency policy.
+
+The radio diagnostics append two fields after the first underrun.
+`reprimeSilenceFrames` counts frames requested but unavailable from
+the first dry read until each recovery, cumulatively. Initial clocked
+silence is excluded. Divide the change between reports by 48 to get
+milliseconds of unsupplied 48 kHz audio. A socket send failure has its
+own counter. `lastReprimeQueued` is the number of frames waiting on the
+last recovery read before any trim. It stays zero until recovery and
+does not capture every event between reports. These fields describe
+the sender queue. They cannot measure audio at the physical speaker.
+
+The P2 regression counts silent samples in captured radio packets
+independently of the diagnostics and checks the depth of the returning
+burst. It exercises the existing buffer size, pacing and trim rules.
+
+## Focused verification
+
+Build the individual targets and run the matching tests with the
+repository's isolated test settings.
+
+```sh
+cmake --build build --target tst_remote_audio_receiver tst_audio_jitter_buffer tst_radio_codec_speaker_out
+ctest --test-dir build -R '^tst_(remote_audio_receiver(_wifi)?|audio_jitter_buffer|radio_codec_speaker_out)$' --output-on-failure
+```
