@@ -7,6 +7,8 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Exclude pending P2 speaker packets from drift detection.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Record the age of mixer output at radio underrun.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Count post-underrun silence and pre-trim queue depth
@@ -1503,14 +1505,17 @@ protected:
     // the radio's (which paces the producer) drift apart, so a ring deeper
     // than the cushion plus another block and 20 ms is cut back to the
     // cushion, dropping the oldest audio.
-    bool takeRadioAudio(float* stereo, int frames) noexcept
+    // During steady playback, compare against the depth just before
+    // the last packet due on this pass. Startup and re-prime still
+    // evaluate the entire queue.
+    bool takeRadioAudio(float* stereo, int frames, int otherDueFrames = 0) noexcept
     {
         const int cushion = radioAudioCushionFrames();
         int queued = int(m_radioAudioRing.usedBytes() / kRadioAudioFrameBytes);
         const int beforeTrim = queued;
         const int highWater = cushion + m_radioAudioLargestBlock.load(std::memory_order_relaxed)
             + kRadioAudioMarginFrames;
-        if (queued > highWater) {
+        if (queued > highWater && (!m_radioAudioFlowing || queued - otherDueFrames > highWater)) {
             m_radioAudioRing.dropOldest(size_t(queued - cushion) * kRadioAudioFrameBytes);
             m_radioAudioTrimmedFrames.fetch_add(quint64(queued - cushion),
                                                 std::memory_order_relaxed);

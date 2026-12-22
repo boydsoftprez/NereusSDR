@@ -259,6 +259,46 @@ The P2 regression counts silent samples in captured radio packets
 independently of the diagnostics and checks the depth of the returning
 burst. It exercises the existing buffer size, pacing and trim rules.
 
+### Delayed P2 speaker sends
+
+The sender can also discard audio while the mixer is on time. A late
+wake leaves multiple packets due in one pass. The old drift check
+counted the packets waiting for that pass as surplus. With a 64-frame
+producer and 1,984 frames still in the ring, two mixer writes raised
+the depth to 2,112. The sender discarded 1,088 frames. An on-time
+sender saw 2,048 frames before each read and discarded nothing.
+
+The P2 fix compares the queue with the drift limit after accounting
+for the other whole packets due on this pass. It does this only during
+playback while the radio still has estimated lead. The last packet
+gets the ordinary check. If the queue would still be too deep, the
+original trim to the cushion applies immediately. The initial fill, a
+depleted lead, recovery after starvation, P1 and the 20 ms target are
+unchanged. This is a NereusSDR sender fix. The wire layout and channel
+order follow Thetis network.c lines 1276–1294 and 1363–1373 at
+v2.10.3.15, as in the existing packet tests.
+
+The offline Linux ARM64 comparison used the Wavelog w1 diagnostic
+library and a second link with the P1 and P2 connection objects
+rebuilt. Each run primed the sender, delivered tagged PCM every 64
+frames, delayed one sender pass, then paused mixer writes for 20 ms.
+We captured the packets in memory and compared them with an on-time
+sender. Here are three of the 13 cases.
+
+| Packets due | Trimmed frames before → after | Silent frames after startup before → after |
+| ---: | ---: | ---: |
+| 2 | 1,088 → 0 | 64 → 0 |
+| 9 | 1,536 → 0 | 512 → 0 |
+| 14 | 1,856 → 0 | 832 → 0 |
+
+Every delay from two through fourteen packets caused one underrun
+before the change. All 13 corrected runs matched every on-time packet
+byte for byte, with zero trims or underruns. The regression also
+checks genuine drift and complete loss of lead. This isolates a
+possible source of speaker interruptions. It cannot attribute past
+station events to a late sender or cover an arbitrary mixer outage.
+The updated sender was tested offline, outside the live Pi trial.
+
 ### Scheduling on the stock Pi
 
 During an 80 s receive-only observation starting at 11:31:50, the
@@ -309,6 +349,6 @@ Build the individual targets and run the matching tests with the
 repository's isolated test settings.
 
 ```sh
-cmake --build build --target tst_remote_audio_receiver tst_audio_jitter_buffer tst_radio_codec_speaker_out tst_remote_telemetry
-ctest --test-dir build -R '^tst_(remote_audio_receiver(_wifi)?|audio_jitter_buffer|radio_codec_speaker_out|remote_telemetry)$' --output-on-failure
+cmake --build build --target tst_remote_audio_receiver tst_audio_jitter_buffer tst_radio_codec_speaker_out tst_remote_telemetry tst_p2_tx_iq_send tst_p2_tx_iq_wire
+ctest --test-dir build -R '^tst_(remote_audio_receiver(_wifi)?|audio_jitter_buffer|radio_codec_speaker_out|remote_telemetry|p2_tx_iq_send|p2_tx_iq_wire)$' --output-on-failure
 ```

@@ -40,6 +40,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Exclude pending P2 speaker packets from drift detection.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-01 - Keep radio-speaker audio clocked with zero PCM when the
 //                mixer has no output, independently of computer sidetone.
 //                NereusSDR-original transport repair; J.J. Boyd KG4VCF,
@@ -3037,7 +3039,13 @@ int P2RadioConnection::serviceRadioAudioSend(qint64 nowNs, TxIqFrameSink sink, v
     int sent = 0;
     float lr[2 * kRadioAudioSpp];
     char packet[kRadioAudioPacketBytes];
+    // A late wake leaves several packets in the ring that would already
+    // have been sent on time. Once the estimated lead runs out, keep the
+    // original refill and drift policy for the whole pass.
+    const bool hasLead = m_radioAudioLead > 0.0;
     while (m_radioAudioLead + kRadioAudioSpp <= kRadioAudioTargetLeadFrames) {
+        const int room = static_cast<int>(kRadioAudioTargetLeadFrames - m_radioAudioLead);
+        const int otherDueFrames = hasLead ? (room / kRadioAudioSpp - 1) * kRadioAudioSpp : 0;
         // Keep the radio codec clocked even when no mixer source contributes
         // PCM (for example, the only slice is transmitting with MON off).
         // ANAN-200D P2 v1.8 gates hardware sidetone's I2S output on the host
@@ -3046,7 +3054,7 @@ int P2RadioConnection::serviceRadioAudioSend(qint64 nowNs, TxIqFrameSink sink, v
         // powered: console.cs:27749-27771 [v2.10.3.15]. This is an original
         // sender-side repair; the mixer, key state and audio ownership stay
         // unchanged. takeRadioAudio retains its cushion/re-prime contract.
-        if (!takeRadioAudio(lr, kRadioAudioSpp)) {
+        if (!takeRadioAudio(lr, kRadioAudioSpp, otherDueFrames)) {
             std::fill_n(lr, 2 * kRadioAudioSpp, 0.0f);
         }
         composeRadioAudioPacket(lr, packet);
