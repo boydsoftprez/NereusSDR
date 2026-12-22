@@ -3,8 +3,9 @@
 On 2026-12-21 the optimized Linux ARM64 build used 42–46% less elapsed
 processing time per block than the original WDSP 2.2.0 integration. All four
 models produced byte-identical output relative to that integration. The results
-measure the standalone NNR stage on the G2E's Pi 5. The running station Core
-remained on `p1-9aac203f8` throughout.
+measure the standalone NNR stage on the G2E's Pi 5. The station ran `p1-9aac203f8`
+during those original measurements. The later live tests below used a
+temporary optimized build with the station’s Wavelog changes.
 
 ## After the WDSP merge
 
@@ -65,9 +66,68 @@ two runs. All seven cases produced byte-identical, finite output across
 the three builds. The cases covered each model alone, both Standard
 models together, both Premium models together and a two-channel control
 with NNR off. This checks the packaged receiver code with synthetic input.
-The live G2E continued to use the original Core.
+The live G2E kept its original Core during this offline comparison.
 
-### What the station logs show
+### Live G2E receive tests
+
+The stock G2E ran the optimized logbook library from the packaged
+comparison under a temporary service override. The installed daemon and
+library stayed on disk. A test-only driver in a copy of the corresponding
+daemon selected the reducer on each RX channel, checked the running
+model slot and monitored transmit state. The driver used the station
+model to add and remove the second receiver. Both receivers used the
+same frequency on independent DDC streams from ADC0. The Mac client
+stayed open. The CW slots were processing the received audio in the
+existing mode. CW reception quality was outside this test.
+
+The [live counters](pi5-nnr-live.csv) cover the stable portion of each
+step. Model slots 0 and 1 are Voice Standard and Premium. Slots 2 and 3
+are CW Standard and Premium. Process CPU includes the rest of the Core.
+100% equals one of the Pi's four cores. CPU uses Linux process user and
+system ticks divided by wall time, starting about three seconds into each
+step. Audio rates use the first and last complete periodic reports inside
+that interval. The radio speaker and Mac playback have separate counters.
+
+| Stream rates, kHz | NNR | Core CPU | Audio interval, s | Source frames/s | New speaker underruns |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 768 | Off | 74.4% | 22 | 47,997 | 0 |
+| 768 | Voice Standard | 100.3% | 24 | 48,000 | 0 |
+| 768 | Voice Premium | 123.1% | 24 | 48,000 | 0 |
+| 768 | CW Standard | 107.4% | 26 | 48,000 | 0 |
+| 768 | CW Premium | 135.1% | 26 | 48,000 | 0 |
+| 768 + 768 | Off | 96.8% | 28 | 48,002 | 0 |
+| 768 + 768 | Both Standard | 156.5% | 34 | 48,002 | 0 |
+| 768 + 768 | Both Premium | 201.0% | 48 | 48,000 | 1 |
+| 1,536 + 768 | Off | 117.7% | 26 | 48,000 | 0 |
+| 1,536 + 768 | Both Standard | 176.3% | 28 | 48,000 | 0 |
+| 1,536 + 768 | Both Premium | 232.0% | 38 | 47,997 | 6 |
+| 1,536 + 768 | Off again | 117.4% | 12 | 48,000 | 0 |
+
+In the last Premium window, the two WDSP receiver threads used about
+57% and 67% of one core each. The source delivered 1,823,936 frames
+while the radio sent 28,501 packets of 64 frames. The net difference
+was just 128 frames, despite six underruns and 5,568 trimmed frames.
+The earlier sustained shortfall below did not recur. These observations
+point to variation in delivery timing. They do not identify which stage
+ran late. No source drops, rejected sends, radio packet drops or send
+errors appeared in the measured intervals. The Pi reported no throttling.
+
+Outside the table the speaker count was already one on the first report.
+It rose once when adding the receiver, once at each primary rate change
+and once just after disabling the Premium pair. Spectrum queue drops
+began with NNR off at the higher rate and reached 94 reported drops.
+The CSV counts warning messages, each of which can cover multiple drops.
+Mac playback reported 26 underflows and 14 missing packets by the last
+minute report before rollback, across the run including transitions.
+The client counters cannot be assigned to individual models at that
+reporting interval.
+
+All transmit checks stayed clear. The original Core and its settings
+were restored, both installed binary hashes verified and the same Mac
+client reconnected. This run measured the optimized Core only. The
+matched speed comparison above comes from the standalone benchmark.
+
+### Earlier station logs
 
 During the earlier two-stream interval, the channel-rate log and ten-second
 I/Q counts agreed on 1.536 MHz and 768 kHz. For Protocol 2 the partial
@@ -182,7 +242,7 @@ and were excluded.
   processes approximate inference contention. They do not exercise the
   full multi-slice mixer or remote transport on an optimized daemon.
 
-A follow-up station soak with the optimized Core should cover normal tuning,
-multiple real slices and output devices on a scheduled maintenance window.
-The benchmarks provide no guarantee that every station can run Premium
-without an occasional missed deadline.
+For simultaneous receivers, start with the Standard pair. Investigate
+speaker buffer occupancy and mixer delivery intervals under the Premium
+pair in a separate change. The short steady windows above cannot establish
+long-term reliability or rule out glitches during tuning.
