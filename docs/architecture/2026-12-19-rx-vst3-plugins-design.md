@@ -128,7 +128,8 @@ As built: one read-only object, `rxPlugins` (`RxPluginsFacade`), and five comman
 `rxPluginsVersion` 1. It is an object with commands, not slice properties mirrored both ways as
 first written here: every change then passes the Core's checks (whose slice, a plugin it found, a
 control it showed), and a control's words come with its value. The link document (sections 6.3, 7.1
-and 9) is the contract. The phone does not use it yet.
+and 9) is the contract. The phone uses it too (2026-12-22): FX sits with the noise buttons on the RX
+panel, the Modes tab and the flag, and opens a sheet with the controls and the Core's plugins.
 
 Two things follow from a plugin starting on the Core's main thread (Clear: up to 27 s on Windows):
 

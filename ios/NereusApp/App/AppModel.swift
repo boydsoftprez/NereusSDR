@@ -454,6 +454,15 @@ final class AppModel: ObservableObject {
                 self?.longSession.connectionChanged(state)
             }
             .store(in: &watches)
+        // FX: a Core starting a plugin answers nothing for a while. The link
+        // waits for it, and no key is sent that would wait there.
+        main.rx.fx.$coreLoading.removeDuplicates().dropFirst().sink { [weak self] loading in
+            guard let self else { return }
+            self.main.transmit.setCoreLoading(loading)
+            guard let session = self.session else { return }
+            Task { await session.setCoreBusy(loading) }
+        }
+        .store(in: &watches)
         audio?.$state
             .sink { [weak self] newState in
                 self?.connectionPerformance.playbackStateWillChange(newState)

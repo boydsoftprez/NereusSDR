@@ -976,7 +976,8 @@ it.
 controls the Core's receive plugins (FX). A peer that declares it at minor
 11 is sent `rxPluginsVersion` (section 6.3) and the read-only `rxPlugins`
 object, and the Core takes its `rxPlugins.*` verbs (section 9); a peer that
-does not sees none of them. The desktop's remote window declares it.
+does not sees none of them. The desktop's remote window and the phone
+declare it.
 
 **`txInhibitReason` 1** (HL2 I/O board fault): the client shows why the
 Core holds transmit off. A peer that declares it at minor 11 is sent

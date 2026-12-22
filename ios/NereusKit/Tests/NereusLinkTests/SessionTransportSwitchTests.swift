@@ -994,6 +994,33 @@ import Testing
         #expect(rig.old.pingCount == 3)
     }
 
+    /// A Core starting a plugin cannot answer pings. It is waited for, for
+    /// 90 s at most, and given up as before once it says it has finished.
+    @Test func aCoreStartingAPluginIsNotGivenUp() async throws {
+        let rig = Rig()
+        try await rig.ready()
+        await rig.session.setAcceleratedHeartbeat(true)
+        await rig.session.setCoreBusy(true)
+        for _ in 0..<44 { await rig.clock.advance(by: 2_000) }
+        #expect(await rig.session.pingsAwaitingPong == 1)
+        #expect(rig.old.pingCount == 44)
+        await rig.session.setCoreBusy(false)
+        await rig.clock.advance(by: 2_000)
+        #expect(await rig.session.pingsAwaitingPong == 2)
+        await rig.clock.advance(by: 2_000)
+        #expect(await rig.session.pingsAwaitingPong == 0)
+        #expect(rig.old.pingCount == 45)
+    }
+
+    @Test func aCoreThatNeverFinishesStartingAPluginIsGivenUp() async throws {
+        let rig = Rig()
+        try await rig.ready()
+        await rig.session.setAcceleratedHeartbeat(true)
+        await rig.session.setCoreBusy(true)
+        for _ in 0..<50 { await rig.clock.advance(by: 2_000) }
+        #expect(rig.old.pingCount < 50)
+    }
+
     @Test func supersededHeartbeatCallbackCannotStartAnotherChain() async throws {
         let timerClock = CapturedLinkClock()
         let rig = Rig(timerClock: timerClock)

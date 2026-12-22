@@ -177,6 +177,8 @@ enum UITestBand {
         let noRotor = arguments.contains(noRotorArgument)
         let bandMenu = arguments.contains(bandMenuArgument)
         let twoPans = arguments.contains(twoPansArgument)
+        let fx = arguments.contains(UITestFx.argument) ? UITestFx(mirror: mirror) : nil
+        Self.fx = fx
         if twoPans {
             // Each launch seeds A and B on Pan 1. Restoring a previous test's
             // empty Pan 2 would disable Add a pan before it can move B there.
@@ -232,8 +234,10 @@ enum UITestBand {
           + (bandSelect ? [.init(ordinal: 13, name: PanSheetModel.bandSelectCapability, value: .i64(1))] : [])
           + (bandStack == nil ? [] : [.init(ordinal: 14, name: BandStack.capability, value: .i64(1))])
           + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(3))])
+          + (fx == nil ? [] : UITestFx.capabilities)
           + (general == nil ? [] : [.init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(31)),
                                     .init(ordinal: 15, name: "transmitSettingsVersion", value: .i64(9))]))))
+        fx?.create()
         if let bandStack {
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: BandStack.objectKey, className: "BandStackFacade",
                                                                properties: [
@@ -414,6 +418,10 @@ enum UITestBand {
         }
     }
 
+    /// The Core's plugins, with ``UITestFx/argument``.
+    @MainActor
+    private(set) static var fx: UITestFx?
+
     /// With ``twoPans``: the watch on the pans Add a pan opens.
     @MainActor
     private static var secondPans: AnyCancellable?
@@ -490,6 +498,11 @@ enum UITestBand {
                 }
             case .commandInvoke(let invoke) where keyed && invoke.verb == "tx.keepalive":
                 break
+            case .commandInvoke(let invoke) where invoke.verb.hasPrefix("rxPlugins."):
+                Task { @MainActor in
+                    guard let fx = Self.fx else { return }
+                    await commands.handle(.message(fx.answer(invoke)))
+                }
             case .commandInvoke(let invoke) where [notchVerb, sliceVerb, notchAtSliceVerb, selectBandVerb]
                 .contains(invoke.verb) || invoke.verb.hasPrefix("bandStack."):
                 let reason = "UI fixture: " + (invoke.verb == notchVerb ? notchText(invoke.args)

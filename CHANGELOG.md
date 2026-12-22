@@ -14,7 +14,8 @@
   choose it again. Transmit waits while a plugin starts. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and
   move its controls from there. The plugin is installed on the computer
-  running the Core, and its own window opens only there. Both ends need this
+  running the Core, and its own window opens only there. The iPhone and iPad
+  app has the same FX button, controls and plugin list. Both ends need this
   version.
 
 ### WDSP 2.2.0

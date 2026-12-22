@@ -14,6 +14,8 @@ import SwiftUI
 struct NoiseSection: View {
     @ObservedObject var model: ModesTabModel
     @ObservedObject var rx: RxPanelModel
+    /// Where this is drawn, for FX's sheet.
+    var fxSurface = FxModel.Surface.modesTab
 
     var body: some View {
         ModesChrome.section("Noise") {
@@ -36,7 +38,9 @@ struct NoiseSection: View {
                 }
                 .accessibilityHint(model.rxlReason ?? "")
                 .accessibilityIdentifier("modesRxl")
+                FxButton(fx: rx.fx, surface: fxSurface)
             }
+            FxLine(fx: rx.fx, surface: fxSurface)
             NnrStepBack(rx: rx, identifier: "modesNnr")
             ForEach(rx.noise.filter { $0.reason != nil && !($0.id == "NNR" && rx.nnrPriorityReason != nil) }) { button in
                 ModesChrome.note("\(button.label): \(button.reason ?? "")")

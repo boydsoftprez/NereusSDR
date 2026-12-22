@@ -9,6 +9,17 @@ design and plan beside it:
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
 
+## FX on the iPhone (Mac, 2026-12-22)
+
+On its own branch, **`feature/rx-plugins-ios`**, on top of `feature/rx-plugins-remote`. The Core needs only
+the latter. Code: `RxPlugins.swift` (NereusMirror), `FxModel.swift` and `FxSection.swift` (NereusApp/Main).
+A long plugin start is waited for (`StationSession.setCoreBusy`) and no key is sent meanwhile
+(`PttController.setCoreLoading`).
+
+Tested in the simulator against a stand-in Core (`UITestFx`; launch arguments `-NereusShowBand
+-NereusFlagsOnBand -NereusBandMenuFixture -NereusFxFixture`). Not yet run against a real Core, with Clear,
+on an iPad or on a real phone.
+
 ## Main merged, and two fixes (Mac, later on 2026-12-22)
 
 The maintainer confirmed on their radio that Clear no longer drops out (`caf5f2d1b`).

@@ -268,6 +268,26 @@ import Testing
         #expect(await rig.core.sent.allSatisfy { $0.copies == 3 })
     }
 
+    /// While the Core starts a plugin a key would wait there and reach the
+    /// radio when it is done: none is sent. A release always goes.
+    @Test func noKeyIsSentWhileTheCoreStartsAPlugin() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.ptt.setCoreLoading(true)
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.core.sent.isEmpty)
+        #expect(await rig.ptt.state == .refused(TxRefusalInfo(reason: PttController.coreLoadingText, code: "notReady")))
+        await rig.ptt.setCoreLoading(false)
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.core.keyed)
+        await rig.ptt.setCoreLoading(true)
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await !rig.core.keyed)
+    }
+
     /// M3: the phone's microphone stopped by itself while keyed (it could
     /// not be built again after a route change): the key is released as a
     /// tap would release it, and the band says why.

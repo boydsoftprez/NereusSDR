@@ -270,6 +270,11 @@
 /// `recordings.playback`; a Core that sends none leaves every recording
 /// control greyed with "This Core needs an update for recordings.".
 ///
+/// `rxPlugins` 1: the app shows and controls the Core's receive plugins (FX).
+/// The Core then sends `rxPluginsVersion` and the `rxPlugins` object, and
+/// takes the `rxPlugins.*` verbs from this app; a Core that sends none
+/// leaves FX greyed with the update note.
+///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
 public enum LinkFeatures {
@@ -289,5 +294,5 @@ public enum LinkFeatures {
                                             "spectrumPicture": 1, "firmwareBeta": 1,
                                             "tuneDriveSource": 1, "displayCodec": 2,
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                            "bandStack": 1, "recordings": 1]
+                                            "bandStack": 1, "recordings": 1, "rxPlugins": 1]
 }

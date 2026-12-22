@@ -959,6 +959,13 @@ final class TransmitModel: ObservableObject {
         await holdChain?.value
     }
 
+    /// The Core is starting a plugin (``FxModel/coreLoading``): no key is
+    /// sent until it has finished.
+    func setCoreLoading(_ loading: Bool) {
+        let controller = controller
+        Task { await controller.setCoreLoading(loading) }
+    }
+
     /// The TX panel's TUNE.
     func toggleTune() {
         #if DEBUG
