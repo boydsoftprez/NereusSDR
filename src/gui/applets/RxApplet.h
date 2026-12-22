@@ -391,7 +391,7 @@ private:
 
     // Phase 3P-F Task 4: read AlexController per-band assignments and push
     // them into SliceModel so the antenna buttons reflect the active band.
-    void populateAntennaButtons(NereusSDR::Band band);
+    void populateAntennaButtons();
     // R-R3-46: preamp items and S-ATT range for the Core's board (remote).
     void rebuildPreampAndAttRangeForBoard(NereusSDR::HPSDRHW board, bool alexFilters,
                                           int minDb);

@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice's receive antenna pick
+//                is that slice's alone; Antenna Control is each band's
+//                default (resetSliceJacksForBand). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -1087,6 +1091,7 @@
 #include "core/DdcAssignment.h"       // DdcAssignment (Phase 3F Sub-Epic B Task 16)
 #include "core/StationNetwork.h"  // StationBind (R-R3-22 station listeners)
 #include "core/StationAccessoryAdmission.h"
+#include "core/RxJack.h"
 #include "core/SkuUiProfile.h"  // issue #257 — setLastBandForTest passes the SKU into refreshAntennasFromAlex
 #include "core/safety/SwrProtectionController.h"
 #include "core/safety/TxInhibitMonitor.h"
@@ -2379,6 +2384,20 @@ public:
     // (AntennaAlexAntennaControlTab — Phase 3P-F Task 3).
     const AlexController& alexController()        const { return m_alexController; }
     AlexController&       alexControllerMutable()       { return m_alexController; }
+
+    /// The receive jacks a slice can be put on: those the connected radio
+    /// has and this connection can switch to. ANT1 to ANT3 with no radio
+    /// known yet.
+    QList<RxJack> sliceRxJacks() const;
+    /// Whether a jack picked for slice `sliceId` may be written to the
+    /// settings now.
+    bool mayStoreRxJack(int sliceId) const
+    {
+        return m_role == Role::Local && !sliceKeysAreHeld(sliceId);
+    }
+    /// Antenna Control's receive cell for `band` changed: every slice
+    /// forgets the jack it was given on that band and takes the new default.
+    void resetSliceJacksForBand(Band band);
 
     // Reads local hardware policy in direct mode, Core telemetry in remote mode.
     const AlexController::AlexAdcState& filterChainState(int chain) const;
@@ -5838,7 +5857,6 @@ public:
         const bool cross = (b != m_lastBand);
         m_lastBand = b;
         if (cross) {
-            applyAlexAntennaForBand(b);
             // Mirror the production T10 path so tests catch regressions
             // in the slice-label refresh (see RadioModel.cpp frequencyChanged
             // handler for the canonical version).
@@ -5851,6 +5869,7 @@ public:
                     NereusSDR::skuUiProfileFor(m_hardwareProfile.model);
                 m_activeSlice->refreshAntennasFromAlex(m_alexController, b, &sku);
             }
+            applyAlexAntennaForBand(b);
         }
     }
     void onConnectedForTest() {
@@ -7688,8 +7707,22 @@ private:
     void applyTxAntennaFromBoundSlice();
     /// Name the slice's RX and TX antennas from Setup's per-band antenna
     /// table for the band its frequency is in. The table is the only store
-    /// of a band's antennas; a slice keeps no copy of its own.
+    /// of a band's antennas; a slice remembers only a receive jack picked
+    /// for it, which wins over the table.
     void refreshSliceAntennasFromAlex(SliceModel* slice);
+    /// The receive half of that for every slice on `band`.
+    void refreshRxJacksOnBand(Band band);
+    /// An older build's Slice<N>/RxAntenna, one label for the whole slice,
+    /// becomes the jack remembered for the slice's last band, once.
+    void migrateSliceRxAntenna(const SliceModel* slice);
+    /// A new receiver on a used letter takes the jack of the slice it copies,
+    /// not the one the letter had.
+    void seedRxJackForNewReceiver(SliceModel* slice, const SliceModel* seedFrom);
+    /// The memory to go with it, once the new receiver is sure to stay.
+    void rememberSeededRxJack(const SliceModel* slice, const SliceModel* seedFrom);
+    /// SliceModel::rxJackPicked: the relay follows the last pick or band
+    /// crossing, whichever slice made it.
+    void onSliceRxJackPicked(SliceModel* slice);
     // A slice tuned onto the station's current band (no crossing) takes
     // that band's antenna labels; while the receive antenna is kept, the
     // transmit label only.
@@ -7720,8 +7753,26 @@ private:
     /// keeps the receive antenna while another device listens (ruling
     /// 5.11a).
     void crossBandForSlice(SliceModel* slice, Band newBand);
-    bool receiveAntennaDiffers(Band a, Band b) const;
-    QString receiveAntennaLabel(Band band) const;
+    /// The receive side of the antenna relay: a band and the jack on it.
+    struct RxRelayAntenna {
+        Band   band{Band::Band20m};
+        RxJack jack{RxJack::Ant1};
+    };
+    /// The slice the relay follows. Good while the station's band is
+    /// stationBand; sliceId is -1 when it is only the band's default.
+    struct RxRelayHolder {
+        Band           stationBand{Band::Band20m};
+        RxRelayAntenna antenna;
+        int            sliceId{-1};
+    };
+    RxRelayAntenna rxRelayAntenna(Band stationBand) const;
+    RxRelayHolder rxRelayHolderFor(Band stationBand) const;
+    /// The slice stopped using the relay (closed, or picked a jack that has
+    /// no relay): another slice on the station's band takes it. With -1, a
+    /// relay no slice is using is offered to the slices there.
+    void releaseRxRelay(int sliceId);
+    bool receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAntenna& b) const;
+    QString receiveAntennaLabel(const RxRelayAntenna& antenna) const;
     QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
     void wireBandTrackingForTest(SliceModel* slice);
 
@@ -9348,6 +9399,9 @@ private:
     /// relay keeps while another device listens through it; empty when the
     /// relay follows m_lastBand as always.
     std::optional<Band> m_keptRxAntennaBand;
+    /// The jack on the relay while m_keptRxAntennaBand is set.
+    RxJack m_keptRxJack{RxJack::Ant1};
+    std::optional<RxRelayHolder> m_rxRelayHolder;
     bool m_bandTrackingForTest{false};
 
     // Settings save coalescing: a save is wanted (m_settingsSaveScheduled),

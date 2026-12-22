@@ -69,6 +69,10 @@
 //   2026-10-22 - RX-only antenna holds Thetis's checkbox sum, 0..5
 //                 (XVTR with RX1 or RX2), and rxOnlyLabelSlot names it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - rxAntennaEdited, for a slice's own receive jack, and
+//                rxPorts, a band's receive relays with that jack.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -151,9 +155,11 @@
 #pragma once
 
 #include "core/NereusCoreExport.h"
+#include "core/RxJack.h"
 #include <QObject>
 #include <QString>
 #include <array>
+#include <optional>
 #include "models/Band.h"
 
 namespace NereusSDR {
@@ -322,6 +328,16 @@ public:
         return rxOnlyAnt >= 1 ? rxOnlyAnt - 1 : -1;
     }
 
+    /// What the receive relays are set to, in rxOnlyAnt's and rxAnt's terms.
+    struct RxPorts {
+        int rxOnlyAnt{0};
+        int rxAnt{1};
+        bool operator==(const RxPorts&) const = default;
+    };
+    /// `band`'s receive relays with a slice on `jack`. On the band's own jack
+    /// they are its row unchanged. A receive-only jack keeps the band's ANT.
+    RxPorts rxPorts(Band band, RxJack jack) const;
+
     // ── Block-TX safety ──────────────────────────────────────────────────────
     // NereusSDR UI contract: when true, setTxAnt() rejects assignment to that port.
     bool blockTxAnt2() const;
@@ -387,7 +403,9 @@ public:
     // //G8NJJ (Aries clamp, deferred)
     // // MI0BOT: Transmit antenna is being used for reception in split aerial operation
     // // MI0BOT: Sets the aerial controls on the I/O board
-    IoBoardAerials hl2IoBoardAerials(Band band, Band rxBand, bool isTx) const;
+    // `rxPorts`, when given, stands in for rxBand's row on receive.
+    IoBoardAerials hl2IoBoardAerials(Band band, Band rxBand, bool isTx,
+                                     std::optional<RxPorts> rxPorts = std::nullopt) const;
 
 public slots:
     void setRxOutOnTx(bool on);
@@ -411,6 +429,9 @@ signals:
     /// even when the effective state did not change (a wideband chain), so
     /// the policy is saved and published whatever it does to the filter.
     void bpfModeChanged(int adc);
+    /// The band's receive antenna or receive-only input was changed, before
+    /// antennaChanged says so. A transmit change and load() do not fire it.
+    void rxAntennaEdited(Band band);
     void antennaChanged(Band band);  // fires on any per-band assignment mutation
     void blockTxChanged();           // fires when blockTxAnt2 or blockTxAnt3 changes
     void rxOutOnTxChanged(bool on);

@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the meter antenna buttons pick a slice's own jack.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Blank Canvas: the applet controller pops an applet out of
 //                 the hidden Main Panel onto the canvas, Place Free
 //                 (setCanvasPopOut). Brian Sutton (W4KZO), AI-assisted via
@@ -20171,17 +20173,16 @@ void MainWindow::onContainerAntennaSelected(ContainerWidget* c, int index)
     //   if (index >= 6 && index <= 8)
     //       setTXAntenna(index - 6, _tx_band);//[2.10.3.9]MW0LGE fix, was using _rx1_band
     //   if (index == 9) toggleTxRxAnt();
-    // The slice setters route to AlexController for the slice's band, as
-    // the VFO flag's and RX applet's antenna pickers do (RadioModel's
-    // rxAntennaChanged / txAntennaChanged handlers). Rx/Tx (index 9) has
-    // no NereusSDR counterpart yet.
-    if (index >= 0 && index <= 2) {
-        slice->setRxAntenna(QStringLiteral("ANT%1").arg(index + 1));
-    } else if (index >= 3 && index <= 4) {
+    // A receive pick is this slice's own (SliceModel::setRxJack), as the VFO
+    // flag's and RX applet's pickers make it; a transmit pick goes to
+    // AlexController for the slice's band (RadioModel's txAntennaChanged
+    // handler). Rx/Tx (index 9) has no NereusSDR counterpart yet.
+    constexpr std::array kReceiveButtonJacks{RxJack::Ant1, RxJack::Ant2, RxJack::Ant3,
+                                             RxJack::RxOnly1, RxJack::RxOnly2};
+    if (index >= 0 && index <= 4) {
         // Buttons 3-4 carry the radio's receive-only input labels
-        // (AntennaButtonItem::setHpsdrSku); RadioModel maps the label back.
-        const SkuUiProfile sku = skuUiProfileFor(m_radioModel->hardwareProfile().model);
-        slice->setRxAntenna(sku.rxOnlyLabels[static_cast<size_t>(index - 3)]);
+        // (AntennaButtonItem::setHpsdrSku).
+        slice->setRxJack(kReceiveButtonJacks[static_cast<size_t>(index)]);
     } else if (index >= 6 && index <= 8) {
         // R-R3-49, R-R3-21 (parity Task 11): the transmit slice's txAntenna,
         // as the VFO flag's TX antenna button writes it: a slice setting,

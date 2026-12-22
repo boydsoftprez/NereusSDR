@@ -692,10 +692,14 @@ public:
     //   Slice<N>/AfGain     — int 0-100
     //   Slice<N>/RfGain     — int -20..120 (AGC-T, WDSP AGC top)
     //   (No antenna keys: Setup's per-band antenna table under
-    //   hardware/<mac>/alex/antenna/ is the only antenna store. Older builds
-    //   wrote Slice<N>/RxAntenna and TxAntenna; nothing reads them now.
+    //   hardware/<mac>/alex/antenna/ holds each band's antennas. A receive
+    //   jack picked for one slice is remembered per band, only when picked:
+    //   Slice<N>/Band<key>/RxJack, a jackKey name such as "RxOnly2". It is
+    //   removed when Antenna Control's receive cell for the band changes.
+    //   Older builds wrote Slice<N>/RxAntenna and TxAntenna, and
     //   SliceModel::migrateLegacyKeys still writes them from the legacy
-    //   VfoRxAntenna / VfoTxAntenna, and they stay unread.)
+    //   VfoRxAntenna / VfoTxAntenna. RxAntenna is turned into an RxJack once
+    //   the radio is known and removed; TxAntenna stays unread.)
     //   Slice<N>/SnbEnabled — "True"/"False"           — default "False" (session-level)
     //   Slice<N>/SsqlEnabled: "True"/"False", voice squelch (Thetis VSQL)
     //   Slice<N>/SsqlThresh:  double, slider value, 0..100

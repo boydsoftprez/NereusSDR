@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the RX antenna button shows the slice's own jack.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -426,17 +428,14 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
         m_pan = m_model->panadapters().first();
         connect(m_pan, &PanadapterModel::bandChanged,
                 this, &RxApplet::populateAntennaButtons);
-        populateAntennaButtons(m_pan->band());
+        populateAntennaButtons();
     }
 
-    // Also repopulate when AlexController antennaChanged fires for the current band.
+    // Also repopulate when AlexController antennaChanged fires. The slice's
+    // band need not be the pan's.
     if (m_model) {
         connect(&m_model->alexControllerMutable(), &AlexController::antennaChanged,
-                this, [this](Band band) {
-            if (m_pan && band == m_pan->band()) {
-                populateAntennaButtons(band);
-            }
-        });
+                this, &RxApplet::populateAntennaButtons);
     }
 
     // Stage C2: subscribe to FilterPresetStore so user edits/reorders/resets
@@ -2580,63 +2579,26 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
     pushStateToCopies();
 }
 
-// Phase 3P-F Task 4: Per-band antenna populate from AlexController.
+// Phase 3P-F Task 4: antenna buttons follow the band.
 //
-// Reads the per-band RX and TX antenna assignments from AlexController and
-// pushes them into SliceModel so the applet buttons reflect the active band.
-// Called at construction and on every PanadapterModel::bandChanged() crossing.
+// Shows the slice's own receive and transmit antennas on the buttons.
+// Called at construction, on every PanadapterModel::bandChanged() crossing
+// and on an Antenna Control edit, both of which reach the slice first
+// (RadioModel). It never writes: the band's default put into the slice here
+// would be taken for the operator's pick.
 //
-// We update the button text directly (in addition to the SliceModel setter)
-// because connectSlice() may not have been called yet at construction time —
-// the ctor wires the panadapter and populates before setSlice() is called by
-// the host widget (which is what drives connectSlice / signal subscriptions).
-void RxApplet::populateAntennaButtons(Band band)
+// We update the button text directly because connectSlice() may not have
+// been called yet at construction time — the ctor wires the panadapter and
+// populates before setSlice() is called by the host widget (which is what
+// drives connectSlice / signal subscriptions).
+void RxApplet::populateAntennaButtons()
 {
     if (!m_model || !m_slice) { return; }
-
-    const AlexController& alex = m_model->alexController();
-
-    // RX antenna: AlexController stores 1/2/3; map to "ANT1"/"ANT2"/"ANT3".
-    const int rxNum = alex.rxAnt(band);
-    QString rxLabel = QStringLiteral("ANT") + QString::number(rxNum);
-    // Match SliceModel::refreshAntennasFromAlex's RX-only resolution while
-    // leaving TX intent below with the slice. An ANT-only echo would clear
-    // the RX-only mux through RadioModel's rxAntennaChanged handler.
-    // 4 and 5 (XVTR with an input) are named by the XVTR box.
-    const int rxOnlySlot = AlexController::rxOnlyLabelSlot(alex.rxOnlyAnt(band));
-    if (rxOnlySlot >= 0) {
-        const SkuUiProfile sku = skuUiProfileFor(m_model->hardwareProfile().model);
-        const QString& label = sku.rxOnlyLabels[static_cast<size_t>(rxOnlySlot)];
-        if (!label.isEmpty()) {
-            rxLabel = label;
-        }
-    }
-
+    m_rxAntBtn->setText(m_slice->rxAntenna());
     // TX antenna is bound-slice intent, not an AlexController read-back.
     // RadioModel reconciles that intent into Alex on a bound-slice edit,
-    // TX handoff, and pre-MOX. Reading stale per-band Alex state here would
-    // overwrite the newly bound slice during applet construction.
-    const QString txLabel = m_slice->txAntenna();
-
-    // Update button text directly — bypasses the connectSlice() signal chain
-    // so the change is immediate regardless of whether the slice is "connected".
-    // Task 15: on a slice another device controls, the band's antenna is
-    // that device's to apply; show the slice's own antenna and never write.
-    if (isListening()) {
-        m_rxAntBtn->setText(m_slice->rxAntenna());
-        m_txAntBtn->setText(txLabel);
-        pushStateToCopies();
-        return;
-    }
-
-    m_rxAntBtn->setText(rxLabel);
-    m_txAntBtn->setText(txLabel);
-
-    // RX remains a per-band Alex read-back. TX already came from SliceModel
-    // above, so the UI must not write controller state back into its authority.
-    if (m_slice->rxAntenna() != rxLabel) {
-        m_slice->setRxAntenna(rxLabel);
-    }
+    // TX handoff, and pre-MOX.
+    m_txAntBtn->setText(m_slice->txAntenna());
     pushStateToCopies();
 }
 

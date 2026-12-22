@@ -1108,8 +1108,8 @@ void SpectrumOverlayPanel::buildAntFlyout()
         vbox->addWidget(m_rxAntRow);
 
         // Widget → Model: user picks an antenna → resolved slice setRxAntenna.
-        // T12's RadioModel connect then routes to AlexController and
-        // T9's applyAlexAntennaForBand reaches the wire. Echo from the
+        // The pick is that slice's own (SliceModel::setRxJack), and
+        // applyAlexAntennaForBand reaches the wire. Echo from the
         // model side is guarded by m_updatingFromModel (shared with VAX
         // — same flag, different combo, doesn't matter because the
         // echoes arrive serially on the GUI thread).

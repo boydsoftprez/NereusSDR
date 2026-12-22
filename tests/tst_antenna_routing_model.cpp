@@ -1,4 +1,7 @@
 // no-port-check: test fixture asserts RadioModel antenna pump (Phase 3P-I-a T14)
+// Modification history (NereusSDR):
+//   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 #include "models/RadioModel.h"
@@ -332,9 +335,9 @@ private slots:
     // ── Issue #257 regression coverage ────────────────────────────────────────
 
     // Issue #257 (Bug 2a): picking ANT* after an EXT* / BYPS / XVTR pick must
-    // also clear rxOnlyAnt so the RX-bypass mux releases and the main TX/RX
-    // input is restored. Without the fix, m_rxOnlyAnt stays non-zero and the
-    // wire keeps engaging the bypass mux even though the UI shows "ANT1".
+    // release the RX-bypass mux on the wire and restore the main TX/RX input.
+    // 2026-12-22: the pick is the slice's own, so the band's Antenna Control
+    // row stays as it was through both.
     //
     // Mirrors the user-reported flow on w3ub's ANAN-7000DLE Mk II.
     void issue257_picking_ANT_releases_rxOnly_mux() {
@@ -349,15 +352,21 @@ private slots:
         model.injectConnectionForTest(mock);
         model.wireSliceSignalsForTest();
 
-        // Stage 1: user picks "EXT1" → rxOnlyAnt should land at 2.
+        // Stage 1: user picks "EXT1" → the relay takes input 2.
         // (BYPS=1, EXT1=2, XVTR=3 in the SkuUiProfile for ANAN-7000D.)
         slice->setRxAntenna(QStringLiteral("EXT1"));
-        QCOMPARE(model.alexController().rxOnlyAnt(model.lastBand()), 2);
+        QCOMPARE(slice->rxJack(), RxJack::RxOnly2);
+        QVERIFY(!mock->calls.isEmpty());
+        QCOMPARE(mock->calls.last().rxOnlyAnt, 2);
+        QCOMPARE(mock->calls.last().rxOut, true);
+        QCOMPARE(model.alexController().rxOnlyAnt(model.lastBand()), 0);
 
-        // Stage 2: user picks "ANT1" → handler must clear rxOnlyAnt to 0.
-        // This is the regression check: pre-fix, setRxOnlyAnt(0) was never
-        // called and the mux stayed engaged.
+        // Stage 2: user picks "ANT1" → the mux releases.
         slice->setRxAntenna(QStringLiteral("ANT1"));
+        QCOMPARE(slice->rxJack(), RxJack::Ant1);
+        QCOMPARE(mock->calls.last().rxOnlyAnt, 0);
+        QCOMPARE(mock->calls.last().trxAnt, 1);
+        QCOMPARE(mock->calls.last().rxOut, false);
         QCOMPARE(model.alexController().rxOnlyAnt(model.lastBand()), 0);
         QCOMPARE(model.alexController().rxAnt(model.lastBand()),     1);
 

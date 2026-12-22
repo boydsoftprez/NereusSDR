@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setRxJack, the slice's own
+//                receive jack, remembered per band; setRxAntenna maps a name
+//                to a jack the radio has. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
@@ -422,6 +426,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 
@@ -1371,13 +1376,101 @@ void SliceModel::setRfGain(int gain)
 // Antenna selection
 // ---------------------------------------------------------------------------
 
+namespace {
+// Every jack a slice can be on, in back-panel order.
+constexpr std::array kSliceRxJacks{
+    RxJack::Ant1, RxJack::Ant2, RxJack::Ant3, RxJack::RxOnly1,
+    RxJack::RxOnly2, RxJack::XvtrIn, RxJack::Rx2,
+};
+// AntennaPopupBuilder lists this with the receive jacks, but it is a relay
+// switch and not a jack.
+constexpr QLatin1String kRxOutOnTxEntry{"RX out on TX"};
+} // namespace
+
+SkuUiProfile SliceModel::rxJackSku() const
+{
+    const auto* const radio = qobject_cast<const RadioModel*>(parent());
+    return skuUiProfileFor(radio != nullptr ? radio->hardwareProfile().model
+                                            : HPSDRModel::HERMES);
+}
+
+bool SliceModel::offersRxJack(RxJack jack) const
+{
+    // A remote window follows the Core, which refuses what the radio lacks.
+    const auto* const radio = qobject_cast<const RadioModel*>(parent());
+    if (radio == nullptr || radio->role() != RadioModel::Role::Local) {
+        return std::find(kSliceRxJacks.begin(), kSliceRxJacks.end(), jack) != kSliceRxJacks.end();
+    }
+    return radio->sliceRxJacks().contains(jack);
+}
+
+QString SliceModel::rxAntennaLabelFor(RxJack jack, const SkuUiProfile& sku)
+{
+    // Slices name the transverter input as the antenna popup does (XVTR).
+    const QString label = jack == RxJack::XvtrIn ? sku.rxOnlyLabels[2] : jackLabel(sku, jack);
+    return label.isEmpty() ? QStringLiteral("ANT1") : label;
+}
+
+void SliceModel::setRxJack(RxJack jack)
+{
+    if (holdsListenerWrite(m_rxJack, jack)) { return; }
+    if (!offersRxJack(jack)) {
+        emit rxAntennaChanged(m_rxAntenna);
+        return;
+    }
+    // Picking the band's own antenna over a remembered jack is remembered
+    // too. A pick that agrees with what the band would give changes nothing.
+    const Band band = bandFromFrequency(m_frequency);
+    const auto* const radio = qobject_cast<const RadioModel*>(parent());
+    if ((radio == nullptr || radio->mayStoreRxJack(m_sliceIndex)) && jack != rxJackForBand(band)) {
+        AppSettings::instance().setValue(rxJackSettingsKey(m_sliceIndex, band), jackKey(jack));
+    }
+    applyRxJack(jack, rxAntennaLabelFor(jack, rxJackSku()));
+    emit rxJackPicked(jack);
+}
+
 void SliceModel::setRxAntenna(const QString& ant)
 {
     if (holdsListenerWrite(rxAntenna(), ant)) { return; }
-    if (m_rxAntenna != ant) {
-        m_rxAntenna = ant;
-        emit rxAntennaChanged(ant);
+    // Only the jacks this radio has: on Hermes "RX2" is a receive-only input,
+    // on a radio with a second filter chain it is that chain's own jack.
+    const SkuUiProfile sku = rxJackSku();
+    std::optional<RxJack> named;
+    for (const RxJack jack : kSliceRxJacks) {
+        if (offersRxJack(jack)
+            && (rxAntennaLabelFor(jack, sku) == ant || jackLabel(sku, jack) == ant)) {
+            named = jack;
+            break;
+        }
     }
+    const auto* const radio = qobject_cast<const RadioModel*>(parent());
+    if (radio != nullptr && radio->role() != RadioModel::Role::Local && ant != kRxOutOnTxEntry) {
+        // The Core's name for its slice's jack, kept as it was sent.
+        applyRxJack(named.value_or(m_rxJack), ant);
+        return;
+    }
+    if (named) {
+        setRxJack(*named);
+    } else {
+        emit rxAntennaChanged(m_rxAntenna);
+    }
+}
+
+void SliceModel::followRxJack(RxJack jack)
+{
+    const QString label = rxAntennaLabelFor(jack, rxJackSku());
+    if (holdsListenerWrite(rxAntenna(), label)) { return; }
+    applyRxJack(jack, label);
+}
+
+void SliceModel::applyRxJack(RxJack jack, const QString& label)
+{
+    const bool jackChanged = m_rxJack != jack;
+    const bool labelChanged = m_rxAntenna != label;
+    m_rxJack = jack;
+    m_rxAntenna = label;
+    if (jackChanged) { emit rxJackChanged(jack); }
+    if (labelChanged) { emit rxAntennaChanged(label); }
 }
 
 void SliceModel::setTxAntenna(const QString& ant)
@@ -1403,57 +1496,39 @@ QString antennaName(int n)
 
 // Phase 3P-I-a T13 — reverse sync: AlexController write → slice cache refresh.
 // Reads the current per-band RX and TX antenna values from AlexController
-// and refreshes the slice's cached m_rxAntenna / m_txAntenna via the public
-// setters so rxAntennaChanged / txAntennaChanged signals fire to VFO Flag
-// and RxApplet. The write-back to AlexController via T12's RadioModel handler
-// is idempotent — AlexController::setRxAnt/setTxAnt returns early (without
-// emitting antennaChanged) when the stored value equals the new value
-// (AlexController.cpp:95,107), so no signal loop occurs.
+// and refreshes the slice's cached m_rxAntenna / m_txAntenna so
+// rxAntennaChanged / txAntennaChanged signals fire to VFO Flag and RxApplet.
+// The transmit write-back to AlexController via T12's RadioModel handler is
+// idempotent: AlexController::setTxAnt returns early (without emitting
+// antennaChanged) when the stored value equals the new value, so no signal
+// loop occurs.
 //
 // Issue #257: when AlexController::rxOnlyAnt(band) != 0 the radio is
 // actually routing through the rx-only mux (EXT1 / EXT2 / BYPS / XVTR
 // depending on SKU). The cached m_rxAntenna label must reflect that or
-// the user sees "ANT1" while the radio is on EXT1 — and the next pick of
-// "ANT1" in the popup gets no-op'd by setRxAntenna's equality guard,
-// trapping the user on the bypass path. With the SkuUiProfile in hand
-// we resolve rxOnlyAnt (1..3) to the per-SKU label trio (BYPS/EXT1/XVTR
-// for ANAN-7000D, EXT2/EXT1/XVTR for ANAN-100D, etc). rxAntennaLabelFor is
-// the receive half of that rule on its own.
-QString SliceModel::rxAntennaLabelFor(const AlexController& alex,
-                                      Band band,
-                                      const SkuUiProfile* sku)
-{
-    const int rxOnly = alex.rxOnlyAnt(band);  // 0=none, 1..5 (checkbox sum)
-    const int rx     = alex.rxAnt(band);      // 1..3
-
-    // Issue #257: prefer the SKU-specific RX-only label when the bypass mux
-    // is engaged. Fall back to the ANT* label when sku is null, when the
-    // mux is disengaged (rxOnly == 0), or when the indexed slot in the SKU
-    // is empty (defensive — should never happen because rxOnlyLabels is
-    // always-3 in SkuUiProfile.h).
-    // 4 and 5 (XVTR with an input, Thetis's checkbox sum) are named by the
-    // XVTR box, as Thetis names the winning box (rxOnlyLabelSlot).
-    const int rxOnlySlot = AlexController::rxOnlyLabelSlot(rxOnly);
-    if (sku && rxOnlySlot >= 0) {
-        const QString& slot = sku->rxOnlyLabels[static_cast<size_t>(rxOnlySlot)];
-        return slot.isEmpty() ? antennaName(rx) : slot;
-    }
-    return antennaName(rx);
-}
-
+// the user sees "ANT1" while the radio is on EXT1. With the SkuUiProfile in
+// hand we resolve rxOnlyAnt (1..3) to the per-SKU label trio (BYPS/EXT1/XVTR
+// for ANAN-7000D, EXT2/EXT1/XVTR for ANAN-100D, etc).
 void SliceModel::refreshAntennasFromAlex(const AlexController& alex,
                                          Band band,
                                          const SkuUiProfile* sku)
 {
     const int tx = alex.txAnt(band);  // 1..3
-    const QString rxLabel = rxAntennaLabelFor(alex, band, sku);
 
-    // Use the public setters so rxAntennaChanged / txAntennaChanged
-    // signals fire — VFO Flag and RxApplet listen. The loop back to
-    // AlexController via T12's handler is idempotent: AlexController's
-    // setRxAnt/setTxAnt returns early on equal value, so no signal is
-    // emitted.
-    setRxAntenna(rxLabel);
+    // 2026-12-22: the jack this slice remembers for the band wins over the
+    // band's row, and neither is a pick, so nothing goes back to Alex.
+    // 4 and 5 (XVTR with an input, Thetis's checkbox sum) are named by the
+    // XVTR box, as Thetis names the winning box (rxOnlyLabelSlot).
+    const RxJack jack = storedRxJack(band).value_or(
+        jackFromAlexBand(alex.rxAnt(band), alex.rxOnlyAnt(band)));
+    const QString rxLabel = rxAntennaLabelFor(jack, sku != nullptr ? *sku : rxJackSku());
+    if (!holdsListenerWrite(rxAntenna(), rxLabel)) {
+        applyRxJack(jack, rxLabel);
+    }
+    // Use the public setter so txAntennaChanged fires: VFO Flag and RxApplet
+    // listen. The loop back to AlexController via T12's handler is
+    // idempotent: AlexController's setTxAnt returns early on equal value, so
+    // no signal is emitted.
     setTxAntenna(antennaName(tx));
 }
 
@@ -4018,6 +4093,38 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
     return values;
 }
 
+QString SliceModel::rxJackSettingsKey(int sliceIndex, Band band)
+{
+    return bandPrefix(sliceIndex, band) + QStringLiteral("RxJack");
+}
+
+std::optional<RxJack> SliceModel::storedRxJack(Band band) const
+{
+    // A remote window's jacks are the Core's to remember.
+    const auto* const radio = qobject_cast<const RadioModel*>(parent());
+    if (radio != nullptr && radio->role() != RadioModel::Role::Local) {
+        return std::nullopt;
+    }
+    const std::optional<RxJack> jack = jackFromKey(
+        AppSettings::instance().value(rxJackSettingsKey(m_sliceIndex, band)).toString());
+    // Not an error: the settings serve every radio, and this one may have
+    // fewer jacks. The key stays for the radio that has it.
+    return jack && offersRxJack(*jack) ? jack : std::nullopt;
+}
+
+RxJack SliceModel::rxJackForBand(Band band) const
+{
+    if (const std::optional<RxJack> jack = storedRxJack(band)) {
+        return *jack;
+    }
+    const auto* const radio = qobject_cast<const RadioModel*>(parent());
+    if (radio == nullptr) {
+        return RxJack::Ant1;
+    }
+    const AlexController& alex = radio->alexController();
+    return jackFromAlexBand(alex.rxAnt(band), alex.rxOnlyAnt(band));
+}
+
 void SliceModel::saveToSettings(Band band)
 {
     saveNnrSettings();
@@ -4128,8 +4235,10 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("AfGain"),     m_afGain);
     s.setValue(sp + QStringLiteral("RfGain"),     m_rfGain);
     // The antennas are not saved here. Setup's per-band antenna table
-    // (AlexController) is their only store, as Thetis keeps them in Alex
-    // alone; a slice takes its labels from that table for the band it is on.
+    // (AlexController) holds each band's, as Thetis keeps them in Alex
+    // alone. Only a jack the operator picks for this slice is remembered,
+    // and setRxJack writes that at once: saving the jack in use here would
+    // turn every band's default into a pick.
 
     // Audio panel, squelch, APF and the mode-specific offsets. Per slice
     // (no band suffix), like Muted and AfGain beside them: each is a
@@ -4657,7 +4766,8 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     // TxAntenna keys held one label for the whole slice, so restoring a band
     // wrote the last band's antenna into the new band's row of Setup's
     // antenna table. RadioModel names the slice's antennas from that table
-    // instead (refreshSliceAntennasFromAlex).
+    // and the slice's remembered jack instead (refreshSliceAntennasFromAlex,
+    // which also turns an old receive-only RxAntenna into that memory).
 
     // Audio panel, squelch, APF and the mode-specific offsets (per slice).
     // An absent key leaves the SliceModel default as it is.

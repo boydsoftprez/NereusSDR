@@ -59,6 +59,10 @@
 //   2026-10-22 - setRxOnlyAnt keeps Thetis's checkbox sum 0..5 (XVTR
 //                with RX1 or RX2). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22 - rxAntennaEdited, for a slice's own receive jack, and
+//                rxPorts, a band's receive relays with that jack.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -404,6 +408,7 @@ void AlexController::setRxAnt(Band band, int ant)
     const int newAnt = clampAnt(ant);
     if (m_rxAnt[b] == newAnt) { return; }
     m_rxAnt[b] = newAnt;
+    emit rxAntennaEdited(band);
     emit antennaChanged(band);
 }
 
@@ -420,8 +425,31 @@ void AlexController::setRxOnlyAnt(Band band, int ant)
     const int newAnt = clampRxOnlyAnt(ant);
     if (m_rxOnlyAnt[b] == newAnt) { return; }
     m_rxOnlyAnt[b] = newAnt;
+    emit rxAntennaEdited(band);
     emit antennaChanged(band);
     emit rxOnlyAntChanged(band);
+}
+
+AlexController::RxPorts AlexController::rxPorts(Band band, RxJack jack) const
+{
+    const RxPorts row{rxOnlyAnt(band), rxAnt(band)};
+    if (jack == jackFromAlexBand(row.rxAnt, row.rxOnlyAnt)) {
+        return row;
+    }
+    switch (jack) {
+    case RxJack::Ant1:    return {0, 1};
+    case RxJack::Ant2:    return {0, 2};
+    case RxJack::Ant3:    return {0, 3};
+    case RxJack::RxOnly1: return {1, row.rxAnt};
+    case RxJack::RxOnly2: return {2, row.rxAnt};
+    case RxJack::XvtrIn:  return {3, row.rxAnt};
+    // Not reached through these relays.
+    case RxJack::Rx2:
+    case RxJack::Hl2AltRx:
+    case RxJack::SameAsIfBand:
+        break;
+    }
+    return row;
 }
 
 bool AlexController::blockTxAnt2() const { return m_blockTxAnt2; }
@@ -484,7 +512,9 @@ void AlexController::setAntennasTo1(bool force)
     if (!force) { return; }
     for (int b = 0; b < kBandCount; ++b) {
         m_txAnt[b] = 1;
+        const bool rxMoved = m_rxAnt[b] != 1;
         m_rxAnt[b] = 1;
+        if (rxMoved) { emit rxAntennaEdited(bandFromPerBandStateSlot(b)); }
         emit antennaChanged(bandFromPerBandStateSlot(b));
     }
 }
@@ -648,8 +678,10 @@ AlexController::IoBoardAerials AlexController::ioBoardAerialPorts(int rxOnlyAnt,
 // RadioModel::applyAlexAntennaForBand already ports for the Alex wire, with
 // mi0bot's two HERMESLITE branches added. Receive aerials are read at
 // rxBand (NereusSDR's kept band, D61; with nothing kept it is `band`).
-AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(Band band, Band rxBand, bool isTx) const
+AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(
+    Band band, Band rxBand, bool isTx, std::optional<RxPorts> rxPorts) const
 {
+    const RxPorts receive = rxPorts.value_or(RxPorts{rxOnlyAnt(rxBand), rxAnt(rxBand)});
     // tx_ant = TxAnt[idx];
     const int txAntNum = txAnt(band);
 
@@ -667,7 +699,7 @@ AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(Band band, Band
         trx = txAntNum;
         xvtr = (band == Band::XVTR) || m_xvtrActive;
     } else {
-        rxOnly = rxOnlyAnt(rxBand);
+        rxOnly = receive.rxOnlyAnt;
         xvtr = (rxBand == Band::XVTR) || m_xvtrActive;
         if (xvtr) {
             // From mi0bot HPSDR/Alex.cs:362-372 [@c26a8a4]
@@ -686,7 +718,7 @@ AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(Band band, Band
             rxOnly -= 3;
         }
         rxOut = (rxOnly != 0);
-        trx = m_useTxAntForRx ? txAnt(rxBand) : rxAnt(rxBand);
+        trx = m_useTxAntForRx ? txAnt(rxBand) : receive.rxAnt;
     }
 
     // rx_out_override: receiving, trx_ant = 4 (Alex.cs:398-405).

@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 75 (R-IOS-30), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -360,10 +362,11 @@ private slots:
     }
 
     // Remote parity with the desktop: a device's antenna pick on its slice
-    // goes through the same slice setters and RadioModel handlers, so it
-    // lands in Setup's antenna table, in the row for the slice's band, and
-    // leaves the other bands' rows alone.
-    void aDevicesAntennaPickLandsInTheTableRowForItsBand()
+    // goes through the same slice setters and RadioModel handlers. The
+    // receive pick is that slice's alone and is remembered for its band. The
+    // transmit pick lands in Setup's antenna table, in the row for the
+    // slice's band, and leaves the other bands' rows alone.
+    void aDevicesAntennaPicksLandOnItsSliceAndItsBand()
     {
         // The Core publishes its table (alexAntennas) with a step
         // attenuator, as tst_radio_bound_antenna_rows sets it up.
@@ -427,7 +430,10 @@ private slots:
             QVERIFY2(result.value(QStringLiteral("accepted")).toBool(false),
                      qPrintable(result.value(QStringLiteral("reason")).toString()));
         }
-        QTRY_COMPARE(alex.rxAnt(Band::Band20m), 3);
+        QTRY_COMPARE(core.model->sliceById(0)->rxJack(), RxJack::Ant3);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Slice0/Band20m/RxJack")).toString(),
+                 QStringLiteral("Ant3"));
+        QCOMPARE(alex.rxAnt(Band::Band20m), 1);
         QTRY_COMPARE(alex.txAnt(Band::Band20m), 3);
         QCOMPARE(alex.rxAnt(Band::Band40m), 2);
         QCOMPARE(alex.txAnt(Band::Band40m), 2);

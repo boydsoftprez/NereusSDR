@@ -3757,6 +3757,11 @@ nereus_add_test(tst_sku_ui_profile)
 # and antenna relays each one uses (src/core/RxJack.h).
 nereus_add_test(tst_rx_jack_table)
 
+# Transverter plan Task 2: a slice's own receive jack, remembered per band,
+# with Setup's Antenna Control as the default.
+nereus_add_test(tst_slice_rx_jack)
+target_compile_definitions(tst_slice_rx_jack PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3P-I-b T2: AntennaLabels facade — antennaLabels() + rxOnlyLabels() ─
 # Exercises the delegator surface: antennaLabels(caps) empty-on-no-alex,
 # three-port ANT1/2/3 list, and rxOnlyLabels(sku) for hermes / anan_g2 /

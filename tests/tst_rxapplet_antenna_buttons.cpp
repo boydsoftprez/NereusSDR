@@ -7,9 +7,14 @@
 //   1. Construction with Ant 2 on 20m → RX button shows "ANT2" on 20m.
 //   2. Construction with bound-slice TX intent Ant 3 on 20m → TX button
 //      shows "ANT3" on 20m.
-//   3. Band change from 20m (Ant 2) to 40m (Ant 1) → button label switches.
+//   3. The slice tuned from 20m (Ant 2) to 40m (Ant 1) → button label
+//      switches; the pan moving on its own leaves it.
 //   4. AlexController::antennaChanged for current band → button repopulates.
 //   5. No panadapter (nullptr) → no crash; buttons default to "ANT1".
+//
+// Modification history (NereusSDR):
+//   2026-12-22: the button shows the slice's own antenna. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include <QApplication>
@@ -91,12 +96,18 @@ private slots:
 
         model.addSlice();
         SliceModel* slice = model.sliceById(0);
+        model.enableBandTrackingForTest();
 
         RxApplet applet(slice, &model);
         QCOMPARE(applet.activeRxAntennaForTest(), 2);   // on 20m → Ant 2
 
-        // Now switch pan to 40m.
+        // The pan alone on 40m: the slice is still on 20m and its Ant 2.
         pan->setBand(Band::Band40m);
+        QCoreApplication::processEvents();
+        QCOMPARE(applet.activeRxAntennaForTest(), 2);
+
+        // Now the slice.
+        slice->setFrequency(7'200'000.0);
         QCoreApplication::processEvents();
 
         QCOMPARE(applet.activeRxAntennaForTest(), 1);   // on 40m → Ant 1 (default)

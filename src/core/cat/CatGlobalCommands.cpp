@@ -175,6 +175,8 @@ mw0lge@grange-lane.co.uk
 
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+// 2026-12-22 - ZZOA reads the slice's own receive antenna. J.J. Boyd
+//              (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-04 - Read the service desired global tuple during reconfiguration.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-04 - TX/global CAT compatibility by J.J. Boyd (KG4VCF),
@@ -1683,7 +1685,16 @@ CatCommandResult CatGlobalCommands::execute(const CatRequest& request,CatSession
         if (!target || !model->isConnected() || !model->boardCapabilities().hasAlexTxRouting) { return error(); }
         const CatVfo targetVfo=target == m_adapter.resolveSlice(binding,CatVfo::Primary) ? CatVfo::Primary : CatVfo::Secondary;
         if (m_adapter.resolveSlice(binding,targetVfo) != target || !m_adapter.mayRead(binding,targetVfo)) { return error(); }
-        if (get) { return payload(number(code == "ZZOC" ? model->alexController().txAnt(target->band()) : model->alexController().rxAnt(target->band()),width)); }
+        // The slice's own ANT; on a receive-only input, the band's ANT, as before.
+        const auto receiveAnt=[&]() {
+            switch (target->rxJack()) {
+            case RxJack::Ant1: return 1;
+            case RxJack::Ant2: return 2;
+            case RxJack::Ant3: return 3;
+            default: return model->alexController().rxAnt(target->band());
+            }
+        };
+        if (get) { return payload(number(code == "ZZOC" ? model->alexController().txAnt(target->band()) : receiveAnt(),width)); }
         const CatWriteToken antennaWrite=m_adapter.prepareWrite(binding,targetVfo,code == "ZZOC" ? "txAntenna":"rxAntenna");
         bool ok=false; const int antenna=std::clamp(request.suffix.toInt(&ok),1,3);
         if (!ok || !valid() || !m_adapter.revalidateWrite(antennaWrite) || !model->otherDeviceHoldsRefusal().isEmpty()) { return error(); }
