@@ -26,6 +26,9 @@
 //                       them. A window never sends band 27 itself to such a
 //                       Core; its 2 m controls say why they cannot.
 //
+// The transverters' bands came after 2 m, so a peer without 2 m knows none
+// of them: their list and map entries are left out with 2 m's.
+//
 // Both return the wire unchanged when nothing in it names 2 m.
 //
 // =================================================================
@@ -33,6 +36,9 @@
 //   2026-09-28: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), 2 m as its own band (R-IOS-26, R-R3-49), with
 //               AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a peer without 2 m gets no
+//               transverter entries either. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 #include <QByteArray>

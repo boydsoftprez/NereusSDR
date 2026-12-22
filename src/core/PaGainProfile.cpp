@@ -39,6 +39,8 @@
 //   2026-10-21 - kAnanG2eRow comment: the 100 W hold is at full drive and
 //                the 53.0 dB figure is bench-checked on 20 m only. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): no row in the HF table. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From clsHardwareSpecific.cs (Thetis v2.10.3.13) ---
@@ -327,6 +329,21 @@ constexpr float lookupHfBand(const HfRow& row, Band band) noexcept {
         // ("no output") fill (clsHardwareSpecific.cs:477-479 [v2.10.3.15]),
         // and its IsOKToTX refuses 2 m (a VHF row), so no 2 m gain is used.
         case Band::Band2m:
+        // The transverters' bands: no row in the HF table either.
+        case Band::VHF0:
+        case Band::VHF1:
+        case Band::VHF2:
+        case Band::VHF3:
+        case Band::VHF4:
+        case Band::VHF5:
+        case Band::VHF6:
+        case Band::VHF7:
+        case Band::VHF8:
+        case Band::VHF9:
+        case Band::VHF10:
+        case Band::VHF11:
+        case Band::VHF12:
+        case Band::VHF13:
             return kPaGainSentinel;
         case Band::Count:
             // `Count` is not a real band; NereusSDR-internal sentinel.

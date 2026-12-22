@@ -32,6 +32,9 @@
 //   2026-11-06 - WWV's right-click asks for its band stack (band stack plan
 //                 Task 10). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the saved visibility bits keep
+//                 their places as the per-band state slots grow. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -127,9 +130,9 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 namespace {
 
-// Visibility bits after the per-band state slots (Band.h, 0-14): the SWL
-// bands, then the jumps. Appended, never renumbered.
-constexpr int kFirstSwlBit = kPerBandStateCount;
+// Visibility bits after the grid's own indices (uiIndexFromBand, 0-14): the
+// SWL bands, then the jumps. Appended, never renumbered.
+constexpr int kFirstSwlBit = kFirstTransverterStateSlot;
 constexpr int kJumpGenBit = kFirstSwlBit + kSwlBandCount;
 constexpr int kJumpHfBit = kJumpGenBit + 1;
 constexpr int kJumpVhfBit = kJumpGenBit + 2;
@@ -171,8 +174,8 @@ int BandButtonItem::visibleBitFor(const BandGroupSlot& slot)
 {
     switch (slot.kind) {
     case BandGroupSlot::Band: {
-        const int stateSlot = perBandStateSlot(slot.band);
-        if (stateSlot >= 0) { return stateSlot; }
+        const int gridIndex = uiIndexFromBand(slot.band);
+        if (gridIndex >= 0) { return gridIndex; }
         const int swl = static_cast<int>(slot.band) - static_cast<int>(Band::SwlFirst);
         return swl >= 0 && swl < kSwlBandCount ? kFirstSwlBit + swl : -1;
     }

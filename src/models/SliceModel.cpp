@@ -4979,7 +4979,7 @@ std::optional<Band> SliceModel::loadLastBandFromSettings(int sliceIndex)
         return std::nullopt;
     }
     // bandFromName handles both label form ("20m") and short form ("20"),
-    // plus GEN/WWV/XVTR. Falls back to Band::GEN on unknown input — guard
+    // plus GEN/WWV/XVTR and VHF0..VHF13. Falls back to Band::GEN on unknown input — guard
     // against that so a corrupted key doesn't silently land on GEN.
     const Band parsed = bandFromName(name);
     if (parsed == Band::GEN && name != QLatin1String("GEN")) {

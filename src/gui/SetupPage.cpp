@@ -66,6 +66,9 @@
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-10-27 - Fit slider-row labels to their styled text as ordinary
 //                 rows do. J.J. Boyd (KG4VCF), AI-assisted via Codex.
+//   2026-12-22 - Transverters (VHF0-VHF13): the display band picker leaves
+//                 their bands out. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 #include "SetupPage.h"
@@ -322,6 +325,8 @@ void SetupPage::enableDisplayBandPicker()
     m_displayBandPicker->setObjectName(QStringLiteral("setupDisplayBandPicker"));
     for (int index = 0; index < static_cast<int>(Band::Count); ++index) {
         const Band band = static_cast<Band>(index);
+        // A transverter's band has only a storage key to show here.
+        if (isTransverterBand(band)) { continue; }
         m_displayBandPicker->addItem(bandLabel(band), index);
     }
     layout->addWidget(m_displayBandPicker);

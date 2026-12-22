@@ -1,4 +1,6 @@
 // no-port-check: smoke test for Antenna Control sub-sub-tab UI construction + AlexController wiring
+// 2026-12-22: Transverters (VHF0-VHF13): no XVTR row.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QApplication>
 #include <QCheckBox>
@@ -37,6 +39,30 @@ private slots:
         RadioModel model;
         AntennaAlexAntennaControlTab tab(&model);
         QVERIFY(true);  // smoke — construction succeeds
+    }
+
+    // The transverters replace XVTR; none of them has a row here.
+    void no_xvtr_row()
+    {
+        RadioModel model;
+        AntennaAlexAntennaControlTab tab(&model);
+        QList<int> bands;
+        for (const QLabel* label : tab.findChildren<QLabel*>()) {
+            if (label->property("nereusAntennaRowLabel").toBool()) {
+                bands << label->property("nereusAntennaBand").toInt();
+            }
+        }
+        QCOMPARE(bands.size(), 28);  // 14 rows in the TX grid and the RX grid
+        QVERIFY(bands.contains(static_cast<int>(Band::Band2m)));
+        for (const int band : bands) {
+            QVERIFY(band != static_cast<int>(Band::XVTR));
+            QVERIFY(!isTransverterBand(static_cast<Band>(band)));
+        }
+        QVERIFY(tab.txButtonForTest(Band::XVTR, 1) == nullptr);
+        QVERIFY(tab.rxButtonForTest(Band::VHF3, 1) == nullptr);
+        // A change to a band without a row is kept and shown nowhere.
+        model.alexControllerMutable().setRxAnt(Band::VHF3, 2);
+        QCOMPARE(model.alexController().rxAnt(Band::VHF3), 2);
     }
 
     // The controller() accessor returns the model's AlexController.

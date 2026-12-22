@@ -27,7 +27,7 @@
 // other three TX relay switches.
 //
 // Wire values: a per-band list is 14 comma-separated whole numbers in Band
-// order (160 m .. 6 m, GEN, WWV, XVTR). RX and TX antennas are 1..3; the
+// order (160 m .. 6 m, GEN, WWV, XVTR, 2 m, VHF0 .. VHF13). RX and TX antennas are 1..3; the
 // RX-only antenna is 0 (none) .. 3.
 //
 // The object also carries a remote window's Hardware Config availability
@@ -61,6 +61,9 @@
 //   2026-10-22 - RX-only values 0..5, Thetis's checkbox sum (XVTR with
 //                RX1 or RX2). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the lists hold their bands
+//                after 2 m, and a shorter list still reads. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -116,7 +119,7 @@ public:
     using TxBandEditSender = std::function<bool(Band band, int antenna, QString* reason)>;
 
     /// The bands AlexController keeps antennas for (160 m .. XVTR, then
-    /// 2 m): the per-band state slots (Band.h). The lists hold one entry
+    /// 2 m, then VHF0 .. VHF13): the per-band state slots (Band.h). The lists hold one entry
     /// per slot, in slot order.
     static constexpr int kBandCount = kPerBandStateCount;
 
@@ -216,7 +219,7 @@ public:
     bool ext2OutOnTx() const { return m_values.ext2OutOnTx; }
     bool rxOutOverride() const { return m_values.rxOutOverride; }
 
-    /// One band's antenna; the band's default for a band outside 160 m .. XVTR.
+    /// One band's antenna; the band's default for a band without antennas of its own.
     int rxAnt(Band band) const;
     int rxOnlyAnt(Band band) const;
     int txAnt(Band band) const;

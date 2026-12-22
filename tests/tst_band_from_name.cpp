@@ -7,6 +7,9 @@
 // SpectrumOverlayPanel band flyout which emits short-name strings
 // ("160", "80", "WWV") instead of the label-form strings ("160m", "80m").
 // See docs/architecture/band-button-auto-mode-design.md.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): their names.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -18,6 +21,14 @@ class TestBandFromName : public QObject {
     Q_OBJECT
 
 private slots:
+    void transverter_names_map_to_their_bands() {
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            QCOMPARE(bandFromName(QStringLiteral("VHF%1").arg(slot)), bandForTransverterSlot(slot));
+        }
+        QCOMPARE(bandFromName(QStringLiteral("VHF14")), Band::GEN);
+        QCOMPARE(bandFromName(QStringLiteral("VHF")), Band::GEN);
+    }
+
     void shortName_maps_to_band() {
         QCOMPARE(bandFromName(QStringLiteral("160")),  Band::Band160m);
         QCOMPARE(bandFromName(QStringLiteral("80")),   Band::Band80m);

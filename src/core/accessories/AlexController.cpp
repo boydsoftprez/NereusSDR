@@ -63,6 +63,8 @@
 //                rxPorts, a band's receive relays with that jack.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -152,7 +154,7 @@ namespace NereusSDR {
 // Source: HPSDR/Alex.cs:Alex() ctor — "for(int i=0;i<12;i++) { TxAnt[i]=1; RxAnt[i]=1; RxOnlyAnt[i]=0; }" [v2.10.3.13 @501e3f5]
 // NereusSDR: Tx/RxAnt default to 1 (the standard ant port); RxOnlyAnt defaults
 // to 0 per Thetis ("none selected") so the RX-only bypass relay stays off
-// until the user picks a port. Bands GEN/WWV/XVTR add 2 extra slots.
+// until the user picks a port. GEN/WWV/XVTR and VHF0..VHF13 are extra slots.
 AlexController::AlexController(QObject* parent) : QObject(parent)
 {
     m_txAnt.fill(1);

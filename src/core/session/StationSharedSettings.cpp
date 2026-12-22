@@ -129,6 +129,10 @@
 //               AI-assisted implementation via Anthropic Claude Code.
 //   2026-10-26: "Gnd BPF2 on Tx" is worded in Antenna Control's words.
 //               J.J. Boyd (KG4VCF), AI-assisted: Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): an antenna list's entry is named
+//               by its per-band state slot, so 2 m and the transverters'
+//               bands read right. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 // =================================================================
 
 #include "core/session/StationServer.h"
@@ -668,7 +672,7 @@ StationServer::SharedChange StationServer::classifyShared(const SessionMessage& 
                         }
                     }
                     const QString where = band >= 0
-                        ? QStringLiteral(", ") + ReceiverPlanner::bandWords(static_cast<Band>(band))
+                        ? QStringLiteral(", ") + ReceiverPlanner::bandWords(bandFromPerBandStateSlot(band))
                         : QString();
                     words(QStringLiteral("Transmit antenna") + where,
                           QStringLiteral("ANT%1").arg(band >= 0 ? before.at(band) : 0),
@@ -724,7 +728,7 @@ StationServer::SharedChange StationServer::classifyShared(const SessionMessage& 
                     }
                 }
                 const QString where = band >= 0
-                    ? QStringLiteral(", ") + ReceiverPlanner::bandWords(static_cast<Band>(band))
+                    ? QStringLiteral(", ") + ReceiverPlanner::bandWords(bandFromPerBandStateSlot(band))
                     : QString();
                 const auto antenna = [&](int value) {
                     if (n == "rxAntennas") {

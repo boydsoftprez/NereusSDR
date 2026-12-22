@@ -30,6 +30,8 @@
 //                Claude Code.
 //   2026-10-26 - "Gnd BPF2 on Tx" (chkBPF2Gnd) in the TX-bypass strip,
 //                saved per MAC (J.J. Boyd KG4VCF, AI-assisted: Claude Code).
+//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -238,9 +240,10 @@ private:
     QCheckBox* m_blockTxAnt3{nullptr};
 
     // Per-band TX antenna: one QButtonGroup of 3 QRadioButton per row.
-    // Indexed by band int (0..13).  HF amateur + GEN/WWV/XVTR only;
+    // Indexed by the per-band state slot (Band.h), 2 m at 14.  A band with no
+    // row (XVTR, a transverter's) keeps null entries.
     // SWL bands (Phase 3L extension) inherit ham antenna routing.
-    static constexpr int kBandCount = kPerBandStateCount;  // 15: per-band state slots, 2 m at 14
+    static constexpr int kBandCount = kPerBandStateCount;
 
     std::array<QButtonGroup*, kBandCount> m_txGroups{};
     // [band][ant-1] where ant-1 in [0,2]

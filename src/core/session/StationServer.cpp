@@ -368,6 +368,9 @@
 //               cwQskUnavailableReason only to a peer that declared
 //               cwSettings 1. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a per-band map or list written
+//               without them is still taken whole. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 // src/core/session/StationServer.cpp  (NereusSDR)
 // =================================================================
@@ -1343,6 +1346,7 @@
 #include "core/IoBoardHl2Facade.h"
 #include <QScopeGuard>
 #include <utility>
+#include "models/Band.h"
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
@@ -2577,26 +2581,32 @@ bool sameJsonObject(const QVariant& a, const QVariant& b)
     }
     // R-IOS-26 / R-R3-49: a per-band watts map written without "2m" (a
     // peer built before 2 m, or one writing the 14 it knows) keeps 2 m's
-    // value; the Core's map then matches it without its "2m" key.
+    // value; the Core's map then matches it without its "2m" key. The
+    // transverters' bands, from a peer built before them, are the same.
     QJsonObject kept = left.object();
-    if (!right.object().contains(QLatin1String("2m"))) {
-        kept.remove(QLatin1String("2m"));
+    for (int slot = BandLinkFit::kListEntriesWithout2m; slot < kPerBandStateCount; ++slot) {
+        const QString key = bandKeyName(bandFromPerBandStateSlot(slot));
+        if (!right.object().contains(key)) {
+            kept.remove(key);
+        }
     }
     return kept == right.object();
 }
 
 // R-IOS-26 / R-R3-49: a per-band antenna list written with the 14 entries
-// of a peer built before 2 m keeps 2 m's entry (AlexAntennaFacade::decode);
-// the Core's 15-entry list then matches it without its last entry.
-bool sameAntennaListWithout2m(const QVariant& actual, const QVariant& written)
+// of a peer built before 2 m, or the 15 of one built before the
+// transverters, keeps the entries it leaves out (AlexAntennaFacade::decode);
+// the Core's list then matches it over the entries it has.
+bool sameShorterAntennaList(const QVariant& actual, const QVariant& written)
 {
     QStringList kept = actual.toString().split(QLatin1Char(','));
     const QStringList sent = written.toString().split(QLatin1Char(','));
-    if (kept.size() != BandLinkFit::kListEntriesWithout2m + 1
-        || sent.size() != BandLinkFit::kListEntriesWithout2m) {
+    if (kept.size() != kPerBandStateCount
+        || (sent.size() != BandLinkFit::kListEntriesWithout2m
+            && sent.size() != kFirstTransverterStateSlot)) {
         return false;
     }
-    kept.removeLast();
+    kept.resize(sent.size());
     return kept == sent;
 }
 
@@ -9648,7 +9658,7 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
         const bool sameMap = message.objectKey == QByteArray(kTransmitKey) && result.hasValue
             && sameJsonObject(result.value.value, update.value);
         const bool sameList = alexWrite && result.hasValue
-            && sameAntennaListWithout2m(result.value.value, update.value);
+            && sameShorterAntennaList(result.value.value, update.value);
         if (result.reason.isEmpty()
             && (!result.hasValue
                 || (result.value.value != update.value && !sameMap && !sameList))) {

@@ -30,6 +30,8 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-09 - setN2adrHintVisible. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/setup.designer.cs header (lines 1-50) ===
@@ -202,7 +204,8 @@ private:
     QLabel*    m_n2adrHint{nullptr};
 
     // RX / TX matrix grids: [per-band state slot][pinIdx 0-6] (Band.h:
-    // 160m .. XVTR at their numbers, 2 m at 14)
+    // 160m .. XVTR at their numbers, 2 m at 14). A band with no row in the
+    // tab (XVTR, VHF0 .. VHF13) keeps null entries.
     static constexpr int kBandCount = kPerBandStateCount;
     static constexpr int kPinCount  = 7;
 

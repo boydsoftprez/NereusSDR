@@ -1897,6 +1897,8 @@ nereus_add_test(tst_band_from_name)
 # 2 m is its own band (JJ's ruling 2026-09-28; R-IOS-26, R-R3-49).
 nereus_add_test(tst_band_2m)
 nereus_add_test(tst_band_2m_stores)
+# The transverters' bands VHF0 to VHF13 and their per-band state.
+nereus_add_test(tst_band_transverter_slots)
 nereus_add_test(tst_band_link_fit EXTRA_LABELS session)
 nereus_add_test(tst_slice_has_settings_for)
 nereus_add_test(tst_band_defaults)

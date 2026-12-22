@@ -46,6 +46,8 @@
 //                and leftover height goes to the bottom of the tab instead of
 //                a blank band above the TX Pin Action header row. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 //=================================================================
@@ -137,14 +139,16 @@ static bool bandIsGrey(Band b)
     return b == Band::GEN || b == Band::WWV;
 }
 
-// The rows, top to bottom: 160m .. 6m, 2m, GEN, WWV, XVTR. 2 m has OC
+// The rows, top to bottom: 160m .. 6m, 2m, GEN, WWV. 2 m has OC
 // outputs of its own, as in Thetis (setup.cs:13087-13105 [v2.10.3.15],
 // setBandABitMask(Band.B2M, ...)), and sits after 6 m as Thetis orders its
 // bands (R-IOS-26). The matrices are indexed by the per-band state slot.
-static constexpr std::array<Band, kPerBandStateCount> kRowOrder{
+// A transverter's band has no row (its settings are the transverter's), and
+// neither has the retired XVTR, so their entries in the arrays stay empty.
+static constexpr std::array<Band, 14> kRowOrder{
     Band::Band160m, Band::Band80m, Band::Band60m, Band::Band40m, Band::Band30m,
     Band::Band20m,  Band::Band17m, Band::Band15m, Band::Band12m, Band::Band10m,
-    Band::Band6m,   Band::Band2m,  Band::GEN,     Band::WWV,     Band::XVTR,
+    Band::Band6m,   Band::Band2m,  Band::GEN,     Band::WWV,
 };
 
 // ── Constructor ──────────────────────────────────────────────────────────────

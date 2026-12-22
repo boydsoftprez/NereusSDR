@@ -10,9 +10,14 @@
 //   2026-09-28: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), 2 m as its own band (R-IOS-26, R-R3-49), with
 //               AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): their list and map entries go
+//               with 2 m's. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 // =================================================================
 
 #include "core/session/BandLinkFit.h"
+
+#include "models/Band.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -36,7 +41,7 @@ bool isBandNumberProperty(const QString& name)
 }
 
 // AlexAntennaFacade's per-band antenna lists: one comma-separated entry per
-// band, 2 m's last.
+// band: the 14 before 2 m, 2 m, then the transverters' bands.
 bool isAntennaListProperty(const QString& name)
 {
     return name == QLatin1String("rxAntennas") || name == QLatin1String("rxOnlyAntennas")
@@ -90,10 +95,10 @@ bool fitAntennaList(QJsonValue& value)
         return false;
     }
     QStringList parts = value.toString().split(QLatin1Char(','));
-    if (parts.size() != kListEntriesWithout2m + 1) {
+    if (parts.size() != kFirstTransverterStateSlot && parts.size() != kPerBandStateCount) {
         return false;
     }
-    parts.removeLast();
+    parts.resize(kListEntriesWithout2m);
     value = parts.join(QLatin1Char(','));
     return true;
 }
@@ -109,6 +114,9 @@ bool fitBandWatts(QJsonValue& value)
     }
     QJsonObject object = doc.object();
     object.remove(QLatin1String("2m"));
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        object.remove(bandKeyName(bandForTransverterSlot(slot)));
+    }
     value = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
     return true;
 }

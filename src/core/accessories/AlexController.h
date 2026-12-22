@@ -73,6 +73,8 @@
 //                rxPorts, a band's receive relays with that jack.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -169,8 +171,8 @@ namespace NereusSDR {
 // Source: HPSDR/Alex.cs:30-106 [@501e3f5]
 //
 // Thetis stores 12-band arrays indexed as (int)band - (int)Band.B160M.
-// NereusSDR uses Band::Count=14 bands (adds GEN/WWV/XVTR); those slots
-// default to Ant 1 like all bands.
+// NereusSDR stores one entry per per-band state slot (Band.h: adds
+// GEN/WWV/XVTR and VHF0..VHF13); those slots default to Ant 1 like all bands.
 //
 // Block-TX toggles (blockTxAnt2 / blockTxAnt3) are a NereusSDR addition —
 // safety guards for the Antenna Control UI: antenna ports wired RX-only
@@ -458,8 +460,9 @@ private:
     // 2 m (R-IOS-26, R-R3-49) has its own antennas, as in Thetis, whose
     // TxAnt/RxAnt/RxOnlyAnt hold 12 bands, B160M .. B2M (Alex.cs:56-58,
     // idx = (int)band - (int)Band.B160M [v2.10.3.15]). The arrays hold the
-    // per-band state slots (Band.h): 2 m is slot 14.
-    static constexpr int kBandCount = kPerBandStateCount;  // 15
+    // per-band state slots (Band.h): 2 m is slot 14, the transverters'
+    // bands VHF0..VHF13 are slots 15 to 28.
+    static constexpr int kBandCount = kPerBandStateCount;  // 29
 
     std::array<int, kBandCount> m_txAnt{};      // TxAnt[12] in Thetis
     std::array<int, kBandCount> m_rxAnt{};      // RxAnt[12] in Thetis

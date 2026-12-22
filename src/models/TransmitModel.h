@@ -357,6 +357,9 @@
 //                 outbound only, declared last; a write of QSK while it is
 //                 not offered is refused with that reason. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): power, tune power, their
+//                 limits and the FM offset per transverter band. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 #pragma once
 
@@ -560,7 +563,7 @@ public:
     // limitPowerForBand below.  Phase 3C's setPowerUsingTargetDbm txMode 0
     // branch writes back into m_powerByBand[band] via setPower side-effect.)
     //
-    // HF amateur + GEN/WWV/XVTR and 2 m (the per-band state slots).  Phase 3L
+    // HF amateur + GEN/WWV/XVTR, 2 m and the transverters' bands (the per-band state slots).  Phase 3L
     // SWL bands inherit ham-band values — no separate per-SWL TX power.
 
     /// Return the normal-mode power value (watts) for the given band.
@@ -1500,9 +1503,10 @@ public:
     // so the earlier ordinals stay put, each under its setter's name and
     // its getter's type. The per-band power and tune power go on the link
     // as a compact JSON object of whole watts keyed by band (bandKeyName:
-    // "160m" .. "6m", "GEN", "WWV", "XVTR", "2m"), all 15 bands in every
-    // write, or the 14 without "2m" from a peer built before 2 m (which
-    // keeps 2 m's value); refused whole otherwise. None keys the radio: the two-tone
+    // "160m" .. "6m", "GEN", "WWV", "XVTR", "2m", "VHF0" .. "VHF13"), all 29
+    // bands in every write, or the 15 up to "2m" from a peer built before
+    // the transverters, or the 14 without "2m" from one built before 2 m
+    // (a band left out keeps its value); refused whole otherwise. None keys the radio: the two-tone
     // settings are read when a two-tone test starts, which stays with
     // remote transmit (twoToneActive is in the keying set).
     Q_PROPERTY(QString powerByBandJson       READ powerByBandJson       WRITE setPowerByBandJson
@@ -2418,7 +2422,7 @@ public:
     QString cfcPostEqBandGainJson() const;
     /// R-R3-49 (parity Task 5): the per-band power and tune power as the
     /// link's compact JSON object of whole watts keyed by bandKeyName, for
-    /// the 14 bands 160m .. XVTR. NereusSDR-original.
+    /// every band with state of its own (Band.h). NereusSDR-original.
     QString powerByBandJson() const;
     QString tunePowerByBandJson() const;
 
@@ -3059,9 +3063,9 @@ private:
     // (#175 Task 6); Thetis has no equivalent polymorphic clamp.
     // Initialised to 50W per band in the constructor
     // (Thetis console.cs:1819-1820 [v2.10.3.13]).
-    // HF amateur + GEN/WWV/XVTR and 2 m (the per-band state slots).  Phase 3L
+    // HF amateur + GEN/WWV/XVTR, 2 m and the transverters' bands (the per-band state slots).  Phase 3L
     // SWL bands inherit ham-band values — no separate per-SWL TX power.
-    std::array<int, static_cast<std::size_t>(kPerBandStateCount)> m_tunePowerByBand{};  // per-band state slots (2 m at 14)
+    std::array<int, static_cast<std::size_t>(kPerBandStateCount)> m_tunePowerByBand{};  // per-band state slots (2 m at 14, VHF0..VHF13 from 15)
     // R-R3-49 (parity Task 2): the transmit band and its tune power.
     // m_tuneTxBandKnown is false until RadioModel sets the band (always, on
     // a window), so a window's own per-band copy never overwrites the
@@ -3080,7 +3084,7 @@ private:
     // 50 W per band (Thetis safety-first).  Used as the slider source for
     // the dBm compensator (Phase 3A scaffolding for #167 Phase 3C math
     // kernel).  Initialised in the constructor.
-    std::array<int, static_cast<std::size_t>(kPerBandStateCount)> m_powerByBand{};  // per-band state slots (2 m at 14)
+    std::array<int, static_cast<std::size_t>(kPerBandStateCount)> m_powerByBand{};  // per-band state slots (2 m at 14, VHF0..VHF13 from 15)
     // setBandPowerSaveHeld: the holders set, and the bands with a write waiting.
     unsigned m_bandPowerSaveHolders{0U};
     std::array<bool, static_cast<std::size_t>(kPerBandStateCount)> m_powerByBandSaveWaiting{};

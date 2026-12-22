@@ -61,6 +61,10 @@
 // spectrumFillAlpha_loadReadsModel, spectrumFillTrace_loadReadsModel (now
 // the three ..._loadShowsTheDefault cases) and the saved-key half of
 // waterfallModes_normalUiAndRestoreKeepBothEnabled.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): the display band picker leaves
+// their bands out.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include <QSignalSpy>
@@ -384,6 +388,7 @@ private slots:
         auto* picker = page.findChild<QComboBox*>(QStringLiteral("setupDisplayBandPicker"));
         QVERIFY(picker);
         QVERIFY(picker->isEnabled());
+        QCOMPARE(picker->findData(static_cast<int>(Band::VHF0)), -1);
         picker->setCurrentIndex(picker->findData(static_cast<int>(Band::Band80m)));
         QCOMPARE(preview.band(), Band::Band80m);
         page.setDisplayPanIndex(1);

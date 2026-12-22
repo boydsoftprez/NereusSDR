@@ -1,4 +1,7 @@
 // no-port-check: test fixture asserts AlexController per-band antenna routing + Block-TX safety + persistence
+// 2026-12-22: Transverters (VHF0-VHF13): 29 antenna entries, and the 15 of a peer
+// built before them.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 #include "core/accessories/AlexController.h"
@@ -124,12 +127,13 @@ private slots:
         QSignalSpy spy(&a, &AlexController::antennaChanged);
         a.setAntennasTo1(true);
         // setAntennasTo1 unconditionally emits for each band with antennas
-        // of its own (Band160m..XVTR and 2 m) regardless of prior value,
+        // of its own (Band160m..XVTR, 2 m and VHF0..VHF13) regardless of
+        // prior value,
         // matching the "applies to all in-memory values" documented
         // behavior in AlexController.cpp.  SWL bands (Band::SwlFirst..
         // SwlLast, Phase 3L Band enum extension) inherit ham antenna
         // routing — they are NOT iterated by setAntennasTo1.
-        QCOMPARE(spy.count(), 15);
+        QCOMPARE(spy.count(), 29);
     }
 
     // Phase 3P-I-a bench fix — Block-TX toggle retroactively clamps
@@ -313,9 +317,9 @@ private slots:
         AlexAntennaFacade f;
         f.bindController(&a);
         QVERIFY(f.isBound());
-        // 15 entries: 160m .. XVTR, then 2 m.
-        QCOMPARE(f.rxAntennas(), QStringLiteral("1,1,1,1,1,1,1,1,1,1,1,1,1,1,1"));
-        QCOMPARE(f.rxOnlyAntennas(), QStringLiteral("0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"));
+        // 29 entries: 160m .. XVTR, 2 m, then VHF0 .. VHF13.
+        QCOMPARE(f.rxAntennas(), QStringLiteral("1") + QStringLiteral(",1").repeated(28));
+        QCOMPARE(f.rxOnlyAntennas(), QStringLiteral("0") + QStringLiteral(",0").repeated(28));
 
         QSignalSpy changed(&a, &AlexController::antennaChanged);
         f.setRxAnt(Band::Band40m, 2);
@@ -399,8 +403,9 @@ private slots:
         QVERIFY(f.applyRemoteProperty("txAntennas",
                                       QStringLiteral("2,2,2,2,2,2,2,2,2,2,2,2,2,3")));
         QCOMPARE(f.txAnt(Band::XVTR), 3);
-        // A Core that knows 2 m sends 15 entries, 2 m's last; a 14-entry
-        // list (above, a Core built before 2 m) keeps 2 m's value.
+        // A Core built before the transverters sends 15 entries, 2 m's
+        // last; a 14-entry list (above, a Core built before 2 m) keeps
+        // 2 m's value.
         QCOMPARE(f.txAnt(Band::Band2m), 1);
         QVERIFY(f.applyRemoteProperty("txAntennas",
                                       QStringLiteral("2,2,2,2,2,2,2,2,2,2,2,2,2,3,3")));
@@ -408,6 +413,26 @@ private slots:
         QVERIFY(f.applyRemoteProperty("txAntennas",
                                       QStringLiteral("1,1,1,1,1,1,1,1,1,1,1,1,1,1")));
         QCOMPARE(f.txAnt(Band::Band2m), 3);
+        QCOMPARE(f.txAnt(Band::VHF0), 1);
+        // This Core's 29: VHF0 to VHF13 follow 2 m, and a shorter list
+        // leaves them alone.
+        QVERIFY(f.applyRemoteProperty("txAntennas",
+                                      QStringLiteral("1") + QStringLiteral(",1").repeated(14)
+                                          + QStringLiteral(",2").repeated(13)
+                                          + QStringLiteral(",3")));
+        QCOMPARE(f.txAnt(Band::Band2m), 1);
+        QCOMPARE(f.txAnt(Band::VHF0), 2);
+        QCOMPARE(f.txAnt(Band::VHF13), 3);
+        QVERIFY(f.applyRemoteProperty("txAntennas",
+                                      QStringLiteral("3") + QStringLiteral(",3").repeated(14)));
+        QCOMPARE(f.txAnt(Band::Band2m), 3);
+        QCOMPARE(f.txAnt(Band::VHF0), 2);
+        QCOMPARE(f.txAnt(Band::VHF13), 3);
+        // A list of any other length changes nothing.
+        QVERIFY(f.applyRemoteProperty("txAntennas",
+                                      QStringLiteral("1") + QStringLiteral(",1").repeated(15)));
+        QCOMPARE(f.txAnt(Band::Band2m), 3);
+        QCOMPARE(f.txAnt(Band::VHF0), 2);
         QVERIFY(f.applyRemoteProperty("blockTxAnt3", true));
         QVERIFY(f.blockTxAnt3());
         QVERIFY(!f.applyRemoteProperty("rxAntennas", QStringLiteral("3,3")));

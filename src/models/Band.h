@@ -15,6 +15,9 @@
 //                 AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-05 - hamBandRangeHz, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): 14 transverter bands, numbers
+//                 28 to 41, with per-band state slots 15 to 28. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -68,6 +71,48 @@
 
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
+// --- From enums.cs ---
+/*  enums.cs
+
+This file is part of a program that implements a Software-Defined Radio.
+
+This code/file can be found on GitHub : https://github.com/ramdor/Thetis
+
+Copyright (C) 2000-2025 Original authors
+Copyright (C) 2020-2026 Richard Samphire MW0LGE
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+The author can be reached by email at
+
+mw0lge@grange-lane.co.uk
+*/
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
+
 #pragma once
 
 #include <QMetaType>
@@ -110,9 +155,15 @@ namespace NereusSDR {
 /// numbered settings keys and the station link's band numbers keep their
 /// meaning.
 ///
-/// XVTR is never returned by `bandFromFrequency` — it represents
-/// transverter mode and is set explicitly by UI when a transverter is
-/// active.  SWL bands are likewise never auto-detected from frequency
+/// VHF0 to VHF13 are the transverters' bands, one per transverter, as in
+/// Thetis (enums.cs:295-308 [v2.10.3.15]), appended after 2 m as numbers 28
+/// to 41 for the same reason. The names are storage keys; the operator sees
+/// the transverter's own name. `bandFromFrequency` never returns one: which
+/// transverter a frequency belongs to is the transverter table's to say.
+///
+/// XVTR is the one transverter band NereusSDR had before them. It keeps its
+/// number so stored keys keep their meaning, and is never returned by
+/// `bandFromFrequency`.  SWL bands are likewise never auto-detected from frequency
 /// (HL2 N2ADR pin selection is OcMatrix-driven, not freq-driven).  GEN
 /// is the fallback for any frequency outside the ham bands.
 enum class Band : int {
@@ -146,7 +197,22 @@ enum class Band : int {
     Band11m,
     // Thetis enums.cs:292 [v2.10.3.15] B2M; appended, never renumber.
     Band2m,
-    Count = 28,
+    // From Thetis Console/enums.cs:295-308 [v2.10.3.15]; appended, never renumber.
+    VHF0,
+    VHF1,
+    VHF2,
+    VHF3,
+    VHF4,
+    VHF5,
+    VHF6,
+    VHF7,
+    VHF8,
+    VHF9,
+    VHF10,
+    VHF11,
+    VHF12,
+    VHF13,
+    Count = 42,
 
     // Iteration aliases for SWL-only loops (e.g. OcOutputsSwlTab matrix
     // build, HERCULES SWL pin-7 auto-fill).
@@ -158,21 +224,51 @@ enum class Band : int {
 constexpr int kSwlBandCount =
     static_cast<int>(Band::SwlLast) - static_cast<int>(Band::SwlFirst) + 1;
 
+/// Transverters the radio can have, one per band VHF0 .. VHF13.
+inline constexpr int kTransverterCount = 14;
+
+/// Transverter `slot`'s band (VHF0 + slot); Band::Count when out of range.
+constexpr Band bandForTransverterSlot(int slot) noexcept
+{
+    return (slot >= 0 && slot < kTransverterCount)
+        ? static_cast<Band>(static_cast<int>(Band::VHF0) + slot)
+        : Band::Count;
+}
+
+/// `b`'s transverter slot (0 .. 13), or -1 for a band that is not a
+/// transverter's.
+constexpr int transverterSlotForBand(Band b) noexcept
+{
+    const int slot = static_cast<int>(b) - static_cast<int>(Band::VHF0);
+    return (slot >= 0 && slot < kTransverterCount) ? slot : -1;
+}
+
+/// True for VHF0 .. VHF13.
+constexpr bool isTransverterBand(Band b) noexcept { return transverterSlotForBand(b) >= 0; }
+
 /// The bands that keep per-band state of their own (TX power and tune
-/// power, step attenuator, Alex antennas, the band button grid, the
-/// display grid): 160m .. XVTR and 2 m. Thetis sizes these stores by
-/// (int)Band.LAST, which includes B2M (console.cs:1793-1827 [v2.10.3.15]).
-/// The SWL bands have none (they inherit ham-band values).
+/// power, step attenuator, Alex antennas, the display grid): 160m .. XVTR,
+/// 2 m and the transverters' bands. Thetis sizes these stores by
+/// (int)Band.LAST, which includes B2M and VHF0 .. VHF13
+/// (console.cs:1793-1827 [v2.10.3.15]). The SWL bands have none (they
+/// inherit ham-band values).
 ///
 /// A store keeps them in slot order: slot 0-13 is the band's own number
-/// (160m .. XVTR), slot 14 is 2 m. The band button grid's index is the
-/// slot too.
-inline constexpr int kPerBandStateCount = 15;
+/// (160m .. XVTR), slot 14 is 2 m, slots 15-28 are VHF0 .. VHF13.
+inline constexpr int kPerBandStateCount = 29;
+
+/// The first transverter's slot, and so the number of slots before the
+/// transverters: 160m .. XVTR and 2 m. The band button grid's indices and
+/// the lists of a peer that knows no transverters stop here.
+inline constexpr int kFirstTransverterStateSlot = kPerBandStateCount - kTransverterCount;
 
 inline constexpr std::array<Band, kPerBandStateCount> kPerBandStateBands{
     Band::Band160m, Band::Band80m, Band::Band60m, Band::Band40m, Band::Band30m,
     Band::Band20m,  Band::Band17m, Band::Band15m, Band::Band12m, Band::Band10m,
     Band::Band6m,   Band::GEN,     Band::WWV,     Band::XVTR,    Band::Band2m,
+    Band::VHF0,     Band::VHF1,    Band::VHF2,    Band::VHF3,    Band::VHF4,
+    Band::VHF5,     Band::VHF6,    Band::VHF7,    Band::VHF8,    Band::VHF9,
+    Band::VHF10,    Band::VHF11,   Band::VHF12,   Band::VHF13,
 };
 
 /// `b`'s slot in a per-band store, or -1 for a band without state of its
@@ -183,7 +279,11 @@ constexpr int perBandStateSlot(Band b) noexcept
     if (n >= 0 && n < static_cast<int>(Band::SwlFirst)) {
         return n;
     }
-    return b == Band::Band2m ? kPerBandStateCount - 1 : -1;
+    if (b == Band::Band2m) {
+        return kFirstTransverterStateSlot - 1;
+    }
+    const int transverter = transverterSlotForBand(b);
+    return transverter >= 0 ? kFirstTransverterStateSlot + transverter : -1;
 }
 
 /// The band in per-band store slot `slot` (0 .. kPerBandStateCount - 1);
@@ -198,7 +298,8 @@ constexpr Band bandFromPerBandStateSlot(int slot) noexcept
 /// True when `b` keeps per-band state of its own.
 constexpr bool hasPerBandState(Band b) noexcept { return perBandStateSlot(b) >= 0; }
 
-/// Human-readable label used in UI (e.g. "160m", "WWV").
+/// Human-readable label used in UI (e.g. "160m", "WWV"). A transverter's
+/// band reads "VHF0" .. "VHF13"; show the operator the transverter's name.
 QString bandLabel(Band b);
 
 /// Stable persistence key suffix used for AppSettings keys
@@ -208,7 +309,7 @@ QString bandLabel(Band b);
 QString bandKeyName(Band b);
 
 /// Maps a frequency in Hz to the enclosing ham band (2 m included), or GEN
-/// if outside all ham bands. Never returns XVTR. WWV is detected at the six
+/// if outside all ham bands. Never returns XVTR or VHF0 .. VHF13. WWV is detected at the six
 /// standard time-signal center frequencies (2.5/5/10/15/20/25 MHz)
 /// within a ±5 kHz window.
 ///
@@ -229,19 +330,20 @@ std::optional<std::pair<double, double>> hamBandRangeHz(Band band);
 
 /// Maps a 0-based `BandButtonItem` UI index to the corresponding Band.
 /// Button order: 160m, 80m, 60m, 40m, 30m, 20m, 17m, 15m, 12m, 10m, 6m,
-/// GEN, WWV, XVTR, 2m (the per-band state slot). Returns Band::GEN for
-/// out-of-range indices.
+/// GEN, WWV, XVTR, 2m (the per-band state slots before the transverters).
+/// Returns Band::GEN for out-of-range indices.
 Band bandFromUiIndex(int idx);
 
-/// Inverse of bandFromUiIndex; -1 for a band with no button (SWL).
+/// Inverse of bandFromUiIndex; -1 for a band with no button (SWL, a
+/// transverter's band).
 int uiIndexFromBand(Band b);
 
 /// Maps a string band name to the corresponding Band enum. Accepts both
 /// short-name form ("160", "80", "WWV") used by SpectrumOverlayPanel and
-/// label form ("160m", "80m") used by bandKeyName(); "2" and "2m" are 2 m.
-/// Returns Band::GEN
+/// label form ("160m", "80m") used by bandKeyName(); "2" and "2m" are 2 m,
+/// "VHF0" .. "VHF13" the transverters' bands. Returns Band::GEN
 /// for unknown strings. Case-sensitive for special names ("GEN", "WWV",
-/// "XVTR" — uppercase).
+/// "XVTR", "VHF0" — uppercase).
 ///
 /// Added for issue #118 to route SpectrumOverlayPanel::bandSelected and
 /// ContainerWidget::bandClicked through a single RadioModel handler.

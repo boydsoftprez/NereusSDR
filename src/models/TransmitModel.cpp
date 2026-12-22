@@ -151,6 +151,10 @@
 //                 takes only None or one of the Core's serial ports for
 //                 cwSerialPort. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                 Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): power, tune power, their
+//                 limits and the FM offset per transverter band; the link's
+//                 maps carry them and shorter maps still read. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs (Thetis v2.10.3.13) ---
@@ -403,8 +407,8 @@ namespace {
 //
 // 2 m (R-IOS-26, R-R3-49) keeps its own value, as Thetis's arrays sized by
 // (int)Band.LAST do for B2M: the arrays hold the per-band state slots
-// (Band.h, perBandStateSlot), 2 m at slot 14.
-constexpr int kBandCount = kPerBandStateCount;  // 15
+// (Band.h, perBandStateSlot), 2 m at slot 14 and VHF0..VHF13 from slot 15.
+constexpr int kBandCount = kPerBandStateCount;  // 29
 } // namespace
 
 QString vaxSlotToString(VaxSlot s)
@@ -1056,10 +1060,10 @@ bool tenValuesInRange(const QString& json, int lo, int hi)
 }
 
 // R-R3-49 (parity Task 5): the link's per-band watts, a JSON object keyed by
-// bandKeyName for the 15 bands 160m .. XVTR and 2m. NereusSDR-original.
-// A peer built before 2 m (R-IOS-26) reads and writes the 14 without "2m"
-// (BandLinkFit.h); a map without "2m" keeps 2 m's value.
-constexpr int kLinkBandCount = kPerBandStateCount;  // 15
+// bandKeyName for the bands with state of their own: 160m .. XVTR, 2m and
+// VHF0 .. VHF13. NereusSDR-original. A peer built before the transverters
+// writes the 15 up to "2m"; one built before 2 m (R-IOS-26) reads and writes
+// the 14 without it (BandLinkFit.h). A band left out keeps its value.
 
 QString bandWattsJson(const std::function<int(Band)>& value)
 {
@@ -1071,33 +1075,34 @@ QString bandWattsJson(const std::function<int(Band)>& value)
 }
 
 // The bands' watts in `json`, or false when it is not a JSON object
-// holding exactly the 15 band keys (or the 14 without "2m", from a peer
-// built before 2 m), each a whole number from lo to hi. The whole map,
-// like the ten-value arrays: a window always sends every band it knows.
+// holding exactly the band keys (or those a peer built before the
+// transverters, or before 2 m, knows), each a whole number from lo to hi.
+// The whole map, like the ten-value arrays: a window always sends every
+// band it knows.
 bool bandWattsFromJson(const QString& json, int lo, int hi,
                        std::vector<std::pair<Band, int>>& out)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
     if (!doc.isObject()) { return false; }
     const QJsonObject object = doc.object();
-    const bool without2m = !object.contains(bandKeyName(Band::Band2m));
-    if (object.size() != (without2m ? kLinkBandCount - 1 : kLinkBandCount)) { return false; }
+    // The bands a peer knows are the first slots, so a map of each size
+    // holds exactly those bands' keys.
+    const int count = static_cast<int>(object.size());
+    if (count != kPerBandStateCount && count != kFirstTransverterStateSlot
+        && count != kFirstTransverterStateSlot - 1) {
+        return false;
+    }
     out.clear();
-    for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
-        Band found = Band::Count;
-        for (const Band band : kPerBandStateBands) {
-            if (bandKeyName(band) == it.key()) {
-                found = band;
-                break;
-            }
-        }
-        if (found == Band::Count || !it.value().isDouble()) { return false; }
-        const double d = it.value().toDouble();
+    for (int slot = 0; slot < count; ++slot) {
+        const Band band = bandFromPerBandStateSlot(slot);
+        const QJsonValue value = object.value(bandKeyName(band));
+        if (!value.isDouble()) { return false; }
+        const double d = value.toDouble();
         if (!std::isfinite(d) || d != std::floor(d)
             || d < static_cast<double>(lo) || d > static_cast<double>(hi)) {
             return false;
         }
-        out.emplace_back(found, static_cast<int>(d));
+        out.emplace_back(band, static_cast<int>(d));
     }
     return true;
 }
@@ -2271,7 +2276,7 @@ void TransmitModel::load()
     // setHpsdrModel(m_hardwareProfile.model) before invoking load().
     const int hi = (m_hpsdrModel == HPSDRModel::HERMESLITE) ? 99 : 100;
     for (int i = 0; i < kBandCount; ++i) {
-        // Keyed by the band's number (2 m is 27), as before for 0-13.
+        // Keyed by the band's number (2 m is 27, VHF0 28), as before for 0-13.
         const QString key =
             prefix + QString::number(static_cast<int>(bandFromPerBandStateSlot(i)));
         const int v = s.value(key, QStringLiteral("50")).toInt();

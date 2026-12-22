@@ -17,6 +17,8 @@
 //                 implementation via Anthropic Claude Code.
 //   2026-11-05 - hamBandRangeHz, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): their labels, keys and names.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -210,6 +212,21 @@ QString bandLabel(Band b)
         // From Thetis console.cs:17364 [v2.10.3.15]:
         //   case Band.B2M: ret = "2m"; break;
         case Band::Band2m:   return QStringLiteral("2m");
+        // The transverters' bands, named as Thetis names them.
+        case Band::VHF0:     return QStringLiteral("VHF0");
+        case Band::VHF1:     return QStringLiteral("VHF1");
+        case Band::VHF2:     return QStringLiteral("VHF2");
+        case Band::VHF3:     return QStringLiteral("VHF3");
+        case Band::VHF4:     return QStringLiteral("VHF4");
+        case Band::VHF5:     return QStringLiteral("VHF5");
+        case Band::VHF6:     return QStringLiteral("VHF6");
+        case Band::VHF7:     return QStringLiteral("VHF7");
+        case Band::VHF8:     return QStringLiteral("VHF8");
+        case Band::VHF9:     return QStringLiteral("VHF9");
+        case Band::VHF10:    return QStringLiteral("VHF10");
+        case Band::VHF11:    return QStringLiteral("VHF11");
+        case Band::VHF12:    return QStringLiteral("VHF12");
+        case Band::VHF13:    return QStringLiteral("VHF13");
         case Band::Count:    break;
     }
     return QStringLiteral("GEN");
@@ -252,8 +269,9 @@ Band bandFromUiIndex(int idx)
     // The band button grid: 160m .. XVTR at 0-13, as the Band numbers, and
     // 2 m at 14, after them, so the grid's saved visibility bits and
     // active-band index keep their meaning. The SWL bands have no buttons.
-    // The grid's index is the band's per-band state slot.
-    if (idx < 0 || idx >= kPerBandStateCount) {
+    // The grid's index is the band's per-band state slot. The transverters'
+    // slots, after 2 m, have no fixed button.
+    if (idx < 0 || idx >= kFirstTransverterStateSlot) {
         return Band::GEN;
     }
     return bandFromPerBandStateSlot(idx);
@@ -261,7 +279,8 @@ Band bandFromUiIndex(int idx)
 
 int uiIndexFromBand(Band b)
 {
-    return perBandStateSlot(b);
+    const int slot = perBandStateSlot(b);
+    return slot < kFirstTransverterStateSlot ? slot : -1;
 }
 
 Band bandFromName(const QString& name)
@@ -300,6 +319,12 @@ Band bandFromName(const QString& name)
     if (name == QLatin1String("GEN"))  { return Band::GEN; }
     if (name == QLatin1String("WWV"))  { return Band::WWV; }
     if (name == QLatin1String("XVTR")) { return Band::XVTR; }
+
+    // The transverters' bands, by key.
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        const Band band = bandForTransverterSlot(slot);
+        if (name == bandKeyName(band)) { return band; }
+    }
 
     return Band::GEN;
 }

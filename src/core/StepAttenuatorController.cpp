@@ -86,6 +86,10 @@
 //                writer thread; the teardown save and flushPendingSave()
 //                still write it before returning.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): RX2's attenuator and preamp
+//                memory covers every band with state of its own, 2 m and the
+//                transverters included. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2553,14 +2557,14 @@ bool StepAttenuatorController::storeSettings(const QString& mac)
     s.setHardwareValue(mac, QStringLiteral("options/autoAtt/rx2UndoDelaySec"),
                        QString::number(m_rx2AutoUndoDelaySec));
     for (const auto& [b, dB] : m_rx2BandAttDb) {
-        if (b < 0 || b >= static_cast<int>(Band::SwlFirst)) {
+        if (!hasPerBandState(static_cast<Band>(b))) {
             continue;
         }
         s.setHardwareValue(mac,
             QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(static_cast<Band>(b)),
             QString::number(dB));
     }
-    if (static_cast<int>(m_rx2Band) < static_cast<int>(Band::SwlFirst)) {
+    if (hasPerBandState(m_rx2Band)) {
         s.setHardwareValue(mac,
             QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(m_rx2Band),
             QString::number(m_rx2AttDb));
@@ -2571,14 +2575,14 @@ bool StepAttenuatorController::storeSettings(const QString& mac)
     s.setHardwareValue(mac, QStringLiteral("options/preamp/rx2Mode"),
                        QString::number(static_cast<int>(rx2PreampMode)));
     for (const auto& [b, mode] : m_rx2BandPreamp) {
-        if (b < 0 || b >= static_cast<int>(Band::SwlFirst)) {
+        if (!hasPerBandState(static_cast<Band>(b))) {
             continue;
         }
         s.setHardwareValue(mac,
             QStringLiteral("options/preamp/rx2Band/") + bandKeyName(static_cast<Band>(b)),
             QString::number(static_cast<int>(mode)));
     }
-    if (static_cast<int>(m_rx2Band) < static_cast<int>(Band::SwlFirst)) {
+    if (hasPerBandState(m_rx2Band)) {
         s.setHardwareValue(mac,
             QStringLiteral("options/preamp/rx2Band/") + bandKeyName(m_rx2Band),
             QString::number(static_cast<int>(rx2PreampMode)));
@@ -2723,11 +2727,11 @@ void StepAttenuatorController::loadSettings(const QString& mac)
                                             5).toInt();
     m_rx2AutoAttHistory.clear();
     m_rx2AttDb = s.hardwareValue(mac, QStringLiteral("options/stepAtt/rx2Value"), 0).toInt();
-    for (int b = 0; b < static_cast<int>(Band::SwlFirst); ++b) {
+    for (const Band band : kPerBandStateBands) {
         const QVariant v = s.hardwareValue(mac,
-            QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(static_cast<Band>(b)));
+            QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(band));
         if (v.isValid()) {
-            m_rx2BandAttDb[b] = v.toInt();
+            m_rx2BandAttDb[static_cast<int>(band)] = v.toInt();
         }
     }
     if (const auto rx2It = m_rx2BandAttDb.find(static_cast<int>(m_rx2Band));
@@ -2750,11 +2754,11 @@ void StepAttenuatorController::loadSettings(const QString& mac)
                                       static_cast<int>(PreampMode::On)).toInt();
         m_rx2PreampMode = validMode(v) ? static_cast<PreampMode>(v) : PreampMode::On;
     }
-    for (int b = 0; b < static_cast<int>(Band::SwlFirst); ++b) {
+    for (const Band band : kPerBandStateBands) {
         const QVariant v = s.hardwareValue(mac,
-            QStringLiteral("options/preamp/rx2Band/") + bandKeyName(static_cast<Band>(b)));
+            QStringLiteral("options/preamp/rx2Band/") + bandKeyName(band));
         if (v.isValid() && validMode(v.toInt())) {
-            m_rx2BandPreamp[b] = static_cast<PreampMode>(v.toInt());
+            m_rx2BandPreamp[static_cast<int>(band)] = static_cast<PreampMode>(v.toInt());
         }
     }
     if (const auto rx2Pit = m_rx2BandPreamp.find(static_cast<int>(m_rx2Band));

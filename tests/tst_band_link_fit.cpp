@@ -6,6 +6,10 @@
 // A peer that did not declare band2m sees exactly the wire it was built
 // for, in which 2 m is part of GEN; a Core without band2mVersion reads a
 // window's per-band lists and maps without their 2 m entry.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): the lists and maps with their
+// entries lose them with 2 m's.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -129,6 +133,8 @@ private slots:
                 entry("powerByBandJson",
                       QString::fromUtf8(QJsonDocument(watts).toJson(QJsonDocument::Compact)),
                       "utf8")}}};
+        // The list as a Core that knows the transverters sends it.
+        const QString list29 = list15 + QStringLiteral(",2,2,2,2,2,2,2,2,2,2,2,2,2,2");
         for (const QByteArray& fitted : {BandLinkFit::forPeerWithout2m(compact(delta)),
                                          BandLinkFit::forStationWithout2m(compact(delta))}) {
             const QJsonArray props = parse(fitted).value("properties").toArray();
@@ -139,6 +145,16 @@ private slots:
             QCOMPARE(map.size(), 14);
             QVERIFY(!map.contains("2m"));
             QVERIFY(map.contains("GEN"));
+            QVERIFY(!map.contains("VHF0"));
+        }
+        const QJsonObject longDelta{
+            {"type", "delta"}, {"key", "alexAntennas"},
+            {"properties", QJsonArray{entry("txAntennas", list29, "utf8")}}};
+        for (const QByteArray& fitted : {BandLinkFit::forPeerWithout2m(compact(longDelta)),
+                                         BandLinkFit::forStationWithout2m(compact(longDelta))}) {
+            QCOMPARE(parse(fitted).value("properties").toArray().at(0).toObject()
+                         .value("value").toString(),
+                     QStringLiteral("1,1,1,1,1,1,1,1,1,1,1,1,1,1"));
         }
     }
 

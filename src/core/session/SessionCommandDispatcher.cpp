@@ -429,6 +429,9 @@
 //                                    `slice` whose sound it keeps (JJ's
 //                                    phone run, PR 808). AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the antenna
+//                                    verbs take their bands. AI-assisted
+//                                    via Claude Code.
 // =================================================================
 
 #include "core/roundtable/RoundtableWire.h"
@@ -1529,10 +1532,11 @@ QString SessionCommandDispatcher::radioAntennaRowRefusal(const SessionMessage& i
                    || rxOnly.typeId() != QMetaType::Bool))) {
         return QStringLiteral("The Core could not read this request.");
     }
-    // A band number: 160m .. XVTR (0-13) or 2 m (27, R-IOS-26).
+    // A band number: 160m .. XVTR (0-13), 2 m (27, R-IOS-26) or a
+    // transverter's band (28-41).
     if (band < 0 || band >= static_cast<int>(Band::Count)
         || !hasPerBandState(static_cast<Band>(band))) {
-        return QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and XVTR.");
+        return QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and transverters.");
     }
     // The shared-setting classifier reads this row before the facade's
     // setter. Reject an unusable port here so no other device is asked to
@@ -6003,11 +6007,12 @@ void SessionCommandDispatcher::handleSetAlexRxAntenna(const SessionMessage& invo
                    QStringLiteral("The Core has no antenna settings ready."), {});
         return;
     }
-    // A band number: 160m .. XVTR (0-13) or 2 m (27, R-IOS-26).
+    // A band number: 160m .. XVTR (0-13), 2 m (27, R-IOS-26) or a
+    // transverter's band (28-41).
     if (band < 0 || band >= static_cast<int>(Band::Count)
         || !hasPerBandState(static_cast<Band>(band))) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
-                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and XVTR."), {});
+                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and transverters."), {});
         return;
     }
     const bool receiveOnly = rxOnly.toBool();
@@ -6043,11 +6048,12 @@ void SessionCommandDispatcher::handleSetAlexTxAntenna(const SessionMessage& invo
                    QStringLiteral("The Core has no antenna settings ready."), {});
         return;
     }
-    // A band number: 160m .. XVTR (0-13) or 2 m (27, R-IOS-26).
+    // A band number: 160m .. XVTR (0-13), 2 m (27, R-IOS-26) or a
+    // transverter's band (28-41).
     if (band < 0 || band >= static_cast<int>(Band::Count)
         || !hasPerBandState(static_cast<Band>(band))) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
-                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and XVTR."), {});
+                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and transverters."), {});
         return;
     }
     const QString reason = alex->setTxAntForBand(Band(band), antenna);

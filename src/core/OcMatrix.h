@@ -35,6 +35,8 @@
 //                twoTone) masks the transmit bits as Penny.cs
 //                UpdateExtCtrl / adjustForTXAction / adjustForRX do
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code)
+//   2026-12-22 - Transverters (VHF0-VHF13): the matrix has their bands.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Penny.cs header ===
@@ -258,7 +260,7 @@ signals:
     void changed();  // fires on any state mutation; UI re-reads
 
 private:
-    static constexpr int kBandCount   = int(Band::Count);  // 14
+    static constexpr int kBandCount   = int(Band::Count);  // 42
     static constexpr int kPinCount    = 7;
     static constexpr int kActionCount = int(TXPinAction::Count);
 
