@@ -120,7 +120,7 @@ JJ's veto. Calls that are NereusSDR's own design, with no Thetis behavior behind
 
 | # | Call | Why |
 |---|---|---|
-| V1 | A slice put on 2 m directly (the 2 m band button) stays there while it is tuned within 2 m. It moves to a transverter only from its band button, or when a frequency is typed from another band. | Same idea as decision 1: a slice stays where it is while that still covers the frequency. The October text would have moved it on the first turn of the knob. |
+| V1 | A slice put on 2 m directly (the 2 m band button) stays there while it is tuned within 2 m. It moves to a transverter only from its band button, or when a frequency is typed from another band. | Same idea as decision 1: a slice stays where it is while that still covers the frequency. The October text would have moved it on the first turn of the knob. **JJ confirmed this on 2026-12-22.** |
 | V2 | Each transverter has its own band stack. It starts empty, and the first press goes to the middle of the range in USB. | Same behavior as every other band. There are no regional spots to load for a transverter. |
 | V3 | Next band and Previous band step through the enabled transverters after the last regular band, then wrap. | Otherwise a key press on 144H would jump as if it were on 2 m. |
 | V4 | Diversity works on a transverter whose input is on the first receiver. It is disabled, with the reason, on one whose input is RX2. | Diversity always adds the RX2 jack as its second signal. On 144H that combines OZ1CT's two polarizations. On 144V there is no second signal to add. |
