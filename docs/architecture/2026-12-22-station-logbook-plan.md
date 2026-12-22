@@ -95,7 +95,7 @@ Every decision is settled there; this is how it gets built. "Spec 6.3" below mea
    facts Task 25 needs (paging, contact numbers, usage rules, required User-Agent) into `refs/qrz-logbook-facts.md`.
    In the same sitting do the same for the SOTA CSV version 2 page reached from `https://www.sotadata.org.uk`, into
    `refs/sota-csv-facts.md`, for Task 29. If a page needs JJ's sign-in, ask JJ.
-5. Ask JJ once which flagged tasks deserve an early independent look. Flagged: 2 (upgrading the log), 6 (who may read
+5. Settled by JJ on 2026-12-22: each flagged task gets one early independent look when it lands. Flagged: 2 (upgrading the log), 6 (who may read
    and change it), 8 (sign-ins), 15 (what Wavelog may change or delete here).
 
 ## What already exists
@@ -487,6 +487,10 @@ tst_logbook_backups tst_core_has_no_gui_includes`.
   reply always holds at least one change, and `more` is true when others remain.
 - A wrong `book`, or `after` beyond `head`, answers `{"error":"","resync":true}`. A snapshot taken while contacts are
   changing, followed by an exchange from its first page's `head`, gives the Core's exact log.
+- Nothing polls under version 2. The mirrored object's `head` tells a device when to ask. A version 1 exchange that
+  carries and returns no contact logs nothing above debug level (today each device logs two lines every 3 seconds).
+- While a 10,000 contact log is copied to a new device, no handler on the Core's control thread runs longer than
+  50 ms (on 2026-12-21 the first copy held it for up to 6.5 s).
 - A version 1 device adds contacts to the upgraded Core and receives new ones; an edit made on the Core does not reach
   it and does not break it; a contact it sends again after a lost reply is not doubled.
 - No reply, mirrored object or log line contains the invented sign-in words used by the test.
@@ -548,6 +552,9 @@ Prerequisite Task 5.
 - Against a Core at version 1: adding still copies both ways, an edit stays in the outbox, `waiting()` counts it, the
   reason is shown, and it goes through after that Core is updated.
 - An existing schema 1 copy upgrades and does not send its contacts to the Core as new.
+- Connected to a version 2 Core with nothing changing, a device sends no exchange in 60 simulated seconds; a contact
+  added on another device arrives without polling. Against a version 1 Core, which cannot tell anyone, it asks at
+  once after a local add and otherwise every 30 seconds, in place of `LogbookSync`'s 3 seconds.
 
 **Verification:** Integration. `run-test.sh tst_logbook_access tst_logbook_merge tst_logbook_link`.
 
