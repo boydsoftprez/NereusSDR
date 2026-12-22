@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - rxJackSku is public, for the flag's "Not receiving" line.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - rxJackNamed, a receive antenna's jack by its name. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): receiveConflict, why a slice
@@ -1057,6 +1059,8 @@ public:
     /// Whether the radio's receive antenna is on another slice's jack, so
     /// this slice does not hear its own. RadioModel sets it.
     ReceiveConflict receiveConflict() const { return m_receiveConflict; }
+    /// The connected radio's names for its jacks (jackLabel).
+    SkuUiProfile rxJackSku() const;
 
     /// The settings key of slice `sliceIndex`'s remembered jack on `band`.
     static QString rxJackSettingsKey(int sliceIndex, NereusSDR::Band band);
@@ -2120,7 +2124,6 @@ private:
     void applyRxJack(RxJack jack, const QString& label);
     void setReceiveConflict(const ReceiveConflict& conflict);
     bool offersRxJack(RxJack jack) const;
-    SkuUiProfile rxJackSku() const;
     void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
     Band memoryForRestore(double frequencyHz) const;
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument

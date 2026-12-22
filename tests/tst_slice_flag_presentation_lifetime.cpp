@@ -12,6 +12,8 @@
 //   2026-09-23 -- Rehome handler-count regression (R-R3-30) added
 //                 by J.J. Boyd (KG4VCF), with AI-assisted implementation
 //                 via Anthropic Claude Code.
+//   2026-12-22 -- The "Not receiving" line is the tenth state connection,
+//                 by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QComboBox>
@@ -258,7 +260,7 @@ private slots:
         QVERIFY(flag);
         QList<QMetaObject::Connection> live =
             wireSliceFlagStatePresentation(&slice, flag, hooks());
-        QCOMPARE(live.size(), 9);
+        QCOMPARE(live.size(), 10);
 
         for (int rehome = 0; rehome < 5; ++rehome) {
             QPointer<VfoWidget> retired(flag);
@@ -271,7 +273,7 @@ private slots:
             flag = host->addVfoWidget(slice.sliceIndex());
             QVERIFY(flag);
             live = wireSliceFlagStatePresentation(&slice, flag, hooks());
-            QCOMPARE(live.size(), 9);
+            QCOMPARE(live.size(), 10);
         }
 
         // Every retired handler went with its flag. QObject::disconnect

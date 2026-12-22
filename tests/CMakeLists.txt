@@ -9990,6 +9990,10 @@ target_compile_definitions(tst_remote_window_slice_a_close PRIVATE NEREUS_BUILD_
 # NereusSDR-native lifecycle boundary; no upstream port applies.
 nereus_add_test(tst_slice_flag_presentation_lifetime)
 
+# The flag's "Not receiving" line: its words, and when it shows and clears.
+nereus_add_test(tst_vfo_widget_receive_conflict)
+target_compile_definitions(tst_vfo_widget_receive_conflict PRIVATE NEREUS_BUILD_TESTS)
+
 # R1 Task 10: DaemonApp connects the daemon to a radio (or runs discovery)
 # and creates min(cfg.sliceCount, connected-board-maxSlices) slices via
 # RadioModel's own addSlice() -- the same entry point connectToRadio()

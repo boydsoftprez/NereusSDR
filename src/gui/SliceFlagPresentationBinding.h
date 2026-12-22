@@ -15,12 +15,15 @@
 //                 antenna handlers moved here with the flag as context
 //                 (R-R3-30), by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-22 -- receiveConflictText and the flag's "Not receiving" line,
+//                 by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/WdspTypes.h"
 
 #include <QList>
 #include <QMetaObject>
+#include <QString>
 
 #include <functional>
 
@@ -28,6 +31,8 @@ namespace NereusSDR {
 
 class SliceModel;
 class VfoWidget;
+struct ReceiveConflict;
+struct SkuUiProfile;
 
 /// Wire model state that is rendered directly by a secondary slice flag.
 ///
@@ -45,8 +50,13 @@ struct SliceFlagHostHooks {
     std::function<void(int low, int high)> filterChanged;
 };
 
+/// The flag's words for a slice that does not hear its own jack, with the
+/// jacks named as on the radio's back panel. Empty when nothing is blocked.
+QString receiveConflictText(const ReceiveConflict& conflict, const SkuUiProfile& sku);
+
 /// Wire the flag's frequency, mode, filter, AGC mode, AF/RF gain, step and
-/// antenna presentation. Every connection uses the flag as its context, so
+/// antenna presentation, and its "Not receiving" line, which is also set at
+/// once from the slice as it is. Every connection uses the flag as its context, so
 /// removing or rehoming the flag retires all of them and a rehome never
 /// leaves an extra copy of a handler behind (R-R3-30). The hooks are owned
 /// by the connections and die with the flag too.

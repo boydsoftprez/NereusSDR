@@ -13,10 +13,15 @@
 //                 antenna handlers moved here with the flag as context
 //                 (R-R3-30), by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-22 -- receiveConflictText and the flag's "Not receiving" line,
+//                 by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "SliceFlagPresentationBinding.h"
 
+#include "core/RxJack.h"
+#include "core/SkuUiProfile.h"
+#include "models/FirstReceiverArbiter.h"
 #include "models/SliceModel.h"
 #include "widgets/VfoWidget.h"
 
@@ -64,6 +69,26 @@ QList<QMetaObject::Connection> wireSliceFlagPresentation(
     return connections;
 }
 
+QString receiveConflictText(const ReceiveConflict& conflict, const SkuUiProfile& sku)
+{
+    if (!conflict.blocked) {
+        return {};
+    }
+    const QString held = jackLabel(sku, conflict.held);
+    const QString wanted = jackLabel(sku, conflict.wanted);
+    if (!conflict.holderIsTx && conflict.holderSliceIndex < 0) {
+        // No slice holds the antenna: it stays where it is for another device.
+        return QStringLiteral("Not receiving: the first receiver is staying on %1. "
+                              "This slice needs %2.").arg(held, wanted);
+    }
+    const QString holder = conflict.holderIsTx
+        ? QStringLiteral("the transmit slice")
+        : QStringLiteral("slice %1").arg(
+              QChar(QLatin1Char(static_cast<char>('A' + conflict.holderSliceIndex))));
+    return QStringLiteral("Not receiving: the first receiver is listening on %1 for %2. "
+                          "This slice needs %3.").arg(held, holder, wanted);
+}
+
 QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
     SliceModel* slice, VfoWidget* flag, SliceFlagHostHooks hooks)
 {
@@ -74,7 +99,7 @@ QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
     // The flag is the context of every connection, so Qt disconnects them
     // before the flag is freed; the lambdas may therefore use it directly.
     QList<QMetaObject::Connection> connections;
-    connections.reserve(9);
+    connections.reserve(10);
     connections.append(QObject::connect(slice, &SliceModel::frequencyChanged, flag,
         [flag, hook = std::move(hooks.frequencyChanged)](double hz) {
             flag->setFrequency(hz);
@@ -102,6 +127,14 @@ QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
                                          flag, &VfoWidget::setRxAntenna));
     connections.append(QObject::connect(slice, &SliceModel::txAntennaChanged,
                                          flag, &VfoWidget::setTxAntenna));
+    const auto showConflict = [slice, flag] {
+        flag->setReceiveConflict(
+            receiveConflictText(slice->receiveConflict(), slice->rxJackSku()));
+    };
+    connections.append(QObject::connect(slice, &SliceModel::receiveConflictChanged,
+                                         flag, showConflict));
+    // A flag built or moved to another pan while the slice is blocked.
+    showConflict();
     return connections;
 }
 

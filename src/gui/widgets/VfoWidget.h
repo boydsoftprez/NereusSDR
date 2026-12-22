@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - setReceiveConflict, the "Not receiving" line at the foot of
+//                 the flag. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
 //                topLineForTest, rxlTagText. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -473,6 +475,9 @@ public:
     void setRfGain(int gain);
     void setRxAntenna(const QString& ant);
     void setTxAntenna(const QString& ant);
+    /// The amber line at the foot of the flag: why this slice does not hear
+    /// its own antenna. Empty hides it.
+    void setReceiveConflict(const QString& text);
     void setStepHz(int hz);
     void setSliceIndex(int index);
     void setTxSlice(bool isTx);
@@ -1280,6 +1285,7 @@ private:
     QPushButton*        m_speakersBtn{nullptr};
     QPushButton*        m_headphonesBtn{nullptr};
     QLabel*             m_outputNotice{nullptr};
+    QLabel*             m_receiveConflictLine{nullptr};
     bool                m_headphonesAvailable{false};
     QString             m_headphonesProblem;  // R-R3-45
     bool                m_headphonesEnabled{false};  // R-R3-45 fix wave

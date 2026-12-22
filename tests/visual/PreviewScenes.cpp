@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: flag-not-receiving: slice B's flag with the "Not receiving"
+//               line while the transmit slice A listens on XVTR IN. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: menu-band-stack: the Band Stack panel open beside pan 1 with
 //               sample spots, and the list a band's right-click opens. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -588,6 +591,11 @@
 #include "gui/widgets/VfoWidget.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "core/HpsdrModel.h"
+#include "core/RxJack.h"
+#include "core/SkuUiProfile.h"
+#include "gui/SliceFlagPresentationBinding.h"
+#include "models/FirstReceiverArbiter.h"
 #include "core/FreeDVStation.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/dsp/DspAssetService.h"
@@ -11962,6 +11970,28 @@ QVector<Scene> fixedScenes()
     scenes.append({QStringLiteral("flag-fold--two-band-look"), QStringLiteral("2v"), false,
                    [](SceneContext& ctx) {
         sceneFlagFoldTwoBand(ctx, QStringLiteral("flag-fold--two-band-look"));
+    }, true});
+    // Slice B wants ANT2 while the transmit slice A has the first receiver on
+    // XVTR IN. The window has no radio, so the flags' display setters pose it,
+    // with the words the app itself makes.
+    scenes.append({QStringLiteral("flag-not-receiving"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) {
+        runWindowScene(ctx, twoBandPoses(), 0, [](SceneContext& c) {
+            VfoWidget* a = flagOnPan(c, 0);
+            VfoWidget* b = flagOnPan(c, 1);
+            if (a == nullptr || b == nullptr) {
+                c.failure = QStringLiteral("a pan has no flag");
+                return;
+            }
+            const SkuUiProfile sku = skuUiProfileFor(HPSDRModel::ANAN7000D);
+            a->setRxAntenna(SliceModel::rxAntennaLabelFor(RxJack::XvtrIn, sku));
+            b->setRxAntenna(SliceModel::rxAntennaLabelFor(RxJack::Ant2, sku));
+            b->setReceiveConflict(receiveConflictText(
+                ReceiveConflict{true, RxJack::Ant2, RxJack::XvtrIn, 0, true}, sku));
+        });
+        if (ctx.failure.isEmpty()) {
+            captureWindow(ctx, QStringLiteral("flag-not-receiving"));
+        }
     }, true});
     // Each tab of the open flag, in today's look and the workspace look:
     // the tab opened by a click on its tab, nothing else touched.

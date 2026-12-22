@@ -271,6 +271,9 @@
 //                 they show on every flag, disabled with the reason until
 //                 FlagRecordPlay drives them. J.J. Boyd (KG4VCF), with
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22 - The "Not receiving" line at the foot of the flag
+//                 (setReceiveConflict). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -868,6 +871,26 @@ public:
     }
 };
 
+// A word-wrapped line across the flag. adjustSize() on a child widget takes
+// sizeHint() and never asks heightForWidth(), and QLabel's own hint wraps at
+// a width of its choosing, so this one gives the height at the flag's width.
+class FlagFootLine : public QLabel {
+public:
+    FlagFootLine(int lineWidth, QWidget* parent) : QLabel(parent), m_lineWidth(lineWidth)
+    {
+        setWordWrap(true);
+    }
+    QSize sizeHint() const override
+    {
+        ensurePolished();
+        return QSize(m_lineWidth, heightForWidth(m_lineWidth));
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+private:
+    int m_lineWidth;
+};
+
 // File-local style helpers — §A2 exception: each diverges from canonical
 // Style:: on font-size (13px vs 10px), border colour (#304050 vs #205070),
 // or hover behaviour (border-change vs bg-change). Do NOT collapse into
@@ -1101,6 +1124,17 @@ void VfoWidget::buildUI()
     // Roundtable (design 11.2): the line at the foot of the flag, hidden
     // until Roundtable runs here.
     buildRoundtableLine();
+
+    // Transverters (design 5.4): why the slice does not hear its own jack.
+    const QMargins flagMargins = mainLayout->contentsMargins();
+    m_receiveConflictLine =
+        new FlagFootLine(kWidgetW - flagMargins.left() - flagMargins.right(), this);
+    m_receiveConflictLine->setObjectName(QStringLiteral("receiveConflictLine"));
+    m_receiveConflictLine->setContentsMargins(4, 1, 4, 4);
+    m_receiveConflictLine->setStyleSheet(
+        QStringLiteral("color: %1; font-size: 10px;").arg(NereusSDR::Style::kAmberText));
+    m_receiveConflictLine->hide();
+    mainLayout->addWidget(m_receiveConflictLine);
     m_activeTab = -1;    // No tab active initially
 
     // Per user directive 2026-04-23: flag height shrinks to fit the
@@ -3189,6 +3223,29 @@ void VfoWidget::setTxAntenna(const QString& ant)
     m_updatingFromModel = true;
     m_txAntBtn->setText(ant);
     m_updatingFromModel = false;
+}
+
+void VfoWidget::setReceiveConflict(const QString& text)
+{
+    if (text == m_receiveConflictLine->text()) {
+        return;
+    }
+    const bool shown = !text.isEmpty();
+    m_receiveConflictLine->setText(text);
+    if (m_collapsed) {
+        // The fold keeps it hidden; unfolding shows it only with words.
+        if (shown) {
+            m_hiddenBeforeCollapse.remove(m_receiveConflictLine);
+        } else {
+            m_hiddenBeforeCollapse.insert(m_receiveConflictLine);
+        }
+        return;
+    }
+    m_receiveConflictLine->setVisible(shown);
+    adjustSize();
+    if (parentWidget()) {
+        parentWidget()->update();
+    }
 }
 
 void VfoWidget::setStepHz(int hz)
