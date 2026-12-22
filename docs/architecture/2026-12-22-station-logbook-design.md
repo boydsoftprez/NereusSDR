@@ -1,6 +1,8 @@
 # The NereusSDR station logbook
 
-December 22, 2026 · Draft for JJ Boyd's review
+December 22, 2026 · Approved by JJ Boyd, December 22, 2026
+
+Build plan: [2026-12-22-station-logbook-plan.md](2026-12-22-station-logbook-plan.md)
 
 ## 1. Decision and goal
 
@@ -53,8 +55,9 @@ sets the sequence. It does not define smaller products.
 ## 3. What exists today
 
 The starting point is the combined development branch
-`codex/combined-core-logbook-wdsp220`, including its uncommitted Wavelog work.
-That work must be committed on its own branch before this build begins.
+`codex/combined-core-logbook-wdsp220`: one commit, `8c9e0bb76`, plus its
+uncommitted Wavelog work. None of it is on `main`. The build begins by carrying
+both onto a new branch from current `main`, leaving the original untouched.
 
 | Part | Today | What changes |
 |---|---|---|
@@ -321,9 +324,9 @@ one. Switching keeps the waiting contacts and runs the first look.
 | eQSL | Core | New contacts, once turned on | Confirmations nightly |
 | LoTW | The computer with TQSL | Signed contacts daily | Confirmations nightly |
 | WSJT-X | The computer running it, or another computer on the network | | Finished contacts |
-| DX cluster | Core (see section 15) | Spots | Spots |
-| POTA | Core | Spots | Spots, park names |
-| SOTAwatch | Core (see section 15) | Spots | Spots, summit names |
+| DX cluster | Core | Spots | Spots |
+| POTA | Core | Opens the POTA page (section 16) | Spots, park names |
+| SOTAwatch | Core | Opens the SOTAwatch page (section 16) | Spots, once SOTA permits it; summit names from the operator's file |
 
 **QRZ lookups.** `QrzClient` moves from the interface library to the core
 library with its behavior and copyright intact. The Core caches found records
@@ -623,7 +626,9 @@ modification history, cite, and provenance row in the same commit. Longpath
 rows go in `docs/attribution/LONGPATH-PROVENANCE.md`. Any other upstream gets a
 license check first. Studying behavior needs no port header.
 
-## 15. Points for JJ to confirm or change
+## 15. Points JJ confirmed
+
+All confirmed December 22, 2026.
 
 **One difference from an approved screen.** The Setup mockup marks the DX
 cluster and SOTAwatch **Runs on this Mac**. The Core already runs the DX cluster
@@ -645,19 +650,28 @@ Smaller calls made while writing:
 
 ## 16. Facts to confirm while building
 
-These were not established from an official source while writing. Each must be
-read or observed before the code that depends on it is written:
+These were not established from an official source while writing. Planning on
+December 22, 2026 settled some of them; the rest must be read or observed
+before the code that depends on them is written:
 
 * **QRZ logbook.** The official page refuses automated reading. The address,
   the add and fetch actions, the changed-since option and the duplicate wording
   are known from working code in Wavelog and QLog. Paging, contact numbers and
   usage rules need the page itself.
-* **SOTA.** The CSV version 2 column rules and how to sign in to send a spot.
-* **POTA.** Whether sending a spot has a supported public interface. If it does
-  not, the button opens the POTA page with the details ready to copy.
-* **WSJT-X.** The logged-contact message layout, from the WSJT-X source.
-* **TQSL.** Whether the program's exit status equals the code it prints. Its
-  documentation defines the printed code.
+* **SOTA.** Settled for spots. SOTA's published
+  [terms](https://api-db2.sota.org.uk/) allow new programs to read only, say
+  requests to post spots will be denied, and do not allow AI-written programs.
+  NereusSDR therefore does not connect to it without SOTA's permission in
+  writing. The spot button opens the SOTAwatch page with the details ready to
+  copy. Summit spots that arrive through the DX cluster still show. The CSV
+  version 2 column rules remain to be read.
+* **POTA.** Settled. No supported public interface for sending a spot was found
+  in POTA's documentation. The button opens the POTA page with the details ready
+  to copy.
+* **WSJT-X.** Settled from the WSJT-X source, `Network/NetworkMessage.hpp`:
+  message 5 is a logged contact and message 12 is the same contact as ADIF.
+* **TQSL.** The part of its source that was read exits with the code it prints.
+  Both are checked, and a disagreement counts as a failure.
 * **LoTW and eQSL.** Neither page states a request limit. Use one request at a
   time and the daily schedule.
 
