@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See PanModels.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter is on
+//                 its band. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-10 - Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
 //   2026-10-11 - The model's dB Step reaches the pan's widget. J.J. Boyd
@@ -17,6 +19,8 @@
 #include "core/AppSettings.h"
 #include "models/Band.h"
 #include "models/PanadapterModel.h"
+
+#include <QStringList>
 
 #include <cmath>
 #include <utility>
@@ -128,9 +132,9 @@ PanadapterModel* PanModels::ensure(const QString& panId, SpectrumWidget* widget)
             [this, panId](NereusSDR::Band) { emit bandGridChanged(panId); });
 
     // The pan's band is the band of the pan's receive centre.
-    model->setCenterFrequency(widget->centerFrequency());
+    followCenter(panId, model, widget->centerFrequency());
     connect(widget, &SpectrumWidget::centerFrequencyChanged, model,
-            &PanadapterModel::setCenterFrequency);
+            [this, panId, model](double centerHz) { followCenter(panId, model, centerHz); });
 
     applyRange();
 
@@ -157,6 +161,35 @@ PanadapterModel* PanModels::ensure(const QString& panId, SpectrumWidget* widget)
     });
 
     return model;
+}
+
+void PanModels::setTransverterBandSource(
+    std::function<std::optional<Band>(const QString& panId)> source)
+{
+    m_transverterBand = std::move(source);
+    refreshTransverterBands();
+}
+
+void PanModels::refreshTransverterBands()
+{
+    QStringList panIds;
+    for (const auto& [id, entry] : m_entries) { panIds.append(id); }
+    for (const QString& panId : std::as_const(panIds)) {
+        if (PanadapterModel* pan = model(panId)) {
+            followCenter(panId, pan, pan->centerFrequency());
+        }
+    }
+}
+
+void PanModels::followCenter(const QString& panId, PanadapterModel* model, double centerHz)
+{
+    const std::optional<Band> transverter =
+        m_transverterBand ? m_transverterBand(panId) : std::nullopt;
+    if (transverter || isTransverterBand(model->band())) {
+        model->setCenterOnBand(centerHz, transverter);
+    } else {
+        model->setCenterFrequency(centerHz);
+    }
 }
 
 PanadapterModel* PanModels::model(const QString& panId) const

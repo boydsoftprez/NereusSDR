@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter keeps
+//                its display settings on that transverter's band. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -1659,6 +1662,13 @@ private:
     /// take the Core's geometry); the pan then takes every stream it is
     /// subscribed to, as it always did.
     int streamShownOnPan(const QString& panId) const;
+    /// The slice whose receiver the pan shows: its active slice, whoever
+    /// controls it, else the pan's own.
+    const SliceModel* sliceShownOnPan(const QString& panId) const;
+    /// The band of the transverter that slice is on, or none.
+    std::optional<Band> transverterBandOnPan(const QString& panId) const;
+    /// Every pan's band again, where a transverter is or was shown.
+    void refreshPanTransverterBands();
     bool panShowsStream(const QString& panId, int streamIndex) const;
     /// The id of the pan a spectrum widget belongs to (empty for none).
     QString panIdOfSpectrum(const SpectrumWidget* sw) const;

@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): ported GetRXGain. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): toSkyHz for one the table no longer
 //               holds. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the IF, its band and whether it
@@ -147,6 +149,10 @@ public:
     /// returns the frequency unchanged. Works for a disabled transverter.
     double toIfHz(int slot, double skyHz) const;
     double toSkyHz(int slot, double ifHz) const;
+
+    /// What the slot's gain adds to a received level in dB: minus the gain,
+    /// 0 for a free slot.
+    double rxGainOffsetDb(int slot) const;
 
     /// True when the radio can receive the transverter's whole IF range.
     bool ifTunable(int slot, const BoardCapabilities& caps) const;

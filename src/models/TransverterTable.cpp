@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): ported GetRXGain. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): toSkyHz for one the table no longer
 //               holds. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the IF, its band and whether it
@@ -346,6 +348,15 @@ double TransverterTable::toSkyHz(int slot, double ifHz) const
 double TransverterTable::toSkyHz(const Transverter& transverter, double ifHz)
 {
     return transverter.used ? ifHz + offsetHz(transverter) : ifHz;
+}
+
+double TransverterTable::rxGainOffsetDb(int slot) const
+{
+    // From Thetis xvtr.cs:5602-5607 [v2.10.3.15] (GetRXGain):
+    //   ret_val = -(float)rx_gain[index].Value;
+    // Subtracted from 0 so that no gain is 0, not -0, in TCI's text.
+    const Transverter& transverter = this->slot(slot);
+    return transverter.used ? 0.0 - transverter.rxGainDb : 0.0;
 }
 
 bool TransverterTable::ifTunable(int slot, const BoardCapabilities& caps) const

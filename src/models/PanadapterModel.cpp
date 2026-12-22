@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setCenterOnBand, for a pan that
+//                 shows a transverter. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -197,6 +200,18 @@ void PanadapterModel::setCenterFrequency(double freq)
         if (derived != m_band) {
             setBand(derived);
         }
+    }
+}
+
+void PanadapterModel::setCenterOnBand(double freq, std::optional<Band> transverterBand)
+{
+    if (!qFuzzyCompare(m_centerFrequency, freq)) {
+        m_centerFrequency = freq;
+        emit centerFrequencyChanged(freq);
+    }
+    const Band band = transverterBand.value_or(bandFromFrequency(m_centerFrequency));
+    if (band != m_band) {
+        setBand(band);
     }
 }
 

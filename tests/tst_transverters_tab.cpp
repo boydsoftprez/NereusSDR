@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the row's XVTR box wins on a
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original test. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -217,6 +220,11 @@ private slots:
         for (int i = 0; i < expected.size(); ++i) {
             QCOMPARE(input->itemText(i), jackLabel(sku, expected.at(i)));
         }
+        QCOMPARE(b.text("transverterLanding"),
+                 QStringLiteral("Uses the 10m row in Antenna Control. Lands on the first receiver."));
+        // EXT1 alone in the row is not a transverter's input: it is on ANT.
+        b.model.alexControllerMutable().setRxOnlyAnt(Band::Band10m, 2);
+        b.tab->selectSlot(0);
         QCOMPARE(b.text("transverterLanding"),
                  QStringLiteral("Uses the 10m row in Antenna Control. Lands on the first receiver."));
 

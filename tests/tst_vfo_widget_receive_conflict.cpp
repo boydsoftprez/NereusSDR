@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: slice A is on BYPS; XVTR IN needs a transverter. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the words for an antenna kept for listening devices. J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): first version. J.J. Boyd
@@ -34,10 +36,10 @@ using namespace NereusSDR;
 namespace {
 
 const QString kForTransmitSlice = QStringLiteral(
-    "Not receiving: the first receiver is listening on XVTR IN for the transmit slice. "
+    "Not receiving: the first receiver is listening on BYPS for the transmit slice. "
     "This slice needs ANT2.");
 const QString kForSliceA = QStringLiteral(
-    "Not receiving: the first receiver is listening on XVTR IN for slice A. "
+    "Not receiving: the first receiver is listening on BYPS for slice A. "
     "This slice needs ANT2.");
 
 class QuietConnection : public RadioConnection {
@@ -122,7 +124,7 @@ private slots:
         wireSliceFlagStatePresentation(bench.b, &flag, {});
         QVERIFY(line(flag)->isHidden());
 
-        bench.a->setRxJack(RxJack::XvtrIn);
+        bench.a->setRxJack(RxJack::RxOnly1);
         bench.b->setRxJack(RxJack::Ant2);
         QCOMPARE(line(flag)->text(), kForTransmitSlice);
         QVERIFY(!line(flag)->isHidden());
@@ -144,7 +146,7 @@ private slots:
         Bench bench;
         VfoWidget flag;
         wireSliceFlagStatePresentation(bench.b, &flag, {});
-        bench.a->setRxJack(RxJack::XvtrIn);
+        bench.a->setRxJack(RxJack::RxOnly1);
         bench.b->setRxJack(RxJack::Ant2);
         // C transmits and listens on RX2, off the relays.
         bench.c->setRxJack(RxJack::Rx2);

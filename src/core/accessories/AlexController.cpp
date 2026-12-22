@@ -63,6 +63,9 @@
 //                rxPorts, a band's receive relays with that jack.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): rxOnlyAntInUse, when the XVTR
+//                box of a row counts. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -431,6 +434,16 @@ void AlexController::setRxOnlyAnt(Band band, int ant)
     emit rxAntennaEdited(band);
     emit antennaChanged(band);
     emit rxOnlyAntChanged(band);
+}
+
+int AlexController::rxOnlyAntInUse(int rxOnlyAnt, bool xvtr)
+{
+    // From Thetis Console/HPSDR/Alex.cs:350-360 [v2.10.3.15]
+    if (xvtr) {
+        return rxOnlyAnt >= 3 ? 3 : 0;
+    }
+    if (rxOnlyAnt >= 3) { rxOnlyAnt -= 3; } // do not use XVTR ant port if not using transverter
+    return rxOnlyAnt;
 }
 
 AlexController::RxPorts AlexController::rxPorts(Band band, RxJack jack) const

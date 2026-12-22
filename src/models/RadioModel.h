@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): transverterGainOffsetDb in the
+//                 receive offset, effectiveJack, and the XVTR input only on a
+//                 transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                 Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): ifHzForSlice and its inverse,
 //                 streamCentreHz as heard on the air, the transverter in the
 //                 input keys, slices leaving a transverter that is off or
@@ -2479,6 +2483,15 @@ public:
     /// has one receive input. The slot is -1 on no transverter.
     int inputKeyForSlice(const SliceModel& slice) const;
     int inputKeyForJack(RxJack jack) const;
+    /// The jack `slice` really receives on: its transverter's input, or for
+    /// SameAsIfBand the jack of the IF band's Antenna Control row. XVTR IN
+    /// only on a transverter.
+    RxJack effectiveJack(const SliceModel& slice) const;
+    /// The jack `band`'s Antenna Control row gives a slice on `band`.
+    RxJack bandRxJack(Band band) const;
+    /// `jack` as a slice on `band` can have it: XVTR IN on a band with no
+    /// transverter is the band's ANT, which is what the relays connect.
+    RxJack rxJackOnBand(RxJack jack, Band band) const;
     /// The key of a slice at `frequencyHz` on `jack`. With "Use TX antenna for
     /// RX" that is the antenna the band transmits on, whichever ANT it names.
     /// `named` is its band when the frequency alone does not say (a slice on
@@ -5359,8 +5372,9 @@ public:
     // RXCalibrationOffset (console.cs:21022) sums per-radio meter cal +
     // XVTR + 6m offsets.  NereusSDR applies the per-radio meter cal
     // (defaults from rxMeterCalOffsetDefaultFor() and the user override
-    // AppSettings key RX1_MeterCalOffsetDb) and the RX1 6 m LNA gain offset
-    // (rx6mGainOffsetDb); the XVTR offset rides a future transverter epic.
+    // AppSettings key RX1_MeterCalOffsetDb), the RX1 6 m LNA gain offset
+    // (rx6mGainOffsetDb) and the gain of the transverter RX1's slice is on
+    // (transverterGainOffsetDb).
     //
     // Consumed by MeterPoller::pollSMeter and MeterPoller::poll for the
     // SignalPeak / SignalAvg / SIGNAL_MAX_BIN bindings only; matches
@@ -5376,6 +5390,10 @@ public:
     // RXPreampOffset(1) (console.cs:21029-21037 [v2.10.3.15]); the rest is
     // the receive calibration. 0 on a Remote model.
     double rxPreampOffsetDb() const;
+    // Minus the gain of the transverter slice `sliceId` is on, Thetis
+    // RX1XVTRGainOffset and RX2XVTRGainOffset for its receiver; 0 on no
+    // transverter and on a Remote model.
+    double transverterGainOffsetDb(int sliceId) const;
     // The RX1 6 m LNA gain offset's part of rxMeterOffsetDb(), Thetis
     // RX1_6mGainOffset: minus Setup > Calibration's Rx1 6m LNA on 6 m, when
     // the radio has an Alex and the 6 m LNA is in circuit, else 0. 0 on a
@@ -5385,17 +5403,19 @@ public:
     // RXOffset(rx) (console.cs:21080-21083 [v2.10.3.15]) for the receiver
     // whose attenuator that ADC carries. Slice A's ADC (and any ADC while
     // diversity links them, or an ADC not in use) is RX1's:
-    // rxMeterOffsetDb(). The other ADC in use is RX2's: its own attenuator
+    // rxMeterOffsetDb() without a transverter's gain, which belongs to a
+    // slice. The other ADC in use is RX2's: its own attenuator
     // (or, with the step attenuator off, its preamp,
     // rx2_preamp_offset[rx2_preamp_mode]) plus the receive calibration,
     // whose meter cal Thetis starts from the same per-radio value
-    // (console.cs:999). The RX2 XVTR and 6 m LNA terms are not ported, as
-    // RX1's XVTR term is not. 0 on a Remote model.
+    // (console.cs:999). The RX2 6 m LNA term is not ported. 0 on a Remote
+    // model.
     double rxMeterOffsetDbForAdc(int adc) const;
     // The preamp half of rxMeterOffsetDbForAdc (RXPreampOffset(rx)).
     double rxPreampOffsetDbForAdc(int adc) const;
     // The offset for what a slice hears, and for a stream's spectrum: the
-    // ADC it is on (sliceAdcIndex / adcForStream).
+    // ADC it is on (sliceAdcIndex / adcForStream) and the gain of the
+    // transverter it is on.
     double rxMeterOffsetDbForSlice(int sliceId) const;
     double rxMeterOffsetDbForStream(int stream) const;
     // The meter cal term of the receive calibration: Setup's value
@@ -5477,6 +5497,8 @@ public:
     class ZeroBeatService* zeroBeatServiceForTest();
     // Recompute rxMeterOffsetDb() and emit rxMeterOffsetChanged if it moved.
     void refreshRxMeterOffset();
+    // rxMeterOffsetDb() without a transverter's gain.
+    double rx1OffsetWithoutTransverterDb() const;
     // Level Cal: moves a one-value calibration of an earlier build to the
     // connected model's entry. True when a key moved.
     bool foldLegacyLevelCal();
@@ -7918,7 +7940,14 @@ private:
     struct RxRelayAntenna {
         Band   band{Band::Band20m};
         RxJack jack{RxJack::Ant1};
+        bool   transverter{false};  ///< For a slice on a transverter.
     };
+    /// `jack` for a slice on `band`, which can be a transverter's.
+    RxRelayAntenna relayAntenna(Band band, RxJack jack) const;
+    /// The jack Antenna Control's `row` gives, on a transverter or not.
+    RxJack rowRxJack(Band row, bool onTransverter) const;
+    /// Whether the relays may use XVTR IN on `row`.
+    bool usesXvtrInput(Band row, bool onTransverter) const;
     /// The antenna `slice` will be on once tuned to `frequencyHz`, as
     /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
     /// after the tune is placed. Its own when it is not moving.
@@ -7947,6 +7976,9 @@ private:
     /// stay on the air where they are and the radio moves under them; the
     /// others go to the frequency the radio was tuned to for them.
     void settleSlicesOnTransverter(int slot);
+    /// Tells the meters, the panadapters and TCI when the gain of the
+    /// transverter a slice is on is not what it was.
+    void refreshTransverterGains();
     /// Puts a live receiver on another center (the radio's own frequency).
     void recentreStream(int stream, double ifCentreHz);
     /// Its slices' offsets, and streamCentreChanged, from where it is now.
@@ -9145,6 +9177,9 @@ private:
     TransverterTable m_transverterTable;
     // As settleSlicesOnTransverter last saw them, for the LO an edit replaced.
     std::array<Transverter, kTransverterCount> m_transvertersInUse{};
+    // By slice id, as refreshTransverterGains last announced them; a slice
+    // with no offset has no entry.
+    QMap<int, double> m_transverterGainsTold;
     bool m_transverterTableDirty{false};
     bool m_loadingTransverterTable{false};
 

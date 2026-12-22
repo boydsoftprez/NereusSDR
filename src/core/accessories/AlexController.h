@@ -76,6 +76,9 @@
 //                rxPorts, a band's receive relays with that jack.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): rxOnlyAntInUse, when the XVTR
+//                box of a row counts. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -332,6 +335,10 @@ public:
         if (rxOnlyAnt >= 3) { return 2; }
         return rxOnlyAnt >= 1 ? rxOnlyAnt - 1 : -1;
     }
+
+    /// The receive-only input a row's rxOnlyAnt value means: with `xvtr` (on
+    /// a transverter) XVTR IN or none, otherwise never XVTR IN.
+    static int rxOnlyAntInUse(int rxOnlyAnt, bool xvtr);
 
     /// What the receive relays are set to, in rxOnlyAnt's and rxAnt's terms.
     struct RxPorts {

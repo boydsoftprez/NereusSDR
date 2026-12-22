@@ -66,6 +66,9 @@
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-10-27 - Fit slider-row labels to their styled text as ordinary
 //                 rows do. J.J. Boyd (KG4VCF), AI-assisted via Codex.
+//   2026-12-22 - Transverters (VHF0-VHF13): the display band picker names an
+//                 open pan on a transverter. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the display band picker leaves
 //                 their bands out. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Claude Code.
@@ -323,6 +326,8 @@ void SetupPage::enableDisplayBandPicker()
     layout->addWidget(new QLabel(QStringLiteral("Band:"), row));
     m_displayBandPicker = new QComboBox(row);
     m_displayBandPicker->setObjectName(QStringLiteral("setupDisplayBandPicker"));
+    // What it reads for an open pan on a transverter, which has no entry.
+    m_displayBandPicker->setPlaceholderText(QStringLiteral("Transverter"));
     for (int index = 0; index < static_cast<int>(Band::Count); ++index) {
         const Band band = static_cast<Band>(index);
         // A transverter's band has only a storage key to show here.

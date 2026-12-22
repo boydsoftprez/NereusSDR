@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): XVTR on a band with no
+//               transverter is the band's ANT. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the RX2 jack on both protocols,
 //               and the ADC each jack gives its receiver. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -315,8 +318,7 @@ private slots:
         const int stream = bench.a->streamIndex();
         QVERIFY(stream >= 0);
         for (const auto& [jack, adc] : {std::pair{RxJack::Ant2, 0}, std::pair{RxJack::RxOnly1, 0},
-                                        std::pair{RxJack::RxOnly2, 1}, std::pair{RxJack::XvtrIn, 0},
-                                        std::pair{RxJack::Rx2, 1}}) {
+                                        std::pair{RxJack::RxOnly2, 1}, std::pair{RxJack::Rx2, 1}}) {
             bench.a->setRxJack(jack);
             QCOMPARE(bench.a->rxJack(), jack);
             const SliceConfig config =
@@ -324,6 +326,38 @@ private slots:
             QCOMPARE(config.adc, adc);
             QCOMPARE(config.onRx2Jack, jack == RxJack::Rx2);
         }
+    }
+
+    // The relays never use XVTR IN without a transverter, so the slice names
+    // the band's ANT, which it hears.
+    void xvtrWithoutATransverterIsTheBandsAnt()
+    {
+        Bench bench;
+        bench.alex().setRxAnt(Band::Band80m, 2);
+        QCOMPARE(bench.a->rxAntenna(), QStringLiteral("ANT2"));
+        QSignalSpy label(bench.a, &SliceModel::rxAntennaChanged);
+        bench.a->setRxAntenna(QStringLiteral("XVTR"));
+        QCOMPARE(bench.a->rxJack(), RxJack::Ant2);
+        QCOMPARE(bench.a->rxAntenna(), QStringLiteral("ANT2"));
+        // The button that asked goes back.
+        QCOMPARE(label.size(), 1);
+        QCOMPARE(label.first().first().toString(), QStringLiteral("ANT2"));
+
+        bench.a->setRxAntenna(QStringLiteral("BYPS"));
+        bench.a->setRxAntenna(QStringLiteral("XVTR"));
+        QCOMPARE(bench.a->rxAntenna(), QStringLiteral("ANT2"));
+        QCOMPARE(bench.connection.calls.last().rxOnlyAnt, 0);
+        QCOMPARE(bench.connection.calls.last().trxAnt, 2);
+
+        // One picked before this, and the row's own XVTR box.
+        AppSettings::instance().setValue(kSlice1On80, QStringLiteral("XvtrIn"));
+        bench.alex().setRxOnlyAnt(Band::Band80m, 3);
+        for (const SliceModel* slice : {bench.a, bench.b}) {
+            QCOMPARE(slice->rxAntenna(), QStringLiteral("ANT2"));
+            QCOMPARE(bench.model.effectiveJack(*slice), RxJack::Ant2);
+        }
+        QCOMPARE(bench.connection.calls.last().rxOnlyAnt, 0);
+        QCOMPARE(bench.connection.calls.last().trxAnt, 2);
     }
 
     void aNameThatIsNoJackGivesTheControlTheRealOneBack()

@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a transverter's gain in the
+//                 receive offset and TCI calibration_ex, and XVTR IN on the
+//                 relays and in a slice's antenna only on a transverter.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): slices and panadapters are on
 //                 the frequency on the air and the radio on the IF; a slice's
 //                 receiver, jack, relays and filters follow its transverter,
@@ -3122,6 +3126,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(&m_transverterTable, &TransverterTable::slotRemoved, this, saveTransverters);
     connect(&m_transverterTable, &TransverterTable::slotChanged, this,
             &RadioModel::settleSlicesOnTransverter);
+    connect(this, &RadioModel::sliceAdded, this, &RadioModel::refreshTransverterGains);
+    connect(this, &RadioModel::sliceRemoved, this, &RadioModel::refreshTransverterGains);
     // The slices leave a removed one before its band is reset, or they would
     // store their settings there again.
     connect(&m_transverterTable, &TransverterTable::slotRemoved, this, [this](int slot) {
@@ -3207,7 +3213,20 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         if (self) { reapplyAndPersist(); }
     });
     connect(&m_alexController, &AlexController::xvtrActiveChanged,
-            this, [reapplyAndPersist](bool) { reapplyAndPersist(); });
+            this, [this, reapplyAndPersist](bool) {
+        // It decides whether a band's XVTR input is one.
+        const QPointer<RadioModel> self(this);
+        if (m_role == Role::Local) {
+            changeRxJacksTogether([this] {
+                for (SliceModel* slice : std::as_const(m_slices)) {
+                    if (slice != nullptr) {
+                        slice->followRxJack(slice->rxJackForBand(slice->band()));
+                    }
+                }
+            });
+        }
+        if (self) { reapplyAndPersist(); }
+    });
 
 
     // Connection starts null — created by connectToRadio() via factory.
@@ -12754,7 +12773,7 @@ void RadioModel::reportStationRetuneRejected(int sliceId, const QString& reason)
 //   RXPreampOffset(1)  = step_att_enabled ? attenuator_data
 //                                         : preamp_offset[preamp_mode]
 //   RXCalibrationOffset(1) = _rx1_meter_cal_offset
-//                            (+ _rx1_xvtr_gain_offset deferred to XVTR epic)
+//                            + _rx1_xvtr_gain_offset (transverterGainOffsetDb)
 //                            + _rx1_6m_gain_offset (rx6mGainOffsetDb)
 //
 // _rx1_meter_cal_offset defaults to rxMeterCalOffsetDefaultFor(model)
@@ -12775,10 +12794,49 @@ double RadioModel::rxMeterOffsetDb() const
     if (m_role == Role::Remote) {
         return 0.0;
     }
-    // RXCalibrationOffset(1) (console.cs:21062-21067 [v2.10.3.15]):
+    // RXCalibrationOffset(1):
+    // From Thetis console.cs:21062-21078 [v2.10.3.15]
     //   fOffset = _rx1_meter_cal_offset + _rx1_xvtr_gain_offset + _rx1_6m_gain_offset;
-    // The XVTR term rides the transverter work.
+    // Its else branch is RX2's (rxMeterOffsetDbForAdc):
+    //   fOffset = _rx2_meter_cal_offset + _rx2_xvtr_gain_offset;
+    //       HardwareSpecific.Model == HPSDRModel.ANAN_G2_1K || HardwareSpecific.Model == HPSDRModel.REDPITAYA) //DH1KLM
+    //       fOffset += _rx2_6m_gain_offset;
+    const SliceModel* const rx1 = diversityTargetSlice();
+    return rx1OffsetWithoutTransverterDb()
+        + (rx1 != nullptr ? transverterGainOffsetDb(rx1->sliceIndex()) : 0.0);
+}
+
+double RadioModel::rx1OffsetWithoutTransverterDb() const
+{
     return rxPreampOffsetDb() + rxMeterCalOffsetDb() + rx6mGainOffsetDb();
+}
+
+double RadioModel::transverterGainOffsetDb(int sliceId) const
+{
+    const SliceModel* const slice = m_role == Role::Local ? sliceById(sliceId) : nullptr;
+    return slice != nullptr ? m_transverterTable.rxGainOffsetDb(slice->transverterSlot()) : 0.0;
+}
+
+void RadioModel::refreshTransverterGains()
+{
+    QMap<int, double> gains;
+    for (const SliceModel* slice : std::as_const(m_slices)) {
+        if (slice == nullptr) { continue; }
+        const double offsetDb = transverterGainOffsetDb(slice->sliceIndex());
+        if (offsetDb != 0.0) { gains.insert(slice->sliceIndex(), offsetDb); }
+    }
+    if (gains == m_transverterGainsTold) {
+        return;
+    }
+    m_transverterGainsTold = gains;
+    const QPointer<RadioModel> self(this);
+    refreshRxMeterOffset();
+    if (!self) { return; }
+    emit rxAdcMeterOffsetsChanged();
+    if (!self) { return; }
+    // As Thetis's XvtrGainOffsetChangedHandlers tell TCI:
+    // From Thetis TCIServer.cs:6787 [v2.10.3.15]
+    emit levelCalibrationChanged();
 }
 
 namespace {
@@ -13169,7 +13227,7 @@ double RadioModel::rxMeterOffsetDbForAdc(int adc) const
         return 0.0;
     }
     if (!m_stepAttController || m_stepAttController->adcUsesRx1Attenuator(adc)) {
-        return rxMeterOffsetDb();
+        return rx1OffsetWithoutTransverterDb();
     }
     // RXCalibrationOffset(2) with RXOffset(rx) = RXPreampOffset(rx) +
     // RXCalibrationOffset(rx):
@@ -13190,19 +13248,22 @@ double RadioModel::rxMeterOffsetDbForAdc(int adc) const
     //       return RXPreampOffset(rx) + RXCalibrationOffset(rx);
     // _rx2_meter_cal_offset starts from the same per-radio value as RX1's
     // (console.cs:999, RX2MeterCalOffset = rx_meter_cal_offset_by_radio[...])
-    // and NereusSDR keeps one meter cal. The XVTR and 6 m LNA terms of RX2
-    // are not ported (the second Alex's 6 m switches are not applied yet).
+    // and NereusSDR keeps one meter cal. The XVTR term is each slice's own
+    // (rxMeterOffsetDbForSlice). The 6 m LNA term of RX2 is not ported (the
+    // second Alex's 6 m switches are not applied yet).
     return rxPreampOffsetDbForAdc(adc) + rxMeterCalOffsetDb();
 }
 
 double RadioModel::rxMeterOffsetDbForSlice(int sliceId) const
 {
-    return rxMeterOffsetDbForAdc(sliceAdcIndex(sliceId));
+    return rxMeterOffsetDbForAdc(sliceAdcIndex(sliceId)) + transverterGainOffsetDb(sliceId);
 }
 
 double RadioModel::rxMeterOffsetDbForStream(int stream) const
 {
-    return rxMeterOffsetDbForAdc(adcForStream(stream));
+    // The table is empty in a remote window.
+    return rxMeterOffsetDbForAdc(adcForStream(stream))
+        + m_transverterTable.rxGainOffsetDb(streamTransverterSlot(stream));
 }
 
 double RadioModel::rxPreampOffsetDb() const
@@ -13265,7 +13326,9 @@ double RadioModel::rx6mGainOffsetDb() const
     // the RX1 equivalent; followReceiveSliceWithStepAttenuator).
     // alexpresent: the board's Alex (BoardCapabilities::hasAlex, the
     // chkAlexPresent state Thetis sets per model).
-    const Band rx1Band = m_stepAttController ? m_stepAttController->currentBand() : m_lastBand;
+    // On a transverter the LNA is in the IF's way.
+    const Band rx1Band =
+        antennaBand(m_stepAttController ? m_stepAttController->currentBand() : m_lastBand);
     if (rx1Band != Band::Band6m || !boardCapabilities().hasAlex) {
         return 0.0;
     }
@@ -16822,6 +16885,9 @@ void RadioModel::settleSlicesOnTransverter(int slot)
     if (m_role != Role::Local) {
         return;
     }
+    const QPointer<RadioModel> self(this);
+    refreshTransverterGains();
+    if (!self) { return; }
     if (m_notchModel) {
         double topHz = NotchModel::kMaxNotchCentreHz;
         for (int i = 0; i < kTransverterCount; ++i) {
@@ -16838,7 +16904,6 @@ void RadioModel::settleSlicesOnTransverter(int slot)
             (stays ? staying : leaving).append(slice);
         }
     }
-    const QPointer<RadioModel> self(this);
     if (!leaving.isEmpty()) {
         changeRxJacksTogether([&] {
             // The radio itself does not move: each goes to the frequency its
@@ -18955,6 +19020,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // radio is the one the relay follows once there is one.
     connect(slice, &SliceModel::rxJackPicked, this,
             [this, slice](RxJack) { onSliceRxJackPicked(slice); });
+    connect(slice, &SliceModel::transverterSlotChanged, this,
+            &RadioModel::refreshTransverterGains);
     // And the receiver follows the jack, however it changed.
     connect(slice, &SliceModel::rxJackChanged, this, [this] {
         m_rxRoutingDue = true;
@@ -28075,7 +28142,7 @@ void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)
 void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
 {
     const RxRelayAntenna applied = rxRelayAntenna();
-    const RxRelayAntenna arriving{antennaBand(band), slice->rxJackForBand(band)};
+    const RxRelayAntenna arriving = relayAntenna(band, slice->rxJackForBand(band));
     const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
     const bool wasKept = m_keptRxAntenna.has_value();
     if (mustKeepRxAntenna(slice, arriving)) {
@@ -28202,7 +28269,55 @@ RadioModel::RxRelayAntenna RadioModel::namedRxAntenna(
     RxJack jack) const
 {
     return kept && kept->jack == jack && m_slicesOnKeptRxAntenna.contains(slice.sliceIndex())
-        ? *kept : RxRelayAntenna{antennaBand(band), jack};
+        ? *kept : relayAntenna(band, jack);
+}
+
+RadioModel::RxRelayAntenna RadioModel::relayAntenna(Band band, RxJack jack) const
+{
+    return {antennaBand(band), jack, isTransverterBand(band)};
+}
+
+bool RadioModel::usesXvtrInput(Band row, bool onTransverter) const
+{
+    return onTransverter || row == Band::XVTR || m_alexController.xvtrActive();
+}
+
+RxJack RadioModel::rowRxJack(Band row, bool onTransverter) const
+{
+    const int rxAnt = m_alexController.rxAnt(row);
+    const int rxOnlyAnt = m_alexController.rxOnlyAnt(row);
+    if (!boardCapabilities().hasAlex) {
+        return jackFromAlexBand(rxAnt, rxOnlyAnt);
+    }
+    const bool xvtr = usesXvtrInput(row, onTransverter);
+    const RxJack jack =
+        jackFromAlexBand(rxAnt, AlexController::rxOnlyAntInUse(rxOnlyAnt, xvtr));
+    // A row with EXT1 or EXT2 and XVTR ticked has always kept its receiver on
+    // the first ADC, though the relays take the EXT input. Whether EXT belongs
+    // on the second ADC is pending hardware check 1 (RxJack.cpp), so this row
+    // stays as it was until then.
+    const bool bothTicked = !xvtr && rxOnlyAnt > 3;
+    return bothTicked && rxJackRoute(jack).adc != 0 ? RxJack::XvtrIn : jack;
+}
+
+RxJack RadioModel::bandRxJack(Band band) const
+{
+    return rowRxJack(antennaBand(band), isTransverterBand(band));
+}
+
+RxJack RadioModel::rxJackOnBand(RxJack jack, Band band) const
+{
+    if (jack != RxJack::XvtrIn || m_role != Role::Local || !boardCapabilities().hasAlex
+        || usesXvtrInput(band, isTransverterBand(band)) || bandRxJack(band) == jack) {
+        return jack;
+    }
+    return jackFromAlexBand(m_alexController.rxAnt(band), 0);
+}
+
+RxJack RadioModel::effectiveJack(const SliceModel& slice) const
+{
+    // A remote window's slices name the jack the Core resolved.
+    return m_role == Role::Local ? heardRxJack(rxAntennaOf(slice)) : slice.rxJack();
 }
 
 void RadioModel::followRxJackOf(SliceModel* slice, const SliceModel& other)
@@ -28224,6 +28339,12 @@ AlexController::RxPorts RadioModel::rxRelayPorts(const RxRelayAntenna& antenna) 
     if (m_alexController.useTxAntForRx()) {
         ports.rxAnt = m_alexController.txAnt(antenna.band);
     }
+    // An input picked in Setup for a transverter is used as it is; the row's
+    // own went through the same rule in rowRxJack.
+    if (!antenna.transverter || ports.rxOnlyAnt >= 3) {
+        ports.rxOnlyAnt = AlexController::rxOnlyAntInUse(
+            ports.rxOnlyAnt, usesXvtrInput(antenna.band, antenna.transverter));
+    }
     return ports;
 }
 
@@ -28234,6 +28355,11 @@ RxJack RadioModel::heardRxJack(const RxRelayAntenna& antenna) const
     case RxJack::Ant2:
     case RxJack::Ant3:
         return jackFromAlexBand(rxRelayPorts(antenna).rxAnt, 0);
+    case RxJack::XvtrIn: {
+        const AlexController::RxPorts ports = rxRelayPorts(antenna);
+        return boardCapabilities().hasAlex && ports.rxOnlyAnt == 0
+            ? jackFromAlexBand(ports.rxAnt, 0) : antenna.jack;
+    }
     default:
         return antenna.jack;
     }
@@ -28258,7 +28384,7 @@ int RadioModel::inputKeyForJackAt(RxJack jack, double frequencyHz,
                                   std::optional<Band> named) const
 {
     const Band band = named.value_or(bandFromFrequency(frequencyHz));
-    return inputKeyForAntenna({antennaBand(band), jack}) + transverterKey(band);
+    return inputKeyForAntenna(relayAntenna(band, jack)) + transverterKey(band);
 }
 
 int RadioModel::inputKeyForSliceAt(const SliceModel& slice, double frequencyHz,
@@ -28271,13 +28397,11 @@ int RadioModel::inputKeyForSliceAt(const SliceModel& slice, double frequencyHz,
 int RadioModel::defaultInputKeyAt(double frequencyHz, std::optional<Band> named) const
 {
     const Band band = named.value_or(bandFromFrequency(frequencyHz));
-    const Band row = antennaBand(band);
     const RxJack input = m_transverterTable.slot(transverterSlotForBand(band)).input;
     const RxJack jack = isTransverterBand(band) && input != RxJack::SameAsIfBand
             && sliceRxJacks().contains(input)
-        ? input
-        : jackFromAlexBand(m_alexController.rxAnt(row), m_alexController.rxOnlyAnt(row));
-    return inputKeyForAntenna({row, jack}) + transverterKey(band);
+        ? input : bandRxJack(band);
+    return inputKeyForAntenna(relayAntenna(band, jack)) + transverterKey(band);
 }
 
 RadioModel::RxRelayAntenna RadioModel::rxAntennaAfterTuning(const SliceModel& slice,
@@ -28306,7 +28430,7 @@ RadioModel::RxRelayAntenna RadioModel::rxAntennaAfterTuning(const SliceModel& sl
     if (newBand == m_lastBand && fromBand == newBand) {
         return unchanged;
     }
-    const RxRelayAntenna arriving{antennaBand(newBand), slice.rxJackForBand(newBand)};
+    const RxRelayAntenna arriving = relayAntenna(newBand, slice.rxJackForBand(newBand));
     return mustKeepRxAntenna(&slice, arriving) ? rxRelayAntenna() : arriving;
 }
 
@@ -28526,10 +28650,9 @@ void RadioModel::resetSliceJacksForBand(Band band)
             }
         }
     }
-    const RxJack standard = jackFromAlexBand(m_alexController.rxAnt(band),
-                                             m_alexController.rxOnlyAnt(band));
     refreshRxJacksOnBand(band);
     if (m_keptRxAntenna && m_keptRxAntenna->band == band) {
+        const RxJack standard = rowRxJack(band, m_keptRxAntenna->transverter);
         // antennaChanged sends the kept antenna; the slices on the station's
         // band name it.
         m_keptRxAntenna->jack = standard;
@@ -28588,8 +28711,7 @@ void RadioModel::seedRxJackForNewReceiver(SliceModel* slice, const SliceModel* s
         slice->followRxJack(slice->rxJackForBand(band));
         return;
     }
-    slice->followRxJack(jackFromAlexBand(m_alexController.rxAnt(band),
-                                         m_alexController.rxOnlyAnt(band)));
+    slice->followRxJack(bandRxJack(band));
 }
 
 void RadioModel::rememberSeededRxJack(const SliceModel* slice, const SliceModel* seedFrom)
@@ -28639,13 +28761,14 @@ std::optional<RadioModel::RxRelayAntenna> RadioModel::keptRxAntennaAfterPick(
     }
     const Band band = antennaBandOf(slice);
     if (m_keptRxAntenna->band == band && band != antennaBand(m_lastBand)) {
-        return RxRelayAntenna{band, jack};
+        return relayAntenna(slice.band(), jack);
     }
     return std::nullopt;
 }
 
 QList<int> RadioModel::slicesLosingRelaysTo(const SliceModel& slice, RxJack jack) const
 {
+    jack = rxJackOnBand(jack, slice.band());
     QList<int> losing;
     if (m_role != Role::Local || !boardCapabilities().hasAlex) {
         return losing;
@@ -28701,12 +28824,10 @@ RadioModel::RxRelayChoice RadioModel::rxRelayChoice(const std::optional<RxRelayA
     if (kept) {
         choice.antenna = *kept;
     } else if (owner != nullptr) {
-        choice.antenna = {antennaBandOf(*owner), jackOf(owner)};
+        choice.antenna = relayAntenna(owner->band(), jackOf(owner));
     } else {
         // No slice needs the relays: the station's band's own antenna.
-        const Band row = antennaBand(m_lastBand);
-        choice.antenna = {row, jackFromAlexBand(m_alexController.rxAnt(row),
-                                                m_alexController.rxOnlyAnt(row))};
+        choice.antenna = relayAntenna(m_lastBand, bandRxJack(m_lastBand));
     }
     return choice;
 }
@@ -28834,8 +28955,7 @@ bool RadioModel::receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAnt
     }
     const AlexController::RxPorts aPorts = rxRelayPorts(a);
     const AlexController::RxPorts bPorts = rxRelayPorts(b);
-    return aPorts.rxAnt != bPorts.rxAnt || aPorts.rxOnlyAnt != bPorts.rxOnlyAnt
-        || (a.band == Band::XVTR) != (b.band == Band::XVTR);
+    return aPorts != bPorts;
 }
 
 QString RadioModel::receiveAntennaLabel(const RxRelayAntenna& antenna) const
@@ -28843,8 +28963,7 @@ QString RadioModel::receiveAntennaLabel(const RxRelayAntenna& antenna) const
     // iPhone app Task 75: the receive antenna's name as a slice shows it
     // (SliceModel::refreshAntennasFromAlex): the SKU's RX-only label when
     // the bypass input is chosen, otherwise ANT1..ANT3.
-    // 4 and 5 (XVTR with an input) are named by the XVTR box, as Thetis
-    // names the winning box (AlexController::rxOnlyLabelSlot).
+    // XVTR is named only where the relays use it (rxRelayPorts).
     const AlexController::RxPorts ports = rxRelayPorts(antenna);
     const int slot = AlexController::rxOnlyLabelSlot(ports.rxOnlyAnt);
     if (slot >= 0) {
@@ -29904,7 +30023,9 @@ void RadioModel::loadSliceState(SliceModel* slice)
     // jump to (say) 7.236 MHz on a panadapter still rendering 20m.
     // SpectrumWidget center freq follows from the panadapter on startup.
     if (!m_panadapters.isEmpty()) {
-        m_panadapters.first()->setCenterFrequency(slice->frequency());
+        m_panadapters.first()->setCenterOnBand(
+            slice->frequency(),
+            isTransverterBand(slice->band()) ? std::optional(slice->band()) : std::nullopt);
     }
 
     qCInfo(lcDsp) << "Loaded slice state for band:"
@@ -30311,33 +30432,26 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
         // band whose antenna is kept on the relay, when one is.
         // NereusSDR divergence (D61): Thetis reads RxOnlyAnt, RxAnt and
         // TxAnt at the current band's index (idx) and derives xvtr from
-        // the current band; this branch reads them at rxBand, the kept
+        // the current band; this branch reads them at receive.band, the kept
         // band or the band of the slice the relays serve. With one slice and
-        // nothing kept rxBand is `band` and the branch is Thetis's exactly.
+        // nothing kept that is `band` and the branch is Thetis's exactly.
         // 2026-12-22: RxOnlyAnt and RxAnt are the slice's own jack's. On the
         // band's default jack they are the band's row, as Thetis reads it.
-        const Band rxBand = receive.band;
         // From Thetis Alex.cs:349-366 [v2.10.3.15].
-        rxOnlyAnt = rxPorts.rxOnlyAnt;
+        // rxRelayPorts has the xvtr rule and useTxAntForRx, which every
+        // comparison of two antennas uses too:
+        //   if (rx_only_ant >= 3) rx_only_ant -= 3; // do not use XVTR ant port if not using transverter
+        const AlexController::RxPorts relays = rxRelayPorts(receive);
+        rxOnlyAnt = relays.rxOnlyAnt;
 
         // Thetis derives `xvtr` from the current console band
         // (console.vfoa_band == Band.XVTR). Mirror that: the user is in
         // XVTR mode when the active band slot is Band::XVTR. The session
         // flag m_xvtrActive acts as a secondary override for future
-        // scenarios where XVTR state isn't tied to the band enum.
-        const bool xvtr = (rxBand == Band::XVTR) || m_alexController.xvtrActive();
-        if (xvtr) {
-            rxOnlyAnt = (rxOnlyAnt >= 3) ? 3 : 0;
-        } else if (rxOnlyAnt >= 3) {
-            // "do not use XVTR ant port if not using transverter", Alex.cs:358 [v2.10.3.15]
-            rxOnlyAnt -= 3;
-        }
-
+        // scenarios where XVTR state isn't tied to the band enum. A slice on
+        // a transverter is on its IF band's row (usesXvtrInput).
         rxOut = (rxOnlyAnt != 0);
-
-        // useTxAntForRx is in rxRelayPorts, which every comparison of two
-        // antennas uses too.
-        trxAnt = rxRelayPorts(receive).rxAnt;
+        trxAnt = relays.rxAnt;
     }
 
     // From Thetis Alex.cs:368-375 rx_out_override [@501e3f5].
@@ -36602,10 +36716,11 @@ QStringList RadioModel::txProfilesList() const
 // From Thetis TCIServer.cs:1160-1176 [v2.10.3.15] (CalibrationChanged): the
 // meter and display terms are the receiver's RXnMeterCalOffset and
 // RXnDisplayCalOffset. One receive calibration serves both receivers here.
-// The XVTR, 6 m and TX display terms still return 0.0.
+// The XVTR term is the slice's own (rx is a slice id), as RXnXVTRGainOffset is
+// each receiver's. The 6 m and TX display terms still return 0.0.
 double RadioModel::calibrationMeter(int rx) const     { (void)rx; return rxMeterCalOffsetDb(); }
 double RadioModel::calibrationDisplay(int rx) const   { (void)rx; return rxDisplayCalOffsetDb(); }
-double RadioModel::calibrationXvtr(int rx) const      { (void)rx; return 0.0; }
+double RadioModel::calibrationXvtr(int rx) const      { return transverterGainOffsetDb(rx); }
 double RadioModel::calibrationSixMeter(int rx) const  { (void)rx; return 0.0; }
 double RadioModel::calibrationTxDisplay(int rx) const { (void)rx; return 0.0; }
 

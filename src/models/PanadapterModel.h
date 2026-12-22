@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setCenterOnBand, for a pan that
+//                 shows a transverter. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -86,6 +89,7 @@
 #include <QObject>
 
 #include <limits>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -138,6 +142,9 @@ public:
     // (e.g. XVTR mode, or band button click that shouldn't auto-switch
     // on every subsequent VFO tweak).
     void setCenterFrequency(double freq);
+    // The same for a pan showing a transverter, whose band the frequency
+    // alone does not say. Without one the band is the frequency's.
+    void setCenterOnBand(double freq, std::optional<Band> transverterBand);
 
     double bandwidth() const { return m_bandwidth; }
     void setBandwidth(double bw);

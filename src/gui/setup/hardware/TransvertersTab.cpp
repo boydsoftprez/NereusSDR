@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The input the IF band's row gives is the one a slice on the
+//                transverter uses. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - The selected row's on box is easy to read. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original implementation, in
@@ -659,7 +662,10 @@ QString TransvertersTab::landingText(const Transverter& transverter) const
         row = known ? tr("Uses the %1 row in Antenna Control. ").arg(bandLabel(band))
                     : tr("Uses the IF band's row in Antenna Control. ");
         const AlexController& alex = m_model->alexController();
-        jack = known ? jackFromAlexBand(alex.rxAnt(band), alex.rxOnlyAnt(band)) : RxJack::Ant1;
+        const int rxOnlyAnt = caps.hasAlex
+            ? AlexController::rxOnlyAntInUse(alex.rxOnlyAnt(band), /*xvtr=*/true)
+            : alex.rxOnlyAnt(band);
+        jack = known ? jackFromAlexBand(alex.rxAnt(band), rxOnlyAnt) : RxJack::Ant1;
     }
     const bool second = jackRoute(caps, sku, jack, 1).adc == 1;
     return row + (second ? tr("Lands on the second receiver (%1 jack).").arg(jackLabel(sku, jack))

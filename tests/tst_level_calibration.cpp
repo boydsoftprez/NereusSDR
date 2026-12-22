@@ -23,6 +23,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a transverter's gain comes off
+//                 every reading of the slices on it. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-09-29 - Written by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
 // =================================================================
@@ -36,7 +39,11 @@
 #include "core/RadioDiscovery.h"
 #include "core/StepAttenuatorController.h"
 #include "core/TciProtocol.h"
+#include "core/UnbuiltFeatureList.h"
+#include "gui/SpectrumWidget.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #ifdef HAVE_WEBSOCKETS
 #include "core/TciServer.h"
 #endif
@@ -61,6 +68,54 @@ void setUpLocal(RadioModel& model, HPSDRModel radio)
     model.setLastRadioInfoForTest(info);
     model.setConnectionStateForTest(ConnectionState::Connected);
 }
+
+constexpr int k144H = 0;
+constexpr double kGainDb = 40.0;
+constexpr double k10mHz = 28120000.0;
+constexpr double k144Hz = 144120000.0;
+
+// A G2 with 144H, 40 dB of gain, on 10 m; slices A and B on 10 m.
+struct TransverterStation {
+    RadioModel model;
+    SliceModel* a{nullptr};
+    SliceModel* b{nullptr};
+
+    TransverterStation()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        setUpLocal(model, HPSDRModel::ANAN_G2);
+        model.configureStreamPool(/*userDdcCount*/ 5, /*maxSlices*/ 5, 192000);
+        model.loadTransverterTable(kMac);
+        if (!setGain(kGainDb)) { return; }
+        a = model.sliceById(model.addSlice(QStringLiteral("pan-0")));
+        b = model.sliceById(model.addSlice(QStringLiteral("pan-1")));
+        if (a != nullptr && b != nullptr) {
+            a->setFrequency(k10mHz);
+            b->setFrequency(k10mHz);
+        }
+    }
+    ~TransverterStation() { UnbuiltFeatures::resetForTest(); }
+
+    bool setGain(double gainDb)
+    {
+        Transverter t;
+        t.used = true;
+        t.enabled = true;
+        t.name = QStringLiteral("144H");
+        t.beginMhz = 144;
+        t.endMhz = 146;
+        t.loMhz = 116;
+        t.rxGainDb = gainDb;
+        return model.transverterTable().setSlot(k144H, t);
+    }
+    float onPan(const SliceModel* slice) const
+    {
+        SpectrumWidget pan;
+        pan.setStationCalOffsetDb(
+            float(model.rxMeterOffsetDbForStream(slice->streamIndex())));
+        return pan.displayCalOffsetDb();
+    }
+};
 
 } // namespace
 
@@ -416,6 +471,106 @@ private slots:
                  QStringLiteral("calibration_ex:0,-3.000000,7.500000,0.000000,0.000000,0.000000;"));
         QCOMPARE(proto.calibrationExLineFor(1),
                  QStringLiteral("calibration_ex:1,-3.000000,7.500000,0.000000,0.000000,0.000000;"));
+    }
+
+    // The same signal reads 40 dB lower on 144H than on 10 m: the slice's
+    // meters (rxMeterOffsetDbForSlice), its panadapter's scale, trace and
+    // peaks (rxMeterOffsetDbForStream) and RX1's own offset.
+    void transverterGainComesOffEveryReading()
+    {
+        TransverterStation s;
+        QVERIFY(s.a && s.b);
+        const int a = s.a->sliceIndex();
+        const int b = s.b->sliceIndex();
+        const double slice10m = s.model.rxMeterOffsetDbForSlice(a);
+        const double other10m = s.model.rxMeterOffsetDbForSlice(b);
+        const float pan10m = s.onPan(s.a);
+        const double rx110m = s.model.rxMeterOffsetDb();
+        const double keyed10m = s.model.keyedDisplayOffsetDb(/*displayDuplex=*/true);
+        QCOMPARE(s.model.transverterGainOffsetDb(a), 0.0);
+
+        s.a->setFrequency(k144Hz);
+        QCOMPARE(s.a->transverterSlot(), k144H);
+        QCOMPARE(s.model.transverterGainOffsetDb(a), -kGainDb);
+        QCOMPARE(s.model.rxMeterOffsetDbForSlice(a), slice10m - kGainDb);
+        QCOMPARE(s.onPan(s.a), pan10m - float(kGainDb));
+        QCOMPARE(s.model.rxMeterOffsetDb(), rx110m - kGainDb);
+        QCOMPARE(s.model.keyedDisplayOffsetDb(true), keyed10m - kGainDb);
+
+        // Slice B on the same IF, without the transverter, is as it was.
+        QCOMPARE(s.model.transverterGainOffsetDb(b), 0.0);
+        QCOMPARE(s.model.rxMeterOffsetDbForSlice(b), other10m);
+        QCOMPARE(s.onPan(s.b), pan10m);
+
+        s.a->setFrequency(k10mHz);
+        QCOMPARE(s.model.rxMeterOffsetDbForSlice(a), slice10m);
+        QCOMPARE(s.model.rxMeterOffsetDb(), rx110m);
+    }
+
+    // The 6 m LNA is in the way of an IF on 6 m.
+    void ifOnSixMetersCountsItsLna()
+    {
+        TransverterStation s;
+        QVERIFY(s.a && s.b);
+        s.model.enableBandTrackingForTest();
+        Transverter t = s.model.transverterTable().slot(k144H);
+        t.name = QStringLiteral("432");
+        t.beginMhz = 432;
+        t.endMhz = 434;
+        t.loMhz = 382;
+        QVERIFY(s.model.transverterTable().setSlot(1, t));
+        s.a->setFrequency(50100000.0);
+        const double on6m = s.model.rx6mGainOffsetDb();
+        QVERIFY(on6m != 0.0);
+        s.a->setFrequency(k144Hz);
+        QCOMPARE(s.model.rx6mGainOffsetDb(), 0.0);
+        s.a->setFrequency(432100000.0);
+        QCOMPARE(s.a->transverterSlot(), 1);
+        QCOMPARE(s.model.rx6mGainOffsetDb(), on6m);
+    }
+
+    // calibration_ex's third term, per receiver.
+    void transverterGainInCalibrationEx()
+    {
+        TransverterStation s;
+        QVERIFY(s.a && s.b);
+        s.b->setFrequency(k144Hz);
+        QCOMPARE(s.model.calibrationXvtr(s.b->sliceIndex()), -kGainDb);
+        QCOMPARE(s.model.calibrationXvtr(s.a->sliceIndex()), 0.0);
+        TciProtocol proto(&s.model);
+        QCOMPARE(proto.calibrationExLineFor(0).section(QLatin1Char(','), 3, 3),
+                 QStringLiteral("0.000000"));
+        QCOMPARE(proto.calibrationExLineFor(1).section(QLatin1Char(','), 3, 3),
+                 QStringLiteral("-40.000000"));
+        // No gain is 0, not -0.
+        QVERIFY(s.setGain(0.0));
+        QCOMPARE(proto.calibrationExLineFor(1).section(QLatin1Char(','), 3, 3),
+                 QStringLiteral("0.000000"));
+    }
+
+    // The meters, the panadapters and TCI are told, and only of a change.
+    void transverterGainChangesAreAnnounced()
+    {
+        TransverterStation s;
+        QVERIFY(s.a && s.b);
+        QSignalSpy pans(&s.model, &RadioModel::rxAdcMeterOffsetsChanged);
+        QSignalSpy tci(&s.model, &RadioModel::levelCalibrationChanged);
+        s.b->setFrequency(28200000.0);
+        QCOMPARE(tci.size(), 0);
+        s.b->setFrequency(k144Hz);
+        QCOMPARE(tci.size(), 1);
+        QVERIFY(!pans.isEmpty());
+        s.b->setFrequency(145000000.0);
+        QCOMPARE(tci.size(), 1);
+
+        pans.clear();
+        QVERIFY(s.setGain(30.0));
+        QCOMPARE(tci.size(), 2);
+        QVERIFY(!pans.isEmpty());
+        QCOMPARE(s.model.calibrationXvtr(s.b->sliceIndex()), -30.0);
+
+        s.b->setFrequency(k10mHz);
+        QCOMPARE(tci.size(), 3);
     }
 
 #ifdef HAVE_WEBSOCKETS

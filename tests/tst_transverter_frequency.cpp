@@ -6,6 +6,9 @@
 // frequency on the air; the receivers and the radio read the IF.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the receive input, transmit
+//                antenna and filters of the IF band. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
 // =================================================================
@@ -53,10 +56,12 @@ Transverter transverter(const QString& name, double begin, double end, double lo
     return t;
 }
 
-// What the radio is told to tune, and nothing else.
+// What the radio is told to tune, and its antennas and receive filters.
 class FakeConnection : public RadioConnection {
 public:
     QList<quint64> receiverHz;
+    QList<AntennaRouting> antennas;
+    QList<AlexRxBpf> filters;
 
     FakeConnection() { setState(ConnectionState::Connected); }
     void init() override {}
@@ -71,7 +76,8 @@ public:
     void setTxDrive(int) override {}
     void sendTxIq(const float*, int) override {}
     void setWatchdogEnabled(bool) override {}
-    void setAntennaRouting(AntennaRouting) override {}
+    void setAntennaRouting(AntennaRouting routing) override { antennas.append(routing); }
+    void setAlexRxBpf(AlexRxBpf bpf) override { filters.append(bpf); }
     void setMox(bool) override {}
     void setTrxRelay(bool) override {}
     void setMicBoost(bool) override {}
@@ -122,10 +128,28 @@ struct Station {
     {
         return model.receiverManager()->receiverConfig(slice->streamIndex()).frequencyHz;
     }
+    AlexController& alex() { return model.alexControllerMutable(); }
+    void setInput(int slot, RxJack input)
+    {
+        Transverter edited = model.transverterTable().slot(slot);
+        edited.input = input;
+        QVERIFY(model.transverterTable().setSlot(slot, edited));
+    }
     SliceModel* add(const QString& pan)
     {
         return model.sliceById(model.addSlice(pan));
     }
+};
+
+// The radio hears its antennas and filters while this lives.
+struct Wired {
+    Station& station;
+    explicit Wired(Station& s) : station(s)
+    {
+        station.model.injectConnectionForTest(&station.connection);
+    }
+    ~Wired() { station.model.injectConnectionForTest(nullptr); }
+    const AntennaRouting& antenna() const { return station.connection.antennas.last(); }
 };
 
 } // namespace
@@ -486,6 +510,124 @@ private slots:
         QVERIFY(s.slice);
         QVERIFY(s.model.notchModel()->addNotch(144120000.0) > 0);
         QCOMPARE(s.model.notchModel()->addNotch(1300000000.0), -1);
+    }
+
+    // ── The input, the transmit antenna and the filters ──────────────────
+
+    void same_as_the_if_band_is_the_10_m_row()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.alex().setRxAnt(Band::Band10m, 2);
+        s.alex().setRxOnlyAnt(Band::Band10m, 3);
+        s.alex().setTxAnt(Band::Band10m, 3);
+        const Wired wired(s);
+
+        // On 10 m the row's XVTR box does nothing.
+        s.slice->setFrequency(28120000.0);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::Ant2);
+        QCOMPARE(s.slice->rxAntenna(), QStringLiteral("ANT2"));
+        QCOMPARE(wired.antenna().rxOnlyAnt, 0);
+        QCOMPARE(wired.antenna().rxOut, false);
+        QCOMPARE(wired.antenna().trxAnt, 2);
+        QCOMPARE(wired.antenna().txAnt, 3);
+        QVERIFY(!s.connection.filters.isEmpty());
+        const AlexRxBpf on10m = s.connection.filters.last();
+        QCOMPARE(s.model.alexController().adcState(0).currentBpfBand, Band::Band10m);
+
+        s.slice->setFrequency(144120000.0);
+        QCOMPARE(s.slice->transverterSlot(), k144H);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::XvtrIn);
+        QCOMPARE(s.slice->rxAntenna(), QStringLiteral("XVTR"));
+        QCOMPARE(wired.antenna().rxOnlyAnt, 3);
+        QCOMPARE(wired.antenna().rxOut, true);
+        QCOMPARE(wired.antenna().trxAnt, 2);
+        // The transmit antenna and the filters are those of 28.120 MHz.
+        QCOMPARE(wired.antenna().txAnt, 3);
+        QCOMPARE(s.slice->txAntenna(), QStringLiteral("ANT3"));
+        const AlexRxBpf on144 = s.connection.filters.last();
+        QCOMPARE(on144.hpfBitsAdc0, on10m.hpfBitsAdc0);
+        QCOMPARE(on144.hpfBitsAdc1, on10m.hpfBitsAdc1);
+        QCOMPARE(s.model.alexController().adcState(0).currentBpfBand, Band::Band10m);
+        QCOMPARE(s.model.alexController().adcState(0).effective,
+                 AlexController::BpfEffective::Filtered);
+
+        s.slice->setFrequency(28120000.0);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::Ant2);
+        QCOMPARE(wired.antenna().rxOnlyAnt, 0);
+    }
+
+    // Alex.cs: on a transverter the row's other inputs are not used.
+    void a_row_without_xvtr_is_the_ant()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.alex().setRxAnt(Band::Band10m, 2);
+        const Wired wired(s);
+        s.slice->setFrequency(144120000.0);
+        for (const int rxOnlyAnt : {0, 1, 2}) {
+            s.alex().setRxOnlyAnt(Band::Band10m, rxOnlyAnt);
+            QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::Ant2);
+            QCOMPARE(wired.antenna().rxOnlyAnt, 0);
+            QCOMPARE(wired.antenna().trxAnt, 2);
+        }
+        for (const int rxOnlyAnt : {4, 5}) {
+            s.alex().setRxOnlyAnt(Band::Band10m, rxOnlyAnt);
+            QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::XvtrIn);
+            QCOMPARE(wired.antenna().rxOnlyAnt, 3);
+        }
+    }
+
+    void an_input_of_its_own_is_used_as_it_is()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.alex().setRxOnlyAnt(Band::Band10m, 3);
+        const Wired wired(s);
+        s.model.onBandButtonClicked(s.slice, Band::VHF1);
+        QCOMPARE(s.slice->transverterSlot(), k144V);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::Ant2);
+        QCOMPARE(wired.antenna().rxOnlyAnt, 0);
+        QCOMPARE(wired.antenna().trxAnt, 2);
+
+        s.setInput(k144V, RxJack::RxOnly1);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::RxOnly1);
+        QCOMPARE(wired.antenna().rxOnlyAnt, 1);
+        QCOMPARE(wired.antenna().rxOut, true);
+
+        s.alex().setRxOnlyAnt(Band::Band10m, 0);
+        s.setInput(k144V, RxJack::XvtrIn);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::XvtrIn);
+        QCOMPARE(wired.antenna().rxOnlyAnt, 3);
+    }
+
+    void a_1296_transverter_is_on_the_2_m_row()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.alex().setRxAnt(Band::Band2m, 3);
+        s.alex().setRxAnt(Band::Band10m, 2);
+        s.alex().setTxAnt(Band::Band2m, 2);
+        s.slice->setFrequency(1296100000.0);
+        QCOMPARE(s.slice->transverterSlot(), k1296);
+        QCOMPARE(s.model.antennaBand(s.slice->band()), Band::Band2m);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::Ant3);
+        QCOMPARE(s.slice->txAntenna(), QStringLiteral("ANT2"));
+        s.alex().setRxOnlyAnt(Band::Band2m, 3);
+        QCOMPARE(s.model.effectiveJack(*s.slice), RxJack::XvtrIn);
+    }
+
+    // EXT1 and XVTR both ticked on a band with no transverter: the relays
+    // take EXT1 and the receiver stays on the first ADC, as before.
+    void ext1_with_xvtr_keeps_its_receiver_off_a_transverter()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        const Wired wired(s);
+        s.alex().setRxOnlyAnt(Band::Band20m, 5);
+        QCOMPARE(wired.antenna().rxOnlyAnt, 2);
+        QCOMPARE(s.model.buildStreamConfigsForCodecForTest()[size_t(s.slice->streamIndex())].adc,
+                 0);
     }
 
     // ── Without transverters ─────────────────────────────────────────────

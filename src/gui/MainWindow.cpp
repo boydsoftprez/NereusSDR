@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter keeps
+//                its display settings on that transverter's band. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the VFO display, meters and tuner
 //                take the slice's band. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
@@ -8203,6 +8206,13 @@ int MainWindow::streamShownOnPan(const QString& panId) const
     // A remote window's pans take the Core's geometry (RemoteMediaController
     // and followRemoteSliceFrequency); nothing here picks a stream for them.
     if (!m_radioModel->ownsLocalDsp()) { return -1; }
+    const SliceModel* const shown = sliceShownOnPan(panId);
+    return shown ? shown->streamIndex() : -1;
+}
+
+const SliceModel* MainWindow::sliceShownOnPan(const QString& panId) const
+{
+    if (!m_panStack || !m_radioModel) { return nullptr; }
     // The pan's active slice first, whoever controls it: a slice this window
     // only listens to and revealed is the one its pan shows
     // (showSliceOnItsPan), though the pan's controls never act on it. A
@@ -8212,11 +8222,22 @@ int MainWindow::streamShownOnPan(const QString& panId) const
         if (active >= 0 && !markerOnlyPlacement(active)
             && (windowControlsSlice(active) || windowListensTo(active))) {
             const SliceModel* slice = m_radioModel->sliceById(active);
-            if (slice && slice->streamIndex() >= 0) { return slice->streamIndex(); }
+            if (slice && slice->streamIndex() >= 0) { return slice; }
         }
     }
-    const SliceModel* own = sliceForPan(panId);
-    return own ? own->streamIndex() : -1;
+    return sliceForPan(panId);
+}
+
+std::optional<Band> MainWindow::transverterBandOnPan(const QString& panId) const
+{
+    const SliceModel* const slice = sliceShownOnPan(panId);
+    return slice && isTransverterBand(slice->band()) ? std::optional(slice->band())
+                                                     : std::nullopt;
+}
+
+void MainWindow::refreshPanTransverterBands()
+{
+    if (m_panModels && !m_shuttingDown) { m_panModels->refreshTransverterBands(); }
 }
 
 bool MainWindow::panShowsStream(const QString& panId, int streamIndex) const
@@ -8351,6 +8372,9 @@ void MainWindow::wirePanStatusOverlayTriggers()
         if (!applet) { continue; }
         connect(applet, &PanadapterApplet::activeSliceChanged,
                 this, &MainWindow::refreshPanStatusOverlays,
+                Qt::UniqueConnection);
+        connect(applet, &PanadapterApplet::activeSliceChanged,
+                this, &MainWindow::refreshPanTransverterBands,
                 Qt::UniqueConnection);
     }
 }
@@ -10003,7 +10027,14 @@ void MainWindow::refreshDisplayPillBandGrid(const QString& panId)
     if (!panel || !model) { return; }
     const Band band = model->band();
     const BandGridSettings grid = model->perBandGrid(band);
-    panel->setBandGrid(bandLabel(band), grid.dbMax, grid.dbMin);
+    // A transverter's band goes by the transverter's name, which a remote
+    // window does not have.
+    QString label = bandLabel(band);
+    if (isTransverterBand(band)) {
+        label = m_radioModel->transverterTable().slot(transverterSlotForBand(band)).name;
+        if (label.isEmpty()) { label = QStringLiteral("XVTR"); }
+    }
+    panel->setBandGrid(label, grid.dbMax, grid.dbMin);
 }
 
 // Display pill plan Task 13: the size, decimation and rate of the engine
@@ -10313,6 +10344,8 @@ void MainWindow::ensureOverlayPanels()
     // every one of them.
     if (!m_panModels) {
         m_panModels = new PanModels(this);
+        m_panModels->setTransverterBandSource(
+            [this](const QString& panId) { return transverterBandOnPan(panId); });
         connect(m_radioModel, &RadioModel::panGridSettingChanged,
                 m_panModels, &PanModels::applyStationGridSetting);
         // Display pill plan Task 18: a pan's band, or that band's stored
@@ -10997,6 +11030,8 @@ void MainWindow::wireSliceStatusOverlayTriggers(SliceModel* slice)
             this, &MainWindow::refreshPanWideBadges, Qt::UniqueConnection);
     connect(slice, &SliceModel::streamIndexChanged,
             this, &MainWindow::refreshPanWideBadges, Qt::UniqueConnection);
+    connect(slice, &SliceModel::bandChanged,
+            this, &MainWindow::refreshPanTransverterBands, Qt::UniqueConnection);
 
     // Connect the NOTIFY signal of every property the overlay reads, resolved
     // through the metaobject from the list PanadapterApplet publishes. Naming
@@ -11048,6 +11083,7 @@ void MainWindow::rebuildFftRouting()
     // frequency / mode triggers and each pan's activeSliceChanged are wired
     // separately, since those move the overlay without moving the topology.
     refreshPanStatusOverlays();
+    refreshPanTransverterBands();
     reconcileClarityBindings();
 
     auto* router = m_radioModel->fftRouter();

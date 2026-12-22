@@ -13,6 +13,8 @@
 // "Your volume" is that surface).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: XVTR on 20 m reads as the ANT it is. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-14 - PR #262 RX-only applet echo regression. J.J. Boyd
@@ -568,9 +570,11 @@ private slots:
         QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), 0);
         QCOMPARE(model.alexController().txAnt(Band::Band20m), 3);
         QSignalSpy txSpy(slice, &SliceModel::txAntennaChanged);
+        // XVTR is an input only on a transverter: here it is the band's ANT.
+        const QString shown = label == QStringLiteral("XVTR") ? QStringLiteral("ANT1") : label;
         if (initialPopulate) {
             model.alexControllerMutable().setRxOnlyAnt(Band::Band20m, slot);
-            QCOMPARE(slice->rxAntenna(), label);
+            QCOMPARE(slice->rxAntenna(), shown);
         }
 
         RxApplet applet(slice, &model);
@@ -583,8 +587,8 @@ private slots:
         // A pick leaves the band's row alone; only the Setup edit set it.
         const int row = initialPopulate ? slot : 0;
         QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), row);
-        QCOMPARE(slice->rxAntenna(), label);
-        QCOMPARE(button->text(), label);
+        QCOMPARE(slice->rxAntenna(), shown);
+        QCOMPARE(button->text(), shown);
         QCOMPARE(slice->txAntenna(), QStringLiteral("ANT3"));
         QCOMPARE(txSpy.count(), 0);
 

@@ -10,6 +10,11 @@
 // and the per-band 3D Floor is recalled and saved. The old per-pan range
 // keys are ignored. The models are the window's: RadioModel's pan list
 // stays empty.
+//
+// Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter keeps
+//                its range on that transverter's band. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 
@@ -18,14 +23,18 @@
 #include <QStandardPaths>
 
 #include "core/AppSettings.h"
+#include "core/UnbuiltFeatureList.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "gui/MainWindow.h"
 #include "gui/PanModels.h"
+#include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumWidget.h"
 #include "models/Band.h"
 #include "models/PanadapterModel.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 using namespace Qt::StringLiterals;
@@ -614,6 +623,51 @@ private slots:
         QCOMPARE(rangeMax(w0), -55.0f);
     }
 
+    // 144 MHz is 2 m and two transverters: the pan's band is the one its
+    // slice is on, and each keeps a range of its own.
+    void transverterBandsKeepTheirOwnRange()
+    {
+        std::optional<Band> shown;
+        SpectrumWidget w0;
+        w0.setCenterFrequency(k2m);
+        PanModels models;
+        models.setTransverterBandSource([&shown](const QString&) { return shown; });
+        PanadapterModel* model = models.ensure(u"pan-0"_s, &w0);
+        QCOMPARE(model->band(), Band::Band2m);
+
+        shown = Band::VHF0;
+        models.refreshTransverterBands();
+        QCOMPARE(model->band(), Band::VHF0);
+        model->setPerBandDbMax(Band::VHF0, -70);
+        model->setPerBandDbMin(Band::VHF0, -150);
+        QCOMPARE(rangeMax(w0), -70.0f);
+        QCOMPARE(rangeMin(w0), -150.0f);
+        // Tuning within it stays on it.
+        w0.setCenterFrequency(k2m + 500'000.0);
+        QCOMPARE(model->band(), Band::VHF0);
+
+        for (const std::optional<Band> other :
+             {std::optional(Band::VHF1), std::optional<Band>()}) {
+            shown = other;
+            models.refreshTransverterBands();
+            QCOMPARE(model->band(), other.value_or(Band::Band2m));
+            QCOMPARE(rangeMax(w0), -48.0f);
+            QCOMPARE(rangeMin(w0), -116.0f);
+        }
+        shown = Band::VHF0;
+        models.refreshTransverterBands();
+        QCOMPARE(rangeMax(w0), -70.0f);
+        QCOMPARE(rangeMin(w0), -150.0f);
+
+        // Back to 20 m, and 1296 MHz is no general coverage band.
+        shown.reset();
+        w0.setCenterFrequency(k20m);
+        QCOMPARE(model->band(), Band::Band20m);
+        shown = Band::VHF2;
+        w0.setCenterFrequency(1'296'100'000.0);
+        QCOMPARE(model->band(), Band::VHF2);
+    }
+
     // While keyed the live pair is the transmit grid: the band's range
     // waits in the receive store and shows on the return to receive.
     void rangeArrivingWhileKeyedGoesToTheReceiveStore()
@@ -780,6 +834,69 @@ private slots:
         QCOMPARE(models->model(u"pan-0"_s), m0);
         QVERIFY(radio->panadapters().isEmpty());
     }
+
+    // In the window: the pan follows the slice it shows.
+    void mainWindowPanOnATransverterUsesItsBand()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        window.resize(1280, 800);
+        window.show();
+        RadioModel* radio = window.radioModel();
+        QVERIFY(radio);
+        radio->setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        radio->configureStreamPool(/*userDdcCount*/ 5, /*maxSlices*/ 5, 192000);
+        radio->loadTransverterTable(u"AA:BB:CC:DD:1C:03"_s);
+        for (const auto& [slot, name] : {std::pair{0, u"144H"_s}, std::pair{1, u"144V"_s}}) {
+            Transverter t;
+            t.used = true;
+            t.enabled = true;
+            t.name = name;
+            t.beginMhz = 144;
+            t.endMhz = 146;
+            t.loMhz = 116;
+            QVERIFY(radio->transverterTable().setSlot(slot, t));
+        }
+        SliceModel* a = radio->sliceById(radio->addSlice(u"pan-0"_s));
+        QVERIFY(a);
+        PanadapterStack* stack = window.findChild<PanadapterStack*>();
+        QVERIFY(stack);
+        SpectrumWidget* sw = stack->spectrum(u"pan-0"_s);
+        PanadapterModel* pan = window.panModels()->model(u"pan-0"_s);
+        QVERIFY(sw && pan);
+        a->setFrequency(k20m);
+        QCOMPARE(pan->band(), Band::Band20m);
+
+        a->setFrequency(k2m);
+        QCOMPARE(a->band(), Band::VHF0);
+        QCOMPARE(pan->band(), Band::VHF0);
+        pan->setPerBandDbMax(Band::VHF0, -70);
+        QCOMPARE(rangeMax(*sw), -70.0f);
+
+        a->setTransverterSlot(1);
+        QCOMPARE(pan->band(), Band::VHF1);
+        QCOMPARE(rangeMax(*sw), -48.0f);
+        radio->onBandButtonClicked(a, Band::Band2m);
+        QCOMPARE(pan->band(), Band::Band2m);
+        QCOMPARE(rangeMax(*sw), -48.0f);
+        radio->onBandButtonClicked(a, Band::VHF0);
+        QCOMPARE(pan->band(), Band::VHF0);
+        QCOMPARE(rangeMax(*sw), -70.0f);
+
+        // A second slice on the pan: the pan is its active slice's.
+        SliceModel* b = radio->sliceById(radio->addSlice(u"pan-0"_s));
+        QVERIFY(b);
+        b->setFrequency(k20m);
+        PanadapterApplet* applet = stack->panadapter(u"pan-0"_s);
+        QVERIFY(applet);
+        applet->setActiveSliceIndex(b->sliceIndex());
+        QCOMPARE(pan->band(), bandFromFrequency(sw->centerFrequency()));
+        applet->setActiveSliceIndex(a->sliceIndex());
+        QCOMPARE(pan->band(), Band::VHF0);
+        QCOMPARE(rangeMax(*sw), -70.0f);
+    }
+
 };
 
 QTEST_MAIN(TestPanModels)

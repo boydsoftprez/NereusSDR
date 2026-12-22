@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): XVTR is a slice's antenna only
+//                on a transverter; on a band without one it is the band's
+//                ANT, which the radio receives on. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice's frequency is the sky's
 //                and its band can be a transverter's, chosen by frequency or
 //                by name (bandAfterTuning). J.J. Boyd (KG4VCF), AI-assisted
@@ -1598,7 +1602,9 @@ void SliceModel::setRxJack(RxJack jack)
     // Slices on one receiver share its jack, so a pick may need a receiver
     // that is not free. The radio says why.
     auto* const owner = qobject_cast<RadioModel*>(parent());
-    if (!offersRxJack(jack) || (owner != nullptr && !owner->admitRxJackPick(*this, jack))) {
+    const RxJack asked = jack;
+    if (owner != nullptr) { jack = owner->rxJackOnBand(jack, m_currentBand); }
+    if (!offersRxJack(asked) || (owner != nullptr && !owner->admitRxJackPick(*this, jack))) {
         emit rxAntennaChanged(m_rxAntenna);
         return;
     }
@@ -1609,7 +1615,15 @@ void SliceModel::setRxJack(RxJack jack)
     if ((radio == nullptr || radio->mayStoreRxJack(m_sliceIndex)) && jack != rxJackForBand(band)) {
         AppSettings::instance().setValue(rxJackSettingsKey(m_sliceIndex, band), jackKey(jack));
     }
+    const QPointer<SliceModel> self(this);
+    const QString labelBefore = m_rxAntenna;
     applyRxJack(jack, rxAntennaLabelFor(jack, rxJackSku()));
+    if (!self) { return; }
+    if (jack != asked && m_rxAntenna == labelBefore) {
+        // The control that asked goes back to the antenna the slice is on.
+        emit rxAntennaChanged(m_rxAntenna);
+        if (!self) { return; }
+    }
     emit rxJackPicked(jack);
 }
 
@@ -1717,10 +1731,10 @@ void SliceModel::refreshAntennasFromAlex(const AlexController& alex,
 
     // 2026-12-22: the jack this slice remembers for the band wins over the
     // band's row, and neither is a pick, so nothing goes back to Alex.
-    // 4 and 5 (XVTR with an input, Thetis's checkbox sum) are named by the
-    // XVTR box, as Thetis names the winning box (rxOnlyLabelSlot).
+    // XVTR in the row counts only on a transverter (RadioModel::bandRxJack).
     const RxJack jack = storedRxJack(band).value_or(
-        jackFromAlexBand(alex.rxAnt(row), alex.rxOnlyAnt(row)));
+        radio != nullptr ? radio->bandRxJack(band)
+                         : jackFromAlexBand(alex.rxAnt(row), alex.rxOnlyAnt(row)));
     const QString rxLabel = rxAntennaLabelFor(jack, sku != nullptr ? *sku : rxJackSku());
     if (!holdsListenerWrite(rxAntenna(), rxLabel)) {
         applyRxJack(jack, rxLabel);
@@ -4321,7 +4335,10 @@ std::optional<RxJack> SliceModel::storedRxJack(Band band) const
         AppSettings::instance().value(rxJackSettingsKey(m_sliceIndex, band)).toString());
     // Not an error: the settings serve every radio, and this one may have
     // fewer jacks. The key stays for the radio that has it.
-    return jack && offersRxJack(*jack) ? jack : std::nullopt;
+    if (!jack || !offersRxJack(*jack)) {
+        return std::nullopt;
+    }
+    return radio != nullptr ? radio->rxJackOnBand(*jack, band) : *jack;
 }
 
 RxJack SliceModel::rxJackForBand(Band band) const
@@ -4330,12 +4347,7 @@ RxJack SliceModel::rxJackForBand(Band band) const
         return *jack;
     }
     const auto* const radio = qobject_cast<const RadioModel*>(parent());
-    if (radio == nullptr) {
-        return RxJack::Ant1;
-    }
-    const AlexController& alex = radio->alexController();
-    const Band row = radio->antennaBand(band);
-    return jackFromAlexBand(alex.rxAnt(row), alex.rxOnlyAnt(row));
+    return radio != nullptr ? radio->bandRxJack(band) : RxJack::Ant1;
 }
 
 void SliceModel::saveToSettings(Band band)

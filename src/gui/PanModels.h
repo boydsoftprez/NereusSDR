@@ -18,6 +18,8 @@
 // that cannot tell two windows apart, and the Core has no pan object.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter is on
+//                 its band. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-10 - Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
 // =================================================================
@@ -27,9 +29,12 @@
 #include <QPointer>
 #include <QString>
 #include "gui/NereusGuiExport.h"
+#include "models/Band.h"
 
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -53,7 +58,8 @@ public:
     // historical dB Step wiring item below is superseded by that scope.
     // The wiring:
     //   - the model's centre follows the widget's receive centre, so
-    //     PanadapterModel::band() is the pan's band;
+    //     PanadapterModel::band() is the pan's band (the transverter's when
+    //     the pan shows one, setTransverterBandSource);
     //   - the model's range (the band's stored dB Max and Min) sets the
     //     widget's receive range, once here and on every change. This is
     //     the only writer of the widget's dB range from settings;
@@ -64,6 +70,15 @@ public:
     //   - the per-band 3D Floor is recalled and saved
     //     (MainWindow::wireDss3DFloorRecallForTest, the one bridge).
     PanadapterModel* ensure(const QString& panId, SpectrumWidget* widget);
+
+    // Which transverter's band a pan shows, or none. 144 MHz is the same
+    // frequency on 2 m and on every transverter that covers it, so the
+    // centre alone does not say.
+    void setTransverterBandSource(
+        std::function<std::optional<Band>(const QString& panId)> source);
+    // The slice a pan shows may have moved to or from a transverter: each
+    // pan's band again. Pans on no transverter are left alone.
+    void refreshTransverterBands();
 
     // Null when the pan has no model.
     PanadapterModel* model(const QString& panId) const;
@@ -88,7 +103,11 @@ private:
         std::unique_ptr<PanadapterModel> model;
         QPointer<SpectrumWidget> widget;
     };
+    // The model's centre and its band, in one step.
+    void followCenter(const QString& panId, PanadapterModel* model, double centerHz);
+
     std::map<QString, Entry> m_entries;
+    std::function<std::optional<Band>(const QString& panId)> m_transverterBand;
 };
 
 } // namespace NereusSDR
