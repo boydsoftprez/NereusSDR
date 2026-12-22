@@ -562,7 +562,7 @@ void LogbookStore::keeperHasOpened(const QString& path, const QThread* thread)
     all.setOpening(placeOf(path), thread, false);
 }
 
-void LogbookStore::letGo(const QString& path, const QThread* thread)
+void LogbookStore::letGo(const QString&, const QThread* thread)
 {
     Keepers& all = keepers();
     const QMutexLocker lock(&all.mutex);
