@@ -48,6 +48,25 @@ it. Independent timing-based plan selection produced a last-bit difference
 even between two runs of the same Mac executable. The check requires
 exact equality with shared plans and still rejects the relaxed-math build.
 
+### Packaged receiver comparison
+
+A separate offline ARM64 check exercised the WDSP entry points exported by
+three Core libraries. The first was a copy of the installed G2E logbook
+build, verified by SHA-256. The second was the same build relinked with
+only the optimized `nnet.c` object. The third came from the clean Debian
+package at `22667612b`. Both optimized builds passed isolated startup.
+
+The test fed a synthetic 1.5 kHz tone through `fexchange2` in LSB at
+1.536 MHz on the first channel and 768 kHz on the second. It verified
+the active model with `GetRXANNRStatus`, warmed up for 16 DSP blocks,
+then compared both output arrays for 48 blocks of 4,096 samples at
+48 kHz per channel. Each reference case supplied FFTW wisdom to the other
+two runs. All seven cases produced byte-identical, finite output across
+the three builds. The cases covered each model alone, both Standard
+models together, both Premium models together and a two-channel control
+with NNR off. This checks the packaged receiver code with synthetic input.
+The live G2E continued to use the original Core.
+
 ### What the station logs show
 
 During the earlier two-stream interval, the channel-rate log and ten-second
