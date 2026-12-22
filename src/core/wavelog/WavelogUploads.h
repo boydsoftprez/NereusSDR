@@ -4,6 +4,7 @@
 #include "core/NereusCoreExport.h"
 
 #include "core/LogbookStore.h"
+#include <QDateTime>
 #include <QMap>
 #include <QNetworkAccessManager>
 #include <QTimer>
@@ -35,6 +36,12 @@ public:
     int station() const { return m_station; }
     const QMap<int, QString>& stations() const { return m_stations; }
     QString status() const { return m_status; }
+    // Why contacts are not getting through, for the operator. Empty when they
+    // are. `stopped` when only the operator can put it right.
+    QString problem() const { return m_trouble == Trouble::None ? QString() : m_status; }
+    bool stopped() const { return m_trouble == Trouble::Stopped; }
+    // When the station last took a contact since this started.
+    QDateTime lastSuccess() const { return m_lastSuccess; }
     bool busy() const { return m_reply != nullptr; }
 
 signals:
@@ -44,7 +51,8 @@ signals:
 private:
     void cancel();
     void sendNext();
-    void report(const QString& status);
+    enum class Trouble { None, Waiting, Stopped };
+    void report(const QString& status, Trouble trouble = Trouble::None);
     QUrl api(const QString& method) const;
     WavelogSync* const m_sync;
     const QString m_path;
@@ -59,6 +67,8 @@ private:
     int m_rejectedCount = 0;
     int m_delay = 5;
     QString m_status;
+    Trouble m_trouble = Trouble::None;
+    QDateTime m_lastSuccess;
     QString m_serviceKeyFile;
     QString m_serviceStateFile;
 };

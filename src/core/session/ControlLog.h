@@ -137,6 +137,10 @@ public:
     /// Every message the server hands a device's transport.
     void answer(SessionTransport* transport, const PeerInfo& peer,
                 const SessionMessage& message);
+    /// `result` answers a version 1 logbook exchange that carried no contact.
+    /// A device sends one every few seconds, so it and its answer are logged
+    /// as details only. Called before answer().
+    void carriedNothing(SessionTransport* transport, const SessionMessage& result);
     /// The heartbeat: skipped counts, folded answers and the link.
     void tick(SessionTransport* transport, const PeerInfo& peer);
     /// Once per heartbeat for the Core-wide skipped count.
@@ -180,6 +184,10 @@ private:
     struct Pending {
         qint64 receivedMs = 0;
         bool logged = false;
+        /// The line for a message that is only worth one if its answer says
+        /// so. Logged with the answer.
+        QString heldLine;
+        bool detail = false;
     };
     struct Fold {
         qint64 startMs = 0;

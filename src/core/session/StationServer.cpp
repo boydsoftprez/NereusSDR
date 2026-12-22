@@ -1243,6 +1243,7 @@
 #include "core/LogbookSync.h"
 #include "core/LogbookStore.h"
 #include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
 #include "core/wavelog/WavelogCredentials.h"
 #include "core/session/BandLinkFit.h"
 #include "core/session/RxOnlyLinkFit.h"
@@ -1323,6 +1324,8 @@
 #include "core/session/StateMirror.h"
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
+#include "core/logbook/LogbookService.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
@@ -1790,6 +1793,17 @@ bool isBandStackMessage(const SessionMessage& message)
     return message.objectKey == kBandStackKey
         || (message.kind == SessionMessageKind::Schema
             && message.className == "BandStackFacade");
+}
+
+// logbookVersion 2: the state of the Core's station log.
+constexpr const char* kLogbookKey = "logbook";
+constexpr auto kLogbookRefusal = "Core logbook unavailable.";
+
+bool isLogbookMessage(const SessionMessage& message)
+{
+    return message.objectKey == kLogbookKey
+        || (message.kind == SessionMessageKind::Schema
+            && message.className == "LogbookFacade");
 }
 
 bool isPaProfilesMessage(const SessionMessage& message)
@@ -3835,6 +3849,9 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
     // iPhone app Task 19 (R-IOS-06): the catalogue follows the Core's radio,
     // its filter presets and its band plans from here on.
     m_catalog = std::make_unique<StationCatalog>();
+    // logbookVersion 2: the state of the Core's log, from here on.
+    m_logbook = std::make_unique<LogbookFacade>();
+    followLogbook();
     // R-R3-49 / R-IOS-18: the Core's PA Gain profiles follow its bank.
     m_paProfiles = std::make_unique<PaProfilesFacade>();
     if (radioModel != nullptr && radioModel->role() != RadioModel::Role::Remote) {
@@ -6261,6 +6278,8 @@ void StationServer::dropPeer(SessionTransport* transport, const QString& reason,
     const quint64 mediaEpoch = it->mediaEpoch;
     // Task 77 fix wave, M6: its tx.take copies are forgotten with it.
     m_takeCopies.remove(it->sessionId);
+    // What it asked of the log is still done, and not answered.
+    m_logbookSessions.remove(it->sessionId);
     // Control logging lane: its skipped counts and folded answers.
     m_controlLog.closed(transport, controlLogPeer(*it));
     m_peers.erase(it);
@@ -6675,7 +6694,8 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
-        if (message.commandVerb == "logbook.exchange.v1" || message.commandVerb == "wavelog.configure.v1") {
+        if (message.commandVerb == "logbook.exchange.v1" || message.commandVerb == "logbook.exchange.v2"
+            || message.commandVerb == "wavelog.configure.v1") {
             // As with station backups, only a paired device in a complete
             // session can read private records or configure the uploader.
             // Never echo the credential or include it in logbook exchanges.
@@ -6685,30 +6705,15 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 && message.commandId && message.arguments.size() == 1
                 && message.arguments.first().ordinal == 0 && message.arguments.first().name == "batch"
                 && message.arguments.first().kind == MirrorWireKind::Utf8;
-            QString output;
-            bool accepted = false;
             if (message.commandVerb == "wavelog.configure.v1") {
                 auto* sync = allowed ? m_radioModel->findChild<WavelogSync*>() : nullptr;
-                accepted = sync && WavelogCredentials::configureService(
+                const bool accepted = sync && WavelogCredentials::configureService(
                     *sync, message.arguments.first().value.toString());
                 send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                     accepted, accepted ? QString() : QStringLiteral("Core configuration unavailable."), {}));
                 break;
             }
-            if (allowed) {
-                auto* sync = m_radioModel->findChild<WavelogSync*>();
-                accepted = LogbookSync::serve(LogbookStore::corePath(m_settings.filePath()),
-                    message.arguments.first().value.toString(), output, sync ? sync->uploads() : nullptr);
-                if (accepted && QJsonDocument::fromJson(output.toUtf8()).object().value("added").toInt() > 0) {
-                    if (auto* local = m_radioModel->findChild<LogbookSync*>()) {
-                        QMetaObject::invokeMethod(local, &LogbookSync::refreshed, Qt::QueuedConnection);
-                    }
-                }
-            }
-            QList<MirrorUpdate> fields;
-            if (accepted) { fields.append({0, "batch", MirrorWireKind::Utf8, output}); }
-            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, accepted,
-                accepted ? QString() : QStringLiteral("Core logbook unavailable."), {}, fields));
+            handleLogbookExchange(transport, message, allowed);
             break;
         }
         if (message.commandVerb == "hfAuto.read") {
@@ -8869,6 +8874,9 @@ void StationServer::promoteToSession(SessionTransport* transport)
         return;
     }
     m_peers[transport].snapshotComplete = true;
+    if (peerGetsLogbook(transport)) {
+        m_logbook->refresh();
+    }
     // iPhone app plan Task 34: txPermitted can be true only from here, so a
     // permitted session is sent its capabilities again now.
     publishTxPermitted();
@@ -9004,6 +9012,10 @@ void StationServer::buildMirror()
     // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack, only
     // to a peer that declared bandStack (sendToPeer).
     m_mirror->watch(QByteArray(kBandStackKey), m_radioModel->bandStackFacade());
+    // logbookVersion 2: the state of the Core's log, only to a paired device
+    // that declared logbook (sendToPeer).
+    followLogbook();
+    m_mirror->watch(QByteArray(kLogbookKey), m_logbook.get());
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings, only
     // to a peer that declared recordings (sendToPeer). Serving opens the
     // recordings folder. Each device's playback goes to that device only.
@@ -10969,6 +10981,11 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
         if (isBandStackMessage(message) && !peerGetsBandStack(transport)) {
             return;
         }
+        // Nor the state of the log to anyone but a paired device that
+        // declared logbook 2.
+        if (isLogbookMessage(message) && !peerGetsLogbook(transport)) {
+            return;
+        }
         // Recording plan Task 5: nor the recordings to a peer that did not
         // declare recordings.
         if (isRecordingsMessage(message) && !peerGetsRecordings(transport)) {
@@ -11138,6 +11155,105 @@ bool StationServer::peerGetsBandStack(SessionTransport* transport) const
         && m_radioModel->role() != RadioModel::Role::Remote
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, QByteArrayLiteral("bandStack"), 1);
+}
+
+bool StationServer::peerGetsLogbook(SessionTransport* transport) const
+{
+    const auto peer = m_peers.constFind(transport);
+    return peer != m_peers.cend() && peerSeesPairingCode(transport)
+        && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && peerDeclares(transport, QByteArrayLiteral("logbook"), LogbookFacade::kVersion)
+        && !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Local
+        && m_radioModel->logbookService() != nullptr;
+}
+
+void StationServer::followLogbook()
+{
+    if (m_radioModel.isNull() || m_radioModel->role() != RadioModel::Role::Local) {
+        return;
+    }
+    m_logbook->bind(m_radioModel->logbookService(), [this]() { return wavelogUploads(); });
+}
+
+WavelogUploads* StationServer::wavelogUploads() const
+{
+    auto* sync = m_radioModel ? m_radioModel->findChild<WavelogSync*>() : nullptr;
+    return sync ? sync->uploads() : nullptr;
+}
+
+void StationServer::handleLogbookExchange(SessionTransport* transport, const SessionMessage& message,
+                                          bool allowed)
+{
+    // The caller has checked who asks. The log is read and changed on its own
+    // thread, so the answer comes later (answerLogbook).
+    const bool second = message.commandVerb == "logbook.exchange.v2";
+    LogbookService* const logbook = allowed ? m_radioModel->logbookService() : nullptr;
+    if (logbook == nullptr || (second && !peerGetsLogbook(transport))) {
+        send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, false,
+                                                       QString::fromLatin1(kLogbookRefusal), {}));
+        return;
+    }
+    const Peer& peer = peerFor(transport);
+    const quint64 sessionId = peer.sessionId;
+    LogbookSession& session = m_logbookSessions[sessionId];
+    if (session.running.contains(message.commandId)) {
+        return; // Sent again. The answer to the first answers both.
+    }
+    session.running.insert(message.commandId);
+    const QString request = message.arguments.first().value.toString();
+    WavelogUploads* const uploads = wavelogUploads();
+    const auto answer = [this, to = QPointer<SessionTransport>(transport), sessionId,
+                         verb = message.commandVerb, id = message.commandId](bool accepted, const QString& batch,
+                                                                             bool changed, bool nothingCarried) {
+        if (changed) {
+            // Whoever shows the log on this computer reads it again.
+            if (auto* local = m_radioModel ? m_radioModel->findChild<LogbookSync*>() : nullptr) {
+                QMetaObject::invokeMethod(local, &LogbookSync::refreshed, Qt::QueuedConnection);
+            }
+        }
+        answerLogbook(to, sessionId, verb, id, accepted, batch, nothingCarried);
+    };
+    if (!second) {
+        LogbookSync::serve(*logbook, request, uploads, session.group, this,
+                           [answer](const LogbookSync::Served& served) {
+                               answer(served.accepted, served.reply, served.added > 0, served.nothingCarried);
+                           });
+        return;
+    }
+    // The name in the history is the one the device was paired with.
+    const std::optional<PairedDevice> device = m_devices->find(peer.deviceId);
+    logbook->exchange(request, device ? device->name : QString(), uploads ? uploads->destination() : QString(), this,
+                      [answer, uploads = QPointer<WavelogUploads>(uploads)](const QString& reply, bool changed) {
+                          if (changed && uploads) { uploads->wake(); }
+                          answer(true, reply, changed, false);
+                      });
+}
+
+void StationServer::answerLogbook(const QPointer<SessionTransport>& transport, quint64 sessionId,
+                                  const QByteArray& verb, quint32 commandId, bool accepted, const QString& batch,
+                                  bool nothingCarried)
+{
+    const auto session = m_logbookSessions.find(sessionId);
+    if (session == m_logbookSessions.end()) {
+        return; // It ended meanwhile.
+    }
+    session->running.remove(commandId);
+    // Only the session that asked, while it still may.
+    const auto peer = m_peers.constFind(transport.data());
+    if (transport.isNull() || peer == m_peers.cend() || peer->sessionId != sessionId || peer->dropping || m_closing
+        || !peerSeesPairingCode(transport)) {
+        return;
+    }
+    QList<MirrorUpdate> fields;
+    if (accepted) {
+        fields.append({0, "batch", MirrorWireKind::Utf8, batch});
+    }
+    const SessionMessage result = SessionMessages::commandResult(
+        verb, commandId, accepted, accepted ? QString() : QString::fromLatin1(kLogbookRefusal), {}, fields);
+    if (accepted && nothingCarried) {
+        m_controlLog.carriedNothing(transport, result);
+    }
+    send(transport, result);
 }
 
 bool StationServer::peerGetsPaProfiles(SessionTransport* transport) const
@@ -16012,6 +16128,7 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
                 && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
+            caps.logbookVersion = peerGetsLogbook(transport) ? LogbookFacade::kVersion : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

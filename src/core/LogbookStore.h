@@ -120,6 +120,34 @@ public:
     // Every contact a group has changed.
     QSet<QUuid> contactsIn(const QUuid& groupId);
 
+    // For sharing this log with a device. The book identity stays with the log
+    // for its life. Empty, with error(), when it cannot be read.
+    QString book();
+    // Contacts outside Deleted, and those waiting to be sent to `destination`.
+    struct Counts {
+        qint64 contacts = 0;
+        int waiting = 0;
+    };
+    Counts counts(const QString& destination);
+    // Every contact in the order it was added, those in Deleted too, for a
+    // whole copy of the log. Empty in a log that could not be upgraded.
+    struct CopyRow {
+        qint64 number = 0;
+        QUuid uid;
+        qint64 rev = 0;
+        QDateTime deletedAt;
+        QByteArray adif;
+    };
+    QVector<CopyRow> rowsToCopy(qint64 afterNumber, int limit);
+
+    // Names as the history and the exchange with devices spell them.
+    static QString nameOf(LogAction action);
+    static QString nameOf(LogSource source);
+    static std::optional<LogAction> actionNamed(const QString& name);
+    // What a record says, by ADIF name, and a record made from that.
+    static QMap<QString, QString> fieldsIn(const QByteArray& record);
+    static QByteArray recordFrom(const QMap<QString, QString>& fields);
+
     // Questions about the log. Where one could not be answered the result is
     // empty and error() says why. In a log that could not be upgraded only
     // `text` can be asked for.

@@ -709,6 +709,8 @@ class StateMirror;
 class StationOpeningGate;
 class StationCatalog;
 class PaProfilesFacade;
+class LogbookFacade;
+class WavelogUploads;
 class SetupDescription;
 using SetupDescriptionService = SetupDescription;
 class StationRadios;
@@ -961,6 +963,8 @@ public:
     /// iPhone app Task 13 (R-IOS-08): the mirrored `devices` object and the
     /// device administration verbs behind it.
     StationDevicesFacade* devicesFacade() const;
+    /// The `logbook` object: the state of the Core's station log.
+    LogbookFacade* logbookFacade() const { return m_logbook.get(); }
     /// The phone's direct addresses: what reads the addresses a device can
     /// dial this Core at into devices' coreAddresses. It follows the
     /// listener (listeningChanged); a test starts it on a listener and
@@ -2183,6 +2187,18 @@ private:
     /// Band stack plan Task 4: bandStackVersion 1 reaches `transport` (minor 11,
     /// a Core that runs the stack, and bandStack 1 declared).
     bool peerGetsBandStack(SessionTransport* transport) const;
+    /// logbookVersion 2 and the `logbook` object reach `transport`, and its
+    /// logbook.exchange.v2 is taken: a paired device signed in with its own
+    /// key at minor 11 that declared logbook 2, on a Core that has a log.
+    bool peerGetsLogbook(SessionTransport* transport) const;
+    /// The log's state follows the Core's log, once there is one.
+    void followLogbook();
+    WavelogUploads* wavelogUploads() const;
+    /// logbook.exchange.v1 and .v2. `allowed` is the check of who asks.
+    void handleLogbookExchange(SessionTransport* transport, const SessionMessage& message, bool allowed);
+    /// The answer, to the session that asked if it is still there.
+    void answerLogbook(const QPointer<SessionTransport>& transport, quint64 sessionId, const QByteArray& verb,
+                       quint32 commandId, bool accepted, const QString& batch, bool nothingCarried);
     /// Recording plan Task 5: recordingsVersion 1 reaches `transport` (minor
     /// 11, a Core that runs its own radio and its recordings, and recordings
     /// 1 declared).
@@ -3071,6 +3087,15 @@ private:
     std::unique_ptr<StationCatalog> m_catalog;
     // R-R3-49 / R-IOS-18: the Core's PA Gain profiles (`paProfiles`).
     std::unique_ptr<PaProfilesFacade> m_paProfiles;
+    // logbookVersion 2: the state of the Core's log (`logbook`).
+    std::unique_ptr<LogbookFacade> m_logbook;
+    // What each session has asked of the log and not been answered yet, and
+    // the name under which its version 1 contacts have their one backup.
+    struct LogbookSession {
+        QSet<quint32> running;
+        QUuid group = QUuid::createUuid();
+    };
+    QHash<quint64, LogbookSession> m_logbookSessions;
     std::unique_ptr<SetupDescriptionService> m_setupDescription;
     // Parity Task 19 (R-IOS-25): the record streams by name, the id of the
     // last console line, and the send that follows a change.

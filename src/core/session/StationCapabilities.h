@@ -989,6 +989,13 @@ struct StationCapabilities {
     int nnrLoadWarningVersion = 0;
     /// Paired peers may inspect and configure the Core's USB band adapter.
     int usbBcdVersion = 0;
+    /// 2 means the Core has one station log for every device: it mirrors the
+    /// log's state as the read-only `logbook` object and takes
+    /// logbook.exchange.v2. Sent after manualRadioModel and before
+    /// coreBuildInfo, only to a paired device at minor 11 whose hello declared
+    /// `logbook` 2. 0 (absent): the log is shared through logbook.exchange.v1,
+    /// which only adds contacts.
+    int logbookVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at

@@ -47,9 +47,15 @@ public:
     // {"request":"backup","action":"list"}, "make", or "preview" or "restore"
     // with an "id". A restore may carry an "opId" of its own, which makes it
     // safe to send again. The answer has "ok" and, when that is false, a
-    // "reason" for the operator.
+    // "reason" for the operator, and "unknown" when it is not such a request.
     void request(const QJsonObject& request, const QString& device, QObject* context,
                  std::function<void(QJsonObject)> answer);
+
+    // Answers the text of one logbook.exchange.v2 request (LogbookWire) from a
+    // paired device. `changed` says that the log is different now. `device` is
+    // the name the pairing has, and `destination` is where new contacts go.
+    void exchange(const QString& request, const QString& device, const QString& destination, QObject* context,
+                  std::function<void(QString reply, bool changed)> done);
 
     // The state of the log, without any contact:
     //   ready      the log has been opened, or could not be

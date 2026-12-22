@@ -178,6 +178,9 @@ const char* const kMirroredClasses[] = {
     // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack,
     // read-only; the bandStack.* verbs change it.
     "NereusSDR::BandStackFacade",
+    // logbookVersion 2: the state of the Core's station log, read-only;
+    // logbook.exchange.v2 changes the log.
+    "NereusSDR::LogbookFacade",
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read-only; the recordings.* verbs change them.
     "NereusSDR::RecordingsFacade",

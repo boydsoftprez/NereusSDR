@@ -1073,6 +1073,17 @@ when the peer declares the feature and the connected radio explicitly
 selected the reported model. Absence means no confirmed override. Changing
 the saved model for the next connection does not change this flag.
 
+**`logbook` 2** (design 2026-12-22-station-logbook-design.md): the client
+keeps a copy of the Core's station log and changes the log with
+`logbook.exchange.v2`. A peer that declares it at agreed minor 11 and signs
+in with a paired device's own key (section 3.5), on a Core that runs its own
+radio, is sent `logbookVersion` 2 (section 6.3) and the read-only `logbook`
+object (section 7.1), and the Core takes the verb. Any other peer sees
+exactly the wire it was built for, with none of them; a paired device that
+declares nothing still has `logbook.exchange.v1`, which only adds contacts.
+There was no 1 to declare. The station does not declare it; the desktop's
+remote window does.
+
 **`firmwareBeta` 1** (the radio's second firmware number): the client words
 the firmware release of the Core's radio in full, as a window running that
 radio does. A release is two numbers (22 and 14 read "22.14"), and
@@ -1339,6 +1350,7 @@ table.
 | `hfAutoVersion` | 1 |
 | `audioToolsVersion` | 1 |
 | `usbBcdVersion` | 1 |
+| `logbookVersion` | 2 |
 
 <!-- /surface -->
 
@@ -2338,6 +2350,15 @@ When a feature is off, its version is 0:
   window on a Core that sends no entry refuses its own zero beat with "This
   Core cannot zero beat for this app. Updating the Core may help.".
 
+- `logbookVersion`: optional, sent at 2 only at agreed minor 11 to a paired
+  device, signed in with its own key, whose hello declared `logbook` 2, on a
+  Core that runs its own radio. It follows `manualRadioModel` and comes
+  immediately before `coreBuildInfo`. At 2 the Core has one station log for
+  every device: it sends `logbook` (read-only, section 7.1) and takes
+  `logbook.exchange.v2` (section 9.1). The session protocol minor did not
+  change. With no entry a device shares contacts through
+  `logbook.exchange.v1`, which adds contacts and never changes one.
+
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
   readings). This unpublished field was ordered here at trunk integration
@@ -2649,7 +2670,8 @@ available on a Core that is not itself a remote client;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
-Core that runs Roundtable. A
+Core that runs Roundtable; `logbookVersion` only for a paired device that
+declared `logbook` 2. A
 client ignores a capability it does not know
 (`StationCapabilities::fromUpdates`).
 
@@ -2865,7 +2887,8 @@ older window sees only the values it was built for.
 | 125 | `audioToolsVersion` | `i64` |
 | 126 | `usbBcdVersion` | `i64` |
 | 127 | `manualRadioModel` | `bool` |
-| 128 | `coreBuildInfo` | `utf8` |
+| 128 | `logbookVersion` | `i64` |
+| 129 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3069,6 +3092,13 @@ resume below 250 ms remains independent of warning presentation.
 | 1 | `hardwareVersion` | `i64` | outbound |  |
 | 2 | `registers` | `utf8` | outbound |  |
 | 3 | `outputs` | `i64` | outbound |  |
+
+**LogbookFacade** (2 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `json` | `utf8` | outbound |  |
+| 1 | `revision` | `i64` | outbound |  |
 
 **NotchModel** (4 properties)
 
@@ -3860,6 +3890,7 @@ destroyed during the session.
 | `catalog` | `StationCatalog` |
 | `paProfiles` | `PaProfilesFacade` |
 | `bandStack` | `BandStackFacade` |
+| `logbook` | `LogbookFacade` |
 | `recordings` | `RecordingsFacade` |
 | `setup` | `SetupDescription` |
 | `spotSources` | `SpotSourceHost` |
@@ -3945,6 +3976,22 @@ Notes on the keys:
   own view when `seq` moves. `json` is empty until the Core knows a radio.
   `revision` moves by one each time `json` changes and at no other time.
   A window keeps no copy when the session ends.
+- **`logbook`** (`LogbookFacade`, `logbookVersion` 2). The state of the Core's
+  station log, read-only (a write is refused; `logbook.exchange.v2` changes
+  the log), sent only to a paired device at agreed minor 11 that declared
+  `logbook` 2. `json` is the document: `version` 2, `book` (the log's
+  identity, a UUID), `head` (the number of the last change), `contacts` (how
+  many, without those in Deleted), `questions` (how many wait for an answer),
+  `services`, each `id` (`wavelog`), `state` (`ok`, `off`, `waiting` or
+  `broken`, which only the operator can put right), `problem` (words for the
+  operator, or empty), `waiting` (contacts still to be sent) and `lastOk`,
+  and `backup` (`last` and `problem`). Times are ISO 8601 or empty.
+  A device never asks on a timer: it asks for changes when `head` is not the
+  last number it holds. `book` is empty while the Core's log cannot be
+  shared. The document holds no contact, address, name of an account or key.
+  `json` is empty until the Core has read its log. `revision` moves by one
+  each time `json` changes and at no other time. A window keeps no copy of it
+  when the session ends.
 - **`roundtable`** (`RoundtableState`, `stationRoundtableVersion` 1). The
   Core's Roundtable connection, read-only (a write is refused; the
   `roundtable.*` verbs change it), sent only to a peer at agreed minor 11
@@ -6934,6 +6981,9 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `audioTools.read` | `channel` i64, `flags` i64 | `audioToolsVersion` | 1 | 11 |
 | `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
 | `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
+| `logbook.exchange.v1` | `batch` utf8 | none | 0 | 0 |
+| `wavelog.configure.v1` | `batch` utf8 | none | 0 | 0 |
+| `logbook.exchange.v2` | `batch` utf8 | `logbookVersion` | 2 | 11 |
 
 <!-- /surface -->
 
@@ -7518,6 +7568,56 @@ These command groups need a sentence beyond the table:
   that did not declare `zeroBeat` is answered "Update this app to zero beat
   on this Core.". "The Core could not read this request." answers
   arguments the verb does not take.
+- **The station log** (`logbookVersion` 2). `logbook.exchange.v2` (`batch`
+  utf8) carries one JSON message, and an accepted result carries the answer
+  in its own `batch`. The Core takes it only from a paired device signed in
+  with its own key, in a complete session, that declared `logbook` 2, on a
+  Core that runs its own radio. Anyone else is answered "Core logbook
+  unavailable." and learns nothing. The answer comes when the log has been
+  read or changed; a command id sent again before that is not run twice, and
+  a session that ends first gets no answer, though its changes are kept.
+
+  Every message has `v` 2 and a `type`. `{"v":2,"error":"..."}`, in words
+  for the operator, answers a message that cannot be read, is too large, is
+  of a type this Core does not know, or finds a log that cannot be shared.
+  It says nothing about single changes, so a device keeps them and may send
+  them again.
+
+  `exchange` sends a device's changes and asks for everyone else's:
+  `book` and `after`, the last change it holds, and `changes`, each with
+  `op` (a UUID made once, so a change sent again is applied once), `group`
+  (what Undo takes back as one, or empty), `undoes` (the group it takes
+  back, or empty; it then names no contacts), `title`, `at` and `contacts`:
+  `uid`, `action` (`add`, `edit`, `delete` or `restore`), `base` (the
+  revision it was made on, or 0) and `fields`, by ADIF name, only what
+  changed, with an empty value for a field taken away. The answer has
+  `head`, `results` in the same order (`op`, `status` `applied`, `already`,
+  `refused` or `failed`, and `reason`; a `failed` one and those after it are
+  sent again later), and `changes` after `after`, in order: `seq`, `uid`,
+  `rev`, `action`, `fields` (each `[before, after]`), `at`, `device`,
+  `source`, `group`, `op`, `undoes` and `title`. `more` is true when others
+  remain. The Core names the device in the history by its pairing. Nothing
+  in the message does.
+
+  `snapshot` copies the log: `after` 0, then each answer's `next` until that
+  is 0. `rows` have `n`, `uid`, `rev`, `deleted` (when, or empty) and `adif`.
+  Contacts may change meanwhile. A device then asks for the changes after the
+  first page's `head`, skips each whose `rev` it already has, and holds the
+  Core's exact log.
+
+  A `book` that is not this log's, or an `after` past its `head`, is
+  answered with an error and `"resync": true`, and no change is applied: the
+  device copies the log again. `lookup`, `answer`, `service`, `backup` and
+  `spot` ask the Core for something else; their answers have the same `type`.
+
+  A message is at most 256 KiB, its changes 64 contacts and 192 KiB
+  together. An answer's rows or changes stop at the same two limits, but one
+  is always sent.
+- **The station log for older devices.** `logbook.exchange.v1` (`batch`
+  utf8) adds a device's contacts and returns the Core's new ones, and never
+  carries an edit or a delete. `wavelog.configure.v1` (`batch` utf8) sets up
+  the Core's Wavelog uploads. Both are taken from any paired device signed in
+  with its own key, with no declaration, and refused to anyone else.
 - **The amp's and tuner's own settings.** `setPgxlName`,
   `setPgxlHardware`, `setPgxlNetwork`, `savePgxlSettings` and
   `readPgxlSettings`, and `setTgxlName`, `setTgxlNetwork`,

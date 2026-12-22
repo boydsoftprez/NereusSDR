@@ -74,9 +74,10 @@ WavelogUploads::WavelogUploads(WavelogSync* sync, QString path)
     connect(&m_timer, &QTimer::timeout, this, &WavelogUploads::sendNext);
 }
 
-void WavelogUploads::report(const QString& status)
+void WavelogUploads::report(const QString& status, Trouble trouble)
 {
     m_status = status;
+    m_trouble = trouble;
     emit changed();
 }
 
@@ -98,6 +99,7 @@ void WavelogUploads::cancel()
 void WavelogUploads::reset()
 {
     cancel();
+    m_lastSuccess = {};
     m_stations.clear();
     m_station = 0;
     m_enabled = false;
@@ -231,14 +233,15 @@ void WavelogUploads::sendNext()
     LogbookStore::PendingUpload pending;
     const QString target = destination();
     if (!db.open(m_path) || !db.nextUpload(target, pending, m_lastRejected)) {
-        report(tr("Could not read the upload queue. Retrying in 30 s."));
+        report(tr("Could not read the upload queue. Retrying in 30 s."), Trouble::Waiting);
         m_timer.start(30000);
         return;
     }
     if (!pending.count) {
         report(m_rejectedCount
             ? tr("%1 rejected by Wavelog · Saved locally. Check station details and retry.").arg(m_rejectedCount)
-            : tr("Up to date · No contacts waiting for this station"));
+            : tr("Up to date · No contacts waiting for this station"),
+            m_rejectedCount ? Trouble::Stopped : Trouble::None);
         return;
     }
     const QJsonObject body{{"key", m_sync->key()}, {"station_profile_id", QString::number(m_station)},
@@ -256,10 +259,11 @@ void WavelogUploads::sendNext()
             LogbookStore store;
             if (!store.open(m_path) || !store.completeUpload(target, pending.id)) {
                 m_paused = true;
-                report(tr("Wavelog accepted the contact but the queue could not be updated. Retry now."));
+                report(tr("Wavelog accepted the contact but the queue could not be updated. Retry now."), Trouble::Stopped);
                 return;
             }
             m_delay = 5;
+            m_lastSuccess = QDateTime::currentDateTimeUtc();
             const auto contacts = AdifLog::parse(pending.adif.toUtf8());
             if (!contacts.isEmpty()) { emit confirmed(pending.id, contacts.first().call); }
             m_timer.start(500);
@@ -277,13 +281,14 @@ void WavelogUploads::sendNext()
             const int seconds = qMax(m_delay, qBound(0, reply->rawHeader("Retry-After").toInt(), 86400));
             m_delay = qMin(300, 2 * m_delay);
             m_timer.start(seconds * 1000);
-            report(tr("%1 waiting · Wavelog unavailable. Retrying in %2 s.").arg(pending.count).arg(seconds));
+            report(tr("%1 waiting · Wavelog unavailable. Retrying in %2 s.").arg(pending.count).arg(seconds), Trouble::Waiting);
             return;
         }
         m_paused = true;
         report(code == 401 || code == 403
             ? tr("%1 waiting · Check the key, write permission and station.").arg(pending.count)
-            : tr("%1 waiting · Upload unconfirmed (HTTP %2). Check the station and retry.").arg(pending.count).arg(code));
+            : tr("%1 waiting · Upload unconfirmed (HTTP %2). Check the station and retry.").arg(pending.count).arg(code),
+            Trouble::Stopped);
     });
 }
 

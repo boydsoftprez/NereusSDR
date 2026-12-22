@@ -6,8 +6,12 @@
 #include <QObject>
 #include <QTimer>
 #include <QPointer>
+#include <QUuid>
+
+#include <functional>
 
 namespace NereusSDR {
+class LogbookService;
 class StationClient;
 class WavelogUploads;
 struct SessionMessage;
@@ -16,8 +20,19 @@ class NEREUS_CORE_EXPORT LogbookSync final : public QObject {
     Q_OBJECT
 public:
     LogbookSync(StationClient* client, QByteArray identity, QObject* parent);
-    static bool serve(const QString& path, const QString& input, QString& output,
-                      WavelogUploads* uploader);
+    // The Core's half of version 1: answers one logbook.exchange.v1 request on
+    // the log's thread, and then runs `done` on the thread of `context` unless
+    // that is gone. `session` names the session it came in, which gets one
+    // backup before it adds many contacts.
+    struct Served {
+        bool accepted = false;
+        QString reply;
+        int added = 0;
+        // Contacts went neither way.
+        bool nothingCarried = false;
+    };
+    static void serve(LogbookService& logbook, const QString& input, WavelogUploads* uploader, const QUuid& session,
+                      QObject* context, std::function<void(Served)> done);
     void wake();
     QString status() const { return m_status; }
     bool canConfigureUploads() const;

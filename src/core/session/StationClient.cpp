@@ -717,6 +717,7 @@
 #include "models/RoundtableModel.h"
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/session/RecordingsFacade.h"
 #include "models/recordings/RemoteRecordingsAccess.h"
@@ -999,6 +1000,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     : QObject(parent)
     , m_sessionPurpose(purpose)
     , m_radioModel(radioModel)
+    , m_stationLogbook(new LogbookFacade(this))
     , m_settingsProxy(settingsProxy)
     , m_supportedMajors(supportedMajors.isEmpty() ? LinkVersion::supportedMajors()
                                                   : supportedMajors)
@@ -1113,6 +1115,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Band stack plan Task 4: this window shows the Core's band stack (the
     // `bandStack` object and the bandStack.* verbs; bandStackVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("bandStack"), 1);
+    // The Core's station log (`logbook` and logbook.exchange.v2;
+    // logbookVersion 2).
+    m_declaredFeatures.insert(QByteArrayLiteral("logbook"), LogbookFacade::kVersion);
     // Recording plan Task 5: this window shows and uses the Core's recordings
     // (the `recordings` object and the recordings.* verbs; recordingsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("recordings"), 1);
@@ -2859,6 +2864,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
             }
             // Band stack plan Task 4: so does the Core's band stack.
             m_radioModel->bandStackFacade()->clearStationValues();
+            m_stationLogbook->clearStationValues();
             // Recording plan Task 5: and its recordings. The Core keeps
             // recording; the next snapshot shows it again (section 7).
             m_radioModel->recordingsFacade()->clearStationValues();
@@ -4502,6 +4508,15 @@ void StationClient::handleCapabilities(const SessionMessage& message)
         }
     }
 
+    // logbookVersion 2: the state of the Core's log, read only. Against a Core
+    // that does not offer it the key is not held.
+    if (logbookVersion() >= 2) {
+        m_objects.insert(QByteArrayLiteral("logbook"), m_stationLogbook);
+    } else {
+        m_objects.remove(QByteArrayLiteral("logbook"));
+        m_stationLogbook->clearStationValues();
+    }
+
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read only; never written back. Against a Core that does not offer them
     // the key is not held.
@@ -5872,6 +5887,12 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         auto* bandStack = qobject_cast<BandStackFacade*>(target);
         return bandStack != nullptr && bandStack->applyStationValue(propertyName, native);
     }
+    // logbookVersion 2: a plain state apply; logbook.exchange.v2 changes the
+    // log.
+    if (className == "LogbookFacade") {
+        auto* logbook = qobject_cast<LogbookFacade*>(target);
+        return logbook != nullptr && logbook->applyStationValue(propertyName, native);
+    }
     // Recording plan Task 5: a plain state apply; changes only by the
     // recordings.* verbs.
     if (className == "RecordingsFacade") {
@@ -6373,6 +6394,19 @@ StationClient::CommandOutcome StationClient::requestSelectBand(int sliceId, int 
     return sendCommand("slice.selectBand", sliceId,
                        { intArgument("sliceId", sliceId), intArgument("band", band) },
                        QStringLiteral("the band change"));
+}
+
+int StationClient::logbookVersion() const
+{
+    return m_agreedMinor >= kRadioIdentitySessionProtocolMinor ? m_capabilities.logbookVersion : 0;
+}
+
+quint32 StationClient::requestLogbook(const QString& batch)
+{
+    if (!stationLinkReady() || logbookVersion() < 2) {
+        return 0;
+    }
+    return invokeCommand(QByteArrayLiteral("logbook.exchange.v2"), {{0, "batch", MirrorWireKind::Utf8, batch}});
 }
 
 int StationClient::recordingsVersion() const

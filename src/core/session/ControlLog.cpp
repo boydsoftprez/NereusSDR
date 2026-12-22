@@ -358,8 +358,13 @@ void ControlLog::inbound(SessionTransport* transport, const PeerInfo& peer,
         : std::nullopt;
     const qint64 sincePrevious = state.lastInMs >= 0 ? at - state.lastInMs : -1;
 
+    // An older device asks for new contacts every few seconds. Its question is
+    // logged with the answer, once it is known whether a contact came or went,
+    // and the wait before it is not a gap.
+    const bool hold = message.kind == SessionMessageKind::CommandInvoke
+        && message.commandVerb == "logbook.exchange.v1" && peer.signedIn;
     // The gap since this device's last control message, rate-limited.
-    if (sincePrevious >= kGapLogMs) {
+    if (sincePrevious >= kGapLogMs && !hold) {
         if (state.gapWindowStartMs < 0 || at - state.gapWindowStartMs >= kGapWindowMs) {
             state.gapWindowStartMs = at;
             state.gapLinesInWindow = 0;
@@ -436,10 +441,10 @@ void ControlLog::inbound(SessionTransport* transport, const PeerInfo& peer,
                 state.pendingCount = 0;
             }
         }
-        state.pending[pendingKey(message)].append(Pending{at, logged});
+        state.pending[pendingKey(message)].append(Pending{at, logged, {}, false});
         ++state.pendingCount;
     }
-    if (!logged || !takeLine()) {
+    if (!logged || (!hold && !takeLine())) {
         return;
     }
     const QString times = waitUs
@@ -458,11 +463,27 @@ void ControlLog::inbound(SessionTransport* transport, const PeerInfo& peer,
                    .arg(message.writeId)
                    .arg(times, previous);
     } else {
-        qCInfo(lcControlLog).noquote()
-            << QStringLiteral("Control in from %1: command.invoke %2, command %3, %4, %5")
-                   .arg(who, name)
-                   .arg(message.commandId)
-                   .arg(times, previous);
+        const QString line = QStringLiteral("Control in from %1: command.invoke %2, command %3, %4, %5")
+                                 .arg(who, name)
+                                 .arg(message.commandId)
+                                 .arg(times, previous);
+        if (hold) {
+            state.pending[pendingKey(message)].last().heldLine = line;
+        } else {
+            qCInfo(lcControlLog).noquote() << line;
+        }
+    }
+}
+
+void ControlLog::carriedNothing(SessionTransport* transport, const SessionMessage& result)
+{
+    const auto state = m_peers.find(transport);
+    if (state == m_peers.end()) {
+        return;
+    }
+    const auto list = state->pending.find(pendingKey(result));
+    if (list != state->pending.end() && !list->isEmpty()) {
+        list->first().detail = true;
     }
 }
 
@@ -488,6 +509,13 @@ void ControlLog::answer(SessionTransport* transport, const PeerInfo& peer,
     }
     if (!entry.logged) {
         return;
+    }
+    if (entry.detail) {
+        qCDebug(lcControlLog).noquote() << entry.heldLine << "No contact came or went.";
+        return;
+    }
+    if (!entry.heldLine.isEmpty() && takeLine()) {
+        qCInfo(lcControlLog).noquote() << entry.heldLine;
     }
     const qint64 at = now();
     const qint64 handledMs = at - entry.receivedMs;

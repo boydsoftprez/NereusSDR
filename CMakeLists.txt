@@ -1404,6 +1404,7 @@ set(CORE_SOURCES
     src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp
     src/core/logbook/LogbookService.cpp
+    src/core/logbook/LogbookWire.cpp
     src/core/logbook/LogbookWorker.cpp
     src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
@@ -1766,6 +1767,8 @@ list(APPEND CORE_SOURCES
     # R-R3-49 / R-IOS-18: the Core's PA Gain profiles for a phone.
     src/core/session/PaProfilesFacade.cpp
     src/core/session/BandStackFacade.cpp
+    # logbookVersion 2: the state of the Core's station log.
+    src/core/session/LogbookFacade.cpp
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's

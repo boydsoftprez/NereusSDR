@@ -635,6 +635,11 @@
             "value": true
         },
         {
+            "kind": "i64",
+            "name": "logbookVersion",
+            "value": 2
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -4618,6 +4623,45 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "usbBcd.adapter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batch",
+                    "optional": false
+                }
+            ],
+            "capability": "",
+            "capabilityVersion": 0,
+            "minMinor": 0,
+            "verb": "logbook.exchange.v1"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batch",
+                    "optional": false
+                }
+            ],
+            "capability": "",
+            "capabilityVersion": 0,
+            "minMinor": 0,
+            "verb": "wavelog.configure.v1"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batch",
+                    "optional": false
+                }
+            ],
+            "capability": "logbookVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "logbook.exchange.v2"
         }
     ],
     "limits": {
@@ -6768,6 +6812,22 @@
                     "kind": "i64",
                     "name": "outputs",
                     "ordinal": 3
+                }
+            ]
+        },
+        "LogbookFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "json",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 1
                 }
             ]
         },
@@ -11026,6 +11086,10 @@
         {
             "class": "BandStackFacade",
             "key": "bandStack"
+        },
+        {
+            "class": "LogbookFacade",
+            "key": "logbook"
         },
         {
             "class": "RecordingsFacade",

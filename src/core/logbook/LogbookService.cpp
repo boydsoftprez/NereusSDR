@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original station logbook service.
 #include "LogbookService.h"
 #include "LogbookBackups.h"
+#include "LogbookWire.h"
 #include "LogbookWorker.h"
 #include "core/LogbookStore.h"
 
@@ -9,6 +10,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QLocale>
+#include <QPointer>
 
 namespace NereusSDR {
 namespace {
@@ -135,9 +137,33 @@ void LogbookService::request(const QJsonObject& request, const QString& device, 
         });
     } else {
         m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
-            answer(refused(QStringLiteral("This logbook does not know that request.")));
+            QJsonObject unknown = refused(QStringLiteral("This logbook does not know that request."));
+            unknown.insert("unknown", true);
+            answer(unknown);
         });
     }
+}
+
+void LogbookService::exchange(const QString& request, const QString& device, const QString& destination,
+                              QObject* context, std::function<void(QString, bool)> done)
+{
+    LogbookWire::Asker asker{device, destination,
+                             [backups = m_backups.get(), now = m_now()](LogbookStore& store, const ChangeSet& set) {
+                                 backups->beforeChange(store, set, now);
+                             }};
+    m_worker->ask<LogbookWire::Answer>(context, [request, asker = std::move(asker)](LogbookStore& store) {
+        return LogbookWire::answer(store, request, asker);
+    }, [service = QPointer<LogbookService>(this), device, context, done = std::move(done)](const LogbookWire::Answer& answer) {
+        if (!answer.text.isEmpty() || !service) {
+            done(answer.text.isEmpty() ? LogbookWire::refusal({}) : answer.text, answer.changed);
+            return;
+        }
+        QJsonObject asked = answer.forService;
+        asked.insert("request", asked.value("type"));
+        service->request(asked, device, context, [asked, done](const QJsonObject& reply) {
+            done(LogbookWire::serviceReply(asked, reply), reply.contains("headSeq"));
+        });
+    });
 }
 
 QJsonObject LogbookService::document() const

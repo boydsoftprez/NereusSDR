@@ -1439,6 +1439,61 @@ QSet<QUuid> LogbookStore::contactsIn(const QUuid& groupId)
     return out;
 }
 
+QString LogbookStore::nameOf(LogAction action) { return NereusSDR::nameOf(action); }
+QString LogbookStore::nameOf(LogSource source) { return NereusSDR::nameOf(source); }
+std::optional<LogAction> LogbookStore::actionNamed(const QString& name)
+{
+    for (const ActionName& known : kActions) {
+        if (name == QLatin1StringView(known.name)) { return known.action; }
+    }
+    return std::nullopt;
+}
+QMap<QString, QString> LogbookStore::fieldsIn(const QByteArray& record) { return fieldsOf(record); }
+QByteArray LogbookStore::recordFrom(const QMap<QString, QString>& fields) { return recordOf(fields); }
+
+QString LogbookStore::book()
+{
+    m_error.clear();
+    QSqlQuery query(m_db);
+    if (!hasHistory()) { return {}; }
+    if (!ask(query, "SELECT value FROM meta WHERE key='book'") || !query.next()) { return {}; }
+    return query.value(0).toString();
+}
+
+LogbookStore::Counts LogbookStore::counts(const QString& destination)
+{
+    Counts out;
+    if (!m_db.isOpen()) { return out; }
+    {
+        QSqlQuery query(m_db);
+        const QString kept = hasHistory() ? " WHERE deleted_at IS NULL" : "";
+        if (ask(query, "SELECT count(*) FROM contacts" + kept) && query.next()) { out.contacts = query.value(0).toLongLong(); }
+    }
+    PendingUpload pending;
+    if (!destination.isEmpty() && nextUpload(destination, pending)) { out.waiting = pending.count; }
+    return out;
+}
+
+QVector<LogbookStore::CopyRow> LogbookStore::rowsToCopy(qint64 afterNumber, int limit)
+{
+    m_error.clear();
+    QVector<CopyRow> out;
+    if (!hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT id,uid,rev,deleted_at,adif FROM contacts WHERE id>? ORDER BY id LIMIT ?",
+             {afterNumber, limit})) { return out; }
+    while (query.next()) {
+        CopyRow row{query.value(0).toLongLong(), QUuid(query.value(1).toString()), query.value(2).toLongLong(), {},
+                    query.value(4).toByteArray()};
+        if (!query.value(3).isNull()) {
+            row.deletedAt = QDateTime::fromSecsSinceEpoch(query.value(3).toLongLong(), QTimeZone::utc());
+        }
+        out.append(row);
+    }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
 bool LogbookStore::differencesFrom(const QString& copyPath, QVector<ContactChange>& changes, int& leftOut)
 {
     changes.clear();
@@ -2271,7 +2326,7 @@ bool LogbookStore::saveQuestion(const LogQuestion& question)
         QJsonArray contacts;
         for (const QUuid& uid : question.contacts) { contacts.append(text(uid)); }
         if (!ask(query, "INSERT INTO questions(id,kind,contacts,details,asked_at,answer,answered_at) VALUES(?,?,?,?,?,?,?)",
-                 {id, nameOf(question.kind), QString::fromUtf8(QJsonDocument(contacts).toJson(QJsonDocument::Compact)),
+                 {id, NereusSDR::nameOf(question.kind), QString::fromUtf8(QJsonDocument(contacts).toJson(QJsonDocument::Compact)),
                   details, question.askedAt.isValid() ? question.askedAt.toSecsSinceEpoch() : now,
                   textOrNull(question.answer), answeredAt})) {
             return false;

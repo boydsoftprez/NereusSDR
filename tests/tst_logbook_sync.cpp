@@ -3,6 +3,8 @@
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
 #include "core/LogbookSync.h"
+#include "core/logbook/LogbookService.h"
+#include "core/session/LogbookFacade.h"
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogCredentials.h"
 #include "core/wavelog/WavelogUploads.h"
@@ -40,8 +42,17 @@ private slots:
         uploader.enableServiceStation(7);
         QJsonObject request;
         QVERIFY(replica.request(request));
+        LogbookService logbook({path, dir.filePath("backups"), dir.path()}, [] { return QDateTime::currentDateTime(); });
         QString reply;
-        QVERIFY(LogbookSync::serve(path, QJsonDocument(request).toJson(), reply, &uploader));
+        const auto serve = [&] {
+            std::optional<LogbookSync::Served> served;
+            LogbookSync::serve(logbook, QJsonDocument(request).toJson(), &uploader, QUuid::createUuid(), this,
+                               [&](const LogbookSync::Served& answer) { served = answer; });
+            if (!QTest::qWaitFor([&] { return served.has_value(); }, 30000)) { return false; }
+            reply = served->reply;
+            return served->accepted;
+        };
+        QVERIFY(serve());
         QVERIFY(!reply.contains("never-send-this"));
         QVERIFY(!reply.contains("log.example"));
         const QJsonObject first = QJsonDocument::fromJson(reply.toUtf8()).object();
@@ -58,7 +69,7 @@ private slots:
         entry.call = "W1AW";
         QCOMPARE(replica.saveContact(entry), LogbookStore::SaveResult::Saved);
         QVERIFY(replica.request(request));
-        QVERIFY(LogbookSync::serve(path, QJsonDocument(request).toJson(), reply, &uploader));
+        QVERIFY(serve());
         LogbookStore master;
         QVERIFY(master.open(path));
         LogbookStore::PendingUpload pending;
@@ -75,7 +86,9 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         AppSettings settings(dir.filePath("station.settings"));
+        LogbookService logbook(LogbookPlaces::beside(settings.filePath()), [] { return QDateTime::currentDateTime(); });
         RadioModel host;
+        host.setLogbookService(&logbook);
         const auto security = Test::seedCoreIdentity(dir.filePath("security"));
         QFile store(dir.filePath("nereusd.wavelog-store"));
         QVERIFY(store.open(QIODevice::WriteOnly));
@@ -165,7 +178,29 @@ private slots:
         state.close();
         QVERIFY(WavelogCredentials::restoreService(restored, dir.path(), dir.path()));
         QVERIFY(restored.key().isEmpty());
+
+        // The window knows the state of the Core's log, and can ask for more.
+        QCOMPARE(client.logbookVersion(), 2);
+        const auto logState = [&client] {
+            return QJsonDocument::fromJson(client.stationLogbook()->json().toUtf8()).object();
+        };
+        QTRY_COMPARE(logState().value("contacts").toInt(), 2);
+        QVERIFY(client.stationLogbook()->revision() > 0);
+        QSignalSpy answers(&client, &StationClient::commandResponse);
+        const quint32 id = client.requestLogbook(R"({"v":2,"type":"snapshot","after":0})");
+        QVERIFY(id != 0);
+        QString copied;
+        QVERIFY(QTest::qWaitFor([&] {
+            for (const auto& answer : answers) {
+                const auto message = answer.first().value<SessionMessage>();
+                if (message.commandId == id) { copied = message.updates.value(0).value.toString(); }
+            }
+            return !copied.isEmpty();
+        }, 10000));
+        QCOMPARE(QJsonDocument::fromJson(copied.toUtf8()).object().value("rows").toArray().size(), 2);
         client.disconnectFromStation("done");
+        QVERIFY(client.stationLogbook()->json().isEmpty());
+        QCOMPARE(client.requestLogbook("{}"), 0u);
     }
 };
 
