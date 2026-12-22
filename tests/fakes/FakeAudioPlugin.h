@@ -45,13 +45,21 @@ public:
     std::atomic<qint64> costNs{0};
     bool mono{false};
     QByteArray state;
+    // Some plugins (LSP's GOTT Compressor) divide by zero when given saved
+    // settings before prepare(); this records whether that happened.
+    bool prepared{false};
+    bool restoredBeforePrepare{false};
 
     PluginDescriptor descriptor() const override
     {
         return {QStringLiteral("vst3:FAKE"), QStringLiteral("Fake"),
                 QStringLiteral("NereusSDR tests"), QStringLiteral("VST3"), {}};
     }
-    bool prepare(double, int) override { return true; }
+    bool prepare(double, int) override
+    {
+        prepared = true;
+        return true;
+    }
     void processMono(float* samples, int frames) noexcept override
     {
         run(samples, frames);
@@ -82,6 +90,9 @@ public:
     QByteArray saveState() const override { return state; }
     bool restoreState(const QByteArray& s) override
     {
+        if (!prepared) {
+            restoredBeforePrepare = true;
+        }
         state = s;
         return true;
     }

@@ -22,6 +22,10 @@
 //   2026-12-21 - Phase 2: the remote window's side, and what the rxPlugins
 //                 object reads. Brian Sutton (W4KZO), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-21 - Hands a plugin its saved settings after prepare(), not
+//                 before (prepareWithState): LSP GOTT Compressor divided by
+//                 zero otherwise. Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "models/RxPluginController.h"
@@ -103,6 +107,26 @@ const std::pair<Status, const char*> kStatusKeys[] = {
 };
 
 } // namespace
+
+bool RxPluginController::prepareWithState(AudioPlugin& plugin, const QByteArray& state)
+{
+    // prepare() first: a plugin that is given its settings before it knows
+    // the sample rate may divide by zero (LSP GOTT Compressor, in
+    // lsp::dspu::Delay::set_delay from update_settings).
+#ifdef HAVE_PLUGIN_HOST
+    if (!plugin.prepare(kSampleRate, RxPluginSlot::kMaxBlockFrames)) {
+        return false;
+    }
+    if (!state.isEmpty() && !plugin.restoreState(state)) {
+        qCInfo(lcPlugins) << "saved state not taken by" << plugin.descriptor().identifier;
+    }
+    return true;
+#else
+    Q_UNUSED(plugin);
+    Q_UNUSED(state);
+    return false;
+#endif
+}
 
 QString RxPluginController::statusKey(Status status)
 {
@@ -429,10 +453,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
         return;   // not installed here: shown, not logged as an error (V12)
     }
     const QByteArray state = slice->rxPluginState();
-    if (!state.isEmpty() && !plugin->restoreState(state)) {
-        qCInfo(lcPlugins) << "saved state not taken by" << id;
-    }
-    if (!plugin->prepare(kSampleRate, RxPluginSlot::kMaxBlockFrames)) {
+    if (!prepareWithState(*plugin, state)) {
         emit pluginLoadFinished(slice);
         entry->loadedId.clear();
         slice->setRxPluginStatus(Status::Unavailable,

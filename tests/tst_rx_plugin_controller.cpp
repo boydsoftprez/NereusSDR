@@ -34,6 +34,7 @@
 #include "core/DspControlThread.h"
 #include "core/RxChannel.h"
 #include "core/plugins/PluginHost.h"
+#include "fakes/FakeAudioPlugin.h"
 #include "models/Band.h"
 #include "models/RxPluginController.h"
 #include "models/SliceModel.h"
@@ -170,6 +171,21 @@ private slots:
         QVERIFY(rx->pluginSlot().hasRetiring());
         controller.tickForTest();
         QVERIFY(!rx->pluginSlot().hasRetiring());
+    }
+
+    void savedSettingsArriveAfterThePluginIsPrepared()
+    {
+        // LSP GOTT Compressor crashed NereusSDR at connect: its saved
+        // settings reached it before it knew the sample rate.
+        FakeAudioPlugin plugin;
+        QVERIFY(RxPluginController::prepareWithState(plugin, QByteArray("saved")));
+        QVERIFY(plugin.prepared);
+        QVERIFY(!plugin.restoredBeforePrepare);
+        QCOMPARE(plugin.state, QByteArray("saved"));
+
+        FakeAudioPlugin fresh;
+        QVERIFY(RxPluginController::prepareWithState(fresh, QByteArray()));
+        QVERIFY(fresh.state.isEmpty());
     }
 
     void missingPluginIsQuiet()   // A6

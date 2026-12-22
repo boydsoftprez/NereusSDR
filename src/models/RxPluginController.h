@@ -31,6 +31,9 @@
 //                 load waits while the radio transmits, and starts 250 ms
 //                 after Loading so remote windows hear of it first. Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - prepareWithState: saved settings after prepare().
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -139,6 +142,10 @@ public:
     // ── The station link ─────────────────────────────────────────────
     // Every slice, by index.
     QList<const SliceModel*> attachedSlices() const;
+    // Prepares a freshly loaded plugin for receive audio, then hands it its
+    // saved settings (in that order: see the .cpp). False if it would not
+    // prepare.
+    static bool prepareWithState(AudioPlugin& plugin, const QByteArray& state);
     // A status as the rxPlugins object carries it, and back.
     static QString statusKey(SliceModel::RxPluginStatus status);
     static SliceModel::RxPluginStatus statusFromKey(const QString& key);
