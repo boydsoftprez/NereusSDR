@@ -57,6 +57,34 @@ the same Mac session (11:08:07–11:10:08), the live receiver counted
 224 additional underflows and 28 additional missing packets. The two
 windows have different boundaries.
 
+### Comparison after automatic reconnection
+
+The original w2 Mac client automatically reconnected at 11:47:53.
+Core media logs show a change from the ZeroTier host addresses to a
+direct UDP pair discovered through the remote service (both candidates
+server reflexive). SSH over ZeroTier briefly failed, then recovered.
+The installed Pi Core process stayed up. We did not change route
+preferences. The app classifies an address in the subnet of any active
+interface as on this network, including this virtual interface. See
+`StationConnectionAttempt::pathFor` in `StationClient.cpp` and the
+ranks in `PathRacer.h`. A local rank does not measure path quality.
+
+From 11:52:37 to 11:55:07, the Pi sent 3,750 further probes to the
+Mac's ZeroTier address. All arrived in order, with a 99th percentile
+arrival interval of 70.7 ms. At 11:54:01, a pair sent 40 ms apart
+reached the kernel 438.4 ms apart, with 0.3 ms to the application
+after the second one. Over the surrounding minute on the other route
+(11:53:56–11:54:57), Mac audio gained 1,525 admitted packets and no
+losses, dry reads or new concealments. Both Wavelog and the patched
+library replayed the probe sequence with 12 concealed intervals and
+zero dry reads at all three callback sizes. This fourth trace shows
+why arrival delays and loss should be reported separately.
+
+By 11:58:59 the original Mac receiver had recorded 16,565 expected
+packets and zero missing, yet 28 dry reads. A build and a file transfer
+overlapped this later observation. Differences between paths and between
+time windows cannot pin the problem on one link or one application.
+
 ## Native playback
 
 The receiver's own matcher already uses AudioJitterBuffer::concealExpectedNow
@@ -246,6 +274,34 @@ wait was 0.012 ms, versus 0.105 ms for DspThread and 3.155 ms for
 P2TxIqSender. The values sum waits over each sample and cannot time
 individual mixer writes. This is a high-load comparison without a
 speaker fault. No CPU optimization from PR #921 was installed.
+
+### Temporary Pi diagnostic trial
+
+The installed library matched the archived Wavelog w1 package. A
+separate ARM64 build used the same w1 sources with the audio changes
+through `80352b5fb`. The Mac ran the original Wavelog w2 application.
+A temporary systemd override selected the diagnostic executable and
+library while the operator controls were quiet and transmit was off.
+The Pi retained its existing settings and speaker queue policy.
+
+The first diagnostic report at 12:00:04 already included one radio
+speaker underrun and 47,936 trimmed frames during startup. At the dry
+transition the last successful mixer write was about 12.5 ms old.
+The sender lacked 6,144 frames (128 ms) through recovery. It found
+1,408 frames at the first re-prime read. Startup trim is cumulative
+and cannot all be attributed to that read. From this report to
+12:01:38 the Core supplied 4,510,464 frames over 93.965 seconds and
+accepted 2,350 sends. There were no further underruns, trims, silent
+recovery frames, drops, rejections or radio send errors. The analysis
+ends before operator changes at 12:01:42.
+
+The Mac separately reported unavailable speaker timing at 12:02:34.418
+with three packets queued and an 8 ms maximum worker wake gap. The
+default Core Audio output reopened 174 ms later. The receiver reported
+a new Opus context 369 ms after the fault. This event occurred outside
+the quiet window. A missing device timing report calls for checking
+the bus lifecycle and format under `AudioEngine::remotePlaybackPacing`.
+It does not establish why the device reopened.
 
 ## Focused verification
 
