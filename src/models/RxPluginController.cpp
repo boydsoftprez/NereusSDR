@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See RxPluginController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Logs an overrun bypass with its figures. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Logs how long each plugin load takes. Brian Sutton
@@ -723,6 +725,13 @@ void RxPluginController::tick()
         }
         busy = true;
         p->pumpMainThread();
+        if (slot.bypass() == RxPluginSlot::Bypass::Overrun
+            && slice->rxPluginStatus() != Status::Bypassed) {
+            qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin bypassed: too slow;"
+                              << "last window's mean" << slot.lastSlowMeanNs() / 1000
+                              << "us without its longest call," << slot.lastSlowLongestNs() / 1000
+                              << "us longest; budget" << RxPluginSlot::kBudgetNs / 1000 << "us";
+        }
         if (slot.bypass() == RxPluginSlot::Bypass::NotANumber) {
             qCInfo(lcPlugins) << "slice" << slice->sliceIndex()
                               << "plugin output was not a number; reset ("

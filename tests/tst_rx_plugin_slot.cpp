@@ -6,7 +6,7 @@
 // Receive plugins plan, Task 4: RxPluginSlot with FakeAudioPlugin.
 //   A3  a plugin's NaN never leaves the slot; that block is dry; the
 //       plugin is bypassed, then reset on the main thread.
-//   A4  a plugin over budget on average over kWindowBlocks calls is
+//   A4  a plugin over budget on average over kSlowWindows windows in a row is
 //       bypassed; spikes with a mean inside the budget are forgiven;
 //       turning the slot off and on clears it.
 //   A5  publishing and retiring while another thread runs process() never
@@ -142,18 +142,42 @@ private slots:
         QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::None);
         QCOMPARE(slot.overrunWindows(), 0);
 
-        // Over budget on every call for one window: bypassed when the window
-        // closes, not before.
-        raw->costNs = RxPluginSlot::kBudgetNs + 1;
+        // One stall per window that is not the plugin's (the system took the
+        // thread for 30 ms), on a plugin well inside its budget: never
+        // bypassed. Before 2026-12-22 one such call bypassed Clear.
+        for (int i = 0; i < 6 * RxPluginSlot::kWindowBlocks; ++i) {
+            raw->costNs = (i % RxPluginSlot::kWindowBlocks == 7) ? 30'000'000 : 140'000;
+            slot.process(b.l.data(), b.r.data(), kBlock);
+        }
+        QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::None);
+        QCOMPARE(slot.overrunWindows(), 0);
+
+        // Slow windows that are not kSlowWindows in a row: never bypassed.
+        // The run ends on a fast window, so none are counted going on.
+        for (int w = 0; w < 4 * RxPluginSlot::kSlowWindows; ++w) {
+            const bool slow = (w % RxPluginSlot::kSlowWindows) != RxPluginSlot::kSlowWindows - 1;
+            for (int i = 0; i < RxPluginSlot::kWindowBlocks; ++i) {
+                raw->costNs = slow ? RxPluginSlot::kBudgetNs + 1'000 : 0;
+                slot.process(b.l.data(), b.r.data(), kBlock);
+            }
+        }
+        QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::None);
+        QVERIFY(slot.overrunWindows() > 0);
+        const qint64 slowBefore = slot.overrunWindows();
+
+        // Over budget on every call: bypassed when the kSlowWindows-th window
+        // in a row closes, not before.
+        raw->costNs = RxPluginSlot::kBudgetNs + 1'000;
         int calls = 0;
-        while (slot.bypass() == RxPluginSlot::Bypass::None && calls < 3 * RxPluginSlot::kWindowBlocks) {
+        while (slot.bypass() == RxPluginSlot::Bypass::None
+               && calls < 2 * RxPluginSlot::kSlowWindows * RxPluginSlot::kWindowBlocks) {
             slot.process(b.l.data(), b.r.data(), kBlock);
             ++calls;
         }
         QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::Overrun);
-        QVERIFY(calls <= 2 * RxPluginSlot::kWindowBlocks);
-        QVERIFY(calls >= 1);
-        QCOMPARE(slot.overrunWindows(), 1);
+        QCOMPARE(calls, RxPluginSlot::kSlowWindows * RxPluginSlot::kWindowBlocks);
+        QCOMPARE(slot.overrunWindows(), slowBefore + RxPluginSlot::kSlowWindows);
+        QCOMPARE(slot.lastSlowMeanNs(), RxPluginSlot::kBudgetNs + 1'000);
 
         // Bypassed means dry and not called.
         Block c;

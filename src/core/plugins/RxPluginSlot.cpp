@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See RxPluginSlot.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - The overrun rule: longest call left out, kSlowWindows in
+//                 a row. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 4). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -117,6 +120,8 @@ qint64 RxPluginSlot::process(float* left, float* right, int frames) noexcept
     if (!m_on.load(std::memory_order_acquire)) {
         m_windowCalls = 0;
         m_windowNs = 0;
+        m_windowLongestNs = 0;
+        m_slowWindowsInARow = 0;
         return -1;
     }
     if (m_bypass.load(std::memory_order_acquire) != static_cast<int>(Bypass::None)) {
@@ -149,17 +154,31 @@ qint64 RxPluginSlot::process(float* left, float* right, int frames) noexcept
         m_bypass.store(static_cast<int>(Bypass::NotANumber), std::memory_order_release);
         m_windowCalls = 0;
         m_windowNs = 0;
+        m_windowLongestNs = 0;
+        m_slowWindowsInARow = 0;
         return elapsed;
     }
 
     m_windowNs += elapsed;
+    m_windowLongestNs = std::max(m_windowLongestNs, elapsed);
     if (++m_windowCalls >= kWindowBlocks) {
-        if (m_windowNs > kBudgetNs * kWindowBlocks) {
+        // The longest call left out: one stall that was not the plugin's own
+        // doing does not decide (RxPluginSlot.h, kSlowWindows).
+        const qint64 meanNs = (m_windowNs - m_windowLongestNs) / (kWindowBlocks - 1);
+        if (meanNs > kBudgetNs) {
             m_overrunWindows.fetch_add(1, std::memory_order_relaxed);
-            m_bypass.store(static_cast<int>(Bypass::Overrun), std::memory_order_release);
+            m_lastSlowMeanNs.store(meanNs, std::memory_order_relaxed);
+            m_lastSlowLongestNs.store(m_windowLongestNs, std::memory_order_relaxed);
+            if (++m_slowWindowsInARow >= kSlowWindows) {
+                m_bypass.store(static_cast<int>(Bypass::Overrun), std::memory_order_release);
+                m_slowWindowsInARow = 0;
+            }
+        } else {
+            m_slowWindowsInARow = 0;
         }
         m_windowCalls = 0;
         m_windowNs = 0;
+        m_windowLongestNs = 0;
     }
     return elapsed;
 }

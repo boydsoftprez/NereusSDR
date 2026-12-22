@@ -24,12 +24,16 @@
 // later look. The main thread never waits on the DSP thread.
 //
 // A plugin that outputs a value that is not a number, or overruns its
-// budget on average over a window of blocks, is bypassed (dry audio) with
+// budget on average over several windows of blocks, is bypassed (dry audio) with
 // the reason; the
 // DSP thread does not call a bypassed plugin, so the main thread may reset
 // it then. Only the main thread clears a bypass.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - The overrun rule leaves out each window's longest call
+//                 and needs kSlowWindows slow windows in a row; the last
+//                 slow window's figures, for the log. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 4). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -75,8 +79,17 @@ public:
     // plugin leaves Clear 2.7x headroom and still stops one plugin from
     // taking the thread from the other receivers. 94 calls is 125 ms of
     // audio: a page fault or a plugin's first-call setup averages out.
+    //
+    // 2026-12-22: a call is timed by the clock, so a moment the system gives
+    // the DSP thread to another thread counts too. On a busy Windows Core
+    // (the official Clear spikes to 10.5 ms there; transmitting starts and
+    // stops several streams) one such call in a window was enough to bypass
+    // Clear every few minutes. So each window's mean leaves out its single
+    // longest call, and the slot is bypassed only when kSlowWindows windows
+    // in a row are over budget: 375 ms of a plugin that is really too slow.
     static constexpr qint64 kBudgetNs = 333'000;
     static constexpr int kWindowBlocks = 94;
+    static constexpr int kSlowWindows = 3;
 
     RxPluginSlot();
     ~RxPluginSlot();
@@ -111,8 +124,12 @@ public:
     void clearBypass();
 
     qint64 nanBlocks() const { return m_nanBlocks.load(std::memory_order_relaxed); }
-    // Windows whose mean exceeded the budget.
+    // Windows whose mean (less their longest call) exceeded the budget.
     qint64 overrunWindows() const { return m_overrunWindows.load(std::memory_order_relaxed); }
+    // The last over-budget window's mean (less its longest call) and its
+    // longest call, in nanoseconds, for the log.
+    qint64 lastSlowMeanNs() const { return m_lastSlowMeanNs.load(std::memory_order_relaxed); }
+    qint64 lastSlowLongestNs() const { return m_lastSlowLongestNs.load(std::memory_order_relaxed); }
 
     // Tests: the clock process() times calls with, in nanoseconds.
     void setClockForTest(std::function<qint64()> clock) { m_clock = std::move(clock); }
@@ -131,9 +148,13 @@ private:
     std::atomic<int> m_bypass{static_cast<int>(Bypass::None)};
     std::atomic<qint64> m_nanBlocks{0};
     std::atomic<qint64> m_overrunWindows{0};
+    std::atomic<qint64> m_lastSlowMeanNs{0};
+    std::atomic<qint64> m_lastSlowLongestNs{0};
 
     int m_windowCalls{0};                             // DSP thread
     qint64 m_windowNs{0};
+    qint64 m_windowLongestNs{0};
+    int m_slowWindowsInARow{0};
     std::vector<float> m_dryLeft;                     // kMaxBlockFrames, never resized
     std::vector<float> m_dryRight;
 
