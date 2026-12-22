@@ -138,12 +138,36 @@ bool StationHost::start()
     // A desktop host already owns its configured uploader. A standalone
     // Core resumes its own profile's queue without enabling radio reporting.
     if (!cfg.hostingDevice && cfg.settings == &AppSettings::instance()
-        && !m_radioModel->findChild<WavelogSync*>() && WavelogCredentials::remembered()
-        && cfg.settings->value("Wavelog/Uploads").toString() == "True") {
-        auto* sync = new WavelogSync([] { return std::optional<WavelogRadio>(); }, m_radioModel);
-        WavelogCredentials::restore(*sync);
-        sync->configure(sync->server(), sync->name(), sync->key(), false);
-        sync->uploads()->restore();
+        && !m_radioModel->findChild<WavelogSync*>()) {
+        QString directory;
+#ifdef Q_OS_LINUX
+        directory = qEnvironmentVariable("CREDENTIALS_DIRECTORY");
+#endif
+        const bool saved = WavelogCredentials::remembered()
+            && cfg.settings->value("Wavelog/Uploads").toString() == "True";
+        if (!directory.isEmpty() || saved) {
+            auto sync = std::make_unique<WavelogSync>([] { return std::optional<WavelogRadio>(); });
+            if (WavelogCredentials::restoreService(*sync, directory, qEnvironmentVariable("STATE_DIRECTORY"))) {
+                if (!sync->uploads()->enabled() && !sync->uploads()->serviceManaged()) {
+                    qCWarning(lcApp) << "Wavelog uploads off. Check the service credential.";
+                }
+            } else if (saved) {
+                WavelogCredentials::restore(*sync);
+                sync->configure(sync->server(), sync->name(), sync->key(), false);
+                sync->uploads()->restore();
+            }
+            if (sync->uploads()->enabled()) {
+                qCInfo(lcApp) << "Wavelog uploads enabled for station" << sync->uploads()->station();
+            }
+            if (sync->uploads()->enabled() || sync->uploads()->serviceManaged()) {
+                WavelogUploads* uploads = sync->uploads();
+                connect(uploads, &WavelogUploads::changed, uploads, [uploads] {
+                    qCInfo(lcApp) << "Wavelog queue" << uploads->status();
+                });
+                sync->setParent(m_radioModel);
+                sync.release();
+            }
+        }
     }
     if (cfg.remotePort == 0) {
         qCInfo(lcApp) << "DaemonApp: remote control disabled (remote_port = 0)";

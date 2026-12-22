@@ -17,6 +17,15 @@ public:
     explicit WavelogUploads(WavelogSync* sync, QString path = LogbookStore::defaultPath());
     void reset();
     void restore();
+    void enableServiceStation(int stationId, bool enabled = true);
+    void setServiceStore(const QString& keyFile, const QString& stateFile)
+    {
+        m_serviceKeyFile = keyFile;
+        m_serviceStateFile = stateFile;
+    }
+    bool serviceManaged() const { return !m_serviceStateFile.isEmpty(); }
+    QString serviceKeyFile() const { return m_serviceKeyFile; }
+    QString serviceStateFile() const { return m_serviceStateFile; }
     void loadStations();
     void select(int stationId, bool enabled);
     void wake();
@@ -50,5 +59,7 @@ private:
     int m_rejectedCount = 0;
     int m_delay = 5;
     QString m_status;
+    QString m_serviceKeyFile;
+    QString m_serviceStateFile;
 };
 } // namespace NereusSDR

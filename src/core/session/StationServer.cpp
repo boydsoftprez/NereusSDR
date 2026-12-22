@@ -1243,6 +1243,7 @@
 #include "core/LogbookSync.h"
 #include "core/LogbookStore.h"
 #include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogCredentials.h"
 #include "core/session/BandLinkFit.h"
 #include "core/session/RxOnlyLinkFit.h"
 
@@ -6674,10 +6675,10 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
-        if (message.commandVerb == "logbook.exchange.v1") {
+        if (message.commandVerb == "logbook.exchange.v1" || message.commandVerb == "wavelog.configure.v1") {
             // As with station backups, only a paired device in a complete
-            // session can read the station's private records. No file paths,
-            // credentials or Wavelog destinations come from the client.
+            // session can read private records or configure the uploader.
+            // Never echo the credential or include it in logbook exchanges.
             const bool allowed = !m_closing && !it->dropping && it->snapshotComplete
                 && it->sessionId != 0 && peerSeesPairingCode(transport)
                 && m_radioModel && m_radioModel->role() == RadioModel::Role::Local
@@ -6686,6 +6687,14 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 && message.arguments.first().kind == MirrorWireKind::Utf8;
             QString output;
             bool accepted = false;
+            if (message.commandVerb == "wavelog.configure.v1") {
+                auto* sync = allowed ? m_radioModel->findChild<WavelogSync*>() : nullptr;
+                accepted = sync && WavelogCredentials::configureService(
+                    *sync, message.arguments.first().value.toString());
+                send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                    accepted, accepted ? QString() : QStringLiteral("Core configuration unavailable."), {}));
+                break;
+            }
             if (allowed) {
                 auto* sync = m_radioModel->findChild<WavelogSync*>();
                 accepted = LogbookSync::serve(LogbookStore::corePath(m_settings.filePath()),

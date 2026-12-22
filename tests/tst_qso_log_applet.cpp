@@ -221,6 +221,18 @@ private slots:
         QVERIFY(!dxcc->isEnabled());
     }
 
+    void disconnectedCoreControls()
+    {
+        WavelogSync sync([] { return std::optional<WavelogRadio>(); });
+        sync.setRemoteClient(true);
+        WavelogPage page(&sync);
+        auto* save = page.findChild<QPushButton*>("wavelogSaveToCore");
+        auto* toggle = page.findChild<QCheckBox*>("wavelogAutoUpload");
+        QVERIFY(save && !save->isEnabled());
+        QVERIFY(toggle && !toggle->isEnabled() && !toggle->isHidden());
+        QVERIFY(!sync.uploads()->enabled());
+    }
+
     void uploadControls()
     {
         QVERIFY(QStandardPaths::isTestModeEnabled());

@@ -2,6 +2,10 @@
 // no-port-check: NereusSDR-original loopback tests for the Wavelog radio API.
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "core/TxSliceArbiter.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include <QTemporaryDir>
 
 #include <QJsonDocument>
@@ -62,6 +66,45 @@ private slots:
         posts.clear();
         responses.clear();
         radio = WavelogRadio{{14205000, "USB", 'A'}, WavelogSlice{7025000, "CWL", 'B'}};
+    }
+
+    void localLogUsesTheArbitersBinding()
+    {
+        // The paired desktop's rule needs a Core link:
+        // tst_remote_window_harness qsoLogShowsTheIdleTransmitSlice.
+        RadioModel local;
+        const int first = local.addSlice();
+        const int second = local.addSlice();
+        QCOMPARE(WavelogSync::logTxSlice(local, nullptr), local.sliceById(first));
+        QVERIFY(local.txSliceArbiter()->requestHandoff(second));
+        QCOMPARE(WavelogSync::logTxSlice(local, nullptr), local.sliceById(second));
+        RadioModel remote(RadioModel::Role::Remote);
+        QCOMPARE(remote.addSliceWithStationId(0), 0);
+        QVERIFY(!WavelogSync::logTxSlice(remote, nullptr));
+    }
+
+    void serviceCredentialEnablesOnlyUploads()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        WavelogSync sync([] { return std::optional<WavelogRadio>(); });
+        QVERIFY(!WavelogCredentials::restoreService(sync, dir.path()));
+        QFile credential(dir.filePath("nereusd.wavelog"));
+        QVERIFY(credential.open(QIODevice::WriteOnly));
+        credential.write(QJsonDocument(QJsonObject{{"server", "https://log.example"},
+                                                   {"key", "fixture"}, {"station", 7}}).toJson());
+        credential.close();
+        QVERIFY(WavelogCredentials::restoreService(sync, dir.path()));
+        QVERIFY(!sync.enabled());
+        QVERIFY(sync.uploads()->enabled());
+        QCOMPARE(sync.uploads()->destination(), QString("https://log.example/index.php/api/qso#7"));
+        QVERIFY(credential.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        credential.write(QJsonDocument(QJsonObject{{"server", "http://log.example"},
+                                                   {"key", "fixture"}, {"station", 7}}).toJson());
+        credential.close();
+        QVERIFY(WavelogCredentials::restoreService(sync, dir.path()));
+        QVERIFY(!sync.uploads()->enabled());
+        QVERIFY(sync.key().isEmpty());
     }
 
     void tracksBothSlicesAndCoalesces()

@@ -3,6 +3,11 @@
 #include "WavelogCredentials.h"
 
 #include "WavelogSync.h"
+#include "WavelogUploads.h"
+#include <QDir>
+#include <QFile>
+#include <QSaveFile>
+#include <sodium.h>
 #include "core/AppSettings.h"
 
 #include <QJsonDocument>
@@ -115,7 +120,118 @@ QUuid credentialId()
 {
     return QUuid(AppSettings::instance().value(kCredentialId).toString());
 }
+// The systemd credential directory is read-only. Keep subsequent edits in
+// StateDirectory using libsodium secretbox, with a separate host credential.
+// Format: random nonce followed by the authenticated ciphertext.
+// https://doc.libsodium.org/secret-key_cryptography/secretbox
+constexpr int kNonce = crypto_secretbox_NONCEBYTES;
+constexpr int kOverhead = kNonce + crypto_secretbox_MACBYTES;
+constexpr int kMaxConfig = 8192;
+
+QByteArray readKey(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || sodium_init() < 0) { return {}; }
+    const QByteArray key = file.read(crypto_secretbox_KEYBYTES + 1);
+    return key.size() == crypto_secretbox_KEYBYTES ? key : QByteArray();
+}
+
+const unsigned char* bytes(const QByteArray& data)
+{
+    return reinterpret_cast<const unsigned char*>(data.constData());
+}
+
+QByteArray readConfig(QFile& file, const QByteArray& key)
+{
+    if (key.isEmpty() || !file.open(QIODevice::ReadOnly)) { return {}; }
+    const QByteArray data = file.read(kMaxConfig + kOverhead + 1);
+    if (data.size() <= kOverhead || data.size() > kMaxConfig + kOverhead) { return {}; }
+    QByteArray plain(data.size() - kOverhead, Qt::Uninitialized);
+    if (crypto_secretbox_open_easy(reinterpret_cast<unsigned char*>(plain.data()),
+            bytes(data) + kNonce, data.size() - kNonce, bytes(data), bytes(key)) != 0) {
+        return {};
+    }
+    return plain;
+}
+
+bool writeConfig(const WavelogUploads& uploads, const QJsonObject& config)
+{
+    const QByteArray key = readKey(uploads.serviceKeyFile());
+    const QByteArray plain = QJsonDocument(config).toJson(QJsonDocument::Compact);
+    if (key.isEmpty() || plain.size() > kMaxConfig) { return false; }
+    QByteArray data(plain.size() + kOverhead, Qt::Uninitialized);
+    auto* nonce = reinterpret_cast<unsigned char*>(data.data());
+    randombytes_buf(nonce, kNonce);
+    if (crypto_secretbox_easy(nonce + kNonce, bytes(plain), plain.size(), nonce, bytes(key)) != 0) {
+        return false;
+    }
+    QSaveFile file(uploads.serviceStateFile());
+    return file.open(QIODevice::WriteOnly)
+        && file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
+        && file.write(data) == data.size() && file.commit();
+}
+
+bool applyConfig(WavelogSync& sync, const QJsonObject& config, bool save)
+{
+    const QString server = config.value("server").toString().trimmed();
+    const QString key = config.value("key").toString().trimmed();
+    const int station = config.value("station").toInt();
+    const QUrl url(server, QUrl::StrictMode);
+    if (station <= 0 || key.isEmpty() || url.scheme() != "https" || !url.isValid()
+        || url.host().isEmpty() || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()
+        || (config.contains("enabled") && !config.value("enabled").isBool())) { return false; }
+    if (save && !writeConfig(*sync.uploads(), config)) { return false; }
+    sync.configure(server, {}, key, false);
+    sync.uploads()->enableServiceStation(station, config.value("enabled").toBool(true));
+    return true;
+}
 } // namespace
+
+bool restoreService(WavelogSync& sync, const QString& directory, const QString& stateDirectory)
+{
+    if (!QDir::isAbsolutePath(directory)) { return false; }
+    const QDir credentials(directory);
+    QFile initial(credentials.filePath("nereusd.wavelog"));
+    const QString keyPath = credentials.filePath("nereusd.wavelog-store");
+    const bool hasState = QDir::isAbsolutePath(stateDirectory);
+    QFile state(QDir(stateDirectory).filePath("wavelog.bin"));
+    const bool existing = hasState && state.exists();
+    const QByteArray key = hasState ? readKey(keyPath) : QByteArray();
+    if (!existing && !initial.exists() && key.isEmpty()) { return false; }
+    sync.configure({}, {}, {}, false);
+    sync.uploads()->setServiceStore({}, {});
+    if (!key.isEmpty()) { sync.uploads()->setServiceStore(keyPath, state.fileName()); }
+    QByteArray data;
+    if (existing) {
+        // Never fall back to the bootstrap destination after a failed read.
+        data = readConfig(state, key);
+    } else if (initial.open(QIODevice::ReadOnly)) {
+        data = initial.read(kMaxConfig + 1);
+    }
+    if (data.size() <= kMaxConfig) {
+        applyConfig(sync, QJsonDocument::fromJson(data).object(), false);
+    }
+    return true;
+}
+
+bool configureService(WavelogSync& sync, const QString& input)
+{
+    WavelogUploads* uploads = sync.uploads();
+    if (!uploads->serviceManaged() || uploads->busy() || input.size() > kMaxConfig) { return false; }
+    const QJsonObject request = QJsonDocument::fromJson(input.toUtf8()).object();
+    const QString action = request.value("action").toString();
+    if (action == "retry" && uploads->enabled()) {
+        uploads->retry();
+        return true;
+    }
+    if (action == "enabled" && request.size() == 2 && request.value("enabled").isBool()) {
+        return applyConfig(sync, {{"server", sync.server()}, {"key", sync.key()},
+                                  {"station", uploads->station()}, {"enabled", request.value("enabled")}}, true);
+    }
+    if (action != "set" || request.size() != 4) { return false; }
+    return applyConfig(sync, {{"server", request.value("server")}, {"key", request.value("key")},
+                              {"station", request.value("station")}, {"enabled", true}}, true);
+}
 
 bool remembered()
 {

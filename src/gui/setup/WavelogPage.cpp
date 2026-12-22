@@ -3,6 +3,7 @@
 #include "WavelogPage.h"
 
 #include "core/AppSettings.h"
+#include "core/LogbookSync.h"
 #include "gui/StyleConstants.h"
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
@@ -13,6 +14,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -83,12 +85,19 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
     auto* explanation = new QLabel(tr("Existing contacts and ADIF imports stay local. "
                                      "Turn uploads off to change station or connection."), section);
     explanation->setWordWrap(true);
-    if (sync->remoteClient()) {
-        explanation->setText(tr("The Core manages uploads for the shared logbook. Configure Wavelog on the station host."));
-        automatic->hide();
-        station->hide();
-        load->hide();
-        row->itemAt(0)->widget()->hide();
+    const bool remote = sync->remoteClient();
+    LogbookSync* replica = remote && sync->parent()
+        ? sync->parent()->findChild<LogbookSync*>() : nullptr;
+    auto* save = new QPushButton(tr("Save to Core and enable uploads"), section);
+    save->setObjectName("wavelogSaveToCore");
+    save->setAutoDefault(false);
+    save->setVisible(remote);
+    save->setEnabled(false);
+    if (remote) {
+        section->setTitle(tr("Core QSO uploads"));
+        automatic->setText(tr("Automatically upload new contacts from all paired clients"));
+        explanation->setTextFormat(Qt::PlainText);
+        row->addWidget(save);
     }
     addToSection(explanation);
     auto* queueStatus = new QLabel(section);
@@ -100,10 +109,11 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
     queueRow->addWidget(queueStatus, 1);
     queueRow->addWidget(retry);
     static_cast<QVBoxLayout*>(section->layout())->addLayout(queueRow);
-    if (sync->remoteClient()) {
-        retry->hide();
-        queueStatus->hide();
-    }
+    auto* result = new QLabel(section);
+    result->setTextFormat(Qt::PlainText);
+    result->setWordWrap(true);
+    result->hide();
+    addToSection(result);
 
     const AppSettings& settings = AppSettings::instance();
     url->setText(sync->key().isEmpty() ? settings.value("Wavelog/Server").toString() : sync->server());
@@ -123,6 +133,24 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
         status->setText(sync->status() + "\n" + sync->lastUpdate());
     };
     connect(sync, &WavelogSync::statusChanged, this, refresh);
+    const auto showCore = [=] {
+        if (!remote) { return; }
+        const QSignalBlocker block(automatic);
+        const bool available = replica && replica->canConfigureUploads();
+        const bool on = replica && replica->uploadsEnabled();
+        automatic->setChecked(on);
+        automatic->setEnabled(available && replica->savedStation() > 0);
+        retry->setEnabled(available && on);
+        load->setEnabled(available && !uploads->busy());
+        save->setEnabled(available && !uploads->busy() && station->currentData().toInt() > 0);
+        queueStatus->setText(replica && !replica->uploadStatus().isEmpty()
+            ? replica->uploadStatus() : tr("Waiting for the Core to report upload status."));
+        explanation->setText(available
+            ? tr("To change the Core destination, load stations with the URL and key above, "
+                 "choose a station, then save. This replaces the Core’s saved key. "
+                 "ADIF imports are never uploaded.")
+            : tr("Core configuration requires a paired connection and credential storage on the Core."));
+    };
     const auto updateQueue = [=] {
         const QSignalBlocker block(automatic);
         const QSignalBlocker choices(station);
@@ -140,6 +168,7 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
         retry->setEnabled(uploads->enabled() && !uploads->busy());
         queueStatus->setText(uploads->status());
         station->setToolTip(station->currentText());
+        showCore();
         refresh();
     };
     connect(uploads, &WavelogUploads::changed, this, updateQueue);
@@ -166,13 +195,56 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
         refresh();
     };
     connect(load, &QPushButton::clicked, this, [=] {
-        if (!sync->enabled()) { apply(false); }
+        if (remote) {
+            uploads->reset();
+            if (!sync->enabled()) { sync->configure(url->text(), name->text(), key->text(), false); }
+        } else if (!sync->enabled()) {
+            apply(false);
+        }
         uploads->loadStations();
     });
     connect(station, &QComboBox::currentIndexChanged, this, [=] {
-        uploads->select(station->currentData().toInt(), false);
+        if (remote) {
+            showCore();
+        } else {
+            uploads->select(station->currentData().toInt(), false);
+        }
     });
+    const auto submit = [=](const QJsonObject& request) {
+        const bool sent = replica && replica->configureUploads(request);
+        showCore();
+        result->setText(sent ? tr("Waiting for the Core…") : tr("Could not reach the Core."));
+        result->show();
+    };
+    if (remote) {
+        if (replica) {
+            connect(replica, &LogbookSync::uploadStatusChanged, this, showCore);
+            connect(replica, &LogbookSync::configurationFinished, this, [=](bool ok) {
+                showCore();
+                result->setText(ok ? tr("Core accepted the request.")
+                                   : tr("Change unconfirmed. Check the Core status and try again."));
+                result->show();
+            });
+        }
+        connect(uploads, &WavelogUploads::changed, this, [=] {
+            result->setVisible(uploads->status() != tr("Uploads off"));
+            result->setText(uploads->status());
+        });
+        connect(save, &QPushButton::clicked, this, [=] {
+            const int id = station->currentData().toInt();
+            if (!uploads->stations().contains(id) || sync->server() != url->text().trimmed()
+                || sync->key() != key->text().trimmed()) { return; }
+            submit({{"action", "set"}, {"server", sync->server()}, {"key", sync->key()}, {"station", id}});
+        });
+        connect(retry, &QPushButton::clicked, this, [=] { submit({{"action", "retry"}}); });
+    } else {
+        connect(retry, &QPushButton::clicked, uploads, &WavelogUploads::retry);
+    }
     connect(automatic, &QCheckBox::toggled, this, [=](bool checked) {
+        if (remote) {
+            submit({{"action", "enabled"}, {"enabled", checked}});
+            return;
+        }
         uploads->select(station->currentData().toInt(), checked);
         AppSettings& s = AppSettings::instance();
         s.setValue("Wavelog/UploadServer", sync->server());
@@ -180,7 +252,6 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
         s.setValue("Wavelog/StationLabel", station->currentText());
         s.setValue("Wavelog/Uploads", uploads->enabled() ? "True" : "False");
     });
-    connect(retry, &QPushButton::clicked, uploads, &WavelogUploads::retry);
     connect(key, &QLineEdit::textEdited, this, [=] {
         uploads->reset();
         AppSettings::instance().remove("Wavelog/Uploads");

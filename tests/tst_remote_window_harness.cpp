@@ -212,6 +212,7 @@
 #include "gui/SpectrumWidget.h"
 #include "gui/TitleBar.h"
 #include "gui/applets/PureSignalApplet.h"
+#include "gui/applets/QsoLogApplet.h"
 #include "gui/applets/RadeApplet.h"
 #include "gui/applets/RxApplet.h"
 #include "gui/widgets/StatusToast.h"
@@ -3041,6 +3042,77 @@ private slots:
         QVERIFY(!h.station().mox());
     }
 
+    // An idle Core nobody has taken transmit on: every slice's mirrored
+    // txSlice mark is clear, but the Core's binding is known, and the QSO
+    // Log shows it. The binding is followed across a split, a take and a
+    // hand-back, RX stays its own, and a Core with no binding shows none
+    // instead of the selected RX. Nothing keys or takes transmit here.
+    void qsoLogShowsTheIdleTransmitSlice()
+    {
+        RemoteWindowHarness h(sharingOptions(2, QStringLiteral("2v")));
+        QVERIFY(h.start());
+        h.server().setRemoteTransmitAllowed(true);
+        h.server().setTokenSessionsMayTransmitForTest(true);
+        h.station().sliceById(0)->setFrequency(14250300.0);
+        h.station().sliceById(1)->setFrequency(3856000.0);
+        QVERIFY(connectSharing(h));
+        StationClient* client = h.client();
+        auto* log = h.window()->findChild<QsoLogApplet*>();
+        QVERIFY(log);
+        const auto shows = [log](const QString& start, const QString& mhz) {
+            log->syncFromModel();
+            for (const QLabel* label : log->findChildren<QLabel*>()) {
+                if (label->text().startsWith(start) && label->text().contains(mhz)) { return true; }
+            }
+            return false;
+        };
+        TransmitHolder* holder = h.server().transmitHolder();
+        TxSliceArbiter* arbiter = h.station().txSliceArbiter();
+        QCOMPARE(holder->state(), TransmitHolder::State::Unheld);
+        QCOMPARE(arbiter->txBoundSliceId(), 0);
+        QTRY_COMPARE(client->transmitState()->txSliceId(), 0);
+        // The state seen on the air: the binding is there, no mark is.
+        QTRY_VERIFY(!h.remoteModel()->sliceById(0)->isTxSlice());
+        QVERIFY(!h.remoteModel()->sliceById(1)->isTxSlice());
+        QTRY_VERIFY(shows("TX", "14.250.300"));
+        QTRY_VERIFY(shows("RX", "."));
+        QVERIFY(!shows("TX", "unavailable"));
+        QVERIFY(!shows("RX", "unavailable"));
+
+        // Split: the binding moves on the Core, still idle and unheld.
+        QVERIFY(arbiter->requestHandoff(1));
+        QTRY_VERIFY(shows("TX", "3.856.000"));
+        QVERIFY(!shows("TX", "14.250.300"));
+
+        StationCapabilities granted = h.server().buildCapabilities();
+        granted.txPermitted = true;
+        h.pushCapabilities(granted);
+        QTRY_VERIFY(client->capabilities().txPermitted);
+        // Held, then handed back: the binding does not change with it.
+        TransmitHolder::Holder self;
+        self.deviceId = QByteArrayLiteral("token:1");
+        self.name = QStringLiteral("Bench window");
+        holder->transferTo(self, QStringLiteral("test"));
+        QTRY_VERIFY(client->holdsTransmitHere());
+        const QString held = arbiter->txBoundSliceId() == 0 ? QStringLiteral("14.250.300")
+                                                            : QStringLiteral("3.856.000");
+        QTRY_VERIFY(shows("TX", held));
+        holder->release(self.deviceId, QStringLiteral("test hand-back"));
+        QTRY_VERIFY(!client->holdsTransmitHere());
+        QTRY_VERIFY(shows("TX", held));
+
+        // No binding on the Core: never the RX in its place.
+        client->transmitState()->applyStationValue("txSliceId", -1);
+        QVERIFY(shows("TX", "unavailable"));
+
+        // A lost link shows no stale frequency.
+        h.dropLink();
+        QTRY_VERIFY(!client->stationLinkReady());
+        QVERIFY(shows("TX", "unavailable"));
+        QVERIFY(h.txSliceCommands().isEmpty());
+        QVERIFY(!h.station().mox());
+    }
+
     // TX badge take fix round 1: a window the Core lets transmit (the
     // bench window counted as paired). Case 2: the take question's take
     // brings transmit here and then tx.setTxSlice. Case 3 on the phone's
@@ -4099,7 +4171,8 @@ int main(int argc, char** argv)
           {QStringLiteral("remoteTxLettersPreserveCurrentCoreRefusals")}},
          {QStringLiteral("take"),
           {QStringLiteral("remoteTxLettersTakeThenSelectOnTheCoreWithoutKeying"),
-           QStringLiteral("takeTransmitIsOfferedAndTakenWhenNobodyHoldsTransmit")}},
+           QStringLiteral("takeTransmitIsOfferedAndTakenWhenNobodyHoldsTransmit"),
+           QStringLiteral("qsoLogShowsTheIdleTransmitSlice")}},
          {QStringLiteral("badges"),
           {QStringLiteral("remoteTxBadgeTakesTransmitOnASessionTheCoreLetsTransmit"),
            QStringLiteral("remoteTxBadgeTakeDoesNotOutliveTheLink"),

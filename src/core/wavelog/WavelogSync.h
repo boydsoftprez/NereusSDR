@@ -11,6 +11,10 @@
 
 namespace NereusSDR {
 
+class RadioModel;
+class SliceModel;
+class StationClient;
+
 struct WavelogSlice {
     qint64 hz;
     QString mode;
@@ -33,6 +37,10 @@ public:
     explicit WavelogSync(Reader read, QObject* parent = nullptr);
 
     void configure(QString server, QString name, QString key, bool enabled);
+    /// The slice the transmitter is bound to, keyed or idle, whether or not
+    /// anybody holds transmit. Null when the Core has no binding, or while a
+    /// paired desktop's link is down. `client` is null in a local window.
+    static const SliceModel* logTxSlice(const RadioModel& model, const StationClient* client);
     void sendTest();
     void setRemoteClient(bool remote) { m_remoteClient = remote; }
     bool remoteClient() const { return m_remoteClient; }

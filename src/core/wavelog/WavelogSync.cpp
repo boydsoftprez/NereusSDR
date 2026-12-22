@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original. Wavelog POST api/radio, independent of QSO uploads.
 #include "WavelogSync.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "core/session/StationClient.h"
+#include "core/session/TransmitStateFacade.h"
 #include "WavelogUploads.h"
 
 #include <QDateTime>
@@ -78,6 +82,32 @@ void WavelogSync::configure(QString server, QString name, QString key, bool enab
     }
     m_timer.start();
     poll();
+}
+
+const SliceModel* WavelogSync::logTxSlice(const RadioModel& model, const StationClient* client)
+{
+    if (model.role() == RadioModel::Role::Local) {
+        return model.txBoundSlice();
+    }
+    if (!client || !client->stationLinkReady()) { return nullptr; }
+    // A paired desktop's own arbiter has no binding. The Core sends its
+    // binding in txState. The slices' txSlice flags are a different thing:
+    // SliceModel::txSliceMarked(), set only while the slice's owner holds
+    // transmit, so all are clear on an idle radio nobody has taken.
+    // Never substitute the focused RX for a missing binding.
+    if (client->capabilities().txStateVersion >= 1) {
+        const int id = client->transmitState()->txSliceId();
+        return id >= 0 ? model.sliceById(id) : nullptr;
+    }
+    // An older Core sends no txState; its marks are all there is.
+    const SliceModel* tx = nullptr;
+    for (const SliceModel* slice : model.slices()) {
+        if (slice && slice->isTxSlice()) {
+            if (tx) { return nullptr; }
+            tx = slice;
+        }
+    }
+    return tx;
 }
 
 void WavelogSync::sendTest()

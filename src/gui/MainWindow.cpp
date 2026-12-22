@@ -21813,7 +21813,7 @@ void MainWindow::showLogbook()
 std::optional<WavelogRadio> MainWindow::logRadioSnapshot()
 {
     if (!m_radioModel->isConnected()) { return std::nullopt; }
-    const SliceModel* tx = m_radioModel->txBoundSlice();
+    const SliceModel* tx = WavelogSync::logTxSlice(*m_radioModel, m_stationClient);
     if (!tx) { return std::nullopt; }
     const auto snapshot = [](const SliceModel* slice) {
         return WavelogSlice{qRound64(slice->frequency()),

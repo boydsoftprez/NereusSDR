@@ -302,6 +302,46 @@ A rotor or serial CAT on the Core also needs the `dialout` group, through a
 `serial.conf` drop-in that the `.deb` packages do not ship. The
 [SBC install guide](https://nereussdr.com/guides/install-core-sbc.html) has it.
 
+#### Shared logbook and Wavelog on a paired Core
+
+Open **Tools → Logbook…** to see the synced contacts, search by callsign,
+or import and export ADIF. For existing Wavelog contacts, export the station
+profile from Wavelog as ADIF, then choose **Import ADIF…** here. Imports
+sync to the Core and its paired desktops. They never join the upload queue.
+
+On the Linux Core, the optional systemd credential `nereusd.wavelog-store`
+holds a random 32-byte storage key. Provision it once on a host with
+systemd-creds before configuring Wavelog from the desktop. Keep the existing
+key when upgrading. Replacing it makes the saved configuration unreadable.
+
+```sh
+sudo sh -ec '
+  umask 077
+  mkdir -p /etc/credstore.encrypted
+  file=/etc/credstore.encrypted/nereusd.wavelog-store
+  test ! -e "$file"
+  head -c 32 /dev/urandom | systemd-creds encrypt --with-key=host --name=nereusd.wavelog-store - "$file"
+'
+```
+
+Restart the Core when idle. In **Settings → CAT & Network → Wavelog**,
+enter the HTTPS URL and v1 read/write key, click **Load stations**, choose
+the station and click **Save to Core and enable uploads**. Only save to a
+trusted paired Core. The live radio checkbox and computer keychain are
+separate from the Core upload setting. Changing the connection on the
+desktop requires switching live updates off first.
+
+The Core encrypts its configuration in `StateDirectory/wavelog.bin`. An
+optional `nereusd.wavelog` systemd credential can supply an initial JSON
+object with `server`, `key` and a numeric `station`. A saved configuration
+takes precedence. Protect the host key and backups. Host-based encryption
+does not protect against access to the full disk or root account.
+
+Paired devices can manage uploads. The Core reports the station number
+and queue status without returning the API key. Turning uploads off
+prevents new contacts from being queued. **Retry now** retries queued
+contacts for the enabled destination. It does not backfill the logbook.
+
 #### The system setting the Core's installer changes
 
 The `nereusd` packages and the Pi 4 scripts change one system-wide Linux

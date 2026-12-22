@@ -11,6 +11,7 @@
 namespace NereusSDR {
 namespace {
 constexpr auto kVerb = "logbook.exchange.v1";
+constexpr auto kConfigure = "wavelog.configure.v1";
 constexpr int kPollMs = 3000;
 constexpr int kRetryMs = 10000;
 }
@@ -37,6 +38,43 @@ void LogbookSync::schedule(const QString& status, int ms)
     }
 }
 
+void LogbookSync::setUploadStatus(const QString& status)
+{
+    if (status.isEmpty()) {
+        m_savedStation = 0;
+        m_serviceManaged = false;
+        m_uploadsEnabled = false;
+    }
+    if (m_uploadStatus != status) {
+        m_uploadStatus = status;
+        emit uploadStatusChanged(status);
+    }
+}
+
+bool LogbookSync::canConfigureUploads() const
+{
+    return m_serviceManaged && !m_configurationId && m_client && m_client->stationLinkReady()
+        && m_epoch == m_client->sessionEpoch() && m_identity.size() == 32
+        && m_client->stationIdentityFingerprint() == m_identity;
+}
+
+bool LogbookSync::configureUploads(const QJsonObject& request)
+{
+    if (!canConfigureUploads()) { return false; }
+    const QString data = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
+    m_configurationEpoch = m_client->sessionEpoch();
+    m_configurationId = m_client->invokeCommand(kConfigure, {{0, "batch", MirrorWireKind::Utf8, data}});
+    if (!m_configurationId) { return false; }
+    QTimer::singleShot(kRetryMs, this, [this, id = m_configurationId, epoch = m_configurationEpoch] {
+        if (id == m_configurationId && epoch == m_configurationEpoch) {
+            m_configurationId = 0;
+            emit configurationFinished(false);
+            wake();
+        }
+    });
+    return true;
+}
+
 void LogbookSync::wake()
 {
     if (m_client && (!m_requestId || m_epoch != m_client->sessionEpoch())) {
@@ -55,24 +93,34 @@ bool LogbookSync::serve(const QString& path, const QString& input, QString& outp
         return false;
     }
     if (uploader && !request.value("rows").toArray().isEmpty()) { uploader->wake(); }
+    // Optional, read-only metadata. No connection URL, key or contact details.
+    const bool enabled = uploader && uploader->enabled();
+    response.insert("uploadManaged", uploader && uploader->serviceManaged());
+    response.insert("savedStation", uploader ? uploader->station() : 0);
+    response.insert("uploadStation", enabled ? uploader->station() : 0);
+    if (enabled) { response.insert("uploadStatus", uploader->status()); }
     output = QString::fromUtf8(QJsonDocument(response).toJson(QJsonDocument::Compact));
     return true;
 }
 
 void LogbookSync::poll()
 {
+    if (m_requestId) { setUploadStatus({}); }
     m_requestId = 0;
     if (!m_client || !m_client->stationLinkReady()) {
+        setUploadStatus({});
         schedule(tr("Offline · Using local copy"), kPollMs);
         return;
     }
     if (m_identity.size() != 32 || m_client->stationIdentityFingerprint() != m_identity) {
+        setUploadStatus({});
         schedule(tr("Pair with this Core to sync the logbook."), kRetryMs);
         return;
     }
     LogbookStore db;
     QJsonObject request;
     if (!db.open(m_path) || !db.request(request)) {
+        setUploadStatus({});
         schedule(tr("Cannot read local copy. %1").arg(db.error()), kRetryMs);
         return;
     }
@@ -86,11 +134,19 @@ void LogbookSync::poll()
 
 void LogbookSync::receive(const SessionMessage& answer)
 {
+    if (m_configurationId && m_client && m_configurationEpoch == m_client->sessionEpoch()
+        && answer.commandId == m_configurationId && answer.commandVerb == kConfigure) {
+        m_configurationId = 0;
+        emit configurationFinished(answer.accepted);
+        wake();
+        return;
+    }
     if (!m_requestId || !m_client || m_epoch != m_client->sessionEpoch()
         || answer.commandId != m_requestId || answer.commandVerb != kVerb) { return; }
     m_requestId = 0;
     if (!answer.accepted || answer.updates.size() != 1 || answer.updates.first().name != "batch"
         || answer.updates.first().kind != MirrorWireKind::Utf8) {
+        setUploadStatus({});
         schedule(tr("Core sync unavailable · Contacts kept locally"), kRetryMs);
         return;
     }
@@ -99,8 +155,23 @@ void LogbookSync::receive(const SessionMessage& answer)
     LogbookStore db;
     int added = 0;
     if (!db.open(m_path) || !db.acknowledge(request, response, added)) {
+        setUploadStatus({});
         schedule(tr("Sync paused · %1").arg(db.error()), kRetryMs);
         return;
+    }
+    const int station = response.value("uploadStation").toInt(-1);
+    m_serviceManaged = response.value("uploadManaged").toBool();
+    m_savedStation = response.value("savedStation").toInt();
+    m_uploadsEnabled = station > 0;
+    if (station > 0) {
+        setUploadStatus(tr("The Core uploads new contacts to Wavelog station #%1. %2")
+                            .arg(station).arg(response.value("uploadStatus").toString()));
+    } else if (station == 0 && m_savedStation > 0) {
+        setUploadStatus(tr("Core uploads off · Saved Wavelog station #%1").arg(m_savedStation));
+    } else if (station == 0) {
+        setUploadStatus(tr("Automatic Wavelog uploads are off on the Core."));
+    } else {
+        setUploadStatus(tr("This Core does not report Wavelog upload status."));
     }
     const bool more = request.value("book").toString().isEmpty() || !request.value("rows").toArray().isEmpty() || !response.value("rows").toArray().isEmpty();
     schedule(more ? tr("Syncing with Core…") : tr("Synced with Core"), more ? 30 : kPollMs);

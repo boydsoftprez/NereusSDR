@@ -3,6 +3,11 @@
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
 #include "core/LogbookSync.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "core/wavelog/WavelogUploads.h"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/security/DeviceStore.h"
 #include "core/security/StationIdentity.h"
@@ -22,6 +27,48 @@ using NereusSDR::Test::LoopbackTransport;
 class TestLogbookSync : public QObject {
     Q_OBJECT
 private slots:
+    void uploadStatusAndImportPolicy()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("station-logbook.sqlite");
+        LogbookStore replica;
+        QVERIFY(replica.open(dir.filePath("logbook-replicas/a.sqlite")));
+        WavelogSync sync([] { return std::optional<WavelogRadio>(); });
+        sync.configure("https://log.example", "Desktop", "never-send-this", false);
+        WavelogUploads uploader(&sync, path);
+        uploader.enableServiceStation(7);
+        QJsonObject request;
+        QVERIFY(replica.request(request));
+        QString reply;
+        QVERIFY(LogbookSync::serve(path, QJsonDocument(request).toJson(), reply, &uploader));
+        QVERIFY(!reply.contains("never-send-this"));
+        QVERIFY(!reply.contains("log.example"));
+        const QJsonObject first = QJsonDocument::fromJson(reply.toUtf8()).object();
+        QCOMPARE(first.value("uploadStation").toInt(-1), 7);
+        int added = 0;
+        QVERIFY(replica.acknowledge(request, first, added));
+        LogEntry entry;
+        entry.call = "K1ABC";
+        entry.band = "20m";
+        entry.mode = "SSB";
+        entry.timeOn = QDateTime::currentDateTimeUtc();
+        LogbookStore::ImportResult imported;
+        QVERIFY(replica.importContacts({entry}, imported));
+        entry.call = "W1AW";
+        QCOMPARE(replica.saveContact(entry), LogbookStore::SaveResult::Saved);
+        QVERIFY(replica.request(request));
+        QVERIFY(LogbookSync::serve(path, QJsonDocument(request).toJson(), reply, &uploader));
+        LogbookStore master;
+        QVERIFY(master.open(path));
+        LogbookStore::PendingUpload pending;
+        QVERIFY(master.nextUpload(uploader.destination(), pending));
+        QCOMPARE(pending.count, 1);
+        QVERIFY(pending.adif.contains("W1AW"));
+        QVERIFY(!pending.adif.contains("K1ABC"));
+        uploader.reset(); // Inspect the queue synchronously, without making a request.
+    }
+
     void pairedDesktop()
     {
         QVERIFY(QStandardPaths::isTestModeEnabled());
@@ -30,6 +77,13 @@ private slots:
         AppSettings settings(dir.filePath("station.settings"));
         RadioModel host;
         const auto security = Test::seedCoreIdentity(dir.filePath("security"));
+        QFile store(dir.filePath("nereusd.wavelog-store"));
+        QVERIFY(store.open(QIODevice::WriteOnly));
+        QCOMPARE(store.write(QByteArray(32, 'k')), 32);
+        store.close();
+        const auto reader = [] { return std::optional<WavelogRadio>(); };
+        WavelogSync service(reader, &host);
+        QVERIFY(WavelogCredentials::restoreService(service, dir.path(), dir.path()));
         StationServer server(&host, settings, Test::withSharedTlsIdentity(security));
         const auto identity = server.stationIdentity().fingerprint();
         QCOMPARE(identity.size(), 32);
@@ -69,6 +123,7 @@ private slots:
         QCOMPARE(replica.saveContact(entry), LogbookStore::SaveResult::Saved);
         LogbookSync sync(&client, identity, nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(sync.status().contains("Synced"), 10000);
+        QVERIFY(sync.uploadStatus().contains("off on the Core"));
         QVector<LogbookStore::Contact> rows;
         int count = 0;
         QVERIFY(master.page({}, 0, 10, rows, count));
@@ -77,6 +132,39 @@ private slots:
         QCOMPARE(count, 2);
         LogbookSync mismatch(&client, QByteArray(32, 'x'), nullptr);
         QTRY_VERIFY(mismatch.status().contains("Pair"));
+        QVERIFY(sync.canConfigureUploads());
+        QSignalSpy finished(&sync, &LogbookSync::configurationFinished);
+        const QJsonObject config{{"action", "set"}, {"server", "https://log.example"},
+                                 {"key", "fixture-secret"}, {"station", 9}};
+        QVERIFY(!mismatch.configureUploads(config));
+        QVERIFY(sync.configureUploads(config));
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(finished.takeFirst().first().toBool());
+        QTRY_VERIFY(sync.uploadStatus().contains("#9"));
+        QVERIFY(!sync.uploadStatus().contains("fixture-secret"));
+        QVERIFY(service.uploads()->enabled());
+        QVERIFY(sync.configureUploads({{"action", "enabled"}, {"enabled", false}}));
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(finished.takeFirst().first().toBool());
+        QVERIFY(!service.uploads()->enabled());
+        QVERIFY(sync.configureUploads({{"action", "set"}, {"server", "https://other.example"},
+                                       {"station", 1}}));
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(!finished.takeFirst().first().toBool());
+        WavelogSync restored(reader);
+        QVERIFY(WavelogCredentials::restoreService(restored, dir.path(), dir.path()));
+        QCOMPARE(restored.uploads()->station(), 9);
+        QVERIFY(!restored.uploads()->enabled());
+        QCOMPARE(restored.server(), QString("https://log.example"));
+        QCOMPARE(restored.key(), QString("fixture-secret"));
+        QFile state(dir.filePath("wavelog.bin"));
+        QVERIFY(state.open(QIODevice::ReadWrite));
+        QByteArray data = state.readAll();
+        QVERIFY(!data.contains("fixture-secret"));
+        QVERIFY(state.resize(data.size() - 1));
+        state.close();
+        QVERIFY(WavelogCredentials::restoreService(restored, dir.path(), dir.path()));
+        QVERIFY(restored.key().isEmpty());
         client.disconnectFromStation("done");
     }
 };

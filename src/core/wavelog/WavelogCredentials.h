@@ -9,6 +9,11 @@ namespace NereusSDR {
 class WavelogSync;
 
 namespace WavelogCredentials {
+// Returns false only when no service credential is supplied. A malformed
+// credential keeps uploads off and must not fall back to a different account.
+NEREUS_CORE_EXPORT bool restoreService(WavelogSync& sync, const QString& directory,
+                                        const QString& stateDirectory = {});
+NEREUS_CORE_EXPORT bool configureService(WavelogSync& sync, const QString& input);
 NEREUS_CORE_EXPORT bool remembered();
 NEREUS_CORE_EXPORT bool save(const WavelogSync& sync);
 NEREUS_CORE_EXPORT bool forget();

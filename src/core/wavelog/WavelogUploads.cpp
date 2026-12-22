@@ -129,6 +129,15 @@ void WavelogUploads::restore()
     select(id, settings.value("Wavelog/Uploads").toString() == "True");
 }
 
+void WavelogUploads::enableServiceStation(int stationId, bool enabled)
+{
+    reset();
+    if (stationId > 0) {
+        m_stations.insert(stationId, QString());
+        select(stationId, enabled);
+    }
+}
+
 void WavelogUploads::select(int id, bool enabled)
 {
     cancel();
