@@ -45,6 +45,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-05: waitForLast uses kHarnessWaitMs. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 74 (R-IOS-02, R-IOS-30),
 //               with AI-assisted implementation via Anthropic Claude Code.
@@ -108,9 +110,13 @@
 //               notice names the Core's own position on a Core no desktop
 //               hosts. J.J. Boyd (KG4VCF), with AI-assisted implementation
 //               via Anthropic Claude Code.
+//   2026-10-26: CI load round: two ctest entries, each function in one
+//               by its place in the list. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 // =================================================================
 
 #include "MultiDeviceHarness.h"
+#include "TestFunctionGroups.h"
 
 #include <memory>
 
@@ -285,7 +291,7 @@ void preparePtt(Core& core)
 
 QJsonObject waitForLast(const LoopbackTransport* app, const QString& type, int after)
 {
-    const bool arrived = QTest::qWaitFor([&]() { return countOf(app, type) > after; }, 5000);
+    const bool arrived = QTest::qWaitFor([&]() { return countOf(app, type) > after; }, kHarnessWaitMs);
     Q_UNUSED(arrived);
     return lastOf(app, type);
 }
@@ -4287,5 +4293,28 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstConfirmStep)
+// CI load round, 2026-10-26: the whole run took 30 to 38 s on a quiet
+// Linux runner and timed out in a busy one (PR 657, run 40260509791).
+// 2 entries, each function in one by its place in the list, so a new
+// function lands in one with no list to edit: in declaration order they go
+// in turn to the rest, _part2 (tests/CMakeLists.txt).
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    TstConfirmStep test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    constexpr int kEntries = 2;
+    QList<NereusSDR::TestFunctionGroups::Group> groups{{QStringLiteral("part2"), {}}};
+    int index = 0;
+    for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+        // The first of every 2 stays in the rest, so the rest is never empty.
+        const int slot = index++ % kEntries;
+        if (slot > 0) {
+            groups[slot - 1].entries.append(name);
+        }
+    }
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_CONFIRM_STEP_GROUP", groups);
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_confirm_step.moc"

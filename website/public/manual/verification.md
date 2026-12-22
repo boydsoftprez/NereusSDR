@@ -7,7 +7,20 @@ captures and live operating checks. Passing one does not establish the others.
 
 ## Current availability
 
-Availability updated for 2026.10.1: published desktop and Core packages are on the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases), and 2026.10.1 is the release this manual describes. The native iPhone/iPad app is available through the [public TestFlight preview](https://testflight.apple.com/join/61K3p3xn). The user manual is served at [nereussdr.com/manual/](https://nereussdr.com/manual/). This availability update does not change the source/capture identities or claim additional live station acceptance below.
+The 2026.12.2 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.2.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
+
+### December 2026 checks
+
+On 19 December the combined bench through `c29cddedf` was checked against the
+Roundtable, RADE and Voice keyer instructions. The Mac walk used the desktop
+widgets with simulated data for Clear, a later incoming message and explicit
+Match TX. The phone simulator opened another frequency without moving slice A.
+The recording test read back WAV samples from a synthetic microphone. These
+checks did not transmit over the air.
+
+The 12 December pass compared the instructions with the combined desktop and Core source through `a896bbba8`. During integration a Mac connected to a Raspberry Pi 5 Core and G2e over the local network for receive-only checks. Separate workspace checks covered panel placement, the Roundtable inspector and scrolling with native meters.
+
+The Mac and Windows HF-Auto demonstrations used simulated reports. The serial capture and replay tests used a simulated input. They establish how the software handles damaged reports, gaps and recovery. Comparing readings with a physical tuner and checking USB band output on a physical adapter still require device evidence. No on-air testing or calibration was performed for these checks.
 
 ## Documented build
 
@@ -155,6 +168,18 @@ The 14 October 2026 workspace-look recapture reran `python3 docs/manual/check_ma
 The 15 October 2026 connected-window recapture reran `python3 docs/manual/check_manual.py`. It passed for 20 chapters and 736 local manuscript links and images, and all 32 preserved screenshot originals matched their recorded hashes (five more workspace-look originals, including the TX applet and TCI Server). The new images were inspected by eye. No new browser inspection or release/runtime certification is claimed.
 
 The 16 October 2026 text update for the PRs merged on 15 and 16 October reran `python3 docs/manual/check_manual.py`. It passed for 20 chapters and 738 local manuscript links and images, and all 32 preserved screenshot originals matched their recorded hashes. No figures changed. No new browser inspection or release/runtime certification is claimed.
+
+The 5 November 2026 draft for the next release added text only, checked against source at `dfa9e1c29`, which is not a release: Classic and Modern bar faces (chapter 10), AUTO holding through transmit (chapters 3 and 13), the Graphic Legacy Hz boxes (chapter 14), the PureSignal default peak (chapter 18) and a first Roundtable section (chapter 16). No application was run for this text. No figure shows these changes, and the TX EQ capture predates the Hz box arrows. It also removed chapter 14's stale references to a candidate header and an older **Legacy EQ** figure. Chapter 16's Roundtable section covers starting the connection and reading live reports only; messages, naming turns, the archive and moderation are still not documented in this manual.
+
+The 7 November 2026 update added chapter 11's section on a profile marked as in use on another computer, checked against source at `468172af8`, which is not a release. No application was run for this text, and the Take Over dialog has not been seen in a real startup.
+
+The 8 November 2026 update, checked against source at `67530efee`, which is not a release, added text only: band stacks (chapter 3, and chapter 12's Band row and missing list), the right-click on **AUTO** and **AGC-T** (chapters 3 and 13), step, RIT and XIT on a new or restored slice (chapter 3), a new slice copying the current one, the per-receiver sample rate and a section on zooming a pan wider than its receiver (chapter 4), per-window FPS and Decimation (chapter 10), Auto-connect and the Core restart messages (chapter 1), the speaker row (chapter 11), the CW page and the SSB Mod Monitor (chapter 14), the TCI Clients name (chapter 9), and a rewrite of chapter 16's Roundtable card and inspector. No application was run for this text and no figure shows these changes. Phone-app changes in 741, 747, 748, 752 and 755 are not in the manual's phone chapters yet, because they reach phones only with the next phone build.
+
+The later 8 November 2026 update, checked against source at `163d08931`, added chapter 10's **Keys, knobs and controllers** section, the band stack keys in chapter 3, and the hot key menu items, shortcut note and availability rows in chapter 12. No application was run for this text, and no MIDI device, knob or deck plugin was tried.
+
+The 2026.12.0 update added text only, written against the pull requests' code: chapter 21 (recordings, the voice keyer and the Digital Spectrum Recorder, PRs 797 and 808; on-screen labels checked in the code, the rest from the design and commit notes), the receive leveler (chapters 3, 7 and 13, PR 786), the slim frequency row (chapter 10, PR 806), the clear container background and the scaling S-Meter dial (chapter 10, PR 779), the SSB Mod Monitor's OVER line (chapter 14, PR 781), and chapter 12's Setup rows. PR 797 brings its own changes to chapter 10's voice keys and chapter 12's missing list. No application was run for this text and no figure shows these changes.
+
+A second 2026.12.0 pass, on 3 December 2026, checked every desktop and Core bullet in the changelog's next-release section against the manual and the release code at `origin/main` `5948bb241`. It added the QRZ panel, its lookup menus, the beam heading and **Turn beam** (chapters 12, 16 and 19, PR 824), the **Roundtable controls** panel (chapter 16, PR 819), the launch splash and its step names (chapter 1, PR 822), one-profile TX **Export…** and **Import…** (chapters 11 and 14, PR 809; it also removes chapter 14's and chapter 11's statements that no profile file existed), and the PureSignal two-receiver layout (chapter 18, PRs 812 and 821). On-screen labels and messages were read from the code. Dragging the Roundtable frequency view (chapter 16, PR 831) was written from the pull request branch at `aa423649f`, before it merged. The Windows and Intel Mac waterfall changes (PRs 823, 775 and 793) and the playback averaging change need no manual change. The recordings, voice keyer, Digital Spectrum Recorder, receive leveler and slim frequency row text was rechecked for its labels against the same code. No application was run. Six pictures for these changes are pending: a QRZ lookup, the QRZ sign-in form, the Roundtable controls panel, a moved Roundtable frequency view, the launch splash and the TX Profile page with **Export…** and **Import…**. They are not referenced yet, because the manual check refuses a missing image.
 
 ## Evidence still required for publication
 

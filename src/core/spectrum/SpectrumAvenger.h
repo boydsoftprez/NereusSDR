@@ -39,6 +39,11 @@
 //                                    daemon build split (R1).  No logic
 //                                    change.  AI-assisted transformation via
 //                                    Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  startFrom(): a recursive average that
+//                                    starts from a frame rather than from
+//                                    WDSP's starting value (the rewound
+//                                    spectrum). AI-assisted via Anthropic
+//                                    Claude Code.
 //   2026-10-23  J.J. Boyd / KG4VCF  warmingUp() and unseededDb(): whether
 //                                    the recursive average still carries
 //                                    its starting value, and the average
@@ -198,6 +203,17 @@ public:
     /// modes 1 and 3, a full window of numAverage frames for mode 2, and one
     /// frame for the others.
     static bool warmAfterFrames(int frames, int avMode, double avBackmult, int numAverage);
+
+    /// NereusSDR, not in WDSP: after a resize() or clear(), starts the
+    /// average from `tPixels` (linear power, numPixels long) instead of the
+    /// starting value apply() would seed: the recursive averages (modes 1
+    /// and 3) hold the frame itself, in their own domain with `scale` as
+    /// apply() takes it, and peak hold (-1) holds it as its peak. The next
+    /// apply() of the same frame gives the frame, and the average is warm.
+    /// Window averaging (2) and none (0) start from their first frame
+    /// already and are left as they are. A frame of the wrong length does
+    /// nothing.
+    void startFrom(const QVector<float>& tPixels, int avMode, double scale);
 
     int  numPixels()   const { return m_avSum.size(); }
     int  numAverage()  const { return m_numAverage; }

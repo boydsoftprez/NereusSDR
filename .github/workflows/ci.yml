@@ -1,8 +1,25 @@
 name: CI
 
+# The full battery runs once, right before a pull request goes to main:
+#
+#   draft pull request        the quick jobs only (compliance, rendezvous,
+#                             Roundtable). The build jobs do not start, so the
+#                             required checks stay "expected" rather than green.
+#   ready pull request        everything. Marking a draft ready starts it, and
+#                             so does a push to a pull request that is ready.
+#   push to main              no tests. It builds what keeps the hosted compiler
+#                             caches warm, since a pull request can only restore
+#                             a cache main saved.
+#   by hand (Actions tab)     everything, on any branch. Run on main, it also
+#                             refreshes the saved test times.
+#
+# Asked for by J.J. Boyd, 2026-11-06.
 on:
   pull_request:
     branches: [main]
+    # ready_for_review is what starts the full run when a draft is marked
+    # ready. Naming any types replaces the default three, so they are listed.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   # Run by hand from the Actions tab; the traversal harness runs only then.
@@ -161,6 +178,12 @@ jobs:
         # space before CGImageCreate uses it: the 2026-09-25 / 09-26 desktop
         # crashes from the container title bar. Native shapes only.
         run: python3 scripts/verify-no-image-cursors.py
+
+      - name: Signals that cross a Windows DLL are on exported classes
+        # An unexported class's &Class::signal from another binary is MinGW's
+        # import thunk: QSignalSpy and connect() fail on Windows only, and
+        # Windows CI runs only its audio tests. Text parsing, no build.
+        run: python3 scripts/verify-dll-signal-exports.py
 
       # ------------------------------------------------------------------
       # Inline author-tag preservation (added 2026-04-21 after DH1KLM drop)
@@ -364,6 +387,32 @@ jobs:
         run: /usr/bin/python3 -m pytest rendezvous/tests -q -p no:cacheprovider
 
   # --------------------------------------------------------------------
+  # The Roundtable server (roundtable/), the rendezvous job's shape.
+  #
+  # Runs the server's pytest suite, conformance fixtures included, on the
+  # same packages the server runs: Ubuntu 24.04's python3-websockets,
+  # python3-cryptography and python3-pytest from apt, never pip, under the
+  # system interpreter (no setup-python, whose interpreter would not see
+  # the apt packages).
+  # --------------------------------------------------------------------
+  roundtable:
+    runs-on: ubuntu-24.04
+    name: Roundtable server
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the server's packages from apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-websockets python3-cryptography python3-pytest
+
+      - name: Show the versions under test
+        run: /usr/bin/python3 -c "import sys, websockets, cryptography, pytest; print(sys.version.split()[0], websockets.__version__, cryptography.__version__, pytest.__version__)"
+
+      - name: pytest (Roundtable server and conformance fixtures)
+        run: /usr/bin/python3 -m pytest roundtable/tests -q -p no:cacheprovider
+
+  # --------------------------------------------------------------------
   # The traversal harness (iPhone app plan Task 27, R-IOS-16).
   #
   # Reaching a Core through the rendezvous across real NATs, on this runner
@@ -435,7 +484,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config g++ mold \
-            libgl1-mesa-dev libfftw3-dev libasound2-dev libjack-jackd2-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev libssl-dev \
             autoconf automake libtool wget \
             python3-websockets python3-cryptography \
@@ -490,8 +539,17 @@ jobs:
   # hosted, macOS and Windows only for self-hosted, where the linux-box,
   # linux-realtime, build-notests and linux-report jobs take the Linux
   # legs' place.
+  #
+  # On a draft pull request this job is skipped, and with it every job that
+  # needs it. This is on purpose different from documentation-only, where the
+  # build jobs run and pass as no-ops: a draft's no-op pass would stay on the
+  # commit when it is marked ready, so the required checks would read green
+  # until the real run reached them, and for good if that run's first job
+  # failed. Not reporting at all means only a real run can turn them green.
+  # A draft cannot merge, so the missing checks block nothing.
   # --------------------------------------------------------------------
   changes:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     name: Change scope
     outputs:
@@ -515,14 +573,13 @@ jobs:
       # runs them. Wall-clock to all-green matches macOS / Windows because
       # all four shards run concurrently.
       #
-      # macOS + Windows stay single-job: they don't build the test suite
-      # (the fakes are Linux-specific) so a single runner is already at
-      # parity with each Linux shard.
+      # macOS + Windows stay single-job. macOS builds the app only;
+      # Windows also builds the named audio catalogue/notifier tests and
+      # the station lock tests.
       #
       # `shard` / `shards` only apply on Linux entries; macOS / Windows
       # leave them unset so CMake's NEREUS_TEST_SHARDS defaults to 0 (no
-      # sharding) — but they don't build tests anyway, so the variable is
-      # moot for them.
+      # sharding). Windows selects its small native test set explicitly.
       #
       # `cache` names the leg's compiler cache (see "Restore compiler
       # cache" in the build job). `linux` marks the legs the self-hosted
@@ -586,8 +643,8 @@ jobs:
   #
   # Linux is the source-of-truth gate for the C++ test suite (see the
   # Configure (Linux) and Test step comments below for the reasoning).
-  # macOS + Windows still build the main app and configure with tests
-  # OFF because the test fakes are Linux/Qt-specific.
+  # macOS builds the main app with tests OFF. Windows enables tests but
+  # builds/runs only the named audio catalogue/notifier targets below.
   # --------------------------------------------------------------------
   build:
     needs: changes
@@ -595,8 +652,8 @@ jobs:
     # report: the first step then fails the job instead of skipping it.
     # (When the job failed before it chose the legs, the matrix cannot
     # expand and the required checks stay pending, which blocks a merge
-    # just the same.)
-    if: ${{ !cancelled() }}
+    # just the same.) Not on a draft: see the changes job.
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
@@ -726,8 +783,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config g++ mold ccache \
-            libgl1-mesa-dev libfftw3-dev \
-            libasound2-dev libjack-jackd2-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
+            libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev \
             python3-websockets python3-cryptography \
@@ -772,7 +829,8 @@ jobs:
           # declaring the dependency this build actually has, the same
           # way fftw already is declared.
           # ccache: see "Restore compiler cache" below.
-          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache
+          # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
+          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache lame pkgconf libftdi libusb
 
       # ------------------------------------------------------------------
       # Windows dependencies
@@ -858,7 +916,7 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: mingw-w64-x86_64-openssl mingw-w64-x86_64-ccache
+          install: mingw-w64-x86_64-openssl mingw-w64-x86_64-ccache mingw-w64-x86_64-lame
 
       # Fix round 2 assertions kept exactly as they were (reviewer judged
       # them correct): a directory existing is not proof it is usable.
@@ -927,7 +985,16 @@ jobs:
           # already checked against its pinned SHA-256.
           mkdir -p third_party/fftw3/{include,lib,bin}
           cp .nereus-deps/fftw-3.3.5-dll64.zip /tmp/fftw3.zip
-          cd /tmp && unzip -o fftw3.zip -d fftw3
+          # Windows image 20261207 dropped unzip from Git Bash (run
+          # 48715512632: "unzip: command not found"); PowerShell's
+          # Expand-Archive is on every Windows image.
+          cd /tmp
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -o fftw3.zip -d fftw3
+          else
+            powershell -NoProfile -Command "Expand-Archive -Force -Path fftw3.zip -DestinationPath fftw3"
+          fi
+          test -f /tmp/fftw3/fftw3.h
           cp /tmp/fftw3/fftw3.h $GITHUB_WORKSPACE/third_party/fftw3/include/
           cp /tmp/fftw3/libfftw3-3.dll $GITHUB_WORKSPACE/third_party/fftw3/bin/
           cp /tmp/fftw3/libfftw3-3.def $GITHUB_WORKSPACE/third_party/fftw3/lib/
@@ -1070,6 +1137,7 @@ jobs:
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_TEST_PYTHON=/usr/bin/python3 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -1092,6 +1160,7 @@ jobs:
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix)" \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -1132,8 +1201,11 @@ jobs:
             ${CCACHE_BIN:+"-DCMAKE_C_COMPILER_LAUNCHER=$CCACHE_BIN"} \
             ${CCACHE_BIN:+"-DCMAKE_CXX_COMPILER_LAUNCHER=$CCACHE_BIN"} \
             ${CCACHE_BIN:+-DNEREUS_USE_PCH=OFF} \
+            -DNEREUS_BUILD_TESTS=ON \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_GPU_SPECTRUM=ON \
-            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR"
+            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
+            -DLAME_ROOT="$OPENSSL_ROOT_DIR"
 
       # ------------------------------------------------------------------
       # Build
@@ -1166,7 +1238,39 @@ jobs:
           case "$RUNNER_OS" in
             Linux)   cmake --build build -j"$(nproc)" --target all all_tests ;;
             macOS)   cmake --build build -j"$(sysctl -n hw.ncpu)" ;;
-            Windows) cmake --build build -j"$NUMBER_OF_PROCESSORS" ;;
+            Windows) cmake --build build -j"$NUMBER_OF_PROCESSORS" --target all tst_wasapi_notifier_lifetime tst_wasapi_policy tst_audio_device_catalog tst_station_foreign_lock tst_station_handover ;;
+          esac
+
+      # Recordings plan Task 1, decision check V10: whether the LAME this leg
+      # links exports LAME's own MP3 decoder (hip_decode_init, hip_decode).
+      # NereusSDR decodes with minimp3 on every platform either way
+      # (docs/attribution/LAME-PROVENANCE.md); this prints the evidence, and
+      # fails only when the leg found no LAME at all.
+      - name: LAME exports
+        if: env.HEAVY == 'true'
+        shell: bash
+        run: |
+          lib=$(sed -n 's/^LAME_LIBRARY:FILEPATH=//p' build/CMakeCache.txt)
+          echo "LAME_LIBRARY=${lib}"
+          if [ -z "$lib" ] || [ "$lib" = "LAME_LIBRARY-NOTFOUND" ]; then
+            echo "::error::CMake found no LAME on this leg, so MP3 recordings are off."
+            exit 1
+          fi
+          case "$RUNNER_OS" in
+            Linux)
+              real=$(readlink -f "$lib")
+              echo "library: $real"
+              nm -D --defined-only "$real" | grep -E ' (hip_decode|lame_encode)' || true ;;
+            macOS)
+              real=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$lib")
+              echo "library: $real"
+              nm -gU "$real" | grep -E ' _(hip_decode|lame_encode)' || true ;;
+            Windows)
+              dll=$(sed -n 's/^LAME_DLL:FILEPATH=//p' build/CMakeCache.txt)
+              echo "library: $dll"
+              # Qt's MinGW objdump: MSYS2 here has no binutils installed.
+              objdump="$(cygpath -u "$IQTA_TOOLS")/mingw1310_64/bin/objdump.exe"
+              "$objdump" -p "$dll" | grep -E 'DLL Name|hip_decode|lame_encode' || true ;;
           esac
 
       # Every libcrypto or libssl the built binaries link must be openssl@3's
@@ -1180,19 +1284,23 @@ jobs:
       # Test
       # ------------------------------------------------------------------
       - name: Test
-        if: env.HEAVY == 'true'
+        # Not on a push to main: the pull request ran these before it merged.
+        if: env.HEAVY == 'true' && github.event_name != 'push'
         working-directory: build
         shell: bash
         # 2026-05-12 (PR #238 review P1 #4): drop --no-tests=ignore so
         # a configure that produces zero tests fails loud.  Linux is
-        # configured with NEREUS_BUILD_TESTS=ON above; macOS + Windows
-        # still configure with tests OFF (the test suite uses Linux-
+        # configured with NEREUS_BUILD_TESTS=ON above; macOS
+        # still configures with tests OFF (the test suite uses Linux-
         # specific PortAudio / Qt 6.4 fakes that haven't been ported
         # to the macOS / mingw paths yet — separate scope).  So
-        # macOS + Windows still pass through with zero tests for now;
+        # macOS still passes through with zero tests for now;
         # ctest exits 0 with a warning instead of erroring out because
         # there's no test list to run against.  Linux is the source-of-
-        # truth gate for the test suite.
+        # truth gate for the full test suite. Windows builds and runs only
+        # the named audio catalogue/notifier tests. The native notifier
+        # test checks COM lifetime in pristine child processes without
+        # opening streams, starting a Core, or touching station profiles.
         #
         # Ordinary tests select offscreen individually through
         # NEREUS_TESTS_OFFSCREEN in tests/CMakeLists.txt. Native-window
@@ -1233,11 +1341,40 @@ jobs:
             export NEREUS_HAMLIB_RIGCTL=/usr/bin/rigctl
             status=0
             xvfb-run -a ctest -LE realtime -j"$(nproc)" --output-on-failure --no-tests=error || status=1
+            # Before the next pass, which writes its own LastTest.log.
+            "$GITHUB_WORKSPACE/scripts/ci/warn-handover-over-limit.sh" || true
             xvfb-run -a ctest -L realtime --output-on-failure --no-tests=ignore || status=1
             exit "$status"
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            # Git Bash's startup PATH can select its incompatible UCRT
+            # libstdc++ before Qt's MinGW DLL. Stage the selected packages'
+            # exact runtime files and run in one controlled PowerShell process.
+            pwsh -NoProfile -File ../scripts/ci/test-windows-audio.ps1
           else
             ctest --output-on-failure --no-tests=ignore
           fi
+
+      - name: Preserve Windows audio test diagnostics
+        if: ${{ !cancelled() && env.HEAVY == 'true' && github.event_name != 'push' && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-audio-tests-pr${{ github.event.number || github.run_id }}
+          path: |
+            build/Testing/Temporary/
+            build/windows-audio-*.txt
+            build/windows-audio-tests.xml
+            build/windows-audio-runtime-manifest.json
+            windows-audio-test-runtime/*.dll
+            build/CMakeCache.txt
+            build/tests/tst_wasapi_policy.exe
+            build/tests/tst_wasapi_notifier_lifetime.exe
+            build/tests/tst_audio_device_catalog.exe
+            build/tests/tst_station_foreign_lock.exe
+            build/tests/tst_station_handover.exe
+            build/*.dll
+            third_party/fftw3/bin/*.dll
+          retention-days: 7
+          if-no-files-found: warn
 
       # ------------------------------------------------------------------
       # PR artifact upload
@@ -1349,6 +1486,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_SHARED_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=mold \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_BUILD_TESTS=OFF
           status=0
           cmake --build build-notests -j"$(nproc)" --target NereusSDR nereusd || status=1
@@ -1393,17 +1531,22 @@ jobs:
   # when no times are saved, still goes by name hash. The realtime tests (572 s, one at a
   # time) do not run here: other runs' jobs share this machine, so they run
   # in linux-realtime on an idle GitHub-hosted runner, as on the hosted
-  # path. Every test runs exactly once, as on the hosted legs.
+  # path. Every test entry runs exactly once, as on the hosted legs; a binary
+  # with two entries, like tst_station_handover_roundtrip and its realtime
+  # _limit entry, runs once for each.
   #
   # Time to green on this path, estimated with warm caches: about 13
   # minutes for these two jobs (a 4 minute build and 8 to 9 of tests) and
   # about 18 for linux-realtime (setup, a 4-core build, 10 minutes of
   # realtime tests), so about 18 in all, set by linux-realtime.
+  #
+  # Not on a push to main: its compiler cache lives on the machine and every
+  # pull request's run fills it, so main has nothing to keep warm here.
   # --------------------------------------------------------------------
   linux-box:
     needs: changes
     # Never a fork's pull request, whatever the changes job says.
-    if: needs.changes.outputs.route == 'box' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.changes.outputs.route == 'box' && github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, nereus-linux]
     name: Linux on the self-hosted runners (${{ matrix.part }})
     timeout-minutes: 90
@@ -1446,6 +1589,8 @@ jobs:
         run: scripts/ci/box-run.sh run "$BOX build"
 
       - name: Test
+        env:
+          NEREUS_BOX_TMP_IN_MEMORY: 1
         run: scripts/ci/box-run.sh run "$BOX test"
 
       # This part's test times, for the next run's split. Only main's are
@@ -1496,9 +1641,13 @@ jobs:
   # split the next run's tests by. Only from a run whose tests all passed,
   # so a hung or failed test does not skew the split. The prune-caches job
   # keeps the newest. CI speed round, 2026-10-17.
+  #
+  # A push to main no longer runs the tests, so only a run by hand on main
+  # refreshes these. Old times only make the two parts less even; a test with
+  # no time still goes by name hash, and every test still runs.
   box-test-times:
     needs: [changes, linux-box]
-    if: ${{ !cancelled() && needs.linux-box.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.linux-box.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     name: Save the self-hosted test times
     steps:
@@ -1561,8 +1710,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config g++ mold ccache \
-            libgl1-mesa-dev libfftw3-dev \
-            libasound2-dev libjack-jackd2-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
+            libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev \
             python3-websockets python3-cryptography \
@@ -1610,6 +1759,7 @@ jobs:
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_TEST_PYTHON=/usr/bin/python3 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -1624,10 +1774,37 @@ jobs:
         id: build
         run: cmake --build build -j"$(nproc)" --target all tests_realtime
 
-      # The build job's Test step, realtime pass only.
+      # The build job's Test step, realtime pass only. Not on a push to main,
+      # where this job only keeps its compiler cache warm.
       - name: Test
+        if: github.event_name != 'push'
         working-directory: build
         run: |
+          # Permit the existing audio/CWX FIFO request (rtMax - 1), only
+          # in this ephemeral step and its children. The tests keep the
+          # runner UID; no global capability or RT-throttling change.
+          sudo prlimit --pid "$$" --rtprio=98:98
+          prlimit --pid "$$" --rtprio
+          python3 - <<'PY'
+          import os
+          import resource
+
+          uid = os.geteuid()
+          assert uid != 0, "Realtime tests must run as the runner user"
+          limits = resource.getrlimit(resource.RLIMIT_RTPRIO)
+          assert limits == (98, 98), f"Unexpected realtime priority limits: {limits}"
+          try:
+              os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(98))
+              policy = os.sched_getscheduler(0)
+              priority = os.sched_getparam(0).sched_priority
+          finally:
+              os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
+          assert policy == os.SCHED_FIFO and priority == 98
+          print(f"Realtime fixture: uid={uid} rtprio={limits} "
+                f"policy={policy} priority={priority} restored_policy={os.sched_getscheduler(0)}")
+          PY
+          printf 'Kernel RT period/runtime (us): '
+          cat /proc/sys/kernel/sched_rt_period_us /proc/sys/kernel/sched_rt_runtime_us
           export QT_QPA_PLATFORM=xcb
           export QTEST_FUNCTION_TIMEOUT=240000
           export NEREUS_HAMLIB_RIGCTL=/usr/bin/rigctl
@@ -1659,11 +1836,12 @@ jobs:
   # under those names: each passes only if both linux-box jobs,
   # linux-realtime and the build with tests off all passed. On the hosted
   # path this job is skipped and the build job's Linux legs report under
-  # the same names (shard 1/4 runs the build with tests off there).
+  # the same names (shard 1/4 runs the build with tests off there). Not on a
+  # push to main, where linux-box does not run and nothing requires these.
   # --------------------------------------------------------------------
   linux-report:
     needs: [changes, linux-box, linux-realtime, build-notests]
-    if: ${{ !cancelled() && needs.changes.outputs.route == 'box' }}
+    if: ${{ !cancelled() && needs.changes.outputs.route == 'box' && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     name: Build (${{ matrix.name }})
     strategy:
@@ -1690,9 +1868,8 @@ jobs:
   # Linux build with tests off, when Linux runs on the self-hosted runners.
   #
     # R-R3-21 follow-up from the 2026-09-24 checkpoint. The Linux build
-    # jobs have NEREUS_BUILD_TESTS=ON. The macOS and Windows jobs already
-    # build the app with tests off (their configure steps above leave
-    # NEREUS_BUILD_TESTS at its OFF default), but the Linux-only sources
+    # jobs have NEREUS_BUILD_TESTS=ON. The macOS job builds the app with
+    # tests off; Windows enables a small native audio test set. Linux-only sources
     # (the PipeWire bridge and the pipe bus) compile only here, so this
     # is the one build before merge that compiles them with tests off.
     # It builds the app and nereusd a second time in that shape.
@@ -1754,8 +1931,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config g++ mold ccache \
-            libgl1-mesa-dev libfftw3-dev \
-            libasound2-dev libjack-jackd2-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
+            libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev
 
@@ -1800,6 +1977,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_SHARED_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=mold \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_BUILD_TESTS=OFF
           cmake --build build-notests -j"$(nproc)" --target NereusSDR nereusd
 

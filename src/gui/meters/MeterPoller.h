@@ -9,6 +9,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-10-26 - sessionId(): the window's session id from
+//                 setSessionIdSource, for the container rows that follow
+//                 only their own session's transmit state. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - mmioReading(guid, variable) for each data source variable
+//                 an item reads. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-12 - Shared accessory display readings and independent legal
 //                 marker / display scale by J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
@@ -378,6 +387,8 @@ public:
     // Current GUI window identity; explicit foreign sessions cannot consume
     // window-global TX/PA/hardware caches, independent of RX slice availability.
     void setSessionIdSource(std::function<QString()> source);
+    // The current session id from that source; empty without one.
+    QString sessionId() const { return m_sessionIdSource ? m_sessionIdSource() : QString(); }
     // Seeds state, availability and current samples without registering or
     // polling the widget. Read-only previews then listen to readingUpdated,
     // frameAdvanced, and bindingAvailabilityChanged.
@@ -394,6 +405,7 @@ public:
     void setUnitMode(MeterItem::MeterUnit unit);
     void rescalePowerMeters(int watts);
     void setMainPowerMeter(MainPowerMeter* meter);
+    QString measurementDescription(const MeterItem* item) const;
     static const QList<int>& remoteTxPeakBindingsNotSent();
 
     // ── Polling interval (Task 3.1, MultimeterPage wire-up) ──────────────────
@@ -551,15 +563,21 @@ private:
     // From Thetis udDisplayMeterAvg (display.cs) [v2.10.3.13].
     int    m_avgWindow{1};
 
-    struct MmioReading { double value; QString reason; MeterItem::BindingSupport support; };
+    struct MmioReading {
+        double value;
+        QString reason;
+        MeterItem::BindingSupport support;
+        QString source{};
+    };
     QHash<QString, MmioReading> m_mmioReadings;
-    MmioReading mmioReading(const MeterItem* item) const;
-    void replayMmioReading(MeterWidget* widget, MeterItem* item) const;
+    MmioReading mmioReading(const QUuid& guid, const QString& variable) const;
+    void replayMmioReading(MeterWidget* widget, MeterItem* item, const QJsonObject& context) const;
 #ifdef NEREUS_BUILD_TESTS
     std::function<MmioEndpoint*(const QUuid&)> m_mmioEndpointLookup;
 #endif
     void publishContextReading(const QJsonObject& context, int binding, double value);
-    void publishGlobalReading(int binding, double value);
+    void publishGlobalReading(int binding, double value,
+                              std::optional<double> ananSupply = std::nullopt);
     void publishAvailability(int binding, const QString& reason);
     void publishSupport(int binding, MeterItem::BindingSupport support);
     void refreshBindingSupport();
@@ -586,6 +604,8 @@ private:
     QHash<QByteArray, QHash<int, double>> m_contextReadings;
     QHash<QByteArray, QJsonObject> m_knownContexts;
     QHash<int, double> m_globalReadings;
+    // Companion to the cached raw HwVolts sample, never a general PA reading.
+    std::optional<double> m_ananSupply;
     QHash<int, QString> m_availability;
     QHash<int, MeterItem::BindingSupport> m_bindingSupport;
     QString m_supportIdentity;
@@ -626,6 +646,7 @@ private:
     // disconnected on re-set or when status is nullptr.
     QPointer<RadioStatus>   m_radioStatus;
     QMetaObject::Connection m_powerConn;
+    quint64 m_lastPowerPairRevision{0};
 
     // SMeterWidget + WdspEngine (Task 41, Phase 3P-II).
     // Both are non-owning raw pointers.  QPointer for SMeterWidget matches

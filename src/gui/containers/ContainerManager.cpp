@@ -7,6 +7,157 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
+//                 is centred, then fitted clear of the others. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-18 - reconcileWorkspace places a free container already on the
+//                 laid-out canvas once, not first at its saved rect: the
+//                 canvas no longer twitches on a close or move. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - A free place already saved against a pane is kept when a
+//                 workspace profile is applied, even if the card hangs past
+//                 that pane. Switching from a canvas workspace to a normal
+//                 one and back was reading those cards as new and centring
+//                 them in the other profile's smaller pane.
+//                 Brian Sutton (W4KZO), assisted by Grok Build.
+//   2026-12-06 - The reconcile's property setters run inside a style
+//                 batch, so each container's sheet is set once per
+//                 reconcile. A drop in Arrange froze the window for 2 to
+//                 3 s. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-10 - Scale to Window, per workspace: free containers are shown
+//                 scaled to fit the pane, proportions kept and centred, no
+//                 smaller than half size; their content zooms with them.
+//                 Places are still saved at the size they were laid out
+//                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-10 - Copy to Workspace: the options menu lists the other
+//                 workspace profiles and copies the container, whole, into
+//                 one. Brian Sutton (W4KZO), AI-assisted via Claude Code /
+//                 Opus 5.5.
+//   2026-12-06 - A container's Border is off unless chosen, in its own
+//                 colour (config borderColor). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Group selection and move in Arrange: Cmd/Shift-click a
+//                 free container's header or draw a box on the canvas;
+//                 dragging one selected container moves them all, kept on
+//                 the canvas and snapped as one, saved once. Esc or a click
+//                 on empty canvas clears. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - placeNewlyFree: a container made free by any commit (the
+//                 settings dialog's Placement included) whose place is not in
+//                 the pane is centred there. Bench report: a new container
+//                 set to Overlay never showed -- its window's screen place
+//                 was read as a place in the pane. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free containers size freely while the main pan area is off
+//                 (ContainerWidget::setFreeSizing). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Main pan area off: the Top edge takes no drops (the top of
+//                 the canvas places containers), and createContainer gives a
+//                 new free container a centred place. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Canvas background colour per workspace (canvasColorChanged
+//                 follows each reconcile). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - setTransmitting lays the edge strips out again (content
+//                 hints and strip layout, under the reconcile guard): a
+//                 container shown only on transmit or only on receive opens
+//                 or closes its strip and takes its width on key-down and
+//                 key-up, which the removed per-applet rebuild used to do
+//                 (PR 844). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-06 - Review fix (PR 837): a commit that says the QRZ lookup is
+//                 open opens a folded live card (a profile switch where it
+//                 was open), inside the reconcile guard so nothing is saved
+//                 back. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - During a timed profile switch, the store-commit and
+//                 registry triggers of a reconcile are logged
+//                 (ProfileSwitchTrace). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A folded QRZ lookup is written on the container
+//                 (qrzCollapsed) and opened folded. The remembered place
+//                 stays the expanded card. Moving it onto an edge clears
+//                 the fold. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-02 - applyEdgeStripContentHints also reads each content's own
+//                 minimum, not only the container's cached size hint: a
+//                 window built before it shows had a side strip 14 px too
+//                 narrow that widened after the show. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-02 - reconcileWorkspace: a commit whose only change is which
+//                 applets are shown (Containers > Applets, an entry's hide
+//                 button) leaves every container's properties as they are
+//                 and reconciles only the containers holding those applets.
+//                 The property pass set each container's style sheet again
+//                 and re-polished every widget in the workspace: about
+//                 3,500 widgets and 280 ms a toggle offscreen, which put a
+//                 stall band in the waterfall (QA 2026-12-01). Every other
+//                 commit, a save with nothing changed among them, still
+//                 takes the full pass (7cd61fbb9). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-01 - Review fix (PR 824): the expanded width is kept by
+//                 trackQrzExpandedWidth before qrzPlaceToRemember reads it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-01 - A collapsed QRZ container stays at header height in Place
+//                 Free and in a popped-out window. The remembered place
+//                 keeps the expanded height. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-26 - createContainer, destroyContainer and reconcileWorkspace
+//                 log where their time goes under nereus.container.timing,
+//                 off by default. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-26 - Final review fix wave (I5): Duplicate container gives each
+//                 copied LED and web image its own guid. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - clearItemHistory() also clears each added S-meter dial's
+//                 history and peak hold (SMeterWidget::clearHistory).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - setTransmitting reaches widget-factory rows through
+//                 ContainerContentHost::setTransmitting, which keeps a row
+//                 on another session's radio in the receive state; each
+//                 host is given the session id (the preview poller's) and
+//                 the transmit state when it is made. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - setTransmitting reaches widget content fade overlays;
+//                 clearItemHistory() for a band change (Thetis bandChange
+//                 / ZeroOut). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-25 - Hide when slice not open hides a container while its slice
+//                 is not open (onSliceOpenChanged), for every slice where
+//                 Thetis asks it only of RX2; Minimizes follows the main
+//                 window for every floating container
+//                 (onMainWindowStateChanged). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - setTransmitting hands the transmit state to every
+//                 container meter's fade covers, VFO displays and button
+//                 grids (MeterWidget::setItemTxState), and each meter that
+//                 is announced later takes the current state at once.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-27 - Recover storage errors and reconcile on successful reload
+//                 when recovery is needed. J.J. Boyd (KG4VCF), AI-assisted
+//                 via OpenAI Codex.
+//   2026-10-26 - commitWorkspace logs the refusals it makes itself (no
+//                 workspace adapter, a second singleton placement); the
+//                 store logs its own. A good reload that ends a state
+//                 refusing every save clears m_storageError and shows the
+//                 layout as read, so moves and resizes save again at once.
+//                 A refusal a caller shows in its own box (RefusalShownBy-
+//                 Caller) emits no workspaceError. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-16 - Bench fix (JJ's Rotor window created at (0,1337) on a
 //                 1512 x 982 screen): a floating window is given a place
 //                 where its header can be reached every time it is shown,
@@ -253,6 +404,8 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ContainerManager.h"
+#include "ProfileSwitchTrace.h"
+#include "PanadapterContent.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/meters/MeterPoller.h"
 #include "ContainerArrangeController.h"
@@ -270,12 +423,19 @@ mw0lge@grange-lane.co.uk
 #include "gui/applets/AppletPanelWidget.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/SMeterWidget.h"
+#include "ContentFade.h"
 
 #include <QSplitter>
+#include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QJsonArray>
 #include <QEvent>
 #include <QUuid>
+#include <QMouseEvent>
+#include <QRubberBand>
+#include <QShortcut>
 #include <algorithm>
 #include "ContainerContentHost.h"
 #include "ContainerContentRegistry.h"
@@ -289,11 +449,39 @@ mw0lge@grange-lane.co.uk
 #include "ContainerSourceAdapter.h"
 #include "gui/styles/WorkspacePalette.h"
 #include "gui/styles/WorkspaceStyle.h"
+#include "WidgetZoom.h"
 #include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
 namespace {
+// The document with every applet entry hidden and no revision: two
+// documents equal this way differ in nothing but which applets show.
+WorkspaceDocument withAppletsHidden(WorkspaceDocument document)
+{
+    document.revision = 0;
+    for (auto& c : document.containers) {
+        for (auto& entry : c.contents) {
+            if (entry.typeId.startsWith(QLatin1String("applet:"))) {
+                entry.visible = false;
+            }
+        }
+    }
+    return document;
+}
+
+// The QRZ fold is not a container property and not a content change.
+// Compared with the flag cleared, so a commit that only folds or opens
+// the lookup does not re-polish the workspace.
+WorkspaceDocument withoutQrzCollapsed(WorkspaceDocument document)
+{
+    document.revision = 0;
+    for (auto& c : document.containers) {
+        c.qrzCollapsed = false;
+    }
+    return document;
+}
 // Locate the MeterWidget hosted inside a container's content widget.
 // Container shape varies: user-created containers use a bare MeterWidget
 // as content; the panel container wraps a MeterWidget inside an
@@ -370,6 +558,70 @@ QRect cascaded(const QRect& wanted, const QRect& bounds, const QVector<QPoint>& 
     }
     return start;
 }
+
+// Shared by Return, first placement and the explicit Tidy Canvas command.
+std::optional<QRect> clearCanvasRect(const QRect& start, const QRect& pane,
+                                     const QVector<QRect>& others, const QPoint& preferred)
+{
+    // The least move ends with each coordinate either where it was wanted
+    // (held inside the pane) or flush against a side of the pane or of
+    // another container, so those are the only places to try.
+    QVector<int> lefts{start.x(), pane.left(), pane.right() + 1 - start.width()};
+    QVector<int> tops{start.y(), pane.top(), pane.bottom() + 1 - start.height()};
+    for (const QRect& other : others) {
+        lefts.append(other.left() - start.width());
+        lefts.append(other.right() + 1);
+        tops.append(other.top() - start.height());
+        tops.append(other.bottom() + 1);
+    }
+    std::optional<QRect> best;
+    qint64 bestMoved = 0;
+    for (const int left : lefts) {
+        for (const int top : tops) {
+            const QRect at(QPoint(left, top), start.size());
+            if (!pane.contains(at)) {
+                continue;
+            }
+            const bool covers = std::any_of(others.cbegin(), others.cend(),
+                [&at](const QRect& other) { return other.intersects(at); });
+            if (covers) {
+                continue;
+            }
+            const QPoint moved = at.topLeft() - preferred;
+            const qint64 distance = qint64(moved.x()) * moved.x() + qint64(moved.y()) * moved.y();
+            if (!best || distance < bestMoved) {
+                best = at;
+                bestMoved = distance;
+            }
+        }
+    }
+    return best;
+}
+
+// Starter dimensions in logical pixels, based on the Mac blank-canvas
+// walk. The pan needs room for the full flag beside its left toolbar.
+// Give the S-meter its own width for the signed dBm scale. These are
+// opening sizes only, never constraints on a manual resize or restore.
+QSize canvasPanelSize(const ContainerDocument& panel, QSize size)
+{
+    constexpr QSize kPanStart(820, 400);
+    constexpr int kMeterWidth = 600;
+    if (panel.layout != ContentLayout::VerticalStack) {
+        return size;
+    }
+    for (const ContentEntry& entry : panel.contents) {
+        if (!entry.visible) {
+            continue;
+        }
+        if (entry.typeId == QLatin1String(PanadapterContent::kTypeId)) {
+            size = size.expandedTo(kPanStart);
+        } else if (entry.typeId == QLatin1String("meter.sMeter")
+                   || entry.typeId == QLatin1String("SMeterPreset")) {
+            size.setWidth(qMax(size.width(), kMeterWidth));
+        }
+    }
+    return size;
+}
 } // namespace
 
 ContainerManager::ContainerManager(QWidget* dockParent, QSplitter* splitter,
@@ -379,6 +631,14 @@ ContainerManager::ContainerManager(QWidget* dockParent, QSplitter* splitter,
     , m_splitter(splitter)
 {
     m_screens = ScreenSource::system();
+    // Every meter announced for polling (created, restored, rebuilt or
+    // moved) starts in the current transmit state, so an item loaded or
+    // added while transmitting does not wait for the next change.
+    connect(this, &ContainerManager::meterReadyForPolling, this, [this](MeterWidget* meter) {
+        if (meter) {
+            meter->setItemTxState(m_transmitting);
+        }
+    });
     m_geometryCommit.setSingleShot(true);
     m_geometryCommit.setInterval(200);
     connect(&m_geometryCommit, &QTimer::timeout, this, &ContainerManager::saveState);
@@ -456,8 +716,29 @@ void ContainerManager::setWorkspaceAdapter(ContainerWorkspaceStore* store, Conta
     if (!store || !registry) { return; }
     m_arrange = new ContainerArrangeController(*store, this, this);
     m_storageError = store->loadError();
-    connect(store, &ContainerWorkspaceStore::committed, this, [this] { reconcileWorkspace(m_store->snapshot()); });
+    connect(store, &ContainerWorkspaceStore::committed, this, [this] {
+        if (ProfileSwitchTrace::active()) {
+            qCDebug(lcContainerTiming).noquote() << QStringLiteral("profile switch: reconcile trigger = store committed (reconciling %1)").arg(m_reconciling);
+        }
+        reconcileWorkspace(m_store->snapshot());
+    });
+    const auto recoverLoadedWorkspace = [this] {
+        // A good reload ended a state that refused every save. Saving resumes
+        // at once (geometry capture waits on m_storageError), from the layout
+        // as read rather than from what was on screen before it.
+        m_storageError.clear();
+        if (!m_reconciling && m_store) { reconcileWorkspace(m_store->snapshot()); }
+    };
+    connect(store, &ContainerWorkspaceStore::blockedChanged, this, [recoverLoadedWorkspace](const QString& reason) {
+        if (reason.isEmpty()) { recoverLoadedWorkspace(); }
+    });
+    connect(store, &ContainerWorkspaceStore::loaded, this, [this, recoverLoadedWorkspace] {
+        if (!m_storageError.isEmpty()) { recoverLoadedWorkspace(); }
+    });
     connect(registry, &ContainerContentRegistry::runtimeChanged, this, [this] {
+        if (ProfileSwitchTrace::active()) {
+            qCDebug(lcContainerTiming).noquote() << QStringLiteral("profile switch: reconcile trigger = registry runtimeChanged (reconciling %1)").arg(m_reconciling);
+        }
         if (!m_reconciling && m_store) { reconcileWorkspace(m_store->snapshot()); }
     });
     if (m_splitter) {
@@ -474,7 +755,10 @@ ContainerContentHost* ContainerManager::contentHost(const QString& id) const
 }
 CommitResult ContainerManager::commitWorkspace(const WorkspaceDocument& document, quint64 expectedRevision)
 {
-    if (!m_store || !m_registry) { return {CommitStatus::Invalid, 0, QStringLiteral("No workspace adapter")}; }
+    if (!m_store || !m_registry) {
+        qCWarning(lcContainer) << "Container workspace commit refused: Invalid - No workspace adapter";
+        return {CommitStatus::Invalid, 0, QStringLiteral("No workspace adapter")};
+    }
     // Existing duplicate singleton records remain recoverable; transactions may
     // repair them, but cannot create another supported singleton placement.
     QHash<QString, int> oldCounts, counts;
@@ -482,7 +766,9 @@ CommitResult ContainerManager::commitWorkspace(const WorkspaceDocument& document
     for (const auto& c : document.containers) { for (const auto& e : c.contents) { ++counts[e.typeId]; } }
     for (const auto& d : m_registry->descriptors()) {
         if (d.singleton && counts.value(d.typeId) > 1 && counts.value(d.typeId) > oldCounts.value(d.typeId)) {
-            return {CommitStatus::Invalid, expectedRevision, QStringLiteral("%1 already has a placement").arg(d.title)};
+            const QString reason = QStringLiteral("%1 already has a placement").arg(d.title);
+            qCWarning(lcContainer).noquote() << "Container workspace commit refused: Invalid -" << reason;
+            return {CommitStatus::Invalid, expectedRevision, reason};
         }
     }
     WorkspaceDocument saved = document;
@@ -493,8 +779,12 @@ CommitResult ContainerManager::commitWorkspace(const WorkspaceDocument& document
         hideRevealHeaders(saved);
     }
     recordHomes(saved);
+    placeNewlyFree(saved);
     const CommitResult result = m_store->commit(saved, expectedRevision);
-    if (result.status != CommitStatus::Saved) { m_storageError = result.error; emit workspaceError(result.error); }
+    if (result.status != CommitStatus::Saved) {
+        m_storageError = result.error;
+        if (!m_refusalShownByCaller) { emit workspaceError(result.error); }
+    }
     else { m_storageError.clear(); }
     return result;
 }
@@ -544,6 +834,60 @@ void ContainerManager::recordHomes(WorkspaceDocument& saved) const
             }
         }
         d.home = home;
+    }
+}
+
+// A Blank Canvas (main pan area off) docks nothing: every drop places the
+// container free (JJ, 2026-12-05). With the pans shown, every edge docks.
+void ContainerManager::applyEdgeDocking(bool offered)
+{
+    if (!m_edgeArea) {
+        return;
+    }
+    for (DockEdge edge : {DockEdge::Left, DockEdge::Right, DockEdge::Top, DockEdge::Bottom}) {
+        m_edgeArea->setEdgeTargetable(edge, offered);
+    }
+}
+
+void ContainerManager::placeNewlyFree(WorkspaceDocument& saved) const
+{
+    if (!m_store || !m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QRect pane(QPoint(), m_dockParent->size());
+    const WorkspaceDocument before = m_store->snapshot();
+    for (ContainerDocument& d : saved.containers) {
+        if (d.dockMode != DockMode::OverlayDocked) {
+            continue;
+        }
+        const auto was = std::find_if(before.containers.cbegin(), before.containers.cend(),
+                                      [&d](const ContainerDocument& b) { return b.id == d.id; });
+        const bool becameFree = was == before.containers.cend() || was->dockMode != DockMode::OverlayDocked;
+        // A place already saved against a pane (a profile's free cards, a
+        // strip drop) is that pane's place, including a card that hangs
+        // past the edge. The pane on screen here is still the previous
+        // profile's, strips and all: judging a canvas card against it, or
+        // against its own pane when the card hangs past that pane, centred
+        // it. A window's screen place has no pane size, and is centred when
+        // it does not lie in the pane.
+        const bool savedAgainstAPane = d.geometry.isValid() && d.geometryPane
+            && d.geometryPane->width() > 0 && d.geometryPane->height() > 0;
+        if (!becameFree || savedAgainstAPane || (d.geometry.isValid() && pane.contains(d.geometry))) {
+            continue;
+        }
+        // As Place Free puts one: its size where known, in the middle, off
+        // any spot another free container has.
+        constexpr QSize kFallback(360, 300);
+        QSize size = d.geometry.isValid() ? d.geometry.size() : kFallback;
+        if (const ContainerWidget* c = container(d.id); !d.geometry.isValid() && c && c->width() > 0) {
+            size = c->size();
+        }
+        size = size.boundedTo(pane.size());
+        const QPoint origin(qMax(0, (pane.width() - size.width()) / 2),
+                            qMax(0, (pane.height() - size.height()) / 2));
+        d.geometry = defaultFreeRect(QRect(origin, size), d.id);
+        d.geometryPane.reset();
+        d.screen.reset();
     }
 }
 
@@ -650,6 +994,17 @@ bool ContainerManager::hideRevealHeaders(WorkspaceDocument& document)
 }
 bool ContainerManager::effectiveVisible(const ContainerDocument &document) const
 {
+    // From Thetis MeterManager.cs:2799-2801 [v2.10.3.15]
+    //hide if this is for an rx that is not in use, otherwise show it
+    //atm this is only a consideration for rx2
+    // Here every slice is: the container's own slice, or any slice for
+    // Active slice.
+    const bool hide = document.config.value("hidesWhenRxNotUsed").toBool(false)
+        && !containerSliceOpen(document);
+    return !hide && visibleBesidesSlice(document);
+}
+bool ContainerManager::visibleBesidesSlice(const ContainerDocument &document) const
+{
     // Workspace preview: a container whose entries are all hidden (the
     // entry header's hide button, Containers > Applets) leaves the screen
     // with them and comes back when any of them is shown. An empty
@@ -672,6 +1027,26 @@ bool ContainerManager::hiddenByOwnFlags(const ContainerDocument &document) const
 void ContainerManager::setTransmitting(bool transmitting)
 {
     m_transmitting = transmitting;
+    // Items that change on transmit (fade cover, VFO display, button grids)
+    // hear it from here; the radio has no other subscription for them.
+    for (ContainerWidget* c : std::as_const(m_containers)) {
+        if (!c || !c->content()) {
+            continue;
+        }
+        QList<MeterWidget*> meters;
+        if (auto* direct = qobject_cast<MeterWidget*>(c->content())) {
+            meters.append(direct);
+        }
+        meters += c->content()->findChildren<MeterWidget*>();
+        for (MeterWidget* meter : std::as_const(meters)) {
+            meter->setItemTxState(transmitting);
+        }
+        // Widget content with Fade on RX / TX (ContentFade::attach): the
+        // host knows each row's session.
+        if (auto* host = qobject_cast<ContainerContentHost*>(c->content())) {
+            host->setTransmitting(transmitting);
+        }
+    }
     if (!m_store) {
         return;
     }
@@ -680,9 +1055,114 @@ void ContainerManager::setTransmitting(bool transmitting)
             (c->isFloating() ? c->window() : c)->setVisible(effectiveVisible(document));
         }
     }
+    if (edgeMode()) {
+        // 2026-12-07 (PR 844): a container shown only on transmit or only on
+        // receive changes which strips hold a shown container and how wide
+        // each must be. A strip opens or closes, and takes its width, only
+        // when the strips are laid out; key-down and key-up no longer bring
+        // a full reconcile that did it. The content's need, not a user
+        // resize: nothing is captured.
+        QScopedValueRollback<bool> guard(m_reconciling, true);
+        applyEdgeStripContentHints(false);
+        m_edgeArea->refreshLayout();
+    }
+}
+// From Thetis MeterManager.cs:4405-4462 [v2.10.3.15]: bandChange zeroes
+// every meter (m.ZeroOut, and so ClearHistory) whichever receiver changed
+// band.
+void ContainerManager::clearItemHistory()
+{
+    for (ContainerWidget* c : std::as_const(m_containers)) {
+        if (!c || !c->content()) {
+            continue;
+        }
+        QList<MeterWidget*> meters;
+        if (auto* direct = qobject_cast<MeterWidget*>(c->content())) {
+            meters.append(direct);
+        }
+        meters += c->content()->findChildren<MeterWidget*>();
+        for (MeterWidget* meter : std::as_const(meters)) {
+            meter->clearItemHistory();
+        }
+        // NereusSDR: an added S-meter dial's history and peak hold, as
+        // Thetis's ANANMM needles clear theirs. The Main Panel's dial
+        // (SettingsStore::Global) keeps its own behaviour.
+        for (SMeterWidget* dial : c->content()->findChildren<SMeterWidget*>()) {
+            if (dial->settingsStore() == SMeterWidget::SettingsStore::Instance) {
+                dial->clearHistory();
+            }
+        }
+    }
+}
+bool ContainerManager::containerSliceOpen(const ContainerDocument &document) const
+{
+    if (!m_sliceOpenKnown) {
+        return true;
+    }
+    if (document.config.value("rxSourceMode").toString() == QStringLiteral("followSelectedRx")) {
+        return !m_openSlices.isEmpty();
+    }
+    const int slice = document.config.contains("sliceId") ? document.config.value("sliceId").toInt()
+                                                          : document.config.value("rxSource").toInt(1) - 1;
+    return m_openSlices.contains(slice);
+}
+void ContainerManager::onSliceOpenChanged(int sliceIndex, bool open)
+{
+    if (open) {
+        m_openSlices.insert(sliceIndex);
+    } else {
+        m_openSlices.remove(sliceIndex);
+    }
+    m_sliceOpenKnown = true;
+    if (!m_store) {
+        return;
+    }
+    for (const auto &document : m_store->snapshot().containers) {
+        if (!document.config.value("hidesWhenRxNotUsed").toBool(false)) {
+            continue;
+        }
+        auto *c = container(document.id);
+        if (!c) {
+            continue;
+        }
+        bool visible = effectiveVisible(document);
+        // A window that minimizes stays hidden while the main window is
+        // minimized; restoring the main window shows it.
+        if (c->isFloating() && m_mainWindowMinimized
+            && document.config.value("containerMinimises").toBool(false)) {
+            visible = false;
+        }
+        (c->isFloating() ? c->window() : c)->setVisible(visible);
+    }
+}
+void ContainerManager::onMainWindowStateChanged(Qt::WindowStates state)
+{
+    m_mainWindowMinimized = state.testFlag(Qt::WindowMinimized);
+    if (!m_store) {
+        return;
+    }
+    for (const auto &document : m_store->snapshot().containers) {
+        if (document.dockMode != DockMode::Floating) {
+            continue;
+        }
+        FloatingContainer *form = m_floatingForms.value(document.id);
+        if (!form) {
+            continue;
+        }
+        // The form decides from its own flags; they are the document's.
+        form->setContainerFloating(true);
+        form->setContainerMinimises(document.config.value("containerMinimises").toBool(false));
+        form->setContainerHidesWhenRxNotUsed(document.config.value("hidesWhenRxNotUsed").toBool(false));
+        form->setHiddenByMacro(document.config.value("hiddenByMacro").toBool(false));
+        form->setFormEnabled(visibleBesidesSlice(document));
+        form->onMainWindowStateChanged(state, containerSliceOpen(document));
+    }
 }
 bool ContainerManager::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_dockParent && handleSelectionBand(event)) {
+        return true;
+    }
     if (event->type() == QEvent::Show) {
         // Bench fix: whatever shows a window (a reconcile, the end of a
         // transmit, Containers > Hidden, the main window restored), it is
@@ -761,6 +1241,41 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
     }
     QScopedValueRollback<bool> guard(m_reconciling, true);
+    // 2026-12-02: a commit that only shows or hides applets. Their rows are
+    // shown or hidden by the content pass of the containers holding them;
+    // nothing a container's properties set changed. A commit that changed
+    // nothing at all is not one of these: it takes the full pass, whose
+    // re-polish brings a docked panel on screen on Windows (7cd61fbb9).
+    bool appletVisibilityOnly = false;
+    // A fold or expand of the QRZ lookup. Same rule as an applet toggle:
+    // the container's properties stay as they are. A commit that changed
+    // nothing still takes the full pass (7cd61fbb9).
+    bool qrzFoldOnly = false;
+    if (m_haveReconciledDocument && m_storageError.isEmpty()
+        && m_containers.size() == document.containers.size()) {
+        WorkspaceDocument previous = m_reconciledDocument;
+        WorkspaceDocument current = document;
+        previous.revision = 0;
+        current.revision = 0;
+        qrzFoldOnly = current != previous
+            && withoutQrzCollapsed(current) == withoutQrzCollapsed(previous);
+        appletVisibilityOnly = !qrzFoldOnly && current != previous
+            && withAppletsHidden(current) == withAppletsHidden(previous);
+    }
+    // Where a reconcile's time goes (nereus.container.timing, off by default).
+    QElapsedTimer timing;
+    timing.start();
+    QElapsedTimer part;
+    qint64 buildNs = 0;
+    qint64 reparentNs = 0;
+    qint64 contentNs = 0;
+    qint64 showNs = 0;
+    qint64 propertiesNs = 0;
+    qint64 placementNs = 0;
+    qint64 unchangedNs = 0;
+    qint64 removeNs = 0;
+    int built = 0;
+    int unchanged = 0;
     m_geometryCommit.stop();
     QHash<QString, QString> placements;
     QSet<QString> ids;
@@ -794,9 +1309,11 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             if (changed.contains(c->id()) || !ids.contains(c->id())) { host->releaseViews(); }
         }
     }
+    part.start();
     for (const QString& id : m_containers.keys()) {
         if (!ids.contains(id)) { destroyContainer(id); }
     }
+    removeNs = part.nsecsElapsed();
     m_pendingGeometry.intersect(ids);
     m_dropSettled.intersect(ids);
     for (const QString& id : m_documentGeometry.keys()) {
@@ -815,8 +1332,13 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
     }
     m_panelContainerId = document.mainContainerId;
     for (const auto& d : document.containers) {
+        QElapsedTimer containerTiming;
+        containerTiming.start();
         auto* c = container(d.id);
         const bool fresh = !c;
+        // Timing only: a container this commit did not touch.
+        const bool untouched = !fresh && !changed.contains(d.id)
+            && m_documentSizing.contains(d.id) && m_documentSizing.value(d.id) == d;
         // Runtime content refresh and unrelated document edits must not replay
         // stale placement over an uncommitted move. Explicit placement/mode
         // edits remain authoritative, and no storage commit occurs here.
@@ -875,7 +1397,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         if (d.dockMode != DockMode::Floating) {
             m_displaced.remove(d.id);
         }
+        part.start();
         if (!c) {
+            ++built;
             c = new ContainerWidget(); c->setId(d.id);
             c->setRxSource(d.config.value("rxSource").toInt(1));
             auto* form = new FloatingContainer(c->rxSource());
@@ -932,6 +1456,10 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             // write as Container Settings' Slice combo, committed as a draft;
             // nothing tunes.
             c->setSliceAvailability(m_sliceAvailable);
+            c->setCopyTargets(m_copyTargets);
+            connect(c, &ContainerWidget::copyToWorkspaceRequested, this, [this, id = d.id](const QString& profileId) {
+                emit copyToWorkspaceRequested(id, profileId);
+            });
             connect(c, &ContainerWidget::sourceRequested, this, [this, id = d.id](int rxSource) {
                 commitContainerSource(id, rxSource);
             });
@@ -940,6 +1468,33 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                     [this, id = d.id](DockEdge edge) { moveContainerToEdge(id, edge); });
             connect(c, &ContainerWidget::placeFreeRequested, this,
                     [this, id = d.id] { placeContainerFree(id); });
+            connect(c, &ContainerWidget::groupSelectClicked, this,
+                    [this, id = d.id] { toggleGroupSelected(id); });
+            // Group move: dragging a selected container takes the others
+            // along by the same offset (applied to each from where it began).
+            connect(c, &ContainerWidget::edgeDragStarted, this, [this, id = d.id] {
+                m_groupDrag = arranging() && m_groupSelection.contains(id) && m_groupSelection.size() > 1;
+                if (!m_groupDrag) { return; }
+                m_groupDragId = id;
+                m_groupStart.clear();
+                for (const QString& selected : std::as_const(m_groupSelection)) {
+                    if (ContainerWidget* member = container(selected)) {
+                        m_groupStart.insert(selected, member->pos());
+                    }
+                }
+            });
+            connect(c, &ContainerWidget::edgeDragMoved, this, [this, id = d.id](const QPoint&) {
+                if (!m_groupDrag || id != m_groupDragId) { return; }
+                if (ContainerWidget* dragged = container(id)) {
+                    moveGroupBy(dragged->pos() - m_groupStart.value(id));
+                }
+            });
+            connect(c, &ContainerWidget::edgeDragCancelled, this, [this, id = d.id] {
+                if (!m_groupDrag || id != m_groupDragId) { return; }
+                moveGroupBy(QPoint());
+                m_groupDrag = false;
+                m_groupStart.clear();
+            });
             connect(c, &ContainerWidget::edgeDragStarted, this, [this, id = d.id] {
                 if (edgeMode()) {
                     m_edgeDragId = id;
@@ -974,6 +1529,8 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 emit containerDragFinished();
             });
         }
+        buildNs += part.nsecsElapsed();
+        part.start();
         auto* host = contentHost(d.id);
         const bool reparent = fresh || c->dockMode() != d.dockMode;
         if (host && reparent) { host->releaseViews(); }
@@ -988,24 +1545,55 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             else if (d.dockMode == DockMode::PanelDocked) { c->setParent(m_splitter); m_splitter->addWidget(c); }
             else { c->setParent(m_dockParent); }
         }
-        c->setDockMode(d.dockMode); c->setNotes(d.name); c->setRxSource(d.config.value("rxSource").toInt(1));
-        c->setAxisLock(d.anchor); c->setLocked(lockApplies() && d.locked); c->setAutoHeight(d.autoHeight);
-        c->setPopOutShell(d.popOutShell);
-        c->setHeaderMode(d.header);
-        if (WorkspacePreview::enabled()) {
-            applyWorkspaceHeader(c, d);
-            c->setDockEdge(d.edge);
-            // The one drop rule needs the edge area to judge a release.
-            c->setArrangeDropRule(edgeMode());
-            c->setGridAlignment(document.arrangement.gridAlignment ? kWorkspaceSnapGridPx : 0);
+        reparentNs += part.nsecsElapsed();
+        part.start();
+        // An applets-only commit, or one that only folds the QRZ lookup,
+        // changes none of these.
+        if (!appletVisibilityOnly && !qrzFoldOnly) {
+            // One sheet set for all of these, not one per setter: each set
+            // re-polishes every meter in the container. The set still
+            // happens on every reconcile; a docked panel on Windows needs
+            // that re-polish to show (7cd61fbb9).
+            c->beginStyleBatch();
+            c->setDockMode(d.dockMode); c->setNotes(d.name); c->setRxSource(d.config.value("rxSource").toInt(1));
+            c->setAxisLock(d.anchor); c->setLocked(lockApplies() && d.locked); c->setAutoHeight(d.autoHeight);
+            c->setPopOutShell(d.popOutShell);
+            c->setHeaderMode(d.header);
+            if (WorkspacePreview::enabled()) {
+                applyWorkspaceHeader(c, d);
+                c->setDockEdge(d.edge);
+                // The one drop rule needs the edge area to judge a release.
+                c->setArrangeDropRule(edgeMode());
+                c->setGridAlignment(document.arrangement.gridAlignment ? kWorkspaceSnapGridPx : 0);
+                // Every Place Free container sizes freely, in width and
+                // height (JJ, 2026-12-05); docked and floating ones stay as
+                // wide as their content (JJ, 2026-10-08).
+                c->setFreeSizing(d.dockMode == DockMode::OverlayDocked);
+                // No Move to Edge on a Blank Canvas.
+                c->setEdgeMovesOffered(!document.arrangement.panAreaHidden);
+                // Container zoom belongs to a free container; docked or
+                // floating it shows at 1 and keeps the value for its return.
+                // Scale to Window too (placeFreeContainersIn sets it).
+                if (d.dockMode != DockMode::OverlayDocked) {
+                    c->setWindowScale(1.0);
+                }
+                c->setContentZoom(d.dockMode == DockMode::OverlayDocked
+                                  ? d.config.value(QStringLiteral("zoom")).toDouble(1.0) : 1.0);
+            }
+            c->setContainerEnabled(d.config.value("enabled").toBool(true));
+            c->setShowOnRx(d.config.value("showOnRx").toBool(true)); c->setShowOnTx(d.config.value("showOnTx").toBool(true));
+            c->setContainerMinimises(d.config.value("containerMinimises").toBool(false));
+            c->setContainerHidesWhenRxNotUsed(d.config.value("hidesWhenRxNotUsed").toBool(false));
+            c->setBackgroundColor(QColor(d.config.value("backgroundColor").toString("#0f0f1a")));
+            c->setClearFloatingBackground(d.config.value("clearFloatingBackground").toBool(false));
+            // Border off unless chosen (JJ, 2026-12-06).
+            c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
+            c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
+            c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
+            c->endStyleBatch();
         }
-        c->setContainerEnabled(d.config.value("enabled").toBool(true));
-        c->setShowOnRx(d.config.value("showOnRx").toBool(true)); c->setShowOnTx(d.config.value("showOnTx").toBool(true));
-        c->setContainerMinimises(d.config.value("containerMinimises").toBool(false));
-        c->setContainerHidesWhenRxNotUsed(d.config.value("hidesWhenRxNotUsed").toBool(false));
-        c->setBackgroundColor(QColor(d.config.value("backgroundColor").toString("#0f0f1a")));
-        c->setBorder(d.config.value("border").toBool(true)); c->setNoControls(d.config.value("noControls").toBool(false));
-        c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
+        propertiesNs += part.nsecsElapsed();
+        part.start();
         if (fresh && d.dockMode==DockMode::Floating && !d.geometry.isValid()) {
             const QByteArray geometry=QByteArray::fromHex(d.config.value("legacyAppletFloatGeometry").toString().toLatin1());
             if (!geometry.isEmpty()) {
@@ -1021,17 +1609,32 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             // A window takes its size here and its place below, once its
             // height is known; a free or docked container takes its rect.
             if (d.geometry.isValid()) {
+                // A free container already on the laid-out canvas is placed
+                // once, by placeFreeContainers() below, from the place
+                // remembered above. Setting the saved rect here first showed
+                // it there for a frame (its native meter and spectrum windows
+                // move at once): with the layout scaled or anchored, the whole
+                // canvas twitched on every close or move.
+                const bool placedBelow = !fresh && d.dockMode == DockMode::OverlayDocked
+                    && dockParentLaidOut() && c->parentWidget() == m_dockParent;
                 if (d.dockMode == DockMode::Floating) {
                     if (windowSized) {
                         form->resize(form->fittedSize(d.geometry.size()));
                     }
-                } else {
+                } else if (!placedBelow) {
                     c->setGeometry(d.geometry);
                 }
             }
         }
+        placementNs += part.nsecsElapsed();
+        part.start();
         if (!host) {
             host = new ContainerContentHost(*m_registry, c);
+            // Fade on RX / TX: a widget row made now starts in the current
+            // transmit state; a row on another session's radio does not
+            // follow this window's.
+            host->setSessionIdSource([this] { return m_previewPoller ? m_previewPoller->sessionId() : QString(); });
+            host->setTransmitting(m_transmitting);
             connect(host, &ContainerContentHost::meterSurfaceReady, this, [this, c](MeterWidget* meter, const QJsonObject& context) {
                 // Structured items route through Main's per-entry wiring; never
                 // also install the legacy container-source forwarding signals.
@@ -1039,6 +1642,8 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 emit meterContextReady(meter, context);
                 emit meterReadyForPolling(meter);
             });
+            connect(host, &ContainerContentHost::meterSettingsRequested, this,
+                    [this, c](const QString& entryId) { openContainerSettings(c, entryId); });
             connect(host, &ContainerContentHost::reconciled, this, &ContainerManager::workspaceReconciled);
             // The container is never narrower than its content (JJ,
             // 2026-10-08). Queued: a split set while the window is built
@@ -1076,15 +1681,33 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             }, Qt::QueuedConnection);
             c->setContent(host);
         }
-        host->setArrangeController(m_arrange);
-        // Workspace preview: entry headers follow the container's header mode
-        // and the app-level Arrange (both inert with the switch off).
-        host->setContainerHeaderMode(d.header);
-        host->setArrangeActive(arranging());
-        host->reconcile(d);
-        if (d.autoHeight && d.dockMode != DockMode::PanelDocked) {
+        buildNs += part.nsecsElapsed();
+        part.start();
+        // An applets-only commit leaves a container whose document did not
+        // change as it is: nothing in it is shown or hidden.
+        const bool contentUnchanged = qrzFoldOnly
+            || (appletVisibilityOnly
+                && m_documentSizing.contains(d.id) && m_documentSizing.value(d.id) == d);
+        if (!contentUnchanged) {
+            host->setArrangeController(m_arrange);
+            // Workspace preview: entry headers follow the container's header mode
+            // and the app-level Arrange (both inert with the switch off).
+            host->setContainerHeaderMode(d.header);
+            host->setArrangeActive(arranging());
+            host->reconcile(d);
+        }
+        contentNs += part.nsecsElapsed();
+        part.start();
+        // The document says the QRZ lookup is open and the live card is
+        // folded (a profile switch, or a commit made elsewhere): open it
+        // before it is placed, so the document's place is the open card.
+        // Inside the reconcile guard, so the fold is not saved back.
+        if (!d.qrzCollapsed && c->isMinimised() && c->holdsQrzLookup()) {
+            c->setQrzCollapsed(false);
+        }
+        if (d.autoHeight && d.dockMode != DockMode::PanelDocked && !c->isMinimised()) {
             QWidget *target = d.dockMode == DockMode::Floating ? static_cast<QWidget *>(form) : c;
-            int height=host->preferredContentHeight()+c->headerExtent();
+            int height=host->preferredContentHeight()+c->chromeExtent();
             if (const int available = availableHeightFor(target); d.layout == ContentLayout::FreeCanvas && available > 0) {
                 height = qMin(height, available);
             }
@@ -1101,7 +1724,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             }
         }
         if (!d.autoHeight && d.dockMode == DockMode::Floating && c->operatorSizesHeight()
-            && form->height() < c->naturalHeight() && !c->dragActive()) {
+            && !c->isMinimised() && form->height() < c->naturalHeight() && !c->dragActive()) {
             // Workspace preview: the operator's height, but never less than
             // the content needs (nor more than all the screens have).
             form->resize(form->fittedSize(QSize(form->width(), c->naturalHeight())));
@@ -1114,20 +1737,37 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             const bool restoring = m_displaced.contains(d.id) || (windowPlaced && !atDocumentPlace);
             placeFloatingWindow(d.id, d.geometry, d.screen, form, windowPlaced, restoring);
         }
+        placementNs += part.nsecsElapsed();
+        // The place applied above is the expanded card. Fold it when that
+        // is how the QRZ lookup was left. A strip refuses the fold.
+        if (d.qrzCollapsed && !c->isMinimised()) {
+            c->setQrzCollapsed(true);
+        }
+        if (c->isMinimised()) {
+            c->applyQrzCollapsedFrame();
+        }
         // A free container is shown by placeFreeContainers() below, from its
         // remembered place; nothing is clamped into that place here.
+        part.start();
         if (d.dockMode == DockMode::Floating) {
             c->show();
             form->setVisible(effectiveVisible(d));
         } else {
             c->setVisible(effectiveVisible(d));
         }
+        // Showing a widget the first time polishes it: its style sheets.
+        showNs += part.nsecsElapsed();
         if (fresh) { emit containerAdded(d.id); }
         m_documentGeometry[d.id] = d.geometry;
         m_documentPane[d.id] = d.geometryPane;
         m_documentScreen[d.id] = d.screen;
         m_documentSizing[d.id] = d;
+        if (untouched) {
+            ++unchanged;
+            unchangedNs += containerTiming.nsecsElapsed();
+        }
     }
+    const qint64 walkNs = timing.nsecsElapsed();
     if (edgeMode()) {
         layoutEdgeStrips(document);
     }
@@ -1147,6 +1787,33 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         [](ContainerWidget* c) { return c->geometryInteractionActive(); });
     if (!m_pendingGeometry.isEmpty() && !interactionActive && m_storageError.isEmpty()) {
         m_geometryCommit.start();
+    }
+    const auto ms = [](qint64 ns) { return QString::number(ns / 1.0e6, 'f', 2); };
+    qCDebug(lcContainerTiming).noquote()
+        << QStringLiteral("reconcile: %1 containers, walk %2 ms (remove %3, build %4 for %5 new, "
+                          "reparent %6, properties %7, size and place %8, content %9, show and polish %10, "
+                          "%11 unchanged %12), edges and free places %13 ms, total %14 ms")
+               .arg(document.containers.size()).arg(ms(walkNs), ms(removeNs), ms(buildNs))
+               .arg(built).arg(ms(reparentNs), ms(propertiesNs), ms(placementNs), ms(contentNs), ms(showNs))
+               .arg(unchanged)
+               .arg(ms(unchangedNs), ms(timing.nsecsElapsed() - walkNs), ms(timing.nsecsElapsed()));
+    m_reconciledDocument = document;
+    m_haveReconciledDocument = true;
+    // Phase 2: the console's pan area follows the reconciled workspace, so
+    // a profile switch shows or hides it as that profile was saved.
+    if (const bool shown = !document.arrangement.panAreaHidden; shown != m_panAreaShownAnnounced) {
+        m_panAreaShownAnnounced = shown;
+        applyEdgeDocking(shown);
+        emit panAreaShownChanged(shown);
+    }
+    if (document.arrangement.canvasColor != m_canvasColorAnnounced) {
+        m_canvasColorAnnounced = document.arrangement.canvasColor;
+        emit canvasColorChanged(QColor(m_canvasColorAnnounced));
+    }
+    if (document.arrangement.scaleToWindow != m_scaleToWindowAnnounced) {
+        m_scaleToWindowAnnounced = document.arrangement.scaleToWindow;
+        placeFreeContainers();
+        emit canvasScaleToWindowChanged(m_scaleToWindowAnnounced);
     }
     emit workspaceReconciled();
 }
@@ -1183,6 +1850,10 @@ void ContainerManager::applyArranging()
         return;
     }
     m_arrangingApplied = on;
+    if (!on) {
+        // A group selection lives only while arranging.
+        clearGroupSelection();
+    }
     for (auto it = m_containers.cbegin(); it != m_containers.cend(); ++it) {
         if (!it.value()) {
             continue;
@@ -1224,6 +1895,7 @@ void ContainerManager::setEdgeDockArea(EdgeDockArea* area)
     if (!area) {
         return;
     }
+    applyEdgeDocking(m_panAreaShownAnnounced);
     // A dragged strip edge or extent is a geometry edit like any other.
     connect(area, &EdgeDockArea::thicknessChanged, this, [this] {
         if (m_store && !m_reconciling) {
@@ -1267,10 +1939,22 @@ void ContainerManager::applyEdgeStripContentHints(bool sideStripsOnly)
                     scroll != nullptr && scroll->widget() != nullptr) {
                     widest = qMax(widest, scroll->widget()->minimumSizeHint().width());
                 }
+                // 2026-12-02: and the content's own minimum as it stands
+                // now. The container's minimum size hint is its layout's
+                // cached one, renewed only when that layout next runs (an
+                // event loop turn); a window built before it is shown has
+                // had none since its content grew. A reconcile that set
+                // each container's style sheet again used to renew it, and
+                // set only when it changes (44eec1cc3) it does not, so the
+                // side strip started narrow and widened after the window
+                // showed, moving the right-anchored free containers.
+                if (const auto* host = contentHost(c->id())) {
+                    widest = qMax(widest, host->contentMinimumWidth() + c->frameExtent());
+                }
                 minimumCross = qMax(minimumCross, widest);
             } else if (auto* host = contentHost(c->id())) {
                 preferredCross = qMax(preferredCross,
-                                      host->preferredContentHeight() + c->headerExtent());
+                                      host->preferredContentHeight() + c->chromeExtent());
             }
         }
         m_edgeArea->setStripContentHint(edge, minimumCross, preferredCross);
@@ -1460,6 +2144,9 @@ void ContainerManager::moveContainerToEdge(const QString& id, DockEdge edge, int
     ContainerDocument moved = draft.containers.takeAt(position);
     moved.dockMode = DockMode::PanelDocked;
     moved.edge = edge;
+    // A strip has no fold. Leaving it set would fold the card again the
+    // next time it is Place Free.
+    moved.qrzCollapsed = false;
     int insertAt = draft.containers.size();
     if (target < order.size()) {
         insertAt = indexOfId(order[target]);
@@ -1516,7 +2203,13 @@ QSize ContainerManager::freePlacementSize(const QString& id, const ContainerDocu
         return d.geometry.isValid() ? d.geometry.size() : kFallback;
     }
     if (d.dockMode != DockMode::PanelDocked) {
-        return c->size();
+        QSize size = c->size();
+        // A folded QRZ frame is the header. The place it is given keeps
+        // the expanded height.
+        if (c->isMinimised() && c->qrzExpandedSize().isValid()) {
+            size.setHeight(c->qrzExpandedSize().height());
+        }
+        return size;
     }
     int height = c->height();
     if (auto* host = contentHost(id)) {
@@ -1527,6 +2220,147 @@ QSize ContainerManager::freePlacementSize(const QString& id, const ContainerDocu
     constexpr int kEndStripFreeWidth = 640;
     const bool endStrip = d.edge == DockEdge::Top || d.edge == DockEdge::Bottom;
     return QSize(endStrip ? qMin(c->width(), kEndStripFreeWidth) : c->width(), height);
+}
+
+QStringList ContainerManager::groupSelection() const
+{
+    QStringList ids = m_groupSelection.values();
+    ids.sort();
+    return ids;
+}
+
+void ContainerManager::setGroupSelection(const QStringList& ids)
+{
+    m_groupSelection = QSet<QString>(ids.cbegin(), ids.cend());
+    applyGroupSelection();
+}
+
+void ContainerManager::toggleGroupSelected(const QString& id)
+{
+    if (!m_groupSelection.remove(id)) {
+        m_groupSelection.insert(id);
+    }
+    applyGroupSelection();
+}
+
+void ContainerManager::clearGroupSelection()
+{
+    if (m_groupSelection.isEmpty()) {
+        return;
+    }
+    m_groupSelection.clear();
+    applyGroupSelection();
+}
+
+void ContainerManager::applyGroupSelection()
+{
+    // Only shown free containers can be in a group.
+    for (auto it = m_groupSelection.begin(); it != m_groupSelection.end();) {
+        ContainerWidget* c = container(*it);
+        it = c && c->isOverlayDocked() && !c->isHidden() ? std::next(it) : m_groupSelection.erase(it);
+    }
+    for (auto it = m_containers.cbegin(); it != m_containers.cend(); ++it) {
+        if (it.value()) {
+            it.value()->setGroupSelected(m_groupSelection.contains(it.key()));
+        }
+    }
+    if (!m_groupSelection.isEmpty() && !m_clearSelectionShortcut && m_dockParent) {
+        // Esc clears the selection, in the window the canvas is in.
+        m_clearSelectionShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), m_dockParent);
+        m_clearSelectionShortcut->setContext(Qt::WindowShortcut);
+        connect(m_clearSelectionShortcut, &QShortcut::activated, this, &ContainerManager::clearGroupSelection);
+    }
+    if (m_clearSelectionShortcut) {
+        m_clearSelectionShortcut->setEnabled(!m_groupSelection.isEmpty());
+    }
+    emit groupSelectionChanged(groupSelection());
+}
+
+QPoint ContainerManager::moveGroupBy(QPoint delta)
+{
+    if (!m_dockParent || m_groupStart.isEmpty()) {
+        return delta;
+    }
+    // The group's box where the drag began; the offset is held so all of
+    // it stays on the canvas (a group wider than the canvas keeps its left
+    // or top edge on it).
+    QRect bounds;
+    for (auto it = m_groupStart.cbegin(); it != m_groupStart.cend(); ++it) {
+        if (const ContainerWidget* c = container(it.key())) {
+            bounds |= QRect(it.value(), c->size());
+        }
+    }
+    const QSize pane = m_dockParent->size();
+    const auto hold = [](int d, int low, int high) { return high < low ? low : std::clamp(d, low, high); };
+    delta.setX(hold(delta.x(), -bounds.left(), pane.width() - bounds.right() - 1));
+    delta.setY(hold(delta.y(), -bounds.top(), pane.height() - bounds.bottom() - 1));
+    QScopedValueRollback<bool> guard(m_reconciling, true);
+    for (auto it = m_groupStart.cbegin(); it != m_groupStart.cend(); ++it) {
+        if (ContainerWidget* c = container(it.key()); c && c->pos() != it.value() + delta) {
+            c->move(it.value() + delta);
+        }
+    }
+    return delta;
+}
+
+bool ContainerManager::handleSelectionBand(QEvent* event)
+{
+    if (!m_dockParent || !arranging()) {
+        return false;
+    }
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        auto* me = static_cast<QMouseEvent*>(event);
+        const QPoint at = me->position().toPoint();
+        // Only on empty canvas: a press on a container is the container's.
+        if (me->button() != Qt::LeftButton || m_dockParent->childAt(at)) {
+            return false;
+        }
+        m_bandPressed = true;
+        m_bandOrigin = at;
+        return true;
+    }
+    case QEvent::MouseMove: {
+        if (!m_bandPressed) { return false; }
+        const QPoint at = static_cast<QMouseEvent*>(event)->position().toPoint();
+        if (!m_selectionBand && (at - m_bandOrigin).manhattanLength() < QApplication::startDragDistance()) {
+            return true;
+        }
+        if (!m_selectionBand) {
+            m_selectionBand = new QRubberBand(QRubberBand::Rectangle, m_dockParent);
+        }
+        m_selectionBand->setGeometry(QRect(m_bandOrigin, at).normalized());
+        m_selectionBand->show();
+        m_selectionBand->raise();
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        if (!m_bandPressed) { return false; }
+        m_bandPressed = false;
+        auto* me = static_cast<QMouseEvent*>(event);
+        const bool adding = me->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::ShiftModifier);
+        if (m_selectionBand && m_selectionBand->isVisible()) {
+            const QRect box = m_selectionBand->geometry();
+            m_selectionBand->hide();
+            QSet<QString> picked = adding ? m_groupSelection : QSet<QString>();
+            for (auto it = m_containers.cbegin(); it != m_containers.cend(); ++it) {
+                ContainerWidget* c = it.value();
+                if (c && c->isOverlayDocked() && c->parentWidget() == m_dockParent && c->isVisible()
+                    && c->geometry().intersects(box)) {
+                    picked.insert(it.key());
+                }
+            }
+            m_groupSelection = picked;
+            applyGroupSelection();
+        } else if (!adding) {
+            // A click on empty canvas clears the selection.
+            clearGroupSelection();
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
 }
 
 void ContainerManager::setGridAlignment(bool on)
@@ -1544,6 +2378,55 @@ void ContainerManager::setGridAlignment(bool on)
 bool ContainerManager::gridAlignment() const
 {
     return m_store && m_store->snapshot().arrangement.gridAlignment;
+}
+
+void ContainerManager::setPanAreaShown(bool shown)
+{
+    if (!m_store || m_reconciling || panAreaShown() == shown) {
+        return;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    draft.arrangement.panAreaHidden = !shown;
+    // The reconcile this commit runs announces the change.
+    commitWorkspace(draft, draft.revision);
+}
+
+bool ContainerManager::panAreaShown() const
+{
+    return !(m_store && m_store->snapshot().arrangement.panAreaHidden);
+}
+
+void ContainerManager::setCanvasColor(const QColor& color)
+{
+    const QString name = color.isValid() ? color.name(QColor::HexRgb) : QString();
+    if (!m_store || m_reconciling || m_store->snapshot().arrangement.canvasColor == name) {
+        return;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    draft.arrangement.canvasColor = name;
+    // The reconcile this commit runs announces the change.
+    commitWorkspace(draft, draft.revision);
+}
+
+QColor ContainerManager::canvasColor() const
+{
+    return m_store ? QColor(m_store->snapshot().arrangement.canvasColor) : QColor();
+}
+
+void ContainerManager::setCanvasScaleToWindow(bool on)
+{
+    if (!m_store || m_reconciling || m_store->snapshot().arrangement.scaleToWindow == on) {
+        return;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    draft.arrangement.scaleToWindow = on;
+    // The reconcile this commit runs announces the change and re-places.
+    commitWorkspace(draft, draft.revision);
+}
+
+bool ContainerManager::canvasScaleToWindow() const
+{
+    return m_store && m_store->snapshot().arrangement.scaleToWindow;
 }
 
 void ContainerManager::showDropPreviewForTest(DockEdge edge, int index)
@@ -1651,6 +2534,25 @@ QRect ContainerManager::freeDropRect(const QRect& wanted, const QSize& pane) con
 
 void ContainerManager::finishArrangeDrop(const QString& id, const QPoint& globalPos)
 {
+    if (m_groupDrag && id == m_groupDragId) {
+        // A group lands where it was let go, all of it on the canvas: no
+        // edge or window decides it. The grid snaps the group as one.
+        m_groupDrag = false;
+        if (ContainerWidget* dragged = container(id)) {
+            QPoint delta = dragged->pos() - m_groupStart.value(id);
+            if (gridAlignment() && !(QApplication::keyboardModifiers() & Qt::AltModifier)) {
+                const QPoint at = m_groupStart.value(id) + delta;
+                delta += workspaceSnappedTopLeft(at, kWorkspaceSnapGridPx) - at;
+            }
+            moveGroupBy(delta);
+        }
+        for (auto it = m_groupStart.cbegin(); it != m_groupStart.cend(); ++it) {
+            if (container(it.key())) { rememberOperatorGeometry(it.key()); }
+        }
+        m_groupStart.clear();
+        saveState();
+        return;
+    }
     ContainerWidget* c = container(id);
     FloatingContainer* form = m_floatingForms.value(id);
     if (!c || !m_store || !m_dockParent) {
@@ -1672,21 +2574,25 @@ void ContainerManager::finishArrangeDrop(const QString& id, const QPoint& global
     const QWidget* mainWindow = m_edgeArea->window();
     const bool outside = target.detach && !mainWindow->frameGeometry().contains(globalPos);
 
-    const auto commitPlace = [this, &id](DockMode mode, const QRect& geometry, const QSize& paneSize = QSize()) {
+    const auto commitPlace = [this, &id, c](DockMode mode, const QRect& geometry, const QSize& paneSize = QSize()) {
         WorkspaceDocument draft = m_store->snapshot();
         for (auto& d : draft.containers) {
             if (d.id != id) {
                 continue;
             }
+            const QRect place = c->qrzPlaceToRemember(geometry);
             d.dockMode = mode;
-            d.geometry = geometry;
+            d.geometry = place;
             d.geometryPane.reset();
             d.screen.reset();
+            // The live fold comes with the place. These drops are free or
+            // floating, which is where a QRZ fold is allowed.
+            d.qrzCollapsed = c->isMinimised() && c->holdsQrzLookup();
             if (mode == DockMode::OverlayDocked && dockParentLaidOut()) {
                 // Placed for the pane it lands in.
                 d.geometryPane = paneSize.isValid() ? paneSize : m_dockParent->size();
             } else if (mode == DockMode::Floating) {
-                if (const std::optional<ScreenInfo> on = m_screens->screenHolding(geometry)) {
+                if (const std::optional<ScreenInfo> on = m_screens->screenHolding(place)) {
                     d.screen = savedScreenOf(*on);
                 }
             }
@@ -1813,6 +2719,13 @@ void ContainerManager::setSliceAvailability(std::function<bool(int sliceId)> ava
         c->setSliceAvailability(m_sliceAvailable);
     }
 }
+void ContainerManager::setCopyTargets(std::function<QVector<std::pair<QString, QString>>()> targets)
+{
+    m_copyTargets = std::move(targets);
+    for (auto* c : std::as_const(m_containers)) {
+        c->setCopyTargets(m_copyTargets);
+    }
+}
 bool ContainerManager::commitContainerSource(const QString& id, int rxSource)
 {
     // No lock check: the source is not geometry, and the Container Settings
@@ -1882,6 +2795,10 @@ bool ContainerManager::commitDockMode(const QString& id, DockMode mode)
             }
             const bool becomesWindow = mode == DockMode::Floating && d.dockMode != mode;
             d.dockMode = mode;
+            if (mode == DockMode::PanelDocked) {
+                // A strip has no fold.
+                d.qrzCollapsed = false;
+            }
             if (commitWorkspace(document, document.revision).status == CommitStatus::Saved && becomesWindow) {
                 keepNewWindowPlace(id);
             }
@@ -1896,7 +2813,8 @@ void ContainerManager::followContentHeight(const QString& id)
     ContainerWidget* view = container(id);
     ContainerContentHost* content = contentHost(id);
     FloatingContainer* shell = m_floatingForms.value(id);
-    if (!m_store || m_reconciling || GuiApplication::applicationQuitInProgress() || !view || !content) {
+    if (!m_store || m_reconciling || GuiApplication::applicationQuitInProgress() || !view || !content
+        || view->isMinimised()) {
         return;
     }
     const WorkspaceDocument latest = m_store->snapshot();
@@ -1921,7 +2839,7 @@ void ContainerManager::followContentHeight(const QString& id)
     if (!target) {
         return;
     }
-    int height = content->preferredContentHeight() + view->headerExtent();
+    int height = content->preferredContentHeight() + view->chromeExtent();
     if (const int available = availableHeightFor(target);
         placement->layout == ContentLayout::FreeCanvas && available > 0) {
         height = qMin(height, available);
@@ -1942,11 +2860,51 @@ void ContainerManager::followContentHeight(const QString& id)
     }
 }
 
+void ContainerManager::openContainerSettings(ContainerWidget* container, const QString& entryId)
+{
+    // The dialog opens once the menu that asked for it has returned,
+    // and belongs to the main window, never to the container's shell:
+    // Remove and Apply delete the container and its shell while the
+    // dialog is still open, and a dialog on the stack owned by the
+    // shell was freed with it (JJ 2026-10-09, "pointer being freed
+    // was not allocated").
+    QMetaObject::invokeMethod(this, [this, entryId, view = QPointer<ContainerWidget>(container)] {
+        if (!view || this->container(view->id()) != view.data()) {
+            return;
+        }
+        QWidget* shell = view->window();
+        QWidget* owner = m_dockParent ? m_dockParent->window() : nullptr;
+        // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
+        ScopedChildWidget<ContainerSettingsDialog> dialogOwner(view.data(), owner, this);
+        ContainerSettingsDialog& dialog = *dialogOwner.get();
+        if (!entryId.isEmpty() && !dialog.selectDraftEntry(entryId)) { return; }
+        if (shell && shell != owner) {
+            // Over the shell, where it opened when the shell owned it.
+            if (shell->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
+                dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
+            }
+            QRect frame(QPoint(), dialog.size());
+            frame.moveCenter(shell->geometry().center());
+            dialog.move(frame.topLeft());
+        }
+        dialog.exec();
+    }, Qt::QueuedConnection);
+}
+
 void ContainerManager::wireContainer(ContainerWidget* container)
 {
     connect(container, &ContainerWidget::geometryInteractionStarted, this, [this, container] {
         m_geometryCommit.stop();
         m_interactionStart[container->id()] = liveGeometry(container->id());
+    });
+    // The QRZ fold is part of the place. Saved as soon as it changes, so a
+    // quit does not wait out the geometry timer, and a later commit does
+    // not snapshot the card as open.
+    connect(container, &ContainerWidget::minimisedChanged, this, [this, container](bool) {
+        if (!m_store || m_reconciling || m_geometryCaptureSuppressed || !container->holdsQrzLookup()) {
+            return;
+        }
+        saveState();
     });
     connect(container, &ContainerWidget::geometryInteractionFinished, this, [this, container] {
         if (m_store && !m_reconciling) {
@@ -1995,34 +2953,7 @@ void ContainerManager::wireContainer(ContainerWidget* container)
         dockContainer(container->id());
     });
     connect(container, &ContainerWidget::settingsRequested, this,
-            [this, container]() {
-        // The dialog opens once the menu that asked for it has returned,
-        // and belongs to the main window, never to the container's shell:
-        // Remove and Apply delete the container and its shell while the
-        // dialog is still open, and a dialog on the stack owned by the
-        // shell was freed with it (JJ 2026-10-09, "pointer being freed
-        // was not allocated").
-        QMetaObject::invokeMethod(this, [this, view = QPointer<ContainerWidget>(container)] {
-            if (!view || this->container(view->id()) != view.data()) {
-                return;
-            }
-            QWidget* shell = view->window();
-            QWidget* owner = m_dockParent ? m_dockParent->window() : nullptr;
-            // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
-            ScopedChildWidget<ContainerSettingsDialog> dialogOwner(view.data(), owner, this);
-            ContainerSettingsDialog& dialog = *dialogOwner.get();
-            if (shell && shell != owner) {
-                // Over the shell, where it opened when the shell owned it.
-                if (shell->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
-                    dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
-                }
-                QRect frame(QPoint(), dialog.size());
-                frame.moveCenter(shell->geometry().center());
-                dialog.move(frame.topLeft());
-            }
-            dialog.exec();
-        }, Qt::QueuedConnection);
-    });
+            [this, container] { openContainerSettings(container); });
     connect(container, &ContainerWidget::notesChanged, this,
             [this, container](const QString& notes) {
         emit containerTitleChanged(container->id(), notes);
@@ -2106,7 +3037,11 @@ ContainerWidget* ContainerManager::duplicateContainer(const QString& sourceId)
                 m_storageError=QStringLiteral("A singleton applet already has a placement; move it instead of duplicating it"); emit workspaceError(m_storageError); return nullptr;
             } }
             auto copy=source; copy.id=QUuid::createUuid().toString(QUuid::WithoutBraces); copy.dockMode=DockMode::Floating;
-            for (auto& entry : copy.contents) { entry.id=QUuid::createUuid().toString(QUuid::WithoutBraces); entry.returnLocation.reset(); }
+            for (auto& entry : copy.contents) {
+                // A copied LED or web image gets its own 4-char ID.
+                if (m_registry) { entry=m_registry->withNewItemIdentity(entry); }
+                entry.id=QUuid::createUuid().toString(QUuid::WithoutBraces); entry.returnLocation.reset();
+            }
             showDuplicate(copy, source);
             document.containers.append(copy);
             if(commitWorkspace(document,document.revision).status!=CommitStatus::Saved) { return nullptr; }
@@ -2128,6 +3063,7 @@ ContainerWidget* ContainerManager::duplicateContainer(const QString& sourceId)
     // the source.
     dup->setNotes(src->notes());
     dup->setBorder(src->hasBorder());
+    dup->setBorderColor(src->borderColor());
     dup->setLocked(src->isLocked());
     dup->setContainerEnabled(src->isContainerEnabled());
     dup->setShowOnRx(src->showOnRx());
@@ -2135,6 +3071,7 @@ ContainerWidget* ContainerManager::duplicateContainer(const QString& sourceId)
     dup->setContainerMinimises(src->containerMinimises());
     dup->setContainerHidesWhenRxNotUsed(src->containerHidesWhenRxNotUsed());
     dup->setAutoHeight(src->autoHeight());
+    dup->setClearFloatingBackground(src->clearFloatingBackground());
     dup->setTitleBarVisible(src->isTitleBarVisible());
     dup->setPinOnTop(src->isPinOnTop());
     dup->setAxisLock(src->axisLock());
@@ -2191,9 +3128,24 @@ void ContainerManager::showDuplicate(ContainerDocument& copy, const ContainerDoc
 ContainerWidget* ContainerManager::createContainer(int rxSource, DockMode mode)
 {
     if (m_store && !m_reconciling) {
+        QElapsedTimer timing;
+        timing.start();
+        const auto logTotal = qScopeGuard([&timing] {
+            qCDebug(lcContainerTiming).noquote()
+                << QStringLiteral("create container: total %1 ms").arg(timing.nsecsElapsed() / 1.0e6, 0, 'f', 2);
+        });
         WorkspaceDocument document = m_store->snapshot();
         ContainerDocument d; d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         d.name = QStringLiteral("Container"); d.layout = ContentLayout::VerticalStack; d.dockMode = mode; d.config["rxSource"] = rxSource;
+        if (mode == DockMode::OverlayDocked && m_dockParent) {
+            // A new free container opens in the middle of the pane, off any
+            // spot another free container has (as Place Free puts one).
+            constexpr QSize kNewFreeSize(360, 300);
+            const QSize size = kNewFreeSize.boundedTo(m_dockParent->size());
+            const QPoint origin(qMax(0, (m_dockParent->width() - size.width()) / 2),
+                                qMax(0, (m_dockParent->height() - size.height()) / 2));
+            d.geometry = defaultFreeRect(QRect(origin, size), d.id);
+        }
         document.containers.append(d);
         if (document.mainContainerId.isEmpty()) { document.mainContainerId = d.id; }
         if (commitWorkspace(document, document.revision).status != CommitStatus::Saved) { return nullptr; }
@@ -2245,7 +3197,11 @@ ContainerWidget* ContainerManager::createContainer(int rxSource, DockMode mode)
 void ContainerManager::destroyContainer(const QString& id)
 {
     if (m_store && !m_reconciling) {
+        QElapsedTimer timing;
+        timing.start();
         const auto result = m_arrange->removeContainer(id);
+        qCDebug(lcContainerTiming).noquote()
+            << QStringLiteral("destroy container: total %1 ms").arg(timing.nsecsElapsed() / 1.0e6, 0, 'f', 2);
         if (!result.ok) {
             emit workspaceError(result.error);
         }
@@ -2539,6 +3495,120 @@ QRect ContainerManager::defaultFreeRect(const QRect& wanted, const QString& exce
     return cascaded(wanted, pane, taken, kCascadeOffsetPx);
 }
 
+void ContainerManager::fitNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const
+{
+    if (!m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QSize pane = m_dockParent->size();
+    for (ContainerDocument& panel : draft.containers) {
+        if (panel.id != id || panel.dockMode != DockMode::OverlayDocked || panel.locked) {
+            continue;
+        }
+        const QSize size = canvasPanelSize(panel, panel.geometry.size()).boundedTo(pane);
+        QRect wanted(QPoint(), size);
+        wanted.moveCenter(panel.geometry.center());
+        panel.geometry = nearestClearFreeRect(wanted, id);
+        panel.geometryPane = pane;
+        return;
+    }
+}
+
+void ContainerManager::placeNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const
+{
+    if (!m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QPoint centre = QRect(QPoint(0, 0), m_dockParent->size()).center();
+    for (ContainerDocument& panel : draft.containers) {
+        if (panel.id == id) {
+            panel.geometry.moveCenter(centre);
+            break;
+        }
+    }
+    fitNewCanvasPanel(draft, id);
+}
+
+bool ContainerManager::tidyCanvas()
+{
+    if (!m_store || m_reconciling || !m_dockParent || !dockParentLaidOut()) {
+        return false;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    const QRect pane(QPoint(), m_dockParent->size());
+    QVector<QRect> fixed;
+    QVector<ContainerDocument*> movable;
+    for (ContainerDocument& panel : draft.containers) {
+        const ContainerWidget* widget = container(panel.id);
+        if (panel.dockMode != DockMode::OverlayDocked || !panel.visible || !widget
+            || widget->isHidden() || widget->parentWidget() != m_dockParent) {
+            continue;
+        }
+        if (widget->geometryInteractionActive()) {
+            return false;
+        }
+        if (panel.locked) {
+            fixed.append(widget->geometry());
+            continue;
+        }
+        panel.geometry.setSize(canvasPanelSize(panel, widget->size()).boundedTo(pane.size()));
+        movable.append(&panel);
+    }
+    if (movable.isEmpty()) {
+        return true;
+    }
+    const auto pack = [&]() {
+        // Pack large surfaces first, preserving document order for equal sizes.
+        // Retry without gutters before refusing the whole operation.
+        std::stable_sort(movable.begin(), movable.end(), [](const ContainerDocument* a, const ContainerDocument* b) {
+            return qint64(a->geometry.width()) * a->geometry.height()
+                 > qint64(b->geometry.width()) * b->geometry.height();
+        });
+        for (const int gap : {EdgeDockStrip::kGapPx, 0}) {
+            const QMargins margin(gap, gap, gap, gap);
+            QVector<QRect> occupied;
+            for (const QRect& rect : fixed) {
+                occupied.append(rect.marginsAdded(margin));
+            }
+            bool fits = true;
+            for (ContainerDocument* panel : movable) {
+                const QRect wanted(QPoint(), panel->geometry.size());
+                const std::optional<QRect> place = clearCanvasRect(wanted, pane, occupied, QPoint());
+                if (!place) {
+                    fits = false;
+                    break;
+                }
+                panel->geometry = *place;
+                panel->geometryPane = pane.size();
+                occupied.append(place->marginsAdded(margin));
+            }
+            if (fits) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!pack()) {
+        // On a laptop a tall, single-pan panel can leave too little room
+        // for a second row. Only explicit Tidy may reclaim that extra height.
+        bool shortened = false;
+        for (ContainerDocument* panel : movable) {
+            if (panel->contents.size() != 1) {
+                continue;
+            }
+            const int startHeight = canvasPanelSize(*panel, QSize(0, 0)).height();
+            if (startHeight > 0 && panel->geometry.height() > startHeight) {
+                panel->geometry.setHeight(startHeight);
+                shortened = true;
+            }
+        }
+        if (!shortened || !pack()) {
+            return false;
+        }
+    }
+    return commitWorkspace(draft, draft.revision).status == CommitStatus::Saved;
+}
+
 QRect ContainerManager::nearestClearFreeRect(const QRect& wanted, const QString& exceptId) const
 {
     if (!dockParentLaidOut()) {
@@ -2554,38 +3624,7 @@ QRect ContainerManager::nearestClearFreeRect(const QRect& wanted, const QString&
             others.append(c->geometry());
         }
     }
-    // The least move ends with each coordinate either where it was wanted
-    // (held inside the pane) or flush against a side of the pane or of
-    // another container, so those are the only places to try.
-    QVector<int> lefts{start.x(), pane.left(), pane.right() + 1 - start.width()};
-    QVector<int> tops{start.y(), pane.top(), pane.bottom() + 1 - start.height()};
-    for (const QRect& other : others) {
-        lefts.append(other.left() - start.width());
-        lefts.append(other.right() + 1);
-        tops.append(other.top() - start.height());
-        tops.append(other.bottom() + 1);
-    }
-    std::optional<QRect> best;
-    qint64 bestMoved = 0;
-    for (const int left : lefts) {
-        for (const int top : tops) {
-            const QRect at(QPoint(left, top), start.size());
-            if (!pane.contains(at)) {
-                continue;
-            }
-            const bool covers = std::any_of(others.cbegin(), others.cend(),
-                [&at](const QRect& other) { return other.intersects(at); });
-            if (covers) {
-                continue;
-            }
-            const QPoint moved = at.topLeft() - wanted.topLeft();
-            const qint64 distance = qint64(moved.x()) * moved.x() + qint64(moved.y()) * moved.y();
-            if (!best || distance < bestMoved) {
-                best = at;
-                bestMoved = distance;
-            }
-        }
-    }
+    const std::optional<QRect> best = clearCanvasRect(start, pane, others, wanted.topLeft());
     // Nowhere in the pane is clear: off the others' top-lefts, as any
     // default placement is.
     return best ? *best : defaultFreeRect(wanted, exceptId);
@@ -2615,7 +3654,7 @@ bool ContainerManager::sizesWindowDifferently(const ContainerDocument& before, c
 {
     // What a window's size follows besides its geometry: whether its
     // height is its content's, and what that content and its header are.
-    static const QStringList kChromeKeys{QStringLiteral("border"), QStringLiteral("noControls")};
+    static const QStringList kChromeKeys{QLatin1String(ContainerWidget::kBorderConfigKey), QStringLiteral("noControls")};
     const bool chrome = std::any_of(kChromeKeys.cbegin(), kChromeKeys.cend(), [&before, &now](const QString& key) {
         return before.config.value(key) != now.config.value(key);
     });
@@ -2693,6 +3732,7 @@ void ContainerManager::bringAppletOnScreen(const QString& typeId)
         if (!holds) {
             continue;
         }
+        if (auto* host = contentHost(d.id)) { host->revealApplet(typeId); }
         FloatingContainer* form = m_floatingForms.value(d.id);
         if (const ContainerWidget* c = container(d.id); c && c->isFloating() && form && form->isVisible()) {
             keepWindowReachable(d.id);
@@ -2776,16 +3816,60 @@ QRect ContainerManager::liveGeometry(const QString& id) const
     return c->isFloating() && form ? form->geometry() : c->geometry();
 }
 
+namespace {
+// Scale to Window: the factor and offset that show a layout made for `base`
+// in `pane`, its proportions kept and centred. Never below
+// kMinWindowScale; never above the largest container zoom.
+struct WindowFit {
+    double scale = 1.0;
+    QPointF offset;
+};
+WindowFit windowFit(const QSize& base, const QSize& pane)
+{
+    if (base.isEmpty() || pane.isEmpty()) {
+        return {};
+    }
+    const double fit = std::min(double(pane.width()) / base.width(), double(pane.height()) / base.height());
+    const double scale = std::clamp(fit, ContainerManager::kMinWindowScale, WidgetZoom::kMaximum);
+    return {scale, QPointF((pane.width() - base.width() * scale) / 2.0,
+                           (pane.height() - base.height() * scale) / 2.0)};
+}
+} // namespace
+
+QRect ContainerManager::unscaledPlace(const QString& id, const QRect& live) const
+{
+    if (!m_scaleToWindowAnnounced || !m_dockParent || !m_rememberedPane.contains(id)
+        || m_provisionalPane.contains(id)) {
+        return live;
+    }
+    const WindowFit fit = windowFit(m_rememberedPane.value(id), m_dockParent->size());
+    if (std::abs(fit.scale - 1.0) < 1e-6 && fit.offset.isNull()) {
+        return live;
+    }
+    const QPointF topLeft = (QPointF(live.topLeft()) - fit.offset) / fit.scale;
+    return QRect(QPoint(int(std::lround(topLeft.x())), int(std::lround(topLeft.y()))),
+                 QSize(int(std::lround(live.width() / fit.scale)), int(std::lround(live.height() / fit.scale))));
+}
+
 void ContainerManager::rememberOperatorGeometry(const QString& id)
 {
     ContainerWidget* c = container(id);
     if (!m_store || !c || m_geometryCaptureSuppressed) {
         return;
     }
-    const QRect place = liveGeometry(id);
+    const QRect live = liveGeometry(id);
+    c->trackQrzExpandedWidth(live.width());
+    // Scale to Window: what the operator set on the scaled layout is kept
+    // as the place it stands for in the layout's own size, with that
+    // layout's pane, so the rest of the layout and the saved zoom agree.
+    const bool scaled = c->isOverlayDocked() && dockParentLaidOut() && unscaledPlace(id, live) != live;
+    const QRect place = scaled ? unscaledPlace(id, c->qrzPlaceToRemember(live)) : c->qrzPlaceToRemember(live);
     m_rememberedGeometry[id] = place;
     if (c->isOverlayDocked()) {
-        if (dockParentLaidOut()) {
+        if (scaled) {
+            const QSize base = m_rememberedPane.value(id);
+            c->setDelta(QPoint(base.width(), base.height()));
+        } else if (dockParentLaidOut()) {
             m_rememberedPane[id] = m_dockParent->size();
             c->setDelta(QPoint(m_dockParent->width(), m_dockParent->height()));
         } else {
@@ -2852,12 +3936,29 @@ void ContainerManager::placeFreeContainersIn(const QSize& pane)
         c->setDockedSize(place.size());
         c->setDelta(QPoint(base.width(), base.height()));
         QRect shown(anchoredTopLeft(place.topLeft(), c->axisLock(), pane - base), place.size());
-        if (c->autoHeight()) {
+        QSize minimum = c->minimumSizeHint().expandedTo(QSize(260, 24));
+        if (m_scaleToWindowAnnounced) {
+            // Scale to Window: the layout scaled to fit the pane, centred;
+            // the axis lock has nothing to hold. The content zooms with it.
+            const WindowFit fit = windowFit(base, pane);
+            const QPointF topLeft = QPointF(place.topLeft()) * fit.scale + fit.offset;
+            shown = QRect(QPoint(int(std::lround(topLeft.x())), int(std::lround(topLeft.y()))),
+                          QSize(int(std::lround(place.width() * fit.scale)),
+                                int(std::lround(place.height() * fit.scale))));
+            c->setWindowScale(fit.scale);
+            minimum = c->minimumSize().expandedTo(QSize(ContainerWidget::kFreeMinContainerWidth, 24));
+        } else {
+            c->setWindowScale(1.0);
+        }
+        if (c->isMinimised()) {
+            // The saved place stays the expanded card. The bar is the header.
+            // The fold itself is qrzCollapsed, restored when the workspace opens.
+            shown.setHeight(ContainerWidget::qrzCollapsedHeight());
+        } else if (c->autoHeight()) {
             // Derived from the content on reconcile, not remembered.
             shown.setHeight(c->height());
         }
-        shown = FloatingContainer::clampedGeometry(shown, QRect(QPoint(0, 0), pane),
-                                                   c->minimumSizeHint().expandedTo(QSize(260, 24)));
+        shown = FloatingContainer::clampedGeometry(shown, QRect(QPoint(0, 0), pane), minimum);
         if (shown != c->geometry()) {
             c->setGeometry(shown);
         }
@@ -3132,6 +4233,10 @@ void ContainerManager::saveState()
             // Geometry commits retain the committed content verbatim; live readings
             // and stack projection are presentation state, not document edits.
             d.name = c->notes(); d.dockMode = c->dockMode(); d.locked = c->isLocked(); d.autoHeight = c->autoHeight(); d.anchor = c->axisLock();
+            // The fold, not the live height. The geometry below stays the
+            // expanded card. A strip, or any container that is not the QRZ
+            // lookup, keeps the flag clear.
+            d.qrzCollapsed = c->isMinimised() && c->qrzCollapseAvailable();
             // The remembered place, never the widget's rect: what is shown
             // may differ for a while (a small pane, a missing screen).
             d.geometry = m_rememberedGeometry.value(d.id, d.geometry);
@@ -3150,7 +4255,22 @@ void ContainerManager::saveState()
             if (c->rxSource() != d.config.value("rxSource").toInt(1)) { d.config["rxSource"] = c->rxSource(); }
             d.config["enabled"] = c->isContainerEnabled();
             d.config["showOnRx"] = c->showOnRx(); d.config["showOnTx"] = c->showOnTx();
-            d.config["border"] = c->hasBorder(); d.config["pinOnTop"] = c->isPinOnTop();
+            d.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = c->hasBorder();
+            d.config.remove(QStringLiteral("border"));  // the old key, never drawn (kBorderConfigKey)
+            d.config["pinOnTop"] = c->isPinOnTop();
+            if (c->borderColor().isValid()) {
+                d.config["borderColor"] = c->borderColor().name(QColor::HexRgb);
+            } else {
+                d.config.remove(QStringLiteral("borderColor"));
+            }
+            if (d.dockMode == DockMode::OverlayDocked) {
+                // Container zoom, saved only while it is not 1.
+                if (std::abs(c->contentZoom() - 1.0) > 1e-3) {
+                    d.config["zoom"] = std::round(c->contentZoom() * 1000.0) / 1000.0;
+                } else {
+                    d.config.remove(QStringLiteral("zoom"));
+                }
+            }
         }
         if (m_splitter && !edgeMode()) { QJsonArray sizes; for (int size : m_splitter->sizes()) { sizes.append(size); } document.extensions["splitterSizes"] = sizes; }
         // Workspace preview: strip thickness and extents, not the splitter.

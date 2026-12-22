@@ -21,7 +21,7 @@
 //
 //  2. A real TX channel on the transmit lane (no radio), the TUNE generator
 //     set as RadioModel's TUNE path sets it (setTuneTone(true, -600,
-//     kMaxToneMag), Thetis console.cs:30031-30040 [v2.10.3.15] in LSB), and
+//     kMaxToneMag), Thetis console.cs:30082, 30088-30090 [v2.10.3.15] in LSB), and
 //     64-frame blocks pumped from a worker thread the way TxWorkerThread
 //     pumps them. The samples the siphon handed the analyzer are read back
 //     out of its input ring and every block must be there once, in order.
@@ -34,6 +34,10 @@
 // Modification history (NereusSDR):
 //   2026-10-04 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Verify both USB and LSB analyzer frequency orientation.
+//   2026-10-26: CW transmit, the TUNE frame rows at a 700 Hz CW pitch in USB,
+//                 CWU and CWL: the tone is plus or minus the pitch and the
+//                 carrier stays on the dial (R-CW-30). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include "RealtimeTestLoad.h"
@@ -61,10 +65,10 @@
 #include "core/WdspEngine.h"
 #include "core/wdsp_api.h"
 
-// WDSP's analyzer table and its per-display state (analyzer.h), read to
-// count what the siphon pushed.
 extern "C" {
-#include "../third_party/wdsp/src/comm.h"
+int WdspTestAnalyzerBlock(int disp);
+int WdspTestAnalyzerIndex(int disp, int* capacity);
+void WdspTestAnalyzerSample(int disp, int index, double* i, double* q);
 }
 // linux_port.h defines min/max as macros; this file uses std::min/std::max.
 #undef min
@@ -226,17 +230,24 @@ private slots:
     void tuneFrameRfAxisMatchesCompensatedNco_data()
     {
         QTest::addColumn<int>("mode");
+        QTest::addColumn<int>("pitchHz");
         QTest::addColumn<double>("toneHz");
         QTest::addColumn<bool>("alreadyKeyed");
-        QTest::newRow("DIGU") << int(DSPMode::DIGU) << 600.0 << false;
-        QTest::newRow("DIGL") << int(DSPMode::DIGL) << -600.0 << false;
-        QTest::newRow("DIGU-already-keyed") << int(DSPMode::DIGU) << 600.0 << true;
-        QTest::newRow("DIGL-already-keyed") << int(DSPMode::DIGL) << -600.0 << true;
+        QTest::newRow("DIGU") << int(DSPMode::DIGU) << 600 << 600.0 << false;
+        QTest::newRow("DIGL") << int(DSPMode::DIGL) << 600 << -600.0 << false;
+        QTest::newRow("DIGU-already-keyed") << int(DSPMode::DIGU) << 600 << 600.0 << true;
+        QTest::newRow("DIGL-already-keyed") << int(DSPMode::DIGL) << 600 << -600.0 << true;
+        // R-CW-30: the tone is plus or minus the CW pitch in every mode; in
+        // CW the TX channel runs USB or LSB for it (D6).
+        QTest::newRow("USB-pitch-700") << int(DSPMode::USB) << 700 << 700.0 << false;
+        QTest::newRow("CWU-pitch-700") << int(DSPMode::CWU) << 700 << 700.0 << false;
+        QTest::newRow("CWL-pitch-700") << int(DSPMode::CWL) << 700 << -700.0 << false;
     }
 
     void tuneFrameRfAxisMatchesCompensatedNco()
     {
         QFETCH(int, mode);
+        QFETCH(int, pitchHz);
         QFETCH(double, toneHz);
         QFETCH(bool, alreadyKeyed);
         constexpr quint64 kDial = 14'074'000;
@@ -249,6 +260,8 @@ private slots:
         model.addSlice();
         SliceModel* slice = model.activeSlice();
         QVERIFY(slice);
+        model.setCwPitchHz(pitchHz);
+        QCOMPARE(model.cwPitchHz(), pitchHz);
         slice->setDspMode(static_cast<DSPMode>(mode));
         slice->setFrequency(kDial);
         // Settle the existing 100 ms connect-frequency seed before testing
@@ -405,9 +418,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tx->isRunning(), kLaneIdleTimeoutMs);
         QVERIFY(lane.waitIdleForTest(kLaneIdleTimeoutMs));
 
-        auto* a = static_cast<DP>(pdisp[kDisp]);
-        QVERIFY(a != nullptr);
-        const int inStart = a->IQin_index[0][0];
+        const int analyzerBlock = WdspTestAnalyzerBlock(kDisp);
+        QVERIFY(analyzerBlock > 0);
+        int capacity = 0;
+        const int inStart = WdspTestAnalyzerIndex(kDisp, &capacity);
+        QVERIFY(inStart >= 0 && capacity > 0);
 
         // TxWorkerThread's pump: a zero microphone block, DEXP, fexchange0.
         std::vector<double> mic(static_cast<std::size_t>(2 * kTxInSize), 0.0);
@@ -430,8 +445,8 @@ private slots:
         // Continuity: the samples the siphon handed the analyzer, read back
         // from its input ring, are one unbroken tone. A skipped or repeated
         // block breaks the phase step at its edge.
-        const int inEnd = a->IQin_index[0][0];
-        const int pushed = ((inEnd - inStart + a->bsize) % a->bsize) / a->buff_size;
+        const int inEnd = WdspTestAnalyzerIndex(kDisp, &capacity);
+        const int pushed = ((inEnd - inStart + capacity) % capacity) / analyzerBlock;
         const long dspBlocksFed = calls.load() * kTxInSize * 2 / block;
         qInfo("fexchange0 calls %ld, DSP blocks fed %ld, siphon pushes %d",
               calls.load(), dspBlocksFed, pushed);
@@ -445,10 +460,13 @@ private slots:
         int checked = 0;
         std::complex<double> prev;
         bool havePrev = false;
-        for (int k = 0; k < pushed * a->buff_size; ++k) {
-            const int idx = (inStart + k) % a->bsize;
+        for (int k = 0; k < pushed * analyzerBlock; ++k) {
+            const int idx = (inStart + k) % capacity;
             // Spectrum0 stores I = in[2i+1], Q = in[2i] (analyzer.c:1741-1742).
-            const std::complex<double> z(a->Q_samples[0][0][idx], a->I_samples[0][0][idx]);
+            double sampleI = 0.0;
+            double sampleQ = 0.0;
+            WdspTestAnalyzerSample(kDisp, idx, &sampleI, &sampleQ);
+            const std::complex<double> z(sampleQ, sampleI);
             if (std::abs(z) < 0.5) {   // the up-slew ramp at key-up
                 havePrev = false;
                 continue;
@@ -470,7 +488,7 @@ private slots:
         }
         qInfo("continuity: %d sample steps checked, %d breaks, first at sample %d "
               "(block %d)", checked, breaks, firstBreak,
-              firstBreak < 0 ? -1 : firstBreak / a->buff_size);
+              firstBreak < 0 ? -1 : firstBreak / analyzerBlock);
 
         tx->setTuneTone(false, kToneHz, TxChannel::kMaxToneMag);
         tx->setRunningAsync(false);

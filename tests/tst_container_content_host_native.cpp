@@ -1,5 +1,12 @@
 // no-port-check: NereusSDR-original native mixed-host and Main wiring evidence.
 // Modification history (NereusSDR):
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - The VFO display's frequency request names its slice
+//                 (Task 36). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-03 — Individual control creation, scope and lifecycle regression by
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-02 — Mixed container ownership, persistence and source routing by
@@ -9,6 +16,10 @@
 #include <QDir>
 #include <QLoggingCategory>
 #include <QWindow>
+#include <QScrollArea>
+#include <QScrollBar>
+#include "gui/instruments/LongpathContent.h"
+#include "gui/widgets/BandwidthFilterPane.h"
 #include "core/AppSettings.h"
 #include "core/RadioDiscovery.h"
 #include "gui/MainWindow.h"
@@ -39,7 +50,7 @@ class TstContainerContentHostNative : public QObject {
     void capture(MeterWidget* meter, const QString& name)
     {
         QVERIFY(meter && meter->isVisible());
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy frames(meter,&QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000));
         const QImage image=meter->grabFramebuffer();
@@ -59,8 +70,51 @@ private slots:
         RadioDiscovery discovery; discovery.holdOffScans(std::chrono::minutes(5));
     }
     void cleanupTestCase() { QFile::remove(AppSettings::instance().filePath()); RadioDiscovery::clearHoldOffForTest(); }
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+    void filterStackOwnsItsSurfaceAndScrollClip()
+    {
+        NEREUS_SKIP_WITHOUT_QRHI();
+        constexpr auto kIsolate = Qt::AA_DontCreateNativeWidgetSiblings;
+        const bool wasIsolated = QCoreApplication::testAttribute(kIsolate);
+        QCoreApplication::setAttribute(kIsolate);
+        const auto restore = qScopeGuard([wasIsolated] {
+            QCoreApplication::setAttribute(kIsolate, wasIsolated);
+        });
+        ContainerContentRegistry registry;
+        LongpathContent::registerAll(registry, {});
+        ContainerDocument d;
+        d.id = "filter";
+        d.layout = ContentLayout::VerticalStack;
+        for (int n = 0; n < 3; ++n) {
+            d.contents.append(registry.makeEntry(QLatin1String(LongpathContent::kFilterType)));
+        }
+        ContainerContentHost host(registry);
+        host.resize(340, 190);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* pane = host.findChild<BandwidthFilterPane*>();
+        auto* scroll = host.findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(pane && scroll && pane->gpuSurfaceForTest());
+        QVERIFY(pane->testAttribute(Qt::WA_NativeWindow));
+        QVERIFY(scroll->viewport()->testAttribute(Qt::WA_NativeWindow));
+        QCOMPARE(pane->nativeParentWidget(), scroll->widget());
+        QVERIFY(pane->gpuSurfaceForTest()->testAttribute(Qt::WA_TransparentForMouseEvents));
+        pane->setHasFrequency(true);
+        pane->setVfoFrequency(7180000);
+        QSignalSpy edit(pane, &BandwidthFilterPane::editRequested);
+        QTest::mouseDClick(pane, Qt::LeftButton, Qt::NoModifier, pane->rect().center());
+        QCOMPARE(edit.count(), 1);
+        auto* bar = scroll->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        const QPoint start = pane->mapTo(&host, QPoint());
+        bar->setValue(bar->maximum());
+        QTRY_COMPARE(pane->mapTo(&host, QPoint()).y(), start.y() - bar->value());
+    }
+#endif
     void independentControlsNativeStateScopePlacementAndLifecycle()
     {
+        NEREUS_SKIP_WITHOUT_QRHI();
         auto window=std::make_unique<MainWindow>(RemoteStationOptions{},nullptr,MainWindow::ConnectionStartup::Deferred);
         window->resize(1100,760);window->show();
         auto* manager=window->findChild<ContainerManager*>();QVERIFY(manager);
@@ -78,12 +132,13 @@ private slots:
         QTest::mouseClick(monMeter,Qt::LeftButton,Qt::NoModifier,QPoint(55,20));
         QCOMPARE(changed.count(),1);QCOMPARE(model->transmitModel().monEnabled(),!before);QVERIFY(mon->buttonState(OtherButtonItem::ButtonId::Mon));
         const auto buttonPixel=[&] {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             const QImage frame=monMeter->grabFramebuffer();
 #else
             const QImage frame=monMeter->grab().toImage();
 #endif
-            return frame.pixelColor(QPoint(10,20)*monMeter->devicePixelRatioF());
+            const double scale=monMeter->width()>0 ? double(frame.width())/monMeter->width() : 1.0;
+            return frame.pixelColor(QPoint(qRound(10*scale),qRound(20*scale)));
         };
         QTRY_COMPARE_WITH_TIMEOUT(buttonPixel(),mon->button(mon->indexOf(OtherButtonItem::ButtonId::Mon)).onColour,500);
         capture(monMeter,"single-monitor-on");capture(qobject_cast<MeterWidget*>(host->entryRows()[0].widget.data()),"single-mox-unavailable");capture(qobject_cast<MeterWidget*>(host->entryRows()[3].widget.data()),"legacy-other-buttons");
@@ -125,6 +180,7 @@ private slots:
     }
     void productionSourcesOfflineCadenceNativeMovesAndShutdown()
     {
+        NEREUS_SKIP_WITHOUT_QRHI();
         auto* window=new MainWindow({},nullptr,MainWindow::ConnectionStartup::Deferred);
         const auto cleanup=qScopeGuard([&]{delete window;});
         window->resize(1200,850); window->show();
@@ -143,7 +199,7 @@ private slots:
         qInfo()<<"TASK6 phase: offline frames";
         auto* clockMeter=host->meterSurfaces()[0];
         QSignalSpy cadence(poller,&MeterPoller::frameAdvanced);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy clockFrames(clockMeter,&QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::waitForFrames(*clockMeter,clockFrames,3,2000)); // driven by Main's shared poller offline
 #endif
@@ -165,10 +221,10 @@ private slots:
         a->setFrequency(14'074'000); b->setFrequency(7'074'000); b->setDspMode(DSPMode::USB);
         auto* face=qobject_cast<CompositePresetItem*>(host->entryRows()[3].item.data()); auto* absent=qobject_cast<CompositePresetItem*>(host->entryRows()[4].item.data()); QVERIFY(face && absent);
         QTRY_COMPARE(face->vfoDisplay()->frequency(),int64_t(b->frequency())); QVERIFY(!absent->vfoDisplay()->unavailableText().isEmpty());
-        const double aBefore=a->frequency(), bBefore=b->frequency(); face->vfoDisplay()->frequencyChangeRequested(100);
+        const double aBefore=a->frequency(), bBefore=b->frequency(); face->vfoDisplay()->frequencyChangeRequested(1,100);
         QCOMPARE(a->frequency(),aBefore); QCOMPARE(b->frequency(),bBefore+100);
         face->modeButtons()->modeClicked(0); QCOMPARE(b->dspMode(),DSPMode::LSB); QCOMPARE(a->dspMode(),DSPMode::USB);
-        absent->vfoDisplay()->frequencyChangeRequested(100); QCOMPARE(a->frequency(),aBefore); QCOMPARE(b->frequency(),bBefore+100);
+        absent->vfoDisplay()->frequencyChangeRequested(2,100); QCOMPARE(a->frequency(),aBefore); QCOMPARE(b->frequency(),bBefore+100);
         capture(host->meterSurfaces()[2],"slice-b-contest");
         QSignalSpy aTuning(a,&SliceModel::frequencyChanged), bTuning(b,&SliceModel::frequencyChanged), aMode(a,&SliceModel::dspModeChanged), bMode(b,&SliceModel::dspModeChanged);
         for (int move=0;move<3;++move) {
@@ -189,7 +245,7 @@ private slots:
         QCOMPARE(manager->commitWorkspace(d,d.revision).status,CommitStatus::Saved);
         host=manager->contentHost(id); face=qobject_cast<CompositePresetItem*>(host->entryRows()[1].item.data()); QVERIFY(face);
         QVERIFY(!face->vfoDisplay()->unavailableText().isEmpty()); const double finalA=a->frequency(),finalB=b->frequency();
-        face->vfoDisplay()->frequencyChangeRequested(100); face->modeButtons()->modeClicked(1); QCOMPARE(a->frequency(),finalA); QCOMPARE(b->frequency(),finalB); QCOMPARE(b->dspMode(),DSPMode::LSB);
+        face->vfoDisplay()->frequencyChangeRequested(1,100); face->modeButtons()->modeClicked(1); QCOMPARE(a->frequency(),finalA); QCOMPARE(b->frequency(),finalB); QCOMPARE(b->dspMode(),DSPMode::LSB);
         model->setConnectionStateForTest(ConnectionState::Disconnected); const int count=cadence.count(); QTRY_VERIFY_WITH_TIMEOUT(cadence.count()>count+2,1000);
         // Final shutdown destroys borrowed applets once, and every synchronous target disappears.
         // The non-owning GUI adapters must also clear when the model outlives its window.

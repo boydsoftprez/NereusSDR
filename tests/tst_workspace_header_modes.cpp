@@ -17,12 +17,31 @@
 //                 With the look on a saved Reveal is saved once as Hidden
 //                 and the combo has two choices. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-06 - Review fix (PR 837): a document that says the QRZ lookup
+//                 is open opens a folded live card at the document's
+//                 place (a profile switch), and nothing is saved back.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A folded Place Free QRZ lookup opens folded again, and
+//                 expanding it opens the card full size. Brian Sutton
+//                 (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-01 - Place Free QRZ collapses to the header and the saved
+//                 height stays the expanded card. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-12-01 - Review fixes (PR 824): the saved height is read once the
+//                 geometry capture has run (QTRY, no fixed wait), and a
+//                 popped-out QRZ window collapses to the header and comes
+//                 back to its expanded size. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code / Opus 5.5.
+//   2026-11-26 - Dimming is read from DimCover, which replaced the
+//                 opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 #include <QtTest>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QGraphicsEffect>
+#include <QLabel>
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -37,8 +56,10 @@
 #include "gui/containers/ContainerSettingsDialog.h"
 #include "gui/containers/ContainerWidget.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
+#include "gui/containers/FloatingContainer.h"
 #include "gui/containers/WorkspaceHeader.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/DimCover.h"
 
 using namespace NereusSDR;
 
@@ -154,6 +175,26 @@ void openBodyMenu(ContainerWidget* c)
     QApplication::sendEvent(c, &event);
 }
 
+int savedHeight(const ContainerWorkspaceStore& store, const QString& id)
+{
+    for (const ContainerDocument& container : store.snapshot().containers) {
+        if (container.id == id) {
+            return container.geometry.height();
+        }
+    }
+    return -1;
+}
+
+bool savedQrzCollapsed(const ContainerWorkspaceStore& store, const QString& id)
+{
+    for (const ContainerDocument& container : store.snapshot().containers) {
+        if (container.id == id) {
+            return container.qrzCollapsed;
+        }
+    }
+    return false;
+}
+
 const QString kKeepHeaderShowing = QStringLiteral("Keep Header Showing");
 const QString kTipWhenShown = QStringLiteral("Hide this header when not arranging");
 const QString kTipWhenHidden = QStringLiteral("Keep this header showing");
@@ -198,7 +239,8 @@ private slots:
         // Zero extent: the content area starts the header's height higher,
         // at the container's top edge.
         QCOMPARE(c->contentHolder()->mapTo(c, QPoint()).y(), shownTop - WorkspaceGroupHeader::kHeight);
-        QCOMPARE(c->contentHolder()->mapTo(c, QPoint()).y(), 0);
+        // (just inside the border, when the container has one)
+        QCOMPARE(c->contentHolder()->mapTo(c, QPoint()).y(), c->frameExtent() / 2);
 
         // Hovering the top of it for 2 s shows nothing.
         constexpr int kHoverMs = 2000;
@@ -224,9 +266,10 @@ private slots:
         QVERIFY(c->chromeVisible());
         QCOMPARE(c->headerExtent(), 0);
         // As an overlay it is slightly see-through, with a shadow under it.
-        auto* overlayOpacity = qobject_cast<QGraphicsOpacityEffect*>(c->workspaceHeader()->graphicsEffect());
-        QVERIFY(overlayOpacity && overlayOpacity->isEnabled());
-        QCOMPARE(overlayOpacity->opacity(), kOverlayOpacity);
+        const DimCover* overlayCover = DimCover::coverFor(c->workspaceHeader());
+        QVERIFY(overlayCover);
+        QCOMPARE(overlayCover->opacity(), kOverlayOpacity);
+        QVERIFY(c->workspaceHeader()->graphicsEffect() == nullptr);
         QCOMPARE(c->workspaceHeader()->geometry(), QRect(0, 0, c->width(), WorkspaceGroupHeader::kHeight));
         QCOMPARE(content.mapTo(c, QPoint()), idle);
         QCOMPARE(content.size(), idleSize);
@@ -241,6 +284,8 @@ private slots:
         settle();
         QVERIFY(c->chromeVisible());
         QCOMPARE(c->headerExtent(), WorkspaceGroupHeader::kHeight);
+        // In the layout it is no overlay: not see-through.
+        QVERIFY(DimCover::coverFor(c->workspaceHeader()) == nullptr);
         c->setMinimised(false);
         settle();
         QVERIFY(!c->chromeVisible());
@@ -719,6 +764,231 @@ private slots:
         QCOMPARE(combo->itemData(2).toInt(), int(HeaderMode::Hidden));
         QCOMPARE(combo->currentData().toInt(), int(HeaderMode::Reveal));
         dialog.reject();
+    }
+
+    void qrzPlaceFreeCollapsesToTheHeader()
+    {
+        WorkspaceFixture fixture;
+        WorkspaceDocument document;
+        ContainerDocument qrz;
+        qrz.id = QStringLiteral("qrz");
+        qrz.name = QStringLiteral("QRZ");
+        qrz.layout = ContentLayout::VerticalStack;
+        qrz.dockMode = DockMode::OverlayDocked;
+        qrz.header = HeaderMode::Shown;
+        qrz.geometry = QRect(40, 30, 420, 360);
+        ContentEntry entry = fixture.registry.makeEntry(QStringLiteral("applet:qrz"));
+        entry.id = QStringLiteral("qrz-entry");
+        entry.visible = true;
+        qrz.contents.append(entry);
+        document.containers.append(qrz);
+        document.containers.append(fixture.container(QStringLiteral("meters"), HeaderMode::Shown, 500));
+        document.mainContainerId = QStringLiteral("qrz");
+        const auto committed = fixture.manager.commitWorkspace(document, 0);
+        QVERIFY2(committed.status == CommitStatus::Saved, qPrintable(committed.error));
+        fixture.dock.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&fixture.dock));
+        settle();
+
+        ContainerWidget* c = fixture.manager.container(QStringLiteral("qrz"));
+        QVERIFY(c);
+        QVERIFY(c->holdsQrzLookup());
+        QVERIFY(c->qrzCollapseAvailable());
+        const int expanded = c->height();
+        QVERIFY(expanded > ContainerWidget::qrzCollapsedHeight());
+        auto* title = c->workspaceHeader()->findChild<QLabel*>(QStringLiteral("workspaceGroupTitle"));
+        QVERIFY(title);
+        // A title that fits shows only the hint. One that is shortened
+        // keeps its full text above the hint.
+        const QString collapseTip = title->toolTip();
+        QVERIFY(collapseTip == QStringLiteral("Double-click to collapse")
+                || collapseTip == QStringLiteral("QRZ\nDouble-click to collapse"));
+
+        ContainerWidget* meters = fixture.manager.container(QStringLiteral("meters"));
+        QVERIFY(withMenu([&] { QTest::mouseClick(meters->workspaceHeader()->optionsButton(), Qt::LeftButton); },
+                         [&](QMenu* menu) { QVERIFY(actionNamed(menu, QStringLiteral("Collapse")) == nullptr); }));
+
+        QVERIFY(withMenu([&] { QTest::mouseClick(c->workspaceHeader()->optionsButton(), Qt::LeftButton); },
+                         [&](QMenu* menu) {
+                             QAction* collapse = actionNamed(menu, QStringLiteral("Collapse"));
+                             QVERIFY(collapse);
+                             collapse->trigger();
+                         }));
+        settle();
+        QVERIFY(c->isMinimised());
+        QVERIFY(!c->contentHolder()->isVisible());
+        QCOMPARE(c->height(), ContainerWidget::qrzCollapsedHeight());
+        QVERIFY(c->chromeVisible());
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 360);
+        QVERIFY(savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+
+        // The next launch opens folded, and Expand still has the card.
+        {
+            WorkspaceDocument folded = fixture.store.snapshot();
+            folded.revision = 0;
+            WorkspaceFixture again;
+            const auto opened = again.manager.commitWorkspace(folded, 0);
+            QVERIFY2(opened.status == CommitStatus::Saved, qPrintable(opened.error));
+            again.dock.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&again.dock));
+            settle();
+            ContainerWidget* restored = again.manager.container(QStringLiteral("qrz"));
+            QVERIFY(restored);
+            QVERIFY(restored->isMinimised());
+            QVERIFY(!restored->contentHolder()->isVisible());
+            QCOMPARE(restored->height(), ContainerWidget::qrzCollapsedHeight());
+            QCOMPARE(restored->qrzExpandedSize().height(), 360);
+        }
+
+        fixture.dock.resize(1000, 700);
+        settle();
+        QCOMPARE(c->height(), ContainerWidget::qrzCollapsedHeight());
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 360);
+
+        QTest::mouseDClick(c->workspaceHeader(), Qt::LeftButton, Qt::NoModifier, QPoint(40, 8));
+        settle();
+        QVERIFY(!c->isMinimised());
+        QVERIFY(c->contentHolder()->isVisible());
+        QCOMPARE(c->height(), expanded);
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 360);
+        QVERIFY(!savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+
+        // And the launch after Expand opens the card.
+        {
+            WorkspaceDocument openedDoc = fixture.store.snapshot();
+            openedDoc.revision = 0;
+            WorkspaceFixture again;
+            const auto opened = again.manager.commitWorkspace(openedDoc, 0);
+            QVERIFY2(opened.status == CommitStatus::Saved, qPrintable(opened.error));
+            again.dock.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&again.dock));
+            settle();
+            ContainerWidget* restored = again.manager.container(QStringLiteral("qrz"));
+            QVERIFY(restored);
+            QVERIFY(!restored->isMinimised());
+            QVERIFY(restored->contentHolder()->isVisible());
+            QCOMPARE(restored->height(), expanded);
+        }
+    }
+
+    // A profile switch: folded in the profile left, open in the one
+    // switched to. The commit opens the live card at that profile's place.
+    void qrzOpenDocumentOpensAFoldedCard()
+    {
+        WorkspaceFixture fixture;
+        WorkspaceDocument document;
+        ContainerDocument qrz;
+        qrz.id = QStringLiteral("qrz");
+        qrz.name = QStringLiteral("QRZ");
+        qrz.layout = ContentLayout::VerticalStack;
+        qrz.dockMode = DockMode::OverlayDocked;
+        qrz.header = HeaderMode::Shown;
+        qrz.geometry = QRect(40, 30, 420, 360);
+        ContentEntry entry = fixture.registry.makeEntry(QStringLiteral("applet:qrz"));
+        entry.id = QStringLiteral("qrz-entry");
+        entry.visible = true;
+        qrz.contents.append(entry);
+        document.containers.append(qrz);
+        document.containers.append(fixture.container(QStringLiteral("meters"), HeaderMode::Shown, 500));
+        document.mainContainerId = QStringLiteral("qrz");
+        const auto committed = fixture.manager.commitWorkspace(document, 0);
+        QVERIFY2(committed.status == CommitStatus::Saved, qPrintable(committed.error));
+        fixture.dock.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&fixture.dock));
+        settle();
+
+        ContainerWidget* c = fixture.manager.container(QStringLiteral("qrz"));
+        QVERIFY(c);
+        c->setQrzCollapsed(true);
+        settle();
+        QVERIFY(c->isMinimised());
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QVERIFY(savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+
+        // The other profile: the same container, open, at another height.
+        WorkspaceDocument other = fixture.store.snapshot();
+        for (ContainerDocument& container : other.containers) {
+            if (container.id == QStringLiteral("qrz")) {
+                container.qrzCollapsed = false;
+                container.geometry = QRect(60, 40, 420, 300);
+            }
+        }
+        const auto switched = fixture.manager.commitWorkspace(other, other.revision);
+        QVERIFY2(switched.status == CommitStatus::Saved, qPrintable(switched.error));
+        settle();
+        QCOMPARE(fixture.manager.container(QStringLiteral("qrz")), c);
+        QVERIFY(!c->isMinimised());
+        QVERIFY(c->contentHolder()->isVisible());
+        QCOMPARE(c->height(), 300);
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QVERIFY(!savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 300);
+    }
+
+    void qrzPoppedOutCollapsesAndRestores()
+    {
+        WorkspaceFixture fixture;
+        WorkspaceDocument document;
+        ContainerDocument qrz;
+        qrz.id = QStringLiteral("qrz");
+        qrz.name = QStringLiteral("QRZ");
+        qrz.layout = ContentLayout::VerticalStack;
+        qrz.dockMode = DockMode::OverlayDocked;
+        qrz.header = HeaderMode::Shown;
+        qrz.geometry = QRect(40, 30, 420, 360);
+        ContentEntry entry = fixture.registry.makeEntry(QStringLiteral("applet:qrz"));
+        entry.id = QStringLiteral("qrz-entry");
+        entry.visible = true;
+        qrz.contents.append(entry);
+        document.containers.append(qrz);
+        document.containers.append(fixture.container(QStringLiteral("meters"), HeaderMode::Shown, 500));
+        document.mainContainerId = QStringLiteral("qrz");
+        const auto committed = fixture.manager.commitWorkspace(document, 0);
+        QVERIFY2(committed.status == CommitStatus::Saved, qPrintable(committed.error));
+        fixture.dock.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&fixture.dock));
+        settle();
+
+        fixture.manager.floatContainer(QStringLiteral("qrz"));
+        settle();
+        ContainerWidget* c = fixture.manager.container(QStringLiteral("qrz"));
+        QVERIFY(c);
+        QVERIFY(c->isFloating());
+        auto* form = qobject_cast<FloatingContainer*>(c->parentWidget());
+        QVERIFY(form);
+        QVERIFY(QTest::qWaitForWindowExposed(form));
+        QVERIFY(c->qrzCollapseAvailable());
+        const QSize expanded = form->size();
+        QVERIFY(expanded.height() > ContainerWidget::qrzCollapsedHeight());
+
+        // The window's own minimise handler and the QRZ frame resize both
+        // run; the window ends at the header height and stays there.
+        c->setQrzCollapsed(true);
+        settle();
+        QVERIFY(c->isMinimised());
+        QTRY_COMPARE(form->height(), ContainerWidget::qrzCollapsedHeight());
+        settle();
+        QCOMPARE(form->height(), ContainerWidget::qrzCollapsedHeight());
+        QCOMPARE(form->width(), expanded.width());
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QVERIFY(savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+        QVERIFY(savedHeight(fixture.store, QStringLiteral("qrz")) > ContainerWidget::qrzCollapsedHeight());
+
+        c->setQrzCollapsed(false);
+        settle();
+        QVERIFY(!c->isMinimised());
+        QTRY_COMPARE(form->size(), expanded);
+        settle();
+        QCOMPARE(form->size(), expanded);
+        QVERIFY(c->contentHolder()->isVisible());
+
+        // Back into the workspace before the fixture goes, so no window
+        // outlives the dock it belongs to.
+        fixture.manager.overlayDockContainer(QStringLiteral("qrz"));
+        settle();
+        QVERIFY(!c->isFloating());
     }
 };
 

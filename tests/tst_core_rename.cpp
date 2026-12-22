@@ -3,6 +3,10 @@
 // Modification history (NereusSDR):
 // 2026-10-13 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex:
 // Pin stale/current deadline ordering and callback replacement with deterministic regressions.
+// 2026-12-07 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code:
+// The harness's deadlines are a field; the durable-save test, which is not
+// about a deadline, gives the Core 5 s to answer (80 ms lost on a busy CI
+// runner and read as UnknownOutcome).
 #include <QtTest>
 #include <algorithm>
 #include <QTemporaryDir>
@@ -99,6 +103,8 @@ struct RenameHarness {
     std::function<void()> beforeAuthorityCheck;
     QPointer<StationClient> temporary;
     std::unique_ptr<CoreRenameController> helper;
+    // Tight by default so the deadline tests run fast; set before init().
+    CoreRenameController::Limits limits{200, 80, 25, 15};
     bool init(bool useBorrow = false) {
         borrow = useBorrow;
         sameCoreActive = useBorrow;
@@ -120,7 +126,7 @@ struct RenameHarness {
             auto client = std::make_unique<StationClient>(nullptr, nullptr, nullptr, LinkVersion::supportedMajors(), StationClient::SessionPurpose::RenameOnly);
             temporary = client.get();
             return client;
-        }, [this](StationClient& client, const RemoteStationOptions& options) { peer.expectedIdentity = options.identityFingerprint; peer.attach(client); }, CoreRenameController::Limits{200, 80, 25, 15});
+        }, [this](StationClient& client, const RemoteStationOptions& options) { peer.expectedIdentity = options.identityFingerprint; peer.attach(client); }, limits);
         helper->inspectTarget(target.id);
         return true;
     }
@@ -420,12 +426,14 @@ private slots:
         QCOMPARE(f.constructed, 0); QCOMPARE(f.count("station.rename"), 0);
     }
     void durableSaveFailureCannotRevokeAcceptedRename() {
-        RenameHarness f; QVERIFY(f.init(true)); QTRY_VERIFY_WITH_TIMEOUT(f.borrowed.deviceAdminAvailable(), 1000);
+        // Not a deadline test: the command deadline must not beat the answer.
+        RenameHarness f; f.limits.commandMs = 5000;
+        QVERIFY(f.init(true)); QTRY_VERIFY_WITH_TIMEOUT(f.borrowed.deviceAdminAvailable(), 1000);
         f.peer.commandHandler = [&](const SessionMessage& m) {
             QVERIFY(QFile::remove(f.settings.filePath())); QVERIFY(QDir().mkpath(f.settings.filePath())); f.answer(m);
         };
         QSignalSpy result(f.helper.get(), &CoreRenameController::finished);
-        f.helper->rename(f.request()); QTRY_COMPARE_WITH_TIMEOUT(result.count(), 1, 1000);
+        f.helper->rename(f.request()); QTRY_COMPARE_WITH_TIMEOUT(result.count(), 1, 6000);
         QCOMPARE(qvariant_cast<CoreRenameController::Outcome>(result.first().at(1)), CoreRenameController::Outcome::AcceptedLocalSaveFailed);
         QCOMPARE(result.first().at(2).toString(), QStringLiteral("KG4VCF/New"));
         QVERIFY(!f.store.target(f.target.id)->lastKnownCoreName); QVERIFY(f.borrowed.isHandshakeComplete());

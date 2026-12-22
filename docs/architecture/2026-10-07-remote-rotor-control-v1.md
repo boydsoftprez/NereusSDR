@@ -228,7 +228,7 @@ Reason text is the identifier and is kept word for word between releases.
 | "Set your grid square in Setup to turn the beam to spots." | `turnRotorToCall` with no grid square |
 | "That callsign could not be placed." | `turnRotorToCall` for a call cty.dat does not resolve |
 | "Hamlib's rotctld is not installed on the Core's computer." | `configureRotor` with driver 4 and `rotctldAvailable` false |
-| "That serial port is not on the Core's computer." | `configureRotor` with a port not in `serialPorts` |
+| "That serial port is not on the Core's computer." | `configureRotor` with a port not in `serialPorts` and no such path on the Core's computer (a path that exists, such as a udev symlink, is taken; issue 836) |
 | "That rotor setup is not valid." | `configureRotor` of the right wire kinds whose values cannot be used: a `driver`, `axes` or `endStop` outside its table (an enum value that does not fit a 32-bit integer included), a `port` outside 1 to 65535, a `baud` of 0 or below, a `baud`, `port`, `hamlibModel` or `rangeDeg` that does not fit a 32-bit integer, a `rangeDeg` other than 360 or 450, a `hamlibModel` of 0 or below with driver 4, or an `offsetDeg` that is NaN or infinite; checked before anything reaches the controller |
 | "The Core could not read this request." | Any rotor command whose arguments are missing, extra or of the wrong wire kind, or a `nudgeRotor` direction outside its table |
 | "Update this app to turn the rotor on this Core." | Any rotor command from a window below minor 11 |

@@ -28,6 +28,17 @@
 //                                    noise floor measures while the average
 //                                    warms up. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Issue #813: display decimation as
+//                                    pixel decimation (ReducerConfig::
+//                                    decimation), after Thetis display.cs
+//                                    [v2.10.3.14]. AI-assisted via
+//                                    Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Issue #813: joinColumns lays the trace
+//                                    plane's columns as one point each
+//                                    joined by lines, after Thetis
+//                                    display.cs:5241-5242, 5376-5377
+//                                    [v2.10.3.14]. AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include "core/spectrum/SpectrumReducer.h"
@@ -40,6 +51,95 @@
 #include <cmath>
 
 namespace NereusSDR {
+
+namespace {
+
+// Issue #813: lays `columns` decimated values over `width` output pixels.
+// Pixel x takes column x * columns / width, so each column covers the
+// pixels under its own frequency range: N wide when width is a multiple of
+// N, N or N - 1 otherwise. Behavior from Thetis display.cs [v2.10.3.14]:
+// the trace puts value i at x = i * N and draws its fill line N pixels
+// wide (5241-5247, 5323), and the waterfall copies each value into the
+// N - 1 pixels after it so the row has no gaps (7582-7590).
+// Thetis asks for W / N values, so its last W % N pixels go undrawn and
+// its columns sit up to N pixels left of their frequency at the right
+// edge; NereusSDR asks for ceil(W / N) and spreads them exactly instead.
+void expandColumns(const QVector<float>& columnValues, int width, QVector<float>& out)
+{
+    const qint64 columns = columnValues.size();
+    if (out.size() != width) {
+        out.resize(width);
+    }
+    if (columns <= 0) { return; }
+    for (int x = 0; x < width; ++x) {
+        out[x] = columnValues[static_cast<int>((static_cast<qint64>(x) * columns) / width)];
+    }
+}
+
+// Issue #813: lays `columns` decimated values over `width` output pixels as
+// one point per column joined by straight lines (ReducerConfig::joinColumns).
+// From Thetis display.cs:5241-5242 [v2.10.3.14]:
+//     point.X = i * local_Decimation;
+// and display.cs:5376-5377 [v2.10.3.14], each point joined to the one before:
+//     _d2dRenderTarget.DrawLine(previousPoint, point, lineBrush, line_width);
+//     previousPoint = point;
+// NereusSDR puts each point at its column's middle pixel
+// (SpectrumReducer::columnPointPixel) rather than at i * N, so the columns
+// spread over the whole width on their true frequencies; the pixels before
+// the first point and after the last hold those points' values. Each point
+// pixel holds its column's value exactly, so a peak reads what the blocks
+// would have shown. Interpolation is in dB, the scale the trace is drawn in.
+void joinColumns(const QVector<float>& columnValues, int width, QVector<float>& out)
+{
+    const int columns = static_cast<int>(columnValues.size());
+    if (out.size() != width) {
+        out.resize(width);
+    }
+    if (columns <= 0 || width <= 0) { return; }
+    int previousX = SpectrumReducer::columnPointPixel(0, columns, width);
+    float previous = columnValues[0];
+    for (int x = 0; x <= previousX; ++x) {
+        out[x] = previous;
+    }
+    for (int c = 1; c < columns; ++c) {
+        const int pointX = SpectrumReducer::columnPointPixel(c, columns, width);
+        const float value = columnValues[c];
+        const float span = static_cast<float>(pointX - previousX);
+        for (int x = previousX + 1; x < pointX; ++x) {
+            const float t = static_cast<float>(x - previousX) / span;
+            out[x] = previous + (value - previous) * t;
+        }
+        out[pointX] = value;
+        previousX = pointX;
+        previous = value;
+    }
+    for (int x = previousX + 1; x < width; ++x) {
+        out[x] = previous;
+    }
+}
+
+// The trace plane joins its columns; the waterfall lays them as blocks.
+void layColumns(const ReducerConfig& cfg, const QVector<float>& columnValues, int width,
+                QVector<float>& out)
+{
+    if (cfg.joinColumns) {
+        joinColumns(columnValues, width, out);
+    } else {
+        expandColumns(columnValues, width, out);
+    }
+}
+
+}  // namespace
+
+int SpectrumReducer::columnPointPixel(int column, int columns, int width)
+{
+    // The first pixel x with x * columns / width == c is ceil(c * width / columns).
+    const qint64 w = width;
+    const qint64 n = columns;
+    const qint64 first = (static_cast<qint64>(column) * w + n - 1) / n;
+    const qint64 next = (static_cast<qint64>(column + 1) * w + n - 1) / n;
+    return static_cast<int>(first + (next - first - 1) / 2);
+}
 
 // Transcribed from SpectrumWidget::visibleBinRange (SpectrumWidget.cpp:4061-4084).
 std::pair<int, int> SpectrumReducer::visibleBinRange(int binCount,
@@ -96,6 +196,9 @@ void SpectrumReducer::reduce(const QVector<float>& binsLinear,
     // ...) signature and :4993 nDecimatedWidth = W / m_nDecimation
     // [v2.10.3.13]. Thetis S16 display-side decimation (an additional W / N
     // reduction) is a Phase 2 follow-up; for now we use the full panel width.
+    // [Issue #813: that follow-up is done below. The detector and avenger
+    // run on `columns` = ceil(W / N) values and layColumns lays them
+    // over the W output pixels: blocks, or joined points for the trace.]
     const int displayWidth = m_cfg.pixels;
 
     // New input domain: pixels is caller-supplied now, so it can be
@@ -112,7 +215,15 @@ void SpectrumReducer::reduce(const QVector<float>& binsLinear,
     const int sliceCount = lastBin - firstBin + 1;
     if (sliceCount <= 0) { return; }
 
-    const double pixPerBin = static_cast<double>(displayWidth) / sliceCount;
+    // Issue #813: display decimation is pixel decimation. From Thetis
+    // display.cs:4993 [v2.10.3.14] nDecimatedWidth = W / m_nDecimation,
+    // rounded up here so the last pixels are drawn too.
+    const int decimation = std::max(1, m_cfg.decimation);
+    const int columns = (decimation == 1)
+        ? displayWidth
+        : static_cast<int>((static_cast<qint64>(displayWidth) + decimation - 1) / decimation);
+
+    const double pixPerBin = static_cast<double>(columns) / sliceCount;
     const double binPerPix = (pixPerBin > 0.0) ? 1.0 / pixPerBin : 1.0;
     const double invEnb    = 1.0 / fftWindowEnb;
     // dbmOffset folded into the avenger's power-domain scale so that
@@ -123,15 +234,15 @@ void SpectrumReducer::reduce(const QVector<float>& binsLinear,
     const QVector<double> noCorrection;  // per-pixel sub-band gain compensation
 
     // --- detector -> avenger -> output (dBm) ---
-    if (m_linearPixels.size() != displayWidth) {
-        m_linearPixels.resize(displayWidth);
+    if (m_linearPixels.size() != columns) {
+        m_linearPixels.resize(columns);
     }
-    if (m_avenger.numPixels() != displayWidth) {
-        m_avenger.resize(displayWidth);
+    if (m_avenger.numPixels() != columns) {
+        m_avenger.resize(columns);
     }
     applySpectrumDetector(m_cfg.detector,
                           sliceCount,
-                          displayWidth,
+                          columns,
                           pixPerBin,
                           binPerPix,
                           binsLinear.constData() + firstBin,
@@ -143,6 +254,9 @@ void SpectrumReducer::reduce(const QVector<float>& binsLinear,
     if (m_cfg.averageMode == SpectrumAvenger::kTimeWindowMode) {
         m_avenger.setNumAverage(m_cfg.averageFrames);
     }
+    // At decimation 1 the avenger writes straight through the caller's
+    // buffer, as before (see reduce()'s note on the hot path).
+    QVector<float>& averagedOut = (columns == displayWidth) ? pixelsOut : m_columnDb;
     m_avenger.apply(m_linearPixels,
                     m_cfg.averageMode,
                     m_cfg.averageAlpha,
@@ -150,9 +264,20 @@ void SpectrumReducer::reduce(const QVector<float>& binsLinear,
                     noCorrection,
                     false,
                     0.0,
-                    pixelsOut);
+                    averagedOut);
+    if (columns != displayWidth) {
+        layColumns(m_cfg, m_columnDb, displayWidth, pixelsOut);
+    }
     if (measurementOut && m_avenger.warmingUp()) {
-        m_avenger.unseededDb(dbmScale, *measurementOut);
+        if (columns == displayWidth) {
+            m_avenger.unseededDb(dbmScale, *measurementOut);
+        } else {
+            // Empty means "measure pixelsOut", as at decimation 1.
+            m_avenger.unseededDb(dbmScale, m_columnMeasurementDb);
+            if (!m_columnMeasurementDb.isEmpty()) {
+                layColumns(m_cfg, m_columnMeasurementDb, displayWidth, *measurementOut);
+            }
+        }
     }
 }
 

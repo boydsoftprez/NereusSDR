@@ -56,9 +56,16 @@
 //                 ends, so a background save still writing at exit no
 //                 longer leaves the Windows process waiting forever.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-17 - forgetOldDefaultGridTextColor(): the stored grid text
+//                 colour equal to the old yellow default is forgotten once,
+//                 so the new white-grey default reaches everyone who never
+//                 chose one. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-22 - Slice<N>/RfGain documented as -20..120, the AGC-T range
 //                SliceModel::setRfGain now keeps. J.J. Boyd (KG4VCF), with
 //                AI-assisted transformation via Claude Code.
+//   2026-11-25 - keySurvivesFile(). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -122,6 +129,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+
+class QTimer;
 
 namespace NereusSDR {
 
@@ -193,6 +202,35 @@ public:
     // for the writer thread to finish what it has before changing the hook.
     void setBackgroundSaveStartHookForTesting(std::function<void()> hook);
 
+    // The timed save: a value that changed reaches the disk about
+    // kTimedSaveDelayMs after the first unsaved change, through saveInBackground(),
+    // with nobody asking. setValue(), remove() and the station values arm
+    // it, in every role, so a crash or a Core's power cut loses at most that
+    // last moment. A write that changes nothing does not arm it, and any
+    // save() or saveInBackground() answers for it. A write from another
+    // thread arms it on the application's thread.
+    static constexpr int kTimedSaveDelayMs = 2000;
+    // Saves now if a changed value has not reached the disk; otherwise does
+    // nothing and reports success. For a stop that ends before its own save.
+    bool flushTimedSave(QString* error = nullptr);
+    // While one of these lives, writes do not arm the timed save: load(),
+    // the schema migrations and a restored layout's hydration establish
+    // state rather than change it. Those writes reach the disk with the
+    // next save, as they always have.
+    class TimedSaveHold {
+    public:
+        explicit TimedSaveHold(AppSettings& settings) : m_settings(settings)
+        {
+            ++m_settings.m_timedSaveHolds;
+        }
+        ~TimedSaveHold() { --m_settings.m_timedSaveHolds; }
+        TimedSaveHold(const TimedSaveHold&) = delete;
+        TimedSaveHold& operator=(const TimedSaveHold&) = delete;
+
+    private:
+        AppSettings& m_settings;
+    };
+
     // Exact local store, independent of any installed SettingsProxy. The
     // importer replaces the whole store only after its owner has stopped
     // writing; callers must recreate consumers after success. No per-key
@@ -203,6 +241,10 @@ public:
     // writes "audio/DspRate" as <audio__s__DspRate>. The support bundle
     // reads the file directly and checks keys, not element names.
     static QString keyFromXmlTag(const QString& tag);
+    // Whether `key` comes back as itself from the settings file. Some do not:
+    // the file reads "plan__sp__c__s__MicGain" ("plan c/MicGain") with a
+    // colon, and the XML reader refuses some characters in a name.
+    static bool keySurvivesFile(const QString& key);
     bool importLocalXml(const QByteArray& xml, QString* error = nullptr);
 
     // Setup > Diagnostics > Import All Settings. Reads the file at `path`,
@@ -557,10 +599,17 @@ public:
     // Save (or update) a radio entry. Overwrites if macKey already exists.
     // Does NOT call save() — caller must save() or rely on shutdown flush.
     void saveRadio(const RadioInfo& info, bool pinToMac, bool autoConnect);
+    // Saves a radio the operator is connecting to. Its first connect turns
+    // Auto-connect on; after that the saved Auto-connect and pin choices stay.
+    void saveRadioOnConnect(const RadioInfo& info);
     // R-R3-21: changes only a saved radio's auto-connect flag (saveRadio
     // would also rewrite its other fields and its lastSeen time). No-op for
     // a radio that is not saved.
     void setRadioAutoConnect(const QString& macKey, bool autoConnect);
+    // A discovery reply's receiver count for a radio already saved, so a later
+    // direct connect to the saved address knows it. Returns true when the saved
+    // value changed; an unsaved radio or a report of 0 changes nothing.
+    bool refreshRadioReportedReceivers(const QString& macKey, int reportedReceivers);
 
     // Remove the entry for macKey. No-op if not found.
     void forgetRadio(const QString& macKey);
@@ -620,7 +669,10 @@ public:
     //   Slice<N>/Band<key>/FilterHigh     — int Hz
     //   Slice<N>/Band<key>/DspMode        — int (DSPMode enum)
     //   Slice<N>/Band<key>/AgcMode        — int (AGCMode enum)
-    //   Slice<N>/Band<key>/StepHz         — int Hz
+    //   Slice<N>/StepHz                   : int Hz, one per slice on every band,
+    //                                       not restored on band change. An older
+    //                                       Slice<N>/Band<key>/StepHz is read only
+    //                                       when this is absent.
     //   Slice<N>/Band<key>/NbMode         — int  (0=Off, 1=NB, 2=NB2)  — default 0
     //   Slice<N>/Band<key>/NbThreshold    — double                       — default 30.0
     //   Slice<N>/Band<key>/NbTauMs        — double                       — default 0.1 ms
@@ -639,8 +691,11 @@ public:
     //   Slice<N>/XitHz      — int Hz
     //   Slice<N>/AfGain     — int 0-100
     //   Slice<N>/RfGain     — int -20..120 (AGC-T, WDSP AGC top)
-    //   Slice<N>/RxAntenna  — string (e.g. "ANT1")
-    //   Slice<N>/TxAntenna  — string (e.g. "ANT1")
+    //   (No antenna keys: Setup's per-band antenna table under
+    //   hardware/<mac>/alex/antenna/ is the only antenna store. Older builds
+    //   wrote Slice<N>/RxAntenna and TxAntenna; nothing reads them now.
+    //   SliceModel::migrateLegacyKeys still writes them from the legacy
+    //   VfoRxAntenna / VfoTxAntenna, and they stay unread.)
     //   Slice<N>/SnbEnabled — "True"/"False"           — default "False" (session-level)
     //   Slice<N>/SsqlEnabled: "True"/"False", voice squelch (Thetis VSQL)
     //   Slice<N>/SsqlThresh:  double, slider value, 0..100
@@ -904,6 +959,21 @@ public:
     // does, and SettingsSchemaVersion is not involved.
     static void clearUncalibratedClarityFloors(AppSettings& settings);
 
+    // 2026-11-17, the maintainer's slim frequency row: the grid text colour
+    // (the frequency row's numbers, and the fps and bin width readouts)
+    // defaults to the workspace's white-grey instead of yellow. A stored
+    // value is not proof of a choice: Setup's colour Reset stored the
+    // yellow default and the per-pan key retirement wrote it to the Setup
+    // default. So the Setup default (DisplayGridTextColor) and every pan's
+    // own value (DisplayGridTextColor_<N>) that equal the old yellow
+    // (#ffffff00 or #ffff00, any case) are removed once; any other colour
+    // stays. Records DisplayGridTextColorDefaultReset = "True" and never
+    // runs twice on one settings file, so yellow picked afterwards is kept;
+    // a file with none of these keys gets only the marker. These are this
+    // computer's keys: the window calls this (src/main.cpp), the Core never
+    // does, and SettingsSchemaVersion is not involved.
+    static void forgetOldDefaultGridTextColor(AppSettings& settings);
+
 private:
     // Private default constructor — used only by instance().
     AppSettings();
@@ -962,6 +1032,16 @@ private:
         std::make_shared<BackgroundSaveState>()};
     // True for instance() only.
     bool m_isInstance{false};
+    // See kTimedSaveDelayMs. The timer lives on the application's thread.
+    void noteValueChanged();
+    void armTimedSave();
+    void runTimedSave();
+    void cancelTimedSave();
+    static void stopInstanceTimedSave();
+    std::atomic<bool> m_timedSaveDirty{false};
+    std::atomic<int> m_timedSaveHolds{0};
+    quint64 m_timedSaveTicket{0};
+    std::unique_ptr<QTimer> m_timedSaveTimer;
     // Declared last: destroyed first, which waits for the writer thread
     // while the rest of this store is still whole.
     std::unique_ptr<SettingsFileWriter> m_fileWriter;

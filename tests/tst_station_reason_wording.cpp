@@ -20,8 +20,8 @@
 //     checked, and so is every literal of any length in a reason position:
 //     a sender's reason argument (emitResult, commandResult, sessionEnd,
 //     authResult, settingsReject, dropPeer, sendRejected,
-//     sendAllocationResult, rejectAllocation, and the reject, rejectDetail
-//     and fail helpers) or the right-hand side of an assignment to a
+//     sendAllocationResult, rejectAllocation, and the reject, rejectDetail,
+//     fail and setRefusal helpers) or the right-hand side of an assignment to a
 //     reason (…reason, …refusal, m_lastError, m_lastActionError). A
 //     reason of one word is not a sentence an operator can act on and
 //     fails. What .arg() inserts into a reason is part of it: an inserted
@@ -49,6 +49,53 @@
 // displayBudgetReason, and the two display retire reasons windows already
 // in use compare as they are ("slice removed", "slice stream binding
 // changed"). The last two are plain as written and are scanned anyway.
+//
+// 2026-10-26: CW transmit, the remote CW verbs' notHolder refusal and the
+// CW keyer gate's refusal are placed. J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
+//
+// 2026-10-27: CW transmit final fix wave F2: transmit's
+// cwQskUnavailableReason is placed. J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
+//
+// 2026-11-16: Recording plan final review fix: VoiceKeyer's kCwModeReason,
+// passed on as text(kCwModeReason). J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
+// 2026-11-16: Recording plan Task 11 placed: the voiceKeyer.* refusals
+// (VoiceKeyer.h and .cpp), the play refusal words of RecordingService.h, and
+// the dispatcher's playRefusal forward. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
+// 2026-11-16: Recording plan Task 22 placed: rewind sound's refusals
+// (RecordingService rewind, goLive, seekRewind). J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
+// 2026-11-16: Recording plan Task 23 placed: the past picture's refusals
+// (RecordingService checkPastRequest, pastRows, pastSpectrum; the words in
+// RecordingService.h). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+// Claude Code.
+// 2026-11-16: Recording plan Task 25 placed: saving a stretch's refusals
+// (RecordingService saveStretch, saveSoundOnly, startSave, openStretch).
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-19: saveSliceReason, the slice's letter in a refused sound
+// only (JJ's phone run, PR 808). J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
+// 2026-11-16: A recording's name refused as a Windows reserved name
+// inserts the name typed (stem). J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
+// 2026-12-07: DIY voltage and current calibration (PR 840): RadioModel's
+// diySensorsUnavailableReason is placed on the app side, the window's own
+// reason its Calibration tab's DIY group is disabled. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
+//
+// 2026-11-16: Recording plan Task 21: the recorder's size refusal in
+// RecordingsFacade::applySettingsChange.
+// 2026-11-15: Recording plan Task 5: the recordings.* refusals worded in
+// RecordingsFacade, RecordingStore and RecordingNames, and the window's
+// RecordingsAccess words, are placed. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
+//
+// 2026-11-05: The SSB Mod Monitor's ssbModMonitorUnavailableReason is
+// placed. Corrections for review findings. J.J. Boyd (KG4VCF), AI-assisted
+// via Anthropic Claude Code.
 //
 //   2026-10-11  J.J. Boyd / KG4VCF  Band filters that combine: RadioModel's
 //                                    sharedLnaReason is scanned, and the
@@ -92,6 +139,43 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: the service's refusals
+//                                    scanned, the zeroBeat forward named,
+//                                    and the window's reason for an older
+//                                    Core. AI-assisted via Anthropic Claude Code.
+//   2026-11-22  J.J. Boyd / KG4VCF  txProfile.import's
+//                                    importTxProfileForStation (CI fix);
+//                                    then TxProfileFile.cpp, and
+//                                    MicProfileManager's name and value
+//                                    checks for txProfile.import and save
+//                                    (review fixes), are scanned.
+//                                    AI tooling: Claude Code.
+//   2026-11-16  J.J. Boyd / KG4VCF  workerServeSpectra (the past spectrum's
+//                                    refusal, moved there) is scanned too.
+//                                    AI tooling: Claude Code.
+//   2026-11-08  J.J. Boyd / KG4VCF  Hot keys: HotKeyDeviceBindings.cpp's
+//                                    turnRefusal is app-side (Knobs page).
+//                                    AI tooling: Claude Code.
+//   2026-11-07  J.J. Boyd / KG4VCF  DaemonMediaController forwards
+//                                    kRetireReasonViewOffReceiver, whose
+//                                    words SpectrumEndpoint.h's entry scans.
+//                                    AI tooling: Claude Code.
+//   2026-11-05  J.J. Boyd / KG4VCF  Band stack plan: the bandStack.* refusals
+//                                    are scanned (BandStackController.cpp,
+//                                    BandStackStore::add, the words of
+//                                    BandStackAccess.h and IStationLink.h),
+//                                    with RadioModel::retuneRefusalFor and
+//                                    StationReceivers' forward of it; the
+//                                    access classes' own sites are app side.
+//                                    AI tooling: Claude Code.
+//   2026-10-27  J.J. Boyd / KG4VCF  StationTransmitTake.cpp forwards
+//                                    sessionTransmitRefusal(it.key()), the
+//                                    tuner give-back's permission recheck.
+//                                    AI tooling: Anthropic Claude Code.
+//   2026-10-27  J.J. Boyd / KG4VCF  Remote transmit hold then cut: txState's
+//                                    rfHeldReason is a code ("link",
+//                                    "mic"), placed beside stopReason.
+//                                    AI tooling: Anthropic Claude Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  RX-only values 4 and 5 insert two of
 //                                    the SKU's receive-only names.
 //                                    AI tooling: Anthropic Claude Code.
@@ -309,6 +393,17 @@
 //                                    where they are assigned
 //                                    (deviceWordsNotFromSliceHolderWords).
 //                                    AI tooling: Claude Code.
+//   2026-10-24  J.J. Boyd / KG4VCF  Roundtable plan Task 12: Roundtable's
+//                                    reason sites placed (RoundtableState's
+//                                    refusals, IStationLink's and
+//                                    RoundtableModel's own words,
+//                                    SpotSourceHost::startRoundtableWith),
+//                                    and StationServer's forward of
+//                                    RoundtableState::readOnlyReason named.
+//                                    AI tooling: Claude Code.
+//   2026-12-01  Brian Sutton / W4KZO  SpotBeamTurner::sendTurn (turnBeam's
+//                                    send step, after the QRZ lookup) is
+//                                    the window's own. AI tooling: Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -516,6 +611,8 @@ const QList<ReasonSender>& reasonSenders()
         // Text the station sends as a property value (propertyTextSources).
         {"connectionFailed", 0}, {"failIdentityAdmission", 1}, {"setLastLoadError", 0},
         {"setNnrLastError", 0}, {"publish", 1}, {"setReceiveLayoutRestoreStatus", 1},
+        // Band stack plan: BandStackController's refusal helper.
+        {"setRefusal", 1},
     };
     return senders;
 }
@@ -1008,6 +1105,9 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("RotorLink::RotorModel::readOnlyReason()"),
           // Parity Task 19: the `spotSources` object's, scanned below.
           QStringLiteral("SpotSourceHost::readOnlyReason()"),
+          // Roundtable plan Task 11: the `roundtable` object's, scanned in
+          // RoundtableState.cpp below.
+          QStringLiteral("RoundtableState::readOnlyReason()"),
           // Fix wave after parity Tasks 19 and 21 (I5): the radio verbs'
           // refusal to a token sign-in, scanned in StationRadios.cpp.
           QStringLiteral("StationRadios::pairedDeviceReason()"),
@@ -1106,7 +1206,47 @@ const QList<ReasonSource>& reasonSources()
           // Canonical producer's plain words scanned below.
           QStringLiteral("m_radioModel->legacyDiversityRefusal(id, update.value.toBool())"),
           QStringLiteral("m_radioModel->diversityEligibility(id)"),
-          QStringLiteral("stationFreezeRefusal(id).text")}},
+          QStringLiteral("stationFreezeRefusal(id).text"),
+          // CW transmit Task 14: the remote CW verbs' and the holder
+          // probe's refusal to a device that does not hold transmit
+          // (TxRefusal.cpp's words, scanned there).
+          QStringLiteral("TxRefusals::notHolder()"),
+          QStringLiteral("TxRefusals::notHolder().text"),
+          // The remote epoch wrapper returns requestCwxFor's sender words
+          // (CwxSender.h) or TxRefusals::notReady(), all scanned below.
+          QStringLiteral("m_radioModel->requestRemoteCwxFor( requester, request.kind != Kind::Send && !paddleGoesOn, start)")}},
+        // CW transmit Task 14: the CWX sender's refusals, which the remote
+        // CW verbs send an app (memory numbers are plain).
+        {"src/core/CwxSender.h", {}, {}, 4},
+        // This exact boolean helper validates hold-mask enum bits. It
+        // carries no operator words; future reason sites remain unplaced.
+        {"src/core/safety/RemoteCwSafetyState.cpp", {QStringLiteral("isHoldReason")}, {}, 0},
+        // CW transmit: the break-in fallback notices, which the keying gate
+        // reports as a refusal (RadioModel, MoxController::reportCwRefusal).
+        // The getters return the reason CwKeyerController.cpp stored.
+        // CW transmit Task 14: the holder probe's setter, no words of its
+        // own (StationServer.cpp installs it, scanned there).
+        {"src/models/RadioModel.h", {QStringLiteral("setCwxHolderRefusal")}, {}, 0, {},
+         {QStringLiteral("std::move(probe)")}},
+        {"src/models/CwKeyerController.h",
+         {QStringLiteral("qskUnavailableReason"), QStringLiteral("semiUnavailableReason")}, {}, 0,
+         {}, {QStringLiteral("m_qskReason"), QStringLiteral("m_semiReason")}},
+        // CW transmit final fix wave F2: transmit's cwQskUnavailableReason
+        // carries the keyer controller's reason (CwKeyerController.cpp,
+        // scanned); its setter and getter have no words of their own.
+        {"src/models/TransmitModel.h", {QStringLiteral("cwQskUnavailableReason")}, {}, 0, {},
+         {QStringLiteral("m_cwQskUnavailableReason")}},
+        {"src/models/TransmitModel.cpp", {QStringLiteral("setCwQskUnavailableReason")}, {}, 0, {},
+         {QStringLiteral("reason")}},
+        {"src/models/RadioModel.cpp",
+         {QStringLiteral("requestCwxFor"), QStringLiteral("cwxHolderRefusal")}, {}, 0, {},
+         {// The sender's words (CwxSender.h, scanned) and TxRefusal.cpp's.
+          QStringLiteral("words"), QStringLiteral("TxRefusals::notReady()"),
+          // StationServer's holder probe (TxRefusal.cpp's words) or this
+          // file's otherDeviceHoldsRefusal, scanned.
+          QStringLiteral("m_cwxHolderRefusal(device)"),
+          QStringLiteral("device.isEmpty() ? otherDeviceHoldsRefusal() : QString()"),
+          QStringLiteral("m_cwKeyerController->refusal()")}},
         // iPhone app Task 74 (R-IOS-30): the confirm step's answers and
         // refusals, confirm.request and notice reasons, and the chooser's
         // `why`. Device names inserted are the operator's own words (ruling
@@ -1130,7 +1270,11 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("takenReason(takerName)"), QStringLiteral("refusal.text"),
           // The session's own transmit gate (StationTxGate, TxRefusal.cpp's
           // words).
-          QStringLiteral("sessionTransmitRefusal(transport)")}},
+          QStringLiteral("sessionTransmitRefusal(transport)"),
+          // TGXL tune lane (PR 670): the same gate, asked of the earlier
+          // holder's session before the tuner's tune gives transmit back
+          // (StationTxGate, TxRefusal.cpp's words; only logged).
+          QStringLiteral("sessionTransmitRefusal(it.key())")}},
         {"src/core/session/StationReceivers.cpp", {}, {}, 12,
          {QStringLiteral("anchorName"), QStringLiteral("names"), QStringLiteral("takerName"),
           QStringLiteral("name, letterWords"), QStringLiteral("number"),
@@ -1155,6 +1299,10 @@ const QList<ReasonSource>& reasonSources()
           // Slice control plan Task 8: the same, the anchor not connected.
           QStringLiteral("awayPinReason(sliceHolderWords(anchor))"),
           QStringLiteral("olderWindowAskReason(namesOf(check.named))"),
+          // Band stack plan: a recall's retune the allocator would refuse.
+          // RadioModel::retuneRefusalFor is scanned in its entry below.
+          QStringLiteral("m_radioModel->retuneRefusalFor(slice, target->frequencyHz)"),
+          QStringLiteral("withHolderNames(refusal, requester)"),
           // takerName and moverName are sliceHolderWords' (StationServer.cpp,
           // scanned there): a name, or the Core's own words for a device
           // with none. theDeviceWordsTheNoticesForwardAreSliceHolderWords
@@ -1246,8 +1394,14 @@ const QList<ReasonSource>& reasonSources()
         // The device's name ("Power Genius", "Tuner Genius") and what the
         // request asked, both this file's own literals
         // (handleAccessoryDeviceSettings).
-        {"src/core/session/SessionCommandDispatcher.cpp", {}, {}, 30,
-         {QStringLiteral("device"), QStringLiteral("what")},
+        // "bandStack." is the verbs' prefix, tested to choose the refusal; it
+        // never reaches an app. A slice letter, in bandStackSliceRefusal.
+        {"src/core/session/SessionCommandDispatcher.cpp", {},
+         {QStringLiteral("bandStack.")}, 30,
+         {QStringLiteral("device"), QStringLiteral("what"),
+          QStringLiteral("QChar(QLatin1Char('A').unicode() + sliceId)"),
+          // Recording plan Task 5: a slice letter in recordings.start's refusal.
+          QStringLiteral("QChar(QLatin1Char('A').unicode() + id)")},
          {// Out-parameters and results of the scanned model, facade and
           // allocator functions each verb calls (RadioModel, the PureSignal
           // facade, SliceModel, AlexAntennaFacade, DspAssetService,
@@ -1255,6 +1409,10 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("reason"), QStringLiteral("result.reason"),
           QStringLiteral("refusal"), QStringLiteral("facade->lastActionError()"),
           QStringLiteral("slice->nnrLastError()"), QStringLiteral("accepted ? QString() : reason"),
+          // Recording plan Task 11: voiceKeyer.listen's at-once refusal from
+          // RecordingService::playbackRefused (RecordingService.h's words,
+          // scanned below), as recordings.play passes on `refusal`.
+          QStringLiteral("playRefusal"),
           QStringLiteral("rejectionReason"), QStringLiteral("outcome.reason"),
           // slice.selectBand: RadioModel::onBandButtonClicked's refusal,
           // scanned in RadioModel.cpp's entry.
@@ -1273,6 +1431,9 @@ const QList<ReasonSource>& reasonSources()
           // (both scanned below) or RadioModel.cpp's on-air words.
           QStringLiteral("m_radioModel->requestStartLevelCalibration( "
                          "static_cast<float>(levelDbm), frequencyHz, sliceId)"),
+          // Zero beat: RadioModel::requestZeroBeat's refusal, worded in
+          // ZeroBeatService.cpp (scanned below).
+          QStringLiteral("m_radioModel->requestZeroBeat(sliceId)"),
           // iPhone app Task 73: StationServer::changeRefusal (slice control plan
           // Task 2; was sliceRefusal), scanned there.
           QStringLiteral("m_sliceAccess(m_requester, sliceId)"),
@@ -1327,6 +1488,11 @@ const QList<ReasonSource>& reasonSources()
           "RX1_", "DspOptionsBufferSizePhoneRx"},
          2, {},
          {QStringLiteral("m_run->start(levelDbm, frequencyHz)"), QStringLiteral("refused")}},
+        // Zero beat: the service's refusals, sent as zeroBeat's result.
+        {"src/core/ZeroBeatService.cpp", {},
+         {// ZeroBeatRIT's stored values, never shown.
+          "True", "False"},
+         6},
         {"src/core/safety/TxRefusal.cpp", {}, {}, 15,
          {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
@@ -1334,8 +1500,15 @@ const QList<ReasonSource>& reasonSources()
         // iPhone app plan Task 34: MoxController records and reports a
         // refusal it is given (the band plan's, the interlock's, the
         // keying gate's), whose words are scanned where they are written.
-        {"src/core/MoxController.cpp", {QStringLiteral("reportRefusal")}, {}, 0, {},
-         {QStringLiteral("reason"), QStringLiteral("refusal")}},
+        // CW transmit: the CW keyer gate's refusal, given by RadioModel's
+        // keying gate (TxRefusal.cpp's words, scanned there).
+        {"src/core/MoxController.cpp",
+         {QStringLiteral("reportRefusal"), QStringLiteral("cwKeyerRefusal"),
+          QStringLiteral("cwMoxPressRefusal"), QStringLiteral("reportCwRefusal")}, {}, 0, {},
+         {QStringLiteral("reason"), QStringLiteral("refusal"), QStringLiteral("r.text"),
+          QStringLiteral("r"),
+          QStringLiteral("m_cwKeyerGate ? m_cwKeyerGate() : TxRefusal{}"),
+          QStringLiteral("refused")}},
         {"src/core/MoxController.h", {QStringLiteral("lastRefusal")}, {}, 0, {}, {}},
         // iPhone app Task 13 (R-IOS-08): the device administration verbs'
         // command.result, forwarded by the dispatcher as result.reason; the
@@ -1540,6 +1713,9 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("QString::fromLatin1(kRetireReasonSourceRetune)"),
           QStringLiteral("QString::fromLatin1(kRetireReasonStreamBindingChanged)"),
           QStringLiteral("QString::fromLatin1(kRetireReasonSliceRemoved)"),
+          // A view wholly off the receiver once control of the slice went;
+          // its words are in SpectrumEndpoint.h (scanned below).
+          QStringLiteral("QString::fromLatin1(kRetireReasonViewOffReceiver)"),
           // Fix wave 2: the budget refusal, shared with the client,
           // DisplayBudget.h (scanned below).
           QStringLiteral("QString::fromLatin1(kDisplayBudgetRefusalReason)"),
@@ -1628,6 +1804,168 @@ const QList<ReasonSource>& reasonSources()
         // StationServer and the dispatcher; a remote window shows the same
         // words when its Core is older than the rotor.
         {"src/core/session/IStationLink.h", {QStringLiteral("rotorUnavailableReason")}, {}, 1},
+        // Roundtable plan Tasks 10 and 11: the roundtable.* refusals the
+        // Core answers with, and the `roundtable` object's read-only reason
+        // (StationServer forwards it).
+        {"src/core/roundtable/RoundtableState.cpp",
+         {QStringLiteral("readOnlyReason"), QStringLiteral("notConnectedReason"),
+          QStringLiteral("unreadableReason"), QStringLiteral("requireClient"),
+          QStringLiteral("requireLive"), QStringLiteral("post"), QStringLiteral("postAt"),
+          QStringLiteral("requestHistory"), QStringLiteral("readAt"),
+          QStringLiteral("deleteMessage"), QStringLiteral("nameTurn"),
+          QStringLiteral("report"), QStringLiteral("readRoom"),
+          QStringLiteral("setOperatorHidden"), QStringLiteral("answerFirstRun"),
+          QStringLiteral("mute"), QStringLiteral("unmute"),
+          QStringLiteral("markMentionRead"), QStringLiteral("requestWebLink"),
+          QStringLiteral("deleteArchive")},
+         {}, 10, {},
+         {// The two helpers above, their literals scanned in this entry.
+          QStringLiteral("notConnectedReason()"), QStringLiteral("unreadableReason()")}},
+        // Roundtable plan Task 11: a window whose Core cannot share
+        // Roundtable (the roundtable request defaults, and StationClient).
+        {"src/core/session/IStationLink.h", {QStringLiteral("roundtableUnavailableReason")}, {},
+         1},
+        // Roundtable plan Task 11: Roundtable not running on this computer
+        // (no Core link and no local Roundtable), the model's own words.
+        {"src/models/RoundtableModel.cpp", {QStringLiteral("notRunningReason")}, {}, 1},
+        // Band stack plan: the bandStack.* refusals the Core answers with.
+        // Inserted: a band's name, a slice letter, a frequency as shown
+        // (7.185), an entry's mode name, and its place on the band.
+        {"src/models/bandstack/BandStackController.cpp", {}, {}, 15,
+         {QStringLiteral("bandLabel(band)"), QStringLiteral("bandLabel(band), QString(letter)"),
+          QStringLiteral("bandKeyName(band)"),
+          QStringLiteral("bandKeyName(band), BandStackStore::displayFrequency(entry->frequencyHz), "
+                         "entry->mode"),
+          QStringLiteral("bandKeyName(band), BandStackStore::displayFrequency(last->frequencyHz), "
+                         "last->mode"),
+          QStringLiteral("position + 1"), QStringLiteral("onBand.size()"),
+          QStringLiteral("QString(slice->sliceLetter()), "
+                         "BandStackStore::displayFrequency(qRound64(slice->frequency()))"),
+          QStringLiteral("QString(slice->sliceLetter()), bandLabel(entry->band)")},
+         {// setRefusal's own parameter; every caller's words are scanned here.
+          QStringLiteral("text"),
+          // This file's constant, its literal scanned here.
+          QStringLiteral("kNoEntry"),
+          // The plan's refusal, scanned here, and RadioModel's words for a
+          // retune the allocator would refuse (retuneRefusalFor, below).
+          QStringLiteral("r.plan.refusal"), QStringLiteral("retuneRefusal"),
+          QStringLiteral("m_model->retuneRefusalFor(slice, targetHz)")}},
+        // Band stack plan: the Add refusal for a duplicate, from the store.
+        // A frequency as shown (7.185) and a band's name.
+        {"src/models/bandstack/BandStackStore.cpp", {QStringLiteral("add")}, {}, 1,
+         {QStringLiteral("displayFrequency(spot.frequencyHz), bandKeyName(band)")}},
+        // Band stack plan: what a retune the allocator would refuse says. A
+        // slice letter, a frequency in MHz, and the allocator's refusal
+        // (SliceStreamAllocator.cpp, scanned).
+        {"src/models/RadioModel.cpp", {QStringLiteral("retuneRefusalFor")}, {}, 1,
+         {QStringLiteral("slice->sliceLetter()"),
+          QStringLiteral("slice->frequency() / 1.0e6, 0, 'f', 4"),
+          QStringLiteral("placement.reason")}},
+        // Band stack plan: a window whose Core has no band stack, or that is
+        // not connected to a radio. The window's own words, read here so
+        // that they are checked like the Core's.
+        {"src/core/session/IStationLink.h", {QStringLiteral("sendBandStackCommand")}, {}, 1},
+        {"src/models/bandstack/BandStackAccess.h",
+         {QStringLiteral("needsNewerCoreReason"), QStringLiteral("notConnectedReason")}, {}, 2},
+        // Recording plan Task 5: the recordings.* refusals worded outside the
+        // dispatcher (the facade's settings change, a recording's name) and
+        // a window's own words for a Core without recordings.
+        {"src/core/session/RecordingsFacade.cpp", {QStringLiteral("applySettingsChange")}, {}, 2,
+         {QStringLiteral("RecordingSettings::kQuietMinutesMin"),
+          QStringLiteral("RecordingSettings::kQuietMinutesMax"),
+          // Recording plan Task 21: the recorder's size limit.
+          QStringLiteral("RecordingSettings::kDsrSizeLimitGbMin"),
+          QStringLiteral("RecordingSettings::kDsrSizeLimitGbMax")},
+         // The refuse helper's parameter: this function's literals.
+         {QStringLiteral("why")}},
+        // recordings.rename and recordings.delete pass the store's words on.
+        // The system's own words for a file it could not rename, and the
+        // recordings' names, are inserted; ", " joins the names.
+        {"src/core/recordings/RecordingStore.cpp", {QStringLiteral("rename"), QStringLiteral("remove")},
+         {QStringLiteral(", ")}, 4,
+         {QStringLiteral("file.errorString()"), QStringLiteral("failed.join(QStringLiteral(\", \"))")},
+         {QStringLiteral("reason")}},
+        {"src/core/recordings/RecordingNames.cpp", {QStringLiteral("isValidRecordingName")}, {}, 4,
+         {QStringLiteral("ch"), QStringLiteral("stem")}, {QStringLiteral("why")}},
+        // Recording plan Task 21: why the Digital Spectrum Recorder is off,
+        // as the recordings document carries it.
+        {"src/core/recordings/RecordingService.cpp", {QStringLiteral("dsrReasonWords")}, {}, 4},
+        // Recording plan Task 22: dsr.rewind, dsr.live and dsr.seek's
+        // refusals. Each refuse() passes on one of RecordingService.h's
+        // kRewind... sentences (scanned in that file's entry below).
+        {"src/core/recordings/RecordingService.cpp",
+         {QStringLiteral("rewind"), QStringLiteral("goLive"), QStringLiteral("seekRewind")}, {}, 0, {},
+         {QStringLiteral("QString::fromLatin1(why)")}},
+        // Recording plan Task 23: dsr.rows and dsr.spectrum's refusals. Each
+        // passes on one of RecordingService.h's kPast... or kRewind...
+        // sentences (scanned in that file's entry below).
+        {"src/core/recordings/RecordingService.cpp",
+         {QStringLiteral("checkPastRequest"), QStringLiteral("pastRows"), QStringLiteral("pastSpectrum"),
+          QStringLiteral("workerServeSpectra")},
+         {}, 0,
+         {},
+         {QStringLiteral("QString::fromLatin1(why)"), QStringLiteral("QString::fromLatin1(kPastRowsReason)"),
+          QStringLiteral("kept ? QString() : QString::fromLatin1(kRewindGoneReason)"),
+          QStringLiteral("refusal")}},
+        // Recording plan Task 25: dsr.saveStretch, recordings.saveSoundOnly
+        // and recordings.openStretch's refusals. Each passes on one of
+        // RecordingService.h's kSave..., kPlay... or kRewind... sentences
+        // (scanned in that file's entry below), openStretch rewind's own
+        // (scanned above), and startSave words one of its own.
+        {"src/core/recordings/RecordingService.cpp",
+         {QStringLiteral("saveStretch"), QStringLiteral("saveSoundOnly"), QStringLiteral("startSave"),
+          QStringLiteral("openStretch"), QStringLiteral("saveSliceReason")},
+         {}, 1,
+         {// What is being saved: its UTC times, "whole pan" or the
+          // format's name, and a frequency; the slice's letter (PR 808).
+          QStringLiteral("utcText(extent.fromUtcNs), utcText(extent.toUtcNs), what"),
+          QStringLiteral("format"), QStringLiteral("recordingFrequencyText(sound.frequencyHz), format"),
+          QStringLiteral("QChar(u'A' + sliceId)")},
+         {QStringLiteral("QString::fromLatin1(why)"), QStringLiteral("QString::fromLatin1(kPlayFailedReason)"),
+          QStringLiteral("QString::fromLatin1(kPlayGoneReason)"),
+          QStringLiteral("QString::fromLatin1(kSaveNoFolderReason)"),
+          QStringLiteral("QString::fromLatin1(kSaveNotWholePanReason)"),
+          QStringLiteral("QString::fromLatin1(kSaveSliceReason)"), QStringLiteral("why"),
+          // saveSliceReason's words (scanned in this entry).
+          QStringLiteral("saveSliceReason(sliceId)")}},
+        // Recording plan Task 11: what a refused recordings.play or
+        // voiceKeyer.listen says (RecordingService::playbackRefused). The
+        // recorder's file name is a file name, never a reason. A kept
+        // recording's KeptReason is an enum value, not words.
+        {"src/core/recordings/RecordingService.h", {}, {QStringLiteral("Spectrum Recorder.ndsr")}, 4, {},
+         {QStringLiteral("KeptReason::StoppedHere")}},
+        // Recording plan Task 11: the voiceKeyer.* refusals. VoiceKeyer.h's
+        // sentences, and VoiceKeyer.cpp, which words the rest and passes
+        // them on through its setRefusal helper and its out-parameters.
+        {"src/core/recordings/VoiceKeyer.h", {}, {}, 10},
+        // "Voice keyer" is the messages' folder on the Core, not a reason.
+        // A message number and the name and wait limits are inserted.
+        {"src/core/recordings/VoiceKeyer.cpp", {}, {QStringLiteral("Voice keyer")}, 8,
+         {QStringLiteral("n"), QStringLiteral("kNameMaxChars"), QStringLiteral("kRepeatDelayMinSec"),
+          QStringLiteral("kRepeatDelayMaxSec")},
+         {// setRefusal's own parameter, and the conversion's fail(): the
+          // sentences of VoiceKeyer.h, passed in.
+          QStringLiteral("words"), QStringLiteral("const char* reason"), QStringLiteral("text(reason)"),
+          QStringLiteral("VoiceKeyer::kUnreadableReason"), QStringLiteral("VoiceKeyer::kTooLongReason"),
+          QStringLiteral("VoiceKeyer::kCannotKeepReason"),
+          QStringLiteral("text(kSlotRangeReason)"), QStringLiteral("text(kNoRadioReason)"),
+          QStringLiteral("text(kTransmittingReason)"), QStringLiteral("text(kNotKeyedReason)"),
+          QStringLiteral("text(kCwModeReason)"),
+          QStringLiteral("text(kCannotKeepReason)"), QStringLiteral("text(kUnreadableReason)"),
+          QStringLiteral("text(kTooLargeReason)"), QStringLiteral("text(kNoImportReason)"),
+          QStringLiteral("text(kNotWholeReason)"),
+          // This file's emptyReason and onAirReason, their literals
+          // scanned here.
+          QStringLiteral("emptyReason(n)"), QStringLiteral("onAirReason(n)"),
+          // The transmit holder's and the transmit switch's refusals
+          // (TxRefusal.cpp's words, scanned there).
+          QStringLiteral("held.text"), QStringLiteral("refused.text"),
+          QStringLiteral("refused.isEmpty() ? text(kNotKeyedReason) : refused"),
+          QStringLiteral("TxRefusals::notReady().text"),
+          QStringLiteral("TxRefusals::otherDeviceHoldsStop(held.has_value() ? held->name : m_who.name)")}},
+        {"src/core/session/IStationLink.h", {QStringLiteral("sendRecordingsCommand")}, {}, 1},
+        {"src/models/recordings/RecordingsAccess.h",
+         {QStringLiteral("needsNewerCoreReason"), QStringLiteral("notConnectedReason")}, {}, 2},
         // Remote rotor control: a window's rotor commands. They pass on the
         // controller's refusal (scanned above) or the Core's command.result
         // through the link, or IStationLink's words; the setup check is
@@ -1660,8 +1998,14 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("readOnlyReason"), QStringLiteral("connectSource"),
           QStringLiteral("disconnectSource"), QStringLiteral("sendCommand"),
           QStringLiteral("setFreedvMessage"), QStringLiteral("sendFreedvQsy"),
-          QStringLiteral("startFreedvWith"), QStringLiteral("setFreedvHidden")},
-         {}, 16, {QStringLiteral("wanted")},
+          QStringLiteral("startFreedvWith"), QStringLiteral("setFreedvHidden"),
+          // Roundtable plan Task 12: Roundtable's start (the reason it did
+          // not start: no Roundtable, or a callsign it can't use).
+          QStringLiteral("startRoundtableWith")},
+         {}, 16,
+         {QStringLiteral("wanted"),
+          // The operator's own callsign, as entered.
+          QStringLiteral("call")},
          {// The refuse helper's parameter: this entry's own literals.
           QStringLiteral("why")}},
         {"src/models/SliceModel.cpp",
@@ -1747,6 +2091,8 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("selectTxProfileForStation"),
           QStringLiteral("saveTxProfileForStation"),
           QStringLiteral("deleteTxProfileForStation"),
+          // transmitSettingsVersion 17: txProfile.import.
+          QStringLiteral("importTxProfileForStation"),
           QStringLiteral("resetRadeVocoderForStation"),
           // R-R3-49 / R-IOS-18: the paProfile verbs.
           QStringLiteral("paProfileActionForStation"),
@@ -1824,9 +2170,16 @@ const QList<ReasonSource>& reasonSources()
           // refusals, constants of this file checked in
           // notchConstantsArePlain below.
           QStringLiteral("text"), QStringLiteral("result.reason"),
+          // onBandButtonClicked forwards the shared-stream refusal. The
+          // retuneRefusalFor entry above checks its text and allocator reason.
+          QStringLiteral("retuneRefusalFor(slice, targetHz)"),
           // R-R3-49 / R-IOS-18: paProfileActionForStation's name check, its
           // literals in that function.
           QStringLiteral("nameRefusal(name)"),
+          // PR 809 review: save's and import's name rule,
+          // MicProfileManager::profileNameRefusal (scanned in its entry).
+          QStringLiteral("MicProfileManager::profileNameRefusal( "
+                         "MicProfileManager::normalizedProfileName(trimmed))"),
           QStringLiteral("outcome.reason"), QStringLiteral("kUnknownNotchReason"),
           QStringLiteral("kNotchListBusyReason"),
           // R-R3-49 (parity Task 1): onAirReason, a function of this file
@@ -1883,12 +2236,42 @@ const QList<ReasonSource>& reasonSources()
         {"src/core/ParaEqCurve.cpp", {QStringLiteral("txEqPointsFromCurveJson")}, {}, 7, {},
          // refuse(why): each literal handed to it is scanned here.
          {QStringLiteral("why")}},
+        // PR 809 (transmitSettingsVersion 17): txProfile.import's keysJson
+        // and the profile file's refusals, the whole file.
+        {"src/core/TxProfileFile.cpp", {}, {}, 6, {},
+         // MicProfileManager::profileNameRefusal, scanned in the entry below.
+         {QStringLiteral("MicProfileManager::profileNameRefusal( "
+                         "MicProfileManager::normalizedProfileName(name.toString()))")}},
+        // PR 809 review: the name and value checks txProfile.import and
+        // txProfile.save share. The insert is the switch's own label, a
+        // literal of importKeyChecks().
+        {"src/core/MicProfileManager.cpp",
+         {QStringLiteral("profileNameRefusal"), QStringLiteral("importValuesRefusal"),
+          QStringLiteral("importProfile")},
+         {}, 12, {QStringLiteral("label")},
+         // refuse(text): each literal handed to it is scanned here; range is
+         // TransmitModel::settingRangeRefusal's (scanned below).
+         {QStringLiteral("text"), QStringLiteral("range"),
+          // profileNameRefusal and importValuesRefusal, functions of this
+          // entry.
+          QStringLiteral("profileNameRefusal(name)"),
+          QStringLiteral("importValuesRefusal(portable)")}},
         // R-R3-49 (transmitSettingsVersion 15): cfc.setProfile's refusals.
         {"src/core/CfcProfile.cpp", {QStringLiteral("fromPublishedJson")}, {}, 10, {},
          // refuse(why) and the shared notUnderstood: each literal is scanned here.
          {QStringLiteral("why"), QStringLiteral("notUnderstood")}},
         {"src/models/TransmitModel.cpp", {QStringLiteral("settingRangeRefusal")}, {}, 7,
-         {QStringLiteral("hi"), QStringLiteral("kVoxThresholdDbMin"),
+         {QStringLiteral("hi"),
+          // CW transmit: the CW and CWX settings' ranges, numbers.
+          QStringLiteral("kCwxRepeatDelaySMin"), QStringLiteral("kCwxRepeatDelaySMax"),
+          QStringLiteral("kCwxSpeedMin"), QStringLiteral("kCwxSpeedMax"),
+          QStringLiteral("kCwBreakInDelayMsMin"), QStringLiteral("kCwBreakInDelayMsMax"),
+          QStringLiteral("kCwKeyDownDelayMsMin"), QStringLiteral("kCwKeyDownDelayMsMax"),
+          QStringLiteral("kCwKeyUpDelayMsMin"), QStringLiteral("kCwKeyUpDelayMsMax"),
+          QStringLiteral("kCwKeyerSpeedMin"), QStringLiteral("kCwKeyerSpeedMax"),
+          QStringLiteral("kCwKeyerWeightMin"), QStringLiteral("kCwKeyerWeightMax"),
+          QStringLiteral("kCwAutoModeReturnMsMin"), QStringLiteral("kCwAutoModeReturnMsMax"),
+          QStringLiteral("kVoxThresholdDbMin"),
           QStringLiteral("kVoxThresholdDbMax"), QStringLiteral("kVoxHangTimeMsMin"),
           QStringLiteral("kVoxHangTimeMsMax"), QStringLiteral("kCpdrLevelDbMin"),
           QStringLiteral("kCpdrLevelDbMax"), QStringLiteral("kAmCarrierLevelMin"),
@@ -1920,9 +2303,12 @@ const QList<ReasonSource>& reasonSources()
         // iPhone app plan Task 39: txState's stopReason is the wire code
         // (linkLost, timeOut, ...), never shown; its words are stopText,
         // scanned with the property texts. Task 38's lastTransmitStopReason
-        // is a code, which half and a limit, never shown either.
-        {"src/core/session/TransmitStateFacade.h", {QStringLiteral("stopReason")}, {}, 0, {},
-         {QStringLiteral("m_stopReason")}},
+        // is a code, which half and a limit, never shown either. Remote
+        // transmit hold then cut: rfHeldReason is a code too ("link" or
+        // "mic"), never shown; the Held words are the app's own.
+        {"src/core/session/TransmitStateFacade.h",
+         {QStringLiteral("stopReason"), QStringLiteral("rfHeldReason")}, {}, 0, {},
+         {QStringLiteral("m_stopReason"), QStringLiteral("m_rfHeldReason")}},
         {"src/models/RadioModel.h", {QStringLiteral("lastTransmitStopReason")}, {}, 0, {},
          {QStringLiteral("m_lastTransmitStopReason")}},
     };
@@ -1939,6 +2325,16 @@ struct AppSideReason {
 const QList<AppSideReason>& appSideReasons()
 {
     static const QList<AppSideReason> sites{
+        // CW transmit: the serial key input's failure, shown on this
+        // machine's own CW Setup page and its log; never sent to an app.
+        {"src/models/RadioModel.cpp", "setCwSerialKeyRefusal",
+         "the serial CW key's failure, shown on the local CW Setup page only"},
+        {"src/models/RadioModel.h", "cwSerialKeyRefusal",
+         "the serial CW key's failure, shown on the local CW Setup page only"},
+        // Hot keys: a knob binding's refusal, shown on this window's Knobs
+        // Setup page only; never sent to an app.
+        {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",
+         "a knob binding's refusal, shown on the local Knobs Setup page only"},
         {"src/core/session/RemoteTransmitClient.h", "micSourceReason",
          "this window's pending/refused source getter; Core sentences scanned at their source"},
         {"src/models/RadioModel.cpp", "micSourceChangeReason",
@@ -2025,6 +2421,11 @@ const QList<AppSideReason>& appSideReasons()
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",
          "a window's own reason Disable HF PA is disabled on this radio"},
+        // DIY voltage and current calibration (PR 840): why the DIY group
+        // on this window's own Calibration tab is disabled; no verb sends
+        // it.
+        {"src/models/RadioModel.cpp", "diySensorsUnavailableReason",
+         "a window's own reason its DIY voltage and current sensors are disabled"},
         {"src/core/session/IStationLink.h", "stationCatUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/cat/CatControl.cpp", "unavailableReason",
@@ -2041,6 +2442,8 @@ const QList<AppSideReason>& appSideReasons()
          "a window's own reason Turn beam is disabled: StationRotorController's or the link's words"},
         {"src/models/SpotBeamTurner.cpp", "turnBeam",
          "a window's own Turn beam: passes on its disabled reason or its rotor command's refusal"},
+        {"src/models/SpotBeamTurner.cpp", "sendTurn",
+         "turnBeam's send step: passes on its rotor command's refusal"},
         {"src/core/session/IStationLink.h", "pgxlDeviceSettingsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/session/IStationLink.h", "tgxlDeviceSettingsUnavailableReason",
@@ -2081,6 +2484,12 @@ const QList<AppSideReason>& appSideReasons()
         // radioHardwareVersion 13: HL2 Options' Swap audio channels.
         {"src/core/session/IStationLink.h", "hl2SwapAudioUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
+        // radioHardwareVersion 14: Antenna Control's "Gnd BPF2 on Tx".
+        {"src/core/session/IStationLink.h", "bpf2GndOnTxUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // radioHardwareVersion 14: OC Outputs' Anvelina DX Outputs.
+        {"src/core/session/IStationLink.h", "dxOutputsUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
         // iPhone app plan Task 25: This Core's device list on a Core that
         // does not offer device administration to this window.
         {"src/core/session/IStationLink.h", "deviceAdminUnavailableReason",
@@ -2101,6 +2510,9 @@ const QList<AppSideReason>& appSideReasons()
         // Level Cal fix wave: a slice on the other ADC's preamp choice on a
         // Core without stepAtt's rx2PreampMode.
         {"src/core/session/IStationLink.h", "rx2PreampModeUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // Zero beat: a remote window's zero beat on a Core without zeroBeat.
+        {"src/core/session/IStationLink.h", "zeroBeatUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         // R-SPK-06 / R-SPK-14: the radio speaker (RADIO and the amplifier
         // choice) on a Core without radioSpeakerVersion 1.
@@ -2128,6 +2540,8 @@ const QList<AppSideReason>& appSideReasons()
          "a remote window's own reason when its Core cannot repair settings"},
         {"src/core/session/IStationLink.h", "modMonitorUnavailableReason",
          "a remote window's own fallback when its Core cannot send modulation readings"},
+        {"src/core/session/IStationLink.h", "ssbModMonitorUnavailableReason",
+         "a remote window's own fallback when its Core cannot send SSB modulation readings"},
         // iPhone app plan Task 25 (This Core in a remote window): the
         // Core's paired devices.
         {"src/core/session/IStationLink.h", "deviceAdminUnavailableReason",
@@ -2156,6 +2570,25 @@ const QList<AppSideReason>& appSideReasons()
          "a remote window's own reason when its Core cannot manage its TCI apps"},
         {"src/core/SpotSourceHost.cpp", "reportStationRefusal",
          "a remote window shows the Core's refusal it was given"},
+        // Roundtable plan Task 11: the window's Roundtable model passes on
+        // the Core's roundtable.* refusal (scanned in RoundtableState.cpp)
+        // or its own notRunningReason (scanned).
+        {"src/models/RoundtableModel.cpp", "applyRefusal",
+         "a window shows the Core's Roundtable refusal it was given"},
+        // Band stack plan Task 6: the window's access classes. Their words
+        // are BandStackAccess.h's (scanned) or a refusal they were given.
+        {"src/models/bandstack/LocalBandStackAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control, in BandStackAccess.h's words"},
+        {"src/models/bandstack/RemoteBandStackAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control, in BandStackAccess.h's words"},
+        {"src/models/bandstack/LocalBandStackAccess.cpp", "reportInvokerRefusal",
+         "a window shows the refusal the band press's invoker gave it"},
+        // Recording plan Task 5: the window's recordings access classes. Their
+        // words are RecordingsAccess.h's (scanned).
+        {"src/models/recordings/LocalRecordingsAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control, in RecordingsAccess.h's words"},
+        {"src/models/recordings/RemoteRecordingsAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control, in RecordingsAccess.h's words"},
         // R-R3-49 (parity Task 22): the Core's log, logging and bundle. The
         // Core also answers a coreLog subscribe with it when it keeps no
         // log stream; tst_remote_core_log checks it is plain.
@@ -2924,6 +3357,12 @@ private slots:
         QVERIFY(unplacedReasonSites(QStringLiteral("src/models/RadioModel.cpp"),
             QStringLiteral("void futureSender() { commandResult(v, id, false, why, {}); }"))
             .contains(QStringLiteral("src/models/RadioModel.cpp: sends a reason")));
+        // Registering the enum predicate does not exempt the whole file.
+        QVERIFY(unplacedReasonSites(QStringLiteral("src/core/safety/RemoteCwSafetyState.cpp"),
+            QStringLiteral("bool isHoldReason(quint64 bit) { return bit == 1; }")).isEmpty());
+        QVERIFY(unplacedReasonSites(QStringLiteral("src/core/safety/RemoteCwSafetyState.cpp"),
+            QStringLiteral("QString futureReason() { return QStringLiteral(\"The Core refused it.\"); }"))
+            .contains(QStringLiteral("src/core/safety/RemoteCwSafetyState.cpp: futureReason")));
         // Named on the app side, it is placed.
         QVERIFY(unplacedReasonSites(QStringLiteral("src/core/session/StationClient.cpp"), planted)
                     .isEmpty());

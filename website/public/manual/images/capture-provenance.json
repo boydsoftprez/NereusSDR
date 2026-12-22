@@ -397,6 +397,162 @@
       "build": "nereus_visual_preview at git e874587d9f96b39737a84b4ff3f7f4df1d7354f8 (sidecar git_dirty false); profile mac-1512x869@2; 2026-10-15; scene look-dialog-remote-setup-tci-server",
       "kind": "offscreen-visual-preview-workspace-look",
       "state": "No radio connected; local server disabled and Stopped; workspace look; crop (404,0)-(1800,1520) px, Settings tree and groups below The Core's TCI server removed."
+    },
+    {
+      "file": "desktop-new-slice-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-new-slice-original.png",
+      "sha256": "1102794c04cd761ae97d7e991b4879a89befef880e4cc661aa9ccc74f7f4f057",
+      "dimensions": [
+        1800,
+        1300
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "General > New Slice with AGC-T inherited. The disabled numeric field is inactive."
+    },
+    {
+      "file": "desktop-container-editor-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-container-editor-original.png",
+      "sha256": "0fea300f57454ff57ebd3f90ebe265c4497b436f627ba36057c09a79a6284d24",
+      "dimensions": [
+        2400,
+        1800
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "Main Panel in a vertical stack with an inactive preview. No edits applied."
+    },
+    {
+      "file": "desktop-hf-auto-demo-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-hf-auto-demo-original.png",
+      "sha256": "1021ea0880bccd2981d4410f6a163bf0bcbba4015652c331e7cd8e4decde4c79",
+      "dimensions": [
+        960,
+        766
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status with manual Tools scene registration in the preview harness (SHA256 d241ea8a73fd38abba63718d4ff48afcd758222f2363ce50ed421066e126c785)",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "Tools > HF-Auto > Demo. Built-in synthetic report at 14.180 MHz, ANT 1, 42 W and SWR 1.26. No serial port opened."
+    },
+    {
+      "file": "desktop-rx-eq-spectrum-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-rx-eq-spectrum-original.png",
+      "sha256": "3d099138f5895023e3c225b28d70218fb414eced90c52a10e79fef1919361da4",
+      "dimensions": [
+        2000,
+        1440
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status with manual Tools scene registration in the preview harness (SHA256 d241ea8a73fd38abba63718d4ff48afcd758222f2363ce50ed421066e126c785)",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "Tools > RX Equalizer > Parametric with Spectrum selected, receive EQ off and no incoming trace."
+    },
+    {
+      "file": "desktop-audio-guards-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-audio-guards-original.png",
+      "sha256": "bc35301b819574e76e80cb2d6c76065a721067268de11ba1aa949ec96216e86f",
+      "dimensions": [
+        740,
+        352
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status with manual Tools scene registration in the preview harness (SHA256 d241ea8a73fd38abba63718d4ff48afcd758222f2363ce50ed421066e126c785)",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "Tools > TX Audio Guards, all four switches off. No transmit audio, trim or reset applied."
+    },
+    {
+      "file": "desktop-wavenode-waiting-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-wavenode-waiting-original.png",
+      "sha256": "e7aa684ed8335ca2874ff9ee4543d675d73c28f3c92a03e0364c47a17a612e22",
+      "dimensions": [
+        940,
+        600
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status with manual Tools scene registration in the preview harness (SHA256 d241ea8a73fd38abba63718d4ff48afcd758222f2363ce50ed421066e126c785)",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "Tools > WaveNode, no provider attached. The panel reports no fresh measurements."
+    },
+    {
+      "file": "desktop-usb-bcd-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/desktop-usb-bcd-original.png",
+      "sha256": "fd236e2b3be88410592fae0e9dbd72d9a2b01f5fa20b48303b39f62d96ee3162",
+      "dimensions": [
+        2880,
+        1800
+      ],
+      "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status with the disconnected UsbBcdOutput::Driver test fixture (SHA256 d8fd489184235fd65e48fa7a926c846faaeaf24286d8549365cb67cba9edb030)",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "OC Outputs > HF on a simulated Saturn (ANAN-G2) with a test adapter driver. Enable BCD off, no adapter selected."
+    },
+    {
+      "file": "iphone-roundtable-own-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/iphone-roundtable-own-original.png",
+      "sha256": "791915c66899edf402bd1571c522e2e8049353f7ce483c139b80c2d2245fb894",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Roundtable on the active slice. LIVE and SAVE sit above the sheet, with the tune row hidden. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "iphone-roundtable-viewed-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/iphone-roundtable-viewed-original.png",
+      "sha256": "7c147594df612949de70d671db5baa1d598b57c3900482b6bba280b85d8ea51a",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Roundtable viewing 7.225 MHz while slice A remains on 7.2364 MHz. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "iphone-roundtable-initial-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/iphone-roundtable-initial-original.png",
+      "sha256": "92012714609ab11e739a792e6ce0c0f23848589255271af963ac43b5674e4bcb",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Roundtable on the slice flag. LIVE and SAVE at the top of the waterfall before opening the sheet. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "iphone-roundtable-raised-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/iphone-roundtable-raised-original.png",
+      "sha256": "448fdc86cf485d6b597a68cef3a43862f781c1dc0e565e9154c6a8421047ad40",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "With too little room between the sheet and frequency scale both LIVE and SAVE are hidden. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "ipad-roundtable-panel-original.png",
+      "capture_date": "2026-12-12",
+      "source": "docs/manual/images/ipad-roundtable-panel-original.png",
+      "sha256": "9a14e473e51be17be2736d0389fb40fbce04f2cf8daf670602911bdd42e0a338",
+      "dimensions": [
+        1668,
+        2420
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0, iPad Pro 11-inch (M5), iOS 27.2, landscape simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Hidden applet column. The panel shows 7.225 MHz while slice A stays on 7.2364 MHz. Simulated stations, no Core. Waterfall empty by design. Orientation 8 displays at 2420 \u00d7 1668."
     }
   ],
   "source_paths": "Repository-relative paths to the preserved originals; full capture origin remains in repository provenance."

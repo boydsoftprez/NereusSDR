@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Upgrading to NereusSDR 2026.12.2 | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/guides/upgrading-to-2026.12.2.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.2</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/upgrading-to-2026.12.2.html" aria-current=page>Upgrading to NereusSDR 2026.12.2</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="upgrading-to-nereussdr-2026122">Upgrading to NereusSDR 2026.12.2</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#update-the-station-while-it-is-idle">Update the station while it is idle</a></li><li><a href="#check-freedv-before-replying">Check FreeDV before replying</a></li><li><a href="#check-a-new-voice-keyer-recording">Check a new voice keyer recording</a></li><li><a href="#catch-up-on-roundtable">Catch up on Roundtable</a></li><li><a href="#make-room-in-a-dock">Make room in a dock</a></li></ol></details>
+<p>Use this checklist when moving from 2026.12.1. If you are coming from an
+older release, first review the <a href="/guides/upgrading-to-2026.12.1.html">2026.12.1 upgrade guide</a>,
+especially the check for receive volume and AGC-T.</p>
+<h2 id="update-the-station-while-it-is-idle">Update the station while it is idle</h2>
+<ol>
+<li>Close the console normally. Back up your settings and microphone
+profiles, including the settings on a separate Core.</li>
+<li>Update the desktop and Core together. Reconnect and check both versions.
+The iPhone and iPad app updates separately through TestFlight.</li>
+<li>Select a familiar band and check the active slice, speaker level and
+noise controls. The VFO flag now shows your saved <strong>ANF</strong> setting even
+when the slice finishes loading after the flag appears.</li>
+</ol>
+<h2 id="check-freedv-before-replying">Check FreeDV before replying</h2>
+<p>On desktop, tune to the other station's dial frequency. Choose
+<strong>Mode &gt; RADE Auto</strong> and set <strong>Receive</strong> and <strong>Sideband</strong> to <strong>Auto</strong> in
+the <strong>RADE</strong> panel. An updated Core with V2 enabled can listen for V1
+and V2 on both sidebands at that dial. If you know the station's mode,
+choose it directly. Use USB for new contacts on any band. Saved LSB
+choices still work under <strong>Mode &gt; RADE on LSB</strong>.</p>
+<p><strong>A receive lock leaves your transmit mode unchanged.</strong> Entering Auto
+from another RADE mode keeps its transmit choice. From an ordinary voice
+mode it starts with V2 USB. Check <strong>Transmit</strong> before replying. While
+locked, choose <strong>Match TX</strong> to copy the detected version and sideband.
+This leaves the radio in receive.</p>
+<p>Noise reduction, SNB and ANF pause on the RADE slice. Their saved settings
+resume when you leave RADE. To check the signal in SSB, choose <strong>Analog</strong>,
+then <strong>Return</strong> to restore the digital dial, mode and filter. See
+<a href="/manual/15-rade-freedv.html">FreeDV operation</a> for Reporter tuning,
+microphone setup and end-of-over callsigns.</p>
+<h2 id="check-a-new-voice-keyer-recording">Check a new voice keyer recording</h2>
+<p>On desktop, open <strong>Voice keyer</strong>. <strong>Record level</strong> starts at <strong>0 dB</strong>,
+which keeps the original level. It applies only to new microphone clips
+for M1 through M8. Existing messages, imported files, contact recordings
+and live microphone gain stay unchanged.</p>
+<p>Set the level before recording. Right-click an empty slot and choose
+<strong>Record into this message</strong>. Speak normally and press <strong>Stop</strong>. If the
+meter reaches the end, lower the level and record again. To check the
+result, right-click the slot and choose <strong>Listen on your speaker</strong>.
+<strong>A normal click on a recorded message sends it on the air.</strong> See the
+<a href="/guides/recordings-and-spectrum-recorder.html#record-a-message">voice keyer guide</a>.</p>
+<h2 id="catch-up-on-roundtable">Catch up on Roundtable</h2>
+<p>On desktop, open an inspector and choose <strong>Messages</strong>. The chat opens in
+its own window. Leave a message fully visible for two seconds to mark it
+read. <strong>Clear</strong> hides this room's history on this computer. Reading or
+clearing a mention also acknowledges it on your station's other devices.
+See <a href="/manual/16-spots-reporters.html#read-and-clear-roundtable-messages">reading and clearing messages</a>.</p>
+<p>On an updated iPhone, tap a triangle on the frequency scale to inspect
+activity without retuning. Close the sheet to see <strong>HEARD BY</strong> on the
+waterfall when stations report your transmission. <strong>LAST TX</strong> keeps
+those readings for five seconds after release. Tuning, zooming, changing
+slices or keying again clears them sooner. See
+<a href="/manual/07-iphone-operate.html#read-roundtable-reports-without-retuning">Roundtable on iPhone</a>.</p>
+<h2 id="make-room-in-a-dock">Make room in a dock</h2>
+<p>For a docked vertical stack, open <strong>Containers &gt; Edit Container</strong> and
+check <strong>Fit to dock</strong>. To switch between sets of controls while keeping
+meters visible, choose <strong>Group applets into tabs</strong>. Give related applets
+the same <strong>Tab group</strong> name and choose <strong>Apply</strong>. See
+<a href="/manual/10-customize.html#fit-a-dock-and-group-applets">desktop layout</a>.</p>
+<div class="page-next"></div></main></div></body></html>

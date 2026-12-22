@@ -4,8 +4,8 @@
 
 Choose the package for your computer from this release's **Assets**. Start
 with the [user guide](https://nereussdr.com/manual/)
-for desktop and mobile operation, or the [2026.10.1 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html)
-when updating an existing station. Update the Core and desktop together.
+for desktop and mobile operation. If you are updating an existing station,
+read the changes above and update the Core and desktop together.
 
 ### Linux desktop
 
@@ -54,10 +54,10 @@ on first launch; verify the download before choosing More info > Run anyway.
 
 ### Native iPhone and iPad app
 
-The mobile console has its own TestFlight/App Store delivery process.
-Desktop/Core assets do not install it. Follow
-[mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
-for connecting the app to a running Core; mobile availability is announced separately.
+The mobile app has its own version number. Install it separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn). Follow the
+[mobile setup guide](https://nereussdr.com/manual/06-iphone-connect.html)
+to pair the app with your Core.
 
 ## Verify your download
 

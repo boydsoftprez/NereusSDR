@@ -1,6 +1,23 @@
 #pragma once
 
+// Independently implemented from Thetis interface: this header declares
+// the NereusSDR Setup pages; the Thetis references and their licence are
+// in AppearanceSetupPages.cpp.
+//
+// Modification history (NereusSDR):
+//   2026-12-15 - Colors & Theme: Roundtable's new-message color
+//                 (m_roundtableAlertColorBtn). Brian Sutton (W4KZO),
+//                 AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-05 - NEREUS_GUI_EXPORT: this class's signals are used from outside
+//                 its DLL. Without the export their addresses were MinGW's
+//                 auto-import thunks, which moc's code does not recognize,
+//                 so a QSignalSpy or connect on them failed on Windows.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - PR 677 review fix wave (I3): the marker above. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+
 #include "gui/SetupPage.h"
+#include "gui/NereusGuiExport.h"
 
 class QSlider;
 class QComboBox;
@@ -47,12 +64,15 @@ private:
 
     // Section: Waterfall
     ColorSwatchButton* m_wfLowColorBtn{nullptr};       // → waterfall low colour (W10)
+
+    // Section: Roundtable
+    ColorSwatchButton* m_roundtableAlertColorBtn{nullptr};  // → Roundtable/MessagesAlertColor
 };
 
 // ---------------------------------------------------------------------------
 // Appearance > Meter Styles
 // ---------------------------------------------------------------------------
-class MeterStylesPage : public SetupPage {
+class NEREUS_GUI_EXPORT MeterStylesPage : public SetupPage {
     Q_OBJECT
 public:
     explicit MeterStylesPage(RadioModel* model, QWidget* parent = nullptr);

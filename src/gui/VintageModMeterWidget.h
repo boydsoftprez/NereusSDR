@@ -17,15 +17,23 @@
 // Modification history (NereusSDR):
 //   2026-09-08 — Created for the AM Mod Monitor applet (Lee, AI-assisted
 //                 via Anthropic Claude Code).
+//   2026-11-26 - VintageModMeterWidget draws through PaintedTextureWidget
+//                 (a GPU texture on GPU builds); setters ask for a redraw
+//                 only when what the face shows changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - AsymmetryBarWidget the same; value() for the tests.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #pragma once
+
+#include "gui/widgets/PaintedTextureWidget.h"
 
 #include <QElapsedTimer>
 #include <QWidget>
 
 namespace NereusSDR {
 
-class VintageModMeterWidget : public QWidget {
+class VintageModMeterWidget : public PaintedTextureWidget {
     Q_OBJECT
 public:
     explicit VintageModMeterWidget(QWidget* parent = nullptr);
@@ -46,7 +54,7 @@ public:
     QSize minimumSizeHint() const override { return {96, 64}; }
 
 protected:
-    void paintEvent(QPaintEvent* event) override;
+    void paintContent(QPainter& p) override;
 
 private:
     double angleFor(double pct) const;   // degrees, 0 = straight up
@@ -64,17 +72,18 @@ private:
     qint64  m_lastMs{0};
 };
 
-class AsymmetryBarWidget : public QWidget {
+class AsymmetryBarWidget : public PaintedTextureWidget {
     Q_OBJECT
 public:
     explicit AsymmetryBarWidget(QWidget* parent = nullptr);
     /// Positive-minus-negative peak percent; clamped to +/- range.
     void setValue(double pctPoints);
     void setRange(double pctPoints);   // default 25
+    double value() const noexcept { return m_value; }
     QSize sizeHint() const override { return {30, 100}; }
     QSize minimumSizeHint() const override { return {22, 60}; }
 protected:
-    void paintEvent(QPaintEvent* event) override;
+    void paintContent(QPainter& p) override;
 private:
     double m_value{0.0};
     double m_range{25.0};

@@ -7,6 +7,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - Waterfall > Overlays gains an RX Passband checkbox
+//                (DisplayShowRxPassband). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, finish a pending FFT size edit on Setup close.
+//   2026-12-05 - Issue #813: the bin-width cell is rate / FFT size; display
+//                 decimation (pixel decimation, as in Thetis) no longer
+//                 divides it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Keep disabled explanations stable during live level refreshes.
 //   2026-10-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -246,6 +255,8 @@ SpectrumDefaultsPage::SpectrumDefaultsPage(RadioModel* model, QWidget* parent)
 // and the SpectrumWidget display timer so both stay in sync.  Persisted
 // so the value survives restart — MainWindow reads
 // DisplaySpectrumFps at startup and applies to both via the same path.
+// In a window on a Core this page sets the Core's one shared rate; the window's
+// own paint rate is its Display pill's (MainWindow::applyDisplayPillFps).
 void SpectrumDefaultsPage::pushFps(int fps)
 {
     // Display pill plan Task 20 (R-DSP-33): the window's handler reaches
@@ -261,11 +272,13 @@ void SpectrumDefaultsPage::pushFps(int fps)
         } else {
             model()->fftEngine()->setOutputFps(fps);
         }
-        if (auto* sw = model()->spectrumWidget()) {
-            sw->setDisplayFps(fps);
-        }
         AppSettings::instance().setValue(
             QLatin1String(ControlRanges::kDisplaySpectrumFpsKey), QString::number(fps));
+        if (auto* sw = model()->spectrumWidget()) {
+            // On a Core a window that has its own rate keeps drawing at it.
+            sw->setDisplayFps(model()->ownsLocalDsp()
+                                  ? fps : readDisplayPaintFps(AppSettings::instance()));
+        }
     }
     // Defensive: explicitly mirror to the spin readout.  makeSliderRow
     // wires a bidirectional slider<->spin connect that should already do
@@ -323,8 +336,9 @@ void SpectrumDefaultsPage::refreshFftSizingControls()
     }
 
     // One gate per control, from both reasons; the station's wins.
+    const bool canChooseSize = m_stationAvailable && fixed;
     gateStationControls({m_fftSizingCombo}, m_stationAvailable, m_stationReason);
-    gateStationControls({m_fftSizeSlider}, m_stationAvailable && fixed,
+    gateStationControls({m_fftSizeSlider}, canChooseSize,
                         m_stationAvailable ? displayFftSizeHeldTip(sizing.mode)
                                            : m_stationReason);
     gateStationControls({m_hzPerBinTargetSpin}, m_stationAvailable && hzPerBin,
@@ -332,10 +346,12 @@ void SpectrumDefaultsPage::refreshFftSizingControls()
 
     // The slider: the stored size in Fixed, where it sets the size;
     // otherwise the size running now. A size still being chosen stays.
-    const bool sizeBeingChosen = fixed
+    // Losing the station's settings cancels the pending edit. A returning
+    // station must seed the slider from its own current value.
+    const bool sizeBeingChosen = canChooseSize
         && (m_fftSizeSlider->isSliderDown()
             || (m_fftSizeKeyTimer && m_fftSizeKeyTimer->isActive()));
-    if (!fixed) {
+    if (!canChooseSize) {
         if (m_fftSizeKeyTimer) { m_fftSizeKeyTimer->stop(); }
         m_fftSizeReleasePending = false;
     }
@@ -410,15 +426,31 @@ void SpectrumDefaultsPage::showChosenFftSize(int position)
     // (refreshGrantedReadouts); it is left for the grant.
     auto* fe = model() ? model()->fftEngine() : nullptr;
     if (m_binWidthLabel && fe && !remoteWindow()) {
-        // The width that size runs at: the decimation in use divides the
-        // rate (FFT sizing mode, design D38: the cell never shows a width
-        // the FFT would not run).
-        const double sampleRate = fe->sampleRate() / double(std::max(1, fe->decimation()));
+        // The width that size runs at (FFT sizing mode, design D38: the
+        // cell never shows a width the FFT would not run). Issue #813:
+        // decimation is pixel decimation and leaves the bins alone, so the
+        // width is rate / size, as Thetis's own readout computes it
+        // (setup.cs:16151 [v2.10.3.13], sample rate over FFT size).
+        const double sampleRate = fe->sampleRate();
         const double bw = (newSize > 0) ? sampleRate / newSize : 0.0;
         m_binWidthLabel->setText(
             bw > 0.0 ? QString::number(bw, 'f', ControlRanges::kDisplayBinWidthDecimals)
                      : QStringLiteral("0.000"));
     }
+}
+
+void SpectrumDefaultsPage::finishFftSizeEdit()
+{
+    // Issue #296. A keyboard or groove step can still be waiting when Setup
+    // closes. A drag release or an elapsed timer has already applied its size.
+    if (!m_fftSizeKeyTimer->isActive()) { return; }
+    m_fftSizeKeyTimer->stop();
+    if (QCoreApplication::closingDown() || !m_stationAvailable
+        || !m_fftSizeSlider->isEnabled() || m_fftSizeSlider->isSliderDown()) {
+        return;
+    }
+    // Rechecks Fixed and uses the same station handler as the timer.
+    applyChosenFftSize();
 }
 
 void SpectrumDefaultsPage::applyChosenFftSize()
@@ -427,7 +459,7 @@ void SpectrumDefaultsPage::applyChosenFftSize()
     // The slider sets the size in the Fixed sizing mode only (design D38).
     // In the other modes it is grayed and shows the running size, which is
     // never a size to store.
-    if (readDisplayFftSizingMode(AppSettings::instance())
+    if (!m_stationAvailable || readDisplayFftSizingMode(AppSettings::instance())
         != ControlRanges::DisplayFftSizingMode::Fixed) {
         refreshFftSizingControls();
         return;
@@ -739,7 +771,7 @@ void SpectrumDefaultsPage::loadFromRenderer()
     if (m_binWidthReadout) {
         const double width = sw->binWidthHz();
         m_binWidthReadout->setText(width > 0.0 ? QStringLiteral("%1 Hz/bin").arg(width, 0, 'f', 3)
-                                             : QStringLiteral("— Hz/bin"));
+                                             : QStringLiteral("– Hz/bin"));
     }
     if (m_decimationSpin && fe) {
         QSignalBlocker b(m_decimationSpin);
@@ -1569,7 +1601,7 @@ void SpectrumDefaultsPage::buildUI()
     m_showBinWidthToggle->setProperty("nereusSetupId", "display.spectrumDefaults.showBinWidth");
     m_showBinWidthToggle->setToolTip(QStringLiteral(
         "Display the current FFT bin width (sample rate / FFT size) in the spectrum corner."));
-    m_binWidthReadout = new QLabel(QStringLiteral("— Hz/bin"), overlayGroup);
+    m_binWidthReadout = new QLabel(QStringLiteral("– Hz/bin"), overlayGroup);
     m_binWidthReadout->setToolTip(QStringLiteral("Current FFT bin width in Hz."));
     bindDefaultToggle(m_showBinWidthToggle, QStringLiteral("DisplayShowBinWidth"),
         [](SpectrumWidget* pan, bool on) { pan->setShowBinWidth(on); });
@@ -2291,10 +2323,9 @@ void WaterfallDefaultsPage::buildUI()
     {
         auto row = makeSliderRow(10, 500, 50, QStringLiteral(" ms"), dispGroup);
         m_updatePeriodSlider = row.slider;
-        // Approved native Rate selector uses10ms keyboard/spin steps,
-        // preserving the original10..500ms range and existing setter.
-        m_updatePeriodSlider->setSingleStep(10);
-        row.spin->setSingleStep(10);
+        // Rate changes by one millisecond, preserving the original range and setter.
+        m_updatePeriodSlider->setSingleStep(1);
+        row.spin->setSingleStep(1);
         m_updatePeriodSlider->setProperty("nereusSetupId", "display.waterfallDefaults.updatePeriod");
         // Thetis: setup.designer.cs:34145 (udDisplayWaterfallUpdatePeriod)
         m_updatePeriodSlider->setToolTip(QStringLiteral("How often to update (scroll another pixel line) on the waterfall display.  Note that this is tamed by the FPS setting."));
@@ -2469,6 +2500,18 @@ void WaterfallDefaultsPage::buildUI()
     bindDefaultToggle(m_showTxFilterToggle, QStringLiteral("DisplayShowTxFilterOnRxWaterfall"),
                       [](SpectrumWidget* pan, bool on) { pan->setShowTxFilterOnRxWaterfall(on); });
     ovForm->addRow(QString(), m_showTxFilterToggle);
+
+    // NereusSDR-native: the slice passband shading and its filter edge lines
+    // on the panadapter and waterfall. Desktop only; the phone description
+    // does not carry it yet.
+    auto* showRxPassbandToggle = new QCheckBox(QStringLiteral("RX Passband"), ovGroup);
+    showRxPassbandToggle->setProperty("nereusSetupId", "display.waterfallDefaults.showRxPassband");
+    showRxPassbandToggle->setToolTip(QStringLiteral(
+        "Shade the RX filter passband and draw its edge lines on the panadapter and waterfall. "
+        "The VFO line stays when this is off."));
+    bindDefaultToggle(showRxPassbandToggle, QStringLiteral("DisplayShowRxPassband"),
+                      [](SpectrumWidget* pan, bool on) { pan->setShowRxPassband(on); });
+    ovForm->addRow(QString(), showRxPassbandToggle);
 
     m_showRxZeroLineToggle = new QCheckBox(QStringLiteral("RX Zero"), ovGroup);
     // Thetis: setup.designer.cs:3188 (chkShowRXZeroLineOnWaterfall) — rewritten
@@ -2821,7 +2864,7 @@ void GridScalesPage::buildUI()
         "QFrame { color: #2a3a4a; background: #2a3a4a; max-height: 1px; }"));
     gridForm->addRow(bandSeparator);
 
-    m_editingBandLabel = new QLabel(QStringLiteral("◆ Editing per-band grid: — ◆"), gridGroup);
+    m_editingBandLabel = new QLabel(QStringLiteral("◆ Editing per-band grid: – ◆"), gridGroup);
     m_editingBandLabel->setAlignment(Qt::AlignCenter);
     // Larger + brighter than before — section-header style instead of an
     // inline note.  Cyan picks up the existing accent palette.
@@ -4973,6 +5016,9 @@ void DisplayAssemblyPage::addFftSizingChooser(QWidget* source)
     for (int index = 0; index < original->count(); ++index) {
         auto* button = new QPushButton(original->itemText(index), holder);
         button->setCheckable(true);
+        // A second click on the current mode leaves the combo unchanged,
+        // so it emits no index change to restore an unchecked button.
+        button->setAutoExclusive(true);
         button->setStyleSheet(Style::buttonBaseStyle() + Style::blueCheckedStyle());
         line->addWidget(button);
         buttons.append(button);

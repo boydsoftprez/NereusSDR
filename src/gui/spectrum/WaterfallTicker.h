@@ -9,6 +9,9 @@
 // 2026-10-22  J.J. Boyd (KG4VCF), AI-assisted via Claude Code: exported
 //             from the GUI DLL (NEREUS_GUI_EXPORT), so a connect to tick()
 //             from another image works on Windows.
+// 2026-11-27  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//             a burst of queued ticks is no longer shown at once; see the
+//             note below and WaterfallCatchUp.h (screen-thread plan, D9).
 //
 // Dedicated worker-thread ticker for waterfall row pushes.  Isolates
 // the timer from main-thread state so a momentarily-busy GUI thread
@@ -29,6 +32,12 @@
 // internal cadence, so multiple delayed tickets queue up and drain
 // in a burst when the main thread frees -- visibly cleaner than a
 // long pause followed by a single push.
+//
+// 2026-11-27 KG4VCF (screen-thread plan, D9): the burst's rows are still
+// all written as the ticks drain, but the picture no longer moves by all
+// of them in one frame: it catches up over the next frames, at most two
+// rows a frame (WaterfallCatchUp.h). The 10:37 recording showed jumps of
+// 8, 10 and 15 rows after stalls of 290 to 577 ms.
 //
 // API:
 //   * setUpdatePeriodMs(int)  -- thread-safe; reschedules the timer.

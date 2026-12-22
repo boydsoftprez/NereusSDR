@@ -7,6 +7,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-13 — Compact PureSignal presentation; J.J. Boyd (KG4VCF),
 //                 assisted by OpenAI Codex.
 //   2026-10-04 — Live Core status and passive numeric correction readouts,
@@ -109,6 +110,7 @@ public:
 
     QString appletId()    const override { return QStringLiteral("pure_signal"); }
     QString appletTitle() const override { return QStringLiteral("PureSignal"); }
+    void setCompactDock(bool compact);
     void    syncFromModel() override;
 
 public slots:

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(NereusSDR VERSION 2026.10.1 LANGUAGES C CXX)
+project(NereusSDR VERSION 2026.12.2 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -601,6 +601,19 @@ include(cmake/NereusDependencyArchives.cmake)
 # FFTW3 (for client-side FFT — spectrum and waterfall)
 # --------------------------------------------------------------------------
 find_package(PkgConfig QUIET)
+# The USB band adapter uses the system D2XX driver at runtime on Windows.
+# Unix developer builds may omit it, but never silently ship without it.
+option(NEREUS_REQUIRE_FTDI "Require USB BCD output support" OFF)
+if(UNIX AND PkgConfig_FOUND)
+    pkg_check_modules(FTDI QUIET IMPORTED_TARGET libftdi1>=1.5 libusb-1.0)
+endif()
+if(WIN32)
+    message(STATUS "USB BCD output uses system D2XX")
+elseif(TARGET PkgConfig::FTDI)
+    message(STATUS "USB BCD output uses ${FTDI_LINK_LIBRARIES}")
+elseif(NEREUS_REQUIRE_FTDI)
+    message(FATAL_ERROR "USB BCD output requires pkg-config, libftdi1 >= 1.5 and libusb-1.0")
+endif()
 if(WIN32)
     set(FFTW3_ROOT "${CMAKE_SOURCE_DIR}/third_party/fftw3")
 
@@ -827,6 +840,53 @@ else()
 endif()
 
 # --------------------------------------------------------------------------
+# LAME (libmp3lame), the MP3 encoder for recordings on the Core
+# (src/core/recordings/AudioFileWriter.cpp). Optional: without it
+# AudioFileWriter::mp3Available() is false and recordings are WAV.
+# Linked as a shared library only (LGPL-2.0-or-later; see
+# docs/attribution/LAME-PROVENANCE.md and LGPL-COMPLIANCE.md).
+#   macOS:   Homebrew lame (brew install lame).
+#   Linux:   libmp3lame-dev (runtime libmp3lame0).
+#   Windows: MSYS2 mingw-w64-x86_64-lame; LAME_ROOT names the folder with
+#            include/lame/lame.h, lib/ and bin/libmp3lame-0.dll. The MSVC
+#            release build makes lib/mp3lame.lib from the DLL's exports.
+# NEREUS_WITH_LAME=OFF builds without it. The Intel macOS release row
+# builds LAME 3.100 from source for x86_64 and names it with LAME_ROOT.
+# MP3 decoding never uses LAME: minimp3 (third_party/minimp3) is the one
+# decoder on every platform.
+# --------------------------------------------------------------------------
+option(NEREUS_WITH_LAME "Build MP3 recording with LAME when it is found" ON)
+set(LAME_FOUND FALSE)
+if(NEREUS_WITH_LAME)
+    set(_lame_hints "")
+    if(DEFINED LAME_ROOT)
+        list(APPEND _lame_hints "${LAME_ROOT}")
+    endif()
+    find_path(LAME_INCLUDE_DIR lame/lame.h HINTS ${_lame_hints} PATH_SUFFIXES include)
+    # Shared library names first: never the static libmp3lame.a.
+    if(WIN32)
+        find_library(LAME_LIBRARY NAMES mp3lame.lib libmp3lame.dll.a mp3lame
+            HINTS ${_lame_hints} PATH_SUFFIXES lib)
+    elseif(APPLE)
+        find_library(LAME_LIBRARY NAMES libmp3lame.dylib mp3lame
+            HINTS ${_lame_hints} PATH_SUFFIXES lib)
+    else()
+        find_library(LAME_LIBRARY NAMES libmp3lame.so mp3lame
+            HINTS ${_lame_hints} PATH_SUFFIXES lib)
+    endif()
+    if(LAME_INCLUDE_DIR AND LAME_LIBRARY)
+        set(LAME_FOUND TRUE)
+        if(WIN32)
+            find_file(LAME_DLL NAMES libmp3lame-0.dll libmp3lame.dll
+                HINTS ${_lame_hints} PATH_SUFFIXES bin NO_DEFAULT_PATH)
+        endif()
+        message(STATUS "LAME found: ${LAME_LIBRARY} (MP3 recordings on)")
+    else()
+        message(STATUS "LAME not found: recordings are WAV only")
+    endif()
+endif()
+
+# --------------------------------------------------------------------------
 # libpipewire-0.3 — optional native Linux audio bridge (Phase 3O PipeWire).
 # Detection-only here; actual PipeWire sources land behind NEREUS_HAVE_PIPEWIRE
 # in follow-up tasks. If the dev package is absent the Linux audio path stays
@@ -939,6 +999,7 @@ if(NEREUS_GPU_SPECTRUM)
         # a single, context-rich failure message below instead of
         # multiple cryptic find_package warnings.
         find_package(Qt6 QUIET COMPONENTS ShaderTools GuiPrivate)
+        find_package(Qt6 QUIET COMPONENTS WidgetsPrivate)
 
         # Belt-and-braces detection: accept either the _FOUND variable
         # or the imported target. install-qt-action on Windows has
@@ -1049,6 +1110,10 @@ set(CORE_SOURCES
     src/core/VoltsAmpsLog.cpp
     src/core/SkuUiProfile.cpp
     src/core/HardwareProfile.cpp
+    src/core/hotkeys/HotKeyActionList.cpp
+    src/core/hotkeys/HotKeyBindings.cpp
+    src/core/hotkeys/HotKeyChord.cpp
+    src/core/hotkeys/HotKeyDeviceBindings.cpp
     src/core/LogCategories.cpp
     # Remote-window parity Task 22 (R-R3-49): the log sink no logging
     # thread waits on, and the zip archive the support bundle travels in.
@@ -1066,6 +1131,9 @@ set(CORE_SOURCES
     src/core/TciBinaryFrame.cpp
     src/core/TciServer.cpp
     src/core/codec/AlexFilterMap.cpp
+    # CW transmit (R-CW-11, R-CW-13): the CW wire state and its helpers.
+    src/core/codec/CwWireState.cpp
+    src/core/codec/CwWireState.h
     src/core/codec/P1CodecStandard.cpp
     src/core/codec/P1CodecAnvelinaPro3.cpp
     src/core/codec/P1CodecRedPitaya.cpp
@@ -1084,12 +1152,47 @@ set(CORE_SOURCES
     src/core/FftwPlanner.cpp
     src/core/WdspThreadCheck.cpp
     src/core/DspControlThread.cpp
+    src/core/StageGuard.cpp
+    src/models/AudioTools.cpp
+    src/core/mmio/ITransportWorker.cpp
+    src/core/mmio/MmioEndpoint.cpp
+    src/core/mmio/ExternalVariableEngine.cpp
+    src/core/mmio/FourChar.cpp
+    src/core/mmio/FormatParser.cpp
+    src/core/mmio/UdpEndpointWorker.cpp
+    src/core/mmio/TcpListenerEndpointWorker.cpp
+    src/core/mmio/TcpClientEndpointWorker.cpp
+    src/core/mmio/SerialEndpointWorker.cpp
     src/core/RxChannel.cpp
+    src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxPassbandVoice.cpp
+    src/core/dsp/RxStationGate.cpp
     src/core/TxChannel.cpp
     src/models/RadeWaveformModel.cpp
     src/core/session/media/WaveformCodec.cpp
     src/core/audio/WaveformPublisher.cpp
     src/core/audio/WaveformHistory.cpp
+    # Recordings on the Core: WAV and MP3 files.
+    src/core/recordings/AudioFileWriter.cpp
+    src/core/recordings/AudioFileReader.cpp
+    # The recording store, its names, disks and settings.
+    src/core/recordings/RecordingNames.cpp
+    src/core/recordings/RecordingStore.cpp
+    src/core/recordings/RecordingDisks.cpp
+    src/core/recordings/RecordingSettings.cpp
+    # The contact recorder and the recording service.
+    src/core/recordings/ContactRecorder.cpp
+    src/core/recordings/RecordingService.cpp
+    src/core/recordings/RecordingPlayer.cpp
+    # A recording on the air: the transmitter's input while it goes out.
+    src/core/recordings/OnAirSource.cpp
+    # The voice keyer: M1 to M8, which key the radio by themselves.
+    src/core/recordings/VoiceKeyer.cpp
+    # The Digital Spectrum Recorder: every receiver's I/Q in one ring file.
+    src/core/recordings/dsr/DsrRingFile.cpp
+    src/core/recordings/dsr/DsrRecorder.cpp
+    # Rewind sound: a slice fed from the ring file (recording plan Task 22).
+    src/core/recordings/dsr/DsrReplay.cpp
     src/core/RadeChannel.cpp
     src/core/RadeV2Feature.cpp
     src/core/RadeRxWorker.cpp
@@ -1124,8 +1227,27 @@ set(CORE_SOURCES
     src/core/dsp/DspAssetStore.cpp
     src/core/MoxController.cpp
     src/core/MicProfileManager.cpp
+    src/core/TxProfileFile.cpp
+    src/core/TxProfileFile.h
     src/core/ParaEqEnvelope.cpp
     src/core/CfcProfile.cpp
+    # CW transmit (R-CW-01, R-CW-02): the CW value types and the pitch accessor.
+    src/core/CwTypes.cpp
+    src/core/CwTypes.h
+    # CW transmit (R-CW-12, R-CW-15, R-CW-16): the host key line.
+    src/core/CwKeyLine.cpp
+    src/core/CwKeyLine.h
+    # CW transmit (R-CW-15, R-CW-31 to R-CW-33): the CWX sender.
+    src/core/CwxSender.cpp
+    src/core/CwxSender.h
+    # CW transmit (R-CW-04, R-CW-36): the serial key reader.
+    src/core/CwSerialKeyInput.cpp
+    src/core/CwSerialKeyInput.h
+    src/core/CwSoftPaddle.cpp
+    src/core/CwSoftPaddle.h
+    # CW transmit (R-CW-39): the computer sidetone (ChannelMaster sidetone.c).
+    src/core/CwSidetone.cpp
+    src/core/CwSidetone.h
     src/core/CfcEditProfile.cpp
     src/core/ParaEqCurve.cpp
     src/core/ParaEqCurve.h
@@ -1141,6 +1263,7 @@ set(CORE_SOURCES
     src/core/TxDisplayFeed.cpp
     src/core/TxDisplayFeed.h
     src/core/AmModulationAnalyzer.cpp
+    src/core/SsbModulationAnalyzer.cpp
     src/core/NoiseFloorEstimator.cpp
     src/core/NoiseFloorTracker.cpp
     src/core/ClarityController.cpp
@@ -1148,6 +1271,8 @@ set(CORE_SOURCES
     src/core/StepAttenuatorFacade.cpp
     src/core/LevelCalibrationRun.cpp
     src/core/LevelCalibrationService.cpp
+    src/core/ZeroBeat.cpp
+    src/core/ZeroBeatService.cpp
     src/core/CalibrationController.cpp
     src/core/PaCalProfile.cpp
     src/core/PaGainProfile.cpp
@@ -1156,6 +1281,7 @@ set(CORE_SOURCES
     src/core/PaTelemetryScaling.cpp
     src/core/PaTempUnit.cpp
     src/core/OcMatrix.cpp
+    src/core/AnvelinaDxOutputs.cpp
     src/core/RadioStatus.cpp
     src/core/SettingsHygiene.cpp
     src/core/Hl2OptionsModel.cpp
@@ -1166,8 +1292,10 @@ set(CORE_SOURCES
     src/core/accessories/AlexController.cpp
     src/core/accessories/AlexAntennaFacade.cpp
     src/core/accessories/ApolloController.cpp
+    src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
+    src/core/accessories/UsbBcdOutput.cpp
     src/core/audio/MasterMixer.cpp
     src/core/audio/VaxChannelMixer.cpp
     src/core/audio/SpeakerFormatConverter.cpp
@@ -1223,6 +1351,7 @@ set(CORE_SOURCES
     src/core/audio/TxMicSource.cpp
     src/core/audio/VirtualCableDetector.cpp
     src/core/safety/BandPlanGuard.cpp
+    src/core/safety/CwKeyerGate.cpp
     src/core/safety/SwrProtectionController.cpp
     src/core/safety/TxInhibitMonitor.cpp
     src/core/safety/TxRefusal.cpp
@@ -1232,6 +1361,7 @@ set(CORE_SOURCES
     src/core/safety/TransmitHolder.cpp
     src/core/safety/RemoteTxWatchdog.cpp
     src/core/safety/RemoteTxCutGuard.cpp
+    src/core/safety/RemoteCwSafetyState.cpp
     src/core/safety/TransmitCutLine.cpp
     src/core/safety/StarvationPolicy.cpp
     src/core/safety/safety_constants.cpp
@@ -1242,11 +1372,20 @@ set(CORE_SOURCES
     src/core/FreeDVReporterClient.cpp
     src/core/FreeDVRadeReporterBridge.cpp
     src/core/PskReporterClient.cpp
+    # Roundtable plan Task 10 (R-RT-1, R-RT-6, R-RT-12 to R-RT-14): the
+    # Core's Roundtable wire, signal floor and connection.
+    src/core/roundtable/RoundtableWire.cpp
+    src/core/roundtable/RoundtableSignalFloor.cpp
+    src/core/roundtable/RoundtableClient.cpp
+    # Roundtable plan Task 11: the link's `roundtable` object.
+    src/core/roundtable/RoundtableState.cpp
     # Parity Task 19 (R-IOS-25): starts and stops the spot sources, locally
     # and on the Core, and is the mirrored `spotSources` object.
     src/core/SpotSourceHost.cpp
     src/core/CtyDatParser.cpp
     src/core/GreatCircle.cpp
+    # QRZ position steers the rotor: QRZ lat/lon or grid to a beam heading.
+    src/core/QrzBeam.cpp
     src/core/RotorRoute.cpp
     # Rotor control plan Task 3b: the Core's rotor link and rotctld starter
     src/core/RotorConnection.cpp
@@ -1281,7 +1420,11 @@ set(CORE_SOURCES
     src/models/RfKitModel.cpp
     src/models/StationTciModel.cpp
     src/models/RotorModel.cpp
+    src/models/RoundtableModel.cpp
+    src/models/RoundtableReadMarks.cpp
     src/models/SpotBeamTurner.cpp
+    # Rotor other-programs plan Task 1: PstRotator commands from other programs
+    src/models/PstRotatorListener.cpp
     src/models/StationCatModel.cpp
     # Phase 3P-II Phase 4 (Advanced UI + helpers)
     src/core/FaultLog.cpp
@@ -1316,6 +1459,13 @@ set(CORE_SOURCES
     # than reading widget geometry and widget member state, so the daemon
     # can run the same reduction with no widget in the process.
     src/core/spectrum/SpectrumReducer.cpp
+    # Screen-thread plan Task 15: a pan's per-frame reduction, run off the
+    # screen thread on the pan's own reduction thread.
+    src/core/spectrum/PanSpectrumPipeline.cpp
+    src/core/spectrum/SpectrumReductionThread.cpp
+    # I/Q handoff plan Task 3: each stream's spectrum I/Q held into blocks
+    # of about 4 ms on the connection thread, one post per block.
+    src/core/spectrum/SpectrumFeedHold.cpp
     # iPhone app Task 19 (R-IOS-06): the waterfall palettes, moved from
     # SpectrumWidget so the Core's catalogue can send them to an app.
     src/core/spectrum/WaterfallPalettes.cpp
@@ -1425,6 +1575,9 @@ set(CORE_SOURCES
     src/core/session/MirrorEnumDomain.cpp
     src/core/session/MirrorPolicy.cpp
     src/core/session/StateMirror.cpp
+    # Settings persistence audit (W11): what a window changed with the link
+    # down, so it can say the change did not stick.
+    src/core/session/LinkDownEditWatch.cpp
     # iPhone app Task 72 (R-IOS-02): one device's view of the mirror, with
     # its own coalescer, burst and sink; echo withheld from the writer only.
     src/core/session/MirrorView.cpp
@@ -1599,6 +1752,9 @@ list(APPEND CORE_SOURCES
     src/core/session/RxOnlyLinkFit.cpp
     # R-R3-49 / R-IOS-18: the Core's PA Gain profiles for a phone.
     src/core/session/PaProfilesFacade.cpp
+    src/core/session/BandStackFacade.cpp
+    # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
+    src/core/session/RecordingsFacade.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's
     # tools read (the desktop's hide helpers stay in src/gui).
     src/core/UnbuiltFeatureList.cpp
@@ -1610,6 +1766,8 @@ list(APPEND CORE_SOURCES
     # readings on two record streams, and the Core's side that feeds them.
     src/core/session/ModMonitorRecord.cpp
     src/core/session/ModMonitorPublisher.cpp
+    src/core/session/SsbModMonitorRecord.cpp
+    src/core/session/SsbModMonitorPublisher.cpp
     # Parity Task 21 (R-IOS-18): the Core's radios and its choice of one.
     src/core/station/StationRadios.cpp
     # iPhone app Task 71 (R-IOS-02): who holds a place on the Core, and the
@@ -1725,16 +1883,34 @@ if(WIN32)
     set_source_files_properties(${NEREUS_WASAPI_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 
+if(MSVC)
+    set_property(SOURCE src/models/RadioModel.cpp src/gui/MainWindow.cpp
+        APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+endif()
+
 set(MODEL_SOURCES
     src/models/RadioModel.cpp
+    src/models/CwKeyerController.cpp
     src/models/RxDspWorker.cpp
     src/models/ReceiverDspLoadSampler.cpp
     src/models/Band.cpp
     src/models/BandDefaults.cpp
+    src/models/bandstack/BandStackSeeds.cpp
+    src/models/bandstack/BandStackStore.cpp
+    src/models/bandstack/BandStackController.cpp
+    src/models/bandstack/BandStackAccess.h
+    src/models/bandstack/BandStackCommand.cpp
+    src/models/bandstack/LocalBandStackAccess.cpp
+    src/models/bandstack/RemoteBandStackAccess.cpp
+    # Recording plan Task 5: what a window talks to for recordings.
+    src/models/recordings/RecordingsAccess.h
+    src/models/recordings/LocalRecordingsAccess.cpp
+    src/models/recordings/RemoteRecordingsAccess.cpp
     src/models/BandPlanManager.cpp
     src/models/PureSignalSettings.cpp
     src/models/PureSignalSettings.h
     src/models/SliceModel.cpp
+    src/models/NewSliceDefaults.cpp
     src/models/PanadapterModel.cpp
     src/models/MeterModel.cpp
     src/models/TransmitModel.cpp
@@ -1752,11 +1928,22 @@ set(MODEL_SOURCES
 set(GUI_SOURCES
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
+    src/gui/PortalThemeChoice.h
     src/gui/MainWindow.cpp
+    src/gui/StartupSplash.cpp
+    src/gui/StartupSplash.h
+    src/gui/TxHeldIndicator.cpp
+    src/gui/TxHeldIndicator.h
     src/gui/SessionEndSave.cpp
     src/gui/SessionEndSave.h
     src/gui/DesktopStationController.cpp
     src/gui/DesktopStationController.h
+    src/gui/bandstack/BandStackPanel.cpp
+    src/gui/bandstack/BandStackPanel.h
+    src/gui/bandstack/BandStackPopup.cpp
+    src/gui/bandstack/BandStackPopup.h
+    src/gui/bandstack/BandStackRowList.cpp
+    src/gui/bandstack/BandStackRowList.h
     src/gui/HostingSliceActions.cpp
     src/gui/HostingSliceActions.h
     src/gui/GuiDesktopStationRuntime.cpp
@@ -1858,6 +2045,13 @@ set(GUI_SOURCES
     src/gui/instruments/ReadingSource.h
     src/gui/widgets/BandwidthFilterPane.cpp
     src/gui/widgets/BandwidthFilterPane.h
+    src/gui/widgets/PaintedTextureWidget.cpp
+    src/gui/widgets/PaintedTextureWidget.h
+    src/gui/widgets/WidgetDevicePainter.h
+    src/gui/widgets/BandwidthTraceGeometry.cpp
+    src/gui/widgets/BandwidthTraceGeometry.h
+    src/gui/widgets/DimCover.cpp
+    src/gui/widgets/DimCover.h
     src/gui/widgets/PillStyle.cpp
     src/gui/widgets/PillStyle.h
     src/gui/widgets/ProfileRail.cpp
@@ -1874,8 +2068,36 @@ set(GUI_SOURCES
     src/gui/VaxFirstRunDialog.cpp
     src/gui/VaxFirstRunCheck.cpp
     src/gui/SpectrumWidget.cpp
+    src/gui/SpectrumIntelPresent.cpp
     src/gui/WaterfallImpulseBlanker.cpp
     src/gui/WheelStepAccumulator.cpp
+    src/gui/hotkeys/HotKeyDispatcher.cpp
+    src/gui/hotkeys/KeyboardRouter.cpp
+    src/gui/hotkeys/MainWindowHotKeyTargets.cpp
+    src/gui/hotkeys/ControllerHost.cpp
+    src/gui/hotkeys/devices/AndromedaPanel.cpp
+    src/gui/MainWindow_Andromeda.cpp
+    src/gui/hotkeys/DeckLink.cpp
+    src/gui/hotkeys/midi/MidiInput.cpp
+    src/gui/hotkeys/midi/MidiProfile.cpp
+    src/gui/hotkeys/HotKeyStateFeed.cpp
+    src/gui/hotkeys/devices/DeviceInput.cpp
+    src/gui/hotkeys/devices/DeviceOutput.cpp
+    src/gui/hotkeys/devices/FlexControlInput.cpp
+    src/gui/hotkeys/devices/FlexControlParser.cpp
+    src/gui/hotkeys/devices/GestureEngine.cpp
+    src/gui/hotkeys/devices/PowerMateLinuxInput.cpp
+    src/gui/hotkeys/devices/PowerMateParser.cpp
+    src/gui/hotkeys/devices/Rc28Parser.cpp
+    src/gui/hotkeys/devices/ShuttleParser.cpp
+    src/gui/hotkeys/devices/StreamDeckPlusParser.cpp
+    src/gui/hotkeys/devices/TMate2Parser.cpp
+    src/gui/hotkeys/devices/UlanziChordDecoder.cpp
+    src/gui/hotkeys/devices/UlanziDialInput.cpp
+    src/gui/hotkeys/devices/UlanziLinuxInput.cpp
+    src/gui/hotkeys/devices/UlanziMacInput.cpp
+    src/gui/hotkeys/devices/UlanziWindowsInput.cpp
+    src/gui/hotkeys/devices/UsbPresence.cpp
     src/gui/PanadapterApplet.cpp
     src/gui/PanadapterStack.cpp
     src/gui/PanFloatingWindow.cpp
@@ -1893,6 +2115,8 @@ set(GUI_SOURCES
     src/gui/SpectrumOverlayMenu.cpp
     src/gui/spectrum/WaterfallTicker.cpp
     src/gui/spectrum/RemoteWaterfallRowClock.cpp
+    src/gui/spectrum/WaterfallCatchUp.cpp
+    src/gui/spectrum/BucketedImage.cpp
     src/gui/widgets/CenterMarkSlider.h
     src/gui/widgets/DexpPeakMeter.h
     src/gui/widgets/DexpPeakMeter.cpp
@@ -1926,6 +2150,24 @@ set(GUI_SOURCES
     src/gui/widgets/RadioSpeakerWidget.h
     src/gui/widgets/VfoStyles.h
     src/gui/widgets/VfoWidget.cpp
+    src/gui/recordings/FlagRecordPlay.cpp
+    src/gui/recordings/FlagRecordPlay.h
+    src/gui/recordings/RevealFile.cpp
+    src/gui/recordings/RevealFile.h
+    src/gui/recordings/RecordingsPanel.cpp
+    src/gui/recordings/RecordingsPanel.h
+    src/gui/recordings/RecordingsWindow.cpp
+    src/gui/recordings/RecordingsWindow.h
+    src/gui/recordings/LocalMicClipRecorder.cpp
+    src/gui/recordings/LocalMicClipRecorder.h
+    src/gui/recordings/VoiceButton.cpp
+    src/gui/recordings/VoiceButton.h
+    src/gui/recordings/DsrHoursMap.cpp
+    src/gui/recordings/DsrHoursMap.h
+    src/gui/recordings/DsrSaveBox.cpp
+    src/gui/recordings/DsrSaveBox.h
+    src/gui/recordings/DsrRewindLink.cpp
+    src/gui/recordings/DsrRewindLink.h
     src/gui/widgets/MetricLabel.cpp
     src/gui/widgets/MetricLabel.h
     src/gui/widgets/SystemTile.cpp
@@ -1978,6 +2220,17 @@ set(GUI_SOURCES
     src/gui/DssRenderer.cpp
     src/gui/SpotHubDialog.cpp
     src/gui/SpotHubDialog.h
+    src/gui/roundtable/RoundtableChatWindow.cpp
+    src/gui/roundtable/RoundtableChatWindow.h
+    src/gui/roundtable/RoundtableFirstRunDialog.cpp
+    src/gui/roundtable/RoundtableFirstRunDialog.h
+    src/gui/roundtable/RoundtableFrequencyPeek.cpp
+    src/gui/roundtable/RoundtablePanel.cpp
+    src/gui/roundtable/RoundtablePanel.h
+    src/gui/roundtable/RoundtableTagLayout.cpp
+    src/gui/roundtable/RoundtableTagLayout.h
+    src/gui/roundtable/RoundtableWindow.cpp
+    src/gui/roundtable/RoundtableWindow.h
     src/gui/QtCocoaAccessibleTableCache.cpp
     src/gui/QtCocoaAccessibleTableCache.h
     src/gui/FreeDVReporterDialog.cpp
@@ -1991,8 +2244,20 @@ set(GUI_SOURCES
     src/gui/containers/ContainerDocument.cpp
     src/gui/containers/ContainerDocumentCodec.h
     src/gui/containers/ContainerDocumentCodec.cpp
+    src/gui/containers/ContentEntryMigration.h
+    src/gui/containers/ContentEntryMigration.cpp
     src/gui/containers/ContainerContentRegistry.h
     src/gui/containers/ContainerContentRegistry.cpp
+    src/gui/containers/PanadapterContent.cpp
+    src/gui/containers/PanadapterContent.h
+    src/gui/containers/PureSignalBenchContent.cpp
+    src/gui/containers/PureSignalBenchContent.h
+    src/gui/containers/WidgetZoom.cpp
+    src/gui/containers/WidgetZoom.h
+    src/gui/containers/ButtonColours.cpp
+    src/gui/containers/ButtonColours.h
+    src/gui/containers/ContentFade.h
+    src/gui/containers/ContentFade.cpp
     src/gui/containers/ContainerArrangeController.h
     src/gui/containers/ContainerArrangeController.cpp
     src/gui/containers/ArrangeHoldFilter.h
@@ -2020,6 +2285,8 @@ set(GUI_SOURCES
     src/gui/containers/WorkspaceProfiles.cpp
     src/gui/containers/WorkspaceProfilesDialog.h
     src/gui/containers/WorkspaceProfilesDialog.cpp
+    src/gui/containers/WorkspaceSwitchCover.h
+    src/gui/containers/WorkspaceSwitchCover.cpp
     src/gui/containers/ScreenSource.h
     src/gui/containers/ScreenSource.cpp
     src/gui/containers/FloatingContainer.cpp
@@ -2029,14 +2296,7 @@ set(GUI_SOURCES
     src/gui/containers/ContentPropertyEditor.cpp
     src/gui/containers/MmioEndpointsDialog.cpp
     src/gui/containers/MmioVariablePickerPopup.cpp
-    src/core/mmio/ITransportWorker.cpp
-    src/core/mmio/MmioEndpoint.cpp
-    src/core/mmio/ExternalVariableEngine.cpp
-    src/core/mmio/FormatParser.cpp
-    src/core/mmio/UdpEndpointWorker.cpp
-    src/core/mmio/TcpListenerEndpointWorker.cpp
-    src/core/mmio/TcpClientEndpointWorker.cpp
-    src/core/mmio/SerialEndpointWorker.cpp
+    src/core/LedConditionExpression.cpp
     src/gui/containers/meter_property_editors/BaseItemEditor.cpp
     src/gui/containers/meter_property_editors/BarItemEditor.cpp
     src/gui/containers/meter_property_editors/SolidColourItemEditor.cpp
@@ -2098,6 +2358,7 @@ set(GUI_SOURCES
     src/gui/meters/MeterDynamics.cpp
     src/gui/meters/MeterDynamics.h
     src/gui/meters/MeterItem.cpp
+    src/gui/meters/ThetisReadingNames.cpp
     src/gui/meters/ItemGroup.cpp
     src/gui/meters/WaveformMeterItem.cpp
     src/gui/meters/MeterPoller.cpp
@@ -2120,12 +2381,17 @@ set(GUI_SOURCES
     src/gui/meters/FilterButtonItem.cpp
     src/gui/meters/AntennaButtonItem.cpp
     src/gui/meters/TuneStepButtonItem.cpp
+    src/gui/meters/OtherButtonCatalog.cpp
     src/gui/meters/OtherButtonItem.cpp
+    src/gui/meters/OverlayTokens.cpp
+    src/gui/meters/LedResultRegistry.cpp
+    src/gui/meters/BandGroups.cpp
     src/gui/meters/VoiceRecordPlayItem.cpp
     src/gui/meters/VfoDisplayItem.cpp
     src/gui/meters/ClockItem.cpp
     src/gui/meters/ClickBoxItem.cpp
     src/gui/meters/DataOutItem.cpp
+    src/gui/meters/ItemColourLook.cpp
     src/gui/AntennaPopupBuilder.cpp
     src/gui/HGauge.cpp
     src/gui/ColorSwatchButton.cpp
@@ -2136,6 +2402,7 @@ set(GUI_SOURCES
     src/gui/setup/GeneralSetupPages.cpp
     src/gui/setup/GeneralOptionsPage.cpp
     src/gui/setup/GeneralFiltersPage.cpp
+    src/gui/setup/NewSliceDefaultsPage.cpp
     src/gui/setup/HardwarePage.cpp
     src/gui/setup/HardwareDdcRoutingPage.cpp
     src/gui/setup/PaSetupPages.cpp
@@ -2192,8 +2459,18 @@ set(GUI_SOURCES
     src/gui/setup/CoresSetupPage.cpp
     src/gui/setup/RfKitPage.cpp
     src/gui/setup/RotorSetupPage.cpp
+    # Recording plan Task 8: Setup > Cores > Recordings.
+    src/gui/setup/RecordingsSetupPage.cpp
+    # Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder.
+    src/gui/setup/DsrSetupPage.cpp
+    # PR 808 crash fix: Core disk drop-downs filled in place.
+    src/gui/setup/DiskComboFiller.cpp
     src/gui/setup/TciLogWindow.cpp
-    src/gui/setup/KeyboardSetupPages.cpp
+    src/gui/setup/HotKeySetupPages.cpp
+    src/gui/setup/KeyboardMapWidget.cpp
+    src/gui/setup/KnobsSetupPage.cpp
+    src/gui/setup/DeckPluginsSetupPage.cpp
+    src/gui/setup/MidiSetupPage.cpp
     src/gui/setup/DiagnosticsSetupPages.cpp
     src/gui/diagnostics/RadioStatusPage.cpp
     src/gui/diagnostics/DiagnosticsPhaseHPages.cpp
@@ -2210,12 +2487,15 @@ set(GUI_SOURCES
     src/gui/applets/TxChainSection.cpp
     src/gui/applets/TxKeyingSection.cpp
     src/gui/applets/TxMonitorSection.cpp
+    src/gui/applets/SectionParts.cpp
     src/gui/applets/TxSectionContent.cpp
     src/gui/applets/TxPowerSection.cpp
     src/gui/applets/TxVoxSection.cpp
     src/gui/applets/TxEqDialog.cpp
+    src/gui/applets/AudioToolsDialog.cpp
     src/gui/applets/TxCfcDialog.cpp
     src/gui/applets/PhoneCwApplet.cpp
+    src/gui/applets/PhoneCwSectionContent.cpp
     src/gui/applets/RadeApplet.cpp
     src/gui/applets/DisplayApplet.cpp
     src/gui/applets/EqApplet.cpp
@@ -2224,15 +2504,22 @@ set(GUI_SOURCES
     src/gui/applets/DigitalApplet.cpp
     src/gui/applets/PureSignalApplet.cpp
     src/gui/applets/ModMonitorApplet.cpp
+    src/gui/applets/SsbModMonitorApplet.cpp
     src/gui/applets/AppletFloatingWindow.cpp
     src/gui/VintageModMeterWidget.cpp
     src/gui/applets/DiversityApplet.cpp
     src/gui/applets/CwxApplet.cpp
     src/gui/applets/DvkApplet.cpp
+    src/gui/applets/VoiceKeyerApplet.cpp
     src/gui/applets/CatApplet.cpp
+    src/gui/qrz/QrzClient.cpp
+    src/gui/applets/QrzApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
+    src/gui/applets/HfAutoPanel.cpp
     src/gui/applets/RotorApplet.cpp
+    src/gui/applets/RoundtableApplet.cpp
+    src/gui/applets/RoundtableControlsApplet.cpp
     src/gui/applets/AmpApplet.cpp
     src/gui/applets/Rf2ksApplet.cpp
     src/gui/applets/TciApplet.cpp
@@ -2243,9 +2530,86 @@ set(GUI_SOURCES
 # Resources
 # --------------------------------------------------------------------------
 if(APPLE)
-    list(APPEND GUI_SOURCES src/gui/QtCocoaAccessibilityOwnershipGuard.mm)
+    list(APPEND GUI_SOURCES src/gui/QtCocoaAccessibilityOwnershipGuard.mm
+        src/gui/hotkeys/MacMenuTrackingWatch.mm)
     set_source_files_properties(src/gui/QtCocoaAccessibilityOwnershipGuard.mm
+        src/gui/hotkeys/MacMenuTrackingWatch.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    list(APPEND GUI_SOURCES src/gui/bandstack/BandStackReducedMotion.mm)
+    set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Launch splash: order the tool window on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
+    set_source_files_properties(src/gui/StartupSplashMac.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Workspace switch cover: order the snapshot on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/containers/WorkspaceSwitchCoverMac.mm)
+    set_source_files_properties(src/gui/containers/WorkspaceSwitchCoverMac.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # The Intel present path talks to AppKit. The rest of the file is C++.
+    set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
+        PROPERTIES LANGUAGE OBJCXX SKIP_PRECOMPILE_HEADERS ON)
+endif()
+# RtMidi: desktop only, never NereusCore or nereusd (R-HK-18). On Linux it needs
+# ALSA (found above); without it the build has no MIDI support and the device
+# stays listed and disabled, with the reason.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ALSA_FOUND)
+    set(NEREUS_RTMIDI_AVAILABLE TRUE)
+    list(APPEND GUI_SOURCES third_party/rtmidi/RtMidi.cpp)
+    set_source_files_properties(third_party/rtmidi/RtMidi.cpp PROPERTIES
+        COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>"
+        SKIP_PRECOMPILE_HEADERS ON
+        SKIP_AUTOGEN ON)
+else()
+    set(NEREUS_RTMIDI_AVAILABLE FALSE)
+    message(STATUS "ALSA not found: this build has no MIDI support")
+endif()
+
+# hidapi: desktop only, never NereusCore or nereusd (R-HK-18). The platform's C file
+# goes straight into the library, so no DLL and no package step. On Linux it needs
+# libudev; without it the build has no USB device support and the devices stay
+# listed and disabled, with the reason.
+set(NEREUS_HIDAPI_AVAILABLE FALSE)
+if(APPLE)
+    set(NEREUS_HIDAPI_AVAILABLE TRUE)
+    set(NEREUS_HIDAPI_PLATFORM mac)
+elseif(WIN32)
+    set(NEREUS_HIDAPI_AVAILABLE TRUE)
+    set(NEREUS_HIDAPI_PLATFORM windows)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(PkgConfig_FOUND)
+        pkg_check_modules(LIBUDEV IMPORTED_TARGET libudev)
+    endif()
+    if(LIBUDEV_FOUND)
+        set(NEREUS_HIDAPI_AVAILABLE TRUE)
+        set(NEREUS_HIDAPI_PLATFORM linux)
+    else()
+        message(STATUS "libudev not found: this build has no USB device support")
+    endif()
+endif()
+# Launch splash on X11: put the painted splash on screen without the Qt loop
+# (StartupSplashX11.cpp). Without libxcb's headers the splash shows only once
+# the event loop runs, which on Linux is after it has gone.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(PkgConfig_FOUND)
+        pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+    endif()
+    if(XCB_FOUND)
+        set(NEREUS_XCB_SPLASH_AVAILABLE TRUE)
+        list(APPEND GUI_SOURCES src/gui/StartupSplashX11.cpp src/gui/StartupSplashX11.h)
+    else()
+        message(STATUS "libxcb headers not found: the launch splash will not show on X11")
+    endif()
+endif()
+if(NEREUS_HIDAPI_AVAILABLE)
+    set(NEREUS_HIDAPI_SOURCE third_party/hidapi/${NEREUS_HIDAPI_PLATFORM}/hid.c)
+    list(APPEND GUI_SOURCES ${NEREUS_HIDAPI_SOURCE})
+    set_source_files_properties(${NEREUS_HIDAPI_SOURCE} PROPERTIES
+        COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>"
+        INCLUDE_DIRECTORIES
+            "${CMAKE_SOURCE_DIR}/third_party/hidapi/hidapi;${CMAKE_SOURCE_DIR}/third_party/hidapi/${NEREUS_HIDAPI_PLATFORM}"
+        SKIP_PRECOMPILE_HEADERS ON
+        SKIP_AUTOGEN ON)
 endif()
 qt_add_resources(RESOURCES resources.qrc)
 
@@ -2634,6 +2998,10 @@ function(nereus_apply_core_deps target)
         # src/core/audio/Wasapi*Win.cpp; ksuser carries the kernel-streaming
         # format GUIDs, which that engine also defines itself with cites.
         target_link_libraries(${target} PUBLIC avrt ole32 uuid ksuser)
+        # iphlpapi (GetExtendedUdpTable): src/models/PstRotatorListener.cpp
+        # reads the UDP table so a port another program holds on 0.0.0.0
+        # shows as in use (Windows would let 127.0.0.1 bind over it).
+        target_link_libraries(${target} PUBLIC iphlpapi)
     endif()
 
     if(Qt6SerialPort_FOUND)
@@ -2653,6 +3021,20 @@ function(nereus_apply_core_deps target)
         target_include_directories(${target} PUBLIC ${FFTW3_INCLUDE_DIRS})
         target_link_libraries(${target} PUBLIC ${FFTW3_LIBRARIES})
         target_compile_definitions(${target} PUBLIC HAVE_FFTW3)
+    endif()
+
+    if(TARGET PkgConfig::FTDI)
+        target_compile_definitions(${target} PUBLIC NEREUS_HAVE_LIBFTDI)
+        target_link_libraries(${target} PRIVATE PkgConfig::FTDI)
+    endif()
+
+    # Recordings: LAME encodes MP3 when found (NEREUS_HAVE_LAME); minimp3,
+    # header only, decodes it. Their headers reach only the two files that
+    # include them (set below the function), so a Homebrew or MSYS2 include
+    # folder never sits on the path of the rest of the Core.
+    if(LAME_FOUND)
+        target_link_libraries(${target} PRIVATE ${LAME_LIBRARY})
+        target_compile_definitions(${target} PRIVATE NEREUS_HAVE_LAME)
     endif()
 
     # R2 Task 17: OpenSSL libcrypto for CertificateStore. PUBLIC so it
@@ -2803,7 +3185,14 @@ endfunction()
 
 function(nereus_apply_gui_deps target)
     if(APPLE)
-        target_link_libraries(${target} PUBLIC "-framework Cocoa")
+        # QuartzCore commits the launch splash's layer without the Qt event loop.
+        target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
+    endif()
+    # Intel waterfall present reads QWidgetRepaintManager. The header is
+    # private; the core library does not need it.
+    if(TARGET Qt6::WidgetsPrivate)
+        target_link_libraries(${target} PRIVATE Qt6::WidgetsPrivate)
+        target_compile_definitions(${target} PRIVATE NEREUS_HAVE_WIDGETS_PRIVATE)
     endif()
     # Qt6::Widgets and Qt6::GuiPrivate are NOT listed here: both are
     # NereusCore dependencies for now (see the comments in
@@ -2812,6 +3201,43 @@ function(nereus_apply_gui_deps target)
     target_link_libraries(${target} PUBLIC
         Qt6::Svg
     )
+    if(NEREUS_RTMIDI_AVAILABLE)
+        target_compile_definitions(${target} PUBLIC NEREUS_HAVE_RTMIDI)
+        target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/third_party/rtmidi)
+        if(APPLE)
+            target_compile_definitions(${target} PRIVATE __MACOSX_CORE__)
+            target_link_libraries(${target} PUBLIC
+                "-framework CoreMIDI" "-framework CoreAudio" "-framework CoreFoundation")
+        elseif(WIN32)
+            # The number RtMidi adds to a Windows name by default is the port's
+            # place in the list, and it moves when another device comes or goes:
+            # that would read as an unplug (third_party/rtmidi/RtMidi.cpp:2975-2983).
+            target_compile_definitions(${target} PRIVATE
+                __WINDOWS_MM__ RTMIDI_DO_NOT_ENSURE_UNIQUE_PORTNAMES)
+            target_link_libraries(${target} PUBLIC winmm)
+        else()
+            target_compile_definitions(${target} PRIVATE __LINUX_ALSA__)
+            target_link_libraries(${target} PUBLIC ALSA::ALSA)
+        endif()
+    endif()
+    if(NEREUS_HIDAPI_AVAILABLE)
+        target_compile_definitions(${target} PUBLIC NEREUS_HAVE_HIDAPI)
+        target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/third_party/hidapi)
+        if(APPLE)
+            target_link_libraries(${target} PUBLIC
+                "-framework IOKit" "-framework CoreFoundation" "-framework AppKit")
+        elseif(WIN32)
+            # hid.c loads hid.dll and cfgmgr32.dll itself (windows/hid.c:131-136). Its
+            # functions stay private to the library, so no dllexport.
+            target_compile_definitions(${target} PRIVATE HID_API_NO_EXPORT_DEFINE)
+        else()
+            target_link_libraries(${target} PUBLIC PkgConfig::LIBUDEV)
+        endif()
+    endif()
+    if(NEREUS_XCB_SPLASH_AVAILABLE)
+        target_compile_definitions(${target} PRIVATE NEREUS_HAVE_XCB_SPLASH)
+        target_link_libraries(${target} PRIVATE PkgConfig::XCB)
+    endif()
 
     nereus_apply_warnings(${target})
 endfunction()
@@ -2833,7 +3259,7 @@ endif()
 
 # --------------------------------------------------------------------------
 # RADE neural codec for FreeDV digital voice (Phase 3R)
-# License: BSD 2-Clause (rade_c at c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9)
+# License: BSD 2-Clause (rade_c at aae32b90a8f24188bd64f94b04a4e13e54cc7383)
 # See docs/architecture/phase3j2-3r-spots-and-rade-design.md Section 5
 #
 # radae_nopy's CMakeLists.txt fetches and builds Opus from xiph at first
@@ -2842,13 +3268,8 @@ endif()
 # are unchanged. Opus build needs autoconf, automake, libtool, and a
 # POSIX make on the build host.
 #
-# rade_api.h transitively includes opus_types.h and nnet.h from the
-# Opus source tree (under build_opus-prefix/src/build_opus). Upstream
-# adds these via directory-scope include_directories() in BuildOpus.cmake,
-# which only reaches sources compiled inside the rade subdirectory.
-# We re-expose them as target-scope include dirs on NereusCore (via
-# nereus_apply_core_deps(), called below) so any future NereusSDR consumer
-# that #includes "rade_api.h" can resolve the transitive Opus headers.
+# rade_api.h and rade_speech.h expose opaque handles. Keep Opus include
+# paths for the existing media transport and the modem internals test.
 #
 # The Opus archive and its DRED/OSCE model come from the dependency
 # manifest: OPUS_URL is the pre-fetched copy's path when there is one,
@@ -3032,7 +3453,61 @@ elseif(ENABLE_MNR)
     message(STATUS "MNR (Apple Accelerate) disabled — macOS only")
 endif()
 
+# The recordings files' third-party headers, as SYSTEM-style -isystem paths
+# would not be per source: minimp3 on both, lame.h on the writer. Without the
+# shared precompiled header, so the extra include paths do not differ from
+# the ones it was built with.
+set_source_files_properties(
+    ${CMAKE_SOURCE_DIR}/src/core/recordings/AudioFileReader.cpp
+    PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/minimp3"
+               SKIP_PRECOMPILE_HEADERS ON)
+if(LAME_FOUND)
+    # When lame.h sits in one of the compiler's own include directories
+    # (libmp3lame-dev on Linux puts it in /usr/include), it is reachable
+    # already, and naming that directory again moves it ahead of libstdc++'s
+    # wrappers and breaks their #include_next <math.h>. Add the path only
+    # when it is somewhere else: Homebrew, MSYS2, a source-built LAME_ROOT.
+    get_filename_component(_lame_include_real "${LAME_INCLUDE_DIR}" REALPATH)
+    set(_lame_include_is_implicit FALSE)
+    foreach(_implicit_dir IN LISTS CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
+        get_filename_component(_implicit_real "${_implicit_dir}" REALPATH)
+        if(_implicit_real STREQUAL _lame_include_real)
+            set(_lame_include_is_implicit TRUE)
+        endif()
+    endforeach()
+    if(_lame_include_is_implicit)
+        set_source_files_properties(
+            ${CMAKE_SOURCE_DIR}/src/core/recordings/AudioFileWriter.cpp
+            PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    else()
+        set_source_files_properties(
+            ${CMAKE_SOURCE_DIR}/src/core/recordings/AudioFileWriter.cpp
+            PROPERTIES INCLUDE_DIRECTORIES "${LAME_INCLUDE_DIR}"
+                       SKIP_PRECOMPILE_HEADERS ON)
+    endif()
+endif()
 nereus_apply_core_deps(NereusCore)
+# NereusCore.dll imports LAME's DLL on Windows, so without it beside the
+# Core, NereusSDR.exe, nereusd.exe and every test that loads the Core fail
+# to start (0xc0000135). Copy it next to NereusCore.dll, where the programs
+# live and where ctest's PATH points the tests (path_list_prepend of the
+# library directory in tests/CMakeLists.txt). Same pattern as rade.dll and
+# deepfilter.dll above. MSYS2's libmp3lame-0.dll in turn imports
+# libmpg123-0.dll from the same bin folder, so that comes too when it is
+# there; the release build's staged LAME folder has no such file.
+if(WIN32 AND LAME_FOUND AND LAME_DLL)
+    get_filename_component(_lame_dll_dir "${LAME_DLL}" DIRECTORY)
+    find_file(LAME_MPG123_DLL NAMES libmpg123-0.dll
+        HINTS "${_lame_dll_dir}" NO_DEFAULT_PATH)
+    set(_lame_runtime_dlls "${LAME_DLL}")
+    if(LAME_MPG123_DLL)
+        list(APPEND _lame_runtime_dlls "${LAME_MPG123_DLL}")
+    endif()
+    add_custom_command(TARGET NereusCore POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${_lame_runtime_dlls} "$<TARGET_FILE_DIR:NereusCore>"
+        COMMENT "Copying LAME's DLL next to NereusCore.dll")
+endif()
 nereus_apply_gui_deps(NereusSDRLib)
 target_link_libraries(NereusSDRLib PUBLIC NereusCore)
 
@@ -3079,7 +3554,7 @@ if(TARGET wdsp_static AND NOT WIN32)
     set_target_properties(wdsp_nnet_relaxed nereus-nnr-bench nereus-nnr-bench-relaxed
         PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     foreach(_nnr_bench nereus-nnr-bench nereus-nnr-bench-relaxed)
-        target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD)
+        target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD NNET_NSLOTS=4)
         target_include_directories(${_nnr_bench} PRIVATE ${FFTW3_INCLUDE_DIRS})
         target_link_libraries(${_nnr_bench} PRIVATE wdsp_static)
         nereus_apply_warnings(${_nnr_bench})
@@ -3614,6 +4089,61 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/nereusd"
             COMPONENT nereusd
             EXCLUDE_FROM_ALL)
+endif()
+
+# Deck plugins (hot keys). Plain files for other companies' apps: nothing links them.
+# NereusDeckPlugins lays them out in <build>/deck-plugins, with the Elgato folder zipped to
+# the .streamDeckPlugin its app opens. On macOS that goes into the app's Resources/plugins
+# and on Windows into plugins/ beside the executable, because the release packages are made
+# from those places. Linux installs to share/nereussdr/plugins; the Core's --component
+# nereusd install doesn't take them.
+set(NEREUS_DECK_PLUGINS_DIR "${CMAKE_BINARY_DIR}/deck-plugins")
+set(NEREUS_ELGATO_PLUGIN_ROOT "${CMAKE_SOURCE_DIR}/plugins/elgato-nereussdr")
+set(NEREUS_ULANZI_PLUGIN "${CMAKE_SOURCE_DIR}/plugins/ulanzi-nereussdr/com.nereussdr.radio.ulanziPlugin")
+set(NEREUS_SC_PLUGIN "${CMAKE_SOURCE_DIR}/plugins/streamcontroller-nereussdr")
+file(GLOB_RECURSE NEREUS_DECK_PLUGIN_FILES CONFIGURE_DEPENDS
+    "${NEREUS_ELGATO_PLUGIN_ROOT}/com.nereussdr.radio.sdPlugin/*"
+    "${NEREUS_ULANZI_PLUGIN}/*"
+    "${NEREUS_SC_PLUGIN}/*")
+add_custom_command(
+    OUTPUT "${NEREUS_DECK_PLUGINS_DIR}/NereusSDR.streamDeckPlugin"
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${NEREUS_DECK_PLUGINS_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${NEREUS_DECK_PLUGINS_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E chdir "${NEREUS_ELGATO_PLUGIN_ROOT}"
+            ${CMAKE_COMMAND} -E tar cf "${NEREUS_DECK_PLUGINS_DIR}/NereusSDR.streamDeckPlugin" --format=zip
+            com.nereussdr.radio.sdPlugin
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${NEREUS_ULANZI_PLUGIN}"
+            "${NEREUS_DECK_PLUGINS_DIR}/com.nereussdr.radio.ulanziPlugin"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${NEREUS_SC_PLUGIN}"
+            "${NEREUS_DECK_PLUGINS_DIR}/streamcontroller-nereussdr"
+    COMMAND ${CMAKE_COMMAND} -E rm -f "${NEREUS_DECK_PLUGINS_DIR}/streamcontroller-nereussdr/test_link.py"
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${NEREUS_DECK_PLUGINS_DIR}/streamcontroller-nereussdr/__pycache__"
+    DEPENDS ${NEREUS_DECK_PLUGIN_FILES}
+    COMMENT "Laying out the deck plugins"
+    VERBATIM)
+add_custom_target(NereusDeckPlugins ALL DEPENDS "${NEREUS_DECK_PLUGINS_DIR}/NereusSDR.streamDeckPlugin")
+add_dependencies(NereusSDR NereusDeckPlugins)
+if(APPLE)
+    add_custom_command(TARGET NereusSDR POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${NEREUS_DECK_PLUGINS_DIR}"
+                "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Resources/plugins"
+        VERBATIM)
+elseif(WIN32)
+    add_custom_command(TARGET NereusSDR POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${NEREUS_DECK_PLUGINS_DIR}"
+                "$<TARGET_FILE_DIR:NereusSDR>/plugins"
+        VERBATIM)
+else()
+    install(DIRECTORY "${NEREUS_DECK_PLUGINS_DIR}/"
+            DESTINATION share/nereussdr/plugins
+            COMPONENT deck-plugins)
+    # The Linux access rule for knobs and controllers. The Knobs page and the
+    # device messages tell the operator to copy it to /etc/udev/rules.d, which
+    # an AppImage can't do itself, so it travels as a data file. The AppImage
+    # job's plain `cmake --install` puts it in AppDir/usr/share/nereussdr/udev.
+    install(FILES packaging/linux/60-nereussdr-controllers.rules
+            DESTINATION share/nereussdr/udev
+            COMPONENT controller-access)
 endif()
 
 # Bundle third-party license notices + NereusSDR's LICENSE into release artifacts.

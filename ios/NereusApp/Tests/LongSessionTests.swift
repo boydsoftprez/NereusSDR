@@ -413,7 +413,7 @@ struct LongSessionTests {
         await model.disconnect()
     }
 
-    @Test("away with Sound only the band stops, and a stretch of a minute or more is marked on return")
+    @Test("away with Sound only the band stops, and every positive stretch is marked on return")
     func soundOnly() async throws {
         let rig = try Self.rig()
         defer { UserDefaults.standard.removePersistentDomain(forName: rig.suite) }
@@ -431,11 +431,14 @@ struct LongSessionTests {
         #expect(band.awayMarks.first?.text.hasPrefix("Locked ") == true)
         #expect(band.awayMarks.first?.text.hasSuffix(" \u{00B7} sound only") == true)
 
-        // A short look at another app is not marked.
+        // A short look at another app labels the gap too.
         rig.session.sceneChanged(inForeground: false)
         rig.clock.now = rig.clock.now.addingTimeInterval(20)
         rig.session.sceneChanged(inForeground: true)
-        #expect(band.awayMarks.count == 1)
+        #expect(band.awayMarks.count == 2)
+        #expect(band.awayMarks.first?.text.hasPrefix("In another app ") == true)
+        rig.session.sceneChanged(inForeground: true)
+        #expect(band.awayMarks.count == 2)
 
         // With Sound only off the band keeps coming, and nothing is marked.
         rig.settings.soundOnlyWhenAway = false
@@ -444,13 +447,74 @@ struct LongSessionTests {
         #expect(subscriber.session.subscribes)
         rig.clock.now = rig.clock.now.addingTimeInterval(3600)
         rig.session.sceneChanged(inForeground: true)
-        #expect(band.awayMarks.count == 1)
+        #expect(band.awayMarks.count == 2)
 
         let utc = TimeZone(identifier: "UTC") ?? .current
         #expect(SessionController.awayText(from: Self.start, to: Self.start.addingTimeInterval(33 * 60), locked: true,
                                            timeZone: utc) == "Locked 19:42 to 20:15 \u{00B7} sound only")
         #expect(SessionController.awayText(from: Self.start, to: Self.start.addingTimeInterval(33 * 60), locked: false,
                                            timeZone: utc) == "In another app 19:42 to 20:15 \u{00B7} sound only")
+        // Inside one minute it names the seconds, never "19:42 to 19:42" (PR 808).
+        #expect(SessionController.awayText(from: Self.start.addingTimeInterval(5),
+                                           to: Self.start.addingTimeInterval(40), locked: false,
+                                           timeZone: utc) == "In another app 19:42:05 to 19:42:40 \u{00B7} sound only")
+    }
+
+    @Test("a 65-second sound-only return anchors its notice to the first resumed capture")
+    func returnedMarkUsesResumedCapture() throws {
+        let rig = try Self.rig()
+        defer { UserDefaults.standard.removePersistentDomain(forName: rig.suite) }
+        let band = rig.app.main.band
+        rig.session.sessionStarted(owner: 1)
+        rig.session.connectionChanged(.connected)
+        band.endpointId = 1
+        band.settings.waterfallPeriodMs = 10
+        _ = band.prepareToDraw(size: CGSize(width: 300, height: 600), scale: 1)
+        var now = 1000.0
+        band.lineClock = { now }
+        band.receive(.context(try #require(BandFlagShotTests.context())))
+        func receive(_ stamp: UInt64, sequence: UInt32, advance: Bool = true) {
+            band.receive(.displayFrame(DisplayFrame(endpointId: 1, contextGeneration: 1,
+                encoderSequence: sequence, producerTimestamp: stamp, isKeyframe: sequence == 1,
+                waterfallAdvance: advance, minDbm: -160, maxDbm: 0,
+                traceDbm: [-80], waterfallDbm: [-90], wideDbm: [])))
+            _ = band.prepareToDraw(size: CGSize(width: 300, height: 600), scale: 1)
+        }
+        receive(1_000_000_000, sequence: 1)
+        rig.session.sceneChanged(inForeground: false)
+        rig.clock.now = Self.start.addingTimeInterval(65)
+        now += 65
+        rig.session.sceneChanged(inForeground: true)
+        #expect(band.awayMarks.count == 1)
+        #expect(band.awayMarks.first?.pending == true)
+        #expect(band.awayMarkY(try #require(band.awayMarks.first), scale: 3) == 0)
+        receive(65_999_000_000, sequence: 2, advance: false)
+        #expect(band.awayMarks.first?.pending == true)
+        receive(66_000_000_000, sequence: 3)
+        let mark = try #require(band.awayMarks.first)
+        let axis = try #require(band.waterfallTimeAxis)
+        #expect(mark.linesSince == 0)
+        #expect(abs(try #require(axis.yPoints(age: mark.linesSince, history: band.state.history))) < 5)
+        now += 1.0 / 30
+        receive(66_033_333_333, sequence: 4)
+        #expect(band.awayMarks.first?.linesSince == 1)
+        let moved = try #require(band.awayMarks.first)
+        #expect(abs(band.awayMarkY(moved, scale: 3) - 3.3333333) < 0.0001)
+        #expect(axis.age(at: 1032.5, history: band.state.history) == nil)
+        band.reset()
+        #expect(band.awayMarks.isEmpty)
+    }
+
+    @Test("a nonpositive away clock stretch creates no notice", arguments: [0.0, -1.0])
+    func nonpositiveAwayClockDoesNotMark(seconds: TimeInterval) throws {
+        let rig = try Self.rig()
+        defer { UserDefaults.standard.removePersistentDomain(forName: rig.suite) }
+        rig.session.sessionStarted(owner: 1)
+        rig.session.connectionChanged(.connected)
+        rig.session.sceneChanged(inForeground: false)
+        rig.clock.now = Self.start.addingTimeInterval(seconds)
+        rig.session.sceneChanged(inForeground: true)
+        #expect(rig.app.main.band.awayMarks.isEmpty)
     }
 
     @Test("sound-only marks belong to the connected listening intent, never no session or an older owner")
@@ -476,9 +540,13 @@ struct LongSessionTests {
         rig.session.sessionEnded(owner: 1)
         rig.session.sessionStarted(owner: 2)
         rig.session.connectionChanged(.connected)
+        let newOwnerSince = rig.clock.now
+        #expect(band.awayMarks.isEmpty)
         rig.clock.now = rig.clock.now.addingTimeInterval(20)
         rig.session.sceneChanged(inForeground: true)
-        #expect(band.awayMarks.isEmpty)
+        #expect(band.awayMarks.count == 1)
+        #expect(band.awayMarks.first?.text == SessionController.awayText(
+            from: newOwnerSince, to: rig.clock.now, locked: false))
     }
 
     @Test("the waterfall's mark moves down with each new line and goes once past the oldest")
@@ -490,7 +558,7 @@ struct LongSessionTests {
         #expect(band.awayMarks.first?.linesSince == 0)
         BandFlagShotTests.feed(band, width: 64, lines: 5)
         _ = band.prepareToDraw(size: CGSize(width: 300, height: 600), scale: 1)
-        #expect(band.awayMarks.first?.linesSince == 5)
+        #expect(band.awayMarks.first?.linesSince == 4)
         BandFlagShotTests.feed(band, width: 64, lines: band.state.history.capacity + 1)
         _ = band.prepareToDraw(size: CGSize(width: 300, height: 600), scale: 1)
         #expect(band.awayMarks.isEmpty)

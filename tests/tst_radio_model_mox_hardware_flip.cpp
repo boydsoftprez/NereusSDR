@@ -20,15 +20,37 @@
 //     falls back to m_lastBand (Band::Band20m default). Tests confirm the
 //     correct band is forwarded to Alex by checking the AntennaRouting
 //     recorded by the mock.
+//
+// Modification history (NereusSDR):
+// 2026-12-12: Verify RX EQ edits across receiver stops on a mock connection.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 #include <QtTest/QtTest>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <memory>
 
 #include "core/AppSettings.h"
+#include "core/DspControlThread.h"
 #include "core/RadioConnection.h"
 #include "core/RxChannel.h"
 #include "core/WdspEngine.h"
+#include "models/AudioTools.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
+
+#ifdef HAVE_WDSP
+extern "C" {
+#include "../third_party/wdsp/src/comm.h"
+#ifdef Q_OS_WIN
+// As in tst_rx_channel_agc_fixed_seed, inspect the Core DLL's own table.
+extern __declspec(dllimport) struct _rxa rxa[];
+#endif
+}
+#undef min
+#undef max
+#endif
 
 using namespace NereusSDR;
 
@@ -126,6 +148,120 @@ private slots:
     void initTestCase() { clearAppSettings(); }
     void init()          { clearAppSettings(); }
     void cleanup()       { clearAppSettings(); }
+
+#ifdef HAVE_WDSP
+    void activeReceiverTakesSavedEqAfterPendingOpen()
+    {
+        TransmitModel eq;
+        eq.setTxEqUseLegacy(true);
+        eq.setTxEqEnabled(true);
+        eq.setTxEqBand(0, -3);
+        AppSettings::instance().setValue(AudioTools::profileKey(-1), AudioTools::encode(eq));
+        MockConnection mock;
+        RadioModel model;
+        model.configureStreamPool(1, 1, 48000);
+        const int id = model.addSlice();
+        QCOMPARE(id, 0);
+        model.injectConnectionForTest(&mock);
+        const auto detach = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        auto* tools = model.findChild<AudioTools*>();
+        auto* lane = model.receiveLane();
+        QVERIFY(tools && lane);
+        auto* engine = model.wdspEngine();
+        engine->m_initialized = true;
+
+        // Keep OpenChannel queued until after the activation and its EQ
+        // reload. This is the normal cold start ordering on a busy lane.
+        auto gate = std::make_shared<QSemaphore>();
+        lane->postBarrier([gate] { gate->acquire(); });
+        {
+            const auto release = qScopeGuard([gate] { gate->release(); });
+            auto* rx = engine->createRxChannel(id);
+            QVERIFY(rx);
+            rx->setActive(true);
+            QVERIFY(rx->isActive() && !rx->isWdspReady());
+            tools->reload();
+        }
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(rxa[id].eqp.p);
+        QCOMPARE(rxa[id].eqp.p->run, 1);
+        QCOMPARE(rxa[id].eqp.p->G[1], -3.0);
+    }
+
+    void stoppedReceiverTakesLatestEqWhenReady()
+    {
+        MockConnection mock;
+        RadioModel model;
+        model.configureStreamPool(2, 2, 48000);
+        const int a = model.addSlice();
+        const int b = model.addSlice();
+        QCOMPARE(a, 0);
+        QCOMPARE(b, 1);
+        model.setActiveSlice(a);
+        QVERIFY(model.requestTxHandoffToSlice(b));
+        auto* engine = model.wdspEngine();
+        engine->m_initialized = true;
+        auto* first = engine->createRxChannel(a);
+        auto* bound = engine->createRxChannel(b);
+        QVERIFY(first && bound);
+        first->setActive(true);
+        bound->setActive(true);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        model.injectConnectionForTest(&mock);
+        const auto detach = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        auto* tools = model.findChild<AudioTools*>();
+        QVERIFY(tools);
+
+        // SetRXAEQRun and NereusRxEqProfile store run and G in eqp.p
+        // (third_party/wdsp/src/eq.c:656-660,706-713). Read them only
+        // after the lane settles. No DSP worker or radio is attached.
+        auto& settings = AppSettings::instance();
+        const auto key = AudioTools::profileKey(b);
+        TransmitModel eq;
+        eq.setTxEqUseLegacy(true);
+        eq.setTxEqEnabled(true);
+        eq.setTxEqBand(0, -2);
+        settings.setValue(AudioTools::profileKey(-1), AudioTools::encode(eq));
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(rxa[a].eqp.p && rxa[b].eqp.p);
+        QCOMPARE(rxa[a].eqp.p->run, 1);
+        QCOMPARE(rxa[b].eqp.p->run, 1);
+        QCOMPARE(rxa[b].eqp.p->G[1], -2.0);
+
+        // Only B stops. Deliberately let every queued settings reload
+        // finish while B is stopped, including the last profile revision.
+        model.onMoxHardwareFlipped(true);
+        QVERIFY(first->isActive() && !bound->isActive());
+        settings.setValue(key + QStringLiteral("/Override"), QStringLiteral("True"));
+        eq.setTxEqBand(0, -4);
+        settings.setValue(key, AudioTools::encode(eq));
+        QVERIFY(model.waitForReceiveLaneForTest());
+        eq.setTxEqBand(0, -6);
+        settings.setValue(key, AudioTools::encode(eq));
+        QVERIFY(model.waitForReceiveLaneForTest());
+        model.onMoxHardwareFlipped(false);
+        QVERIFY(!bound->isActive());
+        QCOMPARE(rxa[b].eqp.p->G[1], -2.0);
+        QSignalSpy guards(tools, &AudioTools::guardChanged);
+        model.onMoxRxReady();
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(bound->isActive());
+        QCOMPARE(rxa[b].eqp.p->G[1], -6.0);
+        QCOMPARE(rxa[a].eqp.p->G[1], -2.0);
+        QCOMPARE(guards.size(), 0);
+
+        // Bypassing a stopped slice must turn off its previously running EQ.
+        model.onMoxHardwareFlipped(true);
+        settings.setValue(key + QStringLiteral("/Bypass"), QStringLiteral("True"));
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(rxa[b].eqp.p->run, 1);
+        model.onMoxHardwareFlipped(false);
+        model.onMoxRxReady();
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(rxa[b].eqp.p->run, 0);
+        QCOMPARE(rxa[a].eqp.p->run, 1);
+    }
+#endif
 
     void txBoundNonzeroRxChannelIsStoppedAndRestored()
     {

@@ -7,6 +7,13 @@
 // transport policy.
 //
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Select combined I/Q only for the affected display.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-05: Issue #813: decimation is documented as the display's
+//               pixel decimation; the engine no longer drops I/Q for it.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-03: #720 review: optional immutable AUTO ingress epoch and
+//               frame stamp. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-15: Display send thread: setFrameWake(), a published frame
 //               wakes the display thread instead of queueing frameAvailable
 //               to the main thread; currentGeneration(), so a frame held
@@ -28,6 +35,9 @@
 //   2026-10-24: engineWindowResetsSkipped's doc names the engine's rule as
 //               it now stands (JJ's ruling, option i). J.J. Boyd (KG4VCF),
 //               with AI-assisted implementation via Claude Code.
+//   2026-10-26: setEngineFrameGapClockForTest, the engine's 5 ms minimum
+//               frame gap on a test's clock. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Claude Code.
 // =================================================================
 
 #include "core/spectrum/FftEnginePool.h"
@@ -63,11 +73,18 @@ struct DaemonSpectrumSourceConfig {
     /// frame rate it changes how far the window moves, not what a bin
     /// represents.
     bool transformsFollowFrameRate{false};
-    /// Parity Task 17 (R-R3-01): the engine's input decimation, 1 to 16
-    /// (FFTEngine::setDecimation, Setup > Display > Rendering > Decimation):
-    /// only every Nth I/Q pair reaches the FFT. A change renews the input
-    /// history, as the FFT size does.
+    /// Parity Task 17 (R-R3-01): the engine's display decimation, 1 to 16
+    /// (FFTEngine::setDecimation, Setup > Display > Rendering > Decimation).
+    /// Issue #813: pixel decimation, as in Thetis; every I/Q pair still
+    /// reaches the FFT, and the endpoints draw fewer, wider columns
+    /// (SpectrumEndpointSourceContext::decimation). A change renews the
+    /// input history, as the FFT size does, so each endpoint is configured
+    /// again at the new value.
     int decimation{1};
+    /// AUTO-only ingress: accept the stamped companion tap only for this
+    /// receiving epoch. Immutable until deactivation; display sources leave
+    /// this empty and retain their ordinary I/Q route.
+    std::optional<quint64> autoAgcEpoch;
 };
 
 /// What DaemonSpectrumSource::update() does with a change of the center alone.
@@ -103,6 +120,8 @@ struct DaemonSpectrumSourceUpdate {
 struct DaemonSpectrumFrame {
     MediaSourceKey source;
     quint64 generation{0};
+    /// AUTO source's accepted ingress epoch, never a consumption-time stamp.
+    std::optional<quint64> autoAgcEpoch;
     double centreHz{0.0};
     double sampleRateHz{0.0};
     qint64 producedAtNs{0};
@@ -131,7 +150,11 @@ struct DaemonSpectrumFrame {
 class NEREUS_CORE_EXPORT DaemonSpectrumSource final : public QObject {
     Q_OBJECT
 public:
-    explicit DaemonSpectrumSource(QObject* parent = nullptr);
+    // Measurements such as Zero Beat and level calibration always read
+    // raw input. Only a display follows its stream's diversity selection.
+    enum class RadioInput { Display, Raw };
+    explicit DaemonSpectrumSource(QObject* parent = nullptr,
+                                  RadioInput input = RadioInput::Display);
     ~DaemonSpectrumSource() override;
 
     /// The RadioModel remains externally owned.  Supplying it wires its
@@ -255,10 +278,10 @@ public:
     /// inside the wake it replaced.
     void setFrameWake(std::function<void()> wake);
 
-    /// Test and non-RadioModel ingress.  Real daemon production uses
-    /// RadioModel::rawIqDataForStream.  This is queued to the engine thread
-    /// and intentionally has the same input-backlog characteristic as that
-    /// production route.
+    /// Untagged test/non-RadioModel ingress for ordinary display sources.
+    /// AUTO epoch sources reject this entry point and use the stamped tap.
+    /// This queues to the engine thread with the same bounded input backlog
+    /// as ordinary RadioModel::rawIqDataForStream production.
     void submitIq(int streamIndex, const QVector<float>& interleavedIq);
 
     /// Test seam: publishes one frame for an active source as its engine
@@ -283,6 +306,13 @@ public:
     std::optional<qint64> publishSampledFrameForTest(const MediaSourceKey& key,
                                                      qint64 inputPosition,
                                                      qint64 publishedAtNs);
+
+    /// Test seam: key's engine reads its 5 ms minimum frame gap from
+    /// `clockMs` (FFTEngine::setFrameGapClockForTest). Call it after
+    /// activate() and before any I/Q is fed. False for an unknown source,
+    /// or once the engine has taken input.
+    bool setEngineFrameGapClockForTest(const MediaSourceKey& key,
+                                       std::function<qint64()> clockMs);
 
     /// Test seam: whether a published frame waits in key's latest-frame
     /// slot, not yet taken.
@@ -327,7 +357,7 @@ private:
                                   const DaemonSpectrumSourceConfig& config);
     static void enqueueIq(FFTEngine* engine,
                           const QSharedPointer<FrameState>& state,
-                          const QVector<float>& interleavedIq);
+                          const QVector<float>& interleavedIq, bool mixed = false);
 
     static void drainInput(FFTEngine* engine,
                            const QSharedPointer<FrameState>& state);
@@ -352,6 +382,7 @@ private:
     /// says there is none. Engine threads and the owner's.
     bool callFrameWake();
 
+    const RadioInput m_input;
     QPointer<RadioModel> m_radioModel;
     // Display send thread: setFrameWake()'s wake. The mutex is held while
     // the wake is called, so replacing it waits for a call under way.

@@ -101,6 +101,20 @@
 // the sabotage-and-revert proof in the task report for a transcript
 // isolating (b)'s own failure message using exactly this two-key
 // population (audio/DspRate).
+//
+// Modification history (NereusSDR):
+//   2026-10-24: Roundtable plan Task 11: the Roundtable/ rows. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 12: Roundtable/FirstRunSeen. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 13: Roundtable/WindowGeometry. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-14: Roundtable/ChatWindowGeometry. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-16: Roundtable/ChatWindowTextScale. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-18: Roundtable/ChatReadMarks. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 #include <QtTest>
 #include <QDir>
 #include <QDirIterator>
@@ -397,6 +411,10 @@ const QStringList kCoreExemptPrefixes = {
 
 const QSet<QString> kCoreExemptExact = {
     QStringLiteral("tx/OwnerSlot"),
+    // Each window applies its own band boundaries to local tuning gestures.
+    // Station-driven frequency snapshots bypass those limits.
+    QStringLiteral("DisplayShowBandPlanEdges"),
+    QStringLiteral("LimitTuningToBandPlanEdges"),
     QStringLiteral("DisplayGridStep"),
     QStringLiteral("DisplayProfileApplied"),
     QStringLiteral("ClarityEnabled"),
@@ -603,12 +621,30 @@ private slots:
         // Brief-mandated worked examples.
         QTest::newRow("DisplayFftSize is Station (FftPoolConfig)")
             << QStringLiteral("DisplayFftSize") << int(SettingsScope::Station);
+        QTest::newRow("ContainerPanelHidden is OperatorLocal (this window's layout)")
+            << QStringLiteral("ContainerPanelHidden") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("FloatingPan_pan-1_Floating is OperatorLocal (this window's layout)")
+            << QStringLiteral("FloatingPan_pan-1_Floating") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("DisplayDecimation is OperatorLocal (each device's own control)")
+            << QStringLiteral("DisplayDecimation") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Pan_pan-1_OverlayCollapsed is OperatorLocal (this window's layout)")
+            << QStringLiteral("Pan_pan-1_OverlayCollapsed") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("PanSplitter1Sizes is OperatorLocal (this window's layout)")
+            << QStringLiteral("PanSplitter1Sizes") << int(SettingsScope::OperatorLocal);
         QTest::newRow("DisplayNoiseFloorColor is OperatorLocal (rendering)")
             << QStringLiteral("DisplayNoiseFloorColor") << int(SettingsScope::OperatorLocal);
         QTest::newRow("ClarityEnabled is OperatorLocal (client-display master toggle)")
             << QStringLiteral("ClarityEnabled") << int(SettingsScope::OperatorLocal);
         // R-R3-42: the TCI server runs on this computer, in a remote window
         // as in a local one, so its settings are this computer's.
+        QTest::newRow("BandStackPanel/Open is OperatorLocal (per device, design V6)")
+            << QStringLiteral("BandStackPanel/Open") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("BandStackPanel/Width is OperatorLocal (per device, design V6)")
+            << QStringLiteral("BandStackPanel/Width") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("BandStackPanel/GroupByBand is OperatorLocal (per device, design V6)")
+            << QStringLiteral("BandStackPanel/GroupByBand") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("BandStackPanel/ShowOnSpectrum is OperatorLocal (per device, design V6)")
+            << QStringLiteral("BandStackPanel/ShowOnSpectrum") << int(SettingsScope::OperatorLocal);
         QTest::newRow("TciServerPort is OperatorLocal (this computer's TCI server)")
             << QStringLiteral("TciServerPort") << int(SettingsScope::OperatorLocal);
         QTest::newRow("TciEmulateSunSDR2Pro is OperatorLocal (this computer's TCI server)")
@@ -641,6 +677,37 @@ private slots:
             << QStringLiteral("TciLogWindowGeometry") << int(SettingsScope::OperatorLocal);
         QTest::newRow("hardware/oc/pennyExtCtrl is Station (oc is a literal segment, not a MAC)")
             << QStringLiteral("hardware/oc/pennyExtCtrl") << int(SettingsScope::Station);
+        // Roundtable plan Task 11 (design 10.1, 10.3): the Core runs
+        // Roundtable and keeps its settings; two panel preferences stay
+        // each window's.
+        QTest::newRow("Roundtable/Callsign is Station (the Core's Roundtable)")
+            << QStringLiteral("Roundtable/Callsign") << int(SettingsScope::Station);
+        QTest::newRow("Roundtable/FirstRunAnswer is Station (the Core's Roundtable)")
+            << QStringLiteral("Roundtable/FirstRunAnswer") << int(SettingsScope::Station);
+        QTest::newRow("Roundtable/EarlierTurnsShown is OperatorLocal (a panel preference)")
+            << QStringLiteral("Roundtable/EarlierTurnsShown") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/PanelOpensOn is OperatorLocal (a panel preference)")
+            << QStringLiteral("Roundtable/PanelOpensOn") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/SignalFormat is OperatorLocal (this computer's reporter display)")
+            << QStringLiteral("Roundtable/SignalFormat") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/FirstRunSeen is OperatorLocal (this computer asked)")
+            << QStringLiteral("Roundtable/FirstRunSeen") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/WindowGeometry is OperatorLocal (this computer's window)")
+            << QStringLiteral("Roundtable/WindowGeometry") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("inspector zoom stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorScale") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("workspace zoom stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("only the inspector scale subtree is local")
+            << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
+        QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")
+            << QStringLiteral("Roundtable/ChatWindowGeometry") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/MessagesAlertColor is OperatorLocal (an Appearance color)")
+            << QStringLiteral("Roundtable/MessagesAlertColor") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/ChatWindowTextScale is OperatorLocal (this computer's zoom)")
+            << QStringLiteral("Roundtable/ChatWindowTextScale") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/ChatReadMarks is OperatorLocal (this computer's read and cleared marks)")
+            << QStringLiteral("Roundtable/ChatReadMarks") << int(SettingsScope::OperatorLocal);
 
         // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
         // four display AppSettings-sourced knobs"). MainWindow.cpp is
@@ -654,8 +721,10 @@ private slots:
             << QStringLiteral("DisplayFftSizingMode") << int(SettingsScope::Station);
         QTest::newRow("DisplayHzPerBinLastTarget is Station (the remembered target)")
             << QStringLiteral("DisplayHzPerBinLastTarget") << int(SettingsScope::Station);
-        QTest::newRow("DisplaySpectrumFps is Station (the straddle -- see SettingsScope.cpp)")
+        QTest::newRow("DisplaySpectrumFps is Station (the Core's one shared rate)")
             << QStringLiteral("DisplaySpectrumFps") << int(SettingsScope::Station);
+        QTest::newRow("DisplayPaintFps is OperatorLocal (each window's own paint rate)")
+            << QStringLiteral("DisplayPaintFps") << int(SettingsScope::OperatorLocal);
         // Parity ruling C12: the per-band grid dB max and min are the Core's.
         QTest::newRow("DisplayGridMax_20m is Station (the Core's per-band grid)")
             << QStringLiteral("DisplayGridMax_20m") << int(SettingsScope::Station);
@@ -800,6 +869,8 @@ private slots:
             << int(SettingsScope::OperatorLocal);
         QTest::newRow("FreeDvReporter/FrequencyAsKhz is OperatorLocal (a display unit)")
             << QStringLiteral("FreeDvReporter/FrequencyAsKhz") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("NewSlice/Mode is Station (the Core's new-slice choices)")
+            << QStringLiteral("NewSlice/Mode") << int(SettingsScope::Station);
     }
 
     void knownExamples()
@@ -886,6 +957,29 @@ private slots:
         QFETCH(QString, key);
         QFETCH(bool, owned);
         QCOMPARE(isModelOwnedNotchSettingsKey(key), owned);
+        QCOMPARE(isModelOwnedDspSettingsKey(key), owned);
+    }
+
+    // The rate a slice comes back at is the Core's. A device's settings write
+    // could otherwise set another device's, with no slice-owner check; a device
+    // changes a rate through requestSliceSampleRate.
+    void aSlicesSavedRateIsModelOwned_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<bool>("owned");
+        const QString mac = QStringLiteral("hardware/00:1C:2D:05:37:2A/");
+        QTest::newRow("rate") << mac + QStringLiteral("slices/1/SampleRate") << true;
+        QTest::newRow("any case") << mac + QStringLiteral("SLICES/1/samplerate") << true;
+        QTest::newRow("nnr still") << mac + QStringLiteral("slices/1/nnr/NnrAlpha") << true;
+        QTest::newRow("longer name") << mac + QStringLiteral("slices/1/SampleRateOld") << false;
+        QTest::newRow("deeper") << mac + QStringLiteral("slices/1/other/SampleRate") << false;
+        QTest::newRow("other field") << mac + QStringLiteral("slices/1/Other") << false;
+        QTest::newRow("radio's own") << mac + QStringLiteral("radioInfo/sampleRate") << false;
+    }
+    void aSlicesSavedRateIsModelOwned()
+    {
+        QFETCH(QString, key);
+        QFETCH(bool, owned);
         QCOMPARE(isModelOwnedDspSettingsKey(key), owned);
     }
 

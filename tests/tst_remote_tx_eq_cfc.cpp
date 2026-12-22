@@ -946,7 +946,9 @@ void TstRemoteTxEqCfc::remoteCfcDialogOpensShowsAndChangesTheCoresValues()
     auto* eqBtn = applet.findChild<QPushButton*>(QStringLiteral("TxEqButton"));
     QVERIFY(eqBtn);
     QMetaObject::invokeMethod(eqBtn, "customContextMenuRequested", Q_ARG(QPoint, QPoint()));
-    TxEqDialog* eq = TxEqDialog::instance(&s.window);
+    // Inspect the dialog actually opened by this applet. A parentless
+    // instance would open a different editor outside the tested window.
+    auto* eq = applet.findChild<TxEqDialog*>();
     QVERIFY(eq && eq->isVisible());
     eq->hide();
 }

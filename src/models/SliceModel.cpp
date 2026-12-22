@@ -9,6 +9,38 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Persist the latest gain until AGC-T arrives.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Preserve a Max Gain edit across an early band save.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Honor a repeated AGC-T request after a gain write.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Keep SWL and GEN memories separate across tuning and restore.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-14 - Receive leveler settings: RX Leveler by Brian Sutton
+//                (W4KZO), AI-assisted via xAI Grok; maximum cut in place
+//                of pause hold and the live gain reading.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-11-05 - A newly added receiver starts with RIT and XIT off, on a
+//                letter used before too; a restored receiver keeps its own.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude.
+//   2026-11-06 - A new receiver is a copy of the slice the operator is on:
+//                copyReceiverSettingsFrom, copyFilterMemoryFrom,
+//                setDspModeForNewReceiver, loadAudioRoutingFromSettings.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude.
+//   2026-10-29 - Restore receiver preferences separately from fresh-slice
+//                VFO seeding; skip saved frequency, mode, filter and rate when
+//                restoreTuning is false. NereusSDR-original. J.J. Boyd
+//                (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-28 - copyNoiseReductionFrom copies the open slice's reducer
+//                and its knobs, including NNR suppression, onto a new
+//                slice. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via xAI Grok.
 //   2026-10-24 - shiftFilter re-sends the stored pair when its constrain
 //                changed the request and the stored pair did not move (a
 //                centre drag held at the cap), through setFilter's re-send;
@@ -19,6 +51,10 @@
 //                edges to sidebands" is on: NereusSDR's own extension, as
 //                Thetis has no RADE (JJ's ruling). J.J. Boyd (KG4VCF), with
 //                AI-assisted transformation via Claude Code.
+//   2026-10-23 - saveToSettings and restoreFromSettings no longer carry the
+//                slice's antenna labels: restoring them overwrote Setup's
+//                per-band antenna table. NereusSDR-original. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-22 - setRfGain clamps to the AGC-T range -20..120 (Thetis
 //                ptbRF, console.designer.cs:3708-3709 [v2.10.3.15]) instead
 //                of 0..100, so TCI agc_gain and the AGC-top readback keep
@@ -145,6 +181,21 @@
 //   2026-09-27 - R-R3-49: savedSampleRateHz, the rate saved for a band,
 //                read at connect. NereusSDR-original. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-05 - One sample rate per receiver on every band, so a band
+//                change leaves the rate alone (JJ's ruling). A new slice with
+//                a receiver of its own opens at the rate of the slice it was
+//                seeded from; a device's slice made again and a slice leaving
+//                a shared receiver keep theirs; a radio-wide change saves on
+//                each slice. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-11-05 - The saved rate moves to hardware/<mac>/slices/<N>/SampleRate,
+//                one for each radio. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-11-05 - One tune step per slice on every band, saved at
+//                Slice<N>/StepHz (JJ's ruling); a band change leaves it alone.
+//                Settings from before this supply the step of the band the
+//                slice was last on. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-09-28 - Slice control and shared listening plan Task 5: the
 //                read-only listener mark; every setter of a property a
 //                remote window writes to the Core (MirrorPolicy
@@ -184,6 +235,24 @@
 //                them on F5 1.0k. The F1-F10 presets stay as Thetis has
 //                them. By J.J. Boyd (KG4VCF), with AI-assisted
 //                transformation via Claude Code.
+//   2026-10-26 - CW transmit, the three CW pitch reads use
+//                stationCwPitchHz() (200..2250 Hz, 10 Hz step, R-CW-02) in
+//                place of their own 100..2000 clamps; the stale Longpath
+//                CW pitch entry below is marked (R-CW-52). J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-26: CW transmit, cwShiftHz (the CW receive shift, R-CW-23),
+//                shiftCwFilterForPitch and recenterStoredCwFilters (CW
+//                filters follow the pitch, R-CW-28); the Longpath entry's
+//                correction now names them. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
+//   2026-10-26: CW transmit, a pitch change recenters each CW filter on the
+//                new pitch keeping its width, as Thetis does (console.cs:
+//                18237-18239, 18255-18257), in place of moving it by the
+//                change: recenterCwFilterOnPitch replaces
+//                shiftCwFilterForPitch (R-CW-28, D8). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-11-05 - savedBandSpot, for the band stack.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -312,6 +381,11 @@
 //                 followCwPitch, recentreStoredCwFilters, clampCwPitch;
 //                 CW pitch range 200..2250 (udCWPitch/udDSPCWPitch), one
 //                 read site instead of four.
+//                 [Correction 2026-10-26, R-CW-52: NereusSDR trunk never
+//                 carried this Longpath code; the entry describes Longpath
+//                 only. Trunk's pitch reads use stationCwPitchHz(), its own
+//                 code, below, and its pitch follow is cwShiftHz,
+//                 recenterCwFilterOnPitch and recenterStoredCwFilters.]
 //   2026-09-28 -- Filter preset table Thetis-faithful, by Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude, from Thetis
 //                 v2.10.3.15-5-g852bf0e console.cs InitFilterPresets:
@@ -326,19 +400,23 @@
 #include "SliceModel.h"
 
 #include "Band.h"
+#include "BandDefaults.h"
 #include "core/AppSettings.h"
 #include "core/ControlRanges.h"
+#include "core/CwTypes.h"
 #include "core/DiversityPattern.h"
 #include "core/LogCategories.h"
 #include "core/RadeChannel.h"
 #include "core/RadeV2Feature.h"
 #include "core/WdspEngine.h"
+#include "core/dsp/RxLeveler.h"
 #include "core/accessories/AlexController.h"
 #include "core/session/MirrorEnumDomain.h"
 #include "core/SkuUiProfile.h"  // issue #257 — rxOnlyLabels lookup in refreshAntennasFromAlex
 #include "models/RadioModel.h"
 
 #include <QFile>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -419,11 +497,27 @@ SliceModel::~SliceModel() = default;
 
 void SliceModel::setFrequency(double freq)
 {
+    const auto* radio = qobject_cast<const RadioModel*>(parent());
+    if (radio && !(m_stationApplyProbe && m_stationApplyProbe())
+        && (m_bandViewActive || (BandPlanManager::limitTuning() && BandPlanManager::showEdges()))) {
+        const auto& manager = radio->bandPlanManager();
+        const auto edges = m_bandViewActive ? manager.bandViewEdgesHz(frequency()) : std::nullopt;
+        freq = edges ? std::clamp(freq, edges->first, edges->second)
+                     : manager.limitTuningHz(frequency(), freq);
+        if (!m_bandViewFollowsTuning) {
+            freq = radio->limitCtunTuningHz(streamIndex(), freq);
+        }
+    }
+    setFrequencyIgnoringBandPlan(freq);
+}
+
+void SliceModel::setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory)
+{
     if (holdsListenerWrite(frequency(), freq)) { return; }
     // 3G-10 S2.9: client-side lock guard. When locked, setFrequency is a
     // no-op — prevents accidental tuning. The hardware VFO is not changed.
     if (m_locked) { return; }
-    applyFrequency(freq);
+    applyFrequency(freq, memory);
 }
 
 bool SliceModel::applyStationFrequency(double freq)
@@ -460,8 +554,21 @@ bool SliceModel::holdForListener()
     return true;
 }
 
-void SliceModel::applyFrequency(double freq)
+void SliceModel::applyFrequency(double freq, std::optional<Band> memory)
 {
+    // Select the receiver memory before frequencyChanged can queue a save.
+    // GEN can be recalled inside a shortwave range (its seed is in 22m).
+    // Keep an explicit choice within that range, even at the very same
+    // frequency. Ordinary tuning into a new range follows the grid.
+    if (memory) {
+        m_receiverBand = *memory;
+    } else {
+        const Band grid = BandDefaults::bandGridBandFromFrequency(freq);
+        if (m_receiverBand != Band::GEN
+            || grid != BandDefaults::bandGridBandFromFrequency(m_frequency)) {
+            m_receiverBand = grid;
+        }
+    }
     if (!qFuzzyCompare(m_frequency, freq)) {
         const QPointer<SliceModel> self(this);
         m_frequency = freq;
@@ -664,6 +771,12 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
     }
 }
 
+void SliceModel::setDspModeForNewReceiver(DSPMode mode)
+{
+    const QScopedValueRollback<bool> skip(m_skipFilterMemory, true);
+    setDspMode(mode);
+}
+
 void SliceModel::setDspMode(DSPMode mode)
 {
     if (isRade2DspMode(mode) && !(m_stationApplyProbe && m_stationApplyProbe())) {
@@ -674,6 +787,10 @@ void SliceModel::setDspMode(DSPMode mode)
         }
     }
     if (holdsListenerWrite(dspMode(), mode)) { return; }
+    if (m_radeReceivePolicy && mode != m_dspMode && !(m_stationApplyProbe && m_stationApplyProbe())) {
+        const auto* radio = qobject_cast<RadioModel*>(parent());
+        if (m_locked || (radio && radio->isTransmitting())) { return; }
+    }
     const bool modeChanged = (m_dspMode != mode);
     const DSPMode oldMode = m_dspMode;
     m_dspMode = mode;
@@ -685,11 +802,29 @@ void SliceModel::setDspMode(DSPMode mode)
         return lifetime && lifetime->m_modeRevision == modeRevision;
     };
     const auto notifyMode = [&] { if (modeChanged) { emit dspModeChanged(mode); } };
+    // A new manual selection must also leave Auto. Do not infer policy
+    // from a mirrored TX update, which can arrive after a policy snapshot.
+    if (modeChanged && m_radeReceivePolicy && (!isRadeDspMode(mode)
+        || !(m_stationApplyProbe && m_stationApplyProbe()))) {
+        m_radeReceivePolicy = 0;
+        setRadeDetectedMode({});
+        emit radeReceivePolicyChanged(0);
+        if (!currentMode()) { return; }
+    }
 
     if (modeChanged) {
         // RADE threads (2026-09-30): the RADE start and stop below lives in
         // applyRadeModeChange, which restoreFromSettings runs too.
         applyRadeModeChange(oldMode, mode);
+        if (!currentMode()) { return; }
+        const bool wasCw = oldMode == DSPMode::CWU || oldMode == DSPMode::CWL;
+        // Only the Core chooses on mode changes. A station mirror must never
+        // echo a speculative model write or reset the runtime load limit.
+        if (wasCw != usesCwNnrPreference() && !m_stationApplyProbe) {
+            NnrSettings recalled = m_nnrSettings;
+            recalled.modelSlot = usesCwNnrPreference() ? m_nnrCwSlot : m_nnrVoiceSlot;
+            applyNnrSettings(recalled);
+        }
         if (!currentMode()) { return; }
         // A newer filter survives, but the committed mode still needs its notification.
         if (filterRevision != m_modeFilterRevision) { notifyMode(); return; }
@@ -705,12 +840,8 @@ void SliceModel::setDspMode(DSPMode mode)
     // F1, NereusSDR's own default).  Mirrors
     // Thetis preset[m].LastFilter (console.cs:14653-14671 [v2.10.3.13]).
     //
-    // Band is computed from the slice's current frequency rather than read
-    // off PanadapterModel, so SliceModel stays decoupled from the
-    // panadapter (no signal subscription needed).  bandFromFrequency
-    // returns the same Band PanadapterModel uses, so the keyspace is
-    // shared between the panadapter band-crossing save path (RadioModel
-    // signal handler) and this mode-change save path.
+    // Use the same receiver memory as RadioModel's delayed save. The
+    // hardware band alone would store every SWL mode filter under GEN.
     // bandModePrefix() lives in the anonymous namespace later in this
     // file; reach it via a forward-declared helper to keep the source
     // order stable.  Same with AppSettings::save -- we don't call it
@@ -719,8 +850,12 @@ void SliceModel::setDspMode(DSPMode mode)
     // shouldn't block on disk I/O.
     auto& s = AppSettings::instance();
     int low = 0, high = 0;
-    if (modeChanged) {
-        const Band currentBand = bandFromFrequency(m_frequency);
+    if (modeChanged && m_skipFilterMemory) {
+        const auto pair = defaultFilterForMode(mode);
+        low  = pair.first;
+        high = pair.second;
+    } else if (modeChanged) {
+        const Band currentBand = m_receiverBand;
         // 1. Save current filter under (currentBand, OLD mode)
         const QString oldPrefix =
             QStringLiteral("Slice%1/Band%2/Mode%3/")
@@ -1053,6 +1188,93 @@ void SliceModel::setAgcMode(AGCMode mode)
     }
 }
 
+namespace {
+
+int clampLevelerInt(int value, double lo, double hi)
+{
+    if (value < static_cast<int>(lo)) { return static_cast<int>(lo); }
+    if (value > static_cast<int>(hi)) { return static_cast<int>(hi); }
+    return value;
+}
+
+}  // namespace
+
+void SliceModel::setRxLevelerMode(RxLevelerMode mode)
+{
+    const int raw = static_cast<int>(mode);
+    if (raw < static_cast<int>(RxLevelerMode::Off)
+        || raw > static_cast<int>(RxLevelerMode::Custom)) {
+        return;
+    }
+    if (holdsListenerWrite(rxLevelerMode(), mode)) { return; }
+    if (m_rxLevelerMode != mode) {
+        m_rxLevelerMode = mode;
+        emit rxLevelerModeChanged(mode);
+    }
+}
+
+void SliceModel::setRxLevelerTargetDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxLeveler::kTargetDbMin, RxLeveler::kTargetDbMax);
+    if (holdsListenerWrite(rxLevelerTargetDb(), dB)) { return; }
+    if (m_rxLevelerTargetDb != dB) {
+        m_rxLevelerTargetDb = dB;
+        emit rxLevelerTargetDbChanged(dB);
+    }
+}
+
+void SliceModel::setRxLevelerMaxBoostDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxLeveler::kMaxBoostDbMin, RxLeveler::kMaxBoostDbMax);
+    if (holdsListenerWrite(rxLevelerMaxBoostDb(), dB)) { return; }
+    if (m_rxLevelerMaxBoostDb != dB) {
+        m_rxLevelerMaxBoostDb = dB;
+        emit rxLevelerMaxBoostDbChanged(dB);
+    }
+}
+
+void SliceModel::setRxLevelerAttackMs(int ms)
+{
+    ms = clampLevelerInt(ms, RxLeveler::kAttackMsMin, RxLeveler::kAttackMsMax);
+    if (holdsListenerWrite(rxLevelerAttackMs(), ms)) { return; }
+    if (m_rxLevelerAttackMs != ms) {
+        m_rxLevelerAttackMs = ms;
+        emit rxLevelerAttackMsChanged(ms);
+    }
+}
+
+void SliceModel::setRxLevelerReleaseMs(int ms)
+{
+    ms = clampLevelerInt(ms, RxLeveler::kReleaseMsMin, RxLeveler::kReleaseMsMax);
+    if (holdsListenerWrite(rxLevelerReleaseMs(), ms)) { return; }
+    if (m_rxLevelerReleaseMs != ms) {
+        m_rxLevelerReleaseMs = ms;
+        emit rxLevelerReleaseMsChanged(ms);
+    }
+}
+
+void SliceModel::setRxLevelerMaxCutDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxLeveler::kMaxCutDbMin, RxLeveler::kMaxCutDbMax);
+    if (holdsListenerWrite(rxLevelerMaxCutDb(), dB)) { return; }
+    if (m_rxLevelerMaxCutDb != dB) {
+        m_rxLevelerMaxCutDb = dB;
+        emit rxLevelerMaxCutDbChanged(dB);
+    }
+}
+
+void SliceModel::setRxLevelerGainDb(double dB)
+{
+    // A tenth of a dB is as fine as the readout shows; finer changes would
+    // only cost signals and remote traffic.
+    const double rounded = std::isfinite(dB) ? std::round(dB * 10.0) / 10.0 : 0.0;
+    if (qFuzzyCompare(1.0 + m_rxLevelerGainDb, 1.0 + rounded)) {
+        return;
+    }
+    m_rxLevelerGainDb = rounded;
+    emit rxLevelerGainDbChanged(rounded);
+}
+
 // ---------------------------------------------------------------------------
 // Tuning step
 // ---------------------------------------------------------------------------
@@ -1138,7 +1360,8 @@ void SliceModel::setRfGain(int gain)
     constexpr int kAgcTopMinDb = -20;
     constexpr int kAgcTopMaxDb = 120;
     gain = std::clamp(gain, kAgcTopMinDb, kAgcTopMaxDb);
-    if (m_rfGain != gain) {
+    // While Setup's reply is queued the displayed RF value can be stale.
+    if (m_rfGain != gain || (m_pendingGain == PendingGain::Setup && gain != m_agcMaxGain)) {
         m_rfGain = gain;
         emit rfGainChanged(gain);
     }
@@ -1424,6 +1647,16 @@ QString SliceModel::applyMirroredValue(const QByteArray& propertyName, const QVa
         setAgcPeakDb(value.toDouble());
         return QString();
     }
+    // Receive leveler: the Core's live gain, applied as its readings are
+    // (policy keeps it Outbound, so a Core never takes it inbound).
+    if (propertyName == "rxLevelerGainDb") {
+        const double dB = value.toDouble();
+        if (!std::isfinite(dB)) {
+            return QStringLiteral("The leveler gain must be a number of decibels.");
+        }
+        setRxLevelerGainDb(dB);
+        return QString();
+    }
     // Parity Task 16: the Core's channel's minimum notch width.
     if (propertyName == "minNotchWidthHz") {
         const double hz = value.toDouble();
@@ -1616,6 +1849,43 @@ void SliceModel::setRadeFreqOffsetHz(double hz)
     emit radeFreqOffsetHzChanged(hz);
 }
 
+void SliceModel::setRadeReceivePolicy(int policy)
+{
+    if (policy == m_radeReceivePolicy || policy < 0 || policy > 9) {
+        return;
+    }
+    if (!(m_stationApplyProbe && m_stationApplyProbe())) {
+        const auto* radio = qobject_cast<RadioModel*>(parent());
+        if (m_locked || holdsListenerWrite(m_radeReceivePolicy, policy)
+            || (radio && radio->isTransmitting())
+            || (policy && (!isRadeDspMode(m_dspMode)
+                || !(radio ? radio->radeAutoAvailable() : RadeV2Feature::enabled())))) {
+            return;
+        }
+    }
+    m_radeReceivePolicy = policy;
+    setRadeDetectedMode({});
+    setRadeVersionHint({});
+    emit radeReceivePolicyChanged(policy);
+}
+
+void SliceModel::setRadeDetectedMode(const QString& mode)
+{
+    if (mode != m_radeDetectedMode) {
+        m_radeDetectedMode = mode;
+        emit radeDetectedModeChanged(mode);
+    }
+}
+
+void SliceModel::setRadeVersionHint(const QString& hint)
+{
+    if (m_radeVersionHint == hint) {
+        return;
+    }
+    m_radeVersionHint = hint;
+    emit radeVersionHintChanged(hint);
+}
+
 void SliceModel::setRadeReason(const QString& reason)
 {
     if (m_radeReason == reason) {
@@ -1769,7 +2039,10 @@ void SliceModel::setFmsqThresh(double dB)
 void SliceModel::setAgcThreshold(int dBu)
 {
     if (holdsListenerWrite(agcThreshold(), dBu)) { return; }
-    if (m_agcThreshold != dBu) {
+    m_pendingGain = PendingGain::None;
+    m_hasAgcThreshold = true;
+    if (m_agcThreshold != dBu || m_agcThresholdStale) {
+        m_agcThresholdStale = false;
         m_agcThreshold = dBu;
         emit agcThresholdChanged(dBu);
     }
@@ -1960,7 +2233,11 @@ bool SliceModel::applyNnrSettings(const NnrSettings& requested)
     }
     const auto before = m_nnrSettings;
     m_nnrSettings = *accepted;
-    if (before.modelSlot != m_nnrSettings.modelSlot) emit nnrModelSlotChanged(m_nnrSettings.modelSlot);
+    if (before.modelSlot != m_nnrSettings.modelSlot) {
+        int& preference = usesCwNnrPreference() ? m_nnrCwSlot : m_nnrVoiceSlot;
+        preference = m_nnrSettings.modelSlot;
+        emit nnrModelSlotChanged(m_nnrSettings.modelSlot);
+    }
     if (before.maskFloorDb != m_nnrSettings.maskFloorDb) emit nnrMaskFloorDbChanged(m_nnrSettings.maskFloorDb);
     if (before.position != m_nnrSettings.position) emit nnrPositionChanged(m_nnrSettings.position);
     if (before.alpha != m_nnrSettings.alpha) emit nnrAlphaChanged(m_nnrSettings.alpha);
@@ -2061,6 +2338,15 @@ void SliceModel::resetNnrTuning()
     applyNnrSettings(defaults);
 }
 
+void SliceModel::setNnrLoadWarning(const QString& warning)
+{
+    if (m_nnrLoadWarning == warning) {
+        return;
+    }
+    m_nnrLoadWarning = warning;
+    emit nnrLoadWarningChanged(warning);
+}
+
 void SliceModel::setNnrLimit(int limit)
 {
     if (!isValidNnrLimit(limit) || m_nnrLimit == limit) {
@@ -2087,7 +2373,7 @@ void SliceModel::updateNnrDiagnostics(const NnrDiagnostics& diagnostics)
 QString SliceModel::nnrModelSource() const
 {
     const int slot = m_nnrDiagnostics.actualModelSlot;
-    if (slot < 0 || slot >= 2) return QStringLiteral("Unavailable");
+    if (!NnrSettings::validModelSlot(slot)) { return QStringLiteral("Unavailable"); }
     switch (m_nnrDiagnostics.modelSources[slot]) {
     case NnrModelSource::Bundled: return QStringLiteral("Bundled");
     case NnrModelSource::File: return QStringLiteral("Station asset");
@@ -2119,6 +2405,8 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
     else if (name == "nnrRateSupported") status.rateSupported = value.toBool();
     else if (name == "nnrStandardAvailable") status.modelAvailable[0] = value.toBool();
     else if (name == "nnrPremiumAvailable") status.modelAvailable[1] = value.toBool();
+    else if (name == "nnrModel2Available") { status.modelAvailable[2] = value.toBool(); }
+    else if (name == "nnrModel3Available") { status.modelAvailable[3] = value.toBool(); }
     else if (name == "nnrActualModelSlot") status.actualModelSlot = value.toInt();
     else if (name == "nnrDspRateHz") status.dspRateHz = value.toInt();
     else if (name == "nnrNetworkRateHz") status.networkRateHz = value.toInt();
@@ -2129,6 +2417,13 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
     else if (name == "nnrOutputMode") status.outputMode = value.toInt();
     else if (name == "nnrStatus") status.explanation = value.toString();
     else if (name == "nnrLastError") { setNnrLastError(value.toString()); return true; }
+    else if (name == "nnrLoadWarning") {
+        if (value.metaType().id() != QMetaType::QString) {
+            return false;
+        }
+        setNnrLoadWarning(value.toString());
+        return true;
+    }
     else if (name == "nnrLimit") {
         bool ok = false;
         const int limit = value.toInt(&ok);
@@ -2140,13 +2435,13 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
         return true;
     }
     else if (name == "nnrModelSource") {
-        if (status.actualModelSlot >= 0 && status.actualModelSlot < 2) {
+        if (NnrSettings::validModelSlot(status.actualModelSlot)) {
             status.modelSources[status.actualModelSlot] = value.toString() == QStringLiteral("Bundled")
                 ? NnrModelSource::Bundled : value.toString() == QStringLiteral("Station asset")
                 ? NnrModelSource::File : NnrModelSource::Unavailable;
         }
     } else return false;
-    if (status.actualModelSlot < -1 || status.actualModelSlot > 1
+    if (status.actualModelSlot < -1 || status.actualModelSlot >= NnrSettings::kModelCount
         || status.dspRateHz < 0 || status.networkRateHz < 0 || status.delaySamples < 0
         || !std::isfinite(status.latencyMs) || status.latencyMs < 0
         || status.testMode < 0 || status.testMode > 2 || status.outputMode < 0 || status.outputMode > 1) {
@@ -2169,6 +2464,8 @@ void SliceModel::saveNnrSettings() const
     auto& settings = AppSettings::instance();
     settings.setValue(prefix + QStringLiteral("NrActive"), static_cast<int>(m_activeNr));
     settings.setValue(prefix + QStringLiteral("NnrModelSlot"), m_nnrSettings.modelSlot);
+    settings.setValue(prefix + QStringLiteral("NnrVoiceModelSlot"), m_nnrVoiceSlot);
+    settings.setValue(prefix + QStringLiteral("NnrCwModelSlot"), m_nnrCwSlot);
     settings.setValue(prefix + QStringLiteral("NnrMaskFloorDb"), m_nnrSettings.maskFloorDb);
     settings.setValue(prefix + QStringLiteral("NnrPosition"), static_cast<int>(m_nnrSettings.position));
     settings.setValue(prefix + QStringLiteral("NnrAlpha"), m_nnrSettings.alpha);
@@ -2197,6 +2494,17 @@ void SliceModel::restoreNnrSettings()
         if (ok && candidate.isValid()) restored = candidate;
         else rejected.append(QStringLiteral("NnrModelSlot"));
     }
+    // A pre-upgrade slice had a single selection for every mode.
+    const auto readPreference = [&](const QString& key) {
+        bool ok = false;
+        const int slot = settings.value(prefix + key, restored.modelSlot).toInt(&ok);
+        if (ok && NnrSettings::validModelSlot(slot)) { return slot; }
+        rejected.append(key);
+        return restored.modelSlot;
+    };
+    const int voiceSlot = readPreference(QStringLiteral("NnrVoiceModelSlot"));
+    const int cwSlot = readPreference(QStringLiteral("NnrCwModelSlot"));
+    restored.modelSlot = usesCwNnrPreference() ? cwSlot : voiceSlot;
     if (settings.contains(prefix + QStringLiteral("NnrMaskFloorDb"))) {
         bool ok = false;
         const auto value = settings.value(prefix + QStringLiteral("NnrMaskFloorDb")).toDouble(&ok);
@@ -2261,7 +2569,9 @@ void SliceModel::restoreNnrSettings()
         if (ok && candidate.isValid()) restored = candidate;
         else rejected.append(QStringLiteral("NnrReleaseMs"));
     }
-    if (!applyNnrSettings(restored)) return;
+    if (!applyNnrSettings(restored)) { return; }
+    m_nnrVoiceSlot = voiceSlot;
+    m_nnrCwSlot = cwSlot;
     NrSlot active = NrSlot::Off;
     if (settings.contains(prefix + QStringLiteral("NrActive"))) {
         bool ok = false;
@@ -2277,6 +2587,120 @@ void SliceModel::restoreNnrSettings()
         setNnrLastError(QStringLiteral("Some saved noise reduction settings could not be used, "
                                        "so their defaults are in use."));
     }
+}
+
+void SliceModel::copyNoiseReductionFrom(const SliceModel& source)
+{
+    if (this == &source) {
+        return;
+    }
+    // Tuning before the selected reducer, the same order a channel is
+    // seeded: the slot turns on against the knobs it will run.
+    setNr1Taps(source.nr1Taps());
+    setNr1Delay(source.nr1Delay());
+    setNr1Gain(source.nr1Gain());
+    setNr1Leakage(source.nr1Leakage());
+    setNr1Position(source.nr1Position());
+    setNr2GainMethod(source.nr2GainMethod());
+    setNr2NpeMethod(source.nr2NpeMethod());
+    setNr2TrainT1(source.nr2TrainT1());
+    setNr2TrainT2(source.nr2TrainT2());
+    setNr2AeFilter(source.nr2AeFilter());
+    setNr2Position(source.nr2Position());
+    setNr2Post2Run(source.nr2Post2Run());
+    setNr2Post2Level(source.nr2Post2Level());
+    setNr2Post2Factor(source.nr2Post2Factor());
+    setNr2Post2Rate(source.nr2Post2Rate());
+    setNr2Post2Taper(source.nr2Post2Taper());
+    setNr3Position(source.nr3Position());
+    setNr3UseDefaultGain(source.nr3UseDefaultGain());
+    setNr4Reduction(source.nr4Reduction());
+    setNr4Smoothing(source.nr4Smoothing());
+    setNr4Whitening(source.nr4Whitening());
+    setNr4Rescale(source.nr4Rescale());
+    setNr4PostThresh(source.nr4PostThresh());
+    setNr4Algo(source.nr4Algo());
+    setDfnrAttenLimit(source.dfnrAttenLimit());
+    setDfnrPostFilterBeta(source.dfnrPostFilterBeta());
+    setBnrStrength(source.bnrStrength());
+    setMnrStrength(source.mnrStrength());
+    setMnrOversub(source.mnrOversub());
+    setMnrFloor(source.mnrFloor());
+    setMnrAlpha(source.mnrAlpha());
+    setMnrBias(source.mnrBias());
+    setMnrGsmooth(source.mnrGsmooth());
+    setSnbEnabled(source.snbEnabled());
+    setAnfEnabled(source.anfEnabled());
+    NnrSettings copied = source.nnrSettings();
+    copied.modelSlot = usesCwNnrPreference() ? source.m_nnrCwSlot : source.m_nnrVoiceSlot;
+    if (applyNnrSettings(copied)) {
+        m_nnrVoiceSlot = source.m_nnrVoiceSlot;
+        m_nnrCwSlot = source.m_nnrCwSlot;
+    }
+    setActiveNr(source.activeNr());
+}
+
+void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
+{
+    if (this == &source) {
+        return;
+    }
+    setFilter(source.filterLow(), source.filterHigh());
+    // Same order as restoreFromSettings: the threshold before AGC-T AUTO.
+    if (source.hasAgcThreshold()) {
+        setAgcThreshold(source.agcThreshold());
+    }
+    setAgcHang(source.agcHang());
+    setAgcSlope(source.agcSlope());
+    setAgcAttack(source.agcAttack());
+    setAgcDecay(source.agcDecay());
+    setAutoAgcEnabled(source.autoAgcEnabled());
+    setAutoAgcOffset(source.autoAgcOffset());
+    setAgcFixedGain(source.agcFixedGain());
+    setAgcHangThreshold(source.agcHangThreshold());
+    setAgcMaxGain(source.agcMaxGain());
+    setAgcMode(source.agcMode());
+    setRxLevelerTargetDb(source.rxLevelerTargetDb());
+    setRxLevelerMaxBoostDb(source.rxLevelerMaxBoostDb());
+    setRxLevelerAttackMs(source.rxLevelerAttackMs());
+    setRxLevelerReleaseMs(source.rxLevelerReleaseMs());
+    setRxLevelerMaxCutDb(source.rxLevelerMaxCutDb());
+    setRxLevelerMode(source.rxLevelerMode());
+    // rfGain is the AGC-T, the WDSP AGC top (setRfGain).
+    setRfGain(source.rfGain());
+    setStepHz(source.stepHz());
+    setAfGain(source.afGain());
+    setNbMode(source.nbMode());
+    setNb1Threshold(source.nb1Threshold());
+    setNb1TransitionMs(source.nb1TransitionMs());
+    setNb1LeadMs(source.nb1LeadMs());
+    setNb1LagMs(source.nb1LagMs());
+    setNb2Mode(source.nb2Mode());
+    setSnbK1(source.snbK1());
+    setSnbK2(source.snbK2());
+    setSnbOutputBandwidthHz(source.snbOutputBandwidthHz());
+    // Each threshold before its enable, as restoreFromSettings does.
+    setSsqlThresh(source.ssqlThresh());
+    setSsqlEnabled(source.ssqlEnabled());
+    setAmsqThresh(source.amsqThresh());
+    setAmsqEnabled(source.amsqEnabled());
+    setFmsqThresh(source.fmsqThresh());
+    setFmsqEnabled(source.fmsqEnabled());
+    // These go with the mode: a DIGU copy with the seed's filter and a zero
+    // offset does not demodulate the same. Audio pan, binaural and diversity
+    // stay at their defaults.
+    setDiglOffsetHz(source.diglOffsetHz());
+    setDiguOffsetHz(source.diguOffsetHz());
+    setRttyMarkHz(source.rttyMarkHz());
+    setRttyShiftHz(source.rttyShiftHz());
+    setApfTuneHz(source.apfTuneHz());
+    setApfEnabled(source.apfEnabled());
+    setFmCtcssMode(source.fmCtcssMode());
+    setFmCtcssValueHz(source.fmCtcssValueHz());
+    setFmOffsetHz(source.fmOffsetHz());
+    setFmTxMode(source.fmTxMode());
+    setFmReverse(source.fmReverse());
+    copyNoiseReductionFrom(source);
 }
 
 // NR1
@@ -2779,6 +3203,107 @@ void slideCwPresetAtImageLimit(DSPMode mode, int& low, int& high)
 
 } // namespace
 
+// R-CW-23: the CW receive shift. Thetis moves the receiver by the pitch,
+// From Thetis console.cs:31826-31838 [v2.10.3.15]:
+//   CWL: rx_freq += (double)cw_pitch * 0.0000010;
+//   CWU: rx_freq -= (double)cw_pitch * 0.0000010;
+// so with the radio's keyer the carrier is the dial and a signal on it is
+// heard at the pitch. NereusSDR applies the same term through the WDSP
+// shift (RadioModel::composedShiftHz) rather than the DDC.
+double SliceModel::cwShiftHz() const
+{
+    if (m_dspMode == DSPMode::CWU) {
+        return -static_cast<double>(stationCwPitchHz());
+    }
+    if (m_dspMode == DSPMode::CWL) {
+        return static_cast<double>(stationCwPitchHz());
+    }
+    return 0.0;
+}
+
+// R-CW-28 (D8): a CW filter follows a pitch change by being recentered on
+// the new pitch keeping its width, then slid off the image limit
+// (slideCwPresetAtImageLimit above).
+// Porting from Thetis console.cs:18237-18239, 18255-18257 [v2.10.3.15] — the
+// CWPitch setter's loop body, original C# logic:
+//   CWL:  int bw = high - low;
+//         low = -cw_pitch - bw / 2;
+//         high = -cw_pitch + bw / 2;
+//   CWU:  bw = high - low;
+//         low = cw_pitch - bw / 2;
+//         high = cw_pitch + bw / 2;
+void SliceModel::recenterCwFilterOnPitch(int& low, int& high, DSPMode mode, int pitchHz)
+{
+    if (mode != DSPMode::CWU && mode != DSPMode::CWL) {
+        return;
+    }
+    const int bw = high - low;
+    if (mode == DSPMode::CWL) {
+        // Adjust CWL filters  [original inline comment from console.cs:18232]
+        low = -pitchHz - bw / 2;
+        high = -pitchHz + bw / 2;
+    } else {
+        // Adjust CWU filters  [original inline comment from console.cs:18250]
+        low = pitchHz - bw / 2;
+        high = pitchHz + bw / 2;
+    }
+    slideCwPresetAtImageLimit(mode, low, high);
+}
+
+void SliceModel::recenterStoredCwFilters(int oldPitchHz, int newPitchHz)
+{
+    if (oldPitchHz == newPitchHz) {
+        return;
+    }
+    // Slice<N>/Band<b>/Mode<CWU|CWL>/FilterLow (bandModePrefix) and the
+    // legacy Slice<N>/Band<b>/FilterLow, whose mode is that band's DspMode
+    // (captureBandSettings writes both).
+    static const QRegularExpression kModeKey(
+        QStringLiteral("^(Slice\\d+/Band[^/]+/Mode(CWL|CWU)/)FilterLow$"));
+    static const QRegularExpression kBandKey(
+        QStringLiteral("^(Slice\\d+/Band[^/]+/)FilterLow$"));
+
+    auto& s = AppSettings::instance();
+    const QStringList keys = s.allKeys();
+    for (const QString& lowKey : keys) {
+        QString prefix;
+        DSPMode mode = DSPMode::CWU;
+        if (const QRegularExpressionMatch m = kModeKey.match(lowKey); m.hasMatch()) {
+            prefix = m.captured(1);
+            mode = modeFromName(m.captured(2));
+        } else if (const QRegularExpressionMatch b = kBandKey.match(lowKey); b.hasMatch()) {
+            prefix = b.captured(1);
+            const QString modeKey = prefix + QStringLiteral("DspMode");
+            if (!s.contains(modeKey)) {
+                continue;
+            }
+            bool modeOk = false;
+            const int raw = s.value(modeKey).toInt(&modeOk);
+            if (!modeOk || (raw != static_cast<int>(DSPMode::CWL)
+                            && raw != static_cast<int>(DSPMode::CWU))) {
+                continue;
+            }
+            mode = static_cast<DSPMode>(raw);
+        } else {
+            continue;
+        }
+        const QString highKey = prefix + QStringLiteral("FilterHigh");
+        if (!s.contains(highKey)) {
+            continue;
+        }
+        bool lowOk = false;
+        bool highOk = false;
+        int low = s.value(lowKey).toInt(&lowOk);
+        int high = s.value(highKey).toInt(&highOk);
+        if (!lowOk || !highOk) {
+            continue;
+        }
+        recenterCwFilterOnPitch(low, high, mode, newPitchHz);
+        s.setValue(lowKey, low);
+        s.setValue(highKey, high);
+    }
+}
+
 // Porting from Thetis console.cs:5188-5582 [v2.10.3.15] — InitFilterPresets, F5 per mode.
 //
 // Filter low/high are in Hz relative to the carrier frequency.
@@ -2797,15 +3322,11 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
     // read path needs to be in place now so the filter center moves with
     // the setting once that UI ships.  Thetis's CW pitch range is 200..2250 Hz
     // (setup.designer.cs:38264-38273 udDSPCWPitch, console.Designer.cs:1378-1388
-    // udCWPitch [v2.10.3.15]); the clamp below still uses 100..2000 and is a
-    // later change.
+    // udCWPitch [v2.10.3.15]); stationCwPitchHz() clamps to it and rounds to
+    // the 10 Hz step (R-CW-02, 2026-10-26).
     //
     // From Thetis display.cs:1029 [v2.10.3.15] — cw_pitch default 600.
-    auto& s = AppSettings::instance();
-    int cwPitch = s.value(QStringLiteral("CWPitch"), 600).toInt();
-    if (cwPitch < 100)  { cwPitch = 100;  }
-    if (cwPitch > 2000) { cwPitch = 2000; }
-    const int kCwPitch = cwPitch;
+    const int kCwPitch = stationCwPitchHz();
     // From Thetis console.cs:14658 [v2.10.3.15]
     static constexpr int kDiguOffset = 1500;
     // From Thetis console.cs:14693 [v2.10.3.15]
@@ -2926,11 +3447,7 @@ QList<std::pair<int, int>> SliceModel::presetsForMode(DSPMode mode)
     // Phase 3J-1 closeout Item 6 (2026-05-12): read CW pitch from
     // AppSettings — see defaultFilterForMode() above for the full
     // rationale.  Default 600 Hz from Thetis display.cs:1029 [v2.10.3.15].
-    auto& s = AppSettings::instance();
-    int cwPitch = s.value(QStringLiteral("CWPitch"), 600).toInt();
-    if (cwPitch < 100)  { cwPitch = 100;  }
-    if (cwPitch > 2000) { cwPitch = 2000; }
-    const int kCwPitch = cwPitch;
+    const int kCwPitch = stationCwPitchHz();
     // From Thetis console.cs:14658 [v2.10.3.15]
     static constexpr int kDiguOffset = 1500;
     // From Thetis console.cs:14693 [v2.10.3.15]
@@ -3058,11 +3575,7 @@ QList<std::pair<int, int>> SliceModel::commonPresetsForMode(DSPMode mode)
         // Phase 3J-1 closeout Item 6 (2026-05-12): read CW pitch from
         // AppSettings.  See defaultFilterForMode() for the full rationale.
         // From Thetis display.cs:1029 [v2.10.3.15] — default 600.
-        auto& s = AppSettings::instance();
-        int cwPitch = s.value(QStringLiteral("CWPitch"), 600).toInt();
-        if (cwPitch < 100)  { cwPitch = 100;  }
-        if (cwPitch > 2000) { cwPitch = 2000; }
-        const int kCwPitch = cwPitch;
+        const int kCwPitch = stationCwPitchHz();
         const int sign = (mode == DSPMode::CWL) ? -1 : 1;
         return { {sign*(kCwPitch-50),  sign*(kCwPitch+50)},
                  {sign*(kCwPitch-100), sign*(kCwPitch+100)},
@@ -3140,7 +3653,10 @@ DSPMode SliceModel::modeFromName(const QString& name)
     if (name == QLatin1String("SAM"))  return DSPMode::SAM;
     if (name == QLatin1String("DRM"))  return DSPMode::DRM;
     // Phase 3R Task J1.  NereusSDR-native; not WDSP modes.
-    if (name == QLatin1String("RADE2-U")) { return DSPMode::RADE2_U; }
+    // FreeDV's default on all bands: freedv/freedv-gui USER_MANUAL.md:314 [@810f8ae].
+    if (name == QLatin1String("RADE2") || name == QLatin1String("RADE2-U")) {
+        return DSPMode::RADE2_U;
+    }
     if (name == QLatin1String("RADE2-L")) { return DSPMode::RADE2_L; }
     if (name == QLatin1String("RADE-U")) return DSPMode::RADE_U;
     if (name == QLatin1String("RADE-L")) return DSPMode::RADE_L;
@@ -3200,6 +3716,21 @@ QString boolStr(bool v) { return v ? QStringLiteral("True") : QStringLiteral("Fa
 
 } // namespace
 
+Band SliceModel::memoryForRestore(double frequencyHz) const
+{
+    const Band grid = BandDefaults::bandGridBandFromFrequency(frequencyHz);
+    // A layout holds the VFO, not the grid button. Preserve a saved GEN
+    // choice at this frequency, including profiles predating SWL memories.
+    if (!hasPerBandState(grid)
+        && (!hasSettingsFor(grid) || loadLastBandFromSettings(m_sliceIndex) == Band::GEN)) {
+        const QString key = bandPrefix(m_sliceIndex, Band::GEN) + QStringLiteral("Frequency");
+        if (qFuzzyCompare(AppSettings::instance().value(key).toDouble(), frequencyHz)) {
+            return Band::GEN;
+        }
+    }
+    return grid;
+}
+
 bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
 {
     // ReceiveLayoutStore validates descriptors before they reach this seam,
@@ -3233,7 +3764,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
         }
     }
 
-    const Band manifestBand = bandFromFrequency(frequencyHz);
+    const Band manifestBand = memoryForRestore(frequencyHz);
     auto& settings = AppSettings::instance();
     const QString legacyPrefix = bandPrefix(m_sliceIndex, manifestBand);
     bool legacyModeMatchesManifest = false;
@@ -3262,7 +3793,8 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     // setters: a saved Locked flag must not veto the seed, and setDspMode()
     // can create a RADE channel.
     m_frequency = frequencyHz;
-    m_currentBand = manifestBand;
+    m_currentBand = bandFromFrequency(frequencyHz);
+    m_receiverBand = manifestBand;
     m_dspMode = mode;
     if (isRade2DspMode(mode) && !radio->radeV2Enabled()) {
         radio->beginRadeStart(m_sliceIndex);
@@ -3314,16 +3846,104 @@ bool SliceModel::hasSettingsFor(Band band) const
     return s.contains(bandPrefix(m_sliceIndex, band) + QStringLiteral("DspMode"));
 }
 
-int SliceModel::savedSampleRateHz(Band band) const
+std::optional<SliceModel::SavedBandSpot> SliceModel::savedBandSpot(Band band) const
 {
     auto& s = AppSettings::instance();
-    const QString key = bandPrefix(m_sliceIndex, band) + QStringLiteral("SampleRate");
-    if (!s.contains(key)) {
-        return 0;
+    const QString bp = bandPrefix(m_sliceIndex, band);
+    if (!s.contains(bp + QStringLiteral("Frequency"))
+        || !s.contains(bp + QStringLiteral("DspMode"))) {
+        return std::nullopt;
+    }
+    SavedBandSpot spot;
+    spot.frequencyHz = s.value(bp + QStringLiteral("Frequency")).toDouble();
+    spot.mode = static_cast<DSPMode>(s.value(bp + QStringLiteral("DspMode")).toInt());
+    // As restoreFromSettings: the band and mode's filter, then the legacy one.
+    for (const QString& prefix : {bandModePrefix(m_sliceIndex, band, spot.mode), bp}) {
+        if (s.contains(prefix + QStringLiteral("FilterLow"))
+            && s.contains(prefix + QStringLiteral("FilterHigh"))) {
+            spot.filterLow = s.value(prefix + QStringLiteral("FilterLow")).toInt();
+            spot.filterHigh = s.value(prefix + QStringLiteral("FilterHigh")).toInt();
+            break;
+        }
+    }
+    return spot;
+}
+
+QString SliceModel::sampleRateSettingsKey() const
+{
+    // Per radio, beside the NNR keys: one computer can run several radios, and
+    // each has its own rates. With no radio known there is no key.
+    if (m_settingsRadioMac.isEmpty() || m_sliceIndex < 0) {
+        return {};
+    }
+    return QStringLiteral("hardware/%1/slices/%2/SampleRate")
+        .arg(m_settingsRadioMac)
+        .arg(m_sliceIndex);
+}
+
+int SliceModel::savedSampleRateHz() const
+{
+    auto& s = AppSettings::instance();
+    QString key = sampleRateSettingsKey();
+    if (key.isEmpty() || !s.contains(key)) {
+        // Saved before a receiver had one rate: the rate from the band it was
+        // last on. The first save with a radio known replaces this with the
+        // key above.
+        const auto lastBand = loadLastBandFromSettings(m_sliceIndex);
+        if (!lastBand) {
+            return 0;
+        }
+        key = bandPrefix(m_sliceIndex, *lastBand) + QStringLiteral("SampleRate");
+        if (!s.contains(key)) {
+            return 0;
+        }
     }
     bool ok = false;
     const int rate = s.value(key).toInt(&ok);
     return ok && rate > 0 ? rate : 0;
+}
+
+std::optional<int> SliceModel::storedAgcThreshold(Band band) const
+{
+    const auto& settings = AppSettings::instance();
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcThreshold");
+    if (!settings.contains(key)) { return std::nullopt; }
+    return settings.value(key).toInt();
+}
+
+std::optional<int> SliceModel::pendingMaxGain(Band band) const
+{
+    // A save can precede the lane reply. Distinguish that case from a
+    // pristine receiver, which also has Max Gain but no threshold yet.
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcPendingMaxGain");
+    bool ok = false;
+    const int gain = AppSettings::instance().value(key).toInt(&ok);
+    if (!ok || gain < -20 || gain > 120 || storedAgcThreshold(band)) {
+        return std::nullopt;
+    }
+    return gain;
+}
+
+void SliceModel::restoreFromSettingsForBandChange(Band band)
+{
+    const QScopedValueRollback<bool> keepStep(m_keepStepOnRestore, true);
+    restoreFromSettings(band);
+}
+
+void SliceModel::restoreStepFromSettings(Band band)
+{
+    auto& s = AppSettings::instance();
+    QString key = slicePrefix(m_sliceIndex) + QStringLiteral("StepHz");
+    if (!s.contains(key)) {
+        // Saved before a slice had one step: the step of the band it was last
+        // on, or with no LastBand in the file, of the band being restored. The
+        // first save writes the key above; the older values stay on disk.
+        const Band olderBand = loadLastBandFromSettings(m_sliceIndex).value_or(band);
+        key = bandPrefix(m_sliceIndex, olderBand) + QStringLiteral("StepHz");
+    }
+    if (s.contains(key)) {
+        setStepHz(s.value(key).toInt());
+    }
 }
 
 QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
@@ -3333,7 +3953,15 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
 
     // ── Per-band DSP state ────────────────────────────────────────────────────
     values.append({bp + QStringLiteral("Frequency"),    m_frequency});
-    values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+    // An invalid value removes the superseded key in both save paths.
+    if (m_pendingGain != PendingGain::None) {
+        const int top = m_pendingGain == PendingGain::Setup ? m_agcMaxGain : m_rfGain;
+        values.append({bp + QStringLiteral("AgcThreshold"), QVariant()});
+        values.append({bp + QStringLiteral("AgcPendingMaxGain"), top});
+    } else if (m_hasAgcThreshold) {
+        values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+        values.append({bp + QStringLiteral("AgcPendingMaxGain"), QVariant()});
+    }
     values.append({bp + QStringLiteral("AgcHang"),      m_agcHang});
     values.append({bp + QStringLiteral("AgcSlope"),     m_agcSlope});
     values.append({bp + QStringLiteral("AgcAttack"),    m_agcAttack});
@@ -3354,7 +3982,12 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
     }
     values.append({bp + QStringLiteral("DspMode"),      static_cast<int>(m_dspMode)});
     values.append({bp + QStringLiteral("AgcMode"),      static_cast<int>(m_agcMode)});
-    values.append({bp + QStringLiteral("StepHz"),       m_stepHz});
+    // One step per slice, on every band (JJ's ruling, 2026-11-05), like the
+    // sample rate below. Here, not with the session keys in saveToSettings, so
+    // a coalesced save keeps the step it was scheduled for. Thetis keeps one
+    // step as well: tune_step_index (console.cs:1984 [v2.10.3.15]), saved as
+    // wheel_tune_index (console.cs:3205 [v2.10.3.15]).
+    values.append({slicePrefix(m_sliceIndex) + QStringLiteral("StepHz"), m_stepHz});
 
     // Noise-blanker mode (per-band). Tri-state Off/NB/NB2 mirrors Thetis
     // chkNB state per-receiver. NB TUNING (threshold / tau / lag / lead) is
@@ -3362,10 +3995,15 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
     // SliceModel.h for the 2026-04-22 removal note.
     values.append({bp + QStringLiteral("NbMode"), static_cast<int>(m_nbMode)});
 
-    // Phase 3F: per-slice DDC sample rate, persisted per-band so each band
-    // can independently remember its preferred rate (e.g. 192 kHz on 40m,
-    // 1536 kHz on 10m for a wider pan). NereusSDR-original (no Thetis cite).
-    values.append({bp + QStringLiteral("SampleRate"), m_sampleRateHz});
+    // Phase 3F: per-slice DDC sample rate. One rate per receiver, on every band
+    // (JJ's ruling, 2026-11-05: it used to be per band, which put an old rate
+    // back on each band change). NereusSDR-original: Thetis has only Setup's
+    // rate, and a band change leaves it alone (setup.cs:7066 [v2.10.3.15]).
+    // Saved for each radio (hardware/<mac>/slices/<N>/SampleRate); with no radio
+    // known it is not saved.
+    if (const QString rateKey = sampleRateSettingsKey(); !rateKey.isEmpty()) {
+        values.append({rateKey, m_sampleRateHz});
+    }
 
     // Phase 3F Sub-Epic G Task 2: per-band diversity tuning. The 8-memory
     // slots (T3) + direction-finding fields (T11) join this block when they
@@ -3386,7 +4024,11 @@ void SliceModel::saveToSettings(Band band)
     auto& s = AppSettings::instance();
     const QString sp = slicePrefix(m_sliceIndex);
     for (const QPair<QString, QVariant>& value : captureBandSettings(band)) {
-        s.setValue(value.first, value.second);
+        if (value.second.isValid()) {
+            s.setValue(value.first, value.second);
+        } else if (s.contains(value.first)) {
+            s.remove(value.first);
+        }
     }
 
     // ── Session state (band-agnostic) ─────────────────────────────────────────
@@ -3435,6 +4077,13 @@ void SliceModel::saveToSettings(Band band)
 
     s.setValue(sp + QStringLiteral("SnbEnabled"), boolStr(m_snbEnabled));
     s.setValue(sp + QStringLiteral("AnfEnabled"), boolStr(m_anfEnabled));
+    // Receive leveler, per receiver. Absent keys keep the off default.
+    s.setValue(sp + QStringLiteral("RxLevelerMode"), static_cast<int>(m_rxLevelerMode));
+    s.setValue(sp + QStringLiteral("RxLevelerTargetDb"), m_rxLevelerTargetDb);
+    s.setValue(sp + QStringLiteral("RxLevelerMaxBoostDb"), m_rxLevelerMaxBoostDb);
+    s.setValue(sp + QStringLiteral("RxLevelerAttackMs"), m_rxLevelerAttackMs);
+    s.setValue(sp + QStringLiteral("RxLevelerReleaseMs"), m_rxLevelerReleaseMs);
+    s.setValue(sp + QStringLiteral("RxLevelerMaxCutDb"), m_rxLevelerMaxCutDb);
     // Squelch, saved per receiver as Thetis does.
     // From Thetis console.cs:2830-2852 [v2.10.3.15]:
     //   a.Add("chkSquelch_checkstate/" + chkSquelch.CheckState.ToString());
@@ -3478,8 +4127,9 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("XitHz"),      m_xitHz);
     s.setValue(sp + QStringLiteral("AfGain"),     m_afGain);
     s.setValue(sp + QStringLiteral("RfGain"),     m_rfGain);
-    s.setValue(sp + QStringLiteral("RxAntenna"),  m_rxAntenna);
-    s.setValue(sp + QStringLiteral("TxAntenna"),  m_txAntenna);
+    // The antennas are not saved here. Setup's per-band antenna table
+    // (AlexController) is their only store, as Thetis keeps them in Alex
+    // alone; a slice takes its labels from that table for the band it is on.
 
     // Audio panel, squelch, APF and the mode-specific offsets. Per slice
     // (no band suffix), like Muted and AfGain beside them: each is a
@@ -3525,7 +4175,55 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("LastBand"), bandKeyName(band));
 }
 
-void SliceModel::restoreFromSettings(Band band)
+void SliceModel::copyFilterMemoryFrom(const SliceModel& source, Band band)
+{
+    if (this == &source) {
+        return;
+    }
+    auto& s = AppSettings::instance();
+    for (int m = static_cast<int>(DSPMode::LSB); m <= static_cast<int>(DSPMode::RADE2_L); ++m) {
+        const DSPMode mode = static_cast<DSPMode>(m);
+        const QString from = bandModePrefix(source.m_sliceIndex, band, mode);
+        const QString to = bandModePrefix(m_sliceIndex, band, mode);
+        for (const QString& edge : {QStringLiteral("FilterLow"), QStringLiteral("FilterHigh")}) {
+            if (s.contains(from + edge)) {
+                s.setValue(to + edge, s.value(from + edge));
+            } else {
+                s.remove(to + edge);
+            }
+        }
+    }
+}
+
+void SliceModel::restoreRitXitFromSettings()
+{
+    auto& s = AppSettings::instance();
+    const QString sp = slicePrefix(m_sliceIndex);
+    if (s.contains(sp + QStringLiteral("RitEnabled"))) {
+        setRitEnabled(s.value(sp + QStringLiteral("RitEnabled")).toString() == QLatin1String("True"));
+    }
+    if (s.contains(sp + QStringLiteral("RitHz"))) {
+        setRitHz(s.value(sp + QStringLiteral("RitHz")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("XitEnabled"))) {
+        setXitEnabled(s.value(sp + QStringLiteral("XitEnabled")).toString() == QLatin1String("True"));
+    }
+    if (s.contains(sp + QStringLiteral("XitHz"))) {
+        setXitHz(s.value(sp + QStringLiteral("XitHz")).toInt());
+    }
+}
+
+void SliceModel::forgetSavedRitXit()
+{
+    auto& s = AppSettings::instance();
+    const QString sp = slicePrefix(m_sliceIndex);
+    s.remove(sp + QStringLiteral("RitEnabled"));
+    s.remove(sp + QStringLiteral("RitHz"));
+    s.remove(sp + QStringLiteral("XitEnabled"));
+    s.remove(sp + QStringLiteral("XitHz"));
+}
+
+void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
 {
     // Slice control plan Task 5: a band's saved state is a change a
     // listened slice holds back (it would go to the Core as writes).
@@ -3537,11 +4235,18 @@ void SliceModel::restoreFromSettings(Band band)
     // ── Per-band DSP state ────────────────────────────────────────────────────
     // Each key: if absent, leave the current SliceModel default unchanged.
 
-    if (s.contains(bp + QStringLiteral("Frequency"))) {
-        setFrequency(s.value(bp + QStringLiteral("Frequency")).toDouble());
+    if (restoreTuning && s.contains(bp + QStringLiteral("Frequency"))) {
+        // A restore is not a tune. The Lock an earlier restore of this slice
+        // brought back must not veto its saved frequency (restoreReceiveState
+        // above assigns past it for the same reason). A band change on a
+        // locked slice never reaches here: RadioModel refuses it first.
+        const double savedFrequency = s.value(bp + QStringLiteral("Frequency")).toDouble();
+        if (!holdsListenerWrite(frequency(), savedFrequency)) {
+            applyFrequency(savedFrequency, band);
+        }
     }
-    if (s.contains(bp + QStringLiteral("AgcThreshold"))) {
-        setAgcThreshold(s.value(bp + QStringLiteral("AgcThreshold")).toInt());
+    if (const auto threshold = storedAgcThreshold(band)) {
+        setAgcThreshold(*threshold);
     }
     if (s.contains(bp + QStringLiteral("AgcHang"))) {
         setAgcHang(s.value(bp + QStringLiteral("AgcHang")).toInt());
@@ -3593,8 +4298,8 @@ void SliceModel::restoreFromSettings(Band band)
     if (s.contains(bp + QStringLiteral("AgcMaxGain"))) {
         setAgcMaxGain(s.value(bp + QStringLiteral("AgcMaxGain")).toInt());
     }
-    bool restoreFilter = true;
-    if (s.contains(bp + QStringLiteral("DspMode"))) {
+    bool restoreFilter = restoreTuning;
+    if (restoreTuning && s.contains(bp + QStringLiteral("DspMode"))) {
         // Set mode WITHOUT applying the default filter — filter follows below.
         // We must update m_dspMode before reading FilterLow/FilterHigh so
         // the final setFilter call is not superseded by setDspMode's default.
@@ -3615,6 +4320,12 @@ void SliceModel::restoreFromSettings(Band band)
             const QPointer<SliceModel> lifetime(this);
             const quint64 revision = m_modeRevision;
             const quint64 filterRevision = m_modeFilterRevision;
+            if (m_radeReceivePolicy) {
+                m_radeReceivePolicy = 0;
+                setRadeDetectedMode({});
+                emit radeReceivePolicyChanged(0);
+                if (!lifetime || revision != m_modeRevision) { return; }
+            }
             applyRadeModeChange(oldMode, mode);
             if (!lifetime) { return; }
             // A newer mode or filter change owns the filter; the rest of
@@ -3649,8 +4360,8 @@ void SliceModel::restoreFromSettings(Band band)
         setAgcMode(static_cast<AGCMode>(
             s.value(bp + QStringLiteral("AgcMode")).toInt()));
     }
-    if (s.contains(bp + QStringLiteral("StepHz"))) {
-        setStepHz(s.value(bp + QStringLiteral("StepHz")).toInt());
+    if (!m_keepStepOnRestore) {
+        restoreStepFromSettings(band);
     }
 
     // Noise blanker mode (per-band). Tuning keys (NbThreshold/NbTauMs/
@@ -3660,12 +4371,6 @@ void SliceModel::restoreFromSettings(Band band)
     if (s.contains(bp + QStringLiteral("NbMode"))) {
         setNbMode(static_cast<NereusSDR::NbMode>(
             s.value(bp + QStringLiteral("NbMode")).toInt()));
-    }
-
-    // Phase 3F: per-slice DDC sample rate (per-band). Default 192000 when key
-    // absent (new install or pre-3F settings file).
-    if (s.contains(bp + QStringLiteral("SampleRate"))) {
-        setSampleRateHz(s.value(bp + QStringLiteral("SampleRate")).toInt());
     }
 
     // Phase 3F Sub-Epic G Task 2: per-band diversity tuning. Defaults match
@@ -3802,6 +4507,30 @@ void SliceModel::restoreFromSettings(Band band)
     if (s.contains(sp + QStringLiteral("AnfEnabled"))) {
         setAnfEnabled(s.value(sp + QStringLiteral("AnfEnabled")).toString() == QLatin1String("True"));
     }
+    // Receive leveler. The knobs are restored before the mode so a saved
+    // Custom mode rides with the saved knobs, not the preset.
+    if (s.contains(sp + QStringLiteral("RxLevelerTargetDb"))) {
+        setRxLevelerTargetDb(s.value(sp + QStringLiteral("RxLevelerTargetDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerMaxBoostDb"))) {
+        setRxLevelerMaxBoostDb(s.value(sp + QStringLiteral("RxLevelerMaxBoostDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerAttackMs"))) {
+        setRxLevelerAttackMs(s.value(sp + QStringLiteral("RxLevelerAttackMs")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerReleaseMs"))) {
+        setRxLevelerReleaseMs(s.value(sp + QStringLiteral("RxLevelerReleaseMs")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerMaxCutDb"))) {
+        setRxLevelerMaxCutDb(s.value(sp + QStringLiteral("RxLevelerMaxCutDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerMode"))) {
+        const int raw = s.value(sp + QStringLiteral("RxLevelerMode")).toInt();
+        if (raw >= static_cast<int>(RxLevelerMode::Off)
+            && raw <= static_cast<int>(RxLevelerMode::Custom)) {
+            setRxLevelerMode(static_cast<RxLevelerMode>(raw));
+        }
+    }
 
     // Squelch, per receiver. From Thetis console.cs:4164-4193 [v2.10.3.15]
     // (case "rx1_squelch_state" through case
@@ -3909,30 +4638,26 @@ void SliceModel::restoreFromSettings(Band band)
     if (s.contains(sp + QStringLiteral("Muted"))) {
         setMuted(s.value(sp + QStringLiteral("Muted")).toString() == QLatin1String("True"));
     }
-    if (s.contains(sp + QStringLiteral("RitEnabled"))) {
-        setRitEnabled(s.value(sp + QStringLiteral("RitEnabled")).toString() == QLatin1String("True"));
-    }
-    if (s.contains(sp + QStringLiteral("RitHz"))) {
-        setRitHz(s.value(sp + QStringLiteral("RitHz")).toInt());
-    }
-    if (s.contains(sp + QStringLiteral("XitEnabled"))) {
-        setXitEnabled(s.value(sp + QStringLiteral("XitEnabled")).toString() == QLatin1String("True"));
-    }
-    if (s.contains(sp + QStringLiteral("XitHz"))) {
-        setXitHz(s.value(sp + QStringLiteral("XitHz")).toInt());
+    if (restoreTuning) {
+        restoreRitXitFromSettings();
     }
     if (s.contains(sp + QStringLiteral("AfGain"))) {
         setAfGain(s.value(sp + QStringLiteral("AfGain")).toInt());
     }
-    if (s.contains(sp + QStringLiteral("RfGain"))) {
-        setRfGain(s.value(sp + QStringLiteral("RfGain")).toInt());
+    if (const auto gain = pendingMaxGain(band)) {
+        m_pendingGain = PendingGain::Rf;
+        m_hasAgcThreshold = false;
+        setRfGain(*gain);
+    } else if (s.contains(sp + QStringLiteral("RfGain"))) {
+        // Replaying an unchanged session value is not an operator edit.
+        const int saved = s.value(sp + QStringLiteral("RfGain")).toInt();
+        if (saved != m_rfGain) { setRfGain(saved); }
     }
-    if (s.contains(sp + QStringLiteral("RxAntenna"))) {
-        setRxAntenna(s.value(sp + QStringLiteral("RxAntenna")).toString());
-    }
-    if (s.contains(sp + QStringLiteral("TxAntenna"))) {
-        setTxAntenna(s.value(sp + QStringLiteral("TxAntenna")).toString());
-    }
+    // The antennas are not restored here. The old Slice<N>/RxAntenna and
+    // TxAntenna keys held one label for the whole slice, so restoring a band
+    // wrote the last band's antenna into the new band's row of Setup's
+    // antenna table. RadioModel names the slice's antennas from that table
+    // instead (refreshSliceAntennasFromAlex).
 
     // Audio panel, squelch, APF and the mode-specific offsets (per slice).
     // An absent key leaves the SliceModel default as it is.
@@ -4075,8 +4800,9 @@ void SliceModel::migrateLegacyKeys()
         s.setValue(bp + QStringLiteral("AgcMode"),
                    s.value(QStringLiteral("VfoAgcMode")));
     }
+    // The step has no band part (2026-11-05).
     if (s.contains(QStringLiteral("VfoStepHz"))) {
-        s.setValue(bp + QStringLiteral("StepHz"),
+        s.setValue(sp + QStringLiteral("StepHz"),
                    s.value(QStringLiteral("VfoStepHz")));
     }
 
@@ -4131,6 +4857,12 @@ std::optional<Band> SliceModel::loadLastBandFromSettings(int sliceIndex)
     // against that so a corrupted key doesn't silently land on GEN.
     const Band parsed = bandFromName(name);
     if (parsed == Band::GEN && name != QLatin1String("GEN")) {
+        // bandFromName is for hardware bands. LastBand also records the
+        // canonical shortwave keys written by saveToSettings.
+        for (int i = static_cast<int>(Band::SwlFirst); i <= static_cast<int>(Band::SwlLast); ++i) {
+            const Band swl = static_cast<Band>(i);
+            if (name == bandKeyName(swl)) { return swl; }
+        }
         return std::nullopt;
     }
     return parsed;
@@ -4268,6 +5000,11 @@ void SliceModel::setLastRadeRxCallsign(const QString& callsign)
 void SliceModel::loadFromSettings()
 {
     restoreNnrSettings();
+    loadAudioRoutingFromSettings();
+}
+
+void SliceModel::loadAudioRoutingFromSettings()
+{
     auto& s = AppSettings::instance();
 
     // ── VAX channel (Phase 3O) ────────────────────────────────────────────────

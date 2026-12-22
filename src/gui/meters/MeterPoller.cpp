@@ -7,6 +7,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-12 - Confirm a radio pair only on the same powerChanged delivery.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26 - Every data source (MMIO) variable an item reads is polled
+//                 and replayed; index 1 and up reach the item's secondary
+//                 values. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-12 - Shared accessory display readings and independent legal
 //                 marker / display scale by J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
@@ -171,10 +179,15 @@ mw0lge@grange-lane.co.uk
 
 #include "core/ControlRanges.h"
 #include "models/MainPowerMeter.h"
+#include "models/AudioTools.h"
+#include <QHelpEvent>
+#include <QToolTip>
+#include <QTextDocument>
 #include "MeterPoller.h"
 #include "WaveformMeterItem.h"
 #include <QEvent>
 #include "MeterWidget.h"
+#include "presets/CompositePresetItem.h"
 
 #include <algorithm>  // std::clamp (Task 3.1 setIntervalMs / setAverageWindow)
 #include "MeterItem.h"
@@ -602,6 +615,7 @@ void MeterPoller::setInTx(bool isTx)
         return;  // idempotent
     }
     m_inTx = isTx;
+    m_lastPowerPairRevision = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
     qCDebug(lcMeter) << "MeterPoller: TX mode" << (isTx ? "on" : "off");
 
     for (const auto& guarded : m_targets) {
@@ -641,7 +655,7 @@ void MeterPoller::addTarget(MeterWidget* widget)
             [this] { m_waveformTimer.start(); });
     m_waveformTimer.start();
     connect(widget, &MeterWidget::itemAdded, this, [this, widget](MeterItem* item) {
-        if (item && item->hasMmioBinding()) { replayMmioReading(widget, item); }
+        if (item && item->hasAnyMmioBinding()) { replayMmioReading(widget, item, m_targetContexts.value(widget)); }
         if (qobject_cast<WaveformMeterItem*>(item)) {
             m_waveformTimer.start();
         }
@@ -837,27 +851,101 @@ void MeterPoller::rescalePowerMeters(int watts)
     m_powerScale = watts;
     applyMainPowerScale();
 }
-MeterPoller::MmioReading MeterPoller::mmioReading(const MeterItem* item) const
+MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QString& variable) const
 {
+    const int sensor = AudioTools::waveNodeSensor(variable);
+    const auto bridgeReading = [&](const QString& name, double value) {
+        const QString source = tr("WaveNode · %1 · %2").arg(
+            name.isEmpty() ? guid.toString(QUuid::WithoutBraces) : name, variable);
+        if (!std::isfinite(value) || value < 0) {
+            return MmioReading{kNoMeterReadingDbm, tr("WaveNode reading is missing or stale."),
+                               MeterItem::BindingSupport::Supported, source};
+        }
+        return MmioReading{value, {}, MeterItem::BindingSupport::Supported, source};
+    };
+    if (sensor && m_remoteRole) {
+        // A matching local GUID is not evidence for a station reading.
+        // Replay and hover use only the cached, age-checked station reply.
+        const bool ready = m_remoteModel && m_remoteModel->isConnected()
+            && m_remoteSnapshotReady && m_remoteSnapshotReady();
+        auto* tools = ready ? m_remoteModel->findChild<AudioTools*>() : nullptr;
+        const auto source = tools ? tools->waveNode(sensor, false).value(guid.toString()).toObject()
+                                  : QJsonObject{};
+        if (source.isEmpty()) {
+            return {kNoMeterReadingDbm, tr("The WaveNode source on the Core is unavailable."),
+                    MeterItem::BindingSupport::Unknown};
+        }
+        return bridgeReading(source.value("name").toString(), source.value(variable.chopped(1)).toDouble(-1));
+    }
     MmioEndpoint* endpoint = nullptr;
 #ifdef NEREUS_BUILD_TESTS
-    if (m_mmioEndpointLookup) { endpoint = m_mmioEndpointLookup(item->mmioGuid()); }
+    if (m_mmioEndpointLookup) { endpoint = m_mmioEndpointLookup(guid); }
     else
 #endif
-    { endpoint = ExternalVariableEngine::instance().endpoint(item->mmioGuid()); }
+    { endpoint = ExternalVariableEngine::instance().endpoint(guid); }
     if (!endpoint) { return {kNoMeterReadingDbm, tr("External meter source is unavailable."),MeterItem::BindingSupport::Unknown}; }
+    if (sensor) {
+        return bridgeReading(endpoint->name(), AudioTools::waveNodeValue(*endpoint, variable));
+    }
     bool ok = false;
-    const double value = endpoint->valueForName(item->mmioVariable()).toDouble(&ok);
+    const double value = endpoint->valueForName(variable).toDouble(&ok);
     if (!ok || !std::isfinite(value)) { return {kNoMeterReadingDbm, tr("External meter variable has no numeric reading."),MeterItem::BindingSupport::Supported}; }
     return {value, {},MeterItem::BindingSupport::Supported};
 }
-void MeterPoller::replayMmioReading(MeterWidget* widget, MeterItem* item) const
+QString MeterPoller::measurementDescription(const MeterItem* item) const
+{
+    if (!item) { return {}; }
+    QStringList sources;
+    for (int index = 0; index < MeterItem::kMaxMmioVariables; ++index) {
+        if (!item->hasMmioBinding(index) || !AudioTools::waveNodeSensor(item->mmioVariable(index))) {
+            continue;
+        }
+        const auto reading = mmioReading(item->mmioGuid(index), item->mmioVariable(index));
+        if (reading.reason.isEmpty()) {
+            sources.append(tr("%1 · live").arg(reading.source));
+        } else {
+            sources.append(reading.source.isEmpty() ? reading.reason
+                                                   : reading.source + QStringLiteral(" · ") + reading.reason);
+        }
+    }
+    if (m_mainPowerMeter) {
+        const auto bindings = item->hasMmioBinding() ? item->readingBindingsBesideMmio() : item->readingBindings();
+        using Reading = MainPowerMeter::Reading;
+        if (bindings.contains(MeterBinding::TxPower)) {
+            sources.append(m_mainPowerMeter->sourceDescription(m_inTx));
+        }
+        if (bindings.contains(MeterBinding::TxSwr)) {
+            sources.append(tr("SWR · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Swr)));
+        }
+        if (bindings.contains(MeterBinding::TxReversePower)) {
+            const auto* face = qobject_cast<const CompositePresetItem*>(item);
+            if (face && face->followsPowerOutput() && m_mainPowerMeter->onAmplifier()) {
+                sources.append(m_mainPowerMeter->source() == MainPowerMeter::Source::RfKit
+                    ? tr("Reflected · RF-Kit") : tr("Reflected · unavailable on Power Genius"));
+            } else {
+                sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Reflected)));
+            }
+        }
+    }
+    return sources.join(QLatin1Char('\n'));
+}
+
+void MeterPoller::replayMmioReading(MeterWidget* widget, MeterItem* item, const QJsonObject& context) const
 {
     // Existing endpoint cache only: no endpoint factory, transport or timer.
     // Validate at reconstruction so removal/new non-numeric data between
     // shared ticks cannot revive a stale same-identity sample.
-    const MmioReading reading = mmioReading(item);
-    widget->updateMmioValue(item, reading.value, reading.reason,reading.support);
+    for (int index = 0; index < MeterItem::kMaxMmioVariables; ++index) {
+        if (!item->hasMmioBinding(index)) { continue; }
+        const QString variable = item->mmioVariable(index);
+        if (AudioTools::waveNodeSensor(variable) && !acceptsGlobalReading(context)) {
+            widget->updateMmioValue(item, index, kNoMeterReadingDbm,
+                tr("This meter belongs to another radio session."), MeterItem::BindingSupport::Unknown);
+            continue;
+        }
+        const MmioReading reading = mmioReading(item->mmioGuid(index), variable);
+        widget->updateMmioValue(item, index, reading.value, reading.reason, reading.support);
+    }
 }
 void MeterPoller::replayReadings(MeterWidget* widget, const QJsonObject& context) const
 {
@@ -868,6 +956,29 @@ void MeterPoller::replayReadings(MeterWidget* widget, const QJsonObject& context
     applyMainPowerScale(widget);
     copyCachedReadings(widget, context);
 }
+// Forward watts already follow MainPowerMeter. Keep the stock cross
+// dial's return at that same measurement point without changing the
+// radio's standalone reverse binding or any custom sensor.
+static void refreshCrossOutput(CompositePresetItem* face, const MainPowerMeter* output,
+                               bool inTx, bool ready, const QHash<int, double>& readings)
+{
+    if (!output || !face || !face->followsPowerOutput()) {
+        return;
+    }
+    const bool live = inTx && ready;
+    const double forward = live ? readings.value(MeterBinding::TxPower, kNoMeterReadingDbm)
+                                : kNoMeterReadingDbm;
+    face->pushBindingValue(MeterBinding::TxPower, forward);
+    if (output->onAmplifier()) {
+        const auto reflected = live && forward > 0.0 ? output->outputReflectedW() : std::nullopt;
+        face->updateOutputReflected(reflected.value_or(kNoMeterReadingDbm));
+    } else {
+        face->pushBindingValue(MeterBinding::TxReversePower,
+                               live ? readings.value(MeterBinding::TxReversePower, kNoMeterReadingDbm)
+                                    : kNoMeterReadingDbm);
+    }
+}
+
 void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& context) const
 {
     if (!widget) { return; }
@@ -888,7 +999,11 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->updateMeterValue(b, std::isfinite(value) ? value : kNoMeterReadingDbm);
     }
     const bool sameCachedSession = m_cachedSessionId == (m_sessionIdSource ? m_sessionIdSource() : QString());
-    for (auto it = m_globalReadings.cbegin(); it != m_globalReadings.cend(); ++it) { widget->updateMeterValue(it.key(), remoteReady && sameCachedSession && acceptsGlobalReading(context) ? it.value() : kNoMeterReadingDbm); }
+    const bool deliver = remoteReady && sameCachedSession && acceptsGlobalReading(context);
+    for (auto it = m_globalReadings.cbegin(); it != m_globalReadings.cend(); ++it) {
+        widget->updateMeterValue(it.key(), deliver ? it.value() : kNoMeterReadingDbm,
+                                 deliver && it.key() == MeterBinding::HwVolts ? m_ananSupply : std::nullopt);
+    }
     for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) {
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
@@ -897,7 +1012,15 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
     }
-    for (MeterItem* item : widget->items()) { if (item->hasMmioBinding()) { replayMmioReading(widget, item); } }
+    for (MeterItem* item : widget->items()) {
+        if (item->hasAnyMmioBinding()) {
+            replayMmioReading(widget, item, context);
+        } else if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            refreshCrossOutput(face, m_mainPowerMeter, m_inTx,
+                               remoteReady && sameCachedSession && acceptsGlobalReading(context),
+                               m_globalReadings);
+        }
+    }
 }
 void MeterPoller::publishContextReading(const QJsonObject& context, int binding, double value)
 {
@@ -911,17 +1034,19 @@ void MeterPoller::publishContextReading(const QJsonObject& context, int binding,
     }
     emit readingUpdated(context, binding, value);
 }
-void MeterPoller::publishGlobalReading(int binding, double value)
+void MeterPoller::publishGlobalReading(int binding, double value, std::optional<double> ananSupply)
 {
     refreshGlobalSession();
+    if (binding == MeterBinding::HwVolts) { m_ananSupply = ananSupply; }
     m_globalReadings[binding] = value;
     QSet<QByteArray> contexts;
     for (const auto& target : m_targets) {
         if (!target) { continue; }
         const QJsonObject context = m_targetContexts.value(target);
-        const double delivered = acceptsGlobalReading(context) ? value : kNoMeterReadingDbm;
+        const bool accepted = acceptsGlobalReading(context);
+        const double delivered = accepted ? value : kNoMeterReadingDbm;
         target->setBindingUnavailable(binding,globalAvailability(context,binding));
-        target->updateMeterValue(binding, delivered);
+        target->updateMeterValue(binding, delivered, accepted ? ananSupply : std::nullopt);
         if (!contexts.contains(contextKey(context))) { contexts.insert(contextKey(context)); emit readingUpdated(context, binding, delivered); }
     }
     for (auto it = m_knownContexts.cbegin(); it != m_knownContexts.cend(); ++it) {
@@ -963,8 +1088,15 @@ void MeterPoller::refreshBindingSupport()
         for(int binding:{MeterBinding::HwVolts,MeterBinding::HwAmps,MeterBinding::TxAlcGain,MeterBinding::TxAlcGroup}) { publishSupport(binding,Support::Unknown); }
         invalidateReadings(true,true,true);
     }
-    publishSupport(MeterBinding::HwAmps,known?(model->boardCapabilities().hasPaAmpsTelemetry?Support::Supported:Support::Unsupported):Support::Unknown);
-    publishSupport(MeterBinding::HwVolts,known?(model->boardCapabilities().hasPaVoltsTelemetry?Support::Supported:Support::Unsupported):Support::Unknown);
+    const auto readings = model ? model->paReadings() : RadioModel::PaReadings{};
+    const bool diyConfigured = model && model->diySensorSectionVisible();
+    const auto support = [known](bool available) {
+        return available ? Support::Supported : known ? Support::Unsupported : Support::Unknown;
+    };
+    publishSupport(MeterBinding::HwAmps, support(diyConfigured || readings.paCurrentAmps.has_value()
+        || (known && model->boardCapabilities().hasPaAmpsTelemetry)));
+    publishSupport(MeterBinding::HwVolts, support(diyConfigured || readings.paVolts.has_value()
+        || (known && model->boardCapabilities().hasPaVoltsTelemetry)));
     if(m_remoteRole) {
         const bool ready=known && model->isConnected() && m_remoteSnapshotReady && m_remoteSnapshotReady();
         if(ready) {
@@ -1003,7 +1135,13 @@ void MeterPoller::invalidateReadings(bool rx, bool tx, bool hardware)
             for (int b = MeterBinding::SignalPeak; b <= MeterBinding::PbSnr; ++b) { emit readingUpdated(context, b, kNoMeterReadingDbm); }
         }
     }
-    if (tx) { for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) { publishGlobalReading(b, kNoMeterReadingDbm); } }
+    if (tx) {
+        // Discard any unconsumed pair from the previous station.
+        m_lastPowerPairRevision = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
+        for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) {
+            publishGlobalReading(b, kNoMeterReadingDbm);
+        }
+    }
     if (hardware) { for (int b = MeterBinding::HwVolts; b <= MeterBinding::HwTemperature; ++b) { publishGlobalReading(b, kNoMeterReadingDbm); } }
 }
 void MeterPoller::invalidateTxAudioReadings()
@@ -1141,21 +1279,65 @@ void MeterPoller::poll()
     // walk its items and push the latest value from the bound
     // endpoint's variable cache into each item with an MMIO
     // binding.
+    QSet<int> requestedSensors;
+    const bool stationReady = m_remoteRole && m_remoteModel && m_remoteModel->isConnected()
+        && m_remoteSnapshotReady && m_remoteSnapshotReady();
+    // Both power setters have completed by this frame. A repeat packet
+    // can restore the dial after a source change without powerChanged.
+    const quint64 pair = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
+    const bool pairChanged = m_inTx && pair != m_lastPowerPairRevision;
+    const bool newPair = pairChanged && pair != 0 && !m_remoteRole
+        && (!m_mainPowerMeter || m_mainPowerMeter->usesRadio(m_radioStatus));
+    m_lastPowerPairRevision = pair;
     QSet<QString> sampled;
     for (const auto& guarded : m_targets) {
         MeterWidget* target = guarded.data();
         if (!target) { continue; }
+        const bool localSession = acceptsGlobalReading(m_targetContexts.value(target));
+        const bool paired = newPair && localSession;
         for (MeterItem* item : target->items()) {
-            if (!item || !item->hasMmioBinding()) { continue; }
-            const QString key = item->mmioSourceKey();
-            if (!sampled.contains(key)) {
-                sampled.insert(key);
-                const MmioReading reading = mmioReading(item);
-                m_mmioReadings[key] = reading;
-                emit mmioReadingUpdated(item->mmioGuid(), item->mmioVariable(), reading.value, reading.reason);
+            if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                refreshCrossOutput(face, m_mainPowerMeter, m_inTx,
+                                   localSession && (!m_remoteRole || stationReady),
+                                   m_globalReadings);
+                if (pairChanged) {
+                    if (paired) {
+                        face->confirmRadioPowerPair(m_radioStatus->forwardPowerWatts(),
+                                                    m_radioStatus->reflectedPowerWatts());
+                    } else {
+                        face->invalidateRadioPowerPair();
+                    }
+                }
             }
-            const MmioReading reading = m_mmioReadings.value(key);
-            target->updateMmioValue(item, reading.value, reading.reason,reading.support);
+            if (!item || !item->hasAnyMmioBinding()) { continue; }
+            // Each variable the item reads (Thetis MeterVariables); index 0
+            // is the item's main reading.
+            for (int index = 0; index < MeterItem::kMaxMmioVariables; ++index) {
+                if (!item->hasMmioBinding(index)) { continue; }
+                const int sensor = AudioTools::waveNodeSensor(item->mmioVariable(index));
+                if (sensor && !acceptsGlobalReading(m_targetContexts.value(target))) {
+                    target->updateMmioValue(item, index, kNoMeterReadingDbm,
+                        tr("This meter belongs to another radio session."), MeterItem::BindingSupport::Unknown);
+                    continue;
+                }
+                if (sensor && stationReady && target->isVisible() && target->shouldRender(item)) {
+                    if (!requestedSensors.contains(sensor)) {
+                        requestedSensors.insert(sensor);
+                        if (auto* tools = m_remoteModel->findChild<AudioTools*>()) {
+                            tools->waveNode(sensor);
+                        }
+                    }
+                }
+                const QString key = item->mmioSourceKey(index);
+                if (!sampled.contains(key)) {
+                    sampled.insert(key);
+                    const MmioReading reading = mmioReading(item->mmioGuid(index), item->mmioVariable(index));
+                    m_mmioReadings[key] = reading;
+                    emit mmioReadingUpdated(item->mmioGuid(index), item->mmioVariable(index), reading.value, reading.reason);
+                }
+                const MmioReading reading = m_mmioReadings.value(key);
+                target->updateMmioValue(item, index, reading.value, reading.reason,reading.support);
+            }
         }
     }
 
@@ -1289,18 +1471,20 @@ void MeterPoller::pollHardwareTelemetry()
     //   if (bNeedVolts) _RX1MeterValues[Reading.VOLTS] = _MKIIPAVolts;
     //   if (bNeedAmps) _RX1MeterValues[Reading.AMPS] = _MKIIPAAmps;
     // NereusSDR takes them from RadioModel::paReadings(), which the System
-    // tile's PA row reads too (the G2E's supply volts, as its row shows).
+    // tile's PA row normally reads too. The meter scales are specifically for PA readings.
     // HwTemperature (NereusSDR's own binding; Thetis has no temperature
     // reading) is the PA temperature. Absent: the no-reading sentinel.
     const RadioModel::PaReadings readings = model->paReadings();
-    const RadioModel::PaRowVolts row = model->paRowVolts();
     const auto valueOf = [](std::optional<double> v) {
         return v ? *v : kNoMeterReadingDbm;
     };
-    const double volts = valueOf(row.volts);
+    const double volts = valueOf(readings.paVolts);
     const double amps = valueOf(readings.paCurrentAmps);
     const double temperature = valueOf(readings.paTemperatureCelsius);
-    publishGlobalReading(MeterBinding::HwVolts, volts);
+    // Use the same G2e source decision as the System tile. HwVolts stays
+    // raw for mapped meters, readingUpdated subscribers and exported data.
+    const auto row = model->paRowVolts();
+    publishGlobalReading(MeterBinding::HwVolts, volts, row.supply ? row.volts : std::nullopt);
     publishGlobalReading(MeterBinding::HwAmps, amps);
     publishGlobalReading(MeterBinding::HwTemperature, temperature);
 }
@@ -1631,8 +1815,21 @@ double MeterPoller::compressionReading(double rawTxaCompAv)
 void MeterPoller::setMainPowerMeter(MainPowerMeter* meter)
 {
     if (m_mainPowerMeter) { disconnect(m_mainPowerMeter, nullptr, this, nullptr); }
+    const auto resetCrossPower = [this] {
+        m_lastPowerPairRevision = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
+        for (const auto& target : m_targets) {
+            if (!target) { continue; }
+            for (MeterItem* item : target->items()) {
+                if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                    face->resetCrossPowerSource();
+                }
+            }
+        }
+    };
+    resetCrossPower();
     m_mainPowerMeter = meter;
     if (meter) {
+        connect(meter, &MainPowerMeter::sourceChanged, this, resetCrossPower);
         const auto publish = [this, meter] {
             publishGlobalReading(MeterBinding::TxPower, meter->forwardW());
             publishGlobalReading(MeterBinding::TxSwr, meter->swr());
@@ -1679,6 +1876,7 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
     disconnect(m_statusDestroyed);
     for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } }
     m_radioStatus = status;
+    m_lastPowerPairRevision = status ? status->powerPairRevision() : 0;
     refreshBindingSupport();
     if (m_radioStatus) {
         m_statusDestroyed = connect(status, &QObject::destroyed, this, [this] { for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } } });
@@ -1718,6 +1916,26 @@ QByteArray MeterPoller::waveformKey(const QJsonObject& context, WaveformKind kin
 }
 bool MeterPoller::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::ToolTip) {
+        auto* widget = qobject_cast<MeterWidget*>(watched);
+        auto* help = static_cast<QHelpEvent*>(event);
+        // Preserve the component's existing unavailable/unsupported reasons.
+        if (widget && acceptsGlobalReading(m_targetContexts.value(widget))
+            && widget->unavailableReasonAt(help->pos()).isEmpty()) {
+            const auto items = widget->items();
+            for (auto it = items.crbegin(); it != items.crend(); ++it) {
+                const auto* item = *it;
+                if (!widget->shouldRender(item) || !item->hitTest(help->pos(), widget->width(), widget->height())) {
+                    continue;
+                }
+                const QString source = measurementDescription(item);
+                if (!source.isEmpty()) {
+                    QToolTip::showText(help->globalPos(), Qt::convertFromPlainText(source), widget);
+                    return true;
+                }
+            }
+        }
+    }
     if (event->type() == QEvent::Show || event->type() == QEvent::Hide) {
         m_waveformTimer.start();
     }

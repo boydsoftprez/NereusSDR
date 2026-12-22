@@ -53,11 +53,11 @@ private slots:
     {
         QTest::addColumn<int>("height");
         QTest::addColumn<int>("spectrumBottom");
-        // The existing GPU layout reserves a 4px divider and 28px frequency
+        // The existing GPU layout reserves a 4px divider and 16px frequency
         // bar before splitting the remaining height 40% / 60%.
-        QTest::newRow("400px") << 400 << 147;
-        QTest::newRow("500px") << 500 << 187;
-        QTest::newRow("700px") << 700 << 267;
+        QTest::newRow("400px") << 400 << 152;
+        QTest::newRow("500px") << 500 << 192;
+        QTest::newRow("700px") << 700 << 272;
     }
 
     void spectrumBoundaryReservesChrome()

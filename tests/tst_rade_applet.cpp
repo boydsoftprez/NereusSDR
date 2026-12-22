@@ -6,10 +6,10 @@
 // contract that the RadeApplet:
 // * Constructs cleanly against a real RadioModel.
 // * Populates its profile combo from MicProfileManager::profileNames().
-// * Defaults the profile combo to the "RADE" preset (K1 factory entry).
+// * Shows the active microphone profile, including after a list refresh.
 // * Updates the SNR label on RadioModel::radeSnrChanged.
 // * Updates the sync indicator colour on RadioModel::radeSyncChanged.
-// * Updates the last-decoded label when RxDecodeModel emits a RADE decode.
+// * Displays the active RADE V1 slice’s last decoded callsign.
 // * Calls RadeChannel::resetTx on the active slice when the reset button
 //   is clicked.
 
@@ -22,7 +22,6 @@
 
 #include "gui/applets/RadeApplet.h"
 #include "models/RadioModel.h"
-#include "models/RxDecodeModel.h"
 #include "models/SliceModel.h"
 #include "core/MicProfileManager.h"
 #include "core/RadeChannel.h"
@@ -73,10 +72,14 @@ private slots:
     void initTestCase();
     void constructsWithRadioModel();
     void profileComboPopulatesFromMicProfileManager();
-    void profileComboDefaultsToRade();
+    void profileComboFollowsTheActiveProfile();
     void onSnrChangedUpdatesSnrLabel();
     void onSyncChangedUpdatesIndicatorColor();
     void onTextDecodedShowsCallsign();
+    void receiverStatusFollowsTheActiveSliceAndVersion();
+    void autoReceiveKeepsTransmitExplicit();
+    void versionHintNeedsAnExplicitClick();
+    void versionHintRequiresCurrentReceiver();
     void resetButtonClickInvokesResetTx();
 };
 
@@ -117,12 +120,19 @@ void TestRadeApplet::profileComboPopulatesFromMicProfileManager()
              "Profile combo must include the RADE factory preset (K1)");
 }
 
-void TestRadeApplet::profileComboDefaultsToRade()
+void TestRadeApplet::profileComboFollowsTheActiveProfile()
 {
     TestRadeApplet::RadioFixture fx;
     RadeApplet applet(&fx.radio);
     QComboBox* combo = applet.profileComboForTest();
     QVERIFY(combo != nullptr);
+    MicProfileManager* mgr = fx.radio.micProfileManager();
+    QVERIFY(mgr);
+    QCOMPARE(combo->currentText(), mgr->activeProfileName());
+    QVERIFY(mgr->setActiveProfile(QStringLiteral("Default"), &fx.radio.transmitModel()));
+    applet.syncFromModel();
+    QCOMPARE(combo->currentText(), QStringLiteral("Default"));
+    QVERIFY(mgr->setActiveProfile(QStringLiteral("RADE"), &fx.radio.transmitModel()));
     QCOMPARE(combo->currentText(), QStringLiteral("RADE"));
 }
 
@@ -174,15 +184,204 @@ void TestRadeApplet::onTextDecodedShowsCallsign()
     QLabel* last = applet.lastDecodedLabelForTest();
     QVERIFY(last != nullptr);
 
-    RxDecode d;
-    d.callsign = QStringLiteral("KG4VCF");
-    d.mode     = QStringLiteral("RADE");
-    d.source   = QStringLiteral("rade_text");
-    d.payload  = QStringLiteral("KG4VCF EM73");
-    fx.radio.rxDecodeModel()->addDecode(d);
+    fx.radio.onRadeTextDecoded(0, QStringLiteral("KG4VCF"), {});
+    QCOMPARE(last->text(), QStringLiteral("KG4VCF"));
+    fx.slice->setLastRadeRxCallsign({});
+    QCOMPARE(last->text(), QStringLiteral("--"));
+}
 
-    QVERIFY2(last->text().contains(QStringLiteral("KG4VCF")),
-             "Last-decoded label must show the most recent callsign");
+void TestRadeApplet::receiverStatusFollowsTheActiveSliceAndVersion()
+{
+    RadioModel radio;
+    const int first = radio.addSlice();
+    const int second = radio.addSlice();
+    SliceModel* a = radio.sliceById(first);
+    SliceModel* b = radio.sliceById(second);
+    QVERIFY(a && b && a != b);
+    a->setDspMode(DSPMode::RADE_U);
+    b->setDspMode(DSPMode::RADE_L);
+    QVERIFY(radio.setActiveSliceById(first));
+    a->setLastRadeRxCallsign(QStringLiteral("A1TEST"));
+    RadeApplet applet(&radio);
+    QLabel* last = applet.lastDecodedLabelForTest();
+    QCOMPARE(last->text(), QStringLiteral("A1TEST"));
+    b->setRadeSynced(true);
+    b->setSnrDb(11.0);
+    b->setRadeFreqOffsetHz(-34.0);
+    radio.onRadeTextDecoded(second, QStringLiteral("B2TEST"), {});
+    QCOMPARE(last->text(), QStringLiteral("A1TEST"));
+    QVERIFY(radio.setActiveSliceById(second));
+    QCOMPARE(last->text(), QStringLiteral("B2TEST"));
+    QCOMPARE(applet.snrLabelForTest()->text(), QStringLiteral("+11 dB"));
+    QCOMPARE(applet.freqOffsetLabelForTest()->text(), QStringLiteral("-34 Hz"));
+    a->setLastRadeRxCallsign(QStringLiteral("C3TEST"));
+    QCOMPARE(last->text(), QStringLiteral("B2TEST"));
+    b->setDspMode(DSPMode::RADE2_L);
+    QCOMPARE(b->dspMode(), DSPMode::RADE2_L);
+    QVERIFY(!applet.snrLabelForTest()->text().contains(QStringLiteral("11")));
+    QCOMPARE(applet.freqOffsetLabelForTest()->text(), QStringLiteral("--"));
+    QCOMPARE(last->text(), QStringLiteral("--"));
+    b->setLastRadeRxCallsign(QStringLiteral("STALE"));
+    QCOMPARE(last->text(), QStringLiteral("--"));
+    QVERIFY(radio.setActiveSliceById(first));
+    QCOMPARE(last->text(), QStringLiteral("C3TEST"));
+}
+
+void TestRadeApplet::autoReceiveKeepsTransmitExplicit()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setFrequency(7'177'000);
+    slice->setDspMode(DSPMode::RADE2_U);
+    RadeApplet applet(&radio);
+    auto* version = applet.findChild<QComboBox*>("radeReceiveVersion");
+    auto* sideband = applet.findChild<QComboBox*>("radeReceiveSideband");
+    auto* transmit = applet.findChild<QComboBox*>("radeTransmitMode");
+    auto* status = applet.findChild<QLabel*>("radeReceiveStatus");
+    auto* match = applet.findChild<QPushButton*>("radeMatchTransmit");
+    auto* hint = applet.findChild<QPushButton*>("radeSwitchVersion");
+    QVERIFY(version && sideband && transmit && status && match && hint);
+    QVERIFY(!version->isVisibleTo(&applet));
+    radio.setStationRadeAutoEnabled(true);
+    QVERIFY(version->isVisibleTo(&applet));
+    QCOMPARE(version->currentIndex(), 2);
+    QCOMPARE(sideband->currentIndex(), 1);
+    QCOMPARE(transmit->count(), 4);
+    QCOMPARE(transmit->currentData().toString(), QStringLiteral("RADE2-U"));
+    QSignalSpy dial(slice, &SliceModel::frequencyChanged);
+    QSignalSpy tx(&radio, &RadioModel::transmittingChanged);
+    const auto select = [](QComboBox* combo, int row) {
+        combo->setCurrentIndex(row);
+        emit combo->activated(row);
+    };
+    select(version, 0);
+    QCOMPARE(slice->radeReceivePolicy(), 2);
+    select(sideband, 0);
+    QCOMPARE(slice->radeReceivePolicy(), 1);
+    QVERIFY(status->text().contains("Searching"));
+    slice->setRadeVersionHint(QStringLiteral("RADE-U|7177000|8"));
+    QVERIFY(hint->isHidden());
+    slice->setRadeDetectedMode(QStringLiteral("RADE-L"));
+    QVERIFY(status->text().contains("RX V1 LSB"));
+    slice->setLastRadeRxCallsign(QStringLiteral("A1TEST"));
+    QCOMPARE(applet.lastDecodedLabelForTest()->text(), QStringLiteral("A1TEST"));
+    QVERIFY(status->text().contains("TX differs"));
+    QVERIFY(!match->isHidden());
+    QVERIFY(!match->isEnabled());
+    match->click();
+    QCOMPARE(slice->dspMode(), DSPMode::RADE2_U);
+    applet.setTransmitPermitted(true);
+    QVERIFY(match->isEnabled());
+    match->click();
+    QCOMPARE(slice->dspMode(), DSPMode::RADE_L);
+    QCOMPARE(slice->radeReceivePolicy(), 1);
+    QVERIFY(match->isHidden());
+    select(version, 2);
+    select(sideband, 2);
+    QCOMPARE(slice->radeReceivePolicy(), 9);
+    select(transmit, transmit->findData(QStringLiteral("RADE-U")));
+    QCOMPARE(slice->dspMode(), DSPMode::RADE_U);
+    QCOMPARE(slice->radeReceivePolicy(), 9);
+    slice->setLocked(true);
+    QVERIFY(!version->isEnabled());
+    select(version, 0);
+    QCOMPARE(slice->radeReceivePolicy(), 9);
+    slice->setLocked(false);
+    QVERIFY(tx.isEmpty());
+    QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+    QVERIFY(!transmit->isEnabled());
+    select(transmit, transmit->findData(QStringLiteral("RADE2-U")));
+    QCOMPARE(slice->dspMode(), DSPMode::RADE_U);
+    QVERIFY(dial.isEmpty());
+    QCOMPARE(tx.count(), 1);
+}
+
+void TestRadeApplet::versionHintNeedsAnExplicitClick()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setFrequency(7'177'000);
+    slice->setDspMode(DSPMode::RADE2_L);
+    RadeApplet applet(&radio);
+    auto* accept = applet.findChild<QPushButton*>("radeSwitchVersion");
+    auto* dismiss = applet.findChild<QPushButton*>("radeDismissVersion");
+    QVERIFY(accept && dismiss && accept->isHidden());
+    QSignalSpy dial(slice, &SliceModel::frequencyChanged);
+    QSignalSpy mode(slice, &SliceModel::dspModeChanged);
+    QSignalSpy tx(&radio, &RadioModel::transmittingChanged);
+
+    slice->setRadeVersionHint(QStringLiteral("RADE-L|7177000|8"));
+    QVERIFY(!accept->isHidden());
+    QVERIFY(accept->text().contains("V1"));
+    QVERIFY(accept->text().contains("+8 dB"));
+    dismiss->click();
+    slice->setRadeVersionHint(QStringLiteral("RADE-L|7177000|9"));
+    QVERIFY(accept->isHidden());
+    accept->click();
+    QVERIFY(mode.isEmpty());
+    slice->setRadeVersionHint({});
+    slice->setRadeVersionHint(QStringLiteral("RADE-L|7177000|-2"));
+    QVERIFY(!accept->isHidden());
+    accept->click();
+    QCOMPARE(slice->dspMode(), DSPMode::RADE_L);
+    QCOMPARE(mode.count(), 1);
+    QVERIFY(accept->isHidden());
+    slice->setRadeVersionHint(QStringLiteral("RADE2-L|7177000|5"));
+    QVERIFY(accept->text().contains("V2"));
+    accept->click();
+    QCOMPARE(slice->dspMode(), DSPMode::RADE2_L);
+    QCOMPARE(mode.count(), 2);
+    QVERIFY(dial.isEmpty());
+    QVERIFY(tx.isEmpty());
+}
+
+void TestRadeApplet::versionHintRequiresCurrentReceiver()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setFrequency(7'177'000);
+    slice->setDspMode(DSPMode::RADE_U);
+    RadeApplet applet(&radio);
+    auto* accept = applet.findChild<QPushButton*>("radeSwitchVersion");
+    QVERIFY(accept);
+    QSignalSpy mode(slice, &SliceModel::dspModeChanged);
+    for (const QString& invalid : QStringList{"RADE2-L|7177000|8", "RADE-U|7177000|8",
+                                             "RADE2-U|7177001|8", "RADE2-U|7177000|bad",
+                                             "RADE2|7177000|8", "USB|7177000|8"}) {
+        slice->setRadeVersionHint(invalid);
+        QVERIFY(accept->isHidden());
+    }
+    slice->setRadeVersionHint(QStringLiteral("RADE2-U|7177000|8"));
+    QVERIFY(!accept->isHidden());
+    slice->setReadOnlyListener(true, QStringLiteral("Listen only"));
+    QVERIFY(accept->isHidden());
+    slice->setReadOnlyListener(false, {});
+    slice->setLocked(true);
+    QVERIFY(accept->isHidden());
+    slice->setLocked(false);
+    radio.setStationRadeV2Enabled(false);
+    QVERIFY(accept->isHidden());
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(!accept->isHidden());
+    QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+    accept->click();
+    QVERIFY(accept->isHidden());
+    QVERIFY(radio.applyMirroredValue("transmitting", false).isEmpty());
+    slice->setRadeSynced(true);
+    QVERIFY(accept->isHidden());
+    QVERIFY(mode.isEmpty());
 }
 
 void TestRadeApplet::resetButtonClickInvokesResetTx()

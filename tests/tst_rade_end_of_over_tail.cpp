@@ -46,9 +46,13 @@
 // Modification history (NereusSDR):
 //   2026-09-28  J.J. Boyd / KG4VCF  RADE end-of-over callsigns. AI tooling:
 //                 Anthropic Claude Code.
+//   2026-12-17  J.J. Boyd / KG4VCF with OpenAI Codex. Verify mic boundaries
+//                 around PTT, partial speech and cancellation in both modes.
 
 #include <QtTest/QtTest>
+#include <array>
 #include <cmath>
+#include <numbers>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QSignalSpy>
@@ -216,12 +220,47 @@ struct RealRig {
             worker->tickForTest();
         }
     }
+    void tone(int blocks, float amplitude = 0.5f)
+    {
+        // Two complete cycles per block, continuous across test ticks.
+        constexpr int kFrames = TxWorkerThread::kBlockFrames;
+        std::array<float, kFrames> mic{};
+        for (int i = 0; i < kFrames; ++i) {
+            mic[i] = amplitude * std::sin(4.0f * std::numbers::pi_v<float> * i / kFrames);
+        }
+        for (int i = 0; i < blocks; ++i) {
+            src.inbound(mic.data(), kFrames);
+            worker->tickForTest();
+        }
+    }
     void key()
     {
         model.moxController()->setMox(true);
         pump();
     }
 };
+
+void addMicModes()
+{
+    QTest::addColumn<DSPMode>("mode");
+    QTest::newRow("RADE") << DSPMode::RADE_U;
+    QTest::newRow("RADE2") << DSPMode::RADE2_L;
+}
+
+QByteArray speechFrom(const QSignalSpy& mic)
+{
+    QByteArray pcm;
+    for (const auto& emission : mic) {
+        pcm.append(emission.at(0).toByteArray());
+    }
+    return pcm;
+}
+
+constexpr int keyedBytes(int blocks)
+{
+    // 48 kHz -> 16 kHz, including the final fractional block exactly once.
+    return ((blocks * TxWorkerThread::kBlockFrames + 2) / 3) * int(sizeof(int16_t));
+}
 
 }  // namespace
 
@@ -268,6 +307,156 @@ private slots:
     }
 
     void cleanup() { AppSettings::instance().clear(); }
+
+    void silentOverExcludesPreKeyTone_data() { addMicModes(); }
+
+    void silentOverExcludesPreKeyTone()
+    {
+        QFETCH(DSPMode, mode);
+        RealRig rig(mode);
+        QVERIFY(rig.channel() && rig.channel()->isActive());
+        rig.worker->setRemoteRadioMicActive(true);
+        // Simulate the latched path between overs, well past filter warm-up.
+        rig.worker->setCurrentTxPath(TxWorkerThread::TxPath::Rade);
+        QSignalSpy mic(rig.worker, &TxWorkerThread::radeMicBlockReady);
+        rig.tone(200);
+        pump();
+        QVERIFY(mic.isEmpty());
+
+        constexpr int kSilentBlocks = 173;
+        rig.key();
+        QVERIFY(rig.model.mox());
+        rig.tick(kSilentBlocks);
+        pump();
+        rig.model.moxController()->setMox(false);
+        rig.tick();
+        pump();
+        QVERIFY(rig.channel()->endOfOverQueued());
+        QCOMPARE(speechFrom(mic), QByteArray(keyedBytes(kSilentBlocks), '\0'));
+    }
+
+    void releaseKeepsFinalMicSamplesOnly_data() { addMicModes(); }
+
+    void releaseKeepsFinalMicSamplesOnly()
+    {
+        QFETCH(DSPMode, mode);
+        // Seven 64-sample blocks give 150 samples at 16 kHz, less than
+        // even one speech frame. Only the final block contains the marker.
+        constexpr int kBlocks = 7;
+        QByteArray reference;
+        for (bool loudAfterRelease : {false, true}) {
+            RealRig rig(mode);
+            QVERIFY(rig.channel() && rig.channel()->isActive());
+            rig.worker->setRemoteRadioMicActive(true);
+            QSignalSpy mic(rig.worker, &TxWorkerThread::radeMicBlockReady);
+            rig.key();
+            QVERIFY(rig.model.mox());
+            rig.tick(kBlocks - 1);
+            rig.tone(1);
+            pump();
+            QCOMPARE(rig.channel()->radeTxCallCountForTest(), 0);
+            rig.model.moxController()->setMox(false);
+            QVERIFY(rig.model.endOfOverTailActive());
+            QVERIFY(!rig.channel()->endOfOverQueued());
+
+            // The first tick services the pending mic drain. New input
+            // must be excluded even if it is louder than the marker.
+            rig.tone(1, loudAfterRelease ? 0.95f : 0.0f);
+            pump();
+            QVERIFY(rig.channel()->endOfOverQueued());
+            QVERIFY(rig.channel()->radeTxCallCountForTest() > 0);
+            const QByteArray speech = speechFrom(mic);
+            QCOMPARE(speech.size(), keyedBytes(kBlocks));
+            const QByteArray marker = speech.mid(keyedBytes(kBlocks - 1));
+            QVERIFY(marker != QByteArray(marker.size(), '\0'));
+            if (loudAfterRelease) {
+                QCOMPARE(speech, reference);
+            } else {
+                reference = speech;
+            }
+            rig.tone(3);
+            pump();
+            QCOMPARE(speechFrom(mic), speech);
+        }
+    }
+
+    void stalledMicCannotExtendTail_data() { addMicModes(); }
+
+    void stalledMicCannotExtendTail()
+    {
+        QFETCH(DSPMode, mode);
+        RealRig rig(mode);
+        rig.model.moxController()->setEndOfOverTailMaxMsForTest(60);
+        rig.key();
+        rig.tone(7);
+        rig.model.moxController()->setMox(false);
+        QVERIFY(rig.model.endOfOverTailActive());
+        // With no pump callbacks there is no converter completion.
+        QTRY_COMPARE_WITH_TIMEOUT(rig.model.moxController()->state(), MoxState::Rx, 5000);
+        QVERIFY(!rig.model.endOfOverTailActive());
+        QSignalSpy mic(rig.worker, &TxWorkerThread::radeMicBlockReady);
+        rig.tick(200);
+        pump();
+        QVERIFY(mic.isEmpty());
+        QVERIFY(!rig.channel()->endOfOverQueued());
+    }
+
+    void staleMicEventsCannotEnterNextOver_data() { addMicModes(); }
+
+    void staleMicEventsCannotEnterNextOver()
+    {
+        QFETCH(DSPMode, mode);
+        RealRig rig(mode);
+        rig.key();
+        rig.tone(300);
+        rig.model.moxController()->setMox(false);
+        rig.tick(); // flush queued, but the model has not handled it yet
+        const quint64 old = rig.worker->radeMicGeneration();
+        rig.model.moxController()->setMox(true);
+        pump();
+        QVERIFY(rig.model.mox());
+        QVERIFY(rig.worker->radeMicGeneration() != old);
+        QVERIFY(!rig.channel()->endOfOverQueued());
+        QCOMPARE(rig.channel()->radeTxCallCountForTest(), 0);
+        rig.tick(7);
+        rig.model.moxController()->setMox(false);
+        emit rig.worker->radeAudioDrained(old);
+        QVERIFY(rig.model.endOfOverTailActive());
+        rig.tick();
+        pump();
+        QVERIFY(rig.channel()->endOfOverQueued());
+        QCOMPARE(rig.channel()->radeTxCallCountForTest(), 1);
+    }
+
+    void stopBeforeMicDrainDiscardsPendingOver_data() { addMicModes(); }
+
+    void stopBeforeMicDrainDiscardsPendingOver()
+    {
+        QFETCH(DSPMode, mode);
+        RealRig rig(mode);
+        QVERIFY(rig.channel() && rig.channel()->isActive());
+        rig.worker->setRemoteRadioMicActive(true);
+        rig.key();
+        QVERIFY(rig.model.mox());
+        QSignalSpy mic(rig.worker, &TxWorkerThread::radeMicBlockReady);
+        QSignalSpy modem(rig.channel(), &RadeChannel::txModemReady);
+        rig.tone(7);
+        rig.model.moxController()->setMox(false);
+        QVERIFY(rig.model.endOfOverTailActive());
+        QVERIFY(!rig.channel()->endOfOverQueued());
+
+        rig.model.stopAllTx(QStringLiteral("Time Out Timer"));
+        QVERIFY(!rig.tx.isRfGateOpen());
+        QVERIFY(!rig.model.endOfOverTailActive());
+        rig.conn.log.clear();
+        rig.tick(200);
+        pump();
+        QVERIFY(mic.isEmpty());
+        QVERIFY(modem.isEmpty());
+        QVERIFY(!rig.channel()->endOfOverQueued());
+        QCOMPARE(rig.worker->radeAudioQueuedSamplesForTest(), 0);
+        QVERIFY(!rig.conn.log.contains(QStringLiteral("MOX on")));
+    }
 
     // Review Minor 1: the tail pushes both resamplers' latency out, so the
     // worker gets all of the EOO and the 200 ms of silence at 48 kHz:

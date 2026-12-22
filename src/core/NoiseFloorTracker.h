@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 — Issue #813: a comment corrected; display decimation is
+//                 pixel decimation and leaves the bins alone. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-02 — #720: AUTO acquisition epochs hold pre-TX estimates and
+//                 reject stale/mixed TX frames without changing display DSP.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-16 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -83,13 +89,19 @@ public:
     // per (rate / 4096) Hz: 10 * log10(binCount / 4096), 3.01 dB per
     // doubling. FFTEngine normalizes by the window's coherent gain only, so
     // the noise in each bin falls by that much when the size doubles. The
-    // display's decimation plays no part: it drops samples without a
-    // filter, so the whole band's noise folds into the bins that remain.
+    // display's decimation plays no part: it is pixel decimation (issue
+    // #813, as in Thetis) and the engine transforms every sample, so the
+    // bins are those of the full rate at any value.
     static float agcReferenceOffsetDb(int binCount) noexcept;
 
     // One frame of full-band bins, as FFTEngine::fftReady sends them: the
     // frame's size is binsDbm.size().
     void feed(const QVector<float>& binsDbm, float frameIntervalMs);
+    // NereusSDR-original AUTO acquisition metadata. Odd epochs inhibit
+    // acquisition; changing epoch holds all estimator/convergence state.
+    void setAcquisitionEpoch(quint64 epoch);
+    void feedForEpoch(const QVector<float>& binsDbm, float frameIntervalMs, quint64 epoch);
+    bool acquisitionCurrent() const noexcept { return m_acquisitionCurrent; }
     // The floor per bin at the size the frames arrive in: what is drawn on
     // the pan, and what every reader but Auto AGC-T uses.
     float noiseFloor() const noexcept { return m_lerpAverage; }
@@ -107,6 +119,8 @@ public:
     void setAttackTimeMs(float ms) { m_attackTimeMs = ms; }
 
 private:
+    quint64 m_acquisitionEpoch{0};
+    bool m_acquisitionCurrent{false};
     float m_lerpAverage{-200.0f};      // From Thetis v2.10.3.13 display.cs:4628
     float m_agcLerpAverage{-200.0f};   // NereusSDR-original: agcNoiseFloor()
     float m_attackTimeMs{2000.0f};     // From Thetis v2.10.3.13 display.cs:4638

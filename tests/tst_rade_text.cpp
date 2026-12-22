@@ -35,6 +35,9 @@
 #include <QSignalSpy>
 #include <QString>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <cstring>
 #include <vector>
 
@@ -42,7 +45,7 @@
 #include "data/rade_text/freedv_backend_vectors.h"
 
 extern "C" {
-#include "rade_api.h"
+#include "rade_internal.h"  // Inspect the modem’s EOO symbols in this white-box test.
 }
 
 using namespace NereusSDR;
@@ -234,7 +237,10 @@ void TestRadeText::endToEndThroughModem()
     RadeText receiver;
     QSignalSpy spy(&receiver, &RadeText::textDecoded);
     std::vector<float> feat(static_cast<size_t>(rade_n_features_in_out(rx)));
-    std::vector<float> eoo(static_cast<size_t>(rade_n_eoo_bits(rx)));
+    // Older rade_c left the last data symbol untouched. A zero-filled
+    // buffer masks that regression because the LDPC payload comes first.
+    std::vector<float> eoo(static_cast<size_t>(rade_n_eoo_bits(rx)),
+                           std::numeric_limits<float>::quiet_NaN());
     std::vector<RADE_COMP> in(static_cast<size_t>(rade_nin_max(rx)));
     size_t pos = 0;
     int eooFrames = 0;
@@ -252,6 +258,7 @@ void TestRadeText::endToEndThroughModem()
         rade_rx(rx, feat.data(), &hasEoo, eoo.data(), in.data());
         if (hasEoo) {
             ++eooFrames;
+            QVERIFY(std::all_of(eoo.begin(), eoo.end(), [](float x) { return std::isfinite(x); }));
             receiver.processRxEooBits(eoo.data(), static_cast<int>(eoo.size()));
         }
     }

@@ -31,6 +31,28 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd (KG4VCF): issue 836, the serial port box takes
+//               a typed path (a udev symlink such as /dev/ttyACM-EA4TX)
+//               and, editable, drops down a scrolling list of every port.
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-06  J.J. Boyd (KG4VCF): issue 836 review, the serial port box
+//               no longer fills in a matching port name as you type, so a
+//               typed path is saved exactly as typed. AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Rotor other-programs plan Task 1: the
+//                                    "Other programs" group (the window's
+//                                    PstRotatorListener). AI-assisted via
+//                                    Anthropic Claude Code (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review M9: with no listener the
+//                                    greyed group says why in its tooltip.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fix: while this window
+//                                    cannot turn a rotor, a listening Other
+//                                    programs status says so in the note
+//                                    style, not a green "Listening".
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include "RotorSetupPage.h"
@@ -40,10 +62,12 @@
 #include "core/StationRotorController.h"
 #include "gui/OperatorReasonText.h"
 #include "gui/QtCocoaAccessibleTableCache.h"
+#include "models/PstRotatorListener.h"
 #include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
 #include "models/RotorModel.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -74,6 +98,10 @@ constexpr const char* kNoteStyle = "color:#9aa5b1; font-size:11px;";
 constexpr const char* kGoodStyle = "color:#7ec850; font-size:11px; font-weight:bold;";
 constexpr const char* kWarnStyle = "color:#ffcc66; font-size:11px; font-weight:bold;";
 
+// The "Other programs" group's rows sit under its check box's text, as in
+// the approved mockup (docs/architecture/2026-12-05-rotor-other-programs-mockup.html).
+constexpr int kOtherIndentPx = 22;
+
 // The Hamlib model combo's last entry: a model number typed in the box.
 constexpr int kOtherModel = -1;
 
@@ -103,11 +131,13 @@ void selectData(QComboBox* combo, const QVariant& value)
 
 } // namespace
 
-RotorSetupPage::RotorSetupPage(RadioModel* model, QWidget* parent)
+RotorSetupPage::RotorSetupPage(RadioModel* model, PstRotatorListener* otherPrograms,
+                               QWidget* parent)
     : QWidget(parent)
     , m_model(model)
     , m_commands(model)
     , m_rotor(model ? model->rotorModel() : nullptr)
+    , m_otherPrograms(otherPrograms)
 {
     // Bench fix: the page is taller than the Settings window, which gives a
     // page only its own height. Without a scroll area the window squeezed
@@ -165,6 +195,10 @@ RotorSetupPage::RotorSetupPage(RadioModel* model, QWidget* parent)
     m_message->setVisible(false);
     root->addWidget(m_message);
 
+    // Rotor other-programs plan Task 1: below Presets, outside Save and
+    // connect (it is this window's, not the rotor's, and applies at once).
+    root->addWidget(buildOtherProgramsGroup());
+
     root->addStretch();
 
     // Any change the operator makes stays until it is sent and answered.
@@ -178,6 +212,8 @@ RotorSetupPage::RotorSetupPage(RadioModel* model, QWidget* parent)
         connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, touchSetup);
     }
     connect(m_host, &QLineEdit::textEdited, this, touchSetup);
+    // A typed port changes the text, not the row.
+    connect(m_serialPort->lineEdit(), &QLineEdit::textEdited, this, touchSetup);
     connect(m_port, QOverload<int>::of(&QSpinBox::valueChanged), this, touchSetup);
     connect(m_hamlibModel, QOverload<int>::of(&QSpinBox::valueChanged), this, touchSetup);
     connect(m_offset, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, touchSetup);
@@ -200,9 +236,15 @@ RotorSetupPage::RotorSetupPage(RadioModel* model, QWidget* parent)
                 &RotorSetupPage::onCommandFinished);
     }
 
+    if (m_otherPrograms) {
+        connect(m_otherPrograms, &PstRotatorListener::stateChanged, this,
+                &RotorSetupPage::refreshOtherPrograms);
+    }
+
     refreshFromRotor();
     refreshStatus();
     refreshAvailability();
+    refreshOtherPrograms();
 }
 
 RotorSetupPage::~RotorSetupPage()
@@ -261,7 +303,19 @@ QGroupBox* RotorSetupPage::buildConnectionGroup()
 
     m_serialPort = new QComboBox(m_connectionBox);
     m_serialPort->setObjectName(QStringLiteral("rotorSetupSerialPort"));
-    m_serialPort->setToolTip(tr("The serial ports on the computer that runs the rotor."));
+    // Issue 836: editable, as the CAT Serial Ports device box is, so a port
+    // the scan does not list (a udev symlink such as /dev/ttyACM-EA4TX) can
+    // be typed. Editable also fixes the drop-down: Fusion shows a
+    // non-editable box as a screen-tall menu with no scroll bar (its
+    // SH_ComboBox_Popup), which cut a long port list off; an editable box
+    // drops down a list that scrolls through every port.
+    m_serialPort->setEditable(true);
+    // The default completer fills in a listed name as you type, so a typed
+    // "/dev/ttyUSB" could quietly become "/dev/ttyUSB0" and be saved that
+    // way. Typed text is saved exactly as typed.
+    m_serialPort->setCompleter(nullptr);
+    m_serialPort->setToolTip(tr("The serial ports on the computer that runs the rotor. "
+                                "Pick one, or type a port's path, such as a udev link."));
     form->addRow(tr("Serial port:"), m_serialPort);
     m_serialNote = noteLabel(m_connectionBox);
     form->addRow(QString(), m_serialNote);
@@ -420,6 +474,109 @@ QGroupBox* RotorSetupPage::buildPresetsGroup()
     return m_presetsBox;
 }
 
+QGroupBox* RotorSetupPage::buildOtherProgramsGroup()
+{
+    m_otherBox = new QGroupBox(tr("Other programs"), this);
+    m_otherBox->setObjectName(QStringLiteral("rotorSetupOtherPrograms"));
+    auto* lay = new QVBoxLayout(m_otherBox);
+
+    m_otherEnabled = new QCheckBox(tr("Let other programs on this computer turn the rotor"),
+                                   m_otherBox);
+    m_otherEnabled->setObjectName(QStringLiteral("rotorSetupOtherProgramsEnabled"));
+    lay->addWidget(m_otherEnabled);
+
+    auto* note = noteLabel(m_otherBox);
+    note->setText(tr("GridTracker, N1MM Logger+, Log4OM and other programs that can aim a beam "
+                     "through PstRotator can aim it here. In that program, set PstRotator's "
+                     "address to 127.0.0.1 and the port below. Only programs on this computer "
+                     "are heard. This setting belongs to this window, and works whether the "
+                     "rotor is on this computer or on a Core somewhere else."));
+    note->setContentsMargins(kOtherIndentPx, 0, 0, 0);
+    lay->addWidget(note);
+
+    auto* portRow = new QHBoxLayout();
+    portRow->setContentsMargins(kOtherIndentPx, 0, 0, 0);
+    m_otherPortLabel = new QLabel(tr("Port:"), m_otherBox);
+    m_otherPort = new QSpinBox(m_otherBox);
+    m_otherPort->setObjectName(QStringLiteral("rotorSetupOtherProgramsPort"));
+    m_otherPort->setRange(PstRotatorListener::kMinPort, PstRotatorListener::kMaxPort);
+    m_otherPort->setValue(PstRotatorListener::kDefaultPort);
+    // A port typed digit by digit is applied once, not at each digit.
+    m_otherPort->setKeyboardTracking(false);
+    m_otherPortLabel->setBuddy(m_otherPort);
+    portRow->addWidget(m_otherPortLabel);
+    portRow->addWidget(m_otherPort);
+    portRow->addStretch();
+    lay->addLayout(portRow);
+
+    m_otherStatus = new QLabel(m_otherBox);
+    m_otherStatus->setObjectName(QStringLiteral("rotorSetupOtherProgramsStatus"));
+    m_otherStatus->setWordWrap(true);
+    m_otherStatus->setTextFormat(Qt::PlainText);
+    m_otherStatus->setContentsMargins(kOtherIndentPx, 0, 0, 0);
+    lay->addWidget(m_otherStatus);
+
+    // Changes apply at once; there is no Save button for this group.
+    connect(m_otherEnabled, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_otherPrograms) {
+            m_otherPrograms->setEnabled(on);
+        }
+    });
+    connect(m_otherPort, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int port) {
+        if (m_otherPrograms) {
+            m_otherPrograms->setPort(static_cast<quint16>(port));
+        }
+    });
+    return m_otherBox;
+}
+
+void RotorSetupPage::refreshOtherPrograms()
+{
+    if (!m_otherPrograms) {
+        m_otherEnabled->setChecked(false);
+        m_otherPort->setEnabled(false);
+        m_otherPortLabel->setEnabled(false);
+        m_otherStatus->setText(tr("Off."));
+        m_otherStatus->setStyleSheet(QString::fromLatin1(kNoteStyle));
+        return;
+    }
+    {
+        const QSignalBlocker blockCheck(m_otherEnabled);
+        const QSignalBlocker blockPort(m_otherPort);
+        m_otherEnabled->setChecked(m_otherPrograms->enabled());
+        m_otherPort->setValue(m_otherPrograms->port());
+    }
+    // Disabled, never hidden: the port is greyed while the box is unticked.
+    m_otherPort->setEnabled(m_otherPrograms->enabled());
+    m_otherPortLabel->setEnabled(m_otherPrograms->enabled());
+    m_otherStatus->setText(m_otherPrograms->statusText());
+    const char* style = kGoodStyle;
+    switch (m_otherPrograms->state()) {
+    case PstRotatorListener::State::Off:
+        style = kNoteStyle;
+        break;
+    case PstRotatorListener::State::PortInUse:
+        style = kWarnStyle;
+        break;
+    case PstRotatorListener::State::Listening: {
+        // The group is greyed while this window cannot turn a rotor; the
+        // listener keeps listening, but the status must not read as if an
+        // aim will be carried out.
+        QString unused;
+        if (!m_commands || !m_commands->rotorControlAvailable(&unused)) {
+            m_otherStatus->setText(
+                tr("Listening on port %1, but this window cannot turn a rotor now.")
+                    .arg(m_otherPrograms->port()));
+            style = kNoteStyle;
+        } else {
+            style = m_otherPrograms->lastCommandRefused() ? kWarnStyle : kGoodStyle;
+        }
+        break;
+    }
+    }
+    m_otherStatus->setStyleSheet(QString::fromLatin1(style));
+}
+
 bool RotorSetupPage::isRemote() const
 {
     return m_model && m_model->role() == RadioModel::Role::Remote;
@@ -444,13 +601,15 @@ void RotorSetupPage::refreshSerialPorts()
     for (int i = 0; i < m_serialPort->count(); ++i) {
         current.append(m_serialPort->itemText(i));
     }
-    if (current != items) {
+    const bool rebuilt = current != items;
+    if (rebuilt) {
         const QSignalBlocker block(m_serialPort);
         resetItemsBeforeRowChange(m_serialPort);
         m_serialPort->clear();
         m_serialPort->addItems(items);
     }
-    {
+    // A port being typed is left as it is when the list has not changed.
+    if (rebuilt || m_serialPort->currentText() != keep) {
         const QSignalBlocker block(m_serialPort);
         int index = keep.isEmpty() ? -1 : m_serialPort->findText(keep);
         if (index < 0 && m_serialPort->count() > 0) {
@@ -462,7 +621,9 @@ void RotorSetupPage::refreshSerialPorts()
     if (ports.isEmpty()) {
         m_serialNote->setText(tr("No serial ports were found on %1.").arg(where));
     } else if (!keep.isEmpty() && !ports.contains(keep)) {
-        m_serialNote->setText(tr("%1 is not on %2 now.").arg(keep, where));
+        // Issue 836: a typed path, such as a udev link, is not in the list
+        // either, though it may well be there.
+        m_serialNote->setText(tr("%1 is not in the list of ports found on %2.").arg(keep, where));
     } else {
         m_serialNote->setText(tr("Serial ports on %1.").arg(where));
     }
@@ -614,6 +775,17 @@ void RotorSetupPage::refreshAvailability()
         w->setEnabled(available);
         w->setToolTip(available ? QString() : reason);
     }
+    // Other programs turn the rotor through this window, so the group is
+    // greyed (with the same reason) when this window cannot turn one, and
+    // when the window gave the page no listener.
+    m_otherBox->setEnabled(available && !m_otherPrograms.isNull());
+    if (!available) {
+        m_otherBox->setToolTip(reason);
+    } else if (m_otherPrograms.isNull()) {
+        m_otherBox->setToolTip(tr("This window can't listen for other programs."));
+    } else {
+        m_otherBox->setToolTip(QString());
+    }
     if (available) {
         m_save->setToolTip(tr("Save this setup with the rotor and connect to it. With no rotor "
                               "chosen, the rotor is disconnected and its setup forgotten."));
@@ -629,6 +801,8 @@ void RotorSetupPage::refreshAvailability()
         m_availability->setText(tr("This computer runs the rotor."));
         m_availability->setStyleSheet(QString::fromLatin1(kGoodStyle));
     }
+    // The Other programs status depends on whether this window can turn one.
+    refreshOtherPrograms();
 }
 
 void RotorSetupPage::onSaveClicked()
@@ -638,7 +812,8 @@ void RotorSetupPage::onSaveClicked()
     }
     RotorCommandSink::Setup setup;
     setup.driver = m_driver->currentData().toInt();
-    setup.serialPort = usesSerialPort(setup.driver) ? m_serialPort->currentText() : QString();
+    setup.serialPort = usesSerialPort(setup.driver) ? m_serialPort->currentText().trimmed()
+                                                  : QString();
     setup.baud = m_baud->currentData().toInt();
     setup.host = m_host->text().trimmed();
     setup.port = m_port->value();
@@ -763,6 +938,11 @@ QString RotorSetupPage::messageTextForTesting() const
 QString RotorSetupPage::availabilityTextForTesting() const
 {
     return m_availability->text();
+}
+
+QString RotorSetupPage::otherProgramsStatusForTesting() const
+{
+    return m_otherStatus->text();
 }
 
 } // namespace NereusSDR

@@ -7,6 +7,72 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Animate ANAN needles between measured readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-10 - QRhi initialize and first frame also restart the workspace
+//                 switch cover's quiet period (WorkspaceSwitchCover). Brian
+//                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-04 - QRhi initialize, release and first frame report to
+//                 ProfileSwitchTrace during a timed profile switch.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-02 - The background layer's painter ends before its texture
+//                 upload is described, so the upload shares the image
+//                 instead of deep-copying it. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-11-09 - On Intel macOS meters paint with QPainter. Each GPU meter
+//                 was its own Metal swapchain, and Qt waits on every other
+//                 swapchain before the spectrum presents a waterfall row.
+//   2026-11-09 - On Intel macOS each meter color buffer is logical pixels.
+//                 Device-pixel meter frames were waiting on Metal inside the
+//                 window repaint that also places waterfall rows.
+//   2026-10-26 - Fix wave round 2: a click box added to the widget again is
+//                 connected once (it stepped twice after a host rebuild).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - Fix wave R2: a click box sets a signal text's own units
+//                 (SignalTextItem::setOwnUnits), kept when the global unit
+//                 setting changes. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-26 - Click focus; keyPressEvent sends a key to the item last
+//                 under the pointer (MeterItem::handleKeyPress), and moving
+//                 off an item or leaving the meter tells that item the
+//                 pointer left; a VFO display's screens ask for a repaint.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - removeItem clears a removed LED's result from
+//                 LedResultRegistry, so it never gates a text overlay.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - leaveEvent tells items the pointer left (hover boxes);
+//                 unavailableReasonAt asks the item for a reason at the
+//                 point first (MeterItem::reasonAt). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - An item whose variable 1 reads a data source still gets
+//                 the readings it takes beside it (readingBindingsBesideMmio:
+//                 a HISTORY item's axis 1). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-10-26 - Click box actions (Thetis clsMeter.MouseUp): a click box
+//                 goes to a display group, steps the group (wrapping at the
+//                 highest group in use) or steps the units of the topmost
+//                 item under it with units; %group% text shows the group.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - Data source (MMIO) readings for every variable an item
+//                 reads: index 1 and up reach setSecondaryValue, cached and
+//                 replayed like index 0. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-26 - Fade on RX / TX: setItemTxState gives every item the
+//                 transmit state, and clears every item's history on a
+//                 change (Thetis OnMox / ZeroOut); clearItemHistory();
+//                 advanceMeters steps each item's fade and repaints while it
+//                 moves; drawFadeVeils on the CPU and GPU paths.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - Per-item update interval: updateMeterValue skips an item
+//                 whose interval has not passed (MeterItem::acceptsUpdate).
+//                 Bar presets, composites and waveform faces keep their own
+//                 cadence and are not throttled here. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - setItemTxState gives fade covers, VFO displays and button
+//                 grids the transmit state, on change and when added.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Shared accessory display readings and independent legal
 //                 marker / display scale by J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
@@ -53,6 +119,8 @@
 //                 container's, the user's colour when the container has
 //                 one, and is redrawn when the container's changes. J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - %group% text also reaches text overlays. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -101,8 +169,11 @@ mw0lge@grange-lane.co.uk
 
 #include "core/ControlRanges.h"
 #include "MeterWidget.h"
+#include "gui/containers/ContentFade.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/containers/ContainerContentRegistry.h"
+#include "gui/containers/ProfileSwitchTrace.h"
+#include "gui/containers/WorkspaceSwitchCover.h"
 #include "gui/containers/LegacyContainerImporter.h"
 #include "MeterItem.h"
 #include "core/LogCategories.h"
@@ -128,26 +199,93 @@ mw0lge@grange-lane.co.uk
 #include "AntennaButtonItem.h"
 #include "TuneStepButtonItem.h"
 #include "OtherButtonItem.h"
+#include "ButtonBoxItem.h"
 #include "VoiceRecordPlayItem.h"
 #include "VfoDisplayItem.h"
 #include "ClockItem.h"
 #include "ClickBoxItem.h"
 #include "DataOutItem.h"
+#include "WaveformMeterItem.h"
+#include "presets/BarPresetItem.h"
+#include "presets/CompositePresetItem.h"
 
+#include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QHelpEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QToolTip>
 #include <QResizeEvent>
+#include <algorithm>
+#include <limits>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QStringList>
+#include <chrono>
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
 #include <QFile>
 #include <rhi/qshader.h>
 #endif
 
 namespace NereusSDR {
+
+namespace {
+// The highest display group any item is in (0: none). Thetis wraps at its
+// container's group count (MeterManager.cs:31165-31174 [v2.10.3.15]);
+// NereusSDR containers keep no group list, so the groups in use stand in.
+int highestDisplayGroup(const QVector<MeterItem*>& items)
+{
+    int highest = 0;
+    for (const MeterItem* item : items) {
+        if (item) { highest = std::max(highest, item->displayGroup()); }
+    }
+    return highest;
+}
+
+// From Thetis MeterManager.cs:31165-31174 [v2.10.3.15]
+// (incrementDisplayGroup / decrementDisplayGroup).
+int steppedDisplayGroup(int group, int step, int highest)
+{
+    int next = group;
+    if (step > 0) {
+        next++;
+        if (next > highest) { next = 0; }
+    } else if (step < 0) {
+        next--;
+        if (next < 0) { next = highest; }
+    }
+    return next;
+}
+
+// An item's units as it shows them: a signal text's own units (a saved
+// record sets those alone), else the item's unit mode.
+MeterItem::MeterUnit shownUnit(const MeterItem* item)
+{
+    if (const auto* text = qobject_cast<const SignalTextItem*>(item)) {
+        switch (text->units()) {
+            case SignalTextItem::Units::SUnits: return MeterItem::MeterUnit::S;
+            case SignalTextItem::Units::Uv:     return MeterItem::MeterUnit::uV;
+            default:                            return MeterItem::MeterUnit::dBm;
+        }
+    }
+    return item->unitMode();
+}
+
+// %group% text: the shown group's number, or nothing in a container with
+// no groups (Thetis DisplayGroupText is empty with no group list,
+// MeterManager.cs:31215-31224 [v2.10.3.15]). NereusSDR groups have no
+// names, so the number stands in for one.
+void feedDisplayGroupText(const QVector<MeterItem*>& items, int group)
+{
+    const QString text = (group > 0 || highestDisplayGroup(items) > 0)
+        ? QString::number(group) : QString();
+    for (MeterItem* item : items) {
+        if (auto* textItem = qobject_cast<TextItem*>(item)) { textItem->setDisplayGroupText(text); }
+        if (auto* overlay = qobject_cast<TextOverlayItem*>(item)) { overlay->setDisplayGroupText(text); }
+    }
+}
+} // namespace
 
 // ============================================================================
 // Constructor / Destructor
@@ -160,8 +298,12 @@ MeterWidget::MeterWidget(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAutoFillBackground(false);
     setMouseTracking(true);
+    // Keys reach the item under the pointer once the meter has been
+    // clicked (Thetis needs only the pointer over the VFO display; a Qt
+    // widget needs focus to get keys).
+    setFocusPolicy(Qt::ClickFocus);
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     // Platform-specific QRhi backend selection.
     // Order matters: setApi() first, then WA_NativeWindow.
     // Mirrors SpectrumWidget.cpp:97-110 exactly.
@@ -203,29 +345,97 @@ void MeterWidget::addItem(MeterItem* item)
         item->setParent(this);
     }
     m_items.append(item);
+    if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+        disconnect(face, &CompositePresetItem::needleMoved, this, nullptr);
+        connect(face, &CompositePresetItem::needleMoved, this, [this, face]() {
+            if (isVisible()) { invalidatePresentation(face); }
+        });
+    }
     // Rotor control plan Task 5: the rotor's heading arrives outside the
     // meter poller; the dial asks to be repainted.
     if (auto* rotator = qobject_cast<RotatorItem*>(item)) {
         connect(rotator, &RotatorItem::repaintRequested, this,
                 [this, rotator]() { invalidatePresentation(rotator); });
     }
+    // A VFO display's band, mode, filter and tune step screens open on a
+    // long press and close on a timer, outside the meter poller.
+    if (auto* vfo = qobject_cast<VfoDisplayItem*>(item)) {
+        connect(vfo, &VfoDisplayItem::repaintRequested, this,
+                [this, vfo]() { invalidatePresentation(vfo); });
+    }
+    // Container item parity Task 47: a click box acts on the widget that
+    // holds it, never on another (a preview copy acts on its own widget).
+    // From Thetis MeterManager.cs:29814-29848 [v2.10.3.15] (MouseUp).
+    if (auto* box = qobject_cast<ClickBoxItem*>(item)) {
+        // A box taken out and added again (a host keeps an unchanged item
+        // across a rebuild) is connected once: one click, one step.
+        disconnect(box, &ClickBoxItem::actionRequested, this, nullptr);
+        connect(box, &ClickBoxItem::actionRequested, this,
+                [this, box](ClickBoxItem::Action action, int value) {
+            if (!m_items.contains(box)) { return; }
+            const int highest = highestDisplayGroup(m_items);
+            switch (action) {
+                case ClickBoxItem::Action::GoToGroup:
+                    // Thetis DisplayGroup clamps to its groups
+                    // (MeterManager.cs:31193-31200 [v2.10.3.15]).
+                    setDisplayGroup(qBound(0, value, highest));
+                    break;
+                case ClickBoxItem::Action::ChangeGroup:
+                    setDisplayGroup(steppedDisplayGroup(m_displayGroup, value, highest));
+                    break;
+                case ClickBoxItem::Action::CycleUnits: {
+                    // The topmost shown item under the box with units
+                    // (Thetis RelatedMeterItem, MeterManager.cs:31175-31186).
+                    const QRectF boxRect(box->x(), box->y(), box->itemWidth(), box->itemHeight());
+                    for (int i = m_items.size() - 1; i >= 0; --i) {
+                        MeterItem* target = m_items[i];
+                        if (target == box || !ClickBoxItem::supportsUnits(target) || !shouldRender(target)) { continue; }
+                        const QRectF rect(target->x(), target->y(), target->itemWidth(), target->itemHeight());
+                        if (!rect.intersects(boxRect)) { continue; }
+                        const MeterItem::MeterUnit next = ClickBoxItem::steppedUnit(
+                            shownUnit(target), value, target->bindingId() == MeterBinding::PbSnr);
+                        // A signal text keeps a unit set on it (fix wave R2).
+                        if (auto* text = qobject_cast<SignalTextItem*>(target)) {
+                            text->setOwnUnits(SignalTextItem::unitsFor(next));
+                        } else {
+                            target->setUnitMode(next);
+                        }
+                        invalidateReadingLayers(true);
+                        update();
+                        break;
+                    }
+                    break;
+                }
+            }
+        });
+    }
     if (m_unitMode) { item->setUnitMode(*m_unitMode); }
     if (m_powerScale > 0) { if (m_explicitPowerScale) { item->setPowerScale(m_powerScale, m_powerScaleTop); } else { item->setPowerScale(m_powerScale); } }
     item->resetForTxTransition(m_mox);
+    applyItemTxState(item, m_itemTxState);
     for (int binding : item->readingBindings()) {
-        if (!item->hasMmioBinding()) { item->setBindingSupport(binding, bindingSupport(binding)); }
-        if (!item->hasMmioBinding()) { item->setBindingUnavailable(binding, item->property("unsupportedSourceReason").toString().isEmpty()?m_unavailableBindings.value(binding):item->property("unsupportedSourceReason").toString()); }
+        // With variable 1 on a data source, only the readings the item
+        // takes beside it come from the radio.
+        const bool radio = !item->hasMmioBinding() || item->readingBindingsBesideMmio().contains(binding);
+        if (radio) { item->setBindingSupport(binding, bindingSupport(binding)); }
+        if (radio) { item->setBindingUnavailable(binding, item->property("unsupportedSourceReason").toString().isEmpty()?m_unavailableBindings.value(binding):item->property("unsupportedSourceReason").toString()); }
         const auto cached = m_lastBindingValue.constFind(binding);
-        if (!item->property("containerUnsupportedSource").toBool() && !item->hasMmioBinding() && cached != m_lastBindingValue.constEnd()) { item->pushBindingValue(binding, cached.value()); }
+        if (!item->property("containerUnsupportedSource").toBool() && radio && cached != m_lastBindingValue.constEnd()) { deliverReading(item, binding, cached.value()); }
     }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     markOverlayDirty();
     m_bgDirty = true;
 #endif
+    feedDisplayGroupText(m_items, m_displayGroup);
     update();
     if (item->hasMmioBinding()) {
         const auto cached = m_lastMmioReading.constFind(item->mmioSourceKey());
         if (cached != m_lastMmioReading.constEnd()) { updateMmioValue(item, cached->value, cached->reason, cached->support); }
+    }
+    for (int index = 1; index < MeterItem::kMaxMmioVariables; ++index) {
+        if (!item->hasMmioBinding(index)) { continue; }
+        const auto cached = m_lastMmioReading.constFind(item->mmioSourceKey(index));
+        if (cached != m_lastMmioReading.constEnd()) { updateMmioValue(item, index, cached->value, cached->reason, cached->support); }
     }
     emit itemAdded(item);
 }
@@ -234,7 +444,11 @@ void MeterWidget::removeItem(MeterItem* item)
 {
     if (m_items.removeOne(item)) {
         m_legacyRecords.removeIf([item](const LegacyRecord& record) { return record.item == item; });
-#ifdef NEREUS_GPU_SPECTRUM
+        // A removed LED's result no longer gates a text overlay.
+        if (auto* led = qobject_cast<LEDItem*>(item)) {
+            led->clearPublishedResult();
+        }
+#ifdef NEREUS_METER_GPU
         markOverlayDirty();
         m_bgDirty = true;
 #endif
@@ -272,27 +486,53 @@ void MeterWidget::clearItems()
     m_items.clear();
     m_legacyRecords.clear();
     emit displayVisibilityChanged();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     markOverlayDirty();
     m_bgDirty = true;
 #endif
     update();
 }
 
-void MeterWidget::updateMeterValue(int bindingId, double value)
+void MeterWidget::deliverReading(MeterItem* item, int binding, double value)
 {
+    if (binding == MeterBinding::HwVolts) {
+        if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            face->pushHardwareVoltage(value, m_ananSupply);
+            return;
+        }
+    }
+    item->pushBindingValue(binding, value);
+}
+
+void MeterWidget::updateMeterValue(int bindingId, double value, std::optional<double> ananSupply)
+{
+    const bool supplyChanged = bindingId == MeterBinding::HwVolts && m_ananSupply != ananSupply;
+    if (bindingId == MeterBinding::HwVolts) { m_ananSupply = ananSupply; }
     const auto old = m_lastBindingValue.constFind(bindingId);
-    const bool inputChanged = old == m_lastBindingValue.constEnd() || old.value() != value;
+    const bool inputChanged = supplyChanged || old == m_lastBindingValue.constEnd() || old.value() != value;
     m_lastBindingValue[bindingId] = value;
     // Delivery precedes repaint shortcuts: repeated primitive samples keep
     // smoothing, and composites retain input for the shared frame clock.
+    std::optional<qint64> now;
     for (MeterItem* item : m_items) {
-        if (item->property("containerUnsupportedSource").toBool() || item->hasMmioBinding() || !item->readingBindings().contains(bindingId)) { continue; }
+        if (item->property("containerUnsupportedSource").toBool() || !item->readingBindings().contains(bindingId)) { continue; }
+        // Variable 1 on a data source replaces the main reading only: a
+        // reading the item takes beside it still arrives (each Thetis
+        // HISTORY axis reads on its own, MeterManager.cs:18101-18165 [v2.10.3.15]).
+        if (item->hasMmioBinding() && !item->readingBindingsBesideMmio().contains(bindingId)) { continue; }
+        // Per-item update interval. Bar presets, composites and waveform
+        // faces keep their own configured cadence.
+        const bool ownCadence = qobject_cast<BarPresetItem*>(item) || qobject_cast<CompositePresetItem*>(item)
+            || qobject_cast<WaveformMeterItem*>(item);
+        if (!ownCadence && item->updateIntervalMs() > 0) {
+            if (!now) { now = monotonicNowMs(); }
+            if (!item->acceptsUpdate(*now)) { continue; }
+        }
         const BarItem* bar = qobject_cast<BarItem*>(item);
         const NeedleItem* needle = qobject_cast<NeedleItem*>(item);
         const double before = bar ? bar->smoothedValue() : (needle ? needle->smoothedValue() : item->value());
         const double peakBefore = bar ? bar->peakValue() : 0.0;
-        item->pushBindingValue(bindingId, value);
+        deliverReading(item, bindingId, value);
         const double after = bar ? bar->smoothedValue() : (needle ? needle->smoothedValue() : item->value());
         // Legacy history polylines shift as samples arrive even after the
         // live marker settles; composite history reports changes on advance.
@@ -300,6 +540,13 @@ void MeterWidget::updateMeterValue(int bindingId, double value)
             || (bar && bar->showHistory()) || (needle && needle->historyEnabled());
         if (changed) { invalidateItemLayers(item); }
     }
+}
+
+qint64 MeterWidget::monotonicNowMs() const
+{
+    if (m_monotonicClock) { return m_monotonicClock(); }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 void MeterWidget::updateMmioValue(MeterItem* item, double value, const QString& unavailableReason,
@@ -313,7 +560,7 @@ void MeterWidget::updateMmioValue(MeterItem* item, double value, const QString& 
     const bool availabilityChanged = item->bindingUnavailableReason(item->bindingId()) != unavailableReason;
     const bool supportChanged = item->bindingSupport(item->bindingId()) != support;
     m_lastMmioReading[item->mmioSourceKey()] = {value, unavailableReason, support};
-    QSet<int> bindings = item->readingBindings(); bindings.insert(item->bindingId());
+    QSet<int> bindings = item->readingBindings(); bindings.subtract(item->readingBindingsBesideMmio()); bindings.insert(item->bindingId());
     for (int binding : bindings) { item->setBindingSupport(binding, support); item->setBindingUnavailable(binding, unavailableReason); }
     const bool inputChanged = item->value() != value;
     item->setValue(value);
@@ -323,6 +570,17 @@ void MeterWidget::updateMmioValue(MeterItem* item, double value, const QString& 
         || (bar && bar->showHistory()) || (needle && needle->historyEnabled())) {
         invalidateItemLayers(item);
     }
+}
+
+void MeterWidget::updateMmioValue(MeterItem* item, int index, double value, const QString& unavailableReason,
+                                  MeterItem::BindingSupport support)
+{
+    if (index == 0) { updateMmioValue(item, value, unavailableReason, support); return; }
+    if (!item || !m_items.contains(item) || !item->hasMmioBinding(index)) { return; }
+    m_lastMmioReading[item->mmioSourceKey(index)] = {value, unavailableReason, support};
+    // A reading the source does not have hides the variable's marker.
+    item->setSecondaryValue(index, unavailableReason.isEmpty() ? value : std::numeric_limits<double>::quiet_NaN());
+    invalidateItemLayers(item);
 }
 
 void MeterWidget::invalidatePresentation(const MeterItem* item)
@@ -335,7 +593,7 @@ void MeterWidget::invalidatePresentation(const MeterItem* item)
 void MeterWidget::invalidateItemLayers(const MeterItem* item)
 {
     ++m_readingInvalidations;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     // Legacy Background-only dynamic items need their cached texture rebuilt.
     // A complete face keeps its backdrop static and paints moving parts in
     // OverlayDynamic/Geometry, so normal readings preserve its static caches.
@@ -346,18 +604,36 @@ void MeterWidget::invalidateItemLayers(const MeterItem* item)
     markDynamicDirty();
 #else
     Q_UNUSED(item);
-    update();
+    scheduleReadingRepaint();
 #endif
 }
 
+#ifndef NEREUS_METER_GPU
+void MeterWidget::scheduleReadingRepaint()
+{
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+    if (m_readingRepaintQueued) {
+        return;
+    }
+    m_readingRepaintQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_readingRepaintQueued = false;
+        update();
+    }, Qt::QueuedConnection);
+#else
+    update();
+#endif
+}
+#endif
+
 void MeterWidget::invalidateReadingLayers(bool staticLayers)
 {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     if (staticLayers) { m_bgDirty = true; markOverlayDirty(); }
     else { markDynamicDirty(); }
 #else
     Q_UNUSED(staticLayers);
-    update();
+    scheduleReadingRepaint();
 #endif
 }
 
@@ -371,6 +647,9 @@ void MeterWidget::advanceMeters(qint64 monotonicMs)
     for (MeterItem* item : m_items) {
         if (item->advanceMeter(monotonicMs)) { invalidateItemLayers(item); }
         if (item->takeStaticPresentationChange()) { invalidateReadingLayers(true); }
+        // Fade on RX / TX: repaint while the item's fade moves (its veil, or
+        // a fade cover, is drawn on the dynamic layer).
+        if (item->advanceFade(monotonicMs)) { invalidateReadingLayers(false); }
     }
 }
 
@@ -388,6 +667,7 @@ void MeterWidget::resetForTxTransition(bool inTx)
 void MeterWidget::clearReadingCache()
 {
     m_lastBindingValue.clear();
+    m_ananSupply.reset();
 }
 
 void MeterWidget::resetRxSource()
@@ -488,11 +768,42 @@ bool MeterWidget::deserializeItems(const QString& data)
 // Paint / Resize Events
 // ============================================================================
 
+#ifdef NEREUS_METER_GPU
+static void noteMeterPaintMs(qint64 ms)
+{
+    static qint64 totalMs = 0;
+    static int paints = 0;
+    static qint64 worstMs = 0;
+    static QElapsedTimer window;
+    if (!window.isValid()) {
+        window.start();
+    }
+    totalMs += ms;
+    ++paints;
+    worstMs = qMax(worstMs, ms);
+    if (window.elapsed() < 1000) {
+        return;
+    }
+    qDebug() << "MeterWidget: paint" << paints << "totalMs" << totalMs
+             << "worstMs" << worstMs;
+    totalMs = 0;
+    paints = 0;
+    worstMs = 0;
+    window.restart();
+}
+#endif
+
 void MeterWidget::paintEvent(QPaintEvent* event)
 {
-#ifdef NEREUS_GPU_SPECTRUM
-    // GPU path: delegate to QRhiWidget base class
+#ifdef NEREUS_METER_GPU
+    // GPU path: delegate to QRhiWidget base class.
+    // Set before QRhiWidget::paintEvent builds the color texture. A resize
+    // and the first Show both paint through here.
+    applyMeterColorBufferSize();
+    QElapsedTimer meterPaintTimer;
+    meterPaintTimer.start();
     MeterBaseClass::paintEvent(event);
+    noteMeterPaintMs(meterPaintTimer.elapsed());
 #else
     Q_UNUSED(event);
     QPainter p(this);
@@ -505,7 +816,7 @@ void MeterWidget::resizeEvent(QResizeEvent* event)
 {
     MeterBaseClass::resizeEvent(event);
     reflowStackedItems();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     markOverlayDirty();
     m_bgDirty = true;
 #endif
@@ -676,6 +987,21 @@ void MeterWidget::mouseMoveEvent(QMouseEvent* event)
     const int h = height();
     const QPointF pos = event->position();
 
+    // The item now under the pointer; the one it left hears so.
+    MeterItem* hovered = nullptr;
+    for (int i = m_items.size() - 1; i >= 0; --i) {
+        if (itemFeatureBuilt(m_items[i]) && m_items[i]->hitTest(pos, w, h)) {
+            hovered = m_items[i];
+            break;
+        }
+    }
+    if (m_hoverItem && m_hoverItem != hovered && m_items.contains(m_hoverItem.data())) {
+        if (m_hoverItem->handleMouseLeave()) {
+            invalidatePresentation(m_hoverItem);
+        }
+    }
+    m_hoverItem = hovered;
+
     for (int i = m_items.size() - 1; i >= 0; --i) {
         MeterItem* item = m_items[i];
         if (itemFeatureBuilt(item) && item->hitTest(pos, w, h)) {
@@ -686,6 +1012,30 @@ void MeterWidget::mouseMoveEvent(QMouseEvent* event)
         }
     }
     MeterBaseClass::mouseMoveEvent(event);
+}
+
+void MeterWidget::leaveEvent(QEvent* event)
+{
+    // Items that draw a hover box drop it when the pointer leaves.
+    for (MeterItem* item : std::as_const(m_items)) {
+        if (item->handleMouseLeave()) {
+            invalidatePresentation(item);
+        }
+    }
+    m_hoverItem.clear();
+    MeterBaseClass::leaveEvent(event);
+}
+
+void MeterWidget::keyPressEvent(QKeyEvent* event)
+{
+    // The key goes to the item last under the pointer.
+    MeterItem* item = m_hoverItem.data();
+    if (item && m_items.contains(item) && itemFeatureBuilt(item) && item->handleKeyPress(event)) {
+        event->accept();
+        invalidatePresentation(item);
+        return;
+    }
+    MeterBaseClass::keyPressEvent(event);
 }
 
 void MeterWidget::wheelEvent(QWheelEvent* event)
@@ -715,6 +1065,31 @@ void MeterWidget::drawItems(QPainter& p)
         item->paint(p, w, h);
     }
     drawUnavailableVeils(p);
+    drawFadeVeils(p);
+}
+
+// Fade on RX / TX: each item's veil, the container background at alpha
+// 255 - fadeValue() over the item's cover rect (Thetis renderFadeCover,
+// MeterManager.cs:37826-37845 [v2.10.3.15]). A fade cover draws its own
+// fade and gets no veil.
+void MeterWidget::drawFadeVeils(QPainter& p) const
+{
+    const int w = width();
+    const int h = height();
+    QColor colour;
+    for (const MeterItem* item : m_items) {
+        if (!shouldRender(item) || qobject_cast<const FadeCoverItem*>(item) != nullptr) { continue; }
+        const int alpha = ContentFade::kUndimmedLevel - item->fadeValue();
+        if (alpha <= 0) { continue; }
+        if (!colour.isValid()) { colour = ContentFade::coverColour(this); }
+        QColor fill = colour;
+        fill.setAlpha(alpha);
+        // The item's own rectangle (MeterItem::pixelRect's arithmetic).
+        const QRectF rect(static_cast<int>(item->x() * w), static_cast<int>(item->y() * h),
+                          static_cast<int>(item->itemWidth() * w),
+                          static_cast<int>(item->itemHeight() * h));
+        p.fillRect(ContentFade::coverRect(rect), fill);
+    }
 }
 
 // iPhone app plan Task 39: an unavailable binding's items, dimmed by the
@@ -741,7 +1116,8 @@ void MeterWidget::drawUnavailableVeils(QPainter& p) const
 void MeterWidget::setBindingUnavailable(int bindingId, const QString& reason)
 {
     for (MeterItem* item : m_items) {
-        if (!item->hasMmioBinding() && item->readingBindings().contains(bindingId)) { item->setBindingUnavailable(bindingId, item->property("unsupportedSourceReason").toString().isEmpty()?reason:item->property("unsupportedSourceReason").toString()); }
+        const bool radio = !item->hasMmioBinding() || item->readingBindingsBesideMmio().contains(bindingId);
+        if (radio && item->readingBindings().contains(bindingId)) { item->setBindingUnavailable(bindingId, item->property("unsupportedSourceReason").toString().isEmpty()?reason:item->property("unsupportedSourceReason").toString()); }
     }
     const auto it = m_unavailableBindings.constFind(bindingId);
     const bool unavailable = it != m_unavailableBindings.constEnd();
@@ -753,7 +1129,7 @@ void MeterWidget::setBindingUnavailable(int bindingId, const QString& reason)
     } else {
         m_unavailableBindings.insert(bindingId, reason);
     }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     markOverlayDirty();
 #else
     update();
@@ -766,7 +1142,8 @@ void MeterWidget::setBindingSupport(int bindingId, MeterItem::BindingSupport sup
     m_bindingSupport[bindingId] = support;
     if (changed) { m_lastBindingValue.remove(bindingId); }
     for (MeterItem* item : m_items) {
-        if (!item->hasMmioBinding() && item->readingBindings().contains(bindingId)) { item->setBindingSupport(bindingId, support); }
+        const bool radio = !item->hasMmioBinding() || item->readingBindingsBesideMmio().contains(bindingId);
+        if (radio && item->readingBindings().contains(bindingId)) { item->setBindingSupport(bindingId, support); }
     }
     if (changed) { invalidateReadingLayers(true); }
 }
@@ -780,6 +1157,8 @@ QString MeterWidget::unavailableReasonAt(const QPointF& pos) const
         if (!shouldRender(item) || !item->hitTest(pos, w, h)) {
             continue;
         }
+        const QString partReason = item->reasonAt(pos, w, h);
+        if (!partReason.isEmpty()) { return partReason; }
         QStringList reasons;
         QSet<int> bindings = item->readingBindings();
         if (item->hasMmioBinding()) { bindings.insert(item->bindingId()); }
@@ -800,7 +1179,7 @@ bool MeterWidget::event(QEvent* event)
     // another container.
     if ((event->type() == QEvent::StyleChange || event->type() == QEvent::ParentChange)
         && WorkspacePreview::enabled()) {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         m_bgDirty = true;
 #endif
         update();
@@ -855,7 +1234,7 @@ void MeterWidget::setMox(bool mox)
 {
     if (m_mox == mox) { return; }
     m_mox = mox;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     markOverlayDirty();
     m_bgDirty = true;
 #endif
@@ -863,11 +1242,50 @@ void MeterWidget::setMox(bool mox)
     emit displayVisibilityChanged();
 }
 
+// NereusSDR: hands the transmit state to an item (MeterItem::setTransmitting:
+// the fade on every item; fade covers, VFO displays and button grids also
+// change their look or clicks). Returns true when there was an item.
+bool MeterWidget::applyItemTxState(MeterItem* item, bool tx)
+{
+    if (!item) { return false; }
+    item->setTransmitting(tx);
+    return true;
+}
+
+void MeterWidget::setItemTxState(bool tx)
+{
+    const bool transition = tx != m_itemTxState;
+    m_itemTxState = tx;
+    // Thetis zeroes every meter, history included, on each MOX change
+    // (OnMox, MeterManager.cs:5252-5275 [v2.10.3.15], calling ZeroOut,
+    // MeterManager.cs:26398-26406, which calls mi.ClearHistory()).
+    if (transition) { clearItemHistory(); }
+    bool any = false;
+    for (MeterItem* item : m_items) {
+        any = applyItemTxState(item, tx) || any;
+    }
+    if (any) {
+        invalidateReadingLayers(true);
+        update();
+    }
+}
+
+// From Thetis MeterManager.cs:26398-26406 [v2.10.3.15] (ZeroOut: every
+// item's ClearHistory()).
+void MeterWidget::clearItemHistory()
+{
+    for (MeterItem* item : m_items) {
+        if (item) { item->clearHistory(); }
+    }
+    invalidateReadingLayers(false);
+}
+
 void MeterWidget::setDisplayGroup(int group)
 {
     if (m_displayGroup == group) { return; }
     m_displayGroup = group;
-#ifdef NEREUS_GPU_SPECTRUM
+    feedDisplayGroupText(m_items, m_displayGroup);
+#ifdef NEREUS_METER_GPU
     markOverlayDirty();
     m_bgDirty = true;
 #endif
@@ -880,7 +1298,32 @@ void MeterWidget::setDisplayGroup(int group)
 // Mirrors SpectrumWidget.cpp:1257-1765 exactly.
 // ============================================================================
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
+
+void MeterWidget::applyMeterColorBufferSize()
+{
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+    // This Mac's panel is scaled so the window framebuffer is about twice
+    // the logical size. Each meter uploads its overlay and then waits for
+    // that Metal frame on the GUI thread. Draw at logical pixels. The
+    // backing store scales the texture up to the widget. Apple silicon
+    // keeps device pixels.
+    const int w = width();
+    const int h = height();
+    if (w > 0 && h > 0) {
+        setFixedColorBufferSize(w, h);
+    }
+#endif
+}
+
+qreal MeterWidget::meterColorBufferRatio() const
+{
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+    return 1.0;
+#else
+    return devicePixelRatioF();
+#endif
+}
 
 // Fullscreen quad: position (x,y) + texcoord (u,v)
 // From AetherSDR SpectrumWidget.cpp:1779 / SpectrumWidget.cpp:1266
@@ -912,9 +1355,17 @@ void MeterWidget::initBackgroundPipeline()
     m_bgVbo = r->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kMeterQuadData));
     m_bgVbo->create();
 
-    const qreal dpr = devicePixelRatioF();
+    const qreal dpr = meterColorBufferRatio();
+    // A 64px floor is for a device-pixel texture. On Intel the color buffer
+    // is the logical size, and a floor above that size would stretch a short
+    // meter (the quad samples the whole texture).
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+    const int w = qMax(qRound(width() * dpr), 1);
+    const int h = qMax(qRound(height() * dpr), 1);
+#else
     const int w = qMax(qRound(width() * dpr), 64);
     const int h = qMax(qRound(height() * dpr), 64);
+#endif
     m_bgGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(w, h));
     m_bgGpuTex->create();
 
@@ -1008,9 +1459,14 @@ void MeterWidget::initOverlayPipeline()
     m_ovVbo = r->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kMeterQuadData));
     m_ovVbo->create();
 
+    const qreal dpr = meterColorBufferRatio();
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+    const int w = qMax(width(), 1);
+    const int h = qMax(height(), 1);
+#else
     const int w = qMax(width(), 64);
     const int h = qMax(height(), 64);
-    const qreal dpr = devicePixelRatioF();
+#endif
     const int pw = static_cast<int>(w * dpr);
     const int ph = static_cast<int>(h * dpr);
     m_ovGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(pw, ph));
@@ -1069,13 +1525,23 @@ void MeterWidget::initOverlayPipeline()
 void MeterWidget::initialize(QRhiCommandBuffer* cb)
 {
     if (m_rhiInitialized) { return; }
+    QElapsedTimer initTimer;
+    initTimer.start();
+    const auto reportInit = qScopeGuard([&initTimer, this] {
+        if (m_rhiInitialized) {
+            ProfileSwitchTrace::meterInitialized(initTimer.nsecsElapsed() / 1.0e6);
+            m_traceFirstRenderPending = true;
+            WorkspaceSwitchCover::noteGpuActivity();
+        }
+    });
 
     QRhi* r = rhi();
     if (!r) {
         qCWarning(lcMeter) << "MeterWidget: QRhi init failed — no GPU backend";
         return;
     }
-    qCDebug(lcMeter) << "MeterWidget: QRhi backend:" << r->backendName();
+    qCDebug(lcMeter) << "MeterWidget: QRhi backend:" << r->backendName()
+                     << "color buffer" << fixedColorBufferSize() << "logical" << size();
 
     auto* batch = r->nextResourceUpdateBatch();
 
@@ -1110,8 +1576,12 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     // ---- Pipeline 1: Background ----
     // Repaint if dirty (size change or items changed)
     {
-        const qreal dpr = devicePixelRatioF();
+        const qreal dpr = meterColorBufferRatio();
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+        const QSize bgSize(qMax(qRound(w * dpr), 1), qMax(qRound(h * dpr), 1));
+#else
         const QSize bgSize(qMax(qRound(w * dpr), 64), qMax(qRound(h * dpr), 64));
+#endif
         if (m_bgImage.size() != bgSize || !qFuzzyCompare(m_bgImage.devicePixelRatio(), dpr)) {
             m_bgImage = QImage(bgSize, QImage::Format_RGBA8888);
             m_bgImage.setDevicePixelRatio(dpr);
@@ -1134,6 +1604,9 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
                     item->paintForLayer(p, w, h, MeterItem::Layer::Background);
                 }
             }
+            // Ended first: QImage's copy constructor deep-copies an image a
+            // painter is still open on.
+            p.end();
             batch->uploadTexture(m_bgGpuTex, QRhiTextureUploadEntry(0, 0,
                 QRhiTextureSubresourceUploadDescription(m_bgImage)));
             m_bgDirty = false;
@@ -1160,7 +1633,7 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
     // ---- Pipeline 3: Overlay ----
     {
-        const qreal dpr = devicePixelRatioF();
+        const qreal dpr = meterColorBufferRatio();
         const int pw = static_cast<int>(w * dpr);
         const int ph = static_cast<int>(h * dpr);
 
@@ -1208,6 +1681,7 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             // Task 39: over everything drawn so far (the overlay is the top
             // layer), so an unavailable item's bar is dimmed too.
             drawUnavailableVeils(p);
+            drawFadeVeils(p);
             m_overlayDynamicDirty = false;
             m_overlayNeedsUpload = true;
         }
@@ -1270,10 +1744,18 @@ void MeterWidget::render(QRhiCommandBuffer* cb)
 {
     if (!m_rhiInitialized) { return; }
     renderGpuFrame(cb);
+    if (m_traceFirstRenderPending) {
+        m_traceFirstRenderPending = false;
+        ProfileSwitchTrace::meterFirstRender();
+        WorkspaceSwitchCover::noteGpuActivity();
+    }
 }
 
 void MeterWidget::releaseResources()
 {
+    if (m_rhiInitialized) {
+        ProfileSwitchTrace::meterReleased();
+    }
     delete m_bgPipeline;    m_bgPipeline = nullptr;
     delete m_bgSrb;         m_bgSrb = nullptr;
     delete m_bgVbo;         m_bgVbo = nullptr;
@@ -1293,6 +1775,6 @@ void MeterWidget::releaseResources()
     m_rhiInitialized = false;
 }
 
-#endif // NEREUS_GPU_SPECTRUM
+#endif // NEREUS_METER_GPU
 
 } // namespace NereusSDR

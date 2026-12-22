@@ -543,7 +543,7 @@ SpectrumCheck feedPan(SpectrumWidget* sw, const PanSpectrum& spec)
     }
     sw->setWaterfallTickerPausedForTest(true);
 
-    const int height = sw->waterfallHeightForTest();
+    const int height = sw->waterfallVisibleRowsForTest();
     const int rows = height + 8 + kAgcSettleRows;
     const BandModel model(*sw, spec, rows);
 
@@ -630,7 +630,7 @@ void feedTxPan(SpectrumWidget* sw, double carrierHz, bool usb, int lowHz, int hi
     // One point per pixel, as the transmit analyzer is set up.
     const int pixels = std::max(800, sw->width());
     const double left = carrierHz - span / 2.0;
-    const int height = sw->waterfallHeightForTest();
+    const int height = sw->waterfallVisibleRowsForTest();
     const int rows = height + 8;
     const double rowSec = std::max(1, sw->wfUpdatePeriodMs()) / 1000.0;
     const QVector<Syllable> speech = speechTrack(mixSeed(seed, 0x7A02u, 1u),

@@ -66,7 +66,11 @@ public:
     // catalog's first list arrives. A second call does nothing.
     void run();
 
-    // True from run() until the check, while the first list is awaited.
+    // Linux may publish the sources after the first list, on connect.
+    // Return all four in slot order or none until the entire set is live.
+    static QVector<DetectedCable> linuxSources(const IAudioDeviceCatalog* catalog);
+
+    // True while waiting for the first list or Linux source publication.
     bool isWaiting() const { return m_waiting; }
 
     // The cables this system's check looks at: third-party cables on

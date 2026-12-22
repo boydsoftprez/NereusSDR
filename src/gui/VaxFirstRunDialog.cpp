@@ -40,11 +40,14 @@
 // =================================================================
 
 #include "VaxFirstRunDialog.h"
+#include "VaxFirstRunCheck.h"
 #include "StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
 
 #include "core/AudioEngine.h"
 #include "core/audio/IAudioDeviceCatalog.h"
+
+#include <utility>
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -413,12 +416,40 @@ void VaxFirstRunDialog::rebuildBody()
     buildBodyAndFooter();
 }
 
+bool VaxFirstRunDialog::linuxOutputsOpen(const AudioEngine* engine)
+{
+    if (!engine || !engine->vaxOutputsAllowed()) {
+        return false;
+    }
+    for (int slot = 1; slot <= 4; ++slot) {
+        if (!engine->isVaxBusOpen(slot)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void VaxFirstRunDialog::setAudioEngine(AudioEngine* engine)
 {
     if (m_catalogue) {
         disconnect(m_catalogue, nullptr, this, nullptr);
     }
+    if (m_engine && m_scenario == FirstRunScenario::LinuxNative) {
+        disconnect(m_engine, nullptr, this, nullptr);
+    }
     m_engine = engine;
+    if (engine && m_scenario == FirstRunScenario::LinuxNative) {
+        connect(engine, &AudioEngine::vaxBusOpenChanged, this, &VaxFirstRunDialog::refreshFromCatalogue);
+        connect(engine, &QObject::destroyed, this, &QDialog::reject);
+#if defined(Q_OS_LINUX)
+        connect(engine, &AudioEngine::linuxBackendChanged, this,
+                [this](LinuxAudioBackend, LinuxAudioBackend backend) {
+                    if (backend == LinuxAudioBackend::None) {
+                        reject();
+                    }
+                });
+#endif
+    }
     m_catalogue = engine != nullptr ? engine->catalogue() : nullptr;
     m_rescanWaiting = false;
     if (!m_catalogue) {
@@ -462,8 +493,14 @@ void VaxFirstRunDialog::refreshFromCatalogue()
                                 : FirstRunScenario::WindowsNoCables;
         break;
     }
-    case FirstRunScenario::MacNative:
     case FirstRunScenario::LinuxNative:
+        next = VaxFirstRunCheck::linuxSources(m_catalogue);
+        if (next.isEmpty() || !linuxOutputsOpen(m_engine)) {
+            reject();
+            return;
+        }
+        break;
+    case FirstRunScenario::MacNative:
         for (const DetectedCable& c : all) {
             if (c.product == VirtualCableProduct::NereusSdrVax) {
                 next.append(c);
@@ -613,8 +650,8 @@ void VaxFirstRunDialog::buildBodyWindowsCablesFound(QVBoxLayout* bodyLayout)
     for (; slot <= 4; ++slot) {
         listLayout->addWidget(makeDetRow(
             slot,
-            QStringLiteral("<span style='color:%1'>— no more cables"
-                           " available —<br/>"
+            QStringLiteral("<span style='color:%1'>(no more cables"
+                           " available)<br/>"
                            "<span style='font-size:9px'>install another"
                            " cable to enable</span></span>")
                 .arg(WorkspacePreview::roleColourName(Style::kTextInactive, "text-inactive")),
@@ -977,16 +1014,13 @@ void VaxFirstRunDialog::buildBodyMacNative(QVBoxLayout* bodyLayout)
 
 void VaxFirstRunDialog::buildBodyLinuxNative(QVBoxLayout* bodyLayout)
 {
-    // Intro — byte-verbatim from mockup.
     auto* intro = new QLabel(this);
     intro->setTextFormat(Qt::RichText);
     intro->setWordWrap(true);
     intro->setStyleSheet(introLabelStyle());
-    intro->setText(QStringLiteral(
-        "NereusSDR created <b style='color:%1'>4 native VAX audio"
-        " sources</b> via PipeWire. All channels are ready &mdash; no"
-        " extra installation needed.")
-        .arg(WorkspacePreview::statusColourName(Style::kAccent, "ok")));
+    intro->setText(tr("Linux lists <b style='color:%1'>%2 VAX audio sources</b> on this computer.")
+        .arg(WorkspacePreview::statusColourName(Style::kAccent, "ok"))
+        .arg(m_detected.size()));
     bodyLayout->addWidget(intro);
 
     auto* listFrame = new QFrame(this);
@@ -996,17 +1030,17 @@ void VaxFirstRunDialog::buildBodyLinuxNative(QVBoxLayout* bodyLayout)
     listLayout->setContentsMargins(0, 4, 0, 4);
     listLayout->setSpacing(0);
 
-    for (int slot = 1; slot <= 4; ++slot) {
+    for (const DetectedCable& source : std::as_const(m_detected)) {
         listLayout->addWidget(makeDetRow(
-            slot,
-            QStringLiteral("NereusSDR VAX %1").arg(slot),
-            QStringLiteral("PipeWire module-pipe-source \u2022 native"),
-            QStringLiteral("Ready"), pillNewStyle(),
+            source.channel,
+            source.deviceName.toHtmlEscaped(),
+            source.backend == AudioBackendId::PipeWire ? QStringLiteral("PipeWire")
+                                                       : QStringLiteral("PulseAudio"),
+            tr("Ready"), pillNewStyle(),
             QString(), listFrame));
     }
     bodyLayout->addWidget(listFrame);
 
-    // Explain block — byte-verbatim from mockup.
     auto* explain = new QFrame(this);
     explain->setStyleSheet(explainBlockStyle());
     auto* explainLayout = new QVBoxLayout(explain);
@@ -1014,14 +1048,8 @@ void VaxFirstRunDialog::buildBodyLinuxNative(QVBoxLayout* bodyLayout)
     auto* explainLabel = new QLabel(explain);
     explainLabel->setTextFormat(Qt::RichText);
     explainLabel->setWordWrap(true);
-    explainLabel->setText(QStringLiteral(
-        "<span style='color:%1;font-weight:bold'>How it works on Linux:</span>"
-        " NereusSDR dynamically loads PipeWire pipe modules at startup."
-        " They unload when you quit the app. Works on both PipeWire and"
-        " PulseAudio (via <code>pipewire-pulse</code> compat). In WSJT-X,"
-        " pick <span style='color:%1;font-weight:bold'>\"NereusSDR VAX 1\"</span>"
-        " from the audio device list.")
-        .arg(WorkspacePreview::roleColourName(Style::kTextPrimary, "text")));
+    explainLabel->setText(tr("In your digital modes app, select the VAX source for the "
+                             "receiver you want to hear."));
     explainLabel->setStyleSheet(QStringLiteral(
         "QLabel { color: %1; font-size: 10px; }")
         .arg(Style::kTextSecondary));
@@ -1113,9 +1141,7 @@ QWidget* VaxFirstRunDialog::buildFooter()
                 " settings in Setup \u2192 Audio \u2192 VAX.");
             break;
         case FirstRunScenario::LinuxNative:
-            hintText = QStringLiteral(
-                "4 native VAX channels + 1 TX input. Modules unload on"
-                " app exit.");
+            hintText = tr("Manage VAX channels in Setup → Audio → Digital modes.");
             break;
         case FirstRunScenario::RescanNewCables:
             hintText = QStringLiteral(
@@ -1260,6 +1286,13 @@ void VaxFirstRunDialog::onCustomize()
 
 void VaxFirstRunDialog::onGotIt()
 {
+    // A device may have disappeared while the dialog was open. Only
+    // Accepted marks first run complete in MainWindow.
+    if (m_scenario == FirstRunScenario::LinuxNative
+        && (!linuxOutputsOpen(m_engine) || VaxFirstRunCheck::linuxSources(m_catalogue).isEmpty())) {
+        reject();
+        return;
+    }
     // C, D: acknowledgement-only success screen. First-run complete.
     accept();
 }

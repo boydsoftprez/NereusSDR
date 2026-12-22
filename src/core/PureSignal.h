@@ -46,6 +46,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-10-25 — connectAttOnTxPsActive: the PS-A -> StepAttenuatorController
+//                 setPsActive wire, shared by RadioModel and the tests.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-04 — Acknowledge PS3 calibration reset before AutoAtt changes,
 //                 with causal TX status and cancellation drain. J.J. Boyd
 //                 (KG4VCF), with OpenAI Codex assistance.
@@ -58,6 +61,8 @@
 //                 there from the RF gate, and the poll reads the status the
 //                 lane caches. AI-assisted implementation via Anthropic
 //                 Claude Code.
+//   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -190,6 +195,22 @@ public:
     // PSEnabled transitions (Auto Cal, Single Cal, restore, and teardown),
     // unlike isAutoCalEnabled(), which is only the user's auto-cal preference.
     bool isPsEnabled() const noexcept { return m_psEnabled; }
+    // calcc's clock: the board's, else Thetis's. On Protocol 2 the feedback
+    // samples arrive at this rate too. On Protocol 1 they do not: they share
+    // the wire rate of every DDC.
+    int calccSampleRateHz() const noexcept
+    { return m_caps.psSampleRate > 0 ? m_caps.psSampleRate : 192000; }
+
+    // Wire the PS-A state into a StepAttenuatorController's key-down
+    // "force 31 dB when PS is off" gate (setPsActive), then push the current
+    // state.  Thetis tests the PS-A button there, chkFWCATUBypass.Checked
+    // (console.cs:29612-29616 [v2.10.3.15]), so this follows
+    // autoCalEnabledChanged, not psEnabledChanged.  RadioModel and the
+    // tests both call this, so the tests exercise the production wiring.
+    // Qt::UniqueConnection with a pointer-to-member slot: safe to call again
+    // on reconnect.  Either pointer null: no-op.
+    static void connectAttOnTxPsActive(PureSignal* ps,
+                                       StepAttenuatorController* stepAtt);
 
     // ForcePS body — PSForm.cs:924-954 [v2.10.3.13].  Re-issues
     // SetPSControl based on _autoON (single 1,0,0,0 vs auto 0,0,1,0)
@@ -311,6 +332,7 @@ public:
     // Production code populates m_calCount via pollTimerTick from WDSP's
     // info[5] — tests don't have WDSP available so they bump it directly.
     void setCalCountForTest(int n) { m_calCount.store(n); }
+    void setPsEnabledForTest(bool on) { setPsEnabledWithFanOut(on); }
     void setAttemptCountForTest(int n) { m_calAttempts.store(n); }
 #endif
 
@@ -400,6 +422,7 @@ public:
     // RadioModel::onConnected when the per-board codec applies its DDC
     // config.
     void applyBoardCapabilities(const BoardCapabilities& caps);
+    void applyBoardCapabilities(const BoardCapabilities& caps, ProtocolVersion protocol);
 
     std::optional<Ps3Snapshot> ps3DisplaySnapshot(
         std::uint64_t sessionGeneration,
@@ -439,15 +462,18 @@ signals:
     void autoCalEnabledChanged(bool);
     // Codex Fix C: psEnabledChanged is the radio/DDC fan-out signal that
     // ports Thetis PSForm.cs:235-269 PSEnabled property setter
-    // [v2.10.3.13].  Emitted by the cmd-state machine on every PSEnabled
+    // [v2.10.3.15].  Emitted by the cmd-state machine on every PSEnabled
     // transition (TurnOnAutoCalibrate / TurnOnSingleCalibrate /
     // IntiateRestoredCorrection / StayON / TurnOFF).  Subscribers
     // (ReceiverManager::setPureSignalEnabled, RadioConnection::
-    // setPuresignalRun, StepAttenuatorController::setPsActive) connect to
-    // THIS signal — not autoCalEnabledChanged — so Single Cal / Restore /
-    // Stay-on / Turn-off paths fire the radio/DDC routing alongside the
-    // setPSRunCal calcc-side update.  autoCalEnabledChanged stays bound to
-    // the PS-A button visual state.
+    // setPuresignalRun) connect to THIS signal — not
+    // autoCalEnabledChanged — so Single Cal / Restore / Stay-on / Turn-off
+    // paths fire the radio/DDC routing alongside the setPSRunCal
+    // calcc-side update.  autoCalEnabledChanged is the PS-A button state
+    // (chkFWCATUBypass): the PS-A button visuals and
+    // StepAttenuatorController::setPsActive follow it, because Thetis's
+    // ATT-on-TX force-31 dB gates test chkFWCATUBypass.Checked
+    // (console.cs:29612-29616, 46819-46826 [v2.10.3.15]), not PSEnabled.
     void psEnabledChanged(bool);
     // Codex Fix D: distinct predicates per Thetis PSForm.cs:1100-1108
     // [v2.10.3.13].  correctingChanged fires only on FeedbackLevel > 90
@@ -740,7 +766,7 @@ private:
     bool m_ampViewSubscribed{false};
     std::optional<Ps3Snapshot> m_cachedDisplaySnapshot;
 
-    BoardCapabilities m_caps;
+    BoardCapabilities m_caps{};
 };
 
 } // namespace NereusSDR

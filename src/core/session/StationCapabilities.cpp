@@ -7,6 +7,26 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion, after txSsbModMonitorVersion and before
+//               coreBuildInfo, for a peer that declared zeroBeat.
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 5: recordingsVersion, after bandStackVersion and before
+//               txSsbModMonitorVersion, for a peer that declared recordings.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: bandStackVersion, after nnrLoadWarningVersion and before
+//               coreBuildInfo, for a peer that declared bandStack.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-25: merge of main: stationRoundtableVersion moves after main's
+//               displayCodecVersion. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 11: stationRoundtableVersion, after
+//               rxMeterStampsVersion, only for a peer that declared
+//               roundtable. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
+//   2026-10-26: CW transmit, remoteCwVersion (R-CW-49): after
+//               txReadingsVersion, last in the remoteTx block, only for a
+//               peer that declared remoteCw. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-10-22: NSDC v2 negotiation: displayCodecVersion, after
 //               rxMeterStampsVersion and before coreBuildInfo, for a peer
 //               that declared displayCodec 2. J.J. Boyd (KG4VCF),
@@ -202,6 +222,10 @@
 //   2026-10-08 - Rotor control plan Task 4b: remoteRotorControlVersion,
 //                after accessoryTxVersion, when it is not 0. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/StationCapabilities.h"
@@ -423,6 +447,11 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
             // compression stream), right after txStateVersion and only with
             // it.
             updates.append(intEntry("txReadingsVersion", txReadingsVersion));
+            // CW transmit (R-CW-49): the cw.* verbs, last in the block, only
+            // for a peer that declared remoteCw.
+            if (remoteCwEntry) {
+                updates.append(intEntry("remoteCwVersion", remoteCwVersion));
+            }
         }
         // Task 29 step 2b (R-IOS-16): unpublished media-floor entries
         // follow every previously emitted minor-11 field.
@@ -624,6 +653,57 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (displayCodecVersion > 0) {
         updates.append(intEntry("displayCodecVersion", displayCodecVersion));
     }
+    // Roundtable plan Task 11: the `roundtable` object, its record streams
+    // and the roundtable.* verbs, after displayCodecVersion (when sent) and
+    // before coreBuildInfo (which stays last), only for a peer that declared
+    // roundtable; any other peer is sent no entry, so its capabilities are
+    // today's.
+    if (stationRoundtableVersion > 0) {
+        updates.append(intEntry("stationRoundtableVersion", stationRoundtableVersion));
+    }
+    if (nnrLoadWarningVersion > 0) {
+        updates.append(intEntry("nnrLoadWarningVersion", nnrLoadWarningVersion));
+    }
+    // Band stack plan Task 4: the `bandStack` object and the bandStack.* verbs,
+    // before coreBuildInfo (which stays last), only for a peer that declared
+    // bandStack; any other peer is sent no entry.
+    if (bandStackVersion > 0) {
+        updates.append(intEntry("bandStackVersion", bandStackVersion));
+    }
+    // Recording plan Task 5: the `recordings` object and the recordings.*
+    // verbs, after bandStackVersion and before the entries every peer gets,
+    // only for a peer that declared recordings; any other peer is sent no
+    // entry.
+    if (recordingsVersion > 0) {
+        updates.append(intEntry("recordingsVersion", recordingsVersion));
+    }
+    // SSB Mod Monitor: after every other entry and before coreBuildInfo
+    // (which stays last), so no entry a peer already reads moves. Omitted at
+    // 0, and sent only in the minor-11 block.
+    if (radioIdentityEntries && txSsbModMonitorVersion > 0) {
+        updates.append(intEntry("txSsbModMonitorVersion", txSsbModMonitorVersion));
+    }
+    // Zero beat: the zeroBeat verb, after txSsbModMonitorVersion and before
+    // coreBuildInfo (which stays last), only for a peer that declared
+    // zeroBeat; any other peer is sent no entry, so its capabilities are
+    // today's.
+    if (zeroBeatVersion > 0) {
+        updates.append(intEntry("zeroBeatVersion", zeroBeatVersion));
+    }
+    // Append optional offers after the capabilities pinned by existing
+    // clients. Build identity is read by name and always comes last.
+    if (hfAutoVersion > 0) {
+        updates.append(intEntry("hfAutoVersion", hfAutoVersion));
+    }
+    if (audioToolsVersion > 0) {
+        updates.append(intEntry("audioToolsVersion", audioToolsVersion));
+    }
+    if (usbBcdVersion > 0) {
+        updates.append(intEntry("usbBcdVersion", usbBcdVersion));
+    }
+    if (radioIdentityEntries && manualRadioModel) {
+        updates.append(boolEntry("manualRadioModel", true));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -647,11 +727,20 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int radioMicEntries = 0;
     int rxFilterLowPassEntries = 0;
     int radeReasonEntries = 0;
+    int hfAutoEntries = 0;
+    int audioToolsEntries = 0;
     int rxMeterStampsEntries = 0;
+    int nnrLoadWarningEntries = 0;
+    int usbBcdEntries = 0;
     int displayCodecEntries = 0;
+    int stationRoundtableEntries = 0;
+    int bandStackEntries = 0;
+    int recordingsEntries = 0;
+    int zeroBeatEntries = 0;
     int stationCatEntries = 0;
     int radioSpeakerEntries = 0;
     int coreSpeakerEntries = 0;
+    int manualModelEntries = 0;
     int firmwareBetaEntries = 0;
     for (const MirrorUpdate& u : updates) {
         if (u.name == "firmwareBeta") {
@@ -694,6 +783,53 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 caps.radeReasonVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
+        } else if (u.name == "usbBcdVersion") {
+            caps.usbBcdVersion = ++usbBcdEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "nnrLoadWarningVersion") {
+            if (++nnrLoadWarningEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.nnrLoadWarningVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "bandStackVersion") {
+            // Band stack plan Task 4: one entry, an Int64 of 1 or more.
+            if (++bandStackEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.bandStackVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "recordingsVersion") {
+            // Recording plan Task 5: one entry, an Int64 of 1 or more.
+            if (++recordingsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.recordingsVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "zeroBeatVersion") {
+            // Zero beat: one entry, an Int64 of 1 or more.
+            if (++zeroBeatEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.zeroBeatVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "hfAutoVersion") {
+            caps.hfAutoVersion = ++hfAutoEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "audioToolsVersion") {
+            caps.audioToolsVersion = ++audioToolsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
         } else if (u.name == "rxMeterStampsVersion") {
             // RX meter stamps: one entry, an Int64 of 1 or more.
             if (++rxMeterStampsEntries == 1 && u.ordinal == 0
@@ -710,6 +846,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 && u.value.typeId() == QMetaType::LongLong) {
                 const qlonglong version = u.value.toLongLong();
                 caps.displayCodecVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "stationRoundtableVersion") {
+            // Roundtable plan Task 11: one entry, an Int64 of 1 or more.
+            if (++stationRoundtableEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.stationRoundtableVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
         } else if (u.name == "stationCatVersion") {
@@ -924,6 +1069,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                         && raw < static_cast<qlonglong>(HPSDRModel::LAST)
                     ? static_cast<HPSDRModel>(raw) : HPSDRModel::FIRST;
             }
+        } else if (u.name == "manualRadioModel") {
+            caps.manualRadioModel = ++manualModelEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Bool && u.value.typeId() == QMetaType::Bool
+                && u.value.toBool();
         } else if (u.name == "radioProtocol") {
             caps.radioIdentityEntries = true;
             if (u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong) {
@@ -976,11 +1125,13 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                    || u.name == "mediaTunnelVersion"
                    || u.name == "mediaRelayRoutingVersion"
                    || u.name == "txModMonitorVersion"
+                   || u.name == "txSsbModMonitorVersion"
                    || u.name == "sessionHolderVersion"
                    || u.name == "remoteTxVersion"
                    || u.name == "txWatchPathVersion"
                    || u.name == "txStateVersion"
                    || u.name == "txReadingsVersion"
+                   || u.name == "remoteCwVersion"
                    || u.name == "waveformVersion"
                    || u.name == "remoteIqVersion"
                    || u.name == "miniDisplayVersion"
@@ -1083,6 +1234,9 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                     caps.txStateVersion = version;
                 } else if (u.name == "txReadingsVersion") {
                     caps.txReadingsVersion = version;
+                } else if (u.name == "remoteCwVersion") {
+                    caps.remoteCwEntry = true;
+                    caps.remoteCwVersion = version;
                 } else if (u.name == "remoteTgxlControlVersion") {
                     caps.remoteTgxlControlVersion = version;
                 } else if (u.name == "transmitSettingsVersion") {
@@ -1129,6 +1283,8 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                     caps.mediaRelayRoutingVersion = version;
                 } else if (u.name == "txModMonitorVersion") {
                     caps.txModMonitorVersion = version;
+                } else if (u.name == "txSsbModMonitorVersion") {
+                    caps.txSsbModMonitorVersion = version;
                 } else {
                     caps.bandSelectVersion = version;
                 }

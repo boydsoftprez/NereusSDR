@@ -1,8 +1,12 @@
 // NereusSDR for iOS: the app's copy of the Core's objects, capabilities and telemetry
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-11-16: Recording plan Task 15, the recordings object read by key.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import NereusLink
+import NereusModels
 import os
 
 /// The Core's state as the app sees it (link document sections 5 to 7 and
@@ -134,6 +138,11 @@ public final class MirrorStore: ObservableObject {
     private static let logger = Logger(subsystem: "NereusSDR", category: "mirror.store")
 
     private let send: Sender
+    #if DEBUG
+    /// A test can hold this actor after registration to check that transport
+    /// admission does not require another main-actor turn.
+    var afterWriteRegisteredForTesting: (() -> Void)?
+    #endif
     private let clock: any LinkClock
     private var schemas: [String: [String: LinkMessage.SchemaField]] = [:]
     private var currentSchemaIdentities: [String: UInt64] = [:]
@@ -191,6 +200,27 @@ public final class MirrorStore: ObservableObject {
     private var pendingWrites: [UInt32: PendingWrite] = [:]
     /// The operator's values shown over the Core's, by key and property.
     private var holds: [String: [String: Hold]] = [:]
+
+    private struct CommandPresentation {
+        let verb: String
+        let id: UInt32
+        let receive: @MainActor (CommandResult) -> Void
+    }
+    private var nextCommandPresentation: UInt64 = 0
+    private var commandPresentations: [UInt64: CommandPresentation] = [:]
+
+    /// Only admitted presentation commands are watched; unrelated results
+    /// need no history. A request removes its watch when it ends otherwise.
+    func watchCommandPresentation(verb: String, id: UInt32,
+                                  receive: @escaping @MainActor (CommandResult) -> Void) -> UInt64 {
+        nextCommandPresentation &+= 1
+        commandPresentations[nextCommandPresentation] = CommandPresentation(verb: verb, id: id, receive: receive)
+        return nextCommandPresentation
+    }
+
+    func unwatchCommandPresentation(_ watch: UInt64) {
+        commandPresentations[watch] = nil
+    }
 
     public init(send: @escaping Sender, clock: any LinkClock = SystemLinkClock()) {
         self.send = send
@@ -314,6 +344,15 @@ public final class MirrorStore: ObservableObject {
             applyDelta(delta)
         case .propertyResult(let result):
             applyResult(result)
+        case .commandResult(let wire):
+            let result = CommandResult(wire)
+            if result.isFinal {
+                for (watch, presentation) in commandPresentations where presentation.id == wire.id
+                    && presentation.verb == wire.verb {
+                    commandPresentations[watch] = nil
+                    presentation.receive(result)
+                }
+            }
         case .snapshotComplete:
             for key in unconfirmed {
                 remove(key)
@@ -517,10 +556,24 @@ public final class MirrorStore: ObservableObject {
                     await self?.deadlinePassed(writeId)
                 }
             }
-            Task { @MainActor in
-                do {
-                    try await send(message)
-                } catch {
+            sendPrepared(message, writeId: writeId, using: send)
+            #if DEBUG
+            afterWriteRegisteredForTesting?()
+            #endif
+        }
+    }
+
+    /// Pending state and its deadline are installed before this call. The
+    /// Sendable sender already uses its own executor; creating its task here
+    /// avoids an extra main-actor turn behind drawing before each handoff.
+    /// A normal Task retains the caller's priority and task-local context.
+    /// Its lifetime stays independent of the reply and deadline continuations.
+    private nonisolated func sendPrepared(_ message: LinkMessage, writeId: UInt32, using send: @escaping Sender) {
+        Task {
+            do {
+                try await send(message)
+            } catch {
+                await MainActor.run {
                     Self.logger.info("A property write was not sent: \(String(describing: error), privacy: .public)")
                     self.notSent(writeId)
                 }
@@ -551,6 +604,7 @@ public final class MirrorStore: ObservableObject {
     }
 
     private func beginSnapshot() {
+        commandPresentations = [:]
         txSwrSample = nil
         // A new session: whatever this app wrote in the last one goes
         // unconfirmed (the desktop's lost link, StationClient.cpp:2219).
@@ -809,6 +863,7 @@ public final class MirrorStore: ObservableObject {
     }
 
     private func linkLost() {
+        commandPresentations = [:]
         txSwrSample = nil
         isSnapshotComplete = false
         if !objectKeys.isEmpty || !capabilities.isEmpty {
@@ -836,5 +891,17 @@ public final class MirrorStore: ObservableObject {
             finish(pending, .linkLost)
         }
         currentEdits = [:]
+    }
+}
+
+extension MirrorStore {
+    /// The Core's recordings document (the `recordings` object); nil on a
+    /// Core that sends none, before it publishes, or for a malformed one.
+    public var recordingsDocument: RecordingsDocument? {
+        guard let object = object(RecordingsDocument.objectKey), case .text(let json)? = object["json"],
+              case .int(let revision)? = object["revision"] else {
+            return nil
+        }
+        return RecordingsDocument(json: json, revision: revision)
     }
 }

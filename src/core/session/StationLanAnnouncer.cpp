@@ -1,6 +1,12 @@
 // NereusSDR-original one-way Core LAN discovery multicast sender.
+// Modification history (NereusSDR):
+//   2026-11-26: announceNow() reads the interfaces and binds its sockets
+//               only when the kept ones are stale (a network change, a
+//               failed send or bind, 60 s); what goes on the wire is the
+//               same. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "StationLanAnnouncer.h"
 
+#include <QNetworkInformation>
 #include <QNetworkInterface>
 #include <QUdpSocket>
 #include <QVariant>
@@ -42,11 +48,100 @@ bool stationLanListenerServesAddress(const QHostAddress& listener,
     return listener == source;
 }
 
+std::vector<StationLanAnnouncementRoute> stationLanAnnouncementRoutes(
+    const QHostAddress& listener, const QList<QNetworkInterface>& interfaces)
+{
+    std::vector<StationLanAnnouncementRoute> routes;
+    for (const QNetworkInterface& interface : interfaces) {
+        if (!eligibleInterface(interface)) {
+            continue;
+        }
+        bool usedIpv4Source = false;
+        bool usedIpv6Source = false;
+        for (const QNetworkAddressEntry& entry : interface.addressEntries()) {
+            QHostAddress source = entry.ip();
+            if (source.protocol() == QAbstractSocket::IPv6Protocol && source.isLinkLocal()
+                && source.scopeId().isEmpty()) {
+                source.setScopeId(interface.name());
+            }
+            if (!stationLanListenerServesAddress(listener, source)) {
+                continue;
+            }
+            const bool isIpv4 = source.protocol() == QAbstractSocket::IPv4Protocol;
+            const bool isIpv6 = source.protocol() == QAbstractSocket::IPv6Protocol;
+            if ((!isIpv4 && !isIpv6) || (isIpv4 && usedIpv4Source)
+                || (isIpv6 && usedIpv6Source)) {
+                continue;
+            }
+            if (isIpv4) {
+                usedIpv4Source = true;
+            } else {
+                usedIpv6Source = true;
+            }
+            routes.push_back({interface, source, isIpv4});
+        }
+    }
+    return routes;
+}
+
 StationLanAnnouncer::StationLanAnnouncer(QObject* parent)
     : QObject(parent)
 {
     m_timer.setInterval(kStationLanAnnouncementIntervalMs);
     connect(&m_timer, &QTimer::timeout, this, &StationLanAnnouncer::onTimer);
+    // A network change drops the kept interfaces at once. Without a
+    // backend (none on this platform, or it would not load) the 60 s
+    // refresh and a failed send still catch a change.
+    if (QNetworkInformation::instance() == nullptr) {
+        QNetworkInformation::loadDefaultBackend();
+    }
+    if (QNetworkInformation* info = QNetworkInformation::instance()) {
+        connect(info, &QNetworkInformation::reachabilityChanged, this,
+                &StationLanAnnouncer::invalidateInterfaces);
+        connect(info, &QNetworkInformation::transportMediumChanged, this,
+                &StationLanAnnouncer::invalidateInterfaces);
+    }
+}
+
+StationLanAnnouncer::~StationLanAnnouncer() = default;
+
+void StationLanAnnouncer::invalidateInterfaces()
+{
+    m_routes.clear();
+    m_routesValid = false;
+}
+
+QList<QHostAddress> StationLanAnnouncer::routeSourcesForTest() const
+{
+    QList<QHostAddress> sources;
+    for (const BoundRoute& bound : m_routes) {
+        sources.append(bound.route.source);
+    }
+    return sources;
+}
+
+void StationLanAnnouncer::refreshRoutes()
+{
+    m_routes.clear();
+    ++m_interfaceScans;
+    m_routesValid = true;
+    m_routesAge.start();
+    for (StationLanAnnouncementRoute& route :
+         stationLanAnnouncementRoutes(m_listenerAddress, QNetworkInterface::allInterfaces())) {
+        auto socket = std::make_unique<QUdpSocket>();
+        if (!socket->bind(route.source, 0)) {
+            // Not sent from this source this time, as before; the next
+            // announcement reads the interfaces again and retries.
+            m_routesValid = false;
+            m_routes.push_back({std::move(route), nullptr});
+            continue;
+        }
+        socket->setSocketOption(QAbstractSocket::MulticastTtlOption,
+                                kStationLanMulticastHopLimit);
+        socket->setSocketOption(QAbstractSocket::MulticastLoopbackOption, 0);
+        socket->setMulticastInterface(route.interface);
+        m_routes.push_back({std::move(route), std::move(socket)});
+    }
 }
 
 void StationLanAnnouncer::update(const QHostAddress& listenerAddress,
@@ -65,6 +160,10 @@ void StationLanAnnouncer::update(const QHostAddress& listenerAddress,
     if (m_active && m_listenerAddress == listenerAddress && m_announcement == announcement) {
         return;
     }
+    if (m_listenerAddress != listenerAddress) {
+        // The sources that serve the listener follow its address.
+        invalidateInterfaces();
+    }
     m_listenerAddress = listenerAddress;
     m_announcement = announcement;
     m_active = true;
@@ -78,6 +177,7 @@ void StationLanAnnouncer::stop()
     m_active = false;
     m_listenerAddress = {};
     m_announcement = {};
+    invalidateInterfaces();
 }
 
 void StationLanAnnouncer::announceNow()
@@ -93,46 +193,23 @@ void StationLanAnnouncer::announceNow()
     }
     const QHostAddress ipv4Group(QString::fromLatin1(kStationLanIpv4MulticastGroup));
     const QHostAddress ipv6Group(QString::fromLatin1(kStationLanIpv6MulticastGroup));
-    for (const QNetworkInterface& interface : QNetworkInterface::allInterfaces()) {
-        if (!eligibleInterface(interface)) {
+    if (!m_routesValid || !m_routesAge.isValid() || m_routesAge.elapsed() >= m_interfaceRefreshMs) {
+        refreshRoutes();
+    }
+    bool sendFailed = false;
+    for (const BoundRoute& bound : m_routes) {
+        if (!bound.socket) {
             continue;
         }
-        bool usedIpv4Source = false;
-        bool usedIpv6Source = false;
-        for (const QNetworkAddressEntry& entry : interface.addressEntries()) {
-            QHostAddress source = entry.ip();
-            if (source.protocol() == QAbstractSocket::IPv6Protocol && source.isLinkLocal()
-                && source.scopeId().isEmpty()) {
-                source.setScopeId(interface.name());
-            }
-            if (!stationLanListenerServesAddress(m_listenerAddress, source)) {
-                continue;
-            }
-            const bool isIpv4 = source.protocol() == QAbstractSocket::IPv4Protocol;
-            const bool isIpv6 = source.protocol() == QAbstractSocket::IPv6Protocol;
-            if ((!isIpv4 && !isIpv6) || (isIpv4 && usedIpv4Source)
-                || (isIpv6 && usedIpv6Source)) {
-                continue;
-            }
-            if (isIpv4) {
-                usedIpv4Source = true;
-            } else {
-                usedIpv6Source = true;
-            }
-            QUdpSocket socket;
-            if (!socket.bind(source, 0)) {
-                continue;
-            }
-            socket.setSocketOption(QAbstractSocket::MulticastTtlOption,
-                                   kStationLanMulticastHopLimit);
-            socket.setSocketOption(QAbstractSocket::MulticastLoopbackOption, 0);
-            socket.setMulticastInterface(interface);
-            if (isIpv4) {
-                socket.writeDatagram(datagram, ipv4Group, kStationLanDiscoveryPort);
-            } else {
-                socket.writeDatagram(datagram, ipv6Group, kStationLanDiscoveryPort);
-            }
+        const qint64 sent = bound.socket->writeDatagram(
+            datagram, bound.route.ipv4 ? ipv4Group : ipv6Group, kStationLanDiscoveryPort);
+        if (sent < 0) {
+            sendFailed = true;
         }
+    }
+    if (sendFailed) {
+        // An address or interface went away: read them again next time.
+        m_routesValid = false;
     }
 }
 

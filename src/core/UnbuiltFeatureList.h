@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-06 - Band stack plan Task 7: BandStack retired, the band stack is
+//                 built. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-28 - iPhone app plan Task 25 (D41): the enum, all(), key(),
 //                 isBuilt() and the test seams moved here from
 //                 src/gui/UnbuiltFeatures.{h,cpp} unchanged. J.J. Boyd
@@ -38,6 +40,16 @@
 //   2026-09-29 - TciExtras leaves the list: the three RX2 VFO options
 //                reach the TCI wire as Thetis sends them. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06 - Hot keys plan Task 8: Keyboard leaves the list; Setup >
+//                Keys and controllers > Keyboard and View > Keyboard Shortcuts
+//                are built. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-11-06 - Hot keys plan Task 11: Midi leaves the list; Setup > Keys and
+//                controllers > MIDI and Tools > MIDI Mapping are built. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15 - Recording plan Task 6: the VFO flag's Record and Play are
+//                built and leave Voice. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -52,15 +64,12 @@ enum class UnbuiltFeature {
     DisplayMode,      // View > Display Mode; the eleven container display-mode buttons
     UiScale,          // View > UI Scale; Setup > General > UI Scale & Theme
     MinimalMode,      // View > Minimal Mode; Setup > Appearance > Collapsible Display
-    Keyboard,         // View > Keyboard Shortcuts; Setup > Keyboard > Shortcuts
     Equalizer,        // DSP > Equalizer (built after R4)
     Transverters,     // Radio > Transverters; Band > VHF; Hardware > XVTR; OC Outputs VHF tab;
                       // the container band and antenna XVTR buttons
-    BandStack,        // Band > Band Stacking; the band stack dots on the status bar
     Cwx,              // Tools > CWX; Phone/CW applet CW page; CW keyer settings; CWX on the status bar
     Memories,         // Tools > Memory Manager; the Spot Hub Memories option
     Cat,              // Tools > CAT Control; Setup > Serial Ports, TCP/IP CAT; CAT on the status bar
-    Midi,             // Tools > MIDI Mapping; Setup > MIDI Control
     Help,             // Help > Getting Started, NereusSDR Help, Understanding Data Modes
     Acc,              // Phone/CW applet +ACC and the microphone source ACC item
     PhoneMon,         // Phone/CW applet MON and its level
@@ -72,7 +81,7 @@ enum class UnbuiltFeature {
                       // the container RX2, SUB RX and Pan Swap buttons
     VariableFilters,  // The variable filter slots: the container filter Var1 and Var2 buttons
     AntennaRxTxSplit, // The antenna box's receive/transmit split: the container antenna Rx/Tx button
-    Voice,            // Voice Rec/Play container control; VFO flag record and play; DVK on the status bar;
+    Voice,            // Voice Rec/Play container control; DVK on the status bar;
                       // the container Play and Rec buttons
     Fdx,              // FDX on the status bar (full duplex; the DUP button is display duplex, built)
     Navigation,       // Setup > General > Navigation
@@ -88,7 +97,7 @@ enum class UnbuiltFeature {
     IqToVax,          // Setup > Audio > Advanced Send IQ to VAX, TX Monitor to VAX
     MuteVaxDuringTx,  // Setup > Audio > Advanced Mute VAX during TX on other slice (built after R4)
     AntennaConflict,  // Setup > Hardware > Antenna Control conflict policy
-    OcExtras,         // Setup > Hardware > OC Outputs hot switching, USB BCD, external PA;
+    OcExtras,         // Setup > Hardware > OC Outputs hot switching and external PA;
                       // the container xPA button
     MultimeterHolds,  // Setup > Display > Multimeter peak hold, text hold, digital delay, history (built after R4)
     WsjtxFilters,     // Spot Hub WSJT-X filters (three) (built after R4)
@@ -109,7 +118,7 @@ enum class UnbuiltFeature {
     GanymedeTrip,     // Status PA badge: Andromeda/Ganymede CAT trip input is not ported
     PbSnr,            // Multimeter PBSNR binding has no producer
     ContainerFilterDisplay, // Feed implemented; gate awaits loaded FFT startup acceptance
-    ContainerClickBox, // Container click box has no host action routing
+    ContainerClickBox, // Built: click box group and unit actions (container item parity Task 47)
     AudioBitDepth,    // Audio Devices bit-depth hint is not consumed by an audio backend
     AudioAutoMatch,   // Audio Devices default sample-rate lookup is not ported
     AudioMonitorTxInput, // Audio Devices microphone monitor routing is not ported
@@ -123,7 +132,7 @@ namespace UnbuiltFeatures {
 
 struct Entry {
     UnbuiltFeature feature;
-    QString key;          // the decisions table's item name, e.g. "band-stack"
+    QString key;          // the decisions table's item name, e.g. "cwx"
     QString description;  // what the feature is, for logs and tests
 };
 

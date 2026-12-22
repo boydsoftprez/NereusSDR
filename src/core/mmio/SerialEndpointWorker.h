@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 // =================================================================
 // src/core/mmio/SerialEndpointWorker.h  (NereusSDR)
@@ -12,6 +13,9 @@
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-10-25 — MMIO outbound (container item parity):
+//                 flushOutbound. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -79,7 +83,7 @@ class MmioEndpoint;
 //
 // Runs entirely on ExternalVariableEngine::m_workerThread. All slots
 // execute on that thread; no cross-thread synchronisation is needed.
-class SerialEndpointWorker : public ITransportWorker {
+class NEREUS_CORE_EXPORT SerialEndpointWorker : public ITransportWorker {
     Q_OBJECT
 
 public:
@@ -89,6 +93,7 @@ public:
 public slots:
     void start() override;
     void stop() override;
+    void flushOutbound() override;
 
 private slots:
     void onReadyRead();

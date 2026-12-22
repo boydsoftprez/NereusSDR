@@ -14,6 +14,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-16 - VOICE, the third button in the TUNE / MOX row (the voice
+//                 keyer, recording plan Task 12; VoiceButton drives it).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - The row's parts (SectionParts), which a container copy
+//                 hides and orders from its entry config. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-23 - A container copy can hide the slice-letter row.
 //                 Brian Sutton, AI-assisted via xAI Grok.
 //   2026-10-20 - A copy of this row in a container is told the outer
@@ -93,6 +99,8 @@
 #include <QString>
 #include <QWidget>
 
+#include "SectionParts.h"
+
 class QHBoxLayout;
 class QLabel;
 class QPushButton;
@@ -119,6 +127,9 @@ public:
 
     QPushButton* tuneButton() const { return m_tuneBtn; }
     QPushButton* moxButton() const { return m_moxBtn; }
+    // Recording plan Task 12: VOICE, the voice keyer's button, after MOX.
+    // VoiceButton gives it its look and its box.
+    QPushButton* voiceButton() const { return m_voiceBtn; }
     QPushButton* takeTransmitButton() const { return m_takeTransmitBtn; }
     QLabel*      holderLabel() const { return m_holderLabel; }
     QList<QPushButton*> transmitSliceButtons() const { return m_txSliceButtons; }
@@ -133,8 +144,15 @@ public:
     // Container setting. Hides the slice-letter row, and keeps the holder
     // line and Take transmit from appearing, so the copy shows TUNE and MOX.
     void setSliceIndicatorsHidden(bool hidden);
-    bool sliceIndicatorsHidden() const { return m_hideSliceIndicators; }
+    // The sliceIndicators part (SectionParts), whose hide key is
+    // hideSliceIndicators.
+    bool sliceIndicatorsHidden() const { return m_parts.isHidden(QStringLiteral("sliceIndicators")); }
     QWidget* sliceIndicatorRow() const { return m_sliceIndicatorRow; }
+
+    // The row's parts, which a container copy hides and orders
+    // (SectionParts::apply).  The applet's own row never applies a config.
+    SectionParts& parts() { return m_parts; }
+    const SectionParts& parts() const { return m_parts; }
 
 private:
     void buildUI(int rowSpacing);
@@ -143,16 +161,17 @@ private:
     // in a container has no column of its own, so it gives itself the
     // margins the column would have given it.
     QMargins m_outerMargins;
+    SectionParts m_parts{this};
 
     QPushButton* m_tuneBtn = nullptr;
     QPushButton* m_moxBtn = nullptr;
+    QPushButton* m_voiceBtn = nullptr;
     QLabel*      m_holderLabel = nullptr;
     QPushButton* m_takeTransmitBtn = nullptr;
 
     QWidget* m_sliceIndicatorRow = nullptr;
     QHBoxLayout* m_txSliceRow = nullptr;
     QList<QPushButton*> m_txSliceButtons;
-    bool m_hideSliceIndicators = false;
 };
 
 } // namespace NereusSDR

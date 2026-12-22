@@ -25,11 +25,11 @@ Use this sequence when a signal is present in audio or known to be in the receiv
 
 ### Set spectrum resolution, update rate, and smoothing
 
-Open **File > Settings... > Display > FFT & Engine**, or the **FFT** tab of the pan's Display pill. Read both **FFT Size** and **Bin Width (Hz)**. The sizes run from 4096 to 262144 in powers of two. Bin width is sample rate divided by FFT size: a larger transform makes narrower bins and finer frequency detail, at greater processing cost. **Sizing** chooses what sets the FFT size. **Auto** lets the zoom pick the size to keep the picture sharp. **Hz/bin** makes the size follow the bin width in **Hz/bin Target** (0.5 to 200 Hz) at every zoom. **Fixed** uses the **FFT Size** slider's size whatever the zoom. **FFT Size** is live in **Fixed** only and **Hz/bin Target** in **Hz/bin** only; grayed, each shows what is running or remembered and says which **Sizing** choice frees it. These FFT settings are shared: one value serves every pan and every window connected to the Core, and a change on one pan's FFT tab shows on all of them. The **Window** choice changes leakage versus main-lobe width: Rectangular is narrow but has stronger sidelobes; Hann/Hamming/Blackman-Harris/Kaiser trade some width for sidelobe reduction; Flat-Top favors amplitude accuracy. After a change, read the actual FFT/bin-width value; remote display may show a Core grant different from the request.
+Open **File > Settings... > Display > FFT & Engine**, or the **FFT** tab of the pan's Display pill. Read both **FFT Size** and **Bin Width (Hz)**. The sizes run from 4096 to 262144 in powers of two. Bin width is sample rate divided by FFT size: a larger transform makes narrower bins and finer frequency detail, at greater processing cost. **Sizing** chooses what sets the FFT size. **Auto** lets the zoom pick the size to keep the picture sharp. **Hz/bin** makes the size follow the bin width in **Hz/bin Target** (0.5 to 200 Hz) at every zoom. **Fixed** uses the **FFT Size** slider's size whatever the zoom. **FFT Size** is live in **Fixed** only and **Hz/bin Target** in **Hz/bin** only; grayed, each shows what is running or remembered and says which **Sizing** choice frees it. These FFT settings are shared: one value serves every pan and every window connected to the Core, and a change on one pan's FFT tab shows on all of them. FPS and Decimation are the exceptions, described below. The **Window** choice changes leakage versus main-lobe width: Rectangular is narrow but has stronger sidelobes; Hann/Hamming/Blackman-Harris/Kaiser trade some width for sidelobe reduction; Flat-Top favors amplitude accuracy. After a change, read the actual FFT/bin-width value; remote display may show a Core grant different from the request.
 
-**FPS** (on **FFT & Engine**, and the pill's **FFT** tab; 10 to 60) sets the approximate redraw rate, trading animation smoothness against CPU work. **Detector** (on **Spectrum**, in the **Trace** group) selects how input bins become display pixels: **Peak** keeps the maximum, **Rosenfell** alternates max/min for a classic trace, **Average** averages bins, **Sample** selects one bin, and **RMS** computes root-mean-square power. **Averaging** is time smoothing across frames: **None** shows each frame; **Recursive** smooths linear power; **Time Window** approximates a sliding window; **Log Recursive** smooths in dB. **Avg Time** sets the smoothing time constant (1 to 9999 ms in Setup; the pill's slider stops at 500 ms); longer time smooths more and responds more slowly. Try a detector for the view shape first, then choose averaging and time based on how quickly you want the trace to follow changes.
+**FPS** (on **FFT & Engine**, and the pill's **FFT** tab; 10 to 60) sets the approximate redraw rate, trading animation smoothness against CPU work. In a window signed in to a Core, the pill's **FPS** is this window's own rate and does not change other windows or phones; **FPS** on **FFT & Engine** is the Core's shared rate, which a window or phone follows until its own pill's **FPS** has been moved. **Detector** (on **Spectrum**, in the **Trace** group) selects how input bins become display pixels: **Peak** keeps the maximum, **Rosenfell** alternates max/min for a classic trace, **Average** averages bins, **Sample** selects one bin, and **RMS** computes root-mean-square power. **Averaging** is time smoothing across frames: **None** shows each frame; **Recursive** smooths linear power; **Time Window** approximates a sliding window; **Log Recursive** smooths in dB. **Avg Time** sets the smoothing time constant (1 to 9999 ms in Setup; the pill's slider stops at 500 ms); longer time smooths more and responds more slowly. Try a detector for the view shape first, then choose averaging and time based on how quickly you want the trace to follow changes.
 
-**Normalize to 1 Hz** is available for Average, Sample, or RMS detectors. It scales displayed noise power to a 1 Hz reference bandwidth; it is not a receiver calibration adjustment. The checkbox is grayed, with the reason, when the chosen detector does not support it. **Decimation** (on **FFT & Engine**) reduces display resolution as its value increases. Decimation is applied to the FFT engines across pans; use it only when lower display detail is acceptable to reduce processing load. **Cal Offset** (Spectrum page, **Calibration** group) shifts displayed levels on a local radio, but is disabled in a remote window because the Core already calibrates its radio data. **Peak Hold** and **Peak Delay** (Spectrum page, **Peak hold** group) are a separate whole-trace maximum hold; the delay controls when the held trace starts to decay. For the peak trace with decay and the labeled peak markers, use **Configure peaks →** to open **Peaks & Markers**.
+**Normalize to 1 Hz** is available for Average, Sample, or RMS detectors. It scales displayed noise power to a 1 Hz reference bandwidth; it is not a receiver calibration adjustment. The checkbox is grayed, with the reason, when the chosen detector does not support it. **Decimation** (on **FFT & Engine**) reduces display resolution as its value increases. Decimation is applied to the FFT engines across this window's pans and is remembered on this computer; on a Core, each window and phone has its own. Use it only when lower display detail is acceptable to reduce processing load. **Cal Offset** (Spectrum page, **Calibration** group) shifts displayed levels on a local radio, but is disabled in a remote window because the Core already calibrates its radio data. **Peak Hold** and **Peak Delay** (Spectrum page, **Peak hold** group) are a separate whole-trace maximum hold; the delay controls when the held trace starts to decay. For the peak trace with decay and the labeled peak markers, use **Configure peaks →** to open **Peaks & Markers**.
 
 The **Noise Floor (NF)** overlay is a visual estimate. Its shift moves the rendered line, line width changes its visibility, and color controls change its appearance. It is not a calibrated measurement or receiver threshold. **Cursor Freq** is under **Readouts** on **Spectrum**. **Bin Width**, **Peak Value** and **Noise Floor** are on **Peaks & Markers**: **Peak Value** can be placed in a corner and given an update interval (the corner list and the ms box beside it), and **Noise Floor** has **NF shift**, line width and color settings. These overlays are presentation aids, not receiver thresholds or calibrated measurements.
 
@@ -46,6 +46,12 @@ Use **Peak markers** for circle markers on the highest spectrum peaks. Enable **
 Open **File > Settings... > Display > Levels** for the waterfall's levels and **Waterfall** for its drawing, smoothing, overlays and time. Under **Waterfall levels**, **Clarity**, **Auto**, **Floor**, **Manual** and **Scale** choose how the colors are set. In **Manual**, **Low** and **High** map the low and high signal colors; set them around the background noise and signals. In **Scale**, Low and High are the spectrum's dB Min and dB Max, so they are grayed. **Auto** sets Low from the weakest signals and lets you set **High**; **Floor** puts Low at the noise floor plus **NF Offset**. These affect waterfall colors only, not receiver AGC. **Copy from spectrum scale** and **Copy from waterfall levels** copy the endpoints between the two. On **Waterfall**, the live **Delay** readout shows the approximate time span in the visible waterfall; **Stop on TX** freezes new waterfall rows during transmit and resumes after unkeying. **Opacity** blends the waterfall with the spectrum background. **Color Scheme** selects the palette (the pill and the phone call it **Scheme**). With **Custom** chosen, **Edit Custom gradient…** opens a small editor for the receive waterfall's gradient; the transmit waterfall's is on **Transmit Display**.
 
 In the **Smoothing** group on **Waterfall**, **WF Detector** offers **Peak**, **Rosenfell**, **Average**, and **Sample** (waterfall has no RMS choice). These reduce FFT bins into each waterfall pixel/column. **WF Averaging** uses **None**, **Recursive**, **Time Window**, or **Log Recursive** to smooth successive waterfall frames/rows; its **WF Avg Time** is independent from the spectrum averaging time. Longer time suppresses rapid change and leaves more temporal persistence. Choose the detector for how narrow signals render, then adjust averaging while comparing a changing signal so detail does not smear more than you intend.
+
+To hide the shaded receive passband and its edges on the spectrum and
+waterfall, clear **RX Passband** under **Waterfall > Overlays**. On a pan’s
+**Display** panel, use **Waterfall > Overlays > Passband**. The VFO line
+and triangle remain visible. Turn the overlay back on to check the filter
+edges. The setting leaves your receive bandwidth unchanged.
 
 In **Overlays**, enable RX filter edges, TX filter edges on the RX waterfall, and/or RX/TX zero lines to compare passbands and center-frequency references against stored history. In the **Time** group, **Timestamp Position** chooses **None**, **Left**, or **Right** for each row; **Timestamp Mode** chooses **UTC** or **Local** (the pill says **Timestamp**; the phone says **Timestamp** and **Time Zone**). Enable a side and select the time basis, then compare a newly painted row to the desktop clock. Historical rows retain their own time; the label is not a live tuning indicator. **Depth** (the pill and phone say **Rewind**) requests 60 seconds, 5, 15, or 20 minutes. Read the rewind line under **Depth** ("Keeps ... at this Rate") after changing depth or update period: the ring is capped at 16,384 rows, so faster updates can shorten actual history. Update period also changes the waterfall's temporal detail. Set the requested depth, then adjust update period and check the effective readback again.
 
@@ -77,7 +83,7 @@ The grid is set on two pages. On **File > Settings... > Display > Spectrum**, th
 
 ## Colors and meter styles
 
-Open **File > Settings... > Appearance > Colors & Theme** for grid, text, band-edge, zero-line, passband and related display colors. **Trace Color** and **Fill Color** are on **File > Settings... > Display > Spectrum** (Trace and Fill groups) and are two separate choices; until you choose a trace color, the trace uses the fill color. A color chosen on either page is the default for every pan, and a pan with its own color keeps it. **Reset all colors to defaults** returns the nine colors on Colors & Theme to their defaults. Color choices are local presentation. The custom waterfall palette is edited on **Waterfall** (**Edit Custom gradient…**).
+Open **File > Settings... > Appearance > Colors & Theme** for grid, text, band-edge, zero-line, passband and related display colors. **Trace Color** and **Fill Color** are on **File > Settings... > Display > Spectrum** (Trace and Fill groups) and are two separate choices; until you choose a trace color, the trace uses the fill color. A color chosen on either page is the default for every pan, and a pan with its own color keeps it. **Reset all colors to defaults** returns the nine colors on Colors & Theme to their defaults. **Grid Text Color** sets the frequency numbers under the spectrum, which sit in a slim row with short ticks along its top edge; it is white-gray at first, and the frame-rate counter and Hz/bin readout use it too. A larger **Scale Text** size makes that row taller. Color choices are local presentation. The custom waterfall palette is edited on **Waterfall** (**Edit Custom gradient…**).
 
 **Appearance > Meter Styles** selects the S-meter face/style and its peak-hold and decay presentation. S-meter peak hold is implemented. For container meters, open **File > Settings... > Display > Multimeter**. **Polling delay** sets how often live meter values are sampled (10 to 2000 ms): shorter responds faster and costs more CPU. **Show decimal point in readouts** controls a decimal digit in S-meter/dBm text values. **Display units** applies S, dBm, or uV to supported meter items; read the item after changing units to confirm formatting. `S` uses S1 to S9 plus dB above S9, dBm reports dB relative to 1 mW, and uV reports microvolts at 50 ohms. The implemented controls include polling delay, decimal presentation, units and **History duration**, which updates existing container History Graph items. Peak/text/digital hold controls, the global history-enable checkbox and meter averaging are hidden/unbuilt. The separate container **History Graph** has a live first-series producer; create and bind that item as described below. The hidden global checkbox is not how you enable it. PBSNR is not a supported live meter value in this build. A designer property name or saved layout entry does not establish live data availability.
 
@@ -88,9 +94,12 @@ A container can hold meters, existing applets and individual controls. Its
 layout arranges those views; it does not create a receiver or grant transmit
 rights. **View > Pan Layout** separately arranges panadapter windows.
 
-The container editor is a draft editor with a preview and **Apply**, **OK**
-and **Cancel**. Follow the procedure below; the historical figures do not show
-this Canvas UI.
+The container editor holds your changes in a draft. Check the preview
+before choosing **Apply**, **OK** or **Cancel**.
+
+[![Main Panel editor with Available, Contents and Properties columns, a scrollable preview and Apply, Cancel and OK buttons](images/desktop-container-editor-original.png)](images/desktop-container-editor-original.png)
+
+*Select an item under Contents to see its properties. This example shows a vertical stack. The preview has its own scrollbar and its controls are inactive.*
 
 ### Create and configure a source-associated container
 
@@ -143,6 +152,68 @@ current committed state while retaining unrelated draft edits. Inspect the
 result and retry Apply. A storage/save failure leaves a reason and is not a
 successful commit; do not assume the preview is now the persisted layout.
 
+### Fit a dock and group applets
+
+Open **Containers > Edit Container** and choose **Vertical stack**.
+For a docked panel, leave **Fit to dock** checked to compact supported
+controls and meter rows. Scroll if they still need more room. Clear the
+box to keep their usual sizes.
+
+Select **Group applets into tabs**. Under **Contents**, select an applet
+and enter a name in **Tab group**. Give related applets the same name to
+show them together. Clear a name to return to the default group. Choose
+**Apply**, then switch tabs and check that the meters stay visible.
+
+### Put TX applet rows or a large frequency readout in a container
+
+**Available** also lists the TX applet's rows as separate items: **TX
+Monitor** (MON, its outputs and volume), **TX Power** (the power and SWR
+gauges with the RF Power and Tune Power rows), **TX Filter** (the transmit
+filter cutoffs), **TX Chain** (LEV, EQ, CFC and the TX profile), **TX VOX**,
+**TX Processing** (2-TONE, PS-A, DUP and the SWR protection light) and **TX
+Keying** (TUNE, MOX and the transmit slice row). Add one to keep that row where
+you want it. Each copy shows and sets the same state as the TX applet's own
+row and follows the same transmit rules, so a grayed row in the applet is
+grayed in the container too. The TX applet itself keeps every row. A
+container's **TX Keying** has **Hide slice indicators**, which leaves only TUNE
+and MOX.
+
+The RX applet's rows are listed the same way: **RX Antennas**, **RX Mode**,
+**RX Step**, **RX Filter**, **RX Pan**, **RX Squelch**, **RX Attenuator**,
+**RX AGC**, **RX RIT** and **RX XIT**. Each acts on the same slice as the RX
+applet. A container's **RX Filter** has **Hide width label** and **Hide
+passband**, so it can show just the filter buttons, plus **Columns** (1 to 32)
+and the **Button text**, **Background top**, **Background bottom**, **Selected
+top** and **Selected bottom** colors for those buttons. The RX applet itself
+keeps every row.
+
+**Phone / CW sections** is one copy of the whole Phone/CW panel. **Page** picks
+whether it shows Phone or CW, and it stays there when you change the slice's
+mode. Each row has its own **Hide** box, as do the Phone and CW buttons
+(**Hide page buttons**), and the block shortens to fit what's left. **Hide PROC
+and VAX** takes both, because they share a row. The copy shows and sets the same
+state as the Phone/CW panel and follows the same transmit rules, so a grayed
+control in the panel is grayed in the copy too. Clicking the Phone or CW button
+in the copy turns its page for now; **Page** is what comes back after a restart.
+The Phone/CW panel itself keeps every row.
+
+**Nereus Band Buttons**, under **Controls** in the add-item menu beside **Band
+Buttons**, draws the band buttons with the raised look of the PureSignal
+button. It has the same settings as **Band Buttons**, plus a **Nereus colours**
+group: **Button text**, **Background top**, **Background bottom**, **Selected
+top** and **Selected bottom**.
+
+For a large copy of the slice flag’s padlock, add **Frequency lock** from
+the **Buttons** list. Click it to lock or unlock the slice frequency.
+The closed padlock glows amber. In a stack of its own, the button grows
+as you enlarge the container.
+
+**Frequency (Custom)** is a frequency readout you can size and style, beside
+the fixed **Frequency (Longpath)** item. Its properties are **Font size** (12
+to 160), **Fit font to the width**, **Font color**, **Center in the box**, and
+**A/B line: this slice** and **A/B line: other slice** to show or hide each
+slice line under the digits.
+
 ### Place, resize and layer objects on Canvas
 
 1. Select **Canvas**. The first explicit switch from **Vertical stack** uses
@@ -161,6 +232,9 @@ successful commit; do not assume the preview is now the persisted layout.
 4. Make the viewport smaller and use its scrollbars to reach objects outside
    it. Window resizing retains the objects' saved size/position. **Auto height**
    can grow a floating/overlay viewport only within the available screen.
+   **Transparent background** clears the container behind its contents.
+   Meters and their right-click menus stay solid; in a floating container
+   the desktop shows through.
 5. Apply and verify the live arrangement. Live grip/resize gestures commit when
    completed; a storage or concurrent-placement failure restores committed
    geometry. This differs from the editor preview, which remains pending Apply.
@@ -198,6 +272,38 @@ specific operating procedure. **Presets…**, **Copy settings** and **Paste
 settings** from the earlier editor are hidden in this draft editor;
 choose its offered faces or duplicate a compatible ordinary object instead.
 
+### Choose Classic or Modern bar meters
+
+Bar meters in a container have two faces. **Classic** is the familiar bar and is
+the default. **Modern** draws the same reading on a rounded track, with a band up
+to the meter's high mark, an accent fill, a marker and ticks below, in the style
+of the PureSignal feedback meter. Switching changes only the drawing: the
+reading, label, scale, calibration and thresholds stay as they are, and a live
+reading and its history carry on without a reset. The choice applies to the
+ready-made bars and **Custom bar face**. Analog faces, composite meters and other
+objects are not affected. This is a desktop container setting, separate from the
+phone's **Meter Face** menu and from **Appearance > Meter Styles**.
+
+1. Open the container in **Container Settings** (**Containers > Edit Container**).
+2. Set **Meter face:** to **Classic** or **Modern** for this container.
+3. To make one meter different, select it under **Contents** and find **Face** at
+   the top of **Appearance and behavior**. Choose **Classic** or **Modern**, or
+   **Use container setting**, which names the container's current face in brackets.
+4. To clear the exceptions, select **Use for all meters**. Every bar in this
+   container then follows the container's setting.
+5. Check the preview, then select **Apply**. **Cancel** discards the changes.
+
+New bars you add follow the container's setting. Bars saved before these faces
+existed are set to **Classic** themselves, so changing **Meter face:** alone does
+not change them: select **Use for all meters**, or set each bar's **Face**. A bar
+copied or moved to another container keeps its own **Classic** or **Modern**
+choice; one that follows the container takes on the new container's setting.
+
+**Modern** honors the bar's existing appearance choices, such as its title, value
+readouts, history, marker, fill style and scale colors. In a narrow meter it
+drops scale captions that would collide and shortens values that do not fit, so
+read a small meter at the size you will use it.
+
 ### Work with the workspace look
 
 The workspace look is how the main window opens. Its container headers, Arrange mode and profiles are introduced in [chapter 2](02-desktop-window.md#arrange-the-workspace); this section covers what they change when you build containers.
@@ -216,7 +322,43 @@ The workspace look is how the main window opens. Its container headers, Arrange 
 
 **Workspace profiles.** **Containers > Manage Workspace Profiles…** opens **Workspace Profiles**, where you can make a **New** profile, **Duplicate**, **Rename**, **Save**, **Export**, **Import** and **Remove** one. The profile rail and Ctrl+1 to Ctrl+9 switch between profiles; see [chapter 2](02-desktop-window.md#workspace-profiles).
 
-**S-Meter.** The **S-Meter** checkbox in **Containers > Applets** shows or hides the S-Meter applet. **Containers > Reset Default Layout** puts the S-Meter first and showing. The **S-Meter dial (additional)** item can be added to any container from **Available**.
+**S-Meter.** The **S-Meter** checkbox in **Containers > Applets** shows or hides the S-Meter applet. **Containers > Reset Default Layout** puts the S-Meter first and showing. The **S-Meter dial (additional)** item can be added to any container from **Available**. **S-Meter dial (scales)** is the same dial sized to fit its container; its **Alignment** puts the face at the **Top**, **Center** or **Bottom** of the space it is given.
+
+**Recordings and Voice keyer.** **Containers > Applets** also shows or hides the **Recordings** panel and the **Voice keyer** panel. Both start hidden. See [Recordings](21-recordings.md).
+
+### Build a workspace on a blank canvas
+
+1. Choose **Containers > Manage Workspace Profiles… > New > Blank Canvas**.
+   Give it a distinct name so you can switch back to your usual layout.
+   An empty window here is expected. Even the main pan area starts hidden.
+2. Choose **Containers > New Container…**. Add **Panadapter** from
+   **Available** for a spectrum and waterfall. Add another for a second
+   view. You can also include **PureSignal Bench** or a separate meter.
+3. Drag the edges to resize a panel. New panels look for room on the canvas.
+   As you add instruments, check that their labels and controls fit at your
+   usual window size. In a Blank Canvas workspace you can drag the
+   Roundtable inspector away from the pan to keep the waterfall clear.
+4. To rearrange visible free panels in one step, choose **Containers >
+   Tidy Canvas**. Docked panels and separate windows stay where they are.
+   If the panels cannot fit, the layout stays unchanged. Make more room or
+   finish arranging and try again.
+5. To preserve proportions as you resize the window, turn on **Containers >
+   Scale Canvas to Window**. This setting starts off and is saved per
+   workspace. Scaling stops at half size. Make the window larger if a
+   control is still out of reach.
+
+To show just one applet from a hidden, unlocked Main Panel, select it in
+**Containers > Applets**. It opens in its own free container on the blank
+canvas. Choose **Return** to put it back in the Main Panel.
+
+### Copy a whole container to another workspace
+
+Open the container’s options menu or right-click it and choose **Copy to
+Workspace**. Select the destination profile. The original stays in place.
+Switch to the destination and look at the same coordinates. If a panel
+already occupies that spot, move the copy to expose the one underneath.
+Applets that the destination already has are skipped. If all items are
+duplicates, no empty frame is created.
 
 ### Copy a container item layout between containers
 
@@ -271,6 +413,36 @@ or the optional second-axis selector does not provide missing telemetry.
 
 **Microphone waveform** and **Decoded speech waveform** are meters for RADE digital voice. In **Containers > Edit Container**, set the container's **Slice** to a slice that is in a RADE mode, select the meter in **Available**, press **Add →**, and set its **Time span**, **Face Height** and **Trace Color** under **Appearance and waveform**. The microphone meter also has **Microphone stage**. They watch audio that is already running and change nothing. A meter on a slice that is not in a RADE mode reads "Select a RADE slice for this waveform". The full procedure, and what each waiting message means, is in [chapter 15](15-rade-freedv.md#watch-the-rade-audio-in-a-container).
 
+### Adjust the LongPath Filter passband
+
+Add **Filter passband** to a container and select the receiver slice. Drag either edge to change the cutoffs or drag the band to shift it. Double-click the plot to choose a mode preset or enter **Low**, **Width**, **High** and **Centre** in Hz. The edges are signed offsets from the VFO. For example, −3,000 to −100 Hz gives a 2,900 Hz lower-sideband filter. In USB and LSB, editing the width holds the last cutoff you edited in the popup, within the receiver’s limits. Changes apply as you confirm each field.
+
+Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
+
+When the selected slice transmits, the pane shows its TX spectrum and hides the receive filter response. The handles still adjust the receive filter. Other slices keep their receive traces. The receive response returns after transmission if enabled.
+
+### Read the needle meters
+
+New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
+
+Right-click an **ANAN multi meter** or open its header’s **…** menu. Changes apply to the meter you clicked.
+
+* **RX Mode** selects Signal, Sig Avg, Signal Peak or Max Bin. Signal Peak follows a falling peak. Signal follows the current reading. Use **Meter settings…** to change a custom MMIO source.
+* **TX Mode** selects the transmit inset. Choose Power, SWR, Level, Compression, ALC Compression, ALC Group, Volts or Amps. **TX group** selects which analog needles appear during transmit.
+* **Show insets** puts the source and value at the lower left and the S reading (for example, **S9 +20**) or **TX** at the lower right. **Show readouts** controls the separate rows below the face.
+* **Peak Hold** adds a receive peak mark. After a second it falls at 20, 10 or 5 dB per second. **Reset** clears the current peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample.
+* **Meter Face** applies the standard meter’s colors to the ANAN scales. **ANAN original** returns to the artwork and dark mode selected in Meter settings.
+
+**Mapped readings** lists the actual receive and transmit assignments. **Meter settings…** opens Container Settings with that meter selected. If the signal uses a custom MMIO variable, change it there before selecting a radio signal source.
+
+The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet. The pointers move between readings without changing the measured peaks. For a compact dial, put it alone in a vertical stack, turn off Auto height and hide the title and readout.
+
+With the standard **Cross needle** bindings, red reads forward watts and blue reads reflected watts. Both follow the active output. With an RF2K-S connected and in Operate, both readings come from the amplifier. With the amplifier in Standby or disconnected, both come from the radio. Power Genius takes priority in Operate and shows forward watts only because it supplies no measured reverse watts here. The separate **Reverse Power** binding continues to show radio power.
+
+The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
+
+The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the coloured, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+
 ### Add and tune a Filter Display
 
 **Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.
@@ -286,9 +458,85 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
 
 A **Rotator** item can render azimuth, elevation, or both. It shows the rotor of the window it sits in, which is set up under **File > Settings... > CAT & Network > Rotor** (see [chapter 8](08-shared-core.md#play-the-core-speaker) for how that rotor is shared). Drag the pointer to a new heading and let go to turn the rotor; the turn is sent on release, not while you drag. Set its display mode to **Azimuth**, **Elevation**, or **Both**. If no rotor is set up, the item stays a visual object with no live value.
 
-The item can also show an externally supplied meter value. It keeps existing MMIO bindings and exposes the object's **MMIO source UUID** and **MMIO variable** under **Advanced bindings**, but **Meter Data Sources (MMIO)…** is disabled in its draft editor, so this chapter cannot give a supported route for a new endpoint there. Existing verified feeds can still supply indication: use the retained source UUID and exact variable name in **Advanced bindings**; entering text alone does not establish a feed. In older builds where the endpoint editor is available, add or select a source, give it a name, choose its connection type (**UDP listener**, **TCP listener**, **TCP client**, or **Serial**), choose **JSON**, **XML**, or **RAW (key:value)**, enter the host/port or serial device/baud rate, click **Apply changes**, and inspect **Values received** for the variable and changing value before binding it. If no external value appears, check endpoint status, transport, format, host/port/device, and incoming variable name.
+The item can also show an externally supplied meter value. With a local
+Core, use **Tools > Meter Data Sources (MMIO)…** to [add a source and check
+its readings](09-tools.md#add-a-local-meter-data-source). The draft editor
+keeps live source settings separate. Enter the source UUID and exact variable
+name in **Advanced bindings**. Existing bindings are preserved. If no external value appears, check endpoint status, transport, format, host/port/device, and incoming variable name.
 
 The MMIO endpoint editor configures a data connection and exposes received variable values. It does not certify that a sender is connected or that arbitrary external devices are compatible. Start with a non-critical test value and confirm the value readback before relying on it at the operating position.
+
+## Keys, knobs and controllers
+
+The keyboard, MIDI controllers, USB knobs and Stream Deck style plugins all run the same list of actions. Keyboard keys work from the first launch with no setup. Hot key settings are kept on this computer, so they also apply in a window connected to a Core, and they are not shared through the Core.
+
+To see or change the keys, choose **View > Keyboard Shortcuts...** or **File > Settings... > Keys and controllers > Keyboard**. To turn every hot key off at once, clear **View > Use Shortcuts**, the same switch as **Use shortcuts** on the Keyboard page. Menu shortcuts such as Ctrl+R keep working either way.
+
+### Default keys
+
+On a Mac, Ctrl in this list is the Command key.
+
+| Key | Action |
+| --- | --- |
+| **Right** / **Left** | Tune up or down one step. Add **Shift** for ten steps. |
+| **]** / **[** | Tune step larger or smaller. |
+| **L** | Lock the slice. |
+| **G** | Go to frequency (opens the flag's frequency entry). |
+| Backtick | Next slice. |
+| **B** / **V** | Filter next or previous. |
+| **Up** / **Down**, keypad **+** / **-** | Volume up or down. |
+| **U**, keypad multiply | Mute. |
+| **J** / **H** | Next or previous band. |
+| **M** / **N** | Band stack next or previous spot. |
+| **Shift+M** | Add a band stack spot where you are. |
+| **Shift+N** | Open or close the band stack panel. |
+| **X** / **Z** | Mode next or previous. |
+| **=** / **-** | Zoom in or out on the panadapter you are using. |
+| **R**, **E**, **A** | Noise reduction, noise blanker, auto notch on or off. |
+| **I** / **O** | RIT or XIT on or off. |
+| **Space** (hold) | Talk while held. |
+| **Ctrl+Shift+M** | MOX on or off. |
+| **Ctrl+T** | TUNE on or off. |
+| **Ctrl+Shift+T** | Two-tone on or off. |
+| **F1** to **F8** | Send message 1 to 8: the voice message in a voice mode, the CW message in a CW mode. |
+| **Ctrl+F1** to **Ctrl+F8** | Send CW message 1 to 8. |
+| **Ctrl+Shift+F1** to **F8** | Send voice message 1 to 8. |
+| **Ctrl+F10** | Stop the CW message. |
+| **Ctrl+Shift+F10**, **Escape** | Stop the voice message. |
+| Comma / period (hold) | CW dot and dash, in CW mode. |
+| Slash (hold) | CW straight key, in CW mode. |
+
+On a Mac, CW message 5 has no key until you give it one, because Command+F5 turns VoiceOver on or off. A key you set yourself is kept. **VOX on or off** has no key until you give it one. It turns on the same VOX as the TX panel's **VOX** button. **Zero beat** has no key until you give it one either. It listens for about 1 s and moves the slice onto the signal that stays strongest in its filter; with **Zero Beat -  RIT** ticked in **File > Settings... > General > Options**, it moves RIT instead and the transmit frequency stays. **Escape** stops a voice message only when nothing else wants it: in a text field or an open popup it keeps its usual meaning. A voice message imported from a file goes out at a fixed level, whatever the mic gain, and a message recorded on the mic goes out like your live voice.
+
+### Where keys work
+
+Keys work in the main window, a floating panadapter and a floating container. They do nothing while Setup, another dialog or a menu is open. While a text box, a number box or a list you can type in has the cursor, every key types there. A control you reach with Tab keeps the arrow keys and Space until you move on. Holding a tuning or volume key repeats it; other keys act once per press.
+
+Slice keys act on the selected slice. To tie one to a slice, set its **Acts on** to **Slice A** to **Slice D**. Transmit keys always use the transmit slice. On a slice you only listen to, volume and mute change your own volume, and the other slice keys do nothing. A locked slice refuses tuning, band and mode keys.
+
+### Change, clear and reset a key
+
+1. In the **Actions** list, find the action. Type in **Search actions or keys** or choose a category to narrow the list.
+2. Click **Set** and press the new key. Press Esc to cancel. The new key replaces the action's keys.
+3. If another action has that key, the row says so, for example **B is already Filter next.** Click **Replace** to move the key, or **Cancel**.
+
+**Clear** removes an action's keys. **Default** puts one action back, and **Reset all to defaults** puts every key back. You can also click a key on the **Keyboard map**, with its **Plain**, **Shift**, **Ctrl** and **Ctrl+Shift** layers, to see what it does and change it. Changes are saved at once. **Export** saves your keys to a text file and **Import** reads one back, listing any lines it skipped and why.
+
+Some keys can't be used. Menu shortcuts are reserved, and the row names the menu item. A transmit, CW or voice action can't use a plain letter, number or arrow key, so a stray press can't key the radio; use Space, a function key or a combination. MOX, TUNE and Two-tone stay on after you let go, so they can't use Space.
+
+### Keys that transmit
+
+Space keys the radio while you hold it and unkeys when you let go. If MOX was already on, letting go leaves it on. MOX, TUNE and Two-tone work like their buttons and stay on until you press again. Each key is refused for the same reasons as its button, and the reason shows. A held key lets go if you switch to another window, open a dialog or menu, or the computer sleeps. In a window connected to a Core, CW dot and dash need the 2026.11.1 Core.
+
+### MIDI, knobs and deck plugins
+
+These have not been tried with real devices yet. Each page marks its devices **Untested**.
+
+- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**.
+- **Knobs:** the **Knobs** page lists the RC-28, PowerMate, ShuttleXpress, ShuttlePro v2, FlexControl, TMate 2, Stream Deck+ and Ulanzi Dial, with each one's state and its actions, which you can change. A knob you turn can't run a transmit action; a button can. On Linux, a knob needs an access rule: copy `60-nereussdr-controllers.rules` to `/etc/udev/rules.d`, then plug the knob in again. The AppImage carries the file in `usr/share/nereussdr/udev/` (run the AppImage with `--appimage-extract` to unpack it), and a build you install yourself puts it in `share/nereussdr/udev/` under its install folder.
+- **Deck plugins:** the **Deck Plugins** page installs plugins for the Stream Deck app and Ulanzi Studio (macOS and Windows) and StreamController (Linux). They connect only to NereusSDR on the same computer. Clear **Let deck plugins connect** to stop them.
+
+Several knobs and decks start with transmit actions on their buttons, such as MOX and TUNE on the FlexControl, Stream Deck+ and Ulanzi Dial, and talk on the RC-28's TX bar. Check the Knobs page before you plug one in.
 
 ## Phone display scope
 

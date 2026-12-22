@@ -6,6 +6,13 @@
 // Modification history (NereusSDR):
 //   2026-10-12 - Apply the approved workspace-only 11 px text minimum.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-26 - The meter face draws in paintContent (PaintedTextureWidget,
+//                 a GPU texture on GPU builds); the setters ask for a redraw
+//                 only when the face changes. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - AsymmetryBarWidget the same: paintContent, and a redraw
+//                 only when the value or the range changes. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/VintageModMeterWidget.h"
@@ -29,6 +36,9 @@ constexpr double kSweepDeg = 40.0;
 // Peak-reading ballistics: fast rise, slower fall.
 constexpr double kAttackMs = 60.0;
 constexpr double kDecayMs  = 350.0;
+// The needle counts as at its target within this many percent; it stops
+// asking for frames there.
+constexpr double kNeedleSettledPct = 0.05;
 
 // VU decibel marks printed in red beneath the percent arc.
 struct DbMark { double dB; const char* text; };
@@ -41,26 +51,54 @@ double pctFromDb(double dB) { return 100.0 * std::pow(10.0, dB / 20.0); }
 }
 
 // ---------------------------------------------------------------------------
-VintageModMeterWidget::VintageModMeterWidget(QWidget* parent) : QWidget(parent)
+VintageModMeterWidget::VintageModMeterWidget(QWidget* parent) : PaintedTextureWidget(parent)
 {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_clock.start();
 }
 
-void VintageModMeterWidget::setCaption(const QString& text) { m_caption = text; update(); }
+void VintageModMeterWidget::setCaption(const QString& text)
+{
+    if (m_caption != text) {
+        m_caption = text;
+        requestRepaint();
+    }
+}
 void VintageModMeterWidget::setRange(double minPct, double maxPct)
 {
-    m_min = minPct; m_max = std::max(minPct + 1.0, maxPct); update();
+    const double max = std::max(minPct + 1.0, maxPct);
+    if (m_min != minPct || m_max != max) {
+        m_min = minPct;
+        m_max = max;
+        requestRepaint();
+    }
 }
-void VintageModMeterWidget::setRedZoneStart(double pct) { m_redStart = pct; update(); }
+void VintageModMeterWidget::setRedZoneStart(double pct)
+{
+    if (m_redStart != pct) {
+        m_redStart = pct;
+        requestRepaint();
+    }
+}
 void VintageModMeterWidget::setValue(double pct)
 {
-    m_target = std::clamp(pct, m_min, m_max);
+    const double target = std::clamp(pct, m_min, m_max);
+    const bool changed = target != m_target;
+    m_target = target;
     advanceNeedle();
-    update();
+    // A steady reading with the needle on it draws nothing new.
+    if (changed || std::fabs(m_needle - m_target) > kNeedleSettledPct) {
+        requestRepaint();
+    }
 }
-void VintageModMeterWidget::setPeakValue(double pct) { m_peak = pct; update(); }
-void VintageModMeterWidget::setLit(bool lit) { if (m_lit != lit) { m_lit = lit; update(); } }
+void VintageModMeterWidget::setPeakValue(double pct)
+{
+    if (m_peak != pct) {
+        m_peak = pct;
+        requestRepaint();
+    }
+}
+void VintageModMeterWidget::setLit(bool lit) { if (m_lit != lit) { m_lit = lit; requestRepaint(); } }
 
 double VintageModMeterWidget::angleFor(double pct) const
 {
@@ -78,9 +116,8 @@ void VintageModMeterWidget::advanceNeedle()
     m_needle += (m_target - m_needle) * a;
 }
 
-void VintageModMeterWidget::paintEvent(QPaintEvent* /*event*/)
+void VintageModMeterWidget::paintContent(QPainter& p)
 {
-    QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
 
@@ -284,33 +321,41 @@ void VintageModMeterWidget::paintEvent(QPaintEvent* /*event*/)
     p.restore();
 
     // Keep the needle moving toward its target between value updates.
-    if (std::fabs(m_needle - m_target) > 0.05) {
-        update();
+    if (std::fabs(m_needle - m_target) > kNeedleSettledPct) {
+        requestRepaint();
     }
 }
 
 // ---------------------------------------------------------------------------
-AsymmetryBarWidget::AsymmetryBarWidget(QWidget* parent) : QWidget(parent)
+AsymmetryBarWidget::AsymmetryBarWidget(QWidget* parent) : PaintedTextureWidget(parent)
 {
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     setFixedWidth(30);
 }
 
+// A redraw only when the bar shows something else.
 void AsymmetryBarWidget::setValue(double pctPoints)
 {
-    m_value = std::clamp(pctPoints, -m_range, m_range);
-    update();
+    const double v = std::clamp(pctPoints, -m_range, m_range);
+    if (v == m_value) {
+        return;
+    }
+    m_value = v;
+    requestRepaint();
 }
 
 void AsymmetryBarWidget::setRange(double pctPoints)
 {
-    m_range = std::max(1.0, pctPoints);
-    update();
+    const double r = std::max(1.0, pctPoints);
+    if (r == m_range) {
+        return;
+    }
+    m_range = r;
+    requestRepaint();
 }
 
-void AsymmetryBarWidget::paintEvent(QPaintEvent* /*event*/)
+void AsymmetryBarWidget::paintContent(QPainter& p)
 {
-    QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     const QRectF r = rect().adjusted(1, 1, -1, -1);
     QPainterPath bez;

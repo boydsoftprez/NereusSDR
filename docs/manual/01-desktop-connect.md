@@ -8,11 +8,13 @@ Download the package matching your operating system and processor from the [Nere
 
 The first local launch may show **NereusSDR: FFTW Wisdom** while it creates optimized DSP tables. Allow this one-time work to finish; closing the application interrupts startup and the next launch may repeat it. The wisdom cache is local to this computer. It is not a radio setting and does not travel with a saved radio entry. If a later release changes the DSP build, a new wisdom pass may be needed. First-start time varies with the computer, so the progress display is the readback; there is no fixed completion time to promise.
 
+While NereusSDR starts, a splash shows the logo, the step it is on and a progress bar. The steps are **Starting up**, **Building panels**, **Adding meters and controls**, **Restoring your layout**, **Setting up applets**, **Finishing the workspace**, **Building menus**, **Restoring the window** and **Connecting to the radio**. The main window stays hidden until the splash closes, so wait for it rather than starting NereusSDR a second time.
+
 Before connecting, power the radio and attach it to the network. A local desktop needs network reachability to the radio. A remote desktop needs reachability to the Core computer, while that Core computer needs reachability to its radio. The desktop's **Connections** picker chooses this window's target; it does not start the Core service on another computer. Open it through **Radio > Connections…** in a picker-managed window. Windows using the local radio panel call that command **Manage Radios…**; a dedicated remote window can instead open **This Core**. The connection procedures below use the picker name where applicable.
 
 ## Connect to a radio through this computer's Core
 
-1. Open **Radio > Connections…**. This opens the **Connections** picker. In a normal local window, its **This computer's Core** row means that the local Core is selected as the operating context; it is not itself a radio. Select a radio under **Radios on this network**. If the list is stale, press **Scan** and wait for discovery to refresh.
+1. Open **Radio > Connections…**. This opens the **Connections** picker. In a normal local window, its **This computer's Core** row means that the local Core is selected as the operating context; it is not itself a radio. Select a radio under **Radios on this network**. If the list is stale, press **Scan** and wait for discovery to refresh. The window stays usable while it searches. Discovery pauses while a radio connection starts and for about 3 seconds after a connect or disconnect, so the list can fill in a few seconds late. The picker's columns can be resized by dragging their dividers; hover a cell to read its full text.
 2. Select the radio row and press **Connect**. If the model or address is not discovered, use **Add Radio…**, enter the radio address and model requested by the editor, save it, then select the saved row and connect. Check the address and model against the radio/Core information you have; a saved row is only a target record, not proof that the endpoint is reachable.
 3. The picker closes by itself once the radio you chose connects. While the attempt is pending, or if it fails, the picker stays open so you can read why. To check the result later, reopen **Radio > Connections…** and read **Current connection**. For a radio on this computer's Core it reads **Connected using this computer's Core**, followed by the radio's IP address and port; it does not show the radio's name, so confirm the radio from the address. Wait for the panadapter trace to update. Open **RX** or select the active VFO's audio controls and unmute a suitable output; a moving spectrum alone confirms data, not that the selected speaker is audible.
 
@@ -206,7 +208,9 @@ Core; inspecting another saved Core does not redirect this page.
 
 After successfully saving/connecting the intended target, open **File >
 Settings... > General > Startup & Preferences** and set **Auto-connect to last
-radio**. Read its tooltip to confirm which target it names. In a local window
+radio**. Read its tooltip to confirm which target it names. The first time you
+connect to a radio, Auto-connect is turned on for it; after that, connecting
+keeps whatever you chose. In a local window
 it saves the last radio's launch choice; in a dedicated remote window it saves
 the selected Core target's choice on this computer. It does not start a Core
 service or change another computer's startup policy.
@@ -224,3 +228,5 @@ connection at launch.
 When the link drops, inspect the title/status area and reopen **Radio > Connections…**. Read **Current connection** for the target and progress or failure detail. If a retry is already running, wait for its state to change. Use **Radio > Connect** to retry the last-used target in a normal window, or select the intended saved target in **Manage Radios…**. A stale radio IP is corrected with **Edit…**; a remote Core address or pairing issue is corrected in the Core target editor. If radio discovery is empty, verify the radio is powered, on the same reachable LAN/VLAN, then scan; for routed or VPN networks, use the saved/manual address rather than relying on broadcast discovery.
 
 After reconnection, confirm the connected target again, then confirm a live panadapter trace and audible receive output. Shared Core settings and radio state may have changed while this client was away. Before transmitting, recheck the selected TX slice, transmit holder, microphone source, antenna, power, and the protection/readiness message as described in [the transmit chapter](05-transmit.md). If the Core itself is reachable but its radio is not, the radio operator on that Core must restore the radio link; changing local playback devices will not repair the station connection.
+
+In a window connected to a Core, **Audio and display: Audio from the Core stopped. Starting audio and display again.** or **Audio and display: The display from the Core stopped. Starting audio and display again.** means the window lost the Core's audio or display and is restarting both by itself. Muting, unmuting or a failed speaker on this computer does not cause this.

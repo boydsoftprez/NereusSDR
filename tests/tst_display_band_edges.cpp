@@ -8,6 +8,7 @@
 #include "core/AppSettings.h"
 #include "gui/SpectrumWidget.h"
 #include "models/Band.h"
+#include "models/BandPlanManager.h"
 using namespace NereusSDR;
 
 class TestDisplayBandEdges : public QObject {
@@ -55,6 +56,150 @@ private slots:
         }
         QCOMPARE(image.pixelColor(60, 50), next);
         QCOMPARE(image.pixelColor(340, 50), next);
+
+        SpectrumWidget::setShowBandEdges(false);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("DisplayShowBandEdges")).toBool());
+        image.fill(Qt::black);
+        {
+            QPainter painter(&image);
+            pan.drawFrequencyGridForTest(painter, image.rect());
+        }
+        QCOMPARE(image.pixelColor(60, 50), QColor(Qt::black));
+        QCOMPARE(image.pixelColor(340, 50), QColor(Qt::black));
+
+        SpectrumWidget::setShowBandEdges(true);
+        {
+            QPainter painter(&image);
+            pan.drawFrequencyGridForTest(painter, image.rect());
+        }
+        QCOMPARE(image.pixelColor(60, 50), next);
+        QCOMPARE(image.pixelColor(340, 50), next);
+    }
+
+    void planEdgesFollowTheActivePlanAndHaveTheirOwnToggle() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        manager.setActivePlan(QStringLiteral("IARU Region 1"));
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setFrequencyRange(7'150'000, 500'000);
+        pan.setGridColor(Qt::transparent);
+        pan.setGridFineColor(Qt::transparent);
+        pan.setHGridColor(Qt::transparent);
+        SpectrumWidget::setShowBandEdges(false);
+        // Plan edges start off (maintainer ruling, PR 839); turn them on here.
+        QVERIFY(!SpectrumWidget::showBandPlanEdges());
+        SpectrumWidget::setShowBandPlanEdges(true);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges")).toString(), QStringLiteral("True"));
+
+        QImage image(400, 100, QImage::Format_ARGB32_Premultiplied);
+        const auto redraw = [&] {
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            pan.drawFrequencyGridForTest(painter, image.rect());
+        };
+        const auto markerAt = [&](int x) {
+            for (int y = 0; y < image.height(); ++y) {
+                if (image.pixelColor(x, y) != QColor(Qt::black)) { return true; }
+            }
+            return false;
+        };
+
+        redraw();
+        QVERIFY(markerAt(80));      // 7.000 MHz
+        QVERIFY(!markerAt(112));   // 7.040 MHz, internal segment boundary
+        QVERIFY(markerAt(240));    // 7.200 MHz
+        QVERIFY(!markerAt(320));   // 7.300 MHz
+
+        manager.setActivePlan(QStringLiteral("ARRL (US)"));
+        redraw();
+        QVERIFY(markerAt(80));
+        QVERIFY(!markerAt(240));
+        QVERIFY(markerAt(320));
+
+        SpectrumWidget::setShowBandPlanEdges(false);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges")).toBool());
+        redraw();
+        QVERIFY(!markerAt(80));
+        QVERIFY(!markerAt(320));
+    }
+
+    void onlyManualZoomOutWithBandZoomOffRequestsMaximumRate() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setFrequencyRange(7'150'000, 100'000);
+        pan.setVfoFrequency(7'150'000);
+        QSignalSpy requests(&pan, &SpectrumWidget::manualZoomOutRequested);
+
+        pan.zoomBy(0.8);
+        QCOMPARE(requests.size(), 0);
+        pan.zoomBy(1.25);
+        QCOMPARE(requests.size(), 1);
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        pan.zoomBy(1.25);
+        QCOMPARE(requests.size(), 1);
+    }
+
+    void bandRestorePublishesTheViewWithoutRequestingATune() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setCtunEnabled(false);
+        pan.setFrequencyRange(7'150'000, 100'000);
+        QSignalSpy centres(&pan, &SpectrumWidget::centerChanged);
+        QSignalSpy display(&pan, &SpectrumWidget::centerFrequencyChanged);
+        QSignalSpy presets(&pan, &SpectrumWidget::zoomPresetChanged);
+        QSignalSpy preferences(&pan, &SpectrumWidget::bandZoomPreferenceChanged);
+        QSignalSpy requests(&pan, &SpectrumWidget::bandwidthChangeRequested);
+        pan.restoreBandZoom(14'030'000);
+        QCOMPARE(pan.vfoFrequency(), 14'030'000.0);
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(centres.size(), 0);
+        QCOMPARE(display.size(), 1);
+        QCOMPARE(presets.size(), 1);
+        QCOMPARE(requests.size(), 1);
+
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        pan.zoomToBand();
+        QCOMPARE(centres.size(), 1);
+        QCOMPARE(presets.size(), 3);
+        QCOMPARE(requests.size(), 2);
+        QCOMPARE(preferences.size(), 2);
+        QCOMPARE(preferences.at(0).at(0).toBool(), false);
+        QCOMPARE(preferences.at(1).at(0).toBool(), true);
+
+        pan.clearBandZoom();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        pan.restoreBandZoom(14'030'000);
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(preferences.size(), 2);
+    }
+
+    void bandZoomPreservesGlobalPreferences() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setFrequencyRange(7'150'000, 500'000);
+        pan.setVfoFrequency(7'150'000);
+
+        const bool edges = BandPlanManager::showEdges();
+        QVERIFY(!BandPlanManager::limitTuning());
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(BandPlanManager::showEdges(), edges);
+        QVERIFY(!BandPlanManager::limitTuning());
+
+        const double span = pan.bandwidth();
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        QVERIFY(!BandPlanManager::limitTuning());
+        QCOMPARE(pan.bandwidth(), span);
     }
 
     void boundariesAtBothViewportEndsRemainVisible() {

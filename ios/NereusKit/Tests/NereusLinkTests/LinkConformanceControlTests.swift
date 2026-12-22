@@ -1,5 +1,17 @@
 // NereusSDR for iOS: the link's control fixtures, decoded and written again by the app's codec
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-19: Check station TCI v3 spot clicks. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-12: Pin the five negotiated Core commands for zero beat, HF-Auto,
+//   audio tools and USB BCD. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-10-30: Guarded version2 frequency verbs retain typed metadata. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-10-24: Roundtable's thirteen verbs pinned. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-26: CW transmit, the four remote CW verbs pinned.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: Recordings: the thirty recordings.*, voiceKeyer.* and dsr.* verbs
+//   counted. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-22: txProfile.import (transmitSettingsVersion 17) pinned.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -76,24 +88,105 @@ import Testing
     }
 
 
+    /// The band stack's thirteen verbs, whose names, kinds and optional
+    /// arguments the phone sends as the surface declares them. `ids` is JSON
+    /// text, since the link has no list kind.
+    @Test func bandStackVerbsKeepTheirTypedMetadata() throws {
+        let commands = try #require(try Self.surface()["commands"] as? [[String: Any]])
+        let expected: [(verb: String, names: [String], kinds: [String], optional: Set<String>)] = [
+            ("bandStack.press", ["sliceId", "band", "direction", "viewCenterHz", "viewSpanHz"], ["i64", "utf8", "utf8", "i64", "i64"], ["viewCenterHz", "viewSpanHz"]),
+            ("bandStack.step", ["sliceId", "direction", "viewCenterHz", "viewSpanHz"], ["i64", "utf8", "i64", "i64"], ["viewCenterHz", "viewSpanHz"]),
+            ("bandStack.goTo", ["sliceId", "entryId", "viewCenterHz", "viewSpanHz"], ["i64", "utf8", "i64", "i64"], ["viewCenterHz", "viewSpanHz"]),
+            ("bandStack.add", ["sliceId", "viewCenterHz", "viewSpanHz"], ["i64", "i64", "i64"], ["viewCenterHz", "viewSpanHz"]),
+            ("bandStack.saveHere", ["sliceId", "entryId", "viewCenterHz", "viewSpanHz"], ["i64", "utf8", "i64", "i64"], ["viewCenterHz", "viewSpanHz"]),
+            ("bandStack.edit", ["entryId", "name", "locked"], ["utf8", "utf8", "bool"], ["name", "locked"]),
+            ("bandStack.delete", ["entryId"], ["utf8"], []),
+            ("bandStack.reorder", ["band", "ids"], ["utf8", "utf8"], []),
+            ("bandStack.setReturn", ["band", "mode", "entryId"], ["utf8", "utf8", "utf8"], ["entryId"]),
+            ("bandStack.clear", ["band"], ["utf8"], ["band"]),
+            ("bandStack.reseed", [], [], []),
+            ("bandStack.options", ["dupeProtection", "expiryMinutes", "dwellSeconds"], ["bool", "i64", "i64"], ["dupeProtection", "expiryMinutes", "dwellSeconds"]),
+            ("bandStack.restoreExpired", ["batchId"], ["utf8"], []),
+        ]
+        #expect(commands.filter { ($0["verb"] as? String)?.hasPrefix("bandStack.") == true }.count == expected.count)
+        for entry in expected {
+            let command = try #require(commands.first { $0["verb"] as? String == entry.verb }, "\(entry.verb)")
+            #expect(command["capability"] as? String == "bandStackVersion", "\(entry.verb)")
+            #expect((command["capabilityVersion"] as? NSNumber)?.intValue == 1, "\(entry.verb)")
+            #expect((command["minMinor"] as? NSNumber)?.intValue == 11, "\(entry.verb)")
+            let arguments = try #require(command["arguments"] as? [[String: Any]], "\(entry.verb)")
+            #expect(arguments.compactMap { $0["name"] as? String } == entry.names, "\(entry.verb)")
+            #expect(arguments.compactMap { $0["kind"] as? String } == entry.kinds, "\(entry.verb)")
+            let optional = arguments.filter { $0["optional"] as? Bool == true }.compactMap { $0["name"] as? String }
+            #expect(Set(optional) == entry.optional, "\(entry.verb)")
+        }
+    }
+
     /// New verbs retain their exact minor, capability and typed argument contracts.
     @Test func integratedCommandsKeepTheirTypedMetadata() throws {
         let commands = try #require(try Self.surface()["commands"] as? [[String: Any]])
         // Core 31d51c0a4 adds the rotor's seven verbs; refreshRotorPorts is the eighth.
-        #expect(commands.count == 172)
+        // Roundtable adds its thirteen roundtable.* verbs.
+        // Remote CW adds cw.send, cw.memory, cw.stop and cw.key; hot keys add cw.paddle.
+        // The band stack adds its thirteen bandStack.* verbs and the SSB Mod
+        // Monitor adds txSsbModMonitor.reset.
+        // Recordings add ten recordings.* verbs (recordingsVersion 1), ten
+        // voiceKeyer.* verbs (3), and eight dsr.* verbs with
+        // recordings.saveSoundOnly and recordings.openStretch (4).
+        // Import of one TX profile adds txProfile.import (transmitSettingsVersion 17).
+        // Zero beat adds one slice command. StationServer handles HF-Auto, the two
+        // audio tools commands and USB BCD before generic command dispatch.
+        // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
+        // Diversity v2 adds automatic nulling and keeps the v1 target command.
+        #expect(commands.count == 246)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
+            ("diversity.setAutoNull", "diversityControlVersion", 2,
+             ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision"],
+             ["bool", "i64", "i64", "i64", "i64"]),
             ("diversity.setTarget", "diversityControlVersion", 1,
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision",
               "targetSliceId", "targetIncarnation", "targetControlRevision"],
              ["bool", "i64", "i64", "i64", "i64", "i64", "i64", "i64"]),
             ("tx.setMicSource", "radioMicVersion", 2, ["source"], ["utf8"]),
+            ("txSsbModMonitor.reset", "txSsbModMonitorVersion", 1, ["source"], ["i64"]),
             ("setStationCatChannel", "stationCatVersion", 1, ["channel", "config"], ["i64", "utf8"]),
             ("setStationCatGlobal", "stationCatVersion", 1, ["config"], ["utf8"]),
             ("testStationCatCommand", "stationCatVersion", 1,
              ["requestId", "channel", "command"], ["i64", "i64", "utf8"]),
             ("refreshStationCatDevices", "stationCatVersion", 1, [], []),
             ("refreshRotorPorts", "remoteRotorControlVersion", 1, [], []),
+            ("roundtable.post", "stationRoundtableVersion", 1, ["roomId", "text", "clientId"], ["utf8", "utf8", "utf8"]),
+            ("roundtable.postAt", "stationRoundtableVersion", 2,
+             ["sliceId", "hz", "family", "text", "clientId"], ["i64", "i64", "utf8", "utf8", "utf8"]),
+            ("roundtable.readAt", "stationRoundtableVersion", 2, ["hz", "family"], ["i64", "utf8"]),
+            ("roundtable.history", "stationRoundtableVersion", 2, ["ids"], ["utf8"]),
+            ("roundtable.unreadAt", "stationRoundtableVersion", 2, ["hz", "family"], ["i64", "utf8"]),
+            ("roundtable.delete", "stationRoundtableVersion", 1, ["messageId"], ["utf8"]),
+            ("roundtable.name", "stationRoundtableVersion", 1, ["turnId", "name"], ["utf8", "utf8"]),
+            ("roundtable.report", "stationRoundtableVersion", 1, ["kind", "target", "reason"], ["utf8", "utf8", "utf8"]),
+            ("roundtable.read", "stationRoundtableVersion", 1, ["roomId"], ["utf8"]),
+            ("roundtable.unread", "stationRoundtableVersion", 1, ["roomId"], ["utf8"]),
+            ("roundtable.setHidden", "stationRoundtableVersion", 1, ["hidden"], ["bool"]),
+            ("roundtable.answerFirstRun", "stationRoundtableVersion", 1, ["live"], ["bool"]),
+            ("roundtable.mute", "stationRoundtableVersion", 1, ["callsign"], ["utf8"]),
+            ("roundtable.unmute", "stationRoundtableVersion", 1, ["callsign"], ["utf8"]),
+            ("roundtable.markMentionRead", "stationRoundtableVersion", 1, ["upToMs"], ["i64"]),
+            ("roundtable.webSignIn", "stationRoundtableVersion", 1, [], []),
+            ("roundtable.deleteArchive", "stationRoundtableVersion", 1, ["confirm"], ["utf8"]),
+            ("cw.send", "remoteCwVersion", 1, ["text"], ["utf8"]),
+            ("cw.memory", "remoteCwVersion", 1, ["number"], ["i64"]),
+            ("cw.stop", "remoteCwVersion", 1, [], []),
+            ("cw.key", "remoteCwVersion", 1, ["down"], ["bool"]),
+            ("cw.paddle", "remoteCwVersion", 3, ["dot", "dash"], ["bool", "bool"]),
+            ("txProfile.import", "transmitSettingsVersion", 17, ["name", "keysJson"], ["utf8", "utf8"]),
+            ("zeroBeat", "zeroBeatVersion", 1, ["sliceId"], ["i64"]),
+            ("hfAuto.read", "hfAutoVersion", 1, [], []),
+            ("audioTools.read", "audioToolsVersion", 1, ["channel", "flags"], ["i64", "i64"]),
+            ("audioTools.resetGuards", "audioToolsVersion", 1, ["token"], ["utf8"]),
+            ("usbBcd.adapter", "usbBcdVersion", 1, ["request"], ["utf8"]),
+            ("notifyStationSpotClick", "stationTciVersion", 3,
+             ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
         ]
         for entry in expected {
             let command = try #require(commands.first { $0["verb"] as? String == entry.verb })
@@ -109,6 +202,29 @@ import Testing
                 #expect(Set(argument.keys) == Set(["name", "kind", "optional"]))
                 #expect(argument["optional"] as? Bool == false)
             }
+        }
+    }
+
+    /// The desktop sends these shapes (StationClient.cpp). Exercising the
+    /// generic codec here neither declares the features nor invokes a Core.
+    @Test func negotiatedDesktopCommandsPreserveTheirArguments() throws {
+        let commands: [LinkMessage.CommandInvoke] = [
+            .init(verb: "zeroBeat", id: 1, args: [.init(name: "sliceId", value: .i64(2))]),
+            .init(verb: "hfAuto.read", id: 2, args: []),
+            .init(verb: "audioTools.read", id: 3, args: [
+                .init(name: "channel", value: .i64(-1)), .init(name: "flags", value: .i64(2)),
+            ]),
+            .init(verb: "audioTools.resetGuards", id: 4, args: [.init(name: "token", value: .utf8("fixture-token"))]),
+            .init(verb: "usbBcd.adapter", id: 5, args: [.init(name: "request", value: .utf8(#"{"action":"read"}"#))]),
+            // StationClient.cpp:7723-7726 sends hertz as a double.
+            .init(verb: "notifyStationSpotClick", id: 6, args: [
+                .init(name: "sliceId", value: .i64(1)), .init(name: "spotIndex", value: .i64(3)),
+                .init(name: "call", value: .utf8("K4ABC")), .init(name: "hz", value: .f64(14_225_000)),
+            ]),
+        ]
+        for command in commands {
+            let message = LinkMessage.commandInvoke(command)
+            #expect(try LinkCodec.decode(LinkCodec.encode(message)) == message, "\(command.verb)")
         }
     }
 

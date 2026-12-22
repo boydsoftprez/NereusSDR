@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-02 - Issue #734: resolve PureSignal hardware peaks by the active
+//                 radio protocol and supply the missing Hermes peak. J.J. Boyd
+//                 (KG4VCF), with OpenAI Codex assistance.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -27,6 +30,10 @@
 //                 ANAN-100D / ANAN-200D rows cover both protocols, by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation via
 //                 Anthropic Claude Code.
+//   2026-11-06 - ddcIndexLimit: on the gateware 2-ADC boards the reported
+//                 count also limits which DDCs exist, and the stream pool
+//                 follows it. NereusSDR's own policy. J.J. Boyd (KG4VCF),
+//                 with AI-assisted transformation via Anthropic Claude Code.
 //   2026-09-29 - effectiveReceiverCount: the radio's reported receiver
 //                 count caps the row's maxReceivers on Protocol 2, the one
 //                 count the stream pool, Max RX and the live receiver count
@@ -59,6 +66,11 @@
 //   2026-09-30 — Radio codec lane: radioMicNeedsAddOn (HL2) and
 //                 radioMicSelectable(). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-10-26: CW transmit, hasSidetoneGenerator fixed (R-CW-40): true
+//                 for every board whose Thetis path sends the sidetone
+//                 level (P1 bank 13 C2, P2 byte 6), false for both HL2
+//                 rows until the bench check, the wrong IoBoardHl2.cs cite
+//                 replaced. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 /*  clsHardwareSpecific.cs
@@ -310,6 +322,47 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
+// --- From clsHardwareSpecific.cs [v2.10.3.15] ---
+/*  clsHardwareSpecific.cs
+
+This file is part of a program that implements a Software-Defined Radio.
+
+This code/file can be found on GitHub : https://github.com/ramdor/Thetis
+
+Copyright (C) 2020-2026 Richard Samphire MW0LGE
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+The author can be reached by email at
+
+mw0lge@grange-lane.co.uk
+*/
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
+
 #include "BoardCapabilities.h"
 #include "SampleRateCatalog.h"
 
@@ -374,7 +427,7 @@ const BoardCapabilities kAtlas = {
     .hasPaProfile     = false,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // Atlas bare board — no Apollo port
     .hasAlex          = false,  // Atlas bare board — Alex is external
     .hasPennyLane     = true,   // Penny is the Atlas OC companion; tpPennyCtrl added for all HPSDR models
@@ -443,12 +496,14 @@ const BoardCapabilities kHermes = {
     //MI0BOT  [original `case HPSDRModel.HERMESLITE: // MI0BOT: HL2`
     //         attribution at console.cs:8409 — HL2 case-statement marker]
     .hasPureSignal    = true,
+    // From Thetis clsHardwareSpecific.cs:306 [v2.10.3.15]: P1 default.
+    .psDefaultPeak    = 0.4072,
     .hasDiversityReceiver = false,
     .hasStepAttenuatorCal = false,
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = true,   // only board with chkApolloPresent.Enabled=true (setup.cs:19834)
     .hasAlex          = true,   // chkAlexPresent.Enabled=true (setup.cs:19835)
     .hasPennyLane     = true,   // tpPennyCtrl always added; labeled "Hermes Ctrl" for this board
@@ -513,7 +568,7 @@ const BoardCapabilities kHermesII = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false for ANAN10E/100B (setup.cs:19899)
     .hasAlex          = true,   // chkAlexPresent.Checked=true (setup.cs:19896)
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364)
@@ -597,7 +652,7 @@ const BoardCapabilities kAngelia = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false for ANAN100D (setup.cs:20009)
     .hasAlex          = true,   // chkAlexPresent.Checked=true, Enabled=true (setup.cs:20007)
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364)
@@ -677,7 +732,7 @@ const BoardCapabilities kOrion = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false for ANAN200D (setup.cs:20059)
     .hasAlex          = true,   // chkAlexPresent.Checked=true, Enabled=true (setup.cs:20057)
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364)
@@ -749,7 +804,7 @@ const BoardCapabilities kOrionMKII = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false for ANAN7000D/8000D/AnvelinaPro3 (setup.cs:20100)
     .hasAlex          = true,   // chkAlexPresent.Checked=true, Enabled=true (setup.cs:20098)
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364)
@@ -866,7 +921,7 @@ const BoardCapabilities kHermesC10 = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false (setup.cs:19908 [v2.10.3.15])
     .hasAlex          = true,   // chkAlexPresent.Checked=true (setup.cs:19905 [v2.10.3.15])
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364)
@@ -900,8 +955,10 @@ const BoardCapabilities kHermesC10 = {
 // hasBandwidthMonitor: HL2 has bandwidth_monitor via IoBoardHl2
 //   (ChannelMaster/bandwidth_monitor.h + IoBoardHl2.cs)
 // hasIoBoardHl2: true — IoBoardHl2.cs present and active for HL2
-// hasSidetoneGenerator: true — HL2 firmware implements sidetone
-//   (IoBoardHl2.cs references sidetone register)
+// hasSidetoneGenerator: false until the bench check (V-HW-6, R-CW-40). The
+//   cite this replaced (IoBoardHl2.cs "references sidetone register") does
+//   not hold: mi0bot IoBoardHl2.cs has no sidetone, and whether a given HL2
+//   build makes a sidetone is not in the reference set.
 // maxReceivers: 4 for HL2 (console.cs GetDDC HermesLite branch:8734, same as Hermes)
 // Firmware floor: NONE — both ramdor and mi0bot accept any HL2 firmware version
 //   (NetworkIO.cs:136-143 [v2.10.3.13] guards only `HermesII && CodeVersion < 103`,
@@ -1041,7 +1098,7 @@ const BoardCapabilities kHermesLite = {
                                      // ANAN10/ANAN10E per setup.cs:5463-5466).
     .hasBandwidthMonitor = true,
     .hasIoBoardHl2    = true,
-    .hasSidetoneGenerator = true,
+    .hasSidetoneGenerator = false,
     .hasMicJack       = false,  // HL2 has no radio-side mic input (3M-1b §11)
     .radioMicNeedsAddOn = true, // the AK4951 audio add-on board (radio codec lane)
     .hasApollo        = false,  // HL2 has no Apollo port; not in RadioModelChanged() switch
@@ -1112,7 +1169,7 @@ const BoardCapabilities kHermesLiteRxOnly = {
     .hasPaProfile     = false,
     .hasBandwidthMonitor = true,
     .hasIoBoardHl2    = true,
-    .hasSidetoneGenerator = true,
+    .hasSidetoneGenerator = false,
     .hasMicJack       = false,  // HL2 RX-only has no radio-side mic input (3M-1b §11)
     .hasApollo        = false,
     .hasAlex          = false,
@@ -1183,7 +1240,7 @@ const BoardCapabilities kSaturn = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false for ANAN_G2 (setup.cs:20203)
     .hasAlex          = true,   // chkAlexPresent.Checked=true, Enabled=true (setup.cs:20201)
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364); "OC Control"
@@ -1253,7 +1310,7 @@ const BoardCapabilities kSaturnMKII = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,  // chkApolloPresent.Enabled=false for ANAN_G2_1K (setup.cs:20256)
     .hasAlex          = true,   // chkAlexPresent.Checked=true, Enabled=true (setup.cs:20254)
     .hasPennyLane     = true,   // tpPennyCtrl added for all HPSDR models (setup.cs:6364); "OC Control"
@@ -1322,7 +1379,7 @@ const BoardCapabilities kAndromeda = {
     .hasPaProfile     = true,
     .hasBandwidthMonitor = false,
     .hasIoBoardHl2    = false,
-    .hasSidetoneGenerator = false,
+    .hasSidetoneGenerator = true,  // From Thetis networkproto1.c:636, network.c:1202 [v2.10.3.15]
     .hasApollo        = false,
     .hasAlex          = true,
     .hasPennyLane     = true,
@@ -1372,7 +1429,7 @@ const BoardCapabilities kUnknown = {
     .minFirmwareVersion = 0,
     .knownGoodFirmware  = 0,
     .displayName      = "Unknown board",
-    .sourceCitation   = "fallback — no Thetis source for HPSDRHW::Unknown",
+    .sourceCitation   = "fallback: no Thetis source for HPSDRHW::Unknown",
 };
 
 // const (not constexpr) because BoardCapabilities contains QList<SaturnBpf1Edge>
@@ -1401,6 +1458,38 @@ const BoardCapabilities& forModel(HPSDRModel m) noexcept {
     return forBoard(boardForModel(m));
 }
 
+double pureSignalDefaultPeakFor(const BoardCapabilities& caps,
+                               ProtocolVersion protocol) noexcept
+{
+    if (!caps.hasPureSignal
+        || (protocol != ProtocolVersion::Protocol1
+            && protocol != ProtocolVersion::Protocol2)) {
+        return 0.0;
+    }
+
+    // From Thetis clsHardwareSpecific.cs:297-320 [v2.10.3.15]:
+    // PSDefaultPeak uses the current radio protocol, not a board's usual one.
+    // From mi0bot-Thetis clsHardwareSpecific.cs:303-330 [v2.10.3.13-beta2]:
+    // the HermesLite override applies on both protocols.
+    constexpr double kHl2Peak = 0.233; // From mi0bot-Thetis clsHardwareSpecific.cs:312,322 [v2.10.3.13-beta2]
+    constexpr double kProtocol1Peak = 0.4072; // From Thetis clsHardwareSpecific.cs:306 [v2.10.3.15]
+    constexpr double kProtocol2Peak = 0.2899; // From Thetis clsHardwareSpecific.cs:316 [v2.10.3.15]
+    constexpr double kSaturnPeak = 0.6121; // From Thetis clsHardwareSpecific.cs:314 [v2.10.3.15]
+    if (caps.board == HPSDRHW::HermesLite) {
+        return kHl2Peak;
+    }
+    if (protocol == ProtocolVersion::Protocol1) { //protocol 1
+        return kProtocol1Peak;
+    } else { //protocol 2
+        // NereusSDR's existing SaturnMKII row inherits Saturn capabilities;
+        // retain that adaptation until upstream defines a distinct board.
+        if (caps.board == HPSDRHW::Saturn || caps.board == HPSDRHW::SaturnMKII) {
+            return kSaturnPeak;
+        }
+        return kProtocol2Peak;
+    }
+}
+
 int userDdcCountFor(const BoardCapabilities& caps, ProtocolVersion protocol) noexcept {
     // Plan Task 11: the Protocol 1 slot plan has room for four user streams
     // on every board (see the declaration).
@@ -1421,10 +1510,39 @@ int userDdcCountFor(const BoardCapabilities& caps, ProtocolVersion protocol,
     // (Radio-Authoritative Settings Policy), on Protocol 2 only.
     // The cap is the one effective receiver count every reader shares.
     if (protocol == ProtocolVersion::Protocol2 && reportedReceivers > 0) {
-        return std::min(fromRow,
-                        effectiveReceiverCount(caps, protocol, reportedReceivers));
+        const int capped = std::min(fromRow,
+                                    effectiveReceiverCount(caps, protocol, reportedReceivers));
+        // Where the report limits which DDCs exist, it counts the reserved
+        // pair too: DDC0 and DDC1 never carry a stream on these boards
+        // (P2CodecOrionMkII::applyDdcAssignment).
+        constexpr int kReservedDdcs = 2;
+        const int limit = ddcIndexLimit(caps, protocol, reportedReceivers);
+        return limit > 0 ? std::min(capped, limit - kReservedDdcs) : capped;
     }
     return fromRow;
+}
+
+int ddcIndexLimit(const BoardCapabilities& caps, ProtocolVersion protocol,
+                  int reportedReceivers) noexcept {
+    // The 1-ADC boards have their own codecs and put a stream on DDC0, and
+    // Protocol 1 sets its count from the frame's slot plan. See the declaration.
+    if (protocol != ProtocolVersion::Protocol2 || reportedReceivers <= 0
+        || caps.adcCount != 2) {
+        return 0;
+    }
+    // Saturn's number is a fixed value in p2app, not its DDC count:
+    //   From Saturn sw_projects/P2_app/p2app.c:427 [@4b0b76f]
+    //     4,                                            // 4DDC
+    //   From Saturn sw_projects/common/saturnregisters.h:22 [@4b0b76f]
+    //     #define VNUMDDC 10                                  // downconverters available
+    // Limiting indices by it would take a G2 from four pans to two.
+    if (caps.board == HPSDRHW::Saturn || caps.board == HPSDRHW::SaturnMKII) {
+        return 0;
+    }
+    // Connecting starts receiver 0 on DDC2 whatever the radio says
+    // (P2RadioConnection::primaryRxDdcForBoard), so the limit always leaves it.
+    constexpr int kFirstDdcBeyondPrimary = 3;
+    return std::max(reportedReceivers, kFirstDdcBeyondPrimary);
 }
 
 int effectiveReceiverCount(const BoardCapabilities& caps, ProtocolVersion protocol,

@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-06 - ddcIndexLimit: the reported count limits which DDCs a
+//                 gateware 2-ADC board has. J.J. Boyd (KG4VCF), with
+//                 AI-assisted transformation via Anthropic Claude Code.
+//   2026-11-02 - Issue #734: declare active-protocol PureSignal peak selection.
+//                 J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -208,6 +213,47 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
+
+// --- From clsHardwareSpecific.cs [v2.10.3.15] ---
+/*  clsHardwareSpecific.cs
+
+This file is part of a program that implements a Software-Defined Radio.
+
+This code/file can be found on GitHub : https://github.com/ramdor/Thetis
+
+Copyright (C) 2020-2026 Richard Samphire MW0LGE
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+The author can be reached by email at
+
+mw0lge@grange-lane.co.uk
+*/
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
 
 #pragma once
 
@@ -618,6 +664,12 @@ namespace BoardCapsTable {
     const BoardCapabilities& forModel(HPSDRModel m) noexcept;
     std::span<const BoardCapabilities> all() noexcept;
 
+    // Resolve PS normalization for the connection's actual protocol. The row's
+    // psDefaultPeak describes its usual protocol; several boards support both.
+    // Returns zero for a board without PS or an unsupported protocol value.
+    double pureSignalDefaultPeakFor(const BoardCapabilities& caps,
+                                   ProtocolVersion protocol) noexcept;
+
     // How many receive streams (independent DDCs) the board gives slices
     // over the protocol it is running. This is the one stream count: the
     // stream pool (and so the slice cap in SliceStreamAllocator), the pan
@@ -640,9 +692,33 @@ namespace BoardCapsTable {
     // gateware's receiver count is a compile-time constant that changes
     // between firmware releases (ANAN-G2 reports 4 against the row's five
     // user streams). 0 means no report and keeps the row's count. Protocol 1
-    // is unchanged: its frame slot plan sets the count.
+    // is unchanged: its frame slot plan sets the count. Where ddcIndexLimit
+    // applies, the reserved DDC0 and DDC1 come off the report as well (an
+    // Anvelina Pro 3 reporting 5 has three streams, DDC2 to DDC4).
     int userDdcCountFor(const BoardCapabilities& caps, ProtocolVersion protocol,
                         int reportedReceivers) noexcept;
+
+    // The first DDC index the radio does not have, or 0 for no limit. No
+    // stream goes on a DDC at or above it, and the stream count above follows.
+    //
+    // NereusSDR's own policy, not a Thetis port. Thetis keeps the report for
+    // its radio list and sizes DDCs from the model, which suits it because it
+    // never enables DDC4 to DDC6 on this family; NereusSDR does enable them,
+    // so it has to know they exist.
+    //
+    // Applies on Protocol 2 to the 2-ADC boards whose gateware sends its
+    // receiver count, the boards with DDC0 to NR-1 and no others:
+    //   From n1gp Anvelina_PROIII Ethernet/sdr_send.v:133 [@8e86a61]
+    //     wire [7:0] number_Rx = NR[7:0]; //eu2av
+    //   sent in the discovery reply at sdr_send.v:172 [@8e86a61].
+    // Bench, 2026-11-06 (KG4VCF's Anvelina Pro 3, gateware 22.15, reporting
+    // 5): DDC2 to DDC4 deliver, DDC5 and DDC6 send nothing.
+    //
+    // The Saturn boards and every board with a different shape (1 ADC) get 0;
+    // see the definition. So does a report of 0. A report of 1 or 2 gives 3:
+    // receiver 0 on DDC2 is where connecting starts, on any radio.
+    int ddcIndexLimit(const BoardCapabilities& caps, ProtocolVersion protocol,
+                      int reportedReceivers) noexcept;
 
     // The radio's effective receiver count: the one number every reader of
     // "how many receivers does this radio have" uses (Max RX on the radio

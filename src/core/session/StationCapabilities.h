@@ -59,6 +59,20 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: bandStackVersion, for a peer that declared bandStack.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: remoteCwVersion 3.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-25: merge of main: stationRoundtableVersion moves after main's
+//               displayCodecVersion. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 11: stationRoundtableVersion, after
+//               rxMeterStampsVersion, sent only when it is not 0. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-22: NSDC v2 negotiation: displayCodecVersion, after
 //               rxMeterStampsVersion and before coreBuildInfo. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -253,6 +267,16 @@
 //   2026-10-22 - radioAntennaRowsVersion 2 (kRadioAntennaRowsVersion):
 //                RX-only antennas 0..5, Thetis's checkbox sum. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - CW transmit, kTransmitSettingsCwVersion (16): the CW
+//                settings on `transmit` (R-CW-03). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-10-26: CW transmit, remoteCwVersion (R-CW-49): the cw.* verbs,
+//               last in the remoteTx block for a peer that declared
+//               remoteCw 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-17 - kTransmitSettingsTxProfileFileVersion (17): txProfile.import.
+//                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 // =================================================================
 
 #include <QByteArray>
@@ -289,6 +313,20 @@ inline constexpr int kTransmitSettingsDifferentBandVersion = 14;
 /// at once against the revision the app last saw. Against an older Core a
 /// window keeps writing the CFC properties one by one.
 inline constexpr int kTransmitSettingsCfcProfileVersion = 15;
+
+/// From this transmitSettingsVersion the Core's `transmit` object carries the
+/// CW settings (R-CW-01, R-CW-03): the keyer, break-in, delays, sidetones,
+/// mode switch, serial key and CWX settings and the eight CWX memories,
+/// mirrored both ways and each refused out of range with its words. Against
+/// an older Core a window shows its CW controls disabled with the update
+/// reason.
+inline constexpr int kTransmitSettingsCwVersion = 16;
+
+/// From this transmitSettingsVersion the Core takes txProfile.import: one
+/// transmit profile's keys, stored and selected as Setup > Audio > TX
+/// Profile's Import does. Against an older Core a window can still export
+/// a profile and leaves Import disabled.
+inline constexpr int kTransmitSettingsTxProfileFileVersion = 17;
 
 /// The newest radioAntennaRowsVersion. 1: the one-band Alex edits bound to
 /// the connected radio's MAC. 2: and `rxOnlyAntennas` entries 0..5, Thetis's
@@ -331,6 +369,8 @@ struct StationCapabilities {
     /// than the first model on their board. FIRST: not reported, or a
     /// value this build does not know.
     HPSDRModel hpsdrModel = HPSDRModel::FIRST;
+    // True only for an explicitly selected, currently connected model.
+    bool manualRadioModel = false;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.
@@ -440,7 +480,9 @@ struct StationCapabilities {
     int paProfileVersion = 0;
     /// RADE status: 1 means every slice carries `radeSynced` and
     /// `radeFreqOffsetHz`, the RADE decoder's sync and frequency offset the
-    /// VFO flag shows. Sent after radioModelsVersion, only to a peer at
+    /// VFO flag shows. Version 2 adds the read-only radeVersionHint.
+    /// Version 3 adds the receive policy and read-only detected mode.
+    /// Sent after radioModelsVersion, only to a peer at
     /// minor 11 whose hello declared radeStatus 1, on a Core with a radio
     /// model; any other peer's capabilities and slices are today's.
     int radeStatusVersion = 0;
@@ -487,6 +529,7 @@ struct StationCapabilities {
     /// parity Task 23, with recordStreamVersion 1) adds the `tciClients`
     /// record stream (the apps on that server), disconnectStationTciClient
     /// and setStationTciOptions, and the object's four option properties.
+    /// Version 3 adds notifyStationSpotClick for spots shared by this Core.
     int stationTciVersion = 0;
     /// R-R3-47 / R-R3-22: 1 means the Core mirrors its accessory records
     /// and settings as the read-only `accessoryData` object (fault
@@ -641,11 +684,14 @@ struct StationCapabilities {
     /// decodes). Sent after rxFilterLowPassVersion and before coreBuildInfo,
     /// only to a peer whose hello declared `radeReason` 1; 0 otherwise.
     int radeReasonVersion = 0;
+    /// Opt-in HF-Auto serial input. Only offered to a declaring peer.
+    int hfAutoVersion = 0;
     /// RX meter stamps: 1 means every slice carries `meterReadingNs`, when
     /// the Core measured its RX meter readings on its producer clock, so a
     /// window can hold them until their audio plays. Sent after
     /// waveformVersion and before coreBuildInfo, only to a peer whose hello
     /// declared `rxMeterStamps` 1; 0 otherwise.
+    int audioToolsVersion = 0;
     int rxMeterStampsVersion = 0;
     /// Display codec v2 (NSDC v2): 2 means the Core can send this peer
     /// version 2 display frames, and the peer's media `start` may carry
@@ -655,6 +701,13 @@ struct StationCapabilities {
     /// Core whose RemoteDisplayCodecV2 setting is on; absent reads as 0: an
     /// older Core, or one that sends version 1 frames only.
     int displayCodecVersion = 0;
+    /// Roundtable plan Task 11: 1 means the Core mirrors its Roundtable
+    /// connection as the read-only `roundtable` object, sends the
+    /// `roundtableRooms` and `roundtableRoom:<room id>` record streams and
+    /// takes the roundtable.* verbs. Sent after displayCodecVersion and
+    /// before coreBuildInfo, only to a peer whose hello declared `roundtable`
+    /// 1; 0 otherwise.
+    int stationRoundtableVersion {0};
     /// CAT setup from a connected desktop: 1 means the Core sends its CAT
     /// as the read-only `stationCat` object and the `catLog` record stream,
     /// and takes setStationCatChannel, setStationCatGlobal,
@@ -807,6 +860,12 @@ struct StationCapabilities {
     /// after remoteIqVersion and all earlier optional entries. 0: a window shows its
     /// Mod Monitor disabled with the reason.
     int txModMonitorVersion = 0;
+    /// 1 means the Core sends SSB Mod Monitor readings on txSsbModulation
+    /// and txSsbModulationFeedback while a subscriber watches and the radio
+    /// is keyed in USB or LSB, and takes txSsbModMonitor.reset. 0 omits the
+    /// entry so an older peer's capability list is unchanged. A window with
+    /// 0 shows the SSB Mod Monitor disabled.
+    int txSsbModMonitorVersion = 0;
     /// iPhone app Task 71 (R-IOS-02; the several-devices design, ruling
     /// 10.1): 1 means the Core admits up to four devices at once, sends the
     /// `connectedDevices` object and takes session.leave. Sent before the
@@ -854,6 +913,23 @@ struct StationCapabilities {
     /// compressionPeakDb, eqPeakDb, levelerPeakDb, cfcPeakDb), read with
     /// the other meters.
     int txReadingsVersion = 0;
+    /// CW transmit (R-CW-49): 1 means the Core takes cw.send {text},
+    /// cw.memory {number}, cw.stop {} and cw.key {down} from the device
+    /// that holds transmit, runs them on its CWX sender behind its keying
+    /// gate, and answers a refusal as a transmit refusal (link section
+    /// 18.3). A held cw.key is released 3 s after its last press, at once
+    /// when the link drops, and by every transmit cut. Sent after
+    /// remoteTxVersion, last in its block, and only to a peer whose hello
+    /// declared remoteCw 1 as well (remoteCwEntry); any other peer is sent
+    /// no entry and reads 0, and a window then shows its CWX sending
+    /// controls disabled with the update reason.
+    /// 2: on-air starts need this version, and carry a CW activity epoch.
+    /// 3 (hot keys, R-HK-13): also cw.paddle {dot, dash}, from a peer that
+    /// declared remoteCw 3. A peer that declared 2 is sent 3 too, and everything
+    /// it uses is unchanged; its cw.paddle starts are refused. Below 3 a window
+    /// shows dot and dash unavailable with their own reason.
+    bool remoteCwEntry = false;
+    int remoteCwVersion = 0;
 
     /// Whether the DAEMON currently holds a live radio connection. A
     /// client that authenticated against a daemon whose radio is powered
@@ -909,6 +985,30 @@ struct StationCapabilities {
     int wdspVersion = 0;
     int wdspCompatibilityVersion = 0;
     int nnrVersion = 0;
+    // Optional minor-11 feature: separate measured input-pressure warning.
+    int nnrLoadWarningVersion = 0;
+    /// Paired peers may inspect and configure the Core's USB band adapter.
+    int usbBcdVersion = 0;
+    /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
+    /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
+    /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `bandStack` 1. 0 (absent): band buttons
+    /// work through slice.selectBand as they did.
+    int bandStackVersion = 0;
+    /// Recording plan Task 5: 1 means the Core mirrors its recordings (slice
+    /// states, the last kept recording, the index and the settings) as the
+    /// read-only `recordings` object and takes the recordings.* verbs. Sent
+    /// after bandStackVersion and before txSsbModMonitorVersion, only to a
+    /// peer at minor 11 whose hello declared `recordings` 1, on a Core that
+    /// runs its own radio. 0 (absent): the recording controls are disabled.
+    int recordingsVersion = 0;
+    /// Zero beat: 1 means the Core takes the zeroBeat verb and runs Thetis's
+    /// zero beat (ZeroBeatService) on the named slice; the dial or RIT move
+    /// reaches the window as the slice's own properties. Sent after
+    /// txSsbModMonitorVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `zeroBeat` 1, on a Core that runs its
+    /// own radio. 0 (absent): a window's zero beat is unavailable.
+    int zeroBeatVersion = 0;
     int psAlgorithmVersion = 0;
     int propertyResultVersion = 0;
     int dspAssetVersion = 0;

@@ -1,6 +1,38 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
+//                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Button colours for container items (ButtonColours): TX
+//                 Keying, VOX and Chain and Roundtable controls take the RX
+//                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-01 - containsTypeId reports a reconciled entry's type without
+//                 walking meter items. Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok.
+//   2026-10-26 - Fade on RX / Fade on TX for widget-factory rows: each row
+//                 gets ContentFade's overlay, setTransmitting hands it the
+//                 transmit state (a row created later starts in it), and a
+//                 row on another session's radio stays in the receive
+//                 state. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-26 - A meter item's own config edits (ContentConfigNotifier,
+//                 the other buttons' reorder) are committed to its entry
+//                 the same way. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-11 - The container header mode is Shown or Hidden. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-09 - Workspace preview only: setTopOverlayInset keeps overlaid
@@ -36,8 +68,10 @@
 #include <QWidget>
 #include <QPointer>
 #include <QVector>
+#include <functional>
 class QVBoxLayout;
 class QScrollArea;
+class QTabBar;
 class QMenu;
 namespace NereusSDR {
 class ContainerArrangeController;
@@ -62,9 +96,20 @@ public:
     explicit ContainerContentHost(ContainerContentRegistry& registry, QWidget* parent = nullptr);
     ~ContainerContentHost() override;
     void reconcile(const ContainerDocument& document);
+    /// Free sizing (ContainerWidget::setFreeSizing): content wider than the
+    /// container scrolls sideways instead of setting its width.
+    void setFreeSizing(bool on);
+    /// Container zoom: the stacked rows (applets and widget items) zoomed by
+    /// `zoom` (WidgetZoom). Meter runs are left out; their heights are the
+    /// host's own. A free canvas is not zoomed; its objects are shown
+    /// scaled by `zoom` instead (FreeCanvasSurface::setScale).
+    void setContentZoom(double zoom);
+    double contentZoom() const { return m_zoom; }
     bool needsReconcile(const ContainerDocument& document) const;
     QVector<MeterWidget*> meterSurfaces() const;
     const QVector<EntryRow>& entryRows() const { return m_rows; }
+    // True when the reconciled document has an entry of this typeId.
+    bool containsTypeId(const QString& typeId) const;
     QRect entryBoundary(const QString& entryId) const;
     QJsonObject sourceContext(const MeterWidget* meter) const;
     ContainerDocument captureDocument() const;
@@ -72,12 +117,14 @@ public:
     void setBannerMenu(QMenu* menu);
     void setArrangeController(ContainerArrangeController* controller);
     void addContentsMenu(QMenu& menu);
+    void addSingleMeterActions(QMenu& menu);
     int insertionIndex(const QPoint& position) const;
     int preferredContentHeight() const;
     QRect gripGeometry(const QString& entryId) const;
     // Workspace preview: Arrange shows every entry header; the container's
     // header mode decides whether they show outside Arrange (Always only).
     void setArrangeActive(bool active);
+    void revealApplet(const QString& typeId);
     bool arrangeActive() const { return m_arrangeActive; }
     void setContainerHeaderMode(HeaderMode mode);
     // Workspace preview: the height, from the host's top, that the
@@ -88,6 +135,20 @@ public:
     // Workspace preview: the entry header of one entry, or nullptr.
     WorkspaceEntryHeader* entryHeader(const QString& entryId) const;
     static QJsonObject effectiveContext(const ContainerDocument& document, const ContentEntry& entry);
+    // Fade on RX / TX (ContentFade): the transmit state every widget row's
+    // overlay follows; a row created later starts in it. Read only: it
+    // never keys the radio.
+    void setTransmitting(bool transmitting);
+    bool transmitting() const { return m_transmitting; }
+    // The scroll surface behind the entries is clear, so a floating window
+    // can show the desktop around a meter. The entries still paint themselves.
+    void setClearBackground(bool clear);
+    // This window's session (radio) id. A row whose context names another
+    // session stays in the receive state, as a meter item does
+    // (MeterItem::setForeignSession).
+    void setSessionIdSource(std::function<QString()> source);
+    // Whether `context` names a session other than `localSessionId`.
+    static bool foreignSession(const QJsonObject& context, const QString& localSessionId);
     // The width the contents need: the scrolled body's minimum (the widest
     // visible row and the body margins) and the vertical bar's extent. A
     // free canvas needs none. Also the host's own minimum width.
@@ -97,6 +158,7 @@ public:
     static constexpr int kBodyRightMarginPx = 8;
 signals:
     void meterSurfaceReady(MeterWidget* meter, const QJsonObject& context);
+    void meterSettingsRequested(const QString& entryId);
     void reconciled();
     void preferredContentHeightChanged();
     // The content's minimum width changed (contentMinimumWidth()).
@@ -106,10 +168,20 @@ protected:
 private:
     void reconcileFreeCanvas(const ContainerDocument&);
     void connectConfigNotifier(QWidget* widget, const QString& entryId);
+    // A meter item with a ContentConfigNotifier child: the keys it emits
+    // replace those of its entry's config, committed like a widget's.
+    void connectItemConfigNotifier(MeterItem* item, const QString& entryId);
+    // Gives a widget row its fade overlay (ContentFade::attach) in the
+    // row's transmit state.
+    void attachFade(QWidget* widget, const ContentEntry& entry, const QJsonObject& context);
+    bool rowTransmitting(const QJsonObject& context) const;
     void updateGrips();
     void scheduleStackProjection();
+    bool needsMeterViewport() const;
     void projectStackRows();
+    void refreshAppletTabs();
     void addEntryActions(QMenu& menu, const QString& entryId);
+    void addAnanActions(QMenu& menu, const EntryRow& row);
     void popOutEntry(const QString& entryId);
     void hideEntry(const QString& entryId);
     void updateEntryHeaders();
@@ -133,7 +205,13 @@ private:
     QVector<QPointer<MeterWidget>> m_meters;
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
+    QTabBar* m_tabs = nullptr;
     QScrollArea* m_scroll = nullptr;
+    bool m_freeSizing = false;
+    double m_zoom = 1.0;
+    void applyContentZoom();
+    void applyButtonColours();
+    void applyHorizontalScrollPolicy();
     FreeCanvasSurface* m_canvas = nullptr;
     quint64 m_generation = 0;
     quint64 m_projectionEpoch = 0;
@@ -143,5 +221,8 @@ private:
     int m_surfaceMinimumWidth = 0;   // the meter surfaces' minimum and gutter
     int m_contentMinimumWidth = -1;  // last value announced; -1 before the first
     QPointer<QMenu> m_bannerMenu;
+    bool m_transmitting = false;
+    bool m_clearBackground = false;
+    std::function<QString()> m_sessionIdSource;
 };
 }

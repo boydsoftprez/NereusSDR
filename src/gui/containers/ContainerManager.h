@@ -9,6 +9,65 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
+//                 is centred, then fitted clear of the others. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-10 - Scale to Window, per workspace: free containers are shown
+//                 scaled to fit the pane, proportions kept and centred, no
+//                 smaller than half size; their content zooms with them.
+//                 Places are still saved at the size they were laid out
+//                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-10 - Copy to Workspace: the options menu lists the other
+//                 workspace profiles and copies the container, whole, into
+//                 one. Brian Sutton (W4KZO), AI-assisted via Claude Code /
+//                 Opus 5.5.
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Group selection and move in Arrange: Cmd/Shift-click a
+//                 free container's header or draw a box on the canvas;
+//                 dragging one selected container moves them all, kept on
+//                 the canvas and snapped as one, saved once. Esc or a click
+//                 on empty canvas clears. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - setCanvasColor / canvasColor / canvasColorChanged: the
+//                 Blank Canvas background, per workspace. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A folded QRZ lookup is saved with the container and opened
+//                 folded. The remembered place stays the expanded card.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-02 - m_reconciledDocument: a commit that only shows or hides
+//                 applets skips the container property pass (and its
+//                 re-polish). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-26 - clearItemHistory() reaches added S-meter dials. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - setTransmitting reaches widget content fade overlays;
+//                 clearItemHistory() for a band change. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - onSliceOpenChanged and onMainWindowStateChanged: Hide when
+//                 slice not open and Minimizes, for every slice. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - setTransmitting also reaches the items that change on
+//                 transmit. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-26 - A good reload that ends a state refusing every save
+//                 clears storageError(), so moves and resizes save again
+//                 at once; RefusalShownByCaller lets a caller that shows a
+//                 refusal in its own message box keep workspaceError (and
+//                 its toast) quiet. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-16 - bringAppletOnScreen, hiddenByOwnFlags, keepWindowReachable
 //                 and keepWindowsReachable: a floating window is shown where
 //                 its header can be reached, and Containers > Hidden lists
@@ -147,6 +206,8 @@ mw0lge@grange-lane.co.uk
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include <QColor>
+#include <QHash>
 #include <QObject>
 #include <QList>
 #include <QMap>
@@ -154,6 +215,7 @@ mw0lge@grange-lane.co.uk
 #include <QPointer>
 #include <QTimer>
 #include <QSet>
+#include <QScopedValueRollback>
 #include "ContainerDocument.h"
 #include "gui/NereusGuiExport.h"
 
@@ -164,6 +226,9 @@ class QScreen;
 class QSplitter;
 class QSplitterHandle;
 class QWidget;
+
+class QRubberBand;
+class QShortcut;
 
 namespace NereusSDR {
 
@@ -204,7 +269,27 @@ public:
     ContainerContentHost* contentHost(const QString& id) const;
     void reconcileWorkspace(const WorkspaceDocument& document);
     CommitResult commitWorkspace(const WorkspaceDocument& document, quint64 expectedRevision);
+    // Shows or hides containers by Show on RX / TX, and hands the state to
+    // every container meter's items (MeterWidget::setItemTxState: Fade on
+    // RX / TX, fade covers, VFO displays and button grids) and to each
+    // widget content's fade overlay (ContentFade); meters announced later
+    // take it too.
     void setTransmitting(bool transmitting);
+    // Every container meter's item history is cleared (Thetis ZeroOut on a
+    // band change, MeterManager.cs:4405-4462 [v2.10.3.15]), and each added
+    // S-meter dial's history and peak hold (SMeterWidget::clearHistory).
+    void clearItemHistory();
+    // Hide when slice not open: slice `sliceIndex` (its id, 0 for Slice A,
+    // as RadioModel::sliceAdded and sliceRemoved carry it) was opened or
+    // closed. A container with the option set is hidden while its slice is
+    // not open, and a container on Active slice while no slice is open.
+    // Until the first call nothing is hidden for this reason. Thetis asks
+    // this only of RX2 (MeterManager.cs:2783-2805 [v2.10.3.15]).
+    void onSliceOpenChanged(int sliceIndex, bool open);
+    // Minimizes: the main window was minimized or restored. Every floating
+    // container hears it (FloatingContainer::onMainWindowStateChanged) with
+    // whether its own slice is open.
+    void onMainWindowStateChanged(Qt::WindowStates state);
     void setPreviewPoller(MeterPoller* poller);
     MeterPoller* previewPoller() const;
     ContainerArrangeController* arrangeController() const { return m_arrange; }
@@ -221,6 +306,17 @@ public:
     // True while any header drag or grip resize is in progress.
     bool containerDragActive() const;
     QString storageError() const { return m_storageError; }
+    // While one is alive, a refused commitWorkspace is still logged and kept
+    // in storageError(), but workspaceError is not emitted: the caller shows
+    // the refusal itself (the New Container message box), so no toast
+    // repeats it.
+    class RefusalShownByCaller {
+    public:
+        explicit RefusalShownByCaller(ContainerManager& manager)
+            : m_rollback(manager.m_refusalShownByCaller, true) {}
+    private:
+        QScopedValueRollback<bool> m_rollback;
+    };
     bool isReconciling() const { return m_reconciling; }
     // Workspace profiles: while suppressed, no geometry is captured into
     // the workspace (a profile apply settles its layout first). Turning it
@@ -242,7 +338,43 @@ public:
     // Optional 8 px alignment for free and floating placement, saved in
     // the workspace arrangement. Off by default.
     void setGridAlignment(bool on);
+    // Only New Container's editor supplies an id, never profile restore.
+    void fitNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const;
+    // A panel new to `draft` (its size set, its place not yet) is centred
+    // on the canvas, then fitted as fitNewCanvasPanel fits one. Left at
+    // the origin before the canvas has a size (placeNewlyFree centres it).
+    void placeNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const;
+    bool tidyCanvas();
     bool gridAlignment() const;
+    /// Pan container plan phase 2: whether the console shows its own pan
+    /// stack (WorkspaceArrangement::panAreaHidden, saved per workspace).
+    /// Hidden, the pan column is an empty canvas for free containers.
+    /// panAreaShownChanged follows every reconcile that changes it, a
+    /// profile switch included, not only this setter.
+    /// Group selection in Arrange (JJ, 2026-12-05): free containers picked
+    /// with Cmd/Shift-click on a header or a box drawn on the canvas, moved
+    /// together by dragging any of them. Runtime only; cleared when Arrange
+    /// ends. Only free (Place Free) containers can be selected.
+    QStringList groupSelection() const;
+    void setGroupSelection(const QStringList& ids);
+    void toggleGroupSelected(const QString& id);
+    void clearGroupSelection();
+    void setPanAreaShown(bool shown);
+    bool panAreaShown() const;
+    /// The canvas background (WorkspaceArrangement::canvasColor), saved per
+    /// workspace. An invalid colour is the window's own background.
+    /// canvasColorChanged follows every reconcile that changes it.
+    void setCanvasColor(const QColor& color);
+    QColor canvasColor() const;
+    /// Scale to Window (WorkspaceArrangement::scaleToWindow), saved per
+    /// workspace: free containers grow and shrink with the pane, the
+    /// layout's proportions kept (kMinWindowScale at the least).
+    /// canvasScaleToWindowChanged follows every reconcile that changes it.
+    void setCanvasScaleToWindow(bool on);
+    bool canvasScaleToWindow() const;
+    /// The smallest Scale to Window shows a layout at (JJ, 2026-12-10).
+    /// Below it the containers are held inside the pane as without it.
+    static constexpr double kMinWindowScale = 0.5;
     // Test and preview seam: the target bands and a destination preview
     // at `edge`, `index`, as during a header drag.
     void showDropPreviewForTest(DockEdge edge, int index);
@@ -254,6 +386,9 @@ public:
     // Whether a slice id exists, for the menu's enabled slices. MainWindow
     // sets it from the RadioModel; unset, every slice counts.
     void setSliceAvailability(std::function<bool(int sliceId)> available);
+    // The profiles a container's Copy to Workspace offers. MainWindow sets
+    // it from the workspace profiles; unset, the menu offers none.
+    void setCopyTargets(std::function<QVector<std::pair<QString, QString>>()> targets);
     // Commits a container's source as Container Settings' Slice combo does:
     // `rxSource` 1..4 is a fixed slice (A to D), and
     // ContainerWidget::kActiveSliceSource follows the selected receiver.
@@ -393,6 +528,8 @@ public:
 
 signals:
     void containerAdded(const QString& id);
+    // A container's Copy to Workspace chose `profileId`.
+    void copyToWorkspaceRequested(const QString& containerId, const QString& profileId);
     void containerRemoved(const QString& id);
     // Emitted when a container's notes change (notes are the source
     // of the display title). MainWindow consumes this in commit 45 to
@@ -415,6 +552,10 @@ signals:
     // A header drag or grip resize ended, kept or cancelled.
     void containerDragFinished();
     void gridAlignmentChanged(bool on);
+    void panAreaShownChanged(bool shown);
+    void groupSelectionChanged(const QStringList& ids);
+    void canvasColorChanged(const QColor& color);
+    void canvasScaleToWindowChanged(bool on);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -444,6 +585,10 @@ private:
     // strip and neighbours there, or its free rect); one that is no longer
     // a window has none.
     void recordHomes(WorkspaceDocument& saved) const;
+    // A container made free by this commit whose place is not inside the
+    // pane (a window's screen place, a never-placed panel) is centred in it.
+    void placeNewlyFree(WorkspaceDocument& saved) const;
+    void applyEdgeDocking(bool offered);
     // Workspace preview: Return. Puts a window back at its home: in its
     // strip beside the neighbours it had (after the one before it, else
     // before the one after it, else at the end of that strip), or free at
@@ -496,9 +641,41 @@ private:
     QPointer<ContainerWorkspaceStore> m_store;
     QPointer<ContainerContentRegistry> m_registry;
     std::function<bool(int)> m_sliceAvailable;
+    std::function<QVector<std::pair<QString, QString>>()> m_copyTargets;
     bool m_reconciling = false;
+    // The pan-area state last announced by panAreaShownChanged.
+    bool m_panAreaShownAnnounced = true;
+    // Group selection and move (Arrange).
+    QSet<QString> m_groupSelection;
+    bool m_groupDrag = false;
+    QString m_groupDragId;
+    QHash<QString, QPoint> m_groupStart;
+    QRubberBand* m_selectionBand = nullptr;
+    QPoint m_bandOrigin;
+    bool m_bandPressed = false;
+    QShortcut* m_clearSelectionShortcut = nullptr;
+    void applyGroupSelection();
+    // Moves every selected container by `delta` from where the drag began,
+    // held so the group stays inside the pane; returns the delta used.
+    QPoint moveGroupBy(QPoint delta);
+    bool handleSelectionBand(QEvent* event);
+    QString m_canvasColorAnnounced;
+    // The Scale to Window state last announced.
+    bool m_scaleToWindowAnnounced = false;
+    // Scale to Window: a free container's live rect, shown scaled for the
+    // pane now, as the place it stands for at its remembered pane.
+    QRect unscaledPlace(const QString& id, const QRect& live) const;
     bool m_transmitting = false;
+    // Hide when slice not open: the open slice ids, once any is reported.
+    QSet<int> m_openSlices;
+    bool m_sliceOpenKnown = false;
+    bool m_mainWindowMinimized = false;
     bool effectiveVisible(const ContainerDocument& document) const;
+    // effectiveVisible before the Hide when slice not open rule.
+    bool visibleBesidesSlice(const ContainerDocument& document) const;
+    // Whether the container's slice is open: its fixed slice, or for
+    // Active slice any slice. True until slices are reported.
+    bool containerSliceOpen(const ContainerDocument& document) const;
     // True when the container's own flags take it off the screen: hidden,
     // disabled, hidden by a macro, or hidden on receive (on transmit while
     // transmitting). Containers > Hidden lists exactly these.
@@ -581,9 +758,14 @@ private:
     QMap<QString, std::optional<SavedScreen>> m_documentScreen;
     // Each container in the document last reconciled, for what sizes it.
     QMap<QString, ContainerDocument> m_documentSizing;
+    // The whole document last reconciled (revision included), so a commit
+    // that only shows or hides applets is told from any other.
+    WorkspaceDocument m_reconciledDocument;
+    bool m_haveReconciledDocument = false;
     // Floating windows shown away from their remembered place.
     QSet<QString> m_displaced;
     QString m_storageError;
+    bool m_refusalShownByCaller = false;
     QTimer m_geometryCommit;
     bool m_edgeHintsPending = false;
     QSet<QString> m_pendingGeometry;
@@ -591,6 +773,7 @@ private:
     void setMeterFloating(ContainerWidget* container, FloatingContainer* form);
     void returnMeterFromFloating(ContainerWidget* container, FloatingContainer* form);
     void wireContainer(ContainerWidget* container);
+    void openContainerSettings(ContainerWidget* container, const QString& entryId = {});
 
     // Windows D3D11 QRhiWidget (WA_NativeWindow) cannot survive the HWND
     // recreation that setParent() triggers when moving a container between

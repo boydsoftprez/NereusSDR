@@ -15,9 +15,33 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
+//                topLineForTest, rxlTagText. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-11-04 - The flag's ⋯ button, the S-meter item and its source tag
+//                 (overlay design D39 to D41), and the Roundtable line's open
+//                 state. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-11-04 - setRoundtableLineMenuEnabled and roundtableLineMenuRequested: the
+//                 line's right-click asks for the short menu on a frequency
+//                 server (overlay design D36). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-25 - roundtableLineFont and roundtableLineTextRoom: the
+//                 Roundtable line's text is drawn at Normal when it does
+//                 not fit its room at semibold. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code
+//                 (Claude Opus 5.5).
+//   2026-10-24 - setRoundtableLine and roundtableLineClicked, the
+//                 Roundtable line on the flag (Roundtable plan Task 14).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
+//                 (Claude Opus 5.5).
+//   2026-10-26 - CW transmit, mode() for the pan's CW passband origin
+//                 (R-CW-24). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-21 - setFilterFromDrag, the pan's filter edge drag on this
 //                 flag's slice. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code (Claude Opus 5.5).
+//   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 3: beginFrequencyEdit.
+//                AI-assisted implementation via Anthropic Claude Code.
 //   2026-10-18 - Flag drag signals, tuneFromDrag, isLocked, stepHz and the
 //                 wheel step accumulator. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code (Claude Opus 5.5).
@@ -88,6 +112,13 @@
 //                 source: https://github.com/ten9876/AetherSDR. J.J. Boyd
 //                 (KG4VCF), with AI-assisted implementation via Anthropic
 //                 Claude Code.
+//   2026-11-15 - Recording plan Task 6: the side buttons run x, lock,
+//                 Record, Play, then the more button; Record and Play are
+//                 always shown, disabled with a reason until a recordings
+//                 controller (FlagRecordPlay) drives them; recordButton(),
+//                 playButton(), floatingButtonsBuilt() and
+//                 floatingButtonStyleSheet() for it. J.J. Boyd (KG4VCF),
+//                 with AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -351,6 +382,13 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - levelBarPicture draws through a WidgetDevicePainter, so
+//                 its text is the bar's own (subpixel on Linux). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - levelBar, setLevelBarDrawnElsewhere and levelBarPicture:
+//                 the spectrum's GPU pass can draw the S-meter bar
+//                 (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-04-16 — Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -369,6 +407,7 @@ warren@wpratt.com
 #include "ScrollableLabel.h"
 #include "VfoModeContainers.h"
 #include "gui/WheelStepAccumulator.h"
+#include "gui/roundtable/RoundtableTagLayout.h"
 
 #include <QWidget>
 #include <QLabel>
@@ -384,12 +423,14 @@ warren@wpratt.com
 
 #include <array>
 #include <limits>
+#include <memory>
 #include <optional>
 
 namespace NereusSDR {
 
 class VaxChannelSelector;  // forward declaration — full include in VfoWidget.cpp
 class RadioModel;          // forward declaration — Phase 3F closeout (AntennaPickerMenu wiring)
+class WidgetDevicePainter;
 enum class HPSDRModel : int;  // forward declaration — Phase 3P-I-b T9
 
 // Floating VFO flag widget — AetherSDR pattern.
@@ -490,6 +531,21 @@ public:
     void setAntennaList(const QStringList& ants);
     void setSmeter(double dbm);
 
+    /// The S-meter bar under the frequency (screen-thread plan, D6).
+    VfoLevelBar* levelBar() const { return m_levelBar; }
+    /// On while the spectrum's GPU pass draws the bar: the flag then leaves
+    /// the bar's rectangle unpainted (clear), and the bar paints nothing
+    /// itself. Off (the default, and every CPU path), as before.
+    void setLevelBarDrawnElsewhere(bool elsewhere);
+    bool levelBarDrawnElsewhere() const;
+    /// What the flag shows in the bar's rectangle over a clear ground: the
+    /// flag's translucent panel with the bar drawn on it, size() of the
+    /// bar at `dpr` device pixels per logical pixel, premultiplied. The
+    /// GPU pass blends it over the spectrum as the window would the flag.
+    QImage levelBarPicture(qreal dpr) const;
+    /// The panel's fill under the controls, as paintEvent draws it.
+    static QColor panelFill();
+
     /// This flag's own slice frequency, in Hz.
     ///
     /// Phase 3F: read back by SpectrumWidget::updateVfoPositions so each flag
@@ -512,6 +568,9 @@ public:
     /// second flag disappears when not active."
     int filterLow()  const { return m_filterLowHz; }
     int filterHigh() const { return m_filterHighHz; }
+    /// R-CW-24: this flag's slice mode (setMode), for the pan's CW
+    /// passband origin.
+    DSPMode mode() const { return m_currentMode; }
 
     // --- RIT/XIT state setters (S1.8a — guarded against re-emit) ---
     void setRitEnabled(bool v);
@@ -529,6 +588,11 @@ public:
     // frequencyChanged, and refuses a locked slice or one this window only
     // listens to. Returns whether the frequency changed.
     bool tuneFromDrag(double hz);
+    // Opens the frequency for typing, as a double click on it does. The caller
+    // decides whether this window may change the slice.
+    void beginFrequencyEdit();
+    bool frequencyEditingForTest() const;
+    QString frequencyLabelForTest() const;
     // Filter edge drag (2026-10-21). The pan sets this flag's filter from a
     // drag on its edge, as a filter button does, through filterChanged;
     // refuses a slice this window only listens to. Returns whether the
@@ -543,6 +607,16 @@ public:
     void setNbMode(NereusSDR::NbMode m);
     void setNr2Enabled(bool v);
     void setSnbEnabled(bool v);
+    void setRxLevelerMode(NereusSDR::RxLevelerMode mode);
+    void updateRxlToolTip();
+    // The RXL tag at the right end of the "You control" line: how far RXL
+    // is turning the station up or down, while RXL is on in a voice mode.
+    void setRxLevelerGainDb(double dB);
+    // "RXL +12 dB", "RXL \u221212 dB", "RXL 0 dB": whole dB, with a real
+    // minus sign for a cut.
+    static QString rxlTagText(double dB);
+    QLabel* rxlTagForTest() const { return m_rxlTag; }
+    QWidget* topLineForTest() const { return m_topLine; }
     void setApfEnabled(bool v);
     void setApfTuneHz(int hz);
 
@@ -646,7 +720,7 @@ public:
     void raiseAboveSiblings();
 
     // --- Test seam for floating-button z-order (Bench 2026-07-28, Sub-Epic J) ---
-    // The four buttons are otherwise anonymous QPushButtons among the
+    // The floating buttons are otherwise anonymous QPushButtons among the
     // SpectrumWidget's children, so a z-order test has no way to name "this
     // flag's close button" without this. Exposed read-only, same pattern as
     // the SNR-row seams below.
@@ -654,11 +728,21 @@ public:
     // VFO flag crash lane: the floating lock button, and the slice this
     // flag is bound to, for the remote window's close-and-reopen case.
     QPushButton* lockButtonForTest() const { return m_lockBtn; }
+    // The ⋯ button at the bottom of the side buttons (overlay design D39;
+    // recording plan Task 6 moved it under Record and Play).
+    QPushButton* moreButtonForTest() const { return m_moreBtn; }
     SliceModel* sliceForTest() const { return m_slice.data(); }
     // R-R3-49: the floating record and play buttons, for the unbuilt
     // feature sweep.
     QPushButton* recordButtonForTest() const { return m_recBtn; }
     QPushButton* playButtonForTest() const { return m_playBtn; }
+    // Recording plan Task 6: the side Record and Play buttons, for the
+    // recordings controller (FlagRecordPlay) that sets their look and state.
+    // Null until floatingButtonsBuilt().
+    QPushButton* recordButton() const { return m_recBtn; }
+    QPushButton* playButton() const { return m_playBtn; }
+    /// The side buttons' resting sheet (the lock's look).
+    static QString floatingButtonStyleSheet();
     // Fix wave I3: the last refused noise-reducer choice this flag showed.
     QString nrRefusalForTest() const { return m_nrRefusal; }
     // R-R3-49: the DSP grid's DFNR button (hidden while DFNR cannot run).
@@ -722,8 +806,16 @@ public:
     bool sliceAccessPending() const { return !m_accessPending.isEmpty(); }
     // The line shown under the header (pending text when a request waits).
     QString accessLineText() const;
-    // Builds the right-click menu; contextMenuEvent shows what this adds.
+    // Builds the flag's one menu, for a right-click and for the ⋯ button.
     void populateContextMenu(QMenu& menu);
+
+    // The window's one S-meter choice (overlay design D40, D41): "Signal",
+    // "Sig Avg", "Signal Peak" or "Max Bin". The menu marks it and the level
+    // bar prints its tag. maxBinAvailable false greys Max Bin with the reason:
+    // no pan in this window shows the slice. Display only.
+    void setSMeterSource(const QString& source, bool maxBinAvailable);
+    QString sMeterSource() const { return m_sMeterSource; }
+    bool sMeterMaxBinAvailable() const { return m_sMeterMaxBinAvailable; }
 
     // Slice control plan Task 14b (ruling U5): on a listened flag the AF
     // slider and Mute are this device's own volume and mute for the slice,
@@ -780,7 +872,37 @@ public slots:
     // (Slice B+).
     void setRadioModel(NereusSDR::RadioModel* model);
 
+    // Roundtable (design 11.2): the line at the foot of the flag, "Roundtable
+    // · 9 · K4ABC" with its glyph and @N. Hidden while line.visible is false;
+    // a click emits roundtableLineClicked.
+    void setRoundtableLine(const RoundtableFlagLine& line);
+    /// Whether a right-click on the line asks for the short menu (overlay design
+    /// D36). Off, it falls to the flag's own menu, as a legacy server keeps.
+    void setRoundtableLineMenuEnabled(bool enabled);
+    /// The inspector is showing this line's frequency: the chevron points down
+    /// and the line brightens, as the board has it. Closed draws as it always did.
+    void setRoundtableLineOpen(bool open);
+    bool roundtableLineOpen() const { return m_roundtableLineOpen; }
+    RoundtableFlagLine roundtableLine() const { return m_roundtableLine; }
+    QAbstractButton* roundtableLineButtonForTest() const { return m_roundtableLineButton; }
+    // The room the line's text has on a line lineWidth wide: after the
+    // glyph, before the @N badge or chevron.
+    static int roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWidth);
+    // The font the line draws text in with that room: 11 px semibold when
+    // it fits at semibold, else Normal (then elided if it still does not).
+    static QFont roundtableLineFont(const QString& text, int room);
+
 signals:
+    // The Roundtable line was clicked: open the Roundtable panel.
+    void roundtableLineClicked();
+    // The line was right-clicked with the short menu on. `globalPos` is where it goes.
+    void roundtableLineMenuRequested(QPoint globalPos);
+    // A source was picked from the S-meter item. The flag cannot reach the
+    // window's meter, so MainWindow carries it; it changes only this window.
+    void sMeterSourceRequested(const QString& source);
+    // The menu is about to be built: the last moment to say whether Max Bin
+    // can be read, which turns on where the slice is shown right now.
+    void flagMenuAboutToOpen();
     void frequencyChanged(double hz);
     void modeChanged(NereusSDR::DSPMode mode);
     void filterChanged(int low, int high);
@@ -838,7 +960,7 @@ signals:
     // --- Mode tab signals (S1.8c) ---
     void quickModeRequested(int index);
 
-    // --- Record/play signals (S1.10 — NYI in Stage 1, wired to future recording subsystem) ---
+    // --- Record/play signals (recording plan Task 6: FlagRecordPlay acts on them) ---
     void recordToggled(bool recording);
     void playToggled(bool playing);
 
@@ -872,6 +994,9 @@ signals:
     /// presentation gate, the access line), so an open overlay flyout goes
     /// back above the buttons.
     void floatingButtonsRaised();
+    /// The side buttons now exist (the first updatePosition()); Record and
+    /// Play can be driven from here on.
+    void floatingButtonsBuilt();
 
     // The flag folded or opened (setCollapsed). The hosting SpectrumWidget
     // listens (addVfoWidget) to place the flag again and redraw its marker.
@@ -940,6 +1065,7 @@ private:
     void onActiveNrChanged(NereusSDR::NrSlot slot);
     void onNrSelectionRefused(const QString& reason);
     void showNr1Popup(const QPoint& globalPos);
+    void showRxlPopup(const QPoint& globalPos);
     void showNr2Popup(const QPoint& globalPos);
     void showNr3Popup(const QPoint& globalPos);
     void showNr4Popup(const QPoint& globalPos);
@@ -973,6 +1099,8 @@ private:
     std::array<QMetaObject::Connection, 3> m_nrAvailabilityConns;
     QMetaObject::Connection m_radeV2AvailabilityConn;
     void refreshRadeV2Modes();
+    void refreshRadePolicy();
+    QString radeStatusPrefix() const;
 
     // Internal helper — update m_locked + drive Close-strip lock button + emit lockChanged.
     // Called by the floating m_lockBtn toggled lambda.  X/RIT-tab Lock removed (B7).
@@ -1033,6 +1161,8 @@ private:
 
     // --- S-meter row ---
     VfoLevelBar* m_levelBar{nullptr};
+    // Draws levelBarPicture as the bar draws itself (made on first use).
+    mutable std::unique_ptr<WidgetDevicePainter> m_levelBarPainter;
 
     // --- SNR row (Phase 3R L1) ---
     // Surfaces SliceModel::snrDb (set by RadeChannel via I5 routing).
@@ -1042,6 +1172,14 @@ private:
     QLabel* m_snrLabel{nullptr};
     QLabel* m_snrValue{nullptr};
     QWidget* m_snrRow{nullptr};  // parent row for show/hide
+
+    // Roundtable line (Roundtable plan Task 14).
+    void buildRoundtableLine();
+    QAbstractButton* m_roundtableLineButton{nullptr};
+    bool m_roundtableLineOpen{false};
+    QString m_sMeterSource{QStringLiteral("Signal")};
+    bool m_sMeterMaxBinAvailable{true};
+    RoundtableFlagLine m_roundtableLine;
     bool     m_radeActive{false};
 
     // 2026-05-11 bench: cached EOO-decoded speaker callsign + last SNR
@@ -1167,12 +1305,18 @@ private:
     QPushButton* m_dfnrBtn = nullptr;
     QPushButton* m_mnrBtn  = nullptr;
     QPushButton* m_nnrBtn  = nullptr;
+    QLabel*      m_radeBypassLabel = nullptr;
     QLabel*      m_nnrLimitIndicator = nullptr;   // R-R3-40
     QString      m_nnrToolTip;
     QString      m_dfnrToolTip;   // R-R3-49: each filter's own tooltip
     QString      m_mnrToolTip;
     QPushButton*        m_anfToggle{nullptr};
     QPushButton*        m_snbToggle{nullptr};
+    QPushButton*        m_rxlToggle{nullptr};
+    RxLevelerMode       m_rxlMode{RxLevelerMode::Off};
+    // The mode a left-click restores after Off. Auto until the operator
+    // picks Custom on the setup page.
+    RxLevelerMode       m_rxlLatched{RxLevelerMode::Auto};
     QPushButton*        m_apfToggle{nullptr};
     QLabel*             m_apfLabel{nullptr};        // "APF" row label (S1.9 — promoted from local)
     QSlider*            m_apfTuneSlider{nullptr};
@@ -1207,6 +1351,7 @@ private:
     // Rendered as children of parent widget, positioned beside the VFO flag.
     QPushButton* m_closeBtn{nullptr};
     QPushButton* m_lockBtn{nullptr};
+    QPushButton* m_moreBtn{nullptr};
     QPushButton* m_recBtn{nullptr};
     QPushButton* m_playBtn{nullptr};
     bool m_locked{false};
@@ -1244,6 +1389,12 @@ private:
 
     // --- Task 14a: slice access ---
     QLabel*     m_accessLine{nullptr};
+    // The line under the header: the access words at the left, the RXL
+    // tag at the right. Shown while either has something to say.
+    QWidget*    m_topLine{nullptr};
+    QLabel*     m_rxlTag{nullptr};
+    double      m_rxlGainDb{0.0};
+    void updateTopLine();
     SliceAccess m_sliceAccess;
     QString     m_accessPending;
     void applySliceAccess();
@@ -1252,6 +1403,7 @@ private:
     void holdForListening(QWidget* control) const;
     void buildFloatingButtons();
     void positionFloatingButtons();
+    void showFlagMenu(const QPoint& globalPos);
 };
 
 } // namespace NereusSDR

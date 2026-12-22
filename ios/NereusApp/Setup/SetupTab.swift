@@ -3,6 +3,7 @@
 
 import NereusMirror
 import SwiftUI
+import UIKit
 
 /// The Setup tab (R-IOS-18, D16; spec section 5.2 items 6 to 8, picture
 /// 05): the tree ``SetupTree`` lays out, each category with the line of its
@@ -77,8 +78,16 @@ struct SetupTab: View {
         }
         // Another page opening closes an open pad, sending nothing.
         .onChange(of: router.path) { _, _ in router.pads.close() }
+        // The place kept from last time, once the Core's pages say it exists.
+        .onChange(of: router.pendingRestore, initial: true) { _, _ in restorePlace() }
+        .onChange(of: pages.isCurrent) { _, _ in restorePlace() }
+        .onChange(of: pages.categories) { _, _ in restorePlace() }
         // A number row's typed value: its pad at the foot of the tab.
         .valuePads(router.pads)
+    }
+
+    private func restorePlace() {
+        router.applyRestore(tree: tree, known: pages.isCurrent)
     }
 
     /// An iPhone, or an iPad window shared narrowly: one list, and each page
@@ -113,6 +122,14 @@ struct SetupTab: View {
                 destination(route)
             }
         }
+    }
+
+    /// Display's strip: the router keeps its choice across Display's pages,
+    /// and the radio's pans are the fewer of its slices and receivers.
+    private var displayStrip: DisplayStripContext {
+        DisplayStripContext(scope: $router.displayScope,
+                            panLimit: PanLimits.panCount(capabilities: app.mirror.capabilities),
+                            isPhone: UIDevice.current.userInterfaceIdiom == .phone)
     }
 
     /// The tree now: the app's own pages and the ones the Core describes.
@@ -160,7 +177,8 @@ struct SetupTab: View {
         case .described(let category, let page):
             DescribedPage(pages: pages, dispatcher: controls, category: category, pageId: page,
                           specialized: specialized,
-                          levelCal: page == LevelCalSection.pageId ? app.levelCal : nil, main: main)
+                          levelCal: page == LevelCalSection.pageId ? app.levelCal : nil, main: main,
+                          displayStrip: category == "display" ? displayStrip : nil)
         case .cfcBands(let category, let control):
             CfcBandsEditor(pages: pages, dispatcher: controls, category: category, controlId: control)
         }
@@ -184,6 +202,8 @@ struct SetupTab: View {
             NavigationPage(settings: app.phoneSettings)
         case .batteryAndSessions:
             BatteryAndSessionsPage(settings: app.phoneSettings, sleepTimer: app.longSession.sleepTimer)
+        case .bandStack:
+            BandStackSetupPage(model: main.controls(for: .first).bandStack)
         case .audioOnThisPhone:
             AudioOnThisPhonePage(settings: app.phoneSettings, audio: app.audio, quality: app.audioQuality)
         case .displayOnThisPhone:
@@ -196,6 +216,13 @@ struct SetupTab: View {
             DataUsePage(settings: app.phoneSettings, meter: app.longSession.meter)
         case .coreLogs:
             CoreLogsPage(log: app.coreLog)
+        case .dsrSettings:
+            DsrSetupPage(model: app.dsrSettings, openRecordings: { app.phoneNavigation?.openRecordings() },
+                         openRecordingSettings: { app.phoneNavigation?.openPage(.recordingSettings) })
+        case .recordingSettings:
+            RecordingSettingsPage(model: app.recordingSettings,
+                                  openRecordings: { app.phoneNavigation?.openRecordings() },
+                                  phone: app.phoneSettings)
         case .about:
             AboutAppPage(buildTag: buildTag)
         }

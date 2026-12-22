@@ -1,6 +1,19 @@
 // no-port-check: NereusSDR-original regression infrastructure.
 // 2026-10-01 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "MultiDeviceHarness.h"
+#include "core/security/ClientDeviceIdentity.h"
+#include "core/session/StationClient.h"
+#include "core/settings/SettingsProxy.h"
+#include "core/wdsp_api.h"
+#include "gui/DiversityDialog.h"
+#include "core/SampleRateCatalog.h"
+#include <QCheckBox>
+#include <QLabel>
+#include <QSlider>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <random>
 #include "core/ReceiverManager.h"
 #include "core/ReceiveLayoutStore.h"
 #include "core/codec/P1CodecStandard.h"
@@ -31,6 +44,13 @@ QList<MirrorUpdate> move(const RadioModel& model, int source, int target)
         int64("targetIncarnation", ref(target, true)), int64("targetControlRevision", ref(target, false))};
 }
 
+QList<MirrorUpdate> autoNullRequest(const RadioModel& model, bool enabled)
+{
+    auto args = move(model, 0, -1).mid(0, 5);
+    args.first().value = enabled;
+    return args;
+}
+
 void prepare(Core& core, P2CodecOrionMkII& codec)
 {
     core.model->setBoardForTest(HPSDRHW::OrionMKII);
@@ -55,6 +75,265 @@ private slots:
         const QString path = AppSettings::instance().filePath();
         QFile::remove(path);
         QFile::remove(path + QStringLiteral(".bak"));
+    }
+
+#ifdef HAVE_WDSP
+    void remoteAutoNullNegotiatesAndRestoresManualMix_data()
+    {
+        QTest::addColumn<bool>("singleAdc");
+        QTest::newRow("OrionMKII") << false;
+        QTest::newRow("G2E") << true;
+    }
+
+    void remoteAutoNullNegotiatesAndRestoresManualMix()
+    {
+        QFETCH(bool, singleAdc);
+        RxDspWorker worker;
+        P2CodecOrionMkII codec;
+        Core core;
+        prepare(core, codec);
+        RadioInfo infoRadio;
+        infoRadio.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
+        infoRadio.boardType = singleAdc ? HPSDRHW::HermesC10 : HPSDRHW::OrionMKII;
+        core.model->setBoardForTest(infoRadio.boardType);
+        core.model->setLastRadioInfoForTest(infoRadio);
+        core.model->attachDspWorkerForTest(&worker);
+        worker.setEngines(core.model->wdspEngine(), nullptr);
+        worker.setBufferSizes(64, 64);
+        QTemporaryDir dir;
+        const auto key = std::make_shared<const ClientDeviceIdentity>(
+            ClientDeviceIdentity::loadOrCreate(dir.path()));
+        PairedDevice device;
+        device.id = key->fingerprint();
+        device.publicKeySpki = key->publicKeySpki();
+        device.name = QStringLiteral("Bench");
+        device.kind = QStringLiteral("computer");
+        QVERIFY(core.server->deviceStore()->add(device));
+        RadioModel remote(RadioModel::Role::Remote);
+        SettingsProxy proxy;
+        StationClient client(&remote, &proxy);
+        client.setDeviceIdentity(key, device.name, QStringLiteral("Desktop"));
+        auto* station = new LoopbackTransport(QStringLiteral("station"), this);
+        auto* peer = new LoopbackTransport(QStringLiteral("desktop"), this);
+        station->setPeerAddress(QStringLiteral("192.0.2.30"));
+        peer->setPeerCertificateSha256(core.certSha256());
+        station->linkTo(peer);
+        client.startSession(peer, {}, {}, core.server->stationIdentity().fingerprint());
+        core.server->acceptTransport(station);
+        QTRY_VERIFY(client.stationLinkReady());
+        QCOMPARE(client.capabilities().diversityControlVersion, 2);
+        QTRY_VERIFY(remote.sliceById(0));
+        auto* slice = core.model->sliceById(0);
+        slice->setDiversityPhaseDeg(73);
+        slice->setDiversityGainDb(-4);
+        QVERIFY(!remote.canSetDiversityAutoNull());
+        DiversityDialog dialog(&remote);
+        auto* manual = dialog.findChild<QCheckBox*>();
+        auto* automatic = dialog.findChild<QCheckBox*>("diversityAutoNull");
+        QVERIFY(manual && automatic && manual != automatic);
+        if (singleAdc) {
+            QVERIFY(!manual->isEnabled());
+            QVERIFY(!automatic->isEnabled());
+            const auto labels = dialog.findChildren<QLabel*>();
+            QVERIFY(std::any_of(labels.cbegin(), labels.cend(), [](const QLabel* label) {
+                return label->text().contains("two synchronized");
+            }));
+            client.disconnectFromStation(QStringLiteral("done"));
+            return;
+        }
+        QVERIFY(manual->isEnabled());
+        manual->click();
+        QTRY_VERIFY(slice->diversityEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(state(*core.model).value("running").toBool(), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(state(remote).value("running").toBool(), 1000);
+        QVERIFY(!remote.sliceById(0)->isReadOnlyListener());
+        QCOMPARE(state(remote)["live"].toObject()["controllerDeviceId"].toString(),
+                 QString::fromLatin1(device.id.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+        QVERIFY(remote.canSetDiversityAutoNull());
+        QVERIFY(automatic->isEnabled());
+        automatic->click();
+        QTRY_VERIFY(core.model->diversityAutoNull());
+        QTRY_VERIFY(remote.diversityAutoNull());
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        // WDSP anull.h:32–47 [@92e842f], estimator FFT size.
+        std::array<double, 16> info{};
+        GetEXTANULLInfo(0, info.data());
+        QVERIFY(info[13] > 0);
+        QVERIFY(automatic->isChecked());
+        // Put a wanted tone in just the primary passband. The second antenna
+        // sees the same broadband noise at a different amplitude and phase,
+        // plus independent noise so that perfect subtraction is impossible.
+        constexpr int kRate = 192000;
+        constexpr int kBlock = bufferSizeForRate(kRate);
+        constexpr int kNulling = 2; // WDSP anull.h:53 [@92e842f].
+        constexpr double kToneAmplitude = 0.04;
+        const double toneHz = (slice->filterLow() + slice->filterHigh()) * 0.5;
+        QVERIFY(slice->filterLow() < toneHz && toneHz < slice->filterHigh());
+        const double step = 2.0 * std::numbers::pi * toneHz / kRate;
+        int sampleIndex = 0;
+        std::array<double, 2 * kBlock> primary{}, reference{}, output{}, wanted{};
+        double* inputs[] = {primary.data(), reference.data()};
+        std::mt19937 rng(17);
+        std::normal_distribution<double> noise(0.0, 0.02);
+        const auto feed = [&] {
+            for (int i = 0; i < 2 * kBlock; i += 2) {
+                const double angle = step * sampleIndex++;
+                wanted[i] = kToneAmplitude * std::cos(angle);
+                wanted[i + 1] = kToneAmplitude * std::sin(angle);
+                const double real = noise(rng);
+                const double imag = noise(rng);
+                primary[i] = wanted[i] + real;
+                primary[i + 1] = wanted[i + 1] + imag;
+                reference[i] = -0.75 * imag + 0.075 * noise(rng);
+                reference[i + 1] = 0.75 * real + 0.075 * noise(rng);
+            }
+            return core.model->wdspEngine()->processExternalDiversity(0, kBlock, inputs, output.data());
+        };
+        const auto acquire = [&] {
+            for (int block = 0; block < 1500; ++block) {
+                if (!feed()) { return false; }
+                QTest::qWait(1);
+                GetEXTANULLInfo(0, info.data());
+                if (info[0] == kNulling) { return true; }
+            }
+            return false;
+        };
+        QVERIFY(acquire());
+        QTRY_COMPARE(state(remote)["autoNullState"].toInt(), kNulling);
+        QCOMPARE(remote.diversityAutoNullStatus(), QStringLiteral("Nulling"));
+        // WDSP div.c:110–166 [@92e842f] slews over one block. Measure
+        // error against the clean waveform so muting cannot pass this check.
+        QVERIFY(feed());
+        double residualPower = 0.0;
+        double inputNoisePower = 0.0;
+        for (int block = 0; block < 8; ++block) {
+            QVERIFY(feed());
+            for (size_t i = 0; i < output.size(); ++i) {
+                const double error = output[i] - wanted[i];
+                const double inputNoise = primary[i] - wanted[i];
+                residualPower += error * error;
+                inputNoisePower += inputNoise * inputNoise;
+            }
+        }
+        QVERIFY(inputNoisePower > 0.0);
+        qInfo() << "Synthetic error power / primary noise power" << residualPower / inputNoisePower;
+        QVERIFY(residualPower < inputNoisePower * 0.1);
+
+        // This model has no radio transport. Simulate PureSignal borrowing
+        // the pair, and verify that the desktop never displays stale lock.
+        core.model->setDdcContextForTest(true, true, true);
+        core.model->requestDdcAssignment();
+        QTRY_VERIFY(state(remote)["paused"].toBool());
+        QCOMPARE(state(remote)["reasonCode"].toString(), QStringLiteral("pureSignalResources"));
+        QVERIFY(automatic->isChecked());
+        QCOMPARE(state(remote)["autoNullState"].toInt(-1), 0);
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        GetEXTANULLInfo(0, info.data());
+        QCOMPARE(info[13], 0.0);
+        core.model->setDdcContextForTest(false, true, true);
+        core.model->requestDdcAssignment();
+        QTRY_VERIFY(state(remote)["running"].toBool());
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        GetEXTANULLInfo(0, info.data());
+        QVERIFY(info[13] > 0);
+        QVERIFY(automatic->isChecked());
+        QVERIFY(acquire());
+        QTRY_COMPARE(state(remote)["autoNullState"].toInt(), kNulling);
+        for (const auto* slider : dialog.findChildren<QSlider*>()) { QVERIFY(!slider->isEnabled()); }
+        automatic->click();
+        QTRY_VERIFY(!core.model->diversityAutoNull());
+        QTRY_VERIFY(!remote.diversityAutoNull());
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        GetEXTANULLInfo(0, info.data());
+        QCOMPARE(info[13], 0.0);
+        QCOMPARE(slice->diversityPhaseDeg(), 73.0);
+        QCOMPARE(slice->diversityGainDb(), -4.0);
+        // Verify the actual restored rotation on I/Q, including gain.
+        QVERIFY(feed());
+        QVERIFY(feed());
+        const double gain = std::pow(10.0, -4.0 / 20.0);
+        const double phase = 73.0 * std::numbers::pi / 180.0;
+        const double real = gain * std::cos(phase);
+        const double imag = gain * std::sin(phase);
+        for (int i = 0; i < 2 * kBlock; i += 2) {
+            const double expectedI = primary[i] + real * reference[i] - imag * reference[i + 1];
+            const double expectedQ = primary[i + 1] + imag * reference[i] + real * reference[i + 1];
+            QVERIFY(std::abs(output[i] - expectedI) < 1e-12);
+            QVERIFY(std::abs(output[i + 1] - expectedQ) < 1e-12);
+        }
+        QVERIFY(slice->diversityEnabled());
+        for (const auto* slider : dialog.findChildren<QSlider*>()) { QVERIFY(slider->isEnabled()); }
+        manual->click();
+        QTRY_VERIFY(!state(remote)["requested"].toBool());
+        QVERIFY(!automatic->isEnabled());
+        client.disconnectFromStation(QStringLiteral("done"));
+        QVERIFY(!remote.canSetDiversityAutoNull());
+    }
+
+    void automaticRequiresCurrentControllerAndVersion()
+    {
+        RxDspWorker worker;
+        P2CodecOrionMkII codec;
+        Core core;
+        prepare(core, codec);
+        core.model->attachDspWorkerForTest(&worker);
+        worker.setEngines(core.model->wdspEngine(), nullptr);
+        worker.setBufferSizes(64, 64);
+        Device owner, other, legacy;
+        core.pair(owner);
+        core.pair(other);
+        core.pair(legacy);
+        auto features = kDiversity;
+        features["diversityControl"] = 2;
+        auto* app = core.signIn(owner, features);
+        auto* listener = core.signIn(other, features);
+        QVERIFY(admitted(app) && admitted(listener));
+        QVERIFY(core.invoke(app, "diversity.setTarget", move(*core.model, -1, 0))["accepted"].toBool());
+        const auto enable = autoNullRequest(*core.model, true);
+        QVERIFY(!core.invoke(listener, "diversity.setAutoNull", enable)["accepted"].toBool());
+        auto malformed = enable;
+        malformed.last() = int64("targetSliceId", 0);
+        QVERIFY(!core.invoke(app, "diversity.setAutoNull", malformed)["accepted"].toBool());
+        QVERIFY(!core.model->diversityAutoNull());
+        QVERIFY(core.invoke(app, "diversity.setAutoNull", enable)["accepted"].toBool());
+        auto* old = core.signIn(legacy, kDiversity);
+        QVERIFY(admitted(old));
+        const auto oldState = QJsonDocument::fromJson(latest(old->received(), "radio", "diversityState")
+                                                        .toString().toUtf8()).object();
+        QVERIFY(oldState["running"].toBool());
+        QVERIFY(!oldState.contains("autoNull") && !oldState.contains("autoNullState"));
+        const auto disable = autoNullRequest(*core.model, false);
+        QVERIFY(!core.invoke(old, "diversity.setAutoNull", disable)["accepted"].toBool());
+        QVERIFY(!core.invoke(app, "diversity.setAutoNull", enable)["accepted"].toBool());
+        QVERIFY(core.model->diversityAutoNull());
+        core.model->sliceOwnership()->setOwner(0, other.key.fingerprint());
+        QVERIFY(!core.model->diversityAutoNull());
+        QVERIFY(core.model->waitForReceiveLaneForTest());
+        std::array<double, 16> info{};
+        GetEXTANULLInfo(0, info.data());
+        QCOMPARE(info[13], 0.0);
+    }
+#endif
+
+    void singleAdcG2eRefusesAutoNull()
+    {
+        Core core;
+        core.model->setBoardForTest(HPSDRHW::HermesC10);
+        Device owner;
+        core.pair(owner);
+        auto features = kDiversity;
+        features["diversityControl"] = 2;
+        auto* app = core.signIn(owner, features);
+        QVERIFY(admitted(app));
+        const auto result = core.invoke(app, "diversity.setTarget", move(*core.model, -1, 0));
+        QVERIFY(!result.value("accepted").toBool());
+        QVERIFY(!core.invoke(app, "diversity.setAutoNull", autoNullRequest(*core.model, true))["accepted"].toBool());
+        QVERIFY(!core.model->diversityAutoNull());
+        QVERIFY(!core.model->sliceById(0)->diversityEnabled());
+        const auto summary = QJsonDocument::fromJson(latest(app->received(), "radio", "diversityState")
+                                                        .toString().toUtf8()).object();
+        QCOMPARE(summary["targets"].toArray().first().toObject()["reasonCode"].toString(),
+                 QStringLiteral("hardwareUnavailable"));
     }
 
     void active_diversity_pauses_for_link_loss_and_recovers_without_retune()

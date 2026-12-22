@@ -4,6 +4,31 @@
 // no-port-check: NereusSDR-original. See DaemonMediaController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: #864: discard held spectrum frames and extras across a
+//               diversity switch. J.J. Boyd (KG4VCF), with OpenAI Codex.
+//   2026-12-05: Issue #813: an endpoint's source context carries its
+//               engine's display decimation, drawn as pixel decimation.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording player (spec 6.1, 6.3): acquireOwnerMix routes the
+//               owner mix's playback slot to its speakers and binds the
+//               session's device to it in the recording service.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06: Wideband demand counts only for the device controlling the
+//               slice, and is recomputed when access to a slice changes and
+//               at the fall. A device with no control of a slice whose view
+//               lies off its receiver is refused, with its own reason.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-27: Remote transmit hold then cut, fix wave B: the line's
+//               watchEnded and audioArrived reach StationServer (a line
+//               ending mid-key is no audio returning), starved carries its
+//               silence, and the noAudio entry takes the display lock.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: Remote transmit hold then cut, Task 5: noAudio also
+//               reaches StationServer::remoteMicNoAudio (the 10 s cut).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: Remote transmit hold then cut: the microphone line's
+//               noAudio is forwarded as micNoAudio, beside starved.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-22: NSDC v2 test seams (setEndpointMaximumFrameBytesForTest,
 //               setEncodedFrameObserverForTest and the observer) build only
 //               with NEREUS_BUILD_TESTS. J.J. Boyd (KG4VCF), AI-assisted
@@ -267,6 +292,7 @@
 #include "core/session/media/DaemonAudioSender.h"
 #include "core/session/media/MediaPeer.h"
 #include "core/AudioEngine.h"
+#include "core/recordings/RecordingService.h"
 #include "core/SliceOwnership.h"
 #include "models/RadioModel.h"
 #include "models/RadeWaveformModel.h"
@@ -1031,6 +1057,10 @@ DaemonMediaController::DaemonMediaController(StationServer* server,
         if (self && m_epoch != 0 && m_radioModel && m_radioModel->sliceById(sliceId) != nullptr
             && !seesSlice(sliceId)) {
             retireSliceDisplays(sliceId);
+        }
+        // Wideband demand follows control, with nothing asked of the device.
+        if (self && m_peer.get() == peer && m_epoch == epoch) {
+            onWidebandSourceChanged(-1);
         }
     };
     connect(m_radioModel->sliceOwnership(), &SliceOwnership::markChanged, this,
@@ -2009,6 +2039,15 @@ void DaemonMediaController::acquireOwnerMix()
     refreshOwnerMixMask();
     // Parity Task 32: and the transmit monitor, if this device has one.
     refreshTxMonitor();
+    // Recording player (spec 6.3): this device's playback to its speakers.
+    m_radioModel->audioEngine()->setOwnerMixPlayback(m_ownerMix, true);
+    if (RecordingService* recordings = m_radioModel->recordingService(); recordings && m_server) {
+        m_playbackListener = QString::fromLatin1(m_server->mediaSessionDevice(m_epoch));
+        if (!m_playbackListener.isEmpty()) {
+            recordings->setListenerSpeakerSlot(m_playbackListener,
+                                               AudioEngine::ownerPlaybackSlotId(m_ownerMix));
+        }
+    }
 }
 
 void DaemonMediaController::releaseOwnerMix()
@@ -2018,6 +2057,13 @@ void DaemonMediaController::releaseOwnerMix()
     if (m_ownerMix < 0) {
         return;
     }
+    // Recording player: this device's playback no longer has these speakers.
+    if (!m_playbackListener.isEmpty() && m_radioModel) {
+        if (RecordingService* recordings = m_radioModel->recordingService()) {
+            recordings->setListenerSpeakerSlot(m_playbackListener, MasterMixer::kNoPlaybackSlot);
+        }
+    }
+    m_playbackListener.clear();
     // The senders' taps on it are gone already (their captures stopped);
     // release waits for any callback still running.
     if (m_radioModel && m_radioModel->audioEngine()) {
@@ -3307,10 +3353,41 @@ void DaemonMediaController::startMicLine(MediaPeer* peer)
     }
     // Task 37 (remote design section 12.3): starvation while the device is
     // keyed on its line takes the Core's per-mode action.
-    connect(m_micReceiver.get(), &RemoteMicReceiver::starved, this, [this](bool starved) {
+    connect(m_micReceiver.get(), &RemoteMicReceiver::starved, this,
+            [this](bool starved, qint64 quietMs) {
         const auto displayHold = displayGuard();
         if (m_server && !m_micDeviceId.isEmpty()) {
-            m_server->remoteMicStarved(m_micDeviceId, starved);
+            m_server->remoteMicStarved(m_micDeviceId, starved, quietMs);
+        }
+    });
+    // Remote transmit hold then cut (2026-10-26): 10 s without audio
+    // packets while keyed, with the line's device.
+    connect(m_micReceiver.get(), &RemoteMicReceiver::noAudio, this, [this]() {
+        const auto displayHold = displayGuard();
+        if (!m_micDeviceId.isEmpty()) {
+            emit micNoAudio(m_micDeviceId);
+            // Task 5: the Core's cut, as starved reaches the server above.
+            if (m_server) {
+                m_server->remoteMicNoAudio(m_micDeviceId);
+            }
+        }
+    });
+    // Fix wave B: the watch ending (the line stopped here, torn down or
+    // replaced, or no longer watched) is no audio returning; the server
+    // keeps a hold and cuts 10 s after the line's last packet unless a
+    // watched line for the device delivers first (audioArrived). Both
+    // carry the device, still set while stopMicLine stops the receiver.
+    connect(m_micReceiver.get(), &RemoteMicReceiver::watchEnded, this,
+            [this](qint64 quietMs, bool wasStarved) {
+        const auto displayHold = displayGuard();
+        if (m_server && !m_micDeviceId.isEmpty()) {
+            m_server->remoteMicLineEnded(m_micDeviceId, quietMs, wasStarved);
+        }
+    });
+    connect(m_micReceiver.get(), &RemoteMicReceiver::audioArrived, this, [this]() {
+        const auto displayHold = displayGuard();
+        if (m_server && !m_micDeviceId.isEmpty()) {
+            m_server->remoteMicAudioArrived(m_micDeviceId);
         }
     });
     // Fix wave C2: this device's line, by device; it writes the feed only
@@ -3993,7 +4070,8 @@ bool DaemonMediaController::handleSubscribe(const QJsonObject& control)
     // The pixel grant is fixed here, where the source geometry and granted
     // FFT size are known, and the display budget charges what is granted.
     const bool extendedActive = widebandNegotiated && request.extendedView
-        && extendedAllowed && needsWideband(request, sourceCentreHz, sourceSampleRateHz);
+        && extendedAllowed && needsWideband(request, sourceCentreHz, sourceSampleRateHz)
+        && controlsSlice(sliceId);
     grant.grantedPixels = SpectrumEndpoint::grantedPixels(
         request, grant.grantedFftSize, sourceCentreHz, sourceSampleRateHz, extendedActive);
     if (grant.grantedPixels <= 0) {
@@ -6266,6 +6344,12 @@ void DaemonMediaController::configureEndpointFromFrame(EndpointEntry& entry,
     sourceContext.fftBins = frame.binsLinear.size();
     sourceContext.centreHz = frame.centreHz;
     sourceContext.sampleRateHz = frame.sampleRateHz;
+    // Issue #813: the decimation the endpoint's engine runs at, drawn as
+    // pixel decimation by the endpoint's reducers. A change restarts the
+    // source (a new generation), which configures the endpoint again.
+    sourceContext.decimation = std::clamp(entry.sourceDecimation,
+                                          ControlRanges::kDisplayDecimationMin,
+                                          ControlRanges::kDisplayDecimationMax);
     const auto wideband = widebandContext(entry);
     if (!wideband) { entry.contextSent = false; return; }
     sourceContext.wideband = *wideband;
@@ -6580,6 +6664,9 @@ bool DaemonMediaController::trySendSpectrum(MediaPeer* peer, quint64 epoch, qint
                 // frame carries one. The configured rate is not the rate
                 // frames come at under decimation (each transform advances
                 // decimation times as many input samples).
+                // [Issue #813: decimation no longer slows the frames, as the
+                // engine takes every sample; the measured spacing is still
+                // the better clock when the Core is busy.]
                 const qint64 sourcePeriodNs = sourceFrameGapNs > 0
                     ? sourceFrameGapNs : 1'000'000'000LL / source->config.fft.fps;
                 const qint64 frames = std::max<qint64>(
@@ -6654,6 +6741,12 @@ bool DaemonMediaController::trySendSpectrum(MediaPeer* peer, quint64 epoch, qint
             continue;
         }
         current.latestInput.reset();
+        // #864: while the peer was busy the display may have switched
+        // between raw and mixed I/Q. Until the next FFT the endpoint's
+        // context still agrees with the old frame, so check the source.
+        if (frame.generation != m_source.currentGeneration(frame.source)) {
+            continue;
+        }
         std::optional<WidebandSpectrumFrame> adcFrame;
         if (currentWideband->active) {
             const int adc = currentWideband->physicalAdcIndex;
@@ -6855,6 +6948,12 @@ bool DaemonMediaController::trySendDisplayExtras(MediaPeer* peer, quint64 epoch,
         }
         const QByteArray bytes = std::exchange(it->second.pendingExtras, {});
         const quint64 samples = std::exchange(it->second.pendingExtrasSamples, 0);
+        // Extras can outlive the source even after the frame left our slot.
+        const SpectrumEndpoint& endpoint = it->second.endpoint;
+        if (!endpoint.configured()
+            || endpoint.context().sourceGeneration != m_source.currentGeneration(endpoint.context().source)) {
+            continue;
+        }
         if (displayPacingRequired()
             && (!m_displayPacerInitialized
                 || !m_displayPacer.spendDisplayExtras(static_cast<quint64>(bytes.size()),
@@ -6942,6 +7041,7 @@ bool DaemonMediaController::heldFrameWouldBeSent(const EndpointEntry& entry) con
     return entry.latestInput.has_value() && entry.contextSent && !entry.txViewer
         && !entry.configurePending && entry.endpoint.configured()
         && entry.endpoint.context().sourceGeneration == entry.latestInput->generation
+        && entry.latestInput->generation == m_source.currentGeneration(entry.latestInput->source)
         && entry.endpoint.outputDeadlineNs(entry.latestInput->producedAtNs,
                                            entry.latestInput->sourceFrameGapNs).has_value();
 }
@@ -7345,6 +7445,13 @@ void DaemonMediaController::reconcileTransmitDisplay()
             entry.contextSent = false;
             entry.latestInput.reset();
             entry.forceKeyframe = true;
+            // Keyed endpoints are skipped when access changes, so a slice taken
+            // while keyed is looked at here; a demand it no longer has must not
+            // hold the filter bypassed until the stream next moves.
+            if (entry.widebandNegotiated) {
+                reconcileWidebandDemand(entry);
+                if (viewHasNothingToDraw(entry)) { scheduleRetireOfUndrawableViews(); }
+            }
         }
     }
     // Each viewer's context follows the view and whether it governs.
@@ -7567,8 +7674,13 @@ bool DaemonMediaController::reconcileWidebandDemand(EndpointEntry& entry)
     const auto rate = m_radioModel->widebandAdcRateHz(adc);
     const double centre = m_radioModel->streamCentreHz(entry.request.source.streamIndex);
     const double ddcRate = m_radioModel->streamSampleRateHz(entry.request.source.streamIndex);
+    // Only the device controlling a receiver may bypass its filter (JJ: "No,
+    // controlling only"). For a device that only listens the Core keeps the
+    // request and sends the receiver's own width, with wideband available and
+    // inactive.
     entry.widebandWanted = entry.widebandNegotiated && entry.request.extendedView
-        && rate.has_value() && needsWideband(entry.request, centre, ddcRate);
+        && rate.has_value() && needsWideband(entry.request, centre, ddcRate)
+        && controlsSlice(entry.sliceId);
     if (!entry.widebandWanted) {
         entry.widebandDemand.reset();
         return true;
@@ -7628,6 +7740,10 @@ void DaemonMediaController::onWidebandSourceChanged(int)
             entry.latestInput.reset();
             continue;
         }
+        if (viewHasNothingToDraw(entry)) {
+            scheduleRetireOfUndrawableViews();
+            continue;
+        }
         const auto context = widebandContext(entry);
         if (!context || (entry.endpoint.configured()
                          && entry.endpoint.context().wideband != *context)) {
@@ -7639,6 +7755,55 @@ void DaemonMediaController::onWidebandSourceChanged(int)
             configureEndpointFromFrame(entry, frame);
             if (!self || m_peer.get() != peer || m_epoch != epoch) { return; }
         }
+    }
+}
+
+// A view wholly off the receiver, for a device with no control of the slice: with
+// none of the receiver in it and no wideband for it, configure refuses it on every
+// frame. A controller is left out and its endpoint held: its demand comes back when
+// wideband does, whether a capture restarting or its slice's route returning to a
+// wideband ADC. While the route offers none it draws nothing, with no status.
+bool DaemonMediaController::viewHasNothingToDraw(const EndpointEntry& entry) const
+{
+    if (!m_radioModel || entry.txViewer || !entry.request.extendedView || entry.widebandWanted) {
+        return false;
+    }
+    if (controlsSlice(entry.sliceId)) {
+        return false;
+    }
+    const int stream = entry.request.source.streamIndex;
+    const double rateHz = m_radioModel->streamSampleRateHz(stream);
+    return rateHz > 0.0
+        && !requestOverlapsSource(entry.request, m_radioModel->streamCentreHz(stream), rateHz);
+}
+
+// Queued: this is reached from inside a demand change, which can re-enter from
+// the model while a caller still holds an endpoint it is walking.
+void DaemonMediaController::scheduleRetireOfUndrawableViews()
+{
+    if (m_undrawableRetireQueued) { return; }
+    m_undrawableRetireQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_undrawableRetireQueued = false;
+        retireUndrawableViews();
+    }, Qt::QueuedConnection);
+}
+
+void DaemonMediaController::retireUndrawableViews()
+{
+    const auto displayHold = displayGuard();
+    MediaPeer* const peer = m_peer.get();
+    const quint64 epoch = m_epoch;
+    const QPointer<DaemonMediaController> self(this);
+    for (quint32 endpointId : endpointIds()) {
+        auto it = m_endpoints.find(endpointId);
+        if (it == m_endpoints.end() || !viewHasNothingToDraw(it->second)) { continue; }
+        const quint32 revision = displayBudgetWireAvailable()
+            ? it->second.allocation.revision : it->second.revision;
+        removeEndpoint(endpointId);
+        sendRejected(m_peer ? m_peer->connectionId() : QString(), endpointId, revision,
+                     QString::fromLatin1(kRetireReasonViewOffReceiver));
+        if (!self || m_peer.get() != peer || m_epoch != epoch) { return; }
     }
 }
 
@@ -7937,7 +8102,7 @@ void DaemonMediaController::onStreamGeometryChanged(int streamIndex, double, int
                 : std::nullopt;
             if (entry.request.source == key
                 && !requestOverlapsSource(entry.request, centreHz, sampleRateHz)
-                && !(entry.request.extendedView && adcRate)) {
+                && !(entry.request.extendedView && adcRate && controlsSlice(entry.sliceId))) {
                 const quint32 revision = displayBudgetWireAvailable()
                     ? entry.allocation.revision : entry.revision;
                 removeEndpoint(endpointId);

@@ -1,4 +1,7 @@
 // no-port-check: Independent source trace and native renderer checks.
+// Modification history (NereusSDR):
+//   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QPainter>
 #include <QDir>
@@ -97,6 +100,7 @@ private slots:
 
     }
     void nativeFrames() {
+        NEREUS_SKIP_WITHOUT_QRHI();
         const QString dump=qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
         for(int width:{260,434,640}) {
             MeterWidget widget; widget.resize(width,144);
@@ -104,7 +108,7 @@ private slots:
             auto* alc=new BarPresetItem(&widget); alc->configureAsAlc(); alc->setRect(0,.5,1,.5);
             for(auto* face:{mic,alc}) { QVERIFY(face->applyConfiguration({{"titleColor","#ffff0000"},{"peakHold",true},{"ignoreHistoryMs",0}})); widget.addItem(face); }
             widget.show(); QVERIFY(QTest::qWaitForWindowExposed(&widget));
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted);
 #endif
             QImage first,last;
@@ -115,7 +119,7 @@ private slots:
                 widget.updateMeterValue(114,peak-2); widget.updateMeterValue(105,peak-11);
                 if(i>=60) { widget.setBindingUnavailable(113,"Synthetic source unavailable"); widget.setBindingUnavailable(114,"Synthetic source unavailable"); }
                 widget.advanceMeters(i*100); widget.update();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 const int before=submitted.count(); NEREUS_VERIFY_FRAME(NativeWindowFrames::waitForFrames(widget,submitted,before+1,2000));
                 QImage frame=widget.grabFramebuffer();
 #else
@@ -150,7 +154,7 @@ private slots:
             }
             QVERIFY(first!=last);
             qInfo()<<"Native"<<QGuiApplication::platformName()<<"DPI"<<widget.screen()->logicalDotsPerInch()<<"DPR"<<widget.devicePixelRatioF()<<"width"<<width;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             qInfo()<<"QRhi API"<<static_cast<int>(widget.api())<<"submitted"<<submitted.count();
 #endif
         }

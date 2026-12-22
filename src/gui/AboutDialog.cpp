@@ -100,6 +100,11 @@ mw0lge@grange-lane.co.uk
 //                 WorkspacePreview::roleColourName() (title-text) with the
 //                 workspace preview on. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-16 — Credit Sigi (DH1KLM) for his NereusSDR contributions.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-10-31 — Added Brian Sutton (W4KZO / funsutton) to the
+//                 NereusSDR contributor roster. J.J. Boyd (KG4VCF),
+//                 AI-assisted via OpenAI Codex.
 // =================================================================
 
 #include "AboutDialog.h"
@@ -293,6 +298,8 @@ void AboutDialog::buildUI()
         "",
         "NereusSDR:",
         "  KG4VCF, J.J. Boyd (C++20 / Qt6 port, packaging, CI)",
+        "  W4KZO, Brian Sutton (funsutton): receiver state, tuning, clock and interface contributions",
+        "  DH1KLM, Sigi (tuning audio, Roundtable performance, band zoom and radio telemetry)",
     };
 
     for (const auto* entry : kRoster) {
@@ -394,7 +401,7 @@ void AboutDialog::buildUI()
     mainLayout->addSpacing(8);
     // §D exception: #aabbcc matches the card subtitle colour above.
     auto* alsoBuiltWith = new QLabel(
-        QStringLiteral("Also built with RADE, Opus, PortAudio, r8brain, rnnoise, "
+        QStringLiteral("Also built with RADE, Opus, PortAudio, RtMidi, hidapi, r8brain, rnnoise, "
                        "DeepFilterNet, libspecbleach, libdatachannel, libjuice, "
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
                        "Their licenses ship with NereusSDR in its licenses folder."),

@@ -14,6 +14,8 @@ The **PureSignal** applet and the **PureSignal Bench** show two readings. **CORR
 
 *PureSignal before a test: MOX and PS are off, the pump is inactive, and no feedback calibration is demonstrated. Identify Single Cal, Two-tone and OFF separately before following the sequence. Captured in the workspace look from the offscreen preview window with no radio connected; the numeric zeros are idle readbacks and several controls are grayed because no radio is connected.*
 
+Some radios have only two receivers: the ANAN-10E and ANAN-100B, and an early Hermes, ANAN-10 or ANAN-100 with two-receiver firmware. NereusSDR runs PureSignal on these with a two-receiver layout and picks it from what the radio reports, including a radio that reports a Hermes II board or early 1.3 firmware, or one set up as a Hermes, ANAN-10 or ANAN-100. There is nothing to set.
+
 ## Calibrate and apply a correction
 
 With the transmitter unkeyed, open the **PureSignal Bench**. It has two rows of buttons. The first row is **Two-tone**, **Single Cal**, **Start Auto** and **OFF**; the second is **Apply Current**, **AmpView** and **Advanced**. **Save**, **Restore** and **Always On Top** are in a strip at the bottom. The Bench opens with everything showing; press **Advanced** to collapse it to the two button rows (this also hides the bottom strip) and again to expand it. The choice is remembered. The applet has its own **Auto**, **Calibrate**, **2-Tone**, **Save**, **Restore…** and **Details →** buttons for the same actions; its **Auto** is the Bench's **Start Auto**, and its **Calibrate** is the single calibration. **Single Cal** requests one calibration operation; the controller may make up to five attempts. **Start Auto** requests automatic calibration. **Apply Current** applies the correction currently held by PureSignal. Use **OFF** to reset/turn off correction state and stop automatic activity. The **Two-tone** toggle is a separate transmit test generator, not a calibration click or speech test.
@@ -35,7 +37,7 @@ The Bench's **Calibration** tab has the first four groups below; the last two co
 - **Feedback control**: **Auto-Attenuate** permits automatic feedback attenuation adjustment. **Quick Attenuate Response** applies those changes at a faster interval.
 - **Timing**: **MOX Wait (sec)**, 0.1 to 1.0 seconds (0.2 by default), is settling time from MOX assertion to feedback collection. **CAL Wait (sec)**, 0–100 seconds, controls the wait between calculating correction solutions. Zero is the fastest response. **AMP Delay (ns)**, 0 to 25,000,000 ns in steps of 20 (150 by default), compensates for analog PA-chain delay. Use a value established for this particular chain; do not copy a value from another station.
 - **Calibration processing**: **Automatic desired** remembers whether automatic calibration should resume when the station becomes ready. It records intent; it does not override a capability, ownership or readiness gate. **Run calibration processing** controls whether calibration processing runs. **Override hardware peak** enables the hardware peak override.
-- **Hardware peak reference**: **GetPk** shows the hardware peak read back from the radio, **SetPk** is the expected peak you can edit (press Enter or click outside the field to apply), and **Default** returns it to the per-board value.
+- **Hardware peak reference**: **GetPk** shows the hardware peak read back from the radio, **SetPk** is the expected peak you can edit (press Enter or click outside the field to apply), and **Default** returns it to the value for your board and the protocol it is using. A value you set yourself is kept, and a peak of zero or less is not applied.
 - **Display PS-RX and PS-TX spectra**, below the status lines under the tabs, is visibly disabled in this build; use **AmpView** for available diagnostics.
 - **Always On Top**, in the strip at the bottom of the Bench, changes the local form window behavior.
 
@@ -85,6 +87,27 @@ With a stable received signal, adjust **Phase (degrees)** from 0.0 to 360.0 in 0
 The desktop caption explains memory behavior: **Memory (left-click recall, right-click store)**. Right-click a slot to store the current phase and gain; left-click it to recall. The eight slots are per band. Change band and the dialog loads that band's memory bank. Store only after a useful, stable adjustment, then verify recall on the same band. A slot contains phase and gain values, not antenna selection or a full receiver setup.
 
 On phone/iPad, open **Tools > Diversity**. Its **Diversity** switch controls Slice A, and **Phase** and **Gain** sliders expose the same ranges and values. **Sensitivity pattern** is the Core-provided response display. The mobile page has a **Store** switch: turn it on to make the next memory tap store the current phase/gain; with Store off, a tap recalls. It offers **M1** through **M8**. Phone memories are saved on that phone per band; desktop memories persist on that computer per band. Check the switch and displayed values before tapping a slot. If the Core pauses diversity or refuses a change, read its reason and confirm the desktop/Core status before continuing. The phone does not create a separate diversity receiver or calculate an independent radar response.
+
+### Check what the antenna mix is doing
+
+Choose a steady signal that both antennas receive. Note the current phase
+and gain so you can put them back. While diversity is engaged, the pan for
+that receiver, new waterfall rows and the **Max Bin** meter show the
+combined signal. A second pan on an independent receiver keeps its own
+input. If you use a remote window, update the Core too.
+
+The **Sensitivity pattern** shows how the two inputs combine at the
+selected phase and gain. Use the trace and **Max Bin** to check the
+signal you are receiving. The desktop still uses the primary antenna
+for the spectrum measurements that guide **AGC-T AUTO** and **RXL**.
+Their readings can stay steady while the signal fades on the pan.
+
+Vary phase slowly and listen while watching the signal. It may grow or
+fade as the two signals add or cancel. A deep minimum is easier to see
+when the two inputs have similar levels. If nothing changes, check the
+status line, the slice and the signal at each antenna. Record the radio
+model, firmware, Core and desktop versions, meter mode and the changes
+you heard and saw when reporting a problem.
 
 ## Troubleshoot without bypassing a gate
 

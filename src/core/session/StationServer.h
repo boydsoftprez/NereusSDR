@@ -1,4 +1,5 @@
 #pragma once
+#include "core/safety/TxKeepalive.h"
 // =================================================================
 // src/core/session/StationServer.h  (NereusSDR)
 // =================================================================
@@ -181,6 +182,52 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
+//               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 11 fix round 2: voiceMessageOnAir,
+//               recheckMicLineAfterVoiceMessage and EndedMicLine's
+//               afterVoiceMessage. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 5: isBandStackRecall, handleBandStackRecall.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: peerGetsBandStack.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: remoteCwVersion 3.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-30: Negotiate frequency chat only with version2 peers.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-24: Roundtable plan Task 11: stationRoundtableVersion(),
+//               peerGetsRoundtable(), the `roundtable` object, the
+//               roundtableRooms and roundtableRoom:<id> streams and the
+//               roundtable.* verbs. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 11 fix round: a pending post keeps
+//               its connection's clientId. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26: TunerLoan: the tuner's own front-panel TUNE gives transmit
+//               and the flag back when its cycle ends. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-10-26: PR 670 fix wave: TunerLoan tied to its own cycle (serial,
+//               cycleEnded), tunerLoanTakeStands, dropTunerLoanForStationKey,
+//               hasTunerLoanForTest, and the test hold and recheck
+//               (setTunerLoanHeldForTest, recheckTunerLoanForTest).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-27: Remote transmit hold then cut, fix wave B:
+//               remoteMicLineEnded and remoteMicAudioArrived (a microphone
+//               line that ends mid-key keeps its hold and is cut 10 s after
+//               its last packet on the server's own timer), remoteMicStarved
+//               takes the measured silence, micHoldCountedForTest. Round 2:
+//               onTransmitModeChanged and the starved line it judges,
+//               m_watchdogVoxOffWhy, holdMicWithoutPublishingForTest. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: Remote transmit hold then cut: remoteMicNoAudio (the 10 s
+//               no-audio cut), and the keyer's link and microphone holds as
+//               the Core sets, publishes and logs them (m_linkRfHold,
+//               m_micRfHold, the hooks and handlers). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-10-23: m_placementAwaitingRadio: devices admitted to a Core inside
 //               a desktop window before its radio connects. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -580,6 +627,13 @@
 //   2026-10-15: re-review wording: onTransmitCutOffMain doc says why a
 //               queued call is enough. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-10-26: CW transmit, remote CW (R-CW-49): remoteCwVersion 1 for a
+//               peer that declared remoteTx and remoteCw; the cw.* verbs'
+//               answers remembered per session (their copies); the CW
+//               settings on `transmit` only to a peer that declared
+//               cwSettings. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -645,6 +699,7 @@ class SliceAccessController;
 class ConnectedDevicesFacade;
 class DeviceSessionRegistry;
 class ModMonitorPublisher;
+class SsbModMonitorPublisher;
 class RadioModel;
 class SessionCommandDispatcher;
 class SessionTransport;
@@ -1054,6 +1109,25 @@ public:
     /// as not paired. This counts such a session as paired for that gate,
     /// so a window test can take transmit. Set before the window connects.
     void setTokenSessionsMayTransmitForTest(bool may) { m_tokenSessionsMayTransmitForTest = may; }
+    /// TGXL tune lane (PR 670 fix wave): a tuner's TUNE loan is still
+    /// waiting to give transmit back.
+    bool hasTunerLoanForTest() const { return m_tunerLoan.has_value(); }
+    /// While held, the give-back does nothing and schedules no recheck, so
+    /// a test can start another cycle at a point it chooses and then run
+    /// the recheck itself (recheckTunerLoanForTest). A recheck timer armed
+    /// before the hold finds it held and stops.
+    void setTunerLoanHeldForTest(bool held) { m_tunerLoanHeldForTest = held; }
+    /// Lets the give-back go and runs its recheck now, synchronously.
+    void recheckTunerLoanForTest()
+    {
+        m_tunerLoanHeldForTest = false;
+        returnTunerLoan();
+    }
+    /// The last recheck waited on another tuner cycle in progress.
+    bool tunerLoanWaitedOnAnotherCycleForTest() const
+    {
+        return m_tunerLoan.has_value() && m_tunerLoan->waitedOnAnotherCycle;
+    }
     /// Deterministic export expiry; caller drives cleanup after advancing time.
     void setSettingsExportClockForTest(std::function<qint64()> clock)
     { m_settingsExportNowForTest = std::move(clock); }
@@ -1133,6 +1207,11 @@ public:
     // commands): a peer at minor 11 that declared stationCat 1, on a Core
     // that runs CAT.
     bool peerGetsStationCat(SessionTransport* transport) const;
+    // Roundtable plan Task 11: whether `transport` gets the Core's
+    // Roundtable (the `roundtable` object, the roundtableRooms and
+    // roundtableRoom:<id> streams and the roundtable.* verbs): a peer at
+    // minor 11 that declared roundtable 1, on a Core that runs Roundtable.
+    bool peerGetsRoundtable(SessionTransport* transport) const;
     /// ...and every other peer gets today's `stationTci`: those settings
     /// taken out of its schema, snapshot and deltas (a delta of only them is
     /// not sent: false).
@@ -1365,6 +1444,10 @@ public:
     int txModMonitorVersion() const;
     /// For a test: the Core's side of the Mod Monitor streams, or null.
     ModMonitorPublisher* modMonitorPublisherForTest() const { return m_modMonitor.get(); }
+    /// 1 when the SSB Mod Monitor streams are up. Readings go out while a
+    /// subscriber watches and the radio is keyed in USB or LSB.
+    int txSsbModMonitorVersion() const;
+    SsbModMonitorPublisher* ssbModMonitorPublisherForTest() const { return m_ssbModMonitor.get(); }
     // iPhone app plan Task 29 (R-IOS-16; link section 21): mediaReplaceVersion
     // 1 whenever media is on (the media `replace` operation);
     // controlSwitchVersion 1 always (session.pathTicket, path.join and
@@ -1458,6 +1541,13 @@ public:
     int stationTciVersion() const;
     // CAT setup from a connected desktop: 1 on a Core that runs CAT.
     int stationCatVersion() const;
+    // Roundtable plan Task 11: 1 on a Core that runs Roundtable (its own
+    // radio model's RoundtableClient) and keeps its streams.
+    int stationRoundtableVersion() const { return m_roundtableOn ? 2 : 0; }
+    /// Roundtable plan Task 11: the room streams' sweep as if `msLater`
+    /// had passed (a stream no slice is in and no device read for 10
+    /// minutes goes).
+    void sweepRoundtableStreamsForTest(qint64 msLater) { sweepRoundtableStreams(msLater); }
     // R-R3-47 / R-R3-22: accessoryDataVersion. 2 on a Core that owns its
     // accessories (the `accessoryData` object and the setTxInterlockPolicy,
     // setPgxlPowerCap and clearAccessoryFaults verbs; from 2 the RF-Kit's
@@ -1582,6 +1672,11 @@ public:
     /// taking transmit, the transmitter's settings held by the holder, and
     /// `tx.tunerTune`, the Tuner Genius autotune.
     int remoteTxVersion() const { return 2; }
+    /// CW transmit (R-CW-49): 1: cw.send, cw.memory, cw.stop and cw.key
+    /// from the device that holds transmit, on the Core's CWX sender, for a
+    /// peer at minor 11 whose hello declared remoteTx 1 and remoteCw 1.
+    /// 2: on-air starts need it. 3 (hot keys, R-HK-13): cw.paddle.
+    int remoteCwVersion() const { return m_radioModel.isNull() ? 0 : 3; }
     /// Task 35: keying from a remote device; null without a Local model.
     RemoteKeying* remoteKeying() const { return m_remoteKeying.get(); }
     /// Task 37 (R-IOS-13; remote design section 12.1): the transmit
@@ -1599,7 +1694,7 @@ public:
     /// session `mediaEpoch` calls on its transport's own thread for each
     /// "tx" channel message, at its receipt. It holds the guard weakly and
     /// does nothing once the guard is gone. Empty without a guard.
-    std::function<void(std::chrono::steady_clock::time_point)>
+    std::function<void(const QByteArray&, std::chrono::steady_clock::time_point)>
     txChannelReceiptHook(quint64 mediaEpoch) const;
     /// Remote transmit cut off the main thread (main thread): the guard cut
     /// transmit for media session `mediaEpoch` under arm `armSerial` after
@@ -1624,8 +1719,43 @@ public:
     void txChannelMessage(quint64 epoch, const QByteArray& message, qint64 heldUs = 0);
     /// Task 37 (remote design section 12.3): `deviceId`'s microphone line
     /// starved (true) or carries audio again (false) while it is keyed on
-    /// it; the per-mode action (StarvationPolicy) follows.
-    void remoteMicStarved(const QByteArray& deviceId, bool starved);
+    /// it; the per-mode action (StarvationPolicy) follows. Fix wave B:
+    /// `quietMs` is the silence the line measured when it starved (a
+    /// negative value reads as RemoteMicConfig::kStarvationMs); audio again
+    /// also ends the wait on a line that ended mid-key.
+    void remoteMicStarved(const QByteArray& deviceId, bool starved, qint64 quietMs = -1);
+    /// Fix wave B: `deviceId`'s watched microphone line ended (stopped,
+    /// torn down, replaced or no longer watched) `quietMs` after its last
+    /// packet, starved or not. While the device is still keyed that is no
+    /// audio, never audio returning: a microphone hold stays on (and is
+    /// set, by the mode, once the line has been quiet kStarvationMs), and
+    /// the Core cuts kNoAudioCutMs after the last packet of any line for
+    /// that key, on its own timer, unless a watched line for the device
+    /// delivers a packet first. A later line ending never moves that
+    /// deadline later.
+    void remoteMicLineEnded(const QByteArray& deviceId, qint64 quietMs, bool wasStarved);
+    /// Fix wave B: a watched microphone line of `deviceId` delivered its
+    /// first packet: a line that ended mid-key has been replaced by one
+    /// that carries audio, so its hold is released and its cut cancelled.
+    void remoteMicAudioArrived(const QByteArray& deviceId);
+    /// Test only: whether the starvation policy counts a microphone hold
+    /// (fix wave B: true only while it set the Mic bit).
+    bool micHoldCountedForTest() const { return m_starvation.isHolding(); }
+    /// Test only (round 2): the policy counts a microphone hold and the
+    /// model's Mic bit is set, with no hold published, so a test can see
+    /// MOX reaching receive make the policy forget it.
+    void holdMicWithoutPublishingForTest();
+    /// Test only: whether a microphone line that ended mid-key is waiting
+    /// for audio or its cut.
+    bool endedMicLinePendingForTest() const { return !m_endedMicLine.deviceId.isEmpty(); }
+    /// Test only: judges an ended microphone line now, on the Core's clock,
+    /// as its timer does.
+    void judgeEndedMicLineForTest() { judgeEndedMicLine(); }
+    /// Remote transmit hold then cut: `deviceId`'s microphone line has had
+    /// no audio packets for RemoteMicConfig::kNoAudioCutMs while it is
+    /// keyed on it: the Core stops transmitting (StarvationPolicy::onNoAudio,
+    /// micStarved), in every mode.
+    void remoteMicNoAudio(const QByteArray& deviceId);
     /// Task 37: the device whose accepted write turned VOX on, while VOX is
     /// on; empty when VOX is off or was turned on at the Core itself.
     QByteArray voxArmedBy() const { return m_voxArmedBy; }
@@ -1907,6 +2037,8 @@ private:
     // R-IOS-13 / R-R3-49: the Mod Monitor's two streams and txModMonitor.reset.
     void setUpModMonitorStreams();
     void handleModMonitorReset(SessionTransport* transport, const SessionMessage& message);
+    void setUpSsbModMonitorStreams();
+    void handleSsbModMonitorReset(SessionTransport* transport, const SessionMessage& message);
     // R-IOS-13 / R-R3-49 (txEqCurveVersion 2): txEq.setCurve and
     // txEq.resetCurve, applied as this peer's txEqParaEqData write
     // (applyPropertyWrite), so every rule that write meets applies.
@@ -1916,6 +2048,17 @@ private:
     // connection's cfcParaEqData write.
     void handleCfcProfileCommand(SessionTransport* transport, const SessionMessage& message);
     void handleRecordsCommand(SessionTransport* transport, const SessionMessage& message);
+    // Roundtable plan Task 11: the streams, kept from the Core's
+    // RoundtableModel, and the verbs, answered for the asking connection.
+    void setUpRoundtable();
+    void handleRoundtableCommand(SessionTransport* transport, const SessionMessage& message);
+    void syncRoundtableStream(const QString& stream, const QHash<QString, QJsonObject>& records);
+    RecordStream* ensureRoundtableRoomStream(const QString& roomId);
+    void ensureRoundtableSliceRooms();
+    void sweepRoundtableStreams(qint64 msLater = 0);
+    void dropRoundtableReader(SessionTransport* transport, const QString& roomId);
+    void answerRoundtablePending(const QString& key, bool accepted, const QString& reason,
+                                 const QList<MirrorUpdate>& values);
     void scheduleRecordFlush();
     void flushRecordStreams();
     // Parity Task 33: the CFC display read every 50 ms while it is wanted.
@@ -2037,6 +2180,21 @@ private:
     /// R-R3-49 / R-IOS-18: paProfileVersion 1 reaches `transport` (minor 11,
     /// a Core with its own PA profile bank, and paProfiles 1 declared).
     bool peerGetsPaProfiles(SessionTransport* transport) const;
+    /// Band stack plan Task 4: bandStackVersion 1 reaches `transport` (minor 11,
+    /// a Core that runs the stack, and bandStack 1 declared).
+    bool peerGetsBandStack(SessionTransport* transport) const;
+    /// Recording plan Task 5: recordingsVersion 1 reaches `transport` (minor
+    /// 11, a Core that runs its own radio and its recordings, and recordings
+    /// 1 declared).
+    bool peerGetsRecordings(SessionTransport* transport) const;
+    /// Zero beat: zeroBeatVersion 1 reaches `transport` (minor 11, a Core
+    /// that runs its own radio, and zeroBeat 1 declared).
+    bool peerGetsZeroBeat(SessionTransport* transport) const;
+    /// The signed-in sessions of the device whose listener id is `who`.
+    QList<SessionTransport*> recordingsListenerSessions(const QString& who) const;
+    /// RecordingService::playbackChanged and playbackRefused, to that device.
+    void sendRecordingsPlayback(const QString& who);
+    void sendRecordingsPlayRefusal(const QString& who, const QString& reason);
     /// The refusal a PA profile change from `transport` meets, the one the
     /// settings path gives the desktop's own hardware/<mac>/pa/... writes
     /// (receive-only refusal unless transmit settings were offered; the
@@ -2056,6 +2214,7 @@ private:
     /// (RadioModel::coreSpeakerHost): radio's six Core speaker properties
     /// and coreSpeakerVersion reach `transport`, and its writes of the four
     /// settable ones are taken.
+    bool peerGetsHfAuto(SessionTransport* transport) const;
     bool peerGetsCoreSpeaker(SessionTransport* transport) const;
     /// The phone's direct addresses: devices' coreAddresses reach
     /// `transport` only when it declared coreAddresses 1 (as
@@ -2161,7 +2320,10 @@ private:
     /// request, saving it for `saveFor` when set; false (nothing done)
     /// when it is the Core's last slice. Slice control plan Task 8:
     /// `unclaimed` closes only a slice nobody controls or listens to,
-    /// whatever the count (RadioModel::closeUnclaimedSlice).
+    /// whatever the count (RadioModel::closeUnclaimedSlice). With no radio
+    /// connected such a slice is not closed when it would be saved for a
+    /// paired device: it is held for that device instead, and this returns
+    /// false.
     bool closeSliceFor(int sliceId, const QByteArray& saveFor, SavedSlice* closed = nullptr,
                        bool unclaimed = false);
     /// Fix wave C2 (ruling 5.2, its last paragraph): the paired device a
@@ -2273,6 +2435,17 @@ private:
     // counted for `deviceId`, `ageUs` after its receipt, also moves the
     // guard's last-heard when the guard is armed for that device.
     void noteKeepaliveForCutGuard(const QByteArray& deviceId, qint64 ageUs);
+    /// How long the message now being dispatched waited since its receipt
+    /// off the network (microseconds), or 0 where its link does not say: a
+    /// WebSocket, or a message a session move held on its new connection.
+    /// A session keepalive with 0 counts as heard when read.
+    qint64 dispatchingMessageAgeUs() const;
+    // The age a session keepalive carries to the watchdog and the cut guard:
+    // its wait, on a key with no "tx" copy read yet (txChannelHeard), else 0.
+    qint64 sessionKeepaliveAgeUs(const QByteArray& deviceId, qint64 waitUs) const;
+    void noteCwKeepalive(const QByteArray& deviceId, const TxKeepalive& value, qint64 ageUs);
+    bool deviceHasCwV2(const QByteArray& deviceId) const;
+    void recoverRemoteCw(quint32 epoch);
     // Remote transmit cut off the main thread, one turn after the cut's
     // post: while that arm is current and its device still keyed and
     // watched, the watchdog trips it (its stop and its record, once); a key
@@ -2294,6 +2467,48 @@ private:
     /// to stop transmitting (the watchdog's linkLost, the starvation's
     /// micStarved), in the words it stops with. Called before StopAllTx.
     void recordTransmitStop(const char* stopReason, const QString& text);
+    // Remote transmit hold then cut: the watchdog's hold hook. On, it holds
+    // the TX channel's Link bit while `deviceId` is keyedBy and the radio
+    // transmits. Off does nothing here: holdEnded, which says how the hold
+    // ended, lets the bit go (onWatchdogHoldEnded).
+    void onWatchdogHold(const QByteArray& deviceId, bool held);
+    void onWatchdogHoldStarted(const QByteArray& deviceId, qint64 silentMs);
+    // A hold that ended because its key ended keeps the Link bit until MOX
+    // reaches receive (RadioModel clears every bit then), so the unkey's
+    // drain sends no real samples; any other end lets it go at once.
+    // `how` is the log's words for RemoteTxWatchdog::HoldEnd.
+    void onWatchdogHoldEnded(const QByteArray& deviceId, qint64 lengthMs, bool keyEnded,
+                             const QString& how);
+    // The starvation's holdRf hook: the Mic bit, for the keyer.
+    void onStarvationHold(bool held);
+    // Fix wave B: a microphone line that ended mid-key, judged on the
+    // server's clock: the hold at kStarvationMs after its last packet, the
+    // cut at kNoAudioCutMs.
+    void judgeEndedMicLine();
+    void dropEndedMicLine();
+    // Fix wave B: a stop was already recorded for the key `keyEpoch`.
+    bool keyStopped(quint32 keyEpoch) const;
+    // Fix wave B, round 2: a slice's mode changed; a starved line for the
+    // key on the air is judged again in the transmit mode now.
+    void onTransmitModeChanged();
+    // Recording plan Task 11 fix round 2: a voice message is on the air (the
+    // microphone is not used meanwhile).
+    bool voiceMessageOnAir() const;
+    // Recording plan Task 11 fix round 2: `deviceId`'s own key took the air
+    // from its voice message with the radio still keyed for it: a line that
+    // starved meanwhile is held now and cut 10 s from now without audio.
+    void recheckMicLineAfterVoiceMessage(const QByteArray& deviceId);
+    // Every bit is clear (MOX reached receive, or the last one let go): a
+    // hold still published ends as "the key ended", one event-loop turn
+    // later, so a cut's own end (its stop runs first) is told first.
+    void onRemoteRfHoldsCleared();
+    // TUNE or two-tone started (they use no microphone): a microphone hold
+    // is released.
+    void releaseMicHoldForMicrophoneUnused();
+    void clearLinkRfBit();
+    void endMicRfHold(const QString& how);
+    // The keyer's holds on `txState` (rfHeld, rfHeldReason).
+    void publishRfHold();
     /// Ruling 7.4 (D60): the on-air refusal for a change from `requester`,
     /// or empty (nobody on the air, or the holder's own change).
     TxRefusal onAirRefusal(const QByteArray& requester) const;
@@ -2367,6 +2582,13 @@ private:
     /// A command about receivers (the pin, a C-Tune move, adding a slice or
     /// a pan) under the anchor and take rules. True when it answered.
     bool handleReceiverCommand(SessionTransport* transport, const SessionMessage& message);
+    /// Band stack plan Task 5: bandStack.press, bandStack.step or bandStack.goTo.
+    static bool isBandStackRecall(const SessionMessage& message);
+    /// A recall under the anchor and take rules (design 5.6), checked against
+    /// where planRecall says it would go. True when it answered; false for the
+    /// dispatcher to run it or refuse it.
+    bool handleBandStackRecall(SessionTransport* transport, const SessionMessage& message,
+                               const QByteArray& requester);
     /// A slice retune that leaves its shared receiver (ruling 6.5). True
     /// when it answered.
     bool handleSliceRetune(SessionTransport* transport, const SessionMessage& message);
@@ -2502,6 +2724,53 @@ private:
     /// away (holderDropped, its 180 s running); gone (it left, or a token
     /// window): released. A taker with a live session is left as it is.
     void settleTakerWithoutSession(const QByteArray& taker);
+    /// TGXL tune lane (JJ, 2026-10-26): the tuner's own front-panel TUNE
+    /// takes transmit as the radio's PTT does (ruling 8.9), but only for
+    /// its cycle. What it found (the holder, the holder epoch, the flag's
+    /// slice) is noted at its first key; when the cycle ends, transmit
+    /// goes back to that holder (or is let go, when nobody held it) and
+    /// the flag back to its slice, unless something else changed them
+    /// meanwhile (another take, a real key at the station).
+    struct TunerLoan {
+        /// Who held transmit when the press came; nullopt: nobody.
+        std::optional<TransmitHolder::Holder> holder;
+        quint64 epoch = 0;
+        int flagSlice = -1;
+        /// Where the tune moved the flag (ruling 8.11 on a hosting
+        /// desktop); -1 when it did not move it.
+        int flagMovedTo = -1;
+        /// Fix wave (PR 670, I1): this loan's number, so a recheck left
+        /// from an earlier loan never acts on a later one.
+        quint64 serial = 0;
+        /// The tuner cycle this loan was taken for has ended. Any cycle
+        /// running after that is another one (a device's tx.tunerTune, or
+        /// a later press, which starts its own loan).
+        bool cycleEnded = false;
+        /// Rechecks while the radio walks back to receive (or another
+        /// cycle runs), and whether one is due.
+        int waits = 0;
+        bool rechecking = false;
+        /// The last recheck waited on another tuner cycle (the words of
+        /// the expiry).
+        bool waitedOnAnotherCycle = false;
+    };
+    void noteTunerLoan();
+    /// Gives back what the tuner's cycle took, once its cycle has ended,
+    /// no other cycle runs, MOX reads off and no transfer runs (rechecked
+    /// every kUnstartedTakeRecheckMs, up to kTunerLoanWaitMs).
+    void returnTunerLoan();
+    void restoreTunerLoanFlag(const TunerLoan& loan, const QByteArray& holder);
+    /// The tune's own take is the only change of holder since the press:
+    /// the station holds by the radio's PTT, one epoch on.
+    bool tunerLoanTakeStands(const TunerLoan& loan) const;
+    /// Fix wave (PR 670, I2): a real key at the station during the tune
+    /// (its MOX, its PTT, two-tone, VOX; anything but the tuner's own
+    /// press) keeps transmit with the station when the tune ends.
+    void dropTunerLoanForStationKey();
+    static constexpr int kTunerLoanWaitMs = 5000;
+    std::optional<TunerLoan> m_tunerLoan;
+    quint64 m_tunerLoanSerial = 0;
+    bool m_tunerLoanHeldForTest = false;
     /// Fix wave M6: a tx.take and its copies (the same command id on the
     /// same session): the first is run; a copy while it runs is answered by
     /// its one result, and a later copy gets the same answer. Never a second
@@ -2809,6 +3078,28 @@ private:
     quint64 m_consoleLineId = 0;
     // CAT setup from a connected desktop: the `catLog` records' ids.
     quint64 m_catLogLineId = 0;
+    // Roundtable plan Task 11: whether this Core shares Roundtable; each
+    // stream's records as last sent (to send only what changed); the
+    // connections reading each room; when each room stream was last
+    // needed (a slice in the room, or a reader), on m_roundtableClock; the
+    // sweep; and the answers that come later (a post, by "post:link-<n>",
+    // the clientId Roundtable hears, keeping the connection's own; a web
+    // sign-in, by "weblink:<n>").
+    struct RoundtablePending {
+        SessionTransport* transport = nullptr;
+        QByteArray verb;
+        quint32 commandId = 0;
+        QString clientId;
+    };
+    bool m_roundtableOn = false;
+    QHash<QString, QHash<QString, QJsonObject>> m_roundtableRecords;
+    QHash<QString, QSet<SessionTransport*>> m_roundtableReaders;
+    QHash<QString, qint64> m_roundtableNeededMs;
+    QElapsedTimer m_roundtableClock;
+    QTimer* m_roundtableSweepTimer = nullptr;
+    QHash<QString, RoundtablePending> m_roundtablePending;
+    quint64 m_roundtableWebLinkSerial = 0;
+    quint64 m_roundtablePostSerial = 0;
     QTimer* m_recordFlushTimer = nullptr;
     // Parity Task 22: the log sink's last line put in `coreLog`, the pull
     // that runs while it has a subscriber, the newest telemetry this Core
@@ -2830,6 +3121,7 @@ private:
     QJsonObject m_lastVaxLevels;
     // R-IOS-13 / R-R3-49: the Core's side of the Mod Monitor streams.
     std::unique_ptr<ModMonitorPublisher> m_modMonitor;
+    std::unique_ptr<SsbModMonitorPublisher> m_ssbModMonitor;
     // Parity Task 21: the Core's radios and their stream.
     QPointer<StationRadios> m_stationRadios;
     void publishStationRadios();
@@ -2841,6 +3133,13 @@ private:
     // it is owed once its result has been sent (a self-revoke, or a token
     // session retiring the token).
     QHash<QString, QHash<quint32, QPair<QByteArray, SessionMessage>>> m_micSourceReplies;
+    // CW transmit (R-CW-49): each session's cw.* answers by command id, so
+    // the copies of one command are answered alike and the Core acts once.
+    QHash<QString, QHash<quint32, QPair<QByteArray, SessionMessage>>> m_cwReplies;
+    // Hot keys (R-HK-13): the last dot and dash each device reported, for its
+    // session. A key rises against this, whatever ended the keys since.
+    QHash<QByteArray, QPair<bool, bool>> m_cwPaddleReported;   // dot, dash
+    static constexpr int kRememberedCwCommands = 32;
     QPointer<SessionTransport> m_dispatchingTransport;
     InvokeFrame* m_invokeFrame = nullptr;
     QByteArray m_certSha256;
@@ -2970,6 +3269,37 @@ private:
     // follows now, and the device that armed VOX.
     std::unique_ptr<RemoteTxWatchdog> m_txWatchdog;
     QTimer* m_txWatchdogTimer = nullptr;
+    // Fix wave B: a keyed device's microphone line that ended with no
+    // audio returning, and the key it was for. lastPacketMs is on the
+    // Core's clock (m_deviceSessions->now()), the earliest of every line
+    // that ended for the key; empty deviceId: none.
+    // Recording plan Task 11 fix round 2: afterVoiceMessage marks a
+    // deadline restarted when the sender's key took the air from its voice
+    // message (lastPacketMs is then that moment); the line's own no-audio
+    // signal before it is not the cut.
+    struct EndedMicLine {
+        QByteArray deviceId;
+        quint32 keyEpoch = 0;
+        qint64 lastPacketMs = 0;
+        bool starvationJudged = false;
+        bool afterVoiceMessage = false;
+    };
+    EndedMicLine m_endedMicLine;
+    QTimer* m_endedMicLineTimer = nullptr;
+    // Fix wave B: the silence the next microphone hold's start line logs.
+    qint64 m_micStarvedQuietMs = -1;
+    // Fix wave B, round 2: the keyed device's live line that starved, for
+    // its key, and its last packet on the Core's clock; empty deviceId:
+    // none (audio returned, or the key changed).
+    struct StarvedMicLine {
+        QByteArray deviceId;
+        quint32 keyEpoch = 0;
+        qint64 lastPacketMs = 0;
+    };
+    StarvedMicLine m_starvedMicLine;
+    // Fix wave B, round 2: why the watchdog's stop turns VOX off, while a
+    // closed connection's stop runs; nullptr: the link went quiet.
+    const char* m_watchdogVoxOffWhy = nullptr;
     // Remote transmit cut off the main thread (2026-10-15): what the
     // guard's cut reaches (the model's cut line and this object, cleared
     // under its mutex before this object goes), the guard, the key it is
@@ -2980,11 +3310,35 @@ private:
     std::shared_ptr<RemoteTxCutGuard> m_txCutGuard;
     QByteArray m_txCutGuardDevice;
     quint32 m_txCutGuardKeyEpoch = 0;
+    quint32 m_txCutGuardCwEpoch = 0;
+    QByteArray m_watchedCwDevice;
     quint64 m_txCutGuardMediaEpoch = 0;
     std::shared_ptr<std::atomic<std::chrono::steady_clock::rep>> m_lastTxChannelReceipt =
         std::make_shared<std::atomic<std::chrono::steady_clock::rep>>(0);
     StarvationPolicy m_starvation;
     QByteArray m_watchedKeyedDevice;
+    // Remote transmit hold then cut: a hold of the keyer's RF as the Core
+    // publishes and logs it (link, from the watchdog; mic, from the
+    // starvation), with the key it was for and when it began.
+    struct RfHoldState {
+        bool on = false;
+        QByteArray deviceId;
+        quint32 keyEpoch = 0;
+        qint64 sinceMs = 0;
+    };
+    RfHoldState m_linkRfHold;
+    RfHoldState m_micRfHold;
+    // The key the TX channel's Link bit is set for. It can outlast the
+    // published hold: a key that ended keeps it until MOX reaches receive,
+    // or a new key comes first.
+    QByteArray m_linkRfBitDevice;
+    quint32 m_linkRfBitEpoch = 0;
+    // How the next microphone hold release ends, when not "audio
+    // returned" (the 10 s cut, TUNE or two-tone starting, a new key).
+    QString m_micRfHoldEnding;
+    // Advances with each hold that starts, so a deferred end never ends a
+    // newer one.
+    quint64 m_rfHoldGeneration = 0;
     QByteArray m_voxArmedBy;
     // iPhone app plan Task 39: the `txState` object. Qt-parented to this, so
     // its meter timer is one of the server's timers (the conformance

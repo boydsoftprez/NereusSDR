@@ -2,6 +2,13 @@
 
 Start with the indicator or message that changed. Check whether the problem is on this device, the shared Core, or the radio link before changing settings. For shared receiver and transmit access, use the ownership steps in [chapter 8](08-shared-core.md); another device's slice can be visible while remaining read-only.
 
+## The Linux AppImage stops before the splash screen
+
+Launch the AppImage from a terminal to see the error. If it reports a missing
+`libOpenGL.so.0` on Debian or Ubuntu, run `sudo apt install libopengl0` and
+start the AppImage again. This library belongs on the computer running the
+desktop. A headless Core does not need it.
+
 ## The desktop cannot connect to the radio
 
 1. Open **Radio > Connections…** (or **Manage Radios…** in a radio-panel window) and follow the [connection flow for this window](01-desktop-connect.md). In **Connections**, scan for and select the radio, then click its **Connect** button. A dedicated remote window using **Manage Radios…** can open **This Core** instead; inspect that Core's radio and link state.
@@ -11,6 +18,29 @@ Start with the indicator or message that changed. Check whether the problem is o
 **Radio > Connect** reconnects the last selected target when available. Use **Connections…** when choosing or changing a picker target. For a saved Core address, inspect **File > Settings... > Cores > Your Cores > Addresses**; retaining a verified address does not switch the current connection.
 
 Do not infer that a radio is connected merely because the application opened. The spectrum and radio status indicators should update after connection.
+
+## The desktop could not take ownership of this Core profile
+
+If you see **No Core answered** with a local `nereusd-control` path at launch, check for another copy of NereusSDR on this computer. The desktop checks local profile ownership even when your radio uses a remote Core. The remote station may still be connected in the first window.
+
+- To keep using the first window, choose **Quit** in the new copy.
+- To switch builds, wait until the station is idle. Quit the first copy normally, let it finish saving and choose **Retry** in the new copy.
+- If you run a separate local Core, check which account, configuration and profile it uses. Leave its files in place. If the error persists, save the message and the build versions for a support report.
+
+## NereusSDR says the profile is in use on another computer
+
+A profile folder that came from another computer, after a crash there or from a backup, can still be marked as in use on that computer.
+
+- If the folder is on a disk in or plugged into this computer, NereusSDR takes the profile over without asking and notes it in the log. If the other computer can still reach this folder through a network share or a sync service, quit NereusSDR there. Two computers using one profile can overwrite each other's settings.
+- If the folder is on a network drive, or on a kind of disk NereusSDR does not recognize, the window names the other computer and offers **Take Over** or **Quit**. **Quit** is the default. If NereusSDR is running on the other computer, quit it there first. Choose **Take Over** only when it is not running there.
+- A Core does not ask. It stops, and its log names the other computer and the profile's lock file. Stop NereusSDR on the other computer, or, if it is not running there, move that file aside and start the Core again.
+- If NereusSDR could not remove the mark, or could not read which computer set it, the message names the file. Quit NereusSDR wherever it is running, then try again. If it is not running anywhere, move that file aside and start NereusSDR again.
+
+## An external meter is blank or the adapter is missing
+
+- For [HF-Auto](09-tools.md#try-the-hf-auto-meter-on-the-desktop), run **Demo** to check the display. A demo does not check the serial cable. Stop playback and select the tuner input. For a local tuner, close any other application holding its port. For a Core tuner, confirm the station owner configured the port and your connection is paired. A missing power or SWR value can mean the report was too old or ambiguous.
+- For [WaveNode](09-tools.md#compare-radio-and-wavenode-readings), match the provider and sensor number. On a local Core, check **Tools > Meter Data Sources (MMIO)… > Values received**. For a remote provider, check the source on the station computer. A missing or stale reading is different from zero watts.
+- For [USB band output](17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter), check the board, adapter location, USB permissions and driver on the computer where the adapter is plugged in. **This computer** and **Core** keep separate selections. Leave external equipment disconnected while checking the output.
 
 ## The iPhone cannot reach its Core
 
@@ -86,6 +116,7 @@ NereusSDR never moves your microphone or a VAX channel to another device on its 
 | A Bluetooth headset sounds thin, for listening too, after you pick it as the mic | Bluetooth headsets switch to phone-call quality while they are the mic. Listen on the headset and talk on a wired or built-in mic, or listen on another device for the best sound. |
 | The sound lags the signal | **Audio > Outputs**, **Device details**, **Delay**. Read **Now N ms from the radio to <device>**. **Automatic** lets NereusSDR choose. An older driver adds delay; choose the system's own driver if the device offers one. |
 | A device you plugged in is missing from the list | The system's own drivers update within about a second. For an older driver press **Rescan devices**. |
+| In a window connected to a Core, the speaker is unplugged or fails and there is no other device to play on | The window shows the speaker problem and stays connected; the panadapter keeps running. Audio returns by itself when the device comes back, or press **Retry audio** or choose another device under **Audio > Outputs**. |
 
 ## Audio is distorted, noisy or breaks up
 
@@ -198,9 +229,11 @@ what the available operation includes.
 A remote export can stop if the Core connection or availability changes; retry
 after restoring it. Container-layout files use their own editor and layout import/export commands.
 They are not interchangeable with full configuration or per-radio exports.
-TX and mic profiles are managed in the profile editor; this build has no
-individual profile-file import/export. The File menu profile Import/Export
-entries open the Diagnostics configuration workflow. The Core identity-key backup in
+To save or load one TX profile as a file, use **Export…** and **Import…** on
+**Audio > TX Profile**, or **Open TX Profile…** on this page; see
+[Export or import one TX profile](14-voice-profiles.md#export-or-import-one-tx-profile).
+The File menu profile Import/Export entries open the Diagnostics configuration
+workflow. The Core identity-key backup in
 [device management](08-shared-core.md) is another separate operation.
 
 ## Inspect logs and reproduce an incident

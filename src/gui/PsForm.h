@@ -26,6 +26,11 @@
 //                 docs/architecture/feedback_thetis_userland_parity.md).
 //   2026-09-21 — Removed PS2-only PIN/MAP/STBL/PTOL/TINT controls while
 //                 retaining the supported PS3 timing and calibration surface.
+//   2026-12-07 - Presentation::Embedded: the same bench as a container
+//                 item (PureSignalBenchContent), with no window chrome and
+//                 none of the window's saved geometry, on-top or Advanced
+//                 state. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  PSForm.cs
@@ -149,12 +154,18 @@ class NEREUS_GUI_EXPORT PsForm : public QDialog {
     Q_OBJECT
 
 public:
+    // Window: the Tools > PureSignal dialog. Embedded: a plain child widget
+    // inside a container item. It saves no geometry, has no Always On Top,
+    // ignores Escape and close, and keeps its Advanced state to itself.
+    enum class Presentation { Window, Embedded };
+
     // The radioModel is currently used only by Save/Restore (default
     // folder lookup) and AmpView lifecycle (Task 9).  PureSignal is the
     // coordinator (Task 7); retained controls bind to its setters/signals.
     explicit PsForm(RadioModel* radioModel,
                     PureSignal* pureSignal,
-                    QWidget* parent = nullptr);
+                    QWidget* parent = nullptr,
+                    Presentation presentation = Presentation::Window);
     ~PsForm() override;
     void setImdMeasurementFrame(const ImdMeasurementFrame& frame);
     const ImdMeasurementFrame& imdMeasurementFrame() const { return m_imdMeasurementFrame; }
@@ -167,6 +178,11 @@ public:
     // mode (560x60 strip).  False when expanded (560x300 full form).
     // Mirrors Thetis _advancedON flag (PSForm.cs:888 [v2.10.3.13]).
     bool isAdvancedCollapsed() const noexcept { return m_advancedCollapsed; }
+    bool isEmbedded() const noexcept { return m_presentation == Presentation::Embedded; }
+
+public slots:
+    // Embedded: Escape (QDialog's reject) must not hide a container item.
+    void reject() override;
 
 signals:
     // GUI-local display preference. MainWindow owns the SpectrumWidget and
@@ -230,6 +246,7 @@ private slots:
     void onSessionInvalidated();
 
 private:
+    Presentation m_presentation{Presentation::Window};
     ImdMeasurementFrame m_imdMeasurementFrame;
     class PureSignalInstruments* m_instruments{nullptr};
     class ImdMeasurementPanel* m_imdPanel{nullptr};

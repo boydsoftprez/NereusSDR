@@ -1,5 +1,18 @@
 // NereusSDR for iOS: which setting keys the Core keeps and which each app keeps itself
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-12: Mirror ZeroBeatRIT and the Core's identity, Roundtable and slice
+//   sample-rate ownership. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-10-25: the Roundtable/ prefix and its four device-own keys, as the Core's table.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-26: the NewSlice/ prefix (Setup > General > New Slice, Brian Sutton W4KZO's page),
+//   as the Core's table. J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
+// 2026-12-14: Roundtable/ChatWindowGeometry (the desktop chat window's size) is
+//   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code.
+// 2026-12-16: Roundtable/MessagesAlertColor and Roundtable/ChatWindowTextScale are
+//   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+// 2026-12-18: Roundtable/ChatReadMarks (how far the desktop chat is read and cleared)
+//   is each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
 /// the app) or by each app itself (operator-local, never sent), by the
@@ -47,6 +60,20 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "FreeDvReporter/DistanceMiles", scope: .operatorLocal),
         Rule(text: "FreeDvReporter/DirectionAsCardinal", scope: .operatorLocal),
         Rule(text: "FreeDvReporter/FrequencyAsKhz", scope: .operatorLocal),
+        // Roundtable: how many earlier turns a panel shows, what it opens
+        // on, whether this device asked the first-run question and where
+        // its window sits, and its signal format are each device's own.
+        // Every other Roundtable/ key is the Core's (the prefix rule below).
+        Rule(text: "Roundtable/EarlierTurnsShown", scope: .operatorLocal),
+        Rule(text: "Roundtable/PanelOpensOn", scope: .operatorLocal),
+        Rule(text: "Roundtable/FirstRunSeen", scope: .operatorLocal),
+        Rule(text: "Roundtable/WindowGeometry", scope: .operatorLocal),
+        Rule(text: "Roundtable/InspectorScale", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatWindowGeometry", scope: .operatorLocal),
+        Rule(text: "Roundtable/MessagesAlertColor", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatWindowTextScale", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatReadMarks", scope: .operatorLocal),
+        Rule(text: "Roundtable/SignalFormat", scope: .operatorLocal),
     ]
 
     // Tier 2, in the order the Core checks them.
@@ -68,6 +95,9 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Pota", scope: .station),
         Rule(text: "PskReporter", scope: .station),
         Rule(text: "FreeDv", scope: .station),
+        // The Core runs Roundtable, so its answers are the Core's.
+        Rule(text: "Roundtable/InspectorScale/", scope: .operatorLocal),
+        Rule(text: "Roundtable", scope: .station),
         // WSJT-X and SpotCollector listen on the computer they run on, so
         // each device keeps its own (link 8; parity Task 19).
         Rule(text: "SpotCollector", scope: .operatorLocal),
@@ -81,6 +111,10 @@ public enum SettingsScope: Sendable, Equatable {
         // The Core's filter presets (`filters/<mode>/<slot>/...`), which its
         // catalogue carries.
         Rule(text: "filters/", scope: .station),
+        // Setup > General > New Slice: the Core's choices for a slice an
+        // operator opens.
+        Rule(text: "NewSlice/", scope: .station),
+        Rule(text: "AudioTools/", scope: .station),
         // Setup > Display > Grid & Scales' dB Max and dB Min per band: the
         // Core's per-band values win (link 8.2, parity ruling C12).
         Rule(text: "DisplayGridMax_", scope: .station),
@@ -131,6 +165,8 @@ public enum SettingsScope: Sendable, Equatable {
         // "Limit filter edges to sidebands" is the Core's: a slice's filter
         // is constrained where the slice lives.
         Rule(text: "LimitFiltersToSidebands", scope: .station),
+        // The Core uses this when zero beat chooses between RIT and the dial.
+        Rule(text: "ZeroBeatRIT", scope: .station),
         // Remote transmit's time-outs are the Core's: they end any device's
         // key, and the station's own.
         Rule(text: "MoxTimeOutEnabled", scope: .station),
@@ -147,6 +183,11 @@ public enum SettingsScope: Sendable, Equatable {
         // Disable HF PA switches the Core's radio's PA off (link 6.3,
         // transmitSettingsVersion 11): the Core's setting.
         Rule(text: "DisableHfPa", scope: .station),
+        // Rendering > Decimation: each device has its own, so two windows on
+        // one Core do not move each other.
+        Rule(text: "DisplayDecimation", scope: .operatorLocal),
+        // Each window's own paint rate; the Core's is DisplaySpectrumFps.
+        Rule(text: "DisplayPaintFps", scope: .operatorLocal),
         Rule(text: "ExtendedTxAllowed", scope: .operatorLocal),
         // Prevent transmitting on a different band is the Core's General
         // row (transmitSettingsVersion 14): the Core refuses the key, so it
@@ -163,6 +204,16 @@ public enum SettingsScope: Sendable, Equatable {
         if lower.hasPrefix("dspassets/") || lower == "nr3modelpath" {
             return true
         }
+        // Exact keys from isCoreOwnedIdentitySettingsKey and
+        // isCoreOwnedRoundtableSettingsKey in SettingsScope.cpp.
+        switch lower {
+        case "stationlabel", "stationkeybackupacknowledged",
+             "roundtable/firstrunanswer", "roundtable/hidden",
+             "roundtable/mutelist", "roundtable/mentionsseenms":
+            return true
+        default:
+            break
+        }
         if isNotchListKey(lower) {
             return true
         }
@@ -177,6 +228,9 @@ public enum SettingsScope: Sendable, Equatable {
             return true
         }
         if parts.count >= 4, parts[2] == "puresignal" {
+            return true
+        }
+        if parts.count == 5 && parts[2] == "slices" && parts[4] == "samplerate" {
             return true
         }
         return parts.count >= 6 && parts[2] == "slices" && parts[4] == "nnr"
@@ -208,7 +262,10 @@ public enum SettingsScope: Sendable, Equatable {
             return key
         }
         let suffix = key[key.index(after: underscore)...]
-        guard !suffix.isEmpty, suffix.allSatisfy({ $0.isWholeNumber }) else {
+        // Match stripPanSuffix in SettingsScope.cpp, which tests each QChar.
+        guard !suffix.isEmpty, suffix.utf16.allSatisfy({
+            Unicode.Scalar($0)?.properties.generalCategory == .decimalNumber
+        }) else {
             return key
         }
         return String(key[..<underscore])

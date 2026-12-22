@@ -16,6 +16,8 @@
 #include "core/AppSettings.h"
 #include "core/audio/IAudioDeviceCatalog.h"
 
+#include <algorithm>
+
 namespace NereusSDR {
 
 VaxFirstRunCheck::VaxFirstRunCheck(IAudioDeviceCatalog* catalog, QObject* parent)
@@ -45,6 +47,41 @@ QVector<DetectedCable> VaxFirstRunCheck::cablesFor(SoundSystemLine::System syste
         }
     }
     return out;
+}
+
+QVector<DetectedCable> VaxFirstRunCheck::linuxSources(const IAudioDeviceCatalog* catalog)
+{
+    if (!catalog || !catalog->hasListed()) {
+        return {};
+    }
+    // PipeWireBus::configFor and LinuxPipeBus::open publish these node
+    // names. The catalogue keeps them as ids even when the operator has
+    // renamed a channel. A matching display name alone proves nothing.
+    for (const AudioBackendId backend : {AudioBackendId::PipeWire, AudioBackendId::PulseAudio}) {
+        if (!catalog->backendRunning(backend)) {
+            continue;
+        }
+        const auto inputs = catalog->devices(backend, AudioDeviceDirection::Input);
+        const QString pattern = backend == AudioBackendId::PipeWire
+            ? QStringLiteral("nereussdr.vax-%1") : QStringLiteral("nereussdr-vax-%1");
+        QVector<DetectedCable> sources;
+        for (int slot = 1; slot <= 4; ++slot) {
+            const QString id = pattern.arg(slot);
+            const auto device = std::find_if(inputs.cbegin(), inputs.cend(),
+                [&id](const AudioDeviceInfo& input) {
+                    return input.id == id && input.state != AudioDeviceState::NotConnected;
+                });
+            if (device == inputs.cend()) {
+                break;
+            }
+            sources.append({VirtualCableProduct::NereusSdrVax, device->name, true, slot,
+                            id, backend});
+        }
+        if (sources.size() == 4) {
+            return sources;
+        }
+    }
+    return {};
 }
 
 void VaxFirstRunCheck::run()
@@ -81,11 +118,22 @@ void VaxFirstRunCheck::check()
         (s.value(QStringLiteral("audio/FirstRunComplete"),
                  QStringLiteral("False")).toString() == QStringLiteral("True"));
 
-    // R-AUD-03 (native audio plan Task 18): from the engine's device
-    // catalogue when it has one, else a PortAudio scan.
-    const QVector<DetectedCable> all =
-        m_fromCatalog ? VirtualCableDetector::detect(*m_catalog) : m_scan();
-    const QVector<DetectedCable> detected = cablesFor(m_system, all);
+    // Discovery can precede AudioEngine::start(), and a successful
+    // PipeWire open only starts an asynchronous connection. Wait for
+    // actual publication. The separate backend diagnosis handles failure.
+    const bool linuxFirstRun = !firstRunDone && m_system == SoundSystemLine::System::Linux;
+    const auto detected = linuxFirstRun ? linuxSources(m_catalog)
+        : cablesFor(m_system, m_fromCatalog ? VirtualCableDetector::detect(*m_catalog) : m_scan());
+    if (linuxFirstRun && detected.isEmpty()) {
+        if (m_catalog) {
+            m_waiting = true;
+            connect(m_catalog, &IAudioDeviceCatalog::devicesChanged, this,
+                    &VaxFirstRunCheck::check, Qt::SingleShotConnection);
+        } else {
+            emit finished();
+        }
+        return;
+    }
 
     // Always refresh the stored fingerprint so a cable being removed +
     // later reinstalled doesn't permanently re-flag itself as "new".

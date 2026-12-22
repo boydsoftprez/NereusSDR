@@ -9,6 +9,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-11-06 - PR 757 corrections: fitCopyToCurrentPage,
+//                 reportFreeCanvasSize, freeCanvasSizeFor, and the unread m_surface is gone. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-11-06 - A container copy of this panel (createPanelCopy) hides each
+//                 row, and the Phone and CW buttons, from its entry config.
+//                 The docked panel is unchanged. Brian Sutton, AI-assisted
+//                 via xAI Grok.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -50,6 +58,11 @@
 //   2026-09-25 - R-R3-49 (parity Task 3): setTxProfilePermitted for the
 //                 mic profile combo. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-10-26: CW transmit, the CW page (R-CW-41, R-CW-47): Delay, Speed,
+//               Sidetone and its level, the L/R pan, Break-in, Iambic,
+//               Pitch, the KEY, TX and keyer lamps and the keyer's state
+//               line; setCwSettingsPermitted. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -102,6 +115,11 @@
 #include "AppletWidget.h"
 #include "gui/NereusGuiExport.h"
 
+#include <QJsonObject>
+#include <QList>
+
+#include <memory>
+
 class QStackedWidget;
 class QButtonGroup;
 class QSlider;
@@ -114,6 +132,8 @@ namespace NereusSDR {
 
 class HGauge;
 class DexpPeakMeter;
+class SectionParts;
+class TriBtn;
 
 // PhoneCwApplet — QStackedWidget with Phone (0) and CW (1) pages.
 // FM is a separate FmApplet per the reconciled design spec.
@@ -132,6 +152,7 @@ public:
 
     QString appletId()    const override { return QStringLiteral("PHCW"); }
     QString appletTitle() const override { return QStringLiteral("Phone / CW"); }
+    void setCompactDock(bool compact);
     void syncFromModel() override;
 
     // Remote-station presentation gate.  This affects only controls that
@@ -146,9 +167,26 @@ public:
     // lists the Core's profiles and selects through the Core
     // (transmitSettingsVersion 3), live while its radio is off the air.
     void setTxProfilePermitted(bool permitted, const QString& reason = QString());
+    // CW transmit (R-CW-03, R-CW-41): the CW page's settings (they key
+    // nothing). In a remote window they are live while the Core takes the
+    // CW settings (transmitSettingsVersion 16) and the window may change
+    // its transmit settings; otherwise shown disabled with `reason`.
+    void setCwSettingsPermitted(bool permitted, const QString& reason = QString());
 
     // Switch the stacked widget page: 0=Phone, 1=CW, 2=FM
     void showPage(int index);
+
+    // A container's own copy of this panel. The docked applet is unchanged.
+    // With preview, the copy is built and not wired: it is disabled and it
+    // changes nothing. A live copy is wired like this applet, follows the
+    // same permission gates, and is not this applet's widget.
+    PhoneCwApplet* createPanelCopy(QWidget* parent, bool preview);
+    // The free canvas size a live copy with this config reports. Measured on
+    // an inert copy, with this panel's CW status line, which a preview lacks.
+    QSize freeCanvasSizeFor(const QJsonObject& config);
+    // Hides the rows the entry names, and shows Phone or CW from "page".
+    void applyContainerConfig(const QJsonObject& config);
+    const SectionParts* containerParts() const;
 
 public slots:
     /// R-R3-21: the transmit compression reading, in dB, as the meters'
@@ -188,10 +226,18 @@ private slots:
     void pollDexpMeters();
 
 private:
+    enum class Surface { Applet, LiveCopy, Preview };
+    PhoneCwApplet(RadioModel* model, QWidget* parent, Surface surface);
+
     void buildUI();
     void buildPhonePage(QWidget* page);
     void buildCwPage(QWidget* page);
     void buildFmPage(QWidget* page);
+    // A container copy: only the page it shows counts toward its height.
+    void fitCopyToCurrentPage();
+    // A container copy: the size a free canvas gives it, which holds either
+    // page while the page buttons show.
+    void reportFreeCanvasSize();
     // Phase 3M-1b: wire mic gain slider + mic level gauge timer.
     void wireControls();
     void updateTransmitControlAvailability();
@@ -201,8 +247,24 @@ private:
     void refreshMicSourceItems();
     void showMicSourceFromModel();
     void applyMicInput(MicInput input);
+    // ── CW page (R-CW-41) ────────────────────────────────────────────────────
+    void wireCwPage();
+    // Model to page: every control from TransmitModel and the pitch, under
+    // m_updatingFromModel.
+    void showCwFromModel();
+    // The break-in button's text and tooltip, the Delay's availability, the
+    // lamps and the keyer's state line, from the keyer controller.
+    void refreshCwKeyerState();
+    void refreshCwLamps();
+    void applyCwSettingsGate();
+    // The break-in mode the radio uses: the controller's in a local
+    // window, the setting in a remote one.
+    int cwEffectiveBreakInMode() const;
+    void stepCwPitch(int deltaHz);
+    void stepCwBreakIn();
     // ── Shared ───────────────────────────────────────────────────────────────
     QStackedWidget* m_stack{nullptr};
+    int m_nativeStackMinimum = 0;
     QButtonGroup*   m_tabGroup{nullptr};
     QPushButton*    m_phoneTabBtn{nullptr};
     QPushButton*    m_cwTabBtn{nullptr};
@@ -280,17 +342,34 @@ private:
     // never reached WDSP.
 
     // #13 AM Carrier level slider (0-100) + inset "25"
+    QLabel*      m_amCarCaption{nullptr};
     QSlider*     m_amCarSlider{nullptr};
     QLabel*      m_amCarLabel{nullptr};
 
-    // ── CW page — placeholder (Phase 3M-2 deferred) ─────────────────────────
-    // CW member variables removed per
-    // docs/superpowers/plans/2026-05-01-ui-polish-right-panel.md §Task 7.
-    // Re-add alongside the buildCwPage() implementation when 3M-2 lands:
-    //   m_alcGauge, m_speedSlider, m_speedLabel, m_pitchDown, m_pitchLabel,
-    //   m_pitchUp, m_delaySlider, m_delayLabel, m_sidetoneBtn,
-    //   m_sidetoneSlider, m_sidetoneLabel, m_breakinBtn, m_iambicBtn,
-    //   m_fwKeyerBtn, m_cwPanSlider, m_cwPanLabel.
+    // ── CW page (R-CW-41) ────────────────────────────────────────────────────
+    // AetherSDR's CW page layout (PhoneCwApplet.cpp:440-724 [@1e0718ad]),
+    // without its ALC gauge. Object names are the UI gate's and the tests'.
+    QSlider*     m_cwDelaySlider{nullptr};      // cwDelaySlider: cwBreakInDelayMs
+    QLabel*      m_cwDelayValue{nullptr};
+    QSlider*     m_cwSpeedSlider{nullptr};      // cwSpeedSlider: cwKeyerSpeed
+    QLabel*      m_cwSpeedValue{nullptr};
+    QPushButton* m_cwSidetoneBtn{nullptr};      // cwSidetoneButton: cwSidetone
+    QSlider*     m_cwSidetoneSlider{nullptr};   // cwSidetoneSlider: monitorVolume
+    QLabel*      m_cwSidetoneValue{nullptr};
+    QSlider*     m_cwPanSlider{nullptr};        // cwPanSlider: no setting holds it
+    QPushButton* m_cwBreakInBtn{nullptr};       // cwBreakInButton: cwBreakInMode
+    QPushButton* m_cwIambicBtn{nullptr};        // cwIambicButton: cwKeyerMode
+    TriBtn*      m_cwPitchDown{nullptr};
+    QLabel*      m_cwPitchValue{nullptr};       // cwPitchValue: RadioModel::cwPitchHz
+    TriBtn*      m_cwPitchUp{nullptr};
+    QLabel*      m_cwKeyLamp{nullptr};          // cwKeyLamp: dot, dash or key-out
+    QLabel*      m_cwTxLamp{nullptr};           // cwTxLamp: MOX or key-out
+    QLabel*      m_cwKeyerLamp{nullptr};        // cwKeyerLamp: keyer ready or off
+    QLabel*      m_cwStatusLine{nullptr};       // cwStatusLine
+    bool m_cwSettingsPermitted{true};
+    QString m_cwSettingsReason;
+    // The iambic letter Iambic turns back on (A or B), from the setting.
+    int m_cwLastIambicMode{2};
 
     // ── FM page (8 controls) ─────────────────────────────────────────────────
     // #1  FM MIC slider (0-100) + inset value
@@ -317,6 +396,15 @@ private:
     QComboBox*   m_fmMemCombo{nullptr};
     QPushButton* m_fmMemPrev{nullptr};
     QPushButton* m_fmMemNext{nullptr};
+
+    // A container copy names its rows here. The docked applet leaves this
+    // empty, so its panel never hides a row from a container entry.
+    std::unique_ptr<SectionParts> m_parts;
+    QList<PhoneCwApplet*> m_copies;
+    bool m_compressionSeen = false;
+    bool m_compressionUnavailable = false;
+    double m_compressionDb = -25.0;
+    QString m_compressionReason;
 };
 
 } // namespace NereusSDR

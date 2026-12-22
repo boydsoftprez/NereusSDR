@@ -1,6 +1,22 @@
 // NereusSDR for iOS: this device's slices on one band, read from the mirror, and the touches that tune them
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // 2026-10-12: J.J. Boyd (KG4VCF), V2 opt-in/authority gate; AI-assisted via OpenAI Codex.
+// 2026-10-26: CW transmit, the CW passband drawn at its origin from the mode and
+//             the station pitch (R-CW-24, D5). J.J. Boyd (KG4VCF), AI-assisted via
+//             Claude Code.
+// 2026-11-04: A Roundtable Tune writes the mode, then the frequency once the Core keeps it.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-10-31: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex:
+//   read the Core's present empty pan key as its default pan identity.
+// 2026-11-15: The slices' signal readings kept apart from the slice list, so a
+//   reading no longer builds the slices again. J.J. Boyd (KG4VCF), AI-assisted
+//   via Anthropic Claude Code.
+// 2026-11-15: each flag's RXL line (Entry.rxlOn) and its live reading
+// (rxlLifts, apart from the entries). J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
+// 2026-11-22: the live RXL gain is a meter reading: a new one refreshes
+// rxlLifts from the readings and no longer builds the slices again. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -34,12 +50,6 @@ final class BandSlicesModel: ObservableObject {
         var modeLabel: String
         /// The Core pan that owns this slice.
         var panKey: String?
-        var signalDbm: Double?
-        /// The receiver's peak reading (`signalPeakDbm`), which the iPad's
-        /// analog S-meter shows for Signal and Signal Peak.
-        var signalPeakDbm: Double?
-        /// The receiver's average reading (`signalAverageDbm`), the S-meter's Sig Avg.
-        var signalAverageDbm: Double?
         var stepHz: Double?
         var sampleRateHz: Double?
         var locked: Bool
@@ -81,6 +91,12 @@ final class BandSlicesModel: ObservableObject {
         var ownerWordsText: String? = nil
         /// The negotiated radio summary names this exact live slice, including paused/listened states.
         var diversityOn: Bool = false
+        /// RXL is on in a mode it levels (`rxLevelerMode`): the flag has its
+        /// RXL line. The live reading is not here but in
+        /// ``BandSlicesModel/rxlLifts``, so a new reading redraws only the
+        /// line's tag and the flag's height changes only when RXL turns on
+        /// or off.
+        var rxlOn: Bool = false
 
         /// The Core's full line for who controls it, for a tap on a dimmed control or the band.
         var ownerLine: String? {
@@ -93,6 +109,66 @@ final class BandSlicesModel: ObservableObject {
         /// This phone only listens to the slice: another device or nobody controls it.
         var listening: Bool { control != .here }
     }
+
+    /// One slice's signal readings, which the Core sends about ten times a
+    /// second (`MultimeterDelayMs`): kept apart from ``Entry`` so a new
+    /// reading wakes only what shows it (the flag's level bar, the
+    /// S-meter, the Live Activity, Roundtable's own reading), not every
+    /// model and view that watches the slices.
+    struct Reading: Equatable {
+        var signalDbm: Double?
+        /// The receiver's peak reading (`signalPeakDbm`), which the iPad's
+        /// analog S-meter shows for Signal and Signal Peak.
+        var signalPeakDbm: Double?
+        /// The receiver's average reading (`signalAverageDbm`), the S-meter's Sig Avg.
+        var signalAverageDbm: Double?
+
+        init(signalDbm: Double? = nil, signalPeakDbm: Double? = nil, signalAverageDbm: Double? = nil) {
+            self.signalDbm = signalDbm
+            self.signalPeakDbm = signalPeakDbm
+            self.signalAverageDbm = signalAverageDbm
+        }
+
+        @MainActor
+        init(_ object: MirrorObject) {
+            self.init(signalDbm: object["signalStrengthDbm"]?.number,
+                      signalPeakDbm: object["signalPeakDbm"]?.number,
+                      signalAverageDbm: object["signalAverageDbm"]?.number)
+        }
+    }
+
+    /// Every mirrored slice's latest ``Reading``, by slice id, published
+    /// only when one of them moves.
+    final class Readings: ObservableObject {
+        @Published fileprivate(set) var bySlice: [Int: Reading]
+
+        init(_ bySlice: [Int: Reading] = [:]) {
+            self.bySlice = bySlice
+        }
+
+        subscript(sliceId: Int) -> Reading {
+            bySlice[sliceId] ?? Reading()
+        }
+    }
+
+    /// The slices' signal readings, published apart from ``entries``.
+    let readings = Readings()
+
+    /// The latest signal readings of the slice `sliceId`; all nil for none.
+    func reading(_ sliceId: Int) -> Reading {
+        readings[sliceId]
+    }
+
+    /// The slice properties the Core's meter pump writes each tick
+    /// (`isRxMeterReading` and `meterReadingNs` in
+    /// src/core/session/StationClient.cpp). ``rebuild()`` reads none of
+    /// them, so a change in these alone only refreshes ``readings``. The
+    /// live RXL gain (`rxLevelerGainDb`, written on the same tick) is one
+    /// too: it refreshes ``rxlLifts``.
+    static let meterProperties: Set<String> = [
+        "signalStrengthDbm", "signalPeakDbm", "signalAverageDbm", "adcPeakDbfs", "adcAverageDbfs",
+        "agcGainDb", "agcPeakDb", "agcAverageDb", "meterReadingNs", "rxLevelerGainDb",
+    ]
 
     /// Who controls a slice this band shows (R-IOS-42, D115).
     enum Control: Equatable {
@@ -136,6 +212,13 @@ final class BandSlicesModel: ObservableObject {
     static let chooseTransmitSliceCode = "chooseTransmitSlice"
 
     @Published private(set) var entries: [Entry] = []
+    /// The live RXL readings of the slices whose flag has the RXL line.
+    let rxlLifts = RxlLiftReadings()
+    /// The slices whose flag has the RXL line, as ``rebuild()`` last found
+    /// them; ``refreshReadings()`` reads their live gain.
+    private var rxlSliceIds: Set<Int> = []
+    /// How many times the slices were built again (tests only).
+    private(set) var rebuildCountForTesting = 0
     @Published private(set) var activeSliceId: Int?
 
     // MARK: Showing another slice's band (R-IOS-42, JJ's rulings of 2026-09-30)
@@ -280,8 +363,8 @@ final class BandSlicesModel: ObservableObject {
 
     /// This phone's device id, as the Core's `access:<id>` names a
     /// controller; nil until the phone has its key, when every slice reads
-    /// as this phone's.
-    var thisDeviceId: String? {
+    /// as this phone's. Published, so the iPad's other pans keep in step.
+    @Published var thisDeviceId: String? {
         didSet {
             if thisDeviceId != oldValue {
                 rebuild()
@@ -298,7 +381,20 @@ final class BandSlicesModel: ObservableObject {
         }
     }
 
+    /// The station pitch (the Core's `CWPitch`, clamped as the desktop
+    /// reads it), from which a CW slice's passband is drawn (R-CW-24).
+    var cwPitchHz: Int = BandSlice.cwPitchDefaultHz {
+        didSet {
+            if cwPitchHz != oldValue {
+                rebuild()
+            }
+        }
+    }
+
     /// The pan this band draws; nil shows every slice.
+    /// The pan this band draws; nil shows every slice. Set while the iPad
+    /// shows more than one pan (``PanStackModel``): each pan's band draws
+    /// its own slices, and those the Core keeps on no pan.
     var panKey: String? {
         didSet {
             if panKey != oldValue {
@@ -307,8 +403,24 @@ final class BandSlicesModel: ObservableObject {
         }
     }
 
+    /// With ``panKey`` set, the pans this device shows: a band that also
+    /// draws this device's slices on a pan not shown (Pan 1's, set by
+    /// ``PanStackModel``) draws those whose pan is not among them, as the
+    /// desktop rehomes such slices to its first live pan
+    /// (`RadioModel::rehomeSlicesToPans`, src/models/RadioModel.cpp:35902-35925,
+    /// controlled slices only). Nil draws only ``panKey``'s.
+    var shownPanKeys: Set<String>? {
+        didSet {
+            if shownPanKeys != oldValue {
+                rebuild()
+            }
+        }
+    }
+
     private let store: MirrorStore
     private let directOutcomeOwner = ControlOutcomeOwner()
+    /// A Roundtable Tune's mode write whose frequency has not gone yet.
+    private var waitingModeForTune: UInt64?
     private let commands: CommandClient?
     private let now: () -> TimeInterval
     private var watching: [String: AnyCancellable] = [:]
@@ -334,6 +446,10 @@ final class BandSlicesModel: ObservableObject {
 
     /// The frequency writer, while it has writes to send or answers to wait for.
     private var writer: Task<Void, Never>?
+    #if DEBUG
+    /// Test-only boundary after the serial writer resumes from a Core answer.
+    var frequencyWriteAnsweredForTesting: ((Double) -> Void)?
+    #endif
     /// The next frequency to write, once the one in flight is answered.
     private var queuedWrite: PendingWrite?
     /// A request to move a receiver's window is waiting for the Core.
@@ -385,6 +501,80 @@ final class BandSlicesModel: ObservableObject {
             return
         }
         write(hz, to: entry.id)
+    }
+
+    /// A Roundtable Tune: the active slice to a frequency in its family, as a tap
+    /// otherwise. A slice in another family takes the mode first, and the frequency
+    /// only once the Core has kept it: a refused mode shows its refusal and moves
+    /// nothing, so the slice is never on the right frequency in the wrong family.
+    /// With no mode to get there, it says so and moves nothing.
+    func tune(toHz hz: Int64, family: String) {
+        guard let entry = active else { return }
+        let modes = catalog?.offeredModes ?? []
+        guard isTunable(entry) else {
+            tap(to: Double(hz))
+            return
+        }
+        guard Self.familyReachable(family: family, sliceMode: entry.modeLabel, modes: modes) else {
+            showReason(Self.familyUnreachableText)
+            return
+        }
+        guard let mode = Self.modeForTune(family: family, sliceMode: entry.modeLabel, modes: modes) else {
+            tap(to: Double(hz))
+            return
+        }
+        writeModeThenTune(mode, hz: Double(hz), sliceId: entry.id)
+    }
+
+    static let familyUnreachableText = "This Core has not offered the mode for that frequency, so the slice stayed where it is."
+
+    private func writeModeThenTune(_ mode: Int, hz: Double, sliceId: Int) {
+        let key = "slice:\(sliceId)"
+        let value = MirrorValue.enumeration(Int64(mode))
+        let edit = store.hold(key, property: "dspMode", value: value)
+        let noteEdit = directOutcomeOwner.begin()
+        waitingModeForTune = noteEdit
+        // Once only, on the answer or a late one, and only while this is still the
+        // operator's latest action on this same slice.
+        let proceed: @MainActor (PropertyWriteOutcome) -> Void = { [weak self] outcome in
+            guard let self, outcome.accepted, outcome.isCurrent, self.waitingModeForTune == noteEdit,
+                  self.activeSliceId == sliceId else { return }
+            self.waitingModeForTune = nil
+            self.tap(to: hz)
+        }
+        let store = store
+        Task { [weak self] in
+            let outcome = await store.write(key, property: "dspMode", value: value, edit: edit,
+                                            onLateOutcome: { [weak self] outcome in
+                guard let self, self.directOutcomeOwner.isCurrent(noteEdit) else { return }
+                self.note(outcome)
+                proceed(outcome)
+            })
+            guard let self, self.directOutcomeOwner.isCurrent(noteEdit) else { return }
+            self.note(outcome)
+            proceed(outcome)
+        }
+    }
+
+    /// Roundtable's room families and the mode a Tune writes for each. FreeDV has
+    /// none: it moves the frequency only.
+    private static let tuneModeLabels = ["lsb": "LSB", "usb": "USB", "digl": "DIGL", "digu": "DIGU", "am": "AM",
+                                         "fm": "FM", "cw": "CWU"]
+
+    /// Whether a Tune can reach `family` from `sliceMode`: already in it, nothing to
+    /// write, or the catalog offers the mode. A nil or empty catalog offers nothing.
+    static func familyReachable(family: String, sliceMode: String, modes: [StationCatalog.Mode]) -> Bool {
+        guard RoundtableModel.family(ofMode: sliceMode) != family, let label = tuneModeLabels[family] else { return true }
+        return modes.contains { $0.label.uppercased() == label }
+    }
+
+    /// The mode a Tune writes. A slice already in the family keeps its mode (CWL
+    /// stays CWL, SAM stays SAM); otherwise the family's mode. FreeDV moves the
+    /// frequency only: which FreeDV mode is the operator's.
+    static func modeForTune(family: String, sliceMode: String, modes: [StationCatalog.Mode]) -> Int? {
+        guard RoundtableModel.family(ofMode: sliceMode) != family else { return nil }
+        guard let label = tuneModeLabels[family] else { return nil }
+        return modes.first { $0.label.uppercased() == label }?.id
     }
 
     /// One write of the slice's mode (`dspMode`, the catalogue's `modes` id).
@@ -1075,6 +1265,9 @@ final class BandSlicesModel: ObservableObject {
                         self.returnToCore(current.sliceId)
                     }
                 })
+                #if DEBUG
+                self?.frequencyWriteAnsweredForTesting?(current.hz)
+                #endif
                 if !outcome.accepted {
                     Self.logger.info("The Core kept the frequency: \(outcome.reason, privacy: .private)")
                 }
@@ -1158,6 +1351,15 @@ final class BandSlicesModel: ObservableObject {
         rebuild()
     }
 
+    /// Reads the mirror's slices now. The watches redraw on a later
+    /// main-actor turn, each model in a job of its own, so another model can
+    /// already show a change this one has not drawn; a caller that acts on
+    /// ``entries`` at once (Add a pan's spare slice, Close this pan's
+    /// slices) calls this first.
+    func catchUp() {
+        watchSlices()
+    }
+
     private func watchSlices() {
         // The slices, who controls each (`access:<id>`), and who is on the
         // Core (the holder's name in the owner line).
@@ -1169,17 +1371,71 @@ final class BandSlicesModel: ObservableObject {
         let keys = Set(slices.map(\.key))
         for key in watching.keys where !keys.contains(key) {
             watching[key] = nil
+            watchedSettings[key] = nil
         }
         for object in slices where watching[object.key] == nil {
-            watching[object.key] = object.$values.dropFirst().sink { [weak self] _ in
-                Task { @MainActor in self?.rebuild() }
+            let key = object.key
+            // A slice's meter readings move about ten times a second: those
+            // alone refresh the readings, and the slices are not built again.
+            let readsMeters = object.className == Self.sliceClass
+            if readsMeters {
+                watchedSettings[key] = Self.withoutMeters(object.values)
+            }
+            watching[key] = object.$values.dropFirst().sink { [weak self, weak object] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if readsMeters, let object, !self.settingsMoved(key, object.values) {
+                        self.refreshReadings()
+                    } else {
+                        self.rebuild()
+                    }
+                }
             }
         }
         rebuild()
     }
 
+    /// Each watched slice's values less its meter readings, as last seen.
+    private var watchedSettings: [String: [String: MirrorValue]] = [:]
+
+    private static func withoutMeters(_ values: [String: MirrorValue]) -> [String: MirrorValue] {
+        values.filter { !meterProperties.contains($0.key) }
+    }
+
+    /// Whether the slice `key` changed in anything but its meter readings
+    /// since last seen; it is then seen as it is now.
+    private func settingsMoved(_ key: String, _ values: [String: MirrorValue]) -> Bool {
+        let settings = Self.withoutMeters(values)
+        guard watchedSettings[key] != settings else {
+            return false
+        }
+        watchedSettings[key] = settings
+        return true
+    }
+
+    /// Reads every mirrored slice's signal readings, published when one
+    /// moved, and the live RXL gain of the slices with the RXL line.
+    private func refreshReadings() {
+        var next: [Int: Reading] = [:]
+        var lifts: [Int: Double] = [:]
+        for object in store.objects(ofClass: Self.sliceClass) {
+            if let id = Self.sliceId(object) {
+                next[id] = Reading(object)
+                if rxlSliceIds.contains(id) {
+                    lifts[id] = object["rxLevelerGainDb"]?.number ?? 0
+                }
+            }
+        }
+        if next != readings.bySlice {
+            readings.bySlice = next
+        }
+        rxlLifts.offer(lifts)
+    }
+
     private func rebuild() {
+        rebuildCountForTesting += 1
         var next: [Entry] = []
+        var nextRxlSlices = Set<Int>()
         var nextActive: Int?
         var anyActive: Int?
         let radeStatus = sendsRadeStatus
@@ -1195,8 +1451,14 @@ final class BandSlicesModel: ObservableObject {
                 continue
             }
             present.insert(id)
-            if let panKey, let pan = object["panKey"]?.text, !pan.isEmpty, pan != panKey {
-                continue
+            let slicePanKey = Self.slicePanKey(object)
+            // A slice on a pan this device does not show, drawn here if it is this device's.
+            var offShownPans = false
+            if let panKey, let pan = slicePanKey, pan != panKey {
+                guard let shown = shownPanKeys, !shown.contains(pan) else {
+                    continue
+                }
+                offShownPans = true
             }
             guard let frequency = object["frequency"]?.number else {
                 continue
@@ -1210,14 +1472,12 @@ final class BandSlicesModel: ObservableObject {
                                   filterHighHz: object["filterHigh"]?.number ?? 0,
                                   colour: BandSlice.colour(forIndex: id, in: catalog?.sliceColours ?? []),
                                   lowerSideband: description.map { $0.sideband == .lower } ?? BandSlice.isLowerSideband(mode: mode, in: modes),
-                                  txSlice: object["txSlice"]?.flag ?? false)
+                                  txSlice: object["txSlice"]?.flag ?? false,
+                                  passbandOffsetHz: BandSlice.cwShiftHz(modeLabel: modeLabel, pitchHz: cwPitchHz))
             next.append(Entry(slice: slice, rxAntenna: object["rxAntenna"]?.text ?? "",
                               txAntenna: object["txAntenna"]?.text ?? "",
                               modeLabel: modeLabel,
-                              panKey: object["panKey"]?.text,
-                              signalDbm: object["signalStrengthDbm"]?.number,
-                              signalPeakDbm: object["signalPeakDbm"]?.number,
-                              signalAverageDbm: object["signalAverageDbm"]?.number,
+                              panKey: slicePanKey,
                               stepHz: object["stepHz"]?.number,
                               sampleRateHz: object["sampleRateHz"]?.number, locked: object["locked"]?.flag ?? false,
                               muted: object["muted"]?.flag ?? false,
@@ -1234,7 +1494,16 @@ final class BandSlicesModel: ObservableObject {
                               diversityOn: DiversityState.available(in: store)
                                 ? diversity?.live.map { $0.identity.sliceId == id
                                     && (access[id] == nil || access[id]?.incarnation == $0.identity.incarnation) } ?? false
-                                : id == 0 && object["diversityEnabled"]?.flag == true))
+                                : id == 0 && object["diversityEnabled"]?.flag == true,
+                              rxlOn: Self.rxlLift(object, modeLabel: modeLabel) != nil))
+            if Self.rxlLift(object, modeLabel: modeLabel) != nil {
+                nextRxlSlices.insert(id)
+            }
+            if offShownPans, next.last?.listening == true {
+                // Another device's slice stays where its controller put it.
+                next.removeLast()
+                continue
+            }
             if object["active"]?.flag == true {
                 // This phone's own active slice; a listened slice's flag is its owner's.
                 if next.last?.listening == false {
@@ -1245,6 +1514,10 @@ final class BandSlicesModel: ObservableObject {
             }
         }
         next.sort { $0.id < $1.id }
+        // The readings first: whatever wakes on the new slices reads them
+        // already in step.
+        rxlSliceIds = nextRxlSlices
+        refreshReadings()
         if next != entries {
             entries = next
         }
@@ -1267,7 +1540,14 @@ final class BandSlicesModel: ObservableObject {
             takenHere = stillTaken
             takenAtRevision = takenAtRevision.filter { stillTaken.contains($0.key) }
         }
+        // A band that draws one pan of several (``panKey``): the Core marks
+        // one active slice for the whole device, which may be on another
+        // pan, so this pan's own active slice is then its first own slice
+        // (R-IOS-59: each pan subscribes on a slice of its own pan). With
+        // none of this device's own on the pan it has no active slice: never
+        // another device's slice, nor one the Core keeps on no pan.
         let own = nextActive ?? anyActive
+            ?? (panKey == nil ? nil : next.first { !$0.listening && $0.panKey == panKey }?.id)
         if own != ownActiveSliceId {
             ownActiveSliceId = own
         }
@@ -1360,6 +1640,16 @@ final class BandSlicesModel: ObservableObject {
             && store.capabilityVersion(Self.radeStatusCapability) >= 1
     }
 
+    /// The RXL tag's reading: the slice's live RXL gain while RXL is on
+    /// in a voice mode (the Core's RxLeveler::modeAllows), else nil.
+    static func rxlLift(_ object: MirrorObject, modeLabel: String) -> Double? {
+        guard let mode = object["rxLevelerMode"]?.number, mode > 0,
+              ModesTabModel.rxlVoiceLabels.contains(modeLabel) else {
+            return nil
+        }
+        return object["rxLevelerGainDb"]?.number ?? 0
+    }
+
     /// The RADE row's readings from the slice's mirror, while it is in
     /// RADE, read by name as the Core sends them: `snrDb` (a NaN is no
     /// reading) and `lastRadeRxCallsign`; and, from a Core that sends RADE
@@ -1380,6 +1670,14 @@ final class BandSlicesModel: ObservableObject {
         let reason = radeReason ? object["radeReason"]?.text.flatMap { $0.isEmpty ? nil : $0 } : nil
         return RadeReception(callsign: object["lastRadeRxCallsign"]?.text ?? "", snrDb: snr, synced: synced,
                              offsetHz: offset, reason: reason)
+    }
+
+    /// Core RadioModel::rejoinCandidateStreams and receive-layout recovery
+    /// read an empty QString pan key as pan-0. Preserve an absent/wrong-kind
+    /// wire property as unknown; only the present empty string is that alias.
+    private static func slicePanKey(_ object: MirrorObject) -> String? {
+        guard let key = object["panKey"]?.text else { return nil }
+        return key.isEmpty ? PanIdentity.first.corePanKey : key
     }
 
     private static func sliceId(_ object: MirrorObject) -> Int? {

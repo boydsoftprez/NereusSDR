@@ -20,6 +20,12 @@
 //                                    shown on the applet while it is on
 //                                    screen. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  Turn to a callsign aims at the QRZ
+//                                    location when QRZ answers in time, and
+//                                    at the middle of the country when it
+//                                    cannot be asked, finds nothing or is
+//                                    too slow. AI-assisted via Anthropic
+//                                    Claude Code (Opus 5.5).
 // =================================================================
 
 #include <QLabel>
@@ -29,7 +35,11 @@
 #include <QTest>
 #include <QTextDocument>
 
+#include <cmath>
+
 #include "core/AppSettings.h"
+#include "core/GreatCircle.h"
+#include "core/QrzBeam.h"
 #include "core/session/IStationLink.h"
 #include "gui/applets/RotorApplet.h"
 #include "gui/widgets/RotorDialWidget.h"
@@ -633,6 +643,113 @@ private slots:
         sink.accept = true;
         button(applet, "rotorStop")->click();
         QVERIFY(label(applet, "rotorReason")->text().isEmpty());
+    }
+
+    void turnToACallsignAimsAtTheQrzLocation()
+    {
+        const QString gridKey = QStringLiteral("FreeDvReporter/GridSquare");
+        AppSettings::instance().setValue(gridKey, QStringLiteral("FN31pr"));
+        RotorModel rotor;
+        rotor.setState(azimuthTurning());
+        FakeSink sink;
+        RotorApplet applet(nullptr, &rotor, &sink);
+        const GeoPosition jo65 = *GreatCircle::fromMaidenhead(QStringLiteral("JO65"));
+        const double shortPath = *GreatCircle::bearingFromGrid(QStringLiteral("FN31pr"), jo65);
+        QStringList asked;
+        applet.setQrzLookup([&asked, jo65](const QString& call, const QrzBeam::Answer& answer) {
+            asked.append(call);
+            answer(jo65);
+            return true;
+        });
+        auto* call = applet.findChild<QLineEdit*>(QStringLiteral("rotorCall"));
+        call->setText(QStringLiteral(" oz1abc "));
+        button(applet, "rotorTurnTo")->click();
+        QCOMPARE(asked, QStringList({QStringLiteral("OZ1ABC")}));
+        QCOMPARE(sink.targets.size(), 1);
+        QVERIFY(std::abs(sink.targets.at(0).azimuth - shortPath) < 1e-9);
+        QCOMPARE(sink.targets.at(0).elevation, -1.0);
+        QVERIFY(sink.calls.isEmpty());
+        QCOMPARE(label(applet, "rotorReason")->text(), RotorApplet::aimedAtQrzText());
+
+        // Long path, and an answer that comes inside the wait.
+        button(applet, "rotorLongPath")->click();
+        QrzBeam::Answer pending;
+        applet.setQrzLookup([&pending](const QString&, const QrzBeam::Answer& answer) {
+            pending = answer;
+            return true;
+        });
+        button(applet, "rotorTurnTo")->click();
+        QCOMPARE(sink.targets.size(), 1);
+        pending(jo65);
+        QCOMPARE(sink.targets.size(), 2);
+        QVERIFY(std::abs(sink.targets.at(1).azimuth - GreatCircle::longPathBearingDeg(shortPath))
+                < 1e-9);
+
+        // Stop while QRZ is asked: the waiting turn is dropped.
+        button(applet, "rotorTurnTo")->click();
+        button(applet, "rotorStop")->click();
+        pending(jo65);
+        QCOMPARE(sink.targets.size(), 2);
+        AppSettings::instance().remove(gridKey);
+    }
+
+    void turnToACallsignFallsBackToTheCountry()
+    {
+        const QString gridKey = QStringLiteral("FreeDvReporter/GridSquare");
+        AppSettings::instance().setValue(gridKey, QStringLiteral("FN31pr"));
+        RotorModel rotor;
+        rotor.setState(azimuthTurning());
+        FakeSink sink;
+        sink.lastId = 7;
+        RotorApplet applet(nullptr, &rotor, &sink);
+        auto* call = applet.findChild<QLineEdit*>(QStringLiteral("rotorCall"));
+        call->setText(QStringLiteral("JA1ABC"));
+
+        // Not signed in to QRZ.
+        applet.setQrzLookup([](const QString&, const QrzBeam::Answer&) { return false; });
+        button(applet, "rotorTurnTo")->click();
+        QCOMPARE(sink.calls.size(), 1);
+        QCOMPARE(sink.calls.at(0).first, QStringLiteral("JA1ABC"));
+        QCOMPARE(label(applet, "rotorReason")->text(), RotorApplet::aimedAtCountryText());
+
+        // Not found.
+        applet.setQrzLookup([](const QString&, const QrzBeam::Answer& answer) {
+            answer(std::nullopt);
+            return true;
+        });
+        button(applet, "rotorTurnTo")->click();
+        QCOMPARE(sink.calls.size(), 2);
+
+        // QRZ too slow: the country after the wait; the late answer is
+        // ignored.
+        QrzBeam::Answer pending;
+        applet.setQrzLookup([&pending](const QString&, const QrzBeam::Answer& answer) {
+            pending = answer;
+            return true;
+        });
+        applet.setQrzWaitMsForTest(30);
+        button(applet, "rotorTurnTo")->click();
+        QCOMPARE(sink.calls.size(), 2);
+        QTRY_COMPARE(sink.calls.size(), 3);
+        pending(*GreatCircle::fromMaidenhead(QStringLiteral("JO65")));
+        QVERIFY(sink.targets.isEmpty());
+        QCOMPARE(sink.calls.size(), 3);
+        QCOMPARE(label(applet, "rotorReason")->text(), RotorApplet::aimedAtCountryText());
+
+        // A QRZ location with no grid square of ours: the country too.
+        AppSettings::instance().remove(gridKey);
+        const QString userGrid = AppSettings::instance().value(QStringLiteral("User/GridSquare")).toString();
+        AppSettings::instance().remove(QStringLiteral("User/GridSquare"));
+        applet.setQrzLookup([](const QString&, const QrzBeam::Answer& answer) {
+            answer(*GreatCircle::fromMaidenhead(QStringLiteral("JO65")));
+            return true;
+        });
+        button(applet, "rotorTurnTo")->click();
+        QCOMPARE(sink.calls.size(), 4);
+        QVERIFY(sink.targets.isEmpty());
+        if (!userGrid.isEmpty()) {
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), userGrid);
+        }
     }
 
     void stopIsTheOnlyRedControl()

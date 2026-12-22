@@ -6,6 +6,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-22: Receive leveler: rxLevelerMaxCutDb in place of the pause
+//               hold, and rxLevelerGainDb Outbound (the live gain). J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-14: Receive leveler: SliceModel's RXL settings Bidirectional.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-15: Recording plan Task 5: the read-only recordings object (RecordingsFacade).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: the read-only bandStack object (BandStackFacade).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-22 - RX meter stamps: SliceModel meterReadingNs Outbound, gated
 //                 on rxMeterStamps (rxMeterStampsVersion 1). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -226,11 +237,22 @@
 //                 Code.
 //   2026-10-08 - Rotor control plan Task 4b: RotorModel, all Outbound.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24 - Roundtable plan Task 11: RoundtableState, all Outbound;
+//                 SpotSourceHost's roundtableState and roundtableText.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-10 - TransmitState's six peak readings (micPeakDb .. cfcPeakDb)
 //                 Outbound (txReadingsVersion 4). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - SliceAccess receiverHolderDeviceId Outbound. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - CW transmit, the 30 CW settings on TransmitModel
+//                 Bidirectional (R-CW-03, transmitSettingsVersion 16).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-27 - CW transmit final fix wave F2: cwQskUnavailableReason
+//                 Outbound. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-26 - Remote transmit hold then cut: TransmitState rfHeld,
+//                 rfHeldReason, rfHoldSerial and rfLastHoldMs Outbound.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/MirrorPolicy.h"
@@ -399,6 +421,7 @@ const MirrorPolicy::Entry kEntries[] = {
     // clears it with the nnr.tryAgain command or by choosing a model, and
     // StationServer leaves it out for peers below minor 11.
     { "SliceModel", "nnrLimit", MirrorDirection::Outbound },
+    { "SliceModel", "nnrLoadWarning", MirrorDirection::Outbound },
     { "SliceModel", "nr1Taps", MirrorDirection::Bidirectional },
     { "SliceModel", "nr1Delay", MirrorDirection::Bidirectional },
     { "SliceModel", "nr1Gain", MirrorDirection::Bidirectional },
@@ -434,6 +457,14 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "mnrGsmooth", MirrorDirection::Bidirectional },
     { "SliceModel", "snbEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "anfEnabled", MirrorDirection::Bidirectional },
+    { "SliceModel", "rxLevelerMode", MirrorDirection::Bidirectional },
+    { "SliceModel", "rxLevelerTargetDb", MirrorDirection::Bidirectional },
+    { "SliceModel", "rxLevelerMaxBoostDb", MirrorDirection::Bidirectional },
+    { "SliceModel", "rxLevelerAttackMs", MirrorDirection::Bidirectional },
+    { "SliceModel", "rxLevelerReleaseMs", MirrorDirection::Bidirectional },
+    { "SliceModel", "rxLevelerMaxCutDb", MirrorDirection::Bidirectional },
+    // The leveler's live gain, from the Core to every window.
+    { "SliceModel", "rxLevelerGainDb", MirrorDirection::Outbound },
     { "SliceModel", "nb1Threshold", MirrorDirection::Bidirectional },
     { "SliceModel", "nb1TransitionMs", MirrorDirection::Bidirectional },
     { "SliceModel", "nb1LeadMs", MirrorDirection::Bidirectional },
@@ -499,6 +530,9 @@ const MirrorPolicy::Entry kEntries[] = {
     // (StationServer::fitPeerOnlyProperties).
     { "SliceModel", "radeSynced", MirrorDirection::Outbound },
     { "SliceModel", "radeFreqOffsetHz", MirrorDirection::Outbound },
+    { "SliceModel", "radeVersionHint", MirrorDirection::Outbound },
+    { "SliceModel", "radeReceivePolicy", MirrorDirection::Bidirectional },
+    { "SliceModel", "radeDetectedMode", MirrorDirection::Outbound },
     // RADE reason (radeReasonVersion 1): why the slice is in RADE with no
     // working decoder, read-only; only to a peer that declared radeReason
     // (StationServer::fitPeerOnlyProperties).
@@ -507,8 +541,10 @@ const MirrorPolicy::Entry kEntries[] = {
     // slice's RX meter readings, read-only; only to a peer that declared
     // rxMeterStamps (StationServer::fitPeerOnlyProperties).
     { "SliceModel", "meterReadingNs", MirrorDirection::Outbound },
+    { "SliceModel", "nnrModel2Available", MirrorDirection::Outbound },
+    { "SliceModel", "nnrModel3Available", MirrorDirection::Outbound },
 
-    // ---- TransmitModel (87 entries) ----
+    // ---- TransmitModel (117 entries) ----
     // iPhone app plan Task 35 (R-IOS-13): MOX and TUNE travel from the
     // Core only. A remote device keys with the transmit verbs (tx.key,
     // tx.tune), which pass the Core's gates; a property write never keys
@@ -632,6 +668,44 @@ const MirrorPolicy::Entry kEntries[] = {
     // to a peer that declared cfcProfile (StationServer::fitPeerOnlyProperties).
     // An app changes it with cfc.setProfile.
     { "TransmitModel", "cfcProfile", MirrorDirection::Outbound },
+    // CW transmit (R-CW-01, R-CW-03, transmitSettingsVersion 16): the CW
+    // settings, both ways under the other transmit settings' gates. None
+    // keys the radio; a value out of range is refused with its words
+    // (TransmitModel::settingRangeRefusal).
+    { "TransmitModel", "cwKeyerSpeed", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwKeyerMode", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwKeyerWeight", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwReversePaddles", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwStrictSpacing", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwBreakInMode", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwBreakInDelayMs", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwKeyDownDelayMs", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwKeyUpDelayMs", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwSidetone", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwRadioSidetone", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwComputerSidetone", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwAutoModeSwitch", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwAutoModeReturn", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwAutoModeReturnMs", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwSerialPort", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwSerialPaddles", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwSerialKeyLine", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwSerialPttLine", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxSpeed", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxRepeat", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxRepeatDelayS", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory1", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory2", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory3", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory4", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory5", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory6", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory7", MirrorDirection::Bidirectional },
+    { "TransmitModel", "cwxMemory8", MirrorDirection::Bidirectional },
+    // CW transmit final fix wave F2: why QSK is not offered, the Core's
+    // alone (its keyer controller sets it); only to a peer that declared
+    // cwSettings 1 (StationServer kPeerOnlyProperties).
+    { "TransmitModel", "cwQskUnavailableReason", MirrorDirection::Outbound },
 
     // ---- TunerModel (21 entries) ----
     { "TunerModel", "relayC1", MirrorDirection::Outbound },
@@ -1017,6 +1091,15 @@ const MirrorPolicy::Entry kEntries[] = {
     { "RotorModel", "presets", MirrorDirection::Outbound },
     { "RotorModel", "fault", MirrorDirection::Outbound },
 
+    // Roundtable plan Task 11 (stationRoundtableVersion 1): the Core's
+    // Roundtable connection, read-only; the roundtable.* verbs change it.
+    { "RoundtableState", "linkState", MirrorDirection::Outbound },
+    { "RoundtableState", "linkSince", MirrorDirection::Outbound },
+    { "RoundtableState", "firstRunAnswered", MirrorDirection::Outbound },
+    { "RoundtableState", "hidden", MirrorDirection::Outbound },
+    { "RoundtableState", "mentionCounts", MirrorDirection::Outbound },
+    { "RoundtableState", "sliceRooms", MirrorDirection::Outbound },
+
     // iPhone app Task 13 (R-IOS-08, deviceAdminVersion 1): the Core's paired
     // devices, label, claim, token and key backup, read-only. A device
     // changes them only through devices.revoke, station.rename,
@@ -1049,6 +1132,14 @@ const MirrorPolicy::Entry kEntries[] = {
     // read-only; the paProfile verbs change them.
     { "PaProfilesFacade", "json", MirrorDirection::Outbound },
     { "PaProfilesFacade", "revision", MirrorDirection::Outbound },
+    // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack,
+    // read-only; the bandStack.* verbs change it.
+    { "BandStackFacade", "json", MirrorDirection::Outbound },
+    { "BandStackFacade", "revision", MirrorDirection::Outbound },
+    // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
+    // read-only; the recordings.* verbs change them.
+    { "RecordingsFacade", "json", MirrorDirection::Outbound },
+    { "RecordingsFacade", "revision", MirrorDirection::Outbound },
 
     // R-IOS-25 / R-R3-49 (parity Task 19, recordStreamVersion 1): the Core's
     // spot sources, read-only. They change only through spots.connect,
@@ -1067,6 +1158,10 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SpotSourceHost", "freedvReporterHidden", MirrorDirection::Outbound },
     { "SpotSourceHost", "pskReporterState", MirrorDirection::Outbound },
     { "SpotSourceHost", "pskReporterText", MirrorDirection::Outbound },
+    // Roundtable plan Task 11: the Spot Hub's Roundtable row, only to a
+    // peer that declared roundtable 1 (StationServer kPeerOnlyProperties).
+    { "SpotSourceHost", "roundtableState", MirrorDirection::Outbound },
+    { "SpotSourceHost", "roundtableText", MirrorDirection::Outbound },
 
     // iPhone app Task 71 (R-IOS-02, sessionHolderVersion 1): who is on the
     // Core, read-only. It changes only as devices come, go, go away and act.
@@ -1171,6 +1266,14 @@ const MirrorPolicy::Entry kEntries[] = {
     { "TransmitState", "eqPeakDb", MirrorDirection::Outbound },
     { "TransmitState", "levelerPeakDb", MirrorDirection::Outbound },
     { "TransmitState", "cfcPeakDb", MirrorDirection::Outbound },
+    // Remote transmit hold then cut: the keyer's RF hold.
+    { "TransmitState", "rfHeld", MirrorDirection::Outbound },
+    { "TransmitState", "rfHeldReason", MirrorDirection::Outbound },
+    { "TransmitState", "rfHoldSerial", MirrorDirection::Outbound },
+    { "TransmitState", "rfLastHoldMs", MirrorDirection::Outbound },
+    { "TransmitState", "remoteCwDeviceId", MirrorDirection::Outbound },
+    { "TransmitState", "remoteCwEpoch", MirrorDirection::Outbound },
+    { "TransmitState", "remoteCwActive", MirrorDirection::Outbound },
 
     // Normal PS3 configuration is distinct from operational arming/actions.
     { "PureSignalSettings", "autoCalEnabled", MirrorDirection::Bidirectional },
@@ -1377,6 +1480,9 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // (StationServer::fitPeerOnlyProperties).
         {"SliceModel", "radeSynced", "radeStatus", 1},
         {"SliceModel", "radeFreqOffsetHz", "radeStatus", 1},
+        {"SliceModel", "radeVersionHint", "radeStatus", 2},
+        {"SliceModel", "radeReceivePolicy", "radeStatus", 3},
+        {"SliceModel", "radeDetectedMode", "radeStatus", 3},
         // RADE reason (radeReasonVersion 1): why each RADE slice has no
         // working decoder, to a peer that declared radeReason 1
         // (StationServer::fitPeerOnlyProperties).

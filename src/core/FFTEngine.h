@@ -9,6 +9,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
+//                primary during diversity. J.J. Boyd (KG4VCF), AI-assisted
+//                via OpenAI Codex.
+//   2026-11-02 — #720: AUTO acquisition epochs hold pre-TX estimates and
+//                 reject stale/mixed TX frames without changing display DSP.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -20,6 +28,9 @@
 //   2026-09-27: the decimation cite corrected: Thetis's range is 1 to 16;
 //               1 to 32 is NereusSDR's own (R-IOS-06). J.J. Boyd (KG4VCF),
 //               with AI-assisted implementation via Anthropic Claude Code.
+//               (Corrected 2026-12-05, issue #813: Thetis's control is
+//               pixel decimation, not I/Q sample decimation; the range is
+//               now 1 to 16 here too.)
 //   2026-10-11: Follow-up wave F6, NereusSDR-original: each frame carries
 //               the generation of the input purge it was computed after
 //               (purgeInputForGeneration, fftReadyLinear's last argument).
@@ -58,6 +69,15 @@
 //               the last reset. Gaps one to four windows apart keep the
 //               full frame rate too. J.J. Boyd (KG4VCF), with AI-assisted
 //               implementation via Claude Code.
+//   2026-10-26: NereusSDR-original test seam setFrameGapClockForTest: the
+//               5 ms minimum frame gap can read a test's clock, so a test
+//               passes it without sleeping. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Claude Code.
+//   2026-12-05: Issue #813: setDecimation() no longer drops I/Q pairs. As
+//               in Thetis (display.cs:1139-1141 [v2.10.3.14]) it is pixel
+//               decimation, which the display applies (SpectrumReducer);
+//               the engine only holds the value. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -112,6 +132,8 @@
 #include <QElapsedTimer>
 
 #include <atomic>
+#include <memory>
+#include <functional>
 #include <limits>
 
 #ifdef HAVE_FFTW3
@@ -250,10 +272,18 @@ public:
     void setTransformsFollowFrameRate(bool on);
     bool transformsFollowFrameRate() const { return m_transformsFollowFrameRate.load(); }
 
-    // setDecimation — apply I/Q decimation before FFT processing.
-    // Only every Nth I/Q sample pair is passed to the FFT accumulator.
-    // Higher decimation reduces effective bandwidth and FFT resolution,
-    // mirroring Thetis setup.designer.cs:33732 udDisplayDecimation [v2.10.3.13].
+    // Set on the worker thread before the first plan. Only dedicated remote
+    // displays use the large in-place plan and start-to-start pacing.
+    // Station measurements retain their original plan and timing.
+    void setRemoteDisplayMode(bool on) { m_remoteDisplay = on; }
+
+    // setDecimation — the display decimation for this engine's pictures.
+    // Thetis's udDisplayDecimation (setup.designer.cs:33732 [v2.10.3.13]) is
+    // pixel decimation: the analyzer is asked for width / N pixels and each
+    // is drawn N pixels wide (display.cs:1139-1141, 5241-5247, 7585-7590
+    // [v2.10.3.14]). The engine never drops I/Q for it (issue #813): every
+    // pair is transformed, the bins span the full rate, and the display
+    // reads decimation() to draw fewer, wider columns over the same span.
     void setDecimation(int factor);
     int  decimation() const { return m_decimation.load(); }
 
@@ -274,6 +304,14 @@ public slots:
     // Format: [I0, Q0, I1, Q1, ...] as float pairs.
     // Accumulates until fftSize samples are collected, then runs FFT.
     void feedIQ(const QVector<float>& interleavedIQ);
+    // AUTO-only input metadata, captured before queued FFT processing.
+    // Samples, display history and display inputGeneration are unchanged.
+    void feedIQForAutoAgc(const QVector<float>& interleavedIQ, quint64 epoch);
+    // Worker thread only. A mixed display and raw measurements need
+    // separate windows. A radio gap arrives immediately for the raw
+    // window and through the display ring for a mixed window.
+    void feedDiversityPrimary(const QVector<float>& raw, quint64 epoch);
+    void requestRadioWindowReset();
 
     // From Longpath src/core/FFTEngine.h:196-211 [@383f058] (PR 62).
     /// Das angefangene Fenster verwerfen — nach einem Loch im Datenstrom.
@@ -335,6 +373,15 @@ public:
     /// link was lossy (requestWindowReset() says when).
     quint64 windowResetsSkipped() const { return m_windowResetsSkipped.load(); }
 
+    /// Test seam, NereusSDR-original (2026-10-26): the clock, in ms, that
+    /// the 5 ms minimum frame gap reads in place of its own timer, so a
+    /// test passes the gap by advancing its clock instead of sleeping. Set
+    /// it before any input is fed; the worker thread calls it.
+    void setFrameGapClockForTest(std::function<qint64()> clock)
+    {
+        m_frameGapClockForTest = std::move(clock);
+    }
+
     /// NereusSDR-original (2026-10-23). This engine's worker thread only.
     /// Takes a pending requestWindowReset() now rather than at the next
     /// feedIQ(), which takes it the same way. Returns true when the window
@@ -373,11 +420,10 @@ public:
     /// which holds no input from before it.
     void setInputGeneration(quint64 generation) { m_inputGeneration.store(generation); }
 
-    /// NereusSDR-original. How many I/Q pairs feedIQ had taken, before
-    /// decimation, when the frame being emitted was computed: the position
-    /// its samples end at, give or take one decimation step. It counts every
-    /// pair fed since construction, including pairs decimation passes over
-    /// and pairs the 5 ms rule drops, so the difference between two frames'
+    /// NereusSDR-original. How many I/Q pairs feedIQ had taken when the
+    /// frame being emitted was computed: the position its samples end at.
+    /// It counts every pair fed since construction, including pairs the
+    /// 5 ms rule drops, so the difference between two frames'
     /// positions over the sample rate is the time between their samples.
     /// Read it on this engine's thread, from a slot connected directly to
     /// fftReady or fftReadyLinear.
@@ -394,6 +440,8 @@ signals:
     // binsDbm contains fftSize float values (full FFT-shifted bins, neg-freq
     // first then pos-freq), representing power in dBm at each frequency bin.
     void fftReady(int receiverId, const QVector<float>& binsDbm);
+    // Same computed bins, only for a full window of one receiving epoch.
+    void autoAgcFrameReady(int receiverId, const QVector<float>& binsDbm, quint64 epoch);
 
     // Linear-power side-channel for the Thetis-faithful display pipeline.
     //
@@ -443,6 +491,10 @@ signals:
     void fftSizeBaselineChanged(int size);
 
 private:
+    void feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quint64 epoch);
+    std::unique_ptr<FFTEngine> m_diversityMeasurement;
+    quint64 m_autoAgcInputEpoch{1};
+    int m_autoAgcCleanSamples{0};
     void replanFft();
     void computeWindow();
     void processFrame();
@@ -475,12 +527,12 @@ private:
     std::atomic<bool>   m_transformsFollowFrameRate{false};
     // Thetis's udDisplayDecimation (setup.designer.cs:33732 [v2.10.3.13])
     // spans 1..16 (setup.designer.cs:33834 [v2.10.3.15]); NereusSDR now uses
-    // that shared range too. 1 = no decimation (pass every sample).
+    // that shared range too. Pixel decimation, read by the display; 1 = one
+    // column per pixel. The engine transforms every sample at any value.
     std::atomic<int>    m_decimation{1};
 
     // Internal state (only accessed on worker thread)
     int m_currentFftSize{0};  // last planned size (triggers replan on mismatch)
-    int m_decimationCounter{0};  // counts input sample pairs; reset each decimation pass
     // Input sample pairs still to pass over before the next transform's
     // window starts (setTransformsFollowFrameRate only).
     int m_skipPending{0};
@@ -489,13 +541,12 @@ private:
     // Raw (un-windowed) I/Q ring buffer.  feedIQ writes here.  processFrame
     // copies into m_fftIn applying the window function.  Keeping the raw
     // samples in a separate buffer allows overlap-style frame advance:
-    // after each FFT we copy the trailing (fftSize - advance) samples
-    // back to the head so successive FFT frames share data.  Mirrors
+    // advance the head and retain the trailing samples in place. Mirrors
     // WDSP analyzer.c overlap behaviour driven by Thetis specHPSDR.cs:155
     // [v2.10.3.13] private int overlap = 30000.
     fftwf_complex* m_iqRaw{nullptr};
-    // Windowed FFT input + output buffers.  m_fftIn is overwritten each
-    // frame (window applied to m_iqRaw on the way in).
+    // Each frame overwrites m_fftIn. An in-place plan also returns its
+    // result there and leaves m_fftOut null.
     fftwf_complex* m_fftIn{nullptr};
     fftwf_complex* m_fftOut{nullptr};
     fftwf_plan     m_plan{nullptr};
@@ -513,17 +564,18 @@ private:
 
     // I/Q accumulation buffer (interleaved pairs)
     QVector<float> m_iqBuffer;
-    int m_iqWritePos{0};  // write position in sample pairs
+    int m_iqWritePos{0};  // occupied sample pairs, relative to the head
+    int m_iqHead{0};      // physical index of the oldest sample
     // From Longpath src/core/FFTEngine.h:343-344 [@383f058] (PR 62).
     std::atomic<bool>    m_windowResetPending{false};  // von requestWindowReset()
     std::atomic<quint64> m_windowResets{0};            // nur Diagnose
     // NereusSDR-original (2026-10-23): the stall bound. Resets the bound
-    // let through, and the decimated input pairs (written to the window or
+    // let through, and the input pairs (written to the window or
     // skipped between windows) since the last frame (worker thread only).
     std::atomic<quint64> m_windowResetsSkipped{0};
     qint64 m_pairsSinceFrame{0};
-    // NereusSDR-original (2026-10-24), JJ's ruling (option c): decimated
-    // input pairs since the last gap, let through or reset (counted like
+    // NereusSDR-original (2026-10-24), JJ's ruling (option c): input
+    // pairs since the last gap, let through or reset (counted like
     // m_pairsSinceFrame), and whether the window is refilling after a
     // reset, with no frame since (worker thread only). Before the first
     // gap the count stands further back than any kGapLossyLinkWindows
@@ -536,6 +588,11 @@ private:
     // Output rate limiting
     QElapsedTimer m_frameTimer;
     bool m_frameTimerStarted{false};
+    bool m_remoteDisplay{false};
+    // setFrameGapClockForTest: the test's clock, and its reading at the
+    // last frame (worker thread only).
+    std::function<qint64()> m_frameGapClockForTest;
+    qint64 m_frameGapTestStampMs{0};
     // NereusSDR-original (2026-10-21): the 5 ms rule's skips, counted, and
     // a warning at most once per kMinimumGapWarningIntervalMs for skips
     // that broke an overlapped window (worker thread only, but the counts).

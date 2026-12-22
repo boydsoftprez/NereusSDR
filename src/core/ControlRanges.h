@@ -19,6 +19,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05: Issue #813: Decimation documented as Thetis's pixel
+//               decimation; the bin width is rate / FFT size. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26: AUTO AGC's ± Offset range, for Setup > General > New
+//               Slice. Brian Sutton (W4KZO) wrote the page; the range moved
+//               here by J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
 //   2026-09-29: Slice colours E to H from AetherSDR's theme seed, so a
 //               fifth slice no longer repeats slice A's colour. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -110,6 +116,14 @@ inline constexpr std::array<AgcModeItem, 5> kAgcModes{{
 inline constexpr int kAgcThresholdMinDb = -160;
 inline constexpr int kAgcThresholdMaxDb = 2;
 inline constexpr int kAgcThresholdStepDb = 1;
+
+// AUTO AGC's ± Offset, the dB shift from the noise floor (Setup > DSP >
+// AGC/ALC and Setup > General > New Slice), in dB:
+// From Thetis Project Files/Source/Console/setup.designer.cs:38751-38760 [v2.10.3.15]
+//   this.udRX1AutoAGCOffset.Maximum = new decimal(new int[] { 60, 0, 0, 0});
+//   this.udRX1AutoAGCOffset.Minimum = new decimal(new int[] { 60, 0, 0, -2147483648});
+inline constexpr int kAutoAgcOffsetMinDb = -60;
+inline constexpr int kAutoAgcOffsetMaxDb = 60;
 
 // ── Receive ───────────────────────────────────────────────────────────────
 
@@ -524,8 +538,9 @@ inline constexpr const char* kDisplayHzPerBinTargetUnit = "Hz/bin";
 /// asks for more points than run now, and the next power of two is twice
 /// the size (23.4375 Hz at 192 kHz and 8192 points: 23.5 plans 8192 again,
 /// 23.0 would plan 16384). A bin width that is not above 0 gives the
-/// control's maximum, the coarsest. `binWidthHz` is sample rate /
-/// (decimation x FFT size).
+/// control's maximum, the coarsest. `binWidthHz` is sample rate / FFT
+/// size (display decimation is pixel decimation and leaves it alone,
+/// issue #813).
 inline double hzPerBinTargetForBinWidth(double binWidthHz) noexcept
 {
     // !(x > 0) is also true for NaN.
@@ -583,6 +598,10 @@ inline constexpr int kDisplaySpectrumFpsMax = 60;
 inline constexpr int kDisplaySpectrumFpsStep = 1;
 inline constexpr int kDisplaySpectrumFpsDefault = 30;
 inline constexpr const char* kDisplaySpectrumFpsUnit = "fps";
+// A window on a Core keeps its own paint rate here (the Display pill's FPS);
+// kDisplaySpectrumFpsKey stays the Core's one shared rate. Same range. Unset
+// until the pill is first moved (readDisplayPaintFps, DisplayFftSizing.h).
+inline constexpr const char* kDisplayPaintFpsKey = "DisplayPaintFps";
 
 // Spectrum Detector, in Thetis's order (SpectrumDetectorMode's values):
 // From Thetis Project Files/Source/Console/setup.designer.cs:34984-34989 [v2.10.3.15]
@@ -647,7 +666,11 @@ inline constexpr int kDisplayAvgTimePillPageMs = 25;
 
 // Decimation matches Thetis by JJ's 2026-09-27 ruling: 1 to 16, step 1,
 // starting at 1 (setup.designer.cs:33828-33853 [v2.10.3.15]). The desktop
-// keeps no setting for it: each window's engines hold it.
+// saves it beside the other FFT knobs; a window's engines hold what it says.
+// Issue #813: it is Thetis's pixel decimation (display.cs:1139-1141
+// [v2.10.3.14]): ceil(width / N) display columns, each N pixels wide, over
+// the same span. It never drops I/Q samples.
+inline constexpr const char* kDisplayDecimationKey = "DisplayDecimation";
 inline constexpr const char* kDisplayDecimationLabel = "Decimation";
 inline constexpr int kDisplayDecimationMin = 1;
 inline constexpr int kDisplayDecimationMax = 16;
@@ -978,9 +1001,12 @@ static_assert(kMnrOversub.reset == 4 && kMnrBias.reset == 12 && kMnrFloor.reset 
 // with the operator ranges of 2026-09-21-wdsp210-nnr-ps3-design.md section
 // 6. NnrSettings holds a slice's values to these and "Reset tuning"
 // restores the defaults, leaving the model as it is.
-inline constexpr std::array<NrChoiceItem, 2> kNnrModels{{
-    {0, "Standard"},
-    {1, "Premium"},
+inline constexpr std::array<NrChoiceItem, 4> kNnrModels{{
+    {0, "Voice Standard"},
+    {1, "Voice Premium"},
+    // TAPR WDSP 2.2.0 Guide §5.3.20, Tables 1–2 [@92e842f].
+    {2, "CW Standard"},
+    {3, "CW Premium"},
 }};
 inline constexpr NrControl kNnrModel = nrChoice("nnrModelSlot", "Model", kNnrModels, 0);
 inline constexpr NrControl kNnrMaskFloor = nrSliderWithReset(

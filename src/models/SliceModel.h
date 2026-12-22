@@ -13,6 +13,47 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Track the pending WDSP gain source.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Track a Max Gain edit awaiting its threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Honor a repeated AGC-T request after a gain write.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Keep the receiver memory distinct from the hardware band.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-11-14 - Receive leveler: RX Leveler settings per receiver (Brian
+//              Sutton, W4KZO, AI-assisted via xAI Grok); pause hold
+//              replaced by maximum cut, Auto preset defaults, and the live
+//              rxLevelerGainDb reading. The
+//              settings' properties moved to the end of the list so every
+//              earlier property keeps its wire ordinal.
+//              NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//              Anthropic Claude Code.
+// 2026-11-06 - copyReceiverSettingsFrom, copyFilterMemoryFrom,
+//              setDspModeForNewReceiver and loadAudioRoutingFromSettings: a
+//              new receiver is a copy of the slice the operator is on, not of
+//              what its letter held. NereusSDR-original. J.J. Boyd (KG4VCF),
+//              AI-assisted via Anthropic Claude.
+// 2026-11-05 - A newly added receiver starts with RIT and XIT off, on a
+//              letter used before too; a restored receiver keeps its own.
+//              NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//              Anthropic Claude.
+// 2026-10-29 - Allow receiver preferences to restore without replacing a
+//              new slice's frequency, mode, filter or DDC sample rate.
+//              NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//              OpenAI Codex.
+// 2026-10-28 - copyNoiseReductionFrom: a new slice takes the open
+//              slice's noise-reduction setup, including NNR suppression.
+//              NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//              xAI Grok.
+// 2026-10-26: CW transmit, recenterCwFilterOnPitch (a CW filter recentered on
+//              the new pitch keeping its width) replaces shiftCwFilterForPitch
+//              (R-CW-28, D8). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-26: CW transmit, cwShiftHz and passbandOriginHz; the CW term in
+//              demodulatedRxFrequency (R-CW-23, R-CW-24); shiftCwFilterForPitch
+//              and recenterStoredCwFilters for a pitch change (R-CW-28); the
+//              stale Longpath CW pitch entry below is marked (R-CW-52).
+//              J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-24 - applyFilterRequest, setFilter's body, so shiftFilter re-sends
 //              the stored pair when its constrain changed the request and
 //              the stored pair did not move. J.J. Boyd (KG4VCF), with
@@ -111,6 +152,18 @@
 //   2026-09-27 - R-R3-49: savedSampleRateHz, the rate saved for a band,
 //                read at connect. NereusSDR-original. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-05 - One sample rate per receiver on every band, so a band
+//                change leaves the rate alone (JJ's ruling). A new slice with
+//                a receiver of its own opens at the rate of the slice it was
+//                seeded from; a device's slice made again and a slice leaving
+//                a shared receiver keep theirs; a radio-wide change saves on
+//                each slice. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-11-05 - One tune step per slice on every band, saved at
+//                Slice<N>/StepHz (JJ's ruling); a band change leaves it alone.
+//                Settings from before this supply the step of the band the
+//                slice was last on. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-09-28 - Slice control and shared listening plan Task 5: a remote
 //                window's read-only listener mark (isReadOnlyListener), set
 //                by SliceAccessMirror; a setter that would send a change
@@ -121,6 +174,8 @@
 //                 tune_step_list (TuneStep pairs) and ChangeTuneStepUp/Down
 //                 by J.J. Boyd (KG4VCF), with AI-assisted transformation via
 //                 Anthropic Claude Code.
+//   2026-11-05 - savedBandSpot, for the band stack.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -288,6 +343,11 @@
 //                 OE5SOS, AI-assisted via Anthropic Claude; Thetis
 //                 v2.10.3.15-5-g852bf0e setup.designer.cs udDSPCWPitch /
 //                 console.cs CWPitch setter).
+//                 [Correction 2026-10-26, R-CW-52: NereusSDR trunk never
+//                 carried this Longpath code; the entry describes Longpath
+//                 only. Trunk's pitch constants are in core/CwTypes.h and
+//                 its pitch follow (recenterCwFilterOnPitch,
+//                 recenterStoredCwFilters) is its own.]
 //   2026-09-28 -- presetNamesForMode (Thetis InitFilterPresets names),
 //                 commonPresetsForMode removed (no caller). Martin
 //                 Fischer (OE5SOS), AI-assisted via Anthropic Claude.
@@ -300,6 +360,7 @@
 #include "core/SampleRateCatalog.h"
 #include "core/WdspTypes.h"
 #include "core/dsp/NnrSettings.h"
+#include "core/dsp/RxLeveler.h"
 
 #include <QByteArray>
 #include <QList>
@@ -528,9 +589,9 @@ private:
     // to the stream. Writing the property directly moves the display only, and
     // the next bind or rate change overwrites it.
     //
-    // Default = SampleRateCatalog::kDefaultSampleRate (192 kHz). Persisted
-    // per-band per-slice; on reload the persisted value is a display seed that
-    // the first bind replaces with the stream's actual rate.
+    // Default = SampleRateCatalog::kDefaultSampleRate (192 kHz). Persisted once
+    // per slice, for every band (savedSampleRateHz); RadioModel puts the saved
+    // rate on the slice's stream at connect and when the slice is restored.
     Q_PROPERTY(int sampleRateHz READ sampleRateHz WRITE setSampleRateHz NOTIFY sampleRateHzChanged)
     // Phase 3F: diversity mode flag. Slice-A-only, gated on BoardCapabilities.hasDiversityReceiver.
     // When true, DDC migration to DDC0+DDC1 sync pair handled by codec on next applyDdcAssignment.
@@ -777,6 +838,40 @@ private:
     // "The RX meter stamps"). Declared last so every earlier property keeps
     // its wire ordinal.
     Q_PROPERTY(qint64 meterReadingNs READ meterReadingNs NOTIFY meterReadingNsChanged)
+    // Append-only wire field: measured receive input pressure, never an
+    // applied NNR limit and never persisted. Empty means no current warning.
+    Q_PROPERTY(QString nnrLoadWarning READ nnrLoadWarning NOTIFY nnrLoadWarningChanged)
+    // Receive loudness rider. Per receiver, off until the operator turns
+    // it on. Separate from the transmit leveler.
+    // Appended after every earlier property so each keeps its wire ordinal
+    // (they first sat after agcMode, which moved every later ordinal).
+    Q_PROPERTY(NereusSDR::RxLevelerMode rxLevelerMode READ rxLevelerMode
+               WRITE setRxLevelerMode NOTIFY rxLevelerModeChanged)
+    Q_PROPERTY(int rxLevelerTargetDb READ rxLevelerTargetDb
+               WRITE setRxLevelerTargetDb NOTIFY rxLevelerTargetDbChanged)
+    Q_PROPERTY(int rxLevelerMaxBoostDb READ rxLevelerMaxBoostDb
+               WRITE setRxLevelerMaxBoostDb NOTIFY rxLevelerMaxBoostDbChanged)
+    Q_PROPERTY(int rxLevelerAttackMs READ rxLevelerAttackMs
+               WRITE setRxLevelerAttackMs NOTIFY rxLevelerAttackMsChanged)
+    Q_PROPERTY(int rxLevelerReleaseMs READ rxLevelerReleaseMs
+               WRITE setRxLevelerReleaseMs NOTIFY rxLevelerReleaseMsChanged)
+    Q_PROPERTY(int rxLevelerMaxCutDb READ rxLevelerMaxCutDb
+               WRITE setRxLevelerMaxCutDb NOTIFY rxLevelerMaxCutDbChanged)
+    // Receive leveler: the gain it applies now (dB, + lift, - cut; 0 when
+    // off). The Core's RadioModel writes it from AudioEngine on each meter
+    // tick; the setup page's live reading, here and in a remote window,
+    // reads it. Outbound, no WRITE. Declared last so every earlier
+    // property keeps its wire ordinal.
+    Q_PROPERTY(double rxLevelerGainDb READ rxLevelerGainDb NOTIFY rxLevelerGainDbChanged)
+    // Append-only, read-only RADE status 2. Empty while no alternate waveform
+    // is detected. The Core publishes mode key|dial Hz|SNR dB as one update.
+    Q_PROPERTY(QString radeVersionHint READ radeVersionHint NOTIFY radeVersionHintChanged)
+    // RADE status 3. Receive selection is independent of dspMode (the TX mode).
+    Q_PROPERTY(int radeReceivePolicy READ radeReceivePolicy WRITE setRadeReceivePolicy NOTIFY radeReceivePolicyChanged)
+    Q_PROPERTY(QString radeDetectedMode READ radeDetectedMode NOTIFY radeDetectedModeChanged)
+    // Append so existing mirror ordinals stay stable.
+    Q_PROPERTY(bool nnrModel2Available READ nnrModel2Available NOTIFY nnrDiagnosticsChanged)
+    Q_PROPERTY(bool nnrModel3Available READ nnrModel3Available NOTIFY nnrDiagnosticsChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -810,6 +905,10 @@ public:
     // Sets mode AND applies the default filter for that mode.
     // Emits dspModeChanged + filterChanged.
     void setDspMode(DSPMode mode);
+    // setDspMode for a slice being made as a copy: neither reads nor writes
+    // the letter's per-mode filter memory. The filter is the mode's default
+    // until copyReceiverSettingsFrom sets the seed's.
+    void setDspModeForNewReceiver(DSPMode mode);
 
     // ---- Bandpass filter ----
 
@@ -897,6 +996,24 @@ public:
 
     AGCMode agcMode() const { return m_agcMode; }
     void setAgcMode(AGCMode mode);
+
+    RxLevelerMode rxLevelerMode() const { return m_rxLevelerMode; }
+    void setRxLevelerMode(RxLevelerMode mode);
+    int rxLevelerTargetDb() const { return m_rxLevelerTargetDb; }
+    void setRxLevelerTargetDb(int dB);
+    int rxLevelerMaxBoostDb() const { return m_rxLevelerMaxBoostDb; }
+    void setRxLevelerMaxBoostDb(int dB);
+    int rxLevelerAttackMs() const { return m_rxLevelerAttackMs; }
+    void setRxLevelerAttackMs(int ms);
+    int rxLevelerReleaseMs() const { return m_rxLevelerReleaseMs; }
+    void setRxLevelerReleaseMs(int ms);
+    int rxLevelerMaxCutDb() const { return m_rxLevelerMaxCutDb; }
+    void setRxLevelerMaxCutDb(int dB);
+    /// The gain the receive leveler applies now (dB, + lift, - cut; 0 when
+    /// off). Station side only: RadioModel writes it from AudioEngine on
+    /// each meter tick; a remote window reads the mirrored value.
+    double rxLevelerGainDb() const { return m_rxLevelerGainDb; }
+    void setRxLevelerGainDb(double dB);
 
     // ---- Tuning step ----
 
@@ -1013,6 +1130,13 @@ public:
     /// Change-only; the slice's RadeChannel is the writer.
     void setRadeSynced(bool synced);
     void setRadeFreqOffsetHz(double hz);
+    QString radeVersionHint() const { return m_radeVersionHint; }
+    void setRadeVersionHint(const QString& hint);
+    // 0 follows dspMode. 1..9 are rows Auto/V1/V2 and columns Auto/USB/LSB.
+    int radeReceivePolicy() const { return m_radeReceivePolicy; }
+    void setRadeReceivePolicy(int policy);
+    QString radeDetectedMode() const { return m_radeDetectedMode; }
+    void setRadeDetectedMode(const QString& mode);
     /// See the radeReason Q_PROPERTY. Change-only; the Core's RadioModel
     /// is the writer (a remote window's, the Core's value as mirrored).
     QString radeReason() const { return m_radeReason; }
@@ -1109,6 +1233,11 @@ public:
     int  streamIndex() const { return m_streamIndex; }
     void setStreamIndex(int idx);
     bool streamCtunPinned() const { return m_streamCtunPinned; }
+    void setBandViewTuning(bool active, bool follows = false)
+    {
+        m_bandViewActive = active;
+        m_bandViewFollowsTuning = follows;
+    }
     void setStreamCtunPinned(bool pinned);
     quint64 streamEpoch() const { return m_streamEpoch; }
     void setStreamEpoch(quint64 epoch);
@@ -1167,6 +1296,7 @@ public:
     void   setFmsqThresh(double dB);
 
     int    agcThreshold()    const { return m_agcThreshold; }
+    bool   hasAgcThreshold() const { return m_hasAgcThreshold; }
     void   setAgcThreshold(int dBu);
 
     int    agcHang()         const { return m_agcHang; }
@@ -1282,6 +1412,12 @@ public:
     bool nnrReady() const { return m_nnrDiagnostics.ready; }
     bool nnrRunning() const { return m_nnrDiagnostics.running; }
     bool nnrStandardAvailable() const { return m_nnrDiagnostics.modelAvailable[0]; }
+    bool nnrModelAvailable(int slot) const
+    {
+        return NnrSettings::validModelSlot(slot) && m_nnrDiagnostics.modelAvailable[slot];
+    }
+    bool nnrModel2Available() const { return nnrModelAvailable(2); }
+    bool nnrModel3Available() const { return nnrModelAvailable(3); }
     bool nnrPremiumAvailable() const { return m_nnrDiagnostics.modelAvailable[1]; }
     bool nnrRateSupported() const { return m_nnrDiagnostics.rateSupported; }
     int nnrActualModelSlot() const { return m_nnrDiagnostics.actualModelSlot; }
@@ -1308,6 +1444,8 @@ public:
     // 2 off). Set by the Core when this receiver cannot keep up, and on a
     // remote GUI by the station mirror. Never saved: the operator's saved
     // choice (nnrModelSlot, activeNr) is untouched while it is in force.
+    QString nnrLoadWarning() const { return m_nnrLoadWarning; }
+    void setNnrLoadWarning(const QString& warning);
     int nnrLimit() const { return m_nnrLimit; }
     void setNnrLimit(int limit);
     // The plain-English reason for the limit, empty when there is none. A
@@ -1316,7 +1454,7 @@ public:
     QString nnrLimitText() const
     {
         return nnrLimitExplanation(m_nnrLimit, m_nnrLimitFromCore ? NnrLimitSite::CoreComputer
-                                                                  : NnrLimitSite::ThisComputer);
+                                                                  : NnrLimitSite::ThisComputer, nnrModelSlot());
     }
     // The operator asks to try the saved choice again ("Try again").
     // Emits nnrRetryRequested; the session owner clears the limit.
@@ -1328,6 +1466,20 @@ public:
     QString nnrSettingsPrefix() const;
     void saveNnrSettings() const;
     void restoreNnrSettings();
+    /// Copy the noise-reduction setup (which reducer is on, and that
+    /// family's knobs, including NNR suppression) from `source`.
+    void copyNoiseReductionFrom(const SliceModel& source);
+    /// A new receiver's copy of `source` (JJ's ruling, 2026-11-05): filter,
+    /// AGC with Auto AGC and its offset, noise blanker, noise reduction,
+    /// squelch, tune step and AF gain. Frequency and mode are the caller's,
+    /// set first so the filter is taken for the right mode. Lock, mute, RIT
+    /// and XIT are not copied. Writes nothing to the store.
+    void copyReceiverSettingsFrom(const SliceModel& source);
+    /// Makes this slice's per-mode filter memory on `band` what `source` has
+    /// there, so the first mode change gives the filter it would on `source`.
+    /// A mode `source` has no memory of loses this slice's too, and gets the
+    /// mode's default as it would on `source`. Other bands are left alone.
+    void copyFilterMemoryFrom(const SliceModel& source, NereusSDR::Band band);
 
 
     // NR1
@@ -1490,6 +1642,11 @@ public:
     /// effectiveRxFrequency() while the passband being listened to is based on
     /// VFO + RIT + DIG, so in DIGU/DIGL the notch was displaced by exactly the
     /// configured offset.
+    ///
+    /// R-CW-23: in CWU and CWL the CW receive shift (cwShiftHz) is part of
+    /// it too, the same term composedShiftHz adds, so the receiver sits one
+    /// pitch below the dial in CWU (above it in CWL) and a carrier on the
+    /// dial is heard at the pitch.
     double demodulatedRxFrequency() const {
         double hz = effectiveRxFrequency();
         if (m_dspMode == DSPMode::DIGL) {
@@ -1497,8 +1654,38 @@ public:
         } else if (m_dspMode == DSPMode::DIGU) {
             hz += static_cast<double>(m_diguOffsetHz);
         }
+        hz += cwShiftHz();
         return hz;
     }
+
+    /// R-CW-23: the CW receive shift, minus the station CW pitch in CWU,
+    /// plus it in CWL, 0 in every other mode. The pitch is
+    /// stationCwPitchHz() (on a remote window the Core's CWPitch), so every
+    /// client computes the Core's value. Thetis tunes the DDC by this term
+    /// (console.cs:31826-31838 [v2.10.3.15]); NereusSDR puts it in the WDSP
+    /// shift instead and the DDC stays where it is.
+    double cwShiftHz() const;
+
+    /// R-CW-24 (D5): where a passband drawer puts filter offset 0: the dial
+    /// plus cwShiftHz(). The filter numbers stay baseband, centered on the
+    /// pitch, so a CW passband drawn from here straddles the dial. A drag
+    /// converts back by subtracting it before setFilter. The VFO line and
+    /// TX marker stay on frequency().
+    double passbandOriginHz() const { return m_frequency + cwShiftHz(); }
+
+    /// R-CW-28 (D8): recenters a CW filter on pitchHz keeping its width
+    /// (CWU on +pitch, CWL on -pitch), then slides it off the image limit, as
+    /// Thetis's CWPitch setter does (console.cs:18230-18265 [v2.10.3.15]).
+    /// Any other mode is unchanged.
+    static void recenterCwFilterOnPitch(int& low, int& high, DSPMode mode, int pitchHz);
+
+    /// R-CW-28 (D8): every stored per-band CW filter of every slice
+    /// (Slice<N>/Band<b>/ModeCWU|ModeCWL/FilterLow|FilterHigh, and the
+    /// legacy Slice<N>/Band<b>/FilterLow|FilterHigh pair where that band's
+    /// DspMode is CW) recentered by recenterCwFilterOnPitch. Writes AppSettings, so
+    /// only the side that owns the settings (a local radio or the Core)
+    /// calls it.
+    static void recenterStoredCwFilters(int oldPitchHz, int newPitchHz);
 
     // ---- Per-mode filter presets ----
     // Returns the F5 (default) filter low/high for a given mode.
@@ -1546,18 +1733,55 @@ public:
     // band click should seed defaults or restore last-used state.
     bool hasSettingsFor(Band band) const;
 
-    // R-R3-49: the sample rate saved for `band` (the per-band SampleRate
-    // key saveToSettings writes), or 0 when none is saved or the saved
-    // value is not a positive integer. Reads settings only; changes
-    // nothing. RadioModel reads it at connect, before a bind makes the
-    // slice adopt its stream's rate.
-    int savedSampleRateHz(Band band) const;
+    // What this slice's per-band memory holds for `band`, as a band restore
+    // would read it: nullopt when the frequency or mode was never saved. The
+    // filter is 0 to 0 when none is saved for that mode.
+    struct SavedBandSpot {
+        double  frequencyHz{0.0};
+        DSPMode mode{DSPMode::USB};
+        int     filterLow{0};
+        int     filterHigh{0};
+    };
+    std::optional<SavedBandSpot> savedBandSpot(Band band) const;
+
+    // R-R3-49: the sample rate saved for this receiver, on every band, or 0
+    // when none is saved or the saved value is not a positive integer. Settings
+    // from before it had one rate supply the rate of the band it was last on.
+    // Reads settings only; changes nothing. RadioModel reads it before a bind
+    // makes the slice adopt its stream's rate.
+    int savedSampleRateHz() const;
+
+    // A band change's restore: everything restoreFromSettings brings back,
+    // except the tune step. One step per slice on every band (JJ's ruling,
+    // 2026-11-05), so a band change leaves the step the slice is on, even when
+    // a newer step has not reached the settings yet.
+    void restoreFromSettingsForBandChange(NereusSDR::Band band);
 
     // Immutable per-band values, in save order; excludes session/NNR state.
     // RadioModel retains these until its existing coalesced save runs.
     QList<QPair<QString, QVariant>> captureBandSettings(Band band) const;
     void saveToSettings(NereusSDR::Band band);
-    void restoreFromSettings(NereusSDR::Band band);
+    std::optional<int> storedAgcThreshold(NereusSDR::Band band) const;
+    // Fresh creation that is not a new receiver passes false after its
+    // creator/station VFO seed (a new receiver does not come here at all):
+    // frequency, DSP mode, filter and sample rate stay with that seed and
+    // its effective DDC. Receiver
+    // preferences, including Locked, still restore; the lock cannot veto
+    // the seed because it is restored afterwards. Existing callers retain
+    // full tuning restoration, including layout hydration. RIT and XIT
+    // restore only with full tuning: fresh creation decides them itself
+    // (RadioModel::addSliceImpl).
+    void restoreFromSettings(NereusSDR::Band band, bool restoreTuning = true);
+
+    // The RIT and XIT half of a full restore, for fresh creation that is not
+    // a new receiver: the window's starting slice at connect, and any other
+    // caller that did not say the slice is new.
+    void restoreRitXitFromSettings();
+
+    // Removes this letter's saved RIT and XIT, so a new receiver on a used
+    // letter leaves what a never-used letter has. Without this a receiver
+    // that saves nothing of its own gets the old offsets back at next start.
+    void forgetSavedRitXit();
 
     // Seed a manifest-validated receive descriptor while its Local RadioModel
     // is completely offline.  This is intentionally narrower than the normal
@@ -1585,6 +1809,8 @@ public:
     // Called on startup when no specific band context is needed. Does NOT
     // restore per-band DSP state — use restoreFromSettings(band) for that.
     void loadFromSettings();
+    // The VAX channel and output route half of loadFromSettings.
+    void loadAudioRoutingFromSettings();
 
     // ── Phase 3O VAX routing ──────────────────────────────────────────────────
     // VAX routing (Phase 3O) — 0=Off, 1..4=VAX channel.
@@ -1682,6 +1908,9 @@ signals:
     void radeSyncedChanged(bool synced);
     /// The RADE decoder reported a new frequency offset (Hz).
     void radeFreqOffsetHzChanged(double hz);
+    void radeVersionHintChanged(const QString& hint);
+    void radeReceivePolicyChanged(int policy);
+    void radeDetectedModeChanged(const QString& mode);
     /// Why this RADE slice has no working decoder changed (empty: none).
     void radeReasonChanged(const QString& reason);
     /// The RX meter readings' measurement time moved.
@@ -1690,6 +1919,13 @@ signals:
     void dspModeChanged(NereusSDR::DSPMode mode);
     void filterChanged(int low, int high);
     void agcModeChanged(NereusSDR::AGCMode mode);
+    void rxLevelerModeChanged(NereusSDR::RxLevelerMode mode);
+    void rxLevelerTargetDbChanged(int dB);
+    void rxLevelerMaxBoostDbChanged(int dB);
+    void rxLevelerAttackMsChanged(int ms);
+    void rxLevelerReleaseMsChanged(int ms);
+    void rxLevelerMaxCutDbChanged(int dB);
+    void rxLevelerGainDbChanged(double dB);
     void stepHzChanged(int hz);
     void afGainChanged(int gain);
     void rfGainChanged(int gain);
@@ -1754,6 +1990,7 @@ signals:
     void nnrDiagnosticsChanged();
     void nnrLastErrorChanged();
     void nnrEditRejected(const QString& reason);
+    void nnrLoadWarningChanged(const QString& warning);
     void nnrLimitChanged(int limit);
     // The operator wants the saved NNR choice back: "Try again", or choosing
     // a model while a limit is in force.
@@ -1837,7 +2074,13 @@ signals:
     void lastRadeRxCallsignChanged(const QString& callsign);
 
 private:
-    void applyFrequency(double freq);
+    friend class RadioModel;
+    friend class BandStackController;
+    friend class NewSliceDefaults;
+    std::optional<int> pendingMaxGain(Band band) const;
+    void setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory = std::nullopt);
+    void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
+    Band memoryForRestore(double frequencyHz) const;
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
     // used when setDspMode transitions into DSPMode::RADE_U or
     // DSPMode::RADE_L.  Lookup
@@ -1852,6 +2095,7 @@ private:
 
     double  m_frequency{14225000.0};     // Default: 14.225 MHz (20m USB)
     Band    m_currentBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    Band    m_receiverBand{Band::Band20m}; // Slice settings, including separate SWL memories
     // Remote Daemon R2 Task 12: per-slice S-meter reading, dBm. -140.0
     // matches MeterPoller.cpp's smeterDbm / TciServer.cpp's rx1Dbm "no WDSP
     // data yet" fallback.
@@ -1874,6 +2118,9 @@ private:
     // radeFreqOffsetHz).
     bool    m_radeSynced{false};
     double  m_radeFreqOffsetHz{0.0};
+    QString m_radeVersionHint;
+    int m_radeReceivePolicy{0};
+    QString m_radeDetectedMode;
     // Why this RADE slice has no working decoder (radeReason).
     QString m_radeReason;
     // When the RX meter readings were measured (meterReadingNs).
@@ -1883,6 +2130,8 @@ private:
     bool    m_stationAutoAgcNoiseFloorValid{false};
     quint64 m_stationAutoAgcNoiseFloorGeneration{0};
     bool    m_streamCtunPinned{false};
+    bool    m_bandViewActive{false};
+    bool    m_bandViewFollowsTuning{false};
     quint64 m_streamEpoch{0};
     quint64 m_modeRevision{0};
     quint64 m_modeFilterRevision{0};
@@ -1890,9 +2139,20 @@ private:
     // From Thetis console.cs:7516 [v2.10.3.15]:
     //   private bool m_bLimitFiltersToSidebands = false;    //MW0LGE_21k9
     bool    m_limitFiltersToSidebands{false};
+    // True only inside setDspModeForNewReceiver.
+    bool    m_skipFilterMemory{false};
     int     m_filterLow{100};            // USB default from Thetis F5
     int     m_filterHigh{3000};
     AGCMode m_agcMode{AGCMode::Med};
+    // Receive leveler. Off, so an existing receiver sounds as it did.
+    // The custom numbers start at the Auto preset (RxLeveler.h).
+    RxLevelerMode m_rxLevelerMode{RxLevelerMode::Off};
+    int m_rxLevelerTargetDb{RxLeveler::kAutoTargetDb};
+    int m_rxLevelerMaxBoostDb{RxLeveler::kAutoMaxBoostDb};
+    int m_rxLevelerAttackMs{RxLeveler::kAutoAttackMs};
+    int m_rxLevelerReleaseMs{RxLeveler::kAutoReleaseMs};
+    int m_rxLevelerMaxCutDb{RxLeveler::kAutoMaxCutDb};
+    double m_rxLevelerGainDb{0.0};
     // From Thetis console.cs:1984 [v2.10.3.15]: Thetis starts at tune_step_index = 2 (10 Hz).
     int     m_stepHz{100};               // kTuneStepList[5]; NereusSDR default kept pending maintainer review
     int     m_afGain{50};                // 0-100, maps to 0.0-1.0 volume
@@ -1932,6 +2192,15 @@ private:
     double m_amsqThresh{-150.0};      // From Thetis radio.cs:1164-1165 — rx_squelch_threshold = -150.0f (AM reuses same field)
     bool   m_fmsqEnabled{false};      // Neutral default — feature off at start
     double m_fmsqThresh{0.0};         // From Thetis console.cs:171 [v2.10.3.15] (rx1_fm_squelch_threshold_scroll = 0) and console.Designer.cs:7578 (ptbSquelch.Value = 0): -160..0 squelch slider position; RxChannel::fmsqThresholdForWdsp maps it to WDSP's linear threshold as console.cs:47295-47304 does, so 0 sends 0.01.
+    // The placeholder shown before the channel opens is not a gain request.
+    // An explicit -20 from settings or a control is a real threshold.
+    bool   m_hasAgcThreshold{false};
+    // The old slider value is still an actionable request after a gain write.
+    bool   m_agcThresholdStale{false};
+    // Both controls write WDSP max_gain. Until the lane replies, save
+    // whichever control last wrote it, keeping the Setup value separate.
+    enum class PendingGain : unsigned char { None, Setup, Rf };
+    PendingGain m_pendingGain{PendingGain::None};
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB
@@ -1952,6 +2221,13 @@ private:
     // See Thetis console.cs:43297-43450 SelectNR() [v2.10.3.13].
     NereusSDR::NrSlot m_activeNr{NereusSDR::NrSlot::Off};
     NnrSettings m_nnrSettings;
+    // CWU and CWL share a preference. Keep the active slot on the existing wire.
+    int m_nnrVoiceSlot{m_nnrSettings.modelSlot};
+    int m_nnrCwSlot{m_nnrSettings.modelSlot};
+    bool usesCwNnrPreference() const
+    {
+        return m_dspMode == DSPMode::CWU || m_dspMode == DSPMode::CWL;
+    }
     NnrDiagnostics m_nnrDiagnostics;
     NnrSettingsApplier m_nnrSettingsApplier;
     NrSelectionApplier m_nrSelectionApplier;
@@ -1973,8 +2249,12 @@ private:
         }
         return holdForListener();
     }
+    QString sampleRateSettingsKey() const;
+    // Reads Slice<N>/StepHz, or an older per-band step when that is absent.
+    void restoreStepFromSettings(NereusSDR::Band band);
     QString m_settingsRadioMac;
     QString m_nnrLastError;
+    QString m_nnrLoadWarning;
     int m_nnrLimit{0};   // R-R3-40 runtime only; see nnrLimit()
     bool m_nnrLimitFromCore{false};   // set by the station mirror; see nnrLimitText()
     void setNnrLastError(const QString& error);
@@ -2138,6 +2418,8 @@ private:
     // (RadioModel::activateRestoredRadeReceiveOwner) runs later, so
     // applyRadeModeChange creates no decoder while this is set.
     bool m_radeStartDeferredToAdmission{false};
+    // Set by restoreFromSettingsForBandChange: restoreFromSettings skips the step.
+    bool m_keepStepOnRestore{false};
 };
 
 } // namespace NereusSDR

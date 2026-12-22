@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original native palette, reconstruction and workload evidence.
 // Modification history (NereusSDR):
+//   2026-12-12 - Cover both orders of applet and floating window teardown.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-02 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
 #include <QDir>
@@ -12,6 +16,7 @@
 #include <QTemporaryDir>
 #include <QSplitter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include "core/AppSettings.h"
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
@@ -34,7 +39,7 @@ class TstContainerMeterNative : public QObject {
     Q_OBJECT
     QJsonArray m_captures;
     QImage frame(MeterWidget& meter) {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy submitted(&meter,&QRhiWidget::frameSubmitted);
         const auto wait=NativeWindowFrames::requestFrame(meter,submitted,3000);
         if(wait!=NativeWindowFrames::FrameWait::Submitted) {
@@ -50,7 +55,7 @@ class TstContainerMeterNative : public QObject {
         const QString dir=qEnvironmentVariable("TASK10_CAPTURE_DIR");
         if(!dir.isEmpty()) {QVERIFY(QDir().mkpath(dir));QVERIFY(image.save(dir+"/"+name+".png"));}
         QJsonObject capture{{"name",name},{"platform",QGuiApplication::platformName()},{"dpr",meter.devicePixelRatioF()},{"width",meter.width()},{"height",meter.height()},{"pixelWidth",image.width()},{"pixelHeight",image.height()},{"nativeWindow",bool(meter.windowHandle())}};
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         capture["backend"]=int(meter.api());
 #endif
         m_captures.append(capture);
@@ -70,6 +75,7 @@ private slots:
         }
     }
     void nativeFaces() {
+        NEREUS_SKIP_WITHOUT_QRHI();
         QFETCH(QString,type);QFETCH(int,width);QFETCH(bool,light);
         ContainerContentRegistry registry;QWidget host;host.setAttribute(Qt::WA_ShowWithoutActivating);host.setStyleSheet(light?"background:#e4e6ea;":"background:#121826;");
         auto* layout=new QVBoxLayout(&host);layout->setContentsMargins(12,12,12,12);
@@ -108,7 +114,29 @@ private slots:
         int alpha=0;for(int y=0;y<24;++y){for(int x=540;x<640;++x){alpha+=qAlpha(overlay.pixel(x,y));}}
         QCOMPARE(alpha,0); // Static selector must not be duplicated in the dynamic layer.
     }
+    void realTxAppletMovesNeverRequestTransmit_data() {
+        QTest::addColumn<bool>("closeWindowsFirst");
+        QTest::addColumn<bool>("isolateSiblings");
+        QTest::addColumn<bool>("rebuildWhileHidden");
+        QTest::newRow("applet-first") << false << false << false;
+        QTest::newRow("floating-windows-first") << true << false << false;
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+        QTest::newRow("mac-native-scroll-body") << false << true << false;
+        QTest::newRow("mac-hidden-scroll-body") << false << true << true;
+#endif
+    }
     void realTxAppletMovesNeverRequestTransmit() {
+        NEREUS_SKIP_WITHOUT_QRHI();
+        QFETCH(bool, closeWindowsFirst);
+        QFETCH(bool, isolateSiblings);
+        QFETCH(bool, rebuildWhileHidden);
+        const bool oldIsolation = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        const auto restore = qScopeGuard([oldIsolation] {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, oldIsolation);
+        });
+        if (isolateSiblings) {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        }
         QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
         RadioModel model(RadioModel::Role::Remote);QWidget original;TxApplet tx(&model,&original);QPointer<TxApplet> identity=&tx;
         int mox=0,tune=0,twoTone=0;tx.setDesktopKeyHandlers([&](bool){++mox;},[&](bool){++tune;},[]{return false;},[]{return false;});tx.setDesktopTwoToneHandler([&](bool){++twoTone;});
@@ -116,8 +144,24 @@ private slots:
         ContainerContentRegistry registry;registry.attachSingleton("applet:TX",&tx);QWidget root;root.setAttribute(Qt::WA_ShowWithoutActivating);root.resize(950,900);QSplitter splitter(&root);splitter.resize(930,880);
         ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);
         WorkspaceDocument d;d.mainContainerId="main";ContainerDocument main,other;main.id="main";other.id="other";main.name="Transmit and microphone";main.autoHeight=true;main.layout=other.layout=ContentLayout::VerticalStack;
-        auto mic=registry.makeEntry("meter.mic"),view=registry.makeEntry("applet:TX");main.contents={mic,view};d.containers={main,other};QCOMPARE(manager.commitWorkspace(d,0).status,CommitStatus::Saved);root.show();
-        auto* content=manager.contentHost("main");QVERIFY(content);auto* meter=content->meterSurfaces()[0];meter->resetForTxTransition(true);meter->updateMeterValue(MeterBinding::TxMicPeak,-4);meter->updateMeterValue(MeterBinding::TxMic,-8);meter->advanceMeters(0);QVERIFY(!frame(*meter).isNull());
+        auto mic=registry.makeEntry("meter.mic"),view=registry.makeEntry("applet:TX");
+        d.containers={main,other};
+        if (rebuildWhileHidden) {
+            d.containers[0].contents = {mic};
+            QCOMPARE(manager.commitWorkspace(d, 0).status, CommitStatus::Saved);
+            root.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&root));
+            root.hide();
+        }
+        d.containers[0].contents = {mic, view};
+        QCOMPARE(manager.commitWorkspace(d, store.snapshot().revision).status, CommitStatus::Saved);
+        root.show();
+        auto* content=manager.contentHost("main");QVERIFY(content);auto* meter=content->meterSurfaces()[0];
+        if (isolateSiblings) {
+            QVERIFY(meter->isVisible());
+            QVERIFY(tx.isVisible());
+        }
+        meter->resetForTxTransition(true);meter->updateMeterValue(MeterBinding::TxMicPeak,-4);meter->updateMeterValue(MeterBinding::TxMic,-8);meter->advanceMeters(0);QVERIFY(!frame(*meter).isNull());
         auto* grip=content->findChild<QWidget*>("entryGrip_"+view.id);QVERIFY(grip);QTRY_VERIFY_WITH_TIMEOUT(grip->isVisible(),1000);QCoreApplication::processEvents();QVERIFY(!content->gripGeometry(view.id).isEmpty());
         QVERIFY(!content->gripGeometry(view.id).intersects(QRect(tx.mapTo(content,QPoint(0,0)),tx.size())));
         content->setFixedHeight(content->preferredContentHeight());QCoreApplication::processEvents();
@@ -125,6 +169,13 @@ private slots:
         auto* arrange=manager.arrangeController();QVERIFY(arrange);
         for(int repeat=0;repeat<3;++repeat) {QVERIFY(arrange->move(view.id,"other",0).ok);QVERIFY(arrange->move(view.id,"main",1).ok);QVERIFY(arrange->popOut(view.id).ok);const QString shell=store.snapshot().containers.last().id;QVERIFY(arrange->closeContainer(shell).ok);QCOMPARE(registry.singletonView("applet:TX"),identity.data());}
         manager.floatContainer("main");manager.panelDockContainer("main");
+        // The closed shells use deleteLater(). Exercise their backing stores
+        // both while the two TX bars still live and after the applet dies.
+        if (closeWindowsFirst) {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(identity);
+            QCOMPARE(registry.singletonView("applet:TX"), identity.data());
+        }
         QCOMPARE(mox,0);QCOMPARE(tune,0);QCOMPARE(twoTone,0);QCOMPARE(power.count(),0);QCOMPARE(gain.count(),0);QCOMPARE(filter.count(),0);QCOMPARE(moxState.count(),0);QCOMPARE(tuneState.count(),0);
         QVERIFY(!model.transmitModel().isMox());QVERIFY(!model.transmitModel().isTune());QVERIFY(identity);
     }
@@ -146,7 +197,7 @@ private slots:
         QCOMPARE(surfaces.size(),3);QCOMPARE(poller.targetCountForTest(),3);host.show();poller.setIntervalMs(100);poller.start();
         QSignalSpy advances(&poller,&MeterPoller::frameAdvanced);
         QJsonArray submitted;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QVector<QMetaObject::Connection> observers;
         QElapsedTimer clock;clock.start();
         for(int i=0;i<surfaces.size();++i){observers.append(connect(surfaces[i],&QRhiWidget::frameSubmitted,this,[&,i]{submitted.append(QJsonObject{{"surface",i},{"ns",double(clock.nsecsElapsed())}});}));}
@@ -155,7 +206,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(advances.count()>=warmup,5000);
         bool ok=false;int measured=qEnvironmentVariableIntValue("TASK10_MIXED_SAMPLES",&ok);if(!ok){measured=3;}
         const int initial=advances.count(),initialLookups=lookups;quint64 invalidationsBefore=0;for(auto* meter:surfaces){invalidationsBefore+=meter->readingInvalidationsForTest();}submitted={};
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         clock.restart();
 #endif
         QElapsedTimer interval;interval.start();const std::clock_t cpuStart=std::clock();

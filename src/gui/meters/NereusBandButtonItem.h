@@ -15,6 +15,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - Paints its container's backdrop (glass plate slice or
+//                 chosen background) behind its buttons, so it sits on the
+//                 container like the TX Filter buttons rather than on the
+//                 meter panel. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-22 - Nereus-styled duplicate of BandButtonItem. Brian Sutton,
 //                 AI-assisted via xAI Grok.
 //   2026-10-22 - Resting and selected faces use the PureSignal button
@@ -93,6 +98,11 @@ public:
 
     QString serialize() const override;
     bool deserialize(const QString& data) override;
+
+    /// The container's backdrop behind the buttons, then the buttons. Over
+    /// the whole meter surface when the band buttons are all it holds, so no
+    /// panel colour shows around them; otherwise over their own area.
+    void paint(QPainter& p, int widgetW, int widgetH) override;
 
 protected:
     void paintButton(QPainter& painter, int index, const QRectF& rect) override;

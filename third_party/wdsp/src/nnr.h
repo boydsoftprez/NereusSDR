@@ -1,7 +1,5 @@
 /*  nnr.h
 
-Neural Noise Reduction (NNR) - streaming framework
-
 This file is part of a program that implements a Software-Defined Radio.
 
 Copyright (C) 2026 Warren Pratt, NR0V
@@ -22,24 +20,23 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at
 
-warren@wpratt.com
+warren@pratt.one
 
 */
 
-// NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
-// Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
-// pinned TAPR WDSP 2.10 tree at b02d5bac): includes nnr_compat.h, the NereusSDR NNR
-// control and readback declarations.
-// NereusSDR modifications (2026-10-22, J.J. Boyd KG4VCF, AI-assisted via
-// Anthropic Claude Code): declares nnr_log_stage and nnr_log_state, read by
-// xrxa for the slow NR call log.
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 #ifndef _nnr_h
 #define _nnr_h
-
 #include "nnr_compat.h"
-
 typedef struct _nnr* NNR;
+extern int nnr_log_stage (NNR a, int pos);
+extern void nnr_sync_limit (NNR a, int channel);
+extern int nnr_log_state (NNR a);
+extern int setModel_nnr (NNR a, int slot);
+extern int getRun_nnr (NNR a);
 
 extern NNR create_nnr
 	(
@@ -49,19 +46,11 @@ extern NNR create_nnr
 	double* in_buff,				// pointer to input buffer
 	double* out_buff,				// pointer to output buffer
 	int rate,						// dsp sample rate, Hz
-	int nrate,						// network sample rate, Hz (e.g. 16000)
-	int fftsize,					// STFT size at nrate (e.g. 512)
-	int overlap,					// 2 => 50% overlap, 4 => 75% overlap
-	int lookahead,					// network lookahead, in frames (0, 1, 2 ...)
 	double mask_floor,				// minimum mask magnitude, dB (e.g. -20.0)
 	int cmode						// I/Q handling; see notes in nnr.c
 	);
 
 extern void destroy_nnr (NNR a);
-
-extern int setModel_nnr (NNR a, int slot);
-
-extern int getModel_nnr (NNR a);
 
 extern void flush_nnr (NNR a);
 
@@ -73,41 +62,13 @@ extern void setSamplerate_nnr (NNR a, int rate);
 
 extern void setSize_nnr (NNR a, int size);
 
-// diagnostics - returns algorithmic delay through the block, in dsp_rate samples
 extern int getDelay_nnr (NNR a);
 
-extern int getRun_nnr(NNR a);
+extern int getPosition_nnr(NNR a);
 
-// NereusSDR (2026-10-22): for the slow NR call log (see nnr.c).
-extern int nnr_log_stage (NNR a, int pos);
+extern void xnnrq (NNR a, BANDPASS bp1, int pos);
 
-extern int nnr_log_state (NNR a);
+extern void setNNRbypassRun(int channel);
 
-
-// RXA Properties
-
-extern __declspec (dllexport) void SetRXANNRRun (int channel, int setit);
-
-extern __declspec (dllexport) void SetRXANNRPosition (int channel, int position);
-
-extern __declspec (dllexport) void SetRXANNRMaskFloor (int channel, double floor_db);
-
-extern __declspec (dllexport) void SetRXANNRcmode (int channel, int cmode);
-
-extern __declspec (dllexport) void SetRXANNRTestMode (int channel, int mode);
-
-extern __declspec (dllexport) void SetRXANNRAlpha (int channel, double alpha);
-
-extern __declspec (dllexport) void SetRXANNRAlphaKnee (int channel, double knee_db);
-
-extern __declspec (dllexport) void SetRXANNRTau (int channel, double tau);
-
-extern __declspec (dllexport) void SetRXANNRMaxGain (int channel, double gmax_db);
-
-extern __declspec (dllexport) void SetRXANNRSmooth (int channel, double att_ms, double rel_ms);
-
-extern __declspec (dllexport) int SetRXANNRModel (int channel, int slot);
-
-extern __declspec (dllexport) int GetRXANNRModel (int channel);
 
 #endif

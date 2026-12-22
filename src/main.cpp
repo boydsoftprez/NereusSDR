@@ -1,5 +1,14 @@
+// Modification history (NereusSDR):
+//   2026-12-07 - The macOS native-siblings switch uses Q_OS_MAC, as the rest
+//                 of this file does. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - macOS: Qt::AA_DontCreateNativeWidgetSiblings unless
+//                 NEREUS_NATIVE_SIBLINGS=1 (faster profile switches). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 #include "gui/GuiConnectionController.h"
+#include "gui/hotkeys/devices/DeviceInput.h"
 #include "gui/GuiApplication.h"
+#include "gui/PortalThemeChoice.h"
 #include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "core/AppSettings.h"
@@ -7,6 +16,7 @@
 #include "core/AudioEngine.h"
 #include "core/BuildIdentity.h"
 #include "core/CoreInit.h"
+#include "core/LogCategories.h"
 #include "core/MacMicPermission.h"
 #include "core/audio/CaptureStandby.h"
 #include "core/audio/MacMicMode.h"
@@ -113,7 +123,37 @@ int main(int argc, char* argv[])
         }
     }
 
+#if defined(Q_OS_LINUX)
+    // On Cinnamon (X11) Qt's native file dialog is created but never mapped,
+    // leaving the window modal-blocked behind an invisible dialog. Routing
+    // dialogs through xdg-desktop-portal shows Cinnamon's own chooser. Only
+    // when no platform theme is set already, and not in an AppImage, whose
+    // runtime sets APPDIR and APPIMAGE (StationBinaryLocator.h reads them too).
+    if (NereusSDR::shouldUsePortalThemeOnThisDesktop(
+            qEnvironmentVariable("XDG_CURRENT_DESKTOP"),
+            qEnvironmentVariable("QT_QPA_PLATFORMTHEME"),
+            !qEnvironmentVariableIsEmpty("APPDIR") || !qEnvironmentVariableIsEmpty("APPIMAGE"))) {
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+    }
+#endif
+
+    // macOS only: only widgets that ask for a native window get one (the
+    // QRhi meters and spectrum). Without this, Qt also makes every sibling
+    // of such a widget native: about 190 native windows in a 27-container
+    // workspace, and each one's resize waited a display frame (about 0.7 s
+    // of a profile switch on the bench). On Windows the same attribute left
+    // the containers unpainted, so Windows keeps Qt's default.
+    // NEREUS_NATIVE_SIBLINGS=1 puts Qt's default back on macOS too, for
+    // comparison. Must be set before the application.
+#if defined(Q_OS_MAC)
+    // Widgets drawn over a native spectrum or meter view ask for their own
+    // native window (stackAboveNativeViews, gui/NativeOverlay.h).
+    if (qEnvironmentVariableIntValue("NEREUS_NATIVE_SIBLINGS") != 1) {
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+    }
+#endif
     NereusSDR::GuiApplication app(argc, argv);
+    NereusSDR::DeviceInput::allowRealDevices();
 #if defined(Q_OS_MAC)
     QString accessibilityRejection;
     if (!installQtCocoaAccessibilityOwnershipGuard(&accessibilityRejection)) {
@@ -193,7 +233,7 @@ int main(int argc, char* argv[])
     {
         QCommandLineParser parser;
         parser.setApplicationDescription(
-            QStringLiteral("NereusSDR — cross-platform OpenHPSDR client."));
+            QStringLiteral("NereusSDR, a cross-platform OpenHPSDR client."));
         parser.addHelpOption();
         parser.addVersionOption();
         QCommandLineOption profileOpt(
@@ -299,6 +339,29 @@ int main(int argc, char* argv[])
     NereusSDR::StationHandover ownership(activeProfile);
     QString handoverError;
     while (!ownership.reclaimFromBackground(15000, &handoverError)) {
+        if (ownership.lockedByOtherComputer()) {
+            // This folder could be reachable from the computer that wrote the
+            // lock, so only the operator can say that computer is done with it.
+            QMessageBox otherComputer(QMessageBox::Warning, QStringLiteral("NereusSDR"),
+                QStringLiteral("This profile is marked as in use on %1.")
+                    .arg(ownership.otherComputerName()));
+            otherComputer.setInformativeText(QStringLiteral(
+                "Its folder is on a network drive or a kind of disk NereusSDR does not "
+                "recognize, so NereusSDR cannot tell whether that computer is still using it.\n\n"
+                "If NereusSDR is running there, quit it first. Two computers using one profile "
+                "can overwrite each other's settings. If it is not running there, choose "
+                "Take Over."));
+            QPushButton* const takeOver = otherComputer.addButton(
+                QStringLiteral("Take Over"), QMessageBox::AcceptRole);
+            QPushButton* const quit = otherComputer.addButton(
+                QStringLiteral("Quit"), QMessageBox::RejectRole);
+            otherComputer.setDefaultButton(quit);
+            otherComputer.exec();
+            if (otherComputer.clickedButton() != takeOver) { return 1; }
+            if (ownership.takeOverFromOtherComputer(&handoverError)) { break; }
+            QMessageBox::warning(nullptr, QStringLiteral("NereusSDR"), handoverError);
+            continue;
+        }
         QMessageBox handover(QMessageBox::Warning, QStringLiteral("NereusSDR"),
             QStringLiteral("NereusSDR could not take ownership of this Core profile."));
         handover.setInformativeText(handoverError);
@@ -317,6 +380,11 @@ int main(int argc, char* argv[])
     // directory, it does not re-pin the override itself. See
     // src/core/CoreInit.h for the full contract and its idempotency guard.
     NereusSDR::CoreInit::initialize(activeProfile);
+
+    // Written here because the log opens only once the profile is owned.
+    if (!ownership.takeoverNote().isEmpty()) {
+        qCWarning(NereusSDR::lcApp).noquote() << ownership.takeoverNote();
+    }
 
     // The waterfall's stored Black Level and Color Gain, converted once to
     // the level model used under Clarity so the waterfall looks the same
@@ -343,6 +411,14 @@ int main(int argc, char* argv[])
     // reasons as the two above: before any pan reads them, the window's
     // keys only, its own marker key.
     NereusSDR::AppSettings::clearUncalibratedClarityFloors(
+        NereusSDR::AppSettings::instance());
+
+    // The stored grid text colour, removed once where it is the old yellow
+    // default, so the frequency row's new white-grey numbers reach everyone
+    // who never chose a colour (2026-11-17). Same reasons as the three
+    // above: before any pan reads it, the window's keys only, its own
+    // marker key.
+    NereusSDR::AppSettings::forgetOldDefaultGridTextColor(
         NereusSDR::AppSettings::instance());
 
     qDebug() << "Starting NereusSDR" << app.applicationVersion();

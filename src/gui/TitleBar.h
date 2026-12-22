@@ -18,6 +18,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Reserve room for the disconnected prompt and profile badge.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-20 — Ported/adapted in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code. Phase 3O Sub-Phase 10 Task 10c.
@@ -93,6 +95,7 @@
 
 #include <QQueue>
 #include <QSize>
+#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 #include <QStringList>
@@ -106,10 +109,12 @@ class QMenuBar;
 class QPushButton;
 class QFrame;
 class QKeyEvent;
+class QSpacerItem;
 
 namespace NereusSDR {
 
 class MasterOutputWidget;
+class ProfileRailDock;
 class RadioModel;
 class RadioSpeakerWidget;
 
@@ -182,11 +187,13 @@ public:
     QWidget* routePopup() const;
 
     QSize sizeHint() const override;
+    bool showsDisconnectedPrompt() const;
 
 public slots:
     // Throttled activity tick — nudges a repaint so the pulse looks "live".
     // The pulse timer in the ctor already drives the animation; this slot
     // exists for future per-frame visual cues.
+    // 2026-11-26: now a no-op, and not connected: it repaints nothing.
     void frameTick();
 
 signals:
@@ -202,6 +209,7 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    QString disconnectedPrompt() const;
     QColor stateDotColor() const;
     QColor rttColor(int rttMs) const;
     QColor audioPipColor(AudioEngine::FlowState s) const;
@@ -293,6 +301,7 @@ public:
 
 protected:
     bool event(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 public:
 
@@ -310,7 +319,12 @@ signals:
     void featureRequestClicked();
 
 private:
+    friend class ProfileRailDock;
+    void setProfileRailDock(ProfileRailDock* dock);
+
     QHBoxLayout*        m_hbox{nullptr};
+    QSpacerItem*        m_leftTitleStretch{nullptr};
+    QPointer<ProfileRailDock> m_profileRailDock;
     QMenuBar*           m_menuBar{nullptr};
     ConnectionSegment*  m_connectionSegment{nullptr};
     MasterOutputWidget* m_master{nullptr};

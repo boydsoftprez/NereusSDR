@@ -4,12 +4,16 @@
 // 2026-05-26  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
 // 2026-10-15  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude:
 //             Windows raises the minimum working set before VirtualLock.
+// 2026-11-27  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//             the waterfall and overlay images are no longer locked.
 //
 // Pin memory regions so the OS can not compress or page them out.
-// Used on hot buffers (waterfall texture, overlay texture, FFT
-// scratch, audio ring) that get touched at high frequency and whose
-// stalls show up as jitter / underrun under build-load memory
-// pressure.
+// Used on hot buffers (FFT scratch, audio rings) that get touched at
+// high frequency and whose stalls show up as jitter / underrun under
+// build-load memory pressure. The spectrum's waterfall and overlay
+// images were locked too until the screen-thread work of 2026-11-27:
+// locking them on every resize step cost the screen thread more than
+// it saved.
 //
 // Backed by mlock(2) on macOS / Linux and VirtualLock on Windows.
 // All three OSes enforce a per-process / per-user lockable byte

@@ -1,18 +1,28 @@
 #!/bin/bash
 set -euo pipefail
 : "${1:?package path required}"
-: "${2:?expected version required}"
+: "${2:?expected public release version required}"
 deb=$1
-version=$2
+script_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+debian_version=$(python3 "$script_root/scripts/release-version.py" debian-version "$2")
 test -f "$deb"
 test "$(dpkg-deb --field "$deb" Package)" = nereusd
 test "$(dpkg-deb --field "$deb" Architecture)" = arm64
-test "$(dpkg-deb --field "$deb" Version)" = "$version"
+test "$(dpkg-deb --field "$deb" Version)" = "$debian_version"
 deps=$(dpkg-deb --field "$deb" Depends)
 test -n "$deps"
 case "$deps" in
     *libc6*libqt6*|*libqt6*libc6*) ;;
     *) echo 'Package lacks expected libc6/Qt6 dependencies' >&2; exit 1 ;;
+esac
+case "$deps" in
+    *libftdi1-2*) ;;
+    *) echo 'Package lacks the libftdi1-2 dependency (USB BCD output)' >&2; exit 1 ;;
+esac
+# MP3 recordings: the Core links LAME (build-trixie-deb.sh checks the define).
+case "$deps" in
+    *libmp3lame0*) ;;
+    *) echo 'Package lacks the libmp3lame0 dependency (MP3 recordings)' >&2; exit 1 ;;
 esac
 contents=$(dpkg-deb --contents "$deb")
 printf '%s\n' "$contents" | grep -q 'usr/bin/nereusd$'

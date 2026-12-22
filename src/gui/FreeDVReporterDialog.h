@@ -49,6 +49,13 @@
 // ==========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-30: setQrzLookup, the window's QRZ container for Lookup on QRZ.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+//               line added in review by J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code (Opus 5.5).
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task G1. Initial shell
 //                                    port. Constructor wires the
 //                                    FreeDVStationModel pointer that
@@ -178,6 +185,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QColor>
 #include <QHash>
 #include <QPair>
@@ -194,6 +203,7 @@ class QActionGroup;
 class QComboBox;
 class QHBoxLayout;
 class QItemSelection;
+class QLabel;
 class QLineEdit;
 class QMenu;
 class QMenuBar;
@@ -214,6 +224,7 @@ class FreeDVReporterBandFilterProxy;
 class FreeDVReporterColumnFilterProxy;
 class FreeDVReporterRowHighlightDelegate;
 class FreeDVStationModel;
+class SliceModel;
 struct FreeDVStation;
 
 // Column index constants ported verbatim from
@@ -283,6 +294,18 @@ public:
     // Called from RadioModel when slice.frequencyChanged fires.
     void setActiveFrequency(quint64 freqHz);
 
+    using SliceProvider = std::function<SliceModel*()>;
+    static void offerQsy(QWidget* window, SliceProvider provider, const QString& callsign,
+                         quint64 hz, const QString& message, const QString& sideband,
+                         std::function<void(const QString&)> feedback);
+
+    // Resolve the window's own active slice at double-click time. Without
+    // a provider, standalone dialogs retain the original frequency signal.
+    void setStationSliceProvider(std::function<SliceModel*()> provider)
+    {
+        m_stationSlice = std::move(provider);
+    }
+
     // iPhone plan Task 22 / parity Task 20: whether Send QSY, Send and
     // Clear can reach FreeDV Reporter (a remote window's Core). While false
     // they are disabled with `reason` as their tooltip.
@@ -308,6 +331,8 @@ public:
     void setIdleSweepIntervalMsForTest(int ms);
     QMenu* buildRowContextMenuForTest(int proxyRow);
     QString qrzUrlForCallsignForTest(const QString& callsign) const;
+    // Look up on QRZ.com. Without one, the menu opens the call's QRZ page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
 
 signals:
     // G2: QSY request - connected externally to FreeDVReporterClient
@@ -323,9 +348,7 @@ signals:
     //   remote message per upstream.
     void messageSendRequested(const QString& text);
 
-    // G2: Optional - emitted when user double-clicks a row or hits
-    //   Send QSY so MainWindow can tune the active slice to the
-    //   target freq. Same shape as SpotHubDialog::tuneRequested.
+    // Plain frequency tune for Send QSY and standalone frequency-only dialogs.
     void tuneRequested(quint64 freqHz);
 
 private slots:
@@ -357,6 +380,13 @@ private slots:
     void onIdleSweepTick();
 
 private:
+    static QString tuneStation(QObject* owner, const SliceProvider& provider,
+                               quint64 freqHz, const QString& reportedSideband,
+                               const QString& txMode = {});
+    std::function<SliceModel*()> m_stationSlice;
+    QLabel* m_stationTuneResult{nullptr};
+    QTimer* m_stationTuneTimer{nullptr};
+    std::function<void(const QString&)> m_qrzLookup;
     void buildUi();
     void buildBottomBar();
     void buildMenuBar();

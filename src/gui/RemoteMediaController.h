@@ -4,6 +4,19 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-10: speaker RTP is delivered on the transport's playback thread.
+//               A window move no longer holds those packets on the GUI.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-15: the 2026-11-10 entry names its author, Brian Sutton (W4KZO).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-30: bounded passive retry schedule history and a hold boundary
+//               for canceled startup steps. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
+//   2026-10-27: passive audioRestartTimingForTest records the exact retry
+//               scheduling inputs and selected delay. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-10-22: RemoteDisplayTelemetry::rowsBlanked, the waterfall rows the
 //               pans' NB Blank replaced, for the diagnostics line.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -613,9 +626,36 @@ public:
     /// Test only: whether an audio restart is waiting on its backoff step
     /// (so a test can order a media move against it; no production caller).
     bool audioRestartPendingForTest() const;
+    /// Test only: the last retry's scheduling inputs and result, plus the
+    /// latest request's timestamp, all on the controller's elapsed clock.
+    /// Reading does not advance the backoff. No production caller.
+    struct AudioRestartTimingForTest {
+        qint64 requestMs = -1;
+        qint64 scheduledAtMs = -1;
+        qint64 scheduledFromRequestMs = -1;
+        int delayMs = 0;
+        int streak = 0;
+        quint32 revision = 0;
+    };
+    AudioRestartTimingForTest audioRestartTimingForTest() const;
+    /// Test only: opt-in passive history, bounded to the newest 256 schedules.
+    /// Every backoff decision is retained, including canceled timers. A canceled
+    /// record has no dispatch; timerFiredMs also proves its callback came due.
+    /// timing.requestMs is the resulting request's time, or -1 if none was sent.
+    struct AudioRestartScheduleForTest {
+        AudioRestartTimingForTest timing;
+        quint64 retryGeneration = 0;
+        qint64 timerFiredMs = -1;
+        qint64 dispatchedMs = -1;
+        bool held = false;
+        bool canceled = false;
+    };
+    void observeAudioRestartsForTest();
+    QList<AudioRestartScheduleForTest> audioRestartSchedulesForTest() const;
     /// Test only: while held, an audio restart's backoff step that comes
     /// due waits instead of running; releasing runs it (through the same
-    /// fence as ever). No production caller.
+    /// fence as ever). Steps canceled before the hold began are excluded;
+    /// steps canceled during the hold remain observable. No production caller.
     void holdAudioRestartForTest(bool held);
     /// Test only: whether a backoff step came due while held (each one
     /// that did runs, in order, on release).
@@ -629,6 +669,17 @@ public:
     /// as it does itself, so a test can raise a fault a real stream cannot
     /// produce on demand. No production caller.
     void raiseAudioRestartForTest(RemoteAudioReceiver::Fault fault);
+    /// Test only: every accepted display counts as being closed for the
+    /// budget, or no longer does, which a test cannot hold open on a real
+    /// session.
+    void setDisplaysSuspendingForTest(bool suspending);
+    /// Test only: `packet` arrives on the display channel, for the kinds a
+    /// test's Core doesn't send on demand.
+    void receiveDisplayForTest(const QByteArray& packet);
+    /// Test only: every display counts as accepted, as when the Core's answer
+    /// came and its frames are lost on the way. A test's Core answers only
+    /// from a frame it then delivers.
+    void markDisplaysAcceptedForTest();
     /// Test only: the speakers' receiver reports a failure with `fault`, as
     /// it does itself when playback cannot start, so a test can raise a
     /// fault a real stream cannot produce on demand. No production caller.
@@ -727,7 +778,8 @@ signals:
     void transmitFrameReceived(const QString& panId, const NereusSDR::DisplayCodecFrame& frame);
     void miniDisplayFrame(int sliceId, const QVector<float>& traceDbm,
                           const QVector<float>& waterfallDbm, double centreHz,
-                          double spanHz, bool transmit, bool waterfallAdvance);
+                          double spanHz, bool transmit, bool waterfallAdvance,
+                          bool freshTrace);
     void miniDisplayUnavailable(int sliceId);
     /// Once per accepted audio context, after playback was started or
     /// stopped for it. A malformed or stale context emits nothing.
@@ -746,6 +798,7 @@ private:
     void requestRecovery(quint32 expectedEpoch, const QString& reason);
     void settleWithoutRetry(quint32 expectedEpoch, const QString& reason);
     void refreshSubscriptions();
+    void askAgainForRefusedDisplaysOf(int sliceId);
     void refreshBudgetSubscriptions();
     void refreshLegacyMiniSubscriptions();
     // Parity Task 32: the monitor-audio request and its answer.
@@ -853,6 +906,14 @@ private:
     void connectPeer(MediaPeer* peer, quint32 epoch);
     void routeRtp(const QByteArray& packet, const MediaPeer* from);
     void deliverRtp(const QByteArray& packet);
+    // 2026-11-10: speaker RTP off the GUI thread. The lane submits; the GUI
+    // only keeps the stall clocks and, during a path replacement, the dual
+    // merge.
+    void noteAudioArrived();
+    void publishPlaybackFeed();
+    void closePlaybackFeed();
+    void notePlaybackLane();
+    void armPlaybackSink(MediaPeer* peer);
     void receiveReplacementControl(const QJsonObject& payload);
     void promoteReplacement();
     // 2026-10-16: after a move, asks again for each audio stream, the

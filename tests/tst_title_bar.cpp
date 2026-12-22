@@ -42,6 +42,7 @@
 #include <QFontMetrics>
 #include "gui/styles/WorkspacePreview.h"
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSlider>
 
@@ -51,6 +52,7 @@
 #include "gui/TitleBar.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/widgets/MasterOutputWidget.h"
+#include "gui/widgets/ProfileRailDock.h"
 #include "gui/widgets/RadioSpeakerWidget.h"
 #include "models/RadioModel.h"
 
@@ -60,6 +62,67 @@ class TstTitleBar : public QObject {
     Q_OBJECT
 
 private slots:
+
+    void disconnectedPromptFitsBesideTheWorkspaceBadge()
+    {
+        const bool workspaceLook = WorkspacePreview::enabled();
+        const auto restoreLook = qScopeGuard([workspaceLook] {
+            WorkspacePreview::setEnabledForTest(workspaceLook);
+        });
+        WorkspacePreview::setEnabledForTest(true);
+
+        AudioEngine engine;
+        QWidget host;
+        TitleBar bar(&engine, &host);
+        auto* menus = new QMenuBar(&bar);
+        menus->setNativeMenuBar(false);
+        for (const char* text : {"File", "Radio", "View", "DSP", "Band", "Mode", "Containers",
+                                 "Tools", "Help"}) {
+            menus->addMenu(QLatin1String(text));
+        }
+        bar.setMenuBar(menus);
+        QLabel* title = nullptr;
+        for (QLabel* label : bar.findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (label->text() == QStringLiteral("NereusSDR")) {
+                title = label;
+                break;
+            }
+        }
+        QVERIFY(title);
+
+        host.resize(2 * bar.sizeHint().width(), bar.height());
+        bar.resize(host.size());
+        host.show();
+        QCoreApplication::processEvents();
+        QVERIFY(!bar.volumeStacked());
+
+        // At the bar's own packed width there is no room in the title
+        // stretches for an overlay that takes no layout space.
+        const int windowWidth = bar.sizeHint().width();
+        ProfileRailDock dock(nullptr, title, &host, &bar);
+        dock.show();
+        bar.resize(windowWidth, bar.height());
+        ConnectionSegment* segment = bar.connectionSegment();
+        const auto titleTextLeft = [title] {
+            const int textWidth = title->fontMetrics().horizontalAdvance(title->text());
+            return title->x() + qMax(0, (title->width() - textWidth) / 2);
+        };
+        // The dock follows title moves on a queued event. Wait for the new
+        // anchor before checking clearance at the resized width.
+        QTRY_COMPARE(dock.geometry().right() + 1 + ProfileRailDock::kTitleGap, titleTextLeft());
+        const QFont font = WorkspacePreview::readableFont(
+            QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment);
+        const QFontMetrics metrics(font, segment);
+        constexpr int kPromptLeft = 25; // Position after the state dot.
+        const int promptRight = kPromptLeft
+            + metrics.boundingRect(ConnectionSegment::tr("Disconnected. Click to connect.")).right();
+        QTRY_VERIFY2(segment->width() > promptRight, qPrintable(
+            QStringLiteral("Segment width %1, hint %2, last text pixel %3, stacked %4, bar hint %5")
+                .arg(segment->width()).arg(segment->sizeHint().width()).arg(promptRight)
+                .arg(bar.volumeStacked()).arg(bar.sizeHint().width())));
+        QTRY_VERIFY(dock.isVisible() && dock.x() > segment->geometry().right());
+        QCOMPARE(bar.width(), windowWidth);
+    }
 
     void fullVolumeFitsBothReadoutFormsAfterReapplication() {
         WorkspacePreview::setEnabledForTest(true);

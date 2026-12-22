@@ -1,6 +1,10 @@
 #pragma once
 // no-port-check: NereusSDR-original atomic presentation arrangement.
 // Modification history (NereusSDR):
+//   2026-12-17 - popOutOntoCanvasDraft. Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-02 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
@@ -39,7 +43,9 @@ class ContainerArrangeController : public QObject
     // Workspace preview: an entry's config, as its widget's own controls
     // changed it (ContentConfigNotifier). A setting, not the arrangement:
     // a locked container accepts it.
+    ArrangeResult setStackOption(const QString& id, const QString& key, bool enabled);
     ArrangeResult setEntryConfig(const QString& entryId, const QJsonObject& config);
+    ArrangeResult setAnanOption(const QString& entryId, const QString& key, const QJsonValue& value);
     ArrangeResult removeContainer(const QString& containerId);
     ArrangeResult duplicateEntry(const QString& entryId, const QString& destinationId,
                                  int insertionIndex);
@@ -50,6 +56,11 @@ class ContainerArrangeController : public QObject
     ArrangeResult drop(const QByteArray& data, const QString& destinationId, int insertionIndex);
     static ArrangeResult moveDraft(WorkspaceDocument& document, const QString& entryId,
                                    const QString& destinationId, int insertionIndex);
+    // Draft operation, nothing committed: moves the entry into a new pop-out
+    // shell placed free on the canvas, where it covers no other free
+    // container when the canvas has room (Blank Canvas, W4KZO 2026-12-17).
+    // Refuses a locked source.
+    ArrangeResult popOutOntoCanvasDraft(WorkspaceDocument& document, const QString& entryId) const;
     // Pure draft operation; validate every destination before mutating the candidate.
     static ArrangeResult returnBatch(WorkspaceDocument& document, int source,
                                      const QVector<ContentEntry>& entries);

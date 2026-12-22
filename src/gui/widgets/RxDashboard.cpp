@@ -1,4 +1,6 @@
 // src/gui/widgets/RxDashboard.cpp
+// 2026-12-19: Show the full passband width. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-10-31: Measured NNR warning surfaces; J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //
 // Phase 3Q Sub-PR-5 (E.1) — RxDashboard widget
 //
@@ -310,6 +312,8 @@ void RxDashboard::bindSlice(SliceModel* slice)
             [this](NrSlot s) { onNrChanged(static_cast<int>(s)); });
     connect(slice, &SliceModel::nnrLimitChanged,   this,
             &RxDashboard::onNnrLimitChanged);
+    connect(slice, &SliceModel::nnrLoadWarningChanged, this,
+            [this] { onNnrLimitChanged(0); });
     connect(slice, &SliceModel::nbModeChanged,     this,
             [this](NbMode m) { onNbChanged(static_cast<int>(m)); });
     connect(slice, &SliceModel::apfEnabledChanged, this,
@@ -334,6 +338,9 @@ void RxDashboard::onModeChanged(int mode)
     const QString name = SliceModel::modeName(static_cast<DSPMode>(mode));
     m_modeBadge->setLabel(name.isEmpty() ? QStringLiteral("–") : name);
     m_modeBadge->setVariant(StatusBadge::Variant::Info);
+    if (m_slice) {
+        onNrChanged(static_cast<int>(m_slice->activeNr()));
+    }
     m_modeBadge->setToolTip(name.isEmpty()
         ? tr("Operating mode")
         : tr("Mode: %1").arg(name));
@@ -342,9 +349,9 @@ void RxDashboard::onModeChanged(int mode)
 
 void RxDashboard::onFilterChanged(int low, int high)
 {
-    // Display the total passband width (high − low for SSB/CW, or just high
-    // for AM/FM where low ≤ 0). Matches Thetis filter-width display convention.
-    const int passband = (low < 0) ? (high - low) : high;
+    // Match the VFO and LongPath even when both edges lie above zero.
+    // LongpathContent.cpp:658 uses the same two slice edges.
+    const int passband = high - low;
     QString text;
     QString tipDetail;
     if (passband >= 1000) {
@@ -404,11 +411,18 @@ void RxDashboard::onNrChanged(int nrSlot)
     const QString name = (nrSlot > 0 && nrSlot < kNrCount)
         ? QString::fromLatin1(kNrLabels[nrSlot])
         : QStringLiteral("NR");
+    if (m_slice && isRadeDspMode(m_slice->dspMode())) {
+        m_nrBadge->setLabel(tr("NR OFF"));
+        m_nrBadge->setVariant(StatusBadge::Variant::Info);
+        m_nrBadge->setToolTip(tr("%1 is bypassed during RADE. Your selection is saved.").arg(name));
+        emit badgeAvailabilityChanged(8, true);
+        return;
+    }
     m_nrBadge->setLabel(name);
     // The slice words the reason for this window: a remote window names
     // the Core computer, a local one this computer.
     const QString limitReason = nrSlot == static_cast<int>(NrSlot::NNR) && m_slice
-        ? m_slice->nnrLimitText() : QString();
+        ? (!m_slice->nnrLimitText().isEmpty() ? m_slice->nnrLimitText() : m_slice->nnrLoadWarning()) : QString();
     m_nrBadge->setVariant(limitReason.isEmpty() ? StatusBadge::Variant::On
                                                 : StatusBadge::Variant::Warn);
     m_nrBadge->setToolTip(limitReason.isEmpty()

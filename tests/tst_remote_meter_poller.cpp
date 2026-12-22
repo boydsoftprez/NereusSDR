@@ -1,5 +1,6 @@
 // no-port-check: NereusSDR-original remote meter wiring regressions.
 // Modification history (NereusSDR):
+//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Separate dial and station power ranges.
 //   2026-09-25: iPhone app plan Task 39 (D14, R-IOS-13): a remote window's
 //               transmit meters from the Core's `txState`, and the ones it
 //               does not send shown disabled with the reason. J.J. Boyd
@@ -28,6 +29,7 @@
 #include "gui/SMeterWidget.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/meters/PowerMeterReference.h"
 #include "gui/meters/MeterItem.h"
 #include "core/StepAttenuatorController.h"
 #include "core/session/TransmitStateFacade.h"
@@ -44,6 +46,13 @@ using namespace NereusSDR;
 class TestRemoteMeterPoller : public QObject {
     Q_OBJECT
 private slots:
+    void redPitayaDialDoesNotChangeTheStationRating()
+    {
+        QCOMPARE(meterReferenceWattsFor(HPSDRModel::REDPITAYA), 200);
+        QCOMPARE(paMaxWattsFor(HPSDRModel::REDPITAYA), 10);
+        QCOMPARE(meterReferenceWattsFor(HPSDRModel::ANAN_G2E), paMaxWattsFor(HPSDRModel::ANAN_G2E));
+    }
+
     // A bar such as MIC shows the peak as its main value and the average
     // beside it. From a Core at txReadingsVersion 3 the peak is disabled
     // with the reason and the average reads; at 4 each reads its own value.
@@ -95,45 +104,141 @@ private slots:
         QCOMPARE(peak->value(), -400.0);
         QCOMPARE(average->value(), -12.0);
     }
+    void ananScalesFollowManualDiyModelSelection()
+    {
+        using Support = MeterItem::BindingSupport;
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::Hermes);
+        RadioInfo info;
+        info.boardType = HPSDRHW::Hermes;
+        model.setLastRadioInfoForTest(info);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+
+        MeterPoller poller;
+        poller.setPaReadingsModel(&model);
+        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwVolts)), int(Support::Unsupported));
+        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwAmps)), int(Support::Unsupported));
+
+        info.modelOverride = HPSDRModel::HERMES;
+        model.setLastRadioInfoForTest(info);
+        QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwVolts)), int(Support::Supported));
+        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwAmps)), int(Support::Supported));
+    }
+
+    void g2eSupplyOnlyFollowsTheDefaultAnanNeedle()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        bool ready = true;
+        MeterPoller poller;
+        poller.setRemoteRadioModel(&model, [&] { return ready; });
+        poller.setPaReadingsModel(&model);
+        StationCapabilities caps;
+        caps.radioConnected = true;
+        caps.radioIdentityEntries = true;
+        caps.board = HPSDRHW::HermesC10;
+        caps.hpsdrModel = HPSDRModel::ANAN_G2E;
+        caps.macAddress = "AA:BB:CC:DD:EE:02";
+        model.applyStationCapabilities(caps);
+        QCOMPARE(model.hardwareProfile().model, HPSDRModel::ANAN_G2E);
+        MeterWidget live;
+        auto* face = new AnanMultiMeterItem(&live);
+        // A separate widget receives a synthetic external sensor directly.
+        // Registering it with this poller would replace that sample with
+        // "unavailable" on every poll because the fixture has no MMIO endpoint.
+        MeterWidget external;
+        auto* mapped = new AnanMultiMeterItem(&external);
+        mapped->setMmioBinding(1, QUuid::createUuid(), QStringLiteral("external"));
+        live.addItem(face);
+        external.addItem(mapped);
+        poller.addTarget(&live);
+        const auto saved = face->configuration();
+        RadioModel::PaReadings readings;
+        readings.paVolts = 0.0;
+        readings.supplyVolts = 13.3;
+        qint64 time = 0;
+        auto sample = [&] {
+            model.applyCorePaReadings(readings);
+            QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+            for (int i = 0; i < 60; ++i) {
+                time += 500;
+                live.advanceMeters(time);
+            }
+        };
+        external.updateMmioValue(mapped, 1, 12.4);
+        external.updateMeterValue(MeterBinding::HwVolts, 0.0, 13.3);
+        for (int i = 0; i < 60; ++i) {
+            external.advanceMeters(i * 500);
+        }
+        sample();
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("PSU"));
+        QVERIFY(face->channelHasReading(1));
+        QVERIFY(qAbs(face->channelValue(1) - 13.3) < 0.01);
+        QCOMPARE(live.lastBindingValues().value(MeterBinding::HwVolts), 0.0);
+        QCOMPARE(mapped->channelDisplayName(1), QStringLiteral("Volts"));
+        QVERIFY(qAbs(mapped->channelValue(1) - 12.4) < 0.01);
+        QCOMPARE(face->configuration(), saved);
+        auto* late = new AnanMultiMeterItem(&live);
+        live.addItem(late);
+        QCOMPARE(late->channelDisplayName(1), QStringLiteral("PSU"));
+        readings.paVolts = 12.1;
+        sample();
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("Volts"));
+        QVERIFY(qAbs(face->channelValue(1) - 12.1) < 0.01);
+        QVERIFY(face->channelPeak(1) < 12.2);
+        readings.paVolts.reset();
+        sample();
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("PSU"));
+        ready = false;
+        sample();
+        QVERIFY(!face->channelHasReading(1));
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("Volts"));
+        ready = true;
+        poller.setTargetContext(&live, {{"sessionId", "another-station"}});
+        sample();
+        QVERIFY(!face->channelHasReading(1));
+        QCOMPARE(face->channelDisplayName(1), QStringLiteral("Volts"));
+    }
+
     void ananSupportFollowsResolvedRemoteProvider() {
         using Support=MeterItem::BindingSupport;
         RadioModel model(RadioModel::Role::Remote); MeterPoller poller; bool ready=false;
         poller.setRemoteRadioModel(&model,[&]{return ready;}); poller.setPaReadingsModel(&model);
         poller.setRemoteTxStageReadingsAvailable([&]{return model.stationTxReadingsVersion()>=3;});
         MeterWidget live; auto* face=new AnanMultiMeterItem(&live); live.addItem(face); poller.addTarget(&live);
-        QCOMPARE(face->bindingSupport(201),Support::Unknown);
+        QCOMPARE(int(face->bindingSupport(201)), int(Support::Unknown));
         StationCapabilities caps; caps.radioConnected=true; caps.board=HPSDRHW::Saturn; caps.hpsdrModel=HPSDRModel::ANAN_G2;
         caps.macAddress="AA:BB:CC:DD:EE:01"; caps.txReadingsVersion=1; ready=true; model.applyStationCapabilities(caps);
         QVERIFY(model.addSliceWithStationId(7)>=0); model.activeSlice()->setSignalAverageDbm(-85);
         poller.setRadioStatus(&model.radioStatus());
         QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection);
-        QCOMPARE(face->bindingSupport(201),Support::Supported); QCOMPARE(face->bindingSupport(109),Support::Unsupported);
-        QCOMPARE(face->bindingSupport(110),Support::Unsupported); QVERIFY(!face->channelHasReading(2));
+        QCOMPARE(int(face->bindingSupport(201)), int(Support::Supported)); QCOMPARE(int(face->bindingSupport(109)), int(Support::Unsupported));
+        QCOMPARE(int(face->bindingSupport(110)), int(Support::Unsupported)); QVERIFY(!face->channelHasReading(2));
         RadioModel::PaReadings readings; readings.paCurrentAmps=0; readings.paVolts=13.8; model.applyCorePaReadings(readings);
         QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); live.advanceMeters(100); QVERIFY(face->channelHasReading(2));
-        QCOMPARE(face->bindingSupport(1),Support::Supported); QCOMPARE(face->bindingSupport(200),Support::Supported);
+        QCOMPARE(int(face->bindingSupport(1)), int(Support::Supported)); QCOMPARE(int(face->bindingSupport(200)), int(Support::Supported));
         QVERIFY(face->channelHasReading(0)); QVERIFY(face->channelHasReading(1)); QVERIFY(face->channelVisible(0));
         live.resetForTxTransition(true); model.radioStatus().setPowerReadings(70,1,1.6); live.advanceMeters(200);
-        QCOMPARE(face->bindingSupport(100),Support::Supported); QCOMPARE(face->bindingSupport(102),Support::Supported);
+        QCOMPARE(int(face->bindingSupport(100)), int(Support::Supported)); QCOMPARE(int(face->bindingSupport(102)), int(Support::Supported));
         QVERIFY(face->channelHasReading(3)); QVERIFY(face->channelHasReading(4)); QVERIFY(face->channelVisible(3)); QVERIFY(!face->channelVisible(0));
         const QString saved=face->serialize(); MeterWidget preview; auto* copy=new AnanMultiMeterItem(&preview); preview.addItem(copy);
-        poller.replayReadings(&preview,{}); preview.advanceMeters(100); QCOMPARE(copy->bindingSupport(201),Support::Supported);
+        poller.replayReadings(&preview,{}); preview.advanceMeters(100); QCOMPARE(int(copy->bindingSupport(201)), int(Support::Supported));
         caps.txReadingsVersion=3; model.applyStationCapabilities(caps); QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection);
-        QCOMPARE(face->bindingSupport(109),Support::Supported); QVERIFY(!face->channelHasReading(5));
+        QCOMPARE(int(face->bindingSupport(109)), int(Support::Supported)); QVERIFY(!face->channelHasReading(5));
         // Missing samples on this same known sensor are not hardware incapability.
         readings.paCurrentAmps.reset(); model.applyCorePaReadings(readings); ready=false;
-        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QVERIFY(!face->channelHasReading(2)); QCOMPARE(face->bindingSupport(201),Support::Supported);
+        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QVERIFY(!face->channelHasReading(2)); QCOMPARE(int(face->bindingSupport(201)), int(Support::Supported));
         // A different, explicitly unsupported board must not inherit old support or samples.
         caps.board=HPSDRHW::Hermes; caps.hpsdrModel=HPSDRModel::HERMES; caps.macAddress="AA:BB:CC:DD:EE:02"; ready=true;
         const HardwareProfile unsupported=profileForStation(caps.board,caps.hpsdrModel);
         QCOMPARE(unsupported.effectiveBoard,HPSDRHW::Hermes); QCOMPARE(unsupported.model,HPSDRModel::HERMES);
         QVERIFY(unsupported.caps); QVERIFY(!unsupported.caps->hasPaAmpsTelemetry); QVERIFY(!unsupported.caps->hasPaVoltsTelemetry);
         model.applyStationCapabilities(caps); QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection);
-        QCOMPARE(face->bindingSupport(201),Support::Unsupported); QVERIFY(!face->channelHasReading(2));
-        poller.copyCachedReadings(&preview,{}); QCOMPARE(copy->bindingSupport(201),Support::Unsupported); QVERIFY(!copy->channelHasReading(2));
+        QCOMPARE(int(face->bindingSupport(201)), int(Support::Unsupported)); QVERIFY(!face->channelHasReading(2));
+        poller.copyCachedReadings(&preview,{}); QCOMPARE(int(copy->bindingSupport(201)), int(Support::Unsupported)); QVERIFY(!copy->channelHasReading(2));
         QCOMPARE(face->serialize(),saved);
         caps.board=HPSDRHW::Unknown; caps.macAddress.clear(); model.applyStationCapabilities(caps);
-        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QCOMPARE(face->bindingSupport(201),Support::Unknown);
+        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QCOMPARE(int(face->bindingSupport(201)), int(Support::Unknown));
     }
     // R-R3-46 fix wave: the Core adds its own calibration (its attenuator,
     // preamp and meter offset) to the S-meter readings and the spectrum

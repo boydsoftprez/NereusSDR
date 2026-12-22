@@ -11,7 +11,9 @@ import SwiftUI
 /// readouts. A mark scrolls down the waterfall with its lines and passes
 /// under those controls, never over them. Nothing here takes a touch.
 struct BandAwayMarks: View {
-    @ObservedObject var band: BandModel
+    /// Read, not watched: the layer redraws when the marks or what places
+    /// them move (``BandModel/AwayMarks``), not on every change of the band.
+    let band: BandModel
     /// The marks themselves: they move with every line, and only this layer redraws for it.
     @ObservedObject private var away: BandModel.AwayMarks
     @Environment(\.displayScale) private var displayScale
@@ -38,11 +40,11 @@ struct BandAwayMarks: View {
     /// A stretch the band was not sent, across the waterfall where it fell
     /// (spec section 5.5 item 12, picture 16): a strip the band's width,
     /// dashed above and below, with its words in the middle, as the board
-    /// draws it. One waterfall line is one pixel row.
+    /// draws it. A timed row follows the same logical-point axis as the waterfall.
     @ViewBuilder
     private func awayMark(_ mark: BandModel.AwayMark, layout: BandLayout) -> some View {
         let waterfall = layout.waterfall
-        let rows = CGFloat(mark.linesSince - band.lookBackLines) / max(displayScale, 1)
+        let rows = band.awayMarkY(mark, scale: displayScale)
         if rows >= 0, rows <= waterfall.height {
             Text(mark.text)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))

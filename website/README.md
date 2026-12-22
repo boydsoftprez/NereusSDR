@@ -33,7 +33,7 @@ python3 docs/manual/check_manual.py
 python3 docs/manual/test_build_preview.py
 ```
 
-The website build renders the manual index and all 20 chapters to
+The website build renders the manual index and all 21 chapters to
 `public/manual/`, and renders the SBC installation, TX EQ/CFC, upgrade,
 AI contribution and remote-access guides to `public/guides/`. It uses the same Markdown chapters,
 images and manual layout as the local manual preview. Its `manual/source-map.json`
@@ -47,6 +47,11 @@ The release download updater has a dependency-free Node.js regression check:
 ```sh
 node --test website/test-release-links.cjs
 ```
+
+The home page updates the desktop, Core and source downloads together.
+Each link has a `data-asset` suffix, including the three Core packages.
+Keep the full static URLs in the HTML for offline use and verify that a
+cached older release cannot replace downloads on a newer page.
 
 Relative operator links point to generated pages on this site. Links to
 repository source, contributor records, release assets and technical references
@@ -108,6 +113,26 @@ website/bake-release.py v2026.10.1
 It writes the sizes and the date into `public/index.html` from
 `gh release view`, refuses a draft or prerelease, and changes nothing if the
 page links a file the release does not have. Commit the result.
+
+## Copy prepared ahead of a release
+
+Text for work that has not merged yet waits on the home page in hidden
+`<template data-pending="...">` blocks, keyed by PR number, so the page can be
+reviewed early and still shows only what has shipped. `release-blocks.py`
+switches them:
+
+```sh
+website/release-blocks.py list             # what is waiting
+website/release-blocks.py on 786           # PR 786 merged: show its copy
+website/release-blocks.py off 797          # PR 797 waits: delete its copy
+website/release-blocks.py cut 2026.12.0    # at the release
+```
+
+`cut` refuses while any PR block is undecided. It then removes the copy marked
+`<!-- cut:retire -->`, shows the `cut` blocks, writes the version and moves the
+download links. Publish the release, run `website/bake-release.py v<version>`
+for the date and file sizes, and rebuild the manual with
+`python3 docs/manual/build_preview.py --website`.
 
 ## Deploy
 

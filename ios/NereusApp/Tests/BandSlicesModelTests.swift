@@ -1,6 +1,10 @@
 // NereusSDR for iOS: the band's slices come from the mirror, and its touches reach the Core as writes and commands
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-18: Exercise the default V2 catalogue. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+// 2026-11-16: J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//   a slice's new meter reading publishes the readings alone, never the slice list.
 
+import Combine
 import Foundation
 import NereusBand
 import NereusLink
@@ -98,6 +102,37 @@ struct BandSlicesModelTests {
         #expect(model.entries[0].slice.bandwidthText == "2.9K")
         // No catalogue yet: no colour is assumed.
         #expect(model.entries.allSatisfy { $0.slice.colour == BandSlice.colourUnknown })
+    }
+
+    @Test("a slice's new meter reading publishes the readings and leaves the slice list alone")
+    func aReadingLeavesTheSliceList() async {
+        let (model, store, _, _, _) = makeModel()
+        #expect(await settle { model.entries.count == 2 })
+        let entries = model.entries
+        var listed = 0
+        var read = 0
+        let watches = [model.$entries.dropFirst().sink { _ in listed += 1 },
+                       model.readings.$bySlice.dropFirst().sink { _ in read += 1 }]
+        defer { watches.forEach { $0.cancel() } }
+        store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            LinkMessage.PropertyEntry(ordinal: 40, name: "signalStrengthDbm", value: .f64(-84)),
+            LinkMessage.PropertyEntry(ordinal: 41, name: "signalPeakDbm", value: .f64(-85)),
+            LinkMessage.PropertyEntry(ordinal: 42, name: "signalAverageDbm", value: .f64(-90)),
+            LinkMessage.PropertyEntry(ordinal: 43, name: "meterReadingNs", value: .i64(1_000)),
+        ])))
+        #expect(await settle { model.reading(0).signalPeakDbm == -85 })
+        #expect(model.reading(0) == BandSlicesModel.Reading(signalDbm: -84, signalPeakDbm: -85, signalAverageDbm: -90))
+        #expect(read >= 1)
+        #expect(listed == 0, "a reading alone rebuilt the slice list")
+        #expect(model.entries == entries)
+        // A setting with it still builds the slices again.
+        store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            LinkMessage.PropertyEntry(ordinal: 1, name: "frequency", value: .f64(7_240_000)),
+            LinkMessage.PropertyEntry(ordinal: 41, name: "signalPeakDbm", value: .f64(-80)),
+        ])))
+        #expect(await settle { model.entries.first?.slice.frequencyHz == 7_240_000 })
+        #expect(model.reading(0).signalPeakDbm == -80)
+        #expect(listed >= 1)
     }
 
     @Test("a drag writes the active slice's frequency at most every 50 ms, then its final value")
@@ -247,15 +282,73 @@ struct BandSlicesModelTests {
 
     static let foreignWords = "That slice belongs to MacBook Pro. It can be changed only there."
 
-    @Test("direct mode writes follow the Core's default-off catalogue")
-    func directModeWriteRequiresCatalogueOffer() async {
-        let (model, _, outbox, _, _) = await makeAnsweredModel()
-        model.setMode(1, sliceId: 0)
+    @Test("a Roundtable Tune moves the slice into the view's family, and keeps a mode already in it")
+    func roundtableTuneMatchesFamily() async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        let modes = model.catalog?.offeredModes ?? []
+        #expect(!modes.isEmpty)
+        func id(_ label: String) -> Int? { modes.first { $0.label.uppercased() == label }?.id }
+        typealias Model = BandSlicesModel
+        // A USB slice tuned from an LSB view changes mode; CWL and SAM stay put in their families.
+        #expect(Model.modeForTune(family: "lsb", sliceMode: "USB", modes: modes) == id("LSB"))
+        #expect(Model.modeForTune(family: "lsb", sliceMode: "LSB", modes: modes) == nil)
+        #expect(Model.modeForTune(family: "cw", sliceMode: "CWL", modes: modes) == nil)
+        #expect(Model.modeForTune(family: "cw", sliceMode: "USB", modes: modes) == id("CWU"))
+        #expect(Model.modeForTune(family: "am", sliceMode: "SAM", modes: modes) == nil)
+        // FreeDV moves the frequency only.
+        #expect(Model.modeForTune(family: "fdvl", sliceMode: "USB", modes: modes) == nil)
+        // Through the wire: slice 0 is LSB in this fixture, the view USB.
+        model.tune(toHz: 7_250_000, family: "usb")
         #expect(await settle { lastWrite(outbox, "dspMode") != nil })
-        let writes = outbox.messages.count
+        #expect(lastWrite(outbox, "dspMode")?.properties.first?.value == .enumeration(Int64(id("USB") ?? -1)))
+        // The frequency waits for the Core to keep the mode.
+        #expect(lastWrite(outbox, "frequency") == nil)
+        #expect(await answerWrite(store, outbox, "dspMode", accepted: true, reason: ""))
+        #expect(await settle { lastWrite(outbox, "frequency")?.properties.first?.value == .f64(7_250_000) })
+    }
 
-        model.setMode(14, sliceId: 0)
-        model.setMode(15, sliceId: 0)
+    @Test("a Tune whose mode the Core refuses shows the refusal and leaves the frequency alone")
+    func roundtableTuneRefusedModeMovesNothing() async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        #expect(await settle { model.active != nil })
+        model.tune(toHz: 7_250_000, family: "usb")
+        #expect(await answerWrite(store, outbox, "dspMode", accepted: false, reason: Self.foreignWords))
+        #expect(await settle { model.refusal?.text == Self.foreignWords })
+        for _ in 0..<100 {
+            await Task.yield()
+        }
+        #expect(lastWrite(outbox, "frequency") == nil)
+        #expect(model.active?.slice.frequencyHz == 7_236_400)
+        // Nothing clears the refusal behind the operator's back.
+        #expect(model.refusal?.text == Self.foreignWords)
+    }
+
+    @Test("a Tune with no mode to reach the family says so and moves nothing")
+    func roundtableTuneWithNoCatalogMovesNothing() async {
+        let (model, _, outbox, _, _) = makeModel()
+        #expect(await settle { model.active != nil })
+        #expect(model.catalog?.offeredModes.isEmpty ?? true)
+        model.tune(toHz: 7_250_000, family: "usb")
+        #expect(await settle { model.refusal?.text == BandSlicesModel.familyUnreachableText })
+        #expect(lastWrite(outbox, "frequency") == nil && lastWrite(outbox, "dspMode") == nil)
+        // FreeDV writes no mode, so it can still move.
+        #expect(BandSlicesModel.familyReachable(family: "fdvu", sliceMode: "", modes: []))
+        #expect(!BandSlicesModel.familyReachable(family: "usb", sliceMode: "", modes: []))
+        #expect(!BandSlicesModel.familyReachable(family: "usb", sliceMode: "LSB", modes: []))
+        #expect(BandSlicesModel.familyReachable(family: "cw", sliceMode: "CWL", modes: []))
+        model.tune(toHz: 7_250_000, family: "fdvu")
+        #expect(await settle { lastWrite(outbox, "frequency")?.properties.first?.value == .f64(7_250_000) })
+    }
+
+    @Test("direct mode writes accept both offered V2 sidebands and reject unknown modes")
+    func directModeWriteRequiresCatalogueOffer() async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        for id in [14, 15] {
+            model.setMode(id, sliceId: 0)
+            #expect(await settle { lastWrite(outbox, "dspMode")?.properties.first?.value == .enumeration(Int64(id)) })
+            #expect(await answerWrite(store, outbox, "dspMode", accepted: true, reason: ""))
+        }
+        let writes = outbox.messages.count
         model.setMode(999, sliceId: 0)
         for _ in 0..<100 {
             await Task.yield()
@@ -433,6 +526,73 @@ struct BandSlicesModelTests {
             .init(ordinal: 2, name: "controllerDeviceId", value: .utf8(id)),
             .init(ordinal: 3, name: "controlRevision", value: .i64(revision)),
         ])))
+    }
+
+    @MainActor
+    final class NnrWarningHandoff {
+        var admitted = false
+    }
+
+    @Test("NNR warning choices retain their receiver and stop when ownership changes")
+    func nnrWarningActionsKeepTheirReceiverAndAuthority() async {
+        let (slices, store, outbox, commands) = await makeSharedModel()
+        slices.thisDeviceId = "me"
+        var capabilities = store.capabilities
+        capabilities["nnrLoadWarningVersion"] = .int(1)
+        store.apply(.capabilities(.init(properties: capabilities.map {
+            .init(name: $0.key, value: $0.value.wireValue)
+        })))
+        for id in [0, 1] {
+            store.apply(.delta(.init(key: "slice:\(id)", properties: [
+                .init(ordinal: 59, name: "activeNr", value: .enumeration(8)),
+                .init(ordinal: 60, name: "nnrModelSlot", value: .i64(1)),
+                .init(ordinal: 69, name: "nnrAvailable", value: .bool(true)),
+                .init(ordinal: 72, name: "nnrStandardAvailable", value: .bool(true)),
+                .init(ordinal: 155, name: "nnrLoadWarning", value: .utf8("Receiver processing is falling behind. NNR remains running.")),
+            ])))
+        }
+        let rx = RxPanelModel(store: store, slices: slices, catalogFeed: CatalogFeed(store: store), commands: commands,
+            captureSender: { { message, permit in
+                guard !permit.isRevoked else { throw LinkSendError.notConnected }
+                outbox.record(message)
+            } })
+        #expect(await settle { rx.nnrCanUseStandard })
+        // Move to a listened slice before the queued write gets a turn.
+        rx.useStandardForNnrWarning()
+        slices.show(1)
+        #expect(await settle { !rx.nnrWarningActionPending && rx.sliceLetter == "B" })
+        #expect(lastWrite(outbox, "nnrModelSlot") == nil)
+        #expect(!rx.nnrCanUseStandard && !rx.nnrCanTurnOff)
+        rx.useStandardForNnrWarning()
+        rx.turnNnrOffForWarning()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(lastWrite(outbox, "nnrModelSlot") == nil)
+        #expect(lastWrite(outbox, "activeNr") == nil)
+        // The warning remains readable without implying this phone controls it.
+        #expect(rx.nnr?.loadWarning != nil)
+        // Admission alone is insufficient: revoke while the exact session
+        // sender is suspended at its final transport boundary.
+        controller(store, "me", revision: 13)
+        #expect(await settle { slices.active?.listening == false })
+        let handoff = NnrWarningHandoff()
+        let gate = AsyncStream<Void>.makeStream()
+        let boundRx = RxPanelModel(store: store, slices: slices, catalogFeed: CatalogFeed(store: store), commands: commands,
+            captureSender: { { message, permit in
+                await MainActor.run { handoff.admitted = true }
+                for await _ in gate.stream { break }
+                guard !permit.isRevoked else { throw LinkSendError.notConnected }
+                outbox.record(message)
+            } })
+        #expect(await settle { boundRx.nnrCanUseStandard })
+        boundRx.useStandardForNnrWarning()
+        #expect(await settle { handoff.admitted })
+        controller(store, "shack-desktop", revision: 14)
+        #expect(await settle { slices.active?.listening == true })
+        gate.continuation.yield(())
+        #expect(await settle { !boundRx.nnrWarningActionPending })
+        #expect(lastWrite(outbox, "nnrModelSlot") == nil)
+        let unboundRx = RxPanelModel(store: store, slices: slices, catalogFeed: CatalogFeed(store: store), commands: commands)
+        #expect(!unboundRx.nnrCanUseStandard && !unboundRx.nnrCanTurnOff)
     }
 
     @Test("a slice reads as this phone's until the phone knows its own id; then another's is listened, and nobody's too")

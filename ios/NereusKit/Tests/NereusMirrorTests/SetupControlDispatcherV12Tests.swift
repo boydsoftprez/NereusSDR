@@ -93,6 +93,10 @@ private final class V12PhoneKeys: SetupPhoneKeys {
             let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                 .appendingPathComponent("../../../../resources/setup/\(resource).json").standardizedFileURL
             var display = try String(contentsOf: source, encoding: .utf8)
+            if version == 29 || version == 30 {
+                let previous = try #require(SetupDescription.v29Categories["display"])
+                display = String(decoding: try JSONSerialization.data(withJSONObject: previous), as: UTF8.self)
+            }
             if version < 28 {
                 let root = try #require(JSONSerialization.jsonObject(with: Data(display.utf8)) as? [String: Any])
                 let older = try JSONSerialization.data(withJSONObject: version < 26
@@ -128,6 +132,21 @@ private final class V12PhoneKeys: SetupPhoneKeys {
             let description = try #require(feed.description(for: "display"))
             return try #require(description.pages.flatMap(\.sections).flatMap(\.controls).first { $0.id == id })
         }
+    }
+
+    @Test(arguments: [Int64(28), 29])
+    func waterfallRateKeepsElevenAndTwelveMilliseconds(version: Int64) async throws {
+        let rig = Rig()
+        rig.phone.values["DisplayWfUpdatePeriodMs"] = .integer(10)
+        try await rig.connect(version: version)
+        let row = try rig.control("display.waterfallDefaults.updatePeriod")
+        #expect(rig.dispatcher.resolved(row).range?.step == 1)
+        for value: Int64 in [11, 12] {
+            #expect(await rig.dispatcher.edit(row, in: "display", to: .integer(value)) == .applied)
+            #expect(rig.phone.values["DisplayWfUpdatePeriodMs"] == .integer(value))
+        }
+        #expect(rig.phone.writes.map { $0.1 } == [.integer(11), .integer(12)])
+        #expect(rig.route.sent.isEmpty)
     }
 
     @Test func aButtonRunsThePhonesActionAndOneItLacksStaysGreyed() async throws {

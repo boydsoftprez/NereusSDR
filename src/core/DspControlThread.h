@@ -26,6 +26,9 @@
 //   2026-09-24: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code (R-R3-39).
+//   2026-11-26: postKeyedValue: a keyed post equal to the job already at
+//               the end of the queue posts nothing. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -96,6 +99,15 @@ public:
     /// job queued before a barrier is never replaced. Any thread.
     void postKeyed(quint64 key, Job job);
 
+    /// postKeyed() for a job whose effect is fully named by (key, value).
+    /// When the job at the end of the queue has the same key and value,
+    /// nothing is posted and false is returned: replacing it would put the
+    /// same job in the same place. Any other post replaces as postKeyed()
+    /// does. A job that has already run, or is running, is never matched,
+    /// so a value posted again after it ran (a re-apply, a fresh meter
+    /// refresh) still runs. Any thread.
+    bool postKeyedValue(quint64 key, quint64 value, Job job);
+
     /// Queues a job that keyed jobs never cross: no keyed job posted after
     /// it replaces one posted before it. Any thread.
     void postBarrier(Job job);
@@ -119,9 +131,13 @@ private:
         EntryKind kind{EntryKind::Plain};
         quint64 key{0};
         Job job;
+        bool hasValue{false};   // postKeyedValue
+        quint64 value{0};
     };
 
-    void enqueue(Entry entry);
+    // False when the entry was not queued (stopping, or postKeyedValue's
+    // equal tail).
+    bool enqueue(Entry entry);
     void scheduleDrainLocked();
     void drain();
 

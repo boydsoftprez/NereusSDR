@@ -1,5 +1,12 @@
 // no-port-check: NereusSDR-original native grips, reserved chrome and ownership regressions.
 // Modification history (NereusSDR):
+//   2026-12-10 - The group header, resize edges and corner grip stack
+//                 above native meter views with native siblings off. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06 - Destroying a focused container in the workspace look, by
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-04 — Verify overlay anchoring with final pane dimensions by
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-03 - Check the Linux compositing window for embedded QRhi meters
@@ -9,6 +16,8 @@
 //   2026-10-02 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QLineEdit>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QPushButton>
 #include <QSplitter>
@@ -20,18 +29,22 @@
 #include <QTimer>
 #include <QScreen>
 #include <QMouseEvent>
+#include <memory>
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerArrangeController.h"
 #include "gui/containers/ContainerContentHost.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "gui/containers/ContainerWidget.h"
+#include "gui/containers/WorkspaceHeader.h"
+#include "gui/containers/WorkspaceSwitchCover.h"
 #include "gui/containers/FloatingContainer.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include "gui/containers/ContainerDocumentCodec.h"
 #include "gui/meters/MeterWidget.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterPoller.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "NativeWindowFrames.h"
 using namespace NereusSDR;
 class TstContainerChrome : public QObject
@@ -44,7 +57,7 @@ class TstContainerChrome : public QObject
             if (!meter->isVisible()) {
                 continue;
             }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
 #ifdef Q_OS_LINUX
             // Embedded OpenGL QRhi widgets render into textures composited by
             // their top-level window; they need not have a native child window.
@@ -73,6 +86,104 @@ class TstContainerChrome : public QObject
         QVERIFY(pixels.save(dir + "/" + name + ".png"));
     }
   private slots:
+    void rapidWorkspaceSwitchesReleaseSnapshotsEvenWhenAFloatingPanelCloses()
+    {
+        QWidget window;
+        QPushButton control(QStringLiteral("Test"), &window);
+        window.resize(320, 160);
+        window.show();
+        auto tool = std::make_unique<QWidget>(&window, Qt::Tool);
+        tool->resize(200, 100);
+        tool->show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(QTest::qWaitForWindowExposed(tool.get()));
+
+        const QString platform = QGuiApplication::platformName();
+        const bool covers = !qEnvironmentVariableIntValue("NEREUS_NO_SWITCH_COVER")
+            && platform != QLatin1String("offscreen") && platform != QLatin1String("minimal");
+        QSignalSpy clicks(&control, &QPushButton::clicked);
+        for (int i = 0; i < 3; ++i) {
+            WorkspaceSwitchCover::begin();
+            WorkspaceSwitchCover::switchFinished();
+            QCOMPARE(WorkspaceSwitchCover::active(), covers);
+            if (i == 0) {
+                tool.reset();
+            }
+            WorkspaceSwitchCover::noteGpuActivity();
+            QTest::mouseClick(&control, Qt::LeftButton);
+            QCOMPARE(clicks.count(), i + 1);
+        }
+        QTRY_VERIFY(!WorkspaceSwitchCover::active());
+        QVERIFY(window.isVisible());
+        QTest::mouseClick(&control, Qt::LeftButton);
+        QCOMPARE(clicks.count(), 4);
+    }
+
+    // In the workspace look a container follows focusChanged. Destroying one
+    // clears the focus after its layout has gone, whether the focus is on the
+    // container or on something inside it.
+    void destroyingAFocusedContainerIsSafe_data()
+    {
+        QTest::addColumn<bool>("childHolds");
+        QTest::newRow("the container holds the focus") << false;
+        QTest::newRow("a child holds the focus") << true;
+    }
+
+    void destroyingAFocusedContainerIsSafe()
+    {
+        QFETCH(bool, childHolds);
+        const bool wasEnabled = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([wasEnabled] { WorkspacePreview::setEnabledForTest(wasEnabled); });
+        QWidget window;
+        window.resize(400, 300);
+        auto* column = new QVBoxLayout(&window);
+        auto container = std::make_unique<ContainerWidget>(&window);
+        column->addWidget(container.get());
+        container->setHeaderMode(HeaderMode::Shown);
+        auto* child = new QLineEdit;
+        container->setContent(child);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QWidget* holder = childHolds ? static_cast<QWidget*>(child) : container.get();
+        holder->setFocus();
+        QCOMPARE(QApplication::focusWidget(), holder);
+        container.reset();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(nullptr));
+    }
+
+    // With native siblings off (macOS, main.cpp), a hidden header drawn
+    // over a meter's native view while arranging, and the resize edges and
+    // corner, ask for native windows of their own, or the meter covers them
+    // and they never get the pointer (Clock and Band Buttons, 2026-12-10).
+    void workspaceOverlaysStackAboveNativeViews()
+    {
+#ifndef Q_OS_MAC
+        QSKIP("Native siblings are only turned off on macOS.");
+#else
+        const bool wasEnabled = WorkspacePreview::enabled();
+        const bool hadAttribute = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        WorkspacePreview::setEnabledForTest(true);
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+        const auto restore = qScopeGuard([wasEnabled, hadAttribute] {
+            WorkspacePreview::setEnabledForTest(wasEnabled);
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, hadAttribute);
+        });
+        ContainerWidget c;
+        QVERIFY(c.workspaceHeader());
+        QVERIFY(c.workspaceHeader()->testAttribute(Qt::WA_NativeWindow));
+        for (const char* name : {"containerResizeEdgeRight", "containerResizeEdgeBottom", "containerResizeGrip"}) {
+            auto* overlay = c.findChild<QWidget*>(QLatin1String(name));
+            QVERIFY2(overlay, name);
+            QVERIFY2(overlay->testAttribute(Qt::WA_NativeWindow), name);
+            // Like the meter views it covers, it makes no ancestor native.
+            QVERIFY2(overlay->testAttribute(Qt::WA_DontCreateNativeAncestors), name);
+        }
+        QVERIFY(!c.testAttribute(Qt::WA_NativeWindow));
+#endif
+    }
+
     void reservedHeaderFocusAndHiddenRecovery()
     {
         ContainerWidget c;
@@ -138,6 +249,7 @@ class TstContainerChrome : public QObject
     }
     void nativeMixedGripsDropPopReturnAndLegacyBounds()
     {
+        NEREUS_SKIP_WITHOUT_QRHI();
         QTemporaryDir dir;
         AppSettings settings(dir.filePath("settings.xml"));
         ContainerWorkspaceStore store(settings);
@@ -399,7 +511,7 @@ class TstContainerChrome : public QObject
         auto* host = manager.contentHost("F");
         auto* form = manager.container("F")->window();
         QVERIFY(form->width() >= 260);
-        QCOMPARE(form->height(), host->preferredContentHeight() + ContainerWidget::kTitleBarHeight);
+        QCOMPARE(form->height(), host->preferredContentHeight() + manager.container("F")->chromeExtent());
         QVERIFY(form->screen()->availableGeometry().contains(form->geometry()));
     }
 };

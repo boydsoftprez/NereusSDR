@@ -42,6 +42,19 @@
 //                                    warms up: the average with its
 //                                    starting value taken out.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Issue #813: ReducerConfig::decimation,
+//                                    Thetis's display decimation as pixel
+//                                    decimation (display.cs:1139-1141,
+//                                    5241-5247, 7585-7590 [v2.10.3.14]):
+//                                    ceil(pixels / N) columns over the same
+//                                    span, each drawn N pixels wide.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Issue #813: ReducerConfig::joinColumns
+//                                    and columnPointPixel: the trace plane
+//                                    joins one point per column with lines,
+//                                    as Thetis draws it (display.cs
+//                                    :5241-5242, 5376-5377 [v2.10.3.14]).
+//                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/spectrum/SpectrumAvenger.h"
@@ -90,6 +103,32 @@ struct ReducerConfig {
 
     /// Per-plane Time Window depth; legacy requests retain two frames.
     int averageFrames {SpectrumAvenger::kMinWindowFrames};
+
+    /// Display decimation N (Setup > Display > Decimation, 1 to 16; below 1
+    /// is taken as 1). Issue #813: pixel decimation, as Thetis does it. The
+    /// detector and the averaging run on ceil(pixels / N) columns spread
+    /// over the same crop window, and each column fills the output pixels
+    /// that lie under it, N wide (N or N - 1 when pixels is not a multiple
+    /// of N, so every column keeps its true frequency), or with joinColumns
+    /// is one point joined to the next by a line. The output is still
+    /// `pixels` long, so a picture keeps its width and its frequency scale.
+    /// Behavior from Thetis display.cs:1139-1141 [v2.10.3.14], where the
+    /// analyzer is asked for the display width over the decimation in
+    /// pixels and never sees fewer I/Q samples.
+    int decimation {1};
+
+    /// How the columns are laid over the pixels when decimation is above 1
+    /// (no effect at 1). false: each column fills the pixels under it, the
+    /// N-wide blocks Thetis draws on the waterfall (display.cs:7582-7590
+    /// [v2.10.3.14]). true: each column is one point, at the pixel nearest
+    /// its centre (columnPointPixel), and the pixels between two points
+    /// lie on the straight line joining them, as Thetis draws the
+    /// panadapter trace, one point per value joined by lines (display.cs
+    /// :5241-5242, 5376-5377 [v2.10.3.14]). Anything that draws the output
+    /// as a line through its samples (local trace, remote windows, phone)
+    /// then draws that polyline. The trace plane sets it; the waterfall
+    /// plane leaves it false.
+    bool joinColumns {false};
 };
 
 /// Crop a linear-power FFT bin array to a frequency window and reduce it to
@@ -104,8 +143,10 @@ public:
     const ReducerConfig& config() const { return m_cfg; }
 
     /// binsLinear is |X[k]|^2 as FFTEngine::fftReadyLinear emits.
-    /// Writes exactly config().pixels dBm values into pixelsOut, resizing it
-    /// if needed. Never resizes to a widget.
+    /// Writes exactly config().pixels dBm values (at decimation N, runs of
+    /// about N equal values, one run per column, or with joinColumns the
+    /// line through one point per column) into pixelsOut, resizing it if
+    /// needed. Never resizes to a widget.
     ///
     /// windowEnb is the FFT window's equivalent noise bandwidth in bins,
     /// clamped to 1e-9 before inversion exactly as the widget did.
@@ -155,9 +196,20 @@ public:
     static std::pair<int, int> visibleBinRange(int binCount,
                                                const ReducerConfig& cfg);
 
+    /// Issue #813: the output pixel that carries column `column` of
+    /// `columns` laid over `width` pixels when joinColumns is set. Column c
+    /// covers the pixels x with x * columns / width == c; its point is the
+    /// middle one of them (the left of the two middle ones when there is an
+    /// even number), so it sits within half a pixel of the column's centre
+    /// frequency and holds the column's value exactly. Requires
+    /// 0 <= column < columns <= width.
+    static int columnPointPixel(int column, int columns, int width);
+
 private:
     ReducerConfig  m_cfg;
     QVector<float> m_linearPixels;  // detector output, linear power
+    QVector<float> m_columnDb;      // decimated columns, dB (decimation > 1)
+    QVector<float> m_columnMeasurementDb;  // their noise-floor row, likewise
     SpectrumAvenger m_avenger;
 };
 

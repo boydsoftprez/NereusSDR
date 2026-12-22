@@ -17,6 +17,19 @@
 //               setup check for RadioModel and the dispatcher
 //               (configFromSetup). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-05: Issue 836: configureRotor takes a serial port the scan
+//               does not list when its path exists (a udev symlink).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-06: Issue 836 review: a typed port the scan does not list is
+//               taken only when it is a character device under /dev (a
+//               link is followed) on Linux and macOS; Windows keeps to the
+//               scanned COMn ports. A remote window cannot make the Core
+//               open any file. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-06: Issue 836 review, second fix: the device must also have a
+//               serial port's name (tty*, cu.*, rfcomm*), checked before
+//               the open, so /dev/watchdog or /dev/null is never opened.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/StationRotorController.h"
@@ -28,7 +41,9 @@
 #include "core/RotorRoute.h"
 #include "core/SpotSourceHost.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QPromise>
 #include <QRegularExpression>
@@ -42,6 +57,10 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#endif
 
 namespace NereusSDR {
 
@@ -112,6 +131,47 @@ QStringList systemSerialPorts()
     }
 #endif
     return StationRotorController::orderSerialPorts(ports, consoles);
+}
+
+// Issue 836: a port the scan does not list is still one when it is a real
+// serial device, such as a udev symlink (/dev/ttyACM-EA4TX -> ttyACM1),
+// which QSerialPortInfo never reports. The setup can come from any paired
+// remote window, so nothing else is opened: on Linux and macOS the path,
+// with any link followed, must be a character device under /dev/ with a
+// serial port's name (tty*, cu.* or rfcomm*). The name is checked before
+// anything is opened: opening /dev/watchdog arms the hardware watchdog,
+// so a check after the open would be too late. On Windows a port is a
+// COMn name the scan lists, so nothing more is taken.
+bool typedSerialPortAccepted(const QString& port)
+{
+    if (port.isEmpty()) {
+        return false;
+    }
+#ifdef Q_OS_WIN
+    return false;
+#else
+    if (!QDir::isAbsolutePath(port)) {
+        return false;
+    }
+    // canonicalFilePath follows every link and is empty when the target
+    // is not there.
+    const QString target = QFileInfo(port).canonicalFilePath();
+    if (!target.startsWith(QStringLiteral("/dev/"))) {
+        return false;
+    }
+    // ttyUSB*, ttyACM*, ttyS*, ttyAMA*, tty.* (macOS), cu.* (macOS) and
+    // rfcomm* (Bluetooth serial); never null, watchdog, mem or a disk.
+    const QString name = QFileInfo(target).fileName();
+    if (!name.startsWith(QStringLiteral("tty")) && !name.startsWith(QStringLiteral("cu."))
+        && !name.startsWith(QStringLiteral("rfcomm"))) {
+        return false;
+    }
+    struct stat st {};
+    if (::stat(QFile::encodeName(target).constData(), &st) != 0) {
+        return false;
+    }
+    return S_ISCHR(st.st_mode);
+#endif
 }
 
 QString baseName(const QString& port)
@@ -794,7 +854,8 @@ bool StationRotorController::configureRotor(const RotorConfig& config, QString* 
         setReason(reason, rotctldMissingReason());
         return false;
     }
-    if (isSerialDriver(config.driver) && !serialPorts().contains(config.serialPort)) {
+    if (isSerialDriver(config.driver) && !serialPorts().contains(config.serialPort)
+        && !typedSerialPortAccepted(config.serialPort)) {
         setReason(reason, unknownSerialPortReason());
         return false;
     }

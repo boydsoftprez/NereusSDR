@@ -98,6 +98,10 @@
 //                 the footer without its peak and limit text
 //                 (setFooterDetailVisible).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - Draws through PaintedTextureWidget (a GPU texture on GPU
+//                 builds): paintContent() for paintEvent(), requestRepaint()
+//                 for update(). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "gui/instruments/BarInstrument.h"
@@ -130,7 +134,7 @@ constexpr double kGap          = 6.0;
 
 // From Longpath src/gui/instruments/BarInstrument.cpp:29 [@551576e3]
 BarInstrument::BarInstrument(QWidget* parent)
-    : QWidget(parent)
+    : PaintedTextureWidget(parent)
 {
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(10, 8, 14, 10);
@@ -162,7 +166,7 @@ bool BarInstrument::setSecondary(int bindingId)
         m_hasSecond = false;
         updateGeometry();   // die zweite Mulde braucht Hoehe, siehe sizeHint()
         fitFooter();        // NereusSDR: see fitFooter()
-        update();
+        requestRepaint();
         return true;
     }
     const ReadingDescriptor* d = readingFor(bindingId);
@@ -171,7 +175,7 @@ bool BarInstrument::setSecondary(int bindingId)
     m_hasSecond = false;
     updateGeometry();
     fitFooter();   // NereusSDR: see fitFooter()
-    update();
+    requestRepaint();
     return true;
 }
 
@@ -215,14 +219,14 @@ void BarInstrument::clearValue()
     m_hasSecond = false;
     m_peak.forget();
     refreshFooter();
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: see the header.
 void BarInstrument::clearSecondValue()
 {
     m_hasSecond = false;
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: see the header.
@@ -230,7 +234,7 @@ void BarInstrument::setPrimaryScale(const ReadingDescriptor& d)
 {
     m_ownReading = d;
     refreshFooter();
-    update();
+    requestRepaint();
 }
 
 void BarInstrument::setReading(const ReadingDescriptor& d, const QString& name)
@@ -239,7 +243,7 @@ void BarInstrument::setReading(const ReadingDescriptor& d, const QString& name)
     m_ownName = name;
     m_primary = -1;
     refreshFooter();
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: see the header. The same steps as onReading() for the
@@ -250,7 +254,7 @@ void BarInstrument::setValue(double value)
     m_hasValue = true;
     m_peak.note(value);
     refreshFooter();
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: see the header.
@@ -258,7 +262,7 @@ void BarInstrument::setCompactValuePx(int px)
 {
     if (m_compactValuePx == px) { return; }
     m_compactValuePx = px;
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: see the header.
@@ -267,7 +271,7 @@ void BarInstrument::setCompactNote(const QString& label, const QString& number)
     if (m_noteLabel == label && m_noteNumber == number) { return; }
     m_noteLabel = label;
     m_noteNumber = number;
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: see the header.
@@ -311,11 +315,11 @@ void BarInstrument::onReading(int bindingId, double value)
         m_hasValue = true;
         m_peak.note(value);
         refreshFooter();
-        update();
+        requestRepaint();
     } else if (bindingId == m_secondary) {
         m_secondValue = value;
         m_hasSecond = true;
-        update();
+        requestRepaint();
     }
 }
 
@@ -334,10 +338,10 @@ void BarInstrument::refreshFooter()
     if (!m_hasValue) {
         // Wortgleich mit NeedleInstrument::refreshFooter — dieselbe
         // Fusszeile sagt in beiden Formen dasselbe.
-        m_footer->setValueText(QStringLiteral("—"));
+        m_footer->setValueText(QStringLiteral("–"));
         m_footer->setValueColour(Instrument::measuredDim());
         m_footer->setPeakAndLimit(
-            QStringLiteral("—"),
+            QStringLiteral("–"),
             d->threshold.has_value() ? d->text(d->threshold.value()) : QString());
         return;
     }
@@ -345,7 +349,7 @@ void BarInstrument::refreshFooter()
     m_footer->setValueText(d->textWithUnit(m_value));
     m_footer->setValueColour(Instrument::valueColour(*d, m_value));
     m_footer->setPeakAndLimit(
-        m_peak.enabled() ? d->text(m_peak.value()) : QStringLiteral("—"),
+        m_peak.enabled() ? d->text(m_peak.value()) : QStringLiteral("–"),
         d->threshold.has_value() ? d->text(d->threshold.value()) : QString());
 }
 
@@ -354,7 +358,7 @@ void BarInstrument::setSegmented(bool on)
 {
     if (m_segmented == on) { return; }
     m_segmented = on;
-    update();
+    requestRepaint();
 }
 
 // From Longpath src/gui/instruments/BarInstrument.cpp:153 [@551576e3]
@@ -362,7 +366,7 @@ void BarInstrument::setTube(bool on)
 {
     if (m_tube == on) { return; }
     m_tube = on;
-    update();
+    requestRepaint();
 }
 
 // From Longpath src/gui/instruments/BarInstrument.cpp:160 [@551576e3]
@@ -382,7 +386,7 @@ void BarInstrument::setCompact(bool on)
     fitFooter();   // NereusSDR: see fitFooter()
 
     updateGeometry();
-    update();
+    requestRepaint();
 }
 
 // NereusSDR: the full (non-compact) height: paintInto()'s largest
@@ -410,7 +414,7 @@ void BarInstrument::fitFooter()
 
 void BarInstrument::resizeEvent(QResizeEvent* ev)
 {
-    QWidget::resizeEvent(ev);
+    PaintedTextureWidget::resizeEvent(ev);
     fitFooter();
 }
 
@@ -473,7 +477,7 @@ void BarInstrument::paintOne(QPainter& p, const QRectF& area,
             // the needle shows for no reading (refreshFooter). Upstream
             // drew two here, so the two forms side by side disagreed.
             const QString text = hasValue ? d.textWithUnit(value)
-                                          : QStringLiteral("\u2014");
+                                          : QStringLiteral("\u2013");
             // NereusSDR: the caller's size when it set one, see
             // setCompactValuePx().
             const QFont valueFont = Style::monoFont(
@@ -554,9 +558,9 @@ void BarInstrument::paintOne(QPainter& p, const QRectF& area,
 }
 
 // From Longpath src/gui/instruments/BarInstrument.cpp:286 [@551576e3]
-void BarInstrument::paintEvent(QPaintEvent*)
+// NereusSDR: paintContent() for paintEvent(), see PaintedTextureWidget.
+void BarInstrument::paintContent(QPainter& p)
 {
-    QPainter p(this);
     paintInto(p, size(), false);
 }
 

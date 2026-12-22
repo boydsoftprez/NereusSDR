@@ -20,13 +20,13 @@ If a remote Core omits a field or says the connected Core does not offer it, sto
 
 ### Set the receive and transmit antenna for a band
 
-The quick path is the **RX** applet's antenna controls or a slice flag's **Antenna** context submenu. The **Hardware Config > Antenna / ALEX > Antenna Control** page exposes the per-band table and readbacks. **Radio > Antenna Setup…** opens the same hardware setup area. Select the band row, then choose its **TX Antenna**, **RX1 Antenna**, and, when a second ADC/receiver is supported, **RX2 Antenna**. The table can also expose receive-only antenna selection and relay/bypass controls according to the board. The current row and active indicators are the readback; the saved band table is shared radio hardware state, not a private pan display preference.
+The quick path is the **RX** applet's antenna controls or a slice flag's **Antenna** context submenu. The **Hardware Config > Antenna / ALEX > Antenna Control** page exposes the per-band table and readbacks. **Radio > Antenna Setup…** opens the same hardware setup area. Select the band row, then choose its **TX Antenna**, **RX1 Antenna**, and, when a second ADC/receiver is supported, **RX2 Antenna**. The table can also expose receive-only antenna selection and relay/bypass controls according to the board. The three receive-only columns (RX1, RX2 and XVTR, or the labels your radio uses, such as EXT2, EXT1 and XVTR) are checkboxes: the first two exclude each other, XVTR can be ticked with either, and unticking every box returns the band to no receive-only antenna. The current row and active indicators are the readback; the saved band table is shared radio hardware state, not a private pan display preference. The table is the only per-band antenna memory: a slice takes its antennas from the row for its band, and a pick on a slice, in a desktop window, a remote window or on the phone, writes that band's row.
 
 Use the TX antenna for receive option when one physical path should serve both TX and RX. If the TX antenna is also selected for RX, the displayed receive route should agree with the selected TX route. **Block TX on RX-only antennas** prevents transmitting when an RX-only input is selected where that board supports the rule. Do not rely on the old **Transmit > Power** page for that setting; the active control lives under **Antenna Control**. Switch bands and inspect the new row rather than assuming a selection carries across all bands.
 
 When an antenna field is disabled, the likely constraints are the connected board's relay count, lack of ALEX relays, second ADC availability, TX ownership/settings permission, or the radio being on air. Read its reason. If the radio's displayed antenna does not match the intended physical feedline, unkey, correct the row, and confirm its readback before proceeding. Antenna conflict policy is explicitly unbuilt; do not expect a global conflict-resolution checkbox.
 
-On iPhone/iPad, open **Radio > More > Antenna Setup**. This opens the connected Core's described **Hardware > Antenna / ALEX** page; it is omitted when the radio does not have antenna control and is grayed with a reason when the Core cannot provide the page. First compare the table's band row and column labels with the actual station wiring. The Core supplies the rows and available ports; a filled circle marks the currently selected port. Tap one port cell in the intended band row to request that path for the radio. Receive, receive-only and transmit column groups appear only when the Core describes them. A blocked transmit port or an on-air radio disables that cell. Wait for the selected circle to move before assuming the shared radio route changed. A Core refusal appears under the table; correct its stated condition, check the band and physical feedline again, and only then retry. These selections change the radio's shared per-band routing for all devices, not a phone-local antenna preference. For what TX, RX1/RX2, receive-only, and RX-from-TX mean, follow the procedures above before changing a live station.
+On iPhone/iPad, open **Radio > More > Antenna Setup**. This opens the connected Core's described **Hardware > Antenna / ALEX** page; it is omitted when the radio does not have antenna control and is grayed with a reason when the Core cannot provide the page. First compare the table's band row and column labels with the actual station wiring. The Core supplies the rows and available ports; a filled circle marks the currently selected port. Tap one port cell in the intended band row to request that path for the radio. Receive-only cells are checkboxes with the desktop's rules; with an older Core, tapping one sends only that box. Receive, receive-only and transmit column groups appear only when the Core describes them. A blocked transmit port or an on-air radio disables that cell. Wait for the selected circle to move before assuming the shared radio route changed. A Core refusal appears under the table; correct its stated condition, check the band and physical feedline again, and only then retry. These selections change the radio's shared per-band routing for all devices, not a phone-local antenna preference. For what TX, RX1/RX2, receive-only, and RX-from-TX mean, follow the procedures above before changing a live station.
 
 ### Review Alex-1 and Alex-2 filter banks
 
@@ -44,7 +44,58 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
 
 Open **Hardware Config > OC Outputs** and select **HF**, **SWL**, or **User Dig Out**. The **HF** matrix maps supported open-collector pins to RX and TX bands/states; use its row and column labels to assign the external relay or band-decoder action, then check the live pin strip for the resulting state. **SWL** provides its own supported input/band mapping. **User Dig Out** exposes the radio's supported user-digital-output bits where a Penny lane is present. These are Core/radio output settings; external wiring and the attached relay logic still determine the physical result.
 
-Only assign outputs after identifying the pin and the external device's active polarity. Change one mapping at a time, observe the pin strip and connected hardware, and restore the prior mapping if the output is inverted or the relay does not follow the expected RX/TX state. Some TX pin actions require transmit-settings permission and stay locked while on air. The **VHF** subtab is hidden because transverter support is unbuilt. OC hot switching, USB BCD, and external PA extras are also explicitly unbuilt; no VHF, band-stack, or external-PA procedure should be inferred from the HF matrix.
+Only assign outputs after identifying the pin and the external device's active polarity. Change one mapping at a time, observe the pin strip and connected hardware, and restore the prior mapping if the output is inverted or the relay does not follow the expected RX/TX state. Some TX pin actions require transmit-settings permission and stay locked while on air. The **VHF** subtab is hidden because transverter support is unbuilt. OC hot switching and external PA extras are also explicitly unbuilt; no VHF, band-stack, or external-PA procedure should be inferred from the HF matrix.
+
+### Send band data to a USB adapter
+
+On the desktop, open **File > Settings... > Hardware > Hardware Config > OC Outputs > HF** and scroll to **USB BCD output**. On Hermes Lite 2, including the receive-only model, use **Hermes Lite Control > HF** instead. The page appears for radios with open-collector outputs, including Hermes, Hermes II, Angelia, Orion, Orion MkII, G2, G2 MkII, G2E and Andromeda, and for the Hermes Lite 2 family. Atlas and unidentified boards lack this page.
+
+The adapter must support FTDI synchronous bit-bang output on D0 through D7 and have a unique serial number. This setting is off by default. **Selecting an adapter can immediately drive its pins.** Leave amplifiers, relays and other station equipment disconnected from the adapter during the first test. Use an isolated indicator or a compatible logic analyzer to verify the lines. Physical adapter operation still needs field verification.
+
+[![Hardware Config, OC Outputs, HF with USB BCD output disabled and Receiver 1 as the band source](images/desktop-usb-bcd-original.png)](images/desktop-usb-bcd-original.png)
+
+*Find USB BCD output below the band tables. Receiver 1 is the band source in this example. A local desktop has no location selector. This simulated setup uses no physical adapter.*
+
+### Choose the adapter location
+
+A directly connected desktop shows one set of controls for its own adapter. In a paired remote window, the location menu lets you edit two independent outputs.
+
+- **This computer** uses an adapter at the desktop. NereusSDR remembers the selection separately for each paired Core. The desktop needs the Core's current transmit state.
+- **Core** uses an adapter plugged into the station computer. This requires a paired connection to a Core that supports USB BCD. The Core can keep driving its adapter after the remote window closes.
+
+Changing the location menu leaves the other output as it was. Both can be active. Check each location before reconnecting equipment.
+
+### Prepare the adapter host
+
+Close other programs using that adapter.
+
+- **Windows** needs the system FTDI D2XX driver. If the status says **FTDI driver unavailable**, install the driver for that adapter on the selected host.
+- **macOS** uses libftdi and libusb. A serial driver may already own the interface even if the adapter appears in the list. If it cannot open, check for other users and confirm direct USB access with the adapter supplier. Run NereusSDR as your normal user.
+- **Linux** uses libftdi and libusb. The desktop account or Core service needs read/write access to that adapter's node under `/dev/bus/usb`, including when listing serial numbers. Membership in `dialout` alone does not grant USB access. The [SBC installation guide](https://nereussdr.com/guides/install-core-sbc.html) shows how to grant access to one USB device.
+
+### Check the USB band code while receiving
+
+1. With the station off the air and only the test indicator attached, choose the intended location. Check **Enable BCD** and click **Refresh**. Wait for the Core to reply before editing another field.
+2. Choose **Receiver 1**, **Transmit slice** or a listed slice such as **Slice B** as the band source. **Transmit slice** follows the slice selected for transmission even while receiving. Selecting this source does not key the radio.
+3. Choose the exact **FTDI serial number**. Avoid adapters with duplicate serials. A serial marked **(saved)** identifies an earlier selection and may be disconnected.
+4. Compare the **Output** code with the adapter pins. For example, a receiver on 40 m should show `0x03`, and one on 20 m should show `0x05`. The status reports the code sent to the driver. The radio's OC pin strip shows a separate output.
+5. Uncheck **Enable BCD** at the tested location. This clears the saved serial number. Confirm the lines clear before ending the test. Repeat for the other location if used.
+
+The byte follows the [Thetis band table](https://github.com/ramdor/Thetis/blob/v2.10.3.15/Project%20Files/Source/Console/CAT/UsbBCDCable.cs#L381-L461). In particular, 6 m uses the binary value ten.
+
+| Band | Output | Band | Output |
+|---|---|---|---|
+| 160 m | `0x01` | 17 m | `0x06` |
+| 80 m | `0x02` | 15 m | `0x07` |
+| 40 m | `0x03` | 12 m | `0x08` |
+| 30 m | `0x04` | 10 m | `0x09` |
+| 20 m | `0x05` | 6 m | `0x0a` |
+
+All other bands, including 60 m, use `0x00`.
+
+**If the output stops**, check the status at the selected location. **Waiting for radio and selected slice** means the host needs its radio connection and the selected slice. Choose an existing slice if needed. **Output held during transmit** means changes wait until the station returns to receive. For **No adapters found** or an open failure, verify access at the selected host, reconnect the adapter and click **Refresh**. A saved, enabled selection can resume automatically when its adapter returns. If another user changed the Core settings, wait for the current selection to appear and review it before retrying.
+
+NereusSDR requests `0x00` on opening and on normal close, including when the host loses the radio or the selected slice. Losing USB power or unplugging a cable can prevent that write. Always verify the actual lines separately.
 
 ## Configure Hermes Lite 2 options and I/O
 
@@ -67,6 +118,12 @@ Use level calibration only with a known signal source connected and its frequenc
 Use **Reset** only when you intend to return receive level calibration and display offsets to that radio's defaults. Confirm the reset prompt, then check the status and resulting meter/display behavior. **Cancel** stops a running calibration. The **Freq Cal** group may show a frequency and accuracy note, but its **Start** control is explicitly unbuilt and hidden. Do not treat **HPSDR Freq Cal Diagnostic** values as an automatic frequency calibration sequence.
 
 The HPSDR diagnostic includes **Correction factor**, **Using external 10 MHz ref**, and a separate **10 MHz factor** with their own **Reset** controls. These fields affect frequency correction; use only a correction factor established for this radio/reference. The 10 MHz field becomes available when the external-reference option is selected. **TX Display Cal > Offset** adjusts the TX display calibration in dB, not RF output power. **Volts/Amps Calibration** contains hardware-specific **Sensitivity**, **Offset**, **Default**, and **Log Volts/Amps to VALog.txt** controls. These affect PA voltage/current calculation or logging; restore **Default** only when you intend to return board defaults. Do not use these diagnostic values as a substitute for RF power measurement.
+
+### Calibrate DIY voltage and current sensors
+
+Open **Settings → Hardware Config → Calibration**. Enable **DIY voltage and current calibration** for Anvelina or a Red Pitaya override with external sensors. Red Pitaya uses E2 pin 15 (AI2) for voltage and E2 pin 16 (AI3) for current. With a Hermes through ANAN‑200D model override, the panel shows J16 pin 12 for voltage and J16 pin 11 for current.
+
+The DIY section appears after selecting Hermes through ANAN-200D, Red Pitaya or Anvelina in **Edit Radio**. With **Auto-detect**, the DIY section is hidden. The ANAN Multi Meter offers the voltage and current scales for these manual model selections. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself. The default ANAN Multi Meter voltage needle follows that same supply reading. Its dial and readout show **PSU** until PA voltage returns. The meter clears the old peak when it changes sensors. Custom voltage bindings keep their own source.
 
 ## Configure PA drive interpretation and read telemetry
 

@@ -5,6 +5,13 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - #864. Select combined I/Q only for the affected display.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-03: #720 review: AUTO sources retain the activation's receiving
+//               epoch and reject stale stamped ingress before queueing.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-09-27: Use the approved shared decimation bounds.
 // J.J. Boyd (KG4VCF), AI-assisted implementation via OpenAI Codex.
 // 2026-09-30: Frames can carry their bins in dBm, converted on the engine
@@ -46,6 +53,11 @@
 // within four windows of the last one is let through once a frame has
 // come since the last reset; the drain's comment says so. J.J. Boyd
 // (KG4VCF), with AI-assisted implementation via Claude Code.
+// 2026-10-26: setEngineFrameGapClockForTest. J.J. Boyd (KG4VCF), with
+// AI-assisted implementation via Claude Code.
+// 2026-10-26: setEngineFrameGapClockForTest refuses once a drain has
+// started (inputDrainStarted, under the mutex) and sets the clock under
+// it. J.J. Boyd (KG4VCF), with AI-assisted implementation via Claude Code.
 
 #include "core/ControlRanges.h"
 #include "core/session/media/DaemonSpectrumSource.h"
@@ -91,6 +103,8 @@ struct DaemonSpectrumSource::FrameState {
     bool notificationQueued{false};
     bool iqDrainQueued{false};
     bool inputDiscontinuity{false};
+    bool mixed{false};
+    bool sourceResetPending{false};
     int maxPendingIqFloats{0};
     QVector<float> pendingIq;
     /// Where in pendingIq each I/Q sequence gap from the radio falls (the
@@ -100,6 +114,10 @@ struct DaemonSpectrumSource::FrameState {
     QVector<int> gapsAtFloat;
     quint64 inputFramesDropped{0};
     quint64 completedInputHandoffs{0};
+    /// A drain has taken input for the engine (set under the mutex as it
+    /// takes it, before feedIQ): setEngineFrameGapClockForTest refuses
+    /// from then on.
+    bool inputDrainStarted{false};
     quint64 publishedFrames{0};
     quint64 inputHistoryResets{0};
     /// Frames replaced in `latest` since the last one taken, with nobody
@@ -125,14 +143,18 @@ struct DaemonSpectrumSource::SourceEntry {
     QPointer<FFTEngine> engine;
     QSharedPointer<FrameState> state;
     QMetaObject::Connection iqConnection;
+    QMetaObject::Connection mixedConnection;
+    QMetaObject::Connection mixedGapConnection;
+    QMetaObject::Connection sourceConnection;
     /// RadioModel::iqSequenceGapForStream for this stream (attachRadioIq);
     /// made and taken down with iqConnection.
     QMetaObject::Connection gapConnection;
     QMetaObject::Connection frameConnection;
 };
 
-DaemonSpectrumSource::DaemonSpectrumSource(QObject* parent)
+DaemonSpectrumSource::DaemonSpectrumSource(QObject* parent, RadioInput input)
     : QObject(parent)
+    , m_input(input)
     , m_pool(std::make_unique<FftEnginePool>(nullptr, false))
 {
 }
@@ -162,6 +184,9 @@ DaemonSpectrumSource::~DaemonSpectrumSource()
     // engine (the Core crashed this way at stop while the radio streamed).
     for (SourceEntry& entry : m_sources) {
         QObject::disconnect(entry.iqConnection);
+        QObject::disconnect(entry.mixedConnection);
+        QObject::disconnect(entry.mixedGapConnection);
+        QObject::disconnect(entry.sourceConnection);
         entry.iqConnection = {};
         QObject::disconnect(entry.gapConnection);
         entry.gapConnection = {};
@@ -177,6 +202,9 @@ void DaemonSpectrumSource::setRadioModel(RadioModel* radioModel)
     }
     for (SourceEntry& entry : m_sources) {
         QObject::disconnect(entry.iqConnection);
+        QObject::disconnect(entry.mixedConnection);
+        QObject::disconnect(entry.mixedGapConnection);
+        QObject::disconnect(entry.sourceConnection);
         entry.iqConnection = {};
         QObject::disconnect(entry.gapConnection);
         entry.gapConnection = {};
@@ -249,6 +277,9 @@ bool DaemonSpectrumSource::update(const MediaSourceKey& key,
     bool resetInputHistory = false;
     {
         QMutexLocker lock(&it->state->mutex);
+        // The input signal connection is fixed at activation. Changing its
+        // AUTO epoch or switching input modes requires retire/activate.
+        if (config.autoAgcEpoch != it->state->config.autoAgcEpoch) { return false; }
         const quint64 previous = it->state->generation;
         if (centerMove == DaemonSpectrumCenterMove::Relabel
             && it->state->active && !it->state->configurationPending
@@ -365,6 +396,9 @@ void DaemonSpectrumSource::deactivate(const MediaSourceKey& key)
         it->state->gapsAtFloat.clear();
     }
     QObject::disconnect(it->iqConnection);
+    QObject::disconnect(it->mixedConnection);
+    QObject::disconnect(it->mixedGapConnection);
+    QObject::disconnect(it->sourceConnection);
     QObject::disconnect(it->gapConnection);
     QObject::disconnect(it->frameConnection);
     m_pool->removeSource(key);
@@ -459,6 +493,23 @@ quint64 DaemonSpectrumSource::engineMinimumGapSkips(const MediaSourceKey& key) c
     return it->engine->minimumGapSkips();
 }
 
+bool DaemonSpectrumSource::setEngineFrameGapClockForTest(const MediaSourceKey& key,
+                                                         std::function<qint64()> clockMs)
+{
+    const auto it = m_sources.constFind(key);
+    if (it == m_sources.cend() || !it->engine) { return false; }
+    // Before any input, so the worker thread is not reading it yet: a
+    // drain marks its start under this mutex before it feeds the engine,
+    // and the clock is set under it too, so a drain that starts later sees
+    // it.
+    QMutexLocker lock(&it->state->mutex);
+    if (it->state->inputDrainStarted) {
+        return false;
+    }
+    it->engine->setFrameGapClockForTest(std::move(clockMs));
+    return true;
+}
+
 quint64 DaemonSpectrumSource::engineWindowResets(const MediaSourceKey& key) const
 {
     const auto it = m_sources.constFind(key);
@@ -545,7 +596,8 @@ void DaemonSpectrumSource::submitIq(int streamIndex,
     }
     for (auto it = m_sources.cbegin(); it != m_sources.cend(); ++it) {
         const SourceEntry& entry = it.value();
-        if (!entry.engine || it.key().streamIndex != streamIndex) {
+        if (!entry.engine || it.key().streamIndex != streamIndex
+            || entry.state->config.autoAgcEpoch.has_value()) {
             continue;
         }
         enqueueIq(entry.engine, entry.state, interleavedIq);
@@ -556,6 +608,7 @@ bool DaemonSpectrumSource::isValidConfig(
     const MediaSourceKey& key, const DaemonSpectrumSourceConfig& config)
 {
     if (key.streamIndex < 0
+        || (config.autoAgcEpoch.has_value() && (*config.autoAgcEpoch & 1U) != 0)
         || (key.tier != FftTier::Wide && key.tier != FftTier::Fine)
         || !std::isfinite(config.centreHz)
         || !(config.sampleRateHz > 0.0) || !std::isfinite(config.sampleRateHz)) {
@@ -642,7 +695,7 @@ void DaemonSpectrumSource::applyEngineConfig(
 
 void DaemonSpectrumSource::enqueueIq(
     FFTEngine* engine, const QSharedPointer<FrameState>& state,
-    const QVector<float>& interleavedIq)
+    const QVector<float>& interleavedIq, bool mixed)
 {
     if (!engine || interleavedIq.isEmpty() || (interleavedIq.size() % 2) != 0) {
         return;
@@ -652,8 +705,9 @@ void DaemonSpectrumSource::enqueueIq(
     quint64 overflowsInAll = 0;
     {
         QMutexLocker lock(&state->mutex);
+        if (state->mixed != mixed) { return; }
         if (state->retired || !state->active || state->configurationPending
-            || interleavedIq.size() > state->maxPendingIqFloats) {
+            || (!mixed && interleavedIq.size() > state->maxPendingIqFloats)) {
             // The discarded whole packet may separate already queued I/Q
             // from the next accepted packet. Never join samples across that
             // unknown gap in the FFT overlap ring.
@@ -687,7 +741,14 @@ void DaemonSpectrumSource::enqueueIq(
                 state->inputQueueOverflowWarned = true;
             }
         }
-        state->pendingIq += interleavedIq;
+        // A mixed block spans several packets. At high sample rates it
+        // can exceed a small FFT's entire input budget. The overflow
+        // above marked the break. Keep the newest complete I/Q pairs.
+        if (mixed && interleavedIq.size() > state->maxPendingIqFloats) {
+            state->pendingIq = interleavedIq.last(state->maxPendingIqFloats);
+        } else {
+            state->pendingIq += interleavedIq;
+        }
         if (!state->iqDrainQueued) {
             state->iqDrainQueued = true;
             queueDrain = true;
@@ -728,10 +789,12 @@ void DaemonSpectrumSource::drainInput(FFTEngine* engine,
             return;
         }
         resetInputHistory = state->inputDiscontinuity;
+        state->sourceResetPending = false;
         state->inputDiscontinuity = false;
         iq.swap(state->pendingIq);
         gapsAtFloat.swap(state->gapsAtFloat);
         state->iqDrainQueued = false;
+        state->inputDrainStarted = true;
         if (resetInputHistory) {
             ++state->inputHistoryResets;
             // The samples before the reset and after it are not continuous.
@@ -834,14 +897,60 @@ void DaemonSpectrumSource::attachRadioIq(SourceEntry& entry)
         return;
     }
     const int streamIndex = entry.key.streamIndex;
-    entry.iqConnection = connect(
-        m_radioModel, &RadioModel::rawIqDataForStream, entry.engine,
-        [engine = entry.engine, state = entry.state,
-         streamIndex](int receivedStream, const QVector<float>& samples) {
-            if (receivedStream == streamIndex) {
-                enqueueIq(engine, state, samples);
-            }
-        }, Qt::DirectConnection);
+    const std::optional<quint64> autoEpoch = entry.state->config.autoAgcEpoch;
+    if (autoEpoch.has_value()) {
+        // The activation owns one receiving epoch. Never reinterpret input
+        // captured during TX (or a previous RX interval) as that new epoch.
+        entry.iqConnection = connect(
+            m_radioModel, &RadioModel::rawIqDataForAutoAgc, entry.engine,
+            [engine = entry.engine, state = entry.state, streamIndex,
+             expectedEpoch = *autoEpoch](int receivedStream, const QVector<float>& samples,
+                                         quint64 epoch) {
+                if (receivedStream == streamIndex && (epoch & 1U) == 0
+                    && epoch == expectedEpoch) {
+                    enqueueIq(engine, state, samples);
+                }
+            }, Qt::DirectConnection);
+    } else {
+        if (m_input == RadioInput::Display) {
+            // Only display sources switch. A headless AUTO acquisition above
+            // keeps its original raw tap and ingress epoch. Select under the
+            // same lock as enqueueIq so a late primary cannot enter the mix.
+            SpectrumFeedHold* const hold = m_radioModel->spectrumFeedHold();
+            const auto select = [this, state = entry.state, streamIndex](int stream, bool mixed) {
+                if (stream != streamIndex) { return; }
+                QMutexLocker lock(&state->mutex);
+                if (state->retired || state->mixed == mixed) { return; }
+                state->mixed = mixed;
+                state->pendingIq.clear();
+                state->gapsAtFloat.clear();
+                state->inputDiscontinuity = true;
+                state->sourceResetPending = true;
+                state->hasLatest = false;
+                state->notificationQueued = false;
+                state->replacedSinceTaken = 0;
+                // Discard any frame already taken by a consumer before the
+                // switch. A pending activation already has a fresh generation.
+                if (!state->configurationPending) { state->generation = ++m_nextGeneration; }
+            };
+            entry.sourceConnection = connect(hold, &SpectrumFeedHold::diversitySourceChanged,
+                                             this, select);
+            select(streamIndex, hold->isDiversityStream(streamIndex));
+            entry.mixedConnection = connect(hold, &SpectrumFeedHold::mixedIqBlock, entry.engine,
+                [engine = entry.engine, state = entry.state, streamIndex](
+                    int stream, const QVector<float>& samples) {
+                    if (stream == streamIndex) { enqueueIq(engine, state, samples, true); }
+                }, Qt::DirectConnection);
+        }
+        entry.iqConnection = connect(
+            m_radioModel, &RadioModel::rawIqDataForStream, entry.engine,
+            [engine = entry.engine, state = entry.state,
+             streamIndex](int receivedStream, const QVector<float>& samples) {
+                if (receivedStream == streamIndex) {
+                    enqueueIq(engine, state, samples);
+                }
+            }, Qt::DirectConnection);
+    }
     // A lost I/Q packet on this stream (-1: every stream). NereusSDR,
     // 2026-10-22, after Longpath PR 62: the window in progress is dropped
     // so the jump at the seam does not paint a line across the spectrum.
@@ -852,23 +961,30 @@ void DaemonSpectrumSource::attachRadioIq(SourceEntry& entry)
     // the engine take the gap under the same rule as the desktop app
     // (FFTEngine::applyPendingWindowReset), then feeds the samples after
     // it.
-    entry.gapConnection = connect(
-        m_radioModel, &RadioModel::iqSequenceGapForStream, entry.engine,
-        [state = entry.state, streamIndex](int gapStream) {
-            if (gapStream >= 0 && gapStream != streamIndex) {
-                return;
-            }
-            QMutexLocker lock(&state->mutex);
-            if (state->retired) {
-                return;
-            }
-            // Two gaps at one place are one, as two requestWindowReset()
-            // calls before one feedIQ() are in the desktop app.
-            const int at = static_cast<int>(state->pendingIq.size());
-            if (state->gapsAtFloat.isEmpty() || state->gapsAtFloat.constLast() != at) {
-                state->gapsAtFloat.append(at);
-            }
-        }, Qt::DirectConnection);
+    const auto markGap = [state = entry.state, streamIndex](int gapStream, bool mixed) {
+        if (gapStream >= 0 && gapStream != streamIndex) {
+            return;
+        }
+        QMutexLocker lock(&state->mutex);
+        // The radio gap is at the raw tap's position. A mixed display
+        // takes only the later marker inside the corresponding DSP block.
+        if (state->retired || state->mixed != mixed) {
+            return;
+        }
+        // Two gaps at one place are one, as two requestWindowReset()
+        // calls before one feedIQ() are in the desktop app.
+        const int at = static_cast<int>(state->pendingIq.size());
+        if (state->gapsAtFloat.isEmpty() || state->gapsAtFloat.constLast() != at) {
+            state->gapsAtFloat.append(at);
+        }
+    };
+    entry.gapConnection = connect(m_radioModel, &RadioModel::iqSequenceGapForStream,
+        entry.engine, [markGap](int stream) { markGap(stream, false); }, Qt::DirectConnection);
+    if (entry.mixedConnection) {
+        entry.mixedGapConnection = connect(m_radioModel->spectrumFeedHold(),
+            &SpectrumFeedHold::mixedIqGap, entry.engine,
+            [markGap](int stream) { markGap(stream, true); }, Qt::DirectConnection);
+    }
 }
 
 void DaemonSpectrumSource::queueConfiguredActivation(
@@ -876,12 +992,14 @@ void DaemonSpectrumSource::queueConfiguredActivation(
     quint64 generation, bool resetInputHistory)
 {
     const QSharedPointer<FrameState> state = entry.state;
+    const bool display = m_input == RadioInput::Display && !computesBinsDbm();
     QMetaObject::invokeMethod(entry.engine,
                               [engine = entry.engine, state, config, generation,
-                               resetInputHistory]() {
+                               resetInputHistory, display]() {
         if (!engine) {
             return;
         }
+        engine->setRemoteDisplayMode(display);
         applyEngineConfig(engine, config);
         if (resetInputHistory) {
             engine->resetInputHistory();
@@ -924,6 +1042,7 @@ bool DaemonSpectrumSource::publishFrameForTest(const MediaSourceKey& key,
         }
         state->latest.source = key;
         state->latest.generation = state->generation;
+        state->latest.autoAgcEpoch = state->config.autoAgcEpoch;
         state->latest.centreHz = state->config.centreHz;
         state->latest.sampleRateHz = state->config.sampleRateHz;
         state->latest.producedAtNs = producedAtNs;
@@ -963,6 +1082,7 @@ bool DaemonSpectrumSource::publishFrameForTest(const MediaSourceKey& key,
         }
         state->latest.source = key;
         state->latest.generation = state->generation;
+        state->latest.autoAgcEpoch = state->config.autoAgcEpoch;
         state->latest.centreHz = state->config.centreHz;
         state->latest.sampleRateHz = state->config.sampleRateHz;
         state->latest.producedAtNs = producedAtNs;
@@ -1033,11 +1153,12 @@ void DaemonSpectrumSource::publishFrame(
     bool queueNotification = false;
     {
         QMutexLocker lock(&state->mutex);
-        if (!state->active || state->configurationPending) {
+        if (!state->active || state->configurationPending || state->sourceResetPending) {
             return;
         }
         state->latest.source = key;
         state->latest.generation = state->generation;
+        state->latest.autoAgcEpoch = state->config.autoAgcEpoch;
         state->latest.centreHz = state->config.centreHz;
         state->latest.sampleRateHz = state->config.sampleRateHz;
         // 2026-10-21: the time of the frame's samples, not of this publish.

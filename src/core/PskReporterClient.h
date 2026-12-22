@@ -54,6 +54,11 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-05 - NEREUS_CORE_EXPORT: this class's signals are used from outside
+//                 its DLL. Without the export their addresses were MinGW's
+//                 auto-import thunks, which moc's code does not recognize,
+//                 so a QSignalSpy or connect on them failed on Windows.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B6. Initial port.
 //                                    Replaces freedv-gui's POSIX socket /
 //                                    detached std::thread with Qt6's
@@ -73,6 +78,7 @@
 #pragma once
 
 #include <QObject>
+#include "core/NereusCoreExport.h"
 #include <QString>
 #include <QHostAddress>
 #include <QVector>
@@ -100,7 +106,7 @@ namespace NereusSDR {
 //     locally-bound listener. The shape is in place so we can drive
 //     it from canned datagrams in tests and from any future relay
 //     protocol that delivers PSK Reporter records to NereusSDR.
-class PskReporterClient : public QObject {
+class NEREUS_CORE_EXPORT PskReporterClient : public QObject {
     Q_OBJECT
 
 public:
@@ -111,7 +117,16 @@ public:
     // constructor signature (pskreporter.cpp:148-169 [@77e793a]).
     void setIdentity(const QString& callsign, const QString& gridSquare,
                      const QString& version);
-    void setServerHost(const QString& host, quint16 port = 4739);
+    // The client sends nowhere until a server is set. The application
+    // sets kDefaultServerHost; tests that queue records must not, so a
+    // test can never post a made-up spot to the live map (issue 829).
+    void setServerHost(const QString& host, quint16 port = kDefaultServerPort);
+    bool hasServerHost() const { return !m_serverHost.isEmpty(); }
+
+    // Server hostname/port from freedv-gui src/reporting/pskreporter.cpp
+    // [@77e793a], as noted in this file's header.
+    static constexpr const char* kDefaultServerHost = "report.pskreporter.info";
+    static constexpr quint16     kDefaultServerPort = 4739;
 
     // Optional UDP listener for relay-style ingest. Port 0 disables.
     void startListening(quint16 port = 0);
@@ -205,8 +220,9 @@ private:
     QString           m_receiverGridSquare;
     QString           m_decodingSoftware;
 
-    QString           m_serverHost{QStringLiteral("report.pskreporter.info")};
-    quint16           m_serverPort{4739};
+    // Empty until setServerHost(); send() refuses without it.
+    QString           m_serverHost;
+    quint16           m_serverPort{kDefaultServerPort};
 
     QVector<PendingRecord> m_queue;
 

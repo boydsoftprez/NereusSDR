@@ -318,7 +318,7 @@ def _rade(root: Path, _args: argparse.Namespace) -> SourceSet:
         elif word.endswith(".c"):
             names.append(word)
     files = resolve_includes([src / n for n in names], [src])
-    return SourceSet("RADE", src, "third_party/rade/src", "rade_c c8a3dc15",
+    return SourceSet("RADE", src, "third_party/rade/src", "rade_c aae32b90",
                      files, ["rade.txt"])
 
 
@@ -411,7 +411,7 @@ def _wdsp(root: Path, _args: argparse.Namespace) -> SourceSet:
     text = (base / "CMakeLists.txt").read_text(encoding="utf-8")
     names = cmake_list(text, "set", "WDSP_SOURCES")
     files = resolve_includes([base / n for n in names], [base / "src"])
-    return SourceSet("WDSP", base, "third_party/wdsp", "TAPR v1.29 with NereusSDR changes",
+    return SourceSet("WDSP", base, "third_party/wdsp", "TAPR 2.2.0 with NereusSDR changes",
                      files, ["wdsp.txt", "GPLv2.txt"])
 
 

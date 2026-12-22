@@ -60,6 +60,8 @@ examples and not a live station. The **OVERLOAD** indicator is present but not l
 Figure 2. The flag's frequency field (1), filter width (2), ownership text
 (3), and control tabs (4). **You control** identifies an editable slice;
 a listening slice has different ownership text and restricted controls.
+Beside the flag, a column of round buttons runs close, lock, **Record**,
+**Play** and the more button; see [Recordings](21-recordings.md).
 
 ## Choose the control surface you need
 
@@ -69,7 +71,7 @@ every applet open to operate a slice.
 | Surface | How to reach it | What it controls |
 | --- | --- | --- |
 | VFO flag audio page | Click the speaker tab at the foot of the flag. | AF, AGC, stereo pan, mute, binaural audio, playback destination and squelch. |
-| VFO flag DSP page | Click **DSP**. | Noise blankers, noise-reduction method, automatic notch, spectral blanker and CW peak filter. |
+| VFO flag DSP page | Click **DSP**. | Noise blankers, noise-reduction method, automatic notch, spectral blanker, CW peak filter and the receive leveler (**RXL**). |
 | VFO flag mode/filter page | Click the tab showing the current mode, such as **LSB**. | Mode selection and that mode's filter presets. |
 | VFO flag offset page | Click **X/RIT**. | Receive and transmit offsets, their enable/reset controls and tuning step. |
 | VFO flag virtual-audio page | Click **VAX**. | The slice's virtual-audio routing controls. |
@@ -204,7 +206,8 @@ mouse gestures. Put the pointer on the part you intend to change.
 | --- | --- |
 | Click an empty point in the spectrum/waterfall without dragging. | Tune the active slice to that frequency, rounded to its tuning step. |
 | Drag an empty area horizontally. | Pan the displayed frequency window. |
-| Drag within the selected passband. | Slide the VFO to a new frequency. |
+| Drag within a receiver's passband, or near its center line. | Select that receiver if it is not selected, and slide it to a new frequency. Where receivers overlap, the selected one moves. |
+| Drag a VFO flag sideways. | Tune that slice by the distance dragged. A plain click still selects, folds or unfolds the flag. |
 | Drag a passband edge. | Adjust a receive filter edge. |
 | Drag the spectrum/waterfall divider vertically. | Allocate more height to either display. |
 | Drag the frequency scale horizontally. | Change the displayed bandwidth. |
@@ -214,6 +217,10 @@ mouse gestures. Put the pointer on the part you intend to change.
 | Ctrl+left-drag (Command on macOS) on the dBm scale. | Change how much range the scale shows. |
 | Left-drag the dBm scale. | Move its level window up or down. |
 | Right-drag the dBm scale. | Stretch the range. |
+
+On a trackpad, two-finger tuning moves one step for each short stretch of
+travel, at most 20 steps a second, and stops when your fingers lift. A mouse
+wheel moves one step per notch.
 
 A notch under the pointer takes precedence over ordinary tuning gestures;
 its wheel action resizes the notch. If a wheel turn unexpectedly changes

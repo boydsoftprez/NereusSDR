@@ -10,6 +10,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-16 - Recording plan Task 22: test-only friendship for the rewind
+//                 sound test, which demodulates the past through a real RX
+//                 channel. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-15 - m_impulseCacheFile: each profile keeps an impulse cache
 //                 file of its own in the shared DSP folder. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -75,10 +79,20 @@
 //   2026-10-10 : J.J. Boyd (KG4VCF): test-only friendship for the test of
 //                 a receive channel's first DSP > Options apply. AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-10-26: CW transmit, test-only friendship for the CW pitch follow
+//                 test (R-CW-23, R-CW-28). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code.
 //   2026-10-22 : MaxBin hold fix (Thetis #2681) by J.J. Boyd (KG4VCF):
 //                 maxBinHoldNextDbm declared, ported from Longpath PR 215
 //                 (src/core/WdspEngine.h:631-654 [@383f058]), with
 //                 AI-assisted transformation via Claude Code.
+//   2026-10-25 : Issue #650 by J.J. Boyd (KG4VCF): test-only friendship
+//                 for the audio panel test, which reads the panel's copy
+//                 flag back from real RX channels. AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-26 : Remote transmit hold then cut by J.J. Boyd (KG4VCF):
+//                 test-only friendship for the RF hold test's live transmit
+//                 channel. AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  cmaster.cs
@@ -150,6 +164,7 @@ warren@wpratt.com
 
 #include "core/NereusCoreExport.h"
 #include "dsp/ChannelConfig.h"
+#include "SampleRateCatalog.h"
 
 #include <QObject>
 #include <QString>
@@ -184,6 +199,8 @@ class TestRadeApplet;
 // Phase 3F Sub-Epic I closeout, defect H1: the per-stream drain-geometry
 // test primes the engine so createRxChannel can seed real RX channels.
 class TestStreamPoolBinding;
+// The saved-rate test primes it the same way, so a Protocol 1 change can happen.
+class TestSampleRateSticks;
 // Phase 3F: the channel-id map test primes the engine so it can watch
 // which ids openRxChannelPool actually opens.
 class TestWdspChannelIdMap;
@@ -193,6 +210,9 @@ class TestRadioModelMoxHardwareFlip;
 // dereferences rxa[channel].ndb.p before it compares (nbp.c:477-479), so
 // the kTestChannel = 99 never-opened-channel hatch is unavailable here.
 class TestNotchTuneFrequency;
+// CW transmit (R-CW-23, R-CW-28): the CW pitch follow test opens real RX
+// channels for the same reason, to read the shift and APF pushes back.
+class TstCwPitchFollow;
 // TNF Task 2: the notch-wrapper test opens one real RX channel so the
 // RXANBP* entry points have an rxa[].ndb to dereference.
 class TestRxChannelNotchWrappers;
@@ -221,12 +241,17 @@ class TestDspControlReceive;
 class TestDspControlTransmit;
 // Task 33: the stop-transmit test opens real TX and RX channels on lanes.
 class TestStopTransmitNow;
+// Remote transmit hold then cut: the RF hold test opens a real TX channel.
+class TestTxRfHold;
 // Several-devices fix wave 2: the confirm-step test drives a Protocol 1
 // rate change, which needs an initialized engine with RX channels.
 class TstConfirmStep;
 // AGC Fixed Gain seed: the test opens real RX channels and reads the fixed
 // gain WDSP applies back from rxa[].agc.
 class TestRxChannelAgcFixedSeed;
+// Issue #650: the audio panel test opens real RX channels and reads the
+// panel's copy flag back from rxa[].panel.
+class TestRxChannelAudioPanel;
 // Task 27: the transmit analyzer skirt test opens a real TX channel.
 class TestTxAnalyzerSkirt;
 // R-IOS-13: the transmit path's DSP latency test.
@@ -237,6 +262,8 @@ class TestTxKeyDspOptions;
 class TstRemoteTxDisplay;
 // Squelch persistence: slices B to D open with their saved squelch.
 class TestSliceSquelchChannelSeed;
+// Recording plan Task 22: rewind sound's past I/Q through a real RX channel.
+class TestDsrRewind;
 #endif
 
 namespace NereusSDR {
@@ -407,12 +434,12 @@ public:
     // channelId: WDSP channel number (0-31). Must be unique.
     //
     // Default parameters match our P2 DDC configuration:
-    //   inputBufferSize=238 (one P2 packet), dspBufferSize=4096,
+    //   inputBufferSize=kBufferBaseSize (48 kHz receive chunk), dspBufferSize=4096,
     //   all rates=48000 (no resampling needed)
     //
     // From Thetis cmaster.c:72-86 (OpenChannel call in create_rcvr)
     RxChannel* createRxChannel(int channelId,
-                               int inputBufferSize = 238,
+                               int inputBufferSize = kBufferBaseSize,
                                int dspBufferSize = 4096,
                                int inputSampleRate = 48000,
                                int dspSampleRate = 48000,
@@ -498,6 +525,10 @@ public:
     bool processExternalDiversity(int id, int complexSamples,
                                   double** inputs, double* output);
     void setExternalDiversityRunning(int id, bool running);
+    // Called on the same control lane as mixer configuration and teardown.
+    void configureAutoNull(int id, int rateHz, double lowHz, double highHz,
+                           double shiftHz, bool restart);
+    void disableAutoNull(int id);
     void destroyExternalDiversity(int id);
 
 #ifdef NEREUS_BUILD_TESTS
@@ -978,13 +1009,13 @@ private:
     std::function<void()> quiesceRxWorker();
     // The rate change's WDSP half on the lane (NB, SetInputSamplerate,
     // SetInputBuffsize), for a wrapper whose carry is in place.
-    void applyRateOnLane(RxChannel* channel, int rateHz, int bufferSize);
+    bool applyRateOnLane(RxChannel* channel, int rateHz, int bufferSize);
     // Queues `channel` for deletion here and schedules the reaping.
     void retireRxChannel(std::shared_ptr<RxChannel> channel);
     void reapRetiredRxChannels();
     // The OpenChannel call and the default seeds createRxChannel and
     // rebuildRxChannel make.
-    void openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+    bool openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                            int inputSampleRate, int dspSampleRate, int outputSampleRate);
 
     // R-R3-39: the transmit lane and the TX wrappers it has retired (deleted
@@ -996,7 +1027,7 @@ private:
     void reapRetiredTxChannels();
     // The WDSP half of createTxChannel before its wrapper exists: OpenChannel,
     // the default seeds and create_dexp on `dexpBuf`.
-    void openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+    bool openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                            int inputSampleRate, int dspSampleRate, int outputSampleRate,
                            double* dexpBuf);
     // The seeds createTxChannel and rebuildTxChannel make after OpenChannel.
@@ -1007,6 +1038,7 @@ private:
         std::atomic_bool running{false};
         int inputs{0};
         int complexSamples{0};
+        int autoNullRateHz{0}; // Control lane only. Zero while unlinked.
     };
     static constexpr int kExternalDiversitySlots = 2;
     static bool validExternalDiversityId(int id)
@@ -1128,6 +1160,7 @@ private:
     // per-stream drain-geometry test, which seeds one real RX channel per
     // slice so it can watch setRxChannelRate follow a stream's rate change.
     friend class ::TestStreamPoolBinding;
+    friend class ::TestSampleRateSticks;
     // Phase 3F: same friendship for the channel-id map test, which drives
     // RadioModel::openRxChannelPool and asserts on the ids it opened.
     friend class ::TestWdspChannelIdMap;
@@ -1137,6 +1170,8 @@ private:
     // TNF Task 1: same friendship for the notch tune-frequency test, which
     // needs really opened RX channels rather than an unopened slot.
     friend class ::TestNotchTuneFrequency;
+    // CW transmit: same friendship for the CW pitch follow test.
+    friend class ::TstCwPitchFollow;
     // TNF Task 2: same friendship for the notch-wrapper test, which primes
     // m_initialized so createRxChannel opens a real WDSP channel with a real
     // notch database.
@@ -1160,6 +1195,8 @@ private:
     friend class ::TestDspControlTransmit;
     // Task 33: same friendship for the stop-transmit test.
     friend class ::TestStopTransmitNow;
+    // Remote transmit hold then cut: same friendship for the RF hold test.
+    friend class ::TestTxRfHold;
     // Several-devices fix wave 2: same friendship for the confirm-step
     // test's Protocol 1 rate change (the synchronous init would open the
     // PureSignal feedback channel too, which the test does not need).
@@ -1176,10 +1213,15 @@ private:
     friend class ::TstTxChannelVoxListening;
     // AGC Fixed Gain seed: same friendship, real RX channels.
     friend class ::TestRxChannelAgcFixedSeed;
+    // Issue #650: same friendship, real RX channels, for the panel test.
+    friend class ::TestRxChannelAudioPanel;
     // Squelch persistence: the squelch seed test opens real RX channels.
     friend class ::TestSliceSquelchChannelSeed;
     // Same friendship for the first DSP > Options apply test.
     friend class ::TestDspOptionsFirstApply;
+    // Recording plan Task 22: the rewind test demodulates the past through a
+    // real RX channel.
+    friend class ::TestDsrRewind;
 #endif
 };
 

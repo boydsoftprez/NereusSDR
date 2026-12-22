@@ -45,6 +45,23 @@
 // Core is transmitting.
 //
 // Modification history (NereusSDR):
+//   2026-11-15: a forge that returns an empty object holds that real
+//               context back and stays armed for the next one, so a test
+//               can wait for the Core's first enabled answer before forging
+//               (hosted Linux CI: under load the Core may first answer
+//               MediaNotReady itself). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-15: mediaStage() also names how many real audio contexts the
+//               forge held back and how many it forged, so a failed wait
+//               shows whether the hold-back fired. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-10-27: Expose the client link for synchronous outbound test
+//               observation. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-27: forgeReplacesFirstContext: the forged first audio context
+//               goes on the wire in place of the real one, so a test can
+//               have the Core answer a request off (R-R3-21: the
+//               MediaNotReady retry). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-10-10: the window's microphone collector runs inline (no thread)
 //               in every test that builds this harness, so a test's own
 //               microphone and clock stay on the test's thread
@@ -53,6 +70,8 @@
 //   2026-10-07: hideTxState, for the remote unkey audio resume tests
 //               (R-R3-21, R-R3-51). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-10-26: CW transmit, hideRemoteCw (R-CW-48). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //
 // =================================================================
 
@@ -121,7 +140,9 @@ namespace NereusSDR::Test {
 // production test hook. With a hello minor set on both ends, a current Core
 // and a current GUI each believe the other speaks that minor. A one-shot
 // forge puts a forged copy of the next audio context on the wire just
-// ahead of the real one.
+// ahead of the real one. A forge that returns an empty object passes on that
+// context: the real one is held back, nothing goes on the wire, and the forge
+// waits for the next audio context.
 class RewritingTransport final : public LoopbackTransport {
 public:
     using Forge = std::function<QJsonObject(const QJsonObject& real)>;
@@ -142,12 +163,12 @@ public:
             || (grantTransmit && wire.contains("\"capabilities\""))
             || (forgeNextAudioContext && wire.contains("\"audio-context\""))
             || ((hideAudioProfile || hideAudioClock || hideReceiverAudio || hideHeadphonesMix
-                 || hideTxMonitorAudio || hideTxState)
+                 || hideTxMonitorAudio || hideTxState || hideRemoteCw)
                 && wire.contains("\"capabilities\""));
         SessionMessage message;
         if (mayRewrite && SessionMessages::decode(wire, &message)) {
             if ((hideAudioProfile || hideAudioClock || hideReceiverAudio || hideHeadphonesMix
-                 || hideTxMonitorAudio || hideTxState || grantTransmit)
+                 || hideTxMonitorAudio || hideTxState || hideRemoteCw || grantTransmit)
                 && message.kind == SessionMessageKind::Capabilities) {
                 StationCapabilities capabilities = StationCapabilities::fromUpdates(message.updates);
                 if (grantTransmit) { capabilities.txPermitted = true; }
@@ -157,6 +178,10 @@ public:
                 if (hideHeadphonesMix) { capabilities.headphonesMixVersion = 0; }
                 if (hideTxMonitorAudio) { capabilities.txMonitorAudioVersion = 0; }
                 if (hideTxState) { capabilities.txStateVersion = 0; }
+                if (hideRemoteCw) {
+                    capabilities.remoteCwEntry = false;
+                    capabilities.remoteCwVersion = 0;
+                }
                 ++hiddenAudioProfiles;
                 LoopbackTransport::sendText(SessionMessages::encode(
                     SessionMessages::capabilities(capabilities.toUpdates())));
@@ -184,11 +209,19 @@ public:
             if (forgeNextAudioContext && message.kind == SessionMessageKind::MediaControl
                 && message.mediaPayload.value(QStringLiteral("op"))
                     == QLatin1String("audio-context")) {
+                Forge forge = std::exchange(forgeNextAudioContext, {});
                 SessionMessage forged = message;
-                forged.mediaPayload = std::exchange(forgeNextAudioContext, {})(
-                    message.mediaPayload);
+                forged.mediaPayload = forge(message.mediaPayload);
+                if (forged.mediaPayload.isEmpty()) {
+                    // Not this one: held back, and the forge waits for the next.
+                    forgeNextAudioContext = std::move(forge);
+                    ++heldBackContexts;
+                    return;
+                }
                 ++forgedContexts;
                 LoopbackTransport::sendText(SessionMessages::encode(forged));
+                // The forged copy stands for the real one, which is not sent.
+                if (forgeReplaces) { return; }
             }
         }
         LoopbackTransport::sendText(wire);
@@ -196,8 +229,12 @@ public:
 
     int rewrittenHellos = 0;
     int forgedContexts = 0;
+    // Real audio contexts a forge passed on and held back (an empty forge).
+    int heldBackContexts = 0;
     int hiddenAudioProfiles = 0;
     Forge forgeNextAudioContext;
+    // The forged copy goes on the wire in place of the real context.
+    bool forgeReplaces = false;
     bool hideAudioProfile = false;
     bool hideAudioCatalogue = false;
     bool hideAudioClock = false;
@@ -205,6 +242,7 @@ public:
     bool hideHeadphonesMix = false;
     bool hideTxMonitorAudio = false;
     bool hideTxState = false;
+    bool hideRemoteCw = false;
     bool declareRemoteTx = true;
     bool grantTransmit = false;
 
@@ -342,6 +380,7 @@ struct RemoteAudioSessionHarness {
         auto* station = new RewritingTransport(QStringLiteral("station"), helloMinor);
         auto* clientEnd = new RewritingTransport(QStringLiteral("client"), helloMinor);
         station->forgeNextAudioContext = std::move(forgeFirstContext);
+        station->forgeReplaces = forgeReplacesFirstContext;
         station->hideAudioProfile = hideAudioProfile;
         station->hideAudioCatalogue = hideAudioCatalogue;
         station->hideAudioClock = hideAudioClock;
@@ -349,9 +388,11 @@ struct RemoteAudioSessionHarness {
         station->hideHeadphonesMix = hideHeadphonesMix;
         station->hideTxMonitorAudio = hideTxMonitorAudio;
         station->hideTxState = hideTxState;
+        station->hideRemoteCw = hideRemoteCw;
         station->grantTransmit = grantTransmit;
         clientEnd->declareRemoteTx = declareRemoteTx;
         stationLink = station;
+        clientLink = clientEnd;
         station->linkTo(clientEnd);
         if (pairWindow) {
             // Desktop remote transmit: the window signs in by its own key,
@@ -391,7 +432,7 @@ struct RemoteAudioSessionHarness {
             QCOMPARE(client.agreedMinor(), *helloMinor);
         }
         if (hideAudioProfile || hideAudioClock || hideReceiverAudio || hideHeadphonesMix
-            || hideTxMonitorAudio || hideTxState) {
+            || hideTxMonitorAudio || hideTxState || hideRemoteCw) {
             // On a reconnect the server can still report media from the
             // session being replaced; wait for this link's capabilities.
             QTRY_VERIFY(station->hiddenAudioProfiles >= 1 && client.isHandshakeComplete());
@@ -401,6 +442,7 @@ struct RemoteAudioSessionHarness {
             if (hideHeadphonesMix) { QCOMPARE(client.capabilities().headphonesMixVersion, 0); }
             if (hideTxMonitorAudio) { QCOMPARE(client.capabilities().txMonitorAudioVersion, 0); }
             if (hideTxState) { QCOMPARE(client.capabilities().txStateVersion, 0); }
+            if (hideRemoteCw) { QCOMPARE(client.capabilities().remoteCwVersion, 0); }
         }
     }
 
@@ -418,7 +460,8 @@ struct RemoteAudioSessionHarness {
     // How far the media connection got, for the message of a wait on it
     // that ran out: control handshake, the Core's media, the window's media
     // peer (started once the Core's description arrived), bytes over it,
-    // the audio status and the last accepted audio context.
+    // the audio status and the last accepted audio context, then how many
+    // real audio contexts the forge held back and how many it forged.
     QByteArray mediaStage(const RemoteMediaController& media) const
     {
         const auto yesNo = [](bool value) {
@@ -441,12 +484,15 @@ struct RemoteAudioSessionHarness {
         return QStringLiteral(
                    "media connection stage: handshake complete %1; Core media %2; "
                    "window media %3; media peer started %4; RTP bytes received %5, "
-                   "sent %6; audio status %7; accepted audio context %8")
+                   "sent %6; audio status %7; accepted audio context %8; "
+                   "audio contexts held back %9, forged %10")
             .arg(yesNo(client.isHandshakeComplete()), yesNo(server.mediaAvailable()),
                  yesNo(client.mediaAvailable()), yesNo(traffic.has_value()))
             .arg(traffic ? traffic->traffic.receivedRtpBytes : 0)
             .arg(traffic ? traffic->traffic.submittedRtpBytes : 0)
             .arg(QString::fromLatin1(state.get()), context)
+            .arg(stationLink ? stationLink->heldBackContexts : 0)
+            .arg(stationLink ? stationLink->forgedContexts : 0)
             .toUtf8();
     }
 
@@ -489,6 +535,9 @@ struct RemoteAudioSessionHarness {
         keying->setMicUplink(uplink);
     }
 
+    // Set before connectSession(): connectSession's forged first audio
+    // context replaces the real one instead of going ahead of it.
+    bool forgeReplacesFirstContext = false;
     // Set before connectSession(): the Core appears to predate lossless.
     bool hideAudioProfile = false;
     bool hideAudioCatalogue = false;
@@ -507,6 +556,9 @@ struct RemoteAudioSessionHarness {
     // Set before connectSession(): the Core appears to predate the mirrored
     // transmit state (no txStateVersion).
     bool hideTxState = false;
+    // CW transmit (R-CW-48): set before connectSession(): the Core appears
+    // to predate the remote CW verbs (no remoteCwVersion).
+    bool hideRemoteCw = false;
     // Task 36: set before connectSession(): the window's hello declares
     // remoteTx 1 (as the desktop's own does; false takes it out); the
     // Core's capabilities say txPermitted.
@@ -541,6 +593,7 @@ struct RemoteAudioSessionHarness {
     static constexpr double kSliceBToneHz = 1579.0;
 
     QPointer<RewritingTransport> stationLink;
+    QPointer<RewritingTransport> clientLink;
 
     void feedMixedTone()
     {

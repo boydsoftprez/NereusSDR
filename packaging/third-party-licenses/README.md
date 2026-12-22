@@ -14,7 +14,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | Qt 6 | GUI / network / audio framework | LGPL-3.0 (dynamic linking) | `qt6.txt` | `LGPLv3.txt` (+ `GPLv3.txt` by LGPL §4 reference) |
 | FFTW3 | FFT library | GPL-2.0-or-later | `fftw3.txt`, `fftw3-notices.txt` | `GPLv2.txt` |
 | WDSP | DSP engine | GPL-2.0-or-later | `wdsp.txt`, `wdsp-notices.txt` | `GPLv2.txt` |
-| RADE (rade_c c8a3dc15) | RADE digital voice modem, built as the rade shared library | BSD-2-Clause | `rade.txt`, `rade-notices.txt` | `rade.txt` |
+| RADE (rade_c aae32b90) | RADE digital voice modem, built as the rade shared library | BSD-2-Clause | `rade.txt`, `rade-notices.txt` | `rade.txt` |
 | r8brain-free-src 5c44bebe | sample rate conversion for RADE transmit audio | MIT | `r8brain.txt`, `r8brain-notices.txt` | `r8brain.txt` |
 | libspecbleach 0.2.0 (41d3f583) | NR4 noise reduction | LGPL-2.1-or-later | `libspecbleach.txt` | `LGPLv2.1.txt` |
 | rnnoise 70f1d256 | NR3 noise reduction and its two bundled models | BSD-3-Clause | `rnnoise.txt`, `rnnoise-notices.txt` | `rnnoise.txt` |
@@ -32,8 +32,24 @@ directory alongside NereusSDR's own `LICENSE`.
 | OpenSSL 3 | certificate, DTLS, and application cryptography | Apache-2.0 | `openssl.txt` | `Apache-2.0.txt` |
 | Opus | audio codec (RADE on the desktop; receive audio and the microphone in the iPhone and iPad app) | BSD-3-Clause | `opus.txt` | `opus.txt` |
 | Mbed TLS 3.6.7 | DTLS and SRTP cryptography for the media connection in the iPhone and iPad app (not in the desktop) | Apache-2.0 (dual Apache-2.0 OR GPL-2.0-or-later, taken under Apache-2.0) | `mbedtls.txt` | `Apache-2.0.txt` |
+| RtMidi 6.0.0 | MIDI controller input in the desktop app (not in the Core); changed by one patch that lets CoreMIDI errors propagate, listed in `rtmidi.txt` | MIT | `rtmidi.txt` | `rtmidi.txt` |
+| hidapi 0.15.0 | USB tuning knobs and controllers in the desktop app (not in the Core), under its BSD-style license choice | BSD-style | `hidapi.txt` | `hidapi.txt` |
 | libsodium 1.0.22 | the cryptography under the pairing code's key exchange (password hashing, the exchange's curve arithmetic, the confirmation boxes), in the desktop, the Core, and the iPhone and iPad app | ISC | `libsodium.txt`, `libsodium-notices.txt` | `libsodium.txt` |
 | SPAKE2+EE (spake2-ee fd3ea61f) | the pairing code's key exchange, in the desktop, the Core, and the iPhone and iPad app | BSD-2-Clause | `spake2-ee.txt` | `spake2-ee.txt` |
+| libftdi1 and libusb | USB BCD band data on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
+| LAME (libmp3lame) | MP3 encoding of recordings on the Core, linked as a shared library | LGPL-2.0-or-later, used under LGPL-2.1 | `lame.txt` | `LGPLv2.1.txt` |
+| minimp3 a2ad968c | MP3 decoding of recordings and voice keyer messages on the Core | CC0-1.0 (public domain dedication) | `minimp3.txt` | `minimp3.txt` |
+
+## Libraries inside the deck plugins
+
+These are not compiled into anything. They ship as plain files inside the plugins that run in
+Elgato's app and Ulanzi Studio (`plugins/`). Provenance: `docs/attribution/WS-PROVENANCE.md`,
+`docs/attribution/ULANZI-SDK-PROVENANCE.md`.
+
+| Dependency | Role | Licence | Notice file | Full licence text |
+| --- | --- | --- | --- | --- |
+| ws 8.21.0 | WebSocket client the Elgato and Ulanzi plugins talk to their host app with | MIT | `ws.txt` | `ws.txt` |
+| Ulanzi Studio plugin SDK 0.1.0 (`common-node`, `common-html`) | the Ulanzi plugin's connection to Ulanzi Studio, and its settings page | Apache-2.0 | `ulanzi-sdk.txt` | `Apache-2.0.txt` |
 
 ## Upstream projects whose code is ported into the binary
 
@@ -43,6 +59,12 @@ directory alongside NereusSDR's own `LICENSE`.
 | mi0bot/Thetis-HL2 fork | HL2-specific discovery + capability ports | GPL-2.0-or-later | `mi0bot-thetis.txt` |
 | AetherSDR (ten9876/AetherSDR) | Qt6 architectural template; ~45 derived files | GPL-3.0 | `aethersdr.txt` |
 | PulseAudio v17.0 | Selected public libpulse ABI declarations for bounded Linux VAX ownership control | LGPL-2.1-or-later | `pulseaudio.txt` (+ `LGPLv2.1.txt`) |
+
+## Offline comparisons
+
+| Dependency | Role | Licence | Notice file | Full licence text |
+| --- | --- | --- | --- | --- |
+| FreeDV backend AgcStep (8fbef7e) | Speech leveler and peak limiter comparison in RadeTxConditioner, built for offline tests only | BSD-2-Clause | `freedv-agc.txt` | `freedv-agc.txt` |
 
 ## Where each library comes from
 
@@ -56,7 +78,7 @@ directory, or when a text file here is named by no row.
 | Qt 6 | installed on the build machine; copied into packages by linuxdeploy, macdeployqt and windeployqt | the release workflow's Qt | desktop packages; the Core uses the system's Qt | `qt6.txt` |
 | FFTW3 (libfftw3, libfftw3f and libfftw3_threads, all FFTW's own libraries under its one licence) | `third_party/fftw3` (Windows headers and DLLs, fetched from fftw.org by the root CMakeLists.txt when missing; the threads functions are inside libfftw3-3.dll there); system package on Linux (libfftw3-double3 carries libfftw3_threads.so.3); Homebrew on macOS | 3.3.5 on Windows; the system or Homebrew package elsewhere | desktop packages and the Core | `fftw3.txt`, `fftw3-notices.txt` |
 | WDSP | `third_party/wdsp` | TAPR v1.29 with NereusSDR changes | desktop packages and the Core | `wdsp.txt`, `wdsp-notices.txt` |
-| RADE (rade_c) | `third_party/rade` | c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9 | desktop packages and the Core | `rade.txt`, `rade-notices.txt` |
+| RADE (rade_c) | `third_party/rade` | aae32b90a8f24188bd64f94b04a4e13e54cc7383 | desktop packages and the Core | `rade.txt`, `rade-notices.txt` |
 | Opus | ExternalProject `build_opus`, `build_opus_x86` and `build_opus_arm` in `third_party/rade/cmake/BuildOpus.cmake`, built into the rade library with its LPCNet and FARGAN parts | 940d4e5af64351ca8ba8390df3f555484c567fbb | desktop packages and the Core | `opus.txt`, `opus-notices.txt` |
 | r8brain-free-src | `third_party/r8brain` | 5c44bebe9c477d47b1dc7037fcaae2794ff2b4e1 | desktop packages and the Core | `r8brain.txt`, `r8brain-notices.txt` |
 | libspecbleach | `third_party/libspecbleach`, FetchContent `libspecbleach_upstream` | 41d3f58310391e05ecfb8b7c9efb62ea2ba8ef05 (v0.2.0) | desktop packages and the Core | `libspecbleach.txt` |
@@ -74,6 +96,8 @@ directory, or when a text file here is named by no row.
 | libsodium | FetchContent `nereus_libsodium` in `cmake/NereusPairing.cmake`: the release archive `libsodium-1.0.22.tar.gz` of tag 1.0.22-RELEASE, pinned by SHA-256; the iPhone and iPad app vendors the same archive | 1.0.22 (1.0.22-RELEASE) | desktop packages, the Core, and the iPhone and iPad app | `libsodium.txt`, `libsodium-notices.txt` |
 | SPAKE2+EE (spake2-ee) | FetchContent `nereus_spake2ee` in `cmake/NereusPairing.cmake`, the commit's archive pinned by SHA-256; the iPhone and iPad app vendors the same commit | fd3ea61f27a75ff63b0f192c9e619b5a494d048e | desktop packages, the Core, and the iPhone and iPad app | `spake2-ee.txt` |
 | OpenSSL 3 | vcpkg on Windows; Homebrew, or 3.0.21 built from source for Intel, on macOS; system package on Linux | the release workflow's OpenSSL | desktop packages and the Core | `openssl.txt` |
+| RtMidi | `third_party/rtmidi`, tag 6.0.0's `RtMidi.h`, `RtMidi.cpp` and `LICENSE` (hashes in `third_party/rtmidi/VERSION.txt`), with `RtMidi.cpp` changed by AetherSDR commit `5769f480`'s hunks, which remove `throw()` from the CoreMIDI client singleton | 1e5b49925aa60065db52de44c366d446a902547b (6.0.0) | desktop packages | `rtmidi.txt` |
+| hidapi | `third_party/hidapi`, tag hidapi-0.15.0's platform C files, headers and `LICENSE-bsd.txt`, unchanged (hashes in `third_party/hidapi/VERSION.txt`) | d6b2a974608dec3b76fb1e36c189f22b9cf3650c (hidapi-0.15.0) | desktop packages | `hidapi.txt` |
 | libASPL | FetchContent `libASPL` in `hal-plugin/CMakeLists.txt` | v3.1.2 | the macOS audio driver package | `libaspl.txt` |
 | Opus (iPhone and iPad app) | `ios/NereusKit/Sources/COpus`, written by `ios/scripts/vendor-sources.sh opus` | 940d4e5af64351ca8ba8390df3f555484c567fbb | the iPhone and iPad app | `opus.txt`, `opus-notices.txt` |
 | libdatachannel (iPhone and iPad app) | `ios/NereusKit/Sources/CDataChannel`, written by `ios/scripts/vendor-sources.sh libdatachannel`, patched by the five numbered patches in `ios/patches/libdatachannel/` (Mbed TLS fingerprint checks, C API gathering/fingerprint access, bounded agent retirement, candidate-resource lifetime, and deferred DTLS startup) | v0.24.5 | the iPhone and iPad app | `libdatachannel.txt`, `libdatachannel-notices.txt` |
@@ -81,6 +105,9 @@ directory, or when a text file here is named by no row.
 | libsrtp (iPhone and iPad app) | `ios/NereusKit/Sources/CSrtp`, written by `ios/scripts/vendor-sources.sh libsrtp` | 24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5 | the iPhone and iPad app | `libsrtp.txt`, `libsrtp-notices.txt` |
 | usrsctp (iPhone and iPad app) | `ios/NereusKit/Sources/CUsrsctp`, written by `ios/scripts/vendor-sources.sh usrsctp` | fec583d54493f879d2ae44a743423bf8a04371ab | the iPhone and iPad app | `usrsctp.txt`, `usrsctp-notices.txt` |
 | plog (iPhone and iPad app) | `ios/NereusKit/Sources/CPlog`, written by `ios/scripts/vendor-sources.sh plog` | 94899e0b926ac1b0f4750bfbd495167b4a6ae9ef | the iPhone and iPad app | `plog.txt` |
+| libftdi1 and libusb | Linux distribution libraries, macOS shared libraries built by `scripts/ci/macos-ftdi.sh` | system packages on Linux, 1.5 and 1.0.30 on macOS | desktop packages and the Core | `ftdi.txt` |
+| LAME (libmp3lame) | system package on Linux (libmp3lame-dev; runtime libmp3lame0); Homebrew `lame` on macOS (the Intel macOS release builds LAME 3.100 from the SourceForge source tarball, unchanged but for Homebrew's one symbol-list fix); on Windows LAME 3.100 built by the release workflow from the same source tarball with the MSYS2 MinGW toolchain, without its decoder (code unchanged; the decoder's names and lame_init_old left out of the symbol list), staged in `third_party/lame` (header, `libmp3lame-0.dll` and an import library made from its exports) | the system or Homebrew package; 3.100 where built from source | desktop packages and the Core | `lame.txt` |
+| minimp3 | `third_party/minimp3`, `minimp3.h`, `minimp3_ex.h` and `LICENSE` unchanged (hashes in `third_party/minimp3/VERSION.txt`) | a2ad968c94819fb98589cca8026e0a57958c963c | desktop packages and the Core | `minimp3.txt` |
 | Mbed TLS (iPhone and iPad app) | `ios/NereusKit/Sources/CMbedTLS`, written by `ios/scripts/vendor-sources.sh mbedtls` | v3.6.7 | the iPhone and iPad app | `mbedtls.txt` |
 
 ## Libraries a release step copies in
@@ -96,7 +123,7 @@ above, with its text, if it ships.
 | linuxdeploy with its Qt plugin (Linux AppImage) | Qt libraries and plugins, and every other shared library the programs need that is not on linuxdeploy's exclude list, for example FFTW, OpenSSL, the PipeWire client library and the ICU libraries of the Qt install | confirm on the next release build |
 | macdeployqt (macOS app) | Qt frameworks and plugins, and every other non-system library the app links, for example FFTW and OpenSSL, plus the libraries Homebrew's Qt depends on for the Apple Silicon build | confirm on the next release build |
 | windeployqt (Windows) | Qt libraries and plugins | confirm on the next release build |
-| release.yml copy steps (Windows) | `libfftw3-3.dll`, `libfftw3f-3.dll`, `deepfilter.dll` and `rade.dll`, all with rows above | listed above |
+| release.yml copy steps (Windows) | `libfftw3-3.dll`, `libfftw3f-3.dll`, `deepfilter.dll`, `rade.dll` and `libmp3lame-0.dll`, all with rows above | listed above |
 
 ## Notices inside the compiled sources
 
@@ -236,6 +263,10 @@ the §6(b) fallback.
 - libsodium (ISC) and SPAKE2+EE (BSD-2-Clause): permissive dependencies
   whose full notices are reproduced here; both are also licences the
   iPhone and iPad app may bundle.
+- LAME: LGPL-2.0-or-later, used under LGPL-2.1 and linked dynamically, so
+  a user can replace the shipped shared library with a modified LAME
+  (LGPL-2.1 section 6(b)); `lame.txt` names where each build gets it.
+- minimp3: CC0-1.0, a public domain dedication with no conditions.
 
 ## File inventory
 
@@ -262,6 +293,7 @@ the §6(b) fallback.
 - `aethersdr.txt`       — AetherSDR upstream-port notice
 - `SOURCE-OFFER.txt`    — written source offer + corresponding-source pointers
 - `LGPLv2.1.txt`        full GNU Lesser General Public License, version 2.1
+- `freedv-agc.txt`      FreeDV backend AgcStep licence and notice
 - `rade.txt`            RADE (rade_c) full BSD-2-Clause notice
 - `opus.txt`            Opus full BSD-3-Clause notice
 - `r8brain.txt`         r8brain-free-src full MIT notice
@@ -275,6 +307,10 @@ the §6(b) fallback.
 - `nlohmann-json.txt`   nlohmann json full MIT notice
 - `zlib.txt`            zlib full notice
 - `libaspl.txt`         libASPL full MIT notice
+- `ws.txt`              ws full MIT notice
+- `ulanzi-sdk.txt`      Ulanzi Studio plugin SDK licence, as it ships
+- `rtmidi.txt`          RtMidi full MIT-style notice and the one change made to it
+- `hidapi.txt`          hidapi BSD-style notice, the license choice NereusSDR makes
 - `fftw3-notices.txt`   notices in the FFTW header NereusSDR compiles
 - `wdsp-notices.txt`    notices in the WDSP sources NereusSDR compiles
 - `rade-notices.txt`    notices in the RADE sources NereusSDR compiles
@@ -289,6 +325,8 @@ the §6(b) fallback.
 - `libsrtp-notices.txt` notices in the libsrtp sources NereusSDR compiles
 - `deepfilternet-crates.txt` licences and notices of the Rust crates in the DeepFilterNet library
 - `libsodium-notices.txt` notices in the libsodium sources NereusSDR compiles, public-domain and CC0 dedications included
+- `lame.txt`            LAME dependency notice (LGPL-2.0-or-later, used under LGPL-2.1)
+- `minimp3.txt`         minimp3 CC0 dedication and its LICENSE
 
 This directory is installed to:
 

@@ -1,8 +1,12 @@
 // =================================================================
 // src/core/dsp/NnrLoadGovernor.h  (NereusSDR)
 // =================================================================
+// Legacy policy retained for standalone tests and applied-limit compatibility.
+// NOT consulted by live RadioModel NNR policy; NnrLoadWarningMonitor owns the
+// current measured warning policy and never requests an automatic limit.
+//
 // Decides when a receiver that cannot keep up with neural noise reduction
-// (NNR) steps back: Premium to Standard, Standard to off. The decision is a
+// (NNR) steps back: other models to Standard, Standard to off. The decision is a
 // runtime limit; it never changes the operator's saved choice, and it never
 // raises a level by itself (the operator clears it).
 //
@@ -50,7 +54,7 @@ public:
         // is running there (a receiver with NNR selected but not running is
         // overloaded by something else).
         bool nnrSelected{false};
-        // The operator's saved model (0 Standard, 1 Premium).
+        // The operator's saved model (0 Standard, 1 Premium, 2 or 3).
         int savedModelSlot{0};
         // The limit in force now.
         NnrLimit limit{NnrLimit::None};

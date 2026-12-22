@@ -36,8 +36,6 @@
 //     radParaEQ_5/10/18 at eqform.cs:241-275 + 402-600 [v2.10.3.13])
 //
 // Out-of-scope permanently (handled elsewhere):
-//   - RX EQ controls — Thetis EQForm hosts both; NereusSDR splits them.
-//     The RX EQ widget lives in EqApplet.
 //   - Profile management — Thetis hosts the same profile bank on EQForm;
 //     NereusSDR exposes it on the TxApplet's TX-Profile combo and the
 //     Console / Setup → Audio → TX Profile editor.  Re-introducing a
@@ -45,6 +43,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Observe the hosting station's transmit holder for TX
+//                 Audio Check. J.J. Boyd (KG4VCF) with OpenAI Codex.
+//   2026-12-12 — Retain TX edits when a floating panel returns or closes.
+//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
+//   2026-12-12 — Keep RX editors in step with the selected profile and
+//                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
+//   2026-11-03 — Native frequency editor sizing by J.J. Boyd (KG4VCF),
+//                 assisted by OpenAI Codex.
+//   2026-12-12 — Recheck RX control on edits and spectrum updates.
+//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-02 — Native dual-mode editor and exact session history by
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
@@ -114,6 +122,10 @@
 //                 leaving the box), as Thetis's NumericUpDowns do.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-11-03 - Graphic Legacy Hz boxes keep their step buttons. With
+//                 the arrows hidden, Qt 6.12's stylesheet style collapses
+//                 a padded spin box's editor to one pixel, so the
+//                 frequency cannot be seen or typed. J.J. Boyd (KG4VCF).
 // =================================================================
 
 //=================================================================
@@ -158,9 +170,11 @@
 //============================================================================================//
 
 #include "TxEqDialog.h"
+#include "TxApplet.h"
 #include "gui/styles/WorkspacePreview.h"
 
 #include "core/AppSettings.h"
+#include "core/settings/SettingsProxy.h"
 #include "core/ParaEqCurve.h"
 #include "core/ParaEqEnvelope.h"
 #include "core/MicProfileManager.h"
@@ -169,6 +183,8 @@
 #include "gui/widgets/ParametricEqWidget.h"
 #include "gui/widgets/EqEditHistory.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/AudioTools.h"
 #include "models/TransmitModel.h"
 
 #include <QApplication>
@@ -180,6 +196,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScopedValueRollback>
+#include <QThread>
 #include <QTimer>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -198,6 +215,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QStyleOptionSpinBox>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -261,18 +279,49 @@ constexpr double kParaPreampMaxDb        =  24.0;          // cs:680-684
 // Construction
 // ─────────────────────────────────────────────────────────────────────
 
-TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent)
+TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
+                       const AudioToolReceivers& receivers)
     : QDialog(parent)
+    , m_receivers(receivers)
     , m_radio(radio)
 {
-    setWindowTitle(tr("TX Equalizer"));
+    m_receive = rx != nullptr;
+    m_receiveSlice = rx;
+    m_eq = rx ? new TransmitModel(this) : (radio ? &radio->transmitModel() : nullptr);
+    if (rx) {
+        m_receiveKey = AudioTools::selectedProfile(rx->sliceIndex());
+        m_receiveData = AppSettings::instance().value(m_receiveKey).toString();
+        AudioTools::decode(*m_eq, m_receiveData);
+        connect(rx, &QObject::destroyed, this, &QWidget::close);
+        if (radio) {
+            connect(radio, &RadioModel::sliceRemoved, this, [this, id = rx->sliceIndex()](int removed) {
+                if (removed != id) { return; }
+                // A replacement can reuse the ID before deleteLater runs.
+                // Retire this editor before any focus-out saves or lookups.
+                m_receiveSlice.clear();
+                setObjectName({});
+                close();
+            });
+        }
+        m_receivePermitted = m_receivers.permits(rx);
+        const auto refresh = [this] {
+            const bool allowed = m_receivers.permits(m_receiveSlice);
+            if (m_receivePermitted == allowed) { return; }
+            m_receivePermitted = allowed;
+            syncReceiveSettings(true);
+            applySettingsPermitted();
+        };
+        connect(rx, &SliceModel::readOnlyListenerChanged, this, refresh);
+        if (m_receivers.watchAccess) { m_receivers.watchAccess(this, refresh); }
+    }
+    setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
     setObjectName(QStringLiteral("TxEqDialog"));
     // Modeless: don't block other interaction.
     setModal(false);
     // Singleton lifecycle — caller owns the pointer via instance().
     // Default WA_DeleteOnClose is false, but make it explicit so the
     // singleton survives close/hide cycles.
-    setAttribute(Qt::WA_DeleteOnClose, false);
+    setAttribute(Qt::WA_DeleteOnClose, m_receive);
 
     // Dialog-level QSS — without this, default Qt6 widgets (spinboxes,
     // combos, radios, checkboxes, group-boxes, labels) render with the
@@ -300,6 +349,7 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent)
     syncFromModel();
     updateEditRowFromSelection();
     rebaseEditHistory();
+    setupAudioTools(rx);
     applySettingsPermitted();  // R-R3-49 (parity Task 4)
 
     // Workspace preview: the scoped stylesheet pass runs each time the
@@ -307,8 +357,239 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent)
     WorkspacePreview::themeOnShow(this);
 }
 
+// A shared default has several editors, each with its own undo history.
+// Never replay another editor's old state after a Core update or rejection.
+void TxEqDialog::syncReceiveSettings(bool force)
+{
+    if (!m_receiveSlice || !m_receiveOverride) { return; }
+    auto& store = AppSettings::instance();
+    const int id = m_receiveSlice->sliceIndex();
+    const QString own = AudioTools::profileKey(id);
+    const QString key = AudioTools::selectedProfile(id);
+    const QString data = store.value(key).toString();
+    const QSignalBlocker scope(m_receiveOverride), bypass(m_receiveBypass), late(m_receiveLate);
+    m_receiveOverride->setChecked(key == own);
+    m_receiveBypass->setChecked(store.value(own + QStringLiteral("/Bypass")).toString() == QStringLiteral("True"));
+    m_receiveLate->setChecked(store.value(key + QStringLiteral("/Late")).toString() == QStringLiteral("True"));
+    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
+        .arg(key == own ? tr("Override") : tr("Shared default")));
+    if (!force && key == m_receiveKey && data == m_receiveData) { return; }
+    if (m_updatingFromModel) {
+        QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
+        return;
+    }
+    m_receiveKey = key;
+    m_receiveData = data;
+    const QSignalBlocker loading(m_eq);
+    // An absent profile must restore every default, including dormant bands.
+    if (data.isEmpty()) {
+        const TransmitModel defaults;
+        AudioTools::decode(*m_eq, AudioTools::encode(defaults));
+    } else {
+        AudioTools::decode(*m_eq, data);
+    }
+    syncFromModel();
+}
+
+bool TxEqDialog::canSaveReceiveSettings()
+{
+    // Check the cache again before the write. A focused edit can finish
+    // before the change notification, or after control of the slice moved.
+    if (!m_receivers.permits(m_receiveSlice)
+        || AudioTools::selectedProfile(m_receiveSlice->sliceIndex()) != m_receiveKey
+        || AppSettings::instance().value(m_receiveKey).toString() != m_receiveData) {
+        QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
+        return false;
+    }
+    return true;
+}
+
+// Shared editor with separate RX history. Only the independent EQ value
+// object is edited here. The Core applies its snapshot to the bound slice.
+void TxEqDialog::setupAudioTools(SliceModel* rx)
+{
+    if (!m_radio) { return; }
+    auto* tools = m_radio->findChild<AudioTools*>();
+    if (!tools) { return; }
+    const int id = rx ? rx->sliceIndex() : -1;
+    auto* outer = qobject_cast<QVBoxLayout*>(layout());
+    if (!outer) { return; }
+    if (rx) {
+        auto* settings = new QHBoxLayout();
+        const QString own = AudioTools::profileKey(id);
+        m_receiveOverride = new QCheckBox(tr("Edit slice override"), this);
+        m_receiveBypass = new QCheckBox(tr("Bypass this slice"), this);
+        m_receiveLate = new QCheckBox(tr("After AGC and NR"), this);
+        m_receiveOverride->setObjectName(QStringLiteral("RxEqOverride"));
+        m_receiveBypass->setObjectName(QStringLiteral("RxEqBypass"));
+        m_receiveLate->setObjectName(QStringLiteral("RxEqLate"));
+        settings->addWidget(m_receiveOverride);
+        settings->addWidget(m_receiveBypass);
+        settings->addWidget(m_receiveLate);
+        settings->addStretch();
+        outer->insertLayout(1, settings);
+        syncReceiveSettings();
+
+        // Local AppSettings observers don't fire for delegated writes.
+        // Follow the proxy's optimistic update and the Core's answer too.
+        const auto follow = [this](const QString& key) {
+            if (key.isEmpty() || key.startsWith(QStringLiteral("AudioTools/RxEq/"))) { syncReceiveSettings(); }
+        };
+        auto& store = AppSettings::instance();
+        m_receiveObserver = store.addWriteObserver([this, follow](const QString& key) {
+            if (QThread::currentThread() == thread()) { follow(key); }
+        });
+        connect(m_radio, &RadioModel::stationSettingChanged, this, follow);
+        if (auto* proxy = dynamic_cast<SettingsProxy*>(store.remoteBackend())) {
+            connect(proxy, &SettingsProxy::outboundWriteRequested, this, follow);
+            connect(proxy, &SettingsProxy::valueRejected, this, follow);
+        }
+
+        connect(m_receiveOverride, &QCheckBox::toggled, this, [this, own](bool on) {
+            if (!canSaveReceiveSettings()) { return; }
+            auto& store = AppSettings::instance();
+            if (on && store.value(own).toString().isEmpty()) {
+                store.setValue(own, AudioTools::encode(*m_eq));
+                store.setValue(own + QStringLiteral("/Late"),
+                    store.value(AudioTools::profileKey(-1) + QStringLiteral("/Late"), QStringLiteral("False")));
+            }
+            store.setValue(own + QStringLiteral("/Override"), on ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        connect(m_receiveBypass, &QCheckBox::toggled, this, [this, own](bool on) {
+            if (!canSaveReceiveSettings()) { return; }
+            AppSettings::instance().setValue(own + QStringLiteral("/Bypass"),
+                                             on ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        connect(m_receiveLate, &QCheckBox::toggled, this, [this](bool on) {
+            if (!canSaveReceiveSettings()) { return; }
+            AppSettings::instance().setValue(m_receiveKey + QStringLiteral("/Late"),
+                                             on ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        const auto save = [this] {
+            if (!canSaveReceiveSettings()) { return; }
+            const QString data = AudioTools::encode(*m_eq);
+            if (m_receiveData == data) { return; }
+            m_receiveData = data;
+            AppSettings::instance().setValue(m_receiveKey, data);
+        };
+        connect(m_eq, &TransmitModel::txEqEnabledChanged, this, save);
+        connect(m_eq, &TransmitModel::txEqUseLegacyChanged, this, save);
+        connect(m_eq, &TransmitModel::txEqProfileChanged, this, save);
+        connect(m_eq, &TransmitModel::txEqParaEqDataChanged, this, save);
+    }
+    auto* panel = new QWidget(this);
+    auto* row = new QHBoxLayout(panel);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto* show = new QCheckBox(tr("Spectrum"), panel);
+    show->setObjectName(QStringLiteral("EqShowSpectrum"));
+    auto* hold = new QCheckBox(tr("Peak hold"), panel);
+    auto* decay = new QSpinBox(panel);
+    decay->setRange(0, 60);
+    decay->setValue(m_parametricWidget->spectrumHoldDecayDbPerSec());
+    decay->setSuffix(tr(" dB/s"));
+    auto* floor = new QSpinBox(panel);
+    floor->setRange(-120, -20);
+    floor->setValue(-80);
+    floor->setPrefix(tr("Floor "));
+    floor->setSuffix(tr(" dBFS"));
+    auto* status = new QLabel(panel);
+    row->addWidget(show);
+    if (!rx && m_radio->ownsLocalDsp()) {
+        auto* check = new QCheckBox(tr("TX Audio Check"), panel);
+        check->setObjectName(QStringLiteral("LocalTxAudioCheck"));
+        const auto refreshCheck = [this, check] {
+            if (!m_radio) { return; }
+            const QString reason = m_radio->otherDeviceHoldsRefusal();
+            check->setEnabled(reason.isEmpty() || check->isChecked());
+            check->setToolTip(reason.isEmpty()
+                ? tr("Run TX DSP for the spectrum while receiving. Requires VOX off. Blocks transmit while active.")
+                : reason);
+        };
+        refreshCheck();
+        connect(m_radio, &RadioModel::transmitHolderChanged, check, refreshCheck);
+        row->addWidget(check);
+        connect(check, &QCheckBox::toggled, tools, [tools, check, show, status](bool enabled) {
+            if (enabled && tools->checking()) {
+                QSignalBlocker blocker(check);
+                check->setChecked(false);
+                status->setText(tr("Check already active"));
+                return;
+            }
+            if (!tools->setCheck(enabled)) {
+                QSignalBlocker blocker(check);
+                check->setChecked(false);
+                status->setText(tr("Connect, return to RX and turn VOX off"));
+            } else if (enabled) {
+                show->setChecked(true);
+            }
+        });
+        connect(show, &QCheckBox::toggled, check, [check](bool on) {
+            if (!on) { check->setChecked(false); }
+        });
+        connect(this, &QDialog::finished, check, [check] { check->setChecked(false); });
+        connect(m_panelStack, &QStackedWidget::currentChanged, check, [check](int) { check->setChecked(false); });
+        connect(tools, &AudioTools::guardChanged, check, [tools, check, refreshCheck] {
+            if (!tools->checking()) { QSignalBlocker blocker(check); check->setChecked(false); }
+            refreshCheck();
+        });
+    }
+    row->addWidget(hold);
+    row->addWidget(decay);
+    row->addWidget(floor);
+    row->addWidget(status, 1);
+    outer->addWidget(panel);
+    connect(m_panelStack, &QStackedWidget::currentChanged, panel, [panel](int index) {
+        panel->setVisible(index == 1);
+    });
+    panel->setVisible(m_panelStack->currentIndex() == 1);
+    connect(show, &QCheckBox::toggled, m_parametricWidget, &ParametricEqWidget::setSpectrumVisible);
+    connect(hold, &QCheckBox::toggled, m_parametricWidget, &ParametricEqWidget::setSpectrumHoldEnabled);
+    connect(decay, &QSpinBox::valueChanged, m_parametricWidget, &ParametricEqWidget::setSpectrumHoldDecayDbPerSec);
+    connect(floor, &QSpinBox::valueChanged, m_parametricWidget, &ParametricEqWidget::setSpectrumFloorDb);
+    auto* timer = new QTimer(panel);
+    timer->setInterval(80);
+    const QString source = rx ? tr("RX after NR") : tr("TX after ALC / modulation");
+    const auto stamp = std::make_shared<QElapsedTimer>();
+    if (!rx && m_radio->ownsLocalDsp()) {
+        connect(m_radio, &RadioModel::transmitHolderChanged, panel, [this, stamp, show, status] {
+            if (!m_radio || m_radio->otherDeviceHoldsRefusal().isEmpty()) { return; }
+            // Discard live and held mic data without changing the spectrum preference.
+            stamp->invalidate();
+            m_parametricWidget->setSpectrumVisible(false);
+            m_parametricWidget->setSpectrumVisible(show->isChecked());
+            status->clear();
+        });
+    }
+    connect(show, &QCheckBox::toggled, panel, [timer, stamp, status, source](bool enabled) {
+        stamp->invalidate();
+        status->setText(enabled ? source : QString());
+        if (enabled) { timer->start(); } else { timer->stop(); }
+    });
+    connect(timer, &QTimer::timeout, panel, [=, this] {
+        if (!panel->isVisible() || (m_receive && !m_receivers.permits(m_receiveSlice))) { return; }
+        if (!stamp->isValid() || stamp->elapsed() > 350) {
+            status->setText(source + (stamp->isValid() ? tr(" · held") : tr(" · waiting")));
+        }
+        tools->requestFrame(id, true, false);
+    });
+    connect(tools, &AudioTools::audioFrame, panel,
+        [this, id, panel, show, source, stamp, status](int channel, const QVector<float>& data, int rate, const QVector<double>&) {
+            if (channel != id || !panel->isVisible() || !show->isChecked() || data.isEmpty() || rate <= 0) { return; }
+            if (m_receive && !m_receivers.permits(m_receiveSlice)) { return; }
+            stamp->start();
+            m_parametricWidget->setSpectrumBins(data, rate);
+            status->setText(source + tr(" · live · floor %1 dBFS").arg(qRound(m_parametricWidget->spectrumFloorMeasuredDb())));
+        });
+}
+
 TxEqDialog::~TxEqDialog()
 {
+    if (m_receiveObserver) { AppSettings::instance().removeWriteObserver(m_receiveObserver); }
+    if (m_radio) {
+        if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
+            check->setChecked(false);
+        }
+    }
     // Finish focused numeric edits while selection/history members are alive;
     // QDialog's base destructor otherwise hides after those members are gone.
     hide();
@@ -316,11 +597,18 @@ TxEqDialog::~TxEqDialog()
 
 TxEqDialog* TxEqDialog::instance(RadioModel* radio, QWidget* parent)
 {
-    static QPointer<TxEqDialog> s_instance;
-    if (s_instance.isNull()) {
-        s_instance = new TxEqDialog(radio, parent);
+    // Tools and the EQ button share the TX applet. Its floating window is
+    // destroyed on return, while the applet and its edit history survive.
+    // Other entry points (including Setup) keep their own window scope.
+    QWidget* owner = parent;
+    if (parent && !qobject_cast<TxApplet*>(parent)) {
+        owner = parent->window();
     }
-    return s_instance.data();
+    for (auto* w : QApplication::topLevelWidgets()) {
+        auto* dlg = qobject_cast<TxEqDialog*>(w);
+        if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == owner) { return dlg; }
+    }
+    return new TxEqDialog(radio, owner);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -341,7 +629,7 @@ void TxEqDialog::buildUi()
     QHBoxLayout* modeRow = new QHBoxLayout;
     m_modeSelector = new QButtonGroup(this);
     m_modeSelector->setObjectName(QStringLiteral("TxEqModeSelector"));
-    const bool legacy = m_radio ? m_radio->transmitModel().txEqUseLegacy() : true;
+    const bool legacy = m_radio ? m_eq->txEqUseLegacy() : true;
     for (int i = 0; i < 2; ++i) {
         auto* button = new QPushButton(i == 0 ? tr("Graphic · Legacy") : tr("Parametric"), this);
         button->setCheckable(true); button->setAutoDefault(false);
@@ -357,7 +645,7 @@ void TxEqDialog::buildUi()
     m_redoBtn->setToolTip(tr("Redo EQ edit (Ctrl+Shift+Z / Command+Shift+Z)"));
     modeRow->addWidget(m_undoBtn); modeRow->addWidget(m_redoBtn);
     outer->addLayout(modeRow);
-    m_enableChk = new QCheckBox(tr("Enable TX EQ"), this);
+    m_enableChk = new QCheckBox(m_receive ? tr("Enable RX EQ") : tr("Enable TX EQ"), this);
     m_enableChk->setObjectName(QStringLiteral("TxEqEnableChk"));
     auto* enableRow = new QHBoxLayout;
     enableRow->addWidget(m_enableChk);
@@ -400,7 +688,7 @@ void TxEqDialog::buildUi()
         m_ncSpin->setToolTip(
             tr("Number of filter coefficients used by the WDSP EQ stage.  "
                "Higher values give sharper filter shapes but use more CPU.  "
-               "Defaults to 2048 — change only if you know what you're doing."));
+               "Defaults to 2048. Change only if you know what you're doing."));
         topRow->addWidget(m_ncSpin);
     }
 
@@ -422,8 +710,8 @@ void TxEqDialog::buildUi()
         m_ctfmodeCombo = new QComboBox(this);
         m_ctfmodeCombo->setObjectName(QStringLiteral("TxEqCtfmodeCombo"));
         // Items match WDSP eq.c create_eqp() ctfmode parameter.
-        m_ctfmodeCombo->addItem(tr("0 — Peaking"));
-        m_ctfmodeCombo->addItem(tr("1 — Notch"));
+        m_ctfmodeCombo->addItem(tr("0: Peaking"));
+        m_ctfmodeCombo->addItem(tr("1: Notch"));
         m_ctfmodeCombo->setToolTip(
             tr("Filter cutoff mode for band shapes.  Peaking = "
                "bell-shaped boost/cut.  Notch = sharp band-stop.  "
@@ -439,8 +727,8 @@ void TxEqDialog::buildUi()
         m_wintypeCombo = new QComboBox(this);
         m_wintypeCombo->setObjectName(QStringLiteral("TxEqWintypeCombo"));
         // Items match WDSP eq.c create_eqp() wintype parameter.
-        m_wintypeCombo->addItem(tr("0 — Blackman-Harris"));
-        m_wintypeCombo->addItem(tr("1 — Hann"));
+        m_wintypeCombo->addItem(tr("0: Blackman-Harris"));
+        m_wintypeCombo->addItem(tr("1: Hann"));
         m_wintypeCombo->setToolTip(
             tr("Window function used when constructing the EQ filter "
                "impulse response.  Blackman-Harris = sharper rejection.  "
@@ -449,6 +737,11 @@ void TxEqDialog::buildUi()
     }
 
     topRow->addStretch(1);
+    if (m_receive) {
+        for (int i = 0; i < topRow->count(); ++i) {
+            if (auto* control = topRow->itemAt(i)->widget()) { control->hide(); }
+        }
+    }
     advancedLayout->addLayout(topRow);
 
     QFrame* sep = new QFrame(this);
@@ -506,7 +799,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
 {
     QWidget* col = new QWidget(parent);
     QVBoxLayout* v = new QVBoxLayout(col);
-    v->setContentsMargins(2, 2, 2, 2);
+    v->setContentsMargins(0, 2, 0, 2);
     v->setSpacing(3);
     v->setAlignment(Qt::AlignTop);
 
@@ -550,11 +843,22 @@ QWidget* buildBandColumn(const QString& headerLabel,
                      TransmitModel::kTxEqFreqHzMax);
         hz->setSuffix(QString());
         hz->setProperty(kBandIndexProp, bandIndex);
-        // Allow 4-digit + suffix room.
-        hz->setFixedWidth(62);
-        hz->setButtonSymbols(QAbstractSpinBox::NoButtons);
         // Batch 9 — apply the project spinbox style.
         hz->setStyleSheet(NereusSDR::Style::kSpinBoxStyle);
+        hz->ensurePolished();
+        // Keep the arrows: Qt 6.12 collapses the padded NoButtons editor
+        // to 1 px. Allow for the current style's arrows, frame and padding
+        // as well as the maximum frequency in the current font.
+        QStyleOptionSpinBox option;
+        option.initFrom(hz);
+        option.buttonSymbols = hz->buttonSymbols();
+        option.frame = hz->hasFrame();
+        option.rect = QRect(0, 0, 1000, hz->sizeHint().height());
+        const int editorWidth = hz->style()->subControlRect(
+            QStyle::CC_SpinBox, &option, QStyle::SC_SpinBoxEditField, hz).width();
+        const int textWidth = hz->fontMetrics().horizontalAdvance(
+            QString::number(TransmitModel::kTxEqFreqHzMax));
+        hz->setFixedWidth(textWidth + 6 + option.rect.width() - editorWidth);
         v->addWidget(hz);
         auto* hzUnit = new QLabel(QObject::tr("Hz"), col); hzUnit->setAlignment(Qt::AlignHCenter); v->addWidget(hzUnit);
         *outFreqSpin = hz;
@@ -581,11 +885,11 @@ QWidget* TxEqDialog::buildLegacyPanel()
     legacy->setSpacing(6);
 
     // ── Band columns row (preamp + 10 bands + dB scale label) ───────
-    QGroupBox* bandGroup = new QGroupBox(tr("TX EQ Bands"), panel);
+    QGroupBox* bandGroup = new QGroupBox(m_receive ? tr("RX EQ Bands") : tr("TX EQ Bands"), panel);
     bandGroup->setMaximumHeight(380);
     QHBoxLayout* bandRow = new QHBoxLayout(bandGroup);
     bandRow->setContentsMargins(8, 14, 8, 8);
-    bandRow->setSpacing(2);
+    bandRow->setSpacing(0);
 
     // Preamp column (no freq spinbox).
     {
@@ -602,7 +906,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
         m_preampSlider->setObjectName(QStringLiteral("TxEqPreampSlider"));
         m_preampSpin->setObjectName(QStringLiteral("TxEqPreampSpin"));
         m_preampSlider->setToolTip(
-            tr("Overall TX EQ pre-gain applied before the per-band "
+            tr("Overall EQ pre-gain applied before the per-band "
                "boosts/cuts.  Range -12 to +15 dB."));
         m_preampSpin->setToolTip(m_preampSlider->toolTip());
         bandRow->addWidget(col);
@@ -980,7 +1284,9 @@ QWidget* TxEqDialog::buildParametricPanel()
     m_widthSlider->setStyleSheet(Style::sliderHStyle());
     widthRow->addWidget(m_widthSlider, 1); widthRow->addWidget(new QLabel(tr("Narrower"), panel));
     details->addLayout(widthRow);
-    auto* limitation = new QLabel(tr("TX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled."), panel);
+    auto* limitation = new QLabel(m_receive
+        ? tr("RX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled.")
+        : tr("TX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled."), panel);
     limitation->setObjectName(QStringLiteral("TxEqWidthLimitation")); limitation->setWordWrap(true);
     details->addWidget(limitation); m_paraQSpin->setToolTip(limitation->text()); m_widthSlider->setToolTip(limitation->text());
     m_countNotice = new QWidget(panel); auto* noticeRow = new QHBoxLayout(m_countNotice);
@@ -1099,7 +1405,7 @@ void TxEqDialog::wireSignals()
     if (!m_radio) {
         return;
     }
-    TransmitModel& tx = m_radio->transmitModel();
+    TransmitModel& tx = *m_eq;
 
     connect(&tx, &TransmitModel::txEqEnabledChanged,
             this, &TxEqDialog::syncFromModel);
@@ -1124,7 +1430,7 @@ void TxEqDialog::wireSignals()
     // overwrites the just-loaded curve.
     connect(&tx, &TransmitModel::txEqParaEqDataChanged,
             this, &TxEqDialog::syncParametricFromModel);
-    if (auto* profiles = m_radio->micProfileManager()) {
+    if (auto* profiles = m_receive ? nullptr : m_radio->micProfileManager()) {
         // Activation is authoritative even if every scalar/blob setter is
         // idempotent: cancel unsaved runtime edits and seed from saved data.
         connect(profiles, &MicProfileManager::activeProfileChanged, this, [this] { syncFromModel(); });
@@ -1143,7 +1449,7 @@ void TxEqDialog::onEnableToggled(bool on)
 {
     if (m_updatingFromModel || !m_radio) { return; }
     const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
-    m_radio->transmitModel().setTxEqEnabled(on);
+    m_eq->setTxEqEnabled(on);
 }
 
 void TxEqDialog::onPreampChanged(int dB)
@@ -1219,8 +1525,8 @@ void TxEqDialog::onWintypeChanged(int /*wintype*/)
 // RadioModel puts the curve it picks on the TX channel (Thetis's handler
 // calls setTXEQProfile or the para-EQ path), locally or on the Core. The
 // panel follows the model (syncLegacyFromModel), so a profile load or the
-// Core's value moves it too. NereusSDR's RX EQ has no parametric path, so
-// Thetis's GetDSPRX(..).LegacyEQ lines (cs:2887-2889) have nothing to set.
+// Core's value moves it too. RX uses its own profile in place of Thetis's
+// GetDSPRX(..).LegacyEQ lines (cs:2887-2889).
 // ─────────────────────────────────────────────────────────────────────
 
 void TxEqDialog::onLegacyToggled(bool legacy)
@@ -1236,14 +1542,14 @@ void TxEqDialog::onLegacyToggled(bool legacy)
     refreshAdvancedHeight();
     if (!m_updatingFromModel && m_radio) {
         const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
-        m_radio->transmitModel().setTxEqUseLegacy(legacy);
+        m_eq->setTxEqUseLegacy(legacy);
     }
 }
 
 void TxEqDialog::syncLegacyFromModel()
 {
     if (!m_radio || !m_modeSelector || !m_panelStack || m_updatingFromModel) { return; }
-    const bool legacy = m_radio->transmitModel().txEqUseLegacy();
+    const bool legacy = m_eq->txEqUseLegacy();
     if (legacy != usingLegacyEq()) {
         const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
         m_parametricWidget->cancelEditGesture();
@@ -1280,14 +1586,25 @@ void TxEqDialog::applySettingsPermitted()
     // A local window's dialog is never closed: the gate is a remote
     // window's (its model does not own local DSP).
     const bool local = m_radio && m_radio->ownsLocalDsp();
-    const bool open = local || s_settingsPermitted;
+    // The Core gates RX measurements and edits by slice ownership. They
+    // must work without asking a receiver-only operator to take transmit.
+    const bool open = m_receive ? m_receivers.permits(m_receiveSlice) : local || s_settingsPermitted;
+    QString reason = s_settingsReason;
+    if (m_receive && !open) {
+        reason = m_receiveSlice ? m_receiveSlice->readOnlyListenerReason() : QString();
+        if (reason.isEmpty()) { reason = tr("Slice control required"); }
+        // Switching off stops the timer and clears both the live and held trace.
+        if (auto* show = findChild<QCheckBox*>(QStringLiteral("EqShowSpectrum"))) {
+            show->setChecked(false);
+        }
+    }
     for (QWidget* child : findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (child == m_settingsReasonLabel) { continue; }
         child->setEnabled(open);
     }
     if (m_settingsReasonLabel) {
-        m_settingsReasonLabel->setText(open ? QString() : s_settingsReason);
-        m_settingsReasonLabel->setVisible(!open && !s_settingsReason.isEmpty());
+        m_settingsReasonLabel->setText(open ? QString() : reason);
+        m_settingsReasonLabel->setVisible(!open && !reason.isEmpty());
     }
 }
 
@@ -1516,7 +1833,7 @@ void TxEqDialog::pushParametricToModel()
 {
     if (!m_radio || !m_parametricWidget || m_updatingFromModel) { return; }
     m_updatingFromModel = true;
-    TransmitModel& tx = m_radio->transmitModel();
+    TransmitModel& tx = *m_eq;
     tx.setTxEqNc(m_ncSpin->value()); tx.setTxEqMp(m_mpChk->isChecked());
     tx.setTxEqCtfmode(m_ctfmodeCombo->currentIndex()); tx.setTxEqWintype(m_wintypeCombo->currentIndex());
 
@@ -1547,7 +1864,7 @@ void TxEqDialog::syncParametricFromModel()
 {
     if (!m_radio || !m_parametricWidget || m_updatingFromModel) { return; }
     m_parametricWidget->cancelEditGesture();
-    const QString blob = m_radio->transmitModel().txEqParaEqData();
+    const QString blob = m_eq->txEqParaEqData();
 
     // R-IOS-13 / R-R3-49: the TX panel loads the model's value as Thetis's
     // does, through the Core's own reader, so the panel and the Core's
@@ -1634,7 +1951,7 @@ void TxEqDialog::syncFromModel()
 {
     if (!m_radio || m_updatingFromModel) { return; }
     m_parametricWidget->cancelEditGesture();
-    TransmitModel& tx = m_radio->transmitModel();
+    TransmitModel& tx = *m_eq;
 
     m_updatingFromModel = true;
 
@@ -1746,7 +2063,7 @@ void TxEqDialog::restoreEditState(bool legacy, const QByteArray& state)
     if (legacy) { pushLegacyControls(); }
     else if (m_radio && m_parametricWidget->saveEditState() == m_loadedGraph) {
         const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
-        auto& tx = m_radio->transmitModel();
+        auto& tx = *m_eq;
         tx.setTxEqNc(m_ncSpin->value()); tx.setTxEqMp(m_mpChk->isChecked());
         tx.setTxEqCtfmode(m_ctfmodeCombo->currentIndex()); tx.setTxEqWintype(m_wintypeCombo->currentIndex());
         tx.setTxEqParaEqData(m_loadedBlob);
@@ -1800,7 +2117,7 @@ void TxEqDialog::pushLegacyControls()
 {
     if (!m_radio || m_updatingFromModel) { return; }
     const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
-    auto& tx = m_radio->transmitModel();
+    auto& tx = *m_eq;
     const auto profileUpdate = tx.scopedTxEqProfileUpdate();
     tx.setTxEqPreamp(m_preampSpin->value());
     for (int i = 0; i < 10; ++i) { tx.setTxEqBand(i, m_bandSpins[i]->value()); tx.setTxEqFreq(i, m_freqSpins[i]->value()); }
@@ -1949,8 +2266,17 @@ void TxEqDialog::keyPressEvent(QKeyEvent* event)
     QDialog::keyPressEvent(event);
 }
 
+void TxEqDialog::hideEvent(QHideEvent* event)
+{
+    if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
+        check->setChecked(false);
+    }
+    QDialog::hideEvent(event);
+}
+
 void TxEqDialog::closeEvent(QCloseEvent* event)
 {
+    if (m_receive) { event->accept(); return; }
     event->ignore();
     hide();
 }

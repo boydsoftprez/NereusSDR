@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Separate both sidebands at one dial for automatic RADE RX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - #864. Hand mixed blocks to the display before blanking.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -60,6 +64,16 @@
 //                 ordering alone does not keep it equal to the channel's
 //                 input block; RxChannel::processIq's guard does. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - The note now says the ordering does keep it: a slice's new
+//                 stream binding reaches this worker inside the geometry
+//                 barrier, and the guard is a safety net. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-16 - Rewind sound (recording plan Task 22): the one switch on
+//                 the receive path. In the stream fan-out a rewound slice's
+//                 demodulator takes its block from its replay
+//                 (takeReplayBlock) instead of the stream's I/Q, and never
+//                 spends the stream's blanker pass. NereusSDR-original.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -172,10 +186,13 @@ warren@wpratt.com
 #include "core/ReceiverManager.h"
 #include "core/RxChannel.h"
 #include "core/WdspEngine.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/Resampler.h"
 #include "core/RadeRxWorker.h"
+#include "core/RadeSidebands.h"
 #include "core/audio/RealtimeAudioPriority.h"
 #include "core/platform/ThreadPlacement.h"
+#include "core/recordings/dsr/DsrReplay.h"
 
 #include <algorithm>
 #include <chrono>
@@ -293,6 +310,10 @@ void RxDspWorker::prepareExternalDiversityBuffers(int chunkSize)
     m_externalDiversityMaxQueuedSamples =
         chunkSize + kMaxSaneSamplesPerBatch;
 
+    // At most one gap per pair buffered here or held in the current
+    // socket drain, including a marker immediately after the last pair.
+    m_diversityDisplayGaps.reserve(
+        m_externalDiversityMaxQueuedSamples + ReceiverManager::kIqBatchMaxSamples + 1);
     m_externalDiversityPrimary.i.reserve(
         m_externalDiversityMaxQueuedSamples);
     m_externalDiversityPrimary.q.reserve(
@@ -339,8 +360,7 @@ void RxDspWorker::setExternalDiversityRoute(
         m_externalDiversityRoute = {};
         return;
     }
-    m_externalDiversityStatsSlice.store(route.targetSliceId,
-                                        std::memory_order_relaxed);
+    publishInputSourceContext();
 
 #ifdef NEREUS_BUILD_TESTS
     if (m_externalDiversityRouteHookForTest) {
@@ -364,7 +384,9 @@ void RxDspWorker::clearExternalDiversityRoute()
     m_externalDiversityRoute = {};
     m_externalDiversityChunkSize = 0;
     m_externalDiversityMaxQueuedSamples = 0;
-    m_externalDiversityStatsSlice.store(-1, std::memory_order_relaxed);
+    m_diversitySpectrum.reset();
+    m_diversityDisplayGaps.clear();
+    publishInputSourceContext();
     // A new route starts aligned; an episode in progress ends with the
     // route (its log line is not written: nothing resumed).
     m_externalDiversityInputDelay.skipping = false;
@@ -410,6 +432,9 @@ void RxDspWorker::appendExternalDiversitySamples(
         const int drop = qMin(overflow, destination.i.size());
         destination.i.remove(0, drop);
         destination.q.remove(0, drop);
+        if (&destination == &m_externalDiversityPrimary) {
+            advanceDiversityDisplayGaps(drop);
+        }
     }
 
     for (int sample = first; sample < batchSamples; ++sample) {
@@ -456,10 +481,34 @@ void RxDspWorker::countDiversityPrimaryLoss(qint64 drainSize, qint64 samples)
     state.droppedUs.fetch_add(afterUs - beforeUs, std::memory_order_relaxed);
 }
 
-void RxDspWorker::processStampedExternalDiversityIqBatch(
-    int sourceStream, const QVector<float>& interleavedIQ, qint64 enqueuedNs)
+void RxDspWorker::noteExternalDiversityGap(int sourceStream, int heldPairs, quint32 generation)
 {
-    if (!m_externalDiversityRoute.active()) {
+    // A synchronized loss is announced for both legs. Mark only the
+    // primary, or P1's whole-frame loss. Audio keeps its normal chunks.
+    if (!m_diversitySpectrum || generation != m_diversitySpectrum->generation()
+        || (sourceStream >= 0 && sourceStream != m_externalDiversityRoute.primaryStream)
+        || heldPairs < 0 || heldPairs > ReceiverManager::kIqBatchMaxSamples
+        || m_externalDiversityInputDelay.skipping) {
+        return;
+    }
+    const int at = int(m_externalDiversityPrimary.i.size()) + heldPairs;
+    if (m_diversityDisplayGaps.empty() || m_diversityDisplayGaps.back() < at) {
+        m_diversityDisplayGaps.push_back(at);
+    }
+}
+
+void RxDspWorker::advanceDiversityDisplayGaps(int pairs)
+{
+    std::erase_if(m_diversityDisplayGaps, [pairs](int at) { return at < pairs; });
+    for (int& at : m_diversityDisplayGaps) { at -= pairs; }
+}
+
+void RxDspWorker::processStampedExternalDiversityIqBatch(
+    int sourceStream, const QVector<float>& interleavedIQ, qint64 enqueuedNs,
+    quint32 generation)
+{
+    if (!m_externalDiversityRoute.active()
+        || (m_diversitySpectrum && generation != m_diversitySpectrum->generation())) {
         return;
     }
     int leg = -1;
@@ -474,8 +523,8 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
     StreamAccum& secondary = m_externalDiversitySecondary;
 
     InputDelayState& state = m_externalDiversityInputDelay;
-    const qint64 delayUs =
-        std::max<qint64>(0, (ReceiverManager::enqueueClockNs() - enqueuedNs) / 1000);
+    const qint64 observedNs = ReceiverManager::enqueueClockNs();
+    const qint64 delayUs = std::max<qint64>(0, (observedNs - enqueuedNs) / 1000);
     state.delayUs.store(delayUs, std::memory_order_relaxed);
 
     const qint64 drainSize = m_externalDiversityChunkSize;
@@ -489,6 +538,8 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
         m_externalDiversityEpisodeAdvance[1] = secondary.i.size();
         m_externalDiversityDropPending[0] = m_externalDiversityDropPending[1] = 0;
         countDiversityPrimaryLoss(drainSize, primary.i.size());
+        m_diversityDisplayGaps.clear();
+        if (m_diversitySpectrum) { m_diversityDisplayGaps.push_back(0); }
         primary.i.clear();
         primary.q.clear();
         secondary.i.clear();
@@ -503,6 +554,7 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
             } else {
                 m_externalDiversityEpisodeAdvance[1] += batchSamples;
             }
+            publishInputObservation(state, observedNs);
             return;
         }
         // Resume: the leg that lost less input is behind the other by the
@@ -520,6 +572,7 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
         state.episodeSkippedUs = 0;
     }
 
+    publishInputObservation(state, observedNs);
     const qint64 drop = std::min(m_externalDiversityDropPending[leg], batchSamples);
     m_externalDiversityDropPending[leg] -= drop;
     appendExternalDiversitySamples(leg == 0 ? primary : secondary, interleavedIQ,
@@ -529,6 +582,24 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
 
 void RxDspWorker::feedExternalDiversityTarget(int samples)
 {
+    // #864. Use the same mixed receiver as the demodulators. Capture
+    // before processIq can modify the buffer in place for its blanker.
+    // Thetis ChannelMaster/sync.c:49-51, cmaster.c:348-366 [v2.10.3.15].
+    if (m_diversitySpectrum) {
+        const double* iq = m_externalDiversityOutputInterleaved.constData();
+        int from = 0;
+        bool gap = false;
+        for (int at : m_diversityDisplayGaps) {
+            if (at >= samples) { break; }
+            if (at > from) {
+                m_diversitySpectrum->push(iq + 2 * from, at - from, gap);
+            }
+            from = at;
+            gap = true;
+        }
+        m_diversitySpectrum->push(iq + 2 * from, samples - from, gap);
+        if (!m_diversityDisplayGaps.empty()) { advanceDiversityDisplayGaps(samples); }
+    }
     for (int sample = 0; sample < samples; ++sample) {
         m_externalDiversityOutputI[sample] =
             static_cast<float>(
@@ -555,7 +626,16 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
             : nullptr;
     const int outSize = m_outSize.load(std::memory_order_relaxed);
 
-    if (target && m_audioEngine) {
+    // Automatic RADE needs the combined input as well. The ordinary chunk
+    // path owns the single blanking pass and emits sliceProcessed itself.
+    const int targetId = m_externalDiversityRoute.targetSliceId;
+    const auto route = m_radeRxRoutes.find(targetId);
+    const bool autoTarget = target && m_audioEngine && route != m_radeRxRoutes.end()
+        && route->second.bridge->receivePolicy() != 0;
+    if (autoTarget) {
+        processSliceChunk(targetId, m_externalDiversityOutputI.data(),
+                          m_externalDiversityOutputQ.data(), samples, outSize, false);
+    } else if (target && m_audioEngine) {
         const int scratchLen = qMax(samples, outSize);
         if (m_sliceOutI.size() < scratchLen) {
             // Route setup occurs after the target channel exists in
@@ -569,11 +649,14 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
         // The target is excluded from normal source-stream fan-out. It owns
         // the single blanker pass on the already-combined stream instead.
         target->setNoiseBlankerBypassed(false);
+        const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
+        float wdspInputPeak = -1.0f;
         target->processIq(
             m_externalDiversityOutputI.data(),
             m_externalDiversityOutputQ.data(),
             m_sliceOutI.data(), m_sliceOutQ.data(),
-            samples, outSize);
+            samples, outSize, measureInput ? &wdspInputPeak : nullptr);
+        if (measureInput) { m_audioEngine->recordWdspInputPeak(m_externalDiversityRoute.targetSliceId, wdspInputPeak); }
 
         QVector<float>& scratch =
             (m_externalDiversityRoute.targetSliceId == 0)
@@ -593,7 +676,7 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
 
     // The signal is the no-real-channel unit-test seam and the same
     // post-process observation point used by ordinary slice fan-out.
-    if (target || !m_audioEngine) {
+    if (!autoTarget && (target || !m_audioEngine)) {
         emit sliceProcessed(
             m_externalDiversityRoute.targetSliceId, samples);
     }
@@ -642,6 +725,7 @@ void RxDspWorker::drainExternalDiversity()
         // deliberately forbidden here: RadioModel republishes the route from
         // its control thread after changing the target channel's rate, which
         // is where prepareExternalDiversityBuffers may allocate.
+        m_diversityDisplayGaps.clear();
         m_externalDiversityPrimary.i.clear();
         m_externalDiversityPrimary.q.clear();
         m_externalDiversitySecondary.i.clear();
@@ -678,6 +762,7 @@ void RxDspWorker::drainExternalDiversity()
         if (!processed) {
             // A stop racing queued input must not leave stale paired samples
             // to replay if the same route is enabled later.
+            m_diversityDisplayGaps.clear();
             m_externalDiversityPrimary.i.clear();
             m_externalDiversityPrimary.q.clear();
             m_externalDiversitySecondary.i.clear();
@@ -722,6 +807,8 @@ void RxDspWorker::setRadeRxRoute(int sliceId,
             RadeRxRoute route;
             route.bridge = std::move(bridge);
             route.epoch = route.bridge->nextEpoch();
+            route.revision = route.bridge->receiveRevision();
+            route.sidebands = std::make_unique<RadeSidebands>();
             // Made here, once per route, not on the block path.
             route.down = std::make_unique<Resampler>(48000.0, 24000.0, kRadeRxMaxBlockFrames);
             route.upL = std::make_unique<Resampler>(24000.0, 48000.0, kRadeRxMaxBlockFrames);
@@ -748,7 +835,7 @@ void RxDspWorker::reserveRadeRxScratch()
             v.resize(floats);
         }
     };
-    m_radeRxIqScratch.reserve(size_t(kRadeRxMaxBlockFrames) * 2);
+    atLeast(m_radeRxIqScratch, size_t(kRadeRxMaxBlockFrames) * 2);
     m_radeRxDueScratch.reserve(size_t(RadeRxBridge::kMaxRecordFrames) * 2);
     m_radeRxLegL.reserve(size_t(RadeRxBridge::kMaxRecordFrames));
     m_radeRxLegR.reserve(size_t(RadeRxBridge::kMaxRecordFrames));
@@ -766,8 +853,43 @@ void RxDspWorker::clearRadeRxRoutes()
     m_radeRxRouteCount.store(0, std::memory_order_release);
 }
 
+int RxDspWorker::prepareRadeRxBlock(int sliceIdx, const RxChannel& channel,
+                                    const float* i, const float* q, int samples)
+{
+    const auto it = m_radeRxRoutes.find(sliceIdx);
+    if (it == m_radeRxRoutes.end()) {
+        return 0;
+    }
+    RadeRxRoute& route = it->second;
+    const quint32 revision = route.bridge->receiveRevision();
+    const bool automatic = (revision & 0xff) != 0;
+    // Use this slice's applied shift (RadioModel::composedShiftHz includes
+    // RIT) and its DDC's rate, independent of the other streams.
+    const bool valid = automatic && channel.isActive() && channel.wdspInputSize() == samples;
+    const int rate = valid ? channel.sampleRate() : 0;
+    const double shift = valid ? channel.notchShiftHz() : 0.0;
+    if (route.revision != revision || route.inputRate != rate || route.shiftHz != shift) {
+        route.revision = revision;
+        route.inputRate = rate;
+        route.shiftHz = shift;
+        route.epoch = route.bridge->nextEpoch();
+        route.seq = 0;
+        route.fedBlocks = 0;
+        route.play.clear();
+        route.down->clear();
+        route.upL->clear();
+        route.upR->clear();
+        route.sidebands->reset(rate, shift);
+    }
+    if (!valid) {
+        return 0;
+    }
+    return route.sidebands->process(i, q, samples, m_radeRxIqScratch.data(),
+                                    RadeRxBridge::kMaxRecordFrames);
+}
+
 bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
-                                     int outSize)
+                                     int outSize, int pairedFrames)
 {
     auto it = m_radeRxRoutes.find(sliceIdx);
     if (it == m_radeRxRoutes.end() || outSize <= 0) {
@@ -784,10 +906,11 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
     // (Fix wave: built in setRadeRxRoute now, with the route.)
     // Downsample WDSP's outI (48 kHz mono real audio)
     // to 24 kHz.
-    const int inFrames = route.down->processInto(audio48k, outSize, m_radeRxDown.data(),
-                                                 int(m_radeRxDown.size()));
+    const bool automatic = (route.revision & 0xff) != 0;
+    const int inFrames = automatic ? pairedFrames
+        : route.down->processInto(audio48k, outSize, m_radeRxDown.data(), int(m_radeRxDown.size()));
     const quint32 seq = route.seq++;
-    if (inFrames > 0) {
+    if (!automatic && inFrames > 0) {
         // Build interleaved stereo float32 with audio in
         // the I (real) leg and zero in the Q (imag) leg
         // at 24 kHz. This matches AetherSDR's
@@ -795,15 +918,15 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
         // stereo PCM → average to mono → set imag=0)
         // and freedv-gui's RADEReceiveStep:201 pattern
         // (input short[] → RADE_COMP{re=sample, im=0}).
-        m_radeRxIqScratch.resize(size_t(inFrames) * 2);
         const float* srcAudio = m_radeRxDown.data();
         for (int i = 0; i < inFrames; ++i) {
             m_radeRxIqScratch[size_t(2 * i) + 0] = srcAudio[i];  // real = audio
             m_radeRxIqScratch[size_t(2 * i) + 1] = 0.0f;         // imag = 0
         }
-        if (bridge.pushInput(route.epoch, seq, m_radeRxIqScratch.data(), inFrames)) {
-            RadeRxWorker::wake(bridge);
-        }
+    }
+    if (inFrames > 0 && bridge.pushInput(route.epoch, seq, m_radeRxIqScratch.data(),
+                                         inFrames, route.revision)) {
+        RadeRxWorker::wake(bridge);
     }
 
     // ── Play ────────────────────────────────────────────────────────────
@@ -855,7 +978,9 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
                          route.play.begin() + std::ptrdiff_t(route.play.size() - keepMax));
     }
     m_radeRxOutScratch.assign(want, 0.0f);
-    const size_t take = std::min(want, route.play.size());
+    // A policy change during processIq also invalidates already-resampled speech.
+    const size_t take = route.revision == bridge.receiveRevision()
+        ? std::min(want, route.play.size()) : 0;
     std::copy(route.play.begin(), route.play.begin() + std::ptrdiff_t(take),
               m_radeRxOutScratch.begin());
     route.play.erase(route.play.begin(), route.play.begin() + std::ptrdiff_t(take));
@@ -865,36 +990,119 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
     return true;
 }
 
+// NereusSDR-original (2026-10-31): coherent queue observations for the
+// warning monitor. Recovery's skip/resume decisions remain independent.
+void RxDspWorker::publishInputObservation(InputDelayState& state, qint64 observedNs)
+{
+    state.observationSequence.fetch_add(1);
+    state.observedDelayUs.store(state.delayUs.load(std::memory_order_relaxed));
+    state.observedDroppedUs.store(state.droppedUs.load(std::memory_order_relaxed));
+    state.observedNs.store(observedNs);
+    state.observationSequence.fetch_add(1);
+}
+
+void RxDspWorker::invalidateInputObservation(InputDelayState& state)
+{
+    state.observationSequence.fetch_add(1);
+    state.observedNs.store(0);
+    state.context.fetch_add(1);
+    state.observationSequence.fetch_add(1);
+}
+
+RxDspWorker::InputDelayStats RxDspWorker::readInputObservation(const InputDelayState& state)
+{
+    InputDelayStats out;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const quint64 before = state.observationSequence.load();
+        if ((before & 1U) != 0) {
+            continue;
+        }
+        out.inputDelayMs = state.observedDelayUs.load() / 1000;
+        out.droppedInputMs = state.observedDroppedUs.load() / 1000;
+        out.observationNs = state.observedNs.load();
+        out.context = state.context.load();
+        const quint64 after = state.observationSequence.load();
+        if (before == after) {
+            out.sequence = after;
+            out.consistent = out.observationNs > 0;
+            return out;
+        }
+    }
+    return InputDelayStats{};
+}
+
+void RxDspWorker::publishInputSourceContext()
+{
+    // Control path, on the same DSP thread that changes the route/bindings.
+    // No recovery decision, counter or accumulator is changed here.
+    m_inputSourceSequence.fetch_add(1);
+    const int previousStream = m_externalDiversityStatsStream.load();
+    const int target = m_externalDiversityRoute.active()
+        ? m_externalDiversityRoute.targetSliceId : -1;
+    int mixedStream = -1;
+    if (target >= 0) {
+        for (const auto& [stream, slices] : m_streamSlices) {
+            if (slices.contains(target)) {
+                mixedStream = stream;
+                break;
+            }
+        }
+    }
+    invalidateInputObservation(m_externalDiversityInputDelay);
+    m_externalDiversityStatsSlice.store(target);
+    m_externalDiversityStatsStream.store(mixedStream);
+    const quint64 identity = m_inputSourceSequence.load() + 1;
+    for (int stream : {previousStream, mixedStream}) {
+        if (stream >= 0 && stream < kMaxInputDelayReceivers) {
+            m_inputDelay[stream].sourceRouteIdentity.store(identity);
+        }
+    }
+    m_inputSourceSequence.fetch_add(1);
+}
+
+RxDspWorker::InputDelayStats RxDspWorker::readRoutedInputObservation(
+    int sliceId, int streamIndex, bool forceDiversity) const
+{
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const quint64 before = m_inputSourceSequence.load();
+        if ((before & 1U) != 0) {
+            continue;
+        }
+        const int mixedStream = m_externalDiversityStatsStream.load();
+        const bool diversity = forceDiversity || (sliceId >= 0
+            && (m_externalDiversityStatsSlice.load() == sliceId
+                || (mixedStream >= 0 && mixedStream == streamIndex)));
+        InputDelayStats out;
+        if (diversity) {
+            out = readInputObservation(m_externalDiversityInputDelay);
+            out.sourceKind = InputSourceKind::ExternalDiversity;
+            out.routeIdentity = before;
+        } else if (streamIndex >= 0 && streamIndex < kMaxInputDelayReceivers) {
+            out = readInputObservation(m_inputDelay[streamIndex]);
+            out.sourceKind = InputSourceKind::Stream;
+            out.routeIdentity = m_inputDelay[streamIndex].sourceRouteIdentity.load();
+        }
+        if (before == m_inputSourceSequence.load()) {
+            return out;
+        }
+    }
+    return {};
+}
+
 RxDspWorker::InputDelayStats RxDspWorker::inputDelayStats(int receiverIndex) const
 {
-    InputDelayStats stats;
-    if (receiverIndex < 0 || receiverIndex >= kMaxInputDelayReceivers) {
-        return stats;
-    }
-    const InputDelayState& state = m_inputDelay[receiverIndex];
-    stats.inputDelayMs   = state.delayUs.load(std::memory_order_relaxed) / 1000;
-    stats.droppedInputMs = state.droppedUs.load(std::memory_order_relaxed) / 1000;
-    return stats;
+    return readRoutedInputObservation(-1, receiverIndex);
 }
 
 RxDspWorker::InputDelayStats RxDspWorker::externalDiversityInputDelayStats() const
 {
-    InputDelayStats stats;
-    stats.inputDelayMs =
-        m_externalDiversityInputDelay.delayUs.load(std::memory_order_relaxed) / 1000;
-    stats.droppedInputMs =
-        m_externalDiversityInputDelay.droppedUs.load(std::memory_order_relaxed) / 1000;
-    return stats;
+    return readRoutedInputObservation(-1, -1, true);
 }
 
 RxDspWorker::InputDelayStats RxDspWorker::inputDelayStatsForSlice(int sliceId,
                                                                   int streamIndex) const
 {
-    if (sliceId >= 0
-        && m_externalDiversityStatsSlice.load(std::memory_order_relaxed) == sliceId) {
-        return externalDiversityInputDelayStats();
-    }
-    return streamIndex >= 0 ? inputDelayStats(streamIndex) : InputDelayStats{};
+    return readRoutedInputObservation(sliceId, streamIndex);
 }
 
 qint64 RxDspWorker::spanUsForDrainSize(qint64 inSize, qint64 samples)
@@ -916,9 +1124,10 @@ qint64 RxDspWorker::inputSpanUs(int receiverIndex, qint64 samples) const
     return spanUsForDrainSize(inSize, samples);
 }
 
-// R-R3-40. Runs on the DSP thread. Per batch this adds one clock read and one
-// relaxed atomic store; a skipped batch also adds one relaxed fetch_add. The
-// only log line is written once per episode, when it ends.
+// R-R3-40. Runs on the DSP thread. Each batch reads the clock and publishes
+// a bounded coherent atomic observation; skipped input also updates the
+// recovery counter. No reader can hold up this writer. The only log line is
+// written once per episode, when it ends.
 void RxDspWorker::processStampedIqBatch(int receiverIndex,
                                         const QVector<float>& interleavedIQ,
                                         qint64 enqueuedNs)
@@ -929,8 +1138,8 @@ void RxDspWorker::processStampedIqBatch(int receiverIndex,
     }
 
     InputDelayState& state = m_inputDelay[receiverIndex];
-    const qint64 delayUs =
-        std::max<qint64>(0, (ReceiverManager::enqueueClockNs() - enqueuedNs) / 1000);
+    const qint64 observedNs = ReceiverManager::enqueueClockNs();
+    const qint64 delayUs = std::max<qint64>(0, (observedNs - enqueuedNs) / 1000);
     state.delayUs.store(delayUs, std::memory_order_relaxed);
 
     if (!state.skipping && delayUs > kDspInputDelayLimitMs * 1000) {
@@ -955,6 +1164,7 @@ void RxDspWorker::processStampedIqBatch(int receiverIndex,
                 inputSpanUs(receiverIndex, interleavedIQ.size() / 2);
             state.episodeSkippedUs += spanUs;
             state.droppedUs.fetch_add(spanUs, std::memory_order_relaxed);
+            publishInputObservation(state, observedNs);
             emit batchProcessed();
             return;
         }
@@ -966,6 +1176,7 @@ void RxDspWorker::processStampedIqBatch(int receiverIndex,
         state.episodeSkippedUs = 0;
     }
 
+    publishInputObservation(state, observedNs);
     processIqBatch(receiverIndex, interleavedIQ);
 }
 
@@ -1005,10 +1216,13 @@ void RxDspWorker::processIqBatch(int receiverIndex,
     // so a threshold BELOW the channel's configured in_size reads past the
     // end of the accumulator. RadioModel keeps the two in step; see
     // RadioModel::applyStreamDspGeometry for the ordering that guarantees it.
-    // 2026-10-23: not on the receive lane, where a slice's new binding
-    // reaches this worker before its channel's re-rate. RxChannel::processIq
-    // silences a chunk that is not the channel's WDSP input block, which is
-    // what keeps it out of fexchange2.
+    // 2026-10-25: on the receive lane too. A slice's new stream binding
+    // (setStreamSlices) reaches this worker inside the same barrier as the
+    // drain size and its channel's re-rate, after the quiesce and before the
+    // feed is reconnected, so no chunk reaches the channel at the old block.
+    // RxChannel::processIq still silences a chunk that is not the channel's
+    // WDSP input block, as a safety net; a silenced chunk now means that
+    // ordering broke.
     //
     // Upstream keys the size per input stream for the same reason:
     //   From Thetis cmaster.c:461 [v2.10.3.15]
@@ -1126,6 +1340,24 @@ void RxDspWorker::processIqBatch(int receiverIndex,
                     continue;
                 }
 
+                // ── Rewind sound (recording plan Task 22): THE SWITCH ──
+                // The one place the recording design changes what reaches
+                // a demodulator. A rewound slice takes this block from its
+                // replay (the past, read from the Digital Spectrum
+                // Recorder's ring file) and blanks its own copy with its
+                // own settings; the stream's I/Q, and the stream's single
+                // blanker pass, stay for the slices that play it live.
+                if (takeReplayBlock(sliceIdx, inSize)) {
+                    noteSliceInput(sliceIdx, m_replayI.constData(),
+                                   m_replayQ.constData(), inSize);
+                    processSliceChunk(sliceIdx, m_replayI.data(),
+                                      m_replayQ.data(), inSize, outSize,
+                                      false);
+                    continue;
+                }
+
+                noteSliceInput(sliceIdx, acc.i.constData(),
+                               acc.q.constData(), inSize);
                 if (processSliceChunk(sliceIdx, acc.i.data(), acc.q.data(),
                                       inSize, outSize, streamBlankerClaimed)) {
                     streamBlankerClaimed = true;
@@ -1134,10 +1366,18 @@ void RxDspWorker::processIqBatch(int receiverIndex,
         } else {
             // No engines wired (unit tests): still honour the fan-out
             // contract so the signal sequence stays observable, exactly
-            // as chunkDrained already fires without engines.
+            // as chunkDrained already fires without engines. The rewind
+            // switch is taken here too, so its input is observable.
             for (int sliceIdx : slices) {
                 if (fedFromDiversityMix(sliceIdx)) {
                     continue;
+                }
+                if (takeReplayBlock(sliceIdx, inSize)) {
+                    noteSliceInput(sliceIdx, m_replayI.constData(),
+                                   m_replayQ.constData(), inSize);
+                } else {
+                    noteSliceInput(sliceIdx, acc.i.constData(),
+                                   acc.q.constData(), inSize);
                 }
                 emit sliceProcessed(sliceIdx, inSize);
             }
@@ -1225,6 +1465,74 @@ void RxDspWorker::processIqBatch(int receiverIndex,
     emit batchProcessed();
 }
 
+// ── Rewind sound (recording plan Task 22, NereusSDR-original) ───────────
+void RxDspWorker::setSliceReplay(int sliceIdx, DsrReplay* replay)
+{
+    if (sliceIdx < 0 || sliceIdx >= kMaxReplaySlices) {
+        return;
+    }
+    DsrReplay* const old = m_sliceReplays[static_cast<size_t>(sliceIdx)]
+                               .exchange(replay, std::memory_order_seq_cst);
+    if ((old == nullptr) != (replay == nullptr)) {
+        m_replaySliceCount.fetch_add(replay != nullptr ? 1 : -1,
+                                     std::memory_order_seq_cst);
+    }
+    // The DSP thread may still be inside the old replay's pull, which
+    // copies at most one block; once it is out it can no longer see it.
+    if (old != nullptr && old != replay) {
+        while (m_replayPullsInFlight.load(std::memory_order_seq_cst) != 0) {
+            std::this_thread::yield();
+        }
+    }
+}
+
+DsrReplay* RxDspWorker::sliceReplay(int sliceIdx) const
+{
+    if (sliceIdx < 0 || sliceIdx >= kMaxReplaySlices) {
+        return nullptr;
+    }
+    return m_sliceReplays[static_cast<size_t>(sliceIdx)].load(std::memory_order_acquire);
+}
+
+bool RxDspWorker::takeReplayBlock(int sliceIdx, int inSize)
+{
+    if (m_replaySliceCount.load(std::memory_order_acquire) == 0
+        || sliceIdx < 0 || sliceIdx >= kMaxReplaySlices || inSize <= 0) {
+        return false;
+    }
+    if (m_sliceReplays[static_cast<size_t>(sliceIdx)].load(std::memory_order_acquire) == nullptr) {
+        return false;
+    }
+    if (m_replayI.size() < inSize) {
+        // First rewound block at this size: grown once, like the slice
+        // output scratch.
+        m_replayI.resize(inSize);
+        m_replayQ.resize(inSize);
+    }
+    m_replayPullsInFlight.fetch_add(1, std::memory_order_seq_cst);
+    bool fed = false;
+    if (DsrReplay* replay = m_sliceReplays[static_cast<size_t>(sliceIdx)]
+                                .load(std::memory_order_seq_cst)) {
+        fed = replay->pull(m_replayI.data(), m_replayQ.data(), inSize);
+    }
+    m_replayPullsInFlight.fetch_sub(1, std::memory_order_seq_cst);
+    return fed;
+}
+
+void RxDspWorker::noteSliceInput(int sliceIdx, const float* i, const float* q, int samples)
+{
+#ifdef NEREUS_BUILD_TESTS
+    if (m_sliceInputHookForTest) {
+        m_sliceInputHookForTest(sliceIdx, i, q, samples);
+    }
+#else
+    Q_UNUSED(sliceIdx);
+    Q_UNUSED(i);
+    Q_UNUSED(q);
+    Q_UNUSED(samples);
+#endif
+}
+
 bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
                                     int inSize, int outSize,
                                     bool blankerClaimed)
@@ -1277,8 +1585,14 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     m_sliceOutQ.fill(0.0f);
     QVector<float>& outI = m_sliceOutI;
     QVector<float>& outQ = m_sliceOutQ;
+    const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
+    float wdspInputPeak = -1.0f;
+    // Both real audio sidebands must be recovered before the single-side
+    // WDSP filter. The existing post-WDSP path below remains the manual one.
+    const int pairedFrames = prepareRadeRxBlock(sliceIdx, *rxCh, inI, inQ, inSize);
     rxCh->processIq(inI, inQ,
-                    outI.data(), outQ.data(), inSize, outSize);
+                    outI.data(), outQ.data(), inSize, outSize, measureInput ? &wdspInputPeak : nullptr);
+    if (measureInput) { m_audioEngine->recordWdspInputPeak(sliceIdx, wdspInputPeak); }
 
     // ── Phase 3R K-bench (source-first reframe): RADE RX fork
     //
@@ -1306,7 +1620,7 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     // (processRadeRxBlock), which also delivers the slice's
     // audio for this block.
     const bool routesToRade =
-        processRadeRxBlock(sliceIdx, outI.data(), outSize);
+        processRadeRxBlock(sliceIdx, outI.data(), outSize, pairedFrames);
     // One-shot tracer (off by default; enable with
     // QT_LOGGING_RULES="nereus.dsp.debug=true") to confirm
     // the RADE RX fork is reaching the codec during bench
@@ -1387,7 +1701,20 @@ QVector<int> RxDspWorker::externalDiversityStreamSlices() const
 void RxDspWorker::setStreamSlices(int streamIndex,
                                   const QVector<int>& sliceIndices)
 {
+    const auto previous = m_streamSlices.find(streamIndex);
+    if ((previous == m_streamSlices.end() || previous->second != sliceIndices)
+        && streamIndex >= 0 && streamIndex < kMaxInputDelayReceivers) {
+        invalidateInputObservation(m_inputDelay[streamIndex]);
+    }
+    const bool cohortChanges = m_externalDiversityRoute.active()
+        && ((previous != m_streamSlices.end()
+             && previous->second.contains(m_externalDiversityRoute.targetSliceId))
+            || sliceIndices.contains(m_externalDiversityRoute.targetSliceId));
+    const bool changed = previous == m_streamSlices.end() || previous->second != sliceIndices;
     m_streamSlices[streamIndex] = sliceIndices;
+    if (cohortChanges && changed) {
+        publishInputSourceContext();
+    }
 }
 
 // ── Phase 3F Sub-Epic I closeout, defect H1 ─────────────────────────────────
@@ -1419,6 +1746,9 @@ void RxDspWorker::setStreamInputChunk(int streamIndex, int inSize)
         return;
     }
 
+    if (streamIndex >= 0 && streamIndex < kMaxInputDelayReceivers) {
+        invalidateInputObservation(m_inputDelay[streamIndex]);
+    }
     // The partial chunk was captured by the DDC at the OLD rate. A WDSP
     // channel carries exactly ONE input rate (SetInputSamplerate,
     // channel.c:197-208 [WDSP v1.29]), so a chunk assembled from both sides
@@ -1442,6 +1772,10 @@ void RxDspWorker::setStreamInputChunk(int streamIndex, int inSize)
 
 void RxDspWorker::clearStreamInputChunks()
 {
+    for (InputDelayState& state : m_inputDelay) {
+        invalidateInputObservation(state);
+    }
+    invalidateInputObservation(m_externalDiversityInputDelay);
     m_streamInSize.clear();
     // Same reasoning as setStreamInputChunk: every stream's partial chunk was
     // captured against the geometry that just went away.
@@ -1453,6 +1787,10 @@ void RxDspWorker::clearStreamInputChunks()
 
 void RxDspWorker::resetAccumulator()
 {
+    for (InputDelayState& state : m_inputDelay) {
+        invalidateInputObservation(state);
+    }
+    invalidateInputObservation(m_externalDiversityInputDelay);
     // Phase 3F Sub-Epic I Task 4: clear every stream's partial chunk.
     // Clearing the vectors in place rather than dropping the map entries
     // keeps QVector's capacity, matching the old single-accumulator

@@ -9,6 +9,102 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-08: roundtablePeekHostFor, rehomeRoundtablePeek: on a Blank
+//               Canvas the Roundtable inspector lives on the canvas. Brian
+//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: qrzPositionLookup(): the window's QRZ lookup for the Rotor
+//               panel and Turn beam on spots. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code (Opus 5.5).
+//   2026-11-30: showQrzPanelLookup(); showQrzLookup() picks the panel or
+//               the browser. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code (Opus 5.5).
+//   2026-11-30: m_qrzApplet and showQrzLookup(). Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-26: refreshRoundtableControlsAvailability(),
+//               startRoundtableFromControls() and
+//               m_startRoundtableAfterFirstRun. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: presentStartupFrame() and m_startupFramePresented for the
+//               launch splash. Brian Sutton (W4KZO), AI-assisted via xAI
+//               Grok.
+//   2026-11-30: PR 822 review fix round: pulseStartupSplash() and the
+//               owned m_startupSplash replace them; startupStep() names
+//               each startup step on the splash. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-25: m_roundtableControlsApplet. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-16: m_voiceKeyerApplet and showVoiceKeyerPanel() (recording plan Task 12).
+//                J.J. Boyd (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
+//   2026-11-15: m_recordingsApplet and openRecordingsWindow() (recording plan Task 7).
+//                J.J. Boyd (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
+//   2026-11-05: applyDisplayPillFps(), windowPaintFps(), applyWindowPaintFps():
+//               each window on a Core keeps its own paint rate. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-04: The one inspector's routing: toggleRoundtableInspector,
+//               showOwnRoundtableInspector, the fold's list and the short menu.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-03: The view of another frequency: viewRoundtableFrequency,
+//               refreshRoundtablePeek, m_roundtablePeek. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-03: m_roundtablePeaks, the held peaks on the live card. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: wireDialRequests(): a dial's tuning, step, slice select and
+//               lock act on the slice they name, through vfoRequestSlice()
+//               (now any meter item). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-06: bandStackPanel(), bandStackReason(),
+//               refreshBandStackAvailability(), the panel beside the pan
+//               column; the placeholder reason retired (band stack plan
+//               Task 7). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//   2026-11-06: pressBand(), the one router for a band press;
+//               bandStackNext(), bandStackPrevious(), bandStackAdd(),
+//               viewForSlice() (band stack plan Task 8). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-11-06: the rows' context and the expiry note's Undo (band stack
+//               plan Task 9). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
+//   2026-11-06: the status bar's stack number, the pan rule a recall applies,
+//               and the region prompt (band stack plan Task 12). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06: refreshBandStackTicks() and the spectrum ticks' click and menu
+//               (band stack plan Task 11). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-06: openBandStackPopup(), the popup a band's right-click and the
+//               VFO display's long press open (band stack plan Task 10). J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: wireVfoDisplayRequests() and vfoRequestSlice(): a VFO
+//               display's clicks, wheel and keys act on the slice they
+//               name (Task 36). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-10-26: updateContainerWorkspaceNotice() and the notice it keeps
+//               up while every container change is refused. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: the Roundtable line on every flag:
+//               openRoundtableForSlice (Roundtable plan Task 14).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: the Roundtable tags on every pan: wirePanRoundtableTags,
+//               refreshRoundtableTags and onRoundtableRoomClicked
+//               (Roundtable plan Task 14). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-10-24: m_roundtableApplet (Roundtable plan Task 13). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: openRoundtableFirstRunIfNeeded and m_roundtableFirstRun
+//               (Roundtable plan Task 12). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-10-26: CW transmit, remote CW (R-CW-49): bindRemoteCwx(), the
+//               remote window's CWX applet on the Core's CWX sender. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-26: CW transmit, the CWX applet's status label, showCwxApplet()
+//               and cwxRemoteSendReason(). J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
+//   2026-10-27: Remote transmit hold then cut: m_txHeld and
+//               refreshTxStatusBadge(), so the TX badge reads "Held" while
+//               the Core holds a remote key's RF. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-10-24: sliceAccessChanged(), so container instruments follow a
 //               remote window's slice access. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -192,6 +288,20 @@
 //                m_remoteRigctl, refreshRigctlRemoteTransmit,
 //                applyRemoteRigctldSettings. AI-assisted via Anthropic
 //                Claude Code.
+//   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 3: hotKeyDispatcher, hotKeyBindings, windowSliceTabs.
+//   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 10: controllerHost. AI-assisted via Anthropic Claude Code.
+//   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 12: hotKeyStateFeed. AI-assisted via Anthropic Claude Code.
+//   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 7: keyboard router, containerManager.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-10-26 - Final review fix wave (M6): voxLineReason, one VOX
+//                 line reason for the container button and the applets.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1:
+//                pstRotatorListener(), the window's one listener for
+//                PstRotator commands from other programs. AI-assisted via
+//                Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 //=================================================================
@@ -244,8 +354,12 @@
 //============================================================================================//
 
 #include "gui/widgets/CpuRowCycler.h"
+#include "models/Band.h"
+#include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <map>
 #include <utility>
 #include <QMainWindow>
@@ -254,6 +368,7 @@
 #include <QActionGroup>
 #include <QKeySequence>
 #include <QPointer>
+#include <QDeadlineTimer>
 #include <QTimer>
 #include <QHash>
 #include <QSet>
@@ -265,6 +380,7 @@
 // otherwise forward-declares), so the complete type is needed here rather
 // than just in MainWindow.cpp.
 #include "core/ControlRanges.h"
+#include "core/QrzBeam.h"
 #include "core/spectrum/FftTopology.h"
 // Remote-daemon R2 Task 20: by value in the constructor overload and in
 // m_station below, so it cannot be forward-declared.
@@ -275,8 +391,10 @@
 #include "gui/RemoteReceiverAudioNote.h"
 #include "gui/DesktopStationController.h"
 #include "gui/NereusGuiExport.h"
+#include "gui/roundtable/RoundtableTagLayout.h"
 
 class QProgressDialog;
+class QSlider;
 class QSplitter;
 class QMenu;
 class QDialog;
@@ -288,8 +406,21 @@ namespace NereusSDR {
 enum class ToastSeverity : int;
 
 class RadioModel;
+class TxHeldIndicator;
+class StartupSplash;
+enum class StartupStep;
 class MeterItem;
+class VfoDisplayItem;
+class DialItem;
 class ContainerButtonDispatcher;
+class HotKeyBindings;
+class ControllerHost;
+class DeckLink;
+class HotKeyStateFeed;
+class HotKeyDispatcher;
+class KeyboardRouter;
+class MainWindowHotKeyTargets;
+class AndromedaPanel;
 class ConnectionPanel;
 class SupportDialog;
 class WdspEngine;
@@ -338,7 +469,9 @@ class RemoteMediaController;
 // Phase 3J-2 H1: Tools menu modeless singletons.
 class SpotHubDialog;
 class SpotBeamTurner;
+class PstRotatorListener;
 class FreeDVReporterDialog;
+class RoundtableFirstRunDialog;
 
 class RxDashboard;
 class StationBlock;
@@ -347,6 +480,13 @@ class SystemTile;
 class StatusBadge;
 class MultiDeviceController;
 class HostingSliceActions;
+class BandStackAccess;
+class BandStackPanel;
+class BandStackPopup;
+class BandStackRowList;
+struct BandStackRowContext;
+struct BandStackView;
+enum class BandStackDirection;
 class NoticeCard;
 struct SessionMessage;
 class AdcOverloadBadge;
@@ -371,9 +511,6 @@ public:
     /// The preset a container's filter right-click edits, or -1 when the
     /// slice's filter is none of its mode's presets.
     static int containerFilterContextSlot(int index, int activePreset, int presetCount);
-    /// What a container's band-stack right-click says while band stacking
-    /// is not built.
-    static QString containerBandStackReason();
     enum class ConnectionStartup { Automatic, Deferred };
     explicit MainWindow(QWidget* parent = nullptr);
 
@@ -420,6 +557,23 @@ public:
     void setDesktopStationController(DesktopStationController* controller);
     void refreshDesktopStationState();
     FftEnginePool* fftEnginePoolForTest() const { return m_fftEnginePool; }
+    /// Why the band stack cannot be used now. Empty when it can.
+    QString bandStackReason() const;
+    /// Test seam: the window uses this access instead of its RadioModel's.
+    void setBandStackAccessForTest(BandStackAccess* access);
+    /// What `slice`'s pan shows now, for the band stack's saved view. Empty
+    /// when no pan shows it.
+    BandStackView viewForSlice(SliceModel* slice) const;
+    /// One band's rows for `slice` at the pointer, or the reason there are none.
+    void openBandStackPopup(SliceModel* slice, Band band, const QPoint& globalPos);
+    /// How long after a region edit the Core's new region still counts as that
+    /// edit's: 60 seconds for the question a region edit can raise, and 5 more
+    /// (band stack design V1).
+    static constexpr std::chrono::milliseconds kBandStackRegionEditWindow{65000};
+    /// This window changed the region in Setup. The document's next new region
+    /// within `window` asks whether to load its defaults. A change from another
+    /// device arrives without this, so it does not ask.
+    void noteBandStackRegionEdit(std::chrono::milliseconds window = kBandStackRegionEditWindow);
     // Display pill plan Task 9: the window's per-band pan models.
     PanModels* panModels() const { return m_panModels; }
 
@@ -461,8 +615,14 @@ public:
     /// every pan's Display pill up to date. A value out of range, or a
     /// station that cannot be reached, changes nothing. In a remote window
     /// the key goes to the Core and the pan requests follow on their own.
-    /// Frames per second, also every pan's own drawing rate.
+    /// Frames per second, also every pan's own drawing rate. On a Core this
+    /// is the Core's one shared rate, and a window that has its own keeps
+    /// drawing at that.
     void applyDisplayFps(int fps);
+    /// The Display pill's FPS. Direct to a radio, applyDisplayFps. In a window
+    /// on a Core, that window's own rate (DisplayPaintFps), which writes
+    /// nothing to the Core.
+    void applyDisplayPillFps(int fps);
     /// A ControlRanges::kDisplayFftWindows value.
     void applyDisplayFftWindow(int windowType);
     /// The Hz/bin control's value, through the sizing mode: above 0 sets
@@ -477,6 +637,13 @@ public:
     /// Call it after changing one from anywhere else.
     void refreshDisplayPillFftStates();
     int miniProducerCountForTest() const { return int(m_miniProducers.size()); }
+    // Hot keys: the one place every source runs an action, and the user's keys.
+    HotKeyDispatcher* hotKeyDispatcher() const { return m_hotKeyDispatcher.get(); }
+    HotKeyBindings* hotKeyBindings() const { return m_hotKeyBindings.get(); }
+    ControllerHost* controllerHost() const { return m_controllerHost.get(); }
+    HotKeyStateFeed* hotKeyStateFeed() const { return m_hotKeyStateFeed.get(); }
+    DeckLink* deckLink() const { return m_deckLink.get(); }
+    ContainerManager* containerManager() const { return m_containerManager; }
     // Slice control plan Task 15 fix round 1: drops the hosting slice
     // requests so a test reaches selectSliceForWindow's fallback path.
     void dropHostingSliceActionsForTest();
@@ -492,6 +659,9 @@ public:
     static bool firstRunPromptsBarredForTestRun();
 
 signals:
+    /// This window started or stopped hosting, so the slices it controls changed
+    /// with no slice or ownership signal to say so.
+    void desktopHostingChanged();
     void connectionsRequested();
     void hostedInitialConnectionRequested();
     void setupDialogCreated(NereusSDR::SetupDialog* dialog);
@@ -593,6 +763,8 @@ public:
     // R-R3-49, Sub-epic C-1 (tx-followup-4): the DSP > NR menu's entries
     // (label, slot) in order. BNR is not among them.
     static QList<std::pair<QString, NereusSDR::NrSlot>> nrMenuEntries();
+    static void refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
+                                 QActionGroup& nr, QAction& anf, QAction& snb);
     // R-R3-43 / R-R3-44: the VAX page's note about the Core's receiver
     // streams. receiverAudioNoteFor reads it from the audio status and
     // whether the Core sends receiver streams (None without media).
@@ -619,10 +791,17 @@ public:
                                     int sliceId);
     static void configureSpectrumForPanForTest(SpectrumWidget* spectrum,
                                                 const QString& panId);
-    static void wireWidebandExtensionForTest(SpectrumWidget* spectrum,
-                                             RadioModel* model,
-                                             PanadapterStack* stack,
-                                             const QString& panId);
+    /// mayRaiseWideband, when set, says whether this pan may raise the wideband
+    /// flag for a slice id. mayRetune, when set, says whether a click in a wing
+    /// may retune a slice id. Returns the pan's reconcile step, for a change the
+    /// wiring has no signal of its own for.
+    static std::function<void()> wireWidebandExtensionForTest(
+        SpectrumWidget* spectrum,
+        RadioModel* model,
+        PanadapterStack* stack,
+        const QString& panId,
+        const std::function<bool(int)>& mayRaiseWideband = {},
+        const std::function<bool(int)>& mayRetune = {});
     static void fanWidebandBinsForTest(PanadapterStack* stack, int adcIndex,
                                        const QVector<float>& bins);
     /// 3D Stacked-Trace Spectrum Plan Task 14 fix-forward (recall) + Task 15
@@ -669,6 +848,24 @@ public:
     static QString tnfAddRejectedNotice(const QString& reason);
 
 public slots:
+    /// Opens or closes the band stack panel: the status bar's dots, the Band
+    /// menu's Band Stacking... and the hot keys' entry point.
+    void bandStackPanel();
+    /// Every band press in this window: the Band menu, the BAND flyout, a
+    /// container's band grid and the VFO display's band screen. With the band
+    /// stack ready: on `slice`'s own band Ctrl (Cmd on Mac) adds the spot and
+    /// Shift goes to the previous entry; anything else presses for the next.
+    /// Otherwise RadioModel::onBandButtonClicked, as without a stack.
+    void pressBand(SliceModel* slice, Band band, Qt::KeyboardModifiers mods);
+    /// The next or previous entry on the selected slice's band, wrapping
+    /// within it, and adding its current spot. The hot keys' entry points.
+    void bandStackNext();
+    void bandStackPrevious();
+    void bandStackAdd();
+    /// Applies a change of the Core's capability or the connection: the panel's
+    /// greyed state and the dots' and menu entry's tooltip.
+    void refreshBandStackAvailability();
+
     // ── Phase 3M-0 Task 14 helper slots ──────────────────────────────────
     // Update PA status badge state. Wired by Task 17 to
     // RadioModel::paTrippedChanged.
@@ -697,6 +894,10 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private slots:
+    /// Roundtable plan Task 14 (design 11.2): a pan's Roundtable tag, or a
+    /// row of its fold list, tunes the active slice to that room. A slot so
+    /// wirePanRoundtableTags can re-arm with Qt::UniqueConnection.
+    void onRoundtableRoomClicked(const QString& roomId);
     /// Phase 3F: repaint every pan's status overlay from the slice that pan
     /// is showing (its own activeSliceIndex), with the ADC chain resolved
     /// through RadioModel::sliceChainIndex so the CH tag agrees with the WIDE
@@ -796,6 +997,60 @@ private slots:
     /// The handlers below are SLOTS, not lambdas, so Qt::UniqueConnection is
     /// actually honoured on the re-arm.
     void wirePanNotchHandlers();
+
+    /// Roundtable plan Task 14: connect every pan's roundtableRoomClicked
+    /// (re-armed from PanadapterStack::countChanged, as the notch handlers).
+    void wirePanRoundtableTags();
+    /// Every pan's Roundtable tags from the Roundtable model, at most once
+    /// per event-loop pass however many of its signals arrive.
+    void scheduleRoundtableRefresh();
+    void onRoundtableRoomChanged(const QString& roomId);
+    void refreshRoundtableTagsImmediately();
+    void refreshRoundtableTags();
+    // Each flag line's open state: the inspector shows its frequency.
+    void refreshRoundtableLineOpenStates();
+    // Each flag's S-meter source (overlay design D40, D41). Display only.
+    void refreshFlagSMeterSource(VfoWidget* flag, const SliceModel* slice);
+    void refreshFlagSMeterSources();
+    // A flag's Roundtable line toggles the inspector on that slice's frequency
+    // (overlay design D26, D34); a legacy server's opens the panel.
+    void toggleRoundtableForSlice(int sliceId);
+    // Your own room in the panel: a legacy flag line, and Read reports.
+    void openRoundtableForSlice(int sliceId);
+    void showRoundtablePanel();
+    // The one inspector (overlay design D34). The same frequency again closes it;
+    // another swaps in place with no close in between. None of this moves a slice.
+    void toggleRoundtableInspector(SpectrumWidget* pan, qint64 hz, const QString& family);
+    void showOwnRoundtableInspector(SpectrumWidget* pan);
+    void toggleRoundtableFold(SpectrumWidget* pan, const QStringList& roomIds);
+    // The short menu (D36) on a tag, the card, a flag line or the inspector's ⋯.
+    void openRoundtableMenu(SpectrumWidget* pan, const QString& context, const QPoint& at, bool fromInspector);
+    void openRoundtableMenuForSlice(int sliceId, const QPoint& at);
+    void openRoundtableMessages(const QString& context);
+    // The inspector's Messages button stays down while that frequency's chat is open.
+    void syncRoundtableMessagesButton();
+    // Someone wrote in the room the panel shows: the inspector's Messages lights
+    // up when that is its frequency, the chat window open or not.
+    void noteRoundtableMessageArrived(const QString& roomId);
+    void openRoundtableReports();
+    void tuneRoundtableRoom(const QString& context);
+    SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;
+    // Makes the one inspector this pan's, closing it on any other (a change of pan).
+    void adoptRoundtablePeek(SpectrumWidget* pan);
+    // Where the inspector lives for this pan: the canvas on a Blank Canvas, else the pan.
+    QWidget* roundtablePeekHostFor(SpectrumWidget* pan) const;
+    // Closes an inspector whose home is no longer right (pan moved, canvas toggled).
+    void rehomeRoundtablePeek();
+    // Ends the read of what the inspector was viewing, with no close.
+    void releaseRoundtablePeekRead();
+    void updateRoundtableInspectorSpot();
+    // The floating view of another frequency (overlay design D21 to D27). False
+    // when the frequency is your own, so there is nothing to view.
+    bool viewRoundtableFrequency(SpectrumWidget* pan, const QString& context);
+    void refreshRoundtablePeek();
+    void sampleRoundtablePeekPan();
+    void closeRoundtablePeek();
+    void onRoundtablePeekClosed();
 
     /// TNF inbound handlers. Each mutates the single global NotchModel; the
     /// frequencies arrive already resolved in the emitting pan's own
@@ -1008,10 +1263,16 @@ private slots:
     /// these." while disconnected, "The Core has not sent its settings."
     /// while connected without them).
     bool stationSettingsAvailable() const;
+    /// The rate this window's pans draw at, and every pan is told it.
+    int windowPaintFps() const;
+    void applyWindowPaintFps();
     QString stationSettingsReason() const;
     // Parity Task 19 (R-IOS-25, B7.2): the Spot Hub's Core settings and the
     // station's spot sources, available or disabled with a reason.
     void refreshSpotHubAvailability();
+    // The Roundtable controls panel's Start and Hide your status, greyed
+    // with a reason as Spot Hub's Roundtable tab greys its own.
+    void refreshRoundtableControlsAvailability();
     // iPhone plan Task 22 / parity Task 20 (R-IOS-26): the FreeDV Reporter
     // dialog's Send QSY, Send and Clear, the Core's in a remote window.
     void refreshFreedvReporterAvailability();
@@ -1048,10 +1309,23 @@ private slots:
     // both dialogs are single-instance for the lifetime of MainWindow.
     void openSpotHub();
     void openFreeDVReporter();
+    /// Roundtable plan Task 12: the first-run question ("Roundtable is
+    /// public") or the one-time note, when RoundtableFirstRunDialog says
+    /// this computer should show it. Not modal; one at a time.
+    void openRoundtableFirstRunIfNeeded();
+    /// The Roundtable controls panel's Start: while nobody has answered
+    /// "Roundtable is public", asks it first and starts only once it is
+    /// answered; closing the question without an answer starts nothing.
+    void startRoundtableFromControls();
     /// Rotor control plan Task 8: the window's one SpotBeamTurner (made on
     /// first use), behind every pan's spot menu, the Spot Hub and
     /// auto-turn. Its refusals are toasted.
     SpotBeamTurner* spotBeamTurner();
+    /// Rotor other-programs plan Task 1: the window's one listener for
+    /// PstRotator commands from other programs on this computer (made at
+    /// startup, so a saved "on" listens at once). Setup > Rotor's "Other
+    /// programs" group drives it.
+    PstRotatorListener* pstRotatorListener();
     /// Task B4 (bottom-banner + pan-menu epic): +PAN icon click handler.
     /// Also the View > Pan Layout… (Ctrl+L) menu action's target. Gated on
     /// m_radioModel->isConnected(); opens PanLayoutDialog sized to
@@ -1148,10 +1422,18 @@ private slots:
     void refreshContainerFrequency(SliceModel* slice);
     void watchContainerItems(QWidget* content);
     void onContainerItemAdded(MeterItem* item);
+    // Task 36: a live VFO display's requests act on the slice each names.
+    void wireVfoDisplayRequests(VfoDisplayItem* vfo);
+    // Task 37: a live dial's tuning, step, slice select and lock requests.
+    void wireDialRequests(DialItem* dial);
+    // The slice a VFO display's (or dial's) request may act on, or null
+    // after saying why (an unsupported source, another radio's entry, a
+    // slice that is not open or that this window only listens to).
+    SliceModel* vfoRequestSlice(const MeterItem* item, int sliceId);
     void reconcileMiniDisplays();
     void presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
                           const QVector<float>& waterfallDbm, double centreHz,
-                          double spanHz, bool transmit, bool advance);
+                          double spanHz, bool transmit, bool advance, bool freshTrace = true);
     void clearMiniSlice(int sliceId);
     void watchSlicesForContainers();
     SliceModel* containerSlice(const class ContainerWidget* container) const;
@@ -1195,7 +1477,9 @@ private slots:
     void pushSpectrumCalToPans();
 
 private:
+    friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;
+    friend class MainWindowHotKeyTargets;
 #ifdef NEREUS_BUILD_TESTS
     friend class TxLetterTakeWindowAccess;
     friend class DisplaySettingsCorrectnessAccess;
@@ -1325,6 +1609,27 @@ private:
     /// reasoning.
     void refreshFftPoolConfig();
 
+    /// The spot settings are global, so every pan reads them again, as the
+    /// Spot Hub's own Spots switch already has every pan do.
+    void reloadSpotDisplaySettingsOnAllPans();
+
+    /// Give the pool the saved Decimation, range checked. A Core with no
+    /// decimation control has nothing for this window to keep.
+    void applyDecimationFromSettings();
+
+    /// The zoom slider under the pans shows the active pan's span. Only ever
+    /// moves the thumb; the slider's own signal is blocked, so following
+    /// never writes a span.
+    void syncZoomBarToActivePan();
+
+    /// The bottom bar's menu icon. Hidden or shown is saved at the click and
+    /// comes back at startup, in both looks: the workspace look collapses the
+    /// right strip, the classic look hides the splitter's right pane.
+    bool containerPanelHidden() const;
+    void applyContainerPanelHidden(bool hidden);
+    void toggleContainerPanel();
+    void restoreContainerPanelHidden();
+
 
     /// R1 Task 6: wires a pool-provided engine into MainWindow's other
     /// subsystems the first time streamIndex is seen -- the raw I/Q feed
@@ -1357,6 +1662,7 @@ private:
     bool panShowsStream(const QString& panId, int streamIndex) const;
     /// The id of the pan a spectrum widget belongs to (empty for none).
     QString panIdOfSpectrum(const SpectrumWidget* sw) const;
+    bool updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool selectRate);
     /// True for a slice this pan hosts on a stream it does not show. Such a
     /// slice is a flag and, off the span, its own edge marker there: it
     /// never moves the pan's view, VFO or DDC center.
@@ -1372,6 +1678,7 @@ private:
     /// / pan change. Chosen over incremental edits because a pan can host
     /// several slices, so no single change maps onto one subscription.
     void rebuildFftRouting();
+    void scheduleBandZoomRestore(const QString& panId);
 
     /// Phase 3F: light the WIDE pill on every pan fed by a bypassed RX
     /// preselector chain, and clear it on the rest. One
@@ -1434,6 +1741,9 @@ private:
     // on the primary screen at the default size.
     void saveMainWindowGeometry();
     bool restoreMainWindowGeometry();
+    // Names a startup step on the launch splash, if there is one. Never
+    // runs the event loop.
+    void startupStep(StartupStep step);
 
     // Task A8 fix round 1 shipped reapplyHardwarePresenceGates(), a second
     // pass ANDing a live hardware query on top of m_chromeBar's fold
@@ -1523,6 +1833,8 @@ private:
     // slice this window controls or listens to and shows, each saying who
     // controls it; the applet binds windowRxSlice() with its access.
     void refreshRxAppletSlices();
+    // The slices the RX applet shows a tab for, in order (ruling U7).
+    QVector<SliceModel*> windowSliceTabs() const;
     // TX rulings (JJ, 2026-09-30, item 3): each pan's ATT flyout is held
     // with sliceChangeRefusal()'s reason while the pan's slice is one this
     // window only listens to.
@@ -1596,6 +1908,11 @@ private:
     // while another device holds transmit, why VOX may not be armed here
     // (that device has the transmitter); empty when it may.
     QString desktopVoxHolderReason() const;
+    // Why VOX may not be armed from this window's microphone line: no line
+    // to the Core, the Core's microphone source unsettled or the radio's
+    // microphone, or another device holding transmit; empty when it may.
+    // The TX applet, Setup and the container's VOX button all use it.
+    QString voxLineReason() const;
     // The TX applet's VOX button and every Setup's Enable VOX follow it.
     void applyDesktopVoxHolderGate();
     void requestDesktopTransmit(bool tune, bool on);
@@ -1646,8 +1963,15 @@ private:
     QString m_lastReconnectToastReason;
     bool m_stationLinkLostSeen{false};
     bool m_reconnectToastSeen{false};
+    /// The toast for edits lost to the link being down, while it is up, and
+    /// the count it shows, so a later report from the same outage adds to it.
+    QPointer<class StatusToast> m_offlineEditsToast;
+    int m_offlineEditsToastCount{0};
     bool m_stationDisconnectRequested{false};
     bool m_initialConnectionStarted{false};
+    // The launch splash, from the start of the constructor to the first
+    // turn of the event loop. Null in a test run.
+    std::unique_ptr<StartupSplash> m_startupSplash;
     bool m_retiringSession{false};
     bool m_connectionPickerManaged{false};
 
@@ -1655,6 +1979,13 @@ private:
     // Lazy-constructed on first openPureSignalDialog() call; lives for the
     // lifetime of MainWindow.  Hidden on close, never destroyed.
     PsForm* m_psForm{nullptr};
+    // Container items holding an embedded PureSignal Bench
+    // (PureSignalBenchContent). Owned by their containers; a destroyed one
+    // reads null here.
+    QVector<QPointer<PsForm>> m_embeddedPsForms;
+    // The Tools > PureSignal window (when built) and every live embedded
+    // bench, for the IMD and two-tone display forwarding.
+    QVector<PsForm*> allPsForms();
     // R-R3-21: one Diversity dialog per window, kept across closes. It was
     // a function-local static, shared by every window a session switch
     // built, so the second window reopened a dialog its first window had
@@ -1667,6 +1998,21 @@ private:
     // R-R3-21 / R-R3-49: maps each container function and band button to
     // its target on the container's own slice.
     std::unique_ptr<ContainerButtonDispatcher> m_containerButtons;
+    // Hot keys. In this order, so the dispatcher goes before what it calls.
+    std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
+    std::unique_ptr<MainWindowHotKeyTargets> m_hotKeyTargets;
+    std::unique_ptr<HotKeyDispatcher> m_hotKeyDispatcher;
+    // Declared after what it calls, so it stops watching events before they go.
+    std::unique_ptr<KeyboardRouter> m_keyboardRouter;
+    // Declared after the dispatcher, so its worker has stopped before that goes.
+    std::unique_ptr<ControllerHost> m_controllerHost;
+    std::unique_ptr<AndromedaPanel> m_andromedaPanel;
+    void setupAndromedaPanel();
+    bool m_dispatchingPanelTune{false};
+    std::unique_ptr<HotKeyStateFeed> m_hotKeyStateFeed;
+    // After what it calls and reads, and reset first of them in ~MainWindow: a plugin's hold
+    // has to go while the radio model can still hear it.
+    std::unique_ptr<DeckLink> m_deckLink;
     // TX safety fix round 4 (2026-09-30): a local window's Radio >
     // Disconnect is available while a link is Connected or the lost-link
     // lock holds (the operator's way to lift it and stop recovery).
@@ -1690,7 +2036,11 @@ private:
     // the H1 test seam below.
     QPointer<SpotHubDialog>        m_spotHubDialog;
     SpotBeamTurner*                m_spotBeamTurner{nullptr};  // Qt child; rotor plan Task 8
+    PstRotatorListener*            m_pstRotatorListener{nullptr};  // Qt child; other-programs Task 1
     QPointer<FreeDVReporterDialog> m_freeDVReporterDialog;
+    QPointer<RoundtableFirstRunDialog> m_roundtableFirstRun;  // Roundtable plan Task 12
+    // A Roundtable controls Start waits for the first-run answer.
+    bool m_startRoundtableAfterFirstRun{false};
 
     // Status bar widgets (double-height AetherSDR design, 46px)
     //
@@ -1832,7 +2182,8 @@ private:
     // (FFTEngine for RX, TxAnalyzer for TX).  See TxAnalyzer.h header.
     TxAnalyzer*         m_txAnalyzer{nullptr};
 
-    /// Last centre + sample rate RadioModel published for each stream, kept
+    /// Last centre + sample rate RadioModel published for each stream (the
+    /// wire-rate handler keeps the rate current on a live change), kept
     /// so a pan that subscribes AFTER the stream was centred still learns
     /// where its bins sit. RadioModel::bindSliceToStream emits
     /// streamCentreChanged BEFORE SliceModel::streamIndex is updated and
@@ -1891,6 +2242,7 @@ private:
     // Band-stack dots. Head of the bar positionally, ahead of +PAN, but
     // registered at rung 10 so they fold with the other stubs.
     QWidget*    m_bandStackLabel{nullptr};
+    QLabel*     m_bandStackNumber{nullptr};
     QLabel*     m_placeholderSep{nullptr};
 
     // Right-side strip items — captured so they can be registered with
@@ -1940,6 +2292,15 @@ private:
     // stop flag and runs a fresh ~5 s NIC walk on the main thread mid-
     // close. Symptom: ⌘Q beach-balls for the full SafeDefault scan time.
     bool m_shuttingDown{false};
+    // The two CH labels in the status bar. Held, not looked up: a filter state
+    // change can arrive while a pan's widgets are being deleted, and a search of
+    // the window's children walks into them (wireWidebandExtensionForTest).
+    std::array<QPointer<QLabel>, 2> m_chainIndicatorLabels;
+
+    // closeEvent has handed the layout and display values to AppSettings. By
+    // the aboutToQuit that follows the window is hidden and the radio gone,
+    // so that handler leaves them as they were.
+    bool m_closeSavesDone{false};
 
     // Container infrastructure (Phase 3G-1)
     ContainerManager* m_containerManager{nullptr};
@@ -1953,6 +2314,54 @@ private:
     void connectProfileRail();
     int m_hDelta{0};
     int m_vDelta{0};
+    // Band stack plan Task 7: the column of pans and zoom bar beside the band
+    // stack panel. Free containers live on it, so opening the panel moves them
+    // as any change of the pane's size does.
+    QWidget* m_panColumn{nullptr};
+    BandStackPanel* m_bandStackPanel{nullptr};
+    BandStackPopup* m_bandStackPopup{nullptr};
+    QAction* m_bandStackAction{nullptr};
+    QPointer<BandStackAccess> m_bandStackAccess;
+    void bindBandStackAccess(BandStackAccess* access);
+    void refreshBandStackSlice();
+    void refreshBandStackDots();
+    /// "40m 5/6" for the selected slice (design section 7).
+    void refreshBandStackNumber();
+    /// The band the number was last worked out for: tuning inside it changes
+    /// nothing, so a tune does not read the document.
+    std::optional<Band> m_bandStackNumberBand;
+    /// Design section 5.5 step 5 and V14, once per lastRecall.seq, on the window
+    /// controlling the slice.
+    void applyBandStackRecall();
+    std::optional<qint64> m_bandStackRecallSeq;
+    /// Design V1.
+    void followBandStackRegion();
+    void askBandStackRegion(const QString& region);
+    QString m_bandStackRegion;
+    std::optional<QDeadlineTimer> m_bandStackRegionEdit;
+    QPointer<QDialog> m_bandStackRegionPrompt;
+    // Band stack plan Task 11: what every pan's spectrum ticks show.
+    void refreshBandStackTicks();
+    void recallBandStackTick(const QString& panId, const QString& entryId);
+    void showBandStackTickMenu(const QString& panId, const QString& entryId,
+                               const QPoint& globalPos);
+    void renameBandStackTick(const QString& entryId);
+    // The row menu's owner for a tick. Never shown: it holds the pan's slice,
+    // where the panel's rows hold the window's (V7). Rename goes to the popup.
+    BandStackRowList* m_bandStackTickRows{nullptr};
+    QPointer<SliceModel> m_bandStackTickSlice;
+    QPoint m_bandStackTickMenuAt;
+    void wireBandStackRows();
+    BandStackRowContext bandStackRowContext();
+    void refreshBandStackRows();
+    void watchBandStackSlice(SliceModel* slice);
+    /// Why a recall on this slice will be refused, for the rows to show.
+    QString bandStackBlockedReason(int sliceId) const;
+    /// "Removed N expired entries" with Undo, once per batch.
+    void showBandStackExpiryNote();
+    QString m_bandStackExpiryBatch;
+    /// bandStackNext, bandStackPrevious and a container's STACK+ and STACK-.
+    void stepBandStack(SliceModel* slice, BandStackDirection direction);
 
     void createDefaultContainers();
 
@@ -2040,7 +2449,9 @@ private:
     // System-CPU delta state (host_processor_info). Same reset rule as above.
     quint64 m_cpuSysPrevTotal{0};
     quint64 m_cpuSysPrevIdle{0};
+    QSlider* m_zoomBar{nullptr};             // the slider under the pans
     QVector<int> m_splitterSizesBeforeHide;  // saved splitter sizes for ☰ toggle
+    QLabel* m_panelToggleLabel{nullptr};     // the ☰ itself, dimmed while hidden
 
     // Status bar safety indicators (Phase 3M-0 Task 14 / sub-PR-8 restyle;
     // reserved safety slots added per design §4.5).
@@ -2058,6 +2469,11 @@ private:
     QPointer<class StatusToast> m_txInhibitToast;
     StatusBadge* m_paStatusBadge{nullptr};
     StatusBadge* m_txStatusBadge{nullptr};
+    // Remote transmit hold then cut: what the TX badge shows while the
+    // Core holds a remote key's RF ("Held"), and MOX otherwise. Painted
+    // by refreshTxStatusBadge(); a child of this window.
+    TxHeldIndicator* m_txHeld{nullptr};
+    void refreshTxStatusBadge();
     // Task 78: who holds transmit when it is another device (or the
     // radio), beside the TX badge in the safety group. Hidden otherwise.
     StatusBadge* m_txHolderChip{nullptr};
@@ -2202,6 +2618,9 @@ private:
     // appeared for the new slice and operators had no way to interact
     // with it.
     QHash<int, class VfoWidget*> m_vfoWidgetsBySlice;
+    // Each flag's destroyed connection takes this as its receiver. Declared after
+    // the map, so it lets go first: QWidget deletes the flags after the members.
+    QObject m_vfoFlagLifetime;
 
     // Applets (Phase 3-UI)
     class AmpApplet*   m_ampApplet{nullptr};
@@ -2227,13 +2646,52 @@ private:
     class DigitalApplet*    m_digitalApplet{nullptr};
     class PureSignalApplet* m_pureSignalApplet{nullptr};
     class ModMonitorApplet* m_modMonApplet{nullptr};   // AM Mod Monitor
+    class SsbModMonitorApplet* m_ssbModMonApplet{nullptr}; // SSB Mod Monitor
     class DiversityApplet*  m_diversityApplet{nullptr};
     class CwxApplet*        m_cwxApplet{nullptr};
+    QLabel*                 m_statusCwxLabel{nullptr};
+    // CW transmit (R-CW-44): Tools > CWX, the status-bar label and ZZKO.
+    void showCwxApplet(bool shown);
+    static QString cwxRemoteSendReason();
+    // CW transmit (R-CW-49): a remote window's CWX applet sends through the
+    // Core (cw.send, cw.memory, cw.stop, cw.key) and shows its refusals.
+    void bindRemoteCwx();
     class DvkApplet*        m_dvkApplet{nullptr};
     class CatApplet*        m_catApplet{nullptr};
     QPointer<class CatLogWindow> m_catLogWindow;
     class TunerApplet*      m_tunerApplet{nullptr};
     class RotorApplet*      m_rotorApplet{nullptr};
+    class RoundtableApplet* m_roundtableApplet{nullptr};  // Roundtable plan Task 13
+    class RoundtableControlsApplet* m_roundtableControlsApplet{nullptr};
+    class RecordingsPanel*  m_recordingsApplet{nullptr};  // Recording plan Task 7
+    // Recording plan Task 7: All recordings... on a flag or in the panel,
+    // with the recording to select (empty for none).
+    void openRecordingsWindow(const QString& recordingId);
+    class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QrzApplet*        m_qrzApplet{nullptr};
+    void showQrzLookup(const QString& call);
+    void showQrzPanelLookup(const QString& call);
+    // The QRZ position of a call, for turning the rotor: asks the QRZ
+    // panel's client without showing anything, when a username and
+    // password are at hand (the same rule as Lookup on QRZ).
+    QrzBeam::Lookup qrzPositionLookup();
+    // Recording plan Task 12: VOICE's panel link (n 0) or an empty message
+    // (n 1 to 8): shows the Voice keyer applet, Record lit for message n.
+    void showVoiceKeyerPanel(int n);
+    bool m_roundtableRefreshPending{false};               // latest trailing sample
+    QTimer* m_roundtableRefreshTimer{nullptr};
+    QHash<QString, QString> m_roundtableRoomStructures;
+    RoundtablePeakTracker m_roundtablePeaks;              // overlay design D12
+    QPointer<class RoundtableFrequencyPeek> m_roundtablePeek;  // overlay design D24
+    QTimer* m_roundtablePeekTimer{nullptr};               // Your pan, D23: only while open
+    QString m_roundtablePeekContext;
+    std::optional<double> m_roundtablePeekPanDbm;         // the last sample of Your pan
+    bool m_roundtablePeekMessages{false};                 // the panel keeps reading after a close
+    bool m_roundtablePeekOpening{false};
+    QStringList m_roundtablePeekFold;                     // the fold listed, D37
+    QPointer<SpectrumWidget> m_roundtablePeekSlicePan;    // where your slice stood at the last look, D34
+    qint64 m_roundtablePeekAnchorHz{0};                   // the clicked tag: a pan with no slice's spot
+    bool m_roundtablePeekJustLost{false};                 // a refusal's message follows its close
 
     // Phase 3P-III Task 14: RF-Kit RF2K-S applet.
     class Rf2ksApplet*      m_rfKitApplet{nullptr};
@@ -2283,6 +2741,7 @@ private:
 
 
 
+    void showOfflineEditsToast(int count);
     /// Show a transient notice without disturbing the bottom bar.
     /// Repeats of a message already on screen restart that toast's
     /// countdown instead of stacking a duplicate beneath it.
@@ -2298,9 +2757,29 @@ private:
     /// moment the streams come back instead of aging out.
     QPointer<class StatusToast> m_suspendToast;
 
+    /// The container layout notice that stays up while every change is
+    /// refused; see updateContainerWorkspaceNotice().
+    QPointer<class StatusToast> m_containerWorkspaceNotice;
+
+    /// A program's key over TCI refused because this window does not have
+    /// transmit (JJ, 2026-12-06): one notice with a Take transmit button that
+    /// stays up while the program keeps asking, and goes when this window
+    /// takes transmit or the radio keys.
+    bool isProgramTransmitRefusal(const QString& reason) const;
+    void showProgramTransmitRefusal(const QString& reason, bool raiseToast);
+    void takeTransmitForProgram();
+    void closeProgramTransmitRefusal();
+    QPointer<class StatusToast> m_programTxRefusalToast;
+    QString m_programTxRefusalReason;
+
     /// Re-stack live toasts bottom-right, newest nearest the bar.
     /// Called on show, on close, and on move/resize.
     void restackToasts();
+
+    /// Shows, rewords or takes down the notice that stays up while the
+    /// container layout refuses every change (ContainerWorkspaceStore::
+    /// blockedReason), so it goes the moment the layout is read again.
+    void updateContainerWorkspaceNotice();
 
     // Spectrum overlay panels. Parity Task 18: the pan-0-only target the
     // display-settings and Clarity wiring used is gone; each strip is wired
@@ -2309,6 +2788,8 @@ private:
     /// is parented to its pan's SpectrumWidget and dies with it when a layout
     /// switch retires the pan.
     QHash<QString, QPointer<class SpectrumOverlayPanel>> m_overlayPanels;
+    // Each B preset lends its tuning limit to one controlled slice at a time.
+    QHash<QString, QPointer<SliceModel>> m_bandViewTargets;
 
 
 

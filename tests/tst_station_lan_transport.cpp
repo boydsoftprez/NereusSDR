@@ -2,8 +2,13 @@
 // iPhone app Task 71 (R-IOS-02, ruling 10.4): the "Devices connected" byte
 // appended after Pairing, its absence, and its bound. J.J. Boyd (KG4VCF),
 // 2026-09-25, AI-assisted via Anthropic Claude Code.
+// 2026-11-26: announcerKeepsItsInterfacesBetweenAnnouncements and
+// announcementRoutesAreTheOnesTheLoopPicked. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 
+#include <QNetworkInterface>
+#include <QSet>
 #include <QSignalSpy>
 #include <QUdpSocket>
 
@@ -426,6 +431,76 @@ private slots:
         invalid.controlPort = 0;
         announcer.update(QHostAddress::AnyIPv4, invalid);
         QVERIFY(!announcer.isActive());
+    }
+
+    // The announcer read every interface and bound a socket per source
+    // every 5 s, on the screen thread. It keeps them now, and reads them
+    // again on a network change, a failed send or bind, or after 60 s. The
+    // listener is TEST-NET-1, which no interface holds, so nothing is sent.
+    void announcerKeepsItsInterfacesBetweenAnnouncements()
+    {
+        QCOMPARE(kStationLanInterfaceRefreshMs, qint64{60000});
+        StationLanAnnouncer announcer;
+        announcer.update(QHostAddress(QStringLiteral("192.0.2.200")), announcementV2());
+        QVERIFY(announcer.isActive());
+        QCOMPARE(announcer.interfaceScansForTest(), 1);
+        QVERIFY(announcer.routeSourcesForTest().isEmpty());
+        for (int tick = 0; tick < 10; ++tick) {
+            announcer.announceNow();
+        }
+        QCOMPARE(announcer.interfaceScansForTest(), 1);
+
+        // A network change (QNetworkInformation's signals land here).
+        announcer.invalidateInterfaces();
+        announcer.announceNow();
+        QCOMPARE(announcer.interfaceScansForTest(), 2);
+        announcer.announceNow();
+        QCOMPARE(announcer.interfaceScansForTest(), 2);
+
+        // A new listener reads the interfaces for its own sources.
+        announcer.update(QHostAddress(QStringLiteral("192.0.2.201")), announcementV2());
+        QCOMPARE(announcer.interfaceScansForTest(), 3);
+
+        // The age limit.
+        announcer.setInterfaceRefreshMsForTest(0);
+        announcer.announceNow();
+        QCOMPARE(announcer.interfaceScansForTest(), 4);
+
+        announcer.stop();
+        QVERIFY(announcer.routeSourcesForTest().isEmpty());
+    }
+
+    // The kept sources are the ones the old per-announcement loop chose:
+    // per eligible interface, the first address of each family that
+    // serves the listener, link-local IPv6 with its scope.
+    void announcementRoutesAreTheOnesTheLoopPicked()
+    {
+        const QList<QNetworkInterface> interfaces = QNetworkInterface::allInterfaces();
+        for (const QHostAddress& listener : {QHostAddress(QHostAddress::AnyIPv4),
+                                             QHostAddress(QHostAddress::AnyIPv6),
+                                             QHostAddress(QHostAddress::Any)}) {
+            const std::vector<StationLanAnnouncementRoute> routes =
+                stationLanAnnouncementRoutes(listener, interfaces);
+            QSet<QString> seen;
+            for (const StationLanAnnouncementRoute& route : routes) {
+                const QNetworkInterface::InterfaceFlags flags = route.interface.flags();
+                QVERIFY(flags.testFlag(QNetworkInterface::IsUp));
+                QVERIFY(flags.testFlag(QNetworkInterface::IsRunning));
+                QVERIFY(flags.testFlag(QNetworkInterface::CanMulticast));
+                QVERIFY(!flags.testFlag(QNetworkInterface::IsLoopBack));
+                QVERIFY(stationLanListenerServesAddress(listener, route.source));
+                QCOMPARE(route.ipv4, route.source.protocol() == QAbstractSocket::IPv4Protocol);
+                if (!route.ipv4 && route.source.isLinkLocal()) {
+                    QVERIFY(!route.source.scopeId().isEmpty());
+                }
+                const QString key = route.interface.name() + (route.ipv4 ? QStringLiteral("/4")
+                                                                          : QStringLiteral("/6"));
+                QVERIFY2(!seen.contains(key), qPrintable(key));
+                seen.insert(key);
+            }
+            QCOMPARE(stationLanAnnouncementRoutes(listener, interfaces).size(), routes.size());
+        }
+        QVERIFY(stationLanAnnouncementRoutes(QHostAddress::LocalHost, interfaces).empty());
     }
 };
 

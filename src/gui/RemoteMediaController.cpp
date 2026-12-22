@@ -1,5 +1,73 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-14 - Capture decoded RX display inputs before presentation.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Hold the mini display's dBm range between subscription
+//                plans. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-14 - Keep pending display wakeups through packet bursts and
+//                measure mini presentation lateness. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
+//   2026-12-13 - Optional mini display cadence diagnostics.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-04: Pan container plan phase 3 (decision D4): a pan shown
+//               nowhere (PanadapterStack::isPanShown) is left out of the
+//               wanted displays, so its subscription is released and the
+//               Core stops its engine when nothing else uses it; shown
+//               again, it subscribes afresh. Its waterfall is kept. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-10: speaker RTP is delivered on the transport's playback thread
+//               (armPlaybackSink). The GUI publishes who may receive it and
+//               still keeps the stall clocks. A window move no longer holds
+//               the packets. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-15: the 2026-11-10 entry names its author, Brian Sutton (W4KZO).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06: a display with no frame in its session moves nothing on a
+//               direct path during a speaker fault, so that path has no
+//               restart loop either. receiveDisplayForTest. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06: A pan refused for a slice asks again when this window comes to
+//               control it, and a source retirement with a display budget
+//               clears a pan's wide state. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-11-05: a speaker failure says nothing about display, so a display
+//               that stops during one still moves a direct path to the tunnel
+//               and, on its own clock lastDisplayMs, once per outage, still
+//               takes the stall rule's recovery on a relayed path.
+//               setDisplaysSuspendingForTest, markDisplaysAcceptedForTest.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: the unmute restarts the silence rules' clocks, so a long mute
+//               on a relayed path no longer ends the session at the next
+//               tick; restartSilenceClocks is the one place that restarts
+//               them. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//   2026-11-05: silence the window caused by stopping its own audio for a
+//               speaker failure no longer moves the media connection or ends
+//               the session; the silence rules count from the end of that
+//               stop. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//   2026-11-05: A window asks the Core at its own paint rate. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-30: bounded passive retry schedule history and a hold boundary
+//               for canceled startup steps. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
+//   2026-10-27: a receiver stream's new context (the lossless trial's
+//               fallback to Opus among them) and its restart no longer
+//               invalidate the slice's TCI stage, so apps keep every
+//               sample they were owed and all apps on a receiver hear one
+//               stream; a context that stops the stream still does, so a
+//               reused slice id never starts with the old slice's audio.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-27: passive audioRestartTimingForTest captures the exact retry
+//               scheduling inputs and selected delay. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
+//   2026-10-27: retry an accepted MediaNotReady audio refusal on the
+//               existing restart backoff, and cancel that retry when a
+//               newer context supersedes it. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-22: displayTelemetry() adds up the rows the pans' NB Blank
 //               replaced (rowsBlanked). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -409,6 +477,8 @@
 #include "core/session/media/DisplayCodec.h"
 #include "core/session/media/AudioJitterBuffer.h"
 #include "gui/RemoteDisplayPresenter.h"
+#include "gui/widgets/LongPathTrace.h"
+#include "core/session/media/LibDataChannelMediaTransport.h"
 #include "core/session/media/DisplayBudget.h"
 #include "core/session/media/RemoteIqCodec.h"
 #include "core/session/media/WaveformCodec.h"
@@ -446,6 +516,7 @@
 #include <deque>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <utility>
 
@@ -884,10 +955,9 @@ DbmWindow heldDbmWindow(const SpectrumWidget* widget, double binWidthHz,
 
 int requestedFps()
 {
-    return qBound(1, AppSettings::instance().value(
-                         QLatin1String(ControlRanges::kDisplaySpectrumFpsKey),
-                         QString::number(ControlRanges::kDisplaySpectrumFpsDefault))
-                         .toString().toInt(), 60);
+    // This window's own rate: each endpoint is sent at the rate its window
+    // asks (DaemonMediaController), so a slow machine asks for less.
+    return readDisplayPaintFps(AppSettings::instance());
 }
 
 // The FFT size a pan asks for, from the station's sizing mode (design D38,
@@ -1121,6 +1191,112 @@ QString allocationIdentity(const DisplayBudgetLimits& limits,
 }
 } // namespace
 
+namespace {
+
+// Speaker playback off the owner thread (2026-11-10). The GUI publishes an
+// immutable snapshot of who may receive a packet. The playback lane reads
+// that snapshot and submits while holding the feed mutex, so the GUI can
+// retire a receiver only after the snapshot no longer names it. Dual-path
+// packets (a media replacement) stay on the GUI: DualPathAudio is not safe
+// off this thread. One GUI note per turn keeps the stall clocks.
+struct PlaybackSnap {
+    bool audioEnabled = false;
+    RemoteAudioReceiver* speakers = nullptr;
+    quint32 headphonesSsrc = 0;
+    RemoteAudioReceiver* headphones = nullptr;
+    QList<quint32> receiverSsrcs;
+    QList<std::pair<quint32, RemoteAudioReceiver*>> streams;
+    QList<std::pair<quint32, quint32>> rewrite;
+    bool dual = false;
+};
+
+struct PlaybackHeld {
+    QByteArray packet;
+    MediaPeer* from = nullptr;
+};
+
+struct PlaybackFeed {
+    static constexpr std::size_t kMaxDualHeld = 512;
+    std::mutex mutex;
+    std::shared_ptr<const PlaybackSnap> snap;
+    std::deque<PlaybackHeld> dualHeld;
+    std::atomic<bool> noteQueued{false};
+    std::atomic<bool> closed{false};
+    // Set when a packet was submitted or held. The stall timer reads it so
+    // a long GUI stall is not counted as silence when audio was arriving.
+    std::atomic<bool> heard{false};
+};
+
+void submitPlayback(const PlaybackSnap& snap, const QByteArray& arrived)
+{
+    QByteArray packet = arrived;
+    if (packet.size() >= 12) {
+        const quint32 ssrc = qFromBigEndian<quint32>(packet.constData() + 8);
+        for (const auto& map : snap.rewrite) {
+            if (map.first == ssrc) {
+                qToBigEndian(map.second, packet.data() + 8);
+                break;
+            }
+        }
+    }
+    if ((!snap.receiverSsrcs.isEmpty() || snap.headphonesSsrc != 0) && packet.size() >= 12) {
+        const quint32 ssrc = qFromBigEndian<quint32>(packet.constData() + 8);
+        if (snap.headphonesSsrc != 0 && ssrc == snap.headphonesSsrc) {
+            if (snap.headphones && snap.headphones->isRunning()) {
+                snap.headphones->submit(packet);
+            }
+            return;
+        }
+        if (snap.receiverSsrcs.contains(ssrc)) {
+            for (const auto& stream : snap.streams) {
+                if (stream.first == ssrc && stream.second) {
+                    stream.second->submit(packet);
+                    break;
+                }
+            }
+            return;
+        }
+    }
+    if (snap.audioEnabled && snap.speakers) {
+        snap.speakers->submit(packet);
+    }
+}
+
+// True when the GUI should run notePlaybackLane(). The caller, a member of
+// RemoteMediaController, posts that. This function stays out here so it can
+// run on the playback thread without being a member.
+bool deliverPlayback(PlaybackFeed& feed, MediaPeer* from, const QByteArray& packet)
+{
+    if (feed.closed.load(std::memory_order_acquire)) {
+        return false;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(feed.mutex);
+        if (feed.closed.load(std::memory_order_acquire)) {
+            return false;
+        }
+        const std::shared_ptr<const PlaybackSnap> snap = feed.snap;
+        if (!snap) {
+            return false;
+        }
+        if (snap->dual) {
+            if (feed.dualHeld.size() >= PlaybackFeed::kMaxDualHeld) {
+                feed.dualHeld.pop_front();
+            }
+            feed.dualHeld.push_back({packet, from});
+        } else {
+            submitPlayback(*snap, packet);
+        }
+        feed.heard.store(true, std::memory_order_release);
+    }
+    if (feed.closed.load(std::memory_order_acquire)) {
+        return false;
+    }
+    return !feed.noteQueued.exchange(true, std::memory_order_acq_rel);
+}
+
+} // namespace
+
 // R-R3-21: the display arrival gap reported is the largest of the last 10 s.
 constexpr qint64 kDisplayArrivalWindowNs = 10'000'000'000;
 
@@ -1198,6 +1374,48 @@ struct RemoteMediaController::Private {
         // so its contexts ask for no keyframe. Kept for the binding's life.
         bool decodedV2 = false;
         QVector<float> lastMiniTrace;
+        // Only for the desktop bench. Compare source spacing with delivery
+        // spacing without recording bin contents or per-frame log traffic.
+        struct MiniTiming {
+            qint64 start = -1;
+            qint64 last = 0;
+            qint64 producer = 0;
+            qint64 maxGap = 0;
+            qint64 maxSourceGap = 0;
+            int frames = 0;
+            int bursts = 0;
+            qint64 maxLateNs = 0;
+            int mapped = 0;
+            void record(int sliceId, int fps, qint64 now, qint64 source,
+                        std::optional<qint64> mapNs)
+            {
+                constexpr qint64 kNsPerMs = 1'000'000;
+                constexpr qint64 kWindowNs = 5'000 * kNsPerMs;
+                if (start < 0) {
+                    start = now;
+                } else {
+                    if (mapNs) {
+                        ++mapped;
+                        maxLateNs = qMax(maxLateNs, now - (source + *mapNs));
+                    }
+                    maxGap = qMax(maxGap, now - last);
+                    maxSourceGap = qMax(maxSourceGap, source - producer);
+                    if (now == last) { ++bursts; }
+                    ++frames;
+                }
+                if (now - start >= kWindowNs) {
+                    qCInfo(lcRemoteMedia) << "Mini display slice" << sliceId << "target fps" << fps
+                        << "fresh frames" << frames << "in ms" << (now - start) / kNsPerMs
+                        << "coalesced" << bursts << "source max ms" << maxSourceGap / kNsPerMs
+                        << "delivery max ms" << maxGap / kNsPerMs
+                        << "mapped" << mapped << "present late max ms" << maxLateNs / kNsPerMs;
+                    *this = {};
+                    start = now;
+                }
+                last = now;
+                producer = source;
+            }
+        } miniTiming;
         // R-DISP-RETUNE: the picture the Core says this binding's accepted
         // receive context continues (its pictureGeneration). The next
         // context carries on exactly when it states the same one. None from
@@ -1368,6 +1586,30 @@ struct RemoteMediaController::Private {
     bool replacementFallback = false;
     qint64 fallbackFinishedMs = -1;
     bool txSilenceSuppressed = false;
+    // 2026-11-06: when a display frame last came in this session
+    // (allocationClock; -1 before the first). Other streams don't feed it, so
+    // it can judge a display while the speakers' audio is off.
+    qint64 lastDisplayMs = -1;
+    // 2026-11-05: silence this window expected is over (it was muted, keyed,
+    // its radio was down, or it stopped its own audio for a speaker failure),
+    // so the silence rules count from now, each with its full wait.
+    void restartSilenceClocks()
+    {
+        const qint64 now = allocationClock();
+        if (lastAudio.isValid()) { lastAudio.restart(); }
+        if (lastMediaMs >= 0) { lastMediaMs = now; }
+        if (lastDisplayMs >= 0) { lastDisplayMs = now; }
+        if (fallbackFinishedMs >= 0) { fallbackFinishedMs = now; }
+    }
+    // 2026-11-05: a display the Core has accepted and is sending, so its
+    // silence says something about the path whatever the audio is doing.
+    bool displayExpected() const
+    {
+        return std::any_of(bindings.cbegin(), bindings.cend(), [](const auto& entry) {
+            const Binding& binding = entry.second;
+            return binding.accepted && !binding.suspending && !binding.retiring;
+        });
+    }
     bool coreTransmitting() const
     {
         if (!client || client->capabilities().txStateVersion < 1) { return false; }
@@ -1422,6 +1664,8 @@ struct RemoteMediaController::Private {
     // the Core said (CoreBusy); None for a pan at its requested quality.
     // The pan status builder maps it to words.
     QHash<QString, DisplayBudgetReason> panBudgetReason;
+    /// Whether this window controlled each slice at the mirror's last word.
+    QHash<int, bool> sliceControlledHere;
     // Parity Task 17 (R-R3-01, R-R3-04): each pan's dBm window, settled
     // once it has held for a frame period so a drag of the dBm strip asks
     // the Core again when it stops, not at every step.
@@ -1436,9 +1680,9 @@ struct RemoteMediaController::Private {
     };
     QHash<const SpectrumWidget*, DbmWindowState> dbmWindows;
     // R-DISP-HOLD: the mini display's held window, by slice. It follows the
-    // same hold rule; it has no drag to wait out, so it is taken at once.
+    // same hold rule and takes a new range on the first planner tick.
     // Forgotten when the slice's mini display is no longer wanted.
-    mutable QHash<int, DbmWindow> miniDbmWindows;
+    QHash<int, DbmWindow> miniDbmWindows;
 
     // Resolve the operator's requested view before both FFT sizing and
     // normalized dBm settlement; a clipped answer is not a deeper zoom.
@@ -1544,7 +1788,7 @@ struct RemoteMediaController::Private {
         return client && client->capabilities().displayExtrasVersion >= 1;
     }
 
-    QJsonObject requestMini(SliceModel* slice) const
+    QJsonObject requestMini(SliceModel* slice, bool planRange = false)
     {
         if (!client || client->capabilities().miniDisplayVersion < 1 || !model
             || !slice || slice->streamIndex() < 0 || slice->sampleRateHz() <= 0) { return {}; }
@@ -1569,9 +1813,14 @@ struct RemoteMediaController::Private {
             QString::number(ControlRanges::kDisplayFftWindowDefault)).toString().toInt(),
             int(WindowFunction::Count) - 1);
         SpectrumWidget* source = miniSettingsWidget(stack, slice->sliceIndex());
-        const double binWidthHz = double(slice->sampleRateHz()) / size;
+        // Only the planner changes the requested range. A transient grid
+        // move between ticks must not invalidate packets or queued frames.
+        // All other inputs, including the receiver and detector, stay live.
         DbmWindow dbm{-140.0, -40.0};
-        if (source) {
+        if (!planRange) {
+            dbm = miniDbmWindows.value(slice->sliceIndex(), dbm);
+        } else if (source) {
+            const double binWidthHz = double(slice->sampleRateHz()) / size;
             const auto held = miniDbmWindows.constFind(slice->sliceIndex());
             dbm = heldDbmWindow(source, binWidthHz,
                                 held == miniDbmWindows.cend()
@@ -1721,6 +1970,7 @@ struct RemoteMediaController::Private {
     DisplayDelayFollower displayDelay;
     std::optional<qint64> lastAudioDelayNs;
     QTimer* presentTimer = nullptr;
+    qint64 armedDisplayDueNs = 0; // meaningful only while presentTimer is active
     RemoteDisplayTelemetry displayCounters;
     // The pan's own entry in displayCounters.pans.
     RemoteDisplayPanTelemetry& displayPanCounters(const Binding& binding)
@@ -1837,7 +2087,15 @@ struct RemoteMediaController::Private {
     quint32 audioGeneration = 0;
     bool preparingAudio = false;
     bool audioEnabled = false;
+    // 2026-11-10: who the playback lane may submit to. Closed while stop()
+    // tears the session down, so the lane drops packets instead of touching
+    // a receiver that is going away.
+    std::shared_ptr<PlaybackFeed> playback = std::make_shared<PlaybackFeed>();
+    bool playbackClosed = false;
     bool audioRetryPending = false;
+    // Only a retry scheduled for a Core MediaNotReady answer is superseded
+    // by a later accepted context; speaker failure retries are independent.
+    bool audioRetryForMediaNotReady = false;
     // Direct media: the pending restart's fence. Bumped wherever the
     // pending flag is cleared outside the restart itself, so a stale
     // restart does nothing; a media move leaves it alone, so a restart
@@ -1859,6 +2117,8 @@ struct RemoteMediaController::Private {
     // released, so a test can order events against the step without
     // racing a real timer.
     bool audioRestartHeldForTest = false;
+    quint64 audioRestartHoldGenerationForTest = 0;
+    quint32 audioRestartHoldRevisionForTest = 0;
     // R-R3-44: setReceiverAudioClockForTest; empty is the receiver's own.
     RemoteAudioReceiver::Clock receiverAudioClockForTest;
     // In the order they came due: an ended restart's step and the step of
@@ -1866,6 +2126,10 @@ struct RemoteMediaController::Private {
     std::vector<std::function<void()>> heldAudioRestartSteps;
     // R-R3-21: repeated restarts wait 1, 2, 4 s, reset by a healthy 10 s.
     RemoteAudioRestartBackoff audioRestartBackoff;
+    // Last scheduling decision only; reading never changes retry state.
+    RemoteMediaController::AudioRestartTimingForTest audioRestartTimingForTest;
+    bool observeAudioRestartsForTest = false;
+    QList<RemoteMediaController::AudioRestartScheduleForTest> audioRestartSchedulesForTest;
     // R-R3-51: the speakers' receiver ran out of packets while the Core
     // transmits (it sends the keying device no receive audio), so it was
     // stopped and nothing was asked for; the end of the Core's transmit
@@ -1893,6 +2157,11 @@ struct RemoteMediaController::Private {
     // A persistent local playback failure and the identity it was recorded
     // against; only matching recovery with real speaker progress clears it.
     std::optional<RemoteAudioFailure> audioFailure;
+    // 2026-11-05: this window stopped its own audio because its speaker
+    // failed, so the Core's silence says nothing about the path. Set by the
+    // failure; ended by packets reaching a running receiver, by a receiver
+    // that ran dry (the Core was asked and sent nothing), or by stop().
+    bool audioStoppedForSpeaker = false;
     // An interruption whose automatic retry is scheduled, until the next
     // accepted context or stop().
     bool audioRestarting = false;
@@ -2111,6 +2380,12 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
         if (!d->client || !d->peer || !wanted || !d->lastAudio.isValid()) {
             return;
         }
+        // Packets may have arrived on the playback thread while this thread
+        // was busy. Count them before the silence rule, even if this timer
+        // runs before the lane's queued note.
+        if (d->playback && d->playback->heard.exchange(false, std::memory_order_acq_rel)) {
+            noteAudioArrived();
+        }
         // The tunnel counts only once ICE settled on it (a host pair on an
         // open network is not a slow path); the control heartbeat follows.
         // The ladder and the heartbeat count only media on the tunnel's own
@@ -2138,6 +2413,39 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
         // silence rules wait for the radio's return, which restarts their
         // clocks (connectionStateChanged below).
         if (!d->model->isConnected()) { return; }
+        // 2026-11-05: the same for a window that stopped its own audio for a
+        // speaker failure: asking the Core for nothing is no outage, and a
+        // failed speaker is this computer's, not the path's. Both rules count
+        // from the end of the stop, so a retry that reaches a dead path still
+        // gets their full wait and no less. A display the Core is sending
+        // still counts: a fault can last the whole session, and waiting it
+        // out would leave that display frozen. On a relayed path a display
+        // that delivered in this session and then stopped takes the stall
+        // rule's recovery, on its own clock, since headphones or a receiver
+        // stream can keep running beside it. The next session has no frame,
+        // so this restarts the session once per outage, not on every fault.
+        if (d->audioStoppedForSpeaker) {
+            // A display with no frame in this session has nothing to have
+            // stopped. On a direct path it would otherwise move media, then
+            // recover, then the same in the next session, for as long as the
+            // fault lasts.
+            if (!d->displayExpected() || d->lastDisplayMs < 0) {
+                d->restartSilenceClocks();
+                return;
+            }
+            d->lastAudio.restart();
+            const qint64 displaySilentMs = d->allocationClock() - d->lastDisplayMs;
+            if (slowPath && displaySilentMs > kMediaStallMs) {
+                qCInfo(lcRemoteMedia) << "No display from the Core for" << displaySilentMs
+                                      << "ms on a relayed path; starting audio and display again";
+                d->lastAudio.invalidate();
+                requestRecovery(d->epoch, QStringLiteral("The display from the Core stopped. "
+                                                         "Starting audio and display again."));
+                return;
+            }
+            checkMediaSilence();
+            return;
+        }
         if (slowPath && d->lastAudio.elapsed() > kMediaStallMs) {
             qCInfo(lcRemoteMedia) << "No audio from the Core for" << d->lastAudio.elapsed()
                                   << "ms on a relayed path; starting audio and display again";
@@ -2180,6 +2488,9 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
             d->duplicatesDropped += d->dual->duplicatesDropped();
             d->dualTimer->stop();
         }
+        // active() can clear inside tick(). The lane must hear that, or the
+        // packets it is holding for the GUI stay there.
+        publishPlaybackFeed();
     });
     d->establishTimer = new QTimer(this);
     d->establishTimer->setObjectName(QStringLiteral("remoteMediaEstablishTimer"));
@@ -2284,11 +2595,18 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
             }
         }
         d->audioEnabled = false;
+        publishPlaybackFeed();
         d->audio->stop();
+        // 2026-11-06: a display can be frozen, or just resumed, as the fault
+        // begins. With no fault nothing was judging it, so its wait starts now.
+        if (!std::exchange(d->audioStoppedForSpeaker, true) && d->lastDisplayMs >= 0) {
+            d->lastDisplayMs = d->allocationClock();
+        }
         // A restart waiting on its backoff step ends here (the disable below
         // moves the revision on, so it could never run); the failure's own
         // retry, below, takes the next step.
         d->audioRetryPending = false;
+        d->audioRetryForMediaNotReady = false;
         ++d->audioRetryGeneration;
         d->audioHeldForTransmit = false; // R-R3-51: the failure's retry asks, not the unkey
         const QPointer<RemoteMediaController> self(this);
@@ -2313,6 +2631,11 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
             [this](const QString& reason, RemoteAudioReceiver::Fault fault) {
         qCWarning(lcRemoteMedia) << reason;
         d->audio->stop();
+        // 2026-11-05: the speaker was not what stopped this one, so what the
+        // silence rules see from here is the path's again.
+        if (std::exchange(d->audioStoppedForSpeaker, false)) {
+            d->restartSilenceClocks();
+        }
         // R-R3-21, R-R3-51: while the Core transmits it sends this device no
         // receive audio, so running out of packets is expected silence, not
         // an outage (nor a lossless link interruption). Nothing is asked
@@ -2337,8 +2660,14 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
         scheduleAudioRetry();
         refreshAudioStatus();
     });
-    connect(model->audioEngine(), &AudioEngine::masterMutedChanged,
-            this, &RemoteMediaController::requestAudio);
+    connect(model->audioEngine(), &AudioEngine::masterMutedChanged, this, [this](bool muted) {
+        // 2026-11-05: a muted window asks the Core for nothing and the
+        // silence rules wait, but their clocks kept running, so the unmute
+        // found them expired and the next tick ended the session unless the
+        // first packet got there first.
+        if (!muted) { d->restartSilenceClocks(); }
+        requestAudio();
+    });
     // R-R3-45: the headphones mix plays on this computer's headphones with
     // its own receiver and rate matcher. A failure there stops only it.
     d->headphones = std::make_unique<RemoteAudioReceiver>(model->audioEngine(),
@@ -2445,9 +2774,9 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
         // (unordered, never retransmitted) while it is open; otherwise the
         // transmit client sends it on the session.
         const QPointer<RemoteMediaController> self(this);
-        transmit->setChannelKeepalive([self](quint64 sequence, quint32 epoch) {
+        transmit->setChannelCwKeepalive([self](const TxKeepalive& value) {
             return self && self->d->peer && self->d->peer->isReady()
-                && self->d->peer->sendTx(RemoteTxWatchdog::channelKeepalive(sequence, epoch));
+                && self->d->peer->sendTx(RemoteTxWatchdog::channelKeepalive(value));
         });
     }
     // ClientAudio can also be VAX. Follow the local source separately,
@@ -2478,16 +2807,11 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
             d->txSilenceSuppressed = onAir;
             // Only the actual TX-to-RX transition restarts a clock already
             // armed by RTP. Periodic txState fields cannot defer recovery.
-            if (returningToRx && d->lastAudio.isValid()) {
-                d->lastAudio.restart();
-            }
             // The direct media ladder: the silence while keyed is expected,
             // so the silence fallback's clock (and a finished fallback's
             // wait) restarts on the return to receive too.
             if (returningToRx) {
-                const qint64 now = d->allocationClock();
-                if (d->lastMediaMs >= 0) { d->lastMediaMs = now; }
-                if (d->fallbackFinishedMs >= 0) { d->fallbackFinishedMs = now; }
+                d->restartSilenceClocks();
                 // R-R3-51: streams the transmit silence stopped are asked
                 // for again now, not at a backoff step.
                 resumeAudioAfterTransmit();
@@ -2571,6 +2895,15 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
                 this, &RemoteMediaController::refreshSubscriptions);
         connect(stack, &PanadapterStack::activePanChanged,
                 this, &RemoteMediaController::refreshSubscriptions);
+        // Decision D4: a pan shown nowhere gives up its display; shown again
+        // it asks afresh.
+        connect(stack, &PanadapterStack::panShownChanged,
+                this, [this](const QString& panId, bool shown) {
+            qCInfo(lcRemoteMedia).noquote() << "Pan" << panId
+                << (shown ? "is shown again; asking the Core for its display"
+                          : "is shown nowhere; releasing its display");
+            refreshSubscriptions();
+        });
         connect(stack, &QObject::destroyed, this, [this] {
             d->stack = nullptr;
             QList<quint32> endpoints;
@@ -2624,9 +2957,10 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
         // Slice control plan Task 14a: a change in who controls a slice may
         // turn a refused C-Tune pin into an accepted one, so the next fresh
         // picture may ask again.
-        connect(client->sliceAccess(), &SliceAccessMirror::changed, this, [this](int) {
+        connect(client->sliceAccess(), &SliceAccessMirror::changed, this, [this](int sliceId) {
             for (auto& state : d->ctunStreams) { state.refused = false; }
             refreshCtunState();
+            askAgainForRefusedDisplaysOf(sliceId);
         });
     }
     // The pin delta may follow its command result. Budgeted displays do
@@ -2663,10 +2997,7 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
             // was down, and the radio's first audio can come after this
             // news does. The silence rules count from the radio's return,
             // as they do from the return to receive.
-            const qint64 now = d->allocationClock();
-            if (d->lastAudio.isValid()) { d->lastAudio.restart(); }
-            if (d->lastMediaMs >= 0) { d->lastMediaMs = now; }
-            if (d->fallbackFinishedMs >= 0) { d->fallbackFinishedMs = now; }
+            d->restartSilenceClocks();
             refreshSubscriptions();
             requestAudio();
         }
@@ -2692,7 +3023,7 @@ RemoteMediaController::~RemoteMediaController()
         // RX meter stamps: readings apply on arrival again.
         d->client->setRxMeterHoldClock({}, {});
         if (RemoteTransmitClient* transmit = d->client->remoteTransmit()) {
-            transmit->setChannelKeepalive({});
+            transmit->setChannelCwKeepalive({});
         }
     }
     stop();
@@ -4010,7 +4341,8 @@ void RemoteMediaController::refreshAudioStatus()
     status.chosenQuality = d->audioQualityChoice;
     status.saveDataUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::SaveData);
     status.losslessUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::Lossless);
-    const auto* transmit = d->client->remoteTransmit();
+    // stop() also runs from StationClient::destroyed, after Qt clears the pointer.
+    const auto* transmit = d->client ? d->client->remoteTransmit() : nullptr;
     if (transmit && transmit->acceptedMicSource() == RemoteMicSource::RadioMic) {
         status.microphoneFormat = QStringLiteral("Radio microphone at the Core (no microphone stream from this computer)");
     } else if (micLineOpen()) {
@@ -4097,6 +4429,9 @@ void RemoteMediaController::setClarityRegistry(PanClarityRegistry* registry)
 
 void RemoteMediaController::stop()
 {
+    // Before any receiver is stopped: the lane drops packets instead of
+    // submitting into a receiver this tear-down is about to join.
+    closePlaybackFeed();
     if (d->clarityRegistry) { d->clarityRegistry->invalidateRemoteSession(); }
     // iPhone app plan Task 29: a replacement under way and a peer still
     // draining go with the media session.
@@ -4117,6 +4452,7 @@ void RemoteMediaController::stop()
     }
     d->directUpgradeStep = 0;
     d->lastMediaMs = -1;
+    d->lastDisplayMs = -1;
     d->currentRouted = false;
     d->replacementRouted = false;
     d->replacementDirect = false;
@@ -4170,6 +4506,7 @@ void RemoteMediaController::stop()
     d->audio->stop();
     d->audioEnabled = false;
     d->audioRetryPending = false;
+    d->audioRetryForMediaNotReady = false;
     ++d->audioRetryGeneration;
     d->audioRetryRevision = 0;
     d->audioAwaitingDevicesSinceMs = -1;
@@ -4211,6 +4548,7 @@ void RemoteMediaController::stop()
     d->displayCounters = {};
     // A playback problem belongs to its session and ends with it.
     d->audioFailure.reset();
+    d->audioStoppedForSpeaker = false;
     d->audioRestarting = false;
     d->audioFailureDisableSent = false;
     d->audioRequestUnsent = false;
@@ -4519,6 +4857,7 @@ bool RemoteMediaController::startReplacement(ReplaceKind kind, bool carriesFolde
     d->replacementFallback = kind == ReplaceKind::TunnelFallback;
     d->replacementMoveFolded = carriesFoldedMove;
     peer->setIceConfiguration(nextIce);
+    armPlaybackSink(peer);
     const QPointer<MediaPeer> started(peer);
     const bool ok = peer->start(IMediaTransport::Role::Answerer, id,
                                 IMediaTransport::kDefaultAudioTargetBitrate,
@@ -4544,6 +4883,7 @@ bool RemoteMediaController::startReplacement(ReplaceKind kind, bool carriesFolde
     d->dualFromOld = 0;
     d->dual->start(d->dualClock.elapsed());
     d->dualTimer->start();
+    publishPlaybackFeed();
     d->replaceDeadline->start(d->descriptionDeadlineMs + IceConfiguration::kConnectDeadlineMs);
     qCInfo(lcRemoteMedia) << (direct ? "Trying audio and display on a direct connection"
                                      : "Moving audio and display to a new connection");
@@ -4622,6 +4962,7 @@ void RemoteMediaController::promoteReplacement()
         if (d->retiring == old) { receiveDisplay(packet); }
     });
     d->retiring = old;
+    publishPlaybackFeed();
     d->retireTimer->start(DaemonMediaController::kReplaceDrainMs);
     disconnect(next, nullptr, this, nullptr);
     d->replacement = nullptr;
@@ -4634,6 +4975,7 @@ void RemoteMediaController::promoteReplacement()
     d->replacementDirect = false;
     d->replacementMoveFolded = false;
     d->lastMediaMs = d->allocationClock();
+    if (d->lastDisplayMs >= 0) { d->lastDisplayMs = d->lastMediaMs; }
     // The fix wave: a finished fallback waits one window for media; the
     // tunnel's stall rule counts from here too, not from the old silence.
     if (std::exchange(d->replacementFallback, false)) {
@@ -4674,6 +5016,7 @@ void RemoteMediaController::promoteReplacement()
     }
     // The old connection sends nothing new now; the new one's lead eases.
     d->dual->oldPathDone(d->dualClock.elapsed());
+    publishPlaybackFeed();
     qCInfo(lcRemoteMedia).noquote()
         << QStringLiteral("Audio and display moved to the new connection (audio packets on "
                           "both: %1 on the old, %2 on the new, copies dropped %3, the new "
@@ -4852,6 +5195,7 @@ void RemoteMediaController::retireOldPeer()
         d->duplicatesDropped += d->dual->duplicatesDropped();
         d->dualTimer->stop();
     }
+    publishPlaybackFeed();
     if (d->replacePending) {
         QTimer::singleShot(0, this, &RemoteMediaController::tryPendingReplace);
     }
@@ -4998,6 +5342,7 @@ void RemoteMediaController::dropReplacement(const QString& why)
     d->dual->newPathGone();
     d->dualTimer->stop();
     d->dualNew = nullptr;
+    publishPlaybackFeed();
     qCInfo(lcRemoteMedia).noquote()
         << QStringLiteral("Audio and display stay on their connection: %1").arg(why.left(256));
 }
@@ -5015,6 +5360,32 @@ bool RemoteMediaController::audioRestartPendingForTest() const
     return d->audioRetryPending;
 }
 
+RemoteMediaController::AudioRestartTimingForTest
+RemoteMediaController::audioRestartTimingForTest() const
+{
+    AudioRestartTimingForTest timing = d->audioRestartTimingForTest;
+    timing.requestMs = d->lastAudioRequestMs;
+    return timing;
+}
+
+void RemoteMediaController::observeAudioRestartsForTest()
+{
+    d->audioRestartSchedulesForTest.clear();
+    d->observeAudioRestartsForTest = true;
+}
+
+QList<RemoteMediaController::AudioRestartScheduleForTest>
+RemoteMediaController::audioRestartSchedulesForTest() const
+{
+    QList<AudioRestartScheduleForTest> schedules = d->audioRestartSchedulesForTest;
+    for (AudioRestartScheduleForTest& schedule : schedules) {
+        schedule.canceled = schedule.dispatchedMs < 0
+            && (schedule.retryGeneration != d->audioRetryGeneration
+                || schedule.timing.revision != d->audioRevision);
+    }
+    return schedules;
+}
+
 void RemoteMediaController::setSpeakerDeviceListWaitForTest(qint64 ms)
 {
     d->speakerDeviceListWaitMs = ms;
@@ -5022,6 +5393,10 @@ void RemoteMediaController::setSpeakerDeviceListWaitForTest(qint64 ms)
 
 void RemoteMediaController::holdAudioRestartForTest(bool held)
 {
+    if (held && !d->audioRestartHeldForTest) {
+        d->audioRestartHoldGenerationForTest = d->audioRetryGeneration;
+        d->audioRestartHoldRevisionForTest = d->audioRevision;
+    }
     d->audioRestartHeldForTest = held;
     if (held) {
         return;
@@ -5052,6 +5427,27 @@ void RemoteMediaController::raiseAudioRestartForTest(RemoteAudioReceiver::Fault 
 {
     emit d->audio->restartRequested(QStringLiteral("Remote audio restart raised by a test"),
                                     fault);
+}
+
+void RemoteMediaController::setDisplaysSuspendingForTest(bool suspending)
+{
+    for (auto& [id, binding] : d->bindings) {
+        Q_UNUSED(id);
+        binding.suspending = suspending && binding.accepted;
+    }
+}
+
+void RemoteMediaController::receiveDisplayForTest(const QByteArray& packet)
+{
+    receiveDisplay(packet);
+}
+
+void RemoteMediaController::markDisplaysAcceptedForTest()
+{
+    for (auto& [id, binding] : d->bindings) {
+        Q_UNUSED(id);
+        binding.accepted = true;
+    }
 }
 
 void RemoteMediaController::raiseAudioFailureForTest(RemoteAudioReceiver::Fault fault)
@@ -5171,6 +5567,10 @@ void RemoteMediaController::checkMediaSilence()
 
 void RemoteMediaController::connectPeer(MediaPeer* peer, quint32 epoch)
 {
+    // Before the peer starts, the sink is stored and installed on start().
+    // A peer that is already started takes it now. Retiring keeps the sink
+    // it was given here: disconnect() does not remove it.
+    armPlaybackSink(peer);
     const auto current = [this, peer, epoch] {
         return d->peer == peer && d->client && d->client->mediaAvailable()
             && d->client->sessionEpoch() == epoch;
@@ -5283,10 +5683,14 @@ void RemoteMediaController::connectPeer(MediaPeer* peer, quint32 epoch)
     connect(peer, &MediaPeer::displayErrorOccurred, this, onPeerError);
 }
 
-void RemoteMediaController::routeRtp(const QByteArray& arrived, const MediaPeer* from)
+void RemoteMediaController::noteAudioArrived()
 {
-    // Step 2b: the stall rule's clock.
+    // Step 2b: the stall rule's clock. The playback lane cannot touch these
+    // Qt timers, so it asks the GUI to do it once per turn.
     d->lastAudio.start();
+    // 2026-11-05: packets still in flight when the speaker failed reach a
+    // stopped receiver and change nothing; these answer a later request.
+    if (d->audio && d->audio->isRunning()) { d->audioStoppedForSpeaker = false; }
     d->lastMediaMs = d->allocationClock();
     d->silenceFallbackFired = false;
     d->fallbackFinishedMs = -1;
@@ -5294,6 +5698,94 @@ void RemoteMediaController::routeRtp(const QByteArray& arrived, const MediaPeer*
     if (d->stallTimer && !d->stallTimer->isActive()) {
         d->stallTimer->start();
     }
+}
+
+void RemoteMediaController::publishPlaybackFeed()
+{
+    if (d->playbackClosed || !d->playback) { return; }
+    auto snap = std::make_shared<PlaybackSnap>();
+    snap->audioEnabled = d->audioEnabled;
+    snap->speakers = d->audio ? d->audio.get() : nullptr;
+    snap->headphonesSsrc = d->headphonesSsrc;
+    snap->headphones = d->headphones ? d->headphones.get() : nullptr;
+    snap->receiverSsrcs = d->receiverSsrcs;
+    for (const auto& [sliceId, stream] : d->receiverStreams) {
+        Q_UNUSED(sliceId);
+        if (stream.ssrc != 0 && stream.receiver) {
+            snap->streams.append({stream.ssrc, stream.receiver.get()});
+        }
+    }
+    for (auto it = d->toLogical.cbegin(); it != d->toLogical.cend(); ++it) {
+        snap->rewrite.append({it.key(), it.value()});
+    }
+    snap->dual = (d->dual && d->dual->active()) || static_cast<bool>(d->retiring);
+    const std::lock_guard<std::mutex> lock(d->playback->mutex);
+    if (d->playback->closed.load(std::memory_order_acquire)) { return; }
+    d->playback->snap = std::move(snap);
+}
+
+void RemoteMediaController::closePlaybackFeed()
+{
+    d->playbackClosed = true;
+    if (!d->playback) { return; }
+    d->playback->closed.store(true, std::memory_order_release);
+    const std::lock_guard<std::mutex> lock(d->playback->mutex);
+    d->playback->snap = std::make_shared<PlaybackSnap>();
+    d->playback->dualHeld.clear();
+    d->playback->noteQueued.store(false, std::memory_order_release);
+    d->playback->heard.store(false, std::memory_order_release);
+}
+
+void RemoteMediaController::notePlaybackLane()
+{
+    if (!d->playback) { return; }
+    d->playback->noteQueued.store(false, std::memory_order_release);
+    if (d->playbackClosed || d->playback->closed.load(std::memory_order_acquire) || !d->peer) {
+        const std::lock_guard<std::mutex> lock(d->playback->mutex);
+        d->playback->dualHeld.clear();
+        return;
+    }
+    noteAudioArrived();
+    std::deque<PlaybackHeld> held;
+    {
+        const std::lock_guard<std::mutex> lock(d->playback->mutex);
+        held.swap(d->playback->dualHeld);
+    }
+    for (const PlaybackHeld& item : held) {
+        if (d->playbackClosed || !d->peer) { break; }
+        routeRtp(item.packet, item.from);
+    }
+    bool more = false;
+    {
+        const std::lock_guard<std::mutex> lock(d->playback->mutex);
+        more = !d->playback->dualHeld.empty();
+        if (d->playbackClosed) {
+            d->playback->dualHeld.clear();
+            more = false;
+        }
+    }
+    if (more && !d->playback->noteQueued.exchange(true, std::memory_order_acq_rel)) {
+        QMetaObject::invokeMethod(this, [this] { notePlaybackLane(); }, Qt::QueuedConnection);
+    }
+}
+
+void RemoteMediaController::armPlaybackSink(MediaPeer* peer)
+{
+    if (!peer || !d->playback) { return; }
+    PlaybackFeed* const feed = d->playback.get();
+    RemoteMediaController* const controller = this;
+    peer->setPlaybackPacketSink([feed, controller, peer](const QByteArray& packet, qint64) {
+        if (!deliverPlayback(*feed, peer, packet)) {
+            return;
+        }
+        QMetaObject::invokeMethod(controller, &RemoteMediaController::notePlaybackLane,
+                                  Qt::QueuedConnection);
+    });
+}
+
+void RemoteMediaController::routeRtp(const QByteArray& arrived, const MediaPeer* from)
+{
+    noteAudioArrived();
     // iPhone app plan Task 29: every peer's packets as the streams this
     // media session started with (their own SSRCs), and while two
     // connections carry them, merged (DualPathAudio): each packet once, on
@@ -5345,6 +5837,7 @@ void RemoteMediaController::deliverRtp(const QByteArray& packet)
 
 void RemoteMediaController::start()
 {
+    d->sliceControlledHere.clear();
     // stop() reports the retired audio status, and a listener may retire
     // this controller in turn.
     const QPointer<RemoteMediaController> self(this);
@@ -5352,6 +5845,10 @@ void RemoteMediaController::start()
     if (!self) { return; }
     if (!d->client || !d->client->mediaAvailable()) {
         return;
+    }
+    d->playbackClosed = false;
+    if (d->playback) {
+        d->playback->closed.store(false, std::memory_order_release);
     }
     d->recoveryRequested = false;
     d->epoch = d->client->sessionEpoch();
@@ -5419,6 +5916,7 @@ void RemoteMediaController::start()
     d->headphonesSsrc = started && startedPeer ? startedPeer->headphonesAudioSsrc() : 0;
     // Task 29: the streams' own SSRCs, which a replacement's map onto.
     d->logicalSsrcs = started && startedPeer ? audioSsrcsOf(startedPeer) : QList<quint32>{};
+    publishPlaybackFeed();
     const QString startError = std::exchange(d->startRefusal, QString());
     if (!started) {
         // R-R3-28, amended 2026-09-23: a refusal is never a silent stop, and
@@ -5683,6 +6181,31 @@ bool RemoteMediaController::retireSubscriptions(const QList<quint32>& endpointId
     return true;
 }
 
+// A pan refused for a slice this window has just come to control may now be
+// granted, and with its request unchanged nothing else would ask. Only the arrival
+// of control: the mirror reports any change to the slice's entry, MOX edges and
+// listeners included, and a refused pan must not ask again for those.
+void RemoteMediaController::askAgainForRefusedDisplaysOf(int sliceId)
+{
+    const SliceAccessMirror* access = d->client ? d->client->sliceAccess() : nullptr;
+    if (!access) { return; }
+    const bool controlled = access->controlledHere(sliceId);
+    const bool wasControlled = d->sliceControlledHere.value(sliceId, false);
+    d->sliceControlledHere.insert(sliceId, controlled);
+    if (!controlled || wasControlled) { return; }
+    bool cleared = false;
+    for (auto& [endpointId, binding] : d->bindings) {
+        Q_UNUSED(endpointId);
+        if (!binding.slice || binding.slice->sliceIndex() != sliceId
+            || (!binding.rejected && binding.refusedIdentity.isEmpty())) { continue; }
+        binding.observed = {};
+        binding.refusedIdentity.clear();
+        binding.refusalReason.clear();
+        cleared = true;
+    }
+    if (cleared) { refreshSubscriptions(); }
+}
+
 void RemoteMediaController::refreshSubscriptions()
 {
     if (!d->client || !d->client->mediaAvailable() || d->epoch != d->client->sessionEpoch()
@@ -5723,12 +6246,20 @@ void RemoteMediaController::refreshSubscriptions()
         QJsonObject request;
     };
     QList<Desired> desired;
+    // Pans shown nowhere (decision D4). Their releases keep what they drew.
+    QSet<SpectrumWidget*> hiddenPans;
     for (PanadapterApplet* applet : d->stack->allApplets()) {
         SpectrumWidget* widget = applet->spectrumWidget();
         SliceModel* slice = d->model->sliceById(applet->activeSliceIndex());
         // The stack's membership is pane intent. Float/dock and layout
-        // rebuilding temporarily hide the same renderer without disabling it.
+        // rebuilding temporarily hide the same renderer without disabling it;
+        // isPanShown only turns false after the stack's hidden grace, so
+        // those moves never release a subscription.
         if (!widget || !slice || slice->streamIndex() < 0) { continue; }
+        if (!d->stack->isPanShown(applet->panId())) {
+            hiddenPans.insert(widget);
+            continue;
+        }
         QJsonObject request = d->request(widget, slice);
         if (!request.isEmpty()) {
             desired.append({applet->panId(), widget, slice, std::move(request)});
@@ -5771,6 +6302,7 @@ void RemoteMediaController::refreshSubscriptions()
         }
         retiredEndpoints.append(it->first);
     }
+    keepHistory.unite(hiddenPans);
     if (!retireSubscriptions(retiredEndpoints, keepHistory) || !current()) { return; }
     for (const Desired& item : desired) {
         SpectrumWidget* widget = item.widget;
@@ -5922,7 +6454,7 @@ void RemoteMediaController::refreshLegacyMiniSubscriptions()
     std::sort(ids.begin(), ids.end());
     for (int sliceId : ids) {
         SliceModel* slice = d->model->sliceById(sliceId);
-        const QJsonObject desired = d->requestMini(slice);
+        const QJsonObject desired = d->requestMini(slice, /*planRange=*/true);
         if (desired.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
         auto found = std::find_if(d->bindings.begin(), d->bindings.end(),
             [sliceId](const auto& entry) {
@@ -6131,11 +6663,18 @@ void RemoteMediaController::refreshBudgetSubscriptions()
         RemoteDisplayIntent intent;
     };
     QList<Desired> desired;
+    // Pans shown nowhere (decision D4): not wanted, and their releases keep
+    // what they drew.
+    QSet<SpectrumWidget*> hiddenPans;
     for (PanadapterApplet* applet : d->stack->allApplets()) {
         if (!applet) { continue; }
         SpectrumWidget* widget = applet->spectrumWidget();
         SliceModel* slice = d->model->sliceById(applet->activeSliceIndex());
         if (!widget || !slice || slice->streamIndex() < 0) { continue; }
+        if (!d->stack->isPanShown(applet->panId())) {
+            hiddenPans.insert(widget);
+            continue;
+        }
         QJsonObject original = d->request(widget, slice);
         if (original.isEmpty()) { continue; }
         RemoteDisplayIntent intent;
@@ -6155,7 +6694,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
     std::sort(miniIds.begin(), miniIds.end());
     for (int sliceId : miniIds) {
         SliceModel* slice = d->model->sliceById(sliceId);
-        QJsonObject original = d->requestMini(slice);
+        QJsonObject original = d->requestMini(slice, /*planRange=*/true);
         if (original.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
         RemoteDisplayIntent intent;
         intent.panId = QStringLiteral("mini:%1").arg(sliceId);
@@ -6204,6 +6743,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
         }
     }
     if (!obsolete.isEmpty()) {
+        keepHistory.unite(hiddenPans);
         retireSubscriptions(obsolete, keepHistory);
         return;
     }
@@ -6911,20 +7451,62 @@ void RemoteMediaController::scheduleAudioRetry()
     d->audioRetryPending = true;
     const quint64 generation = d->audioRetryGeneration;
     const quint32 revision = d->audioRevision;
-    const int delay = int(d->audioRestartBackoff.nextDelayMs(d->clock.elapsed(),
-                                                             d->lastAudioRequestMs));
-    const auto step = [this, generation, revision] {
+    const qint64 scheduledAtMs = d->clock.elapsed();
+    const qint64 scheduledFromRequestMs = d->lastAudioRequestMs;
+    const int delay = int(d->audioRestartBackoff.nextDelayMs(scheduledAtMs,
+                                                           scheduledFromRequestMs));
+    d->audioRestartTimingForTest = {scheduledFromRequestMs, scheduledAtMs,
+                                   scheduledFromRequestMs, delay,
+                                   d->audioRestartBackoff.streak(), revision};
+    if (d->observeAudioRestartsForTest) {
+        constexpr qsizetype kHistoryLimit = 256;
+        if (d->audioRestartSchedulesForTest.size() == kHistoryLimit) {
+            d->audioRestartSchedulesForTest.removeFirst();
+        }
+        d->audioRestartSchedulesForTest.append({d->audioRestartTimingForTest, generation});
+        d->audioRestartSchedulesForTest.last().timing.requestMs = -1;
+    }
+    // A generation identifies one schedule. Look it up afresh: bounded
+    // history may evict a record while its timer or held step still exists.
+    const auto record = [this, generation]() -> AudioRestartScheduleForTest* {
+        for (AudioRestartScheduleForTest& schedule : d->audioRestartSchedulesForTest) {
+            if (schedule.retryGeneration == generation) { return &schedule; }
+        }
+        return nullptr;
+    };
+    const auto step = [this, generation, revision, record] {
         if (generation != d->audioRetryGeneration
             || revision != d->audioRevision) { return; }
         d->audioRetryPending = false;
+        d->audioRetryForMediaNotReady = false;
+        if (AudioRestartScheduleForTest* schedule = record()) {
+            schedule->dispatchedMs = d->clock.elapsed();
+        }
         const QPointer<RemoteMediaController> self(this);
         requestAudio();
         if (!self) { return; }
+        if (AudioRestartScheduleForTest* schedule = record();
+            schedule && d->audioRevision != revision) {
+            schedule->timing.requestMs = d->lastAudioRequestMs;
+        }
         // 2026-10-16: what this request meets is the window's own retry's.
         d->audioRetryRevision = d->audioRevision;
     };
-    QTimer::singleShot(delay, Qt::PreciseTimer, this, [this, step] {
-        if (d->audioRestartHeldForTest) {
+    QTimer::singleShot(delay, Qt::PreciseTimer, this,
+                      [this, step, record, generation, revision] {
+        // Scope the test hold to steps valid when armed or created during
+        // it. A startup timer canceled before that boundary goes straight
+        // through its ordinary fence. A step canceled during the hold stays
+        // observable, so release can still prove that its fence rejects it.
+        const bool held = d->audioRestartHeldForTest
+            && (generation > d->audioRestartHoldGenerationForTest
+                || (generation == d->audioRestartHoldGenerationForTest
+                    && revision == d->audioRestartHoldRevisionForTest));
+        if (AudioRestartScheduleForTest* schedule = record()) {
+            schedule->timerFiredMs = d->clock.elapsed();
+            schedule->held = held;
+        }
+        if (held) {
             d->heldAudioRestartSteps.push_back(step);
             return;
         }
@@ -6962,9 +7544,11 @@ void RemoteMediaController::sendAudioDisable()
 
 void RemoteMediaController::requestAudio()
 {
-    d->audio->stop();
     d->audioEnabled = false;
+    publishPlaybackFeed();
+    d->audio->stop();
     d->audioRetryPending = false;
+    d->audioRetryForMediaNotReady = false;
     ++d->audioRetryGeneration;
     d->audioHeldForTransmit = false; // R-R3-51: this request answers a hold
     // Every request follows a mute, speaker, radio or retry change (or the
@@ -7396,13 +7980,18 @@ void RemoteMediaController::releaseReceiverAudio(int sliceId, IReceiverPcmSink* 
     // The last consumer went: stop the stream here and at the Core.
     std::unique_ptr<RemoteAudioReceiver> receiver = std::move(stream.receiver);
     stream.tciStage->invalidate();
-    receiver->stop();
+    stream.ssrc = 0;
     disconnect(receiver.get(), nullptr, this, nullptr);
-    // This may run inside the receiver's own signal; it goes when that is over.
-    receiver.release()->deleteLater();
     const bool askedThisConnection = d->receiverRevisions.contains(sliceId);
     const bool forgotten = stream.heldBy.has_value();
     d->receiverStreams.erase(found);
+    // The lane submits only while holding the feed mutex, and only to a
+    // receiver still named by the snapshot. Publish the removal first, so
+    // that submit finishes before this receiver is stopped and deleted.
+    publishPlaybackFeed();
+    receiver->stop();
+    // This may run inside the receiver's own signal; it goes when that is over.
+    receiver.release()->deleteLater();
     const QPointer<RemoteMediaController> self(this);
     if (askedThisConnection && !forgotten && d->peer && d->peer->isReady()
         && receiverAudioNegotiated()) {
@@ -7491,16 +8080,27 @@ void RemoteMediaController::receiveReceiverAudioContext(const QJsonObject& paylo
     stream.generation = context.generation;
     stream.context = context;
     stream.retryPending = false;
-    stream.tciStage->invalidate();
-    stream.receiver->stop();
+    // 2026-10-27: the apps' TCI streams go on through a new context (the
+    // lossless trial's fallback to Opus among them): the ended run leaves
+    // the next one each app's unconverted audio and part block
+    // (RemoteTciAudioStage::createRun). Invalidating here
+    // dropped a different part block for each app, so two apps on one
+    // receiver stopped hearing one stream. A context that stops the
+    // stream (its slice removed, no room, no encoder) ends the apps'
+    // streams: the Core reuses slice ids, and a later slice must not
+    // start with this one's audio.
+    if (!context.enabled) { stream.tciStage->invalidate(); }
     stream.ssrc = 0;
     stream.runningProfile.reset();
+    publishPlaybackFeed();
+    stream.receiver->stop();
     const QPointer<RemoteMediaController> self(this);
     if (context.enabled) {
         const RemoteAudioProfile profile = context.losslessEncoder
             ? RemoteAudioProfile::Lossless : RemoteAudioProfile::Opus;
         if (stream.receiver->start(context.ssrc, context.firstTimestamp, profile)) {
             stream.ssrc = context.ssrc;
+            publishPlaybackFeed();
             stream.runningProfile = profile;
             stream.stopped = false;
             stream.stopReason.clear();
@@ -7559,9 +8159,12 @@ void RemoteMediaController::onReceiverRestart(int sliceId, RemoteAudioReceiver* 
     Private::ReceiverStream& stream = found->second;
     qCWarning(lcRemoteMedia).noquote()
         << QStringLiteral("Remote receiver audio for slice %1: %2").arg(sliceId).arg(reason);
-    stream.tciStage->invalidate();
-    stream.receiver->stop();
+    // 2026-10-27: a restart keeps the apps' TCI streams too, as a new
+    // context does (receiveReceiverAudioContext): nothing they were owed
+    // is dropped while the stream is asked for again.
     stream.ssrc = 0;
+    publishPlaybackFeed();
+    stream.receiver->stop();
     // R-R3-23: a lossless receiver stream's restart counts against the one
     // link trial, as the speakers' does.
     if (stream.context && stream.context->losslessEncoder && d->linkTrial.active()
@@ -7599,8 +8202,9 @@ void RemoteMediaController::onReceiverError(int sliceId, RemoteAudioReceiver* re
     qCWarning(lcRemoteMedia).noquote()
         << QStringLiteral("Remote receiver audio for slice %1 failed: %2").arg(sliceId).arg(reason);
     stream.tciStage->invalidate();
-    stream.receiver->stop();
     stream.ssrc = 0;
+    publishPlaybackFeed();
+    stream.receiver->stop();
     stream.runningProfile.reset();
     stream.faulted = true;
     stream.retryPending = false;
@@ -7715,7 +8319,14 @@ void RemoteMediaController::receiveAllocationResult(const QJsonObject& payload)
             // is SpectrumEndpoint.h's, the constant the Core sends.
             binding.sliceLeftCore = reason == QLatin1String(kRetireReasonSliceRemoved);
             if (erase) { d->bindings.erase(found); }
-            if (widget) { widget->invalidateRemoteSpectrumFrame(); }
+            if (widget) {
+                // A wide view has nothing left to hold it open.
+                if (widget->remoteWidebandActive()) {
+                    widget->clearRemoteSpectrum();
+                } else {
+                    widget->invalidateRemoteSpectrumFrame();
+                }
+            }
             if (!self) { return; }
             refreshSubscriptions();
         }
@@ -7787,7 +8398,12 @@ void RemoteMediaController::receiveAllocationResult(const QJsonObject& payload)
                 }
                 if (erase) { d->bindings.erase(found); }
                 if (widget) {
-                    widget->invalidateRemoteSpectrumFrame();
+                    // A wide view has nothing left to hold it open.
+                    if (widget->remoteWidebandActive()) {
+                        widget->clearRemoteSpectrum();
+                    } else {
+                        widget->invalidateRemoteSpectrumFrame();
+                    }
                     if (!self || !widget) { return; }
                     widget->applyRemoteCtunState(false, false);
                     if (!self) { return; }
@@ -7899,6 +8515,13 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
         if (!context || context->revision != d->audioRevision
             || !isNewerGeneration(context->generation, d->audioGeneration)
             || context->ssrc != d->logicalSsrcs.value(0, d->peer->audioSsrc())) { return; }
+        const bool mediaNotReady = !context->enabled
+            && context->offReason == RemoteAudioOffReason::MediaNotReady;
+        if (!mediaNotReady && d->audioRetryForMediaNotReady) {
+            d->audioRetryPending = false;
+            d->audioRetryForMediaNotReady = false;
+            ++d->audioRetryGeneration;
+        }
         d->audioGeneration = context->generation;
         d->acceptedAudioContext = context;
         // R-R3-35: the Core's capture of the previous context no longer
@@ -7907,11 +8530,17 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
         // Core has answered: any automatic retry in flight is over.
         d->audioRestarting = false;
         d->audioHeldForTransmit = false; // R-R3-51
-        d->audio->stop();
         d->audioEnabled = false;
+        publishPlaybackFeed();
+        d->audio->stop();
         // start() can report a speaker failure synchronously, and a listener
         // to that report, or to the status change, may retire this controller.
         const QPointer<RemoteMediaController> self(this);
+        if (mediaNotReady && d->model && d->model->isConnected()
+            && !d->model->audioEngine()->masterMuted() && !d->audioRetryPending) {
+            d->audioRetryForMediaNotReady = true;
+            scheduleAudioRetry();
+        }
         if (context->enabled && d->model
             && d->model->isConnected() && !d->model->audioEngine()->masterMuted()) {
             d->preparingAudio = true;
@@ -7920,6 +8549,7 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
             const bool started = d->audio->start(context->ssrc, context->firstTimestamp, profile);
             if (!self) { return; }
             d->audioEnabled = started;
+            publishPlaybackFeed();
             d->preparingAudio = false;
             if (d->audioEnabled) {
                 d->audioAwaitingDevicesSinceMs = -1;
@@ -8501,6 +9131,7 @@ void RemoteMediaController::receiveDisplay(const QByteArray& packet)
     // before any plane can reach the renderer.
     if (packet.size() < 42 || packet.size() > DisplayCodecEncoder::kMaxEncodedBytes
         || packet.first(4) != QByteArrayLiteral("NSDC")) { return; }
+    d->lastDisplayMs = d->allocationClock();
     const quint32 id = qFromBigEndian<quint32>(packet.constData() + 8);
     const quint32 generation = qFromBigEndian<quint32>(packet.constData() + 12);
     auto it = d->bindings.find(id);
@@ -8617,6 +9248,27 @@ void RemoteMediaController::receiveDisplay(const QByteArray& packet)
             binding.drawing ? binding.drawing->capture : binding.capture;
         for (int k = 0; k < frameCount; ++k) {
             const DisplayCodecFrame& frame = k == 0 ? decoded.frame : decoded.secondFrame;
+            static LongPathTrace::Recorder recorder(qEnvironmentVariable("NEREUS_CAPTURE_QUEUE"));
+            if (recorder.active() && binding.isMini() && binding.miniSliceId == 0
+                && !binding.transmit && !frame.traceCarried && frame.traceDbm.size() >= 2) {
+                // Split frames use the arrival of the message that released them.
+                // Keep relative times and bins only, never the network payload.
+                if (const auto ingress = LibDataChannelMediaTransport::displayIngressForTrace()) {
+                    using namespace std::chrono;
+                    static const auto origin = *ingress;
+                    const qint64 input = duration_cast<microseconds>(*ingress - origin).count();
+                    const qint64 owner = duration_cast<microseconds>(steady_clock::now() - origin).count();
+                    const auto map = d->displayDelay.mapNs();
+                    RemoteDisplayPresenter::Item probe;
+                    probe.producerNs = qint64(frame.producerTimestamp);
+                    const qint64 due = binding.presenter.dueNs(probe, arrivalNs, map);
+                    if (!recorder.appendFrame({input, qRound(context.exactSpanHz),
+                            binding.slice->filterLow(), binding.slice->filterHigh(), frame.traceDbm,
+                            owner, owner + (due - arrivalNs) / 1000})) {
+                        qCWarning(lcRemoteMedia) << "Could not save display queue trace";
+                    }
+                }
+            }
             binding.presenter.push(frame, capture, !frame.traceCarried);
         }
         d->displayCounters.itemsDropped += binding.presenter.counters().itemsDropped - droppedBefore;
@@ -8765,7 +9417,6 @@ std::optional<qint64> RemoteMediaController::displayMapNs()
 
 void RemoteMediaController::presentDueDisplay()
 {
-    d->presentTimer->stop();
     const std::optional<qint64> map = displayMapNs();
     const qint64 now = d->audio->nowNs();
     const QPointer<RemoteMediaController> self(this);
@@ -8811,18 +9462,23 @@ void RemoteMediaController::presentDueDisplay()
                     || item.frame.waterfallDbm.size() != given.codec.waterfallSamples) {
                     continue;
                 }
-                if (item.kind == RemoteDisplayPresenter::Kind::Frame) {
+                const bool wholeFrame = item.kind == RemoteDisplayPresenter::Kind::Frame;
+                if (wholeFrame) {
                     if (item.frame.traceDbm.size() != given.codec.traceSamples) {
                         continue;
                     }
                     mini.lastMiniTrace = item.frame.traceDbm;
                 }
                 if (mini.lastMiniTrace.isEmpty()) { continue; }
+                static const bool traceMini = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
+                if (traceMini && wholeFrame && item.measurementCurrent) {
+                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs, map);
+                }
                 emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                     item.frame.waterfallDbm, given.exactCentreHz,
                     given.exactSpanHz, mini.transmit,
-                    item.kind == RemoteDisplayPresenter::Kind::Frame
-                        ? item.frame.waterfallAdvance : true);
+                    wholeFrame ? item.frame.waterfallAdvance : true,
+                    wholeFrame && item.measurementCurrent);
                 if (!self || d->connectionId != connectionId) { return; }
                 ++d->frames;
                 emit displayFrameReceived(id);
@@ -9037,6 +9693,15 @@ void RemoteMediaController::scheduleDisplayPresentation(std::optional<qint64> ma
         d->presentTimer->stop();
         return;
     }
+    // Packet arrival also runs this pass. Keep a pending wake for the
+    // same or an earlier deadline instead of cancelling it on every frame.
+    // A single-shot wake recomputes the audio map and checks takeDue again,
+    // so an early wake after a clock correction never plays a frame early.
+    if (d->presentTimer->isActive() && d->armedDisplayDueNs > now
+        && d->armedDisplayDueNs <= *next) {
+        return;
+    }
+    d->armedDisplayDueNs = *next;
     const qint64 waitMs = std::clamp<qint64>((*next - now + 999'999) / 1'000'000, 0, 1'000);
     d->presentTimer->start(int(waitMs));
 }

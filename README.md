@@ -19,11 +19,16 @@ you: a local desktop, another computer, or your phone or tablet.
 | What you want to do | Where to go |
 | --- | --- |
 | Install the desktop console and connect your radio | [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) and [desktop setup](https://nereussdr.com/manual/01-desktop-connect.html) |
+| Upgrade from 2026.12.1 | [2026.12.2 upgrade checklist](docs/guides/upgrading-to-2026.12.2.md). Update both ends and check your RADE transmit choice. |
+| Upgrade from 2026.12.0 | [2026.12.1 upgrade checklist](docs/guides/upgrading-to-2026.12.1.md). Check your listening level and update the Core and desktop together. |
+| Upgrade from 2026.11.0 | [Release notes](CHANGELOG.md). Update the Core and desktop together. |
+| Upgrade from 2026.10.1 | [2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html), [release notes](CHANGELOG.md) and [bench checklist](docs/guides/bench-2026.11.0.md) |
 | Upgrade from 2026.10.0 | [2026.10.1 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html) and [release notes](CHANGELOG.md) |
 | Upgrade from 0.5.2 | [2026.10.0 upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.10.0.html) and [release notes](CHANGELOG.md) |
 | Run the Core on a Raspberry Pi or another SBC | [Fresh Raspberry Pi OS Lite / Armbian install](https://nereussdr.com/guides/install-core-sbc.html) |
 | Connect an iPhone or iPad | [Mobile setup](https://nereussdr.com/manual/06-iphone-connect.html) and [mobile operation](https://nereussdr.com/manual/07-iphone-operate.html) |
 | Arrange receivers, displays, applets and meters | [Receivers and panadapters](https://nereussdr.com/manual/04-slices.html) and [workspace and meters](https://nereussdr.com/manual/10-customize.html) |
+| Check audio and station meters | [Audio Chain and RX EQ](docs/manual/09-tools.md#trace-audio-levels-on-the-desktop), [WaveNode](docs/manual/09-tools.md#compare-radio-and-wavenode-readings) and [HF-Auto](docs/manual/09-tools.md#try-the-hf-auto-meter-on-the-desktop) |
 | Set up transmit audio | [Transmit setup](https://nereussdr.com/manual/05-transmit.html) and [EQ/CFC editing](https://nereussdr.com/guides/tx-eq-cfc.html) |
 | Get help or share your station | [Discord](https://discord.gg/m35ERjwRe), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
 
@@ -31,6 +36,136 @@ The [user guide](https://nereussdr.com/manual/) brings the operating instruction
 together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
+
+## What's new in 2026.12.2
+
+- **Find a FreeDV station.** On desktop, **RADE Auto** checks V1 and V2
+  on both sidebands at the same dial frequency. Check **Transmit** before
+  replying. **Match TX** copies the detected mode while locked.
+- **Follow Roundtable.** The desktop Live desk keeps the current speaker
+  in view. Messages stay read between launches. **Clear** affects only
+  that computer.
+- **Set your recording level.** Open **Voice keyer** and adjust **Record
+  level** before recording a new message. Live microphone gain stays put.
+- **Fit your desk.** Use **Fit to dock** or group applets into tabs.
+  Right-click an ANAN multi meter to choose the signal source and readouts.
+- **Use your logger.** Selecting a spot sends its callsign and receive
+  frequency to compatible TCI loggers.
+- **Desktop tuning.** Small frequency changes now use a smooth audio transition
+  to reduce clicks. During rapid tuning, Roundtable refreshes **Earlier Turns**
+  once you stop turning the dial.
+
+**Current desktop and Core release is 2026.12.2.** Get the packages from
+[GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
+Update both ends together. See the [release notes](CHANGELOG.md) for
+compatibility details. iPhone and iPad builds arrive separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+## What's new in 2026.12.1
+
+- **Arrange your workspace.** Start with a Blank Canvas, add a panadapter
+  inside a container or drag Roundtable off the pan. New panels look for
+  room. Use **Tidy Canvas** when you want to rearrange existing panels.
+- **Hear and see the same diversity mix.** The affected pan, waterfall and
+  Max Bin meter follow the combined signal. You can also set defaults for
+  new slices, save AGC-T per band and use Zero Beat on a steady tone.
+- **Trace your audio.** Open **Tools > Audio Chain…** to check levels.
+  Use the local **TX Audio Check** to inspect a microphone off the air.
+  The optional audio guards leave your saved gains alone.
+- **Connect station equipment.** Choose individual controllers and send
+  USB band data from this computer or a paired Core. The native HF-Auto
+  meter reads the tuner on Windows, macOS and Linux. The
+  [equipment checks](docs/guides/upgrading-to-2026.12.1.md) explain how
+  to compare readings and outputs on real hardware.
+
+## What's new in 2026.12.0
+
+- **Recordings, a voice keyer and the Digital Spectrum Recorder.** Record a
+  contact from the slice flag, play it back or send it on the air, keep eight
+  voice messages on the Core (F1 to F8), and drag the waterfall back to hear
+  what was on the band earlier.
+- **QRZ lookup and Turn beam.** Look up a call in the new QRZ panel or from
+  the spot and panadapter menus, see the beam heading and distance, and turn
+  the rotor there.
+- **Roundtable on a strip.** Roundtable moves to a thin strip under the
+  frequency scale, gets its own controls panel, and its frequency view can be
+  dragged where you want it.
+- **Receive leveler (RXL).** Evens out how loud each station on a net sounds.
+  It ships off.
+- **Faster launch with a splash.** The first radio scan starts in about 4
+  seconds instead of about 20, with a splash that shows each startup step.
+- **Smoother waterfall on Windows**, TX profile export and import, PureSignal
+  on two-receiver ANAN-10E and ANAN-100B radios, and more. The
+  [release notes](CHANGELOG.md) list every change, including the phone app.
+
+## What's new in 2026.11.1
+
+- **Band stacks.** Save several spots on each band and step through them from
+  the band menu or with **M** and **N**, on the desktop and in a window
+  connected to a Core.
+- **Hot keys.** Keys for tuning, volume, filter, band, mode and transmit work
+  from the first launch, and you can change any of them under **Keys and
+  controllers**. MIDI controllers, USB knobs and deck plugins use the same
+  actions; none has been tried with a real device yet.
+- **Meters and containers.** Bar meters can use a **Modern** face, and the
+  Phone and CW sections can go into a container.
+- **Roundtable on the panadapter.** A card at your slice's frequency shows who
+  is talking and each listener's report, and you can look at another frequency
+  without tuning.
+- **Settings that stay put.** Each receiver keeps its sample rate, each slice
+  keeps its step, every slice comes back after a restart, and changes are saved
+  within seconds.
+- **Recording, voice keyer and rewind.** Record a contact from the flag, play it
+  back to yourself or on the air, keep voice messages on the keyer (F1 to F8),
+  and let the Core keep the pan's signal on its disk so you can rewind through
+  past hours and save a stretch. These have passed the software tests only; none
+  has been tried on a radio or a Core yet.
+- **Receive and remote fixes.** Protocol 2 pans follow their own receiver's
+  rate, separate pans no longer open black on radios that report fewer
+  receivers, and a failed speaker no longer ends a Core session. The
+  [release notes](CHANGELOG.md) list every change, including transmit and the
+  phone app.
+
+## What's new in 2026.11.0
+
+- **Frequency-first Roundtable.** See people at their frequencies on the
+  desktop, iPhone and website. Stacked callsigns, the last talker and
+  attributed **Heard by** reports keep the source of each signal reading
+  clear. Conversations follow frequency; earlier messages retain their
+  original frequency. Distance defaults to miles, with kilometres and
+  bearing options. Reports offer S-units, dBm or both. Phone spectrum cards
+  keep identities readable and distinguish ended observations.
+- **CW and remote transmit recovery.** The Core supports CWX text and
+  memories, radio key input, CAT/TCI and serial key lines, with the same
+  transmit checks. Protocol 2 speaker-audio continuity no longer depends on
+  computer sidetone; audible confirmation on the reported ANAN-200D remains
+  pending. Remote activity has its own keepalive, pause, recovery
+  and cancellation lifetime. QSK availability follows the radio.
+- **Receive and display continuity.** Remote display rows and RX meters
+  follow their audio, tuning and receiver moves preserve continuity, and
+  the phone's waterfall has steady pacing and labelled gaps. CPU-based
+  display adaptation defaults off; an existing explicit choice is kept.
+  Phone control writes hand off without an extra wait behind display work.
+  Max Bin recognizes the Core’s empty default-pan identity; Previous band
+  names the retained return destination.
+- **NNR operator choice.** Measured processing trouble can show a warning;
+  the selected model continues until the operator chooses Standard or turns
+  NNR off.
+- **Saved controls and layouts.** Receiver preferences, container items,
+  meter history and clock resizing retain their intended state. The
+  [release notes](CHANGELOG.md) cover the radio, tuner, PureSignal, remote
+  audio and phone fixes in this release.
+
+2026.11.0's desktop and Core packages are on
+[its release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.0).
+The earlier signed 2026.10.2-rc1 tag is preserved. Read the
+[upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html)
+before updating a station. Update the Core and desktop together. The accompanying
+TestFlight build was 2026.10.1 (9645). The new
+remote display format needs an updated Core and client; audio-aligned RX
+meters need the updated Core and desktop; remote CW start needs an updated
+Core and client. Older peers can still connect. Record checks on the
+[bench checklist](docs/guides/bench-2026.11.0.md).
 
 ## What's new in 2026.10.1
 
@@ -66,13 +201,6 @@ for bug reports and feature requests that need tracking.
   Core installs. Protocol 1 radios get their transmit packets from a thread of
   their own, aimed at Hermes Lite 2 PTT dropping through a Pi Core; that is
   not yet confirmed on a keyed radio. See the [release notes](CHANGELOG.md).
-
-**Current version: 2026.10.1.** Packages are listed on the
-[releases page](https://github.com/boydsoftprez/NereusSDR/releases). Read the
-[2026.10.1 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html)
-before updating a station, and update the Core and desktop together. Rotor
-control, CAT Control on the phone and the Core speaker need a 2026.10.1 Core;
-older Cores and apps still connect.
 
 ## What's new in 2026.10.0
 
@@ -222,16 +350,17 @@ It takes effect at the next system start, or at once with
 
 ### Take the console with you
 
-The native **iPhone and iPad app** provides live spectrum and waterfall,
-touch tuning, receiver controls, receive audio, microphone uplink and PTT,
-transmit readings, station Setup, spots and accessory pages. Native EQ/CFC
+The native **iPhone and iPad app**, in the desktop's workspace look,
+provides live spectrum and waterfall, touch tuning, receiver controls,
+receive audio, microphone uplink and PTT, transmit readings, station Setup,
+spots and accessory pages. Native EQ/CFC
 controls, Filter Presets and named TX profiles bring voice shaping and everyday
 receiver setup to the phone. It follows the same pairing, receiver ownership
 and transmit-holder rules as the desktop.
 The Core continues processing the radio while you operate from the phone.
 
-The mobile app is delivered separately through its own TestFlight/App Store
-process. Desktop/Core packages do not install it. See [mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
+Install the mobile app separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
+See [mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
 and [mobile operation](https://nereussdr.com/manual/07-iphone-operate.html) for the console workflow.
 
 ### Reach your station from another network
@@ -276,6 +405,13 @@ See [shared Core operation](https://nereussdr.com/manual/08-shared-core.html) fo
 station from several devices, and [RV installation](https://nereussdr.com/guides/remote-access.html)
 if you want to host the remote-access service yourself.
 
+The panadapter **B** button toggles band zoom and the band-plan tuning limit.
+The local receiver selects a sample rate to cover the band and follows tuning
+when the band exceeds the widest available rate. B mode is remembered per band and restored when the receiver reconnects, including after a restart or model change.
+With B off, manual zoom-out selects the highest supported receive sample rate.
+With **Limit Tuning to Band Plan Edges** enabled, CTUN also keeps VFO
+tuning inside the current receiver window. See [the receive guide](docs/manual/03-receive.md).
+
 ## Make the console your own
 
 - **Independent receivers and displays.** Tune, filter and listen to each
@@ -284,10 +420,20 @@ if you want to host the remote-access service yourself.
   CTUN and per-band settings keep each receiver easy to follow. The native
   3D spectrum/waterfall adds depth and history; the transmit receiver has
   its own spectrum and waterfall settings.
-- **Receive DSP.** WDSP 2.10 brings the processing engine forward. NNR offers
-  Standard and Premium station-owned models, with per-radio and per-receiver
-  tuning and a Models manager. AGC, noise reduction, squelch and other DSP
-  controls remain available alongside Core-owned Diversity on eligible receivers.
+- **Receive DSP.** WDSP 2.2.0 offers four NNR models with per-radio and
+  per-receiver tuning. Voice Standard is the default. The Models manager
+  accepts station files for Voice Standard and Voice Premium. CW Standard
+  and CW Premium are bundled. Choose a model while in CWU or CWL to save
+  the CW selection. Other modes share a separate selection. Upgrading keeps
+  the current choice for both until you change it.
+- **Diversity.** Open **Tools → Diversity** and enable the synchronized
+  receiver pair. Select **Auto null broadband noise** on the station desktop
+  or on a paired desktop controlling the slice. Remote use requires an
+  updated Core and client. WDSP estimates interference shared by the
+  antennas outside the tuned passband. Wait for **Nulling** to confirm
+  acquisition. Clear the checkbox to resume manual phase and gain.
+  Moving or disabling Diversity or changing controllers resets auto null.
+  The single-ADC ANAN-G2E cannot supply the two independent inputs.
 - **Transmit audio.** Microphone profiles carry Graphic and Parametric EQ,
   5/10/18-band curves, CFC and the rest of the transmit processing chain.
   Native graph editors provide exact entry, frequency/width handles, shared
@@ -299,6 +445,10 @@ if you want to host the remote-access service yourself.
   windows have a pin, and workspace profiles save whole layouts.
 - **Applets, Canvas and meters.** Stack or float containers, or arrange
   applets, meters and fifteen individual controls on an editable Canvas.
+  The TX applet's rows (monitor, power, filter, chain, VOX, processing and
+  keying) and the RX applet's rows (antennas, mode, step, filter, pan,
+  squelch, attenuator, AGC, RIT and XIT) can each go in a container on their
+  own.
   Move, resize, layer and lock objects, preview changes, and Apply or Cancel.
   Responsive meter text, complete meter faces and the Nereus ANAN artwork
   bring readings together. Supported objects can follow the selected receiver
@@ -309,6 +459,12 @@ if you want to host the remote-access service yourself.
   and ALSA direct on the headless Core) with device lists that update live.
   The header has separate PC and RADIO volumes. CAT runs on four slice-bound
   channels, with Hamlib rigctld for loggers.
+- **Hot keys, knobs and MIDI.** Default keyboard keys tune, change band,
+  mode and filter, and key the radio, with rebinding in Setup. MIDI
+  controllers, USB knobs and Stream Deck, Ulanzi and StreamController
+  plugins use the same actions. Andromeda Band Shift follows the band buttons even when band-plan tuning limits are active; long mode and filter presses open selection menus. The keyboard keys are built and ready for a
+  hardware run; the knobs, MIDI and deck plugins have been tried only with
+  simulated input and are untested on real devices.
 - **Audio and digital applications.** Choose receiver mixes, station and
   radio speaker/headphone output, microphone sources and VAX audio buses.
   TCI provides WebSocket control/audio for external applications. Spots from
@@ -340,6 +496,10 @@ Choose your package from [GitHub Releases](https://github.com/boydsoftprez/Nereu
 | Windows x64 | Installer or portable ZIP |
 | Linux x86_64 or ARM64 | AppImage |
 | Headless Linux Core | Ubuntu `.deb`, or Debian 13/Trixie ARM64 `.deb` for compatible SBCs |
+
+The Linux desktop AppImage uses the system OpenGL library. On a minimal
+Debian or Ubuntu desktop, install `libopengl0` if the loader reports that
+`libOpenGL.so.0` is missing.
 
 Release downloads include detached GPG signatures and a signed checksum list.
 Verify the list and the file you downloaded before installing:
@@ -389,19 +549,29 @@ The original reconnect reports in [#235](https://github.com/boydsoftprez/NereusS
 [#299](https://github.com/boydsoftprez/NereusSDR/issues/299) and
 [#300](https://github.com/boydsoftprez/NereusSDR/issues/300) still need reporter retests.
 
-CAT/rigctld and rotor control arrived in 2026.10.1. CW transmit/keyer/QSK, FM pre-emphasis,
-legacy skin import and WAV/IQ recording remain future work. Radio-specific and
-on-air checks are recorded in the [feature verification documents](docs/architecture/).
+CAT/rigctld and rotor control arrived in 2026.10.1; CW transmit, CWX and
+supported QSK are included in this candidate. Physical paddle takeover on
+the installed Hermes Lite 2 firmware remains unverified, and the 50 microsecond
+heavy-load CW optimization goal is deferred. XDMA, the broader hotkey work
+and cross-platform waterfall time-axis consistency are deferred as well.
+FM pre-emphasis and legacy skin import remain future work.
+Radio-specific and on-air checks are recorded in the
+[feature verification documents](docs/architecture/).
 
 ## Building from Source
 
 ### Dependencies
 
+These commands include the optional libraries for serial devices, USB band
+output and MP3 recording. The default GPU display needs Qt 6.7 or later,
+Shader Tools and the matching Qt private headers. For a CPU-only build
+add `-DNEREUS_GPU_SPECTRUM=OFF` to the CMake configure command.
+
 ```bash
 # Ubuntu 24.04+ / Debian
 sudo apt install qt6-base-dev qt6-base-private-dev \
   qt6-multimedia-dev qt6-shadertools-dev qt6-svg-dev qt6-websockets-dev \
-  qt6-serialport-dev \
+  qt6-serialport-dev libftdi1-dev libusb-1.0-0-dev libmp3lame-dev \
   cmake ninja-build pkg-config \
   libfftw3-dev libgl1-mesa-dev \
   libasound2-dev libjack-jackd2-dev \
@@ -409,12 +579,30 @@ sudo apt install qt6-base-dev qt6-base-private-dev \
 
 # Arch / CachyOS / Manjaro
 sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
+  qt6-shadertools libftdi libusb lame \
   cmake ninja pkgconf fftw \
   alsa-lib jack2 pipewire libpulse openssl
 
 # macOS (Homebrew)
-brew install qt@6 ninja cmake pkgconf fftw openssl@3
+brew install qt@6 ninja cmake pkgconf fftw openssl@3 libftdi libusb lame
 ```
+
+The status bar shows reported PA voltage and current on supported ANAN models. On G2E, the separate supply voltage appears as PSU when the PA voltage input is inactive. Manually selected Hermes through ANAN-200D models, Anvelina, and Red Pitaya can use [DIY sensor calibration](docs/manual/17-hardware-antennas-calibration.md#calibrate-diy-voltage-and-current-sensors).
+
+**Developer builds and release packages**
+
+- Qt Serial Port provides serial CAT, PTT, CW and live HF-Auto serial input.
+  A developer build can omit it. The HF-Auto demo and file replay still work.
+- On macOS and Linux, USB BCD output uses libftdi 1.5 or later and libusb 1.0.
+  Check detection with `pkg-config --modversion libftdi1 libusb-1.0`.
+  Windows uses the system FTDI D2XX driver at runtime. See
+  [adapter setup and host permissions](docs/manual/17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter).
+- The [release workflow](.github/workflows/release.yml) sets
+  `-DNEREUS_REQUIRE_SERIALPORT=ON` and `-DNEREUS_REQUIRE_FTDI=ON`.
+  Use both at configure time to catch missing serial and USB support on
+  macOS or Linux. A release build type alone leaves these checks off.
+- The release workflow includes LAME for MP3 recording. A source build
+  without LAME, or with `-DNEREUS_WITH_LAME=OFF`, records WAV only.
 
 Each system plays and records through its own sound system: Core Audio on
 macOS; Windows audio (shared or exclusive) and ASIO on Windows; PipeWire or

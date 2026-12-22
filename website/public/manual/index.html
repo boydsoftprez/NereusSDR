@@ -1,19 +1,18 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NereusSDR User Manual | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/index.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.10.1</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html" aria-current=page>NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="nereussdr-user-manual">NereusSDR User Manual</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#your-radio-the-core-and-the-app">Your radio, the Core, and the app</a></li><li><a href="#find-the-instructions-you-need">Find the instructions you need</a></li><li><a href="#follow-a-complete-operating-workflow">Follow a complete operating workflow</a></li><li><a href="#finding-your-way-around-the-iphone-app">Finding your way around the iPhone app</a></li><li><a href="#reading-the-procedures">Reading the procedures</a></li></ol></details>
-<p>This manual describes NereusSDR 2026.10.1. Desktop instructions for Core
-Settings, audio choices, the workspace look, Canvas, EQ/CFC, CAT, rotor control
-and transmit ownership follow that release. Other procedures retain their
-reviewed development source baseline, with some release captures and live
-station checks still pending.</p>
-<p>The native iPhone/iPad app is available as a
-<a href="https://testflight.apple.com/join/61K3p3xn">public TestFlight preview</a>. Mobile installation
-is separate from the 2026.10.1 desktop and Core packages. The phone's <strong>Rotor</strong> and <strong>CAT Control</strong> tools need a 2026.10.1 Core. Install
-TestFlight on your device, open the invitation and follow its installation steps.
-The app requires your own running NereusCore station. These chapters retain
-their documented source and capture baselines; public availability does not
-replace the live procedure checks still pending.
-Check your application's build and the Core's offered capabilities when a
-control described here is absent. <a href="/manual/verification.md">Verification and build scope</a>
-records the exact source and capture baselines.</p>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NereusSDR User Manual | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/index.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.2</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html" aria-current=page>NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/upgrading-to-2026.12.2.html">Upgrading to NereusSDR 2026.12.2</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="nereussdr-user-manual">NereusSDR User Manual</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#your-radio-the-core-and-the-app">Your radio, the Core, and the app</a></li><li><a href="#find-the-instructions-you-need">Find the instructions you need</a></li><li><a href="#follow-a-complete-operating-workflow">Follow a complete operating workflow</a></li><li><a href="#finding-your-way-around-the-iphone-app">Finding your way around the iPhone app</a></li><li><a href="#reading-the-procedures">Reading the procedures</a></li></ol></details>
+<p>This manual covers NereusSDR 2026.12.2. If you are updating a station,
+start with the <a href="/guides/upgrading-to-2026.12.2.html">2026.12.2 upgrade guide</a>.
+Follow the steps to update the desktop and Core, check FreeDV transmit
+settings and try the voice keyer recording level. The
+<a href="https://github.com/boydsoftprez/NereusSDR/blob/main/CHANGELOG.md">changelog</a> lists the changes in each release.</p>
+<p>The iPhone and iPad app updates separately. Install TestFlight on your
+device, open the <a href="https://testflight.apple.com/join/61K3p3xn">public preview invitation</a>
+and follow its instructions. The app requires your own running NereusCore station.
+The phone's <strong>Rotor</strong> and <strong>CAT Control</strong> tools require Core 2026.10.1 or
+later.</p>
+<p>Check the app and Core versions if a control is missing. Some captures
+show earlier builds or simulated stations. See <a href="/manual/verification.md">Verification and build
+scope</a> for the builds used and the live checks still
+pending.</p>
 <p>This manual explains how to operate NereusSDR on a desktop computer and from
 an iPhone or iPad. It assumes you already know the basics of operating an
 SDR: choosing a band and mode, tuning a signal, setting a receive filter,
@@ -78,7 +77,7 @@ when you need a specific answer.</p>
 </tr>
 <tr>
 <td><a href="/manual/09-tools.html">9. Digital audio and external applications</a></td>
-<td>Route and test VAX/TCI audio, connect clients, and distinguish desktop-local from Core-hosted routes.</td>
+<td>Route VAX and TCI audio, check Audio Chain levels, compare receive EQ, and read WaveNode and HF-Auto meters.</td>
 </tr>
 <tr>
 <td><a href="/manual/10-customize.html">10. Display, meters and layout</a></td>
@@ -106,11 +105,11 @@ when you need a specific answer.</p>
 </tr>
 <tr>
 <td><a href="/manual/16-spots-reporters.html">16. Spots and reporters</a></td>
-<td>Configure spot sources, filter and display results, tune from station lists, and turn the beam to a spot.</td>
+<td>Configure spot sources, filter and display results, tune from station lists, turn the beam to a spot, and read live Roundtable reports.</td>
 </tr>
 <tr>
 <td><a href="/manual/17-hardware-antennas-calibration.html">17. Hardware, antennas and calibration</a></td>
-<td>Configure radio/ALEX/HL2/OC controls and supported level, PA and wattmeter calibration.</td>
+<td>Set up antennas, OC outputs and USB band data, then check the calibration options for your radio.</td>
 </tr>
 <tr>
 <td><a href="/manual/18-puresignal-diversity.html">18. PureSignal and diversity</a></td>
@@ -123,6 +122,10 @@ when you need a specific answer.</p>
 <tr>
 <td><a href="/manual/20-phone-preferences.html">20. Phone preferences and session care</a></td>
 <td>Choose touch/audio routes, manage background listening, screen/sleep/data use and time-outs, choose whether tuning to a spot turns the beam, and recover interruptions.</td>
+</tr>
+<tr>
+<td><a href="/manual/21-recordings.html">21. Recordings, the voice keyer and the Digital Spectrum Recorder</a></td>
+<td>Record contacts and play them back, send a recording on the air, send voice messages, and go back in time on the band.</td>
 </tr>
 </tbody>
 </table>

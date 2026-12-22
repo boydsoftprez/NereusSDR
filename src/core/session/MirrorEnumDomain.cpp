@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-14 - RxLevelerMode (Off, Auto, Custom) declared for the mirror.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-08-09  J.J. Boyd / KG4VCF  Whole-branch review, Important 3:
 //                                    declared enum domains. AI-assisted
 //                                    transformation via Anthropic Claude
@@ -40,11 +42,14 @@
 //   2026-10-08 - Rotor control plan Task 4b: RotorModel's driver, axes,
 //                endStop and motion. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-10-24 - Roundtable plan Task 11: RoundtableClient::LinkState.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/MirrorEnumDomain.h"
 
 #include "core/WdspTypes.h"
+#include "core/roundtable/RoundtableClient.h"
 #include "models/AccessoryDataModel.h"
 #include "models/AmplifierModel.h"
 #include "models/RfKitModel.h"
@@ -107,6 +112,9 @@ const DomainTable& table()
 
         declare<AGCMode>(&t, { AGCMode::Off, AGCMode::Long, AGCMode::Slow, AGCMode::Med,
                                AGCMode::Fast, AGCMode::Custom });
+
+        declare<RxLevelerMode>(&t, { RxLevelerMode::Off, RxLevelerMode::Auto,
+                                     RxLevelerMode::Custom });
 
         declare<NbMode>(&t, { NbMode::Off, NbMode::NB, NbMode::NB2 });
 
@@ -202,6 +210,15 @@ const DomainTable& table()
             RotorLink::RotorModel::Motion::Stopped,
             RotorLink::RotorModel::Motion::Turning,
             RotorLink::RotorModel::Motion::Nudging,
+        });
+        // Roundtable plan Task 11: the `roundtable` object's linkState.
+        declare<RoundtableClient::LinkState>(&t, {
+            RoundtableClient::LinkState::Off,
+            RoundtableClient::LinkState::Connecting,
+            RoundtableClient::LinkState::Live,
+            RoundtableClient::LinkState::Reconnecting,
+            RoundtableClient::LinkState::Offline,
+            RoundtableClient::LinkState::Hidden,
         });
 
         // R-R3-49 (parity Task 2): the tune drive source on `transmit`.

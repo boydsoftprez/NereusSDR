@@ -14,6 +14,9 @@
 //   2026-10-07: Initial version for rotor control: Maidenhead to position,
 //               initial great-circle bearing, long path. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30: distanceKm (Aviation Formulary "Distance between points",
+//               haversine form) for the QRZ panel's beam line. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code (Opus 5.5).
 
 #pragma once
 
@@ -47,6 +50,10 @@ double longPathBearingDeg(double shortPathBearingDeg);
 // Short-path bearing from the station's grid square to `to`, or
 // std::nullopt ("no bearing") when the grid is empty or invalid.
 std::optional<double> bearingFromGrid(const QString& stationGrid, const GeoPosition& to);
+
+// Short-path great-circle distance from `from` to `to` in kilometres, on a
+// sphere of the Earth's mean radius.
+double distanceKm(const GeoPosition& from, const GeoPosition& to);
 
 } // namespace GreatCircle
 } // namespace NereusSDR

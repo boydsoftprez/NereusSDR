@@ -94,6 +94,12 @@
 //                 unchanged remote/station gates and Clarity badge are
 //                 skipped; displayPillGeometryRefreshCountForTest. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - The panel filters the Display pill's own widgets, not
+//                 the whole application; the outside-click watch is on
+//                 the application only while a flyout is open. Pill dots
+//                 are placed only while the pill is open and only when
+//                 their spot changes; pillDotPlacementsForTest. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -167,7 +173,10 @@ public:
     /// depends on hidden state. Same shape as AetherSDR's SpectrumOverlayMenu,
     /// which carries m_panId and emits addRxClicked(m_panId)
     /// (SpectrumOverlayMenu.cpp:315 [@c6481cbf]).
-    void setPanId(const QString& panId) { m_panId = panId; }
+    ///
+    /// Knowing its pan, the strip also takes back whether it was collapsed on
+    /// that pan (Pan_<panId>_OverlayCollapsed).
+    void setPanId(const QString& panId);
     QString panId() const { return m_panId; }
 
     // Bind this overlay panel to a RadioModel. Enables the VAX Ch combo
@@ -259,6 +268,9 @@ public:
     /// Test seam: how many times the Display pill's geometry has been
     /// refreshed (refreshDisplayPillGeometry ran past its guards).
     int displayPillGeometryRefreshCountForTest() const { return m_pillGeometryRefreshes; }
+    /// Test seam: how many placement passes over the pill's own-value dots
+    /// moved or raised at least one dot.
+    int pillDotPlacementsForTest() const { return m_pillDotPlacements; }
 
 public slots:
     // Phase 3P-I-a T18 — repopulate antenna combos from caps and hide
@@ -270,6 +282,8 @@ public slots:
 signals:
     // Band flyout
     void bandSelected(const QString& bandName, double freqHz, const QString& mode);
+    /// A right-click on a band button: bandSelected's name, and where.
+    void bandContextRequested(const QString& bandKey, const QPoint& globalPos);
 
     // Display pill
     /// "Setup defaults" in the pill's footer. The page follows the open
@@ -383,6 +397,16 @@ private:
     ClosingPress m_closingPress;
     bool         m_swallowPanMouse{false};
     bool         m_swallowPanContextMenu{false};
+    // The outside-click watch. It sees every press in the application, so
+    // it is installed on the application only while it has work: a flyout
+    // is open, or the press that closed one is still being followed.
+    void handleFlyoutPress(QObject* obj, QMouseEvent* press);
+    void syncOutsideClickWatch();
+    QObject* m_outsideClickWatch{nullptr};
+    bool     m_outsideClickWatching{false};
+    // The panel filters the Display pill and every widget in it (and those
+    // added later), not the whole application.
+    void watchPillWidget(QWidget* widget);
 
     // ── Main button strip ────────────────────────────────────────────────
     QPushButton*         m_collapseBtn{nullptr};
@@ -548,6 +572,7 @@ private:
     QStringList              m_pillRowOrder;
     QHash<QString, QPushButton*> m_pillOwnDots;
     bool m_positioningOwnDots{false};
+    int  m_pillDotPlacements{0};
     QVector<QMetaObject::Connection> m_pillConns;
     PillColorChooser         m_pillColorChooser;
     PillPictureChooser       m_pillPictureChooser;

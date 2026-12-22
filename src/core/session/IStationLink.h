@@ -46,6 +46,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
+//               via xAI Grok.
+//   2026-11-05: Band stack plan Task 6: sliceControlledHere.
+//   2026-11-05: Band stack plan Task 4: bandStackAvailable and sendBandStackCommand.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-30: Bound retained-history validation and correlate its one-shot answers.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-30: Versioned guarded frequency-context actions and records.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-09  J.J. Boyd / KG4VCF  Core speaker: coreSpeakerAvailable,
 //                                    coreSpeakerNeedsNewerCore and
 //                                    coreSpeakerUnavailableReason
@@ -256,9 +267,22 @@
 //   2026-10-08  J.J. Boyd / KG4VCF  Final review I3:
 //                                    requestRefreshRotorPorts. AI-assisted
 //                                    via Anthropic Claude Code.
+//   2026-10-24  J.J. Boyd / KG4VCF  Roundtable plan Task 11:
+//                                    roundtableAvailable and the thirteen
+//                                    roundtable.* requests. AI-assisted via
+//                                    Anthropic Claude Code.
+//   2026-10-26  J.J. Boyd / KG4VCF  bpf2GndOnTxUnavailableReason
+//                                    (radioHardwareVersion 14).
+//                                    AI-assisted: Claude Code.
+//   2026-10-26  J.J. Boyd / KG4VCF  dxOutputsUnavailableReason
+//                                    (radioHardwareVersion 14).
+//                                    AI-assisted: Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 // =================================================================
 
 #include <QString>
+#include <QJsonArray>
 #include <QVariantMap>
 #include <QtGlobal>
 
@@ -323,6 +347,28 @@ public:
     virtual QString band2mUnavailableReason() const { return {}; }
     virtual CommandOutcome requestSelectBand(int /*sliceId*/, int /*band*/)
     { return { false, QStringLiteral("This Core cannot change bands for this app. Updating the Core may help.") }; }
+
+    /// Band stack plan Task 4 (bandStackVersion 1): the Core runs a band stack
+    /// with this window. `verb` is one of the bandStack.* verbs and `arguments`
+    /// holds its arguments by name; an `ids` array goes as the JSON text the
+    /// verb takes. The defaults refuse, for links that did not negotiate it.
+    virtual bool bandStackAvailable() const { return false; }
+    virtual CommandOutcome sendBandStackCommand(const QString& /*verb*/,
+                                                const QJsonObject& /*arguments*/)
+    { return { false, QStringLiteral("This Core does not have band stacks. Updating the Core may help.") }; }
+    /// Band stack plan Task 6: this window controls the slice. A link that does
+    /// not share slices has no other device to leave it to.
+    virtual bool sliceControlledHere(int /*sliceId*/) const { return true; }
+
+    /// Recording plan Task 5 (recordingsVersion 1): the Core keeps this
+    /// window's recordings. 0 when this link did not negotiate it. `verb` is
+    /// one of the recordings.* verbs (or, Task 11, the voiceKeyer.* verbs) and `arguments` holds its arguments by
+    /// name; an `ids` array goes as the JSON text the verb takes. The answers
+    /// come back to the window's RemoteRecordingsAccess. The default refuses.
+    virtual int recordingsVersion() const { return 0; }
+    virtual CommandOutcome sendRecordingsCommand(const QString& /*verb*/,
+                                                 const QJsonObject& /*arguments*/)
+    { return { false, QStringLiteral("This Core needs an update for recordings.") }; }
 
     /// Slice control plan Task 5 (sliceAccessVersion 1 at minor 11): the
     /// Core shares slices between devices with this window. Verbs
@@ -456,10 +502,17 @@ public:
     /// TCI here, so the window runs no TCI server of its own. Kept while the
     /// link is down (the Core keeps its server), false for another Core.
     virtual bool coreServesTciOnThisComputer() const { return false; }
+    /// Recording plan Task 5: the Core this window uses runs on this computer
+    /// (its address is one of this computer's own), whatever it offers. Kept
+    /// while the link is down.
+    virtual bool coreIsOnThisComputer() const { return false; }
     /// Rework part 2 (R-R3-48): whether the Core keeps a station TCI switch
     /// of its own yet (1), not yet (0: this window's switch seeds it), or
     /// its settings have not arrived on this link (-1).
     virtual int coreStationTciStored() const { return -1; }
+    // Optional one-shot notification. Older Cores keep desktop logging local.
+    virtual void notifyStationSpotClick(int /*sliceId*/, int /*index*/, const QString& /*call*/,
+                                        qint64 /*hz*/) {}
     /// Parity Task 23 (stationTciVersion 2): the Core lists the apps on
     /// its station TCI server (the `tciClients` stream), closes one on
     /// request, and takes its four options from this window.
@@ -550,6 +603,54 @@ public:
     /// its serial ports and looks for rotctld now and for the next 30 s.
     virtual CommandOutcome requestRefreshRotorPorts()
     { return { false, rotorUnavailableReason() }; }
+
+    /// Roundtable plan Task 11 (stationRoundtableVersion 1, to a peer whose
+    /// hello declared roundtable 1): the Core's Roundtable connection. The
+    /// `roundtable` object says how it is; the roundtableRooms and
+    /// roundtableRoom:<id> streams carry the rooms; these send the
+    /// roundtable.* verbs. A post's answer arrives later
+    /// (RoundtableModel::postResult), as does the web sign-in link.
+    virtual bool roundtableAvailable() const { return false; }
+    virtual bool roundtableFrequencyAvailable() const { return false; }
+    virtual CommandOutcome requestRoundtablePostAt(int, qint64, const QString&, const QString&, const QString&)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableHistory(const QJsonArray&, const QString&)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableReadAt(qint64, const QString&)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableUnreadAt(qint64, const QString&)
+    { return { false, roundtableUnavailableReason() }; }
+
+    static QString roundtableUnavailableReason()
+    { return QStringLiteral("This Core cannot share Roundtable with this app. Updating the Core may help."); }
+    virtual CommandOutcome requestRoundtablePost(const QString& /*roomId*/, const QString& /*text*/,
+                                                 const QString& /*clientId*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableDelete(const QString& /*messageId*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableName(const QString& /*turnId*/, const QString& /*name*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableReport(const QString& /*kind*/, const QString& /*target*/,
+                                                   const QString& /*reason*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableRead(const QString& /*roomId*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableUnread(const QString& /*roomId*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableSetHidden(bool)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableAnswerFirstRun(bool /*live*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableMute(const QString& /*callsign*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableUnmute(const QString& /*callsign*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableMarkMentionRead(qint64 /*upToMs*/)
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableWebSignIn()
+    { return { false, roundtableUnavailableReason() }; }
+    virtual CommandOutcome requestRoundtableDeleteArchive(const QString& /*confirm*/)
+    { return { false, roundtableUnavailableReason() }; }
 
     /// R-R3-47 / R-R3-22 (remotePgxlControlVersion 3): the Core sends the
     /// Power Genius's own settings (name, hardware, network, Save & Reboot,
@@ -682,6 +783,11 @@ public:
     { return { false, transmitSettingsUnavailableReason() }; }
     virtual CommandOutcome requestTxProfileDelete(const QString&)
     { return { false, transmitSettingsUnavailableReason() }; }
+    /// transmitSettingsVersion 17: store the named profile from `keysJson`
+    /// (a JSON object of its settings) and select it. Refused on the air
+    /// the same way select is.
+    virtual CommandOutcome requestTxProfileImport(const QString&, const QString&)
+    { return { false, transmitSettingsUnavailableReason() }; }
     /// R-R3-49 (parity Task 3): the RADE applet's Reset vocoder; the Core
     /// clears its RADE transmit vocoder. Keys nothing. Refused on the air.
     virtual CommandOutcome requestRadeResetVocoder()
@@ -729,6 +835,14 @@ public:
     // Core applies to the receive audio it sends its radio.
     static QString hl2SwapAudioUnavailableReason()
     { return QStringLiteral("This Core cannot swap its radio's audio channels for this app. Updating the Core may help."); }
+    // radioHardwareVersion 14: Antenna Control's "Gnd BPF2 on Tx", which the
+    // Core applies to its radio at the next transmit.
+    static QString bpf2GndOnTxUnavailableReason()
+    { return QStringLiteral("This Core cannot change Gnd BPF2 on Tx for this app. Updating the Core may help."); }
+    // radioHardwareVersion 14: OC Outputs' Anvelina DX Outputs, which the
+    // Core applies to its radio at once.
+    static QString dxOutputsUnavailableReason()
+    { return QStringLiteral("This Core cannot switch the Anvelina DX outputs for this app. Updating the Core may help."); }
     // Verb "requestIoBoardI2c" (radioHardwareVersion 7): one I2C read or
     // write on the Core's radio. The answer (a read's bytes in `value`)
     // arrives as RadioModel::reportStationIoBoardResult.
@@ -781,6 +895,16 @@ public:
     virtual bool rx2PreampModeAvailable() const { return false; }
     static QString rx2PreampModeUnavailableReason()
     { return QStringLiteral("This Core cannot change the preamp of this slice's receiver input for this app. Updating the Core may help."); }
+
+    // Zero beat, verb "zeroBeat" (zeroBeatVersion 1): Thetis's zero beat
+    // run by the Core on one of this window's slices
+    // (RadioModel::requestZeroBeat). The dial or RIT move comes back as the
+    // slice's own properties. The default refuses.
+    virtual bool zeroBeatAvailable() const { return false; }
+    static QString zeroBeatUnavailableReason()
+    { return QStringLiteral("This Core cannot zero beat for this app. Updating the Core may help."); }
+    virtual CommandOutcome requestZeroBeat(int /*sliceId*/)
+    { return { false, zeroBeatUnavailableReason() }; }
 
     // Radio speaker (R-SPK-06, R-SPK-14, radioSpeakerVersion 1): the Core
     // sends radio's RADIO level, mute, amplifier choice and the two reports
@@ -921,6 +1045,16 @@ public:
     virtual void setModMonitorSource(int /*source*/) {}
     virtual CommandOutcome requestModMonitorReset(int /*source*/)
     { return { false, modMonitorUnavailableReason() }; }
+
+    // SSB Mod Monitor. The Core sends envelope readings while keyed in
+    // USB or LSB. 0 on txSsbModMonitorVersion (or no such entry) means
+    // this Core does not.
+    static QString ssbModMonitorUnavailableReason()
+    { return QStringLiteral("This Core does not send the SSB modulation monitor. Updating the Core may help."); }
+    virtual bool txSsbModMonitorAvailable() const { return false; }
+    virtual void setSsbModMonitorSource(int /*source*/) {}
+    virtual CommandOutcome requestSsbModMonitorReset(int /*source*/)
+    { return { false, ssbModMonitorUnavailableReason() }; }
 
     // R-R3-46 / R-R3-21 (radioHardwareVersion 4): the filter policy dialog
     // in a remote window. Whether the Core takes a filter policy change from

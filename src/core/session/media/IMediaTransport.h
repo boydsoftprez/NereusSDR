@@ -10,6 +10,8 @@
 // already-encoded display, audio, transmit-keepalive, and raw I/Q payloads.
 //
 // Modification history (NereusSDR):
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25: iPhone app plan Task 37 (R-IOS-13): the "tx" data channel
 //               (StartOptions::txChannel, sendTx, txReceived) for the
 //               transmit keepalive. J.J. Boyd (KG4VCF), AI-assisted via
@@ -35,6 +37,12 @@
 //               microphone line delivered on a transport's own thread;
 //               txReceived carries heldUs. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-11-10: setPlaybackPacketSink, speaker and receiver RTP delivered
+//               on a transport's own thread so a busy owner no longer
+//               starves the speaker buffer. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-15: the 2026-11-10 entry names its author, Brian Sutton (W4KZO).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-01: Control logging lane: MediaIcePath's candidate
 //               transports and rttMs(). Logging only. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -480,7 +488,7 @@ public:
     /// is held. A cancelled or severed transport never calls it. The hook
     /// must be safe on that thread, must not block, and must not call back
     /// into the transport.
-    using TxReceiptHook = std::function<void(std::chrono::steady_clock::time_point receivedAt)>;
+    using TxReceiptHook = std::function<void(const QByteArray& message, std::chrono::steady_clock::time_point receivedAt)>;
     /// Installs `hook` (empty: none) for this start and every later one.
     /// After it returns, the hook it replaced is never called again. False
     /// when this transport cannot call one off the owner's thread. Owner's
@@ -528,6 +536,25 @@ public:
     virtual std::optional<MediaTransportTelemetry> telemetry() const
     {
         return std::nullopt;
+    }
+
+    /// Speaker playback off the owner thread (2026-11-10): where a transport
+    /// with a thread of its own for received audio (everything but the
+    /// microphone line) delivers those packets, on that thread, as they
+    /// arrive: the packet and how long it waited since its receipt off the
+    /// network, in microseconds. Such a packet is never also reported by
+    /// rtpReceived(). The sink must be safe on that thread and must not call
+    /// back into the transport. With no sink, packets stay on rtpReceived().
+    /// Declared last so it does not move any earlier virtual.
+    using PlaybackPacketSink = std::function<void(const QByteArray& packet, qint64 heldUs)>;
+    /// Installs `sink` (an empty one goes back to rtpReceived()). After it
+    /// returns, the sink it replaced is never called again. False when this
+    /// transport has no such thread (playback stays on rtpReceived(), on the
+    /// owner's thread). Owner's thread only.
+    virtual bool setPlaybackPacketSink(PlaybackPacketSink sink)
+    {
+        Q_UNUSED(sink);
+        return false;
     }
 
 signals:

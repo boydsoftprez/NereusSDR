@@ -7,8 +7,18 @@
 // =================================================================
 #include <QtTest/QtTest>
 #include <QSignalSpy>
+#include <QThread>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <numbers>
+#include <memory>
 #include "core/P2RadioConnection.h"
+#include "core/RadeSidebands.h"
 #include "core/ReceiverManager.h"
+#include "core/DspControlThread.h"
 #include "core/WdspEngine.h"
 #include "models/RadioModel.h"
 #include "models/RxDspWorker.h"
@@ -115,6 +125,45 @@ class TestRxDspWorkerMultiSlice : public QObject {
         }
     }
 
+    // Counts the queued calls posted to one object (QEvent::MetaCall).
+    struct MetaCallCounter : QObject {
+        int count{0};
+        bool eventFilter(QObject* watched, QEvent* event) override
+        {
+            if (event->type() == QEvent::MetaCall) {
+                ++count;
+            }
+            return QObject::eventFilter(watched, event);
+        }
+    };
+
+    // Emits `signalCount` frame ticks and meter readings from another
+    // thread, as the connection thread does, then delivers what was posted
+    // to the model.
+    static void emitFromConnectionThread(P2RadioConnection& connection, RadioModel& model,
+                                         int signalCount)
+    {
+        std::unique_ptr<QThread> emitter(QThread::create([&connection, signalCount]() {
+            for (int i = 0; i < signalCount; ++i) {
+                emit connection.frameReceived();
+                emit connection.meterDataReceived(0.0f, 0.0f, 0.0f, 0.0f);
+            }
+        }));
+        emitter->start();
+        QVERIFY(emitter->wait(10000));
+        QCoreApplication::sendPostedEvents(&model, QEvent::MetaCall);
+    }
+
+    static QVector<float> diversityPacket(int packet, float leg)
+    {
+        QVector<float> iq;
+        for (int k = 0; k < 4; ++k) {
+            iq.append(float(packet) + float(k) * 0.25f);
+            iq.append(leg);
+        }
+        return iq;
+    }
+
     static void armDiversity(WdspEngine& engine, int samples)
     {
         engine.setExternalDiversityApiForTest(diversityApi());
@@ -126,6 +175,63 @@ class TestRxDspWorkerMultiSlice : public QObject {
     }
 
 private slots:
+    void pairedRadeAudioRejectsTheMirrorAndKeepsTheAudioFrequency()
+    {
+        RadeSidebands demod;
+        // Off-centre slice, asymmetric shifts, partial decimation periods,
+        // and the edges of the RADE passband at every supported DDC rate.
+        for (int rate = 48000; rate <= 1536000; rate *= 2) {
+            for (int tone : {-2350, -1500, -650, 650, 1500, 2350}) {
+                const double shift = tone > 0 ? -5483 : 12365;
+                demod.reset(rate, shift);
+                std::array<float, 127> i{}, q{};
+                std::array<float, 128> output{};
+                double re = 0.0, im = 0.0, image = 0.0;
+                int frames = 0;
+                const int leg = tone < 0 ? 1 : 0;
+                for (int start = 0; start < rate / 10; start += 127) {
+                    const int size = std::min(127, rate / 10 - start);
+                    for (int n = 0; n < size; ++n) {
+                        const double angle = 2 * std::numbers::pi * (tone + shift) * (start + n) / rate;
+                        i[n] = float(1e-6 * std::cos(angle));
+                        q[n] = float(-1e-6 * std::sin(angle));
+                    }
+                    const int got = demod.process(i.data(), q.data(), size, output.data(), 64);
+                    for (int n = 0; n < got; ++n, ++frames) {
+                        if (frames < 1200) {
+                            continue;  // skip filter startup
+                        }
+                        const double angle = 2 * std::numbers::pi * tone * frames / 24000;
+                        re += output[2 * n + leg] * std::cos(angle);
+                        im += output[2 * n + leg] * std::sin(angle);
+                        const double other = output[2 * n + 1 - leg];
+                        image += other * other;
+                    }
+                }
+                QCOMPARE(frames, 2400);
+                QVERIFY(std::hypot(re, im) / 600 > 0.30);
+                QVERIFY(std::sqrt(image / 1200) < 0.0001);
+            }
+        }
+    }
+
+    void pairedRadeAudioClearsHistoryAndRejectsUnsupportedRates()
+    {
+        RadeSidebands demod;
+        std::array<float, 256> x{}, y{};
+        x.fill(0.1f);
+        demod.reset(48000, 1500);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 127), 0);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 128), 128);
+        QVERIFY(std::any_of(y.begin(), y.end(), [](float v) { return v != 0; }));
+        demod.reset(48000, 1500);
+        x.fill(0.0f);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 128), 128);
+        QVERIFY(std::all_of(y.begin(), y.end(), [](float v) { return v == 0; }));
+        demod.reset(44100, 0);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 128), 0);
+    }
+
     void streams_do_not_share_an_accumulator()
     {
         RxDspWorker worker;
@@ -588,6 +694,58 @@ private slots:
     // leg that lost less input drops the difference so the pair stays
     // sample-aligned. Each sample's I value is its input position, the same
     // on both legs, so an aligned pair has equal I values.
+    void cohosted_mixed_slices_report_their_actual_input_pressure()
+    {
+        DiversityRecorder record;
+        s_diversity = &record;
+        WdspEngine engine;
+        armDiversity(engine, 4);
+        RxDspWorker worker;
+        worker.setEngines(&engine, nullptr);
+        worker.setBufferSizes(4, 64);
+        // Arrange a real local-epoch collision, not just synthetic input:
+        // normal epoch 3 after two binds; mixed epoch 3 after clear+activate.
+        worker.setStreamSlices(0, {7});
+        worker.setStreamSlices(0, {7, 8});
+        worker.setStreamSlices(1, {9});
+        const QVector<float> batch(8, 0.0f);
+        worker.processStampedIqBatch(0, batch, ReceiverManager::enqueueClockNs());
+        const auto normal = worker.inputDelayStatsForSlice(8, 0);
+        QCOMPARE(normal.sourceKind, RxDspWorker::InputSourceKind::Stream);
+        worker.setExternalDiversityRoute(0, 7, 10, 11);
+        QSignalSpy slices(&worker, &RxDspWorker::sliceProcessed);
+        worker.processStampedExternalDiversityIqBatch(10, batch, ReceiverManager::enqueueClockNs());
+        worker.processStampedExternalDiversityIqBatch(11, batch, ReceiverManager::enqueueClockNs());
+        QCOMPARE(slices.count(), 2);
+        QCOMPARE(slices.at(0).at(0).toInt(), 7);
+        QCOMPARE(slices.at(1).at(0).toInt(), 8);
+        worker.processStampedExternalDiversityIqBatch(10, batch,
+            ReceiverManager::enqueueClockNs() - 600000000);
+        const auto target = worker.inputDelayStatsForSlice(7, 0);
+        const auto cohost = worker.inputDelayStatsForSlice(8, 0);
+        QVERIFY(target.droppedInputMs > 0);
+        QCOMPARE(target.context, normal.context);
+        QVERIFY(target.sequence >= normal.sequence);
+        QCOMPARE(target.sourceKind, RxDspWorker::InputSourceKind::ExternalDiversity);
+        QCOMPARE(cohost.sourceKind, target.sourceKind);
+        QVERIFY(target.routeIdentity != normal.routeIdentity);
+        QCOMPARE(cohost.routeIdentity, target.routeIdentity);
+        QCOMPARE(cohost.droppedInputMs, target.droppedInputMs);
+        QCOMPARE(cohost.inputDelayMs, target.inputDelayMs);
+        QCOMPARE(cohost.sequence, target.sequence);
+        QCOMPARE(worker.inputDelayStatsForSlice(9, 1).droppedInputMs, 0);
+        const auto untouched = worker.inputDelayStatsForSlice(9, 1);
+        worker.setStreamSlices(0, {7, 8, 10});
+        const auto rebound = worker.inputDelayStatsForSlice(8, 0);
+        QVERIFY(!rebound.consistent);
+        QVERIFY(rebound.routeIdentity != target.routeIdentity);
+        QCOMPARE(worker.inputDelayStatsForSlice(9, 1).routeIdentity, untouched.routeIdentity);
+        worker.clearExternalDiversityRoute();
+        const auto ordinaryAgain = worker.inputDelayStatsForSlice(8, 0);
+        QCOMPARE(ordinaryAgain.sourceKind, RxDspWorker::InputSourceKind::Stream);
+        QVERIFY(ordinaryAgain.routeIdentity != normal.routeIdentity);
+    }
+
     void stamped_diversity_input_is_bounded_and_stays_aligned()
     {
         DiversityRecorder record;
@@ -662,6 +820,196 @@ private slots:
         QCOMPARE(worker.inputDelayStatsForSlice(8, 0).droppedInputMs, 0LL);
         worker.clearExternalDiversityRoute();
         QCOMPARE(worker.inputDelayStatsForSlice(7, 0).droppedInputMs, 0LL);
+    }
+
+    // 2026-11-30: the raw diversity fork is posted only for a DDC external
+    // diversity reads. Off, 100 packets post nothing; on, 100 posts per leg
+    // with the samples as fed, and the worker mixes them as before.
+    void the_diversity_fork_is_posted_only_while_diversity_reads_the_ddc()
+    {
+        DiversityRecorder record;
+        s_diversity = &record;
+        WdspEngine engine;
+        armDiversity(engine, 4);
+        RxDspWorker worker;
+        worker.setEngines(&engine, nullptr);
+        worker.setBufferSizes(4, 64);
+        worker.setExternalDiversityRoute(0, 7, 10, 11);
+
+        ReceiverManager receivers;
+        connect(&receivers, &ReceiverManager::hardwareIqDataStamped, &worker,
+                &RxDspWorker::processStampedExternalDiversityIqBatch, Qt::DirectConnection);
+        QSignalSpy fork(&receivers, &ReceiverManager::hardwareIqDataStamped);
+        constexpr int kPackets = 100;
+
+        QVERIFY(!receivers.isExternalDiversityActive(10));
+        for (int packet = 0; packet < kPackets; ++packet) {
+            receivers.feedIqData(10, diversityPacket(packet, 0.5f));
+            receivers.feedIqData(11, diversityPacket(packet, -0.5f));
+        }
+        QCOMPARE(fork.count(), 0);
+        QCOMPARE(record.processCalls, 0);
+
+        receivers.setExternalDiversityActive(10, true);
+        receivers.setExternalDiversityActive(11, true);
+        QVERIFY(receivers.isExternalDiversityActive(10));
+        QVERIFY(!receivers.isExternalDiversityActive(12));
+        QVector<float> primaryFed;
+        QVector<float> primaryPosted;
+        for (int packet = 0; packet < kPackets; ++packet) {
+            primaryFed += diversityPacket(packet, 0.5f);
+            receivers.feedIqData(10, diversityPacket(packet, 0.5f));
+            receivers.feedIqData(11, diversityPacket(packet, -0.5f));
+            receivers.feedIqData(12, diversityPacket(packet, 0.0f));  // not a leg
+        }
+        QCOMPARE(fork.count(), 2 * kPackets);
+        for (const QList<QVariant>& args : std::as_const(fork)) {
+            QVERIFY(args.at(0).toInt() == 10 || args.at(0).toInt() == 11);
+            if (args.at(0).toInt() == 10) {
+                primaryPosted += args.at(1).value<QVector<float>>();
+            }
+        }
+        QCOMPARE(primaryPosted.size(), primaryFed.size());
+        QVERIFY(std::memcmp(primaryPosted.constData(), primaryFed.constData(),
+                            size_t(primaryFed.size()) * sizeof(float)) == 0);
+        QCOMPARE(record.processCalls, kPackets);
+        QCOMPARE(record.primary.size(), 8);
+        for (int k = 0; k < 4; ++k) {
+            QCOMPARE(record.primary[2 * k], double(float(kPackets - 1) + float(k) * 0.25f));
+            QCOMPARE(record.secondary[2 * k + 1], double(-0.5f));
+        }
+
+        // A drain decides once, at its start: switched on inside one, it
+        // posts nothing until the next.
+        fork.clear();
+        receivers.setExternalDiversityActive(10, false);
+        receivers.setExternalDiversityActive(11, false);
+        receivers.beginIqBatch();
+        receivers.feedIqData(10, diversityPacket(0, 0.5f));
+        receivers.setExternalDiversityActive(10, true);
+        receivers.setExternalDiversityActive(11, true);
+        receivers.feedIqData(11, diversityPacket(0, -0.5f));
+        receivers.endIqBatch();
+        QCOMPARE(fork.count(), 0);
+        receivers.beginIqBatch();
+        receivers.feedIqData(10, diversityPacket(1, 0.5f));
+        receivers.feedIqData(11, diversityPacket(1, -0.5f));
+        receivers.endIqBatch();
+        QCOMPARE(fork.count(), 2);
+
+        // Out of range is refused, and never active.
+        QTest::ignoreMessage(QtWarningMsg,
+                             "ReceiverManager: external diversity DDC 32 is out of range");
+        receivers.setExternalDiversityActive(ReceiverManager::kMaxExternalDiversityDdcs, true);
+        QVERIFY(!receivers.isExternalDiversityActive(ReceiverManager::kMaxExternalDiversityDdcs));
+        QVERIFY(!receivers.isExternalDiversityActive(-1));
+    }
+
+    void stopped_or_replaced_diversity_pair_cannot_reopen()
+    {
+        ReceiverManager receivers;
+        receivers.prepareExternalDiversityPair(1);
+        receivers.setExternalDiversityPair(-1, -1, 1);
+        receivers.setExternalDiversityPair(0, 1, 1);
+        QVERIFY(!receivers.isExternalDiversityActive(0));
+        QVERIFY(!receivers.isExternalDiversityActive(1));
+        receivers.prepareExternalDiversityPair(2);
+        receivers.setExternalDiversityPair(0, 1, 1);
+        QVERIFY(!receivers.isExternalDiversityActive(0));
+        receivers.setExternalDiversityPair(2, 3, 2);
+        QVERIFY(receivers.isExternalDiversityActive(2));
+        QVERIFY(receivers.isExternalDiversityActive(3));
+    }
+
+    // 2026-11-30: RadioModel sets the fork's flags where it starts the
+    // route and clears them where it stops it.
+    void radio_model_route_turns_the_diversity_fork_on_and_off()
+    {
+        DiversityRecorder record;
+        s_diversity = &record;
+        RxDspWorker worker;
+        RadioModel model;
+        model.setDiversityAdmissionBypassForTest();
+        P2RadioConnection connection;
+        connection.setBoardForTest(HPSDRHW::Saturn);
+        model.injectConnectionForTest(&connection);
+        DetachConnection detach{&model};
+        model.configureStreamPool(
+            /*userDdcCount=*/2, /*maxSlices=*/2, /*defaultRateHz=*/48000);
+        const int targetId = model.addSlice();
+        SliceModel* target = model.sliceById(targetId);
+        QVERIFY(target != nullptr);
+        model.attachDspWorkerForTest(&worker);
+        worker.setEngines(model.wdspEngine(), nullptr);
+        worker.setBufferSizes(64, 64);
+        model.wdspEngine()->setExternalDiversityApiForTest(diversityApi());
+        ReceiverManager* const receivers = model.receiverManager();
+        const auto activeDdcs = [receivers]() {
+            QVector<int> ddcs;
+            for (int ddc = 0; ddc < ReceiverManager::kMaxExternalDiversityDdcs; ++ddc) {
+                if (receivers->isExternalDiversityActive(ddc)) {
+                    ddcs.append(ddc);
+                }
+            }
+            return ddcs;
+        };
+        QCOMPARE(activeDdcs(), QVector<int>());
+
+        connect(receivers, &ReceiverManager::hardwareIqDataStamped, &worker,
+                &RxDspWorker::processStampedExternalDiversityIqBatch, Qt::DirectConnection);
+        target->setDiversityEnabled(true);
+        // The owner has not processed a single posted reply yet. A live
+        // worker already suppresses raw audio and must have both legs.
+        QVERIFY(model.receiveLane());
+        QVERIFY(model.receiveLane()->waitIdleForTest(10000));
+        QCOMPARE(activeDdcs(), QVector<int>({0, 1}));
+        receivers->beginIqBatch();
+        receivers->feedIqData(0, QVector<float>(2 * 64, 0.25f));
+        receivers->feedIqData(1, QVector<float>(2 * 64, 0.125f));
+        receivers->endIqBatch();
+        QCOMPARE(record.processCalls, 1);
+
+        target->setDiversityEnabled(false);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(activeDdcs(), QVector<int>());
+    }
+
+    // 2026-11-30: RadioModel::frameReceived is posted to the main thread
+    // only while something listens to it, and the empty meter hook posts
+    // nothing. With a listener, every tick arrives, on the main thread.
+    void the_frame_tick_is_posted_only_while_listened_to()
+    {
+        RadioModel model;
+        P2RadioConnection connection;
+        model.injectConnectionForTest(&connection);
+        DetachConnection detach{&model};
+        model.wireFrameAndMeterForwardsForTest();
+        QCoreApplication::sendPostedEvents(&model, QEvent::MetaCall);
+        MetaCallCounter posted;
+        model.installEventFilter(&posted);
+        constexpr int kReads = 100;
+
+        emitFromConnectionThread(connection, model, kReads);
+        QCOMPARE(posted.count, 0);
+
+        int ticks = 0;
+        bool onMainThread = true;
+        const QMetaObject::Connection listener =
+            connect(&model, &RadioModel::frameReceived, &model, [&ticks, &onMainThread]() {
+                ++ticks;
+                onMainThread = onMainThread && QThread::currentThread() == qApp->thread();
+            });
+        emitFromConnectionThread(connection, model, kReads);
+        QCOMPARE(posted.count, kReads);
+        QCOMPARE(ticks, kReads);
+        QVERIFY(onMainThread);
+
+        disconnect(listener);
+        posted.count = 0;
+        emitFromConnectionThread(connection, model, kReads);
+        QCOMPARE(posted.count, 0);
+        QCOMPARE(ticks, kReads);
+        model.removeEventFilter(&posted);
     }
 
     // Mutation caught: removing clearExternalDiversityRoute() from
@@ -765,6 +1113,14 @@ private slots:
             QStringLiteral("run1"),
         }));
         QCOMPARE(target->ddcIndex(), 0);
+
+        // Live edits may update rotation only. Rewriting the count races
+        // xdivEXT and the output selection belongs to stopped setup.
+        record.lifecycle.clear();
+        target->setDiversityPhaseDeg(90.0);
+        target->setDiversityGainDb(-6.0);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(record.lifecycle, QStringList({QStringLiteral("rotate"), QStringLiteral("rotate")}));
 
         QVector<float> primary(2 * 64, 1.0f);
         QVector<float> secondary(2 * 64, 2.0f);

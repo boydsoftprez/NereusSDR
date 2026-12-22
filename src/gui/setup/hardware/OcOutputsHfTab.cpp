@@ -87,6 +87,7 @@
 //============================================================================================//
 
 #include "OcOutputsHfTab.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "IndicatorColumn.h"
 #include "HardwareTransmitGate.h"
 #include "gui/UnbuiltFeatures.h"
@@ -98,7 +99,9 @@
 #include "gui/ComboStyle.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFrame>
@@ -111,6 +114,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace NereusSDR {
@@ -317,46 +321,123 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         {
             auto* bcdGroup = new QGroupBox(tr("USB BCD output"), this);
             bcdGroup->setObjectName(QStringLiteral("ocUsbBcdGroup"));
-            // R-R3-49: saved but not applied; hidden until it is.
-            UnbuiltFeatures::hideUnlessBuilt(bcdGroup, UnbuiltFeature::OcExtras);
             auto* bcdLayout = new QVBoxLayout(bcdGroup);
+            auto* enabled = new QCheckBox(tr("Enable BCD"), bcdGroup);
+            bcdLayout->addWidget(enabled);
 
-            m_usbBcdEnabled = new QCheckBox(tr("Enable BCD"), bcdGroup);
-            bcdLayout->addWidget(m_usbBcdEnabled);
+            auto* adapterRow = new QHBoxLayout();
+            adapterRow->addWidget(new QLabel(tr("FTDI serial number:"), bcdGroup));
+            auto* adapter = new QComboBox(bcdGroup);
+            applyComboStyle(adapter);
+            adapterRow->addWidget(adapter, 1);
+            auto* scan = new QPushButton(tr("Refresh"), bcdGroup);
+            adapterRow->addWidget(scan);
+            bcdLayout->addLayout(adapterRow);
 
-            auto* fmtRow = new QHBoxLayout();
-            fmtRow->addWidget(new QLabel(tr("Format:"), bcdGroup));
-            m_usbBcdFormat = new QComboBox(bcdGroup);
-            applyComboStyle(m_usbBcdFormat);
-            m_usbBcdFormat->setMinimumWidth(120);
-            m_usbBcdFormat->setMaximumWidth(160);
-            m_usbBcdFormat->addItem(tr("4-bit binary"));
-            m_usbBcdFormat->addItem(tr("BCD"));
-            fmtRow->addWidget(m_usbBcdFormat);
-            bcdLayout->addLayout(fmtRow);
+            auto* status = new QLabel(bcdGroup);
+            status->setWordWrap(true);
+            bcdLayout->addWidget(status);
 
-            m_usbBcdInvert = new QCheckBox(tr("Invert"), bcdGroup);
-            bcdLayout->addWidget(m_usbBcdInvert);
-
-            bcdLayout->addStretch();
-
-            // Wire BCD controls → AppSettings (direct; not routed via OcMatrix)
-            connect(m_usbBcdEnabled, &QCheckBox::toggled, this, [this](bool v) {
-                if (m_syncing) { return; }
-                AppSettings::instance().setValue(
-                    QStringLiteral("hardware/oc/usbBcd/enabled"), v);
-            });
-            connect(m_usbBcdFormat, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                    this, [this](int idx) {
-                        if (m_syncing) { return; }
-                        AppSettings::instance().setValue(
-                            QStringLiteral("hardware/oc/usbBcd/format"), idx);
+            auto* const output = m_model ? m_model->findChild<UsbBcdOutput*>() : nullptr;
+            if (output) {
+                auto* location = new QComboBox(bcdGroup);
+                applyComboStyle(location);
+                location->setObjectName(QStringLiteral("usbBcdLocation"));
+                location->setAccessibleName(tr("Adapter location"));
+                location->addItem(tr("This computer"), false);
+                location->addItem(tr("Core"), true);
+                location->setToolTip(tr("Choose which adapter to configure. Each has its own enable switch. "
+                                        "An adapter on the Core keeps working after this window closes."));
+                location->setVisible(output->remoteWindow());
+                bcdLayout->insertWidget(0, location);
+                enabled->setObjectName(QStringLiteral("usbBcdEnabled"));
+                adapter->setObjectName(QStringLiteral("usbBcdSerial"));
+                adapter->setAccessibleName(tr("FTDI serial number"));
+                status->setTextFormat(Qt::PlainText);
+                auto* source = new QComboBox(bcdGroup);
+                applyComboStyle(source);
+                source->setObjectName(QStringLiteral("usbBcdSource"));
+                source->setAccessibleName(tr("BCD band source"));
+                bcdLayout->addWidget(source);
+                const auto onCore = [location] { return location->currentData().toBool(); };
+                const auto render = [=, model = m_model] {
+                    const bool core = onCore();
+                    const auto& view = output->view(core);
+                    const auto& choice = view.selection;
+                    const bool busy = core && output->awaitingEdit();
+                    const bool editable = output->available(core) && !view.revision.isEmpty()
+                        && !busy && !output->held() && (!core || model->isConnected());
+                    enabled->setEnabled(editable);
+                    adapter->setEnabled(editable && choice.enabled);
+                    source->setEnabled(editable && choice.enabled);
+                    scan->setEnabled(editable && choice.enabled);
+                    status->setText(busy ? tr("Waiting for the Core") : view.status);
+                    const QSignalBlocker blocker(enabled);
+                    enabled->setChecked(choice.enabled);
+                    if (!adapter->view()->isVisible()) {
+                        const QSignalBlocker blockSerial(adapter);
+                        adapter->clear();
+                        adapter->addItem(tr("Select an FTDI adapter"), QString());
+                        for (const auto& serial : view.devices) {
+                            if (adapter->findData(serial) < 0) { adapter->addItem(serial, serial); }
+                        }
+                        if (!choice.serial.isEmpty() && adapter->findData(choice.serial) < 0) {
+                            adapter->addItem(tr("%1 (saved)").arg(choice.serial), choice.serial);
+                        }
+                        adapter->setCurrentIndex(choice.serial.isEmpty() ? 0 : adapter->findData(choice.serial));
+                    }
+                    if (!source->view()->isVisible()) {
+                        const QSignalBlocker blockSource(source);
+                        source->clear();
+                        source->addItem(tr("Receiver 1"), 0);
+                        source->addItem(tr("Transmit slice"), -1);
+                        for (const auto* slice : model->slices()) {
+                            if (slice->sliceIndex() == 0) { continue; }
+                            source->addItem(tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex());
+                        }
+                        if (source->findData(choice.source) < 0) {
+                            source->addItem(tr("Selected slice unavailable"), choice.source);
+                        }
+                        source->setCurrentIndex(source->findData(choice.source));
+                    }
+                };
+                connect(output, &UsbBcdOutput::changed, bcdGroup, render);
+                connect(m_model, &RadioModel::sliceAdded, bcdGroup, render);
+                connect(m_model, &RadioModel::sliceRemoved, bcdGroup, render);
+                connect(m_model, &RadioModel::connectionStateChanged, bcdGroup, render);
+                connect(location, &QComboBox::currentIndexChanged, bcdGroup, [=] {
+                    render();
+                    output->query(onCore(), false);
+                });
+                connect(scan, &QPushButton::clicked, bcdGroup, [=] { output->query(onCore(), true); });
+                connect(enabled, &QCheckBox::toggled, bcdGroup, [=](bool active) {
+                    auto choice = output->view(onCore()).selection;
+                    choice.enabled = active;
+                    if (!active) { choice.serial.clear(); }
+                    if (!output->configure(onCore(), choice)) { render(); }
+                });
+                connect(source, &QComboBox::activated, bcdGroup, [=] {
+                    auto choice = output->view(onCore()).selection;
+                    choice.source = source->currentData().toInt();
+                    if (!output->configure(onCore(), choice)) { render(); }
+                });
+                connect(adapter, &QComboBox::activated, bcdGroup, [=] {
+                    auto choice = output->view(onCore()).selection;
+                    choice.serial = adapter->currentData().toString();
+                    if (!output->configure(onCore(), choice)) { render(); }
+                });
+                if (output->remoteWindow()) {
+                    auto* poll = new QTimer(bcdGroup);
+                    connect(poll, &QTimer::timeout, output, [=] {
+                        if (bcdGroup->isVisible() && onCore()) { output->query(true, false); }
                     });
-            connect(m_usbBcdInvert, &QCheckBox::toggled, this, [this](bool v) {
-                if (m_syncing) { return; }
-                AppSettings::instance().setValue(
-                    QStringLiteral("hardware/oc/usbBcd/invert"), v);
-            });
+                    poll->start(1000);
+                }
+                render();
+                if (output->view(false).selection.enabled) { output->query(false, true); }
+            } else {
+                bcdGroup->hide();
+            }
 
             bottomRow->addWidget(bcdGroup, 1);
         }

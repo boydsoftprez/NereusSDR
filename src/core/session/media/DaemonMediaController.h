@@ -8,6 +8,14 @@
 // coordination; it contains neither GUI nor radio control policy.
 //
 // Modification history (NereusSDR):
+//   2026-11-15: Recording player (spec 6.1, 6.3): the session's owner mix
+//               carries its own playback slot (m_playbackListener).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06: viewHasNothingToDraw and the queued retire of such views.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-26: Remote transmit hold then cut: micNoAudio forwards the
+//               microphone line's no-audio signal with its device id.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-23: American spelling in the keyframe every frame comment.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-22: NSDC v2 test seams (setEndpointMaximumFrameBytesForTest,
@@ -428,7 +436,10 @@ public:
     /// with every other controller of the same hub).
     DaemonSharedSpectrum* sharedSpectrum() const noexcept { return m_shared.get(); }
     /// Task 76: the owner mix of AudioEngine this controller's session
-    /// hears (-1 while none is held), and its slices.
+    /// hears (-1 while none is held), and its slices. Recording player: the
+    /// mix's speakers carry its playback slot,
+    /// AudioEngine::ownerPlaybackSlotId(ownerMixSlot()), this session's
+    /// device's playback and no one else's.
     int ownerMixSlot() const noexcept { return m_ownerMix; }
     /// Task 76: this controller's own display charge (its spectrum
     /// endpoints, plus the PureSignal display when its session is the
@@ -651,6 +662,13 @@ public:
     void primeMic(std::function<void(bool)> done);
     void endMicPriming();
 
+signals:
+    /// Remote transmit hold then cut (2026-10-26): the microphone line of
+    /// `deviceId` has had no audio packets for RemoteMicConfig::
+    /// kNoAudioCutMs while the device is keyed on it
+    /// (RemoteMicReceiver::noAudio).
+    void micNoAudio(const QByteArray& deviceId);
+
 private:
     struct EndpointEntry;
     struct AllocationRecord {
@@ -825,6 +843,9 @@ private:
     bool anySharedEndpointOn(const MediaSourceKey& key) const;
     void onWidebandSourceChanged(int adc);
     bool reconcileWidebandDemand(EndpointEntry& entry);
+    bool viewHasNothingToDraw(const EndpointEntry& entry) const;
+    void scheduleRetireOfUndrawableViews();
+    void retireUndrawableViews();
     std::optional<WidebandDisplayContext> widebandContext(const EndpointEntry& entry) const;
     void onSendTick();
     /// A turn of the display sender's timer: notes the time since the
@@ -1146,6 +1167,8 @@ private:
     DaemonSpectrumSource& m_source;
     QMap<MediaSourceKey, SourceRuntime>& m_sources;
     int m_ownerMix{-1};
+    // Recording player: the device whose playback the owner mix carries.
+    QString m_playbackListener;
     // Slice control plan Task 6: follows this device's listen levels while
     // it holds an owner mix.
     QMetaObject::Connection m_listenLevelConnection;
@@ -1412,6 +1435,7 @@ private:
     std::map<quint32, RefusedDemand> m_refusedDemand;
     QTimer* m_refusedDemandTimer{nullptr};
     int m_refusedDemandHoldMs{kRefusedDisplayDemandHoldMs};
+    bool m_undrawableRetireQueued{false};
     /// Records `endpointId`'s refused request, held until kept, replaced
     /// or run out.
     void holdRefusedDemand(quint32 endpointId, std::optional<DisplayBudgetCharge> before);

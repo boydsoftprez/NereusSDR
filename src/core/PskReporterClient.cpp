@@ -309,6 +309,11 @@ bool PskReporterClient::send() {
         // Nothing to report and no identity to register. Skip.
         return false;
     }
+    if (m_serverHost.isEmpty()) {
+        // No server set: nothing leaves this computer. The queue is kept
+        // so a later setServerHost() + send() still delivers it.
+        return false;
+    }
 
     QByteArray datagram = buildDatagramLocked();
     if (datagram.isEmpty()) {

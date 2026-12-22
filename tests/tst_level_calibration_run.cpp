@@ -233,6 +233,38 @@ private slots:
         verifyRestored(h, 14200000.0);
     }
 
+    void silentSpectrum_refusedAndRestored_data()
+    {
+        QTest::addColumn<bool>("silentAtStart");
+        QTest::newRow("silent throughout") << true;
+        QTest::newRow("lost after search") << false;
+    }
+
+    void silentSpectrum_refusedAndRestored()
+    {
+        QFETCH(bool, silentAtStart);
+        FakeHost h;
+        const auto silence = [&h]() {
+            h.peakPower = 0.0f;
+            h.noisePower = 0.0f;
+        };
+        if (silentAtStart) {
+            silence();
+        } else {
+            h.onMeterRead = silence;
+        }
+        LevelCalibrationRun run(&h);
+        run.setTimings(instant());
+        QSignalSpy done(&run, &LevelCalibrationRun::finished);
+        QVERIFY(run.start(-50.0f, kCentre + 1000.0).isEmpty());
+        const Outcome o = runToEnd(run, done);
+        QVERIFY(!o.ok);
+        QCOMPARE(h.meterReads == 0, silentAtStart);
+        QCOMPARE(h.meterCal, std::optional<double>(3.5));
+        QVERIFY(!h.displayCal.has_value());
+        verifyRestored(h, 14200000.0);
+    }
+
     // No spectrum at all: a plain refusal, and everything restored.
     void noSpectrum_refusedAndRestored()
     {

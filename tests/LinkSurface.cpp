@@ -12,6 +12,26 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: declares zeroBeat, so zeroBeatVersion and the zeroBeat verb are
+//               captured. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 21: recordingsVersion 4, the Digital Spectrum Recorder.
+//   2026-11-16: Recording plan Task 11: recordingsVersion 3, the voice keyer.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 10: recordingsVersion 2.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 5: and recordings, so recordingsVersion and the
+//               `recordings` object are captured.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: and bandStack, so bandStackVersion and the `bandStack`
+//               object are captured.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-30: Capture negotiated frequency Roundtable version2 surface.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-28: Capture the current remoteCw v2 provider and negotiated
+//               activity tuple. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26: CW transmit, remote CW (R-CW-48): the capture declares
+//               remoteCw 1 and cwSettings 1, and captures remoteCwVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  NSDC v2 negotiation: the capture
 //                                    declares displayCodec 2, so
 //                                    displayCodecVersion and the start's
@@ -236,6 +256,10 @@
 //   2026-10-22: the capture declares radioAntennaRows 2, so the Core's
 //               RX-only checkbox sums (0..5) are captured unnarrowed.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 11: the capture declares roundtable,
+//               so stationRoundtableVersion and the `roundtable` object
+//               (RoundtableState) are captured. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "LinkSurface.h"
@@ -281,6 +305,8 @@
 #include "core/session/MirrorEnumDomain.h"
 #include "core/session/MirrorPolicy.h"
 #include "core/session/MirrorSchema.h"
+#include "core/session/BandStackFacade.h"
+#include "core/session/RecordingsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/session/PureSignalSessionFacade.h"
 #include "core/session/SessionCommandDispatcher.h"
@@ -316,11 +342,14 @@
 #include "models/PanadapterModel.h"
 #include "models/PureSignalSettings.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "models/RfKitModel.h"
 #include "models/SliceModel.h"
 #include "models/StationCatModel.h"
 #include "models/StationTciModel.h"
 #include "models/RotorModel.h"
+#include "core/roundtable/RoundtableState.h"
 #include "models/TransmitModel.h"
 #include "models/TunerModel.h"
 
@@ -328,6 +357,22 @@
 #include "fakes/UpgradedCoreToken.h"
 
 namespace NereusSDR::Test {
+
+// Exercise the real conditional offers without enumerating a serial or USB
+// device. An empty, available driver can represent a Core with no cable.
+class LinkAccessoryFixture final : public UsbBcdOutput::Driver {
+public:
+    static void offerTuner(RadioModel& model)
+    {
+        if (auto* tuner = model.findChild<HfAutoMonitor*>()) { tuner->m_serveStation = true; }
+    }
+    bool available() override { return true; }
+    QStringList devices() override { return {}; }
+    bool open(const QString&) override { return false; }
+    void close() override {}
+    bool connected() override { return false; }
+    bool write(quint8) override { return false; }
+};
 
 namespace {
 
@@ -615,6 +660,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
     auto model = std::make_unique<RadioModel>();
     const auto unbind = qScopeGuard([&model] { model->setStepAttController(nullptr); });
     model->enableStationAccessoryIdentity();
+    LinkAccessoryFixture::offerTuner(*model);
+    UsbBcdOutput adapter(model.get(), std::make_unique<LinkAccessoryFixture>());
     model->enableStationTci(QStringLiteral("127.0.0.1"));
     model->setStepAttController(stepAtt.get());
     model->setBoardForTest(alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite);
@@ -622,6 +669,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
     info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
     info.name = QStringLiteral("Link surface");
     info.boardType = alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite;
+    info.modelOverride = model->hardwareProfile().model;
     model->setLastRadioInfoForTest(info);
     model->setConnectionStateForTest(ConnectionState::Connected);
     model->addSlice(QStringLiteral("pan-0"));
@@ -698,6 +746,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
     clientEnd->sendText(SessionMessages::encode(SessionMessages::hello(
         kSessionProtocolMajor, kSessionProtocolMinor, 0, QStringLiteral("link-surface"),
         {kSessionProtocolMajor}, {{"deviceAuth", 1}, {"sessionHolder", 1}, {"remoteTx", 1},
+                                  // CW transmit (R-CW-48): remoteCwVersion
+                                  // and transmit's CW settings.
+                                  {"remoteCw", 2}, {"cwSettings", 1},
                                   {"settingsHygiene", 2}, {"coreBuildInfo", 1},
                                   {"settingsBackup", 1},
                                   {"setupDescription", 1}, {"miniDisplay", 1},
@@ -707,7 +758,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // Phone wire batch: each slice's
                                   // diversityPattern.
                                   {"diversityPattern", 1},
-                                  {"diversityControl", 1},
+                                  {"diversityControl", 2},
                                   // Phone wire batch: radio's
                                   // logCategoryList.
                                   {"logCategoryList", 1},
@@ -726,9 +777,15 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   {"adcAttenuators", 1},
                                   // R-R3-49 / R-IOS-18: the `paProfiles` object.
                                   {"paProfiles", 1},
+                                  // Band stack plan Task 4: the `bandStack` object.
+                                  {"bandStack", 1},
+                                  // Recording plan Task 5: the `recordings` object.
+                                  {"recordings", 1},
+                                  // Zero beat: the zeroBeat verb.
+                                  {"zeroBeat", 1},
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz.
-                                  {"radeStatus", 1},
+                                  {"radeStatus", 3},
                                   // Native waveform observation media.
                                   {"waveform", 1},
                                   // The Alex-1 low-pass in use: radio's
@@ -777,12 +834,19 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The radio's second firmware number:
                                   // the firmwareBeta entry.
                                   {"firmwareBeta", 1},
+                                  {"manualRadioModel", 1},
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
+                                  {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
+                                  {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
-                                  {"displayCodec", 2}})));
+                                  {"displayCodec", 2},
+                                  // Roundtable plan Task 11:
+                                  // stationRoundtableVersion and
+                                  // `roundtable`.
+                                  {"roundtable", 2}})));
     clientEnd->sendText(SessionMessages::encode(SessionMessages::authRequest({}, block)));
 
     // The loopback delivers on later event-loop turns, as a socket would.
@@ -812,6 +876,9 @@ QJsonArray captureCapabilities()
     caps.sessionHolderEntry = true;
     // iPhone app plan Task 34: sent to a peer that declared remoteTx.
     caps.remoteTxEntry = true;
+    // CW transmit (R-CW-48): sent inside it to a peer that declared remoteCw.
+    caps.remoteCwEntry = true;
+    caps.remoteCwVersion = 3; // StationServer::remoteCwVersion(), StationServer.h:1656.
     // Declaration version 1: StationCapabilities.h:731-733 and
     // StationServer.cpp:13156-13157. This is not a sampled live value.
     caps.txWatchPathVersion = 1;
@@ -819,6 +886,9 @@ QJsonArray captureCapabilities()
     caps.coreBuildInfo = CoreBuildInfo{QStringLiteral("0.5.2"), QStringLiteral("link-surface@fixture")};
     caps.settingsBackupVersion = 1;
     caps.remoteIqVersion = 1;
+    // SSB Mod Monitor: sent by a Core whose record streams are up, after
+    // every other entry but the build info.
+    caps.txSsbModMonitorVersion = 1;
     caps.waveformVersion = 1;
     caps.setupDescriptionVersion = 1;
     caps.miniDisplayVersion = 1;
@@ -834,7 +904,7 @@ QJsonArray captureCapabilities()
     caps.band2mVersion = 1;
     // Phone wire batch: sent to a peer that declared diversityPattern.
     caps.diversityPatternVersion = 1;
-    caps.diversityControlVersion = 1;
+    caps.diversityControlVersion = 2;
     // Phone wire batch: sent to a peer that declared logCategoryList.
     caps.logCategoryListVersion = 1;
     // Phone wire batch: sent to a peer that declared radioModels.
@@ -851,8 +921,14 @@ QJsonArray captureCapabilities()
     caps.adcAttenuatorVersion = 1;
     // R-R3-49 / R-IOS-18: sent to a peer that declared paProfiles.
     caps.paProfileVersion = 1;
+    // Band stack plan Task 4: sent to a peer that declared bandStack.
+    caps.bandStackVersion = 1;
+    // Recording plan Task 5: sent to a peer that declared recordings.
+    caps.recordingsVersion = 4;
+    // Zero beat: sent to a peer that declared zeroBeat.
+    caps.zeroBeatVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
-    caps.radeStatusVersion = 1;
+    caps.radeStatusVersion = 3;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
     caps.txInhibitReasonVersion = 1;
     // PA on-air gate re-review: sent to a peer that declared paTransmitBand.
@@ -885,10 +961,19 @@ QJsonArray captureCapabilities()
     // The radio's second firmware number: sent to a peer that declared
     // firmwareBeta. The capture's radio reports none, so its value is 0.
     caps.firmwareBetaEntry = true;
+    caps.manualRadioModel = true;
     // RX meter stamps: sent to a peer that declared rxMeterStamps.
     caps.rxMeterStampsVersion = 1;
+    // Capture the maximum negotiated surface. An individual Core can
+    // omit the optional providers in its StationServer capabilities.
+    caps.hfAutoVersion = 1;
+    caps.audioToolsVersion = 1;
+    caps.usbBcdVersion = 1;
+    caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
+    // Roundtable plan Task 11: sent to a peer that declared roundtable.
+    caps.stationRoundtableVersion = 2;
 
     // The values come from a live station with every feature a Core can
     // switch on: media, telemetry, an enforced display budget with its
@@ -1106,6 +1191,25 @@ QJsonArray captureCommands()
                    arg(QStringLiteral("offset"), QStringLiteral("i64"))});
     exportCommand(QStringLiteral("station.settingsExport.cancel"),
                   {arg(QStringLiteral("transferId"), QStringLiteral("utf8"))});
+    // These verbs run inside StationServer before generic dispatch.
+    // Their feature checks use peerGetsFeatureProperties. Session and
+    // equipment permissions are checked separately on every request.
+    const auto featureCommand = [&commands](const QString& verb, const QString& capability,
+                                             const QJsonArray& arguments) {
+        commands.append(QJsonObject{{QStringLiteral("verb"), verb},
+                                    {QStringLiteral("arguments"), arguments},
+                                    {QStringLiteral("capability"), capability},
+                                    {QStringLiteral("capabilityVersion"), 1},
+                                    {QStringLiteral("minMinor"), int(kRadioIdentitySessionProtocolMinor)}});
+    };
+    featureCommand(QStringLiteral("hfAuto.read"), QStringLiteral("hfAutoVersion"), {});
+    featureCommand(QStringLiteral("audioTools.read"), QStringLiteral("audioToolsVersion"),
+                   {arg(QStringLiteral("channel"), QStringLiteral("i64")),
+                    arg(QStringLiteral("flags"), QStringLiteral("i64"))});
+    featureCommand(QStringLiteral("audioTools.resetGuards"), QStringLiteral("audioToolsVersion"),
+                   {arg(QStringLiteral("token"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("usbBcd.adapter"), QStringLiteral("usbBcdVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
     return commands;
 }
 
@@ -2065,7 +2169,10 @@ QList<const QMetaObject*> LinkSurface::mirroredMetaObjects()
             &TransmitState::staticMetaObject,
             &StationVax::staticMetaObject,
             &PaProfilesFacade::staticMetaObject,
-            &RotorLink::RotorModel::staticMetaObject};
+            &BandStackFacade::staticMetaObject,
+            &RecordingsFacade::staticMetaObject,
+            &RotorLink::RotorModel::staticMetaObject,
+            &RoundtableState::staticMetaObject};
 }
 
 QJsonObject LinkSurface::capture()

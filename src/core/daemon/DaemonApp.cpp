@@ -5,6 +5,10 @@
 // rationale (R1 Task 10).
 //
 // Modification history (NereusSDR):
+//   2026-10-29: configured startup top-up explicitly restores each saved
+//               receiver, preserving independent NR instead of inheriting
+//               the active slice's fresh +RX setup. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-10-10: headless Core speaker (JJ's ruling, R-AUD-27): the Core's
 //               speaker plays every receiver
 //               (AudioEngine::setSpeakersPlayEverySlice). J.J. Boyd
@@ -169,6 +173,12 @@
 //   2026-10-12: the hosted Core keeps its security files in the folder
 //               setSecurityDirectory() names. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-11-15: recording plan Task 3: stop() keeps every recording before
+//               the radio goes. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-16: recording plan Task 10b: the Core's recordings run as a
+//               Core, so the Digital Spectrum Recorder starts on here.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/cat/CatService.h"
@@ -182,6 +192,7 @@
 
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
+#include "core/accessories/UsbBcdOutput.h"
 #if defined(NEREUS_HAVE_ALSA_DIRECT)
 #include "core/audio/AlsaDirectSystem.h"
 #include "core/audio/AudioTestBarrier.h"
@@ -209,7 +220,10 @@
 #include "core/security/PairingWindow.h"
 #include "core/security/StationIdentity.h"
 #include "core/session/media/DaemonMediaController.h"
+#include "core/recordings/RecordingService.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
+#include "core/mmio/ExternalVariableEngine.h"
 #include "models/SliceModel.h"
 
 #include <QEventLoop>
@@ -286,6 +300,15 @@ bool DaemonApp::start(const DaemonConfig& cfg)
         m_selectedRadioMac = !pending.isEmpty() ? pending
             : !saved.isEmpty()                 ? saved
                                                : cfg.radioMac;
+        // Editing radio_mac does nothing once a radio has been chosen, so
+        // say which one is in use, like the sample rate and speaker device.
+        if (pending.isEmpty() && !saved.isEmpty() && !cfg.radioMac.isEmpty()
+            && saved.compare(cfg.radioMac, Qt::CaseInsensitive) != 0) {
+            qCInfo(lcApp).noquote()
+                << QStringLiteral("DaemonApp: using the saved radio %1 (the config "
+                                  "file's %2 is only a starting value)")
+                       .arg(saved, cfg.radioMac);
+        }
         m_stationRadios->setTarget(m_selectedRadioMac);
     }
     m_radioAttempted = false;
@@ -301,10 +324,37 @@ bool DaemonApp::start(const DaemonConfig& cfg)
     NereusSDR::CoreInit::initialize();
 
     m_radioModel = std::make_unique<RadioModel>();
+    // The Core owner chooses a local serial port. Never open a device for a
+    // peer-supplied name, a test process or a desktop preference.
+    const QString hfAutoPort = qEnvironmentVariable("NEREUS_HF_AUTO_PORT").trimmed();
+    if (!hfAutoPort.isEmpty() && !qEnvironmentVariableIsSet("NEREUS_TEST_HOME")) {
+        auto* input = m_radioModel->findChild<HfAutoMonitor*>();
+        if (input && !input->openSerial(hfAutoPort, true)) {
+            qCWarning(lcApp) << "HF-Auto input unavailable" << input->error();
+        }
+    }
+    // A headless host only starts its configured providers by explicit opt-in.
+    if (qEnvironmentVariableIntValue("NEREUS_WAVENODE_MMIO") == 1) {
+        ExternalVariableEngine::instance().init();
+        connect(m_radioModel.get(), &QObject::destroyed, [] { ExternalVariableEngine::instance().shutdown(); });
+    }
+#if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
+    // A saved, explicit selection belongs to this Core and continues to
+    // follow its radio after a window leaves. Test processes supply fakes.
+    if (qEnvironmentVariableIsEmpty("NEREUS_TEST_HOME")) {
+        new UsbBcdOutput(m_radioModel.get());
+    }
+#endif
     // R-R3-36: nereusd never opens a microphone. Set before anything below
     // can connect the model, so no local-session capture demand is ever
     // taken and the capture helper is never started.
     m_radioModel->setPcCaptureAllowed(false);
+    // Recording plan Task 10b: a new Core starts with the Digital Spectrum
+    // Recorder on (spec 6.7); a desktop window running its own radio starts
+    // with it off (JJ, 2026-11-16).
+    if (RecordingService* recordings = m_radioModel->recordingService()) {
+        recordings->setHost(RecordingSettings::Host::Core);
+    }
     // Fix wave, M3: a key that arrives while the Core changes its radio is
     // refused.
     m_radioModel->setStationRadioChangeUnderway(m_stationRadios->switching());
@@ -516,6 +566,9 @@ bool DaemonApp::start(const DaemonConfig& cfg)
     // edits must be tracked even if layout writeback awaits radio admission.
     m_radioModel->beginStationHandoverEditTracking();
     m_stationHost->start();
+    // Startup is done: a client's transmit write from here is an edit, kept
+    // for the radio if none has connected yet.
+    m_radioModel->keepTransmitEditsWithoutRadio();
     const QPointer<DaemonApp> catStartSelf(this);
     const QPointer<RadioModel> catStartModel(m_radioModel.get());
     m_radioModel->catService()->startConfigured();
@@ -561,6 +614,11 @@ void DaemonApp::stop()
         {
             m_radioModel->stopAllTx(QStringLiteral("The Core is stopping."));
         }
+        // Recording plan Task 3: every recording stops and is kept while
+        // the radio, its slices and its audio taps are still there.
+        if (RecordingService* recordings = m_radioModel->recordingService()) {
+            recordings->stopAll();
+        }
     }
     // iPhone app Task 17: nothing answers the console or a browser once
     // the Core is going away.
@@ -604,6 +662,12 @@ void DaemonApp::stop()
     if (!m_radioModel) {
         m_stepAttController.reset();
         m_stepAttControllerConfigured = false;
+        // No model teardown and no final save below, and a window or phone
+        // may have written a value the timed save has not reached yet.
+        QString error;
+        if (!AppSettings::instance().flushTimedSave(&error)) {
+            qCWarning(lcApp) << "DaemonApp: settings not saved at stop:" << error;
+        }
         return;
     }
 
@@ -1281,8 +1345,11 @@ void DaemonApp::createConfiguredSlices(int sliceCountRequested)
     // pattern, which likewise leaves the first addSlice() call to its
     // caller), so in that path -- and in the no-radio-found path -- this
     // loop starts from zero and runs the full target times.
+    // Startup reconstructs saved receivers, including the legacy fallback
+    // when no receive-layout manifest exists. Explicit restoration retains
+    // each letter's own NR; ordinary operator +RX keeps its fresh seed rule.
     while (m_radioModel->slices().size() < target) {
-        const int id = m_radioModel->addSlice();
+        const int id = m_radioModel->addSlice(QString(), true);
         if (id < 0) {
             // The allocator refused (e.g. no stream left to share).
             // "Up to" the target, per this class's own contract: stop

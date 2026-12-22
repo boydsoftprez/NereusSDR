@@ -16,7 +16,7 @@ apt-get install -y --no-install-recommends \
     ca-certificates cmake ninja-build pkg-config build-essential \
     qt6-base-dev qt6-multimedia-dev qt6-base-private-dev \
     qt6-shadertools-dev qt6-svg-dev qt6-websockets-dev qt6-serialport-dev \
-    libfftw3-dev libssl-dev libasound2-dev libjack-jackd2-dev \
+    libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev libssl-dev libasound2-dev libjack-jackd2-dev \
     libpipewire-0.3-dev libpulse-dev libgl1-mesa-dev libxkbcommon-dev \
     autoconf automake libtool wget git python3
 
@@ -43,7 +43,7 @@ test -s station-output/dfnr-provenance.json
 # DFNR's locked source build used generic AArch64; require CMake to use it.
 cmake -S . -B /tmp/nereus-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF \
-    -DENABLE_DFNR=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DNEREUS_REQUIRE_SERIALPORT=ON \
+    -DENABLE_DFNR=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
     -DCMAKE_C_FLAGS='-march=armv8-a' \
     -DCMAKE_CXX_FLAGS='-march=armv8-a'
 python3 - <<'PY'
@@ -52,6 +52,8 @@ from pathlib import Path
 commands = json.loads(Path('/tmp/nereus-build/compile_commands.json').read_text())
 assert any('DeepFilterFilter.cpp' in item['file'] and '-DHAVE_DFNR' in item['command']
            for item in commands), 'DFNR silently disabled in CMake'
+assert any('AudioFileWriter.cpp' in item['file'] and '-DNEREUS_HAVE_LAME' in item['command']
+           for item in commands), 'MP3 recording (LAME) silently disabled in CMake'
 PY
 cmake --build /tmp/nereus-build --target nereusd -j2
 test -x /tmp/nereus-build/nereusd
@@ -82,7 +84,8 @@ if grep -q 'not found' /tmp/nereus-ldd.txt; then
     cat /tmp/nereus-ldd.txt >&2
     exit 1
 fi
-sed -e "s/@VERSION@/$NEREUS_VERSION/g" -e 's/@ARCH@/arm64/g' \
+DEBIAN_VERSION=$(python3 scripts/release-version.py debian-version "$NEREUS_VERSION")
+sed -e "s/@VERSION@/$DEBIAN_VERSION/g" -e 's/@ARCH@/arm64/g' \
     -e "s/@DEPENDS@/$deps/g" packaging/deb/control.in \
     > /tmp/nereus-debroot/DEBIAN/control
 install -m 0755 packaging/deb/postinst /tmp/nereus-debroot/DEBIAN/postinst
@@ -90,3 +93,4 @@ install -m 0755 packaging/deb/postrm /tmp/nereus-debroot/DEBIAN/postrm
 dpkg-deb --build --root-owner-group /tmp/nereus-debroot \
     "/workspace/station-output/nereusd_${NEREUS_VERSION}_arm64_trixie.deb"
 dpkg-deb --info "/workspace/station-output/nereusd_${NEREUS_VERSION}_arm64_trixie.deb"
+test "$(dpkg-deb --field "/workspace/station-output/nereusd_${NEREUS_VERSION}_arm64_trixie.deb" Version)" = "$DEBIAN_VERSION"

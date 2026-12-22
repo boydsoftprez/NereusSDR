@@ -204,11 +204,51 @@ void driveEverything(RxApplet& applet)
 
 } // namespace
 
+namespace {
+// Counts the paints a widget gets. 2026-11-26 (needless redraws).
+class RepaintCount : public QObject {
+public:
+    explicit RepaintCount(QWidget* watched) { watched->installEventFilter(this); }
+    int paints = 0;
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            ++paints;
+        }
+        return false;
+    }
+};
+} // namespace
+
 class TestRxAppletSliceAccess : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() { AppSettings::instance().clear(); }
     void cleanup()      { AppSettings::instance().clear(); }
+
+    void initialSliceTracksGainUntilRebound()
+    {
+        SliceModel first(0);
+        SliceModel second(1);
+        RxApplet applet(&first, nullptr);
+        QSlider* gain = nullptr;
+        for (QSlider* slider : applet.findChildren<QSlider*>()) {
+            if (slider->toolTip().startsWith(QStringLiteral("AGC Max Gain"))) {
+                gain = slider;
+                break;
+            }
+        }
+        QVERIFY(gain);
+        first.setAgcThreshold(-108);
+        QCOMPARE(gain->value(), -108);
+        second.setAgcThreshold(-103);
+        applet.setSlice(&second);
+        QCOMPARE(gain->value(), -103);
+        first.setAgcThreshold(-110);
+        QCOMPARE(gain->value(), -103);
+        second.setAgcThreshold(-20);
+        QCOMPARE(gain->value(), -20);
+    }
 
     void workspaceAgcLabelsAndLateAutoUpdatesFit()
     {
@@ -722,7 +762,9 @@ private slots:
         // The controlling device changes the mode; the applet rebuilds its
         // preset buttons for the new mode.
         slice.setDspMode(slice.dspMode() == DSPMode::AM ? DSPMode::USB : DSPMode::AM);
-        QCoreApplication::processEvents();  // the old buttons are deleted later
+        // processEvents alone does not deliver DeferredDelete in this test.
+        // Check the new preset controls after the old grid has been retired.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
         const QList<QWidget*> controls = sliceControls(applet);
         for (QWidget* control : controls) {
@@ -889,6 +931,34 @@ private slots:
             QVERIFY(!label->text().contains(QStringLiteral("volume"), Qt::CaseInsensitive));
         }
         QCOMPARE(applet.findChildren<QSlider*>().size(), 3);  // pan, squelch, AGC-T
+    }
+
+    // The auto-AGC timer refreshes the AUTO badge with the same state over
+    // and over; the badge redraws only when its state changes.
+    void theAutoBadgeRedrawsOnlyWhenItsStateChanges()
+    {
+        SliceModel slice(0);
+        RxApplet applet(&slice, nullptr);
+        applet.resize(260, 750);
+        applet.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&applet));
+        QPushButton* badge = nullptr;
+        for (QPushButton* button : applet.findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("AUTO")) { badge = button; }
+        }
+        QVERIFY(badge);
+        applet.updateAgcAutoVisuals(true, -98.0f, 20.0, true);
+        QTest::qWait(50);
+        RepaintCount count(badge);
+        for (int i = 0; i < 20; ++i) {
+            applet.updateAgcAutoVisuals(true, -98.0f, 20.0, true);
+            QCoreApplication::processEvents();
+        }
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        applet.updateAgcAutoVisuals(false, -98.0f, 20.0, true);
+        QTRY_VERIFY(count.paints > 0);
+        QVERIFY(!badge->styleSheet().contains(QStringLiteral("#adff2f; font")));
     }
 };
 

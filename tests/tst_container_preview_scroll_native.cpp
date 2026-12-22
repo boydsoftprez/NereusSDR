@@ -95,7 +95,7 @@ QJsonObject widgetTopology(QWidget* widget, QWidget* dialog, QWidget* viewport)
         result["windowSurfaceType"] = int(window->surfaceType());
         result["windowDpr"] = window->devicePixelRatio();
     }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     if (MeterWidget* meter = qobject_cast<MeterWidget*>(widget)) {
         result["requestedRhiApi"] = int(meter->api());
     }
@@ -127,7 +127,7 @@ bool saveTopology(const QString& directory, const QString& stage, QWidget& dialo
         {"viewportRect", rectJson(dialogRect(scroll.viewport(), &dialog))},
         {"capturePrecedesFreshGrab", true}, {"widgets", widgets}, {"meterRows", rows}
     };
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     record["renderBuild"] = "QRhiWidget";
 #else
     record["renderBuild"] = "CPU QWidget (cannot establish Metal acceptance)";
@@ -193,6 +193,68 @@ qsizetype changedPixels(const QImage& baseline, const QImage& current,
 class TstContainerPreviewScrollNative : public QObject {
     Q_OBJECT
 private slots:
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+    void bothDialsMoveInsideThePreviewClip()
+    {
+        if (QGuiApplication::platformName() != QStringLiteral("cocoa")) {
+            QSKIP("Requires native macOS windows.");
+        }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath("settings"));
+        ContainerWorkspaceStore store(settings);
+        ContainerContentRegistry registry;
+        MeterPoller poller;
+        QWidget root;
+        QSplitter splitter(&root);
+        ContainerManager manager(&root, &splitter);
+        manager.setWorkspaceAdapter(&store, &registry);
+        manager.setPreviewPoller(&poller);
+        WorkspaceDocument document;
+        document.mainContainerId = QStringLiteral("dials");
+        ContainerDocument stack;
+        stack.id = document.mainContainerId;
+        stack.name = QStringLiteral("Dials");
+        stack.layout = ContentLayout::VerticalStack;
+        stack.contents.append(registry.makeEntry(QStringLiteral("meter.ananMulti")));
+        stack.contents.append(registry.makeEntry(QStringLiteral("meter.crossNeedle")));
+        document.containers = {stack};
+        QCOMPARE(manager.commitWorkspace(document, 0).status, CommitStatus::Saved);
+        ContainerSettingsDialog dialog(manager.container(stack.id), nullptr, &manager);
+        dialog.setWindowFlag(Qt::WindowDoesNotAcceptFocus);
+        dialog.setAttribute(Qt::WA_ShowWithoutActivating);
+        dialog.resize(1200, 800);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        auto* preview = dialog.findChild<ContainerPreviewWidget*>();
+        QVERIFY(preview);
+        auto* scroll = qobject_cast<QScrollArea*>(preview->parentWidget()->parentWidget());
+        QVERIFY(scroll);
+        QWidget* viewport = scroll->viewport();
+        auto* bar = scroll->verticalScrollBar();
+        QTRY_VERIFY_WITH_TIMEOUT(bar->maximum() > 0, kFrameTimeoutMs);
+        const auto meters = preview->findChildren<MeterWidget*>();
+        QCOMPARE(meters.size(), 2);
+        for (int offset : {0, 19, bar->maximum(), bar->maximum() / 2, 0}) {
+            bar->setValue(offset);
+            QCoreApplication::processEvents();
+            // Inspect existing handles only. winId() would create the missing clip.
+            QVERIFY(viewport->windowHandle());
+            QVERIFY(preview->windowHandle());
+            QCOMPARE(preview->windowHandle()->parent(), viewport->windowHandle());
+            QCOMPARE(preview->windowHandle()->position().y(), -offset);
+            for (MeterWidget* meter : meters) {
+                QVERIFY(meter->windowHandle());
+                QCOMPARE(meter->windowHandle()->parent(), preview->windowHandle());
+                QCOMPARE(meter->windowHandle()->mapToGlobal(QPoint()),
+                         viewport->mapToGlobal(meter->mapTo(viewport, QPoint())));
+            }
+        }
+        QCOMPARE(poller.targetCountForTest(), 0);
+        dialog.reject();
+    }
+#endif
+
     void scrollingPreservesActualDialogPixelsOutsidePreview()
     {
         // The break this catches is preview scrolling copying/painting editor
@@ -248,6 +310,15 @@ private slots:
         dialog.setWindowFlag(Qt::WindowDoesNotAcceptFocus);
         dialog.setAttribute(Qt::WA_ShowWithoutActivating);
         dialog.resize(1200, 800);
+#if defined(Q_OS_MAC)
+        // QScreen captures the visible area on macOS. Keep this opt-in
+        // fixture in view without requesting focus or covering the Dock.
+        dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
+        const QRect workArea = dialog.screen()->availableGeometry();
+        // Leave room for the title bar and a magnifying Dock.
+        dialog.resize(dialog.width(), qMin(dialog.height(), workArea.height() - 130));
+        dialog.move(workArea.center().x() - dialog.width() / 2, workArea.top() + 4);
+#endif
         QListWidget* contents = dialog.findChild<QListWidget*>("containerDraftContents");
         QVERIFY(contents);
         // A bar's actual property editor includes the History color row visible
@@ -269,14 +340,15 @@ private slots:
         const WorkspaceDocument originalDraft = dialog.editSession()->draft();
         QLabel topSentinel(&dialog), bottomSentinel(&dialog);
         topSentinel.setGeometry(2, 2, 16, 4);
-        bottomSentinel.setGeometry(2, dialog.height() - 6, 16, 4);
+        // Keep the sentinel clear of the rounded macOS window corner.
+        bottomSentinel.setGeometry(40, dialog.height() - 12, 16, 4);
         topSentinel.setProperty("sentinelColor", "#23b6d5");
         bottomSentinel.setProperty("sentinelColor", "#d59323");
         for (QLabel* sentinel : {&topSentinel, &bottomSentinel}) {
             sentinel->setAttribute(Qt::WA_TransparentForMouseEvents);
             sentinel->setStyleSheet("background:" + sentinel->property("sentinelColor").toString() + ";");
         }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QList<std::shared_ptr<QSignalSpy>> initialFrames;
         for (MeterWidget* meter : meters) {
             initialFrames.append(std::make_shared<QSignalSpy>(meter, &QRhiWidget::frameSubmitted));
@@ -285,7 +357,7 @@ private slots:
         dialog.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dialog));
         QTRY_VERIFY_WITH_TIMEOUT(scroll->verticalScrollBar()->maximum() > 0, kFrameTimeoutMs);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         for (qsizetype i = 0; i < meters.size(); ++i) {
             if (dialogRect(meters[i], scroll->viewport()).intersects(scroll->viewport()->rect())) {
                 NEREUS_VERIFY_FRAME(NativeWindowFrames::waitForFrames(*meters[i], *initialFrames[i], 1, kFrameTimeoutMs));
@@ -297,6 +369,12 @@ private slots:
 #endif
         QCoreApplication::processEvents();
         QVERIFY(saveTopology(captureDirectory, "initial-before-native-capture", dialog, *scroll, meters));
+        // Exposure can precede the end of the Cocoa window animation.
+        // A moving baseline would count the whole editor as a scroll defect.
+#if defined(Q_OS_MAC)
+        // Allow the two overlay scroll bars in the editors to fade too.
+        QTest::qWait(1500);
+#endif
         const QImage baseline = nativeWindowCapture(dialog);
         if (!baseline.isNull()) {
             QVERIFY(baseline.save(captureDirectory + "/initial-native.png"));
@@ -311,6 +389,13 @@ private slots:
         // Exclude the entire scroll frame and text caret interiors, which can
         // blink independently. No animated meter pixels form the oracle.
         QRegion staticRegions(dialog.rect().adjusted(1, 1, -1, -1));
+#if defined(Q_OS_MAC)
+        // The bottom corners are translucent. Desktop pixels behind the
+        // rounded mask can change independently of the dialog's paint.
+        constexpr int kCorner = 16;
+        staticRegions -= QRect(0, dialog.height() - kCorner, kCorner, kCorner);
+        staticRegions -= QRect(dialog.width() - kCorner, dialog.height() - kCorner, kCorner, kCorner);
+#endif
         staticRegions -= dialogRect(scroll, &dialog).adjusted(-1, -1, 1, 1);
         for (QLineEdit* edit : dialog.findChildren<QLineEdit*>()) {
             staticRegions -= dialogRect(edit, &dialog).adjusted(-2, -2, 2, 2);
@@ -349,7 +434,7 @@ private slots:
             QCOMPARE(poller.targetCountForTest(), 0);
         }
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         // Defer all forced rendering until every primary scroll capture is
         // saved, so a diagnostic redraw cannot repair accumulating corruption
         // between offsets. A clean fresh frame cannot erase native failures.
@@ -372,7 +457,7 @@ private slots:
         // above always precedes QWidget::grab or QRhiWidget::grabFramebuffer.
         QVERIFY(saveTopology(captureDirectory, "final-before-fresh-widget-grab", dialog, *scroll, meters));
         QVERIFY(dialog.grab().save(captureDirectory + "/final-fresh-widget.png"));
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         for (qsizetype i = 0; i < meters.size(); ++i) {
             if (!dialogRect(meters[i], scroll->viewport()).intersects(scroll->viewport()->rect())) {
                 continue;
@@ -391,5 +476,14 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstContainerPreviewScrollNative)
+int main(int argc, char** argv)
+{
+#if defined(Q_OS_MAC)
+    // Match the app before creating any windows, including the dialog.
+    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+#endif
+    QApplication app(argc, argv);
+    TstContainerPreviewScrollNative test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_container_preview_scroll_native.moc"

@@ -214,6 +214,10 @@ private slots:
     void slices_c_and_d_use_the_pair_slots_only_in_plain_receive();
     void pair_slots_carry_the_tx_frequency_while_ps_transmits_data();
     void pair_slots_carry_the_tx_frequency_while_ps_transmits();
+    void early_hermes_firmware_has_two_receivers_data();
+    void early_hermes_firmware_has_two_receivers();
+    void two_receiver_radios_take_the_10e_map_data();
+    void two_receiver_radios_take_the_10e_map();
 };
 
 void TestP1DdcLayoutPerModel::layout_matches_thetis_data()
@@ -284,6 +288,187 @@ void TestP1DdcLayoutPerModel::layout_matches_thetis()
                                     cfg.psFbDdc, cfg.txMonDdc, a.p1Diversity,
                                     cfg.p1RxCount, cfg.nDdc);
     QCOMPARE(fromPs, actual);
+}
+
+// A Hermes, ANAN-10 or ANAN-100 reporting discovery codes 13 to 19 (TAPR
+// ANAN-10E v1.3 to v1.5, Hermes v1.3 to v1.9) gets two receivers; every other
+// code keeps Thetis's four.
+// TAPR/OpenHPSDR-Firmware [@e7c6584], "Protocol 1/Hermes/previous Hermes
+// versions/Release notes_v1.3 to v3.1.txt". 0 is an unknown version and 4 is
+// v0.4, which has five. Models outside the three never follow the rule.
+void TestP1DdcLayoutPerModel::early_hermes_firmware_has_two_receivers_data()
+{
+    QTest::addColumn<int>("model");
+    QTest::addColumn<int>("code");
+    QTest::addColumn<int>("receivers");
+    QTest::addColumn<bool>("twoReceiverRule");
+    for (const ModelClass& m : kModels) {
+        if (m.model == HPSDRModel::ANAN10E || m.model == HPSDRModel::ANAN100B) {
+            continue;  // listed by hand below
+        }
+        const bool ruled = m.model == HPSDRModel::HERMES || m.model == HPSDRModel::ANAN10
+            || m.model == HPSDRModel::ANAN100;
+        for (const int code : {0, 4, 13, 14, 15, 19, 20, 28, 29}) {
+            const bool two = ruled && code >= 13 && code <= 19;
+            QTest::addRow("%s code %d", m.name, code)
+                << int(m.model) << code << (two ? 2 : m.nDdc) << two;
+        }
+    }
+    // ANAN10E and ANAN100B (Hermes II) are already two-receiver radios in
+    // Thetis (console.cs:8461-8531 [v2.10.3.15]). Every code: two receivers,
+    // and the firmware rule is never set.
+    for (const HPSDRModel hm : {HPSDRModel::ANAN10E, HPSDRModel::ANAN100B}) {
+        const char* name = hm == HPSDRModel::ANAN10E ? "ANAN10E" : "ANAN100B";
+        for (const int code : {0, 4, 13, 14, 15, 19, 20, 28, 29}) {
+            QTest::addRow("%s code %d", name, code) << int(hm) << code << 2 << false;
+        }
+    }
+}
+
+void TestP1DdcLayoutPerModel::early_hermes_firmware_has_two_receivers()
+{
+    QFETCH(int, model);
+    QFETCH(int, code);
+    QFETCH(int, receivers);
+    QFETCH(bool, twoReceiverRule);
+    const HPSDRModel hm = static_cast<HPSDRModel>(model);
+    const auto codec = codecFor(hm);
+    codec->setProtocol1FirmwareVersion(code);
+
+    CodecContext ctx{};
+    ctx.model           = hm;
+    ctx.puresignalRun   = true;
+    ctx.diversityStream = -1;
+    ctx.mox             = true;
+    ctx.p1AdcCntrl      = kAdc;
+    std::array<SliceConfig, 5> streams{};
+    streams[0].live = true;
+    streams[0].sampleRateHz = R1;
+
+    const DdcAssignment a = codec->applyDdcAssignment(ctx, streams);
+    const PsDdcConfig cfg = codec->applyPureSignalDdcConfig(
+        hm, true, false, true, R1, R2, false, quint8(C1), quint8(C2));
+    QCOMPARE(a.nDdc, receivers);
+    QCOMPARE(a.p1RxCount, receivers);
+    QCOMPARE(cfg.nDdc, receivers);
+    QCOMPARE(cfg.p1RxCount, receivers);
+    // The PureSignal pair is the last two receivers of the frame.
+    QCOMPARE(cfg.psFbDdc, receivers - 2);
+    QCOMPARE(cfg.txMonDdc, receivers - 1);
+    QCOMPARE(a.psFwdDdc, receivers - 2);
+    QCOMPARE(a.psRevDdc, receivers - 1);
+
+    // What P1RadioConnection logs on: never set for a radio left as it was.
+    QCOMPARE(codec->hermesHasTwoReceivers(hm), twoReceiverRule);
+}
+
+// Which radios run two receivers, so take the ANAN-10E / ANAN-100B layout
+// (P1CodecStandard::hermesHasTwoReceivers for the Hermes models, sources there):
+//   ANAN10E / ANAN100B models: always (Thetis console.cs:8461-8464 [v2.10.3.15]).
+//   HERMES / ANAN10 / ANAN100 models: on a Hermes II board byte (piHPSDR
+//     DEVICE_HERMES2, old_protocol.c:825-826 [@4aa95c5]), or with firmware
+//     code 13 to 19 (TAPR 10E v1.3 to v1.5 and Hermes v1.4 to v1.9, which
+//     report a Hermes board byte; TAPR OpenHPSDR-Firmware [@e7c6584]).
+//   Everything else keeps its own Thetis layout. Code 4 is Hermes v0.4,
+//   12 (10E v1.2) has no archive to confirm it, 46 is Hermes v4.6, a
+//   two-day working build with no archive; 20, 29, 32 and 33 are Hermes v2.0,
+//   v2.9, ANAN-10/100 v3.2b and Hermes v3.3, all four receivers; 103 is the
+//   lowest Hermes II code Thetis accepts (NetworkIO.cs:136-143 [v2.10.3.15]).
+// Every PureSignal / diversity / MOX / RX2 state is checked, both halves of
+// the codec, against the HermesII or Hermes rows above.
+void TestP1DdcLayoutPerModel::two_receiver_radios_take_the_10e_map_data()
+{
+    QTest::addColumn<int>("model");
+    QTest::addColumn<int>("board");
+    QTest::addColumn<int>("code");
+    QTest::addColumn<bool>("two");
+    const HPSDRModel models[] = {
+        HPSDRModel::HERMES, HPSDRModel::ANAN10, HPSDRModel::ANAN100,
+        HPSDRModel::ANAN10E, HPSDRModel::ANAN100B, HPSDRModel::ANAN_G2E,
+    };
+    struct Report { HPSDRHW board; int code; const char* name; };
+    const Report reports[] = {
+        {HPSDRHW::Unknown,  0,   "unknown"},
+        {HPSDRHW::Hermes,   4,   "hermes code 4"},
+        {HPSDRHW::Hermes,   11,  "hermes code 11"},
+        {HPSDRHW::Hermes,   12,  "hermes code 12"},
+        {HPSDRHW::Hermes,   13,  "hermes code 13"},
+        {HPSDRHW::Hermes,   15,  "hermes code 15"},
+        {HPSDRHW::Hermes,   19,  "hermes code 19"},
+        {HPSDRHW::Hermes,   20,  "hermes code 20"},
+        {HPSDRHW::Hermes,   29,  "hermes code 29"},
+        {HPSDRHW::Hermes,   32,  "hermes code 32"},
+        {HPSDRHW::Hermes,   33,  "hermes code 33"},
+        {HPSDRHW::Hermes,   46,  "hermes code 46"},
+        {HPSDRHW::HermesII, 103, "hermes2 code 103"},
+        {HPSDRHW::HermesII, 15,  "hermes2 code 15"},
+    };
+    for (const HPSDRModel m : models) {
+        const bool tenE = m == HPSDRModel::ANAN10E || m == HPSDRModel::ANAN100B;
+        const bool ruled = m == HPSDRModel::HERMES || m == HPSDRModel::ANAN10
+            || m == HPSDRModel::ANAN100;
+        for (const Report& r : reports) {
+            const bool two = tenE
+                || (ruled && (r.board == HPSDRHW::HermesII || (r.code >= 13 && r.code <= 19)));
+            QTest::addRow("%s %s", displayName(m), r.name)
+                << int(m) << int(r.board) << r.code << two;
+        }
+    }
+}
+
+void TestP1DdcLayoutPerModel::two_receiver_radios_take_the_10e_map()
+{
+    QFETCH(int, model);
+    QFETCH(int, board);
+    QFETCH(int, code);
+    QFETCH(bool, two);
+    const HPSDRModel hm = static_cast<HPSDRModel>(model);
+    P1CodecStandard codec;
+    codec.setDiscoveredBoard(static_cast<HPSDRHW>(board));
+    codec.setProtocol1FirmwareVersion(code);
+    QCOMPARE(codec.hermesHasTwoReceivers(hm), two && !(hm == HPSDRModel::ANAN10E
+                                                       || hm == HPSDRModel::ANAN100B));
+
+    const Row* rows = two ? kHermesII : kHermes;
+    const int count = two ? 2 : 4;
+    for (int i = 0; i < 16; ++i) {
+        const Row& r = rows[i];
+        CodecContext ctx{};
+        ctx.model           = hm;
+        ctx.puresignalRun   = r.ps;
+        ctx.diversity       = r.div;
+        ctx.diversityStream = -1;
+        ctx.mox             = r.mox;
+        ctx.p1AdcCntrl      = kAdc;
+        std::array<SliceConfig, 5> streams{};
+        streams[0].live = true;
+        streams[0].sampleRateHz = R1;
+        streams[1].live = r.rx2;
+        streams[1].sampleRateHz = R2;
+
+        const DdcAssignment a = codec.applyDdcAssignment(ctx, streams);
+        const QString expected = describe(r.cfg, r.en, r.sync, r.r0, r.r1, r.r2, r.r3,
+                                          r.c1, r.c2, r.s0, r.s1, r.fwd, r.rev, r.p1Div,
+                                          count, count);
+        const QString actual = describe(a.p1DdcConfig, a.ddcEnable, a.syncEnable,
+                                        a.rate[0], a.rate[1], a.rate[2], a.rate[3],
+                                        a.adcCtrl1, a.adcCtrl2,
+                                        a.streamDdc[0], a.streamDdc[1],
+                                        a.psFwdDdc, a.psRevDdc, a.p1Diversity,
+                                        a.p1RxCount, a.nDdc);
+        QCOMPARE(actual, expected);
+
+        const PsDdcConfig cfg = codec.applyPureSignalDdcConfig(
+            hm, r.ps, r.div, r.mox, R1, R2, r.rx2, quint8(C1), quint8(C2));
+        const QString fromPs = describe(cfg.p1DdcConfig, cfg.ddcEnable, cfg.syncEnable,
+                                        int(cfg.rate[0]), int(cfg.rate[1]),
+                                        int(cfg.rate[2]), int(cfg.rate[3]),
+                                        cfg.cntrl1, cfg.cntrl2,
+                                        a.streamDdc[0], a.streamDdc[1],
+                                        cfg.psFbDdc, cfg.txMonDdc, a.p1Diversity,
+                                        cfg.p1RxCount, cfg.nDdc);
+        QCOMPARE(fromPs, actual);
+    }
 }
 
 // Slices C and D (streams 2 and 3) take the PureSignal pair's slots in

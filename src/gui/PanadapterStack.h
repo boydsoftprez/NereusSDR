@@ -77,6 +77,25 @@
 //                                    that window forward (ruling U2).
 //                                    AI-assisted transformation via
 //                                    Anthropic Claude Code.
+//   2026-12-04  J.J. Boyd / KG4VCF  Pan container plan phase 1: a pan can be
+//                                    lent to a host widget (a container's
+//                                    PanadapterSlot) and reclaimed; applyLayout
+//                                    leaves lent pans out of the splitters.
+//                                    NereusSDR design, no upstream equivalent.
+//                                    AI-assisted transformation via
+//                                    Anthropic Claude Code.
+//   2026-12-04  J.J. Boyd / KG4VCF  m_pendingRealize / realizePending: a pan
+//                                    released for a move is rebuilt once,
+//                                    wherever it lands. Bench report: a pan
+//                                    back from a popped-out container and lent
+//                                    again in the console stayed black.
+//                                    AI-assisted transformation via
+//                                    Anthropic Claude Code.
+//   2026-12-04  J.J. Boyd / KG4VCF  Pan container plan phase 3: isPanShown /
+//                                    panShownChanged, whether each pan is on
+//                                    screen anywhere (decision D4).
+//                                    AI-assisted transformation via
+//                                    Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -87,8 +106,10 @@
 #include <QList>
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 
 class QSplitter;
+class QTimer;
 
 namespace NereusSDR {
 
@@ -218,9 +239,59 @@ public:
     /// pan is not floating.
     bool raiseFloatingPan(const QString& panId);
 
+    /// Pan container plan phase 1: lend a pan to `host`, which shows it in
+    /// its own layout (a container's PanadapterSlot). The stack keeps
+    /// owning the applet -- it stays in m_pans, so panadapter(), spectrum()
+    /// and allApplets() still find it -- but the splitters leave it out.
+    ///
+    /// A floating pan is docked first. When the host's top-level window is
+    /// not the stack's, the spectrum goes through the same teardown as a
+    /// float (hide, prepareForTopLevelChange, resetGpuResources before the
+    /// reparent, a deferred re-realize after). `host` must have a layout.
+    ///
+    /// False, with nothing changed, when the pan does not exist, is already
+    /// lent, or the host has no layout.
+    bool lendPanadapter(const QString& panId, QWidget* host);
+
+    /// Take a lent pan back into the splitters. A no-op unless `host` is the
+    /// pan's current borrower, so a stale host cannot pull a pan away from a
+    /// newer one.
+    void reclaimPanadapter(const QString& panId, QWidget* host);
+
+    bool isLent(const QString& panId) const { return m_lent.contains(panId); }
+
+    /// The console is closing. From now on reclaimPanadapter does not move a
+    /// pan back: it retires it where it is (prepareForShutdown, then delete),
+    /// while the window it is drawn in still exists. MainWindow calls this
+    /// before it deletes the containers that borrow pans. Idempotent.
+    void beginShutdown();
+    bool isClosing() const { return m_closing; }
+
+    /// Pan container plan phase 3 (decision D4): whether the pan is on screen
+    /// anywhere -- docked, floating, or in a container -- as last published.
+    ///
+    /// "Shown" means the applet is visible (QWidget::isVisible: it and every
+    /// ancestor are shown). A minimized window still counts as shown.
+    ///
+    /// Becoming shown is published at once. Becoming hidden is published only
+    /// after kHiddenGraceMs with the pan still hidden: every float, dock, lend
+    /// and reclaim hides the spectrum for a moment, and those must not stop
+    /// and restart its feed. A pan starts out shown, and nothing is judged
+    /// hidden until the stack's own window has been on screen once, so
+    /// startup releases nothing. Unknown pans report false.
+    bool isPanShown(const QString& panId) const;
+
+    /// How long a pan must stay hidden before panShownChanged(id, false).
+    static constexpr int kHiddenGraceMs = 1500;
+
+    /// Test seam: publish pending hidden states now instead of after the grace.
+    void flushShownStateForTest();
+    QWidget* borrowerOf(const QString& panId) const { return m_lent.value(panId); }
+
     /// Phase 3F Sub-Epic D Task 6: persist splitter geometry across launches.
-    /// Keyed under AppSettings "PanSplitter0Sizes" + "PanLayoutId" (and per-row
-    /// children for 12h / 2x2). Restore loads the layout AND the sizes.
+    /// Keyed under AppSettings "PanSplitter0Sizes" + "PanLayoutId", and
+    /// "PanSplitter1Sizes" / "PanSplitter2Sizes" for the rows of 12h, 2h1, 2x2
+    /// and 3h2. Restore loads the sizes into the layout already applied.
     void saveSplitterState();
 
     /// Write every still-floating pan's window geometry to AppSettings.
@@ -240,6 +311,12 @@ public:
     void prepareShutdown();
     void restoreSplitterState();
 
+    /// Float again every pan that was floating when the last session ended,
+    /// each at its saved place (PanFloatingWindow::restoreWindowGeometry, so a
+    /// screen that has gone falls back as any floated pan does). Run once at
+    /// startup, after the layout exists and the main window is up.
+    void restoreFloatingPans();
+
     /// Phase 3F Sub-Epic D Task 6 test seam: read the root splitter's current
     /// sizes (used by tests and saveSplitterState).
     QList<int> rootSplitterSizes() const;
@@ -247,6 +324,13 @@ public:
     /// Phase 3F Sub-Epic D Task 6 test seam: drive the root splitter to a
     /// known size pattern so the persistence round-trip can be asserted.
     void rootSplitterSetSizesForTest(const QList<int>& sizes);
+
+    /// The sizes of each row splitter inside the root, in root order: none for
+    /// the single-row layouts, one for 12h and 2h1, two for 2x2 and 3h2.
+    QList<QList<int>> nestedSplitterSizes() const;
+
+    /// Test seam: drive one row splitter to a known size pattern.
+    void nestedSplitterSetSizesForTest(int row, const QList<int>& sizes);
 
 signals:
     void activePanChanged(const QString& panId);
@@ -262,12 +346,24 @@ signals:
     /// caller at all (see its own header comment).
     void panRetired(const QString& panId);
 
+    /// A pan was created, removed, lent or reclaimed: a host waiting for a
+    /// pan should try again.
+    void lendingChanged();
+
+    /// The pan's isPanShown() changed. See isPanShown for the timing.
+    void panShownChanged(const QString& panId, bool shown);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void rebuildSplitters(const QString& layoutId, const QStringList& panIds);
     /// Retains guarded identities of the panes whose top-level changed.
     /// A deferred refresh must never resolve a retired pane's reused ID.
     QList<QPointer<PanadapterApplet>> dockAllFloatingPans();
     void clearSplitters();
+    /// The row splitters directly under the root, in root order.
+    QList<QSplitter*> nestedSplitters() const;
 
     /// Single construction point for every splitter in the pan tree.
     ///
@@ -288,9 +384,22 @@ private:
     QSplitter*                                 m_rootSplitter {nullptr};
     QMap<QString, PanadapterApplet*>           m_pans;
     QMap<QString, PanFloatingWindow*>          m_floating;
+    QMap<QString, QPointer<QWidget>>           m_lent;
     QList<QPointer<PanadapterApplet>>          m_retiringPans;
     QList<QPointer<PanFloatingWindow>>         m_retiringWindows;
     bool                                       m_shutdownPrepared {false};
+    // Phase 3: last published shown state per pan, and the grace timer that
+    // publishes hidden ones.
+    QMap<QString, bool>                        m_shown;
+    QTimer*                                    m_hiddenGrace {nullptr};
+    bool                                       m_consoleEverShown {false};
+    bool                                       m_closing {false};
+    // Pans whose render context was released for a move and not yet rebuilt.
+    // See realizePending.
+    QSet<QString>                              m_pendingRealize;
+    void realizePending(const QPointer<PanadapterApplet>& applet);
+    void evaluateShown();
+    void publishHidden();
     QString                                    m_currentLayoutId {"1"};
     QString                                    m_activePanId;
 };

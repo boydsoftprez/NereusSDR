@@ -6,9 +6,12 @@
 // Modification history (NereusSDR):
 //   2026-10-07: Initial version for rotor control. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-11-30: distanceKm. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code (Opus 5.5).
 
 #include "GreatCircle.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -30,6 +33,10 @@ constexpr int kSubsquareCount = 24; // a to x
 
 constexpr double kDegToRad = std::numbers::pi / 180.0;
 constexpr double kRadToDeg = 180.0 / std::numbers::pi;
+
+// The Earth's mean radius R1 in kilometres (IUGG, Moritz, "Geodetic
+// Reference System 1980", R1 = 6371.0088 km).
+constexpr double kEarthMeanRadiusKm = 6371.0088;
 
 double normalise360(double deg)
 {
@@ -119,6 +126,21 @@ std::optional<double> bearingFromGrid(const QString& stationGrid, const GeoPosit
         return std::nullopt;
     }
     return initialBearingDeg(*station, to);
+}
+
+double distanceKm(const GeoPosition& from, const GeoPosition& to)
+{
+    // Haversine form of the Aviation Formulary's "Distance between points"
+    // (https://edwilliams.org/avform147.htm), scaled by the Earth's mean
+    // radius.
+    const double lat1 = from.latitudeDeg * kDegToRad;
+    const double lat2 = to.latitudeDeg * kDegToRad;
+    const double dLat = lat2 - lat1;
+    const double dLon = (to.longitudeDeg - from.longitudeDeg) * kDegToRad;
+    const double a = std::sin(dLat / 2.0) * std::sin(dLat / 2.0)
+                   + std::cos(lat1) * std::cos(lat2) * std::sin(dLon / 2.0) * std::sin(dLon / 2.0);
+    const double c = 2.0 * std::asin(std::sqrt(std::min(1.0, a)));
+    return kEarthMeanRadiusKm * c;
 }
 
 } // namespace NereusSDR::GreatCircle

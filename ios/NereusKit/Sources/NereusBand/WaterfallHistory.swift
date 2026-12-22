@@ -1,5 +1,10 @@
 // NereusSDR for iOS: the waterfall's painted lines, newest first, each coloured against its own levels
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-10-28: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex:
+//   keep capture coordinates and explicit lifecycle breaks through the ring/remaps.
+// 2026-11-15: J.J. Boyd (KG4VCF), AI-assisted via Claude Code (Opus 5.5):
+//   keep a running count of out-of-order presentation pairs so the timeline
+//   check no longer walks every row on each read (phone CPU and heat).
 
 import Foundation
 import NereusMedia
@@ -128,6 +133,16 @@ public struct WaterfallHistory: Equatable, Sendable {
     private var coverages: [BandCoverage?] = []
     /// Each storage row's arrival time, 0 where it is not known.
     private var times: [Double] = []
+    /// Capture-derived coordinates for geometry; wall arrivals remain the readout truth.
+    private var presentationTimes: [Double?] = []
+    /// The accepted row interval bounds each side of an explicitly recorded interruption.
+    private var presentationPeriods: [Double?] = []
+    /// An explicit media/endpoint/away interruption precedes this row.
+    private var presentationBreaks: [Bool] = []
+    /// How many neighboring held rows (age n, age n + 1) are not a strictly
+    /// older known time below a known newer one. Kept up to date on every
+    /// change to the rows, so ``hasPresentationTimeline`` needs no walk.
+    private var brokenPresentationPairs = 0
     private var storage: [UInt8] = []
     /// Where the next line goes.
     private var head = 0
@@ -147,7 +162,7 @@ public struct WaterfallHistory: Equatable, Sendable {
     @discardableResult
     public mutating func append(frame: DisplayFrame, extras: DisplayExtras?, manualLevels: Levels,
                                 coverage: BandCoverage? = nil, adjustment: Adjustment = .none,
-                                phoneLevels: Bool = false, time: Double = 0, addsLine: Bool = true) -> Bool {
+                                phoneLevels: Bool = false, time: Double = 0, presentationTime: Double? = nil, presentationPeriod: Double? = nil, presentationBreakBefore: Bool = false, addsLine: Bool = true) -> Bool {
         if let extras, Self.belongs(extras, to: frame), let levels = extras.waterfallLevels {
             heldLevels = Levels(lowDbm: levels.lowDbm, highDbm: levels.highDbm)
         }
@@ -155,7 +170,7 @@ public struct WaterfallHistory: Equatable, Sendable {
             return false
         }
         let levels = phoneLevels ? manualLevels : (heldLevels ?? manualLevels)
-        append(line: frame.waterfallDbm, levels: levels.adjusted(by: adjustment), coverage: coverage, time: time)
+        append(line: frame.waterfallDbm, levels: levels.adjusted(by: adjustment), coverage: coverage, time: time, presentationTime: presentationTime, presentationPeriod: presentationPeriod, presentationBreakBefore: presentationBreakBefore)
         return true
     }
 
@@ -165,19 +180,38 @@ public struct WaterfallHistory: Equatable, Sendable {
     /// held lines to the new width, keeping the history and the frequencies
     /// each line covers.
     public mutating func append(line dbm: [Float], levels: Levels, coverage: BandCoverage? = nil,
-                                time: Double = 0) {
+                                time: Double = 0, presentationTime: Double? = nil, presentationPeriod: Double? = nil, presentationBreakBefore: Bool = false) {
         guard !dbm.isEmpty else {
             return
         }
         if dbm.count != columns {
             remap(columns: dbm.count)
         }
+        // The row about to be written is the oldest one once the ring is
+        // full: its pair with the next-oldest row leaves the history.
+        if count == capacity, count >= 2,
+           Self.breaksTimeline(older: presentationTimes[head],
+                               newer: presentationTimes[storageRow(age: count - 2)]) {
+            brokenPresentationPairs -= 1
+        }
+        let previousNewest = count > 0 && capacity >= 2 ? presentationTimes[storageRow(age: 0)] : nil
+        let pairsWithPrevious = count > 0 && capacity >= 2
         let start = head * columns
         for (offset, value) in dbm.enumerated() {
             storage[start + offset] = Self.paletteIndex(dbm: value, levels: levels)
         }
         coverages[head] = coverage
         times[head] = time
+        if let presentationTime {
+            presentationTimes[head] = presentationTime.isFinite ? presentationTime : nil
+        } else {
+            presentationTimes[head] = time > 0 && time.isFinite ? time : nil
+        }
+        presentationPeriods[head] = presentationPeriod.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        presentationBreaks[head] = presentationBreakBefore
+        if pairsWithPrevious, Self.breaksTimeline(older: previousNewest, newer: presentationTimes[head]) {
+            brokenPresentationPairs += 1
+        }
         head = (head + 1) % capacity
         count = min(count + 1, capacity)
         linesAppended &+= 1
@@ -191,7 +225,54 @@ public struct WaterfallHistory: Equatable, Sendable {
             return nil
         }
         let time = times[storageRow(age: age)]
-        return time > 0 ? time : nil
+        return time > 0 && time.isFinite ? time : nil
+    }
+
+    /// Original capture-derived geometry coordinate. Legacy callers may supply
+    /// their own timeline; unknown metadata stays unknown, never a fake capture.
+    public func presentationTime(age: Int) -> Double? {
+        guard age >= 0, age < count else { return nil }
+        return presentationTimes[storageRow(age: age)]
+    }
+
+    /// Unknown or unordered arrivals retain the original row-count projection, without invented timestamps.
+    /// True when every held row has a known time and each is strictly older
+    /// than the row above it. Read many times a frame, so it answers from a
+    /// running count of broken neighboring pairs rather than a walk.
+    public var hasPresentationTimeline: Bool {
+        count > 0 && presentationTime(age: 0) != nil && brokenPresentationPairs == 0
+    }
+
+    /// Whether the neighboring rows `older` (one line older) and `newer`
+    /// break the timeline: either time unknown, or not strictly older.
+    private static func breaksTimeline(older: Double?, newer: Double?) -> Bool {
+        guard let older, let newer else { return true }
+        return !(older < newer)
+    }
+
+    /// Counts the broken neighboring pairs from scratch: after a resize,
+    /// which rebuilds the rows in one go.
+    private mutating func recountBrokenPresentationPairs() {
+        var broken = 0
+        var age = 1
+        while age < count {
+            if Self.breaksTimeline(older: presentationTimes[storageRow(age: age)],
+                                   newer: presentationTimes[storageRow(age: age - 1)]) {
+                broken += 1
+            }
+            age += 1
+        }
+        brokenPresentationPairs = broken
+    }
+
+    public func presentationPeriod(age: Int) -> Double? {
+        guard age >= 0, age < count else { return nil }
+        return presentationPeriods[storageRow(age: age)]
+    }
+
+    public func presentationBreakBefore(age: Int) -> Bool {
+        guard age >= 0, age + 1 < count else { return false }
+        return presentationBreaks[storageRow(age: age)]
     }
 
     /// The line `age` lines old (0 the newest), or nil past the held ones.
@@ -217,6 +298,13 @@ public struct WaterfallHistory: Equatable, Sendable {
         storage[(row * columns)..<((row + 1) * columns)]
     }
 
+    /// Calls `body` with the whole storage, `columns` bytes a row from row
+    /// 0, rows that hold no line yet all zeros: the renderer uploads it in
+    /// one copy after a layout change.
+    func withStorageBytes<Result>(_ body: (UnsafeRawBufferPointer) throws -> Result) rethrows -> Result {
+        try storage.withUnsafeBytes(body)
+    }
+
     /// The frequencies storage row `row` covers, nil when not known.
     public func coverage(storageRow row: Int) -> BandCoverage? {
         row >= 0 && row < coverages.count ? coverages[row] : nil
@@ -228,30 +316,42 @@ public struct WaterfallHistory: Equatable, Sendable {
         guard newCapacity != capacity else {
             return
         }
+        let appended = linesAppended
         let kept = min(count, newCapacity)
-        var lines: [(ArraySlice<UInt8>, BandCoverage?, Double)] = []
+        var lines: [(ArraySlice<UInt8>, BandCoverage?, Double, Double?, Double?, Bool)] = []
         for age in stride(from: kept - 1, through: 0, by: -1) {
             if let line = line(age: age) {
                 let row = storageRow(age: age)
-                lines.append((line, coverages[row], times[row]))
+                lines.append((line, coverages[row], times[row], presentationTimes[row], presentationPeriods[row], presentationBreaks[row]))
             }
         }
         capacity = newCapacity
         restart()
-        for (line, coverage, time) in lines {
+        for (line, coverage, time, presentationTime, presentationPeriod, breakBefore) in lines {
             storage.replaceSubrange((head * columns)..<((head + 1) * columns), with: line)
             coverages[head] = coverage
             times[head] = time
+            presentationTimes[head] = presentationTime
+            presentationPeriods[head] = presentationPeriod
+            presentationBreaks[head] = breakBefore
             head = (head + 1) % capacity
             count += 1
         }
-        linesAppended = UInt64(count)
+        recountBrokenPresentationPairs()
+        // Layout changes retain the lifetime append counter. Consumers
+        // may resize and commit a real row in the same draw.
+        linesAppended = appended
     }
 
     /// Re-maps every held line to `newColumns` samples. Each new sample
     /// takes the strongest of the old samples it covers, so a narrower
     /// line keeps its signals; a wider one repeats them. The rows stay
     /// where they are in storage, with their coverage.
+    ///
+    /// Turning the phone re-maps a full history of thousands of lines on
+    /// the main thread, so the old samples each new sample covers are
+    /// worked out once for every line, and the lines are read and written
+    /// through pointers rather than array subscripts.
     private mutating func remap(columns newColumns: Int) {
         let oldColumns = columns
         guard oldColumns > 0, count > 0 else {
@@ -259,19 +359,55 @@ public struct WaterfallHistory: Equatable, Sendable {
             restart()
             return
         }
+        // Each new sample covers the old samples from starts[column] up to,
+        // not including, ends[column]: always at least one.
+        var starts = [Int](repeating: 0, count: newColumns)
+        var ends = [Int](repeating: 0, count: newColumns)
+        for column in 0..<newColumns {
+            let start = column * oldColumns / newColumns
+            starts[column] = start
+            ends[column] = min(max(start + 1, (column + 1) * oldColumns / newColumns), oldColumns)
+        }
+        let held = count
+        let rows = capacity
+        let newest = head - 1
         var remapped = [UInt8](repeating: 0, count: capacity * newColumns)
-        for age in 0..<count {
-            let row = storageRow(age: age)
-            let source = row * oldColumns
-            let target = row * newColumns
-            for column in 0..<newColumns {
-                let start = column * oldColumns / newColumns
-                let end = max(start + 1, (column + 1) * oldColumns / newColumns)
-                var strongest: UInt8 = 0
-                for index in start..<min(end, oldColumns) {
-                    strongest = max(strongest, storage[source + index])
+        // The loop below reads and writes through raw pointers: a storage of
+        // any other size would take it outside both buffers.
+        precondition(storage.count == capacity * oldColumns, "the waterfall's storage is not its capacity of lines")
+        storage.withUnsafeBufferPointer { oldBuffer in
+            remapped.withUnsafeMutableBufferPointer { newBuffer in
+                starts.withUnsafeBufferPointer { startBuffer in
+                    ends.withUnsafeBufferPointer { endBuffer in
+                        guard let old = oldBuffer.baseAddress, let new = newBuffer.baseAddress,
+                              let first = startBuffer.baseAddress, let last = endBuffer.baseAddress else {
+                            return
+                        }
+                        var age = 0
+                        while age < held {
+                            // The same row as storageRow(age:).
+                            let row = ((newest - age) % rows + rows) % rows
+                            let source = old + row * oldColumns
+                            let target = new + row * newColumns
+                            var column = 0
+                            while column < newColumns {
+                                var index = first[column]
+                                let end = last[column]
+                                var strongest: UInt8 = 0
+                                while index < end {
+                                    let sample = source[index]
+                                    if sample > strongest {
+                                        strongest = sample
+                                    }
+                                    index += 1
+                                }
+                                target[column] = strongest
+                                column += 1
+                            }
+                            age += 1
+                        }
+                    }
                 }
-                remapped[target + column] = strongest
             }
         }
         columns = newColumns
@@ -314,8 +450,12 @@ public struct WaterfallHistory: Equatable, Sendable {
         storage = [UInt8](repeating: 0, count: capacity * columns)
         coverages = [BandCoverage?](repeating: nil, count: capacity)
         times = [Double](repeating: 0, count: capacity)
+        presentationTimes = [Double?](repeating: nil, count: capacity)
+        presentationPeriods = [Double?](repeating: nil, count: capacity)
+        presentationBreaks = [Bool](repeating: false, count: capacity)
         head = 0
         count = 0
+        brokenPresentationPairs = 0
         linesAppended = 0
         layoutGeneration &+= 1
     }

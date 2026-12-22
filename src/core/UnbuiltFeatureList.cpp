@@ -8,10 +8,15 @@
 //
 // NereusSDR-original; no upstream port. See header for full
 // Modification history (NereusSDR).
+//   2026-10-26 - ContainerClickBox built (container item parity Task 47:
+//                click box actions). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-09-29 - HL2 port part 1: Hl2TxTiming removed (built). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-29 - TciExtras removed (built). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-10-26: CW transmit, Cwx built (R-CW-46). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/UnbuiltFeatureList.h"
@@ -43,14 +48,10 @@ const QList<Entry>& all()
          QStringLiteral("View > UI Scale; Setup > General > UI Scale & Theme")},
         {F::MinimalMode, QStringLiteral("minimal-mode"),
          QStringLiteral("View > Minimal Mode; Setup > Appearance > Collapsible Display")},
-        {F::Keyboard, QStringLiteral("keyboard"),
-         QStringLiteral("View > Keyboard Shortcuts; Setup > Keyboard > Shortcuts")},
         {F::Equalizer, QStringLiteral("equalizer"),
          QStringLiteral("DSP > Equalizer")},
         {F::Transverters, QStringLiteral("transverters"),
          QStringLiteral("Radio > Transverters; Band > VHF; Hardware > XVTR; OC Outputs VHF tab")},
-        {F::BandStack, QStringLiteral("band-stack"),
-         QStringLiteral("Band > Band Stacking; the band stack dots on the status bar")},
         {F::Cwx, QStringLiteral("cwx"),
          QStringLiteral("Tools > CWX; Phone/CW applet CW page; the CW keyer settings; "
                         "CWX on the status bar")},
@@ -59,8 +60,6 @@ const QList<Entry>& all()
         {F::Cat, QStringLiteral("cat"),
          QStringLiteral("Tools > CAT Control; Setup > Serial Ports and TCP/IP CAT; "
                         "CAT on the status bar")},
-        {F::Midi, QStringLiteral("midi"),
-         QStringLiteral("Tools > MIDI Mapping; Setup > MIDI Control")},
         {F::Help, QStringLiteral("help"),
          QStringLiteral("Help > Getting Started, Help, Data Modes")},
         {F::Acc, QStringLiteral("acc"),
@@ -115,7 +114,7 @@ const QList<Entry>& all()
         {F::AntennaConflict, QStringLiteral("ant-conflict"),
          QStringLiteral("Setup > Hardware > Antenna conflict policy")},
         {F::OcExtras, QStringLiteral("oc-extras"),
-         QStringLiteral("Setup > Hardware > OC Outputs hot switching, USB BCD, external PA")},
+         QStringLiteral("Setup > Hardware > OC Outputs hot switching and external PA")},
         {F::MultimeterHolds, QStringLiteral("multimeter"),
          QStringLiteral("Setup > Multimeter peak hold, text hold, digital delay, history")},
         {F::WsjtxFilters, QStringLiteral("wsjtx-filters"),
@@ -152,8 +151,6 @@ const QList<Entry>& all()
          QStringLiteral("Status PA badge: Andromeda/Ganymede CAT trip input is not ported")},
         {F::PbSnr, QStringLiteral("pb-snr"),
          QStringLiteral("Multimeter PBSNR binding has no producer")},
-        {F::ContainerClickBox, QStringLiteral("container-click-box"),
-         QStringLiteral("Container click box has no host action routing")},
         {F::AudioBitDepth, QStringLiteral("audio-bit-depth"),
          QStringLiteral("Audio Devices bit-depth hint has no audio backend")},
         {F::AudioAutoMatch, QStringLiteral("audio-auto-match"),
@@ -182,7 +179,12 @@ QString key(UnbuiltFeature feature)
 
 bool isBuilt(UnbuiltFeature feature)
 {
-    if (feature == UnbuiltFeature::Cat || feature == UnbuiltFeature::ContainerFilterDisplay) { return true; }
+    // CW transmit (R-CW-46): CWX is built, as CAT is; its entry stays so the
+    // gate sites and the surface checks keep their names.
+    if (feature == UnbuiltFeature::Cat || feature == UnbuiltFeature::Cwx || feature == UnbuiltFeature::ContainerFilterDisplay
+        || feature == UnbuiltFeature::ContainerClickBox) {
+        return true;
+    }
     return builtForTest().contains(static_cast<int>(feature));
 }
 

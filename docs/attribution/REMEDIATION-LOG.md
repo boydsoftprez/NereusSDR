@@ -1255,4 +1255,43 @@ blank line are retained as source evidence rather than reformatted.
 
 ---
 
+## 2026-12-12 — USB band output and expected band codes (#860)
+
+**Discovered by:** NereusSDR integrated release review with OpenAI Codex
+**Reported via:** Internal review of PR #876
+**Affected files:** `src/core/accessories/UsbBcdOutput.cpp` and
+`tests/tst_usb_bcd_output.cpp`
+**Gap:** Missing Doug Wigley notice and GPL terms, source comments, citations
+and provenance for the USB cable settings, output sequence and band codes.
+**Root cause:** The original transport and test harness had independent code,
+but the classification missed the constants and band table from Thetis.
+**Fix:** On `codex/expanded-20261211`, copy the header from
+`CAT/UsbBCDCable.cs` at Thetis v2.10.3.15, retain its comments and record
+both paths in the provenance table. The header includes the space on the
+postal address line. The native transports still clear the outputs on close.
+**Process improvement:** Include expected tables in test fixtures when
+reviewing constants and sequence diagrams against the upstream source.
+
+---
+
 *(Subsequent entries will be appended as omissions are discovered and cured.)*
+
+## 2026-12-20 — TAPR WDSP 2.2.0
+
+J.J. Boyd (KG4VCF), with OpenAI Codex assistance, refreshed WDSP from
+2.10 (`b02d5bac`) to 2.2.0 (`92e842f9`). The source manifest and audit
+changes are in `c98462a7e`. The integration commit containing this entry
+updates the 180 rows of the [WDSP registry](WDSP-PROVENANCE.md), including
+eleven additions. No Thetis reference pin or Thetis cite was changed.
+
+All 161 current TAPR source paths in the tree were compared with the pin.
+103 match byte for byte and the other 58 preserve the release headers.
+The 19 retained files include the Nereus adapters, Thetis extensions and
+the earlier impulse cache. The header audit counted 176 full grants and four
+utility exemptions. The new `version.c` carries a grant. The packaged notices
+were regenerated from the compiled sources.
+
+Nereus retains the linear EQ grid, Q controls, NNR output default, per-profile
+impulse caching, load controls, PS3 lifecycle handling and thread hooks.
+The model arrays are unmodified. The registry explains how the Nereus
+channel and noise-blanker adapters use the new interface.

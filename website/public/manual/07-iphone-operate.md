@@ -27,7 +27,7 @@ Tap the link chip for connection and performance details under **Tools**. It is 
 | Pan 1 | Band picker, add slice/notch, extended view | Core-described band and slice operations; unavailable items explain why |
 | Display | Spectrum, waterfall, display extras and CTUN | Many presentation controls are this phone's Pan 1 state; Sizing, FFT size and Hz/bin change Core display settings for all devices, and Sizing (Auto, Hz/bin, or Fixed) decides which of the other two can be changed (in Auto, neither) |
 | TX panel | Quick transmit controls and status | Transmit belongs to the Core/radio; the panel reports refusals and active transmitter |
-| PTT | Toggles this phone's software transmit request | Core/radio state; red **TX** plus timer while keyed, and refusal text when rejected |
+| PTT | Check the label. **PTT Tap** toggles this phone's request. **PTT Hold** on the [Roundtable sheet](#read-roundtable-reports-without-retuning) releases the request when you lift your finger. | Look for red **TX** and a timer while keyed, or a reason if the Core refuses the request |
 
 ## Tune and select a slice
 
@@ -37,9 +37,63 @@ Start on **Panadapter** with the desired band visible. Each owned slice has a co
 2. Drag the flag or its passband horizontally to tune that slice. The frequency follows the finger and lands on the slice's tune step. A drag on empty band pans the displayed spectrum and waterfall without changing slice frequency. A drag that reaches outside the receiver's current window can ask the Core to move the window; read and accept or cancel that request based on impact to other listeners.
 3. Tap the frequency on a flag to open **Frequency for slice**. Enter digits, choose **MHz** or **kHz**, and tap **Tune to**. The Core's refusal appears under the entry and the pad stays open; correct the value or cancel. A configured pop-up knob changes what a frequency tap opens, so use the dial interaction instead when enabled.
 4. Tap the step readout on the flag to open the tune-step menu and choose a step. Each slice keeps its own step on each band. A tuning dial's own step button opens the same kind of step choice.
-5. For a coarse view change, pinch if **Pinch to zoom the band** is enabled or use the **−** and **+** controls at the lower right of the waterfall. Minus widens the view; plus closes in. The controls are deliberately placed away from the lower-left PTT area.
+5. For a coarse view change, pinch if **Pinch to zoom the band** is enabled or use the **−** and **+** controls at the lower right of the waterfall. Minus widens the view; plus closes in. The controls are deliberately placed away from the lower-left PTT area. The band keeps the zoom you set by hand across launches. A zoom made while transmitting sets only the transmit view.
+
+To choose what a flag's level shows, open the flag's **...** menu, tap **S-meter**, and pick **Peak**, **Average** or **Max Bin**. Peak is the default, as on the desktop; any other choice puts an **AV** or **MAX** tag beside the level. The choice is this device's S-meter **RX Mode**, so every flag follows it, and on an iPad the S-meter applet changes with it. It never changes a desktop window. **Max Bin** is disabled, with its reason, while this device is not drawing the slice's pan or the passband is outside the shown span.
 
 Tap/drag behavior is configurable under **Setup > General > Navigation > Touch**. **Drag a flag to tune** changes the flag/passband drag behavior; a drag on empty band pans the view. **Tap to tune on the band** tunes the active slice at a tapped frequency. **Double-tap action** selects **Tune**, **Center**, or **None**. **Snap tap-to-tune to step** rounds a tap to the nearest slice step when tap-to-tune or double-tap Tune is enabled. These settings apply to this phone.
+
+## Read Roundtable reports without retuning
+
+Open **Tools > Roundtable** to check the station's connection. Before
+starting the service, review [what Roundtable shares](16-spots-reporters.md#start-roundtable).
+The first choice between **Go live** and **Stay hidden** applies to the
+station.
+
+1. On **Panadapter**, tap the [**Roundtable** line in the active slice flag](images/iphone-roundtable-initial-original.png).
+   The line shows the current talker when known. The sheet lists stations
+   on your frequency. The tune button stays hidden here.
+2. On iPhone, tap a triangle along the bottom of the frequency scale to
+   inspect another frequency. If several are close together, choose one
+   from **Roundtable frequencies**. Check **Viewing, not tuned** and
+   the offset from your slice. Your receiver stays where it was. You can
+   read the messages, but posting requires a slice tuned to that frequency.
+3. Tap **Back to my slice** to return to your reports. Choose **Tune slice A
+   here** only if you want to move receiver A. The button names the active
+   slice.
+
+[![Slice A stays on 7.236.400 while the Roundtable sheet shows a station 11.4 kHz lower and offers Back to my slice or Tune slice A here](images/iphone-roundtable-viewed-original.png)](images/iphone-roundtable-viewed-original.png)
+
+*The report is for 7.225 MHz. The flag above it still shows 7.2364 MHz. This iPhone simulator uses sample stations and an empty waterfall.*
+
+Drag the handle at the top of the sheet to set its height. This device
+remembers where you left it. Tap the handle to switch between that height
+and the full sheet. As the sheet rises, [**LIVE** and **SAVE** move up
+together](images/iphone-roundtable-own-original.png) while there is room.
+If the waterfall gets too short, [both buttons disappear](images/iphone-roundtable-raised-original.png).
+Lower the sheet to see the buttons and any hidden flags or markers again.
+Tap **×** to close the sheet.
+
+Check the **PTT** label before touching it. **PTT Hold** beside the message
+box is a press-and-hold control. Closing the sheet returns to the regular
+band controls.
+
+On iPhone, close the sheet and leave room on the waterfall for reports. With
+Roundtable live and your station visible, **HEARD BY** lists the stations
+reporting your transmission and their readings. **Waiting for reports**
+means no fresh reports have arrived. A plus count shows how many more
+reports there are than the screen can fit.
+
+After you release PTT, **LAST TX** holds those readings for five seconds.
+The countdown shows how long they will stay on screen. Tuning, zooming,
+switching slices or keying again clears the previous readings. If nobody
+reported your transmission, there is no **LAST TX** panel.
+
+On iPad, tap **Roundtable** on the slice flag to bring its applet into
+view in the applet column. With the column hidden, a service that supports frequency
+reports opens a [panel over the band](images/ipad-roundtable-panel-original.png).
+An older service can show the phone sheet instead. The linked example uses
+the same sample stations in the iPad simulator.
 
 ## Use the dial or thumbwheel
 
@@ -60,11 +114,12 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
 
 | Section/control | What it does | How to confirm |
 |---|---|---|
-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, only when the Core has turned them on | Selected mode button is lit; filter presets below update for that mode |
+| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores) | Selected mode button is lit; filter presets below update for that mode |
 | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
 | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
 | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
-| **Noise** | Toggles listed noise controls (for example NB, NR variants, ANF, SNB), NNR state and APF where offered | Lit state, warnings/reasons, and any NNR step-back indication; a grayed control names the missing capability |
+| **Noise** | Toggles listed noise controls (for example NB, NR variants, ANF, SNB), NNR state and APF where offered | Lit state, warnings/reasons, NNR processing warnings with explicit model/off choices, and any older Core limit; a grayed control names the missing capability |
+| **RXL** | The **RXL** button beside **APF** turns the receive leveler on; **RXL (receive leveler)** chooses **Off**, **Auto** or **Custom**, shows **Gain now**, and holds the Custom levels ([details](13-receiver-dsp.md#even-out-station-loudness-with-rxl)) | Lit RXL and the flag's lift figure; an older Core shows RXL grayed with its reason |
 | **Audio** | AF Gain, left/right **Pan**, **MUTE**, **BIN** binaural, **SQL** and squelch level; **SPEAKERS/PHONES** select the Core output route | Confirm lit switch, slider readback and audible change; Core speakers/headphones are distinct from this phone's route |
 | **RIT / XIT** | Enables receive/transmit incremental offset independently; arrows change by the slice step, value opens numeric entry, **0** clears it | Lit amber RIT/XIT and signed offset; after clearing, value returns to zero |
 | **DIG / RTTY** | Provides DIG offset and RTTY mark/shift only where active mode/Core allows them | Read displayed hertz values; inactive controls show an explanation |
@@ -173,6 +228,7 @@ know, and Connection and performance remains useful for the phone's own link.
 
 | Tool | Procedure and scope |
 | --- | --- |
+| **Roundtable** | [Read reports on this and other frequencies](#read-roundtable-reports-without-retuning). The station shares the service connection. |
 | **Spot Hub** | [Spot sources, filters, lists and display](16-spots-reporters.md). Core feeds and local phone presentation can share a page marked Both. |
 | **FreeDV Reporter** | [Reporter station list and RADE operation](15-rade-freedv.md). Core station service. |
 | **TX Equalizer** | [Voice processing and profiles](14-voice-profiles.md). Core transmitter; changing it is not personal receive tone adjustment. |
@@ -182,6 +238,7 @@ know, and Connection and performance remains useful for the phone's own link.
 | **TCI Server**, **VAX Audio** | [Digital application routing](09-tools.md). Operate services/devices on the Core computer. |
 | **Connection and performance** | [Read paths and audio delivery](11-troubleshooting.md). Phone and available Core measurements. |
 | **Support Bundle** | [Collect and share evidence](11-troubleshooting.md). Lists phone/Core files before sharing. |
+| **Recordings**, **Voice Keyer** | [Recordings and the voice keyer](21-recordings.md): the Core's recordings and the eight voice messages. **VOICE** beside PTT sends a message; **Record** and **Play** sit beside the slice flag. Needs a Core with recordings. |
 | **Rotor** | [Turn the antenna](#turn-the-antenna-with-the-rotor-page): heading, presets and nudges. Core accessory; needs a 2026.10.1 Core. |
 
 For more detailed receiver parameters after the Modes quick controls, use

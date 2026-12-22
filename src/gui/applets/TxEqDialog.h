@@ -9,9 +9,8 @@
 //   Thetis source is included below.
 //
 //   Layout reference: eqform.cs lines 1021-1561 (grpTXEQ control
-//   list, slider/spinbox geometry).  TX-only — Thetis EQForm hosts
-//   both RX and TX EQ in one dialog; NereusSDR splits them and this
-//   file covers TX only.  RX EQ lives in the EqApplet widget.
+//   list, slider/spinbox geometry). Thetis EQForm hosts RX and TX EQ.
+//   A separate editor instance binds the same controls to an RX profile.
 //
 //   Parametric panel reference: eqform.cs:235-2862 (control set in
 //   the InitializeComponent block) + cs:2862-2911 (chkLegacyEQ
@@ -28,6 +27,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Follow RX profile and scope changes across editors and
+//                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
+//   2026-12-12 — Recheck RX control on edits and spectrum updates.
+//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-02 — Native dual-mode editor and exact session history by
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
@@ -121,6 +124,8 @@
 
 #pragma once
 
+#include "AudioToolsDialog.h"
+
 #include <QDialog>
 #include <QPointer>
 #include <QHash>
@@ -149,6 +154,7 @@ namespace NereusSDR {
 class EqEditHistory;
 class ParametricEqWidget;
 class RadioModel;
+class SliceModel;
 class TransmitModel;
 
 // Modeless native Graphic / Parametric editor. Both modes preserve independent
@@ -159,7 +165,8 @@ class TxEqDialog : public QDialog {
     Q_OBJECT
 
 public:
-    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr);
+    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr, SliceModel* rx = nullptr,
+                        const AudioToolReceivers& receivers = {});
     ~TxEqDialog() override;
 
     // Modeless-singleton accessor.  First call constructs; subsequent
@@ -235,6 +242,7 @@ protected:
     // Hide-on-close per Thetis frmCFCConfig.cs:477-482 [v2.10.3.13]
     // pattern — TxApplet keeps the singleton alive for fast re-show.
     void closeEvent(QCloseEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
@@ -272,6 +280,20 @@ private:
     // Grey or free the controls from the settings gate.
     void applySettingsPermitted();
 
+    void setupAudioTools(SliceModel* rx);
+    void syncReceiveSettings(bool force = false);
+    bool canSaveReceiveSettings();
+    TransmitModel* m_eq = nullptr;
+    bool m_receive = false;
+    QPointer<SliceModel> m_receiveSlice;
+    AudioToolReceivers m_receivers;
+    bool m_receivePermitted = false;
+    QString m_receiveKey;
+    QString m_receiveData;
+    int m_receiveObserver = 0;
+    QCheckBox* m_receiveOverride = nullptr;
+    QCheckBox* m_receiveBypass = nullptr;
+    QCheckBox* m_receiveLate = nullptr;
     QPointer<RadioModel> m_radio;          // non-owning
     QLabel* m_settingsReasonLabel = nullptr;  // R-R3-49 (parity Task 4)
     bool m_updatingFromModel = false;

@@ -1,6 +1,13 @@
 // NereusSDR for iOS: the Modes tab against a Core: each radio's lists and ranges, and each control's write
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-18: Exercise the default V2 catalogue. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+// 2026-10-26: CW transmit, the CW rows in CW write the Core's CW settings and
+//   the pitch, and the CW passband is drawn about the dial (R-CW-24, R-CW-50).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-14: RXL's switch, modes, live gain and Custom settings.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
+import Combine
 import Foundation
 import NereusBand
 import NereusKitTesting
@@ -44,19 +51,17 @@ struct ModesTabBindingTests {
     private let answered = Answered()
     private let commandsAnswered = Answered()
 
-    @Test("Core V2 opt-in changes choices while preserving current state and closing stale writes")
+    @Test("Changing the Core V2 offer updates choices while preserving current state and closing stale writes")
     func radeV2CatalogTransition() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
         let base = try #require(Self.catalogueObject(Self.anan))
-        let enabledRaw = try #require(Self.radeV2Enabled(base))
+        let disabled = try #require(Self.radeV2Disabled(base))
         let modes = model.main.modes
         var stalePreset: RxPanelModel.Preset?
         #expect(await settle { model.main.catalogFeed.revision == 2 })
-        for enabled in [true, false] {
-            let publishedRevision: Int64 = enabled ? 3 : 4
-            // The Core's ON table adds the V2 modes and their presets; its
-            // OFF table is the suite fixture's, which leaves both out.
-            let raw = enabled ? enabledRaw : base
+        for (index, enabled) in [false, true, false].enumerated() {
+            let publishedRevision = Int64(index + 3)
+            let raw = enabled ? base : disabled
             let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
             await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
                 .init(ordinal: 0, name: "json", value: .utf8(json)),
@@ -93,9 +98,8 @@ struct ModesTabBindingTests {
     @Test("preserved disabled V2 reads in every current-mode surface while choices stay absent")
     func disabledCurrentRadeV2LabelsAcrossConsumers() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
-        var raw = try #require(Self.catalogueObject(Self.anan))
-        raw["radeV2Enabled"] = false
-        raw["modes"] = (raw["modes"] as? [[String: Any]])?.filter { ($0["id"] as? Int ?? 0) < 14 }
+        let base = try #require(Self.catalogueObject(Self.anan))
+        let raw = try #require(Self.radeV2Disabled(base))
         let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
         #expect(await settle { model.main.catalogFeed.revision == 2 })
         await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
@@ -125,7 +129,17 @@ struct ModesTabBindingTests {
     func hiddenModeCannotSendDirectWrite() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
         let modes = model.main.modes
-        try #require(!modes.modes.contains { $0.id == 14 || $0.id == 15 })
+        let base = try #require(Self.catalogueObject(Self.anan))
+        let raw = try #require(Self.radeV2Disabled(base))
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
+        #expect(await settle { model.main.catalogFeed.revision == 2 })
+        await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(json)),
+            .init(ordinal: 1, name: "revision", value: .i64(3)),
+        ])))
+        try #require(await settle {
+            model.main.catalogFeed.revision == 3 && !modes.modes.contains { $0.id == 14 || $0.id == 15 }
+        })
         let start = station.messages.count
         modes.selectMode(14)
         modes.selectMode(15)
@@ -324,6 +338,31 @@ struct ModesTabBindingTests {
 
     // MARK: Each radio from its own catalogue
 
+    /// The tab stays alive behind the band, so a rebuild that changes
+    /// nothing must tell its views nothing: a signal reading (ten a second)
+    /// with the step attenuator on once cleared the preamp's reason and set
+    /// it again, so every reading redrew the whole hidden tab twice.
+    @Test("a signal reading with the step attenuator on publishes nothing from the Modes tab")
+    func signalReadingPublishesNothing() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: true)
+        let modes = model.main.modes
+        #expect(await settle { modes.attenuatorWay == .stepAtt })
+        #expect(modes.preampReason == ModesTabModel.preampWithStepAttText)
+        var published = 0
+        let watch = modes.objectWillChange.sink { _ in published += 1 }
+        defer { watch.cancel() }
+        for (index, dbm) in [-90.0, -84.5, -101.25].enumerated() {
+            await station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+                .init(ordinal: 15, name: "signalStrengthDbm", value: .f64(dbm)),
+            ])))
+            #expect(await settle { modes.slice?["signalStrengthDbm"] == .double(dbm) }, "reading \(index) arrived")
+            // The rebuild the reading queued runs on a later main-actor turn.
+            for _ in 0..<200 { await Task.yield() }
+        }
+        #expect(published == 0)
+        #expect(modes.preampReason == ModesTabModel.preampWithStepAttText)
+    }
+
     @Test("an ANAN-G2 and a Hermes Lite 2 each show their own modes, presets, attenuator range and antennas",
           arguments: [anan, hermesLite])
     func eachRadioFromItsCatalogue(_ fixture: String) async throws {
@@ -335,7 +374,9 @@ struct ModesTabBindingTests {
 
         // The modes, in the Core's order, the slice's USB lit.
         #expect(modes.modes.map(\.label) == catalog.offeredModes.map(\.label))
-        #expect(modes.modes.count == 14)
+        #expect(catalog.radeV2Enabled)
+        #expect(modes.modes.count == 16)
+        #expect(modes.modes.suffix(2).map(\.label) == ["RADE2-U", "RADE2-L"])
         #expect(modes.modes.filter(\.lit).map(\.label) == ["USB"])
         #expect(modes.modeLabel == "USB")
         // USB's presets, as the Core lists them.
@@ -371,7 +412,9 @@ struct ModesTabBindingTests {
         }
         // AGC-T over the catalogue's range, the slice's values.
         #expect(modes.agcThresholdRange == catalog.agc.thresholdDb)
-        #expect(modes.agcThreshold == -20 && modes.autoAgc == false)
+        // Both catalogues reuse the fresh slice in session-connect-connectable.
+        // Its 80 dB gain reads back as −102 on this 192 kHz receiver.
+        #expect(modes.agcThreshold == -102 && modes.autoAgc == false)
         #expect(modes.stepHz == 100 && modes.ritHz == 0 && modes.xitHz == 0)
         await model.disconnect()
     }
@@ -489,6 +532,139 @@ struct ModesTabBindingTests {
         #expect(await settle { modes.apfTuneHz == 120 })
         modes.setApfTune(900)
         #expect(await answer(station, key: "slice:0", "apfTuneHz") == .i64(500))
+        await model.disconnect()
+    }
+
+    @Test("RXL switches off and back on in its last mode, picks Off, Auto or Custom, shows the Core's gain, and its settings move only in Custom, within the catalogue's ranges")
+    func rxlSwitchModeGainAndSettings() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let modes = model.main.modes
+        // The Core's slice starts with RXL off and the Auto settings; the
+        // catalogue bounds each one.
+        #expect(await settle { modes.rxlMode == .off })
+        #expect(modes.rxlReason == nil)
+        #expect(modes.rxlGainText == nil)
+        #expect(modes.rxlValues["rxLevelerTargetDb"] == -12)
+        #expect(modes.rxlRanges["rxLevelerTargetDb"] == StationCatalog.Range(min: -24, max: -6, step: 1))
+        #expect(modes.rxlRanges["rxLevelerAttackMs"] == StationCatalog.Range(min: 300, max: 5000, step: 1))
+        #expect(modes.rxlSettingsReason == ModesTabModel.rxlCustomText)
+        // Off and Auto: the sliders send nothing.
+        let before = station.messages.count
+        modes.setRxlSetting(ModesTabModel.rxlSettings[0], -18)
+        await idle()
+        #expect(station.messages.count == before)
+
+        // The switch turns RXL on in Auto at first.
+        modes.toggleRxl()
+        #expect(await answer(station, key: "slice:0", "rxLevelerMode") == .enumeration(1))
+        #expect(await settle { modes.rxlMode == .auto })
+        await deliver(station, key: "slice:0", property: "rxLevelerGainDb", ordinal: 162, value: .f64(3.24))
+        #expect(await settle { modes.rxlGainText == "Gain now: +3.2 dB" })
+        // A new gain moves only the gain line: the tab publishes nothing,
+        // so none of its other views redraw (JJ: mind the phone's CPU).
+        var tabPublished = 0
+        var gainPublished = 0
+        let tabWatch = modes.objectWillChange.sink { _ in tabPublished += 1 }
+        let gainWatch = modes.rxlGain.objectWillChange.sink { _ in gainPublished += 1 }
+        for dB in [4.1, -2.5, 6.0] {
+            await deliver(station, key: "slice:0", property: "rxLevelerGainDb", ordinal: 162, value: .f64(dB))
+            #expect(await settle { modes.rxlGainText == String(format: "Gain now: %+.1f dB", dB) })
+            // The rebuild the gain queued runs on a later main-actor turn.
+            for _ in 0..<200 { await Task.yield() }
+        }
+        tabWatch.cancel()
+        gainWatch.cancel()
+        #expect(tabPublished == 0)
+        #expect(gainPublished == 3)
+
+        // Custom: the settings move, snapped and held to the Core's ranges.
+        modes.selectRxlMode(.custom)
+        #expect(await answer(station, key: "slice:0", "rxLevelerMode") == .enumeration(2))
+        #expect(await settle { modes.rxlSettingsReason == nil })
+        modes.setRxlSetting(ModesTabModel.rxlSettings[0], -17.6)
+        #expect(await answer(station, key: "slice:0", "rxLevelerTargetDb") == .i64(-18))
+        #expect(await settle { modes.rxlValues["rxLevelerTargetDb"] == -18 })
+        modes.setRxlSetting(ModesTabModel.rxlSettings[1], 40)
+        #expect(await answer(station, key: "slice:0", "rxLevelerMaxBoostDb") == .i64(30))
+        modes.setRxlSetting(ModesTabModel.rxlSettings[4], 50)
+        #expect(await answer(station, key: "slice:0", "rxLevelerReleaseMs") == .i64(200))
+
+        // Off, then the switch brings back Custom, the mode it was last on in.
+        modes.toggleRxl()
+        #expect(await answer(station, key: "slice:0", "rxLevelerMode") == .enumeration(0))
+        #expect(await settle { modes.rxlMode == .off && modes.rxlGainText == nil })
+        modes.toggleRxl()
+        #expect(await answer(station, key: "slice:0", "rxLevelerMode") == .enumeration(2))
+        #expect(await settle { modes.rxlMode == .custom })
+
+        // CWU: RXL leaves the audio as it is, and says so; no gain shows.
+        let cwu = try #require(model.main.catalogFeed.catalog?.modes.first { $0.label == "CWU" })
+        await deliver(station, key: "slice:0", property: "dspMode", ordinal: 2, value: .enumeration(Int64(cwu.id)))
+        #expect(await settle { modes.rxlModeNote == ModesTabModel.rxlVoiceOnlyText })
+        #expect(modes.rxlGainText == nil)
+        await model.disconnect()
+    }
+
+    @Test("in CWU the CW rows write the Core's speed, break-in, delay, sidetone and level, and the station pitch")
+    func cwRowsWriteTheirSettings() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let transmit = model.main.transmit
+        // USB: no CW rows.
+        #expect(!transmit.inCw)
+        await station.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+            .init(ordinal: 19, name: "monitorVolume", value: .f64(0.5)),
+            .init(ordinal: 89, name: "cwKeyerSpeed", value: .i64(25)),
+            .init(ordinal: 94, name: "cwBreakInMode", value: .i64(1)),
+            .init(ordinal: 95, name: "cwBreakInDelayMs", value: .i64(300)),
+            .init(ordinal: 98, name: "cwSidetone", value: .bool(true)),
+        ])))
+        let cwu = try #require(model.main.catalogFeed.catalog?.modes.first { $0.label == "CWU" })
+        await deliver(station, key: "slice:0", property: "dspMode", ordinal: 2, value: .enumeration(Int64(cwu.id)))
+        #expect(await settle { transmit.inCw && transmit.cwSpeedWpm == 25 })
+        #expect(transmit.cwSettingsEditable && transmit.cwSettingsReason == nil)
+        #expect(transmit.cwBreakInMode == 1 && transmit.cwBreakInDelayMs == 300 && transmit.cwSidetone == true)
+        #expect(transmit.cwBreakInDelayReason == nil && transmit.cwSidetoneLevelReason == nil)
+        #expect(transmit.cwPitchHz == 600)
+        transmit.setCwSpeed(30.4)
+        #expect(await answer(station, key: "transmit", "cwKeyerSpeed") == .i64(30))
+        transmit.setCwSpeed(99)
+        #expect(await answer(station, key: "transmit", "cwKeyerSpeed") == .i64(60))
+        transmit.setCwBreakInDelay(455)
+        #expect(await answer(station, key: "transmit", "cwBreakInDelayMs") == .i64(460))
+        transmit.setCwSidetoneLevel(0.25)
+        #expect(await answer(station, key: "transmit", "monitorVolume") == .f64(0.25))
+        transmit.toggleCwSidetone()
+        #expect(await answer(station, key: "transmit", "cwSidetone") == .bool(false))
+        // Sidetone off: its level greys with the desktop's words and sends nothing.
+        #expect(await settle { transmit.cwSidetoneLevelReason == TransmitModel.cwSidetoneLevelOffReason })
+        transmit.setCwBreakInMode(TransmitModel.cwBreakInQsk)
+        #expect(await answer(station, key: "transmit", "cwBreakInMode") == .i64(2))
+        // QSK: Delay greys with the desktop's words and sends nothing.
+        #expect(await settle { transmit.cwBreakInDelayReason == TransmitModel.cwDelayQskReason })
+        let before = station.messages.count
+        transmit.setCwBreakInDelay(200)
+        transmit.setCwSidetoneLevel(0.8)
+        await idle()
+        #expect(station.messages.count == before)
+        // The pitch is the Core's station setting, written as the desktop's setter rounds it.
+        transmit.setCwPitch(654)
+        let pitch = await station.waitForMessage(within: .seconds(30)) { message in
+            if case .settingsWrite(let write) = message { return write.key == BandSlice.cwPitchKey }
+            return false
+        }
+        guard case .settingsWrite(let write)? = pitch else {
+            Issue.record("no CWPitch write reached the Core")
+            return
+        }
+        #expect(write.properties.first?.value == .utf8("650"))
+        #expect(await settle { transmit.cwPitchHz == 650 })
+        // The CWU passband follows: drawn from the dial minus the pitch.
+        #expect(await settle { model.main.slices.entries.first { $0.id == 0 }?.slice.passbandOffsetHz == -650 })
+        // Nothing keys.
+        #expect(!station.messages.contains { message in
+            if case .commandInvoke(let invoke) = message { return invoke.verb.hasPrefix("tx.") || invoke.verb.hasPrefix("cw.") }
+            return false
+        })
         await model.disconnect()
     }
 
@@ -994,6 +1170,78 @@ struct ModesTabBindingTests {
         await deliver(station, key: "slice:0", property: "nnrLimit", ordinal: 86, value: .i64(0))
         #expect(await settle { rx.noise.first { $0.label == "NNR" }?.warning == nil })
         await model.disconnect()
+    }
+
+    @Test("Model 2 and Model 3 report availability independently and keep their slot ids")
+    func nnrAdditionalModels() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let rx = model.main.rx
+        // The connected station already supplies the two availability
+        // fields. Exercise their actual wire ordinals from the Core fixture.
+        await station.deliver(.delta(.init(key: "slice:0", properties: [
+            .init(ordinal: 60, name: "nnrModelSlot", value: .i64(2)),
+            .init(ordinal: 166, name: "nnrModel2Available", value: .bool(true)),
+            .init(ordinal: 167, name: "nnrModel3Available", value: .bool(false)),
+        ])))
+        #expect(await settle { rx.nnr?.modelSlot == 2 && rx.nnr?.isReady(2) == true })
+        #expect(rx.nnr?.isReady(3) == false)
+        rx.selectNnrModel(3)
+        #expect(await answer(station, key: "slice:0", "nnrModelSlot") == .i64(3))
+        await model.disconnect()
+    }
+
+    @Test("Measured NNR warning preserves Premium and offers explicit existing writes once")
+    func nnrMeasuredWarning() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let rx = model.main.rx
+        var schema = try FakeStation.schema(ofClass: "SliceModel")
+        let ordinal = schema.fields.first { $0.name == "nnrLoadWarning" }?.ordinal
+            ?? ((schema.fields.map(\.ordinal).max() ?? 0) + 1)
+        if !schema.fields.contains(where: { $0.name == "nnrLoadWarning" }) {
+            schema.fields.append(.init(ordinal: ordinal, name: "nnrLoadWarning", kind: .utf8))
+        }
+        await station.deliver(.schema(schema))
+        let warning = "Receiver A: receive processing is falling behind. The selected noise reduction remains running."
+        await station.deliver(.delta(.init(key: "slice:0", properties: [
+            .init(ordinal: 59, name: "activeNr", value: .enumeration(8)),
+            .init(ordinal: 60, name: "nnrModelSlot", value: .i64(1)),
+            .init(ordinal: 69, name: "nnrAvailable", value: .bool(true)),
+            .init(ordinal: 72, name: "nnrStandardAvailable", value: .bool(true)),
+            .init(ordinal: ordinal, name: "nnrLoadWarning", value: .utf8(warning)),
+        ])))
+        // A value alone cannot claim support from an older Core.
+        #expect(await settle { rx.nnr?.modelSlot == 1 })
+        #expect(rx.nnr?.loadWarning == nil)
+        await Self.deliverCapabilities(station, model: model, ["nnrLoadWarningVersion": .int(1)])
+        #expect(await settle { rx.nnr?.loadWarning == warning })
+        #expect(rx.nnr?.limit == 0 && rx.nnr?.limitText == nil)
+        await deliver(station, key: "slice:0", property: "nnrStatus", ordinal: 84,
+                      value: .utf8("The selected model is unavailable."))
+        #expect(await settle { rx.nnrPriorityReason == "The selected model is unavailable." })
+        #expect(rx.nnr?.loadWarning == warning)
+        await deliver(station, key: "slice:0", property: "nnrStatus", ordinal: 84, value: .utf8(""))
+        #expect(await settle { rx.nnrPriorityReason == nil })
+        #expect(rx.noise.first { $0.label == "NNR" }?.warning == warning)
+        #expect(rx.nnrCanUseStandard)
+        // No change is sent just because the warning arrived.
+        let before = station.messages.filter { if case .propertyWrite = $0 { return true }; return false }.count
+        await idle()
+        #expect(station.messages.filter { if case .propertyWrite = $0 { return true }; return false }.count == before)
+        rx.useStandardForNnrWarning()
+        rx.useStandardForNnrWarning()
+        #expect(await answer(station, key: "slice:0", "nnrModelSlot") == .i64(0))
+        #expect(await settle { !rx.nnrWarningActionPending && rx.nnr?.modelSlot == 0 })
+        #expect(!rx.nnrCanUseStandard)
+        await deliver(station, key: "slice:0", property: "nnrLoadWarning", ordinal: ordinal, value: .utf8(warning))
+        #expect(await settle { rx.nnr?.loadWarning == warning })
+        rx.turnNnrOffForWarning()
+        rx.turnNnrOffForWarning()
+        #expect(await answer(station, key: "slice:0", "activeNr") == .enumeration(0))
+        #expect(await settle { !rx.nnrWarningActionPending && rx.nnr?.loadWarning == nil })
+        #expect(rx.nnr?.modelSlot == 0)
+        await model.disconnect()
+        #expect(await settle { rx.nnr?.loadWarning == nil })
+        rx.turnNnrOffForWarning()
     }
 
     @Test("RF Power writes power alone at version 5: never the tune drive source or a per-band power table (I3)")
@@ -1553,6 +1801,9 @@ struct ModesTabBindingTests {
         // Those ticks are uneven, so no range and step says them plainly.
         let notRadioLists: Set<String> = ["[30, 60, 120, 180, 300, 600, 900, 1200, 1800]", "[0.0, 0.5, 1.0]",
                                           "[0, 50, 100, 125, 160]",
+                                          // The SSB Mod Monitor's ticks, percent of full scale under
+                                          // its bars (TX panel, the desktop's gauges), the same on every radio.
+                                          "[0, 50, 100, 120]",
                                           // The TX EQ curve's Bands choices (the desktop's 5, 10 and
                                           // 18-band) and its drawing's Hz scale steps.
                                           "[5, 10, 18]", "[50.0, 100, 200, 250, 500, 1000, 2000, 2500, 5000]",
@@ -1567,14 +1818,25 @@ struct ModesTabBindingTests {
                                           "[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]",
                                           // Display's frequency-grid spacing choices, in hertz:
                                           // phone drawing values, independent of radio hardware.
-                                          "[0, 1000, 2000, 5000, 10000, 25000, 50000, 100000]"]
+                                          "[0, 1000, 2000, 5000, 10000, 25000, 50000, 100000]",
+                                          // The Roundtable meter bar's division marks (overlay design
+                                          // D11), as fractions of the bar: where the drawing puts its
+                                          // lines, the same on every radio.
+                                          "[0.136, 0.273, 0.409, 0.545, 0.773]",
+                                          // The Digital Spectrum Recorder strip's tick spacings in
+                                          // seconds: where the drawing puts its ticks, the same on
+                                          // every radio.
+                                          "[1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]"]
         #expect(TransmitTimeOutModel.choices == [30, 60, 120, 180, 300, 600, 900, 1200, 1800])
         #expect(ModMonitorModel.posScale.ticks == [0, 50, 100, 125, 160])
+        #expect(SsbModMonitorModel.scale.ticks == [0, 50, 100, 120])
         #expect(TxEqualizerModel.curveCounts == [5, 10, 18])
         #expect(FlagControls.stepLadder == [1, 10, 100, 500, 1000, 10000])
         #expect(CatControlModel.baudRates == [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200])
         #expect(RotorSetupCard.bauds == [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200])
         #expect(PhoneSetupKeys.frequencyGridSpacingChoices == [0, 1000, 2000, 5000, 10000, 25000, 50000, 100000])
+        #expect(RoundtableMeterBar.marks == [0.136, 0.273, 0.409, 0.545, 0.773])
+        #expect(DsrStripLayer.tickSteps == [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600])
         #expect(TxEqCurveParts.tickStep(250) == 50 && TxEqCurveParts.tickStep(40_000) == 10000)
         func tables(in text: String) -> [Substring] {
             text.matches(of: numericList).map { text[$0.range] }.filter { list in
@@ -1590,6 +1852,16 @@ struct ModesTabBindingTests {
         let radioLabel = try Regex(#""(ANT\d|BYPS|EXT\d|XVTR|RX\d|0dB|-[123]0dB)""#)
         // The step attenuator's ranges, as numbers.
         let attenuatorRange = try Regex(#"-28|\b31\b"#)
+        // Dated attribution comments are not radio parameters. Keep the
+        // original numeric guard over code, including its positive controls.
+        func withoutCommentLines(_ source: String) -> String {
+            source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+        }
+        #expect(withoutCommentLines("// 2026-10-31: modification history").firstMatch(of: attenuatorRange) == nil)
+        #expect(withoutCommentLines("// 2026-10-31\nlet maximum = 31").firstMatch(of: attenuatorRange) != nil)
+        #expect(withoutCommentLines("let minimum = -28").firstMatch(of: attenuatorRange) != nil)
         // The DEBUG-only UI-test fixtures under Shared, which stand in for the Core.
         let debugFixtures: Set<String> = ["UITestQuestion.swift", "UITestBand.swift"]
         for file in files {
@@ -1612,7 +1884,7 @@ struct ModesTabBindingTests {
                 #expect(checked.firstMatch(of: radioLabel) == nil, "\(name) holds a radio's label")
             }
             if file.pathComponents.contains("Modes") {
-                #expect(text.firstMatch(of: attenuatorRange) == nil, "\(name) holds an attenuator range")
+                #expect(withoutCommentLines(text).firstMatch(of: attenuatorRange) == nil, "\(name) holds an attenuator range")
             }
         }
     }
@@ -2148,28 +2420,20 @@ struct ModesTabBindingTests {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// A default-off suite catalogue as a Core with V2 opted in publishes it:
-    /// `radeV2Enabled` true, modes 14 RADE2-U and 15 RADE2-L, and their
-    /// presets, which are RADE-U's and RADE-L's (SliceModel's preset table
-    /// shares one case per sideband). Nil when the catalogue is not the
-    /// default-off table or lacks the V1 presets.
-    static func radeV2Enabled(_ object: [String: Any]) -> [String: Any]? {
-        guard object["radeV2Enabled"] as? Bool == false,
-              var modes = object["modes"] as? [[String: Any]],
-              !modes.contains(where: { ($0["id"] as? Int) == 14 || ($0["id"] as? Int) == 15 }),
+    /// Mirror a Core with V2 disabled by removing both sidebands and their presets.
+    private static func radeV2Disabled(_ object: [String: Any]) -> [String: Any]? {
+        guard object["radeV2Enabled"] as? Bool == true,
+              let modes = object["modes"] as? [[String: Any]],
               var presets = object["filterPresets"] as? [String: Any],
-              let upper = presets["RADE-U"], let lower = presets["RADE-L"] else {
+              presets.removeValue(forKey: "RADE2-U") != nil,
+              presets.removeValue(forKey: "RADE2-L") != nil else {
             return nil
         }
-        modes.append(["id": 14, "label": "RADE2-U", "sideband": "upper"])
-        modes.append(["id": 15, "label": "RADE2-L", "sideband": "lower"])
-        presets["RADE2-U"] = upper
-        presets["RADE2-L"] = lower
-        var enabled = object
-        enabled["radeV2Enabled"] = true
-        enabled["modes"] = modes
-        enabled["filterPresets"] = presets
-        return enabled
+        var disabled = object
+        disabled["radeV2Enabled"] = false
+        disabled["modes"] = modes.filter { ($0["id"] as? Int) != 14 && ($0["id"] as? Int) != 15 }
+        disabled["filterPresets"] = presets
+        return disabled
     }
 
     /// A suite catalogue, read as plain JSON for comparing with what the tab shows.

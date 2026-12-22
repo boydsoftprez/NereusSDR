@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2013 Warren Pratt, NR0V
+Copyright (C) 2013, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 #ifndef _meter_h
 #define _meter_h
@@ -61,13 +65,5 @@ extern void setBuffers_meter (METER a, double* in);
 extern void setSamplerate_meter (METER a, int rate);
 
 extern void setSize_meter (METER a, int size);
-
-// RXA Properties
-
-extern __declspec (dllexport) double GetRXAMeter (int channel, int mt);
-
-// TXA Properties
-
-extern __declspec (dllexport) double GetTXAMeter (int channel, int mt);
 
 #endif

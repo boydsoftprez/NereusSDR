@@ -269,7 +269,7 @@ public struct SetupDescription: Equatable, Sendable {
 
     /// The highest description version this parser reads. What the phone
     /// asks the Core for is separate: `LinkFeatures`' `setupDescription`.
-    public static let highestVersion = 30
+    public static let highestVersion = 31
 
     /// The desktop's band names, by the Core's band number, as a per-band
     /// row's label names them (`src/models/Band.h`).
@@ -280,13 +280,28 @@ public struct SetupDescription: Equatable, Sendable {
     public static let twoMetreBand = 27
     public static let twoMetreName = "2m"
 
+    /// The desktop's names for the shortwave broadcast bands, the Core's
+    /// band numbers 14 to 26 in order. Kept apart from ``bandNames``,
+    /// whose count is the closed per-band list's.
+    // From src/models/Band.h:130-142 (enum order) and src/models/Band.cpp:195-207 (labels)
+    static let swlBandNames = ["120m", "90m", "61m", "49m", "41m", "31m", "25m",
+                               "22m", "19m", "16m", "14m", "13m", "11m"]
+    /// The Core's number for the first shortwave broadcast band, 120m.
+    // From src/models/Band.h:130 (Band120m follows XVTR, 13)
+    static let firstSwlBand = 14
+
     /// The desktop's name for the Core's band `number`: 160m to XVTR by
-    /// their numbers 0 to 13, and 2m for 27; nil for any other.
+    /// their numbers 0 to 13, 120m to 11m by 14 to 26, and 2m for 27;
+    /// nil for any other.
     public static func bandName(_ number: Int) -> String? {
         if number == twoMetreBand {
             return twoMetreName
         }
-        return bandNames.indices.contains(number) ? bandNames[number] : nil
+        if bandNames.indices.contains(number) {
+            return bandNames[number]
+        }
+        let swl = number - firstSwlBand
+        return swlBandNames.indices.contains(swl) ? swlBandNames[swl] : nil
     }
 
     /// 2 m, the band the Core numbers 27 (link document section 6.1,
@@ -338,7 +353,9 @@ public struct SetupDescription: Equatable, Sendable {
               (root["coverage"] == nil || root["coverage"] is String) else {
             throw ParseError("Unknown Setup category metadata.")
         }
-        if version == 29 && (categoryId == "display" || categoryId == "appearance"),
+        let closedDisplay = (version == 29 && (categoryId == "display" || categoryId == "appearance"))
+            || (version == 31 && categoryId == "display")
+        if closedDisplay,
            !validV29Envelope(root, category: categoryId) {
             throw ParseError("Invalid closed V29 Setup envelope.")
         }
@@ -359,15 +376,14 @@ public struct SetupDescription: Equatable, Sendable {
             }
             var sections: [Section] = []
             for rawSection in rawSections {
-                let closed29 = version == 29 && (categoryId == "display" || categoryId == "appearance")
                 guard let sectionTitle = rawSection["title"] as? String,
                       let rawControls = rawSection["controls"] as? [[String: Any]],
                       (!sectionTitle.isEmpty && !rawControls.isEmpty
-                       || closed29 && categoryId == "display" && specialV29Section(rawSection, page: pageId)) else {
+                       || closedDisplay && categoryId == "display" && specialV29Section(rawSection, page: pageId)) else {
                     throw ParseError("Setup section metadata is incomplete.")
                 }
                 let sectionOwner = (rawSection["owner"] as? String).flatMap(DisplayOwner.init(rawValue:))
-                if closed29 {
+                if closedDisplay {
                     guard Set(rawSection.keys).isSubset(of: ["title", "controls", "owner", "note"]),
                           rawSection["owner"] == nil || sectionOwner != nil,
                           rawSection["note"] == nil || rawSection["note"] is String else {
@@ -396,7 +412,8 @@ public struct SetupDescription: Equatable, Sendable {
         // Dispatch the whole closed V29 contract before any older ID lookup.
         // Unknown V29 rows are unavailable rather than entering the open parser.
         if (category == "display" || category == "appearance")
-            && (version == 29 || integer(raw["requiresDescriptionVersion"]) == 29
+            && (version == 29 || version == 31 || integer(raw["requiresDescriptionVersion"]) == 29
+                || id == rxPassbandID
                 || raw["owner"] != nil || raw["editor"] != nil || raw["readout"] != nil) {
             return parseV29Control(raw, id: id, label: label, category: category, version: version)
         }

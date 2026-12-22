@@ -20,6 +20,8 @@
 //                AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Change only the rotation of a running diversity slot.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-23 - A live rate change records the input block it gave WDSP
 //                 (RxChannel::setWdspInputSize), so processIq keeps a
 //                 shorter chunk out of fexchange2. J.J. Boyd (KG4VCF), with
@@ -183,6 +185,8 @@ warren@wpratt.com
 //============================================================================================//
 
 #include "WdspEngine.h"
+#include <limits>
+#include "core/dsp/NnrSettings.h"
 #include "DspControlThread.h"
 #include "RxChannel.h"
 
@@ -374,10 +378,11 @@ bool WdspEngine::initialize(const QString& configDir)
     }
 #endif
     // Empty explicitly selects embedded weights, avoiding upstream's default
-    // search in the working directory. Both process-global paths are fixed
+    // search in the working directory. All process-global paths are fixed
     // before finishInitialization can open even a feedback receiver.
-    for (int slot = 0; slot < 2; ++slot) {
-        const auto path = QFile::encodeName(m_nnrModelPaths[slot]);
+    for (int slot = 0; slot < NnrSettings::kModelCount; ++slot) {
+        const auto path = slot < static_cast<int>(m_nnrModelPaths.size())
+            ? QFile::encodeName(m_nnrModelPaths[slot]) : QByteArray{};
         SetNNRModelPathSlot(slot, path.constData());
     }
     prepareConfigDir(configDir);
@@ -673,6 +678,13 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
         qCWarning(lcDsp) << "Cannot create channel: WDSP not initialized";
         return nullptr;
     }
+#ifdef HAVE_WDSP
+    if (WdspCheckChannelConfig(channelId, inputBufferSize, dspBufferSize, inputSampleRate,
+                               dspSampleRate, outputSampleRate) != 0) {
+        qCWarning(lcDsp) << "WDSP rejected channel configuration for" << channelId;
+        return nullptr;
+    }
+#endif
 
     {
         std::shared_lock<std::shared_mutex> lock(m_rxChannelsMutex);
@@ -701,8 +713,10 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
         }
         m_rxLane->postBarrier([this, ptr, channelId, inputBufferSize, dspBufferSize,
                                inputSampleRate, dspSampleRate, outputSampleRate]() {
-            openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                              inputSampleRate, dspSampleRate, outputSampleRate);
+            if (!openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                              inputSampleRate, dspSampleRate, outputSampleRate)) {
+                return;
+            }
             // NbFamily's anb/nob objects, as the constructor makes them
             // without a lane.
             ptr->createWdspObjectsOnLane();
@@ -723,8 +737,10 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
     }
 
 #ifdef HAVE_WDSP
-    openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                      inputSampleRate, dspSampleRate, outputSampleRate);
+    if (!openRxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                      inputSampleRate, dspSampleRate, outputSampleRate)) {
+        return nullptr;
+    }
 #endif
 
     auto channel = std::make_unique<RxChannel>(channelId, inputBufferSize,
@@ -752,13 +768,13 @@ RxChannel* WdspEngine::createRxChannel(int channelId,
     return ptr;
 }
 
-void WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+bool WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                                    int inputSampleRate, int dspSampleRate,
                                    int outputSampleRate)
 {
 #ifdef HAVE_WDSP
     // From Thetis cmaster.c:72-86 (create_rcvr OpenChannel call)
-    OpenChannel(
+    const int result = OpenChannel(
         channelId,
         inputBufferSize,        // in_size
         dspBufferSize,          // dsp_size (4096 from Thetis)
@@ -772,6 +788,10 @@ void WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBu
         0.000,                  // tdelaydown — from Thetis cmaster.c:84
         0.010,                  // tslewdown — from Thetis cmaster.c:85
         1);                     // bfo: block until output available
+    if (result != 0) {
+        qCWarning(lcDsp) << "OpenChannel failed for" << channelId << "with error" << result;
+        return false;
+    }
 
     // NB / NB2 lifecycle is owned by RxChannel::m_nb (NbFamily) — see
     // src/core/NbFamily.h. Do NOT re-add create/destroy_anbEXT/nobEXT
@@ -818,6 +838,7 @@ void WdspEngine::openRxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     Q_UNUSED(dspSampleRate);
     Q_UNUSED(outputSampleRate);
 #endif
+    return true;
 }
 
 void WdspEngine::destroyRxChannel(int channelId)
@@ -948,6 +969,18 @@ void WdspEngine::configureExternalDiversity(int id, int output,
         return;
     }
 
+    // Live phase/gain edits change only the rotation. Rewriting nr,
+    // even with the same value, races xdivEXT's unlocked input loop
+    // (div.c:126-133). Keep the stopped geometry immutable until stop.
+    // Thetis DiversityForm.cs:221,1834-1886,2562-2571 [v2.10.3.15].
+    if (slot.running.load(std::memory_order_acquire)) {
+        if (inputs == slot.inputs) {
+            m_extDivSetRotate(id, inputs, const_cast<double*>(iRotate),
+                              const_cast<double*>(qRotate));
+        }
+        return;
+    }
+
     // output == nr selects WDSP's mixed output (div.c:166-174). Nr must be
     // installed first so the output selector and rotation length describe
     // the same input set.
@@ -1010,6 +1043,62 @@ void WdspEngine::setExternalDiversityRunning(int id, bool running)
     }
 }
 
+void WdspEngine::configureAutoNull(int id, int rateHz, double lowHz, double highHz,
+                                   double shiftHz, bool restart)
+{
+#ifdef HAVE_WDSP
+    if (!validExternalDiversityId(id) || m_extDivCreate != &create_divEXT) { return; }
+    auto& slot = m_externalDiversity[static_cast<size_t>(id)];
+    if (!slot.created.load(std::memory_order_acquire) || slot.inputs != 2) { return; }
+    if (rateHz <= 0 || !std::isfinite(lowHz + shiftHz)
+        || !std::isfinite(highHz + shiftHz) || lowHz >= highHz) {
+        disableAutoNull(id);
+        return;
+    }
+    // WDSP 2.2.0 Guide §§8.7.1, 8.7.4–5. The default floor estimator
+    // excludes the wanted passband in the synchronized streams' coordinates.
+    const bool create = slot.autoNullRateHz != rateHz;
+    if (create) {
+        disableAutoNull(id);
+        constexpr int kReferenceStream = 0;
+        create_anullEXT(id, 0, slot.inputs, kReferenceStream, rateHz);
+    }
+    SetEXTANULLPassband(id, lowHz + shiftHz, highHz + shiftHz);
+    SetEXTANULLShift(id, shiftHz);
+    if (create) {
+        SetEXTANULLRun(id, 1);
+        SetEXTDIVAutoNull(id, id);
+        slot.autoNullRateHz = rateHz;
+    } else if (restart) {
+        flush_anullEXT(id);
+    }
+#else
+    Q_UNUSED(id)
+    Q_UNUSED(rateHz)
+    Q_UNUSED(lowHz)
+    Q_UNUSED(highHz)
+    Q_UNUSED(shiftHz)
+    Q_UNUSED(restart)
+#endif
+}
+
+void WdspEngine::disableAutoNull(int id)
+{
+#ifdef HAVE_WDSP
+    if (!validExternalDiversityId(id)) { return; }
+    auto& slot = m_externalDiversity[static_cast<size_t>(id)];
+    if (!slot.autoNullRateHz) { return; }
+    // div.c:210-230,283-290 [@92e842f]. Unlink under WDSP's mixer lock
+    // before freeing the worker. The saved manual rotation takes over.
+    constexpr int kUnlinked = -1;
+    SetEXTDIVAutoNull(id, kUnlinked);
+    destroy_anullEXT(id);
+    slot.autoNullRateHz = 0;
+#else
+    Q_UNUSED(id)
+#endif
+}
+
 void WdspEngine::destroyExternalDiversity(int id)
 {
     if (!validExternalDiversityId(id) || !m_extDivDestroy) {
@@ -1027,6 +1116,7 @@ void WdspEngine::destroyExternalDiversity(int id)
         m_extDivSetRun(id, 0);
     }
     slot.created.store(false, std::memory_order_release);
+    disableAutoNull(id);
     m_extDivDestroy(id);
     slot.inputs = 0;
     slot.complexSamples = 0;
@@ -1141,6 +1231,13 @@ qint64 WdspEngine::rebuildRxChannel(int channelId, const ChannelConfig& cfg)
         qCWarning(lcDsp) << "rebuildRxChannel: WDSP not initialized";
         return -1;
     }
+#ifdef HAVE_WDSP
+    if (WdspCheckChannelConfig(channelId, cfg.bufferSize, cfg.filterSize, cfg.sampleRate,
+                               kRxDspSampleRate, kRxOutputSampleRate) != 0) {
+        qCWarning(lcDsp) << "WDSP rejected channel configuration for" << channelId;
+        return -1;
+    }
+#endif
 
     QElapsedTimer timer;
     timer.start();
@@ -1192,10 +1289,11 @@ qint64 WdspEngine::rebuildRxChannel(int channelId, const ChannelConfig& cfg)
             // NB / NB2 destroy, as ~NbFamily did in the old wrapper.
             retired->destroyWdspObjectsOnLane();
             qCInfo(lcDsp) << "Rebuild: closed RX channel" << channelId;
-            openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
-                              cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate);
-            ptr->createWdspObjectsOnLane();
-            ptr->setWdspReady(true);
+            if (openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
+                              cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate)) {
+                ptr->createWdspObjectsOnLane();
+                ptr->setWdspReady(true);
+            }
             if (release) {
                 release();
             }
@@ -1235,8 +1333,10 @@ qint64 WdspEngine::rebuildRxChannel(int channelId, const ChannelConfig& cfg)
     // to match the RxChannel constructor defaults — same pattern as
     // createRxChannel() so that applyState() early-return guards fire
     // correctly for values that haven't changed.
-    openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
-                      cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate);
+    if (!openRxChannelWdsp(channelId, cfg.bufferSize, cfg.filterSize,
+                      cfg.sampleRate, kRxDspSampleRate, kRxOutputSampleRate)) {
+        return -1;
+    }
 
     // Construct a new RxChannel C++ wrapper.
     auto channel = std::make_unique<RxChannel>(channelId, cfg.bufferSize,
@@ -1299,6 +1399,11 @@ bool WdspEngine::setRxChannelRate(int channelId, int newRateHz)
         return false;
     }
 
+    if (newRateHz <= 0 || newRateHz > std::numeric_limits<int>::max() / kBufferBaseSize) {
+        qCWarning(lcDsp) << "Invalid RX input rate" << newRateHz;
+        return false;
+    }
+
     // Idempotent guard mirrors cmaster.c:457 [v2.10.3.13]
     //   if (pcm->xcm_inrate[in_id] != rate) { ... }
     if (ch->sampleRate() == newRateHz) {
@@ -1311,30 +1416,31 @@ bool WdspEngine::setRxChannelRate(int channelId, int newRateHz)
         return true;
     }
 
-    // Update the C++-side carry first so the wrapper's accessors agree
-    // with the WDSP-side state if a reader peeks between calls.
+    if (!applyRateOnLane(ch, newRateHz, bufferSizeForRate(newRateHz))) {
+        return false;
+    }
     ch->setSampleRateCarry(newRateHz);
-    applyRateOnLane(ch, newRateHz, ch->bufferSize());
     return true;
 }
 
-void WdspEngine::applyRateOnLane(RxChannel* ch, int rateHz, int bufferSize)
+bool WdspEngine::applyRateOnLane(RxChannel* ch, int rateHz, int bufferSize)
 {
-    // The wrapper's WDSP half first (pending stop, NB rate, notch-width
-    // readout), as RxChannel::setSampleRate always ran ahead of the channel
-    // calls below.
-    ch->applySampleRateOnLane(rateHz, bufferSize);
-
 #ifdef HAVE_WDSP
-    // From Thetis cmaster.c:473-474 [v2.10.3.13]
-    SetInputSamplerate(ch->channelId(), rateHz);
-    SetInputBuffsize(ch->channelId(), bufferSize);
+    // TAPR 2.2.0 channel.c validates the complete geometry on every call.
+    // An intermediate pair of the old size and new rate can be invalid.
+    const int result = WdspSetInputSizeAndRate(ch->channelId(), bufferSize, rateHz);
+    if (result != 0) {
+        qCWarning(lcDsp) << "WDSP rejected input size and rate" << bufferSize << rateHz << result;
+        return false;
+    }
 #endif
+    ch->applySampleRateOnLane(rateHz, bufferSize);
     // 2026-10-23: what processIq holds a chunk against (wdspInputSize).
     ch->setWdspInputSize(bufferSize);
 
     qCInfo(lcDsp) << "setRxChannelRate: channel" << ch->channelId()
                   << "->" << rateHz << "Hz, in_size=" << bufferSize;
+    return true;
 }
 
 bool WdspEngine::applyRxChannelRateOnLane(int channelId, int rateHz, int bufferSize)
@@ -1343,8 +1449,7 @@ bool WdspEngine::applyRxChannelRateOnLane(int channelId, int rateHz, int bufferS
     if (ch == nullptr) {
         return false;
     }
-    applyRateOnLane(ch, rateHz, bufferSize);
-    return true;
+    return applyRateOnLane(ch, rateHz, bufferSize);
 }
 
 void WdspEngine::setRxChannelRateAsync(int channelId, int rateHz, QObject* context,
@@ -1362,6 +1467,8 @@ void WdspEngine::setRxChannelRateAsync(int channelId, int rateHz, QObject* conte
     auto ok = std::make_shared<std::atomic<bool>>(false);
     if (ch == nullptr) {
         qCWarning(lcDsp) << "setRxChannelRateAsync: channel" << channelId << "not found";
+    } else if (rateHz <= 0 || rateHz > std::numeric_limits<int>::max() / kBufferBaseSize) {
+        qCWarning(lcDsp) << "Invalid RX input rate" << rateHz;
     } else if (ch->sampleRate() == rateHz) {
         // Mirrors SetXcmInrate's guard, cmaster.c:457 [v2.10.3.13].
         ok->store(true);
@@ -1557,7 +1664,7 @@ void WdspEngine::setLRAudioSwap(int swap)
 // R-R3-39: the WDSP half of createTxChannel that runs before its wrapper
 // exists (OpenChannel, the default seeds, create_dexp on the channel's DEXP
 // buffer), at once without a transmit lane or in the create barrier with one.
-void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
+bool WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBufferSize,
                                    int inputSampleRate, int dspSampleRate,
                                    int outputSampleRate, double* dexpBuf)
 {
@@ -1565,7 +1672,7 @@ void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     // From Thetis cmaster.c:177-190 (create_xmtr OpenChannel call) [v2.10.3.13]
     // Differences vs. RX: type=1 (TX), bfo=1 (block-on-output), dsp_rate=96000,
     // tdelayup=0, tslewup=0.010, tdelaydown=0, tslewdown=0.010.
-    OpenChannel(
+    const int result = OpenChannel(
         channelId,
         inputBufferSize,        // in_size — from cmaster.c:179 pcm->xcm_insize[in_id]
         dspBufferSize,          // dsp_size — from cmaster.c:180 hardcoded 4096
@@ -1579,6 +1686,10 @@ void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
         0.000,                  // tdelaydown — from cmaster.c:188
         kTxTSlewDownSecs,       // tslewdown 0.010 s — from cmaster.c:189 [v2.10.3.13]
         kTxBlockOnOutput);      // bfo=1 (block on output) — from cmaster.c:190 [v2.10.3.13]
+    if (result != 0) {
+        qCWarning(lcDsp) << "OpenChannel failed for" << channelId << "with error" << result;
+        return false;
+    }
 
     qCInfo(lcDsp) << "Opened TX WDSP channel" << channelId
                   << "bufSize=" << inputBufferSize
@@ -1768,6 +1879,7 @@ void WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     Q_UNUSED(outputSampleRate);
     Q_UNUSED(dexpBuf);
 #endif
+    return true;
 }
 
 TxChannel* WdspEngine::createTxChannel(int channelId,
@@ -1781,6 +1893,13 @@ TxChannel* WdspEngine::createTxChannel(int channelId,
         qCWarning(lcDsp) << "Cannot create TX channel: WDSP not initialized";
         return nullptr;
     }
+#ifdef HAVE_WDSP
+    if (WdspCheckChannelConfig(channelId, inputBufferSize, dspBufferSize, inputSampleRate,
+                               dspSampleRate, outputSampleRate) != 0) {
+        qCWarning(lcDsp) << "WDSP rejected channel configuration for" << channelId;
+        return nullptr;
+    }
+#endif
 
     if (m_txChannels.count(channelId)) {
         qCWarning(lcDsp) << "TX channel" << channelId << "already exists";
@@ -1817,8 +1936,11 @@ TxChannel* WdspEngine::createTxChannel(int channelId,
     // TX worker out until the barrier has opened the channel.
     const bool onLane = (m_txLane != nullptr && !m_txLane->isCurrentThread());
     if (!onLane) {
-        openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                          inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf);
+        if (!openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                          inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf)) {
+            m_dexpBuffers.erase(dexpIt);
+            return nullptr;
+        }
     }
 
     // C.2 [3M-1a]: Construct the TxChannel C++ wrapper around the WDSP TXA
@@ -1901,8 +2023,10 @@ TxChannel* WdspEngine::createTxChannel(int channelId,
                                inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf]() {
             // Runs even for a wrapper retired meanwhile: the destroy or
             // rebuild barrier queued after this one closes what it opens.
-            openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
-                              inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf);
+            if (!openTxChannelWdsp(channelId, inputBufferSize, dspBufferSize,
+                              inputSampleRate, dspSampleRate, outputSampleRate, dexpBuf)) {
+                return;
+            }
             raw->onWdspOpenedOnLane();
 #ifdef HAVE_WDSP
             TXASetSipMode(channelId, 1);
@@ -2042,7 +2166,7 @@ void WdspEngine::openPsFeedbackChannel()
     // R-R3-39: on the receive lane when there is one, as a barrier.
     auto open = [=]() {
         // From Thetis cmaster.c:72-86 (create_rcvr OpenChannel call) [v2.10.3.13]
-        OpenChannel(
+        const int result = OpenChannel(
             kPsFeedbackChannelId,
             kPsInputBufferSize,                 // in_size
             kPsDspBufferSize,                   // dsp_size
@@ -2056,6 +2180,10 @@ void WdspEngine::openPsFeedbackChannel()
             0.000,                              // tdelaydown — from cmaster.c:84
             0.010,                              // tslewdown — from cmaster.c:85
             1);                                 // bfo: block until output available
+        if (result != 0) {
+            qCWarning(lcDsp) << "OpenChannel failed for" << kPsFeedbackChannelId << "with error" << result;
+            return false;
+        }
 
         // Activate the channel immediately.  Mirrors createRxChannel's pattern
         // where SetRXAMode et al. run on a state=0 channel and the channel is
@@ -2067,11 +2195,12 @@ void WdspEngine::openPsFeedbackChannel()
         qCInfo(lcDsp) << "Opened PS feedback RX channel"
                       << kPsFeedbackChannelId
                       << "rate=" << kPsFeedbackDefaultSampleRate;
+        return true;
     };
     if (m_rxLane != nullptr && !m_rxLane->isCurrentThread()) {
         m_rxLane->postBarrier(open);
-    } else {
-        open();
+    } else if (!open()) {
+        return;
     }
 #endif
 
@@ -2158,6 +2287,13 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
         qCWarning(lcDsp) << "rebuildTxChannel: WDSP not initialized";
         return -1;
     }
+#ifdef HAVE_WDSP
+    if (WdspCheckChannelConfig(channelId, cfg.bufferSize, cfg.filterSize, cfg.sampleRate,
+                               kTxDspSampleRate, cfg.sampleRate) != 0) {
+        qCWarning(lcDsp) << "WDSP rejected channel configuration for" << channelId;
+        return -1;
+    }
+#endif
 
     auto it = m_txChannels.find(channelId);
     if (it == m_txChannels.end()) {
@@ -2179,7 +2315,7 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
     // struct carries a single sampleRate field intended for the I/O rates.
     const auto reopen = [this, channelId, cfg]() {
 #ifdef HAVE_WDSP
-        OpenChannel(
+        const int result = OpenChannel(
             channelId,
             cfg.bufferSize,             // in_size (new input block size)
             cfg.filterSize,             // dsp_size
@@ -2193,6 +2329,10 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
             0.000,                      // tdelaydown — from cmaster.c:188
             kTxTSlewDownSecs,           // tslewdown 0.010 s — from cmaster.c:189
             kTxBlockOnOutput);          // bfo=1 — from cmaster.c:190
+        if (result != 0) {
+            qCWarning(lcDsp) << "OpenChannel failed for" << channelId << "with error" << result;
+            return false;
+        }
 
         seedTxChannelWdsp(channelId);
 
@@ -2202,6 +2342,7 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
 #else
         Q_UNUSED(this);
 #endif
+        return true;
     };
 
     // outputBufferSize = inputBufferSize × outputSampleRate / inputSampleRate
@@ -2242,9 +2383,10 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
             old->unregisterVoxCallbackOnLane();
             qCInfo(lcDsp) << "Rebuild: closed TX channel" << channelId;
 
-            reopen();
-            ptr->onWdspOpenedOnLane();
-            ptr->admitWorkerOnLane();
+            if (reopen()) {
+                ptr->onWdspOpenedOnLane();
+                ptr->admitWorkerOnLane();
+            }
             retireTxChannel(std::move(old));
         });
 
@@ -2272,7 +2414,9 @@ qint64 WdspEngine::rebuildTxChannel(int channelId, const ChannelConfig& cfg)
     qCInfo(lcDsp) << "Rebuild: closed TX channel" << channelId;
 
     // Recreate the WDSP TX channel with the new config.
-    reopen();
+    if (!reopen()) {
+        return -1;
+    }
 
     // Construct a new TxChannel C++ wrapper.
     auto channel = std::make_unique<TxChannel>(channelId, cfg.bufferSize,

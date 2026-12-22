@@ -14,6 +14,12 @@
 //                 strip follows an applet's own minimum (TCI server
 //                 started and stopped) with no workspace change. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - minimumFollowsTheWidestVisibleApplet and
+//                 stripFollowsAnAppletMinimumAtOnce hide the Roundtable
+//                 controls applet (PR 819) first: its one-row minimum can
+//                 set the panel's width by itself, which the cases' known
+//                 applet then cannot move. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code / Opus 5.5.
 #include <QtTest/QtTest>
 #include <QJsonArray>
 #include <QLoggingCategory>
@@ -363,6 +369,10 @@ private slots:
         QFETCH(bool, preview);
         PanelWindow w(preview, QSize(1280, 800));
         QVERIFY(w.panel() != nullptr && w.scroll() != nullptr);
+        // Roundtable controls hidden: its one-row minimum ties or nearly
+        // ties the widest applet, so hiding the widest would leave it
+        // holding the same floor.
+        QVERIFY(w.setEntryVisible(QStringLiteral("applet:roundtable_controls"), false));
         // The widest visible applet.
         AppletWidget* widest = nullptr;
         for (AppletWidget* a : visibleApplets(w.scroll()->widget())) {
@@ -411,7 +421,10 @@ private slots:
 
         // Set up through the workspace: the RX applet hidden, so the TCI
         // applet's width decides, and the strip dragged as narrow as it goes.
+        // Roundtable controls hidden too: its one-row minimum would
+        // otherwise hold the strip above the running TCI applet.
         QVERIFY(w.setEntryVisible(typeIdOf(w, rx), false));
+        QVERIFY(w.setEntryVisible(QStringLiteral("applet:roundtable_controls"), false));
         WorkspaceDocument document = w.manager->workspaceStore()->snapshot();
         document.arrangement.strips[DockEdge::Right].thickness = 120;
         QCOMPARE(w.manager->commitWorkspace(document, document.revision).status, CommitStatus::Saved);

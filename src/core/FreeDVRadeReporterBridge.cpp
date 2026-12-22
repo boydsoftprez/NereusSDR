@@ -56,6 +56,8 @@
 //                 tooling assistance for the Qt6 plumbing; DSP/
 //                 protocol semantics from freedv-gui main.cpp:
 //                 1971-1996 verbatim.
+//   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Bind sync-only uploads to the listed slice and waveform.
 //
 
 #include "FreeDVRadeReporterBridge.h"
@@ -66,6 +68,8 @@
 #include <QString>
 #include <QTimer>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcRadeReporterBridge, "nereus.freedv.rade.bridge")
 
@@ -74,11 +78,13 @@ namespace NereusSDR {
 FreeDVRadeReporterBridge::FreeDVRadeReporterBridge(
     FreeDVReporterClient* freedv,
     PskReporterClient*    psk,
+    std::function<ListedReceiver()> listedReceiver,
     QObject*              parent)
     : QObject(parent)
     , m_freedv(freedv)
     , m_psk(psk)
     , m_tickTimer(new QTimer(this))
+    , m_listedReceiver(std::move(listedReceiver))
 {
     // 100 ms tick matches freedv-gui src/main.h:101 [@77e793a]
     // `_REFRESH_TIMER_PERIOD = DT*1000 = 100 ms`.
@@ -97,7 +103,9 @@ void FreeDVRadeReporterBridge::setReportingEnabled(bool enabled)
 {
     if (m_reportingEnabled == enabled) { return; }
     m_reportingEnabled = enabled;
-    if (!enabled && m_tickTimer->isActive()) {
+    if (enabled && !m_lockedSnr.isEmpty()) {
+        m_tickTimer->start();
+    } else if (!enabled) {
         m_tickTimer->stop();
         m_reportCounter = 0;
     }
@@ -105,23 +113,35 @@ void FreeDVRadeReporterBridge::setReportingEnabled(bool enabled)
         << "Reporting" << (enabled ? "enabled" : "disabled");
 }
 
-void FreeDVRadeReporterBridge::onRadeSyncChanged(int /*sliceId*/, bool synced)
+void FreeDVRadeReporterBridge::onRadeSyncChanged(int sliceId, bool synced)
 {
-    if (m_synced == synced) { return; }
-    m_synced = synced;
-    qCDebug(lcRadeReporterBridge) << "RADE sync ->" << synced;
-
-    if (synced && m_reportingEnabled && !m_tickTimer->isActive()) {
-        m_tickTimer->start();
-    } else if (!synced) {
-        m_tickTimer->stop();
-        m_reportCounter = 0;
+    if (synced) {
+        if (!m_lockedSnr.contains(sliceId)) {
+            m_lockedSnr.insert(sliceId, std::numeric_limits<double>::quiet_NaN());
+        }
+        if (m_reportingEnabled && !m_tickTimer->isActive()) {
+            m_tickTimer->start();
+        }
+    } else {
+        m_lockedSnr.remove(sliceId);
+        if (m_reporting.sliceId == sliceId) {
+            m_reportCounter = 0;
+        }
+        if (m_lockedSnr.isEmpty()) {
+            m_tickTimer->stop();
+        }
     }
+    qCDebug(lcRadeReporterBridge) << "RADE sync" << sliceId << synced;
 }
 
-void FreeDVRadeReporterBridge::onRadeSnrChanged(int /*sliceId*/, float snrDb)
+void FreeDVRadeReporterBridge::onRadeSnrChanged(int sliceId, float snrDb)
 {
-    m_snrDb = static_cast<double>(snrDb);
+    // RadeChannel sends sync before its first SNR on every new lock.
+    // Late metrics after teardown must not seed a reused slice ID.
+    auto it = m_lockedSnr.find(sliceId);
+    if (it != m_lockedSnr.end()) {
+        it.value() = static_cast<double>(snrDb);
+    }
 }
 
 void FreeDVRadeReporterBridge::onMoxStateChanged(bool tx)
@@ -148,9 +168,17 @@ void FreeDVRadeReporterBridge::tickForTest()
 //   !txState                (m_txActive)
 //   !g_playFileFromRadio    (NereusSDR has no equivalent recording
 //                            playback feature; gate omitted)
+// NereusSDR now checks that the locked slice is the listed RADE slice
+// and its dial matches the published frequency before counting a tick.
 void FreeDVRadeReporterBridge::onTick()
 {
-    if (!shouldEmitPathB_()) {
+    const ListedReceiver listed = m_listedReceiver ? m_listedReceiver() : ListedReceiver{};
+    const int sliceId = listed.sliceId;
+    if (m_reporting.sliceId != sliceId || m_reporting.waveform != listed.waveform) {
+        m_reporting = listed;
+        m_reportCounter = 0;
+    }
+    if (listed.waveform.isEmpty() || !shouldEmitPathB_(sliceId)) {
         // Keep ticker alive so a transient un-sync/TX bounce does not
         // require a fresh sync transition to resume. Reset the
         // counter so we do not "catch up" with a burst when gating
@@ -170,12 +198,11 @@ void FreeDVRadeReporterBridge::onTick()
     // From freedv-gui src/main.cpp:1988-1993 [@77e793a]:
     //   m_sharedReporterObject->addReceiveRecord(
     //       "", freedvInterface.getCurrentModeStr(), freq, pendingSnr);
-    // RADE-mode currentModeStr == "RADEV1"
-    // (freedv-gui src/freedv_interface.cpp:62-63 [@77e793a]).
-    const int snrDb = roundedSnrDb_();
-    m_freedv->sendRxReport(QString(),                       // empty callsign
-                           QStringLiteral("RADEV1"),
-                           snrDb);
+    // V1 uses RADEV1 (freedv-gui src/freedv_interface.cpp:62-63 [@77e793a]).
+    // V2 uses RADEV2 even before callsign decode (freedv-gui src/main.cpp:
+    // 2534-2554, src/freedv_interface.cpp:48-51,259-262 [@810f8ae]).
+    const int snrDb = roundedSnrDb_(sliceId);
+    m_freedv->sendRxReport(QString(), listed.waveform, snrDb);
     // Path B is FreeDV-reporter-only (upstream uses
     // m_sharedReporterObject, not the m_reporters[] fan-out). PSK
     // Reporter is intentionally NOT fed here because an empty
@@ -184,18 +211,18 @@ void FreeDVRadeReporterBridge::onTick()
     emit rxReportEmitted(snrDb);
 }
 
-bool FreeDVRadeReporterBridge::shouldEmitPathB_() const
+bool FreeDVRadeReporterBridge::shouldEmitPathB_(int sliceId) const
 {
     if (!m_reportingEnabled) { return false; }
-    if (!m_synced)           { return false; }
+    if (sliceId < 0)         { return false; }
     if (m_txActive)          { return false; }
     if (!m_freedv)           { return false; }
     if (!m_freedv->isConnected()) { return false; }
-    if (std::isnan(m_snrDb)) { return false; }
-    return true;
+    const auto snr = m_lockedSnr.constFind(sliceId);
+    return snr != m_lockedSnr.cend() && std::isfinite(snr.value());
 }
 
-int FreeDVRadeReporterBridge::roundedSnrDb_() const
+int FreeDVRadeReporterBridge::roundedSnrDb_(int sliceId) const
 {
     // From freedv-gui src/main.cpp:1884 [@77e793a] verbatim:
     //   auto pendingSnr = (int)(g_snr + 0.5);
@@ -204,7 +231,7 @@ int FreeDVRadeReporterBridge::roundedSnrDb_() const
     // toward zero. We preserve upstream behavior exactly for both
     // signs of SNR so other operators' dashboards see the same value
     // a freedv-gui user on the same signal would report.
-    return static_cast<int>(m_snrDb + 0.5);
+    return static_cast<int>(m_lockedSnr.value(sliceId) + 0.5);
 }
 
 } // namespace NereusSDR

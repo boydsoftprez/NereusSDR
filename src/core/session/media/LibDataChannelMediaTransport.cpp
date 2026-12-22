@@ -6,6 +6,14 @@
 // See LibDataChannelMediaTransport.h for the boundary contract.
 //
 // Modification history (NereusSDR):
+//   2026-12-14 - Timestamp incoming display messages for opt-in replay.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14: Wake the existing Mac display drain once for pending work.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-14: Measure display callback and owner queue gaps in bench
+//               traces. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25: iPhone app plan Task 36 (R-IOS-13): the microphone line, a
 //               second audio m-line (mid "mic") receive-only at the Core,
 //               offered only when asked. J.J. Boyd (KG4VCF), AI-assisted
@@ -61,6 +69,14 @@
 //               channel's messages carry their receipt (txReceived's
 //               heldUs). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-11-10: with a sink installed (setPlaybackPacketSink), received
+//               audio other than the microphone line goes to a thread of
+//               its own ("NereusPlaybackRx") and is not also queued for
+//               the owner's drain. A busy owner (a window move, a waterfall
+//               paint) no longer holds those packets. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-15: the 2026-11-10 entry names its author, Brian Sutton (W4KZO).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-01: TX diagnostics lane: the "media RTP timing" warning again
 //               covers the microphone line, from the line's own thread: a
 //               gap between the line's packet receipts, or a wait on the
@@ -103,12 +119,15 @@
 // =================================================================
 
 #include "core/session/media/LibDataChannelMediaTransport.h"
+#include "core/audio/RealtimeAudioPriority.h"
 #include "core/session/CandidateSourceLease.h"
 #include "core/session/IceDiagnostics.h"
 #include "core/session/media/PcmAudioCodec.h"
 
 #include <QDebug>
+#include <QLoggingCategory>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <QTimer>
 
@@ -119,6 +138,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -127,6 +147,14 @@
 #include <vector>
 
 namespace NereusSDR {
+
+static thread_local std::optional<std::chrono::steady_clock::time_point> s_displayIngress;
+
+std::optional<std::chrono::steady_clock::time_point>
+LibDataChannelMediaTransport::displayIngressForTrace()
+{
+    return s_displayIngress;
+}
 
 namespace {
 
@@ -222,19 +250,105 @@ struct MicLane {
     IMediaTransport::MicPacketSink sink;
 };
 
+// Speaker playback off the owner thread (2026-11-10): received audio other
+// than the microphone line. The library's callback queues those packets here
+// instead of for the owner's 2 ms drain, and the thread hands them to the
+// installed sink, so a stall of the owner's event loop never holds them.
+// One thread per transport, from start() to stop(), asleep between packets.
+struct PlaybackLane {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<PendingRtpPacket> packets;
+    bool stopping = false;
+    std::size_t capacity = static_cast<std::size_t>(IMediaTransport::kReceivedRtpPacketsPerStream);
+    std::size_t dropped = 0;
+    // Whether a sink is installed (read by the callback without sinkMutex).
+    std::atomic<bool> hasSink{false};
+    // Held while the sink runs and while it is replaced, so a replaced sink
+    // is never called after setPlaybackPacketSink() returns.
+    std::mutex sinkMutex;
+    IMediaTransport::PlaybackPacketSink sink;
+};
+
 std::once_flag g_sctpSettingsOnce;
 std::atomic<int> g_sctpSettingsApplications{0};
 std::atomic<quint64> g_peersCreated{0};
 std::atomic<quint64> g_peersCreatedBeforeSctpSettings{0};
 
+Q_LOGGING_CATEGORY(lcDisplayTiming, "nereus.media.display.timing")
+
+// With NEREUS_TRACE_MINI enabled, separate gaps before the display callback
+// from waits on the owner's event loop. This covers all display channels on
+// one connection. No message contents or per-packet logs.
+struct DisplayTiming {
+    using Clock = std::chrono::steady_clock;
+    using Time = Clock::time_point;
+    using Duration = Clock::duration;
+    const bool enabled = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
+
+    // Callback writes and owner reads under CallbackBridge::mutex.
+    Time firstPending{};
+    Time previous{};
+    Duration callbackGap{};
+    void received(Time now)
+    {
+        if (firstPending == Time{}) { firstPending = now; }
+        if (previous != Time{}) { callbackGap = std::max(callbackGap, now - previous); }
+        previous = now;
+    }
+
+    // Owner only. The age includes time since the first arrival even if the
+    // queue overflowed and retired that message before we could drain it.
+    Time start{};
+    Duration maxCallbackGap{};
+    Duration maxWait{};
+    Duration maxDispatch{};
+    std::size_t maxBatch = 0;
+    void drained(Time first, Duration gap, Time beforeDispatch, std::size_t count)
+    {
+        if (start == Time{}) { start = first; }
+        const Time done = Clock::now();
+        maxCallbackGap = std::max(maxCallbackGap, gap);
+        maxWait = std::max(maxWait, beforeDispatch - first);
+        maxDispatch = std::max(maxDispatch, done - beforeDispatch);
+        maxBatch = std::max(maxBatch, count);
+        constexpr auto kReportInterval = std::chrono::seconds(5);
+        if (done - start < kReportInterval) { return; }
+        const auto ms = [](Duration d) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
+        };
+        qCInfo(lcDisplayTiming) << "Display transport in ms" << ms(done - start)
+            << "callback gap max ms" << ms(maxCallbackGap)
+            << "owner wait max ms" << ms(maxWait)
+            << "dispatch max ms" << ms(maxDispatch) << "max batch" << maxBatch;
+        start = done;
+        maxCallbackGap = maxWait = maxDispatch = Duration{};
+        maxBatch = 0;
+    }
+};
+
+struct PendingDisplay {
+    rtc::binary bytes;
+    DisplayTiming::Time arrival;
+};
+
 struct CallbackBridge {
+    const bool traceQueue = !qEnvironmentVariableIsEmpty("NEREUS_CAPTURE_QUEUE");
+    DisplayTiming displayTiming;
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // Protected by mutex alongside cancelled and displayMessages. The
+    // callback only posts work. The timer remains the fallback for all lanes.
+    std::function<void()> postDisplayWake;
+    bool displayWakePosted = false;
+    bool draining = false; // owner only
+#endif
     std::mutex mutex;
     std::condition_variable displayReceiveGate;
     bool displayReceiveStalledForTest = false;
     bool cancelled = false;
     bool overflowReported = false;
     std::deque<CallbackEvent> events;
-    std::deque<rtc::binary> displayMessages;
+    std::deque<PendingDisplay> displayMessages;
     std::size_t displayBytes = 0;
     std::deque<rtc::binary> iqMessages;
     std::deque<rtc::binary> waveformMessages;
@@ -261,6 +375,9 @@ struct CallbackBridge {
     bool micTrackAssigned = false;
     // TX mic thread: the line's own queue, while it has one.
     std::shared_ptr<MicLane> micLane;
+    // Speaker playback off the owner thread: received audio other than the
+    // microphone line, while a playback sink is installed.
+    std::shared_ptr<PlaybackLane> playbackLane;
     // Task 37: whether this side takes a "tx" channel, and the answerer's
     // once it arrived.
     bool txChannelWanted = false;
@@ -355,12 +472,23 @@ void queueDisplay(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data)
     while (!bridge->displayMessages.empty()
            && (bridge->displayMessages.size() >= kMaxPendingDisplayMessages
                || bridge->displayBytes + data.size() > kMaxPendingDisplayBytes)) {
-        bridge->displayBytes -= bridge->displayMessages.front().size();
+        bridge->displayBytes -= bridge->displayMessages.front().bytes.size();
         bridge->displayMessages.pop_front();
         bridge->displayMessagesDropped.fetch_add(1, std::memory_order_relaxed);
     }
+    const auto arrival = bridge->displayTiming.enabled || bridge->traceQueue
+        ? DisplayTiming::Clock::now() : DisplayTiming::Time{};
+    if (bridge->displayTiming.enabled) {
+        bridge->displayTiming.received(arrival);
+    }
     bridge->displayBytes += data.size();
-    bridge->displayMessages.push_back(std::move(data));
+    bridge->displayMessages.push_back({std::move(data), arrival});
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    if (!bridge->displayWakePosted && bridge->postDisplayWake) {
+        bridge->displayWakePosted = true;
+        bridge->postDisplayWake();
+    }
+#endif
 }
 
 void queueRtp(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data, bool mic)
@@ -401,6 +529,23 @@ void queueRtp(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data, bool 
                 ++bridge->droppedRtpPackets;
             }
             lane.packets.push_back({std::move(data), receivedAt, true});
+        }
+        lane.wake.notify_one();
+        return;
+    }
+    // Speaker playback off the owner thread: with a sink installed, received
+    // audio other than the microphone line goes to its own thread, never
+    // through the owner's drain, and is not also reported by rtpReceived().
+    if (!mic && bridge->playbackLane
+        && bridge->playbackLane->hasSink.load(std::memory_order_acquire)) {
+        PlaybackLane& lane = *bridge->playbackLane;
+        {
+            std::lock_guard laneLock(lane.mutex);
+            if (lane.packets.size() >= lane.capacity) {
+                lane.packets.pop_front();
+                ++lane.dropped;
+            }
+            lane.packets.push_back({std::move(data), receivedAt, false});
         }
         lane.wake.notify_one();
         return;
@@ -457,7 +602,8 @@ void queueTx(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data)
     // Remote transmit cut off the main thread: heard now, on this thread,
     // whatever the owner's event loop is doing. Any "tx" message counts.
     if (bridge->txReceiptHook) {
-        bridge->txReceiptHook(receivedAt);
+        bridge->txReceiptHook(QByteArray(reinterpret_cast<const char*>(data.data()),
+                                        static_cast<qsizetype>(data.size())), receivedAt);
     }
     bridge->receivedTxPayloadBytes.fetch_add(
         static_cast<quint64>(data.size()), std::memory_order_relaxed);
@@ -672,6 +818,63 @@ void runMicLane(const std::shared_ptr<MicLane>& lane)
                                  << warning->callbackGapMs
                                  << " laneWaitMs=" << warning->laneWaitMs
                                  << " batchPackets=" << warning->batchPackets;
+        }
+    }
+}
+
+// Speaker playback off the owner thread: the playback thread, until stop().
+void runPlaybackLane(const std::shared_ptr<PlaybackLane>& lane)
+{
+    elevateLatencyCriticalThreadPriority(/*logSuccess=*/false);
+    std::deque<PendingRtpPacket> batch;
+    // The owner's "media RTP timing" warning no longer sees these packets,
+    // so the lane warns on its own thread, after the batch is delivered.
+    MicLineTimingWatch timing;
+    auto lastDropLog = std::chrono::steady_clock::time_point {};
+    for (;;) {
+        std::size_t dropped = 0;
+        {
+            std::unique_lock lock(lane->mutex);
+            lane->wake.wait(lock, [&lane] { return lane->stopping || !lane->packets.empty(); });
+            if (lane->stopping) {
+                return;
+            }
+            batch.swap(lane->packets);
+            dropped = std::exchange(lane->dropped, 0);
+        }
+        std::optional<MicLineTimingWatch::Warning> warning;
+        if (!batch.empty()) {
+            const auto takenAt = std::chrono::steady_clock::now();
+            timing.beginBatch();
+            for (const PendingRtpPacket& packet : batch) {
+                timing.noteReceipt(packet.receivedAt);
+            }
+            warning = timing.endBatch(batch.front().receivedAt, takenAt,
+                                      static_cast<int>(batch.size()));
+        }
+        {
+            const std::lock_guard sinkLock(lane->sinkMutex);
+            for (const PendingRtpPacket& packet : batch) {
+                if (!lane->sink) {
+                    break;
+                }
+                lane->sink(toByteArray(packet.data), heldMicroseconds(packet.receivedAt));
+            }
+        }
+        batch.clear();
+        if (warning) {
+            qWarning().nospace() << "media RTP timing (playback): callbackGapMs="
+                                 << warning->callbackGapMs
+                                 << " laneWaitMs=" << warning->laneWaitMs
+                                 << " batchPackets=" << warning->batchPackets
+                                 << " droppedPending=" << dropped;
+        } else if (dropped > 0) {
+            const auto now = std::chrono::steady_clock::now();
+            if (lastDropLog == std::chrono::steady_clock::time_point {}
+                || now - lastDropLog >= MicLineTimingWatch::kInterval) {
+                lastDropLog = now;
+                qWarning().nospace() << "media RTP timing (playback): droppedPending=" << dropped;
+            }
         }
     }
 }
@@ -1040,6 +1243,9 @@ struct LibDataChannelMediaTransport::Private {
     // with a line to stop().
     std::shared_ptr<MicLane> micLane;
     std::unique_ptr<QThread> micThread;
+    // Speaker playback off the owner thread: from start() to stop().
+    std::shared_ptr<PlaybackLane> playbackLane;
+    std::unique_ptr<QThread> playbackThread;
     std::shared_ptr<CallbackBridge> bridge;
     // Remote transmit cut off the main thread: the "tx" receipt hook, kept
     // across starts and copied to each start's bridge.
@@ -1165,6 +1371,10 @@ bool LibDataChannelMediaTransport::start(const StartOptions& options)
         d->micThread->setObjectName(QStringLiteral("NereusMicRx"));
         d->micThread->start();
     }
+    // Speaker playback off the owner thread: the thread runs from here to
+    // stop(). It carries packets once a sink is installed.
+    d->playbackLane = std::make_shared<PlaybackLane>();
+    d->bridge->playbackLane = d->playbackLane;
     d->bridge->txChannelWanted = options.txChannel;
     d->bridge->txReceiptHook = d->txReceiptHook;
     d->bridge->iqChannelWanted = options.iqChannel;
@@ -1176,7 +1386,39 @@ bool LibDataChannelMediaTransport::start(const StartOptions& options)
         * static_cast<std::size_t>(1 + options.receiverAudioSsrcs.size()
                                    + (options.headphonesAudioSsrc != 0 ? 1 : 0)
                                    + (options.micAudioSsrc != 0 ? 1 : 0));
+    // The microphone line has its own lane. This one holds every other
+    // declared audio stream.
+    d->playbackLane->capacity = static_cast<std::size_t>(kReceivedRtpPacketsPerStream)
+        * static_cast<std::size_t>(1 + options.receiverAudioSsrcs.size()
+                                   + (options.headphonesAudioSsrc != 0 ? 1 : 0));
+    {
+        const std::shared_ptr<PlaybackLane> lane = d->playbackLane;
+        d->playbackThread.reset(QThread::create([lane]() { runPlaybackLane(lane); }));
+        d->playbackThread->setObjectName(QStringLiteral("NereusPlaybackRx"));
+        d->playbackThread->start();
+    }
     const std::weak_ptr<CallbackBridge> weak = d->bridge;
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // On a busy Mac, window updates can continue while the 2 ms poll waits
+    // for a timer turn. Post a single wake for the batch, never a frame.
+    // stopInternal cancels under the same lock before deleting the timer.
+    d->bridge->postDisplayWake = [this, timer = d->drainTimer, weak] {
+        QMetaObject::invokeMethod(timer, [this, weak] {
+            const auto bridge = weak.lock();
+            if (!bridge || d->bridge != bridge) { return; }
+            {
+                std::lock_guard lock(bridge->mutex);
+                bridge->displayWakePosted = false;
+                if (bridge->cancelled || bridge->displayMessages.empty()) { return; }
+            }
+            // Let the normal poll finish negotiation and respect a paused
+            // drain. Only accelerate an already running display.
+            if (d->ready && d->drainTimer->isActive()) {
+                drainCallbacks();
+            }
+        }, Qt::QueuedConnection);
+    };
+#endif
 
     try {
         rtc::Configuration config;
@@ -1650,6 +1892,17 @@ bool LibDataChannelMediaTransport::setMicPacketSink(MicPacketSink sink)
     return true;
 }
 
+bool LibDataChannelMediaTransport::setPlaybackPacketSink(PlaybackPacketSink sink)
+{
+    if (!d->playbackLane) {
+        return false;
+    }
+    const std::lock_guard sinkLock(d->playbackLane->sinkMutex);
+    d->playbackLane->hasSink.store(static_cast<bool>(sink), std::memory_order_release);
+    d->playbackLane->sink = std::move(sink);
+    return true;
+}
+
 bool LibDataChannelMediaTransport::setTxReceiptHook(TxReceiptHook hook)
 {
     d->txReceiptHook = std::move(hook);
@@ -1714,6 +1967,7 @@ void LibDataChannelMediaTransport::stopInternal(bool notify)
         d->bridge->iqBytes = 0;
         d->bridge->rtpPackets.clear();
         d->bridge->micLane.reset();
+        d->bridge->playbackLane.reset();
         pendingDisplay = std::move(d->bridge->dataChannel);
         pendingIq = std::move(d->bridge->iqChannel);
         pendingTx = std::move(d->bridge->txChannel);
@@ -1739,6 +1993,26 @@ void LibDataChannelMediaTransport::stopInternal(bool notify)
             d->micThread.reset();
         }
         d->micLane.reset();
+    }
+    // Speaker playback off the owner thread: the playback thread ends here,
+    // and its sink is never called again.
+    if (d->playbackLane) {
+        {
+            std::lock_guard laneLock(d->playbackLane->mutex);
+            d->playbackLane->stopping = true;
+            d->playbackLane->packets.clear();
+        }
+        d->playbackLane->wake.notify_all();
+        {
+            const std::lock_guard sinkLock(d->playbackLane->sinkMutex);
+            d->playbackLane->hasSink.store(false, std::memory_order_release);
+            d->playbackLane->sink = nullptr;
+        }
+        if (d->playbackThread) {
+            d->playbackThread->wait();
+            d->playbackThread.reset();
+        }
+        d->playbackLane.reset();
     }
 
     if (pendingTx && pendingTx != d->tx) {
@@ -2212,8 +2486,16 @@ void LibDataChannelMediaTransport::drainCallbacks()
         return self && self->d->started && self->d->bridge == bridge;
     };
 
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // Delivery can run a nested event loop. Keep the batch in order even
+    // when the posted wake and timer are both eligible during that loop.
+    if (bridge->draining) { return; }
+    QScopedValueRollback<bool> draining(bridge->draining, true);
+#endif
+    DisplayTiming::Time firstDisplay{};
+    DisplayTiming::Duration displayGap{};
     std::deque<CallbackEvent> events;
-    std::deque<rtc::binary> displayMessages;
+    std::deque<PendingDisplay> displayMessages;
     std::deque<rtc::binary> iqMessages;
     std::deque<rtc::binary> waveformMessages;
     quint64 waveformDrops = 0;
@@ -2234,6 +2516,10 @@ void LibDataChannelMediaTransport::drainCallbacks()
         }
         events.swap(bridge->events);
         displayMessages.swap(bridge->displayMessages);
+        if (!displayMessages.empty() && bridge->displayTiming.enabled) {
+            firstDisplay = std::exchange(bridge->displayTiming.firstPending, {});
+            displayGap = std::exchange(bridge->displayTiming.callbackGap, {});
+        }
         bridge->displayBytes = 0;
         waveformMessages.swap(bridge->waveformMessages);
         bridge->waveformBytes = 0;
@@ -2396,11 +2682,21 @@ void LibDataChannelMediaTransport::drainCallbacks()
         d->publishDisplaySend();
     }
 
-    for (const rtc::binary& message : displayMessages) {
-        emit displayReceived(toByteArray(message));
+    const bool traceDisplay = firstDisplay != DisplayTiming::Time{};
+    const auto dispatchStart = traceDisplay ? DisplayTiming::Clock::now() : DisplayTiming::Time{};
+    for (const PendingDisplay& message : displayMessages) {
+        if (bridge->traceQueue) {
+            QScopedValueRollback stamp(s_displayIngress, std::optional{message.arrival});
+            emit displayReceived(toByteArray(message.bytes));
+        } else {
+            emit displayReceived(toByteArray(message.bytes));
+        }
         if (!isCurrentGeneration()) {
             return;
         }
+    }
+    if (traceDisplay) {
+        bridge->displayTiming.drained(firstDisplay, displayGap, dispatchStart, displayMessages.size());
     }
     for (const rtc::binary& message : waveformMessages) {
         emit waveformReceived(toByteArray(message));

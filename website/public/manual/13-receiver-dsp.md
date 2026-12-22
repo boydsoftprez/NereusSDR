@@ -6,16 +6,34 @@ For routine listening, start with the active slice's mode, filter and AGC contro
 
 ## Choose and tune receiver AGC
 
-Open the selected VFO's **DSP** tab or **Setup > DSP > AGC/ALC**. Confirm that you are editing **RX1 AGC** for the intended receiver. **Mode** offers Off, Long, Slow, Med, Fast and Custom. Begin with a preset mode; Custom exposes the individual response controls.
+Open the selected VFO's **DSP** tab or **Setup > DSP > AGC/ALC**. You can also right-click **AUTO** in the RX applet, or an **AGC-T** slider, to open that page. Confirm that you are editing **RX1 AGC** for the intended receiver. **Mode** offers Off, Long, Slow, Med, Fast and Custom. Begin with a preset mode; Custom exposes the individual response controls.
 
 - **Attack** sets how quickly gain responds when signal level rises.
 - **Decay** sets the gain recovery time after a strong signal. Longer values hold down gain longer after a peak.
 - **Hang** holds the gain state after a strong signal. **Hang Threshold** sets the level at which the hang behavior engages.
 - **Slope** controls gain difference for weak and strong signals.
 - **Max Gain** caps AGC gain even on weak signals. **Fixed Gain** is the receiver gain used when AGC is Off.
-- **Auto AGC RX1** adjusts AGC from the measured noise floor. **± Offset** shifts its target from that floor in dB.
+- **Auto AGC RX1** adjusts AGC from the measured noise floor. **± Offset** shifts its target from that floor in dB. It holds its last receive measurement and leaves the threshold alone while the station is on the air; see [Set receive volume and AGC deliberately](03-receive.md#set-receive-volume-and-agc-deliberately).
 
-To reduce pumping from a nearby strong signal, compare a slower mode or longer decay and lower the maximum gain. To make weak signals rise sooner after a peak, reduce decay or hang in Custom. Read the controls back and compare on the same audio. Do not use receiver AGC settings to correct an antenna, preamp or overload problem. The page also contains **TX Leveler** and **TX ALC** controls, which are transmit processing; the RX selector does not make them receiver settings. See [chapter 14](14-voice-profiles.md) for TX processing.
+To reduce pumping from a nearby strong signal, compare a slower mode or longer decay and lower the maximum gain. To make weak signals rise sooner after a peak, reduce decay or hang in Custom. Read the controls back and compare on the same audio. Do not use receiver AGC settings to correct an antenna, preamp or overload problem. The page also contains the **RX Leveler** (below), and **TX Leveler** and **TX ALC** controls, which are transmit processing; the RX selector does not make them receiver settings. See [chapter 14](14-voice-profiles.md) for TX processing.
+
+## Even out station loudness with RXL
+
+The receive leveler (RXL) rides each voice on a net toward one listening level. It lifts a quiet station and can turn a loud one down, so the AF slider stays your volume. It lifts only while a station shows above the noise, and never near ADC overload, and it starts letting go about a second after the voice stops. With the panadapter running, a neighbor poking into the filter's edge away from the carrier is left out of the reading; a neighbor strong enough to move the AGC still moves the level. It adds no delay.
+
+Turn it on with **RXL** on the selected flag's **DSP** tab. Right-click **RXL** for the mode, **Listening target** and **Maximum boost**, and **More Settings...** for the full **RX Leveler** section of **File > Settings... > DSP > AGC/ALC**:
+
+- **Off** leaves the audio exactly as it is. **Auto** uses the speech preset. **Custom** uses the settings below.
+- **Listening target**: the speech level every voice is moved toward, measured before the AF slider. -24 to -6 dB; Auto uses -12.
+- **Maximum boost**: the most RXL may lift a quiet voice. 0 to 30 dB; Auto uses 20.
+- **Maximum cut**: the most RXL may turn a loud voice down. 0 never turns a voice down. 0 to 12 dB; Auto uses 6.
+- **Attack**: how quickly the gain rises when a voice is quiet. 300 to 5000 ms; Auto uses 1000.
+- **Release**: how quickly the gain lets go when a voice is louder, or after a pause. 200 to 3000 ms; Auto uses 600.
+- **Gain now** shows what RXL is doing to this receiver: a plus figure is a lift, a minus figure a cut. It reads **Gain now: off** with RXL off, and gives the reason in a mode RXL leaves alone.
+
+While RXL is on, the flag shows the same figure, such as **RXL +12 dB**. Hover over it for what it is doing.
+
+RXL starts off, and each receiver keeps its own setting. It levels LSB, USB, DSB, AM and SAM and leaves the other modes as they are, so decoders hear the band unchanged. VAX and TCI always get the plain audio in every mode. RXL is separate from the **TX Leveler** on the same page. On the phone and iPad it is in the **Modes** tab.
 
 ## Select a noise reduction method
 
@@ -37,7 +55,7 @@ For a method comparison, use this sequence:
 2. Listen with NR off and note the wanted speech/tone and the noise between words. Select one candidate method from the NR control and check that its button/readback shows it active.
 3. Compare the same signal with the method enabled. If a different method is offered, turn off the first before selecting the next; do not stack alternatives.
 4. Keep the method only when intelligibility improves without unacceptable artifacts. If it is worse, turn it off or restore its previous tuning value, then confirm the NR readback.
-5. If the option is disabled or steps back, follow the Core/build reason under [Neural receiver methods and model assets](#neural-receiver-methods-and-model-assets). A changed number or enabled indicator alone does not establish better reception.
+5. If the option is disabled or shows a warning, follow the Core/build reason under [Neural receiver methods and model assets](#neural-receiver-methods-and-model-assets). A changed number or enabled indicator alone does not establish better reception.
 
 The detailed entry point is **Setup > DSP > NR/ANF**. These controls apply to the selected receiver as you change them; they are not a staged profile editor. Use the row for the active method only:
 
@@ -112,7 +130,9 @@ For ordinary NNR tuning, **Position** chooses processing before or after AGC. **
 3. Change one advanced value at a time and note its prior value. Compare **Alpha** with **Alpha knee** as a pair; compare **Attack** and **Release** during speech transitions. Keep diagnostic Test/Output modes at **Network** and **Q zero**.
 4. If consonants, level stability or transitions worsen, restore the recorded value or choose **Reset tuning**, then repeat the comparison. The status indicator confirms processor state, not audio quality.
 
-If Core resource protection steps NNR back, read the reason beside the warning. On the phone, **Modes > Noise** or the **RX** panel offers **Try again** when the Core reports that action. Retry after the stated resource/load condition clears; the Core can step the method back again if it remains constrained. An older Core may show a compatibility reason and omit retry. Phone **NNR model** buttons choose the Core-reported Standard or Premium slot; **Reset** resets the available tuning controls for this receiver. After retry, read back the selected method and compare the sound again. Readiness does not prove improved audio.
+A current Core keeps your selected NNR model running when receiver processing falls behind. An amber warning reports measured queued or skipped receiver input; high CPU activity alone does not trigger it. In the NNR popup or Settings, and on the phone in **Modes > Noise** or the **RX** panel, choose **Use Standard** when Premium is selected and Standard is available, or **Turn NNR off**. Turning NNR off retains your model preference. Leaving the warning alone keeps NNR running. The warning clears after measured recovery; an empty warning is not a guarantee of healthy audio. Compare the sound after any change.
+
+An older Core may still reduce Premium to Standard or turn NNR off automatically. Its actual limit remains visible separately, with **Try again** when that Core supports retry. Retry requests the saved model again; the older Core may reduce it again under continuing load. Model availability and runtime errors remain separate from a processing warning. Phone **NNR model** buttons select the Core's Standard or Premium slot; **Reset** resets the tuning controls for this receiver. Readiness does not prove improved audio.
 
 ## Noise blankers and adaptive notch
 
@@ -134,7 +154,9 @@ In the TNF table, each row has **Center Frequency (Hz)**, **Width (Hz)**, **Acti
 
 The active slice's filter edges are independent from the stored preset bank. Use the VFO passband controls or the filter preset buttons to set the current receiver. A normal preset click applies that preset's low/high edges to the active editable receiver. It does not change every slice.
 
-To edit a preset bank, open **Setup > DSP > Filter Presets**. The bank is a Core/station setting, including when accessed from a remote desktop. Choose the **DSP Mode** whose rows you intend to edit. The table has ten slots per mode and shows **Name**, **Low (Hz)**, **High (Hz)**, **Width (Hz)** and **Reorder**. Edit a row's name or edge values and finish editing the field to save the row. Width is read from the edge values. Reorder controls change the order in which the presets are presented. Confirm the rows again after changing the mode selector.
+Every receive filter is kept within limits, whether it comes from a drag, a preset, CAT, TCI or a saved layout: at least 10 Hz wide, at most 10 kHz wide, and no edge more than 10 kHz from the carrier. A filter that runs past a limit snaps back to it, and the pan, the flag and the filter controls show the filter that was kept. Dragging the whole passband keeps its width when it reaches a limit. FM is not limited this way. To keep filters from crossing the carrier as well, turn on **File > Settings... > General > Filters > Limit filter edges to sidebands** (off by default). LSB, USB, the CW and digital modes and RADE then stay on their own side, and AM, SAM and DSB keep the carrier inside. Filters already set stay as they are until you next change them. It is a Core setting: a remote window changes it on the Core, and on the phone it is the **Limit filter edges to sidebands** switch in **Setup > General > Filters**. With an older Core the phone shows that page grayed, with the reason.
+
+To edit a preset bank, open **Setup > DSP > Filter Presets**. The bank is a Core/station setting, including when accessed from a remote desktop. Choose the **DSP Mode** whose rows you intend to edit. The table has ten slots per mode and shows **Name**, **Low (Hz)**, **High (Hz)**, **Width (Hz)** and **Reorder**. Edit a row's name or edge values and finish editing the field to save the row. Width is read from the edge values. Reorder controls change the order in which the presets are presented. Confirm the rows again after changing the mode selector. **Reset Selected Row**, **Reset All Rows for This Mode** and **Reset Every Mode to Defaults** restore the default values. A slot you never edited always shows the current default, but a reorder saves all ten slots of that mode, so a mode you once reordered keeps its older values until you reset it.
 
 Use **Reset Selected Row** to restore the selected slot, **Reset All Rows for This Mode** to restore that mode's bank, or **Reset Every Mode to Defaults** to reset the full bank. These actions discard custom bank values; inspect the selected mode/row before reset and verify the table after the confirmation. A stored bank edit is not itself a request to retune every receiver.
 

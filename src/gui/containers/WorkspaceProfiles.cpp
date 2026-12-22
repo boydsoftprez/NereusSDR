@@ -7,6 +7,20 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - copyContainerTo: a container, whole, into another profile at
+//                 the same place. Brian Sutton (W4KZO), AI-assisted via
+//                 Claude Code / Opus 5.5.
+//   2026-12-04 - Pan container plan phase 4: createBlank, an Empty profile
+//                 with the main pan area off (a blank canvas), and the summary
+//                 says when a profile has no main pan area. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - switchTo covers the workspace windows with snapshots while
+//                 the target settles (WorkspaceSwitchCover), then cross-fades
+//                 to it. Brian Sutton (W4KZO), AI-assisted via
+//                 Claude Code / Opus 5.5.
+//   2026-12-04 - switchTo and applyLive time their steps for
+//                 ProfileSwitchTrace (nereus.container.timing). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-11 - captureLive's note: the snapshot holds remembered places.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Review fixes: settled suppression lift, checked
@@ -24,16 +38,22 @@
 #include "ContainerManager.h"
 #include "ContainerWidget.h"
 #include "ContainerWorkspaceStore.h"
+#include "ProfileSwitchTrace.h"
+#include "WorkspaceSwitchCover.h"
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
+#include "gui/roundtable/RoundtableInspectorScale.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSet>
+#include <QTimer>
 #include <QUuid>
 
 #include <limits>
@@ -307,7 +327,10 @@ QString WorkspaceProfiles::summaryFor(const WorkspaceDocument& workspace)
         }
     }
     if (parts.isEmpty()) {
-        return QStringLiteral("No containers");
+        parts.append(QStringLiteral("No containers"));
+    }
+    if (workspace.arrangement.panAreaHidden) {
+        parts.append(QStringLiteral("No main pan area"));
     }
     return parts.join(QStringLiteral(" · "));
 }
@@ -379,10 +402,16 @@ WorkspaceProfiles::Result WorkspaceProfiles::applyLive(const WorkspaceProfile& t
     // Geometry capture is suppressed while the target settles, so the
     // layout passes of the apply are not written back as user edits.
     m_manager->setGeometryCaptureSuppressed(true);
+    QElapsedTimer applyTimer;
+    applyTimer.start();
     const CommitResult result = m_manager->commitWorkspace(next, previous.revision);
+    ProfileSwitchTrace::step(QStringLiteral("  commitWorkspace (reconcile + store save)"),
+                             applyTimer.nsecsElapsed() / 1.0e6);
+    applyTimer.restart();
     for (int pass = 0; pass < kApplySettlePasses; ++pass) {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     }
+    ProfileSwitchTrace::step(QStringLiteral("  layout settle passes"), applyTimer.nsecsElapsed() / 1.0e6);
     // Moves and resizes the passes posted are delivered before capture
     // resumes: the lift is queued behind them. A later apply supersedes
     // an earlier apply's lift. The manager is the context: the lift runs
@@ -430,6 +459,14 @@ WorkspaceDocument WorkspaceProfiles::emptyFrom(const WorkspaceDocument& current)
 
 WorkspaceProfiles::Result WorkspaceProfiles::commit(WorkspaceProfilesState next, quint64 expectedRevision)
 {
+    return commitWithScale(std::move(next), expectedRevision, {}, {});
+}
+
+// Change the companion preference in the same save as the profile. An
+// empty id leaves it alone. An empty scale removes a deleted profile's key.
+WorkspaceProfiles::Result WorkspaceProfiles::commitWithScale(WorkspaceProfilesState next, quint64 expectedRevision,
+                                                              const QString& workspaceId, const QString& scale)
+{
     if (!m_loadError.isEmpty()) {
         return fail(Status::Invalid, m_loadError);
     }
@@ -462,9 +499,21 @@ WorkspaceProfiles::Result WorkspaceProfiles::commit(WorkspaceProfilesState next,
     next.revision = m_state.revision + 1;
     const QByteArray encoded = encode(next);
     const QVariant old = m_settings.value(key);
+    const QString scaleKey = RoundtableInspectorScale::key(workspaceId);
+    const QVariant oldScale = m_settings.value(scaleKey);
+    const auto writeScale = [&](const QVariant& value) {
+        if (workspaceId.isEmpty()) { return; }
+        if (value.isValid() && !value.toString().isEmpty()) {
+            m_settings.setValue(scaleKey, value);
+        } else {
+            m_settings.remove(scaleKey);
+        }
+    };
+    writeScale(scale);
     m_settings.setValue(key, QString::fromUtf8(encoded));
     QString error;
     if (!m_settings.save(&error)) {
+        writeScale(oldScale);
         if (present) {
             m_settings.setValue(key, old);
         } else {
@@ -487,6 +536,17 @@ WorkspaceProfiles::Result WorkspaceProfiles::switchTo(const QString& id)
     if (id == m_state.activeId) {
         return {Status::Ok, {}, id};
     }
+    ProfileSwitchTrace::begin(m_state.profiles.at(target).name);
+    // Snapshots hide the intermediate frames while the target settles; the
+    // reveal timing starts when this returns, on every path.
+    WorkspaceSwitchCover::begin();
+    const auto revealCover = qScopeGuard([] { WorkspaceSwitchCover::switchFinished(); });
+    QElapsedTimer stepTimer;
+    stepTimer.start();
+    const auto endStep = [&stepTimer](const QString& what) {
+        ProfileSwitchTrace::step(what, stepTimer.nsecsElapsed() / 1.0e6);
+        stepTimer.restart();
+    };
     WorkspaceProfilesState next = m_state;
     const int active = indexOf(m_state.activeId);
     QString error;
@@ -497,11 +557,14 @@ WorkspaceProfiles::Result WorkspaceProfiles::switchTo(const QString& id)
         }
         current.savedAt = now();
     }
+    endStep(QStringLiteral("capture the profile being left (saveState + snapshot)"));
     if (Result applied = applyLive(next.profiles.at(target)); !applied.ok()) {
         return applied;
     }
+    endStep(QStringLiteral("apply the target (commitWorkspace + settle passes)"));
     next.activeId = id;
     Result result = commit(next, m_state.revision);
+    endStep(QStringLiteral("save profiles to the settings file"));
     if (!result.ok()) {
         // Restore the arrangement that was live before the switch.
         if (active >= 0) {
@@ -512,6 +575,16 @@ WorkspaceProfiles::Result WorkspaceProfiles::switchTo(const QString& id)
     result.id = id;
     emit profilesChanged();
     emit activeChanged(id);
+    endStep(QStringLiteral("profilesChanged + activeChanged handlers"));
+    ProfileSwitchTrace::markReturned();
+    // The first event-loop turn after the switch: everything up to here
+    // ran before the window could paint.
+    const int gen = ProfileSwitchTrace::generation();
+    QTimer::singleShot(0, [gen] {
+        if (ProfileSwitchTrace::active() && ProfileSwitchTrace::generation() == gen) {
+            ProfileSwitchTrace::step(QStringLiteral("back in the event loop"), 0.0);
+        }
+    });
     return result;
 }
 
@@ -538,6 +611,16 @@ WorkspaceProfiles::Result WorkspaceProfiles::save()
 
 WorkspaceProfiles::Result WorkspaceProfiles::createEmpty(const QString& name)
 {
+    return createWithout(name, false);
+}
+
+WorkspaceProfiles::Result WorkspaceProfiles::createBlank(const QString& name)
+{
+    return createWithout(name, true);
+}
+
+WorkspaceProfiles::Result WorkspaceProfiles::createWithout(const QString& name, bool panAreaHidden)
+{
     if (name.trimmed().isEmpty()) {
         return fail(Status::Invalid, QStringLiteral("A profile needs a name"));
     }
@@ -560,6 +643,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::createEmpty(const QString& name)
     created.name = name.trimmed();
     created.savedAt = now();
     created.workspace = emptyFrom(live);
+    created.workspace.arrangement.panAreaHidden = panAreaHidden;
     if (Result applied = applyLive(created); !applied.ok()) {
         return applied;
     }
@@ -594,7 +678,8 @@ WorkspaceProfiles::Result WorkspaceProfiles::createFromCurrent(const QString& na
     WorkspaceProfilesState next = m_state;
     next.profiles.append(created);
     next.activeId = created.id;
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, created.id,
+                                    m_settings.value(RoundtableInspectorScale::key(m_state.activeId)).toString());
     if (result.ok()) {
         result.id = created.id;
         emit profilesChanged();
@@ -625,9 +710,105 @@ WorkspaceProfiles::Result WorkspaceProfiles::duplicate(const QString& id, const 
     copy.savedAt = now();
     WorkspaceProfilesState next = m_state;
     next.profiles.insert(source + 1, copy);
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, copy.id,
+                                    m_settings.value(RoundtableInspectorScale::key(id)).toString());
     if (result.ok()) {
         result.id = copy.id;
+        emit profilesChanged();
+    }
+    return result;
+}
+
+WorkspaceProfiles::Result WorkspaceProfiles::copyContainerTo(const QString& containerId, const QString& targetId)
+{
+    const int target = indexOf(targetId);
+    if (target < 0) {
+        return fail(Status::NotFound, QStringLiteral("No such profile"));
+    }
+    if (targetId == m_state.activeId) {
+        return fail(Status::Invalid, QStringLiteral("The container is already in this workspace"));
+    }
+    WorkspaceDocument live;
+    QJsonObject liveScreens;
+    QString error;
+    if (!captureLive(live, liveScreens, &error)) {
+        return fail(Status::NoWorkspace, error);
+    }
+    const ContainerDocument* source = nullptr;
+    for (const ContainerDocument& d : live.containers) {
+        if (d.id == containerId) {
+            source = &d;
+            break;
+        }
+    }
+    if (source == nullptr) {
+        return fail(Status::NotFound, QStringLiteral("No such container"));
+    }
+
+    WorkspaceProfilesState next = m_state;
+    WorkspaceProfile& destination = next.profiles[target];
+    // A one-of-a-kind applet has one live widget per workspace, so a target
+    // that already shows it keeps its own; the commit refuses a second.
+    QSet<QString> placed;
+    for (const ContainerDocument& d : destination.workspace.containers) {
+        for (const ContentEntry& e : d.contents) {
+            placed.insert(e.typeId);
+        }
+    }
+    const ContainerContentRegistry* registry = m_manager ? m_manager->contentRegistry() : nullptr;
+    const auto titleOf = [registry](const QString& typeId) {
+        if (registry != nullptr) {
+            for (const ContentDescriptor& d : registry->descriptors()) {
+                if (d.typeId == typeId) {
+                    return d.title;
+                }
+            }
+        }
+        return typeId;
+    };
+
+    // The whole container: frame, place (dock mode, edge, geometry, home),
+    // header, lock and look, with new ids as Duplicate gives them.
+    ContainerDocument copy = *source;
+    copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QStringList skipped;
+    QVector<ContentEntry> contents;
+    for (const ContentEntry& entry : std::as_const(copy.contents)) {
+        if (entry.typeId.startsWith(QStringLiteral("applet:")) && placed.contains(entry.typeId)) {
+            skipped << titleOf(entry.typeId);
+            continue;
+        }
+        ContentEntry fresh = registry != nullptr ? registry->withNewItemIdentity(entry) : entry;
+        fresh.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        fresh.returnLocation.reset();
+        contents.append(fresh);
+    }
+    if (contents.isEmpty() && !skipped.isEmpty()) {
+        // Preserve intentionally empty frames, but do not create one by
+        // dropping every single-instance applet from a populated frame.
+        return fail(Status::Invalid,
+                    tr("Nothing copied. %1 already shows %2.")
+                        .arg(destination.name, skipped.join(QStringLiteral(", "))));
+    }
+    copy.contents = contents;
+    destination.workspace.containers.append(copy);
+    // A docked container keeps its share of the strip.
+    if (copy.dockMode == DockMode::PanelDocked) {
+        const EdgeStripLayout sourceStrip = live.arrangement.strips.value(copy.edge);
+        if (sourceStrip.extents.contains(containerId)) {
+            destination.workspace.arrangement.strips[copy.edge].extents.insert(
+                copy.id, sourceStrip.extents.value(containerId));
+        }
+    }
+    if (liveScreens.contains(containerId)) {
+        destination.screens.insert(copy.id, liveScreens.value(containerId));
+    }
+    destination.savedAt = now();
+
+    Result result = commit(next, m_state.revision);
+    if (result.ok()) {
+        result.id = targetId;
+        result.skipped = skipped;
         emit profilesChanged();
     }
     return result;
@@ -677,7 +858,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::remove(const QString& id)
         next.activeId = next.profiles.at(neighbour).id;
     }
     next.profiles.removeAt(index);
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, id, {});
     if (!result.ok()) {
         if (wasActive) {
             restoreLive(removed);
@@ -704,11 +885,15 @@ QByteArray WorkspaceProfiles::exportProfile(const QString& id) const
         exported.workspace = m_manager->workspaceStore()->snapshot();
         exported.workspace.revision = 0;
     }
-    const QJsonObject root{
+    QJsonObject root{
         {QStringLiteral("format"), QString::fromLatin1(kExportFormat)},
         {QStringLiteral("schemaVersion"), kSchemaVersion},
         {QStringLiteral("profile"), profileJson(exported, false)},
     };
+    const double scale = m_settings.value(RoundtableInspectorScale::key(id)).toDouble();
+    if (scale >= RoundtableInspectorScale::kMinimum && scale <= RoundtableInspectorScale::kMaximum) {
+        root.insert(QStringLiteral("roundtableInspectorScale"), scale);
+    }
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
@@ -739,6 +924,15 @@ WorkspaceProfiles::Result WorkspaceProfiles::importProfile(const QByteArray& byt
         || !root.value(QStringLiteral("profile")).isObject()) {
         return fail(Status::Invalid, QStringLiteral("Unknown workspace profile format or version"));
     }
+    QString importedScale;
+    const QJsonValue scale = root.value(QStringLiteral("roundtableInspectorScale"));
+    if (!scale.isUndefined()) {
+        if (!scale.isDouble() || scale.toDouble() < RoundtableInspectorScale::kMinimum
+            || scale.toDouble() > RoundtableInspectorScale::kMaximum) {
+            return fail(Status::Invalid, QStringLiteral("Invalid Roundtable inspector zoom"));
+        }
+        importedScale = QString::number(scale.toDouble(), 'f', 3);
+    }
     WorkspaceProfile imported;
     QString error;
     if (!profileFromJson(root.value(QStringLiteral("profile")).toObject(), imported, &error)) {
@@ -766,7 +960,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::importProfile(const QByteArray& byt
     }
     WorkspaceProfilesState next = m_state;
     next.profiles.append(imported);
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, imported.id, importedScale);
     if (result.ok()) {
         result.id = imported.id;
         emit profilesChanged();

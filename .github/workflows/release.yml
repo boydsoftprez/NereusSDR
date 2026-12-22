@@ -164,8 +164,8 @@ jobs:
             gstreamer1.0-pulseaudio gstreamer1.0-gl \
             libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 \
             libfuse2 file desktop-file-utils xvfb \
-            libfftw3-dev imagemagick \
-            libasound2-dev libjack-jackd2-dev \
+            libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev imagemagick \
+            libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev
 
@@ -254,7 +254,7 @@ jobs:
             -DCMAKE_INSTALL_LIBDIR=lib \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DNEREUS_REQUIRE_SERIALPORT=ON \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
             $CMAKE_EXTRA
 
       - name: Build
@@ -281,6 +281,14 @@ jobs:
 
       - name: Bundle models and license files into AppDir
         run: |
+          # AppImage's default excludelist contains libusb-1.0.so.0. Stage
+          # this dependency explicitly and assert both after extraction.
+          install -Dm755 "$(pkg-config --variable=libdir libusb-1.0)/libusb-1.0.so.0" \
+            AppDir/usr/lib/libusb-1.0.so.0
+          # Retain Ubuntu's library notices alongside the common licence.
+          for pkg in libftdi1-2 libusb-1.0-0; do
+            install -Dm644 "/usr/share/doc/$pkg/copyright" "AppDir/usr/share/doc/$pkg/copyright"
+          done
           # rnnoise models
           mkdir -p AppDir/usr/share/NereusSDR/models/rnnoise
           cp third_party/rnnoise/models/Default_large.bin  AppDir/usr/share/NereusSDR/models/rnnoise/
@@ -338,7 +346,7 @@ jobs:
           cp resources/icons/NereusSDR.iconset/icon_512x512.png   AppDir/usr/share/icons/hicolor/512x512/apps/nereussdr.png
 
           # The vendored RADE library (third_party/rade/src/CMakeLists.txt
-          # ports radae_nopy at b289102) builds librade.so.0.1 as a SHARED
+          # vendors rade_c at aae32b9) builds librade.so.0.1 as a SHARED
           # target in the CMake build tree with no install() declaration,
           # so the "Install to AppDir" cmake --install step does not copy
           # it into AppDir/usr/lib. linuxdeploy traces NEEDED ELF deps via
@@ -417,6 +425,10 @@ jobs:
           test -x squashfs-root/usr/bin/nereusd
           test -f squashfs-root/usr/lib/libNereusSDRLib.so
           test -f squashfs-root/usr/lib/libNereusCore.so
+          test -s squashfs-root/usr/lib/libftdi1.so.2
+          test -s squashfs-root/usr/lib/libusb-1.0.so.0
+          test -s squashfs-root/usr/share/doc/nereussdr/licenses/ftdi.txt
+          readelf -d squashfs-root/usr/lib/libNereusCore.so | grep -F 'libftdi1.so.2'
           cmp packaging/linux/AppRun squashfs-root/AppRun
           # Exercise the package through AppRun without SDK/build-tree paths.
           # linuxdeploy's Qt plugin bundles xcb by default, so use that real
@@ -472,8 +484,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config qt6-base-dev \
             qt6-multimedia-dev qt6-base-private-dev qt6-shadertools-dev \
-            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libfftw3-dev libssl-dev \
-            libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev \
+            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev libssl-dev \
+            libasound2-dev libudev-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev \
             libgl1-mesa-dev libxkbcommon-dev autoconf automake libtool wget
       # The pinned dependency downloads (see "Dependency downloads" above
       # build-linux).
@@ -497,7 +509,7 @@ jobs:
       - name: Configure and build headless station
         run: |
           cmake -B build-deb -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF -DNEREUS_REQUIRE_SERIALPORT=ON
+            -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON
           cmake --build build-deb --target nereusd -j$(nproc)
           test -x build-deb/nereusd
       - name: Build and inspect Debian package
@@ -530,10 +542,13 @@ jobs:
             -e"$GITHUB_WORKSPACE/$RADE_LIB" \
             | sed -n 's/^shlibs:Depends=//p')
           test -n "$DEPS"
+          grep -F 'libftdi1-2' <<< "$DEPS"
           cd ..
           LD_LIBRARY_PATH="$PWD/$LIBDIR" ldd debroot/usr/bin/nereusd > package-ldd.txt
           ! grep -q 'not found' package-ldd.txt
-          sed -e "s/@VERSION@/$VERSION/g" -e "s/@ARCH@/$ARCH/g" \
+          ! grep -Eqi 'rtmidi|hidapi' package-ldd.txt
+          DEBIAN_VERSION=$(python3 scripts/release-version.py debian-version "$VERSION")
+          sed -e "s/@VERSION@/$DEBIAN_VERSION/g" -e "s/@ARCH@/$ARCH/g" \
             -e "s/@DEPENDS@/$DEPS/g" \
             packaging/deb/control.in > debroot/DEBIAN/control
           install -m 0755 packaging/deb/postinst debroot/DEBIAN/postinst
@@ -547,6 +562,7 @@ jobs:
           grep -q 'usr/lib/sysctl.d/10-nereusd.conf$' package-contents.txt
           grep -q 'usr/libexec/nereusd/raise-receive-buffer-limit$' package-contents.txt
           dpkg-deb --info "nereusd_${VERSION}_${ARCH}.deb"
+          test "$(dpkg-deb --field "nereusd_${VERSION}_${ARCH}.deb" Version)" = "$DEBIAN_VERSION"
       - name: Upload Debian package
         uses: actions/upload-artifact@v4
         with:
@@ -616,10 +632,12 @@ jobs:
           runtime=$(docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim)
           [[ "$runtime" =~ @sha256:[0-9a-f]{64}$ ]]
           printf '%s\n' "$runtime" > station-runtime-image.txt
+          NEREUS_DEBIAN_VERSION=$(python3 scripts/release-version.py debian-version "$NEREUS_VERSION")
+          export NEREUS_DEBIAN_VERSION
           # Only the package is mounted: build dependencies and staged libraries
           # cannot mask missing runtime dependencies or installed RUNPATH errors.
           docker run --rm -i --platform linux/arm64 \
-            -e NEREUS_VERSION -e DEBIAN_FRONTEND=noninteractive \
+            -e NEREUS_VERSION -e NEREUS_DEBIAN_VERSION -e DEBIAN_FRONTEND=noninteractive \
             -v "$PWD/station-output:/packages:ro" \
           "$runtime" /bin/bash -s <<'SH'
           set -euo pipefail
@@ -634,7 +652,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends "/packages/nereusd_${NEREUS_VERSION}_arm64_trixie.deb"
           test "$(dpkg-query -W -f='${Status}' nereusd)" = 'install ok installed'
-          test "$(dpkg-query -W -f='${Version}' nereusd)" = "$NEREUS_VERSION"
+          test "$(dpkg-query -W -f='${Version}' nereusd)" = "$NEREUS_DEBIAN_VERSION"
           env -u LD_LIBRARY_PATH ldd /usr/bin/nereusd > /tmp/nereusd-ldd.txt
           cat /tmp/nereusd-ldd.txt
           if grep -q 'not found' /tmp/nereusd-ldd.txt; then
@@ -660,13 +678,20 @@ jobs:
           import hashlib
           import json
           import os
+          import subprocess
           from pathlib import Path
 
           version = os.environ["NEREUS_VERSION"]
           package = Path(f"station-output/nereusd_{version}_arm64_trixie.deb")
+          debian_version = subprocess.check_output(
+              ["dpkg-deb", "--field", str(package), "Version"], text=True).strip()
+          expected_debian_version = subprocess.check_output(
+              ["python3", "scripts/release-version.py", "debian-version", version], text=True).strip()
+          assert debian_version == expected_debian_version, "Debian package version mismatch"
           manifest = {
               "source_sha": os.environ["SOURCE_SHA"],
               "version": version,
+              "debian_version": debian_version,
               "os": "Debian 13 (trixie), arm64",
               "builder_image": Path("station-builder-image.txt").read_text().strip(),
               "runtime_image": Path("station-runtime-image.txt").read_text().strip(),
@@ -747,14 +772,18 @@ jobs:
         # or a dependency of something else in this list) rather than
         # declaring the dependency this build actually has, the same way
         # fftw already is declared.
-        run: brew install ninja create-dmg fftw openssl@3 ccache autoconf automake libtool wget
+        # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
+        run: brew install ninja pkgconf create-dmg fftw openssl@3 ccache autoconf automake libtool wget lame
 
       - name: Install non-Qt brew packages (x86_64 cross-compile)
         if: matrix.arch == 'x86_64'
         # autoconf/automake/libtool/wget required by third_party/rade
         # vendored Opus (autotools + wget DRED model download). Not in
         # default macOS runner image.
-        run: brew install ninja create-dmg ccache autoconf automake libtool wget
+        run: brew install ninja pkgconf create-dmg ccache autoconf automake libtool wget
+
+      - name: Build the USB band adapter libraries for the target Mac
+        run: scripts/ci/macos-ftdi.sh "${{ matrix.arch }}" "${{ matrix.deployment_target }}" "$RUNNER_TEMP/nereus-ftdi"
 
       - name: Install pinned Qt 6.8.3 for macOS via aqtinstall
         uses: jurplel/install-qt-action@v4
@@ -863,6 +892,41 @@ jobs:
           test -f "$PREFIX/lib/libcrypto.3.dylib"  || { echo "::error::libcrypto.3.dylib not installed"; exit 1; }
           file "$PREFIX/lib/libcrypto.3.dylib" | grep -q x86_64 || { echo "::error::libcrypto.3.dylib was not built for x86_64 -- got: $(file "$PREFIX/lib/libcrypto.3.dylib")"; exit 1; }
 
+      - name: Build LAME from source for x86_64
+        if: matrix.arch == 'x86_64'
+        # The MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
+        # Same story as FFTW and OpenSSL above on this row: the arm64
+        # Homebrew here has no x86_64 lame bottle, so build LAME 3.100 for
+        # the target arch into its own prefix. The tarball and its SHA-256
+        # are the ones Homebrew's lame formula pins, and so is the one
+        # source fix: lame_init_old is listed in include/libmp3lame.sym but
+        # not defined, which fails the macOS link
+        # (https://sourceforge.net/p/lame/mailman/message/36081038/).
+        # Shared only, as the arm64 row's Homebrew dylib is linked (LGPL-2.1
+        # section 6(b): a user can swap the library); no frontend, since only
+        # libmp3lame is used. macdeployqt copies libmp3lame.0.dylib into
+        # Contents/Frameworks the way it copies FFTW's.
+        run: |
+          set -euo pipefail
+          PREFIX="${{ github.workspace }}/lame-x86_64"
+          curl -fsSL https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz -o lame.tar.gz
+          echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  lame.tar.gz" | shasum -a 256 -c -
+          tar xzf lame.tar.gz
+          cd lame-3.100
+          sed -i '' '/^lame_init_old$/d' include/libmp3lame.sym
+
+          ./configure --disable-dependency-tracking --disable-debug \
+            --enable-shared --disable-static --disable-frontend \
+            --prefix="$PREFIX" --host=x86_64-apple-darwin \
+            CFLAGS="-arch x86_64 -mmacosx-version-min=${{ matrix.deployment_target }}" \
+            LDFLAGS="-arch x86_64"
+          make -j$(sysctl -n hw.ncpu)
+          make install
+
+          test -f "$PREFIX/include/lame/lame.h"    || { echo "::error::lame/lame.h not installed"; exit 1; }
+          test -f "$PREFIX/lib/libmp3lame.0.dylib" || { echo "::error::libmp3lame.0.dylib not installed"; exit 1; }
+          lipo "$PREFIX/lib/libmp3lame.0.dylib" -verify_arch x86_64
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -952,6 +1016,7 @@ jobs:
           # names; the reason is in scripts/ci/macos-openssl.sh. The unlink
           # runs here, after the job's last brew install.
           scripts/ci/macos-openssl.sh unlink
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/nereus-ftdi/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           if [ "${{ matrix.arch }}" = "x86_64" ]; then
             # Cross-compile path: FFTW comes from our source build at
             # ${{ github.workspace }}/fftw-x86_64. PKG_CONFIG_PATH lets
@@ -974,7 +1039,10 @@ jobs:
             # block can confirm the resolved copy is actually this one
             # (and not, say, a stale build/ cache from a previous
             # native-arm64 configure of the same working directory).
-            EXTRA_CMAKE_ARGS="-DOPENSSL_ROOT_DIR=${{ github.workspace }}/openssl-x86_64"
+            # LAME: our x86_64 source build above, named by LAME_ROOT so
+            # CMake takes it ahead of anything under /opt/homebrew (arm64
+            # only on this runner). Checked after configure below.
+            EXTRA_CMAKE_ARGS="-DOPENSSL_ROOT_DIR=${{ github.workspace }}/openssl-x86_64 -DLAME_ROOT=${{ github.workspace }}/lame-x86_64"
           else
             # Native path: brew supplies FFTW under the brew prefix
             # (/opt/homebrew on Apple Silicon). No env-var dance
@@ -992,8 +1060,19 @@ jobs:
             -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH_VAL" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DNEREUS_REQUIRE_SERIALPORT=ON \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
             $EXTRA_CMAKE_ARGS
+          grep -F "pkgcfg_lib_FTDI_ftdi1:FILEPATH=$RUNNER_TEMP/nereus-ftdi/lib/" build/CMakeCache.txt
+          grep -F "pkgcfg_lib_FTDI_usb-1.0:FILEPATH=$RUNNER_TEMP/nereus-ftdi/lib/" build/CMakeCache.txt
+          # Both rows record MP3: the Intel row must link the LAME it built,
+          # never a missing one or the arm64 Homebrew copy.
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            LAME_EXPECT="${{ github.workspace }}/lame-x86_64/lib/"
+          else
+            LAME_EXPECT="$(brew --prefix)/"
+          fi
+          grep -E "^LAME_LIBRARY:FILEPATH=${LAME_EXPECT}" build/CMakeCache.txt \
+            || { echo "::error::LAME is not the expected copy under ${LAME_EXPECT}; MP3 recordings would be off"; grep '^LAME_' build/CMakeCache.txt >&2 || true; exit 1; }
 
       - name: Build
         run: cmake --build build -j$(sysctl -n hw.ncpu)
@@ -1084,10 +1163,37 @@ jobs:
           # build machine's copy.
           scripts/ci/macos-openssl.sh check-bundle build/NereusSDR.app
 
+          # Check the deployed Core's dependency chain, also used by the nested station.
+          frameworks=build/NereusSDR.app/Contents/Frameworks
+          for name in libftdi1.2.dylib libusb-1.0.0.dylib; do
+            lipo "$frameworks/$name" -verify_arch "${{ matrix.arch }}"
+          done
+          otool -L "$frameworks/libNereusCore.dylib" | grep -E '@(rpath|loader_path)/.*libftdi1\.2\.dylib'
+          otool -L "$frameworks/libftdi1.2.dylib" | grep -E '@(rpath|loader_path)/.*libusb-1\.0\.0\.dylib'
+
+          # LAME: libmp3lame must be in Contents/Frameworks, and no bundled
+          # binary may still point at the build machine's copy.
+          if ! ls build/NereusSDR.app/Contents/Frameworks/libmp3lame*.dylib >/dev/null 2>&1; then
+            echo "::error::libmp3lame is missing from Contents/Frameworks; MP3 recordings cannot work" >&2
+            exit 1
+          fi
+          for BIN in build/NereusSDR.app/Contents/MacOS/* build/NereusSDR.app/Contents/Frameworks/*.dylib; do
+            if otool -L "$BIN" | grep -qE '(/opt/homebrew|/usr/local|lame-x86_64)/.*libmp3lame'; then
+              echo "::error::$BIN still references a LAME library outside the bundle:" >&2
+              otool -L "$BIN" | grep -E '(/opt/homebrew|/usr/local|lame-x86_64)/.*libmp3lame' >&2
+              exit 1
+            fi
+          done
+
       - name: Copy license notices into app bundle
         run: |
           mkdir -p build/NereusSDR.app/Contents/Resources/licenses
           cp -r packaging/third-party-licenses/. build/NereusSDR.app/Contents/Resources/licenses/
+          for lib in libftdi1-1.5 libusb-1.0.30; do
+            target="build/NereusSDR.app/Contents/Resources/licenses/$lib"
+            mkdir -p "$target"
+            cp "$RUNNER_TEMP/nereus-ftdi/src/$lib"/{AUTHORS,COPYING*} "$target/"
+          done
           cp LICENSE LICENSE-DUAL-LICENSING build/NereusSDR.app/Contents/Resources/licenses/
           # DFNR (Apache-2.0 + MIT) and rnnoise (BSD) license files
           mkdir -p build/NereusSDR.app/Contents/Resources/licenses/deepfilter
@@ -1417,6 +1523,92 @@ jobs:
           cd ..
           Copy-Item fftw-tmp/fftw3.lib "$fftw_dir/lib/"
 
+      # LAME, the MP3 encoder for recordings on the Core
+      # (docs/attribution/LAME-PROVENANCE.md): LAME 3.100 built from source
+      # with MSYS2's MINGW64 toolchain, as the Intel macOS row builds it.
+      # MSYS2's own mingw-w64-x86_64-lame package imports libmpg123-0.dll,
+      # which this package does not ship. It is a C DLL, so this MSVC build
+      # links it through an import library made from its exports, as the
+      # FFTW DLL above, and ships it beside NereusSDR.exe.
+      - name: Set up MSYS2 MINGW64 toolchain for LAME
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc make
+
+      - name: Download LAME source
+        shell: pwsh
+        run: |
+          # The tarball and SHA-256 the Intel macOS row pins (Homebrew's
+          # lame formula's values).
+          # Windows' own curl.exe, the same fetch as that row.
+          & curl.exe -fsSL https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz -o lame.tar.gz
+          if ($LASTEXITCODE -ne 0) { Write-Error "lame.tar.gz download failed"; exit 1 }
+          $sha = (Get-FileHash -LiteralPath lame.tar.gz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -ne 'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e') {
+            Write-Error "lame.tar.gz SHA-256 is $sha, not the pinned value"
+            exit 1
+          }
+
+      - name: Build LAME from source
+        shell: msys2 {0}
+        # Shared only (LGPL-2.1 section 6(b): a user can swap the library),
+        # no frontend, and no decoder: minimp3 decodes MP3 on every
+        # platform, so the library carries LAME's encoder alone. Names the
+        # library does not define are taken out of include/libmp3lame.sym,
+        # its export list, or the -no-undefined DLL link fails:
+        # lame_init_old (Homebrew's fix, as on the Intel macOS row), and
+        # the hip_* and lame_decode* functions, which mpglib_interface.c
+        # defines only with the decoder (HAVE_MPGLIB).
+        run: |
+          set -euo pipefail
+          PREFIX="$(cygpath -u '${{ github.workspace }}')/lame-win64"
+          tar xzf lame.tar.gz
+          cd lame-3.100
+          sed -i -e '/^lame_init_old$/d' -e '/^hip_/d' -e '/^lame_decode/d' include/libmp3lame.sym
+
+          ./configure --disable-dependency-tracking --disable-debug \
+            --enable-shared --disable-static --disable-frontend --disable-decoder \
+            --prefix="$PREFIX"
+          make -j"$(nproc)"
+          make install
+
+          test -f "$PREFIX/include/lame/lame.h"     || { echo "::error::lame/lame.h not installed"; exit 1; }
+          test -f "$PREFIX/bin/libmp3lame-0.dll"    || { echo "::error::libmp3lame-0.dll not installed"; exit 1; }
+
+      - name: Stage LAME
+        shell: pwsh
+        run: |
+          $built = Join-Path '${{ github.workspace }}' 'lame-win64'
+          $lame = "third_party/lame"
+          New-Item -ItemType Directory -Force -Path "$lame/include/lame", "$lame/lib", "$lame/bin" | Out-Null
+          Copy-Item (Join-Path $built 'include/lame/lame.h') "$lame/include/lame/"
+          Copy-Item (Join-Path $built 'bin/libmp3lame-0.dll') "$lame/bin/"
+          # The DLL must need only Windows' own DLLs: nothing else of MSYS2's
+          # is shipped beside it.
+          $deps = & dumpbin /dependents "$lame/bin/libmp3lame-0.dll" |
+            Where-Object { $_ -match '^\s+(\S+\.dll)\s*$' } | ForEach-Object { $Matches[1] }
+          Write-Output "libmp3lame-0.dll needs: $($deps -join ', ')"
+          $foreign = @($deps | Where-Object { $_ -notmatch '^(KERNEL32|msvcrt|USER32|ADVAPI32|api-ms-win-.*)\.dll$' })
+          if ($foreign.Count -gt 0) {
+            Write-Error "libmp3lame-0.dll needs DLLs this package does not ship: $($foreign -join ', ')"
+            exit 1
+          }
+          $names = & dumpbin /exports "$lame/bin/libmp3lame-0.dll" |
+            Where-Object { $_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)' } |
+            ForEach-Object { $Matches[1] }
+          if (-not ($names -contains 'lame_init')) {
+            Write-Error "libmp3lame-0.dll exports no lame_init"
+            exit 1
+          }
+          # Decision check V10, printed: LAME's own decoder, which NereusSDR
+          # does not use (minimp3 decodes on every platform).
+          Write-Output "hip_decode exports: $(@($names | Where-Object { $_ -like 'hip_decode*' }) -join ', ')"
+          Set-Content -Path "$lame/lib/libmp3lame-0.def" -Value (@('LIBRARY libmp3lame-0.dll', 'EXPORTS') + $names)
+          lib /def:"$lame/lib/libmp3lame-0.def" /out:"$lame/lib/mp3lame.lib" /machine:x64
+
       - name: Configure
         shell: bash
         run: |
@@ -1425,6 +1617,8 @@ jobs:
           # ShaderTools or Gui private modules. v0.1.1 silently shipped
           # without GPU spectrum because this flag was implicit; never
           # again.
+          #
+          # LAME_ROOT: the folder "Stage LAME" filled.
           #
           # vcpkg (Remote Daemon R2, Task 17 fix round 1, coordinator
           # decision): windows-latest ships vcpkg with
@@ -1462,10 +1656,11 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DNEREUS_GPU_SPECTRUM=ON \
-            -DNEREUS_REQUIRE_SERIALPORT=ON \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
-            -DOPENSSL_ROOT_DIR="$(pwd)/build/vcpkg_installed/x64-windows-static-md"
+            -DOPENSSL_ROOT_DIR="$(pwd)/build/vcpkg_installed/x64-windows-static-md" \
+            -DLAME_ROOT="$(pwd)/third_party/lame"
 
       - name: Build
         id: windows_build
@@ -1584,6 +1779,16 @@ jobs:
             Write-Error "NereusSDRLib.dll missing from build\ (Windows artifact would ship broken: NereusSDR.exe will fail to launch with 'NereusSDRLib.dll was not found')"
             exit 1
           }
+          # libmp3lame-0.dll: LAME, which NereusCore.dll imports for MP3
+          # recordings (staged by "Stage LAME"). windeployqt only resolves Qt
+          # DLLs, so it is copied here or the Core fails to load.
+          $lameDll = "third_party\lame\bin\libmp3lame-0.dll"
+          if (Test-Path $lameDll) {
+            Copy-Item $lameDll deploy\
+          } else {
+            Write-Error "libmp3lame-0.dll missing from third_party\lame\bin\ (Windows artifact would ship broken: NereusCore.dll imports it)"
+            exit 1
+          }
           $coreDll = "build\NereusCore.dll"
           if (Test-Path $coreDll) {
             Copy-Item $coreDll deploy\
@@ -1655,6 +1860,8 @@ jobs:
           # (LICENSE and LICENSE-DUAL-LICENSING) into the portable deploy
           # tree so both the ZIP and the NSIS installer pick them up.
           Copy-Item -Recurse packaging\third-party-licenses deploy\licenses
+          # Deck plugins, laid out by the NereusDeckPlugins target.
+          Copy-Item -Recurse build\deck-plugins deploy\plugins
           Copy-Item LICENSE deploy\licenses\
           Copy-Item LICENSE-DUAL-LICENSING deploy\licenses\
           # DFNR (Apache-2.0 + MIT) and rnnoise (BSD) license files

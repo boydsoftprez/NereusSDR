@@ -8,6 +8,25 @@
 // behaviour rules consulted while implementing visibility wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-15 - The Waterfall page assembles the RX Passband row. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, finish a pending FFT size edit on Setup close.
+//   2026-11-17 - Diagnostics > Export / Import's Open TX Profile... selects
+//                the TX Profile page. Brian Sutton (W4KZO), AI-assisted via
+//                xAI Grok.
+//   2026-11-17 - Cores > Recordings is Mixed scope: it also carries this
+//                computer's VOICE button switch. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-11-24 - General > New Slice (NewSliceDefaultsPage, Core scope):
+//                the operator's defaults for a slice they open.
+//                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-16 - Cores > Digital Spectrum Recorder (DsrSetupPage, Core
+//                scope), before Recordings, recording plan Task 26.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15 - Cores > Recordings (RecordingsSetupPage, Core scope),
+//                recording plan Task 8. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-24 - General > Filters (GeneralFiltersPage, Core scope), Thetis's
 //                tpFilters tab with its "Limit filter edges to sidebands"
 //                box. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -216,6 +235,15 @@
 //   2026-10-15 - CAT & Network > rigctld in a remote window: this computer's
 //                rigctld, which acts as the window (RemoteRigctldPage).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 8: Keys and controllers > Keyboard replaces Keyboard > Shortcuts.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 11: Keys and controllers > MIDI replaces CAT & Network > MIDI Control.
+//   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 18: Keys and controllers > Knobs.
+//   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 21: Keys and controllers > Deck Plugins.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the Rotor page gets the
+//                window's PstRotator listener (setPstRotatorListener) for its "Other programs"
+//                group. AI-assisted implementation via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include "SetupDialog.h"
@@ -232,11 +260,14 @@
 #include "setup/GeneralSetupPages.h"
 #include "setup/GeneralOptionsPage.h"
 #include "setup/GeneralFiltersPage.h"
+#include "setup/NewSliceDefaultsPage.h"
 // Hardware
 #include "setup/HardwarePage.h"
 #include "setup/ThisCorePage.h"
 #include "setup/CoresSetupPage.h"
 #include "setup/CoreAudioSetupPage.h"
+#include "setup/DsrSetupPage.h"
+#include "setup/RecordingsSetupPage.h"
 #include "gui/RemoteMediaController.h"
 #include "gui/RemoteTelemetryController.h"
 #include "setup/HardwareDdcRoutingPage.h"
@@ -280,8 +311,12 @@
 // Rotor control plan Task 7: the antenna rotor (Settings -> CAT & Network
 // -> Rotor).
 #include "setup/RotorSetupPage.h"
-// Keyboard
-#include "setup/KeyboardSetupPages.h"
+#include "models/PstRotatorListener.h"
+// Keys and controllers
+#include "setup/HotKeySetupPages.h"
+#include "setup/DeckPluginsSetupPage.h"
+#include "setup/KnobsSetupPage.h"
+#include "setup/MidiSetupPage.h"
 // Diagnostics
 #include "setup/DiagnosticsSetupPages.h"
 #include "diagnostics/RadioStatusPage.h"
@@ -541,6 +576,47 @@ void SetupDialog::showEvent(QShowEvent* event)
             m_tree->setCurrentItem(first);
         }
     }
+}
+
+void SetupDialog::setHotKeyContext(HotKeyBindings* bindings,
+                                   std::function<QString(const QString&)> unavailableReason)
+{
+    m_hotKeyBindings = bindings;
+    m_hotKeyUnavailableReason = std::move(unavailableReason);
+}
+
+void SetupDialog::refreshHotKeyAvailability()
+{
+    if (m_keyboardPage) {
+        m_keyboardPage->refreshAvailability();
+    }
+    if (m_midiPage) {
+        m_midiPage->refreshAvailability();
+    }
+    if (m_knobsPage) {
+        m_knobsPage->refreshAvailability();
+    }
+}
+
+void SetupDialog::setAndromedaPanel(AndromedaPanel* panel)
+{
+    m_andromedaPanel = panel;
+    if (m_knobsPage) { m_knobsPage->setAndromedaPanel(panel); }
+}
+
+void SetupDialog::setControllerHost(ControllerHost* host)
+{
+    m_controllerHost = host;
+}
+
+void SetupDialog::setDeckLink(DeckLink* link)
+{
+    m_deckLink = link;
+}
+
+void SetupDialog::setPstRotatorListener(PstRotatorListener* listener)
+{
+    m_pstRotatorListener = listener;
 }
 
 void SetupDialog::selectPage(const QString& label)
@@ -844,7 +920,11 @@ void SetupDialog::ensureDisplaySourceSet(QWidget* hostParent)
     m_displaySourceHost = new QWidget(hostParent ? hostParent : this);
     m_displaySourceHost->setObjectName(QStringLiteral("displayBoundSourceOwners"));
     m_displaySourceHost->hide();
-    m_displaySourcePages.insert(QStringLiteral("spectrum"), new SpectrumDefaultsPage(m_model, m_displaySourceHost));
+    auto* spectrum = new SpectrumDefaultsPage(m_model, m_displaySourceHost);
+    m_displaySourcePages.insert(QStringLiteral("spectrum"), spectrum);
+    // Finish on normal close while the page and its window handlers are live.
+    // Parent destruction during session teardown must not invoke the handlers.
+    connect(this, &QDialog::finished, spectrum, &SpectrumDefaultsPage::finishFftSizeEdit);
     m_displaySourcePages.insert(QStringLiteral("waterfall"), new WaterfallDefaultsPage(m_model, m_displaySourceHost));
     m_displaySourcePages.insert(QStringLiteral("grid"), new GridScalesPage(m_model, m_displaySourceHost));
     m_displaySourcePages.insert(QStringLiteral("view"), new Display3DSetupPage(m_model ? m_model->spectrumWidget() : nullptr, m_displaySourceHost));
@@ -875,7 +955,7 @@ QWidget* SetupDialog::buildDisplayAssembly(const QString& name)
     static const QHash<QString, QString> pageKeys = {
         {QStringLiteral("Spectrum"), QStringLiteral("DisplaySpectrumDetector DisplayDispNormalize DisplaySpectrumAveraging DisplaySpectrumAverageTimeMs DisplayLineWidth DisplayTraceColor DisplayPanFill DisplayFftFillAlpha DisplayFillColor DisplayGradientEnabled DisplayPeakHoldEnabled DisplayPeakHoldResetMs DisplayGridEnabled DisplayFreqGridSpacing DisplayGridStep DisplayFreqScaleFontPx DisplayFreqLabelAlign DisplayDbmScaleVisible DisplayShowZeroLine DisplayCalOffset DisplayShowCursorFreq DisplayShowFps")},
         {QStringLiteral("Levels"), QStringLiteral("DisplayAdjustGridMinToNoiseFloor DisplayNFOffsetGridFollow DisplayMaintainNFAdjustDelta ClarityEnabled DisplayWfAgc WaterfallNFAGCEnabled DisplayWfUseSpectrumMinMax DisplayWfBlackLevel DisplayWfColorGain WaterfallAGCOffsetDb DisplayWfLowLevel DisplayWfHighLevel")},
-        {QStringLiteral("Waterfall"), QStringLiteral("DisplayWfColorScheme DisplayWfUpdatePeriodMs DisplayWfOpacity WaterfallBlankingEnabled WaterfallBlankingThresholdDb DisplayWaterfallDetector DisplayWaterfallAveraging DisplayWaterfallAverageTimeMs WaterfallStopOnTx DisplayShowRxFilterOnWaterfall DisplayShowTxFilterOnRxWaterfall DisplayShowRxZeroLine DisplayShowTxZeroLine DisplayWfTimestampPos DisplayWfTimestampMode DisplayWaterfallHistoryMs")},
+        {QStringLiteral("Waterfall"), QStringLiteral("DisplayWfColorScheme DisplayWfUpdatePeriodMs DisplayWfOpacity WaterfallBlankingEnabled WaterfallBlankingThresholdDb DisplayWaterfallDetector DisplayWaterfallAveraging DisplayWaterfallAverageTimeMs WaterfallStopOnTx DisplayShowRxFilterOnWaterfall DisplayShowTxFilterOnRxWaterfall DisplayShowRxPassband DisplayShowRxZeroLine DisplayShowTxZeroLine DisplayWfTimestampPos DisplayWfTimestampMode DisplayWaterfallHistoryMs")},
         {QStringLiteral("View"), QStringLiteral("DisplaySpectrumRenderMode Display3DGain Display3DSpan Display3DAngle Display3DSpeed Display3DSliceShadow DisplayBackgroundEnabled DisplayBackgroundColor DisplayBackgroundImage DisplayBackgroundOpacity")},
         {QStringLiteral("Peaks & Markers"), QStringLiteral("DisplayActivePeakHoldEnabled DisplayActivePeakHoldDurationMs DisplayActivePeakHoldDropDbPerSec DisplayActivePeakHoldFill DisplayActivePeakHoldOnTx DisplayActivePeakHoldColor DisplayPeakBlobsEnabled DisplayPeakBlobsCount DisplayPeakBlobsInsideFilterOnly DisplayPeakBlobsHoldEnabled DisplayPeakBlobsHoldMs DisplayPeakBlobsHoldDrop DisplayPeakBlobsFallDbPerSec DisplayPeakBlobColor DisplayPeakBlobTextColor DisplayShowPeakValueOverlay DisplayPeakValuePosition DisplayPeakTextDelayMs DisplayShowNoiseFloor DisplayShowNoiseFloorPosition DisplayNoiseFloorShiftDb DisplayNoiseFloorLineWidth DisplayNoiseFloorColor DisplayNoiseFloorTextColor DisplayNoiseFloorFastColor DisplayShowBinWidth")}};
     auto* page = new DisplayAssemblyPage(name, m_model,
@@ -916,7 +996,7 @@ QWidget* SetupDialog::buildDisplayAssembly(const QString& name)
     } else if (name == QStringLiteral("Waterfall")) {
         rows(wf, QStringLiteral("Drawing"), QStringLiteral("display.waterfallDefaults.colorScheme display.waterfallDefaults.updatePeriod display.waterfallDefaults.opacity"));
         rows(wf, QStringLiteral("Smoothing"), QStringLiteral("display.waterfallDefaults.detector display.waterfallDefaults.averaging display.waterfallDefaults.averageTime"));
-        rows(wf, QStringLiteral("Overlays"), QStringLiteral("display.waterfallDefaults.stopOnTx display.waterfallDefaults.showRxFilter display.waterfallDefaults.showTxFilter display.waterfallDefaults.showRxZeroLine display.waterfallDefaults.showTxZeroLine"));
+        rows(wf, QStringLiteral("Overlays"), QStringLiteral("display.waterfallDefaults.stopOnTx display.waterfallDefaults.showRxFilter display.waterfallDefaults.showTxFilter display.waterfallDefaults.showRxPassband display.waterfallDefaults.showRxZeroLine display.waterfallDefaults.showTxZeroLine"));
         rows(wf, QStringLiteral("Time"), QStringLiteral("display.waterfallDefaults.timestampPosition display.waterfallDefaults.timestampMode display.waterfallDefaults.historyDepth"));
     } else if (name == QStringLiteral("View")) {
         page->addViewChooser();
@@ -1787,6 +1867,8 @@ void SetupDialog::buildTree()
         }
         connect(genOpts, &GeneralOptionsPage::cpuMeterRateChanged,
                 this,    &SetupDialog::cpuMeterRateChanged);
+        connect(genOpts, &GeneralOptionsPage::bandStackRegionEdited,
+                this,    &SetupDialog::bandStackRegionEdited);
         connect(genOpts, &GeneralOptionsPage::hideFeedbackLevelChanged,
                 this, &SetupDialog::hideFeedbackLevelChanged);
         connect(genOpts, &GeneralOptionsPage::invertRedBluePsaChanged,
@@ -1799,6 +1881,10 @@ void SetupDialog::buildTree()
     // the slice lives.
     registerPage(general, "Filters", SetupScope::Core,
                  [this] { return new GeneralFiltersPage(m_model); });
+    // The Core mints a slice someone asked for, so the choices live there
+    // and every window on the Core opens a new slice the same way.
+    registerPage(general, "New Slice", SetupScope::Core,
+                 [this] { return new NewSliceDefaultsPage(m_model); });
 
     // Parity Task 21 (R-IOS-18; the operator's "Option A"): a remote
     // window's Core, its radio first (Change radio). A window running its
@@ -1829,6 +1915,27 @@ void SetupDialog::buildTree()
     registerPage(cores, "Audio with the Core", SetupScope::ThisComputer, [this]() -> QWidget* {
         auto* page = new CoreAudioSetupPage(m_coreAudioMedia, m_coreAudioTelemetry);
         page->setContext(m_coreAudioContext);
+        return page;
+    });
+
+    // Recording plan Task 26: the Core's Digital Spectrum Recorder (spec 3
+    // "Recorder Setup", 6.7), before Recordings as the spec places it.
+    // Core: every device shares it and this window stores none of it.
+    registerPage(cores, "Digital Spectrum Recorder", SetupScope::Core, [this]() -> QWidget* {
+        auto* page = new DsrSetupPage(m_model ? m_model->recordings() : nullptr);
+        connect(page, &DsrSetupPage::recordingsWindowRequested,
+                this, &SetupDialog::recordingsWindowRequested);
+        return page;
+    });
+
+    // Recording plan Task 8: the Core's recording settings (spec 6.5),
+    // through the model's recordings access, which every device shares.
+    // Mixed: it also carries this computer's own switch for VOICE in the
+    // TUNE / MOX row, which stays usable with no Core.
+    registerPage(cores, "Recordings", SetupScope::Mixed, [this]() -> QWidget* {
+        auto* page = new RecordingsSetupPage(m_model ? m_model->recordings() : nullptr);
+        connect(page, &RecordingsSetupPage::recordingsWindowRequested,
+                this, &SetupDialog::recordingsWindowRequested);
         return page;
     });
 
@@ -2307,7 +2414,16 @@ void SetupDialog::buildTree()
     // Rotor control plan Task 7: the Core's antenna rotor, set up through
     // the rotor commands (configureRotor, setRotorPresets); in a remote
     // window it lists the Core's serial ports.
-    registerPage(cat, "Rotor", SetupScope::Core, [this] { return new RotorSetupPage(m_model); });
+    //
+    // Rotor other-programs plan Task 1: the page also carries this window's
+    // "Other programs" group (a window preference). It stays Core, not
+    // Mixed: Mixed pages gate their own Core controls through
+    // SetupPage::setStationSettingsAvailable, and RotorSetupPage is not a
+    // SetupPage, so Mixed would leave its Core controls live (and build it
+    // before the Core's rotor arrives) in a disconnected remote window.
+    registerPage(cat, "Rotor", SetupScope::Core, [this] {
+        return new RotorSetupPage(m_model, m_pstRotatorListener.data());
+    });
     if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Cat)) {
         registerPage(cat, "TCP/IP CAT", SetupScope::Core, [this] { return new CatTcpIpPage(m_model); });
         registerPage(cat, "CAT Options", SetupScope::Core, [this] {
@@ -2317,21 +2433,35 @@ void SetupDialog::buildTree()
         });
         registerPage(cat, "CAT PTT", SetupScope::Core, [this] { return new CatPttSetupPage(m_model); });
     }
-    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Midi)) {
-        registerPage(cat, "MIDI Control", SetupScope::ThisComputer,
-                     [] { return new CatMidiControlPage; });
-    }
 
     tick("CAT & Network");
 
-    // ── Keyboard ──────────────────────────────────────────────────────────────
-    QTreeWidgetItem* keyboard = addCategory("Keyboard");
-    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Keyboard)) {
-        registerPage(keyboard, "Shortcuts", SetupScope::ThisComputer,
-                     [] { return new KeyboardShortcutsPage; });
-    }
+    // ── Keys and controllers ──────────────────────────────────────────────────
+    QTreeWidgetItem* keysAndControllers = addCategory("Keys and controllers");
+    registerPage(keysAndControllers, "Keyboard", SetupScope::ThisComputer, [this]() -> QWidget* {
+        auto* page = new KeyboardPage(m_hotKeyBindings);
+        page->setUnavailableReasonProvider(m_hotKeyUnavailableReason);
+        m_keyboardPage = page;
+        return page;
+    });
+    registerPage(keysAndControllers, "MIDI", SetupScope::ThisComputer, [this]() -> QWidget* {
+        auto* page = new MidiSetupPage(m_controllerHost, m_hotKeyBindings);
+        page->setUnavailableReasonProvider(m_hotKeyUnavailableReason);
+        m_midiPage = page;
+        return page;
+    });
+    registerPage(keysAndControllers, "Knobs", SetupScope::ThisComputer, [this]() -> QWidget* {
+        auto* page = new KnobsSetupPage(m_controllerHost, m_hotKeyBindings);
+        page->setAndromedaPanel(m_andromedaPanel);
+        page->setUnavailableReasonProvider(m_hotKeyUnavailableReason);
+        m_knobsPage = page;
+        return page;
+    });
+    registerPage(keysAndControllers, "Deck Plugins", SetupScope::ThisComputer, [this]() -> QWidget* {
+        return new DeckPluginsSetupPage(m_deckLink);
+    });
 
-    tick("Keyboard");
+    tick("Keys and controllers");
 
     // ── Test ──────────────────────────────────────────────────────────────────
     // Phase 3M-1c H.1: top-level Test category for the Two-Tone IMD page.
@@ -2360,7 +2490,13 @@ void SetupDialog::buildTree()
     registerPage(diagnostics, "Settings Validation", SetupScope::Mixed,
                  [this] { return new SettingsValidationPage(m_model); });
     registerPage(diagnostics, "Export / Import", SetupScope::ThisComputer,
-                 [this] { return new ExportImportConfigPage(m_model); });
+                 [this]() -> QWidget* {
+        auto* page = new ExportImportConfigPage(m_model);
+        connect(page, &ExportImportConfigPage::txProfilePageRequested, this, [this] {
+            selectPage(QStringLiteral("TX Profile"));
+        });
+        return page;
+    });
     // Remote-window parity Task 22 (R-R3-49): in a remote window the page
     // also shows the Core's recent log.
     registerPage(diagnostics, "Logs", SetupScope::ThisComputer,

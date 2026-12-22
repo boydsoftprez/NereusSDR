@@ -9,6 +9,9 @@
 // Modification history (NereusSDR):
 //   2026-10-21: Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-06: Issue #813, decimation is pixel decimation; the engine
+//               takes every pair. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -314,7 +317,8 @@ private slots:
         engine.feedIQ(QVector<float>(100 * 2, 0.5f));
         QCOMPARE(positions, QList<qint64>({1'024, 4'000}));
 
-        // Decimation passes over pairs; the count takes them all.
+        // Issue #813: decimation is pixel decimation (as in Thetis), so the
+        // engine takes every pair and frames land where they do at 1.
         FFTEngine decimated(4);
         decimated.setFftSize(1024);
         decimated.setSampleRate(48'000.0);
@@ -326,8 +330,8 @@ private slots:
                     decimatedPositions.append(decimated.frameInputPosition());
                 }, Qt::DirectConnection);
         decimated.feedIQ(QVector<float>(2'100 * 2, 0.5f));
-        QCOMPARE(decimatedPositions, QList<qint64>({2'048}));
-        QCOMPARE(decimated.minimumGapSkips(), quint64(0));
+        QCOMPARE(decimatedPositions, QList<qint64>({1'024}));
+        QCOMPARE(decimated.minimumGapSkips(), quint64(1));
     }
 };
 

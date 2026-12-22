@@ -6,6 +6,19 @@
 // production reaches the source exclusively through RadioModel's tagged tap.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: #864: a blocked display peer spans a diversity switch.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-06: Wideband demand counts only for the device controlling the
+//               slice, and follows a change of control. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-10-26: CI load round: five ctest entries, each function in one by
+//               its place in the list (the whole file took 110 s of ctest's
+//               120 s on a quiet Linux runner), and the gap test drives the
+//               engine's 5 ms frame gap on its own clock instead of waiting
+//               6 ms of real time per step, and awaits each handoff on a
+//               short poll instead of qWaitFor's 10 ms sleeps (20 s to
+//               5.5 s on a quiet Mac). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-10-24: JJ's ruling (option c): the Core's source keeps the
 //               healthy rate with gaps one to a few windows apart, at 262144
 //               and 65536 (gapsOneToFourWindowsApartKeepTheCoresRate);
@@ -87,11 +100,14 @@
 #include <QtTest>
 
 #include "fakes/RecordingRtpSink.h"
+#include "TestFunctionGroups.h"
+#include <QApplication>
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
 #include "core/ClarityController.h"
 #include "core/MoxController.h"
 #include "core/SliceOwnership.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/session/SliceAccessController.h"
 #include "core/FFTEngine.h"
 #include "core/P2RadioConnection.h"
@@ -109,6 +125,7 @@
 #include "core/session/media/DaemonAudioSource.h"
 #include "core/session/media/DisplayCodec.h"
 #include "core/session/media/DisplayBudget.h"
+#include "core/BoardCapabilities.h"
 #include "core/session/media/IMediaTransport.h"
 #include "core/session/media/LibDataChannelMediaTransport.h"
 #include "core/session/media/OpusAudioCodec.h"
@@ -720,9 +737,9 @@ struct Harness {
         }
     }
 
-    void enableWidebandSource()
+    void enableWidebandSource(HPSDRHW board = HPSDRHW::Saturn)
     {
-        p2.setBoardForTest(HPSDRHW::Saturn);
+        p2.setBoardForTest(board);
         radio.injectConnectionForTest(&p2);
         RadioInfo info;
         info.protocol = ProtocolVersion::Protocol2;
@@ -842,6 +859,16 @@ private slots:
     void unkeyEventLinesPlaceTheOversDropouts();
     void extendedPermissionFirstCaptureAndSharedEndpointLifetimes();
     void widebandSourceReplacementAndSessionRetirement();
+    void aListenersWideViewRaisesNoWidebandDemand();
+    void aControlChangeMovesWidebandDemandWithNoNewRequest();
+    void aControllerLosingAViewOffTheReceiverIsToldWhy_data();
+    void aControllerLosingAViewOffTheReceiverIsToldWhy();
+    void controlReturningBeforeTheRetireRunsKeepsTheView();
+    void aControllersViewComesBackWhenItsRouteReturnsToAWidebandAdc();
+    void aListenersRequestTheReceiverLeavesBehindIsToldWhy_data();
+    void aListenersRequestTheReceiverLeavesBehindIsToldWhy();
+    void aListenersViewWhollyOffTheReceiverIsRefused_data();
+    void aListenersViewWhollyOffTheReceiverIsRefused();
     void olderPeerKeepsLegacyContextAndCannotAcquireWideband();
     void minorSevenPeerReceivesLegacyAudioContexts();
     void minorEightAudioContextsCarryEncoderOrReason();
@@ -963,6 +990,8 @@ private slots:
     void rawIqSubmitBusyStopsAtDeadline();
     void synchronousIqClosureRetiresPeerBeforeNextSend();
     void rawIqControlRejectsMalformedAndUnownedRequests();
+    void blockedPeerDropsPreviousDiversitySource_data();
+    void blockedPeerDropsPreviousDiversitySource();
 };
 
 // iPhone app Task 76 (ruling 9.1): a controller bound to a media session
@@ -4553,6 +4582,10 @@ void TstDaemonMediaController::gapsOneToFourWindowsApartKeepTheCoresRate()
     QVERIFY(gapEveryPairs > fftSize);
     QVERIFY(gapEveryPairs < NereusSDR::FFTEngine::kGapLossyLinkWindows * fftSize);
 
+    // The engine's 5 ms minimum frame gap reads this clock, so each step
+    // passes it by moving the clock rather than sleeping (some 2,300 steps
+    // over the rows took 31 s of real waiting, CI 2026-10-25).
+    std::atomic<qint64> frameGapClockMs{0};
     RadioModel radio;
     DaemonSpectrumSource source;
     source.setRadioModel(&radio);
@@ -4566,6 +4599,8 @@ void TstDaemonMediaController::gapsOneToFourWindowsApartKeepTheCoresRate()
     config.maxPendingIqFloats = kIntervalPairs * 2 * 4;
     QVERIFY(source.activate(key, config));
     QTRY_VERIFY(source.isActive(key));
+    QVERIFY(source.setEngineFrameGapClockForTest(
+        key, [&frameGapClockMs] { return frameGapClockMs.load(); }));
 
     // One step: the gap first when it is due, then a frame interval at most,
     // short of the next gap, past the engine's 5 ms minimum frame gap and
@@ -4581,13 +4616,23 @@ void TstDaemonMediaController::gapsOneToFourWindowsApartKeepTheCoresRate()
             ++gaps;
         }
         const int n = static_cast<int>(std::min<qint64>(kIntervalPairs, nextGapAt - fed));
-        QTest::qWait(6);
+        frameGapClockMs += 6;
         const quint64 handoffs = source.completedInputHandoffs(key);
         emit radio.rawIqDataForStream(key.streamIndex,
                                       n == kIntervalPairs ? interval : interval.first(n * 2));
         fed += n;
-        return QTest::qWaitFor(
-            [&] { return source.completedInputHandoffs(key) == handoffs + 1; }, 10'000);
+        // Awaited on a short poll: QTest::qWaitFor sleeps 10 ms whenever
+        // the spectrum thread has not finished by its first look, which
+        // was every step, and those sleeps alone took 20 s over the rows.
+        const QDeadlineTimer deadline(10'000);
+        while (source.completedInputHandoffs(key) != handoffs + 1) {
+            if (deadline.hasExpired()) {
+                return false;
+            }
+            QCoreApplication::processEvents();
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        return true;
     };
 
     // Healthy up to the first gap: one frame, the window just full.
@@ -4785,6 +4830,335 @@ void TstDaemonMediaController::extendedPermissionFirstCaptureAndSharedEndpointLi
     QTRY_COMPARE(h.controller.activeEndpointCount(), 0);
     QCOMPARE(h.p2.wbEnableMask(), quint8(0));
     QVERIFY(!h.radio.widebandSourceDescriptor(0));
+    h.finish();
+}
+
+// JJ: "No, controlling only". A device that sees a slice without controlling it
+// gets its wide view with no demand: the filter stays in, the context says wideband
+// is available and inactive, and the geometry is the receiver's.
+void TstDaemonMediaController::aListenersWideViewRaisesNoWidebandDemand()
+{
+    Harness h;
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    QVERIFY(!device.isEmpty());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    const double rate = h.radio.streamSampleRateHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 1'000'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_COMPARE(h.controller.activeEndpointCount(), 1);
+    QTRY_VERIFY(([&] {
+        h.feedRadio();
+        return !messageFor(controls, QStringLiteral("context"), 21).isEmpty();
+    })());
+
+    const auto context = messageFor(controls, QStringLiteral("context"), 21);
+    const auto wideband =
+        WidebandDisplayContext::fromJson(context.value(QStringLiteral("wideband")).toObject());
+    QVERIFY(wideband && wideband->available && !wideband->active);
+    QVERIFY(context.value(QStringLiteral("spanHz")).toDouble() <= rate);
+    QCOMPARE(h.p2.wbEnableMask(), quint8(0));
+    QVERIFY(!h.radio.widebandActiveForChain(h.radio.sliceChainIndex(h.sliceId)));
+}
+
+// A change of control moves the demand with no other trigger: no new request
+// from the device, in both directions, and a listener leaving ends its display.
+void TstDaemonMediaController::aControlChangeMovesWidebandDemandWithNoNewRequest()
+{
+    Harness h;
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    QVERIFY(!device.isEmpty());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 1'000'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_COMPARE(h.controller.activeEndpointCount(), 1);
+    QTRY_VERIFY(([&] {
+        h.feedRadio();
+        return !messageFor(controls, QStringLiteral("context"), 21).isEmpty();
+    })());
+    QCOMPARE(h.p2.wbEnableMask(), quint8(0));
+    const auto contextActive = [&] {
+        const auto wideband = WidebandDisplayContext::fromJson(
+            messageFor(controls, QStringLiteral("context"), 21)
+                .value(QStringLiteral("wideband")).toObject());
+        return wideband && wideband->active;
+    };
+
+    // This device takes control.
+    ownership->setOwner(h.sliceId, device);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+    QTRY_VERIFY(([&] { h.feedRadio(); return contextActive(); })());
+
+    // Taken over: it goes on listening, and the demand goes.
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->isListening(device, h.sliceId));
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(0));
+    QTRY_VERIFY(([&] { h.feedRadio(); return !contextActive(); })());
+    QCOMPARE(h.controller.activeEndpointCount(), 1);
+
+    // And back, then away for good: a listener leaving ends its display.
+    ownership->setOwner(h.sliceId, device);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(0));
+    QVERIFY(ownership->leave(device, h.sliceId));
+    QTRY_COMPARE(h.controller.activeEndpointCount(), 0);
+    QCOMPARE(h.p2.wbEnableMask(), quint8(0));
+}
+
+// Why the Core refused or retired endpoint `id`, in order: "rejected" with no
+// display budget, a refused "allocation-result" with one.
+static QStringList displayRefusals(const QSignalSpy& controls, int id)
+{
+    QStringList reasons;
+    for (const auto& call : controls) {
+        const QJsonObject control = call.at(0).toJsonObject();
+        const QString op = control.value(QStringLiteral("op")).toString();
+        if (control.value(QStringLiteral("endpointId")).toInt() == id
+            && (op == QLatin1String("rejected")
+                || (op == QLatin1String("allocation-result")
+                    && !control.value(QStringLiteral("accepted")).toBool()))) {
+            reasons.append(control.value(QStringLiteral("reason")).toString());
+        }
+    }
+    return reasons;
+}
+
+static std::optional<DisplayBudgetLimits> offReceiverRowLimits(bool budget)
+{
+    return budget ? std::optional<DisplayBudgetLimits>(
+                        DisplayBudgetLimits{10'000'000, 10'000'000, 1})
+                  : std::nullopt;
+}
+
+static void offReceiverRowData()
+{
+    QTest::addColumn<bool>("budget");
+    QTest::newRow("no display budget") << false;
+    QTest::newRow("display budget") << true;
+}
+
+void TstDaemonMediaController::aControllerLosingAViewOffTheReceiverIsToldWhy_data()
+{
+    offReceiverRowData();
+}
+
+// A controller's wide view has the receiver off-screen, and control goes. With
+// no demand nothing can be drawn there, so the Core says why, once, rather than
+// fall silent with the window showing its last frame.
+void TstDaemonMediaController::aControllerLosingAViewOffTheReceiverIsToldWhy()
+{
+    QFETCH(bool, budget);
+    Harness h(offReceiverRowLimits(budget));
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    ownership->setOwner(h.sliceId, device);
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre + 700'000.0);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 768'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->isListening(device, h.sliceId));
+
+    QTRY_VERIFY(([&] { h.feedRadio(); return !displayRefusals(controls, 21).isEmpty(); })());
+    QCOMPARE(displayRefusals(controls, 21),
+             QStringList{QString::fromLatin1(kRetireReasonViewOffReceiver)});
+    QCOMPARE(h.controller.activeEndpointCount(), 0);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(0));
+    for (int i = 0; i < 5; ++i) {
+        h.feedRadio();
+        QTest::qWait(20);
+    }
+    QCOMPARE(displayRefusals(controls, 21).size(), 1);
+    h.finish();
+}
+
+// Control back before the queued retire has run: nothing is retired.
+void TstDaemonMediaController::controlReturningBeforeTheRetireRunsKeepsTheView()
+{
+    Harness h;
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    ownership->setOwner(h.sliceId, device);
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre + 700'000.0);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 768'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    ownership->setOwner(h.sliceId, device);
+
+    for (int i = 0; i < 5; ++i) {
+        h.feedRadio();
+        QTest::qWait(20);
+    }
+    QVERIFY(displayRefusals(controls, 21).isEmpty());
+    QCOMPARE(h.controller.activeEndpointCount(), 1);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+    h.finish();
+}
+
+// One wideband ADC, a controller's view off the receiver, and its slice's route
+// going to the other ADC (an antenna choice) and back. Nothing can be drawn while
+// away, but the Core keeps the request: refused, nothing would ask when the route
+// returns. "Keep the zoom" holds on the way back with nothing asked.
+void TstDaemonMediaController::aControllersViewComesBackWhenItsRouteReturnsToAWidebandAdc()
+{
+    Harness h;
+    h.radio.setBoardForTest(HPSDRHW::Angelia);
+    h.enableWidebandSource(HPSDRHW::Angelia);
+    QCOMPARE(BoardCapsTable::widebandAdcsFor(h.radio.boardCapabilities(),
+                                             ProtocolVersion::Protocol2), 1);
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    ownership->setOwner(h.sliceId, device);
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre + 700'000.0);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 768'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+
+    const auto routeTo = [&](int adc) {
+        DdcAssignment assignment{};
+        assignment.streamDdc[h.streamIndex] = 0;
+        assignment.rate[0] = 192000;
+        assignment.ddcEnable = 1;
+        assignment.adcCtrl1 = adc;
+        h.radio.publishDdcAssignmentForTest(assignment);
+    };
+    routeTo(1);
+    QCOMPARE(h.radio.sliceAdcIndex(h.sliceId), 1);
+    QCOMPARE(h.radio.widebandAdcRateHz(1), std::nullopt);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(0));
+    for (int i = 0; i < 5; ++i) {
+        h.feedRadio();
+        QTest::qWait(20);
+    }
+    QVERIFY(displayRefusals(controls, 21).isEmpty());
+    QCOMPARE(h.controller.activeEndpointCount(), 1);
+
+    routeTo(0);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+    QVERIFY(displayRefusals(controls, 21).isEmpty());
+    QCOMPARE(h.controller.activeEndpointCount(), 1);
+    h.finish();
+}
+
+void TstDaemonMediaController::aListenersRequestTheReceiverLeavesBehindIsToldWhy_data()
+{
+    offReceiverRowData();
+}
+
+// The controller tunes the receiver away from a listener's held request: its
+// extended permission must not keep it silently alive with nothing to draw.
+void TstDaemonMediaController::aListenersRequestTheReceiverLeavesBehindIsToldWhy()
+{
+    QFETCH(bool, budget);
+    Harness h(offReceiverRowLimits(budget));
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 768'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_VERIFY(([&] {
+        h.feedRadio();
+        return !messageFor(controls, QStringLiteral("context"), 21).isEmpty();
+    })());
+
+    const double awayHz = centre + 700'000.0;
+    QVERIFY(h.radio.moveStreamWindowFor(h.streamIndex, awayHz, h.sliceId).isEmpty());
+    QCOMPARE(h.radio.streamCentreHz(h.streamIndex), awayHz);
+
+    QTRY_VERIFY(([&] { h.feedRadio(); return !displayRefusals(controls, 21).isEmpty(); })());
+    QCOMPARE(h.controller.activeEndpointCount(), 0);
+    QCOMPARE(h.p2.wbEnableMask(), quint8(0));
+    for (int i = 0; i < 5; ++i) {
+        h.feedRadio();
+        QTest::qWait(20);
+    }
+    QCOMPARE(displayRefusals(controls, 21),
+             QStringList{QString::fromLatin1(kRetireReasonSourceRetune)});
+    h.finish();
+}
+
+void TstDaemonMediaController::aListenersViewWhollyOffTheReceiverIsRefused_data()
+{
+    offReceiverRowData();
+}
+
+// A listener asking for a view wholly off the receiver is refused at allocation,
+// where a controller's would be granted the wideband path.
+void TstDaemonMediaController::aListenersViewWhollyOffTheReceiverIsRefused()
+{
+    QFETCH(bool, budget);
+    Harness h(offReceiverRowLimits(budget));
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    const QByteArray device = h.server.mediaSessionDevice(h.server.mediaSessionEpoch());
+    SliceOwnership* ownership = h.radio.sliceOwnership();
+    ownership->setOwner(h.sliceId, SliceOwnership::stationDevice());
+    QVERIFY(ownership->join(device, h.sliceId));
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    const double centre = h.radio.streamCentreHz(h.streamIndex);
+    auto request = subscription(21, 1, h.sliceId, centre + 700'000.0);
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 768'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+
+    QTRY_VERIFY(!displayRefusals(controls, 21).isEmpty());
+    QCOMPARE(displayRefusals(controls, 21),
+             QStringList{QStringLiteral("This view reaches past what the receiver covers.")});
+    QCOMPARE(h.controller.activeEndpointCount(), 0);
+    QCOMPARE(h.p2.wbEnableMask(), quint8(0));
     h.finish();
 }
 
@@ -7106,7 +7480,32 @@ void TstDaemonMediaController::unkeyEventLinesPlaceTheOversDropouts()
                 .isEmpty());
 }
 
-QTEST_MAIN(TstDaemonMediaController)
+// CI load round, 2026-10-26: one entry took 96 s on a quiet Mac and 110 s
+// on a quiet Linux runner, against ctest's 120 s limit, and timed out on
+// busy runners (main at 6b765cf95 and 02dae18cb).
+// 5 entries, each function in one by its place in the list, so a new
+// function lands in one with no list to edit: in declaration order they go
+// in turn to the rest, _part2, _part3, _part4, _part5 (tests/CMakeLists.txt).
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TstDaemonMediaController test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    constexpr int kEntries = 5;
+    QList<NereusSDR::TestFunctionGroups::Group> groups{{QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}}, {QStringLiteral("part5"), {}}};
+    int index = 0;
+    for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+        // The first of every 5 stays in the rest, so the rest is never empty.
+        const int slot = index++ % kEntries;
+        if (slot > 0) {
+            groups[slot - 1].entries.append(name);
+        }
+    }
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_DAEMON_MEDIA_CONTROLLER_GROUP", groups);
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_daemon_media_controller.moc"
 
 // R-R3-01/R-R3-08: E1 owns a Wide engine. E2 on the same stream asks for a
@@ -9187,5 +9586,103 @@ void TstDaemonMediaController::rawIqControlRejectsMalformedAndUnownedRequests()
     QVERIFY(!refused.value(QStringLiteral("enabled")).toBool());
     QCOMPARE(refused.value(QStringLiteral("sampleRateHz")).toInt(), 0);
     QVERIFY(!refused.value(QStringLiteral("reason")).toString().isEmpty());
+    h.finish();
+}
+
+void TstDaemonMediaController::blockedPeerDropsPreviousDiversitySource_data()
+{
+    QTest::addColumn<bool>("startMixed");
+    QTest::addColumn<bool>("extras");
+    QTest::newRow("raw to mixed") << false << false;
+    QTest::newRow("mixed to raw") << true << false;
+    QTest::newRow("raw to mixed with extras") << false << true;
+    QTest::newRow("mixed to raw with extras") << true << true;
+}
+
+void TstDaemonMediaController::blockedPeerDropsPreviousDiversitySource()
+{
+    QFETCH(bool, startMixed);
+    QFETCH(bool, extras);
+    Harness h;
+    h.useManualDisplayTicks();
+    const int otherId = h.radio.addSlice(QStringLiteral("pan-1"));
+    QVERIFY(h.radio.sliceById(otherId));
+    const int otherStream = h.radio.sliceById(otherId)->streamIndex();
+    QVERIFY(otherStream >= 0 && otherStream != h.streamIndex);
+    h.establishSession();
+    h.startReadyPeer();
+    QJsonObject request = subscription(1, 1, h.sliceId, h.radio.streamCentreHz(h.streamIndex));
+    if (extras) {
+        request.insert(QStringLiteral("peakBlobs"),
+                       QJsonObject{{QStringLiteral("count"), 3}, {QStringLiteral("holdMs"), 500},
+                                   {QStringLiteral("fallDbPerSec"), 6.0},
+                                   {QStringLiteral("insideOnly"), false}});
+    }
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QVERIFY(h.client.sendMediaControl(
+        subscription(2, 1, otherId, h.radio.streamCentreHz(otherStream)), h.client.sessionEpoch()));
+    QTRY_COMPARE(h.controller.activeEndpointCount(), 2);
+    DaemonSpectrumSource& source = h.controller.sharedSpectrum()->source();
+    const MediaSourceKey target{h.streamIndex, FftTier::Wide};
+    const MediaSourceKey other{otherStream, FftTier::Wide};
+    QTRY_VERIFY(source.isActive(target) && source.isActive(other));
+    SpectrumFeedHold* const hold = h.radio.spectrumFeedHold();
+    if (startMixed) {
+        QVERIFY(hold->startDiversity(h.streamIndex, 1, 64));
+    }
+    const quint64 before = source.currentGeneration(target);
+    const quint64 unchanged = source.currentGeneration(other);
+
+    // The transport already owns one frame. The next frame and any extras
+    // of the first are still the controller's when the source changes.
+    h.nowNs = 1'000'000'000;
+    h.mediaTransport->sctpWindowBytes = 1;
+    QVERIFY(source.publishFrameForTest(target, h.nowNs));
+    h.sendDisplayTick();
+    QVERIFY(h.mediaTransport->displayBusy());
+    h.nowNs += 20'000'000;
+    QVERIFY(source.publishFrameForTest(target, h.nowNs));
+    QVERIFY(source.publishFrameForTest(other, h.nowNs));
+    h.sendDisplayTick();
+    QVERIFY(h.mediaTransport->displays.isEmpty());
+    if (startMixed) {
+        hold->stopDiversity();
+    } else {
+        QVERIFY(hold->startDiversity(h.streamIndex, 1, 64));
+    }
+    QVERIFY(source.currentGeneration(target) != before);
+    QCOMPARE(source.currentGeneration(other), unchanged);
+
+    // Unblock before the first new FFT. Only the already accepted message
+    // and the independent receiver's frame may leave, even on later turns.
+    h.mediaTransport->sctpWindowBytes = 65536;
+    h.mediaTransport->acknowledgeDisplayWindow();
+    h.sendDisplayTick();
+    h.sendDisplayTick();
+    const auto& sent = h.mediaTransport->displays;
+    QCOMPARE(sent.size(), 2);
+    DisplayCodecDecoder decoder;
+    const auto first = decoder.decode(sent.at(0));
+    QCOMPARE(first.disposition, DisplayCodecDisposition::Accepted);
+    QCOMPARE(first.frame.context.endpointId, quint32{1});
+    DisplayCodecDecoder otherDecoder;
+    const auto independent = otherDecoder.decode(sent.at(1));
+    QCOMPARE(independent.disposition, DisplayCodecDisposition::Accepted);
+    QCOMPARE(independent.frame.context.endpointId, quint32{2});
+
+    h.nowNs += 20'000'000;
+    QVERIFY(source.publishFrameForTest(target, h.nowNs));
+    h.sendDisplayTick();
+    QCOMPARE(sent.size(), 3);
+    const auto fresh = decoder.decode(sent.last());
+    QCOMPARE(fresh.disposition, DisplayCodecDisposition::Accepted);
+    QCOMPARE(fresh.frame.context.endpointId, quint32{1});
+    QVERIFY(fresh.frame.context.contextGeneration != first.frame.context.contextGeneration);
+    if (extras) {
+        h.sendDisplayTick();
+        QCOMPARE(sent.size(), 4);
+        QVERIFY(sent.last().startsWith("NSDX"));
+    }
+    hold->stopDiversity();
     h.finish();
 }

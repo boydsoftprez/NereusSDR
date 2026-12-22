@@ -77,6 +77,9 @@
 //                 without its peak and limit text (setFooterDetailVisible),
 //                 for the tuner and amplifier panels.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - A PaintedTextureWidget (a GPU texture on GPU builds):
+//                 paintContent() for paintEvent(). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -85,6 +88,8 @@
 // NereusSDR: the instrument holds a ReadingDescriptor of its own, see
 // setReading().
 #include "gui/instruments/ReadingSource.h"
+// NereusSDR: the GPU surface the instrument draws through.
+#include "gui/widgets/PaintedTextureWidget.h"
 
 #include <QString>
 #include <QWidget>
@@ -97,7 +102,7 @@ struct ReadingDescriptor;
 class InstrumentFooter;
 
 // From Longpath src/gui/instruments/BarInstrument.h:53 [@551576e3]
-class BarInstrument : public QWidget {
+class BarInstrument : public PaintedTextureWidget {
     Q_OBJECT
 
 public:
@@ -215,7 +220,7 @@ public:
 
     PeakHold&       peakHold()       { return m_peak; }
     const PeakHold& peakHold() const { return m_peak; }
-    void resetPeak() { m_peak.reset(m_value); update(); }
+    void resetPeak() { m_peak.reset(m_value); requestRepaint(); }
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -238,7 +243,7 @@ public:
     void paintInto(QPainter& painter, QSize forSize, bool bare);
 
 protected:
-    void paintEvent(QPaintEvent*) override;
+    void paintContent(QPainter& p) override;
     // NereusSDR: hides the footer when it does not fit, see fitFooter().
     void resizeEvent(QResizeEvent*) override;
 

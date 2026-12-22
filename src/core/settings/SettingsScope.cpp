@@ -46,8 +46,7 @@
 //   keys are whole-key rules below, Station, not
 //   "explicit exceptions" in this file's strict sense, since no prefix
 //   rule claims "Display*" for step 1 to need to override. DisplaySpectrumFps
-//   carries its own paragraph (see below) because it is not simply
-//   "Station" in the same sense as the other three.
+//   has its own paragraph below, with DisplayPaintFps, each window's own rate.
 //
 //   "audio/" -- almost every audio/* key is local sound hardware
 //   selection (AudioEngine.cpp's ensureSpeakersOpen/ensureTxInputOpen via
@@ -64,31 +63,28 @@
 //   Station either -- it is still local sound hardware selection, just on
 //   whichever machine happens to be running nereusd standalone.
 //
-// ---- The DisplaySpectrumFps straddle -----------------------------------
+// ---- DisplaySpectrumFps and DisplayPaintFps -----------------------------
 //
-// DisplaySpectrumFps is read TWICE for two different reasons on two sides
-// of the R2 split, and a three-valued (well, two-valued) scope enum
-// cannot encode "both, meaning different things at each end":
-//   - MainWindow.cpp:1483, into FftPoolConfig::fps -- the rate at which
-//     the daemon's FFT engines actually produce spectrum frames. This
-//     belongs to the station.
-//   - MainWindow.cpp:3485, into the CLIENT's own SpectrumWidget paint
-//     timer (setDisplayFps) -- how often ONE client's own screen redraws
-//     the trace it already has. This belongs to the operator's machine;
-//     a remote client with a 165 Hz monitor and a local client on a
-//     10-year-old laptop have no reason to share this number.
-// This function classifies it Station, grouped with the other three
-// FftPoolConfig knobs, because the daemon-side consumer is the one that
-// actually changes what data exists (the production rate), while the
-// client-side consumer only changes how often an already-produced frame
-// is redrawn -- the less consequential of the two if the value is wrong.
-// This is a known, accepted, UNRESOLVED straddle, not a fix: a future
-// task that wants the client's own paint rate independently configurable
-// needs its own key (e.g. a client-local "DisplayPaintFps"), not a second
-// meaning for this one.
+// DisplaySpectrumFps used to carry two meanings, the station's rate and each
+// client's own paint rate, recorded here as a known straddle. JJ's ruling of
+// 2026-11-05 ended it: each window keeps its own paint rate, and the Core's
+// rate stays one shared setting.
+//   - DisplaySpectrumFps (Station) is the Core's rate. Setup's FFT & Engine
+//     rate and the phone's Setup page set it. Direct to a radio it is also
+//     the window's one rate, for the FFT pool and the paint timer alike.
+//   - DisplayPaintFps (OperatorLocal) is one window's or device's own rate,
+//     set by a window's Display pill on a Core. It sets the paint timer and
+//     the fps that window asks the Core for. Until it is set the window takes
+//     DisplaySpectrumFps (readDisplayPaintFps, DisplayFftSizing.h).
+// No Core reads DisplaySpectrumFps to run its engines: a Core's engine runs at
+// the highest rate its endpoints ask (DaemonMediaController).
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-05  J.J. Boyd / KG4VCF  DisplayPaintFps: each window's own paint
+//                                    rate; the DisplaySpectrumFps straddle
+//                                    ends. AI-assisted via Anthropic Claude
+//                                    Code.
 //   2026-09-29  J.J. Boyd / KG4VCF  Level Cal: RX1_DisplayCalOffsetDb is a
 //                                    station key. AI-assisted via
 //                                    Anthropic Claude Code.
@@ -192,8 +188,40 @@
 //   2026-10-15 - RemoteRigctld/ is OperatorLocal: a remote window's own
 //                rigctld. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-10-24 - Roundtable plan Task 11: Roundtable/ is the Core's
+//                (Station); Roundtable/EarlierTurnsShown and
+//                Roundtable/PanelOpensOn stay each window's. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24 - Roundtable plan Task 11 fix round: the four Roundtable
+//                keys the verbs change are model-owned. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24 - Roundtable plan Task 12: Roundtable/FirstRunSeen (this
+//                computer has asked the first-run question or shown its
+//                one-time note) stays each window's. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-10-24 - Roundtable plan Task 13: Roundtable/WindowGeometry (the
+//                pop-out window's size and screen) stays each computer's.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-24 - LimitFiltersToSidebands is Station scope. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-31 - Roundtable/SignalFormat is a local reporter-display
+//                preference. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-24 - NewSlice/ is the Core's defaults for a slice an operator
+//                opens. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-07 - Zero beat step 4: ZeroBeatRIT is Station scope. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-14 - Roundtable/ChatWindowGeometry (the chat window's size and
+//                screen) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-15 - Roundtable/MessagesAlertColor (the inspector's new-message
+//                color) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16 - Roundtable/ChatWindowTextScale (the chat window's zoom)
+//                stays each computer's. Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.5.
+//   2026-12-18 - Roundtable/ChatReadMarks (how far the chat is read and
+//                cleared) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Claude Code / Opus 5.5.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -303,6 +331,30 @@ const Rule kExceptions[] = {
     { "FreeDvReporter/DistanceMiles", SettingsScope::OperatorLocal },
     { "FreeDvReporter/DirectionAsCardinal", SettingsScope::OperatorLocal },
     { "FreeDvReporter/FrequencyAsKhz", SettingsScope::OperatorLocal },
+
+    // Roundtable plan Task 11 (design 10.3): how many earlier turns a
+    // Roundtable panel shows and what it opens on are each window's own
+    // preferences; every other Roundtable/ key is the Core's (prefix rule
+    // below).
+    { "Roundtable/EarlierTurnsShown", SettingsScope::OperatorLocal },
+    { "Roundtable/PanelOpensOn", SettingsScope::OperatorLocal },
+    { "Roundtable/SignalFormat", SettingsScope::OperatorLocal },
+    // Roundtable plan Task 12 (design 11.2): whether this computer has
+    // asked the first-run question or shown the one-time note that another
+    // device answered it. The answer itself is the Core's.
+    { "Roundtable/FirstRunSeen", SettingsScope::OperatorLocal },
+    // Roundtable plan Task 13 (design 11.2): where this computer's
+    // Roundtable window sits and how big it is.
+    { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorScale", SettingsScope::OperatorLocal },
+    // Likewise the chat window (RoundtableChatWindow).
+    { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
+    // The color the inspector's Messages lights up in, an Appearance choice.
+    { "Roundtable/MessagesAlertColor", SettingsScope::OperatorLocal },
+    // And how big it draws its messages (its zoom).
+    { "Roundtable/ChatWindowTextScale", SettingsScope::OperatorLocal },
+    // And how far its messages are read and cleared (RoundtableReadMarks).
+    { "Roundtable/ChatReadMarks", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------
@@ -441,6 +493,14 @@ const Rule kPrefixes[] = {
     { "Pota", SettingsScope::Station },
     { "PskReporter", SettingsScope::Station },
     { "FreeDv", SettingsScope::Station }, // FreeDvReporter/* and FreeDvSpot*
+    // Roundtable plan Task 11 (design 10.1, 10.3): the Core runs Roundtable
+    // and keeps its settings (Roundtable/AutoStart, AwayChoice,
+    // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,
+    // MuteList, MentionsSeenMs), so every device on the station sees the
+    // same (U5, U6).
+    // Zoom belongs to this desktop, including the per-workspace keys.
+    { "Roundtable/InspectorScale/", SettingsScope::OperatorLocal },
+    { "Roundtable", SettingsScope::Station },
     // Parity Task 19 (R-IOS-25; remote design section 6.4): WSJT-X and
     // SpotCollector listen for programs on the computer they run on, so
     // each window runs its own and keeps its own settings (addresses,
@@ -487,6 +547,12 @@ const Rule kPrefixes[] = {
     // locally has no remote backend, so nothing changes for it.
     { "filters/", SettingsScope::Station },
 
+    // Setup > General > New Slice. The Core reads these when it mints a
+    // slice someone asked for, so a remote window edits the same choices
+    // the radio opens on.
+    { "NewSlice/", SettingsScope::Station },
+    { "AudioTools/", SettingsScope::Station },
+
     // Parity ruling C12 (remote-window parity plan, 2026-09-24): Setup >
     // Display > Grid & Scales' per-band dB max and min
     // (PanadapterModel's DisplayGridMax_<band> / DisplayGridMin_<band>)
@@ -500,8 +566,7 @@ const Rule kPrefixes[] = {
 // ---- 3. Whole-key rules ---------------------------------------------------
 const Rule kWholeKeys[] = {
     // The four FftPoolConfig knobs -- see this file's header comment for
-    // the full "Display" writeup and the DisplaySpectrumFps straddle
-    // paragraph. Not "explicit exceptions" (step 1): no "Display" prefix
+    // the full "Display" writeup and the DisplaySpectrumFps paragraph. Not "explicit exceptions" (step 1): no "Display" prefix
     // rule exists for these to escape.
     { "DisplayFftSize", SettingsScope::Station },
     { "DisplayFftWindow", SettingsScope::Station },
@@ -513,6 +578,12 @@ const Rule kWholeKeys[] = {
     // the target they choose between (ControlRanges.h).
     { "DisplayFftSizingMode", SettingsScope::Station },
     { "DisplayHzPerBinLastTarget", SettingsScope::Station },
+    // Rendering > Decimation: each device has its own (StationCatalog's "device"
+    // scope), so two windows on one Core do not move each other.
+    { "DisplayDecimation", SettingsScope::OperatorLocal },
+    // Each window's own paint rate (the Display pill's FPS on a Core). The
+    // Core's rate is DisplaySpectrumFps, above.
+    { "DisplayPaintFps", SettingsScope::OperatorLocal },
 
     // TX-side WDSP analyzer configuration. TxAnalyzer owns the detector,
     // averaging, normalization, FFT geometry and window applied before TX
@@ -638,6 +709,11 @@ const Rule kWholeKeys[] = {
     // slice (StationServer when a window's change lands).
     { "LimitFiltersToSidebands", SettingsScope::Station },
 
+    // Zero beat step 4: Setup > General > Options' "Zero Beat -  RIT". The
+    // Core's ZeroBeatService reads it when it moves a slice, so one value
+    // for the Core and every window on it.
+    { "ZeroBeatRIT", SettingsScope::Station },
+
     // iPhone app plan Task 38 (R-IOS-04, D29): the transmit time-out stops
     // the radio where it is, so every limit is the Core's: Thetis's MOX and
     // ping time-outs (the station and computers) and the one for phones
@@ -748,6 +824,22 @@ bool isCoreOwnedIdentitySettingsKey(QStringView rawKey)
                == 0;
 }
 
+bool isCoreOwnedRoundtableSettingsKey(QStringView rawKey)
+{
+    static constexpr const char* kKeys[] = {
+        "Roundtable/FirstRunAnswer",
+        "Roundtable/Hidden",
+        "Roundtable/MuteList",
+        "Roundtable/MentionsSeenMs",
+    };
+    for (const char* key : kKeys) {
+        if (rawKey.compare(QLatin1String(key), Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool isModelOwnedDspSettingsKey(QStringView rawKey)
 {
     const QString key = rawKey.toString().toLower();
@@ -757,6 +849,12 @@ bool isModelOwnedDspSettingsKey(QStringView rawKey)
     // iPhone app Task 13 (R-IOS-08): the Core's name and its key backup
     // acknowledgement change only through their commands.
     if (isCoreOwnedIdentitySettingsKey(rawKey)) {
+        return true;
+    }
+    // Roundtable plan Task 11: what the roundtable.* verbs change, so the
+    // first-run answer stays once-only and Hide my station is the
+    // operator's.
+    if (isCoreOwnedRoundtableSettingsKey(rawKey)) {
         return true;
     }
     // R-R3-21 / R-R3-09: the Core owns the notch list. An older app's
@@ -783,7 +881,11 @@ bool isModelOwnedDspSettingsKey(QStringView rawKey)
     const QStringList parts = key.split(QLatin1Char('/'));
     return (parts.size() >= 4 && parts[2] == QStringLiteral("puresignal"))
         || (parts.size() >= 6 && parts[2] == QStringLiteral("slices")
-            && parts[4] == QStringLiteral("nnr"));
+            && parts[4] == QStringLiteral("nnr"))
+        // The rate a slice comes back at: a device changes a rate through
+        // requestSliceSampleRate, which checks the slice's owner.
+        || (parts.size() == 5 && parts[2] == QStringLiteral("slices")
+            && parts[4] == QStringLiteral("samplerate"));
 }
 
 QList<SettingsScopeRule> settingsScopeRules()
@@ -819,6 +921,9 @@ QString modelOwnedSettingsRefusal(QStringView rawKey)
     }
     if (rawKey.compare(QLatin1String("StationLabel"), Qt::CaseInsensitive) == 0) {
         return QStringLiteral("This Core keeps its own name. Update this app to rename it.");
+    }
+    if (isCoreOwnedRoundtableSettingsKey(rawKey)) {
+        return QStringLiteral("This Core changes its Roundtable choices only through Roundtable.");
     }
     return QStringLiteral("The Core changes these settings only through their own controls.");
 }

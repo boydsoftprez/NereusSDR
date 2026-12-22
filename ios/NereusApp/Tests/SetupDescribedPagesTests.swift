@@ -126,7 +126,10 @@ struct SetupDescribedPagesTests {
                         }
                         controls.append(control)
                     }
-                    if !controls.isEmpty {
+                    // A group the Core describes with no rows, only its note
+                    // (Levels' While transmitting at 29), goes as it is.
+                    let noteOnly = (section["controls"] as? [[String: Any]] ?? []).isEmpty
+                    if !controls.isEmpty || noteOnly {
                         section["controls"] = controls
                         sections.append(section)
                     }
@@ -176,7 +179,7 @@ struct SetupDescribedPagesTests {
                 // Display changed at 26 (Waterfall Defaults' level gates) and 28
                 // (Sizing), then V29 rebuilt the whole category: 12 to 25 see
                 // 12, 26 and 27 see 26, and 28 sees the frozen V28 document.
-                root["version"] = peer < 26 ? 12 : peer < 28 ? 26 : peer < 29 ? 28 : 29
+                root["version"] = peer < 26 ? 12 : peer < 28 ? 26 : peer < 29 ? 28 : peer < 31 ? 29 : 31
             } else if id == "appearance" {
                 // Appearance changed at 27 (Trace Color beside Fill Color),
                 // then V29 rebuilt the category: 12 to 26 see 12 and 27/28
@@ -258,12 +261,13 @@ struct SetupDescribedPagesTests {
         }
         let tree = SetupTree.categories(described: described, order: FakeStation.setupCategoryIds, unreadable: [:])
         #expect(tree.map(\.title) == ["Devices", "General", "Hardware", "PA", "Audio", "DSP", "Display", "Transmit",
-                                      "Appearance", "CAT & Network", "Test", "Diagnostics", "About this app"])
+                                      "Appearance", "CAT & Network", "Test", "Diagnostics", "Digital Spectrum Recorder",
+                                      "Recording settings", "About this app"])
         #expect(tree.map(\.tag) == [.core, .both, .core, .core, .both, .core, .both, .both, .thisPhone, .both, .core,
-                                    .both, .thisPhone])
+                                    .both, .core, .core, .thisPhone])
         func pages(_ title: String) -> [String] { tree.first { $0.title == title }?.pages.map(\.title) ?? [] }
         // A Core below description 30 lists General's Filters page greyed with its reason.
-        #expect(pages("General") == ["Startup & Preferences", "Navigation", "Battery and sessions", "Options", "Filters"])
+        #expect(pages("General") == ["Startup & Preferences", "Navigation", "Battery and sessions", "Options", "Band Stack", "Filters"])
         #expect(tree.first { $0.title == "General" }?.pages.last?.unavailableReason == SetupTree.filtersCoreOlderText)
         // A Core below description 12 lists 3D View greyed with its reason (the 3D View board).
         #expect(pages("Display") == ["On this phone", "Spectrum Defaults", "Spectrum Peaks", "Waterfall Defaults",
@@ -342,13 +346,13 @@ struct SetupDescribedPagesTests {
             SetupTree.categories(described: pages.categories, order: pages.order, unreadable: pages.unreadable)
                 .first { $0.title == "General" }?.pages.map(\.title) ?? []
         }
-        #expect(general() == ["Navigation", "Battery and sessions", "Options", "Filters"])
+        #expect(general() == ["Navigation", "Battery and sessions", "Options", "Band Stack", "Filters"])
         #expect(!SetupTree.categories(described: pages.categories, order: pages.order, unreadable: pages.unreadable)
             .contains { $0.title == "DSP" }, "a category with no page is left out")
         await rig.station.publishSetup("general", json: FakeStation.syntheticSetup(
             "general", title: "Options", version: 3, extraPage: "Startup & Preferences"), revision: 2)
-        #expect(await settle { general().count == 5 })
-        #expect(general() == ["Startup & Preferences", "Navigation", "Battery and sessions", "Options", "Filters"])
+        #expect(await settle { general().count == 6 })
+        #expect(general() == ["Startup & Preferences", "Navigation", "Battery and sessions", "Options", "Band Stack", "Filters"])
         try await Self.shoot("setup-described-general", rig: rig, path: [.category("General")])
         await rig.app.disconnect()
     }
@@ -549,10 +553,10 @@ struct SetupDescribedPagesTests {
 
     @Test("V30: the phone asks for 30 and draws every V12 row; a V11 Core stays V11 with 3D View greyed")
     func v12DrawsEveryRow() async throws {
-        #expect(LinkFeatures.app["setupDescription"] == 30)
+        #expect(LinkFeatures.app["setupDescription"] == 31)
         #expect(LinkFeatures.app["alexLpf"] == 1)
         #expect(LinkFeatures.app["cfcProfile"] == 1)
-        #expect(SetupDescription.highestVersion == 30)
+        #expect(SetupDescription.highestVersion == 31)
         #expect(SetupDescribedPages.notDrawnYet.isEmpty)
         let rig = try await Self.connected()
         defer { UserDefaults.standard.removePersistentDomain(forName: rig.suite) }
@@ -708,7 +712,7 @@ struct SetupDescribedPagesTests {
             && app.setupPages.categories["general"] == app.setupFeed.description(for: "general") })
         let older = try #require(general())
         #expect(older.pages.map(\.title) == ["Startup & Preferences", "Navigation", "Battery and sessions", "Options",
-                                             "Filters"])
+                                             "Band Stack", "Filters"])
         #expect(older.pages.last?.unavailableReason == SetupTree.filtersCoreOlderText)
         #expect(older.pages.dropLast().allSatisfy { $0.unavailableReason == nil })
 
@@ -719,7 +723,7 @@ struct SetupDescribedPagesTests {
             && app.setupPages.categories["general"] == app.setupFeed.description(for: "general") })
         let tree = try #require(general())
         #expect(tree.pages.map(\.title) == ["Startup & Preferences", "Navigation", "Battery and sessions", "Options",
-                                            "Filters"])
+                                            "Band Stack", "Filters"])
         #expect(tree.pages.allSatisfy { $0.unavailableReason == nil })
         #expect(tree.pages.last?.destination == .described(category: "general", page: SetupTree.filtersPageId))
         let page = try #require(app.setupPages.categories["general"]?.pages.first { $0.id == SetupTree.filtersPageId })
@@ -847,9 +851,9 @@ struct SetupDescribedPagesTests {
             #expect(controls.state(of: try control(id), in: "display").reason
                     == SetupControlDispatcher.dependsReason, "\(id)")
         }
-        // The per-band scale: kept for the band the pan is on.
+        // The scale: on this Core below version 29, the phone's own, not the Core's per band.
+        #expect(!app.main.bandScale.isShared && app.main.bandScale.shownRange == nil)
         if let band = app.main.band.settings.scaleBand {
-            #expect(app.main.band.settings.bandScales[band] == .init(topDbm: -30, bottomDbm: -150))
             let name = SetupDescription.bandNames[Int(band) ?? 0]
             #expect(controls.label(of: try control("gridScales.dbMax")) == "dB Max (\(name)):")
         }

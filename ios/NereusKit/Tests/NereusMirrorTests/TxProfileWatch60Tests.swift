@@ -119,13 +119,13 @@ struct TxProfileWatch60Tests {
         func deliver(_ message: LinkMessage) async throws {
             let wire = LinkCodec.encode(message)
             let expected = try LinkCodec.decode(wire)
-            let startingCount = recorder.messages.count
+            let startingCount = recorder.events.count
             try await transport.deliver(wire)
-            // Keep the predicate on MainActor and wait for this exact wire
-            // message after the captured position. Earlier identical messages
-            // and unrelated queued events cannot satisfy the forwarding barrier.
-            try #require(await Self.until {
-                self.recorder.messages.dropFirst(startingCount).contains(expected)
+            // Forwarding can outlast a fixed number of actor yields on a busy
+            // simulator. Wait for the exact forwarded event. Earlier copies
+            // of the same reply must not satisfy this delivery.
+            try #require(await recorder.handled { events in
+                events.dropFirst(startingCount).contains(.message(expected))
             })
         }
         func connect(_ corpus: Corpus, complete: Bool = true) async throws {

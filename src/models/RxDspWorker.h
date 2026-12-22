@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Separate both sidebands at one dial for automatic RADE RX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - #864. Hand mixed blocks to the display before blanking.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -48,6 +52,16 @@
 //                 the device the speakers play on whenever it changes.
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-10-25 - streamSlicesForTest, a read-only test seam for the slices
+//                 a stream is fanned out to. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
+//   2026-11-16 - Rewind sound (recording plan Task 22): setSliceReplay, the
+//                 one switch on the receive path. A rewound slice's
+//                 demodulator takes its block from the Digital Spectrum
+//                 Recorder's replay instead of the stream's I/Q; every other
+//                 slice and the stream itself are unchanged.
+//                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -116,9 +130,13 @@
 namespace NereusSDR {
 
 class WdspEngine;
+class DiversitySpectrumBuffer;
 class AudioEngine;
 class Resampler;
+class DsrReplay;
 class RadeRxBridge;
+class RadeSidebands;
+class RxChannel;
 struct AudioPriorityToken;   // src/core/audio/RealtimeAudioPriority.h
 
 // RxDspWorker runs the per-receiver I/Q → WDSP → audio processing step
@@ -162,6 +180,11 @@ public:
     // worker — RadioModel guarantees this by tearing the worker down
     // before destroying the engines.
     void setEngines(WdspEngine* wdsp, AudioEngine* audio);
+    // Installed on the worker thread together with its paired route.
+    void setDiversitySpectrumBuffer(const std::shared_ptr<DiversitySpectrumBuffer>& buffer)
+    {
+        m_diversitySpectrum = buffer;
+    }
 
     // Configure the per-rate accumulator drain size. Must match the
     // in_size and out_size that RadioModel passed to
@@ -208,9 +231,20 @@ public:
     // an index outside [0, kMaxInputDelayReceivers) is processed unbounded.
     static constexpr int kMaxInputDelayReceivers = 32;
 
+    enum class InputSourceKind { Unknown = 0, Stream = 1, ExternalDiversity = 2 };
     struct InputDelayStats {
         qint64 inputDelayMs{0};    // wait of the receiver's latest batch
         qint64 droppedInputMs{0};  // input skipped since this worker started
+        // One coherent publication at stamped-batch entry, after any skip
+        // accounting. No new sequence means no new queue measurement.
+        qint64 observationNs{0};
+        quint64 sequence{0};
+        quint64 context{0};
+        // Local counter epochs can collide between ordinary and mixed
+        // input. Source identity is part of the coherent observation too.
+        InputSourceKind sourceKind{InputSourceKind::Unknown};
+        quint64 routeIdentity{0};
+        bool consistent{false};
     };
 
     // Safe from any thread (atomics). Zeroes for an untracked index.
@@ -221,10 +255,10 @@ public:
     // leg). Safe from any thread (atomics).
     InputDelayStats externalDiversityInputDelayStats() const;
 
-    // The input a slice actually processes: the external-diversity route's
-    // when the slice is that route's target, otherwise its stream's
-    // (inputDelayStats(streamIndex); zeroes for streamIndex < 0). Safe from
-    // any thread (atomics).
+    // The input a slice actually processes: mixed input for the target and
+    // every co-hosted slice on its logical stream; otherwise ordinary input.
+    // Source selection and observation are read coherently, without waiting.
+    // Zeroes for an unknown ordinary stream. Safe from any thread.
     InputDelayStats inputDelayStatsForSlice(int sliceId, int streamIndex) const;
 
     int inSize() const { return m_inSize.load(std::memory_order_relaxed); }
@@ -232,12 +266,52 @@ public:
     double sampleRate() const { return m_sampleRate; }
     static constexpr int kMaxSaneExternalDiversityChunk = 65536;
 
+    // ── Rewind sound (recording plan Task 22, NereusSDR-original) ───────
+    //
+    // THE ONE SWITCH ON THE RECEIVE PATH (I/Q -> WDSP -> audio). While a
+    // slice has a replay, each block its demodulator would take from its
+    // stream's I/Q is taken from the replay instead (DsrReplay::pull: past
+    // I/Q the recordings worker read from the ring file). The stream still
+    // accumulates and drains as before, its other slices take its I/Q
+    // unchanged, and the stream's single noise blanker pass is never spent
+    // on the replay. When the replay has played up to the newest second
+    // kept, pull says so and the slice takes the stream's I/Q again, in the
+    // same block. A slice fed from the diversity mix is never switched.
+    //
+    // Any thread (RadioModel, on the main thread). Lock-free for the DSP
+    // thread: one atomic load per slice per block while any slice is
+    // rewound, one atomic load per block otherwise. Returns once the DSP
+    // thread no longer reads the replay this replaces, so the caller may
+    // let it go. The caller keeps `replay` alive while it is set.
+    static constexpr int kMaxReplaySlices = 32;
+    void setSliceReplay(int sliceIdx, DsrReplay* replay);
+    // The slice's replay, or null. Any thread.
+    DsrReplay* sliceReplay(int sliceIdx) const;
+
 #ifdef NEREUS_BUILD_TESTS
+    // Every block a slice's demodulator is handed in the stream fan-out
+    // (the stream's I/Q, or its replay while rewound), before the
+    // demodulator runs. Set before the first batch.
+    using SliceInputHookForTest =
+        void (*)(int sliceIdx, const float* i, const float* q, int samples);
+    void setSliceInputHookForTest(SliceInputHookForTest hook)
+    {
+        m_sliceInputHookForTest = hook;
+    }
+
     // Test-only: sleep this long at the start of every processed (not
     // skipped) batch, to simulate a DSP chain slower than real time.
     void setProcessingDelayUsForTest(int microseconds)
     {
         m_processingDelayUsForTest.store(microseconds, std::memory_order_relaxed);
+    }
+
+    // The slices this worker fans stream `streamIndex` out to, as its drain
+    // loop reads them. DSP thread only: the map is that thread's.
+    QVector<int> streamSlicesForTest(int streamIndex) const
+    {
+        const auto it = m_streamSlices.find(streamIndex);
+        return it != m_streamSlices.end() ? it->second : QVector<int>{};
     }
 
     using ExternalDiversityOutputHookForTest =
@@ -301,7 +375,8 @@ public slots:
     /// drops the difference, so the legs stay sample-aligned.
     void processStampedExternalDiversityIqBatch(
         int sourceStream, const QVector<float>& interleavedIQ,
-        qint64 enqueuedNs);
+        qint64 enqueuedNs, quint32 generation = 0);
+    void noteExternalDiversityGap(int sourceStream, int heldPairs, quint32 generation);
 
     /// Select the two raw source streams and the stable target slice for one
     /// WdspEngine external-diversity slot. Runs on the DSP thread through a
@@ -550,6 +625,10 @@ private:
         kMaxSaneExternalDiversityChunk;
 
     ExternalDiversityRoute m_externalDiversityRoute;
+    std::shared_ptr<DiversitySpectrumBuffer> m_diversitySpectrum;
+    // Gap positions in pairs from the next primary sample to mix.
+    std::vector<int> m_diversityDisplayGaps;
+    void advanceDiversityDisplayGaps(int pairs);
     StreamAccum m_externalDiversityPrimary;
     StreamAccum m_externalDiversitySecondary;
     int m_externalDiversityChunkSize{0};
@@ -575,7 +654,24 @@ private:
         std::atomic<qint64> droppedUs{0};
         bool   skipping{false};
         qint64 episodeSkippedUs{0};
+        // The published observation is separate from recovery's counters.
+        // All publication atomics use sequential consistency for the bounded
+        // sequence read; the audio path never waits for a reader.
+        std::atomic<quint64> observationSequence{0};
+        std::atomic<qint64> observedNs{0};
+        std::atomic<qint64> observedDelayUs{0};
+        std::atomic<qint64> observedDroppedUs{0};
+        std::atomic<quint64> context{1};
+        // Protected by m_inputSourceSequence, not observationSequence:
+        // changes when this logical stream enters or leaves mixed input.
+        std::atomic<quint64> sourceRouteIdentity{0};
     };
+    static void publishInputObservation(InputDelayState& state, qint64 observedNs);
+    static void invalidateInputObservation(InputDelayState& state);
+    static InputDelayStats readInputObservation(const InputDelayState& state);
+    InputDelayStats readRoutedInputObservation(int sliceId, int streamIndex,
+                                             bool forceDiversity = false) const;
+    void publishInputSourceContext();
     std::array<InputDelayState, kMaxInputDelayReceivers> m_inputDelay;
 
     // The external-diversity route's bound (R-R3-40): the same state, plus
@@ -589,6 +685,11 @@ private:
     // Target slice of the active route for inputDelayStatsForSlice, -1 when
     // no route is active. Written on the DSP thread, read from any thread.
     std::atomic<int> m_externalDiversityStatsSlice{-1};
+    std::atomic<int> m_externalDiversityStatsStream{-1};
+    // DSP-thread-only writer. Brackets route/cohort publication and the
+    // affected streams' source identities so a reader cannot pair a new
+    // consumer cohort with an old route's observation.
+    std::atomic<quint64> m_inputSourceSequence{0};
 
     // Wall-clock span of `samples` input samples on this stream, from its
     // drain size (inSize = 64 * rate / 48000, see setStreamInputChunk).
@@ -624,6 +725,25 @@ private:
     // what claims the pass. Engines must be wired.
     bool processSliceChunk(int sliceIdx, float* inI, float* inQ,
                            int inSize, int outSize, bool blankerClaimed);
+
+    // Rewind sound (recording plan Task 22): the switch. Fills
+    // m_replayI / m_replayQ with `inSize` frames of the slice's replay and
+    // returns true, or returns false when the slice is live (no replay, or
+    // its replay has reached the newest second kept). DSP thread only.
+    bool takeReplayBlock(int sliceIdx, int inSize);
+    void noteSliceInput(int sliceIdx, const float* i, const float* q, int samples);
+    std::array<std::atomic<DsrReplay*>, kMaxReplaySlices> m_sliceReplays{};
+    // How many slices have a replay; 0 skips the switch in one load.
+    std::atomic<int> m_replaySliceCount{0};
+    // The DSP thread inside a replay's pull (setSliceReplay waits it out).
+    std::atomic<int> m_replayPullsInFlight{0};
+    // The rewound slice's block. DSP thread only; grown on first use like
+    // the scratch below.
+    QVector<float> m_replayI;
+    QVector<float> m_replayQ;
+#ifdef NEREUS_BUILD_TESTS
+    SliceInputHookForTest m_sliceInputHookForTest{nullptr};
+#endif
 
     // Reusable interleaved stereo scratch handed to AudioEngine::rxBlockReady.
     // Sized to outSize*2 on first use and reused in-place per batch so the
@@ -680,6 +800,10 @@ private:
     // own resamplers so no slice's filter state reaches another's.
     struct RadeRxRoute {
         std::shared_ptr<RadeRxBridge> bridge;
+        std::unique_ptr<RadeSidebands> sidebands;
+        quint32 revision{0};
+        int inputRate{0};
+        double shiftHz{0.0};
         quint32 epoch{0};
         quint32 seq{0};  // this route's block counter
         int fedBlocks{0};  // blocks fed so far, up to the late bound
@@ -693,9 +817,13 @@ private:
         // outSize frames from it, zero-padded when short.
         std::vector<float> play;
     };
+    // Capture the revision before either demodulator runs. Automatic mode
+    // fills the paired scratch here, manual uses the ordinary WDSP audio.
+    int prepareRadeRxBlock(int sliceIdx, const RxChannel& channel,
+                           const float* i, const float* q, int samples);
     // Routes one block of a RADE slice and delivers that slice's audio for
     // the block. Returns false when the slice has no route.
-    bool processRadeRxBlock(int sliceIdx, const float* audio48k, int outSize);
+    bool processRadeRxBlock(int sliceIdx, const float* audio48k, int outSize, int pairedFrames);
     // Sizes the RADE scratch below once, with a route, so the block path
     // never grows it (fix wave: no allocation on the DSP thread's blocks).
     void reserveRadeRxScratch();
@@ -709,7 +837,7 @@ private:
     std::atomic<int>            m_radeRxRouteCount{0};
     // RADE gaps: see setRadeModeSlices.
     std::atomic<quint32>        m_radeModeSlices{0};
-    // Scratch for the (audio, 0) pairs presented to the codec as
+    // Scratch for manual (audio, 0) or automatic (USB, LSB) pairs as
     // interleaved stereo float32 at 24 kHz (RadeChannel::processIq's input
     // convention), and for the speech coming back.
     std::vector<float>          m_radeRxIqScratch;

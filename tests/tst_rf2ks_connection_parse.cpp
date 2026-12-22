@@ -8,6 +8,7 @@ class Rf2ksConnectionParseTest : public QObject {
 private slots:
     void parsesInfo();
     void parsesPower();
+    void powerFieldValidity();
     void parsesTuner();
     void parsesAntennas();
     void parsesActiveAntenna();
@@ -37,6 +38,8 @@ void Rf2ksConnectionParseTest::parsesPower() {
         R"({"temperature":{"value":27.0,"unit":"°C"},"voltage":{"value":52.7,"unit":"V"},"current":{"value":0.0,"unit":"A"},"forward":{"value":850,"max_value":1200,"unit":"W"},"reflected":{"value":3,"max_value":20,"unit":"W"},"swr":{"value":1.4,"max_value":2.1,"unit":""}})");
     QCOMPARE(spy.count(), 1);
     const auto snap = qvariant_cast<RfKitPowerSnapshot>(spy.takeFirst().at(0));
+    QVERIFY(snap.forwardValid);
+    QVERIFY(snap.swrValid);
     QCOMPARE(snap.forwardW,      850);
     QCOMPARE(snap.forwardMaxW,   1200);
     QCOMPARE(snap.reflectedW,    3);
@@ -44,6 +47,27 @@ void Rf2ksConnectionParseTest::parsesPower() {
     QCOMPARE(snap.temperatureC,  27.0f);
     QCOMPARE(snap.voltageV,      52.7f);
     QCOMPARE(snap.currentA,      0.0f);
+}
+
+void Rf2ksConnectionParseTest::powerFieldValidity()
+{
+    Rf2ksConnection conn;
+    QSignalSpy spy(&conn, &Rf2ksConnection::powerUpdated);
+    const auto check = [&](const QByteArray& json, bool forward, bool swr) {
+        conn.injectJsonForTesting("/power", json);
+        QCOMPARE(spy.count(), 1);
+        const auto snap = qvariant_cast<RfKitPowerSnapshot>(spy.takeFirst().at(0));
+        QCOMPARE(snap.forwardValid, forward);
+        QCOMPARE(snap.swrValid, swr);
+    };
+    check(R"({"forward":{"value":0},"swr":{"value":0}})", true, true);
+    check(R"({"forward":{"value":1}})", true, false);
+    check(R"({"swr":{"value":1.2}})", false, true);
+    check(R"({"forward":{"value":"0"},"swr":{"value":false}})", false, false);
+    check(R"({"forward":{"value":0.5},"swr":{"value":null}})", false, false);
+    check(R"({"forward":{"value":1e30},"swr":{"value":1e100}})", false, false);
+    check(R"({"forward":{},"swr":{"value":1e-100}})", false, false);
+    check("invalid", false, false);
 }
 
 void Rf2ksConnectionParseTest::parsesTuner() {

@@ -93,6 +93,16 @@
 //                 spot" (Rotor/TurnOnTune, this window's, off by default),
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-10-26 - CW transmit, the Region combo reports its write
+//                 (reportTransmitGateSettingChanged), so the CW keyer gate
+//                 follows it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-06 - Band stack plan Task 12: the Region combo marks its edit, for
+//                 the band stack's region prompt. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-07 - Zero beat step 4: the "Zero Beat -  RIT" checkbox (Thetis
+//                 chkZeroBeatRIT) in the Options group, on the Core's
+//                 ZeroBeatRIT. Simo (IU3QEZ), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -152,6 +162,7 @@
 #include "core/session/IStationLink.h"
 #include "core/session/StationCapabilities.h"
 #include "core/settings/SettingsProxy.h"
+#include "core/ZeroBeatService.h"
 #include "core/safety/BandPlanGuard.h"
 
 #include <algorithm>
@@ -262,6 +273,9 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
                 syncPreventDifferentBandFromSetting();
                 refreshPreventDifferentBandAvailability();
             }
+            if (key.isEmpty() || key == QLatin1String(ZeroBeatService::kZeroBeatRitKey)) {
+                syncZeroBeatRitFromSetting();
+            }
         };
         connect(model, &RadioModel::stationSettingChanged, this, follow);
         connect(model, &RadioModel::transmitGateSettingChanged, this, follow);
@@ -281,6 +295,9 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
             if (key == QLatin1String(RadioModel::kPreventTxOnDifferentBandKey)) {
                 syncPreventDifferentBandFromSetting();
                 refreshPreventDifferentBandAvailability();
+            }
+            if (key == QLatin1String(ZeroBeatService::kZeroBeatRitKey)) {
+                syncZeroBeatRitFromSetting();
             }
         });
     }
@@ -435,6 +452,16 @@ void GeneralOptionsPage::syncPreventDifferentBandFromSetting()
     if (!m_chkPreventTXonDifferentBandToRX) { return; }
     const QSignalBlocker blocked(m_chkPreventTXonDifferentBandToRX);
     m_chkPreventTXonDifferentBandToRX->setChecked(RadioModel::preventTxOnDifferentBandSetting());
+}
+
+void GeneralOptionsPage::syncZeroBeatRitFromSetting()
+{
+    if (!m_chkZeroBeatRIT) { return; }
+    const QSignalBlocker blocked(m_chkZeroBeatRIT);
+    m_chkZeroBeatRIT->setChecked(
+        AppSettings::instance()
+            .value(QLatin1String(ZeroBeatService::kZeroBeatRitKey), QStringLiteral("False"))
+            .toString() == QLatin1String("True"));
 }
 
 void GeneralOptionsPage::refreshPreventDifferentBandAvailability()
@@ -668,7 +695,12 @@ void GeneralOptionsPage::buildHardwareConfigGroup()
             refreshRegionAvailability();
             return;
         }
+        emit bandStackRegionEdited();
         AppSettings::instance().setValue(QStringLiteral("BandPlanRegion"), QString::number(index));
+        // CW transmit (R-CW-06): the CW keyer gate follows the region.
+        if (RadioModel* radio = model()) {
+            radio->reportTransmitGateSettingChanged(QStringLiteral("BandPlanRegion"));
+        }
     });
 
     regionRow->addWidget(regionLabel);
@@ -696,7 +728,8 @@ void GeneralOptionsPage::buildHardwareConfigGroup()
         // From Thetis setup.cs:19251-19260 [v2.10.3.15] (ChkExtended_CheckedChanged):
         //   console.Extended = chkExtended.Checked;
         // Its //MW0LGE_21d BandStackManager.RegionReset() has no NereusSDR
-        // counterpart: the band stack does not follow the region.
+        // counterpart: this setting leaves the band stack alone, and a region
+        // change asks before replacing entries (band stack design V1).
         AppSettings::instance().setValue(QString::fromLatin1(RadioModel::kExtendedTransmitKey),
                                           on ? QStringLiteral("True") : QStringLiteral("False"));
         if (RadioModel* radio = model()) {
@@ -708,6 +741,8 @@ void GeneralOptionsPage::buildHardwareConfigGroup()
 
     // --- Warning label ---
     // From Thetis setup.designer.cs:8045-8054 [v2.10.3.13]
+    // Stays hidden: nothing here resets the band stack without asking (band
+    // stack design 5.7, V1).
     m_lblWarningRegionExtended = new QLabel(
         tr("Changing this setting will reset your band stack entries"), group);
     m_lblWarningRegionExtended->setObjectName(QStringLiteral("lblWarningRegionExtended"));
@@ -886,6 +921,28 @@ void GeneralOptionsPage::buildOptionsGroup()
         }
     });
     vbox->addWidget(m_chkPreventTXonDifferentBandToRX);
+
+    // Zero beat step 4. From Thetis setup.designer.cs:9774-9777 [v2.10.3.15]
+    // (chkZeroBeatRIT, text "Zero Beat -  RIT" with two spaces, verbatim),
+    // unchecked by default (console.cs:12165 [v2.10.3.15], zero_beat_rit =
+    // false). Thetis has it in a "Miscellaneous" group; here in Options
+    // (IU3QEZ, 2026-12-07; for maintainer review). The Core's ZeroBeatService
+    // reads the key, a
+    // Station setting, so a remote window shows and changes the Core's.
+    m_chkZeroBeatRIT = new QCheckBox(tr("Zero Beat -  RIT"), group);
+    m_chkZeroBeatRIT->setObjectName(QStringLiteral("chkZeroBeatRIT"));
+    m_chkZeroBeatRIT->setToolTip(
+        tr("When checked, the zero beat function uses RIT instead of adjusting the VFO "
+                       "directly.  This leaves the transmit frequency alone."));
+    syncZeroBeatRitFromSetting();
+    connect(m_chkZeroBeatRIT, &QCheckBox::toggled, this, [](bool on) {
+        // From Thetis setup.cs:12099-12102 [v2.10.3.15]
+        // (chkZeroBeatRIT_CheckedChanged):
+        //   console.ZeroBeatRIT = chkZeroBeatRIT.Checked;
+        AppSettings::instance().setValue(QLatin1String(ZeroBeatService::kZeroBeatRitKey),
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+    });
+    vbox->addWidget(m_chkZeroBeatRIT);
 
     // ── Phase 3M-4 Task 11: PureSignal Info Bar checkboxes ─────────────────
     //
@@ -1287,7 +1344,7 @@ void GeneralOptionsPage::buildStepAttGroup()
     vbox->addLayout(rx2Row);
 
     // --- ADC linked label ---
-    m_lblAdcLinked = new QLabel(QStringLiteral("ADC linked — both RX share the same ADC"), group);
+    m_lblAdcLinked = new QLabel(QStringLiteral("ADC linked: both RX share the same ADC"), group);
     m_lblAdcLinked->setStyleSheet(QStringLiteral("color: #ff4444; font-weight: bold;"));
     m_lblAdcLinked->setVisible(false);
     vbox->addWidget(m_lblAdcLinked);

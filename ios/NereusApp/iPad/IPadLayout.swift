@@ -1,5 +1,9 @@
 // NereusSDR for iOS: which layout the main screen takes: the phone's, the iPad's applet column, or its front panel
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-11-17: PR 808 design calls, the arrangement as an environment value
+//   for pages (the Recordings panel's switch). J.J. Boyd (KG4VCF),
+//   AI-assisted via Claude Code.
 
 import CoreGraphics
 import SwiftUI
@@ -35,6 +39,23 @@ enum IPadLayout: Equatable {
         return size.width > size.height ? .column : .frontPanel
     }
 
+    /// A bottom safe area taller than any home indicator is a keyboard's.
+    private static let keyboardMinimumHeight: CGFloat = 100
+
+    /// The height a keyboard has taken from a root view whose bottom safe area
+    /// is `bottomInset`; 0 with none, so the home indicator is not counted.
+    static func keyboardRoom(bottomInset: CGFloat) -> CGFloat {
+        bottomInset > keyboardMinimumHeight ? bottomInset : 0
+    }
+
+    /// The arrangement with a keyboard up: its room comes off the height, which
+    /// says nothing of how the iPad is held, so it is read with that room back.
+    /// Typing in an applet does not rearrange the screen around the field.
+    static func arrangement(horizontal: UserInterfaceSizeClass?, size: CGSize, keyboardRoom: CGFloat) -> IPadLayout {
+        arrangement(horizontal: horizontal,
+                    size: CGSize(width: size.width, height: size.height + keyboardRoom))
+    }
+
     /// The band's width in a screen `width` wide: on its side, less the
     /// column while it shows.
     func bandWidth(screenWidth width: CGFloat, columnShown: Bool) -> CGFloat {
@@ -60,4 +81,12 @@ enum IPadLayout: Equatable {
     var isIPad: Bool {
         self != .phone
     }
+}
+
+extension EnvironmentValues {
+    /// The height a keyboard has taken from the app's root (``IPadLayout``).
+    @Entry var keyboardRoom: CGFloat = 0
+    /// The main screen's arrangement as the app's root reads it, for pages
+    /// that depend on it (the Recordings panel's switch: no column upright).
+    @Entry var iPadLayout: IPadLayout = .phone
 }

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,15 +62,40 @@ class RendererTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(sentinel.read_text(), 'Existing home')
             pages = {p.relative_to(output).as_posix(): Page(p.read_text())
-                     for folder in ('manual', 'guides')
+                     for folder in ('manual', 'guides', 'roundtable')
                      for p in (output / folder).glob('*.html')}
             expected = {'manual/index.html'} | {
                 'manual/'+p.stem+'.html' for p in (ROOT / 'docs/manual').glob('[0-9][0-9]-*.md')
             } | {'guides/'+name+'.html' for name in (
-                'install-core-sbc', 'tx-eq-cfc', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'contributing-with-ai', 'remote-access')}
+                'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
             self.assertEqual(set(pages), expected)
-            self.assertEqual(len(pages), 27)
+            self.assertEqual(len(pages), 35)
+            site = ROOT / 'website/public'
+            sitemap = ET.parse(site / 'sitemap.xml')
+            listed = [el.text for el in sitemap.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+            self.assertCountEqual(
+                [url for url in listed if urlsplit(url).path.startswith(('/manual/', '/guides/', '/roundtable/'))],
+                ['https://nereussdr.com/' + ('manual/' if name == 'manual/index.html' else name)
+                 for name in pages])
+            version = '2026.12.2'
+            current = f'/guides/upgrading-to-{version}.html'
+            index = (output / 'manual/index.html').read_text()
+            self.assertIn(f'This manual covers NereusSDR {version}.', index)
+            self.assertIn(f'<a href="{current}">{version} upgrade guide</a>', index)
+            # Validate the currently visible and pending operator links,
+            # including section links which change when a heading changes.
+            home = Page((site / 'index.html').read_text().replace('{{VERSION}}', version))
+            self.assertIn(current, home.links)
+            for link in home.links:
+                parsed = urlsplit(link)
+                if parsed.netloc or not parsed.path.startswith(('/manual/', '/guides/')):
+                    continue
+                route = parsed.path.lstrip('/') + ('index.html' if parsed.path.endswith('/') else '')
+                self.assertIn(route, pages, link)
+                if parsed.fragment:
+                    self.assertIn(unquote(parsed.fragment), pages[route].ids, link)
             for route, page in pages.items():
+                self.assertIn(f'User manual<br>NereusSDR {version}', (output / route).read_text(), route)
                 self.assertEqual(page.canonical, ['https://nereussdr.com/' + route])
                 self.assertEqual(page.styles, ['/assets/css/site.css', '/manual/manual.css'])
                 self.assertIn('/favicon.ico', page.icons)
@@ -83,6 +109,11 @@ class RendererTest(unittest.TestCase):
                             else output / Path(route).parent / unquote(parsed.path))
                     if not parsed.path:
                         path = output / route
+                    if parsed.path.startswith('/assets/'):
+                        # Site assets, such as guide screenshots, ship in website/public, not from the renderer.
+                        path = ROOT / 'website/public' / parsed.path.lstrip('/')
+                        self.assertTrue(path.exists(), (route, target))
+                        continue
                     self.assertTrue(path.exists(), (route, target))
                     relative = path.relative_to(output).as_posix()
                     if parsed.fragment and relative in pages:
@@ -92,12 +123,22 @@ class RendererTest(unittest.TestCase):
             self.assertIn('/#download', upgrade.links)
             self.assertIn('/guides/install-core-sbc.html', upgrade.links)
             self.assertIn('/guides/tx-eq-cfc.html', upgrade.links)
+            latest = pages[current.lstrip('/')]
+            self.assertIn('/guides/upgrading-to-2026.12.1.html', latest.links)
+            self.assertIn('/manual/15-rade-freedv.html', latest.links)
+            self.assertIn('/guides/recordings-and-spectrum-recorder.html#record-a-message', latest.links)
+            maintenance = pages['guides/upgrading-to-2026.12.1.html']
+            self.assertIn('/guides/upgrading-to-2026.12.0.html', maintenance.links)
+            self.assertIn('/guides/install-core-sbc.html', maintenance.links)
+            self.assertIn('/manual/09-tools.html#try-the-hf-auto-meter-on-the-desktop', maintenance.links)
+            self.assertIn('/manual/17-hardware-antennas-calibration.html#send-band-data-to-a-usb-adapter',
+                          maintenance.links)
             self.assertIn('https://github.com/boydsoftprez/NereusSDR/blob/main/docs/architecture/2026-09-23-rendezvous-v1.md',
                           pages['guides/remote-access.html'].links)
             self.assertFalse((output / 'manual/site.css').exists())
             manifest_path = output / 'manual/source-map.json'
             manifest = json.loads(manifest_path.read_text())
-            self.assertEqual(len(manifest['pages']), 27)
+            self.assertEqual(len(manifest['pages']), 35)
             for kind in ('pages', 'images', 'downloads'):
                 for entry in manifest[kind]:
                     original = ROOT / entry['source']
@@ -109,6 +150,11 @@ class RendererTest(unittest.TestCase):
                         self.assertEqual(copied.read_bytes(), original.read_bytes())
             originals = {p.relative_to(ROOT).as_posix() for p in (ROOT / 'docs/manual/images').rglob('*') if p.is_file()}
             self.assertEqual({entry['source'] for entry in manifest['images']}, originals)
+            fixtures = ROOT / 'roundtable/conformance/v1'
+            published = output / 'roundtable/conformance/v1'
+            want = {p.relative_to(fixtures).as_posix(): p.read_bytes() for p in fixtures.rglob('*') if p.is_file()}
+            got = {p.relative_to(published).as_posix(): p.read_bytes() for p in published.rglob('*') if p.is_file()}
+            self.assertEqual(got, want)
             before = manifest_path.read_bytes()
             self.assertEqual(render(RENDERER, output, website=True).returncode, 0)
             self.assertEqual(before, manifest_path.read_bytes())
@@ -157,10 +203,14 @@ class RendererTest(unittest.TestCase):
         (manual / '01-start.md').write_text('# Start\n\n## Start here\n\n[here](#start-here)\n')
         guides = root / 'docs/guides'
         guides.mkdir()
-        for name in ('install-core-sbc', 'tx-eq-cfc', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'contributing-with-ai'):
+        for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai'):
             (guides / (name + '.md')).write_text('# Guide\n\n## Settings\n\n[manual](../manual/01-start.md?view=full#start-here)\n[notes](../manual/authoring.md)\n[code](../../src/?raw=1#part)\n[external](https://example.com/test.md?q=1#part)\n![image](../manual/images/picture.png)\n')
         (root / 'rendezvous').mkdir()
         (root / 'rendezvous/README.md').write_text('# Remote\n')
+        (root / 'docs/architecture').mkdir()
+        (root / 'docs/architecture/2026-10-23-roundtable-v1.md').write_text('# Roundtable\n\n[manifest](../../roundtable/conformance/v1/manifest.json)\n')
+        (root / 'roundtable/conformance/v1').mkdir(parents=True)
+        (root / 'roundtable/conformance/v1/manifest.json').write_text('{}\n')
         (root / 'src').mkdir()
         return manual / 'build_preview.py'
 
@@ -168,10 +218,22 @@ class RendererTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             script = self.fixture(directory)
             output = Path(directory) / 'site'
+            stale = output / 'roundtable/conformance/v1/removed.json'
+            stale.parent.mkdir(parents=True)
+            stale.write_text('{}')
             result = render(script, output, website=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            api = Page((output / 'roundtable/api.html').read_text())
+            self.assertIn('/roundtable/conformance/v1/manifest.json', api.links)
+            self.assertEqual((output / 'roundtable/conformance/v1/manifest.json').read_bytes(), b'{}\n')
+            self.assertFalse(stale.exists())
             manual = Page((output / 'manual/index.html').read_text())
             guide = Page((output / 'guides/tx-eq-cfc.html').read_text())
+            # The API page is in no menu (the public Roundtable page links it).
+            for page in ('manual/index.html', 'guides/tx-eq-cfc.html', 'roundtable/api.html'):
+                text = (output / page).read_text()
+                self.assertNotIn('<summary>Reference</summary>', text, page)
+                self.assertNotIn('/roundtable/api.html', Page(text).links, page)
             self.assertIn('/guides/tx-eq-cfc.html?q=1#settings', manual.links)
             self.assertIn('/manual/01-start.html?view=full#start-here', guide.links)
             self.assertIn('/manual/authoring.md', guide.links)
@@ -212,7 +274,7 @@ class RendererTest(unittest.TestCase):
             result = render(RENDERER, Path(directory))
             self.assertEqual(result.returncode, 0, result.stderr)
             index = Path(directory) / 'index.html'
-            self.assertIn('User manual<br>NereusSDR 2026.10.1', index.read_text())
+            self.assertIn('User manual<br>NereusSDR 2026.12.2', index.read_text())
             self.assertEqual(Page(index.read_text()).styles, ['site.css', 'manual.css'])
             check = subprocess.run([sys.executable, str(ROOT / 'docs/manual/check_manual.py'),
                                     '--preview', directory], capture_output=True, text=True)

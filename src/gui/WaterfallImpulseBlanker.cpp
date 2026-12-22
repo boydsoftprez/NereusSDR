@@ -10,6 +10,9 @@
 //   2026-10-22  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
 //                 (Claude Opus 5.5): new. Median row level, median
 //                 baseline of accepted rows, two-row hold limit.
+//   2026-11-26 - judge takes the median, judgeMedian decides (screen-thread
+//                plan Task 15). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include "gui/WaterfallImpulseBlanker.h"
@@ -42,11 +45,6 @@ float medianInPlace(float* first, std::size_t n)
 WaterfallImpulseBlanker::Decision
 WaterfallImpulseBlanker::judge(const float* rowDb, std::size_t count, float thresholdDb)
 {
-    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
-    Decision decision;
-    decision.rowDb = kNaN;
-    decision.baselineDb = kNaN;
-
     m_scratch.clear();
     for (std::size_t i = 0; i < count; ++i) {
         if (std::isfinite(rowDb[i])) {
@@ -54,10 +52,23 @@ WaterfallImpulseBlanker::judge(const float* rowDb, std::size_t count, float thre
         }
     }
     if (m_scratch.empty()) {
+        return judgeMedian(std::nullopt, thresholdDb);
+    }
+    return judgeMedian(medianInPlace(m_scratch.data(), m_scratch.size()), thresholdDb);
+}
+
+WaterfallImpulseBlanker::Decision
+WaterfallImpulseBlanker::judgeMedian(std::optional<float> rowDb, float thresholdDb)
+{
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+    Decision decision;
+    decision.rowDb = kNaN;
+    decision.baselineDb = kNaN;
+    if (!rowDb.has_value()) {
         decision.verdict = Verdict::NoFiniteBins;
         return decision;
     }
-    decision.rowDb = medianInPlace(m_scratch.data(), m_scratch.size());
+    decision.rowDb = *rowDb;
 
     // Compute rolling baseline [original inline comment from AetherSDR src/gui/SpectrumWidget.cpp:8441 [@1e0718ad]]
     // Detect impulse (need ≥8 rows of history) [original inline comment from AetherSDR src/gui/SpectrumWidget.cpp:8448 [@1e0718ad]]

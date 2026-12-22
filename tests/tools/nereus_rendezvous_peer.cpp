@@ -105,6 +105,10 @@
 //   2026-10-15: the follow-media result also reports replacingConnection,
 //               so a failure shows whether a replacement held the slot.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: Remote transmit hold then cut: keepalive gaps are counted
+//               over kLinkHoldMs (the gap that now silences RF), the name
+//               that replaced kLinkLossDeadlineMs. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QCoreApplication>
@@ -723,7 +727,7 @@ int runCore(const QStringList& args)
             };
             int over = 0;
             for (const qint64 gap : sorted) {
-                if (gap > RemoteTxWatchdog::kLinkLossDeadlineMs) {
+                if (gap > RemoteTxWatchdog::kLinkHoldMs) {
                     ++over;
                 }
             }
@@ -1149,7 +1153,7 @@ int runSession(const QStringList& args)
     }
     const auto finish = [window, &clock, done, handshakes, rankBefore, moved, media, bus,
                          follower, followIds, followRecovery, displayPresented, tuneWindow,
-                         requireKeyedAudio](
+                         requireWatch, requireKeyedAudio](
                             bool connected, const QString& reason) {
         if (*done) {
             return;
@@ -1236,7 +1240,7 @@ int runSession(const QStringList& args)
                 tuneWindow->watchReadyAtMs));
             result.insert(QStringLiteral("tuneKeyedMs"),
                           unkeyed ? static_cast<double>(tuneWindow->offAtMs - tuneWindow->onAtMs) : -1.0);
-            if (requireKeyedAudio) {
+            if (requireWatch || requireKeyedAudio) {
                 result.insert(QStringLiteral("tuneCoreObservedOnAtMs"),
                               static_cast<double>(tuneWindow->coreObservedOnAtMs));
                 result.insert(QStringLiteral("tuneHeldAfterCoreObservedMs"),
@@ -1392,7 +1396,7 @@ int runSession(const QStringList& args)
                                {QStringLiteral("displayPresented"), display},
                                {QStringLiteral("watchReady"), tuneWindow->watchReady}});
                     tuneWindow->onAtMs = clock.elapsed();
-                    if (bus != nullptr && !requireKeyedAudio) {
+                    if (bus != nullptr && !requireWatch && !requireKeyedAudio) {
                         tuneWindow->keyedStartSample = bus->heard.size();
                     }
                     printLine({{QStringLiteral("event"), QStringLiteral("tune")},
@@ -1440,7 +1444,7 @@ int runSession(const QStringList& args)
                                                       : QStringLiteral("Post-unkey media did not recover."));
                         });
                     };
-                    if (requireKeyedAudio) {
+                    if (requireWatch || requireKeyedAudio) {
                         // txState is the authenticated Core-owned state mirror.
                         // A command answer can precede its actual keyed state;
                         // begin the hold only after both keyed and tuning rise.

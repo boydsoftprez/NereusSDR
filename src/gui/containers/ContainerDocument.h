@@ -1,6 +1,23 @@
 #pragma once
 // no-port-check: NereusSDR-original GUI presentation value records.
 // Modification history (NereusSDR):
+//   2026-12-10 - WorkspaceArrangement::scaleToWindow: free containers on
+//                 the canvas scale with the window, proportions kept, per
+//                 workspace. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - WorkspaceArrangement::canvasColor, the Blank Canvas
+//                 background, per workspace. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - qrzCollapsed: a Place Free or popped-out QRZ lookup was
+//                 folded. The geometry stays the expanded card. Brian
+//                 Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-10-11 - SavedScreen::extensions: unknown keys inside "screen" are
 //                 kept. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -106,6 +123,11 @@ struct ContainerDocument {
     bool locked = false;
     bool autoHeight = false;
     bool popOutShell = false;
+    // QRZ lookup only, and only while Place Free or popped out. The
+    // geometry stays the expanded card; this says the frame was folded
+    // to the header. Absent in documents from before 2026-12-03, which
+    // open the card full size. A strip has no fold, so it is clear there.
+    bool qrzCollapsed = false;
     QJsonObject config, extensions;
     QSizeF freeCanvasExtent() const;
     void setFreeCanvasExtent(const QSizeF&);
@@ -126,8 +148,22 @@ struct EdgeStripLayout {
 struct WorkspaceArrangement {
     QMap<DockEdge, EdgeStripLayout> strips;
     bool gridAlignment = false;
+    // Pan container plan phase 2: the console's own pan stack is hidden and
+    // its column is an empty canvas for free containers. Pans can still be
+    // shown in containers. Not written while false.
+    bool panAreaHidden = false;
+    // The colour of that canvas (where the main pan area is), "#rrggbb".
+    // Empty is the window's own background. Not written while empty.
+    QString canvasColor;
+    // Scale to Window: free containers grow and shrink with the window, the
+    // layout's proportions kept. Not written while false.
+    bool scaleToWindow = false;
     QJsonObject extensions;
-    bool isEmpty() const { return strips.isEmpty() && !gridAlignment && extensions.isEmpty(); }
+    bool isEmpty() const
+    {
+        return strips.isEmpty() && !gridAlignment && !panAreaHidden && canvasColor.isEmpty() && !scaleToWindow
+            && extensions.isEmpty();
+    }
     bool operator==(const WorkspaceArrangement&) const = default;
 };
 

@@ -1,5 +1,24 @@
 // no-port-check: NereusSDR-original lossless presentation JSON codec.
 // Modification history (NereusSDR):
+//   2026-12-10 - WorkspaceArrangement::scaleToWindow ("scaleToWindow",
+//                 written only when true). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - WorkspaceArrangement::canvasColor ("canvasColor", a valid
+//                 colour name or absent). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - qrzCollapsed is written only when true. A document
+//                 without the key loads unfolded, as before. Brian Sutton
+//                 (W4KZO), AI-assisted via xAI Grok.
+//   2026-10-25 - decodeEntry runs migrateEntryOnLoad on every entry it
+//                 decodes. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-11 - Unknown keys inside screen are kept, as they are inside
 //                 home. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -28,7 +47,9 @@
 #include "ContainerDocumentCodec.h"
 #include "LegacyContainerImporter.h"
 #include "ContainerContentRegistry.h"
+#include "ContentEntryMigration.h"
 #include "core/LogCategories.h"
+#include <QColor>
 #include <QUuid>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -42,10 +63,10 @@ namespace {
 const QStringList kWorkspaceFields{"schemaVersion", "revision", "mainContainerId", "containers", "arrangement"};
 const QStringList kContainerFields{"id", "name", "contents", "layout", "dockMode", "edge", "anchor", "header",
                                    "geometry", "geometryPane", "screen", "home", "visible", "locked", "autoHeight", "popOutShell",
-                                   "config"};
+                                   "qrzCollapsed", "config"};
 const QStringList kScreenFields{"name", "serial", "geometry"};
 const QStringList kHomeFields{"dockMode", "edge", "before", "after", "geometry", "geometryPane"};
-const QStringList kArrangementFields{"strips", "gridAlignment"};
+const QStringList kArrangementFields{"strips", "gridAlignment", "panAreaHidden", "canvasColor", "scaleToWindow"};
 const QStringList kStripFields{"thickness", "extents"};
 
 // Edge names as saved. Right is the default and is never written.
@@ -287,6 +308,19 @@ bool decodeArrangement(const QJsonValue& value, WorkspaceArrangement& arrangemen
     if (!boolField(object, "gridAlignment", arrangement.gridAlignment)) {
         return false;
     }
+    if (!boolField(object, "panAreaHidden", arrangement.panAreaHidden)) {
+        return false;
+    }
+    if (!boolField(object, "scaleToWindow", arrangement.scaleToWindow)) {
+        return false;
+    }
+    if (object.contains("canvasColor")) {
+        const QJsonValue color = object["canvasColor"];
+        if (!color.isString() || !QColor::isValidColorName(color.toString())) {
+            return false;
+        }
+        arrangement.canvasColor = color.toString();
+    }
     if (object.contains("strips")) {
         if (!object["strips"].isObject()) {
             return false;
@@ -344,6 +378,15 @@ QJsonObject encodeArrangement(const WorkspaceArrangement& arrangement)
     if (arrangement.gridAlignment) {
         object["gridAlignment"] = true;
     }
+    if (arrangement.panAreaHidden) {
+        object["panAreaHidden"] = true;
+    }
+    if (!arrangement.canvasColor.isEmpty()) {
+        object["canvasColor"] = arrangement.canvasColor;
+    }
+    if (arrangement.scaleToWindow) {
+        object["scaleToWindow"] = true;
+    }
     return object;
 }
 
@@ -373,6 +416,9 @@ bool decodeEntry(const QJsonObject& object, ContentEntry& entry)
         entry.returnLocation = location;
     }
     entry.extensions = extensions(object, kContentFields);
+    // Every load path (workspace store, profiles, imports, duplicates)
+    // decodes its entries here.
+    migrateEntryOnLoad(entry);
     return true;
 }
 
@@ -419,7 +465,9 @@ bool decodeContainer(const QJsonObject& object, ContainerDocument& container)
         || !enumField(object, "anchor", container.anchor) || !enumField(object, "header", container.header)
         || !boolField(object, "visible", container.visible)
         || !boolField(object, "locked", container.locked) || !boolField(object, "autoHeight", container.autoHeight)
-        || !boolField(object, "popOutShell", container.popOutShell) || !objectField(object, "config", container.config)
+        || !boolField(object, "popOutShell", container.popOutShell)
+        || !boolField(object, "qrzCollapsed", container.qrzCollapsed)
+        || !objectField(object, "config", container.config)
         || !object["contents"].isArray()) {
         return false;
     }
@@ -565,6 +613,11 @@ QJsonObject encodeContainer(const ContainerDocument& container)
     }
     object["autoHeight"] = container.autoHeight;
     object["popOutShell"] = container.popOutShell;
+    // Only when folded. Every other document keeps its bytes, and a
+    // missing key loads as open.
+    if (container.qrzCollapsed) {
+        object["qrzCollapsed"] = true;
+    }
     object["config"] = container.config;
     return object;
 }

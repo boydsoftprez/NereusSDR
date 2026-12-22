@@ -6,6 +6,89 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
+//                                    (zeroBeatVersion 1), a slice verb.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-16: recordings.rename and recordings.delete go through the
+//               recording service, which lets go of the file first.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan final review fix: dsr.rewind, dsr.live,
+//               dsr.seek and recordings.openStretch (slice A) are refused
+//               on a slice the device may not change; dsr.rows and
+//               dsr.spectrum carry the Core's receive calibration, as the
+//               live frames do.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 26: dsr.eraseAll, erase what the
+//               Digital Spectrum Recorder keeps (handleDsr,
+//               recordingsVersion 4).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 25: dsr.saveStretch,
+//               recordings.saveSoundOnly and recordings.openStretch
+//               (handleDsr, recordingsVersion 4).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 24: dsr.rows and dsr.spectrum take the
+//               pan's width in `pixels` and answer each row's `transmit`.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 22: rewind sound's verbs dsr.rewind,
+//               dsr.live and dsr.seek (handleDsr, recordingsVersion 4).
+//   2026-11-16: Recording plan Task 23: the past picture's verbs dsr.rows,
+//               dsr.spectrum and dsr.hours (handleDsr, recordingsVersion 4),
+//               answered once the Core's recordings worker has drawn them.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 21: recordings.setSettings takes the
+//               Digital Spectrum Recorder's dsrEnabled, dsrDisk and
+//               dsrSizeLimitGb (recordingsVersion 4).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: JJ's ruling on PR 797: voiceKeyer.beginImport takes an
+//               optional `imported` (false when not sent): a file imported
+//               goes out at the fixed level, a mic recording at the mic gain.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 11: the voiceKeyer.* verbs
+//               (handleVoiceKeyer, recordingsVersion 3).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 11 review fixes: voiceKeyer.stop from a
+//               device that is not the sender is refused (ruling 8.5);
+//               finishImport is answered once the Core's worker has
+//               converted the file; the sender's wire id in `sending`; a
+//               session's import goes with it.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 11 fix round 2: a session's waiting
+//               repeat goes with it; voiceKeyer.setRepeat off under another
+//               device's message is refused (ruling 8.5); voiceKeyer.send's
+//               answer names the sender as `sending` does.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 10: recordings.setSettings takes the five
+//               on-air switches (recordingsVersion 2).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 7: recordings.list takes slice, kind and
+//               reader; the answer names the reader.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Recording plan Task 5: the recordings.* verbs (handleRecordings).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: The station device's fill at connect restores the receiver, on its
+//                own frequency, mode, filter and sample rate.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
+//   2026-11-05: A new receiver asks for RIT and XIT off; the station device's fill does not.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
+//   2026-11-05: Band stack plan Task 5: parseBandStackRecall.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: the bandStack.* verbs (handleBandStack).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: cw.paddle.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-30: Bound retained-history validation and correlate its one-shot answers.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-30: Versioned guarded frequency-context actions and records.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26  J.J. Boyd / KG4VCF  CW transmit (R-CW-49): cw.send {text},
+//                                    cw.memory {number}, cw.stop {} and
+//                                    cw.key {down} (remoteCwVersion 1),
+//                                    read here and answered by the Core's
+//                                    TransmitAccess::cw. AI-assisted via
+//                                    Claude Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  setAlexRxAntennaForRadio takes an
 //                                    RX-only value 0..5 (Thetis's checkbox
 //                                    sum). AI-assisted via Anthropic Claude
@@ -331,13 +414,46 @@
 //                                    tx.twoTonePreset asks for the Core's
 //                                    coalesced settings save. AI-assisted
 //                                    via Anthropic Claude Code.
+//   2026-10-24  J.J. Boyd / KG4VCF  Roundtable plan Task 11: the thirteen
+//                                    roundtable.* verbs, read here and
+//                                    answered by the station server.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-17 - txProfile.import (name, keysJson), read with
+//                 TxProfileFile::parseKeys. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-22 - The TxProfileFile include moved to the core includes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-19  J.J. Boyd / KG4VCF  dsr.saveStretch takes an optional
+//                                    `slice` whose sound it keeps (JJ's
+//                                    phone run, PR 808). AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
+#include "core/roundtable/RoundtableWire.h"
 #include "core/session/SessionCommandDispatcher.h"
 
+#include "core/TxProfileFile.h"
 #include "core/TxSliceArbiter.h"
 
 #include "core/SliceOwnership.h"
+#include "core/session/SliceAccessPolicy.h"
+#include "models/bandstack/BandStackController.h"
+#include "core/recordings/RecordingDisks.h"
+#include "core/recordings/RecordingNames.h"
+#include "core/recordings/RecordingService.h"
+#include "core/recordings/RecordingStore.h"
+#include "core/security/StationIdentity.h"
+#include "core/session/RecordingsFacade.h"
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <algorithm>
+#include <optional>
 #include "core/SpotSourceHost.h"
 #include "core/LogCategories.h"
 #include "core/station/StationRadios.h"
@@ -356,6 +472,7 @@
 #include "core/StationRotorController.h"
 #include "models/BandGrid.h"
 #include "models/RadioModel.h"
+#include "models/SpotModel.h"
 #include "models/RotorModel.h"
 #include "models/StationTciModel.h"
 #include "models/StationCatModel.h"
@@ -664,6 +781,8 @@ bool findBoolArgument(const QList<MirrorUpdate>& arguments, const QByteArray& na
 //                          radioHardwareVersion 12
 //                          (requestStartLevelCalibration,
 //                          requestCancelLevelCalibration)
+//   zeroBeat               zeroBeatVersion 1, to a peer whose hello declared
+//                          zeroBeat (requestZeroBeat)
 //   dsp.filterResponse     dspInfoVersion 1 (requestFilterResponse)
 //   records.subscribe, records.unsubscribe, spots.connect, spots.disconnect,
 //   spots.sendCommand, spots.clearAll
@@ -679,6 +798,14 @@ bool findBoolArgument(const QList<MirrorUpdate>& arguments, const QByteArray& na
 //   station.forgetRadio    stationRadiosVersion 1 (requestStationRadio)
 //   freedv.setMessage, freedv.sendQsy, freedv.setHidden
 //                          stationFreedvVersion 1 (requestFreedv)
+//   roundtable.post, roundtable.delete, roundtable.name, roundtable.report,
+//   roundtable.read, roundtable.unread, roundtable.setHidden,
+//   roundtable.answerFirstRun, roundtable.mute, roundtable.unmute,
+//   roundtable.markMentionRead, roundtable.webSignIn,
+//   roundtable.deleteArchive
+//                          stationRoundtableVersion 1, to a peer whose hello
+//                          declared roundtable (requestRoundtable*;
+//                          StationServer answers them)
 //   nnr.*                  nnrControlAvailable(); nnr.tryAgain adds
 //                          kNnrLimitSessionProtocolMinor
 //   nnr.applyModelSelection dspAssetVersion 1 (requestApplyNnrModels)
@@ -806,6 +933,10 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          kRadioIdentitySessionProtocolMinor},
         {"txProfile.delete", {arg("name", kUtf8)}, "transmitSettingsVersion", 3,
          kRadioIdentitySessionProtocolMinor},
+        // One transmit profile from a file (transmitSettingsVersion 17).
+        {"txProfile.import", {arg("name", kUtf8), arg("keysJson", kUtf8)},
+         "transmitSettingsVersion", kTransmitSettingsTxProfileFileVersion,
+         kRadioIdentitySessionProtocolMinor},
         {"rade.resetVocoder", {}, "transmitSettingsVersion", 3,
          kRadioIdentitySessionProtocolMinor},
         // The TX EQ panel's curve from an app (R-IOS-13, R-R3-49,
@@ -834,6 +965,147 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          "paProfileVersion", 1, kRadioIdentitySessionProtocolMinor},
         {"paProfile.setMaxPower", {arg("band", kInt), arg("value", kDouble)},
          "paProfileVersion", 1, kRadioIdentitySessionProtocolMinor},
+        // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack.
+        // `band` is a band key name, shortwave and GEN included; `ids` is a
+        // JSON array of entry ids, as text.
+        {"bandStack.press",
+         {arg("sliceId", kInt), arg("band", kUtf8), arg("direction", kUtf8),
+          optionalArg("viewCenterHz", kInt), optionalArg("viewSpanHz", kInt)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.step",
+         {arg("sliceId", kInt), arg("direction", kUtf8), optionalArg("viewCenterHz", kInt),
+          optionalArg("viewSpanHz", kInt)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.goTo",
+         {arg("sliceId", kInt), arg("entryId", kUtf8), optionalArg("viewCenterHz", kInt),
+          optionalArg("viewSpanHz", kInt)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.add",
+         {arg("sliceId", kInt), optionalArg("viewCenterHz", kInt), optionalArg("viewSpanHz", kInt)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.saveHere",
+         {arg("sliceId", kInt), arg("entryId", kUtf8), optionalArg("viewCenterHz", kInt),
+          optionalArg("viewSpanHz", kInt)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.edit",
+         {arg("entryId", kUtf8), optionalArg("name", kUtf8), optionalArg("locked", kBool)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.delete", {arg("entryId", kUtf8)}, "bandStackVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"bandStack.reorder", {arg("band", kUtf8), arg("ids", kUtf8)}, "bandStackVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"bandStack.setReturn",
+         {arg("band", kUtf8), arg("mode", kUtf8), optionalArg("entryId", kUtf8)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.clear", {optionalArg("band", kUtf8)}, "bandStackVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"bandStack.reseed", {}, "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.options",
+         {optionalArg("dupeProtection", kBool), optionalArg("expiryMinutes", kInt),
+          optionalArg("dwellSeconds", kInt)},
+         "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"bandStack.restoreExpired", {arg("batchId", kUtf8)}, "bandStackVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
+        // `slice` is a slice id; `ids` is a JSON array of recording ids, as
+        // text. The answers to list and export carry values.
+        {"recordings.start", {arg("slice", kInt)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.stop", {arg("slice", kInt)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 7: `slice` and `kind` (Contact, WholePan,
+        // Sound) narrow the list; `reader` comes back in the answer.
+        {"recordings.list",
+         {arg("offset", kInt), arg("count", kInt), optionalArg("slice", kInt),
+          optionalArg("kind", kUtf8), optionalArg("reader", kInt)},
+         "recordingsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"recordings.play", {arg("id", kUtf8)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.stopPlay", {}, "recordingsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"recordings.seek", {arg("positionMs", kInt)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.rename", {arg("id", kUtf8), arg("name", kUtf8)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.delete", {arg("ids", kUtf8)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.export", {arg("id", kUtf8), arg("offset", kInt)}, "recordingsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.setSettings",
+         {optionalArg("keepMyVoice", kBool), optionalArg("sidesApart", kBool),
+          optionalArg("autoStart", kBool), optionalArg("autoStop", kBool),
+          optionalArg("quietMinutes", kInt), optionalArg("format", kUtf8),
+          optionalArg("disk", kUtf8),
+          // Recording plan Task 10 (recordingsVersion 2): the on-air switches.
+          optionalArg("onAirUseTxEq", kBool), optionalArg("onAirUseCompressor", kBool),
+          optionalArg("onAirUseLeveler", kBool), optionalArg("onAirUseCfc", kBool),
+          optionalArg("onAirUsePhaseRotator", kBool),
+          // Recording plan Task 21 (recordingsVersion 4): the Digital
+          // Spectrum Recorder's settings.
+          optionalArg("dsrEnabled", kBool), optionalArg("dsrDisk", kUtf8),
+          optionalArg("dsrSizeLimitGb", kInt)},
+         "recordingsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 11 (recordingsVersion 3): the voice keyer.
+        // `n` is a message, 1 to 8. send keys the radio as the requester;
+        // the import is beginImport, chunks of base64 `data` in order, then
+        // finishImport, one at a time per session (the dspAssets pattern).
+        {"voiceKeyer.send", {arg("n", kInt)}, "recordingsVersion", 3, kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.stop", {}, "recordingsVersion", 3, kRadioIdentitySessionProtocolMinor},
+        // `imported` (JJ, 2026-11-16): a file the operator chose, sent at the
+        // fixed level; absent (an older client) is false, the mic gain.
+        {"voiceKeyer.beginImport",
+         {arg("n", kInt), arg("name", kUtf8), arg("size", kInt), optionalArg("imported", kBool)},
+         "recordingsVersion", 3, kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.chunk", {arg("data", kUtf8)}, "recordingsVersion", 3,
+         kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.finishImport", {}, "recordingsVersion", 3, kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.export", {arg("n", kInt), arg("offset", kInt)}, "recordingsVersion", 3,
+         kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.rename", {arg("n", kInt), arg("name", kUtf8)}, "recordingsVersion", 3,
+         kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.clear", {arg("n", kInt)}, "recordingsVersion", 3, kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.setRepeat", {arg("on", kBool), arg("delaySec", kInt)}, "recordingsVersion", 3,
+         kRadioIdentitySessionProtocolMinor},
+        {"voiceKeyer.listen", {arg("n", kInt)}, "recordingsVersion", 3, kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 22 (recordingsVersion 4): rewind sound. A slice
+        // plays the past from the Digital Spectrum Recorder (`utcNs`, ns
+        // since 1970 UTC, at `frequencyHz`), goes live again, or moves to
+        // another moment. None keys the radio.
+        {"dsr.rewind", {arg("slice", kInt), arg("utcNs", kInt), arg("frequencyHz", kInt)},
+         "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
+        {"dsr.live", {arg("slice", kInt)}, "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
+        {"dsr.seek", {arg("slice", kInt), arg("utcNs", kInt)}, "recordingsVersion", 4,
+         kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 23 (recordingsVersion 4): the past picture.
+        // The window sends its pan's own FFT settings (as its display
+        // subscription does) and a slice on that pan, naming the receiver.
+        {"dsr.rows",
+         {arg("slice", kInt), arg("fromUtcNs", kInt), arg("toUtcNs", kInt), arg("rowCount", kInt),
+          arg("fftSize", kInt), arg("windowType", kInt), arg("centreHz", kInt), arg("spanHz", kInt),
+          arg("pixels", kInt)},
+         "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
+        {"dsr.spectrum",
+         {arg("slice", kInt), arg("utcNs", kInt), arg("fftSize", kInt), arg("windowType", kInt),
+          arg("centreHz", kInt), arg("spanHz", kInt), arg("pixels", kInt)},
+         "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
+        {"dsr.hours", {}, "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 25 (recordingsVersion 4): SAVE a stretch of the
+        // Digital Spectrum Recorder (`kind` WholePan or Sound, as the index
+        // names kinds), sound only from a saved whole-pan stretch, and a
+        // saved whole-pan stretch opened on slice A like rewind. None keys
+        // the radio.
+        // `slice` (2026-11-19, optional): whose sound `Sound` keeps; slice A
+        // when left out, as before.
+        {"dsr.saveStretch", {arg("fromUtcNs", kInt), arg("toUtcNs", kInt), arg("kind", kUtf8),
+                             optionalArg("slice", kInt)},
+         "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
+        {"recordings.saveSoundOnly", {arg("id", kUtf8)}, "recordingsVersion", 4,
+         kRadioIdentitySessionProtocolMinor},
+        {"recordings.openStretch", {arg("id", kUtf8)}, "recordingsVersion", 4,
+         kRadioIdentitySessionProtocolMinor},
+        // Recording plan Task 26 (recordingsVersion 4): Setup's "Erase what
+        // is kept now", after its confirm. Saved stretches stay; the
+        // recorder goes on from now. Never keys the radio.
+        {"dsr.eraseAll", {}, "recordingsVersion", 4, kRadioIdentitySessionProtocolMinor},
         {"paProfile.setUseMax", {arg("band", kInt), arg("on", kBool)}, "paProfileVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The Core's RF-Kit RF2K-S and the station TCI server (R-R3-47,
@@ -870,6 +1142,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         {"rfkit.standby", {}, "accessoryTxVersion", 1, kRadioIdentitySessionProtocolMinor},
         {"rfkit.antenna", {arg("port", kInt)}, "accessoryTxVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        {"notifyStationSpotClick",
+         {arg("sliceId", kInt), arg("spotIndex", kInt), arg("call", kUtf8), arg("hz", kDouble)},
+         "stationTciVersion", 3, kRadioIdentitySessionProtocolMinor},
         {"setStationTci", {arg("enabled", kBool), arg("port", kInt)}, "stationTciVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The Core's station TCI server's options and apps (R-R3-48,
@@ -929,6 +1204,43 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          kRadioIdentitySessionProtocolMinor},
         {"refreshRotorPorts", {}, "remoteRotorControlVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        // Roundtable plan Task 11 (stationRoundtableVersion 1): the Core's
+        // Roundtable connection. Ids travel as their decimal text.
+        {"roundtable.post", {arg("roomId", kUtf8), arg("text", kUtf8), arg("clientId", kUtf8)},
+         "stationRoundtableVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.postAt", {arg("sliceId", kInt), arg("hz", kInt), arg("family", kUtf8),
+                                arg("text", kUtf8), arg("clientId", kUtf8)},
+         "stationRoundtableVersion", 2, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.history", {arg("ids", kUtf8)},
+         "stationRoundtableVersion", 2, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.readAt", {arg("hz", kInt), arg("family", kUtf8)},
+         "stationRoundtableVersion", 2, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.unreadAt", {arg("hz", kInt), arg("family", kUtf8)},
+         "stationRoundtableVersion", 2, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.delete", {arg("messageId", kUtf8)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.name", {arg("turnId", kUtf8), arg("name", kUtf8)},
+         "stationRoundtableVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.report", {arg("kind", kUtf8), arg("target", kUtf8), arg("reason", kUtf8)},
+         "stationRoundtableVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"roundtable.read", {arg("roomId", kUtf8)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.unread", {arg("roomId", kUtf8)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.setHidden", {arg("hidden", kBool)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.answerFirstRun", {arg("live", kBool)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.mute", {arg("callsign", kUtf8)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.unmute", {arg("callsign", kUtf8)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.markMentionRead", {arg("upToMs", kInt)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.webSignIn", {}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"roundtable.deleteArchive", {arg("confirm", kUtf8)}, "stationRoundtableVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
         // The Core's radio hardware (R-R3-46).
         {"requestIoBoardProbe", {}, "radioHardwareVersion", 2,
          kRadioIdentitySessionProtocolMinor},
@@ -963,7 +1275,7 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         // iPhone app plan Task 37 (R-IOS-13): the transmit watchdog's
         // keepalive, every 100 ms while the device is keyed or has VOX
         // armed. Sent once each (a lost one is overtaken by the next).
-        {"tx.keepalive", {arg("sequence", kInt), arg("epoch", kInt)}, "remoteTxVersion", 1,
+        {"tx.keepalive", {arg("sequence", kInt), arg("epoch", kInt), optionalArg("cwEpoch", kInt)}, "remoteTxVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // iPhone app plan Task 77 (R-IOS-02, R-IOS-03; rulings 8.4, 8.6,
         // 8.7): take transmit without keying; and the Tuner Genius
@@ -972,6 +1284,20 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          {{"holderEpoch", MirrorWireKind::Int64, true}, {"shownKeyed", MirrorWireKind::Bool, true}},
          "remoteTxVersion", 2, kRadioIdentitySessionProtocolMinor},
         {"tx.tunerTune", {arg("on", kBool)}, "remoteTxVersion", 2,
+         kRadioIdentitySessionProtocolMinor},
+        // CW transmit (R-CW-49): CW from the device that holds transmit,
+        // sent by the Core's CWX sender behind its keying gate. cw.key holds
+        // the hand key; the Core releases it 3 s after its last press.
+        {"cw.send", {arg("text", kUtf8)}, "remoteCwVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"cw.memory", {arg("number", kInt)}, "remoteCwVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"cw.stop", {}, "remoteCwVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"cw.key", {arg("down", kBool)}, "remoteCwVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        // Hot keys (R-HK-13): dot and dash on the radio's own keyer, released
+        // 3 s after the last press as cw.key is.
+        {"cw.paddle", {arg("dot", kBool), arg("dash", kBool)}, "remoteCwVersion", 3,
          kRadioIdentitySessionProtocolMinor},
         {"setAlexTxAntenna", {arg("band", kInt), arg("antenna", kInt)},
          "radioHardwareVersion", 6, kRadioIdentitySessionProtocolMinor},
@@ -998,6 +1324,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          "radioHardwareVersion", 12, kRadioIdentitySessionProtocolMinor},
         {"cancelLevelCalibration", {}, "radioHardwareVersion", 12,
          kRadioIdentitySessionProtocolMinor},
+        // Zero beat: Thetis's zero beat on one slice, run by the Core.
+        {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
         // The filter graph's curve (R-R3-49, parity Task 16).
         {"dsp.filterResponse", {arg("sliceId", kInt), arg("highResolution", kBool)},
          "dspInfoVersion", 1, kRadioIdentitySessionProtocolMinor},
@@ -1017,6 +1346,8 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         // The AM Mod Monitor's RESET (R-IOS-13, R-R3-49): the Core's
         // analyzer for a source, 0 TX I/Q or 1 PA feedback.
         {"txModMonitor.reset", {arg("source", kInt)}, "txModMonitorVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"txSsbModMonitor.reset", {arg("source", kInt)}, "txSsbModMonitorVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The Core's radio (R-IOS-18, R-R3-49, parity Task 21).
         {"station.selectRadio", {arg("mac", kUtf8)}, "stationRadiosVersion", 1,
@@ -1135,6 +1466,10 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         // and taking or releasing control of one, each naming the slice by
         // its id and incarnation (`access:<id>`), take and release with the
         // control revision the device saw.
+        {"diversity.setAutoNull",
+         {arg("enabled", kBool), arg("stateRevision", kInt), arg("sourceSliceId", kInt),
+          arg("sourceIncarnation", kInt), arg("sourceControlRevision", kInt)},
+         "diversityControlVersion", 2, kRadioIdentitySessionProtocolMinor},
         {"diversity.setTarget",
          {arg("enabled", kBool), arg("stateRevision", kInt), arg("sourceSliceId", kInt),
           arg("sourceIncarnation", kInt), arg("sourceControlRevision", kInt),
@@ -1285,6 +1620,15 @@ void SessionCommandDispatcher::endSessionOwner(const QString& owner)
 {
     if (m_radioModel && !owner.isEmpty()) {
         m_radioModel->dspAssets()->cancelOwner(owner);
+        // Recording plan Task 11: a voice message the session was loading,
+        // and its file, go with it.
+        if (RecordingService* recordings = m_radioModel->recordingService()) {
+            if (VoiceKeyer* voice = recordings->voiceKeyer()) {
+                voice->cancelImport(owner);
+                // Fix round 2: and a repeat its message was waiting on.
+                voice->sessionEnded(owner);
+            }
+        }
         // Rotor control plan Task 4b (contract, "The hold dead man"): a
         // turn button this session was holding lets go, and the rotor
         // stops.
@@ -1351,7 +1695,7 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
     // Coordinated Diversity is admitted by StationServer with both
     // participants and the current session. Standalone dispatch has no
     // admitted peer and cannot mutate it.
-    if (invoke.commandVerb == "diversity.setTarget") {
+    if (invoke.commandVerb == "diversity.setTarget" || invoke.commandVerb == "diversity.setAutoNull") {
         emitResult(invoke.commandVerb, invoke.commandId, false,
                    QStringLiteral("Update this app and Core to move Diversity between slices."), {});
         return;
@@ -1517,6 +1861,12 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleTxTake(invoke);
         return;
     }
+    if (invoke.commandVerb == "cw.send" || invoke.commandVerb == "cw.memory"
+        || invoke.commandVerb == "cw.stop" || invoke.commandVerb == "cw.key"
+        || invoke.commandVerb == "cw.paddle") {
+        handleCw(invoke);
+        return;
+    }
 
     if (invoke.commandVerb.startsWith("notch.")) {
         handleNotchAction(invoke);
@@ -1567,6 +1917,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleSetRfKitTciMode(invoke);
     } else if (invoke.commandVerb == "setRfKitAddress") {
         handleSetRfKitAddress(invoke);
+    } else if (invoke.commandVerb == "notifyStationSpotClick") {
+        handleStationSpotClick(invoke);
     } else if (invoke.commandVerb == "setStationTci") {
         handleSetStationTci(invoke);
     } else if (invoke.commandVerb == "setStationTciOptions"
@@ -1627,7 +1979,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
     } else if (invoke.commandVerb == "setTunePowerForTxBand") {
         handleTunePowerForTxBand(invoke);
     } else if (invoke.commandVerb == "txProfile.select" || invoke.commandVerb == "txProfile.save"
-               || invoke.commandVerb == "txProfile.delete") {
+               || invoke.commandVerb == "txProfile.delete"
+               || invoke.commandVerb == "txProfile.import") {
         handleTxProfile(invoke);
     } else if (invoke.commandVerb == "rade.resetVocoder") {
         handleRadeResetVocoder(invoke);
@@ -1643,6 +1996,40 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
                || invoke.commandVerb == "paProfile.setMaxPower"
                || invoke.commandVerb == "paProfile.setUseMax") {
         handlePaProfile(invoke);
+    } else if (invoke.commandVerb == "bandStack.press" || invoke.commandVerb == "bandStack.step"
+               || invoke.commandVerb == "bandStack.goTo" || invoke.commandVerb == "bandStack.add"
+               || invoke.commandVerb == "bandStack.saveHere"
+               || invoke.commandVerb == "bandStack.edit"
+               || invoke.commandVerb == "bandStack.delete"
+               || invoke.commandVerb == "bandStack.reorder"
+               || invoke.commandVerb == "bandStack.setReturn"
+               || invoke.commandVerb == "bandStack.clear"
+               || invoke.commandVerb == "bandStack.reseed"
+               || invoke.commandVerb == "bandStack.options"
+               || invoke.commandVerb == "bandStack.restoreExpired") {
+        handleBandStack(invoke);
+    } else if (invoke.commandVerb == "recordings.start" || invoke.commandVerb == "recordings.stop"
+               || invoke.commandVerb == "recordings.list"
+               || invoke.commandVerb == "recordings.play"
+               || invoke.commandVerb == "recordings.stopPlay"
+               || invoke.commandVerb == "recordings.seek"
+               || invoke.commandVerb == "recordings.rename"
+               || invoke.commandVerb == "recordings.delete"
+               || invoke.commandVerb == "recordings.export"
+               || invoke.commandVerb == "recordings.setSettings") {
+        handleRecordings(invoke);
+    } else if (invoke.commandVerb == "voiceKeyer.send" || invoke.commandVerb == "voiceKeyer.stop"
+               || invoke.commandVerb == "voiceKeyer.beginImport" || invoke.commandVerb == "voiceKeyer.chunk"
+               || invoke.commandVerb == "voiceKeyer.finishImport" || invoke.commandVerb == "voiceKeyer.export"
+               || invoke.commandVerb == "voiceKeyer.rename" || invoke.commandVerb == "voiceKeyer.clear"
+               || invoke.commandVerb == "voiceKeyer.setRepeat" || invoke.commandVerb == "voiceKeyer.listen") {
+        handleVoiceKeyer(invoke);
+    } else if (invoke.commandVerb == "dsr.rewind" || invoke.commandVerb == "dsr.live"
+               || invoke.commandVerb == "dsr.seek" || invoke.commandVerb == "dsr.rows"
+               || invoke.commandVerb == "dsr.spectrum" || invoke.commandVerb == "dsr.hours"
+               || invoke.commandVerb == "dsr.saveStretch" || invoke.commandVerb == "recordings.saveSoundOnly"
+               || invoke.commandVerb == "recordings.openStretch" || invoke.commandVerb == "dsr.eraseAll") {
+        handleDsr(invoke);
     } else if (invoke.commandVerb == "requestIoBoardProbe") {
         handleRequestIoBoardProbe(invoke);
     } else if (invoke.commandVerb == "setAlexRxAntenna") {
@@ -1681,11 +2068,14 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleStartLevelCalibration(invoke);
     } else if (invoke.commandVerb == "cancelLevelCalibration") {
         handleCancelLevelCalibration(invoke);
+    } else if (invoke.commandVerb == "zeroBeat") {
+        handleZeroBeat(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
         handleFilterResponse(invoke);
     } else if (invoke.commandVerb == "records.subscribe"
                || invoke.commandVerb == "records.unsubscribe"
-               || invoke.commandVerb == "txModMonitor.reset") {
+               || invoke.commandVerb == "txModMonitor.reset"
+               || invoke.commandVerb == "txSsbModMonitor.reset") {
         handleRecords(invoke);
     } else if (invoke.commandVerb == "station.selectRadio"
                || invoke.commandVerb == "station.rescanRadios"
@@ -1703,6 +2093,22 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
     } else if (invoke.commandVerb == "freedv.setMessage" || invoke.commandVerb == "freedv.sendQsy"
                || invoke.commandVerb == "freedv.setHidden") {
         handleFreedv(invoke);
+    } else if (invoke.commandVerb == "roundtable.post" || invoke.commandVerb == "roundtable.postAt"
+               || invoke.commandVerb == "roundtable.readAt" || invoke.commandVerb == "roundtable.unreadAt"
+               || invoke.commandVerb == "roundtable.history"
+               || invoke.commandVerb == "roundtable.delete"
+               || invoke.commandVerb == "roundtable.name"
+               || invoke.commandVerb == "roundtable.report"
+               || invoke.commandVerb == "roundtable.read"
+               || invoke.commandVerb == "roundtable.unread"
+               || invoke.commandVerb == "roundtable.setHidden"
+               || invoke.commandVerb == "roundtable.answerFirstRun"
+               || invoke.commandVerb == "roundtable.mute"
+               || invoke.commandVerb == "roundtable.unmute"
+               || invoke.commandVerb == "roundtable.markMentionRead"
+               || invoke.commandVerb == "roundtable.webSignIn"
+               || invoke.commandVerb == "roundtable.deleteArchive") {
+        handleRoundtable(invoke);
     } else if (invoke.commandVerb == "support.collect"
                || invoke.commandVerb == "support.setLogCategories") {
         handleSupport(invoke);
@@ -1962,6 +2368,60 @@ void SessionCommandDispatcher::handleTxKeying(const SessionMessage& invoke)
     });
 }
 
+void SessionCommandDispatcher::handleCw(const SessionMessage& invoke)
+{
+    // CW transmit (R-CW-49): the rules are the Core's (TransmitAccess::cw);
+    // this reads the arguments.
+    CwRequest request;
+    bool readable = false;
+    if (invoke.commandVerb == "cw.send") {
+        request.kind = CwRequest::Kind::Send;
+        readable = hasExactlyArguments(invoke.arguments, {"text"})
+            && findUtf8Argument(invoke.arguments, "text", &request.text);
+    } else if (invoke.commandVerb == "cw.memory") {
+        request.kind = CwRequest::Kind::Memory;
+        QVariant raw;
+        bool converted = false;
+        readable = hasExactlyArguments(invoke.arguments, {"number"})
+            && hasWireKind(invoke.arguments, "number", MirrorWireKind::Int64)
+            && findArgument(invoke.arguments, "number", &raw);
+        const qlonglong number = readable ? raw.toLongLong(&converted) : 0;
+        readable = readable && converted && number >= std::numeric_limits<int>::min()
+            && number <= std::numeric_limits<int>::max();
+        request.number = readable ? static_cast<int>(number) : 0;
+    } else if (invoke.commandVerb == "cw.stop") {
+        request.kind = CwRequest::Kind::Stop;
+        readable = hasExactlyArguments(invoke.arguments, {});
+    } else if (invoke.commandVerb == "cw.paddle") {
+        request.kind = CwRequest::Kind::Paddle;
+        QVariant dot;
+        QVariant dash;
+        readable = hasExactlyArguments(invoke.arguments, {"dot", "dash"})
+            && findArgument(invoke.arguments, "dot", &dot) && dot.typeId() == QMetaType::Bool
+            && findArgument(invoke.arguments, "dash", &dash) && dash.typeId() == QMetaType::Bool;
+        request.dot = readable && dot.toBool();
+        request.dash = readable && dash.toBool();
+    } else {
+        request.kind = CwRequest::Kind::Key;
+        QVariant down;
+        readable = hasExactlyArguments(invoke.arguments, {"down"})
+            && findArgument(invoke.arguments, "down", &down) && down.typeId() == QMetaType::Bool;
+        request.down = readable && down.toBool();
+    }
+    if (!readable) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (!m_transmitAccess.cw) {
+        // No Core transmit rules behind this dispatcher: nothing keys.
+        emitRefusal(invoke.commandVerb, invoke.commandId, TxRefusals::stationReceiveOnly());
+        return;
+    }
+    const QString owner = m_sessionOwner;
+    emitResultAs(owner, m_transmitAccess.cw(invoke, owner, m_requester, request));
+}
+
 void SessionCommandDispatcher::handleTxTake(const SessionMessage& invoke)
 {
     // iPhone app plan Task 77 (R-IOS-02, R-IOS-03; rulings 8.4, 8.6,
@@ -2017,7 +2477,16 @@ void SessionCommandDispatcher::handleTxKeepalive(const SessionMessage& invoke)
     QVariant rawEpoch;
     bool sequenceOk = false;
     bool epochOk = false;
-    bool readable = hasExactlyArguments(invoke.arguments, {"sequence", "epoch"})
+    QVariant rawCwEpoch;
+    const bool hasCwEpoch = findArgument(invoke.arguments, "cwEpoch", &rawCwEpoch);
+    bool cwEpochOk = !hasCwEpoch;
+    const qlonglong cwEpoch = hasCwEpoch ? rawCwEpoch.toLongLong(&cwEpochOk) : 0;
+    bool readable = (hasCwEpoch
+        ? hasExactlyArguments(invoke.arguments, {"sequence", "epoch", "cwEpoch"})
+        : hasExactlyArguments(invoke.arguments, {"sequence", "epoch"}))
+        && (!hasCwEpoch || hasWireKind(invoke.arguments, "cwEpoch", MirrorWireKind::Int64))
+        && cwEpochOk && cwEpoch >= 0
+        && cwEpoch <= static_cast<qlonglong>(std::numeric_limits<quint32>::max())
         && hasWireKind(invoke.arguments, "sequence", MirrorWireKind::Int64)
         && hasWireKind(invoke.arguments, "epoch", MirrorWireKind::Int64)
         && findArgument(invoke.arguments, "sequence", &rawSequence)
@@ -2031,12 +2500,16 @@ void SessionCommandDispatcher::handleTxKeepalive(const SessionMessage& invoke)
                    QStringLiteral("The Core could not read this request."), {});
         return;
     }
-    if (!m_transmitAccess.keepalive) {
+    if (!m_transmitAccess.keepalive && !m_transmitAccess.keepaliveV2) {
         emitRefusal(invoke.commandVerb, invoke.commandId, TxRefusals::stationReceiveOnly());
         return;
     }
-    m_transmitAccess.keepalive(m_requester, static_cast<quint64>(sequence),
-                               static_cast<quint32>(epoch));
+    if (m_transmitAccess.keepaliveV2) {
+        m_transmitAccess.keepaliveV2(m_requester,
+            {static_cast<quint64>(sequence), static_cast<quint32>(epoch), static_cast<quint32>(cwEpoch)});
+    } else if (cwEpoch == 0) {
+        m_transmitAccess.keepalive(m_requester, static_cast<quint64>(sequence), static_cast<quint32>(epoch));
+    }
     // Answered accepted whether or not it counted (a keepalive while
     // nothing is watched, a copy, an older epoch): it changes nothing then.
     emitResult(invoke.commandVerb, invoke.commandId, true, QString(), {});
@@ -2116,13 +2589,19 @@ bool SessionCommandDispatcher::refusedForAnotherDevice(const SessionMessage& inv
     // listener's verbs on a slice it hears are refused as well.
     // startLevelCalibration (Level Cal 2): a run retunes the slice and
     // switches its preamp, so a device calibrates only a slice it may change.
+    // zeroBeat: it moves the slice's dial or RIT, likewise.
     static const QSet<QByteArray> kSliceVerbs{
         QByteArrayLiteral("removeSlice"), QByteArrayLiteral("setActiveSliceById"),
         QByteArrayLiteral("nnr.setDiagnostics"), QByteArrayLiteral("nnr.resetTuning"),
         QByteArrayLiteral("nnr.tryAgain"), QByteArrayLiteral("notch.add"),
         QByteArrayLiteral("requestSliceSampleRate"), QByteArrayLiteral("requestStreamCentre"),
         QByteArrayLiteral("requestStreamCtunPinned"), QByteArrayLiteral("slice.selectBand"),
-        QByteArrayLiteral("notch.addAtSlice"), QByteArrayLiteral("startLevelCalibration")};
+        QByteArrayLiteral("notch.addAtSlice"), QByteArrayLiteral("startLevelCalibration"),
+        QByteArrayLiteral("zeroBeat"),
+        // Band stack plan Task 4: a recall or a save acts on its own slice only.
+        QByteArrayLiteral("bandStack.press"), QByteArrayLiteral("bandStack.step"),
+        QByteArrayLiteral("bandStack.goTo"), QByteArrayLiteral("bandStack.add"),
+        QByteArrayLiteral("bandStack.saveHere")};
     if (m_requester.isEmpty() || !m_sliceAccess || !kSliceVerbs.contains(invoke.commandVerb)) {
         return false;
     }
@@ -2130,7 +2609,9 @@ bool SessionCommandDispatcher::refusedForAnotherDevice(const SessionMessage& inv
     if (findIntArgument(invoke.arguments, "sliceId", &sliceId) != ArgumentStatus::Ok) {
         return false;
     }
-    const QString reason = m_sliceAccess(m_requester, sliceId);
+    const QByteArray& verb = invoke.commandVerb;
+    const QString reason = verb.startsWith("bandStack.") ? bandStackSliceRefusal(sliceId)
+                                                         : m_sliceAccess(m_requester, sliceId);
     if (reason.isEmpty()) {
         return false;
     }
@@ -2475,7 +2956,9 @@ void SessionCommandDispatcher::handleAddSlice(const SessionMessage& invoke)
     {
         // iPhone app Task 73: the new slice is the requesting device's.
         const SliceOwnership::CreatorScope creator(m_radioModel->sliceOwnership(), m_requester);
-        id = m_radioModel->addSlice(panIdArg.toString());
+        // A requested slice is a new receiver: RIT and XIT off.
+        id = m_radioModel->addSlice(panIdArg.toString(), /*restoreSavedState=*/false,
+                                    /*newReceiver=*/true);
     }
     QObject::disconnect(conn);
 
@@ -2650,10 +3133,21 @@ void SessionCommandDispatcher::handleAddSliceOnPan(const SessionMessage& invoke)
         m_radioModel, &RadioModel::sliceAddRejected, this,
         [&rejectionReason](const QString& reason) { rejectionReason = reason; });
 
+    // A requested slice is a new receiver: RIT and XIT off. The exception is
+    // the station device's own window filling its pans at connect, which
+    // brings back a saved layout's receiver (HostingSliceActions::addOnPan) on
+    // its own frequency, mode, filter and sample rate, as a window without a
+    // Core does. Any other device's request is new whatever it sends, so a
+    // device on the link cannot take a letter back this way.
+    QVariant restoredFillArg;
+    const bool restoredFill = m_requester == SliceOwnership::stationDevice()
+        && findArgument(invoke.arguments, "restoredFill", &restoredFillArg)
+        && restoredFillArg.toBool();
     {
         // iPhone app Task 73: the new slice is the requesting device's.
         const SliceOwnership::CreatorScope creator(m_radioModel->sliceOwnership(), m_requester);
-        m_radioModel->addSliceOnPan(panIdArg.toString());
+        m_radioModel->addSliceOnPan(panIdArg.toString(), /*restoreSavedState=*/restoredFill,
+                                    /*newReceiver=*/!restoredFill);
     }
 
     QObject::disconnect(addedConn);
@@ -2711,6 +3205,18 @@ void SessionCommandDispatcher::handleRequestSliceSampleRate(const SessionMessage
     if (askedSlice.isNull()) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
                    QStringLiteral("That receiver is no longer on the Core."), {});
+        return;
+    }
+
+    // A rate off the radio's ladder is refused here, as handleSetRadioSampleRate
+    // refuses it. Taken, a stale or hand-made request moves the radio off its
+    // ladder: the wire saturates at the board's top rate while WDSP and the
+    // display run at the rate asked for. With no radio connected there is no
+    // ladder and no wire to move: the change is the model's, as before.
+    const QVector<int> allowed = m_radioModel->allowedStreamSampleRates();
+    if (!allowed.isEmpty() && !allowed.contains(rateHz)) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("This radio cannot run at that sample rate."), {});
         return;
     }
 
@@ -3584,6 +4090,34 @@ void SessionCommandDispatcher::handleSetStationTci(const SessionMessage& invoke)
     emitResult(invoke.commandVerb, invoke.commandId, true, QString(), {});
 }
 
+// A paired window can report a click only for a slice it controls and a
+// spot the Core still has. The request neither retunes nor accepts TCI text.
+void SessionCommandDispatcher::handleStationSpotClick(const SessionMessage& invoke)
+{
+    int sliceId = -1;
+    int index = -1;
+    QString call;
+    double hz = 0.0;
+    const auto& args = invoke.arguments;
+    if (!hasExactlyArguments(args, {"sliceId", "spotIndex", "call", "hz"})
+        || !hasWireKind(args, "sliceId", MirrorWireKind::Int64)
+        || findIntArgument(args, "sliceId", &sliceId) != ArgumentStatus::Ok
+        || !hasWireKind(args, "spotIndex", MirrorWireKind::Int64)
+        || findIntArgument(args, "spotIndex", &index) != ArgumentStatus::Ok
+        || !findUtf8Argument(args, "call", &call)
+        || !hasWireKind(args, "hz", MirrorWireKind::Float64)
+        || !findFiniteDoubleArgument(args, "hz", &hz)) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    const bool accepted = !m_requester.isEmpty() && m_radioModel->sliceById(sliceId)
+        && SliceAccessPolicy::mayChange(*m_radioModel->sliceOwnership(), m_requester, sliceId)
+        && m_radioModel->spotModel()->reportClick(sliceId, index, call, hz);
+    emitResult(invoke.commandVerb, invoke.commandId, accepted,
+               accepted ? QString() : QStringLiteral("The spot or receiver is no longer available."), {});
+}
+
 // Parity Task 23 (R-R3-48, R-R3-42, stationTciVersion 2): the station TCI
 // server's four options and closing one of its apps. Each is refused while
 // the Core's radio is on the air (the parity plan's rule); nothing changes
@@ -4309,15 +4843,22 @@ void SessionCommandDispatcher::handleTunePowerForTxBand(const SessionMessage& in
 void SessionCommandDispatcher::handleTxProfile(const SessionMessage& invoke)
 {
     const QByteArray& verb = invoke.commandVerb;
+    const bool importing = verb == "txProfile.import";
     QString name;
-    if (!hasExactlyArguments(invoke.arguments, { "name" })
-        || !findUtf8Argument(invoke.arguments, "name", &name)) {
+    QString keysJson;
+    const bool shape = importing
+        ? hasExactlyArguments(invoke.arguments, { "name", "keysJson" })
+            && findUtf8Argument(invoke.arguments, "name", &name)
+            && findUtf8Argument(invoke.arguments, "keysJson", &keysJson)
+        : hasExactlyArguments(invoke.arguments, { "name" })
+            && findUtf8Argument(invoke.arguments, "name", &name);
+    if (!shape) {
         emitResult(verb, invoke.commandId, false,
                    QStringLiteral("The request for the transmit profile was not understood."), {});
         return;
     }
-    // iPhone app plan Task 77 (ruling 7.7): selecting, saving or deleting a
-    // transmit profile is the holder's while transmit is held.
+    // iPhone app plan Task 77 (ruling 7.7): selecting, saving, deleting or
+    // importing a transmit profile is the holder's while transmit is held.
     if (refusedForTheHolder(verb, invoke.commandId)) {
         return;
     }
@@ -4327,6 +4868,21 @@ void SessionCommandDispatcher::handleTxProfile(const SessionMessage& invoke)
         done = m_radioModel->selectTxProfileForStation(name, &reason, m_transmitSettingsOnAir);
     } else if (verb == "txProfile.save") {
         done = m_radioModel->saveTxProfileForStation(name, &reason, m_transmitSettingsOnAir);
+    } else if (importing) {
+        QHash<QString, QString> parsed;
+        if (!TxProfileFile::parseKeys(keysJson, &parsed, &reason)) {
+            emitResult(verb, invoke.commandId, false,
+                       reason.isEmpty()
+                           ? QStringLiteral("The transmit profile was not understood.")
+                           : reason, {});
+            return;
+        }
+        QHash<QString, QVariant> values;
+        for (auto it = parsed.constBegin(); it != parsed.constEnd(); ++it) {
+            values.insert(it.key(), it.value());
+        }
+        done = m_radioModel->importTxProfileForStation(name, values, &reason,
+                                                       m_transmitSettingsOnAir);
     } else {
         done = m_radioModel->deleteTxProfileForStation(name, &reason, m_transmitSettingsOnAir);
     }
@@ -4441,6 +4997,901 @@ void SessionCommandDispatcher::handlePaProfile(const SessionMessage& invoke)
     // in-memory settings only; the Core's coalesced save writes it.
     m_radioModel->requestSettingsSave();
     emitResult(verb, invoke.commandId, true, QString(), {});
+}
+
+// ── bandStack.* ──────────────────────────────────────────────────────────
+
+namespace {
+
+// Each argument is one the verb's row in verbSpecs() names, with that row's
+// kind, once; every required one is there.
+bool bandStackArgumentsFit(const QList<MirrorUpdate>& arguments, const QByteArray& verb)
+{
+    const QList<CommandVerbSpec>& specs = SessionCommandDispatcher::verbSpecs();
+    const auto spec = std::find_if(specs.cbegin(), specs.cend(), [&verb](const CommandVerbSpec& row) {
+        return row.verb == verb;
+    });
+    if (spec == specs.cend()) {
+        return false;
+    }
+    QSet<QByteArray> seen;
+    for (const MirrorUpdate& argument : arguments) {
+        const auto row = std::find_if(spec->arguments.cbegin(), spec->arguments.cend(),
+                                      [&argument](const CommandArgumentSpec& candidate) {
+                                          return candidate.name == argument.name;
+                                      });
+        if (row == spec->arguments.cend() || row->kind != argument.kind
+            || seen.contains(argument.name)) {
+            return false;
+        }
+        const int expected = argument.kind == MirrorWireKind::Int64 ? QMetaType::LongLong
+            : argument.kind == MirrorWireKind::Bool                 ? QMetaType::Bool
+                                                                    : QMetaType::QString;
+        if (argument.value.typeId() != expected) {
+            return false;
+        }
+        seen.insert(argument.name);
+    }
+    return std::all_of(spec->arguments.cbegin(), spec->arguments.cend(),
+                       [&seen](const CommandArgumentSpec& row) {
+                           return row.optional || seen.contains(row.name);
+                       });
+}
+
+// The arguments as BandStackController::parseRecall reads them. Already checked
+// by bandStackArgumentsFit.
+QJsonObject bandStackArgumentsAsJson(const QList<MirrorUpdate>& arguments)
+{
+    QJsonObject object;
+    for (const MirrorUpdate& argument : arguments) {
+        const QString name = QString::fromUtf8(argument.name);
+        if (argument.kind == MirrorWireKind::Int64) {
+            object.insert(name, argument.value.toLongLong());
+        } else if (argument.kind == MirrorWireKind::Bool) {
+            object.insert(name, argument.value.toBool());
+        } else {
+            object.insert(name, argument.value.toString());
+        }
+    }
+    return object;
+}
+
+// Nullopt for a view that could not be real. A frequency or a span below zero
+// would be saved into the document, so it does not get that far.
+std::optional<BandStackView> bandStackViewFrom(const QList<MirrorUpdate>& arguments)
+{
+    BandStackView view;
+    for (const MirrorUpdate& argument : arguments) {
+        if (argument.name != "viewCenterHz" && argument.name != "viewSpanHz") {
+            continue;
+        }
+        const qint64 hz = argument.value.toLongLong();
+        if (hz < 0) {
+            return std::nullopt;
+        }
+        (argument.name == "viewCenterHz" ? view.centerHz : view.spanHz) = hz;
+    }
+    return view;
+}
+
+std::optional<QStringList> bandStackIdList(const QString& text)
+{
+    const QJsonDocument document = QJsonDocument::fromJson(text.toUtf8());
+    if (!document.isArray()) {
+        return std::nullopt;
+    }
+    QStringList ids;
+    for (const QJsonValue& id : document.array()) {
+        if (!id.isString()) {
+            return std::nullopt;
+        }
+        ids.append(id.toString());
+    }
+    return ids;
+}
+
+std::optional<BandStackReturnMode> bandStackReturnModeFrom(const QString& name)
+{
+    if (name == QLatin1String("current")) {
+        return BandStackReturnMode::Current;
+    }
+    if (name == QLatin1String("lastUsed")) {
+        return BandStackReturnMode::LastUsed;
+    }
+    if (name == QLatin1String("specific")) {
+        return BandStackReturnMode::Specific;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+std::optional<BandStackRecallRequest> SessionCommandDispatcher::parseBandStackRecall(
+    const SessionMessage& invoke)
+{
+    if (!bandStackArgumentsFit(invoke.arguments, invoke.commandVerb)
+        || !bandStackViewFrom(invoke.arguments).has_value()) {
+        return std::nullopt;
+    }
+    return BandStackController::parseRecall(bandStackArgumentsAsJson(invoke.arguments),
+                                            QString::fromLatin1(invoke.commandVerb));
+}
+
+QString SessionCommandDispatcher::bandStackSliceRefusal(int sliceId) const
+{
+    if (m_requester.isEmpty() || m_radioModel.isNull()) {
+        return {};
+    }
+    const SliceOwnership* ownership = m_radioModel->sliceOwnership();
+    if (!ownership->isLive(sliceId) || SliceAccessPolicy::mayChange(*ownership, m_requester, sliceId)) {
+        return {};
+    }
+    if (ownership->isListening(m_requester, sliceId)) {
+        return QStringLiteral("You are only listening to Slice %1. Take control of it to change its band.")
+            .arg(QChar(QLatin1Char('A').unicode() + sliceId));
+    }
+    return m_sliceAccess ? m_sliceAccess(m_requester, sliceId) : QString();
+}
+
+// Design section 6.3. Every verb runs on BandStackController, on the main
+// thread, and none reaches the I/Q, WDSP or audio path. A recall retunes through
+// the setters a band button uses. StationServer has already applied the feature
+// gate and, for a recall, the frozen transmit slice.
+void SessionCommandDispatcher::handleBandStack(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto refuse = [&](const QString& reason) {
+        emitResult(verb, invoke.commandId, false, reason, {});
+    };
+    const auto answer = [&](bool accepted, const QString& reason) {
+        emitResult(verb, invoke.commandId, accepted, reason,
+                   accepted ? QList<QByteArray>{QByteArrayLiteral("bandStack")}
+                            : QList<QByteArray>{});
+    };
+    const QString notUnderstood =
+        QStringLiteral("The request for the band stack was not understood.");
+
+    if (!bandStackArgumentsFit(invoke.arguments, verb)) {
+        refuse(notUnderstood);
+        return;
+    }
+    const std::optional<BandStackView> view = bandStackViewFrom(invoke.arguments);
+    if (!view.has_value()) {
+        refuse(notUnderstood);
+        return;
+    }
+    BandStackController* const controller = m_radioModel->bandStackController();
+    if (controller == nullptr) {
+        refuse(QStringLiteral("Connect to a radio to use band stacks."));
+        return;
+    }
+
+    const QJsonObject arguments = bandStackArgumentsAsJson(invoke.arguments);
+    const QString entryId = arguments.value(QStringLiteral("entryId")).toString();
+    const auto bandArgument = [&arguments]() {
+        return BandStackStore::bandFromKey(arguments.value(QStringLiteral("band")).toString());
+    };
+
+    // Design section 5.5 step 1: who may act on this slice. dispatch() asked
+    // first; this is here so a recall that proceeds later is asked again.
+    int sliceId = -1;
+    const ArgumentStatus sliceStatus = findIntArgument(invoke.arguments, "sliceId", &sliceId);
+    if (sliceStatus == ArgumentStatus::NotRepresentable) {
+        refuse(notUnderstood);
+        return;
+    }
+    if (sliceStatus == ArgumentStatus::Ok) {
+        const QString access = bandStackSliceRefusal(sliceId);
+        if (!access.isEmpty()) {
+            refuse(access);
+            return;
+        }
+    }
+
+    QString refusal;
+    if (verb == "bandStack.press" || verb == "bandStack.step" || verb == "bandStack.goTo") {
+        const std::optional<BandStackRecallRequest> request =
+            BandStackController::parseRecall(arguments, QString::fromLatin1(verb));
+        if (!request.has_value()) {
+            refuse(notUnderstood);
+            return;
+        }
+        proceedBandStackRecall(invoke, *request);
+    } else if (verb == "bandStack.add") {
+        answer(controller->add(sliceId, *view, &refusal), refusal);
+    } else if (verb == "bandStack.saveHere") {
+        answer(controller->saveHere(sliceId, entryId, *view, &refusal), refusal);
+    } else if (verb == "bandStack.edit") {
+        const QJsonValue name = arguments.value(QStringLiteral("name"));
+        const QJsonValue locked = arguments.value(QStringLiteral("locked"));
+        if (name.isUndefined() && locked.isUndefined()) {
+            refuse(notUnderstood);
+            return;
+        }
+        answer(controller->edit(entryId,
+                                name.isUndefined() ? std::nullopt
+                                                   : std::make_optional(name.toString()),
+                                locked.isUndefined() ? std::nullopt
+                                                     : std::make_optional(locked.toBool()),
+                                &refusal),
+               refusal);
+    } else if (verb == "bandStack.delete") {
+        answer(controller->remove(entryId, &refusal), refusal);
+    } else if (verb == "bandStack.reorder") {
+        const std::optional<Band> band = bandArgument();
+        const std::optional<QStringList> ids =
+            bandStackIdList(arguments.value(QStringLiteral("ids")).toString());
+        if (!band.has_value() || !ids.has_value()) {
+            refuse(notUnderstood);
+            return;
+        }
+        answer(controller->reorder(*band, *ids, &refusal), refusal);
+    } else if (verb == "bandStack.setReturn") {
+        const std::optional<Band> band = bandArgument();
+        const std::optional<BandStackReturnMode> mode =
+            bandStackReturnModeFrom(arguments.value(QStringLiteral("mode")).toString());
+        if (!band.has_value() || !mode.has_value()) {
+            refuse(notUnderstood);
+            return;
+        }
+        answer(controller->setReturn(*band, *mode, entryId, &refusal), refusal);
+    } else if (verb == "bandStack.clear") {
+        std::optional<Band> band;
+        if (arguments.contains(QStringLiteral("band"))) {
+            band = bandArgument();
+            if (!band.has_value()) {
+                refuse(notUnderstood);
+                return;
+            }
+        }
+        answer(controller->clear(band, &refusal), refusal);
+    } else if (verb == "bandStack.reseed") {
+        answer(controller->reseed(&refusal), refusal);
+    } else if (verb == "bandStack.options") {
+        std::optional<bool> dupes;
+        if (arguments.contains(QStringLiteral("dupeProtection"))) {
+            dupes = arguments.value(QStringLiteral("dupeProtection")).toBool();
+        }
+        std::optional<int> expiry;
+        int number = 0;
+        if (findIntArgument(invoke.arguments, "expiryMinutes", &number) == ArgumentStatus::Ok) {
+            expiry = number;
+        }
+        std::optional<int> dwell;
+        if (findIntArgument(invoke.arguments, "dwellSeconds", &number) == ArgumentStatus::Ok) {
+            dwell = number;
+        }
+        // A value too large for an int is no more an option than any other.
+        const bool wideValue =
+            (arguments.contains(QStringLiteral("expiryMinutes")) && !expiry.has_value())
+            || (arguments.contains(QStringLiteral("dwellSeconds")) && !dwell.has_value());
+        if (wideValue) {
+            refuse(notUnderstood);
+            return;
+        }
+        answer(controller->options(dupes, expiry, dwell, &refusal), refusal);
+    } else {
+        answer(controller->restoreExpired(arguments.value(QStringLiteral("batchId")).toString(),
+                                          &refusal),
+               refusal);
+    }
+}
+
+void SessionCommandDispatcher::proceedBandStackRecall(const SessionMessage& invoke,
+                                                      const BandStackRecallRequest& request)
+{
+    QString refusal;
+    if (!m_radioModel->bandStackController()->performRecall(request, &refusal)) {
+        emitResult(invoke.commandVerb, invoke.commandId, false, refusal, {});
+        return;
+    }
+    emitResult(invoke.commandVerb, invoke.commandId, true, QString(),
+               {QByteArrayLiteral("bandStack"), ObjectRegistry::keyForSlice(request.sliceId)});
+}
+
+// ── recordings.* ─────────────────────────────────────────────────────────
+
+QString SessionCommandDispatcher::recordingsDeviceName() const
+{
+    // "" is the Core's own window (stopping there is "stopped here"); any
+    // other device by its name.
+    if (m_requester.isEmpty() || m_requester == SliceOwnership::stationDevice()) {
+        return {};
+    }
+    const QString name = m_recordingsDeviceName ? m_recordingsDeviceName(m_requester) : QString();
+    return name.isEmpty() ? QStringLiteral("Another device") : name;
+}
+
+// Recording plan Task 5 (design section 6.9). Every verb runs on the Core's
+// RecordingService and RecordingStore, on the main thread; none reaches the
+// I/Q, WDSP or audio path, and none keys the radio. StationServer has already
+// applied the feature gate. Any device may start or stop any slice's
+// recording (A1); playback is the requesting device's own (V6).
+void SessionCommandDispatcher::handleRecordings(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto refuse = [&](const QString& reason) {
+        emitResult(verb, invoke.commandId, false, reason, {});
+    };
+    const auto accept = [&](const QList<MirrorUpdate>& values = {}) {
+        emit commandResultReady(SessionMessages::commandResult(
+            verb, invoke.commandId, true, QString(), {QByteArrayLiteral("recordings")}, values));
+    };
+    const QString notUnderstood = QStringLiteral("The request for recordings was not understood.");
+    if (!bandStackArgumentsFit(invoke.arguments, verb)) {
+        refuse(notUnderstood);
+        return;
+    }
+    RecordingService* const service = m_radioModel->recordingService();
+    if (service == nullptr) {
+        refuse(QStringLiteral("This Core cannot keep recordings."));
+        return;
+    }
+    const QJsonObject arguments = bandStackArgumentsAsJson(invoke.arguments);
+    const QString gone = QString::fromLatin1(RecordingService::kPlayGoneReason);
+    const ListenerId listener = QString::fromLatin1(m_requester);
+
+    if (verb == "recordings.start" || verb == "recordings.stop") {
+        const qint64 sliceId = arguments.value(QStringLiteral("slice")).toInteger(-1);
+        SliceModel* const slice = sliceId >= 0 && sliceId <= std::numeric_limits<int>::max()
+            ? m_radioModel->sliceById(static_cast<int>(sliceId))
+            : nullptr;
+        if (slice == nullptr) {
+            refuse(QStringLiteral("That slice is not open."));
+            return;
+        }
+        const int id = static_cast<int>(sliceId);
+        if (verb == "recordings.stop") {
+            service->stopRecording(id, recordingsDeviceName());
+            accept();
+            return;
+        }
+        service->startRecording(id, recordingsDeviceName());
+        for (const RecordingSliceState& state : service->sliceStates()) {
+            if (state.sliceId == id && state.state == RecordState::Recording) {
+                accept();
+                return;
+            }
+        }
+        refuse(QStringLiteral("Slice %1 could not start recording. Check where recordings are kept "
+                              "in Setup.")
+                   .arg(QChar(QLatin1Char('A').unicode() + id)));
+    } else if (verb == "recordings.list") {
+        const qint64 offset = arguments.value(QStringLiteral("offset")).toInteger(-1);
+        const qint64 count = arguments.value(QStringLiteral("count")).toInteger(0);
+        if (offset < 0 || count < 1) {
+            refuse(notUnderstood);
+            return;
+        }
+        std::optional<int> sliceFilter;
+        if (arguments.contains(QStringLiteral("slice"))) {
+            const qint64 slice = arguments.value(QStringLiteral("slice")).toInteger(-1);
+            if (slice < -1 || slice > std::numeric_limits<int>::max()) {
+                refuse(notUnderstood);
+                return;
+            }
+            sliceFilter = static_cast<int>(slice);
+        }
+        std::optional<RecordingKind> kindFilter;
+        if (arguments.contains(QStringLiteral("kind"))) {
+            RecordingKind kind = RecordingKind::Contact;
+            if (!recordingKindFromKey(arguments.value(QStringLiteral("kind")).toString(), &kind)) {
+                refuse(notUnderstood);
+                return;
+            }
+            kindFilter = kind;
+        }
+        const QList<RecordingEntry> entries =
+            filterRecordings(service->store()->entries(), sliceFilter, kindFilter);
+        QJsonArray page;
+        const qint64 end = std::min<qint64>(
+            entries.size(), offset + std::min<qint64>(count, RecordingsFacade::kListPageMax));
+        for (qint64 i = offset; i < end; ++i) {
+            page.append(RecordingsFacade::entryJson(entries.at(static_cast<qsizetype>(i))));
+        }
+        QList<MirrorUpdate> values{
+            MirrorUpdate{0, "entries", MirrorWireKind::Utf8,
+                         QVariant(QString::fromUtf8(QJsonDocument(page).toJson(QJsonDocument::Compact)))},
+            MirrorUpdate{0, "offset", MirrorWireKind::Int64, QVariant(qlonglong(offset))},
+            MirrorUpdate{0, "total", MirrorWireKind::Int64, QVariant(qlonglong(entries.size()))}};
+        if (arguments.contains(QStringLiteral("reader"))) {
+            values.append(MirrorUpdate{0, "reader", MirrorWireKind::Int64,
+                                       QVariant(qlonglong(arguments.value(QStringLiteral("reader")).toInteger()))});
+        }
+        accept(values);
+    } else if (verb == "recordings.play" || verb == "recordings.stopPlay"
+               || verb == "recordings.seek") {
+        if (listener.isEmpty()) {
+            refuse(QStringLiteral("Recordings cannot be played on this connection."));
+            return;
+        }
+        if (verb == "recordings.stopPlay") {
+            service->stopPlayback(listener);
+            accept();
+            return;
+        }
+        if (verb == "recordings.seek") {
+            const qint64 position = arguments.value(QStringLiteral("positionMs")).toInteger(-1);
+            if (position < 0) {
+                refuse(notUnderstood);
+                return;
+            }
+            service->seek(listener, position);
+            accept();
+            return;
+        }
+        // A refusal the service gives at once answers this command; one that
+        // comes later (the file cannot be decoded) StationServer sends on the
+        // session.
+        QString refusal;
+        const QMetaObject::Connection capture = connect(
+            service, &RecordingService::playbackRefused, this,
+            [&refusal, &listener](const ListenerId& who, const QString& reason) {
+                if (who == listener) {
+                    refusal = reason;
+                }
+            });
+        m_recordingsPlayInFlight = listener;
+        service->play(listener, arguments.value(QStringLiteral("id")).toString());
+        m_recordingsPlayInFlight.clear();
+        disconnect(capture);
+        if (!refusal.isEmpty()) {
+            refuse(refusal);
+            return;
+        }
+        accept();
+    } else if (verb == "recordings.rename") {
+        QString refusal;
+        if (!service->renameRecording(arguments.value(QStringLiteral("id")).toString(),
+                                      arguments.value(QStringLiteral("name")).toString(),
+                                      &refusal)) {
+            refuse(refusal);
+            return;
+        }
+        accept();
+    } else if (verb == "recordings.delete") {
+        const std::optional<QStringList> ids =
+            bandStackIdList(arguments.value(QStringLiteral("ids")).toString());
+        if (!ids.has_value() || ids->isEmpty()) {
+            refuse(notUnderstood);
+            return;
+        }
+        // One another device deleted first is already gone; the rest go.
+        RecordingStore* const store = service->store();
+        QStringList known;
+        for (const QString& id : *ids) {
+            if (store->find(id).has_value() && !known.contains(id)) {
+                known.append(id);
+            }
+        }
+        if (known.isEmpty()) {
+            refuse(gone);
+            return;
+        }
+        QString refusal;
+        if (!service->removeRecordings(known, &refusal)) {
+            refuse(refusal);
+            return;
+        }
+        accept();
+    } else if (verb == "recordings.export") {
+        const QString id = arguments.value(QStringLiteral("id")).toString();
+        const qint64 offset = arguments.value(QStringLiteral("offset")).toInteger(-1);
+        RecordingStore* const store = service->store();
+        const std::optional<RecordingEntry> entry = store->find(id);
+        if (!entry.has_value()) {
+            refuse(gone);
+            return;
+        }
+        QFile file(QDir(store->folder()).filePath(entry->fileName));
+        if (!file.open(QIODevice::ReadOnly)) {
+            qCWarning(lcRecordings) << "cannot read" << file.fileName() << "for a copy:"
+                                    << file.errorString();
+            refuse(QStringLiteral("That recording cannot be read on the Core."));
+            return;
+        }
+        const qint64 size = file.size();
+        if (offset < 0 || offset > size || !file.seek(offset)) {
+            refuse(notUnderstood);
+            return;
+        }
+        const QByteArray chunk = file.read(RecordingsFacade::kExportChunkBytes);
+        if (chunk.size() < std::min(RecordingsFacade::kExportChunkBytes, size - offset)) {
+            qCWarning(lcRecordings) << "short read of" << file.fileName() << "at" << offset;
+            refuse(QStringLiteral("That recording cannot be read on the Core."));
+            return;
+        }
+        accept({MirrorUpdate{0, "id", MirrorWireKind::Utf8, QVariant(id)},
+                MirrorUpdate{0, "offset", MirrorWireKind::Int64, QVariant(qlonglong(offset))},
+                MirrorUpdate{0, "size", MirrorWireKind::Int64, QVariant(qlonglong(size))},
+                MirrorUpdate{0, "data", MirrorWireKind::Utf8,
+                             QVariant(QString::fromLatin1(chunk.toBase64()))}});
+    } else if (verb == "recordings.setSettings") {
+        RecordingSettings settings = service->settings();
+        QString refusal;
+        if (!RecordingsFacade::applySettingsChange(arguments, RecordingDisks::volumes(), &settings,
+                                                   &refusal)) {
+            refuse(refusal);
+            return;
+        }
+        service->setSettings(settings);
+        m_radioModel->recordingsFacade()->refresh();
+        accept();
+    } else {
+        refuse(notUnderstood);
+    }
+}
+
+// Recording plan Task 22 (design sections 3, 6.7): rewind sound. Runs on the
+// Core's RecordingService, on the main thread; StationServer has applied the
+// feature gate. None keys the radio.
+void SessionCommandDispatcher::handleDsr(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto refuse = [&](const QString& reason) {
+        emitResult(verb, invoke.commandId, false, reason, {});
+    };
+    const QString notUnderstood = QStringLiteral("The request for recordings was not understood.");
+    if (!bandStackArgumentsFit(invoke.arguments, verb)) {
+        refuse(notUnderstood);
+        return;
+    }
+    RecordingService* const service = m_radioModel->recordingService();
+    if (service == nullptr) {
+        refuse(QStringLiteral("This Core cannot keep recordings."));
+        return;
+    }
+    const QJsonObject arguments = bandStackArgumentsAsJson(invoke.arguments);
+    const qint64 sliceArg = arguments.value(QStringLiteral("slice")).toInteger(-1);
+    // Out of range is no slice; the service words it.
+    const int slice = sliceArg >= 0 && sliceArg <= std::numeric_limits<int>::max()
+        ? static_cast<int>(sliceArg)
+        : -1;
+    QString refusal;
+    bool ok = false;
+    if (verb == "dsr.rows" || verb == "dsr.spectrum" || verb == "dsr.hours") {
+        // Recording plan Task 23: drawn on the Core's recordings worker and
+        // answered on a later turn (a refusal at once): the main thread
+        // never waits on it.
+        handleDsrPast(invoke, arguments, slice);
+        return;
+    }
+    // Recording plan Task 25: SAVE, sound only and an opened stretch. The
+    // copy or the sound runs on the Core's worker; the answer carries what
+    // is being saved (`note`), and the list shows the recording when done.
+    if (verb == "dsr.saveStretch" || verb == "recordings.saveSoundOnly") {
+        QString note;
+        if (verb == "dsr.saveStretch") {
+            RecordingKind kind = RecordingKind::Contact;
+            if (!recordingKindFromKey(arguments.value(QStringLiteral("kind")).toString(), &kind)
+                || kind == RecordingKind::Contact) {
+                refuse(notUnderstood);
+                return;
+            }
+            // The device's slice (JJ's phone run, PR 808); slice A when none is named.
+            const int soundSlice = arguments.contains(QStringLiteral("slice")) ? slice
+                                                                               : RecordingService::kStretchSlice;
+            ok = service->saveStretch(arguments.value(QStringLiteral("fromUtcNs")).toInteger(0),
+                                      arguments.value(QStringLiteral("toUtcNs")).toInteger(0),
+                                      kind == RecordingKind::WholePan, &note, &refusal, soundSlice);
+        } else {
+            ok = service->saveSoundOnly(arguments.value(QStringLiteral("id")).toString(), &note, &refusal);
+        }
+        if (!ok) {
+            refuse(refusal.isEmpty() ? notUnderstood : refusal);
+            return;
+        }
+        emit commandResultReady(SessionMessages::commandResult(
+            verb, invoke.commandId, true, QString(), {QByteArrayLiteral("recordings")},
+            {MirrorUpdate{0, "note", MirrorWireKind::Utf8, QVariant(note)}}));
+        return;
+    }
+    // Rewind, LIVE, seek and an opened stretch retune a slice and replace
+    // its sound: only a device that may change that slice (slice A for a
+    // stretch), as the band stack verbs (bandStackSliceRefusal).
+    if (verb == "dsr.rewind" || verb == "dsr.live" || verb == "dsr.seek" || verb == "recordings.openStretch") {
+        const int target = verb == "recordings.openStretch" ? RecordingService::kStretchSlice : slice;
+        if (m_sliceAccess && !m_requester.isEmpty()) {
+            const QString access = m_sliceAccess(m_requester, target);
+            if (!access.isEmpty()) {
+                refuse(access);
+                return;
+            }
+        }
+    }
+    if (verb == "recordings.openStretch") {
+        ok = service->openStretch(arguments.value(QStringLiteral("id")).toString(), &refusal);
+    } else if (verb == "dsr.eraseAll") {
+        service->eraseDsr();
+        ok = true;
+    } else if (verb == "dsr.rewind") {
+        ok = service->rewind(slice, arguments.value(QStringLiteral("utcNs")).toInteger(0),
+                             arguments.value(QStringLiteral("frequencyHz")).toInteger(0), &refusal);
+    } else if (verb == "dsr.live") {
+        ok = service->goLive(slice, &refusal);
+    } else {
+        ok = service->seekRewind(slice, arguments.value(QStringLiteral("utcNs")).toInteger(0), &refusal);
+    }
+    if (!ok) {
+        refuse(refusal.isEmpty() ? notUnderstood : refusal);
+        return;
+    }
+    emit commandResultReady(SessionMessages::commandResult(
+        verb, invoke.commandId, true, QString(), {QByteArrayLiteral("recordings")}, {}));
+}
+
+// Recording plan Task 23 (design sections 3, 6.7, A12): the past picture.
+// The service checks the request and draws it on its worker; the answer
+// carries the bin layout, the rows' times and their bins (DsrPastRenderer's
+// wire form, base64) or the hours.
+void SessionCommandDispatcher::handleDsrPast(const SessionMessage& invoke, const QJsonObject& arguments,
+                                             int slice)
+{
+    RecordingService* const service = m_radioModel->recordingService();
+    const QPointer<SessionCommandDispatcher> self(this);
+    const QString owner = m_sessionOwner;
+    const QByteArray verb = invoke.commandVerb;
+    const quint32 commandId = invoke.commandId;
+    if (verb == "dsr.hours") {
+        service->pastHours([self, owner, verb, commandId](const QList<DsrHour>& hours) {
+            if (self.isNull()) {
+                return;
+            }
+            QList<qint64> starts;
+            QJsonArray activity;
+            for (const DsrHour& hour : hours) {
+                starts.append(hour.startUtcNs);
+                activity.append(std::round(hour.activity * 1000.0) / 1000.0);
+            }
+            self->emitResultAs(owner, SessionMessages::commandResult(
+                verb, commandId, true, QString(), {},
+                {MirrorUpdate{0, "starts", MirrorWireKind::Utf8,
+                              QVariant(QString::fromLatin1(DsrPastRenderer::packTimes(starts).toBase64()))},
+                 MirrorUpdate{0, "activity", MirrorWireKind::Utf8,
+                              QVariant(QString::fromUtf8(
+                                  QJsonDocument(activity).toJson(QJsonDocument::Compact)))}}));
+        });
+        return;
+    }
+    // Hz and sizes past what an int holds are out of range; the service
+    // words the refusal.
+    const auto intArg = [&arguments](const char* name) {
+        const qint64 value = arguments.value(QLatin1String(name)).toInteger(-1);
+        return value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max()
+            ? static_cast<int>(value)
+            : -1;
+    };
+    DsrPanView view;
+    view.fftSize = intArg("fftSize");
+    view.windowType = intArg("windowType");
+    view.centreHz = arguments.value(QStringLiteral("centreHz")).toInteger(0);
+    view.spanHz = arguments.value(QStringLiteral("spanHz")).toInteger(0);
+    // Recording plan Task 24: the pan's width in pixels, as its display
+    // subscription's `pixels`; each row comes reduced to it. The wire asks
+    // for 1 or more: 0 (unreduced, a caller on the Core only) is refused.
+    view.pixels = intArg("pixels");
+    if (view.pixels == 0) {
+        view.pixels = -1;
+    }
+    const auto answer = [self, owner, verb, commandId](bool ok, const QString& refusal,
+                                                      const DsrPastFrames& drawn) {
+        if (self.isNull()) {
+            return;
+        }
+        // The Core's receive calibration, as its live frames to a device
+        // carry it (DaemonMediaController adds rxMeterOffsetDbForStream to
+        // each), so the past meets the live rows with no step. A window on
+        // the Core adds its own and never comes here.
+        DsrPastFrames frames = drawn;
+        const double offsetDb = ok && !self->m_radioModel.isNull()
+            ? self->m_radioModel->rxMeterOffsetDbForSlice(frames.slice) : 0.0;
+        if (std::isfinite(offsetDb) && offsetDb != 0.0) {
+            for (QVector<float>& row : frames.rows) {
+                for (float& dbm : row) {
+                    dbm += float(offsetDb);
+                }
+            }
+        }
+        if (!ok) {
+            self->emitResultAs(owner, SessionMessages::commandResult(
+                verb, commandId, false,
+                refusal.isEmpty() ? QStringLiteral("The request for recordings was not understood.") : refusal,
+                {}));
+            return;
+        }
+        self->emitResultAs(owner, SessionMessages::commandResult(
+            verb, commandId, true, QString(), {},
+            {MirrorUpdate{0, "slice", MirrorWireKind::Int64, QVariant(qlonglong(frames.slice))},
+             MirrorUpdate{0, "firstBinHz", MirrorWireKind::Float64, QVariant(frames.firstBinHz)},
+             MirrorUpdate{0, "hzPerBin", MirrorWireKind::Float64, QVariant(frames.hzPerBin)},
+             MirrorUpdate{0, "binCount", MirrorWireKind::Int64, QVariant(qlonglong(frames.binCount))},
+             MirrorUpdate{0, "times", MirrorWireKind::Utf8,
+                          QVariant(QString::fromLatin1(DsrPastRenderer::packTimes(frames.utcNs).toBase64()))},
+             MirrorUpdate{0, "bins", MirrorWireKind::Utf8,
+                          QVariant(QString::fromLatin1(DsrPastRenderer::packRows(frames.rows).toBase64()))},
+             MirrorUpdate{0, "transmit", MirrorWireKind::Utf8,
+                          QVariant(QString::fromLatin1(DsrPastRenderer::packTransmit(frames.transmit).toBase64()))},
+             MirrorUpdate{0, "rowsLeft", MirrorWireKind::Int64, QVariant(qlonglong(frames.rowsLeft))},
+             MirrorUpdate{0, "nextToUtcNs", MirrorWireKind::Int64, QVariant(qlonglong(frames.nextToUtcNs))}}));
+    };
+    if (verb == "dsr.rows") {
+        service->pastRows(slice, view, arguments.value(QStringLiteral("fromUtcNs")).toInteger(0),
+                          arguments.value(QStringLiteral("toUtcNs")).toInteger(0), intArg("rowCount"), answer);
+    } else {
+        service->pastSpectrum(slice, view, arguments.value(QStringLiteral("utcNs")).toInteger(0), answer);
+    }
+}
+
+// Recording plan Task 11 (design sections 6.6, 6.9, section 7). Runs on the
+// Core's VoiceKeyer, on the main thread. Only voiceKeyer.send keys the
+// radio, as the requesting device (its session's key), and only after the
+// transmit holder's check; StationServer has applied the feature gate.
+void SessionCommandDispatcher::handleVoiceKeyer(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto refuse = [&](const QString& reason) {
+        emitResult(verb, invoke.commandId, false, reason, {});
+    };
+    const auto accept = [&](const QList<MirrorUpdate>& values = {}) {
+        emit commandResultReady(SessionMessages::commandResult(
+            verb, invoke.commandId, true, QString(), {QByteArrayLiteral("recordings")}, values));
+    };
+    const QString notUnderstood = QStringLiteral("The request for the voice keyer was not understood.");
+    if (!bandStackArgumentsFit(invoke.arguments, verb)) {
+        refuse(notUnderstood);
+        return;
+    }
+    RecordingService* const service = m_radioModel->recordingService();
+    VoiceKeyer* const keyer = service != nullptr ? service->voiceKeyer() : nullptr;
+    if (keyer == nullptr) {
+        refuse(QStringLiteral("This Core cannot keep voice messages."));
+        return;
+    }
+    const QJsonObject arguments = bandStackArgumentsAsJson(invoke.arguments);
+    const auto slotArgument = [&arguments]() {
+        const qint64 n = arguments.value(QStringLiteral("n")).toInteger(0);
+        return n >= 1 && n <= VoiceKeyer::kVoiceKeyerSlots ? static_cast<int>(n) : 0;
+    };
+    // One import at a time per session.
+    const QString importOwner = m_sessionOwner.isEmpty() ? QString::fromLatin1(m_requester) : m_sessionOwner;
+    QString refusal;
+    bool ok = true;
+
+    // Who asks, as the voice keyer keys and names it.
+    VoiceKeyer::Requester who;
+    if (m_requester.isEmpty() || m_requester == SliceOwnership::stationDevice()) {
+        who.keyer = KeyerIdentity::station(PttMode::None);
+        who.name = QString::fromLatin1(VoiceKeyer::kStationName);
+    } else {
+        who.keyer.deviceId = m_requester;
+        who.keyer.source = PttMode::None;
+        who.keyer.session = m_sessionOwner;
+        who.name = recordingsDeviceName();
+    }
+    if (m_recordingsDeviceWireId) {
+        who.wireId = m_recordingsDeviceWireId(who.keyer.deviceId);
+    } else {
+        who.wireId = who.keyer.isStation() ? QString::fromLatin1(who.keyer.deviceId)
+                                           : StationIdentity::toBase64Url(who.keyer.deviceId);
+    }
+
+    if (verb == "voiceKeyer.send") {
+        if (!keyer->send(slotArgument(), who, &refusal)) {
+            refuse(refusal.isEmpty() ? notUnderstood : refusal);
+            return;
+        }
+        // Fix round 2: the sender as `sending.deviceId` names it, so a
+        // window that cannot work out the Core's id for itself (a token
+        // sign-in) knows the message is its own.
+        accept({MirrorUpdate{0, "deviceId", MirrorWireKind::Utf8, QVariant(who.wireId)}});
+        return;
+    } else if (verb == "voiceKeyer.stop") {
+        // Ruling 8.5: only the sender (or the holder, after a take) stops
+        // a message; another device is told to take transmit.
+        TxRefusal stopRefusal;
+        if (!keyer->stopFrom(who.keyer, &stopRefusal)) {
+            emitRefusal(verb, invoke.commandId, stopRefusal);
+            return;
+        }
+    } else if (verb == "voiceKeyer.beginImport") {
+        ok = keyer->beginImport(importOwner, slotArgument(), arguments.value(QStringLiteral("name")).toString(),
+                                arguments.value(QStringLiteral("size")).toInteger(-1), &refusal,
+                                arguments.value(QStringLiteral("imported")).toBool(false));
+    } else if (verb == "voiceKeyer.chunk") {
+        const QByteArray::FromBase64Result data = QByteArray::fromBase64Encoding(
+            arguments.value(QStringLiteral("data")).toString().toLatin1(),
+            QByteArray::AbortOnBase64DecodingErrors);
+        if (!data) {
+            keyer->cancelImport(importOwner);
+            refuse(notUnderstood);
+            return;
+        }
+        ok = keyer->importChunk(importOwner, data.decoded, &refusal);
+    } else if (verb == "voiceKeyer.finishImport") {
+        // Answered once the Core's worker has converted the file (or
+        // refused it), on a later turn: the main thread never waits on it.
+        const QPointer<SessionCommandDispatcher> self(this);
+        const QString owner = m_sessionOwner;
+        const QByteArray verbCopy = verb;
+        const quint32 commandId = invoke.commandId;
+        keyer->finishImport(importOwner, [self, owner, verbCopy, commandId](bool kept, const QString& reason) {
+            if (self.isNull()) {
+                return;
+            }
+            self->emitResultAs(owner, kept
+                ? SessionMessages::commandResult(verbCopy, commandId, true, QString(),
+                                                 {QByteArrayLiteral("recordings")}, {})
+                : SessionMessages::commandResult(
+                      verbCopy, commandId, false,
+                      reason.isEmpty() ? QStringLiteral("The request for the voice keyer was not understood.")
+                                       : reason,
+                      {}));
+        });
+        return;
+    } else if (verb == "voiceKeyer.export") {
+        const int n = slotArgument();
+        const qint64 offset = arguments.value(QStringLiteral("offset")).toInteger(-1);
+        QByteArray chunk;
+        qint64 size = 0;
+        if (!keyer->exportChunk(n, offset, &chunk, &size, &refusal)) {
+            refuse(refusal);
+            return;
+        }
+        accept({MirrorUpdate{0, "n", MirrorWireKind::Int64, QVariant(qlonglong(n))},
+                MirrorUpdate{0, "offset", MirrorWireKind::Int64, QVariant(qlonglong(offset))},
+                MirrorUpdate{0, "size", MirrorWireKind::Int64, QVariant(qlonglong(size))},
+                MirrorUpdate{0, "data", MirrorWireKind::Utf8,
+                             QVariant(QString::fromLatin1(chunk.toBase64()))}});
+        return;
+    } else if (verb == "voiceKeyer.rename") {
+        ok = keyer->rename(slotArgument(), arguments.value(QStringLiteral("name")).toString(), &refusal);
+    } else if (verb == "voiceKeyer.clear") {
+        ok = keyer->clear(slotArgument(), &refusal);
+    } else if (verb == "voiceKeyer.setRepeat") {
+        const qint64 delay = arguments.value(QStringLiteral("delaySec")).toInteger(0);
+        // Fix round 2 (ruling 8.5): Repeat off under a message is its
+        // sender's or the holder's.
+        TxRefusal held;
+        ok = keyer->setRepeatFrom(who.keyer, arguments.value(QStringLiteral("on")).toBool(),
+                                  static_cast<int>(std::clamp<qint64>(delay, -1, VoiceKeyer::kRepeatDelayMaxSec + 1)),
+                                  &refusal, &held);
+        if (!ok && !held.isEmpty()) {
+            emitRefusal(verb, invoke.commandId, held);
+            return;
+        }
+    } else if (verb == "voiceKeyer.listen") {
+        const ListenerId listener = QString::fromLatin1(m_requester);
+        if (listener.isEmpty()) {
+            refuse(QStringLiteral("Voice messages cannot be played on this connection."));
+            return;
+        }
+        // A refusal the player gives at once answers this command, as for
+        // recordings.play.
+        QString playRefusal;
+        const QMetaObject::Connection capture = connect(
+            service, &RecordingService::playbackRefused, this,
+            [&playRefusal, &listener](const ListenerId& who, const QString& reason) {
+                if (who == listener) {
+                    playRefusal = reason;
+                }
+            });
+        m_recordingsPlayInFlight = listener;
+        ok = keyer->listen(slotArgument(), listener, &refusal);
+        m_recordingsPlayInFlight.clear();
+        disconnect(capture);
+        if (ok && !playRefusal.isEmpty()) {
+            ok = false;
+            refusal = playRefusal;
+        }
+    } else {
+        refuse(notUnderstood);
+        return;
+    }
+    if (!ok) {
+        refuse(refusal.isEmpty() ? notUnderstood : refusal);
+        return;
+    }
+    accept();
 }
 
 // R-R3-49 (parity Task 3): the RADE applet's Reset vocoder, on the Core's
@@ -4761,7 +6212,10 @@ void SessionCommandDispatcher::handleRecords(const SessionMessage& invoke)
                invoke.commandVerb == "txModMonitor.reset"
                    ? QStringLiteral("This Core does not send the modulation monitor. "
                                     "Updating the Core may help.")
-                   : QStringLiteral("This Core does not send its spots or console lines."),
+                   : invoke.commandVerb == "txSsbModMonitor.reset"
+                       ? QStringLiteral("This Core does not send the SSB modulation monitor. "
+                                        "Updating the Core may help.")
+                       : QStringLiteral("This Core does not send its spots or console lines."),
                {});
 }
 
@@ -4967,6 +6421,88 @@ void SessionCommandDispatcher::handleFreedv(const SessionMessage& invoke)
     emitResult(invoke.commandVerb, invoke.commandId, accepted, reason, {});
 }
 
+// Roundtable plan Task 11 (stationRoundtableVersion 1): each roundtable.*
+// verb's arguments, of the kinds its row lists, and nothing else; then the
+// station server answers it for the asking connection.
+void SessionCommandDispatcher::handleRoundtable(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto texts = [&invoke](std::initializer_list<QByteArray> names) {
+        if (!hasExactlyArguments(invoke.arguments, names)) {
+            return false;
+        }
+        QString value;
+        for (const QByteArray& name : names) {
+            if (!findUtf8Argument(invoke.arguments, name, &value)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    bool readable = false;
+    bool flag = false;
+    if (verb == "roundtable.postAt" || verb == "roundtable.readAt" || verb == "roundtable.unreadAt") {
+        QVariant hz;
+        QString family;
+        const bool post = verb == "roundtable.postAt";
+        readable = (post ? hasExactlyArguments(invoke.arguments, {"sliceId", "hz", "family", "text", "clientId"})
+                         : hasExactlyArguments(invoke.arguments, {"hz", "family"}))
+            && hasWireKind(invoke.arguments, "hz", MirrorWireKind::Int64)
+            && findArgument(invoke.arguments, "hz", &hz) && hz.typeId() == QMetaType::LongLong
+            && hz.toLongLong() > 0 && findUtf8Argument(invoke.arguments, "family", &family);
+        if (post) {
+            int sliceId = -1;
+            QString text, clientId;
+            readable = readable && findIntArgument(invoke.arguments, "sliceId", &sliceId) == ArgumentStatus::Ok
+                && sliceId >= 0 && sliceId <= 255
+                && findUtf8Argument(invoke.arguments, "text", &text)
+                && findUtf8Argument(invoke.arguments, "clientId", &clientId);
+        }
+    } else if (verb == "roundtable.history") {
+        QString ids;
+        readable = texts({"ids"}) && findUtf8Argument(invoke.arguments, "ids", &ids)
+            && RoundtableWire::decodeHistoryIds(ids).ok;
+    } else if (verb == "roundtable.post") {
+        readable = texts({"roomId", "text", "clientId"});
+    } else if (verb == "roundtable.delete") {
+        readable = texts({"messageId"});
+    } else if (verb == "roundtable.name") {
+        readable = texts({"turnId", "name"});
+    } else if (verb == "roundtable.report") {
+        readable = texts({"kind", "target", "reason"});
+    } else if (verb == "roundtable.read" || verb == "roundtable.unread") {
+        readable = texts({"roomId"});
+    } else if (verb == "roundtable.mute" || verb == "roundtable.unmute") {
+        readable = texts({"callsign"});
+    } else if (verb == "roundtable.deleteArchive") {
+        readable = texts({"confirm"});
+    } else if (verb == "roundtable.setHidden") {
+        readable = hasExactlyArguments(invoke.arguments, {"hidden"})
+            && findBoolArgument(invoke.arguments, "hidden", &flag);
+    } else if (verb == "roundtable.answerFirstRun") {
+        readable = hasExactlyArguments(invoke.arguments, {"live"})
+            && findBoolArgument(invoke.arguments, "live", &flag);
+    } else if (verb == "roundtable.markMentionRead") {
+        QVariant raw;
+        readable = hasExactlyArguments(invoke.arguments, {"upToMs"})
+            && hasWireKind(invoke.arguments, "upToMs", MirrorWireKind::Int64)
+            && findArgument(invoke.arguments, "upToMs", &raw)
+            && raw.typeId() == QMetaType::LongLong;
+    } else if (verb == "roundtable.webSignIn") {
+        readable = invoke.arguments.isEmpty();
+    }
+    if (!readable) {
+        emitResult(verb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (m_roundtableAccess && m_roundtableAccess(invoke)) {
+        return;
+    }
+    emitResult(verb, invoke.commandId, false,
+               QStringLiteral("This Core does not run Roundtable."), {});
+}
+
 // R-R3-46 (parity Task 14, radioHardwareVersion 7): Pin Control on HL2
 // Options from a remote window: one of the Core's I/O board outputs on or
 // off (RadioModel::setIoBoardOutput), read back into `ioBoard` outputs.
@@ -5043,6 +6579,34 @@ void SessionCommandDispatcher::handleStartLevelCalibration(const SessionMessage&
     }
     const QString refusal = m_radioModel->requestStartLevelCalibration(
         static_cast<float>(levelDbm), frequencyHz, sliceId);
+    emitResult(invoke.commandVerb, invoke.commandId, refusal.isEmpty(), refusal, {});
+}
+
+// Zero beat: the Core's ZeroBeatService on a slice. The answer says whether
+// the search started; the dial or RIT move, when a peak is found, reaches
+// the window as the slice's own properties. Thetis does nothing visible
+// when its search fails, and nor does this.
+void SessionCommandDispatcher::handleZeroBeat(const SessionMessage& invoke)
+{
+    int sliceId = -1;
+    if (!hasExactlyArguments(invoke.arguments, {"sliceId"})
+        || findIntArgument(invoke.arguments, "sliceId", &sliceId) != ArgumentStatus::Ok) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    // A named slice was checked in refusedForAnotherDevice. -1 is the Core's
+    // active slice, which may be another device's (as startLevelCalibration).
+    if (sliceId < 0 && !m_requester.isEmpty() && m_sliceAccess) {
+        const SliceModel* active = m_radioModel->activeSlice();
+        const QString reason =
+            active != nullptr ? m_sliceAccess(m_requester, active->sliceIndex()) : QString();
+        if (!reason.isEmpty()) {
+            emitResult(invoke.commandVerb, invoke.commandId, false, reason, {});
+            return;
+        }
+    }
+    const QString refusal = m_radioModel->requestZeroBeat(sliceId);
     emitResult(invoke.commandVerb, invoke.commandId, refusal.isEmpty(), refusal, {});
 }
 

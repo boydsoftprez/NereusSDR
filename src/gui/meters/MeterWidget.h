@@ -1,4 +1,6 @@
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-12 - Track the approved workspace text minimum in paint caches.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
@@ -14,6 +16,29 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-10-26 - Click focus and keyPressEvent: a key goes to the item last
+//                 under the pointer (MeterItem::handleKeyPress); moving off
+//                 an item tells it the pointer left (handleMouseLeave).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - updateMmioValue(item, index, ...): a data source reading
+//                 for each of an item's variables. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - Fade on RX / TX for every item: setItemTxState reaches
+//                 every item and clears history on a change;
+//                 clearItemHistory(); drawFadeVeils(). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - lastBindingValues(): the latest value of each binding, for
+//                 data out. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-25 - Per-item update interval: updateMeterValue delivers a
+//                 reading to an item only when its interval has passed
+//                 (MeterItem::acceptsUpdate), on a monotonic clock a test
+//                 can replace. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-25 - setItemTxState: the transmit state ContainerManager
+//                 receives reaches fade covers, VFO displays and button
+//                 grids, including items added later. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Shared accessory display readings and independent legal
 //                 marker / display scale by J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
@@ -82,8 +107,18 @@ mw0lge@grange-lane.co.uk
 #include <QImage>
 #include <QVector>
 #include <QPointer>
+#include <functional>
 
-#ifdef NEREUS_GPU_SPECTRUM
+// Intel macOS meters stay on QPainter. Each QRhiWidget is its own Metal
+// swapchain, and Qt's beginFrame waits for every other swapchain before
+// the waterfall can present. A screen full of meter swapchains held the
+// row clock. The spectrum remains the one Metal surface. Apple silicon
+// keeps GPU meters.
+#if defined(NEREUS_GPU_SPECTRUM) && !(defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64))
+#define NEREUS_METER_GPU 1
+#endif
+
+#ifdef NEREUS_METER_GPU
 #include <QRhiWidget>
 #include <rhi/qrhi.h>
 using MeterBaseClass = QRhiWidget;
@@ -111,14 +146,26 @@ public:
     void replaceItems(const QVector<MeterItem*>& items);
     QVector<MeterItem*> items() const { return m_items; }
 
-    void updateMeterValue(int bindingId, double value);
+    void updateMeterValue(int bindingId, double value,
+                          std::optional<double> ananSupply = std::nullopt);
+    // The latest value of each binding this meter has received (data out
+    // sends them).
+    QHash<int, double> lastBindingValues() const { return m_lastBindingValue; }
     // MMIO remains an individual item's cached endpoint source.
     void updateMmioValue(MeterItem* item, double value, const QString& unavailableReason = {},
+                         MeterItem::BindingSupport support = MeterItem::BindingSupport::Supported);
+    // A reading for data source variable `index` (Thetis MeterVariables).
+    // Index 0 is the call above; index 1 and up reach setSecondaryValue.
+    void updateMmioValue(MeterItem* item, int index, double value, const QString& unavailableReason = {},
                          MeterItem::BindingSupport support = MeterItem::BindingSupport::Supported);
     void advanceMeters(qint64 monotonicMs);
 #ifdef NEREUS_BUILD_TESTS
     quint64 readingInvalidationsForTest() const { return m_readingInvalidations; }
-#ifdef NEREUS_GPU_SPECTRUM
+    // Replaces the monotonic ms clock updateMeterValue throttles on.
+    void setMonotonicClockForTest(std::function<qint64()> clock) { m_monotonicClock = std::move(clock); }
+    // The fade veils drawItems and the GPU overlay draw.
+    void drawFadeVeilsForTest(QPainter& p) const { drawFadeVeils(p); }
+#ifdef NEREUS_METER_GPU
     void clearReadingLayerDirtyFlagsForTest() { m_bgDirty = m_overlayStaticDirty = m_overlayDynamicDirty = false; }
     bool backgroundDirtyForTest() const { return m_bgDirty; }
     bool overlayStaticDirtyForTest() const { return m_overlayStaticDirty; }
@@ -172,6 +219,19 @@ public:
     void setDisplayGroup(int group);
     int  displayGroup() const { return m_displayGroup; }
 
+    // NereusSDR: the transmit state for items (MeterItem::setTransmitting:
+    // every item's Fade on RX / TX; fade covers, VFO displays and button
+    // grids also change on transmit). ContainerManager::setTransmitting
+    // feeds it; every item added later takes it at once. Applied to every
+    // item on each call (an item's own default need not match), then the
+    // widget repaints. A change of state clears every item's history
+    // (clearItemHistory), as Thetis does on MOX.
+    void setItemTxState(bool tx);
+    bool itemTxState() const { return m_itemTxState; }
+    // Every item's ClearHistory (Thetis ZeroOut): on a transmit change and
+    // on a band change (ContainerManager::clearItemHistory).
+    void clearItemHistory();
+
     // Returns true if an item should paint under the current mode/group.
     // Mirrors Thetis MeterManager.cs:31366-31368 verbatim.
     bool shouldRender(const MeterItem* item) const;
@@ -222,7 +282,7 @@ signals:
     void displayVisibilityChanged();
 
 protected:
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     void initialize(QRhiCommandBuffer* cb) override;
     void render(QRhiCommandBuffer* cb) override;
     void releaseResources() override;
@@ -232,38 +292,66 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     bool event(QEvent* event) override;
 
 private:
     friend class ItemGroup; // Legacy preset transfer retains inert serialized siblings.
     void drawItems(QPainter& p);
+    static bool applyItemTxState(MeterItem* item, bool tx);
     // Task 39: dims each drawn item whose binding is unavailable.
     void drawUnavailableVeils(QPainter& p) const;
+    // Fade on RX / TX: each item's fade veil (ContentFade).
+    void drawFadeVeils(QPainter& p) const;
     QHash<int, QString> m_unavailableBindings;
     QHash<int, MeterItem::BindingSupport> m_bindingSupport;
     QVector<MeterItem*> m_items;
+    // The item last under the pointer: keys go to it, and it hears that
+    // the pointer left when the pointer moves off it or leaves the meter.
+    QPointer<MeterItem> m_hoverItem;
     struct LegacyRecord { QString raw; QPointer<MeterItem> item; };
     QVector<LegacyRecord> m_legacyRecords;
 
     // Visibility filter state — see setMox/setDisplayGroup doc.
     bool m_mox{false};
     int  m_displayGroup{0};
+    // See setItemTxState.
+    bool m_itemTxState{false};
 
     // Raw latest values seed new items; delivery still occurs on each poll.
+    void deliverReading(MeterItem* item, int binding, double value);
+    std::optional<double> m_ananSupply;
     QHash<int, double> m_lastBindingValue;
     struct MmioReading { double value; QString reason; MeterItem::BindingSupport support; };
     QHash<QString, MmioReading> m_lastMmioReading;
     quint64 m_readingInvalidations{0};
+    // Per-item update interval clock; empty means the steady clock.
+    std::function<qint64()> m_monotonicClock;
+    qint64 monotonicNowMs() const;
     void invalidateItemLayers(const MeterItem* item);
     int m_powerScale{0};
     double m_powerScaleTop{0.0};
     bool m_explicitPowerScale{false};
     std::optional<MeterItem::MeterUnit> m_unitMode;
     void invalidateReadingLayers(bool staticLayers = false);
+#ifndef NEREUS_METER_GPU
+    // Readings repaint on the next event-loop turn so they do not join
+    // the waterfall's window sync.
+    void scheduleReadingRepaint();
+    bool m_readingRepaintQueued{false};
+#endif
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     bool m_rhiInitialized{false};
+    bool m_traceFirstRenderPending{false}; // ProfileSwitchTrace: first frame after GPU init
+
+    // Intel macOS draws this meter at logical pixels. Each meter is its own
+    // offscreen Metal frame on the GUI thread, in the same window sync that
+    // places waterfall rows.
+    void applyMeterColorBufferSize();
+    qreal meterColorBufferRatio() const;
 
     void initBackgroundPipeline();
     void initGeometryPipeline();

@@ -122,6 +122,11 @@ public:
         m_inBuf.reserve(2048);
     }
 
+    void reset() { m_resampler.clear(); }
+    // From third_party/r8brain/CDSPResampler.h:476,521. No impulse
+    // measurement or new filter construction on the audio thread.
+    int inputLatency() const { return m_resampler.getInputRequiredForOutput(1); }
+
     int process(const float* in, int n, float* out, int outMax)
     {
         if (in == nullptr || out == nullptr || n <= 0 || outMax <= 0) {
@@ -159,6 +164,9 @@ RadeTx48to16::RadeTx48to16()
 }
 
 RadeTx48to16::~RadeTx48to16() = default;
+
+void RadeTx48to16::reset() { m_impl->reset(); }
+int RadeTx48to16::inputLatency() const { return m_impl->inputLatency(); }
 
 int RadeTx48to16::process(const float* in, int n, float* out, int outMax)
 {

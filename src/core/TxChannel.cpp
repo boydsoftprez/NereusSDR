@@ -67,6 +67,9 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-02 - Issue #734: reject nonfinite/nonpositive PureSignal hardware
+//                 peaks before WDSP divides by them. J.J. Boyd (KG4VCF),
+//                 with OpenAI Codex assistance.
 //   2026-10-04 — Acknowledge PS3 calibration reset before AutoAtt changes,
 //                 with causal TX status and cancellation drain. J.J. Boyd
 //                 (KG4VCF), with OpenAI Codex assistance.
@@ -397,10 +400,19 @@ warren@wpratt.com
 //                 (KG4VCF), AI-assisted via OpenAI Codex. NereusSDR-original.
 //   2026-10-15 - Punctuation of the 2026-10-11 entry. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - Remote transmit hold then cut: the RF hold. While any
+//                 RfHold reason is set, the block sent to the connection
+//                 and the AM monitor tap is zeroed inside the sender
+//                 section; setRfHold(on) waits for a block already in it,
+//                 as closeRfGate does. NereusSDR-original. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 // =================================================================
 
 #include "TxChannel.h"  // brings in WdspTypes.h (DSPMode)
 #include "core/AmModulationAnalyzer.h"
+#include "core/SsbModulationAnalyzer.h"
 #include "AppSettings.h"
 #include "DspControlThread.h"
 #include "LogCategories.h"
@@ -718,6 +730,30 @@ void TxChannel::closeRfGate() noexcept
     // gate again: its sequence is now stale (applyRunningOnLane).
     m_runSequence.fetch_add(1, std::memory_order_acq_rel);
     closeRfGateAndWaitForSender();
+}
+
+// Remote transmit hold then cut (2026-10-26). NereusSDR-original.
+void TxChannel::setRfHold(RfHold reason, bool on) noexcept
+{
+    const quint32 bit = static_cast<quint32>(reason);
+    if (!on) {
+        m_rfHoldMask.fetch_and(~bit, std::memory_order_seq_cst);
+        return;
+    }
+    // Dekker pairing with driveOneTxBlockFromInterleaved, as in
+    // closeRfGateAndWaitForSender: either the worker's check inside the
+    // sender section sees the hold and zeroes its block, or this sees the
+    // worker inside its send and waits for it to leave.
+    m_rfHoldMask.fetch_or(bit, std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    while (m_txIqSendersInFlight.load(std::memory_order_seq_cst) != 0) {
+        std::this_thread::yield();
+    }
+}
+
+void TxChannel::clearRfHolds() noexcept
+{
+    m_rfHoldMask.store(0u, std::memory_order_seq_cst);
 }
 
 void TxChannel::refreshStageCacheOnLane() const
@@ -1316,7 +1352,7 @@ bool TxChannel::stageRunningNow(Stage s) const
     const int ch = m_channelId;
     switch (s) {
     // From TXA.c:40   run=0 — rsmpin (turned on later if rate conversion needed)
-    case Stage::RsmpIn:    return txa[ch].rsmpin.p->run    != 0;
+    case Stage::RsmpIn:    return getRun_HBResampler(txa[ch].rsmpin.p)    != 0;
     // From TXA.c:51   run=0 — gen0 (PreGen, 2-TONE noise source)
     case Stage::Gen0:      return txa[ch].gen0.p->run      != 0;
     // From TXA.c:59   run=1 — panel (audio panel/gain control)
@@ -1342,23 +1378,23 @@ bool TxChannel::stageRunningNow(Stage s) const
     // From TXA.c:224  run=1 — cfcmeter (gated on cfcomp.run)
     case Stage::CfcMeter:  return txa[ch].cfcmeter.p->run  != 0;
     // From TXA.c:239  run=1 — bp0 (mandatory BPF, always runs)
-    case Stage::Bp0:       return txa[ch].bp0.p->run       != 0;
+    case Stage::Bp0:       return getRun_bandpass(txa[ch].bp0.p)       != 0;
     // From TXA.c:253  run=0 — compressor (OFF by default)
-    case Stage::Compressor:return txa[ch].compressor.p->run!= 0;
+    case Stage::Compressor:return getRun_compressor(txa[ch].compressor.p)!= 0;
     // From TXA.c:260  run=0 — bp1 (only runs when compressor is used)
-    case Stage::Bp1:       return txa[ch].bp1.p->run       != 0;
+    case Stage::Bp1:       return getRun_bandpass(txa[ch].bp1.p)       != 0;
     // From TXA.c:274  run=0 — osctrl (output soft clip)
-    case Stage::OsCtrl:    return txa[ch].osctrl.p->run    != 0;
+    case Stage::OsCtrl:    return getRun_osctrl(txa[ch].osctrl.p)    != 0;
     // From TXA.c:282  run=0 — bp2 (only runs when compressor is used)
-    case Stage::Bp2:       return txa[ch].bp2.p->run       != 0;
+    case Stage::Bp2:       return getRun_bandpass(txa[ch].bp2.p)       != 0;
     // From TXA.c:296  run=1 — compmeter (gated on compressor.run)
     case Stage::CompMeter: return txa[ch].compmeter.p->run != 0;
     // From TXA.c:311  run=1 — alc (ALC, always-on AGC)
     case Stage::Alc:       return txa[ch].alc.p->run       != 0;
     // From TXA.c:336  run=0 — ammod (AM modulation, OFF by default)
-    case Stage::AmMod:     return txa[ch].ammod.p->run     != 0;
+    case Stage::AmMod:     return getRun_ammod(txa[ch].ammod.p)     != 0;
     // From TXA.c:345  run=0 — fmmod (FM modulation, OFF by default)
-    case Stage::FmMod:     return txa[ch].fmmod.p->run     != 0;
+    case Stage::FmMod:     return getRun_fmmod(txa[ch].fmmod.p)     != 0;
     // From TXA.c:361  run=0 — gen1 (PostGen, TUNE tone source)
     case Stage::Gen1:      return txa[ch].gen1.p->run      != 0;
     // From TXA.c:369  — uslew: no "run" parameter in create_uslew();
@@ -1385,7 +1421,7 @@ bool TxChannel::stageRunningNow(Stage s) const
     // From TXA.c:434  run=0 — cfir (custom CIC FIR, turned on if needed)
     case Stage::Cfir:      return getRun_cfir(txa[ch].cfir.p) != 0;
     // From TXA.c:451  run=0 — rsmpout (output resampler, turned on if needed)
-    case Stage::RsmpOut:   return txa[ch].rsmpout.p->run   != 0;
+    case Stage::RsmpOut:   return getRun_HBResampler(txa[ch].rsmpout.p)   != 0;
     // From TXA.c:462  run=1 — outmeter
     case Stage::OutMeter:  return txa[ch].outmeter.p->run  != 0;
     default:
@@ -2347,7 +2383,7 @@ void TxChannel::applyTxFilterForMode(int audioLowHz, int audioHighHz, DSPMode mo
     // Defer per Plan §3 Phase D.2 — 3M-3b will activate AM/SAM/DSB TX.
     // Throws so accidental 3M-1b callers surface immediately.
     throw std::logic_error(
-        "TxChannel::setSubAmMode deferred to 3M-3b — "
+        "TxChannel::setSubAmMode deferred to 3M-3b: "
         "AM/SAM TX is not enabled in 3M-1b. "
         "Full SubAMMode dispatch (radio.cs:2699-2728 [v2.10.3.13]) "
         "will be ported in Phase 3M-3b.");
@@ -3912,11 +3948,20 @@ void TxChannel::driveOneTxBlockFromInterleaved(const double* interleavedIn)
         m_txIqSendersInFlight.fetch_sub(1, std::memory_order_seq_cst);
         return;
     }
+    // Remote transmit hold then cut: a held key still sends every block,
+    // all zeros, so the radio stays keyed and its stream keeps its cadence
+    // while no RF goes out. The AM monitor tap below gets the same block.
+    if (m_rfHoldMask.load(std::memory_order_seq_cst) != 0u) {
+        std::fill_n(m_outInterleavedFloat.begin(), static_cast<std::size_t>(2 * outN), 0.0f);
+    }
     m_connection->sendTxIq(m_outInterleavedFloat.data(), outN);
     m_txIqSendersInFlight.fetch_sub(1, std::memory_order_seq_cst);
 
     // AM Mod Monitor tap (NereusSDR-original): same block the radio gets.
     if (auto* tap = m_amModTap.load(std::memory_order_acquire)) {
+        tap->pushIq(m_outInterleavedFloat.data(), outN);
+    }
+    if (auto* tap = m_ssbModTap.load(std::memory_order_acquire)) {
         tap->pushIq(m_outInterleavedFloat.data(), outN);
     }
 
@@ -3998,6 +4043,26 @@ void TxChannel::setMicPreamp(double linearGain)
 // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain.
 // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13] — SetTXAPanelGain1.
 // ---------------------------------------------------------------------------
+void TxChannel::setGuardTrim(int stage, double db)
+{
+    if (stage < 0 || stage >= int(m_guardTrim.size()) || !std::isfinite(db)) { return; }
+    auto& trim = m_guardTrim[static_cast<size_t>(stage)];
+    if (trim == db) { return; }
+    trim = db;
+    switch (stage) {
+    case 0:
+        if (std::isfinite(m_micPreampLast)) { recomputeTxAPanelGain1(); }
+        break;
+    case 1:
+        if (!m_txEqProfileFLast.empty()) {
+            setTxEqProfile(m_txEqProfileFLast, m_txEqProfileGLast, m_txEqProfileQLast);
+        }
+        break;
+    case 2: setTxCfcPrecompDb(m_cfcPrecompDb); break;
+    case 3: setTxCpdrGainDb(m_cpdrLevelDb); break;
+    }
+}
+
 void TxChannel::recomputeTxAPanelGain1()
 {
 #ifdef HAVE_WDSP
@@ -4005,7 +4070,7 @@ void TxChannel::recomputeTxAPanelGain1()
         return;
     }
     // R-R3-39: the lane gets the value, not the member.
-    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast]() {
+    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast * std::pow(10.0, m_guardTrim[0] / 20.0)]() {
         // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13]
         if (!txaOpenLive()) return;
         SetTXAPanelGain1(m_channelId, gain);
@@ -4706,6 +4771,7 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
     std::vector<double> f = F;
     std::vector<double> g = G;
     std::vector<double> q = Q;
+    g.front() += m_guardTrim[1];
     runKeyed(laneParameter("setTxEqProfile"), [this, f, g, q]() mutable {
         if (!txaOpenLive()) return;
         // From Thetis eqform.cs:3067-3071 [v2.10.3.15]:
@@ -5035,7 +5101,7 @@ void TxChannel::setTxCfcPrecompDb(double dB)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxCfcPrecompDb"), [=, this]() {
+    runKeyed(laneParameter("setTxCfcPrecompDb"), [this, dB = dB + m_guardTrim[2]]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/cfcomp.c:700-715 [v2.10.3.13] — SetTXACFCOMPPrecomp(channel, precomp).
         // csDSP-protected.  WDSP stores precomplin = pow(10, 0.05 * dB) and
@@ -5116,7 +5182,7 @@ void TxChannel::setTxCpdrGainDb(double dB)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxCpdrGainDb"), [=, this]() {
+    runKeyed(laneParameter("setTxCpdrGainDb"), [this, dB = dB + m_guardTrim[3]]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/compress.c:111-117 [v2.10.3.13] — SetTXACompressorGain(channel, gain).
         // csDSP-protected.  WDSP stores pow(10, dB / 20.0) internally.
@@ -5130,6 +5196,11 @@ void TxChannel::setTxCpdrGainDb(double dB)
 void TxChannel::setAmModulationTap(AmModulationAnalyzer* tap)
 {
     m_amModTap.store(tap, std::memory_order_release);
+}
+
+void TxChannel::setSsbModulationTap(SsbModulationAnalyzer* tap)
+{
+    m_ssbModTap.store(tap, std::memory_order_release);
 }
 
 void TxChannel::setTxAmCarrierLevel(int percent)
@@ -5562,7 +5633,7 @@ int TxChannel::bandpassMinimumPhaseForTest() const
     if (m_channelId < 0 || m_channelId >= MAX_CHANNELS || txa[m_channelId].bp0.p == nullptr) {
         return -1;
     }
-    return txa[m_channelId].bp0.p->mp;
+    return getMp_bandpass(txa[m_channelId].bp0.p);
 #else
     return -1;
 #endif
@@ -6087,6 +6158,10 @@ void TxChannel::requestPSTXDelay(double seconds)
 
 void TxChannel::setPSHWPeak(double peak)
 {
+    if (!std::isfinite(peak) || peak <= 0.0) {
+        qCWarning(lcDsp) << "PureSignal: refusing invalid hardware peak" << peak;
+        return;
+    }
 #ifdef HAVE_WDSP
     runOrdered([this, peak]() {
         if (!psAvailable()) return;

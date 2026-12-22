@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-10-26  J.J. Boyd / KG4VCF. CI load round: four ctest entries,
+//                each function in one by its place in the list.
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-16  J.J. Boyd / KG4VCF. A local slice keyed to a pan the layout
 //                does not show is rehomed onto the window's pan, with no
 //                hidden pan. AI-assisted via Anthropic Claude Code.
@@ -46,6 +49,8 @@
 // =================================================================
 
 #include <QtTest/QtTest>
+#include "TestFunctionGroups.h"
+#include <QApplication>
 
 #include <QAbstractSlider>
 #include <QAction>
@@ -90,6 +95,7 @@
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "models/Band.h"
+#include "models/BandPlanManager.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/SpotModeResolver.h"
@@ -1116,6 +1122,42 @@ private slots:
         QVERIFY(registry->controllerForPan(QStringLiteral("pan-1")) == nullptr);
     }
 
+    void spotLoggerUsesClickedPanEvenWithAutoModeOff()
+    {
+        std::unique_ptr<MainWindow> window = openLocalWindow(QStringLiteral("2v"));
+        const QString pan = QStringLiteral("pan-1");
+        QTRY_VERIFY(sliceOnPan(window.get(), pan));
+        SliceModel* slice = sliceOnPan(window.get(), pan);
+        SpectrumWidget* sw = appletFor(window.get(), pan)->spectrumWidget();
+        SpotModel* spots = window->radioModel()->spotModel();
+        QSignalSpy clicks(spots, &SpotModel::spotClicked);
+        spots->applySpotStatus(17, {{QStringLiteral("callsign"), QStringLiteral("w1aw")},
+                                    {QStringLiteral("tx_freq"), QStringLiteral("7.025001")}});
+        SpectrumWidget::SpotMarker marker;
+        marker.index = 17;
+        marker.callsign = QStringLiteral("w1aw");
+        marker.freqMhz = 7.025001;
+        sw->setSpotMarkers({marker});
+        AppSettings::instance().setValue(QStringLiteral("SpotAutoSwitchMode"), QStringLiteral("False"));
+        sw->clickSpotForTest(0);
+        AppSettings::instance().remove(QStringLiteral("SpotAutoSwitchMode"));
+        QCOMPARE(clicks.size(), 1);
+        QCOMPARE(clicks.first().at(0).toInt(), slice->sliceIndex());
+        QCOMPARE(clicks.first().at(2).toString(), QStringLiteral("W1AW"));
+        QCOMPARE(clicks.first().at(3).toLongLong(), 7025001);
+        emit sw->frequencyClicked(7025001);
+        QCOMPARE(clicks.size(), 1);
+        slice->setLocked(true);
+        sw->setSpotMarkers({marker});
+        sw->clickSpotForTest(0);
+        slice->setLocked(false);
+        QCOMPARE(clicks.size(), 1);
+        sw->setMoxOverlay(true);
+        sw->clickSpotForTest(0);
+        sw->setMoxOverlay(false);
+        QCOMPARE(clicks.size(), 1);
+    }
+
     // A left-click on a spot: the widget tunes the pan's slice, and the
     // slice takes the spot's mode (AetherSDR's spot click), on that pan only.
     void spotClickSetsItsOwnPansSliceMode()
@@ -1220,9 +1262,50 @@ private slots:
         spot.mode.clear();
         spot.source = QStringLiteral("FreeDV");
         spot.rxFreqMhz = 7.177;
+        QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
+        spot.mode = QStringLiteral("LSB");
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_L));
+        spot.mode.clear();
         spot.rxFreqMhz = 5.354;
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
+    }
+
+    void viewMenuControlsClickRoundingAndLeavesWheelStepAlone()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        h.startStartupConnection();
+        QTRY_VERIFY(h.client()->isHandshakeComplete());
+        QAction* snap = h.menuAction(QStringLiteral("&View"), QStringLiteral("Snap click-tune to step"));
+        QVERIFY(snap && snap->isVisible() && snap->isEnabled() && snap->isCheckable());
+        QVERIFY(snap->isChecked());
+        SpectrumWidget pan;
+        pan.resize(930, 500);
+        pan.setFrequencyRange(7'150'000, 100'000);
+        pan.setVfoFrequency(7'150'000);
+        pan.setConnectionState(ConnectionState::Connected);
+        pan.setStepSize(5000);
+        pan.show();
+        QCoreApplication::processEvents();
+        QSignalSpy clicked(&pan, &SpectrumWidget::frequencyClicked);
+        const QRect plot = pan.spectrumRectForTest();
+        const QPoint at(plot.left() + 2 * plot.width() / 3, plot.center().y());
+        QTest::mouseClick(&pan, Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(clicked.size(), 1);
+        const double rounded = clicked.takeFirst().first().toDouble();
+        snap->trigger();
+        QVERIFY(!snap->isChecked());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("SnapClickTuneToStep")).toString(),
+                 QStringLiteral("False"));
+        QTest::mouseClick(&pan, Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(clicked.size(), 1);
+        const double direct = clicked.takeFirst().first().toDouble();
+        QVERIFY(rounded != direct);
+        QCOMPARE(rounded, qRound64(direct / 5000.0) * 5000.0);
+        QCOMPARE(pan.stepSize(), 5000);
+        snap->trigger();
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("SnapClickTuneToStep")).toString(),
+                 QStringLiteral("True"));
     }
 
     void noSliceHintIsPlain()
@@ -1230,7 +1313,145 @@ private slots:
         QVERIFY(OperatorWording::isPlain(PanadapterApplet::noSliceHintText()));
         QVERIFY(!PanadapterApplet::noSliceHintText().contains(QChar(0x2014)));
     }
+
+    void bandLimitFollowsThisPansSelectionAndReleasesBothSlices()
+    {
+        auto window = openLocalWindow(QStringLiteral("2v"));
+        RadioModel* model = window->radioModel();
+        model->bandPlanManagerMutable().setActivePlan(QStringLiteral("IARU Region 1"));
+        const QString firstId = QStringLiteral("pan-0");
+        const QString otherId = QStringLiteral("pan-1");
+        QTRY_VERIFY(sliceOnPan(window.get(), firstId) && sliceOnPan(window.get(), otherId));
+        SliceModel* first = sliceOnPan(window.get(), firstId);
+        SliceModel* other = sliceOnPan(window.get(), otherId);
+        auto* pan = appletFor(window.get(), firstId);
+        first->setFrequency(14'175'000);
+        other->setFrequency(7'100'000);
+        SliceModel* next = model->sliceById(model->addSlice(firstId));
+        QVERIFY(next && next != first && next != other);
+        next->setFrequency(14'180'000);
+        for (SliceModel* slice : {first, next, other}) {
+            QVERIFY(model->bindSliceToStream(slice, slice->frequency()));
+        }
+        pan->setActiveSliceIndex(first->sliceIndex());
+        SpectrumWidget* sw = pan->spectrumWidget();
+        SpectrumWidget* otherSw = appletFor(window.get(), otherId)->spectrumWidget();
+        sw->setVfoFrequency(first->frequency());
+        otherSw->setVfoFrequency(other->frequency());
+        sw->zoomToBand();
+        otherSw->zoomToBand();
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(otherSw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        first->setFrequency(14'351'000);
+        QCOMPARE(first->frequency(), 14'350'000.0);
+
+        pan->setActiveSliceIndex(next->sliceIndex());
+        QCOMPARE(next->frequency(), 14'180'000.0);
+        next->setFrequency(14'351'000);
+        QCOMPARE(next->frequency(), 14'350'000.0);
+        sw->zoomToBand();
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        next->setFrequency(14'351'000);
+        QCOMPARE(next->frequency(), 14'351'000.0);
+        pan->setActiveSliceIndex(first->sliceIndex());
+        first->setFrequency(14'351'000);
+        QCOMPARE(first->frequency(), 14'351'000.0);
+        other->setFrequency(7'201'000);
+        QCOMPARE(other->frequency(), 7'200'000.0);
+        QCOMPARE(otherSw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+    }
+
+    void remoteBandLimitClampsOperatorTuningOnly()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        SliceModel* core = h.station().sliceById(0);
+        QVERIFY(core);
+        core->setFrequency(14'175'000);
+        h.startStartupConnection();
+        QTRY_VERIFY(h.client()->stationLinkReady());
+        const QString id = QStringLiteral("pan-0");
+        QTRY_VERIFY(sliceOnPan(h.window(), id));
+        SliceModel* mirror = sliceOnPan(h.window(), id);
+        QTRY_COMPARE(mirror->frequency(), core->frequency());
+        SpectrumWidget* sw = h.panSpectrum(id);
+        QVERIFY(sw);
+        const int rate = h.station().streamSampleRateHz(core->streamIndex());
+        sw->setVfoFrequency(mirror->frequency());
+        sw->zoomToBand();
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        emit sw->frequencyClicked(14'351'000);
+        QCOMPARE(mirror->frequency(), 14'350'000.0);
+        QTRY_COMPARE(core->frequency(), 14'350'000.0);
+        QCOMPARE(h.station().streamSampleRateHz(core->streamIndex()), rate);
+
+        // Core updates bypass the temporary limit. Returning to the saved
+        // band must not send the fitted view's centre back as a VFO edit.
+        core->setFrequency(7'100'000);
+        QTRY_COMPARE(mirror->frequency(), 7'100'000.0);
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        QSignalSpy centres(sw, &SpectrumWidget::centerChanged);
+        core->setFrequency(14'030'000);
+        QTRY_COMPARE(mirror->frequency(), 14'030'000.0);
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(centres.count(), 0);
+        sw->zoomToBand();
+        emit sw->frequencyClicked(14'351'000);
+        QTRY_COMPARE(core->frequency(), 14'351'000.0);
+    }
+
+    void remoteStartupRestoresBandZoomWithoutLocalStream()
+    {
+        // Use the mirror's initial frequency so no band crossing can
+        // restore B independently of the connection-time restore (#891).
+        AppSettings::instance().setValue(QStringLiteral("Pan/pan-0/BandZoom/20m"),
+                                         QStringLiteral("True"));
+        RemoteWindowHarness h;
+        SliceModel* core = h.station().sliceById(0);
+        QVERIFY(core);
+        core->setFrequency(14'225'000);
+        QVERIFY(h.start());
+        const QString id = QStringLiteral("pan-0");
+        SpectrumWidget* sw = h.panSpectrum(id);
+        QVERIFY(sw);
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        QSignalSpy preferences(sw, &SpectrumWidget::bandZoomPreferenceChanged);
+        h.startStartupConnection();
+        QTRY_VERIFY(h.client()->stationLinkReady());
+        QTRY_VERIFY(sliceOnPan(h.window(), id));
+        SliceModel* mirror = sliceOnPan(h.window(), id);
+        QCOMPARE(h.remoteModel()->streamSampleRateHz(mirror->streamIndex()), 0);
+        QTRY_COMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(preferences.count(), 0);
+        QCOMPARE(core->frequency(), 14'225'000.0);
+        emit sw->frequencyClicked(14'351'000);
+        QCOMPARE(mirror->frequency(), 14'350'000.0);
+    }
 };
 
-QTEST_MAIN(TestPanActionsPerPan)
+// CI load round, 2026-10-26: the whole run took 66 to 69 s on a quiet
+// Linux runner and timed out in a busy one (PR 657, run 40260509791).
+// 4 entries, each function in one by its place in the list, so a new
+// function lands in one with no list to edit: in declaration order they go
+// in turn to the rest, _part2, _part3, _part4 (tests/CMakeLists.txt).
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TestPanActionsPerPan test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    constexpr int kEntries = 4;
+    QList<NereusSDR::TestFunctionGroups::Group> groups{{QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}}};
+    int index = 0;
+    for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+        // The first of every 4 stays in the rest, so the rest is never empty.
+        const int slot = index++ % kEntries;
+        if (slot > 0) {
+            groups[slot - 1].entries.append(name);
+        }
+    }
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_PAN_ACTIONS_PER_PAN_GROUP", groups);
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_pan_actions_per_pan.moc"

@@ -7,14 +7,118 @@ verbatim from `CLAUDE.md` as of commit 86a1b20d6.
 
 ## Current status
 
-2026.10.1 is the current release. It adds CAT/rigctld, rotor control, native
-audio engines, the workspace look as the default, receivers restored as they
-were left after a relaunch, and reliability fixes. 2026.10.0, the first CalVer
-release, came before it. See the
-[README](../../README.md), [release notes](../../CHANGELOG.md),
-[2026.10.0 upgrade guide](../guides/upgrading-to-2026.10.0.md) and
-[2026.10.1 upgrade note](../guides/upgrading-to-2026.10.1.md).
-The release summary in [MASTER-PLAN.md](../MASTER-PLAN.md) records current scope.
+The desktop and Core are at **2026.12.2**. See the
+[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
+and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
+
+## Historical status before 2026.12.0
+
+2026.11.1 is the current desktop and Core release; the first table below lists what it adds
+to 2026.11.0, and the second what 2026.12.0, now being prepared, adds to 2026.11.1. 2026.11.0 combined the work since 2026.10.1,
+including remote display codec v2, audio-aligned remote RX meters, CW and
+remote transmit recovery, frequency-first Roundtable and signal units,
+receiver and container state, and phone display fixes. NNR retains the
+selected model and offers an operator choice on a measured warning. The phone
+also labels **Previous band** and recognizes the Core's empty default-pan
+identity for Max Bin. Phone 2026.11.1 build 10066 was uploaded to App Store
+Connect on 2026-11-09 (PR 773 set its version to match the desktop release). The
+[release summary](../MASTER-PLAN.md) records the scope and deferred work.
+
+### In 2026.11.1, since 2026.11.0
+
+Tagged `v2026.11.1` at `9014aead0` (2026-11-08). The release PR, 767, merged as
+`d87e023c0`; PR 770 then fixed the Windows and Linux ARM release builds, and the
+tag moved to its merge. J.J. Boyd published the GitHub release on 2026-11-09,
+and the website (PR 772) went live with it the same day.
+[CHANGELOG.md](../../CHANGELOG.md) under `[2026.11.1]` has the operator wording.
+
+| Work | PRs | Verification so far |
+| --- | --- | --- |
+| Classic and Modern bar meter faces, with container setting, per-meter override and Use for all meters (desktop only) | 731, 739 | Focused tests and rendered captures; Classic captures byte-identical. |
+| Roundtable live reports on the desktop panadapter, doubles as combined RF | 739 | 179 desktop Roundtable cases per the PR. No live on-air check recorded here. |
+| Roundtable reports restored on remote desktops | 733 | Real loopback regression; overlay renders. |
+| Roundtable no longer rebuilds the panadapter overlay or panel per report | 732, 739 | Zero rebuilds under replay in tests; live smoothness not measured here. |
+| AUTO AGC holds through transmit, including QSK, on desktop and Core | 739 | Focused tests. No live-radio result; issue 720 open. Touches the core RX path. |
+| Graphic Legacy EQ Hz boxes visible and editable | 737, 739 | EQ layout test and a rendered check. |
+| PureSignal hardware peak follows the active protocol | 735 | Native WDSP regression; KC5L confirmed on ANAN-200D (P2) and ANAN-100 (P1); issue 734 closed. |
+| ANAN-G2E radio microphone controls shown, desktop and remote Setup | 736, 738 | Tests only. Microphone audio unconfirmed; issue 730 open. |
+| Roundtable website: helper Review link, Station settings wording | 728 | Server test suite. Station settings wording seen on the live site on 2026-11-05. |
+| A release during a Core stall no longer counts as a lost link, and VOX stays armed; session keepalives on a data channel count from arrival on a key with no "tx" copy read | 756, 761 | Forced-stall tests with red-first proof. Touches transmit. Not run on a radio, a real stall, hosted Linux or Windows; hardware steps are in each PR. |
+| A profile marked as in use on another computer: taken over on a local disk, Take Over or Quit on a network drive, a Core stops with a log message | 744 | Lock tests on macOS and in Windows CI; real SMB share between a Mac and a Pi 5. Not tried: NFS, AFP, Windows as a share client, the dialog in a real startup. |
+| Roundtable sheet's half height holds on an iPad (phone app) | 755 | iPad Pro 11-inch and iPhone 17 UI tests. Ships with the next phone build. |
+| Roundtable inspector (look without tuning), redrawn card, Double only for a real double, frozen Last known state, flag S-meter menu; phone frequency view | 741 | Unit tests; all hands-on testing on a Mac. No radio, no real double, Windows and Linux not run on screen. Phone part ships with the next phone build; website part needs a Roundtable server redeploy. |
+| Settings that revert: per-receiver sample rate, per-slice step, new slice copies the current one with RIT/XIT off, every slice restored, held transmit edits, TUNE power not saved as drive, 2-second saves, layout, per-window FPS; phone reopening | 747, 750 | Mac offscreen tests; ran on J.J. Boyd's radios in the 2026-11-08 test builds (release manager). Touches the core RX path and transmit power. Phone part ships with the next phone build. |
+| Band stacks on desktop, remote desktop and phone | 748 | Focused tests and captures; ran on J.J. Boyd's radios in the 2026-11-08 test builds (release manager). Phone part ships with the next phone build. |
+| Right-click AUTO opens AGC/ALC setup (Brian Sutton W4KZO) | 740, 746 | Focused test on macOS. |
+| Phone / CW sections container item (Brian Sutton W4KZO) | 757, 760 | Offscreen on a Mac. Not run on a radio. |
+| Protocol 2 pans follow their receiver's rate; wide zoom kept across reconnect; only the controller can bypass the filter; wide-pan crash fixed | 751 | Offscreen Mac tests; tropo1234 tested the connect patch on an ANAN-G2 (issue 701); ran on J.J. Boyd's radios in the 2026-11-08 test builds (release manager). Listener filter rule needs the 2026.11.1 Core. |
+| A failed speaker or an unmute no longer ends a Core session | 758 | Mac under load. Not run on hardware. |
+| SSB Mod Monitor, desktop, remote and phone (Brian Sutton W4KZO) | 742, 752 | Targeted Mac tests, iPhone and iPad simulators. Not run on a radio, Linux or Windows. |
+| TCI Clients panel no longer makes its column jump (reported by LB3AG) | 765 | Mac tests only; LB3AG has not confirmed. |
+| Hot keys: 51 keyboard actions with defaults, Keys and controllers setup, VOX on or off action, band stack keys; MIDI, knobs and deck plugins (untested on real devices) | 759 | Focused tests on a Mac; Windows and Linux lines compiled only on a Mac. Merged after a radio check (release manager). No real knob, MIDI device or deck plugin has run. Remote CW dot and dash need the 2026.11.1 Core. |
+| On a Mac, CW message 5 has no default key (Command+F5 is VoiceOver's) | 769 | Focused hot key binding tests. |
+| Linux knobs access rule installed with the app, so the AppImage carries it | 768 | A stand-in CMake install per the PR; CI's Linux build is the first real run. The `.deb` packages carry only `nereusd`, so not this file. |
+| Streams kept on the receivers the radio reports, on Protocol 2 Angelia, Orion, Orion MkII family (Anvelina Pro 3) and Andromeda; a fourth separate pan on a radio reporting 5 is refused instead of black | 764 | 10 focused test programs on a Mac per the PR; packet counts on J.J. Boyd's Anvelina Pro 3 (gateware 22.15) showed DDC5 and DDC6 send nothing. The PR says the fix itself was not yet tried on a radio; no later result recorded here. Touches the core RX path. |
+
+Also on main, with no operator-facing change and so no release note: PR 749
+(test debts, CI and Windows DLL exports), PR 745 (iOS drag pace test scaling),
+PR 762 (meter pump tests), PR 766 (band stack test fix), PR 763 (CI runs the full test set when a pull
+request is marked ready) and PR 770 (release build fixes for Windows and for Linux
+ARM's Qt 6.4, no behavior change). After PR 763, nothing tests main between
+releases, so **a full CI and iOS run on main, started by hand from the Actions tab,
+is due before each release.**
+PR 749's exports reach no production connection across a DLL, and its certificate
+key seam has no production caller, so Windows and Core behavior stay as they were.
+The Windows signal fix still needs a Windows test run; PR 749 names it.
+
+### In 2026.12.0, since 2026.11.1
+
+Scope set by J.J. Boyd on 2026-11-17, with Brian Sutton's 786, 809 and 812 confirmed
+on 2026-11-22. [CHANGELOG.md](../../CHANGELOG.md) under
+`[Unreleased]` has the operator wording; the release turns it into `[2026.12.0]`.
+
+| Work | PRs | Verification so far |
+| --- | --- | --- |
+| Recordings on the Core: contact recorder per slice, playback on the pressing device, sending a recording on the air, voice keyer M1 to M8 with VOICE and F1 to F8, Digital Spectrum Recorder with rewind and SAVE; desktop, phone and iPad | 797 | Each task's tests and one combined pass on macOS; one whole-branch review and fix round. Merged with every hardware row in its evidence document still pending. Adds LAME (MP3 encoding, Core only) and minimp3. Touches transmit and the core RX path (rewind feeds the demodulator from the disk). |
+| Rewind and recorder fixes from J.J. Boyd's iPhone runs, a switch for the VOICE button, sound-only saves of the active slice, WAV when the Core has no MP3 encoder | 808 | Follows faults J.J. Boyd saw on an iPhone. Tests and simulator captures. No hardware result recorded for the finished branch; the MP3 and slice parts need a new Core. |
+| Roundtable strip line and details hold still on the desktop | 811 | Focused tests and captures. Not yet on a live frequency or a radio. |
+| Export and import one TX profile (Brian Sutton W4KZO) | 809 | Tests. Brian's plan ticks export and import on the Core machine; a remote window, new Core or older, is not ticked. |
+| PureSignal on Hermes, ANAN-10 and ANAN-100 with early two-receiver firmware (Brian Sutton W4KZO) | 812 | Brian ran it on a Hermes at firmware code 15. Newer Hermes firmware and the ANAN-10E are not ticked. Being narrowed to codes below 20 on two-receiver boards; at `c4f815cf4` it still covers codes below 29. Touches transmit feedback. |
+| Roundtable strip under the frequency scale on the desktop, and its review fixes | 804, 805 | Focused tests and `roundtable-*` capture scenes on a Mac. Not run on a radio per the PRs. |
+| Slim frequency row with ticks and white-gray numbers | 806 | Focused tests and three capture scenes; look picked by J.J. Boyd from a mockup. Not looked at on a radio per the PR. Clears a stored old-yellow default once. |
+| Receive leveler (RXL), Brian Sutton (W4KZO)'s feature with a rebuilt engine; desktop, remote and phone; phone flag folds on the slice letter | 786 | Leveler model tests. J.J. Boyd's on-air check (steady with nobody talking, weak stations lift) came before the filter-edge change and the 2026-11-22 review fixes; no on-air result is recorded for those. Ships off. Touches the core RX path after AGC. |
+| Intel Mac waterfall presented on its own (Brian Sutton W4KZO) | 775, 793 | Tests; Brian's Intel MacBook Pro. Apple silicon path unchanged. |
+| Speaker audio from the Core on its own thread while windows move (Brian Sutton W4KZO) | 776, 794 | Tests on a Mac. Touches the remote speaker audio path. |
+| S-Meter dial (scales) and Transparent background for containers (Brian Sutton W4KZO) | 779, 795 | Tests and captures on a Mac. |
+| Roundtable readings at 12 px (Brian Sutton W4KZO) | 780 | Tests. |
+| SSB Mod Monitor OVER line (Brian Sutton W4KZO) | 781 | Monitor tests. Desktop only. |
+| RX Attenuator caption stays on its control in a tall container (Brian Sutton W4KZO) | 783, 796 | Tests. |
+| Roundtable controls panel: Start, Stop and Hide your status on one line (Brian Sutton W4KZO) | 819 | Tests. Seen in J.J. Boyd's workspace on the merged build on 2026-12-03; not pressed. |
+| Drag the Roundtable frequency view and keep where it was left (Brian Sutton W4KZO) | 831 | Tests; J.J. Boyd tried the drag on a test build on 2026-12-03. |
+| PureSignal on ANAN-10E and ANAN-100B with two receivers (Brian Sutton W4KZO) | 821 | Tests. Not yet tried on a radio. Protocol 1 only. Touches transmit feedback. |
+| Faster launch with a splash; workspace rebuilt once at startup (Brian Sutton W4KZO, Sigi DH1KLM); the splash picture carries the NereusSDR name | 822, 827, 833 | Tests. First radio scan about 4 s after launch on STRIX (Windows) on 2026-12-03. Mac splash not looked at. |
+| Screen-thread work cut on Windows: waterfall one row at a time, playback spectrum averaged like live | 823 | Tests and a Windows measurement (about 94% to 40% busy). Waterfall after a stall not looked at on a radio. |
+| QRZ lookup panel, Lookup on QRZ from spots and the pan, beam heading and distance, Turn beam | 824 | Tests. Lookup with record, photo and beam line checked by J.J. Boyd's account on the merged build on 2026-12-03. Turn beam not pressed on the rotor. |
+| Phone heat: waterfall timeline check, meter readings, band drawing, Modes tab, Roundtable history | 787, 788, 789, 790, 791 | Phone tests; about 96% to 52% of one core on an iPhone with 787 to 789 (Debug build). No Release build measured. Ships with the next phone build. |
+
+Also on main, with no operator-facing change and so no release note: PR 771
+(manual gaps), PR 772 (website for 2026.11.1), PR 773 (phone app version
+2026.11.1), PR 792, 801, 802 and 803 (tests fitted to the hosted Linux runner,
+MediaNotReady cases and phone test waits) and PR 799 (Windows CI finds the
+OpenSSL 4 DLLs) and PR 807 (builds with Qt older than 6.7 again).
+
+### Not in 2026.12.0
+
+- The Flex 8600M work.
+- 816, a Setup page for new slice defaults (Brian Sutton W4KZO).
+- 753 Cinnamon file choosers on Linux source builds and 754 the container
+  dialog when adding a meter on Linux stay open for their reporters.
+- 828, the effective radio model in Connections (Sigi DH1KLM), for the next
+  release.
+- 826, TX stage guards and power hold (Joe WD5Y), a draft.
+- 339, G2 Saturn with XDMA as host (Martinus CT1IQI), a draft.
+- 810 and 832, iPhone Roundtable panel and waterfall time labels, still open;
+  they ship with a later phone build.
 
 The remaining text is an archived reference copied from the earlier agent
 context. Its phase scheduling, release status and class inventories can be
@@ -168,6 +272,15 @@ actually exercises RX2.
 | [2026-10-09-two-tone-single-setting-plan.md](docs/architecture/2026-10-09-two-tone-single-setting-plan.md) | Two-tone as one setting, and remote transmit edits saved on the Core | **Built**, released in 2026.10.1 |
 | [2026-10-10-container-arrange-design.md](docs/architecture/2026-10-10-container-arrange-design.md) | The workspace look: container headers, arranging, docking, pop-outs and workspace profiles | **Built**, released in 2026.10.1 |
 | [2026-10-10-container-arrange-plan.md](docs/architecture/2026-10-10-container-arrange-plan.md) | The workspace look: implementation plan | **Built**, released in 2026.10.1 |
+| [2026-10-18-flag-drag-and-trackpad-plan.md](docs/architecture/2026-10-18-flag-drag-and-trackpad-plan.md) | Receiver grab area across the whole passband, VFO flag drag to tune, and trackpad steps with no coasting | **Built and merged** (PR 594), for 2026.10.2 |
+| [remote-waterfall-in-step-plan.md](docs/architecture/remote-waterfall-in-step-plan.md) | A remote pan's waterfall rows on a steady grid locked to their due times | **Built and merged** (PR 598), for 2026.10.2 |
+| [2026-10-22-rx-meter-stamps.md](docs/architecture/2026-10-22-rx-meter-stamps.md) | Remote RX meter readings stamped on the Core and held to their audio in the window | **Built and merged** (PR 601), for 2026.10.2 |
+| [2026-10-22-display-codec-v2-intra-rows.md](docs/architecture/2026-10-22-display-codec-v2-intra-rows.md) | Display codec v2: every waterfall row and trace coded on its own, losslessly | **Approved** (2026-10-22); desktop and Core **built and merged** (PR 631) and the phone's decoder (PR 632), for 2026.10.2 |
+| [2026-10-22-display-codec-v2-plan.md](docs/architecture/2026-10-22-display-codec-v2-plan.md) | Display codec v2: implementation plan | Desktop and Core lanes **built and merged** (PR 631) and the phone lane (PR 632); removal of the keyframe-every-frame bench setting pending |
+| [tx-applet-section-split-design.md](docs/architecture/tx-applet-section-split-design.md) | The TX applet split into seven per-row section objects, no behavior change | **Built and merged** (PR 591), for 2026.10.2 |
+| [tx-applet-section-content-design.md](docs/architecture/tx-applet-section-content-design.md) | The TX applet's rows as container content, plus Frequency (Custom) | **Built and merged** (PRs 592, 597), for 2026.10.2 |
+| [2026-10-20-phone-workspace-look-design.md](docs/architecture/2026-10-20-phone-workspace-look-design.md) | The iPhone and iPad app in the desktop workspace look | **Built and merged** (PR 603), for 2026.10.2; on-device checks pending |
+| [2026-10-21-phone-workspace-look-plan.md](docs/architecture/2026-10-21-phone-workspace-look-plan.md) | The phone in the workspace look: implementation plan | **Built and merged** (PR 603), for 2026.10.2 |
 
 ## Phase 1 analysis docs (`docs/phase1/`)
 

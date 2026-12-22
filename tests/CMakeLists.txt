@@ -187,6 +187,18 @@ if(FFTW3_FOUND)
         NEREUS_TEST_FFTW_WISDOM_FILE="${CMAKE_CURRENT_BINARY_DIR}/test-fftw-wisdom")
 endif()
 
+# ── One TLS key for the tests (2026-11-05) ─────────────────────────────
+# TestSharedTlsKey.cpp: every test's CertificateStore takes its RSA key from
+# one file per build directory instead of generating one, which cost about a
+# second a Core and several under load. An OBJECT library for the same reason
+# as nereus_test_sandbox: it is all static constructor. Only nereus_add_test
+# tests and the helpers that start a Core link it. A test about the key itself
+# opts out with OWN_TLS_KEYS.
+add_library(nereus_test_shared_tls_key OBJECT EXCLUDE_FROM_ALL TestSharedTlsKey.cpp)
+target_link_libraries(nereus_test_shared_tls_key PRIVATE NereusCore)
+target_compile_definitions(nereus_test_shared_tls_key PRIVATE
+    NEREUS_TEST_TLS_KEY_FILE="${CMAKE_CURRENT_BINARY_DIR}/test-tls-key.pem")
+
 function(nereus_add_test name)
     # EXTRA_LABELS <label...> for the handful of tests whose subject
     # cannot be derived from their own #include lines. Guard tests are
@@ -223,7 +235,7 @@ function(nereus_add_test name)
     # (tests/RealtimeTestLoad.h).
     # DEPENDENCY_ISOLATED compiles a production module with test dependency
     # doubles, without application linkage, settings helpers or the app PCH.
-    cmake_parse_arguments(_nat "NATIVE_WINDOW;CORE_ONLY;REALTIME;DEPENDENCY_ISOLATED" "" "EXTRA_LABELS" ${ARGN})
+    cmake_parse_arguments(_nat "NATIVE_WINDOW;CORE_ONLY;REALTIME;DEPENDENCY_ISOLATED;OWN_TLS_KEYS" "" "EXTRA_LABELS" ${ARGN})
     set(_extra_sources ${_nat_UNPARSED_ARGUMENTS})
 
     # all_tests and the per-label targets are built from the list once,
@@ -301,6 +313,9 @@ function(nereus_add_test name)
     else()
         add_executable(${name} EXCLUDE_FROM_ALL ${name}.cpp $<TARGET_OBJECTS:nereus_test_sandbox>
             $<TARGET_OBJECTS:nereus_test_home_guard> ${_extra_sources})
+    endif()
+    if(NOT _nat_DEPENDENCY_ISOLATED AND NOT _nat_OWN_TLS_KEYS)
+        target_sources(${name} PRIVATE $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
     endif()
     # R-R3-49 parity mini-round: a test that starts WDSP without its wisdom
     # step gets the shared FFTW wisdom cache (nereus_test_fftw_wisdom above).
@@ -483,15 +498,21 @@ endfunction()
 # with <variable>=rest. The test's main() picks its functions through
 # tests/TestFunctionGroups.h. Use it for a test whose cases add up near its
 # limit, so no entry carries another's time. Each entry takes the test's
-# labels, limit, RUN_SERIAL, PROCESSORS and environment, with a home of its
-# own. Call it after every set_tests_properties() on <name>; a test sharded
-# away is left alone.
+# labels, limit, RUN_SERIAL, PROCESSORS, RESOURCE_LOCK and environment,
+# with a home of its own. Call it after every set_tests_properties() on
+# <name>; a test sharded away is left alone. COMMAND <target> names the
+# binary when <name> is an entry of another target's (CI load round,
+# 2026-10-26).
 function(nereus_split_test name)
-    cmake_parse_arguments(_st "" "ENV" "GROUPS" ${ARGN})
+    cmake_parse_arguments(_st "" "ENV;COMMAND" "GROUPS" ${ARGN})
+    if(NOT _st_COMMAND)
+        set(_st_COMMAND ${name})
+    endif()
     if(NOT TEST ${name})
         return()
     endif()
-    foreach(_prop LABELS TIMEOUT RUN_SERIAL PROCESSORS ENVIRONMENT_MODIFICATION ENVIRONMENT)
+    foreach(_prop LABELS TIMEOUT RUN_SERIAL PROCESSORS RESOURCE_LOCK ENVIRONMENT_MODIFICATION
+            ENVIRONMENT)
         get_test_property(${name} ${_prop} _st_${_prop})
     endforeach()
     # The test's home is its own; each entry gets another.
@@ -503,8 +524,8 @@ function(nereus_split_test name)
     endforeach()
     foreach(_group IN LISTS _st_GROUPS)
         set(_entry_name ${name}_${_group})
-        add_test(NAME ${_entry_name} COMMAND ${name})
-        foreach(_prop LABELS TIMEOUT RUN_SERIAL PROCESSORS ENVIRONMENT_MODIFICATION)
+        add_test(NAME ${_entry_name} COMMAND ${_st_COMMAND})
+        foreach(_prop LABELS TIMEOUT RUN_SERIAL PROCESSORS RESOURCE_LOCK ENVIRONMENT_MODIFICATION)
             if(_st_${_prop})
                 set_property(TEST ${_entry_name} PROPERTY ${_prop} "${_st_${_prop}}")
             endif()
@@ -537,7 +558,7 @@ nereus_add_test(tst_ps3_two_tone_completion EXTRA_LABELS session)
 nereus_add_test(tst_station_ps3_two_tone_keepalive fakes/LoopbackTransport.cpp CORE_ONLY EXTRA_LABELS session)
 nereus_add_test(tst_dsp_asset_dialog EXTRA_LABELS gui)
 nereus_add_test(tst_dsp_asset_service EXTRA_LABELS core)
-nereus_add_test(tst_ps3_lifecycle EXTRA_LABELS core)
+nereus_add_test(tst_ps3_lifecycle CORE_ONLY EXTRA_LABELS core)
 if(TARGET wdsp_static)
     # Native unkey must finish its paced down-slew/flush before the 100 ms fallback.
     nereus_add_test(tst_ps3_tx_lane_deadlock WdspPsRampProbe.c CORE_ONLY REALTIME EXTRA_LABELS core)
@@ -564,6 +585,10 @@ nereus_add_test(tst_dsp_asset_store EXTRA_LABELS core)
 nereus_add_test(tst_ps3_correction_files EXTRA_LABELS core)
 if(TARGET wdsp_static)
     nereus_add_test(tst_wdsp_nnr EXTRA_LABELS core)
+    nereus_add_test(tst_wdsp_recovery WdspRecoveryProbe.c CORE_ONLY EXTRA_LABELS core)
+    set_source_files_properties(WdspRecoveryProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_include_directories(tst_wdsp_recovery PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_wdsp_recovery PRIVATE WDSP_STATIC_BUILD)
     # One profile's close never deletes the impulse cache another profile
     # saved in the shared DSP folder.
     nereus_add_test(tst_wdsp_impulse_cache_profiles EXTRA_LABELS core)
@@ -597,6 +622,20 @@ if(TARGET wdsp_static)
     # runs ahead leaves a real TX channel's output bit-identical. Not
     # REALTIME: the hold waits for the caller's stall, not a wall-clock bound.
     nereus_add_test(tst_wdsp_dexchange_order EXTRA_LABELS core)
+    # 2026-10-27: a drain (SetChannelState(ch, 0, 1)) that reaches its 100 ms
+    # timeout with a flush already requested waits for that flush, so it
+    # never lands after the next SetChannelState(ch, 1, 0) and leaves a
+    # running channel bypassed (tst_hl2_tune_magnitude_replay's CI hang).
+    # The worker is held in dsplock.c's test-only exchange hook until the
+    # re-key; the hold's 2 s valve only frees the fixed drain's wait, so the
+    # test cannot fail on time alone and is not REALTIME. A second case holds
+    # the drain itself (dsplock.c's test-only drain hook) between raising the
+    # down-slew and raising flushflag; its 1 s valve likewise only frees the
+    # fixed drain.
+    nereus_add_test(tst_wdsp_drain_timeout_flush WdspChannelStateProbe.c CORE_ONLY EXTRA_LABELS core)
+    set_source_files_properties(WdspChannelStateProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_include_directories(tst_wdsp_drain_timeout_flush PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_wdsp_drain_timeout_flush PRIVATE WDSP_STATIC_BUILD)
     # R-R3-39: the DSP control lanes (ordering, keyed jobs, barriers,
     # request completion) and the WDSP caller check that counts WDSP calls
     # made from the event loop. wdsp_static arrives through the core
@@ -628,6 +667,15 @@ if(TARGET wdsp_static)
     # (Thetis's order). REALTIME: wall-clock bounds on real channels; it
     # plans through the shared wisdom cache, so the default 120 s holds.
     nereus_add_test(tst_stop_transmit_now EXTRA_LABELS core REALTIME)
+    # Remote transmit hold then cut (2026-10-26): the TX channel's RF hold.
+    # A held key still sends every block at the same cadence, all zeros, to
+    # the connection and the AM monitor tap; the gate, the run sequence and
+    # rfGateOpened are untouched; the last reason off sends real output on
+    # the next block; closeRfGate still stops everything; RadioModel's
+    # setRemoteRfHold emits on the mask's edges, MOX's return to receive
+    # clears it, and the TX time-out does not see it. REALTIME, as
+    # tst_stop_transmit_now: a real TX channel runs.
+    nereus_add_test(tst_tx_rf_hold EXTRA_LABELS core REALTIME)
     if(NOT WIN32)
         # R-R3-41: linux_port.c's thread-start hook fires once per channel
         # worker and flush thread, on that thread, with its kind and channel.
@@ -720,7 +768,12 @@ nereus_add_test(tst_container_remembered_place)
 nereus_add_test(tst_container_window_monitors)
 # Free containers across a quit and a start of the real MainWindow, both looks (offscreen).
 nereus_add_test(tst_mainwindow_container_restart fakes/RemoteWindowHarness.cpp)
+# A refused container change says why: the stuck states stay on screen until
+# a reload, New Container says why in a box, refusals are logged (offscreen).
+nereus_add_test(tst_mainwindow_container_refused_save fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_container_follow_selected_rx)
+# ADC bars read the ADC behind their slice; the ADC maximum bar names why it is empty.
+nereus_add_test(tst_meter_adc_slice)
 nereus_add_test(tst_container_stack_responsive)
 nereus_add_test(tst_container_preview_scroll_native NATIVE_WINDOW)
 # A scrolled docked stack shows no black band over its GPU
@@ -730,6 +783,9 @@ nereus_add_test(tst_container_workspace_integration)
 nereus_add_test(tst_container_meter_native NATIVE_WINDOW)
 nereus_add_test(tst_container_chrome NATIVE_WINDOW)
 nereus_add_test(tst_workspace_header_modes)
+# A dimmed panel is a see-through cover over it, not an opacity effect:
+# the blend, one cover, resize, clicks through (offscreen).
+nereus_add_test(tst_dim_cover)
 nereus_add_test(tst_workspace_edge_strips)
 # Holding Shift alone arranges, Escape leaves Arrange; the look-off window has neither (offscreen).
 nereus_add_test(tst_workspace_arrange_hold fakes/RemoteWindowHarness.cpp)
@@ -766,14 +822,79 @@ nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_longpath_instruments)
+nereus_add_test(tst_longpath_trace)
+add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
+target_link_libraries(nereus_longpath_replay PRIVATE NereusSDRLib Qt6::Widgets)
 # Workspace preview: added copies of the SIGNAL STRENGTH dial (per-copy settings, own source).
 nereus_add_test(tst_smeter_dial_content)
 nereus_add_test(tst_container_document)
+# Container picker: every type's plain name and heading, the grouped
+# Available list, and old default names taking the new ones on load.
+nereus_add_test(tst_container_picker_catalog)
+# QRZ callsign lookup: the XML session, an encoded password, and the applet card.
+nereus_add_test(tst_qrz_lookup)
+# Container item colours and button grid styling survive a save and reload;
+# records saved before those fields existed still load.
+nereus_add_test(tst_container_item_persistence)
+# CLOCK: Thetis layout and defaults for new clocks; saved clocks keep theirs.
+nereus_add_test(tst_clock_item_layout)
+# Text overlay: RX/TX swap and Thetis defaults for new items, both lines for
+# saved ones; panel MOX flip fade, copy font, auto scroll.
+nereus_add_test(tst_text_overlay_item)
+# Text overlay tokens: case-insensitive table, precision, time and date
+# integers, slice-letter tokens, the Thetis text translator and the picker.
+nereus_add_test(tst_text_overlay_tokens)
+# Every meter item record fills every field it declares and round-trips; free
+# text holding %1, %20 and %% survives a save, load and save in every
+# registry type's record (offscreen).
+nereus_add_test(tst_meter_item_serialize_placeholders)
+# New container items take Thetis defaults; saved items keep their look.
+nereus_add_test(tst_meter_new_item_defaults)
+# The workspace look for container and item colours: every registry item
+# type's default colours are in the table, mapped or kept; the look on, off
+# and a user's colour; byte-for-byte records; the editors' swatches
+# (offscreen).
+nereus_add_test(tst_meter_item_colour_look)
+# Per-item update interval: throttle, saved entries, new-item default, editor.
+nereus_add_test(tst_meter_item_update_interval)
+# Container item parity Task 28: the building-block Reading list offers the
+# six TX stage peak readings under plain labels, and choosing one saves its id.
+nereus_add_test(tst_meter_reading_list)
+# Thetis reading names for meter bindings and the readings a clock publishes.
+nereus_add_test(tst_meter_published_readings)
+# Data out: Thetis-format payload by slice and radio, send interval, endpoint
+# by 4-char ID, and nothing sent to a direction-In endpoint.
+nereus_add_test(tst_data_out_item_send)
+# Web image item: known-host lock, file:// URLs with no network request,
+# "No Image", aspect drawing, intervals, 4-char ID; loopback server only.
+nereus_add_test(tst_web_image_item)
+# VHF S9 rule per slice: the 30 MHz boundary, every S-unit item, two slices
+# in one container and a Follow selected RX entry (real MainWindow offscreen).
+nereus_add_test(tst_meter_vhf_s9)
+# Transmit state reaches fade covers, VFO displays and button grids through ContainerManager (offscreen).
+nereus_add_test(tst_container_item_tx_state)
+# Fade on RX / TX for every item: Thetis fade() steps, the item ramp, the
+# veil, persistence, legacy composite fade, fade cover, widget overlay,
+# preview transmit look, repaint and history clearing (offscreen).
+nereus_add_test(tst_meter_item_fade)
+# TX stage bars (EQ, Leveler, CFC, compander) dim while the stage is off
+# (Thetis DisableMeterType).
+nereus_add_test(tst_meter_tx_stage_disabled)
+# Several data source (MMIO) variables per item (Thetis MeterVariables):
+# the second variable's marker, the mmioVariables key and the editor rows.
+nereus_add_test(tst_meter_mmio_variables)
+# A saved meter.adcMax entry is kept and shown unavailable; Image and Magic
+# eye records with an empty image path load without a file warning.
+nereus_add_test(tst_container_item_load)
 nereus_add_test(tst_container_workspace_store)
 nereus_add_test(tst_container_edit_session)
 nereus_add_test(tst_container_exchange)
 nereus_add_test(tst_container_settings_workflow NATIVE_WINDOW)
 nereus_add_test(tst_container_preview NATIVE_WINDOW)
+# Issue 743: adding the first meter keeps the container dialog's native window.
+nereus_add_test(tst_container_dialog_keeps_window)
+# Item settings paste between compatible bar meters (Thetis canPasteSettings).
+nereus_add_test(tst_container_copy_paste)
 nereus_add_test(tst_free_canvas NATIVE_WINDOW)
 # The free canvas minimum follows its views where they are now (offscreen).
 nereus_add_test(tst_free_canvas_extent)
@@ -785,6 +906,25 @@ nereus_add_test(tst_visual_preview_quiet_layout visual/PreviewData.cpp)
 nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
 # The filter pane draws every frame as it did before its cost work (offscreen).
 nereus_add_test(tst_bandwidth_filter_pane_paint)
+# The filter pane's trace as GPU triangles: fills, halo strips, corners, cost (offscreen).
+# REALTIME: fourHundredPointsBuildInUnderHalfAMillisecond times the mesh
+# build against the wall clock, which tests running beside it on a shared
+# runner can push over the limit although the code is right.
+nereus_add_test(tst_bandwidth_trace_geometry REALTIME)
+# The filter pane on the GPU: frames against its raster drawing, uploads, drag, another window (native).
+nereus_add_test(tst_bandwidth_filter_pane_gpu NATIVE_WINDOW)
+# QPainter meters on the GPU (PaintedTextureWidget): the modulation meter and
+# the SSB scope against their drawing before, the frame over what lies under
+# it, texture-only redraws, one paint for a steady value (native).
+nereus_add_test(tst_painted_texture_widget NATIVE_WINDOW)
+# PaintedTextureWidget's CPU branch (NEREUS_METER_GPU undefined, the D3
+# builds), compiled into the test on its own (offscreen).
+nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
+    ../src/gui/widgets/PaintedTextureWidget.cpp)
+if(TARGET tst_painted_texture_widget_cpu)
+    target_include_directories(tst_painted_texture_widget_cpu PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(tst_painted_texture_widget_cpu PRIVATE Qt6::Widgets Qt6::Test)
+endif()
 nereus_add_test(tst_workspace_spectrum_font_minimum)
 
 if(APPLE)
@@ -796,6 +936,7 @@ if(APPLE)
     target_compile_definitions(tst_qt_cocoa_accessibility_ownership PRIVATE NEREUS_BUILD_TESTS)
 endif()
 nereus_add_test(tst_meter_composite_dispatch)
+nereus_add_test(tst_mmio_four_char)
 nereus_add_test(tst_meter_responsive_fonts NATIVE_WINDOW)
 nereus_add_test(tst_meter_bar_face NATIVE_WINDOW)
 nereus_add_test(tst_meter_composite_presets NATIVE_WINDOW)
@@ -803,10 +944,58 @@ nereus_add_test(tst_meter_dynamics)
 nereus_add_test(tst_meter_item_bar)
 nereus_add_test(tst_reading_name)
 nereus_add_test(tst_meter_item_scale)
+# Container item parity Task 16: TEXT tokens, font and centring; IMAGE
+# dark and size variants; new-item defaults.
+nereus_add_test(tst_meter_item_text_image)
+# Container item parity Task 18: NEEDLE shadow, peak hold, history arc,
+# ignore history and power limit; NEEDLESCALEPWR power limit; new-item
+# defaults.
+nereus_add_test(tst_meter_item_needle)
+# Container item parity Task 19: magic eye preset and building block:
+# attack and decay, eye and bezel size, bezel image, calibration and the
+# VHF S9 rule, history, saved records and new-item defaults.
+nereus_add_test(tst_meter_magic_eye)
+# Container item parity: signal text (SIGNALTEXT and meter.signalText): the
+# PK / AVG / FFT type glyph, the uV and dBm sub lines, the peak value without
+# peak hold, the background, history, saved records and new-item defaults.
+nereus_add_test(tst_meter_signal_text)
+# Container item parity Task 24: spacer RX/TX colours with the transmit-flip
+# fade, padding sets height, saved records keep the gradient, and new-item
+# defaults.
+nereus_add_test(tst_meter_spacer)
+# Container item parity Task 25: LED options. The placed look (offset and
+# size, the 250 ms colour fade, blink and pulsate, the panel RX/TX colour),
+# show true / show false, the update interval floor, saved records keep the
+# fill look and thresholds, and new-item defaults.
+nereus_add_test(tst_meter_led_options)
+# Container item parity Task 26: the LED condition. The expression language
+# over a table (its subset, errors and malformed input), and LEDItem reading
+# slice readings, clock values and a loopback meter data source; the
+# editor's inline error; no condition keeps the thresholds; save and load.
+nereus_add_test(tst_led_condition_expression)
+# Container item parity Task 27: LED No TX. One stop per transition to true
+# while transmitting, with Thetis's message; none with No TX off, receiving,
+# another session's entry, a preview copy or a hidden meter (unless processed
+# when hidden). The session rule; a local radio's MOX stopped through
+# stopAllTx; a remote window's stop reaching the Core over the in-process
+# loopback session. It never keys. No device.
+nereus_add_test(tst_meter_led_no_tx
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_meter_led_no_tx PRIVATE NEREUS_BUILD_TESTS)
 # Rotor control plan Task 5: drag to turn on the compass meter item
 # (RotatorItem), its stop circle and its elevation face. A fake command sink;
 # no rotor.
 nereus_add_test(tst_rotator_item_drag)
+# Container item parity Task 46: the Thetis rotator MMIO command path beside
+# the rotor link: the AZ, ELE and STOP messages, Allow control off by default,
+# a direction-In data source and preview copies send nothing. Loopback UDP
+# data sources inside the test only; no rotor.
+nereus_add_test(tst_rotator_item_mmio)
+# Container item parity Task 47: the click box's button mask and its go to
+# group, change group and cycle units actions (Thetis clsClickBox,
+# clsMeter.MouseUp); preview copies never act on the live container.
+nereus_add_test(tst_click_box_item)
 # Rotor control plan Task 6: the Rotor applet and its dial (after Longpath's
 # RotorDialWidget): the mockup's states, the hold dead man, turn on release,
 # Stop the only red control. A fake command sink; no rotor.
@@ -818,6 +1007,16 @@ nereus_add_test(tst_rotor_applet)
 # open, which freed the stack menu twice before.
 nereus_add_test(tst_scoped_child_widget)
 nereus_add_test(tst_meter_presets)
+# Standalone PWR, Reverse PWR and SWR bars (Thetis AddPWRBar/AddSWRBar).
+nereus_add_test(tst_meter_power_swr_bars)
+nereus_add_test(tst_meter_instrument_face)
+# HISTORY building block: axis 1 fed from MeterWidget and data source
+# variable 2, per-axis update interval, manual range, v3 record, older
+# records' look, clsHistoryItem defaults for new items.
+nereus_add_test(tst_meter_history_item)
+# Signal history: trace 2 on its own slice (D2), a saved one-trace face,
+# data source variable 2, HISTORY axis 1 beside a data source.
+nereus_add_test(tst_meter_history_two_trace)
 
 # ── Phase 3M-1c G.1 / G.2: VfoDisplayItem TX-state badge + Phase L routing ──
 # Verifies the existing 3G-8 widget machinery (setTransmitting / isTransmitting
@@ -828,6 +1027,19 @@ nereus_add_test(tst_meter_presets)
 # directly to MoxController and drive setMox to exercise the Pre/Post emit
 # walk completion.
 nereus_add_test(tst_vfo_display_item_tx_badge)
+# VFO display: slice-letter modes (saved VFO B / Both), Thetis import map,
+# new-item colours, inactive slice fade, band text, split box, sliceX_*
+# readings and editor wording.
+nereus_add_test(tst_vfo_display_item_modes)
+# VFO display Task 36: wheel, clicks and typed digits by slice, the lock,
+# the long press, the BAND / MODE / FILTER / TUNE_STEP screens and their
+# close, the meter's key and hover-leave dispatch, and MainWindow's routing
+# (TX is a handoff, never MOX).
+nereus_add_test(tst_vfo_display_item_input)
+# Container item parity Task 37: the dial tunes by drag and wheel, with
+# acceleration and its undo, the lock and slice select; MainWindow routes
+# each request to its slice (nothing keys).
+nereus_add_test(tst_dial_item_tuning)
 
 # ── Phase 3G-9b clarity defaults invariants ───────────────────────────────
 nereus_add_test(tst_clarity_defaults)
@@ -863,7 +1075,10 @@ nereus_add_test(tst_hardware_profile)
 # rx1_rate per mi0bot console.cs:8472-8488), and Atlas (no PureSignal).
 # Source: ramdor clsHardwareSpecific.cs:285-310 [v2.10.3.13] +
 #         mi0bot clsHardwareSpecific.cs:300-330 [v2.10.3.13-beta2].
-nereus_add_test(tst_puresignal_caps)
+nereus_add_test(tst_puresignal_caps CORE_ONLY)
+if(TARGET wdsp_static)
+    nereus_add_test(tst_puresignal_hardware_peak CORE_ONLY)
+endif()
 
 # ── Phase 3M-4 Task 2: PureSignal calcc.c + iqc.c vendored verbatim ──
 # Smoke test: confirms calcc.c (1,164 LOC) + iqc.c (315 LOC) are picked up
@@ -921,7 +1136,7 @@ nereus_add_test(tst_ps_feedback_channel)
 # auto-attention machine (PSForm.cs:97-122 + 729-790 [v2.10.3.13]).
 # NEREUS_BUILD_TESTS exposes lastPSFeedbackRateForTest seam used by the PR
 # #212 codex-fix A test (HL2 sentinel resolution to cmaster.cs:424 ps_rate).
-nereus_add_test(tst_puresignal_coordinator)
+nereus_add_test(tst_puresignal_coordinator CORE_ONLY)
 target_compile_definitions(tst_puresignal_coordinator PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3M-4 Task 8: PsForm modeless dialog ────────────────────────────────
@@ -1024,6 +1239,85 @@ target_compile_definitions(tst_p1_wire_format PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3P-A AlexFilterMap shared freq→bits helpers (Task 3+4) ──
 nereus_add_test(tst_alex_filter_map)
+
+# CW transmit (R-CW-11, R-CW-13, R-CW-16, R-CW-38): the CW wire state, its
+# clamps and the hang, RF delay, sidetone level and P2 mode-control helpers.
+nereus_add_test(tst_cw_wire_state)
+
+# CW transmit (R-CW-12, R-CW-15, R-CW-16): the host key line, the P1 key
+# overlay on the EP2 sender's frame, and the P2 CW wire through a loopback
+# fake radio, the transmit cut included.
+nereus_add_test(tst_cw_key_line)
+# Remote CW hold: pure epoch/mask safety value. No radio, sender or clock;
+# CORE_ONLY keeps the behavioral RED target independent of the GUI library.
+nereus_add_test(tst_remote_cw_safety CORE_ONLY EXTRA_LABELS session)
+nereus_add_test(tst_p1_cw_key_overlay)
+target_compile_definitions(tst_p1_cw_key_overlay PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_p2_cw_wire fakes/P2FakeRadio.cpp)
+target_compile_definitions(tst_p2_cw_wire PRIVATE NEREUS_BUILD_TESTS)
+
+# CW transmit (R-CW-05 to R-CW-07, R-CW-10, R-CW-20, R-CW-22, D16): the
+# keyer gate's truth table, and the CW keyer controller's inputs,
+# availability, fallbacks, composition, push and the QSK time-out against a
+# RadioModel with a fake connection.
+nereus_add_test(tst_cw_keyer_gate)
+nereus_add_test(tst_cw_keyer_controller)
+
+# CW transmit Task 12 (R-CW-41 to R-CW-43, R-CW-47): the Phone/CW applet's
+# CW page, the TX applet in CW and Setup > DSP > CW against a fake
+# connection; nothing keys the radio.
+nereus_add_test(tst_cw_page)
+
+# CW transmit Task 13 (R-CW-44): the CWX applet on the CWX sender, and Tools >
+# CWX, the status label and CAT ZZKO in the window.
+nereus_add_test(tst_cwx_applet)
+
+# CW transmit Task 13 (R-CW-24, R-CW-45): passbands drawn from the passband
+# origin, the dial plus the CW receive shift.
+nereus_add_test(tst_passband_origin_drawing)
+
+# CW transmit Task 8 (R-CW-15, R-CW-31 to R-CW-33): the CWX sender's element
+# timing with an injected clock, its key line writes, the HL2 CWX PTT, the
+# Key watchdog, repeat and refusals; RadioModel's request gate, aborts and
+# key-line release; and one wall-clock case (each key edge within 2 ms on
+# the sender's own thread), hence REALTIME.
+nereus_add_test(tst_cwx_sender REALTIME)
+
+# CW transmit Task 9 (R-CW-35): the TCI CW commands (macros, cw_msg, the
+# terminal, speeds, keyer with its 3 s watchdog and timed releases, stop,
+# the owner and refusals) on a local model with a fake connection. The
+# keyer timings run on the wall clock (3 s watchdog), hence REALTIME.
+nereus_add_test(tst_tci_cw REALTIME)
+
+# CW transmit Task 14 (R-CW-48, R-CW-49): the remote CW verbs (cw.send,
+# cw.memory, cw.stop, cw.key) on a test Core with a fake connection, the
+# remoteCwVersion capability and the CW settings' peer gate. The Key's 3 s
+# watchdog runs on the wall clock, hence REALTIME.
+nereus_add_test(tst_remote_cw fakes/LoopbackTransport.cpp REALTIME)
+# Hot keys (R-HK-13): the remote dot and dash verb on a test Core with a fake
+# connection, its watchdog on an injected clock.
+nereus_add_test(tst_remote_cw_paddle fakes/LoopbackTransport.cpp)
+
+# CW transmit Task 10 (R-CW-04, R-CW-36): the serial key reader on an
+# injected line source (paddles, the key and PTT lines, the gate, stops,
+# the cut, fresh edges, the thread's join) and its RadioModel wiring (port
+# conflicts with CAT, the PTT line in Semi, connection swaps).
+nereus_add_test(tst_cw_serial_key_input)
+# CW transmit Task 10 (R-CW-37): the auto mode switch and its return on a
+# RadioModel. The return waits run on the wall clock (300 ms and less).
+nereus_add_test(tst_cw_auto_mode_switch)
+
+# CW transmit Task 11 (R-CW-39, R-CW-40): the computer sidetone (the
+# sidetone.c port alone, then in the audio engine on a RadioModel with a
+# fake speakers bus and a fake connection for the paddle status).
+nereus_add_test(tst_cw_sidetone)
+target_compile_definitions(tst_cw_sidetone PRIVATE NEREUS_BUILD_TESTS)
+
+# CW transmit Task 5 (R-CW-09, R-CW-18 to R-CW-22): MOX in CW, break-in and
+# QSK on a bare MoxController, and QSK's side effects, the QSK memory, the
+# fallback notice and the TX channel skip on a RadioModel.
+nereus_add_test(tst_mox_controller_cw)
+nereus_add_test(tst_cw_qsk_side_effects)
 
 # ── Phase 3P-A P1CodecStandard ramdor WriteMainLoop port (Task 5+6) ──
 nereus_add_test(tst_p1_codec_standard)
@@ -1425,9 +1719,25 @@ target_compile_definitions(tst_rade_rx_multislice_routing PRIVATE NEREUS_BUILD_T
 
 # ── Phase 3G-10 VFO DSP parity + AetherSDR flag port ─────────────────────
 nereus_add_test(tst_vfo_level_bar)
+# Screen-thread plan (D6): the spectrum's GPU pass draws the flag's S-meter
+# bar with the flag's panel under it. The picture equals the flag's own
+# drawing at ratio 1 and 2; on the GPU the window shows the same flag within
+# readback tolerance (levels, tuned, folded, overlapping flags, a widget
+# under the bar); a level step repaints no raster widget. Needs a native
+# window for the GPU cases, which skip where no QRhi comes up.
+# NereusSDR-original.
+nereus_add_test(tst_vfo_level_bar_gpu NATIVE_WINDOW)
 nereus_add_test(tst_scrollable_label)
 nereus_add_test(tst_vfo_mode_containers)
 nereus_add_test(tst_vfo_tooltip_coverage)
+# Recording plan Task 6: Record and Play on the slice flag.
+nereus_add_test(tst_flag_record_play)
+# Recording plan Task 7: the Recordings panel and the Recordings window.
+nereus_add_test(tst_recordings_panel_window)
+# Recording plan Task 12: the Voice keyer panel, VOICE and the clip recorder.
+nereus_add_test(tst_voice_keyer_desktop)
+# Recording plan Task 8: Setup > Cores > Recordings.
+nereus_add_test(tst_recordings_setup_page)
 
 # Regression test for issue #73 — VfoWidget frequency-entry parser
 nereus_add_test(tst_vfo_frequency_parser)
@@ -1446,11 +1756,14 @@ nereus_add_test(tst_slice_agc_advanced)
 # Audited 2026-07-25: had no nereus_add_test() call site; compiles and
 # passes against current SliceModel APIs, registered here.
 nereus_add_test(tst_slice_auto_agc)
-nereus_add_test(tst_daemon_agc_source)
+# The daemon's AUTO acquisition must stand on the Core without GUI linkage.
+nereus_add_test(tst_daemon_agc_source CORE_ONLY)
 # Auto AGC-T reads a noise floor referred to a 4096-point FFT: real FFTEngine
 # frames at several sizes and decimations, the tick's threshold in each
 # sizing mode and through a zoom, and a local window against the Core.
-nereus_add_test(tst_auto_agc_floor_reference)
+# AUTO floor/reference behavior must work in the headless Core without GUI linkage.
+nereus_add_test(tst_auto_agc_floor_reference CORE_ONLY)
+nereus_add_test(tst_auto_agc_fft_epoch)
 nereus_add_test(tst_desktop_core_auto_agc_floor)
 nereus_add_test(tst_remote_receive_indicators)
 
@@ -1489,6 +1802,11 @@ endif()
 
 # ── Phase 3G-10 Stage 2: WDSP wiring — Mute / Audio Pan / Binaural (S2.6) ──
 nereus_add_test(tst_rxchannel_audio_panel)
+# Issue #650: reads rxa[].panel.p->copy back to see what WDSP received.
+if(FFTW3_FOUND AND WDSP_FOUND)
+    target_include_directories(tst_rxchannel_audio_panel PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_rxchannel_audio_panel PRIVATE WDSP_STATIC_BUILD)
+endif()
 nereus_add_test(tst_slice_audio_panel)
 
 # ── Phase 3G-10 Stage 2: WDSP wiring — NB2 polish (S2.7) ───────────────────
@@ -1526,8 +1844,10 @@ nereus_add_test(tst_slice_persistence_per_band)
 # without a Core, receivers B to D come back at connect like A.
 # Source: NereusSDR-original tests.
 nereus_add_test(tst_slice_settings_restore EXTRA_LABELS models)
-nereus_add_test(tst_radio_slice_settings_restore EXTRA_LABELS models core)
-nereus_add_test(tst_standalone_slice_restore EXTRA_LABELS models gui)
+# Station slice persistence and AUTO writes are headless Core behavior.
+nereus_add_test(tst_radio_slice_settings_restore CORE_ONLY EXTRA_LABELS models core)
+# 2026-10-29: authenticated fresh-device placement uses the shared loopback harness.
+nereus_add_test(tst_standalone_slice_restore fakes/LoopbackTransport.cpp EXTRA_LABELS models gui)
 nereus_add_test(tst_session_end_save EXTRA_LABELS gui)
 # A Core that has a radio saves a remote window's tune step for a slice that
 # is not its active one, under that slice's key, and brings it back after a
@@ -1580,6 +1900,9 @@ nereus_add_test(tst_band_2m_stores)
 nereus_add_test(tst_band_link_fit EXTRA_LABELS session)
 nereus_add_test(tst_slice_has_settings_for)
 nereus_add_test(tst_band_defaults)
+nereus_add_test(tst_bandstack_seeds)
+nereus_add_test(tst_bandstack_store)
+nereus_add_test(tst_bandstack_controller)
 nereus_add_test(tst_radio_model_band_click)
 
 # ── About dialog ─────────────────────────────────────────────────────────
@@ -1782,11 +2105,21 @@ target_compile_definitions(tst_radio_model_drive_path PRIVATE NEREUS_BUILD_TESTS
 # btnTXProfileSave_Click / btnTXProfileDelete_Click handlers).
 nereus_add_test(tst_mic_profile_manager)
 
+# One transmit profile file: the JSON document, and import into the bank.
+nereus_add_test(tst_tx_profile_file)
+
 # ── AM Mod Monitor: AmModulationAnalyzer + ModMonitorApplet ──
 # Synthetic AM I/Q (carrier + symmetric / asymmetric audio) through the
 # peak-reading analyzer: +/- peak %, carrier tracking, no-carrier, peak
 # hold vs window peaks, reset; applet flasher latch + carrier lamp.
 nereus_add_test(tst_am_modulation_analyzer)
+nereus_add_test(tst_ssb_modulation_analyzer)
+# The SSB Mod Monitor's gating, publisher, record and applet.
+nereus_add_test(tst_ssb_mod_monitor
+    fakes/LoopbackTransport.cpp
+    fakes/RemoteWindowHarness.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_ssb_mod_monitor PRIVATE NEREUS_BUILD_TESTS)
 
 # ── AppletPanelWidget float / dock round-trip (AM Mod Monitor pop-out) ──
 nereus_add_test(tst_applet_float_dock)
@@ -2127,6 +2460,9 @@ nereus_add_test(tst_audio_engine_vax_gain)
 # the MOX gate, before mute/gain/pan/mix/master volume) with no AF level in
 # it; the master tap and speakers stay byte-for-byte unchanged.
 nereus_add_test(tst_audio_engine_slice_tap)
+# Receive leveler (2026-11-14): VAX and the receiver taps stay plain with
+# RXL on, RXL off is bit-identical at the speakers, the AF slider stays 1:1.
+nereus_add_test(tst_audio_engine_rx_leveler)
 # iPhone app Task 76 (R-IOS-31, ruling 9.2): one mix per owner, and the
 # Core's local output playing the station device's slices only.
 nereus_add_test(tst_audio_engine_owner_mix)
@@ -2189,6 +2525,18 @@ nereus_add_test(tst_port_audio_library_lock)
 # every system (format order, periods, notices, transport, results).  The
 # Windows adapter files compile only in Windows CI.
 nereus_add_test(tst_wasapi_policy)
+# Native notifier COM lifetime, including pristine gui-less child processes.
+# No radio/discovery/server/stream setup; failure tests inject per-instance APIs.
+if(WIN32)
+    nereus_add_test(tst_wasapi_notifier_lifetime CORE_ONLY EXTRA_LABELS windows-com-lifetime)
+    set_property(TARGET tst_wasapi_notifier_lifetime PROPERTY DISABLE_PRECOMPILE_HEADERS ON)
+    target_link_libraries(tst_wasapi_notifier_lifetime PRIVATE ole32)
+    nereus_split_test(tst_wasapi_notifier_lifetime
+        ENV NEREUS_WASAPI_NOTIFIER_TEST_GROUP GROUPS native)
+    if(TEST tst_wasapi_notifier_lifetime_native)
+        set_property(TEST tst_wasapi_notifier_lifetime_native APPEND PROPERTY LABELS windows-com-native)
+    endif()
+endif()
 target_compile_definitions(tst_port_audio_library_lock PRIVATE NEREUS_BUILD_TESTS)
 # PortAudio starts on first need, never at launch: building an AudioEngine
 # starts nothing, and the catalog lists the older drivers only once
@@ -2481,12 +2829,28 @@ nereus_add_test(tst_preamp_mode)
 # (Thetis enums.cs:443 TXPinActions [@501e3f5]), and AppSettings round-trip
 # under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action.
 nereus_add_test(tst_oc_matrix)
+nereus_add_test(tst_usb_bcd_output fakes/LoopbackTransport.cpp)
+target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
+
+# ── Anvelina PRO3 DX open collector outputs (DX OUT 7..10) ───────────────────
+# Wire byte (bits 1-4, kDxWireMask 0x1E), per-MAC persistence under
+# hardware/<mac>/oc/dx/out<N>/{enabled,label}, and a Core's "ocDx" reload
+# applying a window's change at once, keyed or not.
+nereus_add_test(tst_anvelina_dx_outputs)
+target_compile_definitions(tst_anvelina_dx_outputs PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3P-D Task 2: OC Outputs HF sub-sub-tab UI + matrix wiring ──────────
 # Smoke-tests construction, RX/TX pin sync (matrix→UI via changed()), reset
 # flow, GEN band row disabled state, and default TXPinAction (MoxTuneTwoTone).
 nereus_add_test(tst_oc_outputs_hf_tab)
 target_compile_definitions(tst_oc_outputs_hf_tab PRIVATE NEREUS_BUILD_TESTS)
+
+# ── Anvelina DX Outputs group on OC Outputs (DX OUT 7..10) ───────────────────
+# Shown on an ANVELINAPRO3 only; boxes / All on / All off reach the model's
+# wire byte; model to UI sync without write-back; held with the reason while
+# the radio is stopped.
+nereus_add_test(tst_oc_outputs_dx_group)
+target_compile_definitions(tst_oc_outputs_dx_group PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3L: OC Outputs SWL sub-sub-tab UI + matrix wiring ──────────────────
 # Smoke-tests construction, row 0 ↔ Band120m and row 12 ↔ Band11m sync,
@@ -2527,6 +2891,14 @@ target_compile_definitions(tst_hl2_options_wiring_thread PRIVATE NEREUS_BUILD_TE
 #   - Detaching matrix (setOcMatrix(nullptr)) reverts to legacy 0.
 nereus_add_test(tst_p1_oc_matrix_wiring)
 target_compile_definitions(tst_p1_oc_matrix_wiring PRIVATE NEREUS_BUILD_TESTS)
+
+# ── OC transmit pin actions (2026-10-26) ─────────────────────────────────────
+# OcMatrix::maskFor(band, tx, tune, twoTone) masks each TX pin by its TX pin
+# action (Thetis Penny.cs adjustForTXAction); receive is unchanged. Also the
+# P1 OC byte with setOcTxModes, and RadioModel's TUNE flag order (raised
+# before the key, dropped after MOX off, at once on a re-key or handover).
+nereus_add_test(tst_oc_matrix_tx_pin_action)
+target_compile_definitions(tst_oc_matrix_tx_pin_action PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3P-E Task 1: IoBoardHl2 model ──────────────────────────────────────
 # Verifies the 32-slot circular I2C FIFO (enqueue/dequeue/depth/clear/overflow),
@@ -2708,6 +3080,12 @@ nereus_add_test(tst_shared_input_filters)
 nereus_add_test(tst_p1_band_outputs_follow_tx_slice)
 nereus_add_test(tst_p2_band_outputs_and_rx_lpf)
 nereus_add_test(tst_hpf_bypass_on_tx)
+# Anvelina filter/OC plan Task 5: "Gnd BPF2 on Tx" (Thetis chkBPF2Gnd)
+# grounds the BPF2 input while keyed (P2 Alex1 bit 8), taken at the TX
+# edge, shown where Thetis shows it, saved per MAC, applied on a Core from
+# a remote window (radioHardwareVersion 14). NereusSDR-original test.
+nereus_add_test(tst_bpf2_gnd_on_tx)
+target_compile_definitions(tst_bpf2_gnd_on_tx PRIVATE NEREUS_BUILD_TESTS)
 # Plan Task 14 fix wave (R-R3-49): the Alex tab's other high-pass switches
 # (HPF Bypass on PureSignal feedback, HPF Bypass, Disable 6m LNA on TX / RX)
 # reach the wire as Thetis's setAlexHPF / setBPF1ForOrionIISaturn apply them
@@ -2799,7 +3177,23 @@ nereus_add_test(tst_panadapter_applet_slice_assoc)
 # Structurally ported from AetherSDR src/gui/PanadapterStack.{h,cpp}
 # [@0cd4559]; applyLayout / floatPanadapter / rebuildSplitters stubbed for
 # Tasks 4-8.  See docs/attribution/aethersdr-reconciliation.md Bucket A.
+# Persistence audit 2026-11: what the main window brings back after a restart.
+# A file of its own because these build the whole window more than once per
+# function, and tst_panadapter_stack_layouts is already split for load.
+nereus_add_test(tst_window_layout_restart)
+# Sixteen windows in all: 82 to 100 s on GitHub's Linux runner and past the
+# 120 s limit there (PR 809, run 45056656010), so three entries of the same
+# binary (the limit is not raised; groups in the test's main()).
+nereus_split_test(tst_window_layout_restart ENV NEREUS_WINDOW_LAYOUT_RESTART_GROUP
+    GROUPS panel zoom)
+
 nereus_add_test(tst_panadapter_stack_layouts fakes/LoopbackTransport.cpp)
+# CI load round, 2026-10-26: the whole run took 63 to 73 s on a quiet Linux
+# runner and timed out in a busy one (PR 657, run 40260509791), so four
+# entries: the test's main() places each function in one by its place
+# in the list (the limit is not raised).
+nereus_split_test(tst_panadapter_stack_layouts ENV NEREUS_PANADAPTER_STACK_LAYOUTS_GROUP
+    GROUPS part2 part3 part4)
 
 # ── Phase 3F Sub-Epic E Task 1: SpectrumStatusOverlay widget ────────────────
 # Top-right per-pan overlay widget for the Phase 3F multi-slice UI atlas.
@@ -3016,11 +3410,27 @@ nereus_add_test(tst_fft_topology)
 # [@0cd4559]; see docs/attribution/aethersdr-reconciliation.md Bucket A.
 nereus_add_test(tst_pan_floating_window)
 
+# ── Pan container plan phase 1: a pan lent to a container ───────────────────
+# PanadapterStack lend/reclaim and the PanadapterSlot container item
+# (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+nereus_add_test(tst_panadapter_stack_lending)
+
+# Container zoom: a widget tree zoomed in place (WidgetZoom), for applets in
+# a Place Free container (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+nereus_add_test(tst_widget_zoom)
+
+# Button colours for container items (ButtonColours): TX Keying, VOX, Chain
+# and Roundtable controls take the RX Filter item's colour choices.
+nereus_add_test(tst_button_colours)
+
 # ── Phase 3P-F Task 5a: ApolloController model ───────────────────────────────
 # Smoke test: defaults all-off (present/filter/tuner = false), individual setter
 # signal emission (idempotent no-fire), and per-MAC AppSettings persistence round-trip.
 # Ports setup.cs:15566-15590 + console.cs:19060-19105 [@501e3f5].
 nereus_add_test(tst_apollo_controller)
+nereus_add_test(tst_hf_auto)
+nereus_add_test(tst_hf_auto_panel)
+nereus_add_test(tst_hf_auto_station fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),
@@ -3374,6 +3784,11 @@ target_compile_definitions(tst_bandplan_manager PRIVATE
 # drift in the cap is caught by the build.
 nereus_add_test(tst_waterfall_scrollback)
 
+# ── Waterfall catch-up after a stall (screen-thread plan, D9) ───────────
+# A burst of rows after a screen-thread stall is shown over the next
+# frames, at most two rows a frame, and steady running holds nothing back.
+nereus_add_test(tst_waterfall_catchup)
+
 # ── Waterfall history through a width drag ───────────────────────────────
 # Dragging a dock edge changes the spectrum's width on every mouse move
 # while rows keep arriving. Counts whole-history rescales (none during the
@@ -3428,8 +3843,8 @@ nereus_add_test(tst_nf_aware_grid)
 nereus_add_test(tst_band_plan_guard)
 
 # ── Phase 3M-1b Task K.1: BandPlanGuard SSB-mode allow-list for TX ─────────
-# isModeAllowedForTx: 4 allowed (LSB/USB/DIGL/DIGU) + 8 rejected
-# (CWL/CWU/AM/SAM/DSB/FM/DRM/SPEC). checkMoxAllowed: reason strings for each
+# isModeAllowedForTx: allowed (LSB/USB/DIGL/DIGU/AM/SAM/DSB/CWL/CWU) and
+# rejected (FM/DRM/SPEC). checkMoxAllowed: reason strings for each
 # rejection class + ok path (LSB/USB on valid freq) + freq/band reject on
 # an otherwise-allowed mode. ~20 test cases.
 nereus_add_test(tst_band_plan_guard_mode_allow_list)
@@ -3439,8 +3854,8 @@ nereus_add_test(tst_band_plan_guard_mode_allow_list)
 #   MoxController::setMoxCheck(fn) + moxRejected(QString) signal.
 #
 # MoxController cases (8):
-#   1. CWL → moxRejected("CW transmit is not available on this Core"); state stays Rx.
-#   2. CWU → moxRejected with CW reason.
+#   1. CWL → accepted (CW transmit, R-CW-05); the carrier alone is checked.
+#   2. CWU → accepted.
 #   3. AM  → accepted (AM/SAM/DSB TX enabled); FM still rejected.
 #   4. FM  → moxRejected with audio-modes reason.
 #   5. LSB (allowed) → MOX engages; moxRejected NOT emitted.
@@ -3452,7 +3867,7 @@ nereus_add_test(tst_band_plan_guard_mode_allow_list)
 #
 # TxApplet::tooltipForMode static helper (12):
 #   USB/LSB/DIGL/DIGU → normal "Manual transmit (MOX)" tooltip.
-#   CWL/CWU → "CW transmit is not available on this Core".
+#   CWL/CWU → normal "Manual transmit (MOX)" tooltip.
 #   AM/SAM/DSB → allowed; FM → "FM transmit is not available on this Core";
 #   DRM → "DRM transmit is not available on this Core".
 #   SPEC → "Mode not supported for TX".
@@ -3655,6 +4070,10 @@ target_compile_definitions(tst_tx_mic_latency PRIVATE NEREUS_BUILD_TESTS)
 # WDSP channels: the Setup > DSP filter type reaches TXASetMP / RXASetMP as
 # Thetis sends it (Low Latency is minimum phase).
 nereus_add_test(tst_tx_latency_dsp)
+# Receive leveler (2026-11-14): the leveler and its station check on
+# synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
+# values came from prints with NEREUS_RXL_MATRIX=1.
+nereus_add_test(tst_rx_leveler)
 # Leveler lane (2026-10-01): remote microphone audio (the phone's Opus, a
 # desktop remote window's Opus or L16, the local microphone) through the real
 # WDSP TX channel with the Leveler and PROC, offline; the measurement matrix
@@ -3718,6 +4137,13 @@ nereus_add_test(tst_pa_scaling)
 nereus_add_test(tst_pa_telemetry_scaling)
 nereus_add_test(tst_pa_temp_unit)
 nereus_add_test(tst_radio_model_hl2_temp_routing)
+# PR 840 (DH1KLM), reworked 2026-12-06: home-built (DIY) voltage and
+# current sensors. The user ADC readings converted with the operator's
+# reference, divider, offset and sensitivity (Thetis convertToVolts /
+# convertToAmps); System tile amps only with DIY on; radios with their own
+# PA sensing and the HL2 unchanged with their reasons; a window's change
+# applied on the Core at once.
+nereus_add_test(tst_diy_pa_sensors)
 
 # ── Phase 3M-0 Task 8: SpectrumWidget "HIGH SWR" overlay state ───────────────
 # Verifies setHighSwrOverlay(active, foldback) stores state, foldback flag
@@ -3780,6 +4206,23 @@ endif()
 # Level calibration procedure (Thetis CalibrateLevel) against a fake meter
 # and a fake spectrum: offsets, refusals, cancel and full restore.
 nereus_add_test(tst_level_calibration_run)
+
+# Zero beat: the filter-origin bin, the peak search and the per-mode target
+# (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
+nereus_add_test(tst_zero_beat)
+
+# ZeroBeatService: btnZeroBeat_Click on a RadioModel slice with a fake
+# capture host: refusals, dial or RIT move per mode, lock, timeout.
+nereus_add_test(tst_zero_beat_service)
+# Zero beat over the session: the zeroBeat verb (zeroBeatVersion 1) from a
+# paired device and from a remote window, refusals and slice ownership.
+nereus_add_test(tst_zero_beat_station
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+# Zero beat step 4, the triggers other than the container button (that one
+# is in tst_other_button_actions): CAT ZZZB, the ZeroBeatRIT scope and the
+# Setup > General > Options box.
+nereus_add_test(tst_zero_beat_triggers)
 
 # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
 # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
@@ -3871,6 +4314,7 @@ nereus_add_test(tst_tx_applet_lev_eq_cfc)
 nereus_add_test(tst_tx_section_content)
 nereus_add_test(tst_rx_section_content)
 target_compile_definitions(tst_rx_section_content PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_phone_cw_section_content)
 
 # ── Phase 3M-VAX-toggle: TxApplet mic-source badge 3-way ────────────────────
 # The badge above the gauges previously read "PC mic" or "Radio mic".
@@ -3900,6 +4344,10 @@ nereus_add_test(tst_phone_applet_vax_toggle)
 # default values from TransmitModel, bidirectional binding (UI → model
 # and model → UI), the m_updatingFromModel echo guard, and the
 # instance() singleton pattern.
+nereus_add_test(tst_stage_guard)
+nereus_add_test(tst_audio_tools
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp)
 nereus_add_test(tst_tx_eq_dialog)
 
 # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX
@@ -4362,8 +4810,9 @@ nereus_add_test(tst_mox_controller_prime_wdsp_state)
 #     onX2Ptt — each press emits pttModeChanged(Xxx) then moxStateChanged(true);
 #     each release emits moxStateChanged(false); the unkey clears PttMode
 #     (Task 7: chkMOX_CheckedChanged2 console.cs:29547 [v2.10.3.15]).
-#   onTciPtt keys with PttMode::Tci (Task 7). Rejected slot: onCwPtt
-#     (deferred to 3M-2): press and release emit no signals.
+#   onTciPtt keys with PttMode::Tci (Task 7). onCwPtt, the serial PTT line,
+#     keys only in CW with Semi break-in (CW transmit Task 5); outside CW its
+#     press and release emit no signals.
 #   Cross-source rules (§G): PollPTT keys only from receive and releases only
 #     in the source's own mode (Task 7).
 #   Idempotency (§H): repeated press does not double-emit.
@@ -4564,6 +5013,13 @@ if(TEST tst_rade_v2_link_gate)
         ENVIRONMENT "${_rade_link_on_env};NEREUS_ENABLE_RADE_V2=1"
         ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:offscreen"
         TIMEOUT 120 LABELS "${_rade_link_labels}")
+    string(REPLACE "test-home/tst_rade_v2_link_gate" "test-home/tst_rade_v2_link_gate_unset" _rade_link_default_env "${_rade_link_env}")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-home/tst_rade_v2_link_gate_unset")
+    add_test(NAME tst_rade_v2_link_gate_unset COMMAND tst_rade_v2_link_gate)
+    set_tests_properties(tst_rade_v2_link_gate_unset PROPERTIES
+        ENVIRONMENT "${_rade_link_default_env}"
+        ENVIRONMENT_MODIFICATION "NEREUS_ENABLE_RADE_V2=unset:;QT_QPA_PLATFORM=set:offscreen"
+        TIMEOUT 120 LABELS "${_rade_link_labels}")
 endif()
 
 # The immutable process switch is exercised in separate processes.
@@ -4726,6 +5182,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
 # all-steps-fire, slot connectable via QObject::connect.
 nereus_add_test(tst_radio_model_mox_hardware_flip)
 target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE NEREUS_BUILD_TESTS)
+if(FFTW3_FOUND AND WDSP_FOUND)
+    # Read the EQ actually running on the receiver that MOX stopped.
+    target_include_directories(tst_radio_model_mox_hardware_flip PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE WDSP_STATIC_BUILD)
+endif()
 
 # Task 33 (R-IOS-03): RadioModel::stopAllTx, ported from Thetis console.cs
 # StopAllTx. MOX, TUNE and two-tone each end with all four keying states
@@ -5127,6 +5588,7 @@ target_compile_definitions(tst_tx_worker_rade_path_enum PRIVATE NEREUS_BUILD_TES
 # RADE branch.  Unit-tested here in isolation to pin the DSP
 # correctness contract.
 nereus_add_test(tst_rade_tx_filters)
+nereus_add_test(tst_rade_tx_conditioner ../src/core/RadeTxConditioner.cpp)
 
 # ── Phase 3M-1c TX pump v3 — TxMicSource (Thetis Inbound/cm_main port) ──
 # Verifies the ring + semaphore primitives that source the worker's
@@ -5394,12 +5856,15 @@ nereus_add_test(tst_vax_tx_mic_source)
 target_compile_definitions(tst_vax_tx_mic_source PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Mic_Source pre-connect persistence fallback (eager-borg-d64bed) ──────────
-# Verifies the pre-connect global key fallback added so the user's
-# Setup -> Audio -> TX Input click survives even when no radio is
-# bound at click time.  Cases: pre-connect click writes global,
-# load with no per-MAC uses fallback, per-MAC overrides preconnect,
-# post-connect writes don't touch preconnect, first-run defaults to Pc.
+# The old pre-connect global key, read only since 2026-11-05: a click with no
+# radio is held instead, load with no per-MAC uses the old key, per-MAC
+# overrides it, post-connect writes don't touch it, first-run defaults to Pc.
 nereus_add_test(tst_transmit_model_mic_source_preconnect)
+
+# Transmit edits made with no radio: kept for the next radio (JJ's ruling
+# 2026-11-05), and no startup path, window or Core, holds a write nobody made.
+nereus_add_test(tst_transmit_held_edits)
+target_compile_definitions(tst_transmit_held_edits PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3M-VAX-toggle: TransmitModel previousNonVaxMicSource + toggleVaxSource ──
 # Verifies the model-layer plumbing for the PhoneCwApplet VAX button:
@@ -6112,6 +6577,10 @@ nereus_add_test(tst_filter_high_resolution)
 # bindRxChannel(nullptr) safety, paint-with-nullptr-channel no-crash,
 # bind-and-clear lifecycle.
 nereus_add_test(tst_filter_display_high_resolution)
+# Task 44: the Thetis filter display's edge drags (RX to the slice, TX to
+# TransmitModel), notches, MNF/+MNF (refused while transmitting), SNAP/FIT,
+# inert preview copies and old records painting as before.
+nereus_add_test(tst_filter_display_item_input)
 nereus_add_test(tst_mini_display_composition fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_mini_filter_response_lifecycle)
 
@@ -6264,6 +6733,10 @@ nereus_add_test(tst_spectrum_reducer)
 # fails here instead of shipping two different spectra.
 nereus_add_test(tst_spectrum_reducer_widget_parity)
 
+# Screen-thread plan Task 15: the spectrum reduction moved off the screen
+# thread and a pan shows what it showed before, bit for bit.
+nereus_add_test(tst_spectrum_reduction_thread)
+
 # Reset to Smooth Defaults sets and saves the spectrum averaging time
 # (650 ms, the March 0.05 new-frame weight at 30 FPS) instead of a
 # transient averaging constant.
@@ -6282,7 +6755,8 @@ nereus_add_test(tst_clarity_smooth_defaults)
 # one test guarding the core boundary.
 nereus_add_test(tst_core_has_no_gui_includes EXTRA_LABELS core)
 target_compile_definitions(tst_core_has_no_gui_includes PRIVATE
-    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    NEREUS_BINARY_DIR="${CMAKE_BINARY_DIR}")
 
 # Phase 1B verification -- exhaustive sweep of every detector x averaging
 # combination through SpectrumWidget::updateSpectrumLinear():
@@ -6335,6 +6809,16 @@ target_compile_definitions(tst_display_fft_sizing PRIVATE
 # zoom on the second pan sizes the engine of the stream it shows, and
 # applyFftBaseline() makes the Size control's choice every engine's floor.
 nereus_add_test(tst_display_fft_replan)
+
+# Issue 701: on Protocol 2 the wire-rate signal leaves each FFT engine and the
+# active pan on the rate of their own stream, so a band's saved slice rate
+# does not stretch the panadapter. Protocol 1 and an inactive stream keep the
+# wire rate.
+nereus_add_test(tst_pan_rate_follows_stream)
+
+# Issue 700: the Linux platform theme choice before QApplication: Cinnamon goes
+# through the desktop portal unless the user picked a theme.
+nereus_add_test(tst_portal_theme_choice)
 
 # Display pill plan Task 9: PanModels, a per-band PanadapterModel for every
 # window pan. The pan's band follows its centre, the band's stored dB Max
@@ -6819,6 +7303,16 @@ endif()
 if(Qt6WebSockets_FOUND)
     nereus_add_test(tst_tci_tx_mutex)
     target_link_libraries(tst_tci_tx_mutex PRIVATE Qt6::WebSockets)
+endif()
+
+# ── Longpath bug-fix ports: TCI refuses browser origins; keyed-client watchdog ─
+# A WebSocket upgrade carrying a browser Origin is refused on every listener
+# unless TciAllowedOrigins lists it; an app that holds a TCI key and stops
+# answering pings has its key released (raw-socket hung client, real
+# RadioModel). From Longpath tests [@383f058].
+if(Qt6WebSockets_FOUND)
+    nereus_add_test(tst_tci_origin_and_keyed_watchdog)
+    target_link_libraries(tst_tci_origin_and_keyed_watchdog PRIVATE Qt6::WebSockets Qt6::Network)
 endif()
 
 # ── R3 receiver audio plan, Task 4 (R-R3-42, R-R3-21, R-R3-25) ───────────────
@@ -7557,6 +8051,18 @@ nereus_add_test(tst_spot_auto_start)
 # follows freedv-gui src/pipeline/RADE{Receive,Transmit}Step.{h,cpp}
 # [@77e793a]. I1 ships skeleton bodies only; no DSP yet.
 nereus_add_test(tst_rade_channel)
+
+# Upstream in-memory modem tests. The standalone tools are built on Unix.
+foreach(modem_test IN ITEMS rade_speech_test rade_v1_text_test rade_v2_text_test)
+    if(TEST tst_rade_channel AND TARGET ${modem_test})
+        add_dependencies(tst_rade_channel ${modem_test})
+        add_test(NAME ${modem_test} COMMAND ${modem_test})
+        set(_modem_home "${CMAKE_CURRENT_BINARY_DIR}/test-home/${modem_test}")
+        file(MAKE_DIRECTORY "${_modem_home}")
+        set_tests_properties(${modem_test} PROPERTIES LABELS core TIMEOUT 60
+            ENVIRONMENT "HOME=${_modem_home};CFFIXED_USER_HOME=${_modem_home};NEREUS_TEST_HOME=${_modem_home}")
+    endif()
+endforeach()
 if(TEST tst_rade_channel)
     set_property(TEST tst_rade_channel APPEND PROPERTY ENVIRONMENT "NEREUS_ENABLE_RADE_V2=1")
 endif()
@@ -7645,11 +8151,8 @@ nereus_add_test(tst_rade_channel_model_wiring)
 #   wdspPathStillReachesSendTxIq      With TxPath::Wdsp the worker still
 #                                     drives the WDSP TXA chain.  RADE
 #                                     branch must be opt-in.
-#   txModemReadyRoutesToSendTxIq      RadioModel::wireRadeChannel's
-#                                     txModemReady lambda routes the
-#                                     RADE baseband through 24 ->
-#                                     txSampleRate upsample into
-#                                     RadioConnection::sendTxIq.
+#   txModemReadyQueuesForWdsp         RadioModel upsamples 24 to 48 kHz
+#                                     for the worker to feed WDSP TXA.
 nereus_add_test(tst_rade_tx_pump)
 target_compile_definitions(tst_rade_tx_pump PRIVATE NEREUS_BUILD_TESTS)
 
@@ -7806,6 +8309,12 @@ target_link_libraries(tst_station_rfkit_controller PRIVATE Qt6::Network)
 if(Qt6WebSockets_FOUND)
     nereus_add_test(tst_station_tci_server fakes/LoopbackTransport.cpp)
     target_link_libraries(tst_station_tci_server PRIVATE Qt6::WebSockets Qt6::Network)
+endif()
+# The TCI clients box keeps its Core client rows when a refresh brings the
+# same list, and changes them when an app connects, leaves or changes.
+if(Qt6WebSockets_FOUND)
+    nereus_add_test(tst_client_chain_applet)
+    target_link_libraries(tst_client_chain_applet PRIVATE Qt6::WebSockets)
 endif()
 # CAT setup from a connected desktop (stationCatVersion 1): the Core's
 # `stationCat` object follows CatService, its four commands apply and refuse,
@@ -8033,6 +8542,13 @@ nereus_add_test(tst_rfkit_page_master_gate)
 # sets up its own rotor over a fake byte stream. No real serial port.
 nereus_add_test(tst_rotor_setup_page)
 
+# Rotor other-programs plan Task 1: other programs on this computer
+# (GridTracker, loggers) turn the rotor with PstRotator commands on
+# 127.0.0.1. The parser, the commands each one sends to the rotor, the
+# status line, a real datagram, a port in use and the saved settings. Ports
+# are picked at run time, never 12000.
+nereus_add_test(tst_pst_rotator_listener)
+
 # Task 13: SMeterWidget subscribes to RadioModel::externalAmpOperateChanged
 # (cross-vendor aggregator) instead of the PGXL-specific statusUpdated signal.
 # Both PGXL and RF-Kit OPERATE states flip the meter to 2 kW scale; all-STANDBY
@@ -8192,6 +8708,10 @@ nereus_add_test(tst_spectrum_widget_display_signals)
 # and the frequency scale's text size (AetherSDR ports), and that Auto
 # spacing and 10 px text draw what they drew before. Test sandbox.
 nereus_add_test(tst_spectrum_widget_additions)
+# NEREUS_SOURCE_DIR: the test reads src/main.cpp to prove only the window
+# forgets a stored grid text colour equal to the old yellow default.
+target_compile_definitions(tst_spectrum_widget_additions PRIVATE
+    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # -- The GPU spectrum trace and its peak hold sit on their grid line with
 #    the band plan shown and with the 1 Hz normalization on, and a new bin
@@ -8227,6 +8747,11 @@ target_compile_definitions(tst_spectrum_widget_cal_offset PRIVATE
 # property setter, so the VFO menu reported the saved rate while the receiver,
 # codec and wire stayed on the previous band's.
 nereus_add_test(tst_restored_sample_rate_reaches_the_ddc)
+
+# The sample rate an operator chose has to stick: a new slice on its own
+# receiver opens at the rate in use, and a device's slice made again on a
+# running Core comes back at its saved rate.
+nereus_add_test(tst_sample_rate_sticks)
 
 # Codex review round 6, PR #293: Phase 3F gave TCI more slices than TCI ever
 # agreed to talk about. tx_frequency must come from the slice TxSliceArbiter
@@ -8657,7 +9182,8 @@ if(WDSP_FOUND)
     endif()
 endif()
 
-nereus_add_test(tst_connectable_radio_model
+# The fake connected-radio harness exercises Core models and DSP without GUI linkage.
+nereus_add_test(tst_connectable_radio_model CORE_ONLY
     fakes/P1FakeRadio.cpp
     fakes/ConnectableRadioModel.cpp)
 target_compile_definitions(tst_connectable_radio_model PRIVATE NEREUS_BUILD_TESTS)
@@ -9053,6 +9579,12 @@ target_compile_definitions(tst_core_parity PRIVATE NEREUS_BUILD_TESTS)
 # table, and Connection Quality's EP6 sequence gap count.
 nereus_add_test(tst_controls_that_work)
 target_compile_definitions(tst_controls_that_work PRIVATE NEREUS_BUILD_TESTS)
+# CI load round, 2026-10-26: about 12 full MainWindows ran near the 120 s
+# limit and timed out at load 76 locally, so three entries: the test's
+# main() places each function in one by its place in the list (the limit
+# is not raised).
+nereus_split_test(tst_controls_that_work ENV NEREUS_CONTROLS_THAT_WORK_GROUP
+    GROUPS part2 part3)
 # R3 controls that work, Task 2 (R-R3-21): menu entries, the Phone/CW
 # applet's transmit controls, container controls, the pan overlay's ATT
 # and zoom buttons and the status badges reach their existing features.
@@ -9096,6 +9628,32 @@ endif()
 # behind them are hidden through the unbuilt list.
 nereus_add_test(tst_other_button_item)
 target_compile_definitions(tst_other_button_item PRIVATE NEREUS_BUILD_TESTS)
+# Container item parity Task 58: other buttons use Thetis button numbers
+# and every button's visibility is saved; older records still load.
+nereus_add_test(tst_other_button_ids)
+# Container item parity Task 50: the antenna grid follows its slice with
+# Thetis's on-state rules; a Tx Ant click writes the transmit slice only and
+# never keys.
+nereus_add_test(tst_antenna_button_item)
+target_compile_definitions(tst_antenna_button_item PRIVATE NEREUS_BUILD_TESTS)
+# Container item parity Task 51: the filter grid has 12 buttons on every
+# slice; a click sets the entry's slice's RX filter only and leaves the
+# transmit filter alone; a preview copy never acts.
+nereus_add_test(tst_filter_button_item)
+target_compile_definitions(tst_filter_button_item PRIVATE NEREUS_BUILD_TESTS)
+# Container item parity Task 59: Alt-drag reorders the other buttons (Shift
+# swaps), the order is saved, and the editor lists every offered button.
+nereus_add_test(tst_other_button_reorder)
+target_compile_definitions(tst_other_button_reorder PRIVATE NEREUS_BUILD_TESTS)
+# Container item parity Task 60: the receive buttons (NR, NB, AGC, RIT,
+# XIT, Lock, tune step, Mute All, Voice SQL, AF, BAL, MNF+) act on the
+# container's slice; none keys, and a preview's click never reaches them.
+# Task 61: and the transmit setting buttons follow the TX applet's setters
+# and gates; a remote TUN+ reaches a loopback Core.
+nereus_add_test(tst_other_button_actions
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_other_button_actions PRIVATE NEREUS_BUILD_TESTS)
 # R3 unfinished controls, Task 4 (R-R3-49, R-R3-21): no control the app
 # builds, local or remote, carries a not-yet-implemented mark or tooltip,
 # including the surfaces hidden until their feature is built.
@@ -9250,7 +9808,8 @@ target_link_libraries(nereus_floor_probe PRIVATE NereusCore)
 set_target_properties(nereus_floor_probe PROPERTIES AUTOMOC ON)
 # The poll registry regression uses a separate test-only vendor archive.
 # No fixture fault injection or observer is present in shipping Core/RTC.
-nereus_add_test(tst_juice_poll_liveness CORE_ONLY EXTRA_LABELS session)
+# OWN_TLS_KEYS: its link list below leaves out Core, which the shared key needs.
+nereus_add_test(tst_juice_poll_liveness CORE_ONLY OWN_TLS_KEYS EXTRA_LABELS session)
 if(TEST tst_juice_poll_liveness)
     include("${CMAKE_CURRENT_SOURCE_DIR}/fakes/juice-poll/Instrument.cmake")
     # Keep standard sharding, sandbox, labels and aggregate registration, but
@@ -9262,7 +9821,8 @@ endif()
 
 # The startup regression compiles real pinned OpenSSL RTC with observers in
 # a separate generated copy. Shipping RTC contains no fixture access/hooks.
-nereus_add_test(tst_dtls_startup CORE_ONLY EXTRA_LABELS session)
+# OWN_TLS_KEYS: its link list below leaves out Core, which the shared key needs.
+nereus_add_test(tst_dtls_startup CORE_ONLY OWN_TLS_KEYS EXTRA_LABELS session)
 if(TEST tst_dtls_startup)
     include("${CMAKE_CURRENT_SOURCE_DIR}/fakes/dtls-startup/Instrument.cmake")
     set_property(TARGET tst_dtls_startup PROPERTY LINK_LIBRARIES
@@ -9385,6 +9945,12 @@ nereus_split_test(tst_remote_window_harness
 # limit. Loopback WebSocket and test models only; no RF, no audio device.
 nereus_add_test(tst_pan_actions_per_pan fakes/RemoteWindowHarness.cpp)
 target_compile_definitions(tst_pan_actions_per_pan PRIVATE NEREUS_BUILD_TESTS)
+# CI load round, 2026-10-26: the whole run took 66 to 69 s on a quiet Linux
+# runner and timed out in a busy one (PR 657, run 40260509791), so four
+# entries: the test's main() places each function in one by its place
+# in the list (the limit is not raised).
+nereus_split_test(tst_pan_actions_per_pan ENV NEREUS_PAN_ACTIONS_PER_PAN_GROUP
+    GROUPS part2 part3 part4)
 
 # Step persistence lane (2026-10-15): a remote window's tune step is the
 # Core's; a step the Core refuses goes back and says why, a listened slice
@@ -9424,17 +9990,33 @@ nereus_add_test(tst_daemon_app)
 nereus_add_test(tst_station_host fakes/LoopbackTransport.cpp)
 nereus_add_test(tst_station_handover EXTRA_LABELS session)
 nereus_add_test(tst_station_handover_roundtrip EXTRA_LABELS session)
+# The 15 s handover requirement is measured against the wall clock, so only
+# this second entry fails on it, labeled realtime so it runs alone on an idle
+# machine (linux-realtime in ci.yml). The first entry reports the time and
+# keeps the rest of the test on every runner.
+if(TEST tst_station_handover_roundtrip)
+    nereus_split_test(tst_station_handover_roundtrip ENV NEREUS_HANDOVER_LIMIT GROUPS limit)
+    if(TEST tst_station_handover_roundtrip_limit)
+        set_property(TEST tst_station_handover_roundtrip_limit APPEND PROPERTY LABELS "realtime")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY NEREUS_TEST_LABEL_NAMES "realtime")
+    set_property(GLOBAL APPEND PROPERTY NEREUS_TESTS_LABEL_realtime tst_station_handover_roundtrip)
+endif()
+nereus_add_test(tst_station_foreign_lock EXTRA_LABELS session)
 nereus_add_test(tst_desktop_station_controller)
 nereus_add_test(tst_desktop_station_window)
 # TX rulings review: MainWindow::hostingSliceActionsForTest and
 # HostingSliceActions::hasTakeBackForTest.
 target_compile_definitions(tst_desktop_station_window PRIVATE NEREUS_BUILD_TESTS)
 # Every case a hosting window of its own: 95 s by itself at load 18 to 28
-# and past the 120 s limit in a loaded run; nine entries of the same binary
-# (the limit is not raised; groups in the test's main()).
+# and past the 120 s limit in a loaded run; ten entries of the same binary
+# (the limit is not raised; groups in the test's main()). The layout entry
+# alone took 53 to 115 s on GitHub's Linux runner and ran past 120 s there
+# (PR 809, run 45056656010), so its wideband flag cases are an entry of
+# their own.
 nereus_split_test(tst_desktop_station_window
-    ENV NEREUS_DESKTOP_STATION_WINDOW_GROUP GROUPS host listen keying layout placed
-        select pending badges)
+    ENV NEREUS_DESKTOP_STATION_WINDOW_GROUP GROUPS host listen keying layout wideband
+        placed select pending badges)
 nereus_add_test(tst_receive_layout_store)
 nereus_add_test(tst_receive_layout_hydration)
 nereus_add_test(tst_receive_layout_runtime)
@@ -9468,6 +10050,12 @@ nereus_add_test(tst_realtime_audio_priority)
 nereus_add_test(tst_thread_placement EXTRA_LABELS core)
 nereus_add_test(tst_daemon_radio_recovery fakes/P1FakeRadio.cpp fakes/P2FakeRadio.cpp)
 target_compile_definitions(tst_daemon_radio_recovery PRIVATE NEREUS_BUILD_TESTS)
+# CI load round, 2026-10-26: the whole run took 78 to 81 s on a quiet Linux
+# runner and timed out in a busy one (PR 657, run 40260509791), so five
+# entries: the test's main() places each function in one by its place
+# in the list (the limit is not raised).
+nereus_split_test(tst_daemon_radio_recovery ENV NEREUS_DAEMON_RADIO_RECOVERY_GROUP
+    GROUPS part2 part3 part4 part5)
 
 # Exercise the real daemon signal handler and detect allocation from signal
 # context, where a queued Qt invocation can deadlock the interrupted thread.
@@ -9559,7 +10147,7 @@ nereus_add_test(tst_notch_visual_does_not_perturb_noise_floor_or_maxbin)
 # against. A prior revision gated this on OPENSSL_FOUND, which the review
 # flagged as losing both the class AND its only test with no signal on a
 # runner that happened to lack OpenSSL.
-nereus_add_test(tst_certificate_store)
+nereus_add_test(tst_certificate_store OWN_TLS_KEYS)
 
 # iPhone app Task 12 (R-IOS-08, R-IOS-02): the Core's identity key (created
 # once, mode 0600, reused), its label rules, and the paired-device store
@@ -9599,11 +10187,23 @@ nereus_add_test(tst_on_air_refusals
 nereus_add_test(tst_station_multi_session
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# CI load round, 2026-10-26: the whole run took 52 to 61 s on a quiet Linux
+# runner and timed out in a busy one (PR 657, run 40260509791), so three
+# entries: the test's main() places each function in one by its place
+# in the list (the limit is not raised).
+nereus_split_test(tst_station_multi_session ENV NEREUS_STATION_MULTI_SESSION_GROUP
+    GROUPS part2 part3)
 # TGXL tune lane (bench 2026-09-30): the Tuner Genius's LAN PTT and a
 # device's tx.tunerTune against a real Core over loopback links. No RF.
 nereus_add_test(tst_tgxl_core_tune
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# CI load round, 2026-10-26: the whole run took 95 s of the 120 s limit on
+# a quiet Linux runner and timed out on a busy one, so five entries:
+# the test's main() places each function in one by its place in the
+# list (the limit is not raised).
+nereus_split_test(tst_tgxl_core_tune ENV NEREUS_TGXL_CORE_TUNE_GROUP
+    GROUPS part2 part3 part4 part5)
 # TGXL tune lane round 2: what the Core sent the tuner that it may answer
 # with its own tune on/off, as one table of sequences. No sockets.
 nereus_add_test(tst_tgxl_answer_tracker)
@@ -9646,6 +10246,10 @@ nereus_add_test(tst_slice_chooser
 # with that reason, never writes the slice, and offers Take control and
 # Stop listening; a controlled flag offers Release. No radio, no RF.
 nereus_add_test(tst_vfo_widget_slice_access EXTRA_LABELS gui)
+# The RXL tag on the flag's "You control" line (JJ, 2026-11-15): text,
+# when it shows, colours, the slice's reading, folding. NEREUS_FLAG_CAPTURE_DIR
+# saves captures. No radio, no RF.
+nereus_add_test(tst_vfo_widget_rxl_tag EXTRA_LABELS gui)
 # Radio speaker plan Task 7 (R-SPK-18, D6): the flag's audio tab shows
 # pc-on / pc-muted from the mute its audio controls show (the slice's, or
 # this device's listen mute on a listened flag). NEREUS_FLAG_CAPTURE_DIR
@@ -9702,6 +10306,16 @@ nereus_add_test(tst_tx_link_loss_each_path
     fakes/LoopbackTransport.cpp
     REALTIME
     EXTRA_LABELS session)
+# The five microphone-starvation rows and the other real-time waits leave
+# less than 3 s below the aggregate 120 s limit on Linux. Split whole
+# functions, keeping every assertion and the limit; the shared lock keeps
+# the two entries from adding concurrent load when ctest uses -j.
+if(TEST tst_tx_link_loss_each_path)
+    set_property(TEST tst_tx_link_loss_each_path APPEND PROPERTY
+        RESOURCE_LOCK "tx-link-loss-each-path")
+endif()
+nereus_split_test(tst_tx_link_loss_each_path
+    ENV NEREUS_TX_LINK_LOSS_GROUP GROUPS starvation receipt_age stalled)
 # iPhone app plan Task 39 (D14, R-IOS-13, R-IOS-21): the Core's transmit
 # meter pump, and the mirrored `txState` object (TransmitState): who keyed,
 # the time left, the meters ten times a second while keyed, and why the Core
@@ -9710,6 +10324,11 @@ nereus_add_test(tst_tx_meter_pump)
 nereus_add_test(tst_transmit_state_facade
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# Continuous progress through45 cases exceeded the aggregate120s limit
+# in Linux CI. Retain the limit and every assertion; isolate whole remote
+# hold functions through TestFunctionGroups, like tst_station_session.
+nereus_split_test(tst_transmit_state_facade
+    ENV NEREUS_TRANSMIT_STATE_GROUP GROUPS remote_holds)
 # iPhone app Task 73 (R-IOS-02): whose each slice is (owners, held for,
 # adoption, each owner's active slice and the station-level one), and each
 # device's closed slices kept for its return.
@@ -9735,6 +10354,11 @@ nereus_add_test(tst_antenna_kept
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_antenna_kept PRIVATE NEREUS_BUILD_TESTS)
+# PR 816 final review: New Slice's band notice to the device that added it.
+nereus_add_test(tst_new_slice_band_notice
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_new_slice_band_notice PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_radio_bound_antenna_rows
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
@@ -9742,6 +10366,12 @@ target_compile_definitions(tst_radio_bound_antenna_rows PRIVATE NEREUS_BUILD_TES
 nereus_add_test(tst_confirm_step
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# CI load round, 2026-10-26: the whole run took 30 to 38 s on a quiet Linux
+# runner and timed out in a busy one (PR 657, run 40260509791), so two
+# entries: the test's main() places each function in one by its place
+# in the list (the limit is not raised).
+nereus_split_test(tst_confirm_step ENV NEREUS_CONFIRM_STEP_GROUP
+    GROUPS part2)
 
 # Level Cal as a Core procedure: a paired device starts and cancels it,
 # progress comes back on the wire, a remote window makes the same calls.
@@ -9820,6 +10450,145 @@ nereus_add_test(tst_record_stream EXTRA_LABELS session)
 # refusals, a remote window's forwarding, a spot record's fields and the
 # listeners' settings scope. Loopback ports only.
 nereus_add_test(tst_spot_source_host EXTRA_LABELS session)
+# Roundtable plan Task 10 (R-RT-1): the Core's runner of the Roundtable
+# conformance suite (roundtable/conformance/v1/): control fixtures and the
+# crypto vectors.
+nereus_add_test(tst_roundtable_wire)
+target_compile_definitions(tst_roundtable_wire PRIVATE
+    NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# Roundtable plan Task 10 (R-RT-6): a slice's signal-present decision.
+nereus_add_test(tst_roundtable_signal_floor)
+# Roundtable plan Task 10 (R-RT-6, R-RT-12 to R-RT-14): the Core's
+# Roundtable connection against a fake server on the loopback, with fake
+# clocks. No network beyond 127.0.0.1.
+nereus_add_test(tst_roundtable_client)
+target_compile_definitions(tst_roundtable_client PRIVATE
+    NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# Roundtable plan Task 11: RoundtableModel holds the same rooms fed from the
+# Core's own client (Everything) and from the Core's record streams (a
+# window), and sends a window's actions over the link.
+nereus_add_test(tst_roundtable_model)
+# Roundtable plan Task 12 (R-RT-14, R-RT-16): the Spot Hub's Roundtable tab
+# writes the Core's Roundtable/* settings through RoundtableModel and shows
+# the Core's values; Hide, Unmute, Archive and Delete my archive go through
+# the model's actions; the first-run sheet's words, its switch and the
+# one-time note; and, against a fake Roundtable server on 127.0.0.1, nothing
+# about the station before Go live.
+nereus_add_test(tst_roundtable_spothub)
+target_compile_definitions(tst_roundtable_spothub PRIVATE
+    NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# The small Roundtable controls panel: Start/Stop, Hide your status, both
+# greyed with a reason, the refusal line, and where an existing workspace
+# and a first launch place it.
+nereus_add_test(tst_roundtable_controls)
+# Roundtable plan Task 13 (design 11.1, 11.2 Panel): the room panel the
+# applet and the pop-out show: its order, readings, earlier turns and Name,
+# the read bar, keyed, the connection line, drafts, the counter, Not sent,
+# the message menus, the mute fold, the pills and the keyboard.
+nereus_add_test(tst_roundtable_panel)
+# A live room's steady traffic remakes no earlier turn or message, and a
+# new message makes only its own row; both timed, workspace look on.
+nereus_add_test(tst_roundtable_panel_rebuild)
+# PR 657 container bugs: the Roundtable applet as a container item like any
+# other in the real MainWindow, workspace look on: Move to a new container
+# applies, a drag drops, the container Pop Out is the pop-out container (its
+# own window stays on its own arrow), the container snaps, and a rooms
+# refresh leaves the saved workspace alone (offscreen).
+nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
+# Each case builds a MainWindow (about 9 s of every case); the eight windows
+# took 85 s to past the 120 s limit on the hosted Linux runner. Three entries
+# of two or three windows each (the limit is not raised; groups in the
+# test's main()).
+nereus_split_test(tst_roundtable_containers ENV NEREUS_ROUNDTABLE_CONTAINERS_GROUP
+    GROUPS settings popout)
+# Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
+# go, which fold into +N (your room and rooms that name you never do, a
+# lone neighbor moves aside, folds widen only when the tags don't fit),
+# the tags a model gives, and how each link state shows them.
+nereus_add_test(tst_roundtable_tag_layout)
+# The one case of it that needs the spectrum composited as a GPU texture
+# (theTagChildRepaintsOnlyChangedTags skips offscreen), run again on the
+# caller's platform: xcb under xvfb in CI, the desktop locally. Native-window
+# rules: no offscreen override, the desktop lock, the native-window label.
+if(TEST tst_roundtable_tag_layout)
+    add_test(NAME tst_roundtable_tag_layout_gpu
+        COMMAND tst_roundtable_tag_layout theTagChildRepaintsOnlyChangedTags)
+    set_tests_properties(tst_roundtable_tag_layout_gpu PROPERTIES
+        LABELS "native-window"
+        TIMEOUT 120
+        RESOURCE_LOCK "native-window-desktop"
+        ENVIRONMENT "NEREUS_WORKSPACE_PREVIEW=0")
+    if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+        set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:NereusSDRLib>")
+    endif()
+    if(NOT WIN32)
+        set(_rt_gpu_home "${CMAKE_CURRENT_BINARY_DIR}/test-home/tst_roundtable_tag_layout_gpu")
+        file(MAKE_DIRECTORY "${_rt_gpu_home}")
+        set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT
+            "HOME=${_rt_gpu_home}" "NEREUS_TEST_HOME=${_rt_gpu_home}")
+        if(APPLE)
+            set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT
+                "CFFIXED_USER_HOME=${_rt_gpu_home}")
+        endif()
+    endif()
+endif()
+# Overlay redesign D21 to D24: the floating view of another frequency: what it
+# says, the Tune gates, Your pan and how it closes, offscreen.
+nereus_add_test(tst_roundtable_frequency_peek)
+# Roundtable plan Task 14: the Roundtable line on a VFO flag: members and
+# who talks, @N, "N hear you" while keyed, the link state when not live,
+# its fit at the flag's width, the fold, and a click asking for the panel.
+nereus_add_test(tst_roundtable_flag_line)
+# Roundtable plan Task 15: one operator's whole Roundtable session in a real
+# MainWindow against a fake Roundtable server on 127.0.0.1: first run, Go
+# live, a tag, readings, a post, a mention read on two windows, the pop-out
+# list, keyed, a named turn, hidden and the Archive link; in the Everything
+# placement and again in a remote window of a Core, with the same screens.
+nereus_add_test(tst_roundtable_desktop_flow
+    fakes/LoopbackTransport.cpp
+    fakes/RemoteWindowHarness.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_roundtable_desktop_flow PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# Every case a whole MainWindow (some a Core and a window of it too): 83 to
+# 108 s on GitHub's Linux runner and past the 120 s limit there twice (PR 786
+# run 45063104302, PR 809 run 45056656010), so four entries of the same
+# binary; the two whole flows stay together in the rest (the limit is not
+# raised; groups in the test's main()).
+nereus_split_test(tst_roundtable_desktop_flow ENV NEREUS_ROUNDTABLE_DESKTOP_FLOW_GROUP
+    GROUPS tags inspector hosting)
+# Roundtable plan Task 11: Roundtable on the station link: the
+# stationRoundtableVersion capability and `roundtable` object only for a
+# peer that declared roundtable, the thirteen verbs, the room streams and
+# their sweep, and two remote windows sharing the Core's answers. The
+# Core's client is mostly fed its views directly; one test signs it in to a
+# fake Roundtable server on 127.0.0.1.
+nereus_add_test(tst_station_roundtable_link
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_station_roundtable_link PRIVATE
+    NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# Roundtable plan Task 20 (R-RT-24, R-RT-26's software half): end to end
+# against the real Roundtable server, started as `NEREUS_TEST_PYTHON -m
+# nereus_roundtable` (above; python3 then python on PATH when CMake found
+# none) on free 127.0.0.1 ports with a temporary database, and
+# three in-process Cores on one frequency: a reading in the talker's room
+# within 2 s, the turn's credit, an unknown turn named, AWAY refused, and
+# the archive through the web sign-in link. Skips with the reason when no
+# Python is found or it lacks websockets or cryptography. REALTIME: the 2 s window is
+# measured on the wall clock.
+nereus_add_test(tst_roundtable_e2e REALTIME EXTRA_LABELS session)
+target_compile_definitions(tst_roundtable_e2e PRIVATE
+    NEREUS_ROUNDTABLE_SERVER_DIR="${CMAKE_SOURCE_DIR}/roundtable/server"
+    NEREUS_TEST_PYTHON="${NEREUS_TEST_PYTHON}")
+# With no usable Python the whole test skips in initTestCase and exits 0;
+# ctest reports that as Skipped, not Passed, so a run that tested nothing
+# says so (the Windows combined build f run "passed" in 0.1 s).
+if(TEST tst_roundtable_e2e)
+    set_tests_properties(tst_roundtable_e2e PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIP +: TstRoundtableE2e::initTestCase\\(\\)")
+endif()
 # Parity Task 19 (R-IOS-25, B7.1, B7.2): the Core's spots, consoles and
 # sources in a remote window over the loopback, and the Spot Hub's Core
 # settings in a real remote window. No RF, no audio device.
@@ -9922,6 +10691,17 @@ nereus_add_test(tst_tx_eq_set_curve
 nereus_add_test(tst_cfc_set_profile
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# CW transmit (R-CW-01, R-CW-02, R-CW-03): the CW settings on TransmitModel,
+# the CW pitch accessor and property, and the settings on `transmit`
+# (transmitSettingsVersion 16). Loopback only, no RF, no audio device.
+nereus_add_test(tst_cw_settings
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+# CW transmit (R-CW-23, R-CW-24, R-CW-27, R-CW-28): the CW receive shift in
+# the composed WDSP shift and the demodulated frequency, passbandOriginHz,
+# and a pitch change moving the CW filters, the shift and the APF but never
+# the dial. A never-opened connection, no RF, no audio device.
+nereus_add_test(tst_cw_pitch_follow)
 # Control logging lane: the Core's log lines for each control write and
 # command, its answer and handling time, and the gaps between a device's
 # control messages, rate-limited. Loopback only, no RF, no audio device.
@@ -9949,7 +10729,8 @@ nereus_add_test(tst_spake_exchange EXTRA_LABELS core)
 # sets of tools here when the two meet.
 add_executable(nereus_pairing_peer EXCLUDE_FROM_ALL
     tools/nereus_pairing_peer.cpp
-    $<TARGET_OBJECTS:nereus_test_sandbox>)
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
 target_link_libraries(nereus_pairing_peer PRIVATE NereusCore)
 set_target_properties(nereus_pairing_peer PROPERTIES AUTOMOC ON)
 set_property(GLOBAL APPEND PROPERTY NEREUS_ALL_TESTS nereus_pairing_peer)
@@ -10079,6 +10860,56 @@ nereus_add_test(tst_tx_profile_select
 # runs the desktop's band restore on the Core (bandSelectVersion 1), with its
 # refusals. Loopback only, no RF, no audio device.
 nereus_add_test(tst_slice_select_band
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+
+# Band stack plan Task 4: the band stack through a loopback link: the facade,
+# the feature gate and every bandStack.* verb.
+nereus_add_test(tst_bandstack_link
+    fakes/FakeBandStackAccess.h
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+# tests/data/bandstack/facade-document.json is shared with the phone's BandStackTests.
+target_compile_definitions(tst_bandstack_link PRIVATE
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+
+# Recording plan Task 5: recordings through a loopback link: the facade, the
+# feature gate and every recordings.* verb, then RecordingsAccess, local and
+# remote. No RF, no audio device.
+nereus_add_test(tst_recordings_link
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_recordings_link PRIVATE
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_recordings_access
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+
+# Band stack plan Task 7: the panel shell and its place beside the pans, both
+# looks, real MainWindow offscreen.
+nereus_add_test(tst_bandstack_panel
+    fakes/FakeBandStackAccess.h)
+# 109 to 113 s as one entry on the GitHub Linux runner against the 120 s
+# limit; the cases that build a real MainWindow run as four more entries of
+# the same binary (the limit is not raised; groups in the test's main()).
+nereus_split_test(tst_bandstack_panel
+    ENV NEREUS_BANDSTACK_PANEL_GROUP GROUPS pane keys greyed window)
+
+# Band stack plan Task 8: every band press through MainWindow::pressBand, on a
+# real MainWindow offscreen with a fake access.
+nereus_add_test(tst_bandstack_router
+    fakes/FakeBandStackAccess.h
+    fakes/RemoteWindowHarness.cpp)
+target_compile_definitions(tst_bandstack_router PRIVATE NEREUS_BUILD_TESTS)
+
+# Band stack plan Task 11: the spectrum ticks, at the widget and on a real
+# MainWindow offscreen with a fake access.
+nereus_add_test(tst_bandstack_overlay
+    fakes/FakeBandStackAccess.h)
+
+# Band stack plan Task 5: a recall on a shared receiver asks through the
+# confirm step, through a loopback link with fake peers.
+nereus_add_test(tst_bandstack_question
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 
@@ -10302,6 +11133,17 @@ if(TEST tst_link_conformance_session)
     endforeach()
     set_property(TEST tst_link_conformance_session_realtime APPEND PROPERTY ENVIRONMENT
         "NEREUS_LINK_REALTIME=only")
+    # CI load round, 2026-10-26: the in-process and data-channel entries
+    # took 122 to 128 s and 117 to 119 s on a quiet Linux runner and passed
+    # their 300 s limit in a busy one (PR 657, run 40260509791), so each
+    # deals its fixture rows to three entries by NEREUS_LINK_SHARE (the
+    # test's kLinkShares): the first also runs every other check, _part2
+    # and _part3 the rows alone (the limit is not raised).
+    nereus_split_test(tst_link_conformance_session ENV NEREUS_LINK_SHARE
+        GROUPS part2 part3)
+    nereus_split_test(tst_link_conformance_session_datachannel
+        COMMAND tst_link_conformance_session ENV NEREUS_LINK_SHARE
+        GROUPS part2 part3)
 endif()
 nereus_add_test(tst_link_conformance_media
     LinkFixtures.cpp
@@ -10624,8 +11466,31 @@ endif()
 # the audio functions as _audio and _audio2, every other function as the
 # rest, _part2 and _part3 (the test's main() places them; the limit is not
 # raised).
+#
+# Hosted Linux CI, 2026-11-15: _audio ran past the 300 s limit beside three
+# CPU-bound simulations (100 to 107 s in other runs), and QtTest's message
+# cap had hidden every FAIL and warning after the first 2000 (main() now
+# passes -maxwarnings 0). One wait on the media connection may legitimately
+# last 125.5 s (RemoteAudioSessionHarness::kMediaConnectionWaitMs), so the
+# audio functions now run as four entries, _audio to _audio4, each short
+# enough that such a wait still ends in a FAIL inside the limit, and each
+# takes two processors (PROCESSORS 2, as tst_remote_audio_clock), since its
+# DTLS/SRTP link and paced audio run on threads of their own. The function
+# watchdog is 160 s for every entry, past that one wait plus its case's
+# setup and below the 300 s limit, so a case stuck without a bounded wait
+# ends with QtTest's stacks instead of a silent ctest kill (the Linux CI job
+# exports 240 s, which ctest's kill would beat).
+if(TEST tst_remote_media_controller)
+    set_property(TEST tst_remote_media_controller APPEND PROPERTY ENVIRONMENT
+        "QTEST_FUNCTION_TIMEOUT=160000")
+endif()
 nereus_split_test(tst_remote_media_controller ENV NEREUS_REMOTE_MEDIA_GROUP
-    GROUPS audio audio2 part2 part3)
+    GROUPS audio audio2 audio3 audio4 part2 part3)
+foreach(_rmc_group audio audio2 audio3 audio4)
+    if(TEST tst_remote_media_controller_${_rmc_group})
+        set_tests_properties(tst_remote_media_controller_${_rmc_group} PROPERTIES PROCESSORS 2)
+    endif()
+endforeach()
 
 # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the window's
 # side of the transmit verbs (copies, epochs, releases) on its own.
@@ -10645,6 +11510,12 @@ endif()
 # real FFT/display production, stale control rejection, and slice cleanup.
 nereus_add_test(tst_daemon_media_controller
     fakes/LoopbackTransport.cpp)
+# CI load round, 2026-10-26: the whole run took 110 s of the 120 s limit on
+# a quiet Linux runner and timed out on main under load, so five entries:
+# the test's main() places each function in one by its place in the
+# list (the limit is not raised).
+nereus_split_test(tst_daemon_media_controller
+    ENV NEREUS_DAEMON_MEDIA_CONTROLLER_GROUP GROUPS part2 part3 part4 part5)
 
 # iPhone app plan Task 24 (R-IOS-10): a session with no display endpoint
 # keeps its audio, metrics and S-meter readings and gets no display.
@@ -10892,6 +11763,18 @@ endif()
 # where no QRhi comes up. NereusSDR-original.
 if(NEREUS_GPU_SPECTRUM)
     nereus_add_test(tst_spectrum_gpu_waterfall_ring_seam NATIVE_WINDOW EXTRA_LABELS gpu)
+endif()
+
+# ── Resizing the spectrum reuses its image buffers ───────────────────────
+# Screen-thread plan (D7): the waterfall and the two GPU overlays are shown
+# from buffers kept in 256 px buckets, are not memory-locked, and a size that
+# needs a new buffer waits until 150 ms after the last resize. 50 resizes in
+# a second reallocate each image at most twice; a drag within a bucket
+# allocates nothing. Needs GPU frames for the overlays, so it needs a native
+# window and carries the `gpu` label; skips where no QRhi comes up.
+# NereusSDR-original.
+if(NEREUS_GPU_SPECTRUM)
+    nereus_add_test(tst_spectrum_resize NATIVE_WINDOW EXTRA_LABELS gpu)
 endif()
 
 # The same rule without a GPU, on every platform CI runs: every combination
@@ -11260,6 +12143,7 @@ nereus_add_test(tst_display_popup_binding)
 nereus_add_test(tst_display_setup_binding)
 nereus_add_test(tst_display_setup_assembly)
 nereus_add_test(tst_display_band_edges)
+nereus_add_test(tst_andromeda_panel)
 
 # ── 3D stacked-trace spectrum plan, Task 22: DisplayApplet ───────────────
 # Pins the left-panel display-controls applet: RadioModel::
@@ -11294,16 +12178,103 @@ nereus_add_test(tst_cat_catalog CORE_ONLY)
 nereus_add_test(tst_cat_parser CORE_ONLY)
 
 nereus_add_test(tst_cat_bindings CORE_ONLY)
+nereus_add_test(tst_midi_decoder)
+nereus_add_test(tst_midi_profile)
+nereus_add_test(tst_hot_key_setup_midi)
+nereus_add_test(tst_hot_key_setup_knobs)
+nereus_add_test(tst_hot_key_setup_deck)
+target_compile_definitions(tst_hot_key_setup_deck PRIVATE NEREUS_BUILD_TESTS NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_gesture_engine)
+nereus_add_test(tst_hot_key_device_bindings CORE_ONLY)
+nereus_add_test(tst_device_input)
+target_compile_definitions(tst_device_input PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_device_parser_rc28)
+nereus_add_test(tst_device_parser_powermate)
+nereus_add_test(tst_device_parser_shuttle)
+nereus_add_test(tst_device_parser_tmate2)
+nereus_add_test(tst_device_parser_streamdeck)
+nereus_add_test(tst_device_parser_flexcontrol)
+target_compile_definitions(tst_device_parser_flexcontrol PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_device_parser_ulanzi)
+target_compile_definitions(tst_device_parser_ulanzi PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_deck_link)
+target_compile_definitions(tst_deck_link PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_deck_plugin_actions)
+target_compile_definitions(tst_deck_plugin_actions PRIVATE
+    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    NEREUS_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    NEREUS_CMAKE_COMMAND="${CMAKE_COMMAND}")
+add_dependencies(tst_deck_plugin_actions NereusDeckPlugins)
+nereus_add_test(tst_deck_plugin_clients)
+target_compile_definitions(tst_deck_plugin_clients PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_controller_host_lights)
+nereus_add_test(tst_device_output)
+target_compile_definitions(tst_device_output PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+nereus_add_test(tst_hot_key_state_feed)
+nereus_add_test(tst_hot_key_bindings CORE_ONLY)
+nereus_add_test(tst_hot_key_dispatcher)
+nereus_add_test(tst_hot_key_window_actions)
+nereus_add_test(tst_hot_key_remote_actions fakes/RemoteWindowHarness.cpp)
+target_compile_definitions(tst_hot_key_remote_actions PRIVATE NEREUS_BUILD_TESTS)
+if(Qt6WebSockets_FOUND)
+    nereus_add_test(tst_hot_key_transmit
+        fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
+    target_compile_definitions(tst_hot_key_transmit PRIVATE NEREUS_BUILD_TESTS)
+    target_link_libraries(tst_hot_key_transmit PRIVATE Qt6::WebSockets)
+    # Hosted Linux CI, 2026-11-15: every case builds its own MainWindow, and
+    # the run took 84 to 96 s of the 120 s limit on a 4-core runner and timed
+    # out once. Four entries, each case its own window as before: the test's
+    # main() deals the functions in turn to the rest, _part2, _part3 and
+    # _part4 (the limit is not raised).
+    nereus_split_test(tst_hot_key_transmit ENV NEREUS_HOT_KEY_TRANSMIT_GROUP
+        GROUPS part2 part3 part4)
+endif()
+nereus_add_test(tst_cw_soft_paddle)
+nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
+target_compile_definitions(tst_hot_key_router PRIVATE NEREUS_BUILD_TESTS)
+if(Qt6WebSockets_FOUND)
+    nereus_add_test(tst_hot_key_setup_keyboard
+        fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
+    target_compile_definitions(tst_hot_key_setup_keyboard PRIVATE NEREUS_BUILD_TESTS)
+    target_link_libraries(tst_hot_key_setup_keyboard PRIVATE Qt6::WebSockets)
+endif()
+if(Qt6WebSockets_FOUND)
+    nereus_add_test(tst_hot_key_cw
+        fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
+    target_compile_definitions(tst_hot_key_cw PRIVATE NEREUS_BUILD_TESTS)
+    target_link_libraries(tst_hot_key_cw PRIVATE Qt6::WebSockets)
+    # Hosted Linux CI, 2026-11-15: every case builds its own MainWindow, and
+    # the run took 92 to 102 s of the 120 s limit on a 4-core runner and
+    # timed out in four PR runs. Four entries, each case its own window as
+    # before: the test's main() deals the functions in turn to the rest,
+    # _part2, _part3 and _part4 (the limit is not raised).
+    nereus_split_test(tst_hot_key_cw ENV NEREUS_HOT_KEY_CW_GROUP
+        GROUPS part2 part3 part4)
+endif()
 nereus_add_test(tst_cat_settings CORE_ONLY)
 nereus_add_test(tst_cat_headless CORE_ONLY)
 
 nereus_add_test(tst_cat_tx_ownership CORE_ONLY)
 
 nereus_add_test(tst_cat_rx_commands CORE_ONLY)
+# CI load round, 2026-10-26: 20 s on a quiet Linux runner, six times that
+# on a busy one; the test's main() deals fixtureExecution's rows to
+# _fixtures1 and _fixtures2, and the rest runs the other functions.
+nereus_split_test(tst_cat_rx_commands ENV NEREUS_CAT_RX_COMMANDS_GROUP
+    GROUPS fixtures1 fixtures2)
 
 nereus_add_test(tst_cat_dsp_commands CORE_ONLY)
 nereus_add_test(tst_cat_tx_commands CORE_ONLY)
+# CW transmit Task 9 (R-CW-02, R-CW-34): the CAT CW and CWX commands on a
+# local model with a fake connection; the sender runs on the wall clock.
+nereus_add_test(tst_cat_cw_commands CORE_ONLY)
 nereus_add_test(tst_cat_coverage CORE_ONLY)
+# CI load round, 2026-10-26: 783 fixture rows took 84 s of the 120 s limit
+# on a quiet Linux runner and timed out on a busy one; the test's main()
+# deals allCurrentFixtures's rows to _fixtures1 to _fixtures4, and the
+# rest runs the other functions.
+nereus_split_test(tst_cat_coverage ENV NEREUS_CAT_COVERAGE_GROUP
+    GROUPS fixtures1 fixtures2 fixtures3 fixtures4)
 
 nereus_add_test(tst_cat_tcp CORE_ONLY)
 nereus_add_test(tst_cat_reporting CORE_ONLY)
@@ -11329,6 +12300,110 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
 nereus_add_test(tst_remote_rigctld)
 target_compile_definitions(tst_remote_rigctld PRIVATE NEREUS_BUILD_TESTS)
 
+# Recordings on the Core: WAV and MP3 files written and read back
+# (src/core/recordings/AudioFileWriter.cpp, AudioFileReader.cpp).
+nereus_add_test(tst_recording_audio_files CORE_ONLY)
+# The writer compiled without NEREUS_HAVE_LAME, as a build without LAME has
+# it: MP3 is refused with a reason and WAV still opens.
+nereus_add_test(tst_recording_audio_files_no_lame DEPENDENCY_ISOLATED
+    ../src/core/recordings/AudioFileWriter.cpp EXTRA_LABELS core)
+if(TARGET tst_recording_audio_files_no_lame)
+    target_include_directories(tst_recording_audio_files_no_lame PRIVATE
+        ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(tst_recording_audio_files_no_lame PRIVATE NEREUS_CORE_STATIC)
+    target_link_libraries(tst_recording_audio_files_no_lame PRIVATE Qt6::Test)
+endif()
+# The recording store: names, the recordings.json index, rename and delete,
+# the disk list's SD card rule and the Core's recording settings
+# (src/core/recordings/RecordingNames.cpp, RecordingStore.cpp,
+# RecordingDisks.cpp, RecordingSettings.cpp).
+nereus_add_test(tst_recording_store CORE_ONLY)
+# The quiet rule for "stop by itself when it goes quiet" (spec V4;
+# src/core/recordings/QuietRule.h).
+nereus_add_test(tst_recording_quiet_rule CORE_ONLY)
+# The contact recorder and the recording service: 24 kHz files, your voice
+# together or apart, start and stop from any device, start and stop by
+# themselves, a full disk, MP3 without an encoder, the taps' copy-only
+# contract and the call from Roundtable (src/core/recordings/
+# ContactRecorder.cpp, RecordingService.cpp).
+nereus_add_test(tst_recording_contact CORE_ONLY)
+# The recording player: the mixer's playback slot reaches only its owner's
+# speakers, 48 kHz from any file rate, seek, the end and a whole-pan refusal
+# (src/core/recordings/RecordingPlayer.cpp, RecordingService.cpp,
+# src/core/audio/MasterMixer.cpp).
+nereus_add_test(tst_recording_player CORE_ONLY)
+# A recording on the air: keying while it plays sends it from where it is,
+# another device's key sends its own microphone, the end hands over to the
+# microphone within one block, and the five processing switches act on the
+# TX channel and come back from TransmitModel (src/core/recordings/
+# OnAirSource.cpp, RecordingService.cpp, src/core/TxWorkerThread.cpp).
+nereus_add_test(tst_recording_on_air CORE_ONLY)
+target_compile_definitions(tst_recording_on_air PRIVATE NEREUS_BUILD_TESTS)
+
+# Recording plan Task 11: the voice keyer on the Core. Only a send keys;
+# every way a message stops unkeys; another station holding transmit
+# refuses a send; 48 kHz mono messages, Repeat and its wait
+# (src/core/recordings/VoiceKeyer.cpp).
+nereus_add_test(tst_voice_keyer CORE_ONLY)
+target_compile_definitions(tst_voice_keyer PRIVATE NEREUS_BUILD_TESTS)
+# Recording plan Task 21: the Digital Spectrum Recorder's ring file:
+# one-second 16-bit I/Q blocks, the size limit, reading back, transmit
+# marks and a restart (src/core/recordings/dsr/DsrRingFile.cpp).
+nereus_add_test(tst_dsr_ring CORE_ONLY)
+# Recording plan Task 21: the Digital Spectrum Recorder on the Core: the
+# lock-free I/Q tap (no allocation, no disk, counted overflow), one-second
+# blocks, your transmit marked, on by default, never on an SD card, and a
+# missing disk that stops only the recorder
+# (src/core/recordings/dsr/DsrRecorder.cpp, RecordingService.cpp).
+nereus_add_test(tst_dsr_recorder CORE_ONLY)
+# Recording plan Task 22: rewind sound, the one switch on the receive path.
+# A rewound slice's demodulator is fed from the ring file through
+# RxDspWorker's switch, in real time, while the other slices keep the radio's
+# I/Q; LIVE, seek, PTT while rewound, the newest second playing on into live,
+# a moment no longer kept refused, and a past carrier demodulated by a real
+# WDSP channel (src/core/recordings/dsr/DsrReplay.cpp, RecordingService.cpp,
+# src/models/RxDspWorker.cpp).
+nereus_add_test(tst_dsr_rewind CORE_ONLY)
+# Recording plan Task 23: the past picture. Past rows and a past spectrum
+# frame drawn from the ring file with the pan's own FFT settings put a kept
+# carrier in the live spectrum's bin; rows newest first, only what is kept,
+# in chunks; the hours map over a three-hour ring; drawn on the recordings
+# worker; bad requests refused in plain words
+# (src/core/recordings/dsr/DsrReplay.cpp, RecordingService.cpp).
+nereus_add_test(tst_dsr_past_rows CORE_ONLY)
+# Recording plan Task 24: rewind on the desktop waterfall. A strip drag past
+# the window's own minutes asks the Core for rows and dims with "Drawing"; a
+# click on a past signal rewinds Slice A there and the picture moves with the
+# sound; the past spectrum replaces the trace; LIVE and PTT while rewound;
+# your transmit rows marked; the hours map and a typed time jump; an older
+# Core or the recorder off keeps the strip as it was, the new parts disabled
+# with the reason (src/gui/SpectrumWidget.cpp, src/gui/recordings/).
+nereus_add_test(tst_dsr_desktop_rewind)
+# Recording plan Task 25: saving a stretch. A whole-pan save is a WholePan
+# recording of the bracket's length and the ring's bytes, kept outside the
+# ring; a stretch partly gone saves what is kept and says so; sound only is
+# slice A's sound in the Files format; Save sound only from a whole pan; a
+# saved stretch opened on the waterfall replays like rewind with the
+# recorder off. SAVE's yellow bracket and box against a fake access, SAVE
+# disabled with the reason, and the Recordings window's whole-pan rows
+# (src/core/recordings/, src/gui/recordings/DsrSaveBox.cpp, DsrHoursMap.cpp).
+nereus_add_test(tst_dsr_save)
+# TIMEOUT 300: it runs WDSP over real stretches of the ring (sound only,
+# rewind replay), about 60 s alone on the Mac and 88 s on the Linux CI
+# shard. Started at the top of that shard beside about 40 other tests it
+# passed the default 120 s (PR 909's rerun, 2026-12-18), a timeout with no
+# test failing. 300 s is about three times the CI measurement; each function
+# stays well under the CI job's 240 s function watchdog.
+if(TEST tst_dsr_save)
+    set_tests_properties(tst_dsr_save PROPERTIES TIMEOUT 300)
+endif()
+# Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder against a
+# fake access. On and its status, the hours at the receivers and rates now,
+# the in-use bar's moving head and red zone, each control sending its field,
+# the erase asking first, an SD card only Core with the switch off and the
+# red warning, an older Core dimmed (src/gui/setup/DsrSetupPage.cpp).
+nereus_add_test(tst_dsr_setup_page)
+
 # --------------------------------------------------------------------------
 # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)
 # --------------------------------------------------------------------------
@@ -11353,6 +12428,7 @@ nereus_add_test(tst_waveform_codec CORE_ONLY)
 nereus_add_test(tst_waveform_publisher CORE_ONLY)
 nereus_add_test(tst_waveform_history CORE_ONLY)
 nereus_add_test(tst_container_content_host)
+nereus_add_test(tst_startup_splash)
 nereus_add_test(tst_container_content_host_native NATIVE_WINDOW)
 
 # The NR3 regression compiles the production module with bounded dependency
@@ -11371,6 +12447,22 @@ endif()
 add_subdirectory(portaudio_bounds)
 
 get_property(_all_tests GLOBAL PROPERTY NEREUS_ALL_TESTS)
+# TestSharedTlsKey.cpp calls CertificateStore, so a target with its object must
+# link Core. A test that replaces its LINK_LIBRARIES to keep Core out registers
+# with OWN_TLS_KEYS. Checked here so every configure says so, not just the link
+# of a target nobody built locally (PR 749, tst_juice_poll_liveness).
+foreach(_tls_target IN LISTS _all_tests)
+    if(TARGET ${_tls_target})
+        get_target_property(_tls_sources ${_tls_target} SOURCES)
+        get_target_property(_tls_libraries ${_tls_target} LINK_LIBRARIES)
+        if("${_tls_sources}" MATCHES "TARGET_OBJECTS:nereus_test_shared_tls_key"
+           AND NOT "${_tls_libraries}" MATCHES "(^|;)(NereusCore|NereusSDRLib)(;|$)")
+            message(FATAL_ERROR "${_tls_target} links TestSharedTlsKey.cpp's object "
+                "without NereusCore or NereusSDRLib, and will not link. "
+                "Register it with OWN_TLS_KEYS.")
+        endif()
+    endif()
+endforeach()
 add_custom_target(all_tests DEPENDS ${_all_tests})
 set_property(GLOBAL PROPERTY NEREUS_ALL_TESTS_SEALED TRUE)
 

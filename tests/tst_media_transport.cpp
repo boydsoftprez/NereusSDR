@@ -4,6 +4,9 @@
 //
 // no-port-check: NereusSDR-original. Remote-daemon R3 Task 1.
 //
+// 2026-12-14: Exercise the Mac display queue without timer delivery.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//
 // 2026-09-24: labelled `realtime` (fast-test-loop rules): each case does a
 // real encrypted loopback handshake inside a fixed 10 s wait, which misses at
 // load 20-30; a failed case prints the load average. J.J. Boyd (KG4VCF),
@@ -114,6 +117,7 @@
 #include "RealtimeTestLoad.h"
 
 #include "core/session/media/LibDataChannelMediaTransport.h"
+#include <QScopeGuard>
 #include "core/session/RelayLeg.h"
 #include "core/session/media/PcmAudioCodec.h"
 #include "core/session/media/OpusAudioCodec.h"
@@ -416,6 +420,7 @@ private slots:
     void micPacketsReportTheirWaitForTheOwnerThread();
     void aStalledOwnerLeavesTheMicrophoneLineWhole();
     void micLineWarnsOfALongGapFromItsOwnThread();
+    void playbackSinkReceivesWhileTheOwnerIsStalled();
     void micLineTimingTakesAnIdleGapAsTheLineStarting();
     void micLineCarriesLosslessWhenOffered();
     void micSsrcPreconditionsRefuseSilently();
@@ -1395,12 +1400,24 @@ void TestMediaTransport::displaySinkReportsAClosedChannelOnce()
 
 void TestMediaTransport::queuedDisplayOverflowDropsOldestAndCountsIt()
 {
+    const QByteArray previousCapture = qgetenv("NEREUS_CAPTURE_QUEUE");
+    qputenv("NEREUS_CAPTURE_QUEUE", "timing-only");
+    const auto restoreCapture = qScopeGuard([previousCapture] {
+        if (previousCapture.isNull()) { qunsetenv("NEREUS_CAPTURE_QUEUE"); }
+        else { qputenv("NEREUS_CAPTURE_QUEUE", previousCapture); }
+    });
+    QVERIFY(!LibDataChannelMediaTransport::displayIngressForTrace());
+    QVector<std::chrono::steady_clock::time_point> arrivals;
     LibDataChannelMediaTransport offerer;
     LibDataChannelMediaTransport answerer;
     QSignalSpy displayReceived(&answerer, &IMediaTransport::displayReceived);
     startPair(offerer, answerer);
     if (QTest::currentTestFailed()) { return; }
 
+    connect(&answerer, &IMediaTransport::displayReceived, this, [&arrivals] {
+        const auto arrival = LibDataChannelMediaTransport::displayIngressForTrace();
+        if (arrival) { arrivals.append(*arrival); }
+    });
     QList<QByteArray> sent;
     quint64 sentBytes = 0;
     for (int i = 0; i < 33; ++i) {
@@ -1418,6 +1435,13 @@ void TestMediaTransport::queuedDisplayOverflowDropsOldestAndCountsIt()
     QCOMPARE(answerer.telemetry()->receivedDisplayPayloadBytes, sentBytes);
     QCOMPARE(answerer.telemetry()->displayMessagesDropped, quint64(1));
 
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // Simulate a busy Mac event loop that services posted work while the
+    // poll timer is starved. No display signal may run on the library thread.
+    QCOMPARE(displayReceived.count(), 0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QCOMPARE(displayReceived.count(), 32);
+#endif
     // One drain hands over the newest 32; the 32-message rule dropped
     // exactly one, and received bytes still count all 33 arrivals.
     QTRY_COMPARE_WITH_TIMEOUT(displayReceived.count(), 32, 5000);
@@ -1428,6 +1452,10 @@ void TestMediaTransport::queuedDisplayOverflowDropsOldestAndCountsIt()
         delivered.insert(arguments.at(0).toByteArray());
     }
     QCOMPARE(delivered.size(), 32);
+    QCOMPARE(arrivals.size(), 32);
+    QVERIFY(std::is_sorted(arrivals.cbegin(), arrivals.cend()));
+    QVERIFY(arrivals.first() != std::chrono::steady_clock::time_point{});
+    QVERIFY(!LibDataChannelMediaTransport::displayIngressForTrace());
     for (const QByteArray& message : delivered) {
         QVERIFY(sent.contains(message));
     }
@@ -2931,6 +2959,52 @@ void TestMediaTransport::micLineWarnsOfALongGapFromItsOwnThread()
         QRegularExpression(QStringLiteral("callbackGapMs=(\\d+) ")).match(messages.last());
     QVERIFY2(gap.hasMatch(), qPrintable(messages.last()));
     QVERIFY2(gap.captured(1).toInt() >= 1000, qPrintable(messages.last()));
+}
+
+// Speaker playback off the owner thread: with a sink installed, received
+// audio other than the microphone line is delivered on "NereusPlaybackRx"
+// and is not also reported by rtpReceived(). A stalled owner thread does
+// not hold the packet. With no sink, rtpReceived() still reports it.
+void TestMediaTransport::playbackSinkReceivesWhileTheOwnerIsStalled()
+{
+    LibDataChannelMediaTransport offerer;
+    LibDataChannelMediaTransport answerer;
+    QVERIFY(!answerer.setPlaybackPacketSink([](const QByteArray&, qint64) {}));
+    startPair(offerer, answerer);
+    if (QTest::currentTestFailed()) { return; }
+
+    QSignalSpy rtp(&answerer, &IMediaTransport::rtpReceived);
+    QVERIFY(offerer.sendRtp(rtpPacket(1, 40)));
+    QTRY_COMPARE_WITH_TIMEOUT(rtp.count(), 1, 5000);
+    rtp.clear();
+
+    std::atomic<int> delivered{0};
+    qint64 heldUs = -1;
+    QString threadName;
+    QVERIFY(answerer.setPlaybackPacketSink(
+        [&delivered, &heldUs, &threadName](const QByteArray& packet, qint64 held) {
+            if (packet.size() != 40) { return; }
+            threadName = QThread::currentThread()->objectName();
+            heldUs = held;
+            delivered.fetch_add(1, std::memory_order_release);
+        }));
+
+    QVERIFY(offerer.sendRtp(rtpPacket(2, 40)));
+    // The owner thread (this one) is busy: the 2 ms drain cannot run.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    QVERIFY2(delivered.load(std::memory_order_acquire) >= 1,
+             "playback lane did not deliver while the owner thread was blocked");
+    QVERIFY2(heldUs >= 0 && heldUs < 150'000,
+             qPrintable(QStringLiteral("held %1 us").arg(heldUs)));
+    QCOMPARE(threadName, QStringLiteral("NereusPlaybackRx"));
+    QCOMPARE(rtp.count(), 0);
+    QTest::qWait(50);
+    QCOMPARE(rtp.count(), 0);
+    qInfo().noquote() << QStringLiteral("owner stall of 150 ms: playback lane held the packet %1 ms")
+                             .arg(static_cast<double>(heldUs) / 1000.0, 0, 'f', 1);
+
+    offerer.stop();
+    answerer.stop();
 }
 
 // TX diagnostics lane: the line's warning, replayed. The phone's 20 ms

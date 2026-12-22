@@ -1,3 +1,5 @@
+// 2026-10-28: Verify opt-in CPU display adaptation and normal display limits.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // tests/tst_daemon_app.cpp
 //
 // R1 Task 10 -- DaemonApp connects a headless nereusd process to a radio
@@ -38,6 +40,9 @@
 // QCoreApplication, matching every other RadioModel-constructing test.
 //
 // Modification history (NereusSDR):
+//   2026-10-29: cover legacy startup top-up restoring independent saved
+//               receiver NR, tuning and DDC rate. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-09-20: cover DaemonApp's RadioModel teardown state relay,
 //               by J.J. Boyd (KG4VCF), with AI-assisted implementation
 //               via OpenAI Codex.
@@ -294,6 +299,31 @@ private slots:
         QCOMPARE(settings.value(key).toString(), QStringLiteral("Built-in Output"));
     }
 
+    // Editing radio_mac does nothing once a radio has been chosen: the saved
+    // choice wins, and the log says so. The rule stays. Before any other
+    // start() here: the first one loads the log rules that silence this
+    // category, and the line is logged ahead of that.
+    void savedRadioChoiceWinsOverRadioMacAndSaysSo()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QString choiceKey = QStringLiteral("StationRadioChoice");
+        const auto forget = qScopeGuard([&settings, choiceKey] {
+            settings.remove(choiceKey);
+            settings.save();
+        });
+        settings.setValue(choiceKey, QStringLiteral("aa:bb:cc:dd:49:10"));
+        DaemonConfig cfg = testCoreConfig();
+        cfg.radioMac = QStringLiteral("aa:bb:cc:dd:49:11");
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "using the saved radio AA:BB:CC:DD:49:10 \\(the config file's "
+            "aa:bb:cc:dd:49:11 is only a starting value\\)")));
+        DaemonApp app;
+        app.primeBoardForTest(HPSDRHW::HermesLite);
+        QVERIFY(app.start(cfg));
+        QCOMPARE(app.m_selectedRadioMac, QStringLiteral("AA:BB:CC:DD:49:10"));
+        app.stop();
+    }
+
     void noConfigAudioDeviceLeavesTheSpeakerUnset()
     {
         const QString key = QStringLiteral("audio/Speakers/DeviceName");
@@ -368,6 +398,25 @@ private slots:
     // iPhone app plan Task 34: remote_transmit deny installs the persistent
     // receive-only policy before station startup, as every Core did before;
     // allow (the default) leaves transmit to the station transmit gate.
+    // A stop with no radio model has no model teardown to save on its way,
+    // and a value written before the timed save ran is still only in memory.
+    void aStopWithNoRadioModelSavesWhatIsPending()
+    {
+        auto& s = AppSettings::instance();
+        s.setValue(QStringLiteral("DaemonStopProbe"), QStringLiteral("before"));
+        QVERIFY(s.save());
+        s.setValue(QStringLiteral("DaemonStopProbe"), QStringLiteral("after"));
+
+        DaemonApp app;
+        QVERIFY(app.m_radioModel == nullptr);
+        app.stop();
+
+        AppSettings onDisk(s.filePath());
+        onDisk.load();
+        QCOMPARE(onDisk.value(QStringLiteral("DaemonStopProbe")).toString(),
+                 QStringLiteral("after"));
+    }
+
     void installsReceiveOnlyPolicyBeforeStationStartup()
     {
         DaemonConfig cfg = testCoreConfig();
@@ -463,6 +512,76 @@ private slots:
         const SliceOwnership* ownership = app.m_radioModel->sliceOwnership();
         QCOMPARE(ownership->unowned(), (QList<int>{0, 1}));
         app.stop();
+    }
+
+    void configuredStartupRestoresEachSavedReceiversIndependentState()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QByteArray previous = settings.exportLocalXml();
+        QVERIFY(!previous.isEmpty());
+        const auto restoreSettings = qScopeGuard([&settings, previous] {
+            settings.importLocalXml(previous);
+            settings.save();
+        });
+        settings.clear();
+        const QString mac = QStringLiteral("AA:BB:CC:DD:EE:97");
+        settings.setLastConnected(mac);
+        {
+            SliceModel savedA;
+            savedA.setSliceIndex(0);
+            savedA.setSettingsRadioIdentity(mac);
+            savedA.setFrequency(14200000.0);
+            savedA.setDspMode(DSPMode::USB);
+            savedA.setNnrAlpha(1.75);
+            savedA.setActiveNr(NrSlot::Off);
+            savedA.saveToSettings(Band::Band20m);
+            SliceModel savedB;
+            savedB.setSliceIndex(1);
+            savedB.setSettingsRadioIdentity(mac);
+            savedB.setFrequency(7100000.0);
+            savedB.setDspMode(DSPMode::LSB);
+            savedB.setNnrAlpha(2.25);
+            savedB.setNnrReleaseMs(83.5);
+            savedB.setActiveNr(NrSlot::NNR);
+            savedB.setSampleRateHz(384000);
+            savedB.saveToSettings(Band::Band40m);
+        }
+        QVERIFY(settings.save());
+        settings.clear();
+        settings.load();
+        QCOMPARE(ReceiveLayoutStore::load(settings, mac).state,
+                 ReceiveLayoutStore::LoadState::Missing);
+
+        DaemonConfig cfg = testCoreConfig();
+        cfg.sliceCount = 2;
+        cfg.sampleRateHz = 192000;
+        DaemonApp app;
+        app.primeBoardForTest(HPSDRHW::Saturn, mac);
+        QVERIFY(app.start(cfg));
+        QCOMPARE(app.sliceCount(), 2);
+        auto* a = app.m_radioModel->sliceById(0);
+        auto* b = app.m_radioModel->sliceById(1);
+        QVERIFY(a && b);
+        QCOMPARE(a->nnrAlpha(), 1.75);
+        QCOMPARE(b->nnrAlpha(), 2.25);
+        QCOMPARE(b->nnrReleaseMs(), 83.5);
+        QCOMPARE(a->activeNr(), NrSlot::Off);
+        QCOMPARE(b->activeNr(), NrSlot::NNR);
+        QCOMPARE(a->frequency(), 14200000.0);
+        QCOMPARE(b->frequency(), 7100000.0);
+        QCOMPARE(b->dspMode(), DSPMode::LSB);
+        QVERIFY(app.m_radioModel->waitForReceiveLaneForTest());
+        QCOMPARE(b->sampleRateHz(), 384000);
+        QCOMPARE(app.m_radioModel->streamSampleRateHzForTest(b->streamIndex()), 384000);
+        QCOMPARE(app.m_radioModel->streamSampleRateHzForTest(a->streamIndex()), 192000);
+        app.stop();
+        settings.clear();
+        settings.load();
+        const QString prefix = QStringLiteral("hardware/%1/slices/1/nnr/")
+                                   .arg(AppSettings::normalizedRadioMac(mac));
+        QCOMPARE(settings.value(prefix + "NnrAlpha").toDouble(), 2.25);
+        QCOMPARE(settings.value(prefix + "NnrReleaseMs").toDouble(), 83.5);
+        QCOMPARE(settings.value(prefix + "NrActive").toInt(), static_cast<int>(NrSlot::NNR));
     }
 
     void createsConfiguredSliceCount()
@@ -921,6 +1040,7 @@ private slots:
         QVERIFY(freePort != 0);
         cfg.remotePort = static_cast<int>(freePort);
         cfg.remoteBind = QStringLiteral("127.0.0.1");
+        QVERIFY(!cfg.displayAdaptive);
         // Synthetic limits verify the real config consumer, not board capacity.
         cfg.displayApplicationBytesPerSecond = 2000000;
         cfg.spectrumSampleUnitsPerSecond = 1000000;
@@ -952,6 +1072,11 @@ private slots:
         QCOMPARE(server->displayBudgetLimits()->applicationBytesPerSecond, quint64{2000000});
         QCOMPARE(server->displayBudgetLimits()->spectrumSampleUnitsPerSecond, quint64{1000000});
         QVERIFY(server->buildCapabilities().displayBudget);
+        QVERIFY(!app.m_stationHost->m_displayGovernor);
+        QVERIFY(!app.m_stationHost->m_displayGovernorTimer);
+        app.m_stationHost->evaluateDisplayLoad();
+        QCOMPARE(server->displayBudgetReason(), DisplayBudgetReason::None);
+        QCOMPARE(server->displayBudgetLimits()->generation, quint32{1});
 
         // Step 4's other half, as of iPhone app Task 12: the Core has its
         // identity key and its certificate pin. (That a new Core creates no
@@ -1073,7 +1198,8 @@ private slots:
         {
             DaemonApp app;
             app.primeBoardForTest(HPSDRHW::HermesLite);
-            const DaemonConfig listening = listenerConfig();
+            DaemonConfig listening = listenerConfig();
+            listening.displayAdaptive = true; // automatic cuts require explicit opt-in
             QVERIFY(listening.remotePort != 0);
             QVERIFY(app.start(listening));
             StationServer* const server = app.stationServer();
@@ -1090,7 +1216,7 @@ private slots:
         {
             DaemonConfig cfg = listenerConfig();
             QVERIFY(cfg.remotePort != 0);
-            cfg.displayAdaptive = false;
+            QVERIFY(!cfg.displayAdaptive); // normal Core must not invent a CPU budget
             DaemonApp app;
             app.primeBoardForTest(HPSDRHW::HermesLite);
             QVERIFY(app.start(cfg));
@@ -1198,6 +1324,7 @@ private slots:
         const DisplayBudgetLimits ceiling = DisplayLoadGovernor::computedCeiling();
         DaemonConfig cfg = listenerConfig();
         QVERIFY(cfg.remotePort != 0);
+        cfg.displayAdaptive = true; // this test exercises the opt-in governor
         cfg.displayApplicationBytesPerSecond = ceiling.applicationBytesPerSecond;
         cfg.spectrumSampleUnitsPerSecond = ceiling.spectrumSampleUnitsPerSecond;
         qint64 now = 0;
@@ -1263,6 +1390,7 @@ private slots:
         const DisplayBudgetLimits ceiling = DisplayLoadGovernor::computedCeiling();
         DaemonConfig cfg = listenerConfig();
         QVERIFY(cfg.remotePort != 0);
+        cfg.displayAdaptive = true; // this test exercises the opt-in governor
         cfg.displayApplicationBytesPerSecond = ceiling.applicationBytesPerSecond;
         cfg.spectrumSampleUnitsPerSecond = ceiling.spectrumSampleUnitsPerSecond;
         qint64 now = 0;

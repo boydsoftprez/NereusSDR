@@ -103,6 +103,7 @@ struct AdmissionCore {
         TxChannel* tx = engine.createTxChannel(WdspEngine::kTxChannelId);
         if (!tx) { return false; }
         coordinator = radio.installPureSignalForTest(tx);
+        coordinator->applyBoardCapabilities(BoardCapsTable::forBoard(HPSDRHW::OrionMKII));
         coordinator->setTimersEnabled(false);
         coordinator->setOperationalReadinessPredicate([this] { return ready; });
         coordinator->setOperationalPermissionPredicate([this] { return permitted; });
@@ -204,6 +205,7 @@ private slots:
         PureSignal coordinator(&engine, tx, nullptr, nullptr, nullptr, nullptr);
         coordinator.setTimersEnabled(false);
         coordinator.setSettings(&settings);
+        coordinator.applyBoardCapabilities(BoardCapsTable::forBoard(HPSDRHW::OrionMKII));
         PureSignalSessionFacade facade(nullptr, &coordinator);
         QSignalSpy results(&facade, &PureSignalSessionFacade::actionResult);
         QCOMPARE(facade.executeAction(Ps3Action::StartAutomatic, {}, 1).phase,
@@ -269,6 +271,7 @@ private slots:
             PureSignal coordinator(&engine, tx, nullptr, nullptr, nullptr, nullptr);
             coordinator.setTimersEnabled(false);
             coordinator.setSettings(&settings);
+            coordinator.applyBoardCapabilities(BoardCapsTable::forBoard(HPSDRHW::OrionMKII));
             QVERIFY(coordinator.applyAcceptedSettingsToEngine());
             PureSignalSessionFacade facade(nullptr, &coordinator);
             QCOMPARE(facade.executeAction(Ps3Action::Single, {}, 1).phase,
@@ -761,11 +764,11 @@ private slots:
         QVERIFY(feedback->text().contains("171"));
         QVERIFY(attempts->text().contains("7"));
         facade->resetSession();
-        QCOMPARE(indicator.fbText(), QStringLiteral("Feedback —"));
+        QCOMPARE(indicator.fbText(), QStringLiteral("Feedback –"));
         QCOMPARE(correction->text(), QStringLiteral("Unavailable"));
-        QCOMPARE(feedback->text(), QStringLiteral("—"));
-        QVERIFY(successes->text().contains(QStringLiteral("—")));
-        QVERIFY(attempts->text().contains(QStringLiteral("—")));
+        QCOMPARE(feedback->text(), QStringLiteral("–"));
+        QVERIFY(successes->text().contains(QStringLiteral("–")));
+        QVERIFY(attempts->text().contains(QStringLiteral("–")));
         QVERIFY(!feedbackMeter->available());
         QVERIFY(!remote.pureSignal());
     }

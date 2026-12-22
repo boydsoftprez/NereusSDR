@@ -1,21 +1,21 @@
 # NereusSDR User Manual
 
-This manual describes NereusSDR 2026.10.1. Desktop instructions for Core
-Settings, audio choices, the workspace look, Canvas, EQ/CFC, CAT, rotor control
-and transmit ownership follow that release. Other procedures retain their
-reviewed development source baseline, with some release captures and live
-station checks still pending.
+This manual covers NereusSDR 2026.12.2. If you are updating a station,
+start with the [2026.12.2 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.2.html).
+Follow the steps to update the desktop and Core, check FreeDV transmit
+settings and try the voice keyer recording level. The
+[changelog](https://github.com/boydsoftprez/NereusSDR/blob/main/CHANGELOG.md) lists the changes in each release.
 
-The native iPhone/iPad app is available as a
-[public TestFlight preview](https://testflight.apple.com/join/61K3p3xn). Mobile installation
-is separate from the 2026.10.1 desktop and Core packages. The phone's **Rotor** and **CAT Control** tools need a 2026.10.1 Core. Install
-TestFlight on your device, open the invitation and follow its installation steps.
-The app requires your own running NereusCore station. These chapters retain
-their documented source and capture baselines; public availability does not
-replace the live procedure checks still pending.
-Check your application's build and the Core's offered capabilities when a
-control described here is absent. [Verification and build scope](verification.md)
-records the exact source and capture baselines.
+The iPhone and iPad app updates separately. Install TestFlight on your
+device, open the [public preview invitation](https://testflight.apple.com/join/61K3p3xn)
+and follow its instructions. The app requires your own running NereusCore station.
+The phone's **Rotor** and **CAT Control** tools require Core 2026.10.1 or
+later.
+
+Check the app and Core versions if a control is missing. Some captures
+show earlier builds or simulated stations. See [Verification and build
+scope](verification.md) for the builds used and the live checks still
+pending.
 
 This manual explains how to operate NereusSDR on a desktop computer and from
 an iPhone or iPad. It assumes you already know the basics of operating an
@@ -57,18 +57,19 @@ when you need a specific answer.
 | [6. Connect the iPhone or iPad](06-iphone-connect.md) | Set up the Core, pair the app, connect on your home network, and connect away from home. |
 | [7. Operate from the iPhone or iPad](07-iphone-operate.md) | Navigate the tabs, tune with touch controls, adjust receive settings, select audio, transmit, turn a rotor, and reach CAT Control. |
 | [8. Use several devices](08-shared-core.md) | See who owns each slice and transmit, take over when needed, and understand changes that affect other operators. |
-| [9. Digital audio and external applications](09-tools.md) | Route and test VAX/TCI audio, connect clients, and distinguish desktop-local from Core-hosted routes. |
+| [9. Digital audio and external applications](09-tools.md) | Route VAX and TCI audio, check Audio Chain levels, compare receive EQ, and read WaveNode and HF-Auto meters. |
 | [10. Display, meters and layout](10-customize.md) | Use each pan's Display pill and the Setup pages behind it: FFT, spectrum, levels, waterfall, history, 3D, TX display, meters and custom containers. |
 | [11. Troubleshoot operation](11-troubleshooting.md) | Follow checks for connection failures, missing audio, unexpected tuning behavior, and refused transmit requests. |
 | [12. Control reference](12-reference.md) | Look up controls, menu paths, shortcuts, and NereusSDR terminology. |
 | [13. Receiver DSP and filter setup](13-receiver-dsp.md) | Adjust AGC, blankers, noise-reduction methods/models, notches, filter presets and DSP options. |
 | [14. Voice processing and profiles](14-voice-profiles.md) | Configure microphone/TX profiles, EQ, compression, leveler, expander, VOX and modulation monitoring. |
 | [15. RADE and FreeDV operation](15-rade-freedv.md) | Receive and transmit RADE voice, interpret decode status, and use the FreeDV Reporter. |
-| [16. Spots and reporters](16-spots-reporters.md) | Configure spot sources, filter and display results, tune from station lists, and turn the beam to a spot. |
-| [17. Hardware, antennas and calibration](17-hardware-antennas-calibration.md) | Configure radio/ALEX/HL2/OC controls and supported level, PA and wattmeter calibration. |
+| [16. Spots and reporters](16-spots-reporters.md) | Configure spot sources, filter and display results, tune from station lists, turn the beam to a spot, and read live Roundtable reports. |
+| [17. Hardware, antennas and calibration](17-hardware-antennas-calibration.md) | Set up antennas, OC outputs and USB band data, then check the calibration options for your radio. |
 | [18. PureSignal and diversity](18-puresignal-diversity.md) | Configure supported feedback calibration and two-ADC diversity, and check status/results. |
 | [19. Amplifiers and tuners](19-amplifiers-tuners.md) | Configure and operate supported PGXL, TGXL and RF-Kit accessories with their interlocks and readbacks, and set up and turn a rotor. |
 | [20. Phone preferences and session care](20-phone-preferences.md) | Choose touch/audio routes, manage background listening, screen/sleep/data use and time-outs, choose whether tuning to a spot turns the beam, and recover interruptions. |
+| [21. Recordings, the voice keyer and the Digital Spectrum Recorder](21-recordings.md) | Record contacts and play them back, send a recording on the air, send voice messages, and go back in time on the band. |
 
 ## Follow a complete operating workflow
 

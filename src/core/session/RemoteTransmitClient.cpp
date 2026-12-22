@@ -6,6 +6,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: setCwPaddle.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25 - Created for the desktop remote window's transmit
 //                (R-IOS-13, R-R3-42). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -61,6 +65,19 @@
 //               not only while one waits: the TCI server and the remote
 //               window's rigctld share this one program key. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: CW transmit, remote CW (R-CW-48): the cw.* verbs and
+//               cwRefused. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-25: keepaliveTick sends the session copy even after the "tx"
+//               channel accepts the same sequence. J.J. Boyd (KG4VCF),
+//               AI-assisted via Grok.
+//   2026-11-05: hot keys plan Task 4: screenKeyDownChanged. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-06: first-look fixes: a key's release ends only the activity
+//               that key started; cwActivityEnded. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 11: a voice message the Core's voice
+//               keyer sends for this window keeps the keepalives going.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/RemoteTransmitClient.h"
@@ -169,6 +186,15 @@ void RemoteTransmitClient::setVoxArmed(bool armed)
     refreshKeepalive();
 }
 
+void RemoteTransmitClient::setVoiceMessageSending(bool sending)
+{
+    if (m_voiceMessageSending == sending) {
+        return;
+    }
+    m_voiceMessageSending = sending;
+    refreshKeepalive();
+}
+
 quint32 RemoteTransmitClient::keepaliveEpoch() const
 {
     if (m_screen.phase == Phase::On && m_screen.epoch != 0) {
@@ -185,7 +211,8 @@ quint32 RemoteTransmitClient::keepaliveEpoch() const
 void RemoteTransmitClient::refreshKeepalive()
 {
     const bool wanted = m_available
-        && (micKeyDown() || holdsTransmit() || m_tuneAsked || m_twoToneAsked || m_voxArmed);
+        && (micKeyDown() || holdsTransmit() || m_tuneAsked || m_twoToneAsked || m_voxArmed || m_cwPending || m_cwEpoch != 0
+            || m_voiceMessageSending);
     if (wanted == m_keepaliveTimer.isActive()) {
         return;
     }
@@ -207,6 +234,7 @@ void RemoteTransmitClient::keepaliveTick()
     }
     const quint64 sequence = ++m_keepaliveSequence;
     const quint32 epoch = keepaliveEpoch();
+    const TxKeepalive value{sequence, epoch, m_cwEpoch};
     // A command ID does not prove the off was queued: the transport can
     // silently drop it. Until each off's own accepted Core result, neither
     // heartbeat path may keep an old key alive. Continue one sequence.
@@ -215,9 +243,10 @@ void RemoteTransmitClient::keepaliveTick()
     }
     const QPointer<RemoteTransmitClient> self(this);
     const quint64 sessionGeneration = m_sessionGeneration;
-    if (m_auxiliaryKeepalive) {
+    if (m_auxiliaryCwKeepalive || m_auxiliaryKeepalive) {
         const KeepaliveSender auxiliary = m_auxiliaryKeepalive;
-        const bool sent = auxiliary(sequence, epoch);
+        const bool sent = m_auxiliaryCwKeepalive ? m_auxiliaryCwKeepalive(value)
+            : auxiliary(sequence, epoch);
         if (!self || m_sessionGeneration != sessionGeneration) { return; }
         if (sent) { ++m_auxiliaryKeepalives; }
     }
@@ -226,23 +255,28 @@ void RemoteTransmitClient::keepaliveTick()
     if (m_releaseDispatches != 0 || m_pendingReleases != 0 || m_releaseFailureSticky) {
         return;
     }
-    if (m_channelKeepalive) {
+    if (m_channelCwKeepalive || m_channelKeepalive) {
         const KeepaliveSender channel = m_channelKeepalive;
-        const bool sent = channel(sequence, epoch);
+        const bool sent = m_channelCwKeepalive ? m_channelCwKeepalive(value)
+            : channel(sequence, epoch);
         if (!self || m_sessionGeneration != sessionGeneration) { return; }
         if (sent) {
             ++m_channelKeepalives;
-            return;
         }
     }
-    // A channel callback can issue an off before declining the send.
-    // Recheck its new fence before attempting another path in this tick.
+    // The channel is unordered and never retransmitted. A send it accepts
+    // can still vanish on a relay, and four lost copies is the Core's
+    // quiet link: VOX off, and a live transmission cut. The session carries
+    // this same sequence either way. The Core counts a sequence once.
+    // A channel callback can issue an off before it returns. Recheck that
+    // fence before the session copy.
     if (m_releaseDispatches != 0 || m_pendingReleases != 0 || m_releaseFailureSticky) {
         return;
     }
-    if (m_sessionKeepalive) {
+    if (m_sessionCwKeepalive || m_sessionKeepalive) {
         const KeepaliveSender session = m_sessionKeepalive;
-        const bool sent = session(sequence, epoch);
+        const bool sent = m_sessionCwKeepalive ? m_sessionCwKeepalive(value)
+            : session(sequence, epoch);
         if (!self || m_sessionGeneration != sessionGeneration) { return; }
         if (sent) { ++m_sessionKeepalives; }
     }
@@ -269,6 +303,15 @@ void RemoteTransmitClient::setAvailable(bool available)
 void RemoteTransmitClient::retireSession()
 {
     m_available = false;
+    m_cwAvailable = false;
+    m_cwPaddleAvailable = false;
+    m_cwReleaseAvailable = false;
+    m_cwRetiredEpoch = 0;
+    m_cwEpoch = 0;
+    m_cwPending = false;
+    m_cwOwner = CwOwner::None;
+    m_cwPaddleReported = {};
+    ++m_cwGeneration;
     // The Core unkeys a device whose link drops and never keys it
     // again by itself; nothing here survives.
     // Task 37: a new link starts its keepalives from 1.
@@ -276,11 +319,15 @@ void RemoteTransmitClient::retireSession()
     m_channelKeepalives = 0;
     m_sessionKeepalives = 0;
     m_auxiliaryKeepalives = 0;
+    const QPointer<RemoteTransmitClient> self(this);
     reset();
+    if (!self) { return; }
+    emit cwActivityEnded();
 }
 
 quint32 RemoteTransmitClient::send(const QByteArray& verb, const QList<MirrorUpdate>& arguments,
-                                   Kind kind, bool releaseIntent, bool allowUnavailableRelease)
+                                   Kind kind, bool releaseIntent, bool allowUnavailableRelease,
+                                   CwOwner cwOwnerBefore)
 {
     if (m_releaseFailureSticky && !releaseIntent) {
         return 0;
@@ -308,7 +355,7 @@ quint32 RemoteTransmitClient::send(const QByteArray& verb, const QList<MirrorUpd
         --m_releaseDispatches;
     }
     if (id != 0) {
-        m_pending.insert(id, Pending{kind, verb, releaseIntent});
+        m_pending.insert(id, Pending{kind, verb, releaseIntent, m_cwGeneration, cwOwnerBefore});
         if (releaseIntent) {
             ++m_pendingReleases;
         }
@@ -321,6 +368,125 @@ quint32 RemoteTransmitClient::send(const QByteArray& verb, const QList<MirrorUpd
             m_releaseFailureNotified = true;
             emit refused(QString::fromLatin1(kReleaseFailedReason), QString(), QString());
         }
+    }
+    return id;
+}
+
+// CW transmit (R-CW-48): the Core's CWX sender for this window. The Core
+// answers every copy alike and acts once; a refusal is cwRefused.
+void RemoteTransmitClient::setRemoteCwActivity(quint32 epoch, bool active)
+{
+    if (active) {
+        if (epoch == 0 || epoch <= m_cwRetiredEpoch || (!m_cwPending && m_cwEpoch == 0)) { return; }
+        if (m_cwEpoch != 0 && epoch < m_cwEpoch) { return; }
+        m_cwEpoch = epoch;
+        m_cwPending = false;
+    } else {
+        m_cwRetiredEpoch = std::max(m_cwRetiredEpoch, epoch);
+        if (m_cwEpoch != epoch) { return; }
+        m_cwEpoch = 0;
+        m_cwPending = false;
+        m_cwOwner = CwOwner::None;
+        ++m_cwGeneration;
+        const QPointer<RemoteTransmitClient> self(this);
+        emit cwActivityEnded();
+        if (!self) { return; }
+    }
+    refreshKeepalive();
+}
+
+quint32 RemoteTransmitClient::sendCwText(const QString& text)
+{
+    if (!cwAvailable()) { return 0; }
+    ++m_cwGeneration;
+    m_cwPending = true;
+    refreshKeepalive();
+    const CwOwner before = std::exchange(m_cwOwner, CwOwner::Message);
+    const quint32 id = send("cw.send", {utf8Argument("text", text)}, Kind::Cw, false, false, before);
+    if (id == 0) { m_cwOwner = before; m_cwPending = false; refreshKeepalive(); }
+    return id;
+}
+
+quint32 RemoteTransmitClient::sendCwMemory(int number)
+{
+    if (!cwAvailable()) { return 0; }
+    ++m_cwGeneration;
+    m_cwPending = true;
+    refreshKeepalive();
+    const CwOwner before = std::exchange(m_cwOwner, CwOwner::Message);
+    const quint32 id = send("cw.memory", {int64Argument("number", number)}, Kind::Cw, false, false, before);
+    if (id == 0) { m_cwOwner = before; m_cwPending = false; refreshKeepalive(); }
+    return id;
+}
+
+quint32 RemoteTransmitClient::stopCw()
+{
+    ++m_cwGeneration;
+    m_cwEpoch = 0;
+    m_cwPending = false;
+    m_cwOwner = CwOwner::None;
+    refreshKeepalive();
+    const QPointer<RemoteTransmitClient> self(this);
+    const quint32 id = m_available && m_cwReleaseAvailable ? send("cw.stop", {}, Kind::Cw) : 0;
+    if (!self) { return 0; }
+    emit cwActivityEnded();
+    return id;
+}
+
+// A key's release ends what that key started, and only that: a message or the other
+// kind of key that took over goes on, with its keepalives and its answer still due.
+void RemoteTransmitClient::endCwActivityOf(CwOwner key)
+{
+    if (m_cwOwner == key) {
+        ++m_cwGeneration;
+        m_cwEpoch = 0;
+        m_cwPending = false;
+        m_cwOwner = CwOwner::None;
+        refreshKeepalive();
+    }
+}
+
+quint32 RemoteTransmitClient::setCwKey(bool down)
+{
+    if (!down) {
+        endCwActivityOf(CwOwner::Key);
+        return m_available && m_cwReleaseAvailable
+            ? send("cw.key", {boolArgument("down", false)}, Kind::CwRelease) : 0;
+    }
+    if (!cwAvailable()) { return 0; }
+    ++m_cwGeneration; m_cwPending = true; refreshKeepalive();
+    const CwOwner before = std::exchange(m_cwOwner, CwOwner::Key);
+    const quint32 id = send("cw.key", {boolArgument("down", true)}, Kind::Cw, false, false, before);
+    if (id == 0) { m_cwOwner = before; m_cwPending = false; refreshKeepalive(); }
+    return id;
+}
+
+quint32 RemoteTransmitClient::setCwPaddle(bool dot, bool dash)
+{
+    const QList<MirrorUpdate> arguments{{0, "dot", MirrorWireKind::Bool, QVariant(dot)},
+                                        {1, "dash", MirrorWireKind::Bool, QVariant(dash)}};
+    const bool rises = (dot && !m_cwPaddleReported.first) || (dash && !m_cwPaddleReported.second);
+    const QPair<bool, bool> before = std::exchange(m_cwPaddleReported, QPair<bool, bool>(dot, dash));
+    if (!dot && !dash) {
+        endCwActivityOf(CwOwner::Paddle);
+        return cwPaddleAvailable() ? send("cw.paddle", arguments, Kind::CwRelease) : 0;
+    }
+    if (!cwPaddleAvailable()) {
+        m_cwPaddleReported = before;
+        return 0;
+    }
+    // One key lifting while a message plays: a release too, ending nothing.
+    if (!rises && m_cwOwner != CwOwner::Paddle) {
+        return send("cw.paddle", arguments, Kind::CwRelease);
+    }
+    ++m_cwGeneration; m_cwPending = true; refreshKeepalive();
+    const CwOwner owner = std::exchange(m_cwOwner, CwOwner::Paddle);
+    const quint32 id = send("cw.paddle", arguments, Kind::Cw, false, false, owner);
+    if (id == 0) {
+        m_cwOwner = owner;
+        m_cwPaddleReported = before;
+        m_cwPending = false;
+        refreshKeepalive();
     }
     return id;
 }
@@ -643,6 +809,42 @@ void RemoteTransmitClient::commandFinished(quint32 commandId, const QByteArray& 
                                        << (accepted ? "accepted" : "refused:") << reason;
 
     switch (kind) {
+    case Kind::CwRelease:
+        // Its answer starts nothing and must not settle an answer still due.
+        if (!accepted && command.cwGeneration == m_cwGeneration) {
+            emit cwRefused(shown, code, fix);
+        }
+        return;
+    case Kind::Cw:
+        if (command.cwGeneration != m_cwGeneration) { return; }
+        if (accepted && m_cwPending) {
+            quint32 epoch = 0;
+            bool active = false;
+            for (const MirrorUpdate& value : values) {
+                if (value.name == "cwEpoch" && value.kind == MirrorWireKind::Int64) {
+                    const qint64 wire = value.value.toLongLong();
+                    if (wire > 0 && wire <= std::numeric_limits<quint32>::max()) { epoch = quint32(wire); }
+                } else if (value.name == "cwActive" && value.kind == MirrorWireKind::Bool) {
+                    active = value.value.toBool();
+                }
+            }
+            if (epoch != 0 && active && epoch > m_cwRetiredEpoch) {
+                setRemoteCwActivity(epoch, true); keepaliveTick();
+            } else {
+                m_cwOwner = command.cwOwnerBefore;
+                m_cwPending = false;
+                refreshKeepalive();
+            }
+        }
+        if (!accepted) {
+            // What this press would have replaced is still running, and its key's
+            // release must still find it.
+            m_cwOwner = command.cwOwnerBefore;
+            m_cwPending = false;
+            refreshKeepalive();
+            emit cwRefused(shown, code, fix);
+        }
+        return;
     case Kind::MicSource: {
         m_micSourcePending = false;
         const bool valid = values.size() == 1 && values.first().ordinal == 0
@@ -854,6 +1056,12 @@ void RemoteTransmitClient::reset()
 void RemoteTransmitClient::publish()
 {
     const QPointer<RemoteTransmitClient> self(this);
+    const bool screenDown = screenKeyDown();
+    if (screenDown != m_publishedScreenDown) {
+        m_publishedScreenDown = screenDown;
+        emit screenKeyDownChanged(screenDown);
+        if (!self) { return; }
+    }
     const bool down = micKeyDown();
     if (down != m_publishedKeyDown) {
         m_publishedKeyDown = down;

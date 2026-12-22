@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Snapshot both diversity legs and their route per drain.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -44,6 +46,10 @@
 //                 the ADC overload flag and the DDC map; noteAdcOverflow and
 //                 setIqLevelReportIntervalNsForTest. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code. NereusSDR-original.
+//   2026-11-30 - setExternalDiversityActive / isExternalDiversityActive:
+//                 hardwareIqDataStamped is posted only for a hardware DDC
+//                 external diversity reads. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code. NereusSDR-original.
 // =================================================================
 
 //=================================================================
@@ -249,12 +255,30 @@ public:
     // held batch is emitted early once it reaches kIqBatchMaxSamples. Only
     // the thread that began the batch is held; any other thread's
     // feedIqData emits at once, as before.
-    void beginIqBatch();
+    // Protocol 1 brackets one frame with holding disabled. Only the
+    // route snapshot is shared by its slots.
+    void beginIqBatch(bool holdSamples = true);
     void endIqBatch();
     // Bounds one held batch: about eight 238-sample Protocol 2 packets.
     // Far below RxDspWorker's kMaxSaneSamplesPerBatch and its diversity
     // leg backlog, so no joined batch is refused or trimmed there.
     static constexpr int kIqBatchMaxSamples = 2048;
+
+    // External diversity reads this hardware DDC (RadioModel sets it for
+    // the route's two legs where it starts the route, and clears it where
+    // it stops it). hardwareIqDataStamped, the diversity fork, is emitted
+    // only for a DDC set here, so with diversity off no raw hardware batch
+    // is posted to the DSP worker. Any thread; the flag is atomic. A
+    // socket drain decides once, at beginIqBatch, so both legs of one drain
+    // are posted or neither is. Indexes outside 0..kMaxExternalDiversityDdcs-1
+    // are refused. reset() leaves the flags alone: RadioModel owns them.
+    static constexpr int kMaxExternalDiversityDdcs = 32;
+    // The owner prepares a generation with both legs closed. The receive
+    // lane can open that pair only while the generation still owns it.
+    void prepareExternalDiversityPair(quint32 generation);
+    void setExternalDiversityPair(int primary, int secondary, quint32 generation);
+    void setExternalDiversityActive(int hwReceiverIndex, bool active);
+    bool isExternalDiversityActive(int hwReceiverIndex) const;
 
     // -------------------------------------------------------------------
     // Phase 3M-4 Task 6: PureSignal DDC orchestration
@@ -384,7 +408,10 @@ signals:
     // the worker bound its input delay like any receiver's (R-R3-40).
     void hardwareIqDataStamped(int hwReceiverIndex,
                                const QVector<float>& samples,
-                               qint64 enqueuedNs);
+                               qint64 enqueuedNs, quint32 generation = 0);
+    // The number of pairs still held on this side of a loss. The posted
+    // marker precedes the rest of this drain on the same worker queue.
+    void hardwareIqGapStamped(int hwReceiverIndex, int heldPairs, quint32 generation);
 
     // Phase 3M-4 Task 6: emitted whenever ReceiverManager re-runs the
     // per-board PS DDC computation (either codec dispatch).  Carries the
@@ -463,6 +490,12 @@ private:
     QMutex m_iqBatchMutex;
     std::atomic<Qt::HANDLE> m_iqBatchThread{nullptr};
     QVector<HeldIqBatch> m_heldIq;
+
+    // Low word is the DDC mask, high word the generation. A socket
+    // drain sees both flags together, including during a route move.
+    std::atomic<quint64> m_externalDiversityRoute{0};
+    quint64 m_iqBatchDiversityRoute{0};
+    bool m_iqBatchHold{true};  // only read by the thread that began it
 
     // I/Q level diagnostics, fed and read in feedIqData under
     // m_routingMutex (noteAdcOverflow is lock-free).

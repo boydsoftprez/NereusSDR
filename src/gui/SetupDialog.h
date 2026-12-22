@@ -32,6 +32,14 @@
 
 namespace NereusSDR {
 
+class ControllerHost;
+class DeckLink;
+class PstRotatorListener;
+class HotKeyBindings;
+class KeyboardPage;
+class KnobsSetupPage;
+class AndromedaPanel;
+class MidiSetupPage;
 class RadioModel;
 class SliceModel;
 class DspReceiverSelection;
@@ -95,6 +103,23 @@ public:
     void setCoreTargets(CoreTargetStore* store);
     void setCoreSettingsContext(const CoreSettingsContext& context);
     void setCoresPageBinder(std::function<void(CoresSetupPage*)> binder);
+
+    // Hot keys plan Task 8: what the Keyboard page edits and why an action can't
+    // be used on this window. Pages are lazy, so a host sets this before the page
+    // is first visited. With none, the page says so and stays disabled.
+    void setHotKeyContext(HotKeyBindings* bindings, std::function<QString(const QString&)> unavailableReason);
+    void refreshHotKeyAvailability();
+    // Hot keys plan Task 11: what the MIDI page drives. With none, it says so and
+    // stays disabled.
+    void setControllerHost(ControllerHost* host);
+    void setAndromedaPanel(AndromedaPanel* panel);
+    // Hot keys plan Task 21: what the Deck Plugins page switches. With none, it says so
+    // and its switch stays disabled.
+    void setDeckLink(DeckLink* link);
+    // Rotor other-programs plan Task 1: the window's PstRotator listener,
+    // which Rotor's "Other programs" group drives. With none, that group
+    // stays disabled.
+    void setPstRotatorListener(PstRotatorListener* listener);
 
     // Display pill plan Task 20 (D22, D26; R-DSP-33): how Setup's FFT
     // controls change the station's FFT settings. One handler per control;
@@ -209,6 +234,8 @@ signals:
     /// Present this window's connection details; never initiate a connection.
     void coreConnectionDetailsRequested();
     void coreDiagnosticsRequested();
+    /// Recording plan Task 8: Setup > Cores > Recordings' Recordings ›.
+    void recordingsWindowRequested();
     // Phase 3M-3a-ii Batch 6 (Task 3): forwarded from CfcSetupPage's
     // [Configure CFC bands…] button.  MainWindow connects this to the
     // TxApplet::requestOpenCfcDialog() slot so the modeless TxCfcDialog
@@ -241,6 +268,8 @@ signals:
     // Task 3.6: forwarded from GeneralOptionsPage — CPU meter rate spinbox.
     // MainWindow::setCpuTimerIntervalHz() is the handler.
     void cpuMeterRateChanged(int hz);
+    // Band stack plan Task 12: forwarded from GeneralOptionsPage.
+    void bandStackRegionEdited();
     void hideFeedbackLevelChanged(bool hidden);
     void invertRedBluePsaChanged(bool inverted);
 
@@ -452,6 +481,15 @@ private:
     SetupFftHandlers m_fftHandlers;
     void pushFftHandlers();
     SetupDisplayProviders m_displayProviders;
+    HotKeyBindings* m_hotKeyBindings{nullptr};
+    std::function<QString(const QString&)> m_hotKeyUnavailableReason;
+    QPointer<KeyboardPage> m_keyboardPage;
+    ControllerHost* m_controllerHost{nullptr};
+    QPointer<MidiSetupPage> m_midiPage;
+    QPointer<KnobsSetupPage> m_knobsPage;
+    AndromedaPanel* m_andromedaPanel{};
+    DeckLink* m_deckLink{nullptr};
+    QPointer<PstRotatorListener> m_pstRotatorListener;
     int m_displayPanIndex{-1};
     QWidget* m_displaySourceHost{nullptr};
     QHash<QString, SetupPage*> m_displaySourcePages;

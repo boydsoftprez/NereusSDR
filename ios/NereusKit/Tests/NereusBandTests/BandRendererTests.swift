@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import CoreGraphics
+import CoreText
 import Foundation
 import Metal
 import NereusMedia
@@ -17,6 +18,25 @@ import Testing
     static let height = 600
     static let centre = 7_200_000.0
     static let span = 40_000.0
+
+    @Test func scaleFontUsesTheSameFaceAndMetricsWithoutAliasResolution() {
+        let points: CGFloat = 11
+        let text = "-120 7.236.400"
+        for scale: CGFloat in [1, 2, 3] {
+            let reference = CTFontCreateWithName("Menlo" as CFString, points * scale, nil)
+            let selected = CTFontCreateWithName(BandLabels.fontName as CFString, points * scale, nil)
+            #expect(CTFontCopyPostScriptName(selected) as String == BandLabels.fontName)
+            #expect((CTFontCopyPostScriptName(selected) as String) == (CTFontCopyPostScriptName(reference) as String))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): reference]))
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            #expect(BandLabels.width(of: text, points: points, scale: scale) == CGFloat(width))
+            let metrics = BandLabels.verticalMetrics(of: text, points: points, scale: scale)
+            #expect(metrics.ascent == ascent && metrics.descent == descent)
+        }
+    }
 
     /// A plain band: no grid, no strip, so a pixel is what the test drew.
     static func plain() -> BandDisplaySettings {
@@ -78,6 +98,32 @@ import Testing
         #expect((floorRow - 1...floorRow + 1).contains { image.isTrace(40, $0) })
     }
 
+    @Test func aFrameInFlightKeepsItsTimeProjection() throws {
+        let first = try Offscreen(width: Self.width, height: Self.height)
+        let second = try Offscreen(width: Self.width, height: Self.height)
+        let renderer = try BandRenderer(device: first.device)
+        var settings = Self.plain()
+        settings.waterfallPeriodMs = 10
+        let greys = try BandFixtures.palette(id: 7, [(0, "#000000"), (1, "#FFFFFF")])
+        var overlays = Self.overlays(settings, palette: greys)
+        var history = WaterfallHistory(capacity: 32)
+        let levels = WaterfallHistory.Levels(lowDbm: -100, highDbm: 0)
+        history.append(line: Self.flat(100, -100), levels: levels, time: 1000)
+        history.append(line: Self.flat(100, 0), levels: levels, time: 1000.1)
+        let gate = try #require(first.device.makeSharedEvent())
+        renderer.commandBufferMade = { $0.encodeWaitForEvent(gate, value: 1) }
+        let held = try #require(renderer.draw(frame: nil, history: history, extras: nil, overlays: overlays, into: first.texture))
+        renderer.commandBufferMade = nil
+        overlays.lookBackLines = 1
+        let next = try #require(renderer.draw(frame: nil, history: history, extras: nil, overlays: overlays, into: second.texture))
+        gate.signaledValue = 1
+        held.waitUntilCompleted()
+        next.waitUntilCompleted()
+        let top = Int(Self.layout(settings).waterfall.minY)
+        #expect(try first.read().grey(200, top + 2).isNear(255))
+        #expect(try second.read().grey(200, top + 2).isNear(0))
+    }
+
     /// Rows of trace colour in column `x` of `image` within the spectrum.
     static func traceRows(_ image: Image, x: Int, height: Int) -> Int {
         (0..<height).filter { image.isTrace(x, $0) }.count
@@ -102,6 +148,23 @@ import Testing
         #expect(rows[0.5] == 1, "0.5 pt drew \(rows[0.5] ?? 0) rows")
         #expect(rows[1] == 1)
         #expect((3...4).contains(rows[3] ?? 0), "3 pt drew \(rows[3] ?? 0) rows")
+    }
+
+    /// While the recorder shows the past spectrum, the band leaves the live trace out.
+    @Test func aHiddenLiveSpectrumDrawsNoTrace() throws {
+        let target = try Offscreen(width: Self.width, height: Self.height)
+        let renderer = try BandRenderer(device: target.device)
+        let settings = Self.plain()
+        let frame = BandFixtures.frame(trace: Self.flat(200, -90))
+        let height = Int(Self.geometry(settings).size.height)
+        var overlays = Self.overlays(settings)
+        let shown = try target.render(renderer, frame: frame, history: WaterfallHistory(capacity: 1), extras: nil,
+                                      overlays: overlays)
+        #expect(Self.traceRows(shown, x: 200, height: height) > 0)
+        overlays.liveSpectrumHidden = true
+        let hidden = try target.render(renderer, frame: frame, history: WaterfallHistory(capacity: 1), extras: nil,
+                                       overlays: overlays)
+        #expect(Self.traceRows(hidden, x: 200, height: height) == 0)
     }
 
     @Test func theTracesVerticesAreTheLinesWidthApart() {
@@ -171,7 +234,30 @@ import Testing
 
     // MARK: The waterfall
 
-    @Test func theWaterfallScrollsOneLinePerFrameEachColouredAgainstItsLevels() throws {
+    @Test("10 ms scales actual row times in logical points, including Retina")
+    func waterfallTimeScaleUsesLogicalPoints() throws {
+        for scale in [1.0, 3.0] {
+            let target = try Offscreen(width: Self.width, height: Self.height)
+            let renderer = try BandRenderer(device: target.device)
+            var settings = Self.plain()
+            settings.waterfallPeriodMs = 10
+            let greys = try BandFixtures.palette(id: 7, [(0, "#000000"), (1, "#FFFFFF")])
+            var history = WaterfallHistory(capacity: 32)
+            let levels = WaterfallHistory.Levels(lowDbm: -100, highDbm: 0)
+            history.append(line: Self.flat(100, -100), levels: levels, time: 1000)
+            history.append(line: Self.flat(100, 0), levels: levels, time: 1000.1)
+            let overlays = Self.overlays(settings, palette: greys, scale: scale)
+            let image = try target.render(renderer, frame: nil, history: history, extras: nil, overlays: overlays)
+            let top = Int(Self.layout(settings, scale: scale).waterfall.minY)
+            // The samples are 100 ms apart: ten logical points, independent of backing scale.
+            #expect(image.grey(200, top + Int(2 * scale)).isNear(255))
+            #expect(image.grey(200, top + Int(8 * scale)).isNear(0))
+            #expect(history.count == 2 && history.linesAppended == 2)
+            #expect(history.time(age: 1) == 1000)
+        }
+    }
+
+    @Test func eachTimedWaterfallRowKeepsItsOwnLevels() throws {
         let target = try Offscreen(width: Self.width, height: Self.height)
         let renderer = try BandRenderer(device: target.device)
         let settings = Self.plain()
@@ -182,8 +268,9 @@ import Testing
         let manual = settings.manualLevels
 
         let first = BandFixtures.frame(trace: Self.flat(100, -50), sequence: 1)
-        state.receive(frame: first, manualLevels: manual)
-        state.receive(extras: BandFixtures.extras(for: first, levels: (-100, 0)), manualLevels: manual)
+        state.clock = { 1000 }
+        state.receive(frame: first, manualLevels: manual, at: 1000)
+        state.receive(extras: BandFixtures.extras(for: first, levels: (-100, 0)), manualLevels: manual, at: 1000)
         var image = try target.render(renderer, frame: state.frame, history: state.history,
                                       extras: state.frameExtras, overlays: overlays)
         let top = Int(layout.waterfall.minY)
@@ -191,8 +278,9 @@ import Testing
         #expect(image.grey(200, top + 1).isNear(Self.backgroundGrey, tolerance: 2))
 
         let second = BandFixtures.frame(trace: Self.flat(100, -50), sequence: 2)
-        state.receive(frame: second, manualLevels: manual)
-        state.receive(extras: BandFixtures.extras(for: second, levels: (-50, 0)), manualLevels: manual)
+        state.clock = { 1000.03 }
+        state.receive(frame: second, manualLevels: manual, at: 1000.03)
+        state.receive(extras: BandFixtures.extras(for: second, levels: (-50, 0)), manualLevels: manual, at: 1000.03)
         image = try target.render(renderer, frame: state.frame, history: state.history, extras: state.frameExtras,
                                   overlays: overlays)
         #expect(image.grey(200, top).isNear(0))

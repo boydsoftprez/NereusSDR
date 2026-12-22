@@ -671,9 +671,17 @@ stop_core() {
 run_session() {
     local ns="$1"
     shift
-    in_ns "$ns" "$PEER" session --dir "$WORK/desktop-key" --server "$SERVER" \
+    # A peer may print its result and then crash during teardown. Only
+    # publish that result after a clean exit. Keep the events for diagnosis.
+    if in_ns "$ns" "$PEER" session --dir "$WORK/desktop-key" --server "$SERVER" \
         --core "$WORK/core-id" --timeout-ms 120000 \
-        --ca "$WORK/ca.pem" "$@" 2>>"$WORK/session.log" | tee "$WORK/session-events.log" | tail -n 1 || true
+        --ca "$WORK/ca.pem" "$@" >"$WORK/session-events.log" 2>>"$WORK/session.log"; then
+        tail -n 1 "$WORK/session-events.log"
+    else
+        local rc=$?
+        say "FAIL session peer exited with status $rc" >&2
+        printf '{"connected":false,"peerExit":%d}\n' "$rc"
+    fi
 }
 
 FAILED=0
@@ -1430,20 +1438,20 @@ if name.startswith('web-relay'):
         and set(client).isdisjoint(client_media)
         and set(station).isdisjoint(station_media))
     checks['realMediaRelayTraffic'] = front.get('datagrams', {}).get('2', 0) > 0
+observed = [e for e in session if e.get('event') == 'tuneCoreObservedOn']
+checks['heldAfterObservedCoreOn'] = (
+    len(observed) == 1 and len(tune) == 2
+    and tune[0].get('atEpochMs', 0) <= observed[0].get('atEpochMs', -1)
+    < tune[1].get('atEpochMs', 0)
+    and result.get('tuneHeldAfterCoreObservedMs', -1) >= 59900)
 if name == 'web-relay-second-rx-deadline':
     receivers = [e for e in core if e.get('event') == 'secondRxReady']
-    observed = [e for e in session if e.get('event') == 'tuneCoreObservedOn']
     checks['distinctListeningReceiver'] = len(receivers) == 1 and (
         receivers[0].get('txSlice') != receivers[0].get('listeningSlice')
         and receivers[0].get('txStream') != receivers[0].get('listeningStream'))
     checks['decodedAudioDuringKey'] = (
         result.get('tuneKeyedAudioDecoded', 0) >= 500
         and result.get('tuneAudioCounterReset') is False)
-    checks['heldAfterObservedCoreOn'] = (
-        len(observed) == 1 and len(tune) == 2
-        and tune[0].get('atEpochMs', 0) <= observed[0].get('atEpochMs', -1)
-        < tune[1].get('atEpochMs', 0)
-        and result.get('tuneHeldAfterCoreObservedMs', -1) >= 59900)
     checks['audibleAudioThroughoutKey'] = (
         result.get('tuneKeyedAudioFullSeconds', 0) >= 59
         and result.get('tuneKeyedAudioAudibleSeconds')
@@ -1495,7 +1503,7 @@ if scenario web-relay-deadline; then
         tune_events="$(grep '"event":"tune"' "$WORK/session-events.log" || true)"
         say "MEASURE $deadline_name loss=${loss}% delay=${delay}ms: $stats trips=$trips tripEvents=$trip_events tuneEvents=$tune_events session=$result"
         if ! deadline_check "$deadline_name" "$result"; then
-            say "FAIL $deadline_name: media or keepalive route did not match the scenario"
+            say "FAIL $deadline_name: a Core duration, media or watch check failed (see checks above)"
             FAILED=1
         fi
         if grep -q '"event":"tripped".*"linkClosed":false' "$WORK/core.log"; then
@@ -1534,7 +1542,7 @@ if scenario direct-wss-deadline; then
         tune_events="$(grep '"event":"tune"' "$WORK/session-events.log" || true)"
         say "MEASURE $deadline_name loss=${loss}% delay=${delay}ms: $stats trips=$trips tripEvents=$trip_events tuneEvents=$tune_events session=$result"
         if ! deadline_check "$deadline_name" "$result"; then
-            say "FAIL $deadline_name: media or keepalive route did not match the scenario"
+            say "FAIL $deadline_name: a Core duration, media or watch check failed (see checks above)"
             FAILED=1
         fi
         if grep -q '"event":"tripped".*"linkClosed":false' "$WORK/core.log"; then

@@ -4,6 +4,12 @@
 // 2026-10-24: General's Filters page after Options, listed greyed with a
 //   reason on a Core that does not describe it. J.J. Boyd (KG4VCF),
 //   AI-assisted via Claude Code.
+// 2026-11-06: General's Band Stack page after Options (band stack plan Task
+//   18). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: Recording settings near the foot, before About this app
+//   (recording plan Task 17). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: The Digital Spectrum Recorder's page before Recording settings
+//   (recording plan Task 28). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -23,6 +29,8 @@ enum SetupTree {
         case devices
         case navigation
         case batteryAndSessions
+        /// General, Band Stack: the Core's band stack options, its defaults and clearing it.
+        case bandStack
         case audioOnThisPhone
         case displayOnThisPhone
         case pttButtons
@@ -30,6 +38,10 @@ enum SetupTree {
         case rotor
         case dataUse
         case coreLogs
+        /// The Digital Spectrum Recorder: on or off, its disk and size, erase.
+        case dsrSettings
+        /// Recording settings: the Core's Record button, files and where they are kept.
+        case recordingSettings
         case about
     }
 
@@ -117,9 +129,10 @@ enum SetupTree {
                  native: [PageEntry(page: .devices, title: "Devices", tag: .core)], opensPage: .devices),
         Skeleton(coreId: "general", title: "General", tag: .both,
                  pageOrder: ["Startup & Preferences", "UI Scale & Theme", "Navigation", "Battery and sessions",
-                             "Options", "Filters"],
+                             "Options", "Band Stack", "Filters"],
                  native: [PageEntry(page: .navigation, title: "Navigation", tag: .thisPhone),
-                          PageEntry(page: .batteryAndSessions, title: "Battery and sessions", tag: .thisPhone)],
+                          PageEntry(page: .batteryAndSessions, title: "Battery and sessions", tag: .thisPhone),
+                          PageEntry(page: .bandStack, title: "Band Stack", tag: .core)],
                  opensPage: nil),
         Skeleton(coreId: "hardware", title: "Hardware", tag: .core, pageOrder: ["Hardware Config", "DDC Routing"],
                  native: [], opensPage: nil),
@@ -155,9 +168,22 @@ enum SetupTree {
         Skeleton(coreId: "diagnostics", title: "Diagnostics", tag: .both,
                  pageOrder: ["Radio Status", "Connection Quality", "Settings Validation", "Logs", "Export / Import"],
                  native: [PageEntry(page: .coreLogs, title: "Logs", tag: .core)], opensPage: nil),
+        // The recording design of 2026-11-15, sections 3 and 6.7: the recorder's own page.
+        Skeleton(coreId: nil, title: dsrSettingsTitle, tag: .core, pageOrder: [dsrSettingsTitle],
+                 native: [PageEntry(page: .dsrSettings, title: dsrSettingsTitle, tag: .core)],
+                 opensPage: .dsrSettings),
+        // The recording design of 2026-11-15, section 6.5: its own page near the foot.
+        Skeleton(coreId: nil, title: recordingSettingsTitle, tag: .core, pageOrder: [recordingSettingsTitle],
+                 native: [PageEntry(page: .recordingSettings, title: recordingSettingsTitle, tag: .core)],
+                 opensPage: .recordingSettings),
         Skeleton(coreId: nil, title: "About this app", tag: .thisPhone, pageOrder: ["About this app"],
                  native: [PageEntry(page: .about, title: "About this app", tag: .thisPhone)], opensPage: .about),
     ]
+
+    static let dsrSettingsTitle = "Digital Spectrum Recorder"
+    static let dsrSettingsSummary = "Rewind the pan · Disk and size"
+    static let recordingSettingsTitle = "Recording settings"
+    static let recordingSettingsSummary = "The Record button, file type and names"
 
     /// Pages the phone never shows, whatever a description says.
     static let leftOff: Set<String> = ["keyboard", "skins", "collapsible display", "remote access"]
@@ -166,6 +192,13 @@ enum SetupTree {
     static var categories: [Category] {
         categories(described: [:], order: [], unreadable: [:])
     }
+
+    /// The Display description version whose pages are the desktop's eight,
+    /// each holding this phone's rows too (spec section 7.1).
+    static let displayPagesVersion = 29
+    /// Display's pages at that version, in the desktop's order.
+    static let displayV29PageOrder = ["Spectrum", "Levels", "Waterfall", "View", "Peaks & Markers", "FFT & Engine",
+                                      "Transmit Display", "Multimeter"]
 
     /// The Display category's 3D View page (Display V12) and its title.
     static let stackPageId = "display.threeD"
@@ -219,7 +252,8 @@ enum SetupTree {
                            unreadable: [String: String], stackOffered: Bool = false, showPaValues: Bool = true) -> [Category] {
         var result: [Category] = []
         for skeleton in skeleton {
-            if skeleton.title == "About this app" {
+            // A newer Core's own categories follow Diagnostics, before the app's own pages at the foot.
+            if skeleton.title == dsrSettingsTitle {
                 result.append(contentsOf: extraCategories(described: described, order: order, unreadable: unreadable))
             }
             let description = skeleton.coreId.flatMap { described[$0] }
@@ -258,21 +292,24 @@ enum SetupTree {
     /// The app's own pages and the described ones in the desktop's order.
     /// A described page the desktop's list lacks follows the page before it.
     private static func merged(_ skeleton: Skeleton, description: SetupDescription?) -> [PageEntry] {
-        let pageOrder = skeleton.coreId == "display" && (description?.version ?? 0) >= 29
-            ? ["On this phone", "Spectrum", "Levels", "Waterfall", "View", "Peaks & Markers", "FFT & Engine", "Transmit Display", "Multimeter"]
-            : skeleton.pageOrder
+        // A Core at Display description 29 describes the desktop's eight
+        // pages, and the phone's own rows sit on them (spec section 7.1):
+        // "On this phone" is listed only for an older Core.
+        let displayV29 = skeleton.coreId == "display" && (description?.version ?? 0) >= displayPagesVersion
+        let pageOrder = displayV29 ? displayV29PageOrder : skeleton.pageOrder
         func rank(_ title: String) -> Double? {
             pageOrder.firstIndex { $0.caseInsensitiveCompare(title) == .orderedSame }.map(Double.init)
         }
         var ranked: [(rank: Double, sequence: Int, entry: PageEntry)] = []
-        for (index, entry) in skeleton.native.enumerated() {
+        let native = displayV29 ? skeleton.native.filter { $0.page != .displayOnThisPhone } : skeleton.native
+        for (index, entry) in native.enumerated() {
             ranked.append((rank(entry.title) ?? Double(skeleton.pageOrder.count), index, entry))
         }
         var previous = -1.0
         var step = 0
         let described = (description?.pages ?? []).filter { page in
             !leftOff.contains(page.title.lowercased())
-                && !skeleton.native.contains { $0.title.caseInsensitiveCompare(page.title) == .orderedSame }
+                && !native.contains { $0.title.caseInsensitiveCompare(page.title) == .orderedSame }
         }
         for page in described {
             let entry = PageEntry(category: skeleton.coreId ?? "", page: page)
@@ -294,6 +331,12 @@ enum SetupTree {
         }
         if opensPage == .about {
             return "Build · Credits · Licenses"
+        }
+        if opensPage == .recordingSettings {
+            return recordingSettingsSummary
+        }
+        if opensPage == .dsrSettings {
+            return dsrSettingsSummary
         }
         if pages.isEmpty, let notice {
             return notice

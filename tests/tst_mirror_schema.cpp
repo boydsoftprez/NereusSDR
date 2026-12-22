@@ -40,6 +40,10 @@
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-09-25: iPhone app Task 73 (R-IOS-02): SliceMarker joins it. J.J. Boyd
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-05: Band stack plan Task 4: BandStackFacade joins it. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-15: Recording plan Task 5: RecordingsFacade joins it. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-09-29: R-R3-49 / R-IOS-18: PaProfilesFacade joins it. J.J. Boyd
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-09-28: Slice control plan Task 4: SliceAccess joins it. J.J. Boyd
@@ -51,6 +55,8 @@
 // 2026-10-09: native audio plan Task 21 (R-AUD-25, R-AUD-27): radio's six
 // Core speaker properties. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 // Claude Code.
+// 2026-10-24: Roundtable plan Task 11: RoundtableState joins it. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -74,6 +80,7 @@
 #include "models/PanadapterModel.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "core/RadeV2Feature.h"
 #include "models/TransmitModel.h"
 #include "models/TunerModel.h"
 #include "models/AmplifierModel.h"
@@ -92,7 +99,10 @@
 #include "core/session/SliceMarker.h"
 #include "core/session/StationVaxFacade.h"
 #include "core/session/TransmitStateFacade.h"
+#include "core/session/BandStackFacade.h"
+#include "core/session/RecordingsFacade.h"
 #include "core/session/PaProfilesFacade.h"
+#include "core/roundtable/RoundtableState.h"
 
 using namespace NereusSDR;
 
@@ -288,17 +298,15 @@ private slots:
             QCOMPARE(slice.dspMode(), mode);
         }
 
-        // The two declared RADE V2 enumerators remain valid on the wire, but
-        // the default-off feature gate belongs to SliceModel and refuses a
-        // live transition. QMetaProperty::write reports delivery to the
-        // setter; the unchanged model value is the authority check.
+        // The wire domain includes V2 even on a Core whose administrator
+        // disabled it. Delivery and operational admission are separate.
         for (const DSPMode mode : {static_cast<DSPMode>(14), static_cast<DSPMode>(15)}) {
             const QVariant wire(static_cast<qlonglong>(mode));
             QVERIFY2(MirrorSchema::decode(*dsp, wire).isValid(),
                      qPrintable(QString::number(static_cast<int>(mode))));
             const DSPMode beforeBlockedWrite = slice.dspMode();
             QVERIFY(schema.write(*dsp, &slice, wire));
-            QCOMPARE(slice.dspMode(), beforeBlockedWrite);
+            QCOMPARE(slice.dspMode(), RadeV2Feature::enabled() ? mode : beforeBlockedWrite);
         }
 
         // Band carries a Count sentinel that is NOT a band. It must not
@@ -989,8 +997,14 @@ private:
                  &StationVax::staticMetaObject,
                  // R-R3-49 / R-IOS-18: the Core's PA Gain profiles, read-only.
                  &PaProfilesFacade::staticMetaObject,
+                 // Band stack plan Task 4: the Core's band stack, read-only.
+                 &BandStackFacade::staticMetaObject,
+                 // Recording plan Task 5: the Core's recordings, read-only.
+                 &RecordingsFacade::staticMetaObject,
                  // Rotor control plan Task 4b: the Core's rotor, read-only.
-                 &RotorLink::RotorModel::staticMetaObject };
+                 &RotorLink::RotorModel::staticMetaObject,
+                 // Roundtable plan Task 11: the Core's Roundtable connection.
+                 &RoundtableState::staticMetaObject };
     }
 };
 

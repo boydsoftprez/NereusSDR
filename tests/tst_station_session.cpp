@@ -176,12 +176,13 @@ QString tlsSkipMessage()
 /// without a socket. Same seams every other RadioModel-level test in this
 /// suite uses; connectToRadio() is unusable from a test (it blocks on cold
 /// FFTW wisdom generation for minutes -- see DaemonApp.h's own note).
-std::unique_ptr<RadioModel> makeStationRadioModel(int extraSlices)
+std::unique_ptr<RadioModel> makeStationRadioModel(
+    int extraSlices, const QString& mac = QStringLiteral("AA:BB:CC:DD:EE:01"))
 {
     auto model = std::make_unique<RadioModel>();
     model->setBoardForTest(HPSDRHW::HermesLite);
     RadioInfo info;
-    info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
+    info.macAddress = mac;
     info.name = QStringLiteral("Bench HL2");
     info.boardType = HPSDRHW::HermesLite;
     model->setLastRadioInfoForTest(info);
@@ -389,6 +390,7 @@ private slots:
     void clientKeepsRadioDiagnosticsOnlyWhenNegotiated_data();
     void clientKeepsRadioDiagnosticsOnlyWhenNegotiated();
     void nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt();
+    void nnrLoadWarningIsSeparateAndFeatureGated();
     void featureGatesNameRealProperties();
     void remoteWindowSeesNoSchemaSkewFromTheCurrentCore();
     void nnrLimitIsOmittedForMinorTenPeer();
@@ -1318,13 +1320,76 @@ void TstStationSession::clientKeepsRadioDiagnosticsOnlyWhenNegotiated()
 // R-R3-40: a current GUI sees the Core's runtime NNR step-back and asks for
 // the saved choice back with nnr.tryAgain; a station echo of the model is
 // never taken as the operator asking. No schema-skew or apply warnings.
+void TstStationSession::nnrLoadWarningIsSeparateAndFeatureGated()
+{
+    for (bool declares : {false, true}) {
+        QTemporaryDir directory;
+        AppSettings settings(directory.filePath(QStringLiteral("warning.settings")));
+        auto model = makeStationRadioModel(0);
+        SliceModel* core = model->slices().first();
+        model->governNnrLoadForTest(0, {}); // this case injects mirror state, not live input
+        core->setNnrLoadWarning(QStringLiteral("Receiver A: receive processing is falling behind."));
+        StationServer server(model.get(), settings, NereusSDR::Test::seedUpgradedCoreToken(m_securityDir.path()));
+        RadioModel remote(RadioModel::Role::Remote);
+        SettingsProxy proxy;
+        StationClient client(&remote, &proxy);
+        if (!declares) {
+            client.withholdFeatureForTest("nnrLoadWarning");
+        }
+        auto* station = new LoopbackTransport(QStringLiteral("warning-station"), this);
+        auto* peer = new LoopbackTransport(QStringLiteral("warning-peer"), this);
+        station->linkTo(peer);
+        client.startSession(peer, server.token());
+        server.acceptTransport(station);
+        NEREUS_TRY_VERIFY(remote.sliceById(core->sliceIndex()) != nullptr);
+        SliceModel* mirror = remote.sliceById(core->sliceIndex());
+        NEREUS_TRY_COMPARE(client.capabilities().nnrLoadWarningVersion, declares ? 1 : 0);
+        if (declares) {
+            NEREUS_TRY_COMPARE(mirror->nnrLoadWarning(), core->nnrLoadWarning());
+        } else {
+            QVERIFY(mirror->nnrLoadWarning().isEmpty());
+        }
+        // Exercise deltas and the write-correction path after snapshot.
+        core->setNnrLoadWarning(QStringLiteral("Receiver A: input was skipped to catch up."));
+        mirror->setNnrAlpha(2.25);
+        NEREUS_TRY_COMPARE(core->nnrAlpha(), 2.25);
+        NereusSDR::Test::settleSession();
+        if (declares) {
+            QCOMPARE(mirror->nnrLoadWarning(), core->nnrLoadWarning());
+            core->setNnrLoadWarning({});
+            NEREUS_TRY_VERIFY(mirror->nnrLoadWarning().isEmpty());
+        }
+        bool sawField = false;
+        for (const QByteArray& wire : peer->received()) {
+            // The Core's hello advertises support independently of which
+            // fields this peer declared it can receive.
+            if (decodeOrFail(wire).kind == SessionMessageKind::Hello) {
+                continue;
+            }
+            sawField |= wire.contains("nnrLoadWarning");
+            if (!declares) {
+                QVERIFY2(!wire.contains("nnrLoadWarning"), wire.constData());
+            }
+        }
+        QCOMPARE(sawField, declares);
+        QCOMPARE(core->nnrLimit(), 0);
+        QCOMPARE(mirror->nnrLimit(), 0);
+        client.disconnectFromStation(QStringLiteral("warning complete"));
+    }
+}
+
 void TstStationSession::nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt()
 {
     QTemporaryDir settingsDir;
     AppSettings settings(settingsDir.filePath(QStringLiteral("nnr-limit.settings")));
-    auto model = makeStationRadioModel(0);
+    // The mode round trip persists CW Premium through AppSettings::instance().
+    // Keep it off the simulated radio shared with the older-client cases.
+    const QString mac = QStringLiteral("AA:BB:CC:DD:EE:22");
+    const auto cleanup = qScopeGuard([mac] { AppSettings::instance().clearHardwareValues(mac); });
+    auto model = makeStationRadioModel(0, mac);
     QVERIFY(!model->slices().isEmpty());
     SliceModel* coreSlice = model->slices().first();
+    coreSlice->setNnrModelSlot(1);
     const int sliceId = coreSlice->sliceIndex();
     StationServer server(model.get(), settings, NereusSDR::Test::seedUpgradedCoreToken(m_securityDir.path()));
     RadioModel remote(RadioModel::Role::Remote);
@@ -1364,6 +1429,38 @@ void TstStationSession::nnrLimitReachesMinorElevenPeerAndTryAgainClearsIt()
     NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), 0);
     QVERIFY(guiSlice->nnrLastError().isEmpty());
     QCOMPARE(coreSlice->nnrModelSlot(), standard.modelSlot);   // saved choice unchanged
+#ifdef HAVE_WDSP
+    QCOMPARE(client.capabilities().wdspVersion, 220);
+#endif
+    for (const int slot : {2, 3}) {
+        NnrSettings selected = coreSlice->nnrSettings();
+        selected.modelSlot = slot;
+        QVERIFY(coreSlice->applyNnrSettings(selected));
+        NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), slot);
+        coreSlice->setNnrLimit(static_cast<int>(NnrLimit::StandardOnly));
+        NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), static_cast<int>(NnrLimit::StandardOnly));
+        const QString reason = QStringLiteral(
+            "Noise reduction is using the Standard model. The Core computer could not keep up with %1.")
+            .arg(slot == 2 ? QStringLiteral("CW Standard") : QStringLiteral("CW Premium"));
+        NEREUS_TRY_COMPARE(guiSlice->nnrStatus(), reason);
+        QCOMPARE(guiSlice->nnrLimitText(), reason);
+        guiSlice->requestNnrRetry();
+        NEREUS_TRY_COMPARE(coreSlice->nnrLimit(), 0);
+        NEREUS_TRY_COMPARE(guiSlice->nnrLimit(), 0);
+        QCOMPARE(coreSlice->nnrModelSlot(), slot);
+    }
+    coreSlice->setDspMode(DSPMode::USB);
+    coreSlice->setNnrModelSlot(1);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 1);
+    coreSlice->setDspMode(DSPMode::CWU);
+    coreSlice->setNnrModelSlot(3);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 3);
+    coreSlice->setDspMode(DSPMode::LSB);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 1);
+    coreSlice->setDspMode(DSPMode::CWL);
+    NEREUS_TRY_COMPARE(guiSlice->nnrModelSlot(), 3);
+    NereusSDR::Test::settleSession();
+    QCOMPARE(coreSlice->nnrModelSlot(), 3);
     for (const QString& line : std::as_const(lines)) {
         QVERIFY2(!line.contains(QStringLiteral("schema skew")), qPrintable(line));
         QVERIFY2(!(line.contains(QStringLiteral("No way to apply"))
@@ -1439,7 +1536,8 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
     // levelCalibration: Setup's calibration run; rxFilterLowPass: why the
     // receive low-pass is set for another slice; radioSpeaker: the
     // header's RADIO group and Setup's radio speaker; rxMeterStamps: the
-    // time each RX meter reading was measured) arrive.
+    // time each RX meter reading was measured, diversityControl: the
+    // remote Diversity dialog) arrive.
     const QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
                                                  QByteArrayLiteral("txInhibitReason"),
                                                  QByteArrayLiteral("alexLpf"),
@@ -1448,6 +1546,7 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
                                                  QByteArrayLiteral("rxFilterLowPass"),
                                                  QByteArrayLiteral("radeReason"),
                                                  QByteArrayLiteral("radioSpeaker"),
+                                                 QByteArrayLiteral("diversityControl"),
                                                  QByteArrayLiteral("rxMeterStamps")};
     QSet<QByteArray> arrivedGatedFeatures;
     bool sawTransmitSchema = false;
@@ -1628,6 +1727,7 @@ void TstStationSession::minorTenPeerReadsWhyInNnrStatus()
     AppSettings settings(settingsDir.filePath(QStringLiteral("nnr-limit-status.settings")));
     auto model = makeStationRadioModel(0);
     SliceModel* coreSlice = model->slices().first();
+    coreSlice->setNnrModelSlot(1);
     StationServer server(model.get(), settings, NereusSDR::Test::seedUpgradedCoreToken(m_securityDir.path()));
     auto* station = new LoopbackTransport(QStringLiteral("minor10-nnr-status-station"), this);
     auto* peer = new LoopbackTransport(QStringLiteral("minor10-nnr-status-client"), this);
@@ -6224,7 +6324,7 @@ void TstStationSession::coreSendsRadioIdentityOnlyFromMinorEleven()
                              "mediaReplaceVersion", "controlSwitchVersion", "relayAllowed",
                              "supportBundleVersion", "mediaTunnelVersion",
                              "mediaRelayRoutingVersion", "remoteIqVersion", "txModMonitorVersion",
-                             "accessoryTxVersion"}) {
+                             "accessoryTxVersion", "txSsbModMonitorVersion"}) {
         QCOMPARE(updateIndexOf(older, name), -1);
     }
     // Byte for byte: the minor-11 descriptor without the thirty-three (and the
@@ -6245,7 +6345,7 @@ void TstStationSession::coreSendsRadioIdentityOnlyFromMinorEleven()
                              "mediaReplaceVersion", "controlSwitchVersion", "relayAllowed",
                              "supportBundleVersion", "mediaTunnelVersion",
                              "mediaRelayRoutingVersion", "remoteIqVersion", "txModMonitorVersion",
-                             "accessoryTxVersion"}) {
+                             "accessoryTxVersion", "txSsbModMonitorVersion"}) {
         stripped.removeAt(updateIndexOf(stripped, name));
     }
     QCOMPARE(SessionMessages::encode(SessionMessages::capabilities(stripped)),
@@ -6485,7 +6585,7 @@ void TstStationSession::coreOffersTheAttenuatorOnlyFromMinorEleven()
     // clock rows; 12 with resetLevelCalibration, startLevelCalibration and
     // cancelLevelCalibration (Level Cal); 13 with the receive audio to the
     // radio and HL2 Swap audio channels (radio codec lane).
-    QCOMPARE(StationCapabilities::fromUpdates(capabilitiesIn(current)).radioHardwareVersion, 13);
+    QCOMPARE(StationCapabilities::fromUpdates(capabilitiesIn(current)).radioHardwareVersion, 14);
     // Schema, object, the Core's change and the accepted write's echo.
     QVERIFY(aboutStepAtt(current) >= 3);
     QCOMPARE(currentResults.size(), 1);
@@ -7185,7 +7285,7 @@ void TstStationSession::windowBandAntennaEditKeepsTheCoresNewerBands()
     joinHardwareWindow(s, coreStore, this, m_securityDir.path());
     const auto cleanup = qScopeGuard([&s] { leaveHardwareSession(s); });
     if (QTest::currentTestFailed()) { return; }
-    QCOMPARE(s.client->capabilities().radioHardwareVersion, 13);
+    QCOMPARE(s.client->capabilities().radioHardwareVersion, 14);
     s.core->alexControllerMutable().setMacAddress(kHardwareMac);
     AlexAntennaFacade* window = s.window->alexAntennaFacade();
     QVERIFY(window->hasBandEditSender());
@@ -7235,7 +7335,7 @@ void TstStationSession::windowTxBandAntennaEditKeepsTheCoresNewerBands()
     joinHardwareWindow(s, coreStore, this, m_securityDir.path());
     const auto cleanup = qScopeGuard([&s] { leaveHardwareSession(s); });
     if (QTest::currentTestFailed()) { return; }
-    QCOMPARE(s.client->capabilities().radioHardwareVersion, 13);
+    QCOMPARE(s.client->capabilities().radioHardwareVersion, 14);
     QVERIFY(s.client->remoteTransmitAntennasAvailable());
     s.core->alexControllerMutable().setMacAddress(kHardwareMac);
     AlexAntennaFacade* window = s.window->alexAntennaFacade();
@@ -7342,7 +7442,7 @@ void TstStationSession::windowFilterPolicyReachesTheCore()
     joinHardwareWindow(s, coreStore, this, m_securityDir.path());
     const auto cleanup = qScopeGuard([&s] { leaveHardwareSession(s); });
     if (QTest::currentTestFailed()) { return; }
-    QCOMPARE(s.client->capabilities().radioHardwareVersion, 13);
+    QCOMPARE(s.client->capabilities().radioHardwareVersion, 14);
     QVERIFY(s.client->filterPolicyEditAvailable());
     QVERIFY(s.client->filterPolicyUnavailableReason().isEmpty());
     s.core->alexControllerMutable().setMacAddress(kHardwareMac);
@@ -7611,7 +7711,7 @@ void TstStationSession::windowShowsTheCoresIoBoard()
     joinHardwareWindow(s, settings, this, m_securityDir.path());
     const auto cleanup = qScopeGuard([&s] { leaveHardwareSession(s); });
     if (QTest::currentTestFailed()) { return; }
-    QCOMPARE(s.client->capabilities().radioHardwareVersion, 13);
+    QCOMPARE(s.client->capabilities().radioHardwareVersion, 14);
     const IoBoardHl2& windowBoard = s.window->ioBoard();
     QVERIFY(!windowBoard.isDetected());
 
@@ -7723,7 +7823,7 @@ void TstStationSession::hardwareConfigRateGoesToEveryReceiver()
     if (QTest::currentTestFailed()) { return; }
     NEREUS_TRY_COMPARE(s.window->slices().size(), 3);
     NEREUS_TRY_COMPARE(s.window->currentRadioInfo().macAddress, kHardwareMac);
-    QCOMPARE(s.client->capabilities().radioHardwareVersion, 13);
+    QCOMPARE(s.client->capabilities().radioHardwareVersion, 14);
     QVERIFY(s.window->radioSampleRateReachesEveryReceiver());
     s.window->alexAntennaFacade()->setWindowAvailability(true, {});
 

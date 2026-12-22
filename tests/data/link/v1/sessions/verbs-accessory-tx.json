@@ -191,7 +191,7 @@
             "kind": "i64",
             "name": "wdspVersion",
             "ordinal": 0,
-            "value": 210
+            "value": 220
           },
           {
             "kind": "i64",
@@ -353,7 +353,7 @@
             "kind": "i64",
             "name": "transmitSettingsVersion",
             "ordinal": 0,
-            "value": 15
+            "value": 17
           },
           {
             "kind": "i64",
@@ -472,6 +472,12 @@
           {
             "kind": "i64",
             "name": "remoteRotorControlVersion",
+            "ordinal": 0,
+            "value": 1
+          },
+          {
+            "kind": "i64",
+            "name": "txSsbModMonitorVersion",
             "ordinal": 0,
             "value": 1
           }

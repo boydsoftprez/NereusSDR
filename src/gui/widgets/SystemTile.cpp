@@ -1,4 +1,11 @@
 // no-port-check: NereusSDR-original. No upstream port.
+// Modification history (NereusSDR):
+//   2026-12-06: setPaCurrent / clearPaCurrent: the PA row shows amps after
+//               the volts (home-built sensors, PR 840 by DH1KLM, reworked).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27: setCpuRow sets the tooltip only when it changes (the CPU
+//               tick runs every second). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/widgets/SystemTile.h"
@@ -26,7 +33,7 @@ SystemTile::SystemTile(QWidget* parent)
     m_paRow->setVisible(false);
     vbox->addWidget(m_paRow);
 
-    m_cpuRow = new MetricLabel(QStringLiteral("CPU"), QStringLiteral("—"), this);
+    m_cpuRow = new MetricLabel(QStringLiteral("CPU"), QStringLiteral("–"), this);
     vbox->addWidget(m_cpuRow);
 
     // MetricLabel's child QLabels would otherwise eat the press before it
@@ -46,6 +53,20 @@ void SystemTile::setPaVolts(double volts)
 void SystemTile::clearPaVolts()
 {
     m_hasVolts = false;
+    refreshPaRow();
+}
+
+void SystemTile::setPaCurrent(double amps)
+{
+    m_hasCurrent = true;
+    m_amps = amps;
+    refreshPaRow();
+}
+
+void SystemTile::clearPaCurrent()
+{
+    if (!m_hasCurrent) { return; }
+    m_hasCurrent = false;
     refreshPaRow();
 }
 
@@ -71,7 +92,9 @@ void SystemTile::setCpuRow(const CpuRowCycler::Row& row)
 {
     m_cpuRow->setLabel(row.label);
     m_cpuRow->setValue(QString::asprintf("%.0f%%", row.percent));
-    m_cpuRow->setToolTip(row.toolTip);
+    if (m_cpuRow->toolTip() != row.toolTip) {
+        m_cpuRow->setToolTip(row.toolTip);
+    }
     if (m_cpuWarning != row.warning) {
         m_cpuWarning = row.warning;
         m_cpuRow->setWarning(row.warning);
@@ -126,6 +149,10 @@ void SystemTile::refreshPaRow()
     QString text;
     if (m_hasVolts) {
         text = QString::asprintf("%.1fV", m_volts);
+    }
+    if (m_hasCurrent) {
+        if (!text.isEmpty()) { text += QLatin1Char(' '); }
+        text += QString::asprintf("%.2fA", m_amps);
     }
     if (m_hasTemp) {
         // Both readings share row one rather than evicting CPU (design §4.3).

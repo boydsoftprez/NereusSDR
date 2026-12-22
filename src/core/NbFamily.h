@@ -213,7 +213,7 @@ class NbFamily
 public:
     // channelId is the WDSP channel (== RxChannel::m_channelId).
     // sampleRate is the input sample rate handed to create_anbEXT/nobEXT.
-    // bufferSize is the number of COMPLEX samples per xanbEXTF/xnobEXTF call
+    // bufferSize is the number of COMPLEX samples per xanbEXT/xnobEXT call
     // (matches fexchange2 input buffer size).
     //
     // R-R3-39: with createWdspObjects false the anb/nob objects are not made

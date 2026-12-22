@@ -39,6 +39,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07 - Embedded presentation (container item). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-05-06 — New test file for Phase 3M-4 Task 8: PsForm dialog
 //                 unit tests.  J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
@@ -353,6 +355,47 @@ private slots:
 
         settings.setValue(geometryKey, oldGeometry);
         settings.setValue(onTopKey, oldOnTop);
+    }
+
+    // Container item: an embedded bench is a child widget that Escape and
+    // close leave alone, with no Always On Top and no saved window geometry.
+    void embeddedBenchIsAChildWidgetThatKeepsWindowStateOut()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QString geometryKey = QStringLiteral("puresignal/geometry");
+        const QString advancedKey = QStringLiteral("puresignal/advancedCollapsed");
+        const QVariant oldGeometry = settings.value(geometryKey);
+        const QVariant oldAdvanced = settings.value(advancedKey);
+        settings.setValue(geometryKey, QStringLiteral("unchanged"));
+        settings.setValue(advancedKey, QStringLiteral("False"));
+
+        QWidget host;
+        auto* form = new PsForm(nullptr, nullptr, &host, PsForm::Presentation::Embedded);
+        QVERIFY(form->isEmbedded());
+        host.resize(900, 800);
+        host.show();
+        QCoreApplication::processEvents();
+        QVERIFY(!form->isWindow());
+        QVERIFY(form->isVisible());
+
+        auto* onTop = form->findChild<QCheckBox*>(QStringLiteral("chkPSOnTop"));
+        QVERIFY(onTop);
+        QVERIFY(onTop->isHidden());
+
+        form->reject();
+        QVERIFY(form->isVisible());
+        form->close();
+        QVERIFY(form->isVisible());
+        QCOMPARE(settings.value(geometryKey).toString(), QStringLiteral("unchanged"));
+
+        auto* advanced = form->findChild<QPushButton*>(QStringLiteral("btnPSAdvanced"));
+        QVERIFY(advanced);
+        advanced->click();
+        QVERIFY(form->isAdvancedCollapsed());
+        QCOMPARE(settings.value(advancedKey).toString(), QStringLiteral("False"));
+
+        settings.setValue(geometryKey, oldGeometry);
+        settings.setValue(advancedKey, oldAdvanced);
     }
 
     // ── Test 10: MOX-delay spinbox forwards to PureSignal::setMoxDelay ─────

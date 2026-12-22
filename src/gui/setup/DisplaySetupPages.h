@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, finish a pending FFT size edit on Setup close.
 //   2026-10-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Native Display assembly interfaces and coherent own-row presentation.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -149,6 +151,7 @@ public:
     // open. A change this page is making itself is skipped, and so is the
     // size slider while it is held or its keyboard steps are still waiting.
     void stationFftSettingsChanged() override;
+    void finishFftSizeEdit();
 
     // What Reset to Smooth Defaults asks before it runs. The Setup
     // description's row carries the same question (its `confirm`).

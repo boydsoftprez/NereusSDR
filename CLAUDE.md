@@ -118,9 +118,10 @@ strings `"True"` / `"False"`.
 * Saved and sent to the radio on connect, as Thetis does: ADC attenuation and
   preamp (console.cs:2174-2179), per-band TX power (console.cs:3089-3093,
   4903-4910, 17528-17542). Connecting never keys.
-* Per-MAC under `hardware/<mac>/...`: sample rate, active RX count.
-* Client-authoritative, persisted: VFO, mode, filter, DSP settings, RX and TX
-  antenna per receiver (`Slice<N>/RxAntenna`, `Slice<N>/TxAntenna`), layout, UI
+* Per-MAC under `hardware/<mac>/...`: sample rate, active RX count, RX and TX
+  antenna per band in Setup's antenna table (`hardware/<mac>/alex/antenna/...`,
+  the only antenna store; slices take their labels from it).
+* Client-authoritative, persisted: VFO, mode, filter, DSP settings, layout, UI
   and display preferences.
 
 GUI↔model sync: model setters emit, the connection sends; guard echo loops with
@@ -151,6 +152,9 @@ The build also produces the headless `nereusd`, installed only with
 Dependencies: [README.md](README.md) "Building from Source". **Read
 [docs/development/fast-test-loop.md](docs/development/fast-test-loop.md)
 before running tests**; build single tests, never the whole suite by default.
+**The test rule (same doc):** while working, run only the tests for changed code;
+the full set runs once, on GitHub, when a PR is marked ready, and once by hand on
+main before a release.
 First launch generates FFTW wisdom (~15 min), cached in `~/.config/NereusSDR/`.
 
 ## Where things live
@@ -164,8 +168,8 @@ First launch generates FFTW wisdom (~15 min), cached in `~/.config/NereusSDR/`.
   (github.com/n1gp/Anvelina_PROIII, pinned), `../TAPR-OpenHPSDR-Firmware/`
   (github.com/TAPR/OpenHPSDR-Firmware, pinned), `../Longpath/`
   (github.com/oe5sos/Longpath, a GPL-3 NereusSDR fork, pinned `bb9f675c`, v0.8.2-6).
-* Vendored: `third_party/wdsp/` (WDSP 2.10, TAPR b02d5bac), `third_party/rade/` (rade_c
-  c8a3dc1, BSD-2), `third_party/r8brain/` (MIT resampler), `third_party/fftw3/`
+* Vendored: `third_party/wdsp/` (WDSP 2.2.0, TAPR 92e842f9), `third_party/rade/` (rade_c
+  aae32b9, BSD-2), `third_party/r8brain/` (MIT resampler), `third_party/fftw3/`
   (Windows DLL).
 * Version: `CMakeLists.txt`. Phase status, release history, plan index:
   [docs/development/project-status.md](docs/development/project-status.md),

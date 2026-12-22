@@ -7,6 +7,96 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-06 - A style batch (beginStyleBatch / endStyleBatch) sets the
+//                 sheet once for a run of setters. With the workspace look
+//                 on, a clear-background container set it 6 to 7 times
+//                 per reconcile, each a full re-polish, so a drop in
+//                 Arrange froze the window for 2 to 3 s. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - The group header, resize edges and corner grip stack
+//                 above a native meter view (stackAboveNativeViews): with a
+//                 hidden header, Arrange draws them over the content, and on
+//                 macOS a meter's native view covered them -- no hand cursor
+//                 and no drag on a Clock or Band Buttons container. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - moveEvent: a moved container re-places its native views
+//                 (followNativeViews). With native siblings off on macOS a
+//                 meter's Metal view is native and the container is not;
+//                 Qt left the view where the container had been, so a Clock
+//                 moved on the canvas showed an empty frame until a profile
+//                 switch. A raised container restacks them too
+//                 (restackNativeViews): a Clock raised over Tattletales drew
+//                 its frame on top and its face under the meters. Brian
+//                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-10 - Scale to Window: setWindowScale multiplies the content
+//                 zoom shown; contentZoom() stays the operator's, as saved.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - Copy to Workspace: the options and right-click menus list
+//                 the other workspace profiles and copy the container, whole,
+//                 into one. Brian Sutton (W4KZO), AI-assisted via Claude Code
+//                 / Opus 5.5.
+//   2026-12-05 - The Border setting shows: the content is held inside the
+//                 edge (it painted over it), the frame rule names the class
+//                 as Qt matches it (NereusSDR--ContainerWidget), and the
+//                 edge is a light #8b98a6 or the chosen colour, off unless
+//                 chosen. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Group selection in Arrange: a free container is selected
+//                 by Cmd/Shift-click on its header or a box drawn on the
+//                 canvas, shows the accent outline, and moves with the
+//                 others. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Publishes its content backdrop (glass plate gradient or
+//                 chosen background) for meter items that paint it behind
+//                 themselves: the panel-style band buttons. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - A free container's bottom edge (and the height of a width
+//                 drag on the corner outside Arrange) stops flush with the
+//                 bottom of its content. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-03 - The QRZ fold is remembered with the container. The saved
+//                 place stays the expanded card. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-12-01 - Review fixes (PR 824): the content host's reconciled
+//                 connection is kept and dropped before a new one (a
+//                 lambda ignores Qt::UniqueConnection). qrzPlaceToRemember
+//                 no longer changes state; trackQrzExpandedWidth keeps the
+//                 expanded width. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code / Opus 5.5.
+//   2026-12-01 - QRZ only: Place Free and a popped-out window collapse to
+//                 the header. The saved place keeps the expanded height.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-26 - One style sheet at the container frame (applyStyleSheet),
+//                 set only when it changes: the title bar, its label and
+//                 buttons, the content holder, the grip, the Arrange outline
+//                 and the resize edges no longer set sheets of their own,
+//                 and a commit that leaves a container's border as it was
+//                 no longer re-polishes every meter in it. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - The Arrange overlay header is see-through through a
+//                 DimCover, not an opacity effect. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-11-06 - The destructor drops the focusChanged connection: ~QWidget
+//                 clears the focus after the layout has gone, and the chrome
+//                 update read that layout. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-10-26 - The default content background takes the workspace
+//                 panel through the item colour table (ItemColourLook.h).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - A drag moves a floating window and never resizes it: the
 //                 size at the press is put back on every pointer move and
 //                 at the end of the drag when it is found different, with
@@ -104,6 +194,9 @@
 //   2026-09-28 - The VFO display's filter right-click goes out as
 //                 vfoFilterContextRequested. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-11-06 - The VFO display's band stack request goes out as
+//                 vfoBandStackRequested (band stack plan Task 10). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-06 - Radio speaker plan Task 5 (R-SPK-19, D7): the pin-on-top
 //                 button shows the app's own pin / pinned icons (AppIcon) in
 //                 place of colour emoji text. J.J. Boyd (KG4VCF), with
@@ -144,6 +237,13 @@
 //                 resize in height turns auto height off; the window is
 //                 never shorter than its content needs (JJ, 2026-10-11).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - Task 36: the VFO display's frequency requests name their
+//                 slice and go to MainWindow directly (no relay here).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16 - A drag claims Escape (ShortcutOverride), so the hot keys
+//                 leave it to cancel the drag. Recording plan Task 13 fix
+//                 round. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  ucMeter.cs
@@ -186,9 +286,11 @@ mw0lge@grange-lane.co.uk
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include "gui/containers/WidgetZoom.h"
 #include "ContainerWidget.h"
 #include "ContainerContentHost.h"
 #include "gui/widgets/AppIcon.h"
+#include "gui/widgets/DimCover.h"
 #include <QMenu>
 #include "gui/containers/OwnedMenu.h"
 #include <QContextMenuEvent>
@@ -198,6 +300,7 @@ mw0lge@grange-lane.co.uk
 #include "core/BoardCapabilities.h"
 #include "core/LogCategories.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/meters/ItemColourLook.h"
 #include "gui/meters/BandButtonItem.h"
 #include "gui/meters/ModeButtonItem.h"
 #include "gui/meters/FilterButtonItem.h"
@@ -210,6 +313,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
 #include "WorkspaceHeader.h"
+#include "gui/NativeOverlay.h"
 #include "EdgeDockStrip.h"
 
 #include <QUuid>
@@ -222,12 +326,14 @@ mw0lge@grange-lane.co.uk
 #include <QMap>
 #include <QStringList>
 #include <QCursor>
-#include <QGraphicsOpacityEffect>
 #include <QPainter>
+#include <QMoveEvent>
+#include <QWindow>
 #include <QResizeEvent>
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
@@ -271,9 +377,8 @@ public:
         // Covers the whole container in Arrange and is raised over the
         // header: as a native view it took every click on macOS.
         WorkspacePreview::passInputThrough(this);
-        // A window a container floats in gives every widget in it its
-        // background, and this one lies over the header and the content.
-        setStyleSheet(QStringLiteral("background: transparent;"));
+        // Its see-through background is a rule in the container's one
+        // style sheet (ContainerWidget::applyStyleSheet).
         setObjectName(QStringLiteral("containerArrangeOutline"));
         hide();
     }
@@ -346,6 +451,9 @@ ContainerWidget::~ContainerWidget()
 {
     if (m_structuredChrome) {
         qApp->removeEventFilter(this);
+        // ~QWidget clears the focus, which fires focusChanged after the layout
+        // has gone, and updateWorkspaceChrome reads the layout.
+        disconnect(qApp, &QApplication::focusChanged, this, nullptr);
     }
     qCDebug(lcContainer) << "Container destroyed:" << m_id;
 }
@@ -360,14 +468,22 @@ void ContainerWidget::buildUI()
     m_titleBar = new QWidget(this);
     m_titleBar->setFixedHeight(22);
     m_titleBar->setVisible(false);
-    m_titleBar->setStyleSheet(QStringLiteral(
-        "background: #1a2a3a; border-bottom: 1px solid #203040;"));
+    m_titleBar->setObjectName(QStringLiteral("containerTitleBar"));
     const bool workspaceLook = WorkspacePreview::enabled();
+    // The bar's, its label's and its buttons' rules go in the container's
+    // one style sheet (applyStyleSheet). The bar's own rule reaches the
+    // bar and everything in it, as the sheet the bar once set on itself
+    // did; the label's and buttons' rules are more specific, so they win
+    // where they set the same property, as the sheets they set on
+    // themselves did.
+    m_chromeRules = QStringLiteral(
+        "QWidget#containerTitleBar, QWidget#containerTitleBar * {"
+        " background: #1a2a3a; border-bottom: 1px solid #203040; }\n");
     if (workspaceLook) {
         // Workspace preview: Longpath's raised title bar, scoped to the bar
         // itself so its borders do not cascade onto the label.
-        m_titleBar->setStyleSheet(QStringLiteral("QWidget#containerTitleBar { %1 }")
-                                      .arg(Workspace::titleBarStyle()));
+        m_chromeRules = QStringLiteral("QWidget#containerTitleBar { %1 }\n")
+                            .arg(Workspace::titleBarStyle());
     }
 
     auto* barLayout = new QHBoxLayout(m_titleBar);
@@ -376,13 +492,15 @@ void ContainerWidget::buildUI()
 
     // Title label — "RX1" + notes (Thetis ucMeter.cs:625-639)
     m_titleLabel = new QLabel(QStringLiteral("RX1"), m_titleBar);
-    m_titleLabel->setStyleSheet(QStringLiteral(
-        "color: #c8d8e8; font-size: 11px; font-weight: bold; background: transparent;"));
-    if (workspaceLook) {
-        m_titleLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-size: 11px; font-weight: bold; background: transparent;")
-            .arg(Workspace::role("title-text", "#c8d8e8")));
-    }
+    m_titleLabel->setObjectName(QStringLiteral("containerTitleLabel"));
+    m_chromeRules += workspaceLook
+        ? QStringLiteral(
+              "QWidget#containerTitleBar QLabel#containerTitleLabel {"
+              " color: %1; font-size: 11px; font-weight: bold; background: transparent; }\n")
+              .arg(Workspace::role("title-text", "#c8d8e8"))
+        : QStringLiteral(
+              "QWidget#containerTitleBar QLabel#containerTitleLabel {"
+              " color: #c8d8e8; font-size: 11px; font-weight: bold; background: transparent; }\n");
     // Native hand cursors only. Qt 6.11.0 on macOS draws SizeAllCursor (and
     // WaitCursor / BusyCursor) from its own ICC-tagged PNGs, and
     // QImage::toCGImage() frees the colour space before CGImageCreate uses
@@ -394,24 +512,24 @@ void ContainerWidget::buildUI()
     m_titleLabel->setCursor(Qt::OpenHandCursor);
     barLayout->addWidget(m_titleLabel, 1);
 
-    const QString btnStyle = workspaceLook
+    // The title bar's four buttons.
+    m_chromeRules += workspaceLook
         ? QStringLiteral(
-              "QPushButton { background: transparent; border: none; color: %1;"
+              "QWidget#containerTitleBar QPushButton { background: transparent; border: none; color: %1;"
               "  font-size: 11px; padding: 2px 4px; }"
-              "QPushButton:hover { background: %2; color: %3; }")
+              "QWidget#containerTitleBar QPushButton:hover { background: %2; color: %3; }\n")
               .arg(Workspace::role("text-secondary", "#8090a0"),
                    Workspace::role("button-hover", "#2a3a4a"),
                    Workspace::role("text", "#c8d8e8"))
         : QStringLiteral(
-              "QPushButton { background: transparent; border: none; color: #8090a0;"
+              "QWidget#containerTitleBar QPushButton { background: transparent; border: none; color: #8090a0;"
               "  font-size: 11px; padding: 2px 4px; }"
-              "QPushButton:hover { background: #2a3a4a; color: #c8d8e8; }");
+              "QWidget#containerTitleBar QPushButton:hover { background: #2a3a4a; color: #c8d8e8; }\n");
 
     // Axis lock button (overlay-docked only)
     m_btnAxis = new QPushButton(QStringLiteral("\u2196"), m_titleBar);
     m_btnAxis->setFixedSize(22, 22);
     m_btnAxis->setToolTip(QStringLiteral("Axis lock (click to cycle, right-click reverse)"));
-    m_btnAxis->setStyleSheet(btnStyle);
     barLayout->addWidget(m_btnAxis);
 
     // Pin-on-top button (floating only)
@@ -420,7 +538,6 @@ void ContainerWidget::buildUI()
     AppIcon::apply(m_btnPin, QStringLiteral("pin"), kPinIconPx);
     m_btnPin->setFixedSize(22, 22);
     m_btnPin->setToolTip(QStringLiteral("Pin on top"));
-    m_btnPin->setStyleSheet(btnStyle);
     m_btnPin->setVisible(false);
     barLayout->addWidget(m_btnPin);
 
@@ -428,17 +545,14 @@ void ContainerWidget::buildUI()
     m_btnFloat = new QPushButton(QStringLiteral("\u2197"), m_titleBar);
     m_btnFloat->setFixedSize(22, 22);
     m_btnFloat->setToolTip(QStringLiteral("Float / Dock"));
-    m_btnFloat->setStyleSheet(btnStyle);
     barLayout->addWidget(m_btnFloat);
 
     // Settings gear
     m_btnSettings = new QPushButton(QStringLiteral("\u2699"), m_titleBar);
     m_btnSettings->setFixedSize(22, 22);
     m_btnSettings->setToolTip(QStringLiteral("Container settings"));
-    m_btnSettings->setStyleSheet(btnStyle);
     barLayout->addWidget(m_btnSettings);
 
-    m_titleBar->setObjectName(QStringLiteral("containerTitleBar"));
     m_headerSlot = new QWidget(this);
     m_headerSlot->setObjectName(QStringLiteral("containerHeaderExtent"));
     m_headerSlot->setFixedHeight(kTitleBarHeight);
@@ -452,12 +566,17 @@ void ContainerWidget::buildUI()
     // Content holder — layout slot for setContent()
     m_contentHolder = new QWidget(this);
     m_contentHolder->setMouseTracking(true);
-    m_contentHolder->setStyleSheet(QStringLiteral("background: #0f0f1a;"));
+    m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
+    // The holder and everything in it, as the selector-less sheet the
+    // holder once set on itself.
+    m_holderRule = QStringLiteral(
+        "QWidget#containerContentHolder, QWidget#containerContentHolder * { background: #0f0f1a; }");
     if (workspaceLook) {
         // Selector-less on purpose, like the original: the content's
         // descendants inherit this background.
-        m_contentHolder->setStyleSheet(QStringLiteral("background: %1;")
-                                           .arg(contentBackground(QColor::fromRgba(kLegacyContentBackground)).name()));
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder, QWidget#containerContentHolder * { background: %1; }")
+            .arg(contentBackground(QColor::fromRgba(kLegacyContentBackground)).name());
     }
     new QVBoxLayout(m_contentHolder);
     m_contentHolder->layout()->setContentsMargins(0, 0, 0, 0);
@@ -474,8 +593,8 @@ void ContainerWidget::buildUI()
         m_resizeGrip->setObjectName(QStringLiteral("containerResizeGrip"));
         m_resizeGrip->setFixedSize(12, 12);
         m_resizeGrip->setCursor(Qt::SizeFDiagCursor);
-        m_resizeGrip->setStyleSheet(QStringLiteral(
-            "background: #405060; border-radius: 2px;"));
+        m_chromeRules += QStringLiteral(
+            "QWidget#containerResizeGrip { background: #405060; border-radius: 2px; }\n");
     }
     m_resizeGrip->setVisible(false);
 
@@ -547,13 +666,14 @@ void ContainerWidget::buildWorkspaceHeader()
 
     // A hidden header drawn for Arrange is an overlay: slightly see-through,
     // with a shadow under it. Neither is animated.
-    m_headerOpacity = new QGraphicsOpacityEffect(m_groupHeader);
-    m_headerOpacity->setOpacity(kOverlayOpacity);
-    m_headerOpacity->setEnabled(false);
-    m_groupHeader->setGraphicsEffect(m_headerOpacity);
+    // The see-through part is a DimCover, put on in updateWorkspaceChrome()
+    // only while the header is an overlay.
 
     m_overlayShadow = new OverlayShadow(this);
     m_arrangeFrame = new ArrangeOutline(this);
+    // A window a container floats in gives every widget in it its
+    // background, and this one lies over the header and the content.
+    m_chromeRules += QStringLiteral("QWidget#containerArrangeOutline { background: transparent; }\n");
     m_edgeRight = new QWidget(this);
     m_edgeRight->setObjectName(QStringLiteral("containerResizeEdgeRight"));
     m_edgeRight->setCursor(Qt::SizeHorCursor);
@@ -565,9 +685,19 @@ void ContainerWidget::buildWorkspaceHeader()
         // in gives every widget in it its background (FloatingContainer's
         // selector-less sheet): without this each edge was an opaque 4 px
         // strip over the outline, the end of the header and the content.
-        edge->setStyleSheet(QStringLiteral("background: transparent;"));
+        // The rule is in the container's one style sheet, below.
         edge->hide();
         edge->installEventFilter(this);
+    }
+    m_chromeRules += QStringLiteral(
+        "QWidget#containerResizeEdgeRight, QWidget#containerResizeEdgeBottom { background: transparent; }\n");
+    // A hidden header is drawn over the content while arranging, and the
+    // edges and corner always are. Over a meter's native view (macOS,
+    // native siblings off) they would be drawn under it and never get the
+    // pointer; native, the raise in placeWorkspaceOverlays() keeps them on
+    // top.
+    for (QWidget* overlay : {static_cast<QWidget*>(m_groupHeader), m_edgeRight, m_edgeBottom, m_resizeGrip}) {
+        stackAboveNativeViews(overlay);
     }
 }
 
@@ -625,23 +755,30 @@ void ContainerWidget::updateWorkspaceChrome()
     } else if (!inLayout && placedInLayout) {
         box->removeWidget(m_groupHeader);
     }
-    m_headerOpacity->setEnabled(!inLayout);
+    DimCover::apply(m_groupHeader, inLayout ? 1.0 : kOverlayOpacity);
     m_groupHeader->setVisible(inLayout || overlayShown);
     m_overlayShadow->setVisible(overlayShown);
     m_groupHeader->setKeepShown(m_headerMode == HeaderMode::Shown);
     m_groupHeader->setArrangeAccent(m_arrangeActive);
     m_groupHeader->setFloating(isFloating());
     m_groupHeader->setPinned(m_pinOnTop);
+    m_groupHeader->setTitleToolTip(qrzCollapseAvailable()
+        ? (m_minimised ? tr("Double-click to expand") : tr("Double-click to collapse"))
+        : QString());
 
     const bool resizable = m_arrangeActive && !isPanelDocked();
     // A frameless floating window keeps its resize corner, inside its bounds.
     const bool floatingCorner = isFloating();
     // A popped-out object's window keeps both although its height follows
     // its content: a resize in height makes the height the operator's.
-    const bool heightIsSet = !m_autoHeight || operatorSizesHeight();
-    m_resizeGrip->setVisible((resizable || floatingCorner) && heightIsSet);
+    // Free sizing (Blank Canvas): the height is the operator's too; the
+    // first vertical resize turns Auto height off (endResize).
+    const bool heightIsSet = !m_autoHeight || operatorSizesHeight() || m_freeSizing;
+    // A collapsed QRZ bar is the header only: no corner or bottom edge.
+    const bool qrzBar = m_minimised && m_qrzExpandedSize.isValid();
+    m_resizeGrip->setVisible((resizable || floatingCorner) && heightIsSet && !qrzBar);
     m_edgeRight->setVisible(resizable);
-    m_edgeBottom->setVisible(resizable && heightIsSet);
+    m_edgeBottom->setVisible(resizable && heightIsSet && !qrzBar);
     m_arrangeFrame->setVisible(m_arrangeActive);
     m_btnFloat->setEnabled(true);
     m_btnAxis->setEnabled(true);
@@ -681,6 +818,102 @@ void ContainerWidget::placeWorkspaceOverlays()
                               WorkspaceCornerGrip::kSize, WorkspaceCornerGrip::kSize));
 }
 
+namespace {
+// A native view inside a container that is not native itself (a meter's
+// Metal view on macOS with Qt::AA_DontCreateNativeWidgetSiblings, its
+// ancestors kept alien) has a window placed relative to its native parent.
+// When the container moves, Qt does not move that window, so the view
+// stays where the container was. Each one is put back over its widget.
+void followNativeViews(QWidget* root)
+{
+    if (root->internalWinId()) {
+        return; // Native itself: its children's windows move with it.
+    }
+    const auto descendants = root->findChildren<QWidget*>();
+    for (QWidget* w : descendants) {
+        if (w->isWindow() || !w->internalWinId()) {
+            continue;
+        }
+        QWindow* window = w->windowHandle();
+        QWidget* nativeParent = w->nativeParentWidget();
+        // Only a window still a child of its native parent's: one moved
+        // elsewhere (the Intel spectrum detach) is placed by its owner.
+        if (!window || !nativeParent || window->parent() != nativeParent->windowHandle()) {
+            continue;
+        }
+        const QRect wanted(w->mapTo(nativeParent, QPoint(0, 0)), w->size());
+        if (window->geometry() != wanted) {
+            window->setGeometry(wanted);
+        }
+    }
+}
+
+// Raising an alien widget reorders the widgets but not the native views
+// in it: each is a window under its native parent's, stacked on its own.
+// These raise, in paint order, the native views at `level` under `w`; a
+// native widget's own descendants move with its window.
+void raiseNativeViews(QWidget* w, QWindow* level)
+{
+    if (w->isWindow()) {
+        return;
+    }
+    if (w->internalWinId()) {
+        QWindow* window = w->windowHandle();
+        if (window && window->parent() == level) {
+            window->raise();
+        }
+        return;
+    }
+    for (QObject* child : w->children()) {
+        if (auto* childWidget = qobject_cast<QWidget*>(child)) {
+            raiseNativeViews(childWidget, level);
+        }
+    }
+}
+
+// After a stacking change of `root` (alien): its native views, then those
+// of everything painted after it, are raised in paint order, so the views
+// stack as the widgets do. What is painted before it is left alone.
+void restackNativeViews(QWidget* root)
+{
+    QWidget* nativeParent = root->internalWinId() ? nullptr : root->nativeParentWidget();
+    QWindow* level = nativeParent ? nativeParent->windowHandle() : nullptr;
+    if (!level) {
+        return;
+    }
+    raiseNativeViews(root, level);
+    for (QWidget* w = root; w != nativeParent; w = w->parentWidget()) {
+        QWidget* parent = w->parentWidget();
+        if (!parent) {
+            break;
+        }
+        bool after = false;
+        for (QObject* sibling : parent->children()) {
+            if (sibling == w) {
+                after = true;
+            } else if (auto* siblingWidget = qobject_cast<QWidget*>(sibling); after && siblingWidget) {
+                raiseNativeViews(siblingWidget, level);
+            }
+        }
+    }
+}
+} // namespace
+
+void ContainerWidget::moveEvent(QMoveEvent* event)
+{
+    QWidget::moveEvent(event);
+    followNativeViews(this);
+}
+
+bool ContainerWidget::event(QEvent* event)
+{
+    const bool handled = QWidget::event(event);
+    if (event->type() == QEvent::ZOrderChange) {
+        restackNativeViews(this);
+    }
+    return handled;
+}
+
 void ContainerWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
@@ -704,6 +937,10 @@ void ContainerWidget::resizeEvent(QResizeEvent* event)
 
 void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
 {
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->addSingleMeterActions(menu);
+    }
+    addQrzCollapseAction(menu);
     if (isOverlayDocked()) {
         menu.addAction(tr("Axis Lock %1 (cycle)").arg(m_btnAxis->text()), this,
                        [this] { cycleAxisLock(false); });
@@ -720,15 +957,17 @@ void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
     menu.addSeparator();
     // Docks in the strip for that edge; Place Free puts the container over
     // the spectrum, as a drop there does while arranging.
-    auto* edge = menu.addMenu(tr("Move to Edge"));
-    const std::pair<DockEdge, QString> edges[] = {{DockEdge::Left, tr("Left")},
-                                                  {DockEdge::Right, tr("Right")},
-                                                  {DockEdge::Top, tr("Top")},
-                                                  {DockEdge::Bottom, tr("Bottom")}};
-    for (const auto& [value, name] : edges) {
-        auto* action = edge->addAction(name, this, [this, value] { emit moveToEdgeRequested(value); });
-        action->setCheckable(true);
-        action->setChecked(isPanelDocked() && m_dockEdge == value);
+    if (m_edgeMovesOffered) {
+        auto* edge = menu.addMenu(tr("Move to Edge"));
+        const std::pair<DockEdge, QString> edges[] = {{DockEdge::Left, tr("Left")},
+                                                      {DockEdge::Right, tr("Right")},
+                                                      {DockEdge::Top, tr("Top")},
+                                                      {DockEdge::Bottom, tr("Bottom")}};
+        for (const auto& [value, name] : edges) {
+            auto* action = edge->addAction(name, this, [this, value] { emit moveToEdgeRequested(value); });
+            action->setCheckable(true);
+            action->setChecked(isPanelDocked() && m_dockEdge == value);
+        }
     }
     if (!isOverlayDocked()) {
         auto* free = menu.addAction(tr("Place Free"), this, [this] { emit placeFreeRequested(); });
@@ -740,9 +979,24 @@ void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
     // The switch, not a Shift hold: choosing it while Shift is held turns
     // the switch on.
     arrange->setChecked(m_arrangeSwitchOn);
+    addCopyToWorkspaceMenu(menu);
     if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
         menu.addSeparator();
         host->addContentsMenu(menu);
+    }
+}
+
+void ContainerWidget::addCopyToWorkspaceMenu(QMenu& menu)
+{
+    // The whole container, into another workspace at the same place.
+    const CopyTargets targets = m_copyTargets ? m_copyTargets() : CopyTargets{};
+    if (targets.isEmpty()) {
+        return;
+    }
+    auto* copy = menu.addMenu(tr("Copy to Workspace"));
+    copy->setObjectName(QStringLiteral("copyToWorkspaceMenu"));
+    for (const auto& [id, name] : targets) {
+        copy->addAction(name, this, [this, id] { emit copyToWorkspaceRequested(id); });
     }
 }
 
@@ -802,6 +1056,10 @@ void ContainerWidget::setPopOutShell(bool shell)
     updateTitleBar();
     // Workspace preview: a popped-out object's window has its own resize rule.
     updateChrome();
+    // Only a container that asked for a clear background pays for the restyle.
+    if (m_clearFloatingBackground) {
+        applyFloatingClear();
+    }
 }
 void ContainerWidget::setHeaderMode(HeaderMode mode)
 {
@@ -864,6 +1122,7 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
     // container, and its shell, while the menu is open (OwnedMenu.h).
     OwnedMenu owned(this);
     QMenu& menu = owned.menu();
+    addQrzCollapseAction(menu);
     if (m_groupHeader && !m_popOutShell) {
         // Workspace preview: what the header's pop-out button does. A
         // pop-out shell has its own return item below.
@@ -904,6 +1163,7 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         arrange->setCheckable(true);
         arrange->setChecked(m_arrangeSwitchOn);
     }
+    addCopyToWorkspaceMenu(menu);
     if (auto *host = qobject_cast<ContainerContentHost *>(m_content)) {
         host->addContentsMenu(menu);
     }
@@ -916,10 +1176,46 @@ void ContainerWidget::setContentMinimumWidth(int width)
     // edge strip or floating window holding the container then keeps the
     // content whole, and the 260 px floor still applies.
     m_contentMinimumWidth = qMax(0, width);
-    const int minimum = qMax(kMinContainerWidth, m_contentMinimumWidth);
+    // Free sizing: the operator's size wins; the content scrolls.
+    const int minimum = m_freeSizing ? kFreeMinContainerWidth
+                                     : qMax(kMinContainerWidth, m_contentMinimumWidth + frameExtent());
     if (minimumWidth() != minimum) {
         setMinimumWidth(minimum);
     }
+}
+
+void ContainerWidget::setContentZoom(double zoom)
+{
+    zoom = std::clamp(zoom, WidgetZoom::kMinimum, WidgetZoom::kMaximum);
+    m_contentZoom = zoom;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setContentZoom(zoom * m_windowScale);
+    }
+}
+
+void ContainerWidget::setWindowScale(double scale)
+{
+    if (!(scale > 0.0) || std::abs(scale - m_windowScale) < 1e-6) {
+        return;
+    }
+    m_windowScale = scale;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setContentZoom(m_contentZoom * m_windowScale);
+    }
+}
+
+void ContainerWidget::setFreeSizing(bool on)
+{
+    if (m_freeSizing == on) {
+        return;
+    }
+    m_freeSizing = on;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setFreeSizing(on);
+    }
+    setContentMinimumWidth(m_contentMinimumWidth);
+    // The bottom edge and corner grip follow (heightIsSet).
+    updateWorkspaceChrome();
 }
 
 void ContainerWidget::setContent(QWidget* widget)
@@ -937,7 +1233,13 @@ void ContainerWidget::setContent(QWidget* widget)
         m_content->setParent(nullptr);
         m_content->deleteLater();
     }
+    disconnect(m_reconciledConnection);
+    m_reconciledConnection = {};
     m_content = widget;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setFreeSizing(m_freeSizing);
+        host->setContentZoom(m_contentZoom * m_windowScale);
+    }
     if (m_content) {
         m_content->setParent(m_contentHolder);
         m_content->setMouseTracking(true);
@@ -949,6 +1251,20 @@ void ContainerWidget::setContent(QWidget* widget)
             child->installEventFilter(this);
         }
         layout->addWidget(m_content);
+        if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+            // The type list arrives on reconcile, after this call. The
+            // QRZ collapse tooltip reads it from the header.
+            // Qt::UniqueConnection has no effect on a lambda, so the
+            // connection is kept and dropped before a new one is made.
+            m_reconciledConnection = connect(host, &ContainerContentHost::reconciled, this, [this] {
+                if (m_groupHeader) {
+                    updateChrome();
+                }
+            });
+        }
+        if (m_clearFloatingBackground) {
+            applyFloatingClear();
+        }
     }
     emit contentChanged(m_content);
 }
@@ -997,32 +1313,103 @@ void ContainerWidget::setupBorder()
     // (Phase 3G-6). When m_highlighted the accent outline overrides the
     // normal border regardless of m_border, so the user always sees
     // which container the settings dialog is editing.
-    if (m_groupHeader) {
-        // Workspace preview: the glass plate, radius 10, a 1 px
-        // border-subtle edge (or the 2 px accent while highlighted).
+    // The Border setting draws a light edge (JJ, 2026-12-05: "a light
+    // border around it, to help define it on the screen"); the dark
+    // border-subtle #203040 it used before did not show on the canvas.
+    // The selector is the qualified class name: Qt matches the type
+    // selector against "NereusSDR::ContainerWidget" written with "--", so a
+    // bare "ContainerWidget" never matched and no frame rule ever painted.
+    const bool accent = m_highlighted || m_groupSelected;
+    const int width = accent ? 2 : (m_border ? 1 : 0);
+    const QString borderColour = m_borderColor.isValid() ? m_borderColor.name(QColor::HexRgb)
+                                                         : QString::fromLatin1(kBorderColour);
+    const QString accentColour = WorkspacePreview::enabled() ? Workspace::role("accent", "#00b4d8")
+                                                             : QStringLiteral("#00b4d8");
+    if (floatingClearActive()) {
+        // The window around the meter is clear. The meter paints itself;
+        // the border, when on, is still drawn round it (JJ, 2026-12-06:
+        // the applet containers, clear, showed none).
         setAttribute(Qt::WA_StyledBackground, true);
-        const QString edge = m_highlighted
-            ? QStringLiteral("border: 2px solid %1;").arg(Workspace::role("accent", "#00b4d8"))
-            : m_border ? QStringLiteral("border: 1px solid %1;").arg(Workspace::role("border-subtle", "#203040"))
+        setAutoFillBackground(false);
+        m_frameRule = QStringLiteral("NereusSDR--ContainerWidget { background: transparent; %1 }")
+                          .arg(width > 0 ? QStringLiteral("border: %1px solid %2;")
+                                               .arg(width)
+                                               .arg(accent ? accentColour : borderColour)
+                                         : QStringLiteral("border: none;"));
+    } else if (m_groupHeader) {
+        // Workspace preview: the glass plate, radius 10, and the edge.
+        setAttribute(Qt::WA_StyledBackground, true);
+        const QString edge = accent
+            ? QStringLiteral("border: 2px solid %1;").arg(accentColour)
+            : m_border ? QStringLiteral("border: 1px solid %1;").arg(borderColour)
                        : QStringLiteral("border: none;");
-        setStyleSheet(QStringLiteral("ContainerWidget { background: %1; %2 border-radius: %3px; }")
+        m_frameRule = QStringLiteral("NereusSDR--ContainerWidget { background: %1; %2 border-radius: %3px; }")
                           .arg(Workspace::glassPanelFill(), edge)
-                          .arg(Workspace::kGlassPanelRadius));
-    } else if (WorkspacePreview::enabled() && (m_highlighted || m_border)) {
-        // Workspace preview: the highlight is the accent; the plain
-        // border is #203040's border-subtle role.
-        setStyleSheet(QStringLiteral("ContainerWidget { border: %1px solid %2; }")
-                          .arg(m_highlighted ? 2 : 1)
-                          .arg(m_highlighted ? Workspace::role("accent", "#00b4d8")
-                                             : Workspace::role("border-subtle", "#203040")));
-    } else if (m_highlighted) {
-        setStyleSheet(QStringLiteral(
-            "ContainerWidget { border: 2px solid #00b4d8; }"));
-    } else if (m_border) {
-        setStyleSheet(QStringLiteral(
-            "ContainerWidget { border: 1px solid #203040; }"));
+                          .arg(Workspace::kGlassPanelRadius);
+    } else if (width > 0) {
+        // Without WA_StyledBackground a plain QWidget never paints its
+        // style-sheet border.
+        setAttribute(Qt::WA_StyledBackground, true);
+        m_frameRule = QStringLiteral("NereusSDR--ContainerWidget { border: %1px solid %2; }")
+                          .arg(width)
+                          .arg(accent ? accentColour : borderColour);
     } else {
-        setStyleSheet(QString());
+        m_frameRule.clear();
+    }
+    // The content fills the container edge to edge and is opaque, so it
+    // painted over the border: hold it inside the edge instead.
+    setFrameInset(width);
+    applyStyleSheet();
+}
+
+void ContainerWidget::setFrameInset(int width)
+{
+    if (QLayout* frameLayout = layout()) {
+        if (frameLayout->contentsMargins() != QMargins(width, width, width, width)) {
+            frameLayout->setContentsMargins(width, width, width, width);
+        }
+    }
+    if (m_frameInset != width) {
+        m_frameInset = width;
+        // The width the content needs now includes the edge.
+        setContentMinimumWidth(m_contentMinimumWidth);
+    }
+}
+
+void ContainerWidget::applyStyleSheet()
+{
+    if (m_styleBatchDepth > 0) {
+        m_styleBatchPending = true;
+        return;
+    }
+    // One sheet at the frame, not one per child, and set only when it
+    // changes (screen thread, 2026-11-27): every commit reconciles every
+    // container, and setting its border sheet again re-polished every
+    // meter in it, about 2 ms a container.
+    QString sheet = m_frameRule;
+    if (!sheet.isEmpty()) {
+        sheet += QLatin1Char('\n');
+    }
+    sheet += m_chromeRules + m_holderRule;
+    if (sheet != styleSheet()) {
+        setStyleSheet(sheet);
+    }
+}
+
+void ContainerWidget::beginStyleBatch()
+{
+    ++m_styleBatchDepth;
+}
+
+void ContainerWidget::endStyleBatch()
+{
+    if (m_styleBatchDepth == 0) {
+        return;
+    }
+    --m_styleBatchDepth;
+    if (m_styleBatchDepth == 0 && m_styleBatchPending) {
+        m_styleBatchPending = false;
+        applyStyleSheet();
     }
 }
 
@@ -1046,13 +1433,20 @@ QString ContainerWidget::sliceNameForRxSource(int rx)
 void ContainerWidget::setDockMode(DockMode mode)
 {
     bool changed = (m_dockMode != mode);
+    // A strip has no collapse. Open the body before the mode changes, so
+    // the restore still sees the Place Free widget or the popped-out window.
+    if (changed && m_minimised && mode == DockMode::PanelDocked) {
+        setQrzCollapsed(false);
+    }
     m_dockMode = mode;
 
     // Enforce minimum width in all dock modes so the applets are always usable.
-    // Never below what the content needs either (JJ, 2026-10-08).
-    setMinimumWidth(qMax(kMinContainerWidth, m_contentMinimumWidth));
+    // Never below what the content needs either (JJ, 2026-10-08) -- except
+    // with free sizing, where the content scrolls (JJ, 2026-12-05).
+    setMinimumWidth(m_freeSizing ? kFreeMinContainerWidth
+                                 : qMax(kMinContainerWidth, m_contentMinimumWidth + frameExtent()));
 
-    if (m_groupHeader) {
+    if (m_groupHeader && !m_clearFloatingBackground) {
         // Workspace preview: a free or floating container covers whatever
         // lies beneath it (VFO flags, the spectrum) with the opaque panel
         // surface over its whole rect, the plate's rounded corners included.
@@ -1062,6 +1456,8 @@ void ContainerWidget::setDockMode(DockMode mode)
         surface.setColor(QPalette::Window, contentBackground(QColor::fromRgba(kLegacyContentBackground)));
         setPalette(surface);
         setAutoFillBackground(covers);
+    } else if (m_clearFloatingBackground) {
+        applyFloatingClear();
     }
 
     if (changed) {
@@ -1172,17 +1568,112 @@ void ContainerWidget::setNotes(const QString& notes)
     emit notesChanged(m_notes);
 }
 
+void ContainerWidget::setBorderColor(const QColor& color)
+{
+    if (m_borderColor == color) { return; }
+    m_borderColor = color;
+    setupBorder();
+}
+
 void ContainerWidget::setBackgroundColor(const QColor& color)
 {
     if(!color.isValid() || m_backgroundColor==color) {return;}
     m_backgroundColor=color;
     publishUserBackground();
-    if (m_groupHeader && color.rgba() == kLegacyContentBackground) {
-        // Workspace preview: the default background is the glass plate.
-        m_contentHolder->setStyleSheet(QStringLiteral("background: transparent;"));
+    applyContentBackground();
+}
+
+void ContainerWidget::setClearFloatingBackground(bool clear)
+{
+    // The usual load leaves this off. Restyling every container here made
+    // workspace restore slower, so an unchanged off state does nothing.
+    if (m_clearFloatingBackground == clear) {
+        if (clear) {
+            applyFloatingClear();
+        }
         return;
     }
-    m_contentHolder->setStyleSheet(QStringLiteral("background: %1;").arg(color.name(QColor::HexArgb)));
+    m_clearFloatingBackground = clear;
+    applyFloatingClear();
+}
+
+bool ContainerWidget::floatingClearActive() const
+{
+    return m_clearFloatingBackground;
+}
+
+void ContainerWidget::applyContentBackground()
+{
+    if (!m_contentHolder) {
+        return;
+    }
+    // What shows behind content that paints no background of its own (the
+    // TX Filter buttons), published so a meter item that should look the
+    // same (the panel-style band buttons) can paint it behind itself:
+    // kBackdropTopProperty to kBackdropBottomProperty down this container's
+    // height. Neither is set where nothing is behind (a clear background)
+    // or in the classic look.
+    const auto publishBackdrop = [this](const QColor& top, const QColor& bottom) {
+        setProperty(kBackdropTopProperty, top.isValid() ? QVariant(top) : QVariant());
+        setProperty(kBackdropBottomProperty, bottom.isValid() ? QVariant(bottom) : QVariant());
+    };
+    if (floatingClearActive()) {
+        publishBackdrop({}, {});
+        m_contentHolder->setAutoFillBackground(false);
+        // Scoped to this holder. An unscoped rule would paint every child,
+        // including the S-Meter's right-click menu, the same way.
+        m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder { background: transparent; }");
+        applyStyleSheet();
+        return;
+    }
+    if (m_groupHeader && m_backgroundColor.rgba() == kLegacyContentBackground) {
+        // Workspace preview: the default background is the glass plate.
+        publishBackdrop(QColor(Workspace::role("panel-top", Workspace::kGlassPanelTop)),
+                        QColor(Workspace::role("panel-bottom", Workspace::kGlassPanelBot)));
+        m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder { background: transparent; }");
+        applyStyleSheet();
+        return;
+    }
+    if (m_groupHeader) {
+        publishBackdrop(m_backgroundColor, m_backgroundColor);
+    } else {
+        publishBackdrop({}, {});
+    }
+    m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
+    m_holderRule = QStringLiteral(
+        "QWidget#containerContentHolder { background: %1; }").arg(m_backgroundColor.name(QColor::HexArgb));
+    applyStyleSheet();
+}
+
+void ContainerWidget::applyFloatingClear()
+{
+    const bool clear = floatingClearActive();
+    if (auto* form = qobject_cast<FloatingContainer*>(window())) {
+        // Only a floating window can show the desktop. A docked container
+        // clears its own plate and leaves the main window opaque.
+        form->setClearBackground(clear && (isFloating() || m_popOutShell));
+    }
+    if (m_groupHeader) {
+        // A floating container normally covers what is under it. A clear
+        // background does not.
+        const bool covers = m_dockMode != DockMode::PanelDocked && !clear;
+        QPalette surface = palette();
+        surface.setColor(QPalette::Window, clear ? Qt::transparent
+                                                 : contentBackground(QColor::fromRgba(kLegacyContentBackground)));
+        setPalette(surface);
+        setAutoFillBackground(covers);
+    } else if (clear) {
+        setAutoFillBackground(false);
+    }
+    applyContentBackground();
+    setupBorder();
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setClearBackground(clear);
+    }
 }
 
 // Before the content holder's stylesheet changes, so the meters it
@@ -1194,10 +1685,9 @@ void ContainerWidget::publishUserBackground()
 
 QColor ContainerWidget::contentBackground(const QColor& configured)
 {
-    if (WorkspacePreview::enabled() && configured.rgba() == kLegacyContentBackground) {
-        return QColor(Workspace::role("panel", "#0f0f1a"));
-    }
-    return configured;
+    // The default background takes the workspace panel through the item
+    // colour table (ItemColourLook.h); a colour the user set stays.
+    return ItemColourLook::effective(ItemColourLook::kContainerBackground, configured);
 }
 
 QColor ContainerWidget::userBackground(const QColor& configured)
@@ -1225,7 +1715,7 @@ bool ContainerWidget::sizingHeightNow() const
 int ContainerWidget::naturalHeight() const
 {
     const auto* host = qobject_cast<const ContainerContentHost*>(m_content);
-    return (host ? host->preferredContentHeight() : 0) + headerExtent();
+    return (host ? host->preferredContentHeight() : 0) + chromeExtent();
 }
 
 void ContainerWidget::setTitleBarVisible(bool visible)
@@ -1263,6 +1753,108 @@ void ContainerWidget::setMinimised(bool minimised)
     update();
 }
 
+bool ContainerWidget::holdsQrzLookup() const
+{
+    const auto* host = qobject_cast<const ContainerContentHost*>(m_content);
+    if (!host) {
+        return false;
+    }
+    return host->containsTypeId(QStringLiteral("applet:qrz"));
+}
+
+bool ContainerWidget::qrzCollapseAvailable() const
+{
+    return holdsQrzLookup() && (isOverlayDocked() || isFloating());
+}
+
+QSize ContainerWidget::qrzFrameSize() const
+{
+    if (isFloating() && parentWidget()) {
+        return parentWidget()->size();
+    }
+    return size();
+}
+
+void ContainerWidget::resizeQrzFrame(const QSize& frame)
+{
+    const QSize wanted(qMax(kMinContainerWidth, frame.width()),
+                       qMax(qrzCollapsedHeight(), frame.height()));
+    if (isFloating()) {
+        if (auto* form = qobject_cast<FloatingContainer*>(parentWidget())) {
+            form->resize(form->fittedSize(wanted));
+            return;
+        }
+    }
+    if (size() != wanted) {
+        resize(wanted);
+    }
+}
+
+void ContainerWidget::applyQrzCollapsedFrame()
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return;
+    }
+    resizeQrzFrame(QSize(qrzFrameSize().width(), qrzCollapsedHeight()));
+}
+
+void ContainerWidget::setQrzCollapsed(bool collapsed)
+{
+    if (collapsed == m_minimised) {
+        return;
+    }
+    if (collapsed && !qrzCollapseAvailable()) {
+        return;
+    }
+    if (collapsed) {
+        m_qrzExpandedSize = qrzFrameSize();
+        setMinimised(true);
+        applyQrzCollapsedFrame();
+        return;
+    }
+    const QSize back = m_qrzExpandedSize;
+    m_qrzExpandedSize = QSize();
+    setMinimised(false);
+    if (back.isValid()) {
+        resizeQrzFrame(back);
+    }
+}
+
+void ContainerWidget::trackQrzExpandedWidth(int width)
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return;
+    }
+    m_qrzExpandedSize.setWidth(width);
+}
+
+QRect ContainerWidget::qrzPlaceToRemember(const QRect& live) const
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return live;
+    }
+    QRect place = live;
+    place.setHeight(m_qrzExpandedSize.height());
+    return place;
+}
+
+void ContainerWidget::addQrzCollapseAction(QMenu& menu)
+{
+    if (!qrzCollapseAvailable()) {
+        return;
+    }
+    menu.addAction(isMinimised() ? tr("Expand") : tr("Collapse"), this, [this] {
+        setQrzCollapsed(!isMinimised());
+    });
+}
+
+void ContainerWidget::setGroupSelected(bool selected)
+{
+    if (m_groupSelected == selected) { return; }
+    m_groupSelected = selected;
+    setupBorder();
+    update();
+}
 void ContainerWidget::setHighlighted(bool highlighted)
 {
     if (m_highlighted == highlighted) { return; }
@@ -1380,7 +1972,13 @@ void ContainerWidget::leaveEvent(QEvent* event)
 bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
 {
     // Workspace preview: Escape cancels a drag or an edge drag; nothing of
-    // it is kept.
+    // it is kept. While one runs Escape is claimed, so no window-wide key
+    // takes it first (KeyboardRouter asks with ShortcutOverride).
+    if (m_groupHeader && (m_edgePressed || m_dragging) && event->type() == QEvent::ShortcutOverride
+        && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        event->accept();
+        return true;
+    }
     if (m_groupHeader && (m_edgePressed || m_dragging) && event->type() == QEvent::KeyPress
         && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
         if (m_edgePressed) {
@@ -1435,10 +2033,21 @@ bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
     // chip and empty header area reach here. A panel-docked container
     // keeps its place (edges arrive with the four-edge strips).
     if (m_groupHeader && watched == m_groupHeader) {
+        if (event->type() == QEvent::MouseButtonDblClick) {
+            auto* me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::LeftButton && qrzCollapseAvailable()) {
+                if (m_dragging) {
+                    cancelDrag();
+                }
+                setQrzCollapsed(!isMinimised());
+                return true;
+            }
+        }
         if (event->type() == QEvent::MouseButtonPress) {
             auto* me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton) {
                 m_grabOffset = mapFromGlobal(me->globalPosition().toPoint());
+                m_pressModifiers = me->modifiers();
                 if (!m_locked && !isPanelDocked()) {
                     // While arranging the manager decides where it lands.
                     m_arrangeDrag = m_arrangeActive && m_arrangeDropRule;
@@ -1542,11 +2151,14 @@ bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
     }
 
     // Resize grip (not for panel-docked)
-    if (watched == m_resizeGrip && !m_locked && (!m_autoHeight || operatorSizesHeight()) && !isPanelDocked()) {
+    if (watched == m_resizeGrip && !m_locked && (!m_autoHeight || operatorSizesHeight() || m_freeSizing)
+        && !isPanelDocked()) {
         if (event->type() == QEvent::MouseButtonPress) {
             QMouseEvent* me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton) {
                 m_resizeAxes = Qt::Horizontal | Qt::Vertical;
+                // In Arrange the corner of a free container zooms it.
+                m_zoomResize = m_freeSizing && m_arrangeActive && isOverlayDocked();
                 beginResize(me->globalPosition().toPoint());
                 return true;
             }
@@ -1743,6 +2355,10 @@ void ContainerWidget::finishArrangeDrag(bool cancelled, const QPoint& globalPos)
         emit edgeDragCancelled();
     } else if (reported) {
         emit edgeDragFinished(globalPos);
+    } else if (!cancelled && isOverlayDocked()
+               && (m_pressModifiers & (Qt::ControlModifier | Qt::MetaModifier | Qt::ShiftModifier))) {
+        // Pressed and released in place with Cmd or Shift: a selection click.
+        emit groupSelectClicked();
     }
     emit geometryInteractionFinished();
 }
@@ -1815,6 +2431,7 @@ void ContainerWidget::beginResize(const QPoint& globalPos)
     // From Thetis ucMeter.cs:400-407
     m_resizeStartGlobal = globalPos;
     m_resizeStartSize = isFloating() && parentWidget() ? parentWidget()->size() : size();
+    m_zoomStart = m_contentZoom;
     m_resizing = true;
     emit geometryInteractionStarted();
     raise();
@@ -1846,6 +2463,28 @@ void ContainerWidget::updateResize(const QPoint& globalPos)
         newH = roundToNearestTen(newH);
     }
 
+    if (m_freeSizing && !m_zoomResize && m_resizeAxes.testFlag(Qt::Vertical)) {
+        // A free container's height is free, but its bottom stops flush with
+        // the bottom of its content: dragged up, the edge lands on the
+        // applets' last row and goes no further (JJ, 2026-12-05). Only the
+        // corner keeps proportions.
+        newH = std::max(newH, naturalHeight());
+    }
+
+    if (m_zoomResize && m_resizeStartSize.width() > 0 && m_resizeStartSize.height() > 0) {
+        // Container zoom: the container keeps its proportions and its
+        // content grows or shrinks with it, by the mean of the two
+        // stretches so a drag along either axis, or the diagonal, zooms.
+        const double stretch = (double(newW) / m_resizeStartSize.width()
+                                + double(newH) / m_resizeStartSize.height()) / 2.0;
+        const double zoom = std::clamp(m_zoomStart * stretch, WidgetZoom::kMinimum, WidgetZoom::kMaximum);
+        const double applied = zoom / m_zoomStart;
+        setContentZoom(zoom);
+        doResize(int(std::lround(m_resizeStartSize.width() * applied)),
+                 int(std::lround(m_resizeStartSize.height() * applied)));
+        return;
+    }
+
     doResize(newW, newH);
 }
 
@@ -1857,7 +2496,14 @@ void ContainerWidget::endResize()
         // longer follows the content; the manager saves that with the size.
         m_autoHeight = false;
     }
+    if (m_resizing && m_autoHeight && m_freeSizing && m_resizeAxes.testFlag(Qt::Vertical)
+        && height() != m_resizeStartSize.height()) {
+        // Free sizing: the same for a free container on a Blank Canvas.
+        // Its height was the content's, so it could not be made shorter.
+        m_autoHeight = false;
+    }
     m_resizing = false;
+    m_zoomResize = false;
     emit geometryInteractionFinished();
     m_resizeStartGlobal = QPoint();
     if (isOverlayDocked()) {
@@ -1868,7 +2514,10 @@ void ContainerWidget::endResize()
 void ContainerWidget::doResize(int w, int h)
 {
     // From Thetis ucMeter.cs:520-549
-    w = std::max(w, std::max(kMinContainerWidth, minimumSizeHint().width()));
+    // Free sizing: the header's own minimum still applies (minimumSizeHint
+    // no longer carries the content's width), the 260 px floor does not.
+    w = std::max(w, std::max(m_freeSizing ? kFreeMinContainerWidth : kMinContainerWidth,
+                             minimumSizeHint().width()));
     h = std::max(h, std::max(kMinContainerHeight, minimumSizeHint().height()));
     if (operatorSizesHeight()) {
         // Workspace preview: never shorter than its content needs.
@@ -1952,10 +2601,10 @@ void ContainerWidget::wireInteractiveItem(MeterItem* item)
         connect(voice, &VoiceRecordPlayItem::voiceAction,
                 this, [this,forward](int value) { forward([&] { emit voiceAction(value); }); });
     } else if (auto* vfo = qobject_cast<VfoDisplayItem*>(item)) {
-        connect(vfo, &VfoDisplayItem::frequencyChangeRequested,
-                this, [this,forward](int64_t value) { forward([&] { emit frequencyChangeRequested(value); }); });
+        // Task 36: the VFO display's tuning and its other requests name
+        // their slice; MainWindow::onContainerItemAdded hears them.
         connect(vfo, &VfoDisplayItem::bandStackRequested,
-                this, [this,forward](int value) { forward([&] { emit bandStackRequested(value); }); });
+                this, [this,forward](int) { forward([&] { emit vfoBandStackRequested(); }); });
         connect(vfo, &VfoDisplayItem::filterContextRequested,
                 this, [this,forward](int) { forward([&] { emit vfoFilterContextRequested(); }); });
     }
@@ -2089,8 +2738,11 @@ bool ContainerWidget::deserialize(const QString& data)
     if (bgColor.isValid()) {
         m_backgroundColor = bgColor;
         publishUserBackground();
-        m_contentHolder->setStyleSheet(
-            QStringLiteral("background: %1;").arg(bgColor.name(QColor::HexArgb)));
+        // Selector-less as it was: the holder and everything in it.
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder, QWidget#containerContentHolder * { background: %1; }")
+            .arg(bgColor.name(QColor::HexArgb));
+        applyStyleSheet();
     }
 
     if (p.size() > 13) { setNoControls(p[13].toLower() == QStringLiteral("true")); }

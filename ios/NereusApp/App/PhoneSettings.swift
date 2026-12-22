@@ -1,10 +1,46 @@
 // NereusSDR for iOS: the settings this phone keeps for itself, in UserDefaults
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-10-24: Roundtable plan Task 17, the first-run note shown once on
+// this phone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-25: Roundtable plan Task 18, the Panadapter tab's three swipes and
+// their reset. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-25: Roundtable plan Task 19, the iPad's swipe defaults (both edges
+// Off) and where the Roundtable applet sits in its column. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-15: the flags folded by a tap on their letter, per receiver, as
+// the desktop keeps ReceiverFlag_<n>_Collapsed. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
+// 2026-11-16: Recording plan Task 19, the iPad's Recordings panel, off by default.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: The switch that takes VOICE off the main screen, on by default.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
 import NereusBand
 import NereusMedia
+import UIKit
+
+enum RoundtableSignalFormat: String, CaseIterable {
+    case dbm, sUnits, both
+
+    var title: String {
+        switch self {
+        case .dbm: "dBm"
+        case .sUnits: "S-units"
+        case .both: "Both"
+        }
+    }
+
+    var next: Self {
+        switch self {
+        case .dbm: .sUnits
+        case .sUnits: .both
+        case .both: .dbm
+        }
+    }
+}
 
 /// The settings Setup marks This phone: kept on the phone in `UserDefaults`,
 /// never sent to the Core. Each screen task adds its own settings here as
@@ -15,9 +51,13 @@ final class PhoneSettings: ObservableObject {
     static let keyPrefix = "phone."
 
     private let defaults: UserDefaults
+    /// This device is an iPad: some defaults differ (the swipes' edges).
+    /// Each device keeps its own store, so its choices stay its own.
+    let isPad: Bool
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, isPad: Bool? = nil) {
         self.defaults = defaults
+        self.isPad = isPad ?? (UIDevice.current.userInterfaceIdiom == .pad)
     }
 
     func bool(_ key: String, default fallback: Bool) -> Bool {
@@ -148,12 +188,36 @@ final class PhoneSettings: ObservableObject {
         set { setBool(newValue, for: Self.muteBandWhileTalkingKey) }
     }
 
+    /// The band's sound is muted on this phone: kept across launches, so a
+    /// mute set in a quiet room still holds when the app opens again.
+    var audioMuted: Bool {
+        get { bool(Self.audioMutedKey, default: false) }
+        set { setBool(newValue, for: Self.audioMutedKey) }
+    }
+
+    static let audioMutedKey = "audio.muted"
+
     /// The audio quality this phone asks for: High unless chosen. A value
     /// this build does not know reads as High.
     var audioQuality: AudioQualityChoice {
         get { AudioQualityChoice(rawValue: string(Self.audioQualityKey, default: "")) ?? AudioQualityChoice.standard }
         set { setString(newValue.rawValue, for: Self.audioQualityKey) }
     }
+
+    /// Play the band through, as ``AudioRoute/storedForm`` keeps it: nil
+    /// until the operator chooses, which leaves it to iOS.
+    var audioRoute: String? {
+        get { defaults.string(forKey: Self.keyPrefix + Self.audioRouteKey) }
+        set {
+            if let newValue {
+                setString(newValue, for: Self.audioRouteKey)
+            } else {
+                reset(Self.audioRouteKey)
+            }
+        }
+    }
+
+    static let audioRouteKey = "audio.route"
 
     static let microphoneKey = "audio.microphone"
     static let audioQualityKey = "audio.quality"
@@ -195,6 +259,49 @@ final class PhoneSettings: ObservableObject {
         get { bool(Self.madeNewKeyKey, default: false) }
         set { setBool(newValue, for: Self.madeNewKeyKey) }
     }
+
+    /// What Reconnect automatically starts as until the operator sets it: off,
+    /// JJ's ruling of 2026-11-05. A phone left alone opens on Your Cores.
+    static let autoReconnectDefault = false
+
+    /// Opening the app connects to the last Core again, unless the operator
+    /// left it with Disconnect or removed it.
+    var autoReconnect: Bool {
+        get { bool(Self.autoReconnectKey, default: Self.autoReconnectDefault) }
+        set { setBool(newValue, for: Self.autoReconnectKey) }
+    }
+
+    /// The Core a session last reached ready on, by its identity key in
+    /// base64url (a public key); nil after Disconnect or Remove Core.
+    var lastCore: String? {
+        get { defaults.string(forKey: Self.keyPrefix + Self.lastCoreKey) }
+        set {
+            if let newValue {
+                setString(newValue, for: Self.lastCoreKey)
+            } else {
+                reset(Self.lastCoreKey)
+            }
+        }
+    }
+
+    /// The Core a session last reached ready on, by its identity key in
+    /// base64url, for the top of Your Cores. It is not ``lastCore``: leaving
+    /// with Disconnect keeps this, and only Remove Core clears it. Nothing
+    /// dials because of it.
+    var lastUsedCore: String? {
+        get { defaults.string(forKey: Self.keyPrefix + Self.lastUsedCoreKey) }
+        set {
+            if let newValue {
+                setString(newValue, for: Self.lastUsedCoreKey)
+            } else {
+                reset(Self.lastUsedCoreKey)
+            }
+        }
+    }
+
+    static let autoReconnectKey = "connect.autoReconnect"
+    static let lastCoreKey = "connect.lastCore"
+    static let lastUsedCoreKey = "connect.lastUsedCore"
 
     static let deviceNameKey = "connect.deviceName"
     static let coresNeedingPairingKey = "connect.coresNeedingPairing"
@@ -248,6 +355,37 @@ final class PhoneSettings: ObservableObject {
     static let lowPowerDropsToSaverKey = "session.lowPowerDropsToSaver"
     static let hotPhoneSlowsKey = "session.hotPhoneSlows"
 
+    // MARK: Where the operator was (restored when a session reaches ready)
+
+    /// The tab last shown; nil before any.
+    var navTab: AppTab? {
+        get { AppTab(rawValue: string(Self.navTabKey, default: "")) }
+        set { storeQuietly(newValue?.rawValue ?? "", for: Self.navTabKey) }
+    }
+
+    /// Setup's open pages, in ``SavedPlaces``' stable form.
+    var navSetup: [String] {
+        get { defaults.stringArray(forKey: Self.keyPrefix + Self.navSetupKey) ?? [] }
+        set { storeQuietly(newValue, for: Self.navSetupKey) }
+    }
+
+    /// The Tools tab's open pages, in ``SavedPlaces``' stable form.
+    var navTools: [String] {
+        get { defaults.stringArray(forKey: Self.keyPrefix + Self.navToolsKey) ?? [] }
+        set { storeQuietly(newValue, for: Self.navToolsKey) }
+    }
+
+    /// The Radio tab's open pages, in ``SavedPlaces``' stable form.
+    var navRadio: [String] {
+        get { defaults.stringArray(forKey: Self.keyPrefix + Self.navRadioKey) ?? [] }
+        set { storeQuietly(newValue, for: Self.navRadioKey) }
+    }
+
+    static let navTabKey = "nav.tab"
+    static let navSetupKey = "nav.setup"
+    static let navToolsKey = "nav.tools"
+    static let navRadioKey = "nav.radio"
+
     // MARK: Data use (Setup, CAT & Network; spec section 5.4 items 11 to 13, D28)
 
     /// The data mode on Wi-Fi: Full or Balanced, Full by default. Anything
@@ -282,6 +420,223 @@ final class PhoneSettings: ObservableObject {
     static let cellularModeKey = "data.cellularMode"
     static let cellularWarningKey = "data.cellularWarning"
     static let cellularNoteShownKey = "data.cellularNoteShown"
+
+    // MARK: Roundtable (spec 11.2)
+
+    static let roundtableSignalFormatKey = "roundtable.signalFormat"
+
+    var roundtableSignalFormat: RoundtableSignalFormat {
+        get { RoundtableSignalFormat(rawValue: string(Self.roundtableSignalFormatKey, default: "")) ?? .dbm }
+        set { setString(newValue.rawValue, for: Self.roundtableSignalFormatKey) }
+    }
+
+    /// The note that the station answered Roundtable's first question on
+    /// another device was shown on this phone.
+    var roundtableFirstRunNoteSeen: Bool {
+        get { bool(Self.roundtableFirstRunNoteSeenKey, default: false) }
+        set { setBool(newValue, for: Self.roundtableFirstRunNoteSeenKey) }
+    }
+
+    static let roundtableFirstRunNoteSeenKey = "roundtable.firstRunNoteSeen"
+
+    /// Where the Roundtable applet sits among the iPad column's applets,
+    /// counted from the top: second, under the S-meter, unless the grip
+    /// moved it (spec 11.4). Out of range reads as the nearest end.
+    var roundtableAppletPosition: Int {
+        get { AppletOrder.clamped(integer(Self.roundtableAppletPositionKey, default: AppletOrder.roundtableDefault)) }
+        set { setInteger(AppletOrder.clamped(newValue), for: Self.roundtableAppletPositionKey) }
+    }
+
+    static let roundtableAppletPositionKey = "applets.roundtablePosition"
+
+    /// The iPad's column holds the Recordings panel (recording design
+    /// section 3 and 6.8). Off until turned on in Setup > Recording settings.
+    var recordingsAppletShown: Bool {
+        get { bool(Self.recordingsAppletShownKey, default: false) }
+        set { setBool(newValue, for: Self.recordingsAppletShownKey) }
+    }
+
+    static let recordingsAppletShownKey = "applets.recordingsShown"
+
+    /// The round VOICE beside PTT on the main screen. On until turned off
+    /// on Tools > Voice Keyer; off, the voice keyer still works from that page.
+    var voiceButtonShown: Bool {
+        get { bool(Self.voiceButtonShownKey, default: true) }
+        set { setBool(newValue, for: Self.voiceButtonShownKey) }
+    }
+
+    static let voiceButtonShownKey = "voiceKeyer.buttonShown"
+
+    // MARK: The iPad's pans
+
+    /// The pans below Pan 1 the operator left open, by number: the ones
+    /// with no slice on them come back from this list.
+    var openPans: [Int] {
+        get { defaults.array(forKey: Self.keyPrefix + Self.openPansKey) as? [Int] ?? [] }
+        set { storeQuietly(newValue, for: Self.openPansKey) }
+    }
+
+    static let openPansKey = "layout.openPans"
+
+    // MARK: Band stack (spec section 8, V6, V18)
+
+    /// Marks this device's band with chips for the saved entries in view. Off
+    /// until someone turns it on; each device keeps its own.
+    var showBandStackMarkers: Bool {
+        get { bool(Self.showBandStackMarkersKey, default: false) }
+        set { setBool(newValue, for: Self.showBandStackMarkersKey) }
+    }
+
+    static let showBandStackMarkersKey = "bandStack.showMarkers"
+
+    // MARK: Swipes on the panadapter (Setup, General, Navigation; spec 11.3, S1)
+
+    /// What a swipe in from the band's left edge opens: the RX panel unless
+    /// changed (Off on an iPad).
+    var swipeLeftEdge: SwipeTarget {
+        get { swipeTarget(.leftEdge) }
+        set { setSwipeTarget(newValue, for: .leftEdge) }
+    }
+
+    /// What a swipe in from the band's right edge opens: the TX panel unless
+    /// changed (Off on an iPad).
+    var swipeRightEdge: SwipeTarget {
+        get { swipeTarget(.rightEdge) }
+        set { setSwipeTarget(newValue, for: .rightEdge) }
+    }
+
+    /// What a swipe up from the tab bar opens: Roundtable on my frequency unless changed.
+    var swipeUpTabBar: SwipeTarget {
+        get { swipeTarget(.tabBar) }
+        set { setSwipeTarget(newValue, for: .tabBar) }
+    }
+
+    func swipeTarget(_ origin: SwipeOrigin) -> SwipeTarget {
+        SwipeTarget(rawValue: string(Self.swipeKey(origin), default: ""))
+            ?? SwipeShortcuts.defaultTarget(origin, iPad: isPad)
+    }
+
+    func setSwipeTarget(_ target: SwipeTarget, for origin: SwipeOrigin) {
+        setString(target.rawValue, for: Self.swipeKey(origin))
+    }
+
+    /// A swipe maps to something other than its default.
+    var swipesChanged: Bool {
+        SwipeOrigin.allCases.contains { swipeTarget($0) != SwipeShortcuts.defaultTarget($0, iPad: isPad) }
+    }
+
+    /// The defaults Reset brings back, in Setup's words and order.
+    var swipeDefaultsText: String {
+        SwipeOrigin.allCases.map { SwipeShortcuts.defaultTarget($0, iPad: isPad).title }.joined(separator: ", ")
+    }
+
+    /// Back to this device's defaults: RX panel, TX panel and Roundtable on
+    /// my frequency on a phone; Off, Off and Roundtable on an iPad.
+    func resetSwipes() {
+        for origin in SwipeOrigin.allCases {
+            reset(Self.swipeKey(origin))
+        }
+    }
+
+    static let swipeLeftEdgeKey = "swipe.leftEdge"
+    static let swipeRightEdgeKey = "swipe.rightEdge"
+    static let swipeUpTabBarKey = "swipe.upTabBar"
+
+    static func swipeKey(_ origin: SwipeOrigin) -> String {
+        switch origin {
+        case .leftEdge:
+            return swipeLeftEdgeKey
+        case .rightEdge:
+            return swipeRightEdgeKey
+        case .tabBar:
+            return swipeUpTabBarKey
+        }
+    }
+
+    // MARK: The band screen's layout (whether a panel is open is never kept)
+
+    /// The Display pill's tab last shown. A value this build does not know
+    /// reads as Spectrum.
+    var displayPillTab: DisplayPillTab {
+        get { DisplayPillTab(rawValue: string(Self.displayPillTabKey, default: "")) ?? .spectrum }
+        set { storeQuietly(newValue.rawValue, for: Self.displayPillTabKey) }
+    }
+
+    /// On an iPad on its side, the applet column shows.
+    var appletColumnShown: Bool {
+        get { bool(Self.appletColumnShownKey, default: true) }
+        set { storeQuietly(newValue, for: Self.appletColumnShownKey) }
+    }
+
+    /// Pan 1's button column is folded to its one button.
+    var buttonColumnFolded: Bool {
+        get { bool(Self.buttonColumnFoldedKey, default: false) }
+        set { storeQuietly(newValue, for: Self.buttonColumnFoldedKey) }
+    }
+
+    /// The pans below Pan 1 whose button column is folded, by number.
+    var foldedPanColumns: Set<Int> {
+        get { Set(defaults.array(forKey: Self.keyPrefix + Self.foldedPanColumnsKey) as? [Int] ?? []) }
+        set { storeQuietly(newValue.sorted(), for: Self.foldedPanColumnsKey) }
+    }
+
+    /// The Display pill's FPS: this phone's own rate, unset until it is
+    /// moved. The Core's one rate is Setup's (`DisplaySpectrumFps`).
+    var displayPaintFps: Int? {
+        get { defaults.object(forKey: Self.keyPrefix + Self.displayPaintFpsKey) as? Int }
+        set {
+            if let newValue {
+                storeQuietly(newValue, for: Self.displayPaintFpsKey)
+            } else {
+                reset(Self.displayPaintFpsKey)
+            }
+        }
+    }
+
+    /// The receivers whose flag was folded by a tap on its letter, by
+    /// letter (A to D), as the desktop keeps each receiver's own fold. On
+    /// this phone only; nothing goes to the Core.
+    var foldedFlags: Set<String> {
+        get {
+            if let foldedFlagsCache {
+                return foldedFlagsCache
+            }
+            let letters = Set(defaults.stringArray(forKey: Self.keyPrefix + Self.foldedFlagsKey) ?? [])
+            foldedFlagsCache = letters
+            return letters
+        }
+        set {
+            foldedFlagsCache = newValue
+            store(newValue.sorted(), for: Self.foldedFlagsKey)
+        }
+    }
+
+    /// The folded flags, read from the store once: the band lays its flags
+    /// out with them many times a second.
+    private var foldedFlagsCache: Set<String>?
+
+    func flagFolded(_ letter: String) -> Bool {
+        foldedFlags.contains(letter)
+    }
+
+    func setFlagFolded(_ folded: Bool, letter: String) {
+        var letters = foldedFlags
+        if folded {
+            letters.insert(letter)
+        } else {
+            letters.remove(letter)
+        }
+        if letters != foldedFlags {
+            foldedFlags = letters
+        }
+    }
+
+    static let foldedFlagsKey = "layout.foldedFlags"
+    static let displayPaintFpsKey = "display.paintFps"
+    static let displayPillTabKey = "layout.displayPillTab"
+    static let appletColumnShownKey = "layout.appletColumnShown"
+    static let buttonColumnFoldedKey = "layout.buttonColumnFolded"
+    static let foldedPanColumnsKey = "layout.foldedPanColumns"
 
     /// Keeps a value without telling the screens: for counters that change
     /// every few seconds and that only their owner reads.

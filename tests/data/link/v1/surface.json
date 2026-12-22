@@ -103,7 +103,7 @@
         {
             "kind": "i64",
             "name": "wdspVersion",
-            "value": 210
+            "value": 220
         },
         {
             "kind": "i64",
@@ -208,7 +208,7 @@
         {
             "kind": "i64",
             "name": "radioHardwareVersion",
-            "value": 13
+            "value": 14
         },
         {
             "kind": "i64",
@@ -223,7 +223,7 @@
         {
             "kind": "i64",
             "name": "stationTciVersion",
-            "value": 2
+            "value": 3
         },
         {
             "kind": "i64",
@@ -263,7 +263,7 @@
         {
             "kind": "i64",
             "name": "transmitSettingsVersion",
-            "value": 15
+            "value": 17
         },
         {
             "kind": "i64",
@@ -376,6 +376,11 @@
         },
         {
             "kind": "i64",
+            "name": "remoteCwVersion",
+            "value": 3
+        },
+        {
+            "kind": "i64",
             "name": "mediaTunnelVersion",
             "value": 1
         },
@@ -452,7 +457,7 @@
         {
             "kind": "i64",
             "name": "diversityControlVersion",
-            "value": 1
+            "value": 2
         },
         {
             "kind": "i64",
@@ -492,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 1
+            "value": 3
         },
         {
             "kind": "i64",
@@ -578,6 +583,56 @@
             "kind": "i64",
             "name": "displayCodecVersion",
             "value": 2
+        },
+        {
+            "kind": "i64",
+            "name": "stationRoundtableVersion",
+            "value": 2
+        },
+        {
+            "kind": "i64",
+            "name": "nnrLoadWarningVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "bandStackVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "recordingsVersion",
+            "value": 4
+        },
+        {
+            "kind": "i64",
+            "name": "txSsbModMonitorVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "zeroBeatVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "hfAutoVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "audioToolsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "usbBcdVersion",
+            "value": 1
+        },
+        {
+            "kind": "bool",
+            "name": "manualRadioModel",
+            "value": true
         },
         {
             "kind": "utf8",
@@ -1111,6 +1166,24 @@
         },
         {
             "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "keysJson",
+                    "optional": false
+                }
+            ],
+            "capability": "transmitSettingsVersion",
+            "capabilityVersion": 17,
+            "minMinor": 11,
+            "verb": "txProfile.import"
+        },
+        {
+            "arguments": [
             ],
             "capability": "transmitSettingsVersion",
             "capabilityVersion": 3,
@@ -1274,6 +1347,875 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "paProfile.setMaxPower"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "band",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "direction",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewCenterHz",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewSpanHz",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.press"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "direction",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewCenterHz",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewSpanHz",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.step"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "entryId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewCenterHz",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewSpanHz",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.goTo"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewCenterHz",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewSpanHz",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.add"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "entryId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewCenterHz",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "viewSpanHz",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.saveHere"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "entryId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "locked",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.edit"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "entryId",
+                    "optional": false
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.delete"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "band",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "ids",
+                    "optional": false
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.reorder"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "band",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "mode",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "entryId",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.setReturn"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "band",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.clear"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.reseed"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "dupeProtection",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "expiryMinutes",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "dwellSeconds",
+                    "optional": true
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.options"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batchId",
+                    "optional": false
+                }
+            ],
+            "capability": "bandStackVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "bandStack.restoreExpired"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.start"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.stop"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "offset",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "count",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": true
+                },
+                {
+                    "kind": "utf8",
+                    "name": "kind",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "reader",
+                    "optional": true
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.list"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "id",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.play"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.stopPlay"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "positionMs",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.seek"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "id",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.rename"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "ids",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.delete"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "id",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "offset",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.export"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "keepMyVoice",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "sidesApart",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "autoStart",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "autoStop",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "quietMinutes",
+                    "optional": true
+                },
+                {
+                    "kind": "utf8",
+                    "name": "format",
+                    "optional": true
+                },
+                {
+                    "kind": "utf8",
+                    "name": "disk",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "onAirUseTxEq",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "onAirUseCompressor",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "onAirUseLeveler",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "onAirUseCfc",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "onAirUsePhaseRotator",
+                    "optional": true
+                },
+                {
+                    "kind": "bool",
+                    "name": "dsrEnabled",
+                    "optional": true
+                },
+                {
+                    "kind": "utf8",
+                    "name": "dsrDisk",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "dsrSizeLimitGb",
+                    "optional": true
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "recordings.setSettings"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "n",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.send"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.stop"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "n",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "size",
+                    "optional": false
+                },
+                {
+                    "kind": "bool",
+                    "name": "imported",
+                    "optional": true
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.beginImport"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "data",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.chunk"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.finishImport"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "n",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "offset",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.export"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "n",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.rename"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "n",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.clear"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "delaySec",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.setRepeat"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "n",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "voiceKeyer.listen"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "utcNs",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "frequencyHz",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.rewind"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.live"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "utcNs",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.seek"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "fromUtcNs",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "toUtcNs",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "rowCount",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "fftSize",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "windowType",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "centreHz",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "spanHz",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "pixels",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.rows"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "utcNs",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "fftSize",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "windowType",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "centreHz",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "spanHz",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "pixels",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.spectrum"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.hours"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "fromUtcNs",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "toUtcNs",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "kind",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": true
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.saveStretch"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "id",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "recordings.saveSoundOnly"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "id",
+                    "optional": false
+                }
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "recordings.openStretch"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "recordingsVersion",
+            "capabilityVersion": 4,
+            "minMinor": 11,
+            "verb": "dsr.eraseAll"
         },
         {
             "arguments": [
@@ -1483,6 +2425,34 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "rfkit.antenna"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "spotIndex",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "call",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "hz",
+                    "optional": false
+                }
+            ],
+            "capability": "stationTciVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "notifyStationSpotClick"
         },
         {
             "arguments": [
@@ -1878,6 +2848,277 @@
         },
         {
             "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "roomId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "text",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "clientId",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.post"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "hz",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "family",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "text",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "clientId",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "roundtable.postAt"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "ids",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "roundtable.history"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "hz",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "family",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "roundtable.readAt"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "hz",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "family",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "roundtable.unreadAt"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "messageId",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.delete"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "turnId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.name"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "kind",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "target",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "reason",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.report"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "roomId",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "roomId",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.unread"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "hidden",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.setHidden"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "live",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.answerFirstRun"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "callsign",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.mute"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "callsign",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.unmute"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "upToMs",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.markMentionRead"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.webSignIn"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "confirm",
+                    "optional": false
+                }
+            ],
+            "capability": "stationRoundtableVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "roundtable.deleteArchive"
+        },
+        {
+            "arguments": [
             ],
             "capability": "radioHardwareVersion",
             "capabilityVersion": 2,
@@ -2055,6 +3296,11 @@
                     "kind": "i64",
                     "name": "epoch",
                     "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "cwEpoch",
+                    "optional": true
                 }
             ],
             "capability": "remoteTxVersion",
@@ -2092,6 +3338,71 @@
             "capabilityVersion": 2,
             "minMinor": 11,
             "verb": "tx.tunerTune"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "text",
+                    "optional": false
+                }
+            ],
+            "capability": "remoteCwVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "cw.send"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "number",
+                    "optional": false
+                }
+            ],
+            "capability": "remoteCwVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "cw.memory"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "remoteCwVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "cw.stop"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "down",
+                    "optional": false
+                }
+            ],
+            "capability": "remoteCwVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "cw.key"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "dot",
+                    "optional": false
+                },
+                {
+                    "kind": "bool",
+                    "name": "dash",
+                    "optional": false
+                }
+            ],
+            "capability": "remoteCwVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "cw.paddle"
         },
         {
             "arguments": [
@@ -2243,6 +3554,19 @@
                     "kind": "i64",
                     "name": "sliceId",
                     "optional": false
+                }
+            ],
+            "capability": "zeroBeatVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "zeroBeat"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
                 },
                 {
                     "kind": "bool",
@@ -2350,6 +3674,19 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "txModMonitor.reset"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "source",
+                    "optional": false
+                }
+            ],
+            "capability": "txSsbModMonitorVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "txSsbModMonitor.reset"
         },
         {
             "arguments": [
@@ -3026,6 +4363,39 @@
                     "kind": "i64",
                     "name": "sourceControlRevision",
                     "optional": false
+                }
+            ],
+            "capability": "diversityControlVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "diversity.setAutoNull"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "enabled",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "stateRevision",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "sourceSliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "sourceIncarnation",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "sourceControlRevision",
+                    "optional": false
                 },
                 {
                     "kind": "i64",
@@ -3196,6 +4566,58 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "station.settingsExport.cancel"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "hfAutoVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hfAuto.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "channel",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "flags",
+                    "optional": false
+                }
+            ],
+            "capability": "audioToolsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "audioTools.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "token",
+                    "optional": false
+                }
+            ],
+            "capability": "audioToolsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "audioTools.resetGuards"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "usbBcdVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "usbBcd.adapter"
         }
     ],
     "limits": {
@@ -5207,6 +6629,22 @@
                 }
             ]
         },
+        "BandStackFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "json",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 1
+                }
+            ]
+        },
         "ConnectedDevicesFacade": {
             "properties": [
                 {
@@ -5807,6 +7245,22 @@
                 }
             ]
         },
+        "RecordingsFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "json",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 1
+                }
+            ]
+        },
         "RfKitModel": {
             "properties": [
                 {
@@ -6202,6 +7656,54 @@
                     "kind": "utf8",
                     "name": "fault",
                     "ordinal": 25
+                }
+            ]
+        },
+        "RoundtableState": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "enumValues": [
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                    ],
+                    "kind": "enum",
+                    "name": "linkState",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "linkSince",
+                    "ordinal": 1
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "firstRunAnswered",
+                    "ordinal": 2
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "hidden",
+                    "ordinal": 3
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "mentionCounts",
+                    "ordinal": 4
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "sliceRooms",
+                    "ordinal": 5
                 }
             ]
         },
@@ -7519,6 +9021,89 @@
                     "kind": "i64",
                     "name": "meterReadingNs",
                     "ordinal": 154
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "nnrLoadWarning",
+                    "ordinal": 155
+                },
+                {
+                    "direction": "bidirectional",
+                    "enumValues": [
+                        0,
+                        1,
+                        2
+                    ],
+                    "kind": "enum",
+                    "name": "rxLevelerMode",
+                    "ordinal": 156
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerTargetDb",
+                    "ordinal": 157
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerMaxBoostDb",
+                    "ordinal": 158
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerAttackMs",
+                    "ordinal": 159
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerReleaseMs",
+                    "ordinal": 160
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerMaxCutDb",
+                    "ordinal": 161
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "f64",
+                    "name": "rxLevelerGainDb",
+                    "ordinal": 162
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeVersionHint",
+                    "ordinal": 163
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "radeReceivePolicy",
+                    "ordinal": 164
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeDetectedMode",
+                    "ordinal": 165
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "nnrModel2Available",
+                    "ordinal": 166
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "nnrModel3Available",
+                    "ordinal": 167
                 }
             ]
         },
@@ -7589,6 +9174,18 @@
                     "kind": "bool",
                     "name": "freedvReporterHidden",
                     "ordinal": 10
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "roundtableState",
+                    "ordinal": 11
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "roundtableText",
+                    "ordinal": 12
                 }
             ]
         },
@@ -8653,6 +10250,192 @@
                     "kind": "utf8",
                     "name": "cfcProfile",
                     "ordinal": 88
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwKeyerSpeed",
+                    "ordinal": 89
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwKeyerMode",
+                    "ordinal": 90
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwKeyerWeight",
+                    "ordinal": 91
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwReversePaddles",
+                    "ordinal": 92
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwStrictSpacing",
+                    "ordinal": 93
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwBreakInMode",
+                    "ordinal": 94
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwBreakInDelayMs",
+                    "ordinal": 95
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwKeyDownDelayMs",
+                    "ordinal": 96
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwKeyUpDelayMs",
+                    "ordinal": 97
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwSidetone",
+                    "ordinal": 98
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwRadioSidetone",
+                    "ordinal": 99
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwComputerSidetone",
+                    "ordinal": 100
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwAutoModeSwitch",
+                    "ordinal": 101
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwAutoModeReturn",
+                    "ordinal": 102
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwAutoModeReturnMs",
+                    "ordinal": 103
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwSerialPort",
+                    "ordinal": 104
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwSerialPaddles",
+                    "ordinal": 105
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwSerialKeyLine",
+                    "ordinal": 106
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwSerialPttLine",
+                    "ordinal": 107
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwxSpeed",
+                    "ordinal": 108
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "cwxRepeat",
+                    "ordinal": 109
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "cwxRepeatDelayS",
+                    "ordinal": 110
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory1",
+                    "ordinal": 111
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory2",
+                    "ordinal": 112
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory3",
+                    "ordinal": 113
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory4",
+                    "ordinal": 114
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory5",
+                    "ordinal": 115
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory6",
+                    "ordinal": 116
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory7",
+                    "ordinal": 117
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "utf8",
+                    "name": "cwxMemory8",
+                    "ordinal": 118
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "cwQskUnavailableReason",
+                    "ordinal": 119
                 }
             ]
         },
@@ -8957,6 +10740,48 @@
                     "kind": "f64",
                     "name": "cfcPeakDb",
                     "ordinal": 49
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "rfHeld",
+                    "ordinal": 50
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "rfHeldReason",
+                    "ordinal": 51
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "rfHoldSerial",
+                    "ordinal": 52
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "rfLastHoldMs",
+                    "ordinal": 53
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "remoteCwDeviceId",
+                    "ordinal": 54
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "remoteCwEpoch",
+                    "ordinal": 55
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "remoteCwActive",
+                    "ordinal": 56
                 }
             ]
         },
@@ -9171,6 +10996,10 @@
             "key": "rotor"
         },
         {
+            "class": "RoundtableState",
+            "key": "roundtable"
+        },
+        {
             "class": "StationDevicesFacade",
             "key": "devices"
         },
@@ -9193,6 +11022,14 @@
         {
             "class": "PaProfilesFacade",
             "key": "paProfiles"
+        },
+        {
+            "class": "BandStackFacade",
+            "key": "bandStack"
+        },
+        {
+            "class": "RecordingsFacade",
+            "key": "recordings"
         },
         {
             "class": "SetupDescription",
@@ -9264,9 +11101,51 @@
             {
                 "key": "FreeDvReporter/FrequencyAsKhz",
                 "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/EarlierTurnsShown",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/PanelOpensOn",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/SignalFormat",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/FirstRunSeen",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/WindowGeometry",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/InspectorScale",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowGeometry",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/MessagesAlertColor",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowTextScale",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatReadMarks",
+                "scope": "operatorLocal"
             }
         ],
         "operatorLocalKeys": [
+            "DisplayDecimation",
+            "DisplayPaintFps",
             "ExtendedTxAllowed"
         ],
         "operatorLocalPrefixes": [
@@ -9275,6 +11154,7 @@
             "ConnectionTargets/",
             "RemoteVax/",
             "RemoteRigctld/",
+            "Roundtable/InspectorScale/",
             "SpotCollector",
             "Wsjtx"
         ],
@@ -9321,6 +11201,7 @@
             "MultimeterDelayMs",
             "NetworkWatchdogEnabled",
             "LimitFiltersToSidebands",
+            "ZeroBeatRIT",
             "MoxTimeOutEnabled",
             "MoxTimeOutSeconds",
             "PingTimeOutEnabled",
@@ -9344,6 +11225,7 @@
             "Pota",
             "PskReporter",
             "FreeDv",
+            "Roundtable",
             "User/",
             "Notch",
             "DspOptions",
@@ -9351,6 +11233,8 @@
             "Snb",
             "Rade",
             "filters/",
+            "NewSlice/",
+            "AudioTools/",
             "DisplayGridMax_",
             "DisplayGridMin_"
         ]

@@ -1,5 +1,32 @@
 // no-port-check: NereusSDR-original inert preview projection, no polling targets.
 // Modification history (NereusSDR):
+//   2026-12-16 - The frequency lock control previews at its own size.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-11-06 - Issue 743: the anchor's comment names the Qt bug it avoids,
+//                 QTBUG-139109. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-06 - Seeding a free canvas from a stack gives a Phone/CW copy its
+//                 measured rect and moves what's below it down to clear it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05 - Issue 743: a hidden QRhiWidget gives the dialog its RHI
+//                 surface from the first show on Linux, so the first meter
+//                 added does not replace the dialog's native window.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-26 - Availability of a meter entry is judged on the entry (a
+//                 stored BarPreset ADC maximum bar shows unavailable with its
+//                 reason). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-26 - Final review fix wave (M5): a meter surface on another
+//                 session's radio stays in the receive state, as its fade
+//                 view does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-10-26 - Widget-factory rows with Fade on RX / TX get the fade
+//                 overlay (ContentFadeOverlay, which only paints) and the
+//                 radio's transmit state, read only, as the meters do.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26 - The preview's meters take the radio's transmit state
+//                 (MeterWidget::setItemTxState), read only, so Fade on RX /
+//                 TX and Only when TX items show their transmit look.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-09 - Workspace preview only: the preview paints the content
 //                 background the container paints in the window, through
 //                 ContainerWidget::contentBackground() and userBackground().
@@ -18,6 +45,7 @@
 #include "ContainerContentRegistry.h"
 #include "ContainerContentHost.h"
 #include "ContainerWidget.h"
+#include "ContentFade.h"
 #include "ContainerControlCatalog.h"
 #include "FreeCanvasSurface.h"
 #include "gui/styles/WorkspacePreview.h"
@@ -26,6 +54,9 @@
 #include "gui/meters/presets/CompositePresetItem.h"
 #include "gui/meters/presets/BarPresetItem.h"
 #include "gui/meters/WaveformMeterItem.h"
+#if defined(NEREUS_GPU_SPECTRUM) && !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+#include <QRhiWidget>
+#endif
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QSet>
@@ -37,6 +68,27 @@ ContainerPreviewWidget::ContainerPreviewWidget(ContainerContentRegistry& registr
     setObjectName("containerDraftPreview"); setMinimumHeight(180);
     m_layout->setContentsMargins(0,0,0,0); m_layout->setSpacing(0);
     m_layout->setSizeConstraint(QLayout::SetMinimumSize);
+#if defined(NEREUS_GPU_SPECTRUM) && !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+    // Issue 743: here a MeterWidget is not a native window of its own, so the
+    // first one parented into a shown raster dialog makes Qt destroy and
+    // recreate the dialog's native window to get an RHI surface (QWidget::
+    // setParent, Qt 6.8.3 qwidget.cpp:10901-10912). Destroying the window hides
+    // the dialog, and that ends QDialog::exec() early with Rejected
+    // (QTBUG-139109; the fix is in Qt 6.11.1 and 6.12.0, not 6.8.3 or 6.11.0).
+    // The end of exec() also clears the re-shown window's modality, so when
+    // the dialog later goes away Qt does not release the block on the other
+    // windows, and the main window stays deaf to input.
+    // Qt looks for a child's RHI config without regard to visibility
+    // (q_evaluateRhiConfigRecursive, qwidget.cpp:1108), so this hidden child
+    // gives the dialog that surface when its window is first created and
+    // there is no recreate. It costs one QRhi and swapchain while the dialog
+    // is open, which the dialog pays anyway once it holds a meter. It is a
+    // plain QRhiWidget, not a MeterWidget, so nothing counts it as a meter; it
+    // stays out of the layout, m_surfaces and m_views, and paints nothing.
+    auto* rhiAnchor=new QRhiWidget(this);
+    rhiAnchor->setObjectName("containerPreviewRhiAnchor");
+    rhiAnchor->hide();
+#endif
     m_canvas=new FreeCanvasSurface(this);m_canvas->hide();
     connect(m_canvas,&FreeCanvasSurface::entrySelected,this,&ContainerPreviewWidget::entrySelected);
     connect(m_canvas,&FreeCanvasSurface::geometryEdited,this,[this](const QString& id,const QRectF& rect){
@@ -94,7 +146,7 @@ void ContainerPreviewWidget::setDocument(const ContainerDocument& document)
         setProperty(WorkspacePreview::kUserBackgroundProperty, ContainerWidget::userBackground(configured));
     }
     setStyleSheet(QStringLiteral("#containerDraftPreview {background:%1;}").arg(background));
-    m_document=document; m_materialized=true; m_surfaces.clear(); m_views.clear();
+    m_document=document; m_materialized=true; m_surfaces.clear(); m_views.clear(); m_fadeViews.clear();
     m_layout->setAlignment(document.layout==ContentLayout::VerticalStack ? Qt::AlignTop : Qt::Alignment());
     while (auto* child=m_layout->takeAt(0)) { delete child; }
     if(document.layout==ContentLayout::FreeCanvas) {m_layout->addWidget(m_canvas);m_canvas->show();}
@@ -103,7 +155,7 @@ void ContainerPreviewWidget::setDocument(const ContainerDocument& document)
     for (const auto& entry : document.contents) {
         if (!entry.visible) { continue; }
         const auto context=ContainerContentHost::effectiveContext(document,entry);
-        if (document.layout==ContentLayout::LegacyCanvas && !entry.typeId.startsWith("applet:") && m_registry->isAvailable(entry.typeId)) {
+        if (document.layout==ContentLayout::LegacyCanvas && !entry.typeId.startsWith("applet:") && m_registry->isAvailable(entry)) {
             std::unique_ptr<MeterItem> item(m_registry->createMeterItem(entry,nullptr,ContentRenderMode::Preview));
             if(item) {
                 if (!canvas) { canvas=new MeterWidget(); canvas->setAttribute(Qt::WA_TransparentForMouseEvents); canvas->setParent(this); canvas->setMinimumHeight(220); m_layout->addWidget(canvas); m_surfaces.append({canvas,context}); }
@@ -112,6 +164,7 @@ void ContainerPreviewWidget::setDocument(const ContainerDocument& document)
                     item->setProperty("containerUnsupportedSource",true);
                     item->setProperty("unsupportedSourceReason",QStringLiteral("This legacy canvas contains different slice sources; move this entry to a stack to read its source"));
                 }
+                if(auto* bar=qobject_cast<BarPresetItem*>(item.get())) {bar->setContainerFace(document.config.value("meterFace").toString("Classic"));}
                 canvas->addItem(item.release()); m_views[entry.id]=canvas; continue;
             }
         }
@@ -132,10 +185,20 @@ void ContainerPreviewWidget::setDocument(const ContainerDocument& document)
             view->setMinimumSize(0,0);view->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
         }
         m_views[entry.id]=view; if(document.layout!=ContentLayout::FreeCanvas) {m_layout->addWidget(view);}
+        if(view->property("containerFactoryType").toString()==entry.typeId) {
+            // Fade on RX / TX: ContentFade::attach builds the overlay for
+            // live content only; here it is built directly, since it only
+            // paints and takes no input.
+            const bool fadeRx=entry.config.value(QLatin1String(ContentFade::kFadeOnRxKey)).toBool(false);
+            const bool fadeTx=entry.config.value(QLatin1String(ContentFade::kFadeOnTxKey)).toBool(false);
+            if((fadeRx || fadeTx) && !ContentFade::overlayFor(view)) {new ContentFadeOverlay(view,fadeRx,fadeTx);}
+            if(ContentFade::overlayFor(view)) {m_fadeViews.append({view,context});}
+        }
         if (auto* meter=qobject_cast<MeterWidget*>(view)) {
             int height=document.layout==ContentLayout::VerticalStack ? 72 : 80;QSize minimum(24,24);
             for (auto* item : meter->items()) {
-                if (isSingleContainerControl(item)) { height=singleContainerControlSize().height(); minimum=singleContainerControlMinimum(); }
+                if(auto* bar=qobject_cast<BarPresetItem*>(item); bar && bar->setContainerFace(document.config.value("meterFace").toString("Classic"))) {meter->invalidatePresentation(bar);}
+                if (isSingleContainerControl(item)) { height=singleContainerControlSize(item).height(); minimum=singleContainerControlMinimum(item); }
                 const QSize stackSize=document.layout==ContentLayout::VerticalStack ? containerStackButtonSize(item) : QSize();
                 item->setProperty("containerStackGrid",!stackSize.isEmpty());
                 if (!stackSize.isEmpty()) { height=stackSize.height(); minimum=containerStackButtonMinimum(item); meter->setMinimumWidth(minimum.width()); }
@@ -159,8 +222,15 @@ void ContainerPreviewWidget::setDocument(const ContainerDocument& document)
     for(const auto& view:oldViews) { if(view && !retained.contains(view) && !retired.contains(view)) { retired.insert(view); delete view.data(); } }
     if(document.layout==ContentLayout::FreeCanvas) {m_canvas->project(document,m_views);}
     m_inTx=m_poller->inTx();
+    updateFadeViews();
     for (const auto& surface : m_surfaces) {
         if (!surface.widget) { continue; }
+        // The radio's transmit state, read only: the TX look of fades, VFO
+        // displays and button grids. Preview items send and key nothing. An
+        // entry on another session's radio stays in the receive state, as
+        // its fade view does (updateFadeViews).
+        surface.widget->setItemTxState(m_inTx
+            && !ContainerContentHost::foreignSession(surface.context, m_poller->sessionId()));
         if (!reusedMeters.contains(surface.widget)) { m_poller->replayReadings(surface.widget,surface.context); }
         emit presentationRequested(surface.widget,surface.context);
     }
@@ -180,10 +250,18 @@ ContainerDocument ContainerPreviewWidget::seededFromStack() const
     if(result.locked || result.layout!=ContentLayout::VerticalStack || !m_registry) {return result;}
     m_layout->activate();
     QRectF extent;
+    int pushedDown=0;
     for(auto& entry:result.contents) {
-        if(!entry.visible || !m_registry->isAvailable(entry.typeId)) {continue;}
-        if(!entry.typeId.startsWith("applet:") && !qobject_cast<MeterWidget*>(m_views.value(entry.id).data())) {continue;}
-        const QRect boundary=entryBoundary(entry.id);if(boundary.isEmpty()) {continue;}
+        if(!entry.visible || !m_registry->isAvailable(entry)) {continue;}
+        const QSize measured=m_registry->newEntryCanvasSize(entry);
+        if(!measured.isValid() && !entry.typeId.startsWith("applet:") && !qobject_cast<MeterWidget*>(m_views.value(entry.id).data())) {continue;}
+        QRect boundary=entryBoundary(entry.id);if(boundary.isEmpty()) {continue;}
+        boundary.translate(0,pushedDown);
+        // A stack shows a Phone/CW copy at one page's height; its rect holds either page, as it does when added. What's below moves down to clear it.
+        if(measured.isValid()) {
+            boundary.setWidth(qMax(boundary.width(),measured.width()));
+            if(measured.height()>boundary.height()) {pushedDown+=measured.height()-boundary.height();boundary.setHeight(measured.height());}
+        }
         entry.setFreeCanvasRect(boundary);extent=extent.united(boundary);
     }
     result.setFreeCanvasExtent(QSizeF(qMax(0.,extent.right()),qMax(0.,extent.bottom())));
@@ -194,23 +272,38 @@ ContainerDocument ContainerPreviewWidget::convertedLegacyPositions() const
     ContainerDocument result=m_document;if(result.locked) {return result;}
     const QSizeF extent(qMax(320,width()),qMax(220,height()));
     for(auto& entry:result.contents) {
-        if(!entry.visible || !m_registry || !m_registry->isAvailable(entry.typeId)) {continue;}
+        if(!entry.visible || !m_registry || !m_registry->isAvailable(entry)) {continue;}
         const QRectF saved=entry.canvasRect;
         if(saved.isNull()) {continue;}
         entry.setFreeCanvasRect(QRectF(saved.x()*extent.width(),saved.y()*extent.height(),saved.width()*extent.width(),saved.height()*extent.height()));
     }
     result.setFreeCanvasExtent(extent);result.layout=ContentLayout::FreeCanvas;return result;
 }
+void ContainerPreviewWidget::updateFadeViews()
+{
+    if (!m_poller) { return; }
+    const QString session=m_poller->sessionId();
+    for (const auto& view : std::as_const(m_fadeViews)) {
+        if (view.widget) { ContentFade::setTransmitting(view.widget,m_inTx && !ContainerContentHost::foreignSession(view.context,session)); }
+    }
+}
 void ContainerPreviewWidget::advance(qint64 timestamp)
 {
     if (!m_poller) { return; }
     for (const auto& surface : m_surfaces) {
         if (!surface.widget) { continue; }
-        if (m_inTx!=m_poller->inTx()) { surface.widget->resetForTxTransition(m_poller->inTx()); }
+        if (m_inTx!=m_poller->inTx()) {
+            const bool tx = m_poller->inTx()
+                && !ContainerContentHost::foreignSession(surface.context, m_poller->sessionId());
+            surface.widget->resetForTxTransition(tx);
+            surface.widget->setItemTxState(tx);
+        }
         m_poller->copyCachedReadings(surface.widget,surface.context);
         emit presentationRequested(surface.widget,surface.context);
         surface.widget->advanceMeters(timestamp);
     }
+    const bool txChanged=m_inTx!=m_poller->inTx();
     m_inTx=m_poller->inTx();
+    if (txChanged) { updateFadeViews(); }
 }
 }

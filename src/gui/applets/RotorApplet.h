@@ -24,11 +24,17 @@
 // Modification history (NereusSDR):
 //   2026-10-08  J.J. Boyd / KG4VCF  Created (rotor control plan, Task 6).
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  Turn to a callsign aims at the QRZ
+//                                    location when QRZ answers within 3 s
+//                                    (setQrzLookup), else at the middle of
+//                                    the country as before. AI-assisted via
+//                                    Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #pragma once
 
 #include "AppletWidget.h"
+#include "core/QrzBeam.h"
 #include "models/RotorCommandSink.h"
 
 #include <QElapsedTimer>
@@ -82,6 +88,19 @@ public:
     QString disabledReason() const { return m_disabledReason; }
     bool longPath() const { return m_longPath; }
 
+    /// The window's QRZ lookup. With it set and QRZ able to answer, Turn
+    /// to a callsign aims at the QRZ location when it arrives within the
+    /// wait; otherwise, as without it, at the middle of the country.
+    void setQrzLookup(QrzBeam::Lookup lookup) { m_qrzLookup = std::move(lookup); }
+    /// Tests: a shorter wait than QrzBeam::kWaitMs.
+    void setQrzWaitMsForTest(int ms) { m_qrzWaitMs = ms; }
+
+    static QString aimedAtQrzText() { return QStringLiteral("Aimed at the QRZ location."); }
+    static QString aimedAtCountryText()
+    {
+        return QStringLiteral("Aimed at the middle of the country.");
+    }
+
 private:
     void buildUi();
     void bindRotor();
@@ -98,6 +117,8 @@ private:
     void sendTarget(double azimuthDeg, double elevationDeg, bool fromDial);
     void sendStop();
     void sendTurnToCall();
+    void finishTurnToCall(const QString& call, bool longPath,
+                          const std::optional<GeoPosition>& at);
     // The Core's verdict on a command sent to a remote Core.
     void onCommandFinished(quint32 commandId, bool accepted, const QString& reason);
     void noteSent(bool sent, const QString& reason, bool fromDial);
@@ -145,6 +166,13 @@ private:
     // A command waiting on a remote Core's verdict.
     quint32 m_pendingCommandId{0};
     bool m_pendingFromDial{false};
+
+    // Turn to a callsign waiting on QRZ. Any newer command (another Turn,
+    // a preset, the dial, Stop, a hold) moves it on, so the waiting turn
+    // is dropped.
+    QrzBeam::Lookup m_qrzLookup;
+    int m_qrzWaitMs{QrzBeam::kWaitMs};
+    quint64 m_turnToGeneration{0};
 
     // How long ago the rotor last answered (for "Last heard Ns ago").
     QElapsedTimer m_lastFresh;

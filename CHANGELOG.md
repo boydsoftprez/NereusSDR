@@ -1,5 +1,2220 @@
 # Changelog
 
+## [Unreleased]
+
+### WDSP 2.2.0
+
+- Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
+  Each receiver remembers one choice for CWU and CWL and one for other modes.
+  Voice Standard remains the default. Existing choices and voice model files carry over.
+- With a synchronized diversity pair running, the station desktop or the
+  paired desktop controlling the slice can use **Auto null broadband noise**
+  in Tools → Diversity. The dialog shows acquisition and lock status.
+  Switch it off to resume the saved manual phase and gain. The ANAN-G2E
+  has a single ADC and cannot run this mode.
+- The PureSignal applet and bench show when low TX peaks are holding up
+  recalibration. The existing correction stays applied.
+
+## [2026.12.2] - 2026-12-19
+
+Update the desktop and Core together. See the
+[upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.2/docs/guides/upgrading-to-2026.12.2.md)
+before your first RADE reply. The phone app updates separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+**Field checks still open.** We verified RADE V1 USB on a receiving G2e,
+V1 LSB from a recording and V2 with simulated signals. Independent over-the-air
+V2 reception, physical Andromeda controls and OpsLog callsign entry still
+need confirmation. The iPhone Roundtable transmit display was tested with
+simulated reports.
+
+### FreeDV digital voice
+
+- **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
+  current dial. Narrow the search by version or sideband. Detection leaves
+  transmit unchanged. Check **Transmit** before replying. **Match TX**
+  copies the detected mode while locked. Entering Auto from outside RADE
+  starts with V2 USB. Remote operation needs an updated Core.
+- **RADE and RADE2** use the RADE 2.5 speech interface. The Core resets
+  microphone processing at the start of each over and finishes the last
+  accepted speech samples on release. V2 tracks clock drift to recognize
+  the end of an over. V1 handles damaged callsign symbols more reliably
+  and remains the choice for automatic end-of-over callsigns.
+- **Choose USB on any band** for a new contact. Updated Cores offer
+  RADE2 by default on desktop and mobile. Saved LSB choices still work.
+  Find both USB modes in **Mode** and both LSB modes in **Mode > RADE on LSB**.
+  In manual mode, the RADE panel can suggest the other version on the same
+  sideband. Choose **Try** to switch or **Dismiss** to keep listening.
+- **Receive processing** temporarily bypasses noise reduction, SNB and ANF
+  on the RADE slice. Saved settings resume when you leave RADE. **× NNR**
+  clears a saved NNR choice. For an SSB check, choose **Analog** on the
+  RADE panel, then **Return** to restore the digital dial, mode and filter.
+- **FreeDV Reporter** sends the listed receiver's dial, sideband and waveform.
+  Double-click a station from a desktop RADE slice to follow its declared
+  version and sideband. An incoming QSY invitation keeps your version and
+  asks before tuning ([#907](https://github.com/boydsoftprez/NereusSDR/pull/907)).
+
+### Roundtable
+
+- **Messages** opens a separate desktop chat window. Zoom with Ctrl and
+  the mouse wheel (Command on Mac). This computer remembers the window
+  size, zoom and which messages you read in each room. **Clear** hides
+  that room's history locally. New messages still arrive. Thanks to
+  Brian Sutton, W4KZO ([#912](https://github.com/boydsoftprez/NereusSDR/pull/912)).
+- **See who is talking.** The inspector marks the current talkers as keyed.
+  In a fitted dock, the speaker and **On your radio** reading stay in view
+  as you scroll. **LAST TURN** identifies reports from a finished turn.
+  Thanks to Brian Sutton, W4KZO ([#905](https://github.com/boydsoftprez/NereusSDR/pull/905)).
+- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
+  the grip to reset it. Each desktop remembers the size per workspace. A small
+  panadapter temporarily reduces the size so you can still reach the controls.
+  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+
+### Tuning and station controls
+
+- **Voice keyer** on desktop adds **Record level** for new mic clips.
+  Start at 0 dB and check the meter before sending. The control leaves
+  live mic gain, existing messages and imported WAVs alone.
+
+- **ANF** on the VFO flag now reflects the saved automatic notch setting
+  even when the slice finishes restoring after the flag appears
+  ([#904](https://github.com/boydsoftprez/NereusSDR/issues/904)).
+- **TCI loggers** receive the callsign and frequency when you select a spot
+  on the desktop panadapter, even with automatic mode switching off
+  ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
+- **Andromeda / G2-V2** honors saved button assignments. Band Shift can
+  select a different band with band-plan tuning limits enabled. Thanks to
+  Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).
+- **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
+  ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
+  zoom after reconnects and restarts
+  ([#891](https://github.com/boydsoftprez/NereusSDR/pull/891)), and corrected
+  voltage and current readings and the Red Pitaya meter scale
+  ([#893](https://github.com/boydsoftprez/NereusSDR/pull/893)).
+
+### Workspaces and instruments
+
+- **Fit to dock** makes room for controls in a docked vertical stack.
+  **Group applets into tabs** lets you name groups and switch between
+  them while meters stay visible.
+- **Blank Canvas** opens an applet from the hidden Main Panel in its own
+  free container. Other panels stay put when you close a neighbor on a
+  scaled canvas. Thanks to Brian Sutton, W4KZO
+  ([#909](https://github.com/boydsoftprez/NereusSDR/pull/909),
+  [#910](https://github.com/boydsoftprez/NereusSDR/pull/910)).
+- **Frequency lock** adds a large padlock to a container. Turn off **RX Passband**
+  to hide the filter shading and edge lines while keeping the VFO line.
+  Thanks to Brian Sutton, W4KZO
+  ([#902](https://github.com/boydsoftprez/NereusSDR/pull/902)).
+- **ANAN multi meter** now has a right-click menu for signal source, needle
+  motion, transmit group, readouts and the actual channel assignments.
+  **Meter settings…** selects the clicked meter in Container Settings.
+- **LongPath Filter passband** follows the detailed transmit spectrum on the
+  transmitting slice. Other slices stay on receive. Waterfall updates no longer
+  move the trace a second time, and local frames tolerate small timing variations.
+- **ANAN multi meter** fits a compact single-meter stack when its title and
+  readouts are hidden. Needles move smoothly between samples while the readings,
+  peaks and calibration keep their existing behavior.
+- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
+  The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
+- **Cross needle** now takes both readings from the RF2K-S in Operate
+  and returns to the radio in Standby. Custom bindings stay unchanged.
+- **Container Settings** keeps scrolling meters inside the live preview on
+  Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
+  markings such as 1333 and 2000 in plain numbers.
+
+### iPhone and iPad
+
+The mobile app updates separately from the desktop and Core.
+
+- **Roundtable on iPhone** marks activity with triangles on the frequency
+  scale. Tap to inspect without retuning. **HEARD BY** shows reports of
+  your transmission. **LAST TX** keeps the last readings for five seconds
+  after release, or until you tune, zoom, change slices or key again.
+- **Roundtable mentions** on desktop and mobile now point to the matching
+  message when several rooms share a frequency. Muted stations no longer
+  hide a mention from another caller.
+- **RX Passband** on iPhone and iPad lets you hide the passband on that
+  display when the connected Core offers the control.
+
+## [2026.12.1] - 2026-12-12
+
+Update the Core and desktop together. Start with the speaker volume low.
+A receiver with no saved AGC-T threshold now keeps its configured gain,
+which can make it louder. Explicit settings, including −20, still apply.
+The iPhone and iPad update is available separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+**Hardware checks still open.** We tested HF-Auto with simulated reports
+and replay, USB band output with a simulated adapter and diversity with
+two generated signals. We still need checks against a physical tuner,
+the adapter pins and a two-antenna 7000DLE. Follow the equipment checks
+below before relying on readings or connecting external equipment.
+
+**Known limits.** DeepFilterNet noise reduction remains unavailable in
+the Intel Mac package. At 1200 px on Linux the disconnected message can
+still be clipped. Use **Click to connect** in the bottom bar to open
+Connections.
+
+[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+
+### Workspaces and instruments
+
+- **Build a workspace from a blank canvas.** Choose **Containers > Manage
+  Workspace Profiles… > New > Blank Canvas**. Add a panadapter with a waterfall
+  to a container, put a second pan beside it or drag the Roundtable inspector
+  off the pan to see more of the band. **PureSignal Bench** can live in a
+  container alongside the meters. Thanks to Brian Sutton (W4KZO).
+  ([#850](https://github.com/boydsoftprez/NereusSDR/pull/850),
+  [#862](https://github.com/boydsoftprez/NereusSDR/pull/862),
+  [#853](https://github.com/boydsoftprez/NereusSDR/pull/853))
+- **Keep the selected Roundtable group.** When several groups share a
+  marker, opening the inspector keeps the group you clicked even if
+  the display redraws immediately.
+  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
+- **Fit panels to your screen.** New panels look for open space and leave
+  room for the pan controls and S-meter labels. Opening a saved workspace
+  leaves its arrangement alone. **Containers > Tidy Canvas** rearranges
+  free panels only if they all fit. **Scale Canvas to Window** starts off
+  in each workspace and stops shrinking the panels at half size.
+  Thanks to Brian Sutton (W4KZO) for canvas scaling.
+  ([#865](https://github.com/boydsoftprez/NereusSDR/pull/865))
+- **Copy a container to another workspace.** Choose **Copy to Workspace**
+  from its menu. The copy keeps the original position, even if another
+  panel is there. Applets already present in the destination are skipped.
+  If every item is a duplicate, no empty frame appears. Thanks to Brian
+  Sutton (W4KZO).
+  ([#868](https://github.com/boydsoftprez/NereusSDR/pull/868))
+- **Return to a saved canvas without moving the panels.** Switching
+  through a workspace with side strips now preserves the original panel
+  positions, including panels that extend beyond the canvas. Thanks to
+  Brian Sutton (W4KZO).
+  ([#878](https://github.com/boydsoftprez/NereusSDR/pull/878))
+- **Arrange instruments with fewer pauses.** Moving panels and zooming
+  them now take fewer redraws. Windows and macOS show a temporary snapshot
+  while the new workspace loads. Panel-style band buttons match the RX
+  filter buttons. Thanks to Brian Sutton (W4KZO).
+  ([#851](https://github.com/boydsoftprez/NereusSDR/pull/851),
+  [#870](https://github.com/boydsoftprez/NereusSDR/pull/870),
+  [#869](https://github.com/boydsoftprez/NereusSDR/pull/869),
+  [#856](https://github.com/boydsoftprez/NereusSDR/pull/856))
+- **Open container menus and move labels.** In Arrange you can drag text
+  and spacers by their bodies. Thanks to Joe Torrey (WD5Y).
+  ([#845](https://github.com/boydsoftprez/NereusSDR/pull/845))
+- **Keep controls accessible over meters.** Headers and resize grips stay
+  above the meters. On macOS, meters follow their panels as you move them.
+  Scrolling keeps the meters inside the panel and the station status in
+  view. Notices accept clicks over the display. Thanks to Brian Sutton
+  (W4KZO).
+  ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
+  [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
+- **Move the TX panel between containers.** Fixed a crash when a floating
+  window closed after its meters. On Mac, a mic meter and TX controls
+  now stay visible together when you reopen their panel. On Windows,
+  an empty meter in a saved canvas stays hidden until you give it space.
+  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
+- **Add and resize instruments in an open editor.** Fixed a crash when the
+  new instrument first draws. The IMD display test now checks a known
+  reading after a late resize. Thanks to Brian Sutton (W4KZO).
+  ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
+  [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
+- **Inspect a filter without zooming the whole band.** The LongPath
+  **Filter passband** can use the receiver’s own spectrum. Choose
+  **Show WDSP filter shape** for the calculated response. Hover over a
+  cutoff in a large panel to inspect the transition. Double-click the
+  plot to pick a preset or edit the edges, width or centre. Changing the
+  display span leaves the receiver bandwidth alone. The Thetis filter
+  also draws its spectrum and waterfall with fewer painting operations.
+- **Read the ANAN and Cross Needle meters.** Choose a cream
+  or charcoal dial. Saved layouts keep their existing faces. Click the
+  group name on the ANAN meter to cycle through transmit readings.
+  The Cross Needle shows forward and reflected watts separately. Wait for
+  the needles to settle and use their crossing to estimate SWR only when
+  the coloured guides are visible. The guides require a direct Protocol 2
+  radio connection so the meter can verify both readings came together.
+
+
+### Receive
+
+- **Keep the last FFT size adjustment.** In **Display > FFT & Engine**,
+  closing Settings immediately after a key press or a click in the slider
+  track saves the last **Fixed** size. Clicking the selected sizing mode
+  again keeps it highlighted. Disconnecting cancels any pending change.
+  ([#296](https://github.com/boydsoftprez/NereusSDR/issues/296))
+- **Choose how a new slice opens.** Under **File > Settings… > General >
+  New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
+  controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and
+  **Add slice**. Inherit individual noise reduction settings or replace
+  just the ones you want to change. With the defaults, lock, mute, RIT and
+  XIT always start off. Other settings follow the slice you are on.
+  The new slice keeps the sample rate of the receiver it joins.
+  If you choose a band and no receiver is free for it, the slice opens on
+  your current band and a note explains why. Every window on the Core
+  shares these choices. Existing slices keep their saved settings when
+  you reconnect. Contributed by Brian Sutton (W4KZO).
+  ([#816](https://github.com/boydsoftprez/NereusSDR/pull/816))
+- **Keep the right gain at startup and when changing bands.** A fresh
+  receiver now starts with its configured gain and shows the corresponding
+  **AGC-T** value. A saved threshold, including −20, still takes precedence.
+  The receiver remembers AGC-T by band. After an RF gain adjustment,
+  returning AGC-T to its previous value now reapplies that threshold.
+  If you change bands just after opening a receiver, the slider reflects
+  the new band's filter.
+  If a shared receiver cannot move to the band you selected, both bands
+  keep their saved frequencies and receive settings.
+  Thanks to Sigi (DH1KLM).
+  ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
+- **Fit the band to a panadapter.** Press **B** to fit the current band,
+  show its edges from the selected band plan and limit tuning to them.
+  Press it again to release the limit and keep the view. Each pan remembers
+  the choice by band. The limit follows the selected slice on that pan.
+  Restoring a remote view leaves the Core's frequency and sample rate
+  alone. **S** fits a segment of the band. The active button lights up.
+  On a local receiver, **B** selects a suitable sample rate. Protocol 1
+  radios share that rate. Zooming out by hand keeps the rate unless you
+  enable **View > Use highest sample rate on manual zoom out**. **View >
+  Snap click-tune to step** controls click rounding. Thanks to Sigi (DH1KLM).
+  ([#839](https://github.com/boydsoftprez/NereusSDR/pull/839),
+  [#875](https://github.com/boydsoftprez/NereusSDR/pull/875))
+- **Keep signals at the right frequency.** Display Decimation now groups
+  pixels across the same span and keeps all receiver samples. The
+  spectrum, waterfall and Hz/bin readout agree at higher decimation
+  settings.
+  ([#848](https://github.com/boydsoftprez/NereusSDR/pull/848))
+- **See the result of diversity adjustments.** When diversity is active,
+  the affected receiver's panadapter, waterfall and **Max Bin** meter
+  follow the combined antenna signal. Other receivers keep their own
+  inputs. If the radio refuses diversity, the dialog shows it is idle.
+  ([#864](https://github.com/boydsoftprez/NereusSDR/issues/864))
+
+### Zero beat
+
+- **Zero beat onto a signal.** Press **0 Beat** in a container,
+  bind **Zero beat** to a keyboard, MIDI or deck control, or send CAT
+  **`ZZZB;`**. No key is assigned by default. The Core averages four
+  spectrum frames to find the strongest signal in the filter. It uses
+  your CW pitch in CW, USB and LSB, 1500 Hz in DIGU, 2210 Hz in DIGL,
+  and the carrier in AM, SAM and FM. A pitch outside the filter
+  falls back to the passband center. Display averaging can be on or off.
+- **Keep the transmit frequency unchanged.** Select **Zero Beat - RIT**
+  in **File > Settings… > General > Options** to apply the correction
+  to RIT. An offset saved with RIT off is ignored. Retuning during the
+  measurement cancels the correction. Remote windows need a Core with
+  Zero Beat support. Contributed by Simo (IU3QEZ).
+  ([#858](https://github.com/boydsoftprez/NereusSDR/pull/858))
+
+### Audio and meters
+
+The audio tools and WaveNode meters adapt selected work by Joe Torrey
+(WD5Y) from [#826](https://github.com/boydsoftprez/NereusSDR/pull/826) and his
+[subsequent work](https://github.com/WD5Y/NereusSDR/tree/5b8117fb2970fcabd46bc6ebbc3b6c4d8799990e).
+Update the desktop and Core together for remote readings and controls.
+
+- **Find the first stage that overloads.** **Tools > Audio Chain…** shows
+  receive and transmit peaks and marks overloads. The inspector is
+  read-only. On a paired Core, control the slice to see its receive levels
+  or hold transmit control to see transmit levels.
+- On shared stations, **Audio Chain…** and **RX Equalizer…** open on the
+  receiver selected in your window. Losing control clears its readings
+  and makes the editor read-only.
+- **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
+  the graphic and parametric editors with independent receive settings and
+  undo history. RX EQ starts off. Edit the shared curve, override or bypass
+  it on one slice, or place it **After AGC and NR**. Digital modes bypass
+  the curve. The optional **Spectrum** in both parametric editors shows
+  the measurement point, peak hold, decay, floor and whether data is live.
+- When a receiver starts or resumes, it applies the latest EQ settings,
+  including changes made while reception was paused. Returning a floating
+  TX panel to the workspace keeps its EQ editor and undo history.
+- **Adjust Post EQ without shifting the CFC bands.** Drag a point straight
+  up or down to change its gain. Moving it sideways still changes the
+  frequency shared with Pre-Comp.
+  ([#173](https://github.com/boydsoftprez/NereusSDR/issues/173))
+- **Linux VAX keeps the correct pitch.** PipeWire could open a 16-bit
+  stream for 32-bit audio, making speech sound an octave too low. VAX now
+  requests the correct format even when a device name contains spaces.
+  The TX input also opens on PulseAudio servers that rejected a pipe option.
+  ([#170](https://github.com/boydsoftprez/NereusSDR/issues/170))
+- Remote playback now checks how much audio the device can request before
+  the next playback update. This helps prevent short gaps on devices that
+  request small blocks or change their buffer size during playback.
+- On Windows, remote playback uses a high-resolution timer when available
+  to keep audio moving through brief gaps in packet delivery.
+- **Check microphone audio off the air.** On a directly connected desktop
+  with VOX off, **TX Audio Check** in the TX parametric editor runs the
+  audio processing and blocks transmission during the check.
+  If another device takes transmit control, the check ends, its readings
+  clear and the transmit block lifts. The host cannot change that
+  operator's guard switches or reset their trims.
+- **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
+  independent temporary trims for microphone drive, TX EQ, CFC and
+  compressor. All four start off. You can reset the trims without changing
+  the saved gains. Receive gain and EQ stay under your control.
+- **Compare radio and WaveNode readings.** **RF Power** remains a relative
+  drive setting. The app shows measured watts separately and never adjusts
+  drive to maintain a wattage target. Hover over **Power** or **SWR** to
+  see the source and when a sample arrived, or whether its age is unknown.
+  **Tools > WaveNode…** reads a compatible meter provider on this computer
+  or a paired Core. Choose the classic crossed needles or a round face,
+  add the panel to a workspace or use the readings in existing meters.
+  Both crossed scales share the multiplier shown below the needles.
+  Stale WaveNode readings clear.
+
+### Station equipment
+
+- **Read a Palstar HF-Auto.** In **Tools > HF-Auto…**, choose the input
+  for the window and its container meters. On Windows, macOS or Linux,
+  select a serial port on **This computer**, even in a remote window.
+  For a tuner at the station, the Core owner can set
+  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core · HF-Auto** in the
+  paired window. Click **Start**. This read-only meter sends no commands
+  to the tuner.
+  Verify frequency, antenna, mode, power and SWR against the tuner display.
+  The meter blanks stale or uncertain readings, power above 255 W and SWR
+  at zero power. **Capture…** records a local serial input for **Replay…**.
+  **Demo** runs without a tuner. Contributed by JJ Boyd (KG4VCF).
+- **Send band data to an FTDI adapter.** On supported radios, use **USB
+  BCD output** on the **HF** page of **OC Outputs** or **Hermes Lite
+  Control**. Each output starts off. Keep station equipment disconnected
+  while checking the pins. Check **Enable BCD**, refresh the list and
+  choose **Receiver 1**, **Transmit slice** or a specific slice. Selecting
+  the adapter's unique serial number can drive its pins at once.
+  A paired window can configure **This computer** and **Core** separately.
+  Both can operate at once. The Core output can stay active when the
+  window closes. Windows uses the FTDI D2XX driver. macOS and Linux use
+  libftdi and libusb. Thanks to Sigi (DH1KLM).
+  ([#860](https://github.com/boydsoftprez/NereusSDR/pull/860))
+- **Choose which controllers to use.** Under **Settings > Keys and
+  controllers > Knobs**, enable individual controllers such as FlexControl
+  or RC-28. A local radio window can also use USB Andromeda or the Saturn
+  G2-V2 network front panel. If a panel disconnects during a TUNE
+  request, the station cancels that request and leaves any separate
+  manual MOX command alone. Thanks to Sigi (DH1KLM).
+  ([#859](https://github.com/boydsoftprez/NereusSDR/pull/859))
+- **Check your radio model and supply readings.** Connections shows the
+  detected board and the effective radio model. DIY operators can adjust
+  voltage and current calibration against a reference measurement.
+  Thanks to Sigi (DH1KLM).
+  ([#828](https://github.com/boydsoftprez/NereusSDR/pull/828),
+  [#840](https://github.com/boydsoftprez/NereusSDR/pull/840))
+
+### Transmit
+
+- **See why a TCI program could not transmit.** If WSJT-X or another
+  program asks to transmit from a window without transmit control, one
+  notice explains why and the window requests attention. Each refusal
+  refreshes the notice for 40 seconds. It clears when the window gets
+  transmit control or the radio keys. **Take transmit** follows the usual
+  consent process. It never keys the radio or replays the refused request.
+  The program must ask again. Contributed by JJ Boyd (KG4VCF).
+  ([#849](https://github.com/boydsoftprez/NereusSDR/pull/849))
+
+### Rotor
+
+- **Type a serial port path directly.** On Linux you can use a stable
+  symlink for a rotor controller. Refresh keeps what you typed and the
+  port list scrolls when it is longer than the screen.
+  ([#836](https://github.com/boydsoftprez/NereusSDR/issues/836))
+
+- **Other programs can turn the rotor.** Tick **Let other programs on this
+  computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
+  and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
+  through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
+  you choose another).
+
+### Startup and saved layouts
+
+- On Cinnamon with X11, source builds use the desktop portal by default
+  so an invisible file dialog cannot block the main window. A selected
+  theme takes precedence. AppImages keep the Qt file chooser.
+  ([#700](https://github.com/boydsoftprez/NereusSDR/issues/700))
+- Adding the first meter keeps the container editor's window in place.
+  A retest on the affected Linux setup is still welcome.
+  ([#743](https://github.com/boydsoftprez/NereusSDR/issues/743))
+
+- The title bar reserves room for the profile badge beside **Disconnected.
+  Click to connect.** The volume controls can stack sooner to make space.
+  Very narrow windows can still clip the prompt.
+- The macOS installer skips a matching VAX driver by default, avoiding an
+  unnecessary restart of Mac audio. It still offers to repair a driver
+  with an outdated registration. You can change the selection in Customize.
+- **Follow startup progress.** A circular progress ring shows the current
+  step, including on Linux X11. Thanks to Sigi (DH1KLM) for the new
+  display and Brian Sutton (W4KZO) for the X11 fix.
+  ([#841](https://github.com/boydsoftprez/NereusSDR/pull/841),
+  [#872](https://github.com/boydsoftprez/NereusSDR/pull/872))
+- Fixed a first-frame waterfall crash on some Windows graphics drivers.
+  Workspace profiles load with fewer repeated layout changes and a
+  collapsed QRZ lookup stays folded when the layout reopens.
+  Thanks to Brian Sutton (W4KZO).
+  ([#842](https://github.com/boydsoftprez/NereusSDR/pull/842),
+  [#844](https://github.com/boydsoftprez/NereusSDR/pull/844),
+  [#837](https://github.com/boydsoftprez/NereusSDR/pull/837))
+
+### PSK Reporter
+
+- Automated tests no longer send simulated spots to the live service.
+  The app still uses the configured reporting service.
+  ([#829](https://github.com/boydsoftprez/NereusSDR/issues/829))
+
+### iPhone and iPad app
+
+In TestFlight, look for **2026.11.1 (10837)** or later. The mobile app
+has its own version number and updates separately from the desktop and Core.
+
+- **Read the age of a live waterfall trace.** The time labels scroll
+  with the waterfall as new rows arrive.
+  ([#832](https://github.com/boydsoftprez/NereusSDR/pull/832))
+- **Keep more of the band visible in Roundtable.** When your slice is
+  already on the selected frequency, the redundant Tune row disappears.
+  On another frequency you still get **Tune slice A here**.
+- **Set the iPhone panel height.** Drag the grab bar and the panel
+  remembers that height across launches. Tap to switch between your
+  height and full height, or drag well below the smallest height to
+  close it. **LIVE** and **SAVE** move up together within the waterfall.
+  When space runs out, both hide to keep the frequency scale readable.
+  Lower the panel to bring them back.
+  A flag, tag, talker card or dBm arrow that would be cut in half hides
+  completely, so a drag in that space moves the band. The talker card
+  stays in place as reports arrive or expire.
+  ([#810](https://github.com/boydsoftprez/NereusSDR/pull/810))
+
+Mobile changes contributed by JJ Boyd (KG4VCF).
+
+## [2026.12.0] - 2026-12-03
+
+Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
+The iPhone and iPad app is delivered separately. Changes in that app are listed
+under **iPhone and iPad app** and reach phones and iPads with its next build.
+
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+
+### Recordings
+
+- **Record your contacts.** Press **Record** on any slice flag and the Core
+  records what you hear on that slice, with your own voice while you
+  transmit, as MP3 or WAV. Every window and phone on the Core sees it
+  recording and can stop it. It can start by itself when you transmit and
+  stop after a quiet stretch. Files are named with the date, time,
+  frequency, mode and, from Roundtable, the other station's call, such as
+  `2026-11-15 1432Z 7.236.400 LSB K4ABC.mp3`. **Play** on the flag plays a
+  recording through the speakers of the device that pressed it, and
+  right-click **Play** lists the slice's last eight. The **Recordings** panel
+  and window find, rename, copy and delete them. **File > Settings... >
+  Cores > Recordings** chooses the disk, MP3 or WAV, and whether the two
+  sides are kept together or apart.
+- **Send a recording on the air.** Key while a recording plays and it goes
+  out instead of your mic, from where it was playing, at a fixed level.
+  Unkey and it comes back to your speaker. EQ, compressor, leveler, CFC and
+  phase rotator are off while it goes out, each with a switch to keep it on.
+- **Voice keyer.** Eight voice messages, kept on the Core. Record them in
+  the **Voice keyer** panel and send them from the panel, from the new
+  **VOICE** button beside TUNE and MOX, or with **F1** to **F8**. The radio
+  keys, sends and unkeys by itself, and **Repeat** sends again after a wait.
+  **VOICE**, Escape, PTT or MOX stops it. In CW modes **F1** to **F8** send
+  CW messages instead; **Ctrl+F1** to **F8** always send CW messages and
+  **Ctrl+Shift+F1** to **F8** always send voice messages.
+- **Digital Spectrum Recorder.** The Core keeps the band on its disk in a
+  loop, 10 GB at first. Drag the waterfall back and let go, and the slice
+  plays from that moment; tune to hear any other signal that was there. The
+  waterfall, spectrum and S-meter go back with it. **LIVE** returns, and PTT
+  while you are back in time puts you live on the frequency you were hearing. **SAVE** keeps a stretch of the whole band, or
+  just its sound. **File > Settings... > Cores > Digital Spectrum Recorder**
+  sets the disk and the size. It stays off on a Core whose only disk is an
+  SD card, and starts off in a desktop window running its own radio.
+- A window or phone connected to an older Core shows these controls grayed
+  with "This Core needs an update for recordings." MP3 files are made with
+  LAME and played with minimp3; a Core without LAME saves WAV and says so.
+- **VOICE can leave the main screen.** **Show the VOICE button beside TUNE and
+  MOX** in **Cores > Recordings**, or **Show the VOICE button beside PTT** in
+  the phone's **Tools > Voice Keyer**, takes it off that device. The voice
+  keyer panel and the hot keys still send messages.
+  ([#797](https://github.com/boydsoftprez/NereusSDR/pull/797),
+  [#808](https://github.com/boydsoftprez/NereusSDR/pull/808))
+
+### Roundtable
+
+- **Roundtable moves off the spectrum on the desktop.** While Roundtable is on,
+  each pan has a thin strip between the frequency scale and the waterfall. Your
+  frequency's readings sit in one line there beside the slice's dial, and the
+  other frequencies' tags sit at their spots in the same strip. The spectrum
+  keeps its full height; the waterfall gives up the room. Click the line or a
+  tag and the details open over the waterfall, or upward over the spectrum when
+  the waterfall is too short.
+  ([#804](https://github.com/boydsoftprez/NereusSDR/pull/804),
+  [#805](https://github.com/boydsoftprez/NereusSDR/pull/805))
+- **The Roundtable strip holds still.** Your line keeps one place for each
+  station on the frequency, so it no longer jumps sideways, and drags its
+  details with it, every time a report comes or goes. Stations are now in
+  callsign order with you last; one with no report of this turn is dimmed,
+  with a dash.
+  ([#811](https://github.com/boydsoftprez/NereusSDR/pull/811))
+- **Larger Roundtable readings.** Signal readings are a size larger and easier
+  to read. Thanks to Brian Sutton (W4KZO).
+  ([#780](https://github.com/boydsoftprez/NereusSDR/pull/780))
+- **Roundtable controls panel.** A new **Roundtable controls** panel
+  sits directly under Roundtable in a workspace. **Start** and **Stop** turn
+  Roundtable on and off, and **Hide your status** hides your station, the same
+  two actions as Spot Hub, all on one line. An existing workspace gets the
+  panel by itself, and a saved entry still named "Roundtable controls" loads
+  under the new name. Written by Brian Sutton (W4KZO).
+  ([#819](https://github.com/boydsoftprez/NereusSDR/pull/819))
+- **Drag the Roundtable frequency view where you want it.** Drag the details
+  that open under the strip by their top row and they stay where you leave
+  them, after you close and reopen them, switch panadapters or restart. They
+  never leave the panadapter. Double-click the top row to put them back under
+  the strip. One spot is shared by every panadapter. Written by Brian Sutton
+  (W4KZO).
+  ([#831](https://github.com/boydsoftprez/NereusSDR/pull/831))
+
+### Display
+
+- **A slimmer frequency row.** The frequency numbers under the spectrum sit in
+  a row about half as tall, in plain white-gray instead of bold yellow, with
+  short ticks along its top edge. The spectrum and waterfall share the room it
+  frees. A larger number size in Setup still makes the row grow. If you never
+  chose a color, the old yellow is cleared once and the new color shows; a
+  color you chose is kept. The frame rate counter and the Hz/bin readout use
+  the same color. The phone keeps its yellow numbers.
+  ([#806](https://github.com/boydsoftprez/NereusSDR/pull/806))
+- **Smoother waterfall on Intel Macs.** On a Mac with an Intel processor the
+  waterfall could scroll in jumps, because it was drawn together with the
+  whole window. It is now drawn on its own. Apple silicon Macs, Windows and
+  Linux are unchanged. Thanks to Brian Sutton (W4KZO).
+  ([#775](https://github.com/boydsoftprez/NereusSDR/pull/775),
+  [#793](https://github.com/boydsoftprez/NereusSDR/pull/793))
+- **Smoother waterfall on Windows.** On Windows the waterfall scrolled in
+  jumps of two or three rows and the screen thread was almost fully busy.
+  The filter strip, bar meters, modulation meters, SSB scope, the S-meter dial
+  and each flag's S-meter bar are now drawn on the graphics card, panels dim
+  without redrawing, and widgets that have not changed do no work. On a test
+  radio the screen thread dropped from about 94% busy to about 40%, and the
+  waterfall moved 32 times a second, one row at a time, with no pause over
+  100 ms. After a stall the waterfall catches up in small steps instead of
+  jumping, and the bottom edge shows real older rows. Receive audio is
+  unchanged.
+  ([#823](https://github.com/boydsoftprez/NereusSDR/pull/823))
+- **Playback spectrum is averaged like live.** When you drag the waterfall
+  back in time, the spectrum used to look jittery and ignored your averaging
+  setting. It now uses the same averaging as the live spectrum, and the
+  notch dent shows in playback too. The detector setting and the extended
+  view are still not applied in playback.
+  ([#823](https://github.com/boydsoftprez/NereusSDR/pull/823))
+
+### Meters and containers
+
+- **An S-Meter dial that fits its container.** **S-Meter dial (scales)** is the
+  same dial, sized to the container, with **Alignment** at **Top**, **Center**
+  or **Bottom**. Thanks to Brian Sutton (W4KZO).
+- **Clear container background.** A container's new **Transparent background**
+  setting leaves the meters solid and clears the rest, so a floating container
+  shows the desktop behind it. Containers without it look as before. Thanks to
+  Brian Sutton (W4KZO).
+  ([#779](https://github.com/boydsoftprez/NereusSDR/pull/779),
+  [#795](https://github.com/boydsoftprez/NereusSDR/pull/795))
+- **RX Attenuator in a tall container.** In a container taller than one line,
+  the **S-ATT** caption now stays beside its control instead of sliding below
+  it. Thanks to Brian Sutton (W4KZO).
+  ([#783](https://github.com/boydsoftprez/NereusSDR/pull/783),
+  [#796](https://github.com/boydsoftprez/NereusSDR/pull/796))
+
+### Receive
+
+- **Receive leveler (RXL).** On a voice net, RXL evens out how loud each
+  station sounds, lifting a quiet voice and turning a loud one down, so you
+  can leave the AF slider alone. It lifts only while a station shows above the
+  noise, and lets go about a second after the voice stops. Turn it on with
+  **RXL** on the flag's **DSP** tab; right-click it for the mode, the
+  listening target and the most it may lift, and **More Settings…** for the
+  rest. **File > Settings... > DSP > AGC/ALC** has a new **RX Leveler**
+  section with **Off**, **Auto** and **Custom**. While it works, the flag
+  shows how much, such as **RXL +12 dB**. It starts off, so nothing changes
+  until you turn it on, and each receiver keeps its own setting. It levels
+  LSB, USB, DSB, AM and SAM and leaves the other modes as they are, and VAX
+  and TCI programs always get the plain audio. Brian Sutton (W4KZO) wrote
+  the first version and its controls; the part that changes the audio was
+  then rebuilt.
+  ([#786](https://github.com/boydsoftprez/NereusSDR/pull/786))
+
+### Transmit
+
+- **Export and import one TX profile.** **Export…** and **Import…** in
+  **File > Settings... > Audio > TX Profile** save the selected profile to a
+  `.nereus-tx-profile` file and read one back. The file carries the profile's
+  sound, not how your radio is wired. **Diagnostics > Export / Import** has
+  **Open TX Profile…**. In a remote window, importing needs a 2026.12.0
+  Core; exporting works with older ones. Written by Brian Sutton (W4KZO).
+  ([#809](https://github.com/boydsoftprez/NereusSDR/pull/809))
+- **PureSignal on an early Hermes, ANAN-10 or ANAN-100.** With early firmware
+  that has only two receivers, PureSignal read a copy of a receiver instead of
+  its feedback. Those radios now use the two-receiver layout. Tried by Brian
+  on a Hermes reporting firmware code 15. Written by Brian Sutton (W4KZO).
+  ([#812](https://github.com/boydsoftprez/NereusSDR/pull/812))
+- **The SSB Mod Monitor marks its OVER level.** The envelope trace now shows a
+  dashed line at the OVER threshold, so you can see how close peaks come to
+  lighting the lamp. Thanks to Brian Sutton (W4KZO).
+  ([#781](https://github.com/boydsoftprez/NereusSDR/pull/781))
+- **ANAN-10E and ANAN-100B on two receivers for PureSignal.** These radios
+  have two receivers, but PureSignal asked for four and failed. They now use
+  the two-receiver layout, including when the radio reports a Hermes II board
+  or the early 1.3 firmware, and when you set the radio as a Hermes, ANAN-10
+  or ANAN-100. Other radios are unchanged. Not yet tried on a radio.
+  ([#821](https://github.com/boydsoftprez/NereusSDR/pull/821))
+
+### Lookup and rotor
+
+- **Look up a callsign on QRZ.** A new QRZ lookup panel (a container) shows a
+  station's record: name, address, grid, license class, previous call, email,
+  web page, QSL manager, and eQSL, paper QSL and LoTW. Sign in with your own
+  QRZ username and password. **Remember password** and **Stay logged in** are
+  both off by default. **Remember password** saves the password, and **Stay
+  logged in** saves QRZ's session key, both unencrypted in the settings file
+  on this computer, and the panel says so. Your session stays in that window or
+  desktop client. The record needs a QRZ XML Logbook Data subscription. The
+  email address opens your mail app. The photo always comes from QRZ.
+  ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
+- **Lookup on QRZ from spots and the panadapter.** The spot menus, the
+  panadapter menu and FreeDV Reporter have **Lookup on QRZ**. Signed in, it
+  opens the panel and fills it. Not signed in, it opens the call's page in
+  your browser.
+  ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
+- **Beam heading and distance, and Turn beam.** A finished lookup shows the
+  beam heading, the long-path heading and the distance, such as **Beam 47°
+  (long path 227°), 7,420 km (4,610 mi)**, from your grid square. **Turn
+  beam** sends the rotor there. When you are signed in, the rotor aims at the
+  station's QRZ location; otherwise it aims at the middle of the country, as before.
+  ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
+
+### Startup
+
+- **Faster launch, with a splash.** NereusSDR took about 20 seconds to launch
+  because every panel and container change rebuilt the saved workspace. It is
+  now rebuilt once, and on Windows the first scan for radios starts about 4
+  seconds after launch. A splash shows the logo with the NereusSDR name, the
+  step it is on, such as
+  **Building panels** or **Restoring your layout**, and a progress bar. The
+  main window stays hidden until the build is done. Written by Brian Sutton
+  (W4KZO), with thanks to Sigi (DH1KLM).
+  ([#822](https://github.com/boydsoftprez/NereusSDR/pull/822),
+  [#827](https://github.com/boydsoftprez/NereusSDR/pull/827),
+  [#833](https://github.com/boydsoftprez/NereusSDR/pull/833))
+
+### Windows connected to a Core
+
+- **Sound keeps playing while you move windows.** Moving, opening or closing
+  a window or panel could hold up the speaker audio from the Core long enough
+  for it to drop out and fade back in. Speaker audio now arrives on its own
+  thread, so window work no longer interrupts it. Thanks to Brian Sutton
+  (W4KZO).
+  ([#776](https://github.com/boydsoftprez/NereusSDR/pull/776),
+  [#794](https://github.com/boydsoftprez/NereusSDR/pull/794))
+
+### iPhone and iPad app
+
+- **Recordings, the voice keyer and going back in time.** **Record** and
+  **Play** on the slice flag, with a playing bar under it while a recording
+  plays; **VOICE** beside PTT; **Tools > Recordings** and **Tools > Voice
+  Keyer**; **Setup > Recording settings** and **Setup > Digital Spectrum
+  Recorder**; and the time strip, **LIVE** and **SAVE** on the waterfall. The
+  iPad can also show a Recordings panel in its right column. Needs a
+  2026.12.0 Core.
+  ([#797](https://github.com/boydsoftprez/NereusSDR/pull/797),
+  [#808](https://github.com/boydsoftprez/NereusSDR/pull/808))
+- **RXL on the phone and iPad.** The **Modes** tab has an **RXL** button
+  beside **APF** and **RXL (receive leveler)** settings with **Off**,
+  **Auto** and **Custom** and the gain it is adding now. The flag shows the
+  lift while RXL is on. Tapping a flag's slice letter now folds the flag, as
+  on the desktop. An older Core shows RXL grayed.
+  ([#786](https://github.com/boydsoftprez/NereusSDR/pull/786))
+- **A cooler phone with the waterfall up.** The app did a lot of repeat work
+  while the band was on screen: checking the whole waterfall history several
+  times a frame, rebuilding the slice list on every signal reading, redrawing
+  the band when nothing had changed, and updating hidden tabs. In a test with
+  the first three of these fixes, the app went from nearly all of one
+  processor core to about half, and the phone stayed cool. Nothing on screen
+  looks or works differently.
+  ([#787](https://github.com/boydsoftprez/NereusSDR/pull/787),
+  [#788](https://github.com/boydsoftprez/NereusSDR/pull/788),
+  [#789](https://github.com/boydsoftprez/NereusSDR/pull/789),
+  [#790](https://github.com/boydsoftprez/NereusSDR/pull/790),
+  [#791](https://github.com/boydsoftprez/NereusSDR/pull/791))
+
+### Display
+
+- **Smoother waterfall and a lighter screen load on Windows.** The bandwidth
+  filter strip, the bar meters, the Main Panel S-meter dial, the modulation
+  meters, the SSB scope and the S-meter bar in each VFO flag now draw on the
+  graphics card. Widgets that are hidden or unchanged stop redrawing, each pan
+  prepares its spectrum on its own thread, and after a brief stall the
+  waterfall catches up a row or two at a time instead of jumping. Resizing the
+  window and opening or closing a container no longer pause the display.
+
+- **A slimmer frequency scale.** The row of frequency numbers under the
+  spectrum is now 16 px tall instead of 28, with short tick marks along its
+  top edge, and its numbers are plain bright white-grey instead of bold
+  yellow. The room it frees goes to the spectrum and waterfall. A grid text
+  color you chose in Setup is kept; larger label sizes still make the row
+  taller.
+
+## [2026.11.1] - 2026-11-08
+
+Changes since desktop/Core 2026.11.0. Update the Core and desktop together.
+The iPhone and iPad app is delivered separately. Changes in that app are listed
+under **iPhone and iPad app** and reach phones and iPads with its next build.
+
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+
+### Meters and containers
+
+- **Classic and Modern bar meters.** Bar meters in a container can now use a
+  **Modern** face: a rounded track with a band up to the meter's high mark, an
+  accent fill and a marker, in the style of the PureSignal feedback meter. Set
+  **Meter face** for the whole container, set **Face** on a single meter, and
+  use **Use for all meters** to clear the exceptions. **Classic** stays the
+  default and your existing bars keep it until you change them. Only the
+  drawing changes: readings, scales and calibration stay the same. Thanks to
+  Brian Sutton (W4KZO), whose original proposal this is built on.
+  ([#731](https://github.com/boydsoftprez/NereusSDR/pull/731),
+  [#739](https://github.com/boydsoftprez/NereusSDR/pull/739))
+- **The Phone/CW panel in a container.** A container can now hold a copy of the
+  Phone/CW panel. Add **Phone / CW sections** from **Panel sections**, choose
+  its **Page** (**Phone** or **CW**), and hide any of its rows. The docked panel
+  keeps every row. Desktop only. Thanks to Brian Sutton (W4KZO).
+  ([#757](https://github.com/boydsoftprez/NereusSDR/pull/757),
+  [#760](https://github.com/boydsoftprez/NereusSDR/pull/760))
+
+### Band stacks
+
+- **Saved spots on every band.** Each band now keeps a list of saved spots,
+  shared by every window and phone on the Core. Press a band to go to your
+  place on it, press it again for the next spot, Shift for the previous one,
+  and Ctrl (Command on Mac) to add where you are. **Band > Band Stacking...**,
+  or the dots on the status bar, opens the list to rename, lock, reorder and
+  delete spots, and the status bar shows your place, such as **40m 5/6**.
+  Remote windows need the 2026.11.1 Core; on an older Core band buttons work
+  as before. Based on the band stack in Thetis by Richard Samphire (MW0LGE).
+  From the keyboard, **M** and **N** step to the next and previous spot,
+  **Shift+M** adds one and **Shift+N** opens the list.
+  ([#748](https://github.com/boydsoftprez/NereusSDR/pull/748),
+  [#759](https://github.com/boydsoftprez/NereusSDR/pull/759))
+
+### Hot keys
+
+- **Keys that work from the first launch.** The arrows tune and set volume,
+  **B** and **V** change the filter, **J** and **H** the band, **X** and **Z**
+  the mode, **Space** talks while held, and **Ctrl+Shift+M**, **Ctrl+T** and
+  **Ctrl+Shift+T** are MOX, TUNE and two-tone (Command on Mac). Change any key
+  under **File > Settings... > Keys and controllers > Keyboard**, or **View >
+  Keyboard Shortcuts...**, and turn them all off with **View > Use Shortcuts**.
+  Keys are kept on this computer, so they also work in a window connected to a
+  Core. A transmit key can't be a plain letter or number, so a stray press
+  can't key the radio. Thanks to Ray (WD4X), who asked for hot keys, and Brian
+  Sutton (W4KZO), whose arrow-key tuning this replaces. On a Mac, CW message 5
+  has no key until you give it one, because Command+F5 turns VoiceOver on or
+  off.
+  ([#759](https://github.com/boydsoftprez/NereusSDR/pull/759),
+  [#769](https://github.com/boydsoftprez/NereusSDR/pull/769))
+- **VOX on or off.** A new action works the TX panel's **VOX** button. It has no
+  key until you give it one.
+  ([#759](https://github.com/boydsoftprez/NereusSDR/pull/759))
+- **MIDI, knobs and deck plugins.** MIDI controllers, eight USB knobs and
+  controllers, and plugins for the Stream Deck app, Ulanzi Studio and
+  StreamController use the same actions, from **Keys and controllers**. None
+  has been tried with a real device yet, and each is marked **Untested**. In a
+  window connected to a Core, CW dot and dash keys need the 2026.11.1 Core.
+  On Linux, a knob needs an access rule, which the AppImage now carries; the
+  **Knobs** page says where to copy it.
+  ([#759](https://github.com/boydsoftprez/NereusSDR/pull/759),
+  [#768](https://github.com/boydsoftprez/NereusSDR/pull/768))
+
+### Roundtable
+
+- **Live reports on the spectrum.** On the frequency your active slice is
+  tuned to, a card on the panadapter now shows who is talking and each
+  listener's signal report with its age, with nothing to open. When two
+  stations key together it shows **Double** with both callsigns and labels the
+  readings **Combined RF**, because they measure the two signals together and
+  not either station alone. Click the card to read the details without tuning.
+  ([#739](https://github.com/boydsoftprez/NereusSDR/pull/739))
+- **Look at any frequency without tuning.** Click a tag, your card or a flag's
+  Roundtable line to open a box on the pan with who is there, their readings
+  and, when someone is on the air, what your own pan sees. **Tune slice A here**
+  is the only thing in it that moves your radio, and it is grayed while you
+  transmit. Right-click a tag for the same choices. The card is redrawn with a
+  small meter under each reading.
+  ([#741](https://github.com/boydsoftprez/NereusSDR/pull/741))
+- **A double means a real double.** A frequency reads **Double** only when
+  stations are keyed together in the same Roundtable room, so two stations
+  keyed close together in different rooms are no longer called one. While
+  Roundtable is reconnecting or offline, the card and tags freeze in gray and
+  say **Last known** instead of looking live.
+  ([#741](https://github.com/boydsoftprez/NereusSDR/pull/741))
+- **S-meter choice from the flag.** A **⋯** button under the flag's lock opens
+  the flag's menu, which now has an **S-meter** item. It sets the meter choice
+  for the S-meter panel and every flag in this window.
+  ([#741](https://github.com/boydsoftprez/NereusSDR/pull/741))
+- **Reports are back on remote desktops.** A desktop signed in to a Core over
+  the network showed who was on a frequency but lost the received reports and
+  frequency messages. They now arrive and keep updating.
+  ([#733](https://github.com/boydsoftprez/NereusSDR/pull/733))
+- **Less work for the panadapter.** Incoming reports and the waterfall clock's
+  tick no longer redraw the panadapter's overlay or rebuild the Roundtable
+  panel, which removes a cause of hitching on a busy frequency. Thanks to Brian
+  Sutton (W4KZO).
+  ([#732](https://github.com/boydsoftprez/NereusSDR/pull/732),
+  [#739](https://github.com/boydsoftprez/NereusSDR/pull/739))
+- **Roundtable website.** Helpers can now find **Review** from every page, and
+  signed-in stations get **Station settings** with clearer wording about keys.
+  This is on the website and is not part of the download.
+  ([#728](https://github.com/boydsoftprez/NereusSDR/pull/728))
+
+### Receive
+
+- **AUTO AGC holds through transmit.** While the station is on the air,
+  including TUNE, two-tone and CW with QSK, AUTO stops measuring the noise floor
+  and leaves AGC-T where it was. After you unkey, it measures again only from
+  signal received entirely after the transmission. This addresses loud audio on
+  the return to receive, reported by rsaue (LB2EG). It has not yet been confirmed
+  on the air.
+  ([#739](https://github.com/boydsoftprez/NereusSDR/pull/739), issue
+  [#720](https://github.com/boydsoftprez/NereusSDR/issues/720))
+- **Right-click AUTO for AGC setup.** Right-click **AUTO** in the RX panel, or in
+  an **RX AGC** container copy, to open **DSP > AGC/ALC** in Settings. A
+  left-click still turns AUTO on and off. The AGC-T slider's right-click now
+  works before the first connection too. Thanks to Brian Sutton (W4KZO).
+  ([#740](https://github.com/boydsoftprez/NereusSDR/pull/740),
+  [#746](https://github.com/boydsoftprez/NereusSDR/pull/746))
+- **Sample rate and step stay put.** A receiver's sample rate and a slice's tune
+  step were saved per band, so changing band could put an old rate back, and a
+  new slice opened at 192 kHz. Each receiver now keeps one rate on every band,
+  saved for each radio, and each slice keeps one step. A new slice opens at the
+  rate of the slice you were on, and slices sharing a receiver come back at the
+  highest rate saved on them.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+- **A new slice copies the one you are on.** Adding a slice (**+RX**, Ctrl+R or
+  the pan menu) copies the current slice's filter, AGC, noise blanker and noise
+  reduction, squelch, step, volume and mode settings. RIT, XIT, lock and mute
+  start off. Before, a slice letter used earlier could bring back its old XIT
+  and transmit off frequency.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747),
+  [#750](https://github.com/boydsoftprez/NereusSDR/pull/750))
+- **Every slice comes back.** The desktop now brings back every slice it had,
+  each on its own pan and frequency, with the transmit and active slice. A
+  slice the radio has no room for stays saved, and the window says so. A locked
+  slice no longer comes back on 14.225 MHz.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747),
+  [#750](https://github.com/boydsoftprez/NereusSDR/pull/750))
+- **Protocol 2 pans at the right width.** After a reconnect, or a change on the
+  Radio Info page, a pan could draw signals about 8 times too wide. Every pan
+  now follows its own receiver's rate. Reported and diagnosed by tropo1234, who
+  tested the fix on an ANAN-G2 (issue
+  [#701](https://github.com/boydsoftprez/NereusSDR/issues/701)).
+  ([#751](https://github.com/boydsoftprez/NereusSDR/pull/751))
+- **Zoomed-out pans and the band-pass filter.** A pan zoomed out past its
+  receiver's rate keeps that zoom across a reconnect, so the radio's band-pass
+  filter stays bypassed until you zoom back in. Only the window or device
+  controlling a slice can bypass its filter; a listener's wide view no longer
+  does. Removing a wide pan, for example by choosing a layout with fewer pans,
+  could crash the app without telling the radio to stop, and a G2E could then
+  need a power cycle. That is fixed. A click on a wide pan's sides now moves
+  only a slice this window controls, and the sides go dark when wideband
+  capture ends instead of freezing.
+  ([#751](https://github.com/boydsoftprez/NereusSDR/pull/751))
+- **Separate pans no longer open black on radios that report fewer
+  receivers.** On Protocol 2, Angelia, Orion, Orion MkII family radios
+  (including the Anvelina Pro 3) and Andromeda now get streams only on the
+  receivers the radio says it has. Before, on a radio whose firmware reports
+  five receivers, a third separate pan could stay black while showing LIVE.
+  When every receiver is taken, a new separate pan is refused with "All 3 of
+  the radio's receivers are in use" instead of opening black. Slices that
+  share a pan's receiver still work. ANAN-G2 and Saturn radios are not
+  affected.
+  ([#764](https://github.com/boydsoftprez/NereusSDR/pull/764))
+
+### Transmit
+
+- **Graphic Legacy EQ frequencies.** The Hz boxes under the band sliders show
+  their frequency again and accept a typed value. They now have step arrows and
+  are wide enough for five digits. Thanks to Brian Sutton (W4KZO).
+  ([#737](https://github.com/boydsoftprez/NereusSDR/pull/737),
+  [#739](https://github.com/boydsoftprez/NereusSDR/pull/739))
+- **PureSignal on ANAN-100 and ANAN-200D.** PureSignal could stay in collecting
+  forever because its hardware peak was zero or belonged to the other protocol.
+  The default now follows the protocol in use, a value you set yourself is kept,
+  and an invalid peak is refused. Thanks to KC5L, who reported this and confirmed
+  feedback working on an ANAN-200D (Protocol 2) and an ANAN-100 (Protocol 1).
+  ([#735](https://github.com/boydsoftprez/NereusSDR/pull/735))
+- **ANAN-G2E microphone controls.** The radio microphone controls now appear in
+  Setup for the G2E, on the desktop and on clients connected to the Core,
+  including the phone. This only makes the controls available; we have not yet
+  confirmed microphone audio on a G2E. Reported by lb5va.
+  ([#736](https://github.com/boydsoftprez/NereusSDR/pull/736),
+  [#738](https://github.com/boydsoftprez/NereusSDR/pull/738), issue
+  [#730](https://github.com/boydsoftprez/NereusSDR/issues/730))
+- **SSB Mod Monitor.** A new panel shows how hard your USB or LSB signal is
+  driven: peak and average level against full scale, a held peak, crest
+  factor, an OVER lamp and a live envelope trace. Turn it on from **Containers >
+  Applets > SSB Mod Monitor**; it sits under the AM Mod Monitor. It reads only
+  while you transmit in USB or LSB and never keys the radio. **PA FB** reads
+  PureSignal's feedback and is grayed while PureSignal is off. Windows connected
+  to a Core need the 2026.11.1 Core. Not yet tried on a radio. Written by Brian
+  Sutton (W4KZO).
+  ([#742](https://github.com/boydsoftprez/NereusSDR/pull/742),
+  [#752](https://github.com/boydsoftprez/NereusSDR/pull/752))
+- **Remote transmit through a pause on the Core.** If the Core paused for more
+  than about 3 seconds, an ordinary release from a remote device could be counted
+  as a lost link. The device was told its link had gone quiet, and VOX turned
+  off. A release now ends the key as usual and VOX stays armed. A related case is
+  fixed for devices connected over the internet before their audio connection is
+  up: a pause no longer stops a live key, and a device that really drops is
+  stopped sooner. A real lost link still stops transmit, with the same limits as
+  before. Not yet tried on a radio.
+  ([#756](https://github.com/boydsoftprez/NereusSDR/pull/756),
+  [#761](https://github.com/boydsoftprez/NereusSDR/pull/761))
+- **Band power, and settings made with no radio.** A band change just after
+  TUNE or two-tone could save the tune or two-tone power as that band's drive.
+  Each band now keeps its own power. A transmit setting changed before any
+  radio connects is now kept and sent to the next radio, instead of being
+  replaced at connect. Not yet tried on a radio.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+
+### Startup and settings
+
+- **A profile marked as in use on another computer.** A profile folder that
+  reached this computer after a crash on another one, or from a backup, stayed
+  marked as in use there. The window stopped on **No Core answered** with a
+  **Retry** that never worked, and a Core would not start. Now, when the folder
+  is on a disk in or plugged into this computer, NereusSDR takes the profile
+  over and notes it in the log. On a network drive the window names the other
+  computer and offers **Take Over** or **Quit**, and a Core stops with a log
+  message saying what to do. Tested on a real network share from a Mac and a
+  Raspberry Pi; Windows network drives are not yet tried.
+  ([#744](https://github.com/boydsoftprez/NereusSDR/pull/744))
+- **Settings saved within seconds.** Settings are now written about 2 seconds
+  after a change, on the desktop and the Core, so a crash or power cut no longer
+  loses most recent changes. Window size and the pan layout choice are still
+  saved only when NereusSDR closes.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+- **The layout comes back as you left it.** A panel hidden with the bottom bar's
+  menu icon stays hidden, a floating pan floats again, dividers inside a pan
+  row and each pan's overlay strip come back, and the zoom slider follows the
+  active pan. Spot settings reach every pan, not only the first.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+- **Auto-connect keeps your choice.** Connecting no longer turns a radio's
+  Auto-connect back on after you turned it off.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+
+### Digital programs
+
+- **The TCI Clients panel no longer makes its column jump.** With the TCI
+  Clients panel in a docked column, the panels below it jumped up and down every
+  second. It now updates its counters in place and rebuilds its rows only when
+  a program connects, leaves or changes. Thanks to LB3AG for the report.
+  ([#765](https://github.com/boydsoftprez/NereusSDR/pull/765))
+
+### Windows connected to a Core
+
+- **A speaker problem no longer drops the Core.** A speaker that failed with
+  nothing to fall back to, or unmuting after a long mute, could end the session
+  and restart audio and display. The window now stays connected, shows the
+  speaker problem and keeps the panadapter running. If the Core's display
+  stops, the window says so and restarts audio and display.
+  ([#758](https://github.com/boydsoftprez/NereusSDR/pull/758))
+- **Each window has its own display speed.** The Display pill's **FPS** now sets
+  this window's own redraw rate and no longer changes other windows and phones.
+  **FPS** on **FFT & Engine** stays the Core's shared rate. **Decimation** is
+  remembered for each window.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+- **Changes made while the link was down.** The message saying a change made
+  while the link was down did not stick now covers panels and slices, not only
+  Setup. ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+- **The Core with its radio off.** A device that leaves while the Core's radio is
+  off keeps its slices. A device signing in to a headless Core with its radio
+  off gets its own slices once the radio connects.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+
+### iPhone and iPad app
+
+These reach phones and iPads with the app's next build, not with this download.
+
+- **Reopening the app.** A new **Reconnect automatically** switch, off by
+  default, is in **Setup > General > Battery and sessions** and on **Your
+  Cores**. With it on, opening the app connects to the last Core you used,
+  unless you disconnected from it. Either way the last Core you used is listed
+  first, and connecting returns you to your tab and page, mute, layouts and the
+  iPad's open pans. **Play the band through** and a background picture are kept
+  too. The phone's **FPS** is its own, under **On this phone**.
+  ([#747](https://github.com/boydsoftprez/NereusSDR/pull/747))
+- **Band stacks on the phone and iPad.** A stack under the band grid in **Pan 1**
+  and the **BAND** menu, marks on the band, **Setup > General > Band Stack**,
+  and a **Band Stack** applet on iPad. Needs the 2026.11.1 Core. Today's app
+  keeps working as before on the new Core.
+  ([#748](https://github.com/boydsoftprez/NereusSDR/pull/748))
+- **SSB Mod Monitor on the phone and iPad.** It appears in the TX panel while
+  the transmitting slice is in USB or LSB, with its own settings kept on each
+  phone. Needs the 2026.11.1 Core. Written by Brian Sutton (W4KZO).
+  ([#752](https://github.com/boydsoftprez/NereusSDR/pull/752))
+- **Roundtable on the phone and iPad.** The same redrawn card, **Double** and
+  frozen **Last known** state as the desktop. Tapping your card, a tag or a
+  flag's Roundtable line opens a frequency view that tunes nothing until you
+  choose **Tune slice A here**, which now sets the slice's mode first when the
+  frequency is in another mode.
+  ([#741](https://github.com/boydsoftprez/NereusSDR/pull/741))
+- **Roundtable sheet on an iPad.** The sheet's half height snapped straight to
+  full on an iPad, so its handle did nothing. Half height now holds and the
+  handle works. Phones are unchanged.
+  ([#755](https://github.com/boydsoftprez/NereusSDR/pull/755))
+
+## [2026.11.0] - 2026-11-01
+
+This is the combined desktop and Core release for 2026.11.0. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.11.0/docs/guides/bench-2026.11.0.md) for operating checks and recorded acceptance.
+
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+
+Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html).
+
+Changes since desktop/Core 2026.10.1. Update the Core and desktop together.
+The iPhone and iPad app is delivered separately: phone version **2026.10.1,
+build 9645**, is available in TestFlight and keeps its independent version
+number. Desktop installers do not update the phone app. The new remote
+display format needs a 2026.11.0 Core and an updated client; audio-aligned RX
+meters need a 2026.11.0 Core and desktop. Remote CW start needs an updated
+Core and desktop or phone client. Older peers still connect using their
+supported behavior.
+
+### Changes since RC1
+
+- Protocol 2 speaker-audio packets continue with silence when the mixer has
+  no audio to supply, removing a host-stream dependency on computer sidetone
+  during radio-generated CW. Real audio, RADIO mute and remote monitor
+  ownership retain their existing paths. This corrects the demonstrated
+  host-side fault; audible confirmation on the reported ANAN-200D is pending.
+  ([#726](https://github.com/boydsoftprez/NereusSDR/pull/726))
+
+- The iPhone Roundtable spectrum overlay uses compact native cards, stacked
+  callsigns and clearly attributed reports, sharing the selected S-units,
+  dBm or Both display. Narrow layouts disclose full reports without splitting
+  labels; ended unknown observations say **Last heard**. This is available in
+  phone build **9645** through Public Preview and JJ manual testing.
+  ([#724](https://github.com/boydsoftprez/NereusSDR/pull/724))
+- TCI honors **CWL/CWU becomes CW** in initial state, mode queries,
+  acknowledgments and live broadcasts to connected logging applications.
+  This changes reported mode strings; the receiver keeps its CW sideband.
+  ([#725](https://github.com/boydsoftprez/NereusSDR/pull/725))
+
+- On iPhone and iPad, **Max Bin** recognizes the Core's default pan, so a
+  fresh spectrum on that pan can drive the flag meter. Missing identity,
+  other pans and stale frames remain ineligible. This correction is in
+  phone build **9642** and does not require another Core restart.
+  ([#721](https://github.com/boydsoftprez/NereusSDR/pull/721))
+- Windows audio-device notifications retain their COM support for the
+  registration's lifetime, addressing a Core startup crash during device
+  catalogue setup.
+  ([#722](https://github.com/boydsoftprez/NereusSDR/pull/722))
+- Roundtable signal reports can display **S-units**, **dBm**, or **Both** on
+  desktop, iPhone and the website. Tap the signal heading or a reading to cycle
+  the format, or choose it in Roundtable settings; the choice stays local.
+- On iPhone, the retained return destination is labeled **Previous band**,
+  including after taking a viewed slice.
+- NNR keeps the operator’s selected model running. A warning is based on fresh,
+  measured receive backlog or newly skipped input, with explicit **Use Standard**
+  and **Turn NNR off** choices on desktop and iPhone. Leaving the warning alone
+  keeps NNR running. Existing bounded input recovery stays in place; older Cores
+  retain their separate actual-limit explanation and **Try again** action.
+- Brian Sutton — W4KZO (funsutton) is credited in desktop and iPhone About.
+- Roundtable web reports show dBm to one decimal, keeping the signal and Age
+  columns separate on phones; the original reported measurement stays precise.
+- Roundtable on iPhone recognizes the Core’s frequency directory, showing people
+  instead of retained empty rooms marked **Quiet / 0 stations** in the list and
+  spectrum overlays. Quiet stations that are actually present remain visible.
+
+### CW transmit and remote transmit recovery
+
+- On Linux, CWX uses a direct timed wait for keying deadlines, avoiding a
+  semaphore backoff that could delay the first key-down edge. Stop and
+  cancellation retain their durable wakeups.
+- CW transmit supports the radio's key input, CWX typed text and memories,
+  CAT/TCI and serial key lines. The radio generates and shapes CW; Off, Semi
+  and supported QSK use the Core's ordinary transmit checks. The desktop and
+  phone expose the Core's CW controls and QSK availability.
+  ([#680](https://github.com/boydsoftprez/NereusSDR/pull/680))
+- Remote CW has its own activity lifetime, including QSK with MOX off. A
+  brief network interruption holds RF and pauses the computer sidetone and
+  queued message; recovery restarts the unfinished letter. A prolonged loss,
+  Stop or session end cancels that activity. A delayed answer or keepalive
+  from an old activity cannot restart a stopped message.
+  ([#668](https://github.com/boydsoftprez/NereusSDR/pull/668),
+  [#680](https://github.com/boydsoftprez/NereusSDR/pull/680))
+- Update the Core and the desktop or phone client together to start remote
+  CW. Older clients retain Stop and key release. The regular session,
+  transmit channel and auxiliary watch paths share the same keepalive
+  identity wherever those paths are available. The session keepalive is
+  sent with the transmit-channel copy.
+  ([#652](https://github.com/boydsoftprez/NereusSDR/pull/652))
+- CW receive shift, pitch, filters and display alignment now put the dial at
+  the carrier frequency. Saved CW frequencies retain their numbers and may
+  need one retune after updating.
+  ([#680](https://github.com/boydsoftprez/NereusSDR/pull/680))
+
+### Roundtable and the final release integrations
+
+- Roundtable follows people at exact frequencies across desktop, iPhone and
+  website. Cochannel callsigns stay in separate rows, with the last talker
+  and each **Heard by** reporter clearly attributed. Reports retain each listener's measurement and age, with dBm, S-units or
+  Both available; distance defaults to miles with kilometres and true bearing
+  available. Unknown and doubled RF do not acquire an invented individual
+  signal report.
+- Frequency chat reaches people within 5 kHz in the same mode family.
+  Reading stays separate from tuning, and received history keeps its sender
+  frequency and time when tuning away. Bounded history refresh preserves
+  deletion, moderation and expiry across tuning and reconnects; offline
+  history is visibly stale and the original slice draft stays available.
+- Creating a receiver restores its saved preferences while preserving
+  explicit creation choices. The clock can shrink in a container without
+  forcing a scrollbar.
+  ([#697](https://github.com/boydsoftprez/NereusSDR/pull/697),
+  [#706](https://github.com/boydsoftprez/NereusSDR/pull/706))
+- The latest phone waterfall correction preserves display pacing and labels
+  short return-from-background gaps. Moving the passband or pan does not
+  manufacture missing-data rows.
+  ([#705](https://github.com/boydsoftprez/NereusSDR/pull/705))
+- Roundtable shows who hears the station speaking on a frequency, with each
+  listener's S-meter reading, distance and tuning offset. It works on every
+  mode, on the desktop, iPhone and iPad, and the public Roundtable page.
+  Sharing starts only after the operator answers the first question, and one
+  switch hides the station. The website's `/roundtable` address redirects to
+  the public page while its protocol and conformance files retain their paths.
+  ([#657](https://github.com/boydsoftprez/NereusSDR/pull/657),
+  [#659](https://github.com/boydsoftprez/NereusSDR/pull/659))
+- Container items gain the remaining Thetis-derived options, controls and
+  copy/paste behavior. Settings survive reload, RX and TX sections receive
+  transmit state, and text containing `%` is saved intact. A history graph
+  keeps its own duration; an empty image path stays empty. The unavailable
+  ADC maximum bar stays unavailable on every load path. A refused save now
+  explains why and reload can recover the saved configuration.
+  ([#664](https://github.com/boydsoftprez/NereusSDR/pull/664),
+  [#666](https://github.com/boydsoftprez/NereusSDR/pull/666),
+  [#669](https://github.com/boydsoftprez/NereusSDR/pull/669),
+  [#671](https://github.com/boydsoftprez/NereusSDR/pull/671),
+  [#672](https://github.com/boydsoftprez/NereusSDR/pull/672),
+  [#677](https://github.com/boydsoftprez/NereusSDR/pull/677),
+  [#683](https://github.com/boydsoftprez/NereusSDR/pull/683))
+- Moving a slice to another receiver stream applies its new sample rate in
+  the same transition, removing a separate 27 ms gap. BIN no longer silences
+  the right ear while noise reduction is running.
+  ([#654](https://github.com/boydsoftprez/NereusSDR/pull/654),
+  [#661](https://github.com/boydsoftprez/NereusSDR/pull/661))
+- A remote audio stream restart no longer drops samples on the way to TCI
+  applications. Samples are carried through the restart instead.
+  ([#687](https://github.com/boydsoftprez/NereusSDR/pull/687))
+- A remote desktop window and the phone recover wanted audio after the Core
+  temporarily answers MediaNotReady, without requiring the operator to turn
+  audio off and on. Retry timing tests follow the actual scheduling decision,
+  including healthy resets, rather than infer it from late delivery.
+  ([#693](https://github.com/boydsoftprez/NereusSDR/pull/693),
+  [#694](https://github.com/boydsoftprez/NereusSDR/pull/694),
+  [#695](https://github.com/boydsoftprez/NereusSDR/pull/695))
+- The phone and iPad expose the desktop's Display controls. Waterfall rows
+  arrive on a steady clock, and the 3D view follows the desktop's appearance
+  and movement. Ordered background intake keeps control replies and media
+  barriers moving without losing or reordering session events.
+  ([#653](https://github.com/boydsoftprez/NereusSDR/pull/653),
+  [#674](https://github.com/boydsoftprez/NereusSDR/pull/674))
+- The phone's 2D waterfall scrolls at the selected period in logical screen
+  points, correcting the slow Retina movement caused by advancing one
+  physical pixel per received row. Its time axis retains the received rows
+  and their timing across display-rate changes, pause and history rewind;
+  it does not ask the Core to generate more FFT frames.
+- **Tools > Roundtable** on the phone now has the Core's Start/Stop control.
+  The existing first-run visibility choice is available there, so starting
+  Roundtable no longer requires opening a desktop client.
+- The tuner gives transmit back when its own front-panel TUNE cycle ends. A
+  station key pressed during the loan keeps transmit and cancels give-back.
+  ([#670](https://github.com/boydsoftprez/NereusSDR/pull/670))
+- A CAT TX received while the station is returning to receive waits for that
+  transition to finish. Stop All TX, a stopped channel or a lost session
+  cancels the waiting request, so it cannot key afterwards.
+  ([#681](https://github.com/boydsoftprez/NereusSDR/pull/681))
+- PureSignal's ATT-on-TX force-31 behavior follows PS-A rather than the wider
+  PureSignal enabled state. A Single Cal with PS-A off starts with the
+  required attenuation, and a forced value is stored in the band's TX ATT.
+  Lifting a run-cal pause also starts Auto-cal when Auto-cal is requested.
+  ([#662](https://github.com/boydsoftprez/NereusSDR/pull/662),
+  [#682](https://github.com/boydsoftprez/NereusSDR/pull/682))
+- The IMD view shows the measured tone separation, and its waterfall correction
+  marks use the workspace colors.
+  ([#665](https://github.com/boydsoftprez/NereusSDR/pull/665))
+- The Anvelina PRO III filter and relay fixes include its DX open-collector
+  outputs. The idle-input-2 Slice B filter correction also covers the seven
+  radio models that use the same second high-pass filter.
+  ([#684](https://github.com/boydsoftprez/NereusSDR/pull/684))
+- A timed-out WDSP channel drain waits for the flush it already requested.
+  Rapid unkey/rekey can no longer leave a running channel bypassed and hang
+  its worker. The fix applies to the shared receive/transmit channel lifecycle.
+  ([#689](https://github.com/boydsoftprez/NereusSDR/pull/689))
+
+### Remote display: waterfall rows that stand alone
+
+- A remote window, the iPhone and iPad app, and a 2026.11.0 Core now send the
+  display in a new format in
+  which every waterfall row and trace stands on its own. A lost network message
+  costs one row, which is filled in by blending its neighbors, and the window
+  never waits for a fresh full frame. Frames are usually smaller than before,
+  and about a third the size of a full frame. An older Core, window or phone
+  app keeps the earlier format.
+  ([#631](https://github.com/boydsoftprez/NereusSDR/pull/631),
+  [#632](https://github.com/boydsoftprez/NereusSDR/pull/632),
+  [#618](https://github.com/boydsoftprez/NereusSDR/pull/618))
+- A Core setting, `RemoteDisplayCodecV2`, turns the new format off for new
+  connections if it ever needs to be. It is on by default, has no Setup page,
+  and is read when the Core starts.
+  ([#631](https://github.com/boydsoftprez/NereusSDR/pull/631))
+- For testing on lossy links, a second Core setting,
+  `DisplayKeyframeEveryFrame` (off by default, no Setup page), sends every
+  frame of the earlier format whole, so a lost frame cannot smear the rows
+  after it. It costs about three times the bytes.
+  ([#622](https://github.com/boydsoftprez/NereusSDR/pull/622))
+
+### Display and waterfall
+
+- On iPhone and iPad, a completed control command settles its displayed
+  value before later Core updates, so a later TX-slice change cannot remain
+  hidden under an older selection or make the next tap do nothing.
+- CPU-based automatic display adaptation is now off by default for desktop
+  and headless Cores. An existing explicit `display_adaptive = on` remains
+  enabled; set it to `off` and restart the Core to disable it. Connection,
+  device and explicit display limits still apply.
+- The Current Frequency and VFO display digits step once per mouse-wheel
+  notch; trackpad movement is paced so a short swipe no longer races the
+  digit under the pointer. Thanks to funsutton (W4KZO).
+  ([#699](https://github.com/boydsoftprez/NereusSDR/pull/699))
+- A remote pan's waterfall scrolls evenly. It used to move and pause several
+  times a second, and on some windows stopped for about 50 ms twice a second.
+  Rows now slide in on a steady beat, in step with the trace and the audio.
+  ([#598](https://github.com/boydsoftprez/NereusSDR/pull/598))
+- The Core times each spectrum frame from its samples, so waterfall rows leave
+  the Core evenly spaced. A pan running slower than its source no longer
+  alternates short and long row gaps.
+  ([#599](https://github.com/boydsoftprez/NereusSDR/pull/599))
+- A remote window's RX meters (the S-meter and the other receive meters) now
+  move with the audio you hear, as the spectrum already did, instead of as
+  much as 150 ms ahead of it. This needs a 2026.11.0 Core; with an older Core the
+  meters show readings as they arrive.
+  ([#601](https://github.com/boydsoftprez/NereusSDR/pull/601))
+- The pan does less work on every frame: its grid, scales, band plan and
+  frequency labels are redrawn only when one of them changes, not on every
+  frame. Nothing on screen looks different.
+  ([#619](https://github.com/boydsoftprez/NereusSDR/pull/619))
+- The waterfall no longer turns bright green and cyan across its width for
+  several seconds after a Core restart, or when the phone comes back from
+  another app. The noise floor now starts from the first real data instead of
+  climbing up from far below the band. A remote window or the phone needs a
+  2026.11.0 Core for this.
+  ([#628](https://github.com/boydsoftprez/NereusSDR/pull/628))
+- On the GPU spectrum, the trace and peak hold sit on their grid lines when the
+  band plan is shown and when 1 Hz normalization is on. With the band plan the
+  trace read about 10 pixels low, and with normalization about 17 dB off.
+  Thanks to Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#614](https://github.com/boydsoftprez/NereusSDR/pull/614))
+- NB Blank on the waterfall hides electric-fence lines without freezing the
+  waterfall when a loud SSB station keys up. It now judges each row by its
+  middle level, so a strong station on part of the band no longer counts as a
+  burst, and it hides at most two rows in a row, so a real rise in the noise
+  floor shows after two rows. The threshold setting is unchanged.
+  ([#625](https://github.com/boydsoftprez/NereusSDR/pull/625))
+- A lost I/Q packet no longer draws a false bright line across the spectrum
+  and waterfall. On a link that keeps losing packets, such as Wi-Fi or a
+  Hermes Lite 2, the waterfall keeps moving, with a slight smear at a gap
+  instead of a pause. Thanks to Martin Fischer (OE5SOS), whose Longpath fix
+  this follows.
+  ([#641](https://github.com/boydsoftprez/NereusSDR/pull/641))
+- The Max Bin peak hold falls again after a signal above 0 dBm. It used to
+  creep toward 0 dBm and stay there.
+  ([#608](https://github.com/boydsoftprez/NereusSDR/pull/608))
+- The 3D view no longer shows a false ripple that can look like a band full of
+  stations. On some FFT sizes, some columns took the peak of four bins and the
+  rest of three, and the noise floor stood in ridges through the rows. Every
+  column now takes the peak of equally wide windows. Thanks to Martin Fischer
+  (OE5SOS), whose Longpath fix this follows.
+  ([#647](https://github.com/boydsoftprez/NereusSDR/pull/647))
+
+### Tuning on the pan
+
+- You can grab a receiver anywhere inside its passband to drag-tune it, or
+  within a few pixels of its center line, not just a sliver at the edges.
+  This works for every receiver this window shows on the pan: pressing one
+  that is not selected selects it, and the same drag tunes it. The receiver
+  never jumps to the cursor, and a press without moving never retunes. The
+  filter edges still resize the filter.
+  ([#594](https://github.com/boydsoftprez/NereusSDR/pull/594))
+- Drag a VFO flag sideways to tune its slice. A plain click on the flag still
+  selects, folds and unfolds it, and clicks on RIT and XIT values work as
+  before.
+  ([#594](https://github.com/boydsoftprez/NereusSDR/pull/594))
+- Two-finger trackpad tuning is steadier: one step for each short stretch of
+  travel, at most 20 steps a second, and no coasting after your fingers lift.
+  A mouse wheel still moves one step per notch with no limit. This covers the
+  pan, the flag, RIT and XIT, notch width, zoom, reference level and the dBm
+  strip.
+  ([#594](https://github.com/boydsoftprez/NereusSDR/pull/594))
+- With CTUN on, tuning to a frequency outside the zoomed view (typed entry or
+  a large jump) now moves the receiver there. Before, the flag showed the new
+  frequency but the receiver stayed on the old one. This touches the receive
+  path and has not been checked on a radio.
+  ([#655](https://github.com/boydsoftprez/NereusSDR/pull/655), issue
+  [#648](https://github.com/boydsoftprez/NereusSDR/issues/648))
+- With CTUN on, a tune that stays inside the zoomed view now sets the
+  receiver's offset from the receiver's own center, not from the center of the
+  view. Before, once the view had moved off the receiver's center (for example
+  after the phone tuned a slice past the desktop's zoomed view), the receiver
+  could play a different frequency from the one on the flag. Checked on a
+  radio.
+  ([#663](https://github.com/boydsoftprez/NereusSDR/pull/663))
+
+### Transmit
+
+- TUNE takes its power only from the drive source chosen in **Setup >
+  Transmit > Power > Tune** (**Use Drive Slider**, **Use Tune Slider** or
+  **Use Fixed Drive**). Moving the RF Power or Tune Power slider no longer
+  changes that choice, in a local window, a remote window or the phone. During
+  TUNE, and during the two-tone test, the slider that is not in use is grayed,
+  with a tooltip saying where the source is chosen. A radio keeps its saved
+  source until you pick another in Setup.
+  ([#588](https://github.com/boydsoftprez/NereusSDR/pull/588))
+- SWR protection now lowers the drive when it trips. Before, the trip was seen
+  but the radio kept transmitting at full drive. The protection releases when
+  you unkey, so the next key starts at full drive. An open antenna drops the
+  key with the warning "High SWR condition detected. Please check your antenna
+  connection.", on the desktop and in remote windows. A microphone PTT or VOX
+  key that is still held after that stays off until you let it go; a CAT or
+  TCI program, or a fresh key from another source, keys normally. This changes
+  what the radio transmits, and it has not yet been checked keyed on a radio.
+  ([#604](https://github.com/boydsoftprez/NereusSDR/pull/604))
+- The ANAN-G2E gets its own PA gain table, 53.0 dB on 160 m through 6 m, so it
+  no longer runs far over its 100 W rating (a 50 W setting made 111 W on the
+  bench). Every band gets less drive than before, never more. A G2E still on
+  the untouched default profile moves to the new values on its next connect;
+  an edited or custom profile is left alone. This is a safe starting point, not
+  a calibration: calibrate each band against a wattmeter for exact output.
+  ([#587](https://github.com/boydsoftprez/NereusSDR/pull/587))
+- A large amplifier delay in the PureSignal settings can no longer read past
+  the end of its buffer and crash. Delays the buffer can hold behave exactly as
+  before.
+  ([#606](https://github.com/boydsoftprez/NereusSDR/pull/606))
+
+### Containers
+
+- The TX applet's rows can go in a container on their own: **TX Monitor**,
+  **TX Power**, **TX Filter**, **TX Chain**, **TX VOX**, **TX Processing** and
+  **TX Keying** are in Container Settings' **Available** list. Each one shows
+  and sets the same state as the TX applet and follows the same transmit
+  rules. The TX applet itself is unchanged. Contributed by Brian Sutton.
+  ([#591](https://github.com/boydsoftprez/NereusSDR/pull/591),
+  [#592](https://github.com/boydsoftprez/NereusSDR/pull/592),
+  [#597](https://github.com/boydsoftprez/NereusSDR/pull/597))
+- New **Frequency (Custom)** container item, beside **Frequency (Longpath)**:
+  set the digit size (12 to 160), fit it to the width, pick the font color,
+  center it in the box, and show or hide either A/B slice line. Contributed by
+  Brian Sutton.
+  ([#597](https://github.com/boydsoftprez/NereusSDR/pull/597))
+- The RX applet's rows can go in a container on their own too: **RX
+  Antennas**, **RX Mode**, **RX Step**, **RX Filter**, **RX Pan**, **RX
+  Squelch**, **RX Attenuator**, **RX AGC**, **RX RIT** and **RX XIT**. A
+  container's **RX Filter** can hide its width label or its passband, and you
+  set its number of button columns and its button colors. The RX applet itself
+  is unchanged. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+- New **Nereus Band Buttons** item under **Controls**, beside **Band
+  Buttons**: band buttons with the raised look of the PureSignal button, and
+  your own colors for the text and for selected and unselected bands. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+- A container's **TX Keying** can hide its slice indicators (the slice letters,
+  the holder line and Take transmit), leaving TUNE and MOX. The TX applet's own
+  keying row is unchanged. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+- **Frequency (Custom)** and **Frequency (Longpath)** show the frequency after
+  a direct connection to a radio. They used to stay empty until you changed
+  slices. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+
+### Receivers and radios
+
+- When you tune a slice into the range of another receiver on the same pan,
+  the Core puts the two slices back on one receiver. The pan then keeps its
+  history when you switch between them. The slice that moves has one short
+  audio gap.
+  ([#610](https://github.com/boydsoftprez/NereusSDR/pull/610))
+- A slice's S-meter can no longer stick at an impossible reading such as
+  +3086 dBm. A short burst of bad samples after a sample-rate change used to
+  poison the meter until it was next reset; the meter now skips such samples.
+  ([#629](https://github.com/boydsoftprez/NereusSDR/pull/629))
+- A sample-rate change that moves a slice onto a new receiver stream no longer
+  plays about 300 ms of noise, which was where the bad S-meter readings came
+  from. The slice is silent for a few tens of milliseconds instead, and with
+  NB or NB2 on the change can no longer corrupt memory. This touches the
+  receive path and has not yet been checked on a radio.
+  ([#630](https://github.com/boydsoftprez/NereusSDR/pull/630))
+- The filter presets F1 to F10 for LSB, USB, DIGL, DIGU, CWL, CWU, AM, SAM
+  and DSB now have new standard values. For example, CW F1 is 1.0 kHz
+  wide instead of 1.5 kHz. A preset you edited and saved keeps what you saved,
+  and **Reset** gives the new value. If you ever reordered a mode's presets,
+  that mode keeps its old values until you reset it in **Setup > DSP > Filter
+  Presets**. Where no filter is saved yet, DIGU and DIGL start on a 3.0 kHz
+  filter. Below a CW pitch of 500 Hz, a CW preset slides so it no longer
+  crosses the carrier. FM is unchanged.
+  ([#640](https://github.com/boydsoftprez/NereusSDR/pull/640))
+- A receive filter is now kept within limits, however it is set: by a drag, a
+  preset, CAT, TCI, Hamlib rigctld or a saved layout. It is at least 10 Hz
+  wide, at most 10 kHz wide, and no edge is more than 10 kHz from the carrier.
+  A filter that runs past a limit snaps back to it, and the pan, the flag and
+  the filter controls show the filter that was kept. A request for a 0 Hz
+  filter now gives a 10 Hz one. Dragging the whole passband keeps its width at
+  a limit. FM is not limited this way. Thanks to Martin Fischer (OE5SOS),
+  whose Longpath fix this builds on.
+  ([#615](https://github.com/boydsoftprez/NereusSDR/pull/615))
+- New **Limit filter edges to sidebands** checkbox in **Setup > General >
+  Filters**, off by default. When it is on, a filter you set can no longer
+  cross the carrier: LSB, USB, the CW and digital modes and RADE stay on their
+  own side, and AM, SAM and DSB keep the carrier inside. Filters already set
+  stay as they are until you change them. It is a Core setting, so a remote
+  window and the phone (**Setup > General > Filters** there too) change it for
+  every slice on that Core. An older Core grays the phone's page and says so.
+  ([#615](https://github.com/boydsoftprez/NereusSDR/pull/615))
+- The band's AGC and the RF gain slider come back as you left them after a
+  restart. Moving the AGC-T or RF gain slider just before quitting could save
+  one of the pair out of step with the other.
+  ([#645](https://github.com/boydsoftprez/NereusSDR/pull/645))
+- Changing the sample rate live right after connecting no longer fails. A late
+  connection update could wipe the rate and receiver count chosen at connect.
+  Thanks to Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#611](https://github.com/boydsoftprez/NereusSDR/pull/611))
+- The three receive-only columns in **Hardware Config > Antenna / ALEX** (RX1,
+  RX2 and XVTR, or the labels your radio uses) are checkboxes again. Unticking returns
+  a band to none, which was impossible before. The first two exclude each
+  other, and XVTR can be ticked with either. The phone's Antenna Setup cells
+  follow the same rules; with an older Core it sends only the box you tapped.
+  ([#602](https://github.com/boydsoftprez/NereusSDR/pull/602))
+- Editing a saved radio (a new name or address) keeps the firmware number and
+  receiver count it reported. Before, Radio Info showed no firmware number and
+  the wrong maximum receiver count after an edit.
+  ([#593](https://github.com/boydsoftprez/NereusSDR/pull/593))
+- Searching for radios no longer freezes the window. The search runs in the
+  background, and a steady stream of replies can no longer keep it going
+  forever.
+  ([#600](https://github.com/boydsoftprez/NereusSDR/pull/600))
+- The search pauses while a radio connection starts, so the startup
+  auto-connect and a Connect pressed during a scan no longer go out alongside
+  discovery broadcasts. The Connection panel therefore fills in about 3
+  seconds after you connect, as it already did after a disconnect.
+  ([#621](https://github.com/boydsoftprez/NereusSDR/pull/621))
+- Setup's antenna table (**Hardware Config > Antenna / ALEX > Antenna Control**)
+  is now the only per-band antenna memory. Before, a band's row could change
+  after a radio power cycle, and going from 80 m to 20 m and back lost 80 m's
+  antennas, because each slice also kept an antenna of its own. A slice now
+  takes its antennas from the row for its band, and a pick on a slice (desktop,
+  remote window or phone) writes that band's row. The old per-slice memory is
+  dropped, not read. A row the old bug already changed stays as it is until you
+  set it once. This touches the receive path at connect and has not been
+  checked on a radio. Thanks to Ben (OZ1CT) for the report.
+  ([#637](https://github.com/boydsoftprez/NereusSDR/pull/637))
+
+### CAT
+
+- A saved CAT channel works again after a restart. Its slice binding showed
+  "Invalid binding" and serial-port PTT did nothing until the slice was picked
+  again. Thanks to Ben (OZ1CT) for the report.
+  ([#595](https://github.com/boydsoftprez/NereusSDR/pull/595))
+- A TCI program's AGC gain now sets the AGC-T, the same control as the AGC-T
+  slider, with its full -20 to 120 range. It used to move a different AGC
+  control and read back the wrong number. A TCI AGC change now survives a band
+  change or restart.
+  ([#613](https://github.com/boydsoftprez/NereusSDR/pull/613))
+- A TCI program that stops reading can no longer make NereusSDR's memory grow
+  without limit. Audio and I/Q it cannot take are dropped instead. Thanks to
+  Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#613](https://github.com/boydsoftprez/NereusSDR/pull/613))
+- Over Hamlib rigctld, PKTUSB and PKTLSB use a 3000 Hz default filter instead
+  of 1200 Hz, matching the new DIGU and DIGL starting filter.
+  ([#640](https://github.com/boydsoftprez/NereusSDR/pull/640))
+- TCI refuses connections from web pages. Before, a web page open in your
+  browser could connect to TCI and key the radio. A connection that carries a
+  browser origin is now refused, on the desktop and on the Core. Native TCI
+  programs are unaffected. The Core setting `TciAllowedOrigins` (empty by
+  default, no Setup page) lists origins you choose to allow, separated by
+  commas. Thanks to Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#605](https://github.com/boydsoftprez/NereusSDR/pull/605))
+- A TCI program that stops answering while it holds the key loses the key. The
+  program is checked every second while keyed, and after three missed checks
+  (about 3 seconds) the key is released, as if it had disconnected. This
+  changes when the radio transmits and has not been tried with a radio and a
+  real TCI program yet. Thanks to Martin Fischer (OE5SOS), whose Longpath fix
+  this follows.
+  ([#605](https://github.com/boydsoftprez/NereusSDR/pull/605))
+
+### Remote connections
+
+- On a Mac, iPhone or iPad, a remote session uses IPv6 for audio and display
+  too when both ends have it. Before, they could fall back to IPv4 while the
+  controls used IPv6, because the device offered an IPv6 address it does not
+  send from.
+  ([#642](https://github.com/boydsoftprez/NereusSDR/pull/642))
+
+- A paired window or phone gets its own slice letter back, with that slice's
+  step, AGC and other saved settings, after a Core that runs inside a desktop
+  window restarts. A headless Core already did this. The desktop window's own
+  slice now takes the lowest letter no paired device has kept, so it may start
+  on B or later instead of A. A kept letter shows nothing in the window until
+  its device signs in.
+  ([#627](https://github.com/boydsoftprez/NereusSDR/pull/627))
+
+- A window or Core on a computer whose IPv6 path is silently broken now falls
+  back to IPv4 within a quarter second, instead of waiting until the attempt
+  timed out. This covers remote access, pairing, the relay and a Core typed by
+  name.
+  ([#623](https://github.com/boydsoftprez/NereusSDR/pull/623))
+- A saved Core that is also announcing itself on your network is tried
+  directly on the network as well as through remote access.
+  ([#623](https://github.com/boydsoftprez/NereusSDR/pull/623))
+- The Connections window's columns can be resized, keep their widths as the
+  status text changes, scroll sideways in a narrow window, and show their full
+  text in a tooltip.
+  ([#623](https://github.com/boydsoftprez/NereusSDR/pull/623))
+- When a Core ends a session, the last messages it sent before closing reach
+  the window or phone. They could be cut off 5 seconds after the close.
+  ([#616](https://github.com/boydsoftprez/NereusSDR/pull/616))
+
+### iPhone and iPad app
+
+- The app takes the desktop's workspace look everywhere: the same colors,
+  panels, buttons, switches and corners. Setup uses workspace panels, and on a
+  wide iPad the category list sits beside the page, as in the desktop Setup
+  window. The strong red is kept for transmit only. The spectrum, waterfall,
+  band plan, slice colors and frequency readout are unchanged.
+  ([#603](https://github.com/boydsoftprez/NereusSDR/pull/603))
+- The spectrum stays smooth over long sessions, and the phone runs cooler. It
+  used to turn jittery and warm after a while as the spot list grew.
+  ([#586](https://github.com/boydsoftprez/NereusSDR/pull/586))
+- The band keeps your zoom across launches instead of opening fully zoomed
+  out.
+  ([#586](https://github.com/boydsoftprez/NereusSDR/pull/586))
+- The flag's **...** menu gains **S-meter: Peak / Average / Max Bin**, so you
+  choose what the flag's level shows. The flag now shows the peak by default,
+  as on the desktop, and an **AV** or **MAX** tag appears beside the level when
+  you pick another. The choice belongs to this phone or iPad and also sets the
+  iPad S-meter's RX Mode; it never changes what a desktop window shows. Max
+  Bin is grayed, with the reason, while the slice's pan is not drawn here.
+  ([#629](https://github.com/boydsoftprez/NereusSDR/pull/629))
+- NB Blank on the phone's waterfall now decides as the desktop does: it judges
+  each row by its middle level, so a loud SSB station on part of the band no
+  longer freezes the waterfall, and it hides at most two rows in a row. It also
+  starts fresh when you stop transmitting. The threshold setting is unchanged.
+  ([#626](https://github.com/boydsoftprez/NereusSDR/pull/626))
+- The 3D waterfall on the phone now draws every frame the Core sends, up to 60
+  a second, instead of about 16, and its rows move at the desktop's rate. It
+  used to look slow and jerky. This changes the phone's drawing only; the
+  Core's frames are unchanged.
+  ([#643](https://github.com/boydsoftprez/NereusSDR/pull/643))
+
+### Fixes
+
+- Quit (Cmd-Q, the menu or closing the main window) works while a pan or applet
+  floats in its own window. A floating window's close box still docks it.
+  ([#609](https://github.com/boydsoftprez/NereusSDR/pull/609))
+- Closing a pan, disconnecting the radio or closing a floating window while
+  one of its right-click menus or dialogs is open no longer crashes NereusSDR.
+  Every menu and dialog keeps the same items and buttons. Thanks to Martin
+  Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#607](https://github.com/boydsoftprez/NereusSDR/pull/607))
+- DXCC worked status reads ADIF logs whose fields name their
+  type (for example `<CALL:6:S>`). Such logs used to read as empty.
+  ([#612](https://github.com/boydsoftprez/NereusSDR/pull/612))
+- Release builds no longer show `detached@...` or `-dirty` in the title bar,
+  and the Core packages no longer report it.
+  ([#585](https://github.com/boydsoftprez/NereusSDR/pull/585))
+- For support: the Core logs each receiver's I/Q level, and any noise
+  reduction call that takes longer than 50 ms, with the stage that ran.
+  ([#617](https://github.com/boydsoftprez/NereusSDR/pull/617))
+- Windows no longer logs an Application Error for `nereus-audio-capture.exe`
+  each time the Core starts. The audio capture helper now ends cleanly when the
+  Core closes it. Tested on Windows; an installed Core has not been checked
+  yet.
+  ([#633](https://github.com/boydsoftprez/NereusSDR/pull/633))
+- For support: when a remote connection attempt ends with no answer, the log
+  line now says how long after the start it ended and what it met, such as a
+  refused connection, a connection closed during the secure handshake, or a
+  close before the Core's hello.
+  ([#646](https://github.com/boydsoftprez/NereusSDR/pull/646))
+
+
+### Release candidate corrections
+
+- Phone control writes hand off without waiting for an extra UI-thread turn
+  behind display work. Pending writes and their deadlines stay registered
+  before sending; reply ordering and transmit authority checks are preserved.
+- Debian release candidates use `~rcN` in package metadata so that the final
+  version upgrades normally. Public tags and download filenames keep `-rcN`;
+  stable packages and station snapshot versions keep their existing identity.
+
+### Scope and validation limits
+
+- The Protocol 2 radio-audio stream starvation behind a possible ANAN-200D
+  radio-only sidetone dependency is corrected in #726. The reporter's actual
+  protocol, firmware and audible result remain unconfirmed. The existing
+  sender estimates buffer drain from host time; sustained clock drift and
+  scheduler stalls remain separate timing limits, not hardware acceptance.
+
+- Physical key/paddle takeover on the installed Hermes Lite 2 variant remains
+  unverified; client and packet tests do not establish that observation.
+- The 50 microsecond heavy-load CW optimization target and cross-platform
+  waterfall time-axis consistency are deferred. The existing strict 2 ms
+  timing CI gate remains in place.
+- XDMA (#339), broader hotkeys/arrow-key work (#698), and the separate
+  Roundtable discovery/onboarding design are outside this release.
+- A reported iPhone talker-naming keyboard/layout issue remains unreproduced
+  and unresolved; this release does not claim to fix it.
+
+
+## [2026.10.2-rc1] - 2026-10-30
+
+This is the combined release candidate for 2026.10.2. The latest stable release remains 2026.10.1. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.10.2-rc1/docs/guides/bench-2026.10.2.md) for candidate acceptance.
+
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+
+Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.2.html).
+
+Changes on main since 2026.10.1, for the 2026.10.2 release. Update the Core
+and the desktop together, and update the iPhone and iPad app separately if you
+use it. The new remote display format needs a 2026.10.2 Core and updated
+clients; the RX meter timing needs a 2026.10.2 Core and desktop. The phone app
+has its own version number. Older Cores, windows and phone apps still connect
+to each other as before.
+
+### CW transmit and remote transmit recovery
+
+- On Linux, CWX uses a direct timed wait for keying deadlines, avoiding a
+  semaphore backoff that could delay the first key-down edge. Stop and
+  cancellation retain their durable wakeups.
+- CW transmit supports the radio's key input, CWX typed text and memories,
+  CAT/TCI and serial key lines. The radio generates and shapes CW; Off, Semi
+  and supported QSK use the Core's ordinary transmit checks. The desktop and
+  phone expose the Core's CW controls and QSK availability.
+  ([#680](https://github.com/boydsoftprez/NereusSDR/pull/680))
+- Remote CW has its own activity lifetime, including QSK with MOX off. A
+  brief network interruption holds RF and pauses the computer sidetone and
+  queued message; recovery restarts the unfinished letter. A prolonged loss,
+  Stop or session end cancels that activity. A delayed answer or keepalive
+  from an old activity cannot restart a stopped message.
+  ([#668](https://github.com/boydsoftprez/NereusSDR/pull/668),
+  [#680](https://github.com/boydsoftprez/NereusSDR/pull/680))
+- Update the Core and the desktop or phone client together to start remote
+  CW. Older clients retain Stop and key release. The regular session,
+  transmit channel and auxiliary watch paths share the same keepalive
+  identity wherever those paths are available. The session keepalive is
+  sent with the transmit-channel copy.
+  ([#652](https://github.com/boydsoftprez/NereusSDR/pull/652))
+- CW receive shift, pitch, filters and display alignment now put the dial at
+  the carrier frequency. Saved CW frequencies retain their numbers and may
+  need one retune after updating.
+  ([#680](https://github.com/boydsoftprez/NereusSDR/pull/680))
+
+### Roundtable and the final release integrations
+
+- Roundtable follows people at exact frequencies across desktop, iPhone and
+  website. Cochannel callsigns stay in separate rows, with the last talker
+  and each **Heard by** reporter clearly attributed. Reports show their raw
+  dBm and age; distance defaults to miles with kilometres and true bearing
+  available. Unknown and doubled RF do not acquire an invented individual
+  signal report.
+- Frequency chat reaches people within 5 kHz in the same mode family.
+  Reading stays separate from tuning, and received history keeps its sender
+  frequency and time when tuning away. Bounded history refresh preserves
+  deletion, moderation and expiry across tuning and reconnects; offline
+  history is visibly stale and the original slice draft stays available.
+- Creating a receiver restores its saved preferences while preserving
+  explicit creation choices. The clock can shrink in a container without
+  forcing a scrollbar.
+  ([#697](https://github.com/boydsoftprez/NereusSDR/pull/697),
+  [#706](https://github.com/boydsoftprez/NereusSDR/pull/706))
+- The latest phone waterfall correction preserves display pacing and labels
+  short return-from-background gaps. Moving the passband or pan does not
+  manufacture missing-data rows.
+  ([#705](https://github.com/boydsoftprez/NereusSDR/pull/705))
+- Roundtable shows who hears the station speaking on a frequency, with each
+  listener's S-meter reading, distance and tuning offset. It works on every
+  mode, on the desktop, iPhone and iPad, and the public Roundtable page.
+  Sharing starts only after the operator answers the first question, and one
+  switch hides the station. The website's `/roundtable` address redirects to
+  the public page while its protocol and conformance files retain their paths.
+  ([#657](https://github.com/boydsoftprez/NereusSDR/pull/657),
+  [#659](https://github.com/boydsoftprez/NereusSDR/pull/659))
+- Container items gain the remaining Thetis-derived options, controls and
+  copy/paste behavior. Settings survive reload, RX and TX sections receive
+  transmit state, and text containing `%` is saved intact. A history graph
+  keeps its own duration; an empty image path stays empty. The unavailable
+  ADC maximum bar stays unavailable on every load path. A refused save now
+  explains why and reload can recover the saved configuration.
+  ([#664](https://github.com/boydsoftprez/NereusSDR/pull/664),
+  [#666](https://github.com/boydsoftprez/NereusSDR/pull/666),
+  [#669](https://github.com/boydsoftprez/NereusSDR/pull/669),
+  [#671](https://github.com/boydsoftprez/NereusSDR/pull/671),
+  [#672](https://github.com/boydsoftprez/NereusSDR/pull/672),
+  [#677](https://github.com/boydsoftprez/NereusSDR/pull/677),
+  [#683](https://github.com/boydsoftprez/NereusSDR/pull/683))
+- Moving a slice to another receiver stream applies its new sample rate in
+  the same transition, removing a separate 27 ms gap. BIN no longer silences
+  the right ear while noise reduction is running.
+  ([#654](https://github.com/boydsoftprez/NereusSDR/pull/654),
+  [#661](https://github.com/boydsoftprez/NereusSDR/pull/661))
+- A remote audio stream restart no longer drops samples on the way to TCI
+  applications. Samples are carried through the restart instead.
+  ([#687](https://github.com/boydsoftprez/NereusSDR/pull/687))
+- A remote desktop window and the phone recover wanted audio after the Core
+  temporarily answers MediaNotReady, without requiring the operator to turn
+  audio off and on. Retry timing tests follow the actual scheduling decision,
+  including healthy resets, rather than infer it from late delivery.
+  ([#693](https://github.com/boydsoftprez/NereusSDR/pull/693),
+  [#694](https://github.com/boydsoftprez/NereusSDR/pull/694),
+  [#695](https://github.com/boydsoftprez/NereusSDR/pull/695))
+- The phone and iPad expose the desktop's Display controls. Waterfall rows
+  arrive on a steady clock, and the 3D view follows the desktop's appearance
+  and movement. Ordered background intake keeps control replies and media
+  barriers moving without losing or reordering session events.
+  ([#653](https://github.com/boydsoftprez/NereusSDR/pull/653),
+  [#674](https://github.com/boydsoftprez/NereusSDR/pull/674))
+- The phone's 2D waterfall scrolls at the selected period in logical screen
+  points, correcting the slow Retina movement caused by advancing one
+  physical pixel per received row. Its time axis retains the received rows
+  and their timing across display-rate changes, pause and history rewind;
+  it does not ask the Core to generate more FFT frames.
+- **Tools > Roundtable** on the phone now has the Core's Start/Stop control.
+  The existing first-run visibility choice is available there, so starting
+  Roundtable no longer requires opening a desktop client.
+- The tuner gives transmit back when its own front-panel TUNE cycle ends. A
+  station key pressed during the loan keeps transmit and cancels give-back.
+  ([#670](https://github.com/boydsoftprez/NereusSDR/pull/670))
+- A CAT TX received while the station is returning to receive waits for that
+  transition to finish. Stop All TX, a stopped channel or a lost session
+  cancels the waiting request, so it cannot key afterwards.
+  ([#681](https://github.com/boydsoftprez/NereusSDR/pull/681))
+- PureSignal's ATT-on-TX force-31 behavior follows PS-A rather than the wider
+  PureSignal enabled state. A Single Cal with PS-A off starts with the
+  required attenuation, and a forced value is stored in the band's TX ATT.
+  Lifting a run-cal pause also starts Auto-cal when Auto-cal is requested.
+  ([#662](https://github.com/boydsoftprez/NereusSDR/pull/662),
+  [#682](https://github.com/boydsoftprez/NereusSDR/pull/682))
+- The IMD view shows the measured tone separation, and its waterfall correction
+  marks use the workspace colors.
+  ([#665](https://github.com/boydsoftprez/NereusSDR/pull/665))
+- The Anvelina PRO III filter and relay fixes include its DX open-collector
+  outputs. The idle-input-2 Slice B filter correction also covers the seven
+  radio models that use the same second high-pass filter.
+  ([#684](https://github.com/boydsoftprez/NereusSDR/pull/684))
+- A timed-out WDSP channel drain waits for the flush it already requested.
+  Rapid unkey/rekey can no longer leave a running channel bypassed and hang
+  its worker. The fix applies to the shared receive/transmit channel lifecycle.
+  ([#689](https://github.com/boydsoftprez/NereusSDR/pull/689))
+
+### Remote display: waterfall rows that stand alone
+
+- A remote window, the iPhone and iPad app, and a 2026.10.2 Core now send the
+  display in a new format in
+  which every waterfall row and trace stands on its own. A lost network message
+  costs one row, which is filled in by blending its neighbors, and the window
+  never waits for a fresh full frame. Frames are usually smaller than before,
+  and about a third the size of a full frame. An older Core, window or phone
+  app keeps the earlier format.
+  ([#631](https://github.com/boydsoftprez/NereusSDR/pull/631),
+  [#632](https://github.com/boydsoftprez/NereusSDR/pull/632),
+  [#618](https://github.com/boydsoftprez/NereusSDR/pull/618))
+- A Core setting, `RemoteDisplayCodecV2`, turns the new format off for new
+  connections if it ever needs to be. It is on by default, has no Setup page,
+  and is read when the Core starts.
+  ([#631](https://github.com/boydsoftprez/NereusSDR/pull/631))
+- For testing on lossy links, a second Core setting,
+  `DisplayKeyframeEveryFrame` (off by default, no Setup page), sends every
+  frame of the earlier format whole, so a lost frame cannot smear the rows
+  after it. It costs about three times the bytes.
+  ([#622](https://github.com/boydsoftprez/NereusSDR/pull/622))
+
+### Display and waterfall
+
+- On iPhone and iPad, a completed control command settles its displayed
+  value before later Core updates, so a later TX-slice change cannot remain
+  hidden under an older selection or make the next tap do nothing.
+- CPU-based automatic display adaptation is now off by default for desktop
+  and headless Cores. An existing explicit `display_adaptive = on` remains
+  enabled; set it to `off` and restart the Core to disable it. Connection,
+  device and explicit display limits still apply.
+- The Current Frequency and VFO display digits step once per mouse-wheel
+  notch; trackpad movement is paced so a short swipe no longer races the
+  digit under the pointer. Thanks to funsutton (W4KZO).
+  ([#699](https://github.com/boydsoftprez/NereusSDR/pull/699))
+- A remote pan's waterfall scrolls evenly. It used to move and pause several
+  times a second, and on some windows stopped for about 50 ms twice a second.
+  Rows now slide in on a steady beat, in step with the trace and the audio.
+  ([#598](https://github.com/boydsoftprez/NereusSDR/pull/598))
+- The Core times each spectrum frame from its samples, so waterfall rows leave
+  the Core evenly spaced. A pan running slower than its source no longer
+  alternates short and long row gaps.
+  ([#599](https://github.com/boydsoftprez/NereusSDR/pull/599))
+- A remote window's RX meters (the S-meter and the other receive meters) now
+  move with the audio you hear, as the spectrum already did, instead of as
+  much as 150 ms ahead of it. This needs a 2026.10.2 Core; with an older Core the
+  meters show readings as they arrive.
+  ([#601](https://github.com/boydsoftprez/NereusSDR/pull/601))
+- The pan does less work on every frame: its grid, scales, band plan and
+  frequency labels are redrawn only when one of them changes, not on every
+  frame. Nothing on screen looks different.
+  ([#619](https://github.com/boydsoftprez/NereusSDR/pull/619))
+- The waterfall no longer turns bright green and cyan across its width for
+  several seconds after a Core restart, or when the phone comes back from
+  another app. The noise floor now starts from the first real data instead of
+  climbing up from far below the band. A remote window or the phone needs a
+  2026.10.2 Core for this.
+  ([#628](https://github.com/boydsoftprez/NereusSDR/pull/628))
+- On the GPU spectrum, the trace and peak hold sit on their grid lines when the
+  band plan is shown and when 1 Hz normalization is on. With the band plan the
+  trace read about 10 pixels low, and with normalization about 17 dB off.
+  Thanks to Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#614](https://github.com/boydsoftprez/NereusSDR/pull/614))
+- NB Blank on the waterfall hides electric-fence lines without freezing the
+  waterfall when a loud SSB station keys up. It now judges each row by its
+  middle level, so a strong station on part of the band no longer counts as a
+  burst, and it hides at most two rows in a row, so a real rise in the noise
+  floor shows after two rows. The threshold setting is unchanged.
+  ([#625](https://github.com/boydsoftprez/NereusSDR/pull/625))
+- A lost I/Q packet no longer draws a false bright line across the spectrum
+  and waterfall. On a link that keeps losing packets, such as Wi-Fi or a
+  Hermes Lite 2, the waterfall keeps moving, with a slight smear at a gap
+  instead of a pause. Thanks to Martin Fischer (OE5SOS), whose Longpath fix
+  this follows.
+  ([#641](https://github.com/boydsoftprez/NereusSDR/pull/641))
+- The Max Bin peak hold falls again after a signal above 0 dBm. It used to
+  creep toward 0 dBm and stay there.
+  ([#608](https://github.com/boydsoftprez/NereusSDR/pull/608))
+- The 3D view no longer shows a false ripple that can look like a band full of
+  stations. On some FFT sizes, some columns took the peak of four bins and the
+  rest of three, and the noise floor stood in ridges through the rows. Every
+  column now takes the peak of equally wide windows. Thanks to Martin Fischer
+  (OE5SOS), whose Longpath fix this follows.
+  ([#647](https://github.com/boydsoftprez/NereusSDR/pull/647))
+
+### Tuning on the pan
+
+- You can grab a receiver anywhere inside its passband to drag-tune it, or
+  within a few pixels of its center line, not just a sliver at the edges.
+  This works for every receiver this window shows on the pan: pressing one
+  that is not selected selects it, and the same drag tunes it. The receiver
+  never jumps to the cursor, and a press without moving never retunes. The
+  filter edges still resize the filter.
+  ([#594](https://github.com/boydsoftprez/NereusSDR/pull/594))
+- Drag a VFO flag sideways to tune its slice. A plain click on the flag still
+  selects, folds and unfolds it, and clicks on RIT and XIT values work as
+  before.
+  ([#594](https://github.com/boydsoftprez/NereusSDR/pull/594))
+- Two-finger trackpad tuning is steadier: one step for each short stretch of
+  travel, at most 20 steps a second, and no coasting after your fingers lift.
+  A mouse wheel still moves one step per notch with no limit. This covers the
+  pan, the flag, RIT and XIT, notch width, zoom, reference level and the dBm
+  strip.
+  ([#594](https://github.com/boydsoftprez/NereusSDR/pull/594))
+- With CTUN on, tuning to a frequency outside the zoomed view (typed entry or
+  a large jump) now moves the receiver there. Before, the flag showed the new
+  frequency but the receiver stayed on the old one. This touches the receive
+  path and has not been checked on a radio.
+  ([#655](https://github.com/boydsoftprez/NereusSDR/pull/655), issue
+  [#648](https://github.com/boydsoftprez/NereusSDR/issues/648))
+- With CTUN on, a tune that stays inside the zoomed view now sets the
+  receiver's offset from the receiver's own center, not from the center of the
+  view. Before, once the view had moved off the receiver's center (for example
+  after the phone tuned a slice past the desktop's zoomed view), the receiver
+  could play a different frequency from the one on the flag. Checked on a
+  radio.
+  ([#663](https://github.com/boydsoftprez/NereusSDR/pull/663))
+
+### Transmit
+
+- TUNE takes its power only from the drive source chosen in **Setup >
+  Transmit > Power > Tune** (**Use Drive Slider**, **Use Tune Slider** or
+  **Use Fixed Drive**). Moving the RF Power or Tune Power slider no longer
+  changes that choice, in a local window, a remote window or the phone. During
+  TUNE, and during the two-tone test, the slider that is not in use is grayed,
+  with a tooltip saying where the source is chosen. A radio keeps its saved
+  source until you pick another in Setup.
+  ([#588](https://github.com/boydsoftprez/NereusSDR/pull/588))
+- SWR protection now lowers the drive when it trips. Before, the trip was seen
+  but the radio kept transmitting at full drive. The protection releases when
+  you unkey, so the next key starts at full drive. An open antenna drops the
+  key with the warning "High SWR condition detected. Please check your antenna
+  connection.", on the desktop and in remote windows. A microphone PTT or VOX
+  key that is still held after that stays off until you let it go; a CAT or
+  TCI program, or a fresh key from another source, keys normally. This changes
+  what the radio transmits, and it has not yet been checked keyed on a radio.
+  ([#604](https://github.com/boydsoftprez/NereusSDR/pull/604))
+- The ANAN-G2E gets its own PA gain table, 53.0 dB on 160 m through 6 m, so it
+  no longer runs far over its 100 W rating (a 50 W setting made 111 W on the
+  bench). Every band gets less drive than before, never more. A G2E still on
+  the untouched default profile moves to the new values on its next connect;
+  an edited or custom profile is left alone. This is a safe starting point, not
+  a calibration: calibrate each band against a wattmeter for exact output.
+  ([#587](https://github.com/boydsoftprez/NereusSDR/pull/587))
+- A large amplifier delay in the PureSignal settings can no longer read past
+  the end of its buffer and crash. Delays the buffer can hold behave exactly as
+  before.
+  ([#606](https://github.com/boydsoftprez/NereusSDR/pull/606))
+
+### Containers
+
+- The TX applet's rows can go in a container on their own: **TX Monitor**,
+  **TX Power**, **TX Filter**, **TX Chain**, **TX VOX**, **TX Processing** and
+  **TX Keying** are in Container Settings' **Available** list. Each one shows
+  and sets the same state as the TX applet and follows the same transmit
+  rules. The TX applet itself is unchanged. Contributed by Brian Sutton.
+  ([#591](https://github.com/boydsoftprez/NereusSDR/pull/591),
+  [#592](https://github.com/boydsoftprez/NereusSDR/pull/592),
+  [#597](https://github.com/boydsoftprez/NereusSDR/pull/597))
+- New **Frequency (Custom)** container item, beside **Frequency (Longpath)**:
+  set the digit size (12 to 160), fit it to the width, pick the font color,
+  center it in the box, and show or hide either A/B slice line. Contributed by
+  Brian Sutton.
+  ([#597](https://github.com/boydsoftprez/NereusSDR/pull/597))
+- The RX applet's rows can go in a container on their own too: **RX
+  Antennas**, **RX Mode**, **RX Step**, **RX Filter**, **RX Pan**, **RX
+  Squelch**, **RX Attenuator**, **RX AGC**, **RX RIT** and **RX XIT**. A
+  container's **RX Filter** can hide its width label or its passband, and you
+  set its number of button columns and its button colors. The RX applet itself
+  is unchanged. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+- New **Nereus Band Buttons** item under **Controls**, beside **Band
+  Buttons**: band buttons with the raised look of the PureSignal button, and
+  your own colors for the text and for selected and unselected bands. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+- A container's **TX Keying** can hide its slice indicators (the slice letters,
+  the holder line and Take transmit), leaving TUNE and MOX. The TX applet's own
+  keying row is unchanged. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+- **Frequency (Custom)** and **Frequency (Longpath)** show the frequency after
+  a direct connection to a radio. They used to stay empty until you changed
+  slices. Contributed by Brian Sutton.
+  ([#635](https://github.com/boydsoftprez/NereusSDR/pull/635))
+
+### Receivers and radios
+
+- When you tune a slice into the range of another receiver on the same pan,
+  the Core puts the two slices back on one receiver. The pan then keeps its
+  history when you switch between them. The slice that moves has one short
+  audio gap.
+  ([#610](https://github.com/boydsoftprez/NereusSDR/pull/610))
+- A slice's S-meter can no longer stick at an impossible reading such as
+  +3086 dBm. A short burst of bad samples after a sample-rate change used to
+  poison the meter until it was next reset; the meter now skips such samples.
+  ([#629](https://github.com/boydsoftprez/NereusSDR/pull/629))
+- A sample-rate change that moves a slice onto a new receiver stream no longer
+  plays about 300 ms of noise, which was where the bad S-meter readings came
+  from. The slice is silent for a few tens of milliseconds instead, and with
+  NB or NB2 on the change can no longer corrupt memory. This touches the
+  receive path and has not yet been checked on a radio.
+  ([#630](https://github.com/boydsoftprez/NereusSDR/pull/630))
+- The filter presets F1 to F10 for LSB, USB, DIGL, DIGU, CWL, CWU, AM, SAM
+  and DSB now have new standard values. For example, CW F1 is 1.0 kHz
+  wide instead of 1.5 kHz. A preset you edited and saved keeps what you saved,
+  and **Reset** gives the new value. If you ever reordered a mode's presets,
+  that mode keeps its old values until you reset it in **Setup > DSP > Filter
+  Presets**. Where no filter is saved yet, DIGU and DIGL start on a 3.0 kHz
+  filter. Below a CW pitch of 500 Hz, a CW preset slides so it no longer
+  crosses the carrier. FM is unchanged.
+  ([#640](https://github.com/boydsoftprez/NereusSDR/pull/640))
+- A receive filter is now kept within limits, however it is set: by a drag, a
+  preset, CAT, TCI, Hamlib rigctld or a saved layout. It is at least 10 Hz
+  wide, at most 10 kHz wide, and no edge is more than 10 kHz from the carrier.
+  A filter that runs past a limit snaps back to it, and the pan, the flag and
+  the filter controls show the filter that was kept. A request for a 0 Hz
+  filter now gives a 10 Hz one. Dragging the whole passband keeps its width at
+  a limit. FM is not limited this way. Thanks to Martin Fischer (OE5SOS),
+  whose Longpath fix this builds on.
+  ([#615](https://github.com/boydsoftprez/NereusSDR/pull/615))
+- New **Limit filter edges to sidebands** checkbox in **Setup > General >
+  Filters**, off by default. When it is on, a filter you set can no longer
+  cross the carrier: LSB, USB, the CW and digital modes and RADE stay on their
+  own side, and AM, SAM and DSB keep the carrier inside. Filters already set
+  stay as they are until you change them. It is a Core setting, so a remote
+  window and the phone (**Setup > General > Filters** there too) change it for
+  every slice on that Core. An older Core grays the phone's page and says so.
+  ([#615](https://github.com/boydsoftprez/NereusSDR/pull/615))
+- The band's AGC and the RF gain slider come back as you left them after a
+  restart. Moving the AGC-T or RF gain slider just before quitting could save
+  one of the pair out of step with the other.
+  ([#645](https://github.com/boydsoftprez/NereusSDR/pull/645))
+- Changing the sample rate live right after connecting no longer fails. A late
+  connection update could wipe the rate and receiver count chosen at connect.
+  Thanks to Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#611](https://github.com/boydsoftprez/NereusSDR/pull/611))
+- The three receive-only columns in **Hardware Config > Antenna / ALEX** (RX1,
+  RX2 and XVTR, or the labels your radio uses) are checkboxes again. Unticking returns
+  a band to none, which was impossible before. The first two exclude each
+  other, and XVTR can be ticked with either. The phone's Antenna Setup cells
+  follow the same rules; with an older Core it sends only the box you tapped.
+  ([#602](https://github.com/boydsoftprez/NereusSDR/pull/602))
+- Editing a saved radio (a new name or address) keeps the firmware number and
+  receiver count it reported. Before, Radio Info showed no firmware number and
+  the wrong maximum receiver count after an edit.
+  ([#593](https://github.com/boydsoftprez/NereusSDR/pull/593))
+- Searching for radios no longer freezes the window. The search runs in the
+  background, and a steady stream of replies can no longer keep it going
+  forever.
+  ([#600](https://github.com/boydsoftprez/NereusSDR/pull/600))
+- The search pauses while a radio connection starts, so the startup
+  auto-connect and a Connect pressed during a scan no longer go out alongside
+  discovery broadcasts. The Connection panel therefore fills in about 3
+  seconds after you connect, as it already did after a disconnect.
+  ([#621](https://github.com/boydsoftprez/NereusSDR/pull/621))
+- Setup's antenna table (**Hardware Config > Antenna / ALEX > Antenna Control**)
+  is now the only per-band antenna memory. Before, a band's row could change
+  after a radio power cycle, and going from 80 m to 20 m and back lost 80 m's
+  antennas, because each slice also kept an antenna of its own. A slice now
+  takes its antennas from the row for its band, and a pick on a slice (desktop,
+  remote window or phone) writes that band's row. The old per-slice memory is
+  dropped, not read. A row the old bug already changed stays as it is until you
+  set it once. This touches the receive path at connect and has not been
+  checked on a radio. Thanks to Ben (OZ1CT) for the report.
+  ([#637](https://github.com/boydsoftprez/NereusSDR/pull/637))
+
+### CAT
+
+- A saved CAT channel works again after a restart. Its slice binding showed
+  "Invalid binding" and serial-port PTT did nothing until the slice was picked
+  again. Thanks to Ben (OZ1CT) for the report.
+  ([#595](https://github.com/boydsoftprez/NereusSDR/pull/595))
+- A TCI program's AGC gain now sets the AGC-T, the same control as the AGC-T
+  slider, with its full -20 to 120 range. It used to move a different AGC
+  control and read back the wrong number. A TCI AGC change now survives a band
+  change or restart.
+  ([#613](https://github.com/boydsoftprez/NereusSDR/pull/613))
+- A TCI program that stops reading can no longer make NereusSDR's memory grow
+  without limit. Audio and I/Q it cannot take are dropped instead. Thanks to
+  Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#613](https://github.com/boydsoftprez/NereusSDR/pull/613))
+- Over Hamlib rigctld, PKTUSB and PKTLSB use a 3000 Hz default filter instead
+  of 1200 Hz, matching the new DIGU and DIGL starting filter.
+  ([#640](https://github.com/boydsoftprez/NereusSDR/pull/640))
+- TCI refuses connections from web pages. Before, a web page open in your
+  browser could connect to TCI and key the radio. A connection that carries a
+  browser origin is now refused, on the desktop and on the Core. Native TCI
+  programs are unaffected. The Core setting `TciAllowedOrigins` (empty by
+  default, no Setup page) lists origins you choose to allow, separated by
+  commas. Thanks to Martin Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#605](https://github.com/boydsoftprez/NereusSDR/pull/605))
+- A TCI program that stops answering while it holds the key loses the key. The
+  program is checked every second while keyed, and after three missed checks
+  (about 3 seconds) the key is released, as if it had disconnected. This
+  changes when the radio transmits and has not been tried with a radio and a
+  real TCI program yet. Thanks to Martin Fischer (OE5SOS), whose Longpath fix
+  this follows.
+  ([#605](https://github.com/boydsoftprez/NereusSDR/pull/605))
+
+### Remote connections
+
+- On a Mac, iPhone or iPad, a remote session uses IPv6 for audio and display
+  too when both ends have it. Before, they could fall back to IPv4 while the
+  controls used IPv6, because the device offered an IPv6 address it does not
+  send from.
+  ([#642](https://github.com/boydsoftprez/NereusSDR/pull/642))
+
+- A paired window or phone gets its own slice letter back, with that slice's
+  step, AGC and other saved settings, after a Core that runs inside a desktop
+  window restarts. A headless Core already did this. The desktop window's own
+  slice now takes the lowest letter no paired device has kept, so it may start
+  on B or later instead of A. A kept letter shows nothing in the window until
+  its device signs in.
+  ([#627](https://github.com/boydsoftprez/NereusSDR/pull/627))
+
+- A window or Core on a computer whose IPv6 path is silently broken now falls
+  back to IPv4 within a quarter second, instead of waiting until the attempt
+  timed out. This covers remote access, pairing, the relay and a Core typed by
+  name.
+  ([#623](https://github.com/boydsoftprez/NereusSDR/pull/623))
+- A saved Core that is also announcing itself on your network is tried
+  directly on the network as well as through remote access.
+  ([#623](https://github.com/boydsoftprez/NereusSDR/pull/623))
+- The Connections window's columns can be resized, keep their widths as the
+  status text changes, scroll sideways in a narrow window, and show their full
+  text in a tooltip.
+  ([#623](https://github.com/boydsoftprez/NereusSDR/pull/623))
+- When a Core ends a session, the last messages it sent before closing reach
+  the window or phone. They could be cut off 5 seconds after the close.
+  ([#616](https://github.com/boydsoftprez/NereusSDR/pull/616))
+
+### iPhone and iPad app
+
+- The app takes the desktop's workspace look everywhere: the same colors,
+  panels, buttons, switches and corners. Setup uses workspace panels, and on a
+  wide iPad the category list sits beside the page, as in the desktop Setup
+  window. The strong red is kept for transmit only. The spectrum, waterfall,
+  band plan, slice colors and frequency readout are unchanged.
+  ([#603](https://github.com/boydsoftprez/NereusSDR/pull/603))
+- The spectrum stays smooth over long sessions, and the phone runs cooler. It
+  used to turn jittery and warm after a while as the spot list grew.
+  ([#586](https://github.com/boydsoftprez/NereusSDR/pull/586))
+- The band keeps your zoom across launches instead of opening fully zoomed
+  out.
+  ([#586](https://github.com/boydsoftprez/NereusSDR/pull/586))
+- The flag's **...** menu gains **S-meter: Peak / Average / Max Bin**, so you
+  choose what the flag's level shows. The flag now shows the peak by default,
+  as on the desktop, and an **AV** or **MAX** tag appears beside the level when
+  you pick another. The choice belongs to this phone or iPad and also sets the
+  iPad S-meter's RX Mode; it never changes what a desktop window shows. Max
+  Bin is grayed, with the reason, while the slice's pan is not drawn here.
+  ([#629](https://github.com/boydsoftprez/NereusSDR/pull/629))
+- NB Blank on the phone's waterfall now decides as the desktop does: it judges
+  each row by its middle level, so a loud SSB station on part of the band no
+  longer freezes the waterfall, and it hides at most two rows in a row. It also
+  starts fresh when you stop transmitting. The threshold setting is unchanged.
+  ([#626](https://github.com/boydsoftprez/NereusSDR/pull/626))
+- The 3D waterfall on the phone now draws every frame the Core sends, up to 60
+  a second, instead of about 16, and its rows move at the desktop's rate. It
+  used to look slow and jerky. This changes the phone's drawing only; the
+  Core's frames are unchanged.
+  ([#643](https://github.com/boydsoftprez/NereusSDR/pull/643))
+
+### Fixes
+
+- Quit (Cmd-Q, the menu or closing the main window) works while a pan or applet
+  floats in its own window. A floating window's close box still docks it.
+  ([#609](https://github.com/boydsoftprez/NereusSDR/pull/609))
+- Closing a pan, disconnecting the radio or closing a floating window while
+  one of its right-click menus or dialogs is open no longer crashes NereusSDR.
+  Every menu and dialog keeps the same items and buttons. Thanks to Martin
+  Fischer (OE5SOS), whose Longpath fix this follows.
+  ([#607](https://github.com/boydsoftprez/NereusSDR/pull/607))
+- DXCC worked status reads ADIF logs whose fields name their
+  type (for example `<CALL:6:S>`). Such logs used to read as empty.
+  ([#612](https://github.com/boydsoftprez/NereusSDR/pull/612))
+- Release builds no longer show `detached@...` or `-dirty` in the title bar,
+  and the Core packages no longer report it.
+  ([#585](https://github.com/boydsoftprez/NereusSDR/pull/585))
+- For support: the Core logs each receiver's I/Q level, and any noise
+  reduction call that takes longer than 50 ms, with the stage that ran.
+  ([#617](https://github.com/boydsoftprez/NereusSDR/pull/617))
+- Windows no longer logs an Application Error for `nereus-audio-capture.exe`
+  each time the Core starts. The audio capture helper now ends cleanly when the
+  Core closes it. Tested on Windows; an installed Core has not been checked
+  yet.
+  ([#633](https://github.com/boydsoftprez/NereusSDR/pull/633))
+- For support: when a remote connection attempt ends with no answer, the log
+  line now says how long after the start it ended and what it met, such as a
+  refused connection, a connection closed during the secure handshake, or a
+  close before the Core's hello.
+  ([#646](https://github.com/boydsoftprez/NereusSDR/pull/646))
+
+
+### Release candidate corrections
+
+- Phone control writes hand off without waiting for an extra UI-thread turn
+  behind display work. Pending writes and their deadlines stay registered
+  before sending; reply ordering and transmit authority checks are preserved.
+- Debian release candidates use `~rcN` in package metadata so that the final
+  version upgrades normally. Public tags and download filenames keep `-rcN`;
+  stable packages and station snapshot versions keep their existing identity.
+
 ## [2026.10.1] - 2026-10-17
 
 [Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)

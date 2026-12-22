@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rotor setup: other programs (mockup)</title>
+<style>
+:root{
+  --page:#07080a; --tree:#0b0c0e; --sel:#2d5f90; --combo:#232428; --input:#040507;
+  --btn:#25262a; --btnB:#34363b; --hdr:#191a1e; --dis:#131416; --title:#1d1f2b;
+  --edge:#1f2024; --text:#e4e6ea; --dim:#8a919a; --note:#9aa5b1; --good:#7ec850; --warn:#ffcc66;
+  --amber:#f0a020;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:var(--text);font:13px/1.35 "Segoe UI",Roboto,-apple-system,sans-serif;padding:18px}
+.demo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px;padding:8px 10px;border:1px dashed #3a3f48;border-radius:4px;color:var(--dim);font-size:12px;max-width:1260px}
+.demo b{color:#cfd6de;font-weight:600;margin-right:4px}
+.demo button{background:#1b2330;border:1px solid #33465c;color:#d8e2ee;border-radius:3px;padding:4px 9px;font-size:12px;cursor:pointer}
+.demo button:hover{background:#243042}
+.row{display:flex;gap:18px;align-items:flex-start}
+/* settings window */
+.win{width:905px;height:686px;background:var(--page);border:1px solid #2a2c31;display:flex;flex-direction:column;box-shadow:0 8px 30px #000c}
+.wt{height:30px;background:var(--title);display:flex;align-items:center;padding:0 10px;gap:8px;font-size:12px;flex:none}
+.wt .x{margin-left:auto;color:#cfd3da;font-size:16px}
+.logo{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#9fd8d0,#2a6070)}
+.body{flex:1;display:flex;min-height:0}
+.tree{width:200px;background:var(--tree);border-right:1px solid #16171a;overflow:hidden;padding-top:4px;font-size:12.5px}
+.tree div{height:21px;line-height:21px;padding-left:44px;white-space:nowrap}
+.tree div.g{padding-left:10px;font-weight:600}
+.tree div.g::before{content:"\25BE";display:inline-block;width:18px;color:#aab}
+.tree div.on{background:var(--sel);margin-right:12px;outline:1px solid #4d7fb0}
+.pagewrap{flex:1;overflow-y:auto;padding:10px 12px 16px 10px;scrollbar-color:#2c2d31 #0b0c0e}
+.top-good{color:var(--good);font-weight:700;font-size:11px;margin:2px 0 10px 0}
+.top-status{margin-bottom:12px}
+.gtitle{margin:6px 0 4px 2px}
+.group{border:1px solid var(--edge);border-radius:3px;padding:10px 10px 10px 10px;margin-bottom:12px}
+.fr{display:grid;grid-template-columns:88px 1fr;align-items:center;gap:6px 10px;margin:6px 0}
+.combo,.inp,.spin{height:24px;border-radius:2px;display:flex;align-items:center;padding:0 6px;font-size:12.5px}
+.combo{background:var(--combo);border:1px solid #2c2d32;position:relative}
+.combo::after{content:"\25BE";position:absolute;right:8px;color:#bbb;font-size:11px}
+.inp{background:var(--input);border:1px solid #121316}
+.inp.dis{background:var(--dis);color:#4a4d53}
+.spin{background:var(--input);border:1px solid #121316;justify-content:space-between;width:100%}
+.spin.dis{background:var(--dis);color:#4a4d53}
+.spin .arr{display:flex;flex-direction:column;font-size:9px;line-height:9px;color:#ccc;user-select:none}
+.spin .arr span{cursor:pointer;padding:0 2px}
+.spin.dis .arr{color:#3a3d43;pointer-events:none}
+.note{color:var(--note);font-size:11px;margin:2px 0 6px 0}
+.btn{display:inline-block;background:var(--btn);border:1px solid var(--btnB);border-radius:2px;padding:3px 9px;font-size:12px;cursor:pointer;user-select:none}
+.tbl{border:1px solid var(--edge);height:170px;background:var(--input);margin:8px 0}
+.tbl .h{display:grid;grid-template-columns:1fr 62px;background:var(--hdr);font-size:12px;height:20px;line-height:20px;text-align:center}
+.tbl .h span+span{border-left:1px solid #2c2d32}
+.btnrow{display:flex;gap:8px}
+.btnrow .sp{flex:1}
+/* new box */
+.group.new{outline:1px dashed #4d7fb0;outline-offset:3px}
+.chk{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;margin:2px 0 4px}
+.box{width:14px;height:14px;border:1px solid #6a6f78;border-radius:2px;background:var(--input);display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;flex:none}
+.box.on{background:var(--sel);border-color:#4d7fb0}
+.st{font-size:11px;font-weight:700;margin-top:6px;min-height:15px}
+.st.good{color:var(--good)} .st.warn{color:var(--warn)} .st.off{color:var(--note);font-weight:400}
+.newtag{position:absolute;margin:-20px 0 0 0;font-size:10px;color:#6fa0d0;letter-spacing:.04em}
+/* rotor panel */
+.rp{width:290px;background:#0b0c0e;border:1px solid #2a2c31;box-shadow:0 8px 30px #000c}
+.rpt{height:22px;background:linear-gradient(#2a2d33,#1a1c21);font-size:11px;display:flex;align-items:center;padding:0 8px;color:#cfd3da}
+.rps{font-size:11px;color:#cfd3da;padding:5px 8px;display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:#5fdc6a;box-shadow:0 0 5px #5fdc6a}
+.dot.grey{background:#555b63;box-shadow:none}
+.hd{font:700 26px/1 "Segoe UI",sans-serif;color:var(--amber);padding:2px 10px 0}
+.hd small{font-size:12px;color:var(--dim);font-weight:400;margin-left:8px}
+.rbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:8px}
+.rbtns div{text-align:center;font-size:11px;padding:4px 0;border-radius:2px;background:var(--btn);border:1px solid var(--btnB)}
+.rbtns .stop{background:#8a1f1f;border-color:#b03030;font-weight:700}
+.cap{color:var(--dim);font-size:11px;margin:8px 0 0 2px;max-width:290px}
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>Try it:</b>
+  <button id="dAim">GridTracker aims at a station (273°)</button>
+  <button id="dAim2">A logger aims at 45°</button>
+  <button id="dStop">A program sends Stop</button>
+  <button id="dTaken">PstRotator is already running</button>
+  <button id="dUnplug">Rotor not connected</button>
+  <button id="dReset">Start over</button>
+</div>
+
+<div class="row">
+<div class="win">
+  <div class="wt"><span class="logo"></span>NereusSDR Settings<span class="x">&#x2715;</span></div>
+  <div class="body">
+    <div class="tree">
+      <div>Filter Presets</div><div>Options</div>
+      <div class="g">Display</div><div>Spectrum</div><div>Levels</div><div>Waterfall</div><div>View</div><div>Peaks &amp; Markers</div><div>FFT &amp; Engine</div><div>Transmit Display</div><div>Multimeter</div>
+      <div class="g">Transmit</div><div>Power</div><div>Speech Processor</div><div>DEXP/VOX</div>
+      <div class="g">Appearance</div><div>Colors &amp; Theme</div><div>Meter Styles</div>
+      <div class="g">CAT &amp; Network</div><div>Serial Ports</div><div>TCI Server</div><div>4O3A</div><div>Remote Access</div><div>RF-Kit</div><div class="on">Rotor</div><div>TCP/IP CAT</div><div>CAT Options</div><div>CAT PTT</div>
+      <div class="g">Keys and controllers</div><div>Keyboard</div><div>MIDI</div>
+    </div>
+    <div class="pagewrap" id="pw">
+      <div class="top-good">This computer runs the rotor.</div>
+      <div class="top-status" id="topStatus">Yaesu GS-232B on COM3: connected, heading 217°</div>
+
+      <div class="gtitle">Connection</div>
+      <div class="group">
+        <div class="fr"><span>Controller:</span><div class="combo">Yaesu GS-232B, serial port</div></div>
+        <div class="fr"><span></span><div class="note">An Easy Rotor Control (ERC) box speaks Yaesu GS-232B. Its maker's setup uses 9600 baud, 8 data bits, no parity, 1 stop bit.</div></div>
+        <div class="fr"><span>Serial port:</span><div class="combo">COM3</div></div>
+        <div class="fr"><span></span><div class="note">Serial ports on this computer.</div></div>
+        <div class="fr"><span>Baud:</span><div class="combo">9600</div></div>
+        <div class="fr"><span style="color:#777">Host:</span><div class="inp dis">127.0.0.1</div></div>
+        <div class="fr"><span style="color:#777">Port:</span><div class="spin dis"><span>4533</span><span class="arr"><span>&#9650;</span><span>&#9660;</span></span></div></div>
+        <div class="fr"><span style="color:#777">Hamlib model:</span><div class="inp dis">Yaesu GS-232A (601)</div></div>
+        <div class="fr"><span style="color:#777">Model number:</span><div class="spin dis"><span>601</span><span class="arr"><span>&#9650;</span><span>&#9660;</span></span></div></div>
+      </div>
+
+      <div class="gtitle">Rotor</div>
+      <div class="group">
+        <div class="fr"><span>Turns in:</span><div class="combo">Azimuth only</div></div>
+        <div class="fr"><span>End stop:</span><div class="combo">South</div></div>
+        <div class="fr"><span>Travel:</span><div class="combo">450 degrees, with overlap</div></div>
+        <div class="fr"><span></span><div class="note">The end stop is where the rotor stops turning counter-clockwise. Choose 450 degrees for a rotor that turns past a full circle, for example a Yaesu with its end stop at south. The Rotor panel then shows the way round the rotor will really turn.</div></div>
+        <div class="fr"><span>Heading offset:</span><div class="spin"><span>0.0 °</span><span class="arr"><span>&#9650;</span><span>&#9660;</span></span></div></div>
+      </div>
+      <div class="btn" style="margin-bottom:12px">Save and connect</div>
+
+      <div class="gtitle">Presets</div>
+      <div class="group">
+        <div class="note" style="color:var(--text)">Headings the Rotor panel offers as one-tap buttons, 0 to 360 degrees.</div>
+        <div class="tbl"><div class="h"><span>Name</span><span>Heading</span></div></div>
+        <div class="btnrow"><div class="btn" style="width:78px;text-align:center">Add</div><div class="btn" style="width:78px;text-align:center">Remove</div><span class="sp"></span><div class="btn">Save presets</div></div>
+      </div>
+
+      <div class="gtitle" id="newTitle">Other programs</div>
+      <div class="group new">
+        <div class="chk" id="chk"><span class="box" id="box"></span><span>Let other programs on this computer turn the rotor</span></div>
+        <div class="note" style="margin-left:22px">GridTracker, N1MM Logger+, Log4OM and other programs that can aim a beam through PstRotator can aim it here. In that program, set PstRotator's address to 127.0.0.1 and the port below. Only programs on this computer are heard. This setting belongs to this window, and works whether the rotor is on this computer or on a Core somewhere else.</div>
+        <div class="fr" style="margin-left:22px;grid-template-columns:66px 120px"><span id="portLbl" style="color:#777">Port:</span><div class="spin dis" id="spin"><span id="portVal">12000</span><span class="arr"><span id="up">&#9650;</span><span id="dn">&#9660;</span></span></div></div>
+        <div class="st off" id="st" style="margin-left:22px">Off.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div>
+  <div class="rp">
+    <div class="rpt">ROTOR</div>
+    <div class="rps"><span class="dot" id="rdot"></span><span id="rline">Yaesu GS-232B on COM3</span></div>
+    <svg id="dial" viewBox="0 0 200 200" width="290" height="230" style="display:block"></svg>
+    <div class="hd"><span id="hd">217°</span><small id="hdto"></small></div>
+    <div class="rbtns"><div>&#9664; CCW</div><div class="stop">STOP</div><div>CW &#9654;</div></div>
+  </div>
+  <div class="cap">The Rotor panel itself doesn't change. It's drawn here so you can see a GridTracker aim turn the beam, just as a click on the dial does.</div>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let enabled=false, port=12000, taken=false, connected=true, heading=217, target=null, timer=null, last=null;
+const NS="http://www.w3.org/2000/svg";
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e;}
+function pt(r,d){const a=(d-90)*Math.PI/180;return[100+r*Math.cos(a),100+r*Math.sin(a)];}
+function drawDial(){
+  const s=$("dial");s.innerHTML="";
+  el("circle",{cx:100,cy:100,r:78,fill:"#050608",stroke:"#3a3d44","stroke-width":1.5},s);
+  for(let d=0;d<360;d+=10){const[x1,y1]=pt(d%30?72:68,d),[x2,y2]=pt(77,d);el("line",{x1,y1,x2,y2,stroke:"#5a6068","stroke-width":d%30?0.6:1.1},s);}
+  [["N",0],["E",90],["S",180],["W",270]].forEach(([c,d])=>{const[x,y]=pt(58,d);const t=el("text",{x,y:y+4,fill:"#9aa0a8","font-size":10,"text-anchor":"middle","font-family":"Segoe UI,sans-serif"},s);t.textContent=c;});
+  if(target!==null){const[tx,ty]=pt(70,target);el("line",{x1:100,y1:100,x2:tx,y2:ty,stroke:"#f0a020","stroke-opacity":.35,"stroke-width":2,"stroke-dasharray":"4 3"},s);}
+  const[x,y]=pt(70,heading);el("line",{x1:100,y1:100,x2:x,y2:y,stroke:"#f0a020","stroke-width":3,"stroke-linecap":"round"},s);
+  el("circle",{cx:100,cy:100,r:4,fill:"#f0a020"},s);
+}
+function clock(){const d=new Date();return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});}
+function render(){
+  $("box").className="box"+(enabled?" on":"");$("box").textContent=enabled?"✓":"";
+  $("spin").className="spin"+(enabled?"":" dis");$("portLbl").style.color=enabled?"":"#777";
+  $("portVal").textContent=port;
+  const st=$("st");
+  if(!enabled){st.className="st off";st.textContent="Off.";}
+  else if(taken){st.className="st warn";st.textContent="Port "+port+" is already in use by another program, perhaps PstRotator. Close that program or choose another port.";}
+  else{st.className="st good";st.textContent="Listening on port "+port+"."+(last?" "+last:"");}
+  $("rdot").className="dot"+(connected?"":" grey");
+  $("rline").textContent=connected?"Yaesu GS-232B on COM3":"Not connected";
+  $("topStatus").textContent=connected?("Yaesu GS-232B on COM3: connected, heading "+Math.round(heading)+"°"):"Yaesu GS-232B on COM3: not connected";
+  $("hd").textContent=Math.round(heading)+"°";
+  $("hdto").textContent=target!==null?"turning to "+target+"°":"";
+  drawDial();
+}
+function turnTo(az,who){
+  if(!enabled||taken){flash(who);return;}
+  if(!connected){last="Last aim ("+az+"° from "+who+") was not carried out: the rotor is not connected.";$("st").className="st warn";render();$("st").className="st warn";return;}
+  last="Last aim: "+az+"° from "+who+" at "+clock()+".";
+  target=az;clearInterval(timer);
+  timer=setInterval(()=>{const diff=target-heading;if(Math.abs(diff)<1.5){heading=target;target=null;clearInterval(timer);}else{heading+=Math.sign(diff)*1.5;}render();},40);
+  render();
+}
+function flash(who){const d=document.querySelector(".demo");d.style.borderColor="#ffcc66";setTimeout(()=>d.style.borderColor="",400);}
+$("chk").onclick=()=>{enabled=!enabled;if(!enabled){last=null;}render();};
+$("up").onclick=()=>{if(enabled){port=Math.min(65535,port+1);taken=false;render();}};
+$("dn").onclick=()=>{if(enabled){port=Math.max(1024,port-1);taken=false;render();}};
+$("dAim").onclick=()=>turnTo(273,"another program");
+$("dAim2").onclick=()=>turnTo(45,"another program");
+$("dStop").onclick=()=>{if(!enabled||taken){flash();return;}clearInterval(timer);if(target!==null){last="Stopped by another program at "+clock()+".";}target=null;render();};
+$("dTaken").onclick=()=>{taken=true;port=12000;render();};
+$("dUnplug").onclick=()=>{connected=!connected;$("dUnplug").textContent=connected?"Rotor not connected":"Reconnect the rotor";if(!connected){clearInterval(timer);target=null;}render();};
+$("dReset").onclick=()=>{enabled=false;port=12000;taken=false;connected=true;heading=217;target=null;last=null;clearInterval(timer);$("dUnplug").textContent="Rotor not connected";render();};
+render();
+requestAnimationFrame(()=>{$("pw").scrollTop=$("pw").scrollHeight;});
+</script>
+</body>
+</html>

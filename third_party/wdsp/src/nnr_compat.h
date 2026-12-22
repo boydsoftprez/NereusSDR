@@ -15,6 +15,10 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
  */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 // no-port-check: NereusSDR-original ABI glue. DSP algorithms remain in nnr.c.
 // 2026-09-21: J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 // 2026-09-23: runtime NNR limit (R-R3-40) by J.J. Boyd (KG4VCF), with
@@ -25,6 +29,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+enum { NNR_MODEL_COUNT = 4 };
 
 typedef struct NNRConfiguration {
     int model_slot;
@@ -43,8 +49,8 @@ typedef struct NNRRuntimeStatus {
     int ready;
     int running;
     int rate_supported;
-    int model_available[2];
-    int model_source[2]; /* 0 unavailable, 1 bundled, 2 file */
+    int model_available[NNR_MODEL_COUNT];
+    int model_source[NNR_MODEL_COUNT]; /* 0 unavailable, 1 bundled, 2 file */
     int dsp_rate_hz;
     int network_rate_hz;
     int delay_samples;

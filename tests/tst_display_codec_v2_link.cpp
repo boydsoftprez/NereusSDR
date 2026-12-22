@@ -5,7 +5,7 @@
 // Task 3: negotiation and the fallback setting.
 //
 // A peer whose hello declares displayCodec 2 is told displayCodecVersion 2,
-// last before coreBuildInfo, and its media start may then ask for version 2
+// after rxMeterStampsVersion, and its media start may then ask for version 2
 // display frames with displayCodecVersion 2. Any other start value is
 // refused. A peer that did not declare the feature is sent exactly today's
 // capabilities and may not ask. The Core's RemoteDisplayCodecV2 setting off
@@ -28,6 +28,29 @@
 // NeedKeyframe asks once and recovers, as before.
 //
 // Modification history (NereusSDR):
+//   2026-12-12  J.J. Boyd / KG4VCF  Check the desktop audio tools offer
+//                                    in wire order. Assisted by OpenAI Codex.
+//   2026-12-07  Simo / IU3QEZ       Zero beat: expectedAfterCodecField
+//                                    places zeroBeatVersion before
+//                                    coreBuildInfo. AI-assisted via
+//                                    Anthropic Claude Code.
+//   2026-11-15  J.J. Boyd / KG4VCF  Recording plan Task 5: a window's
+//                                    recordingsVersion follows
+//                                    bandStackVersion. AI-assisted via Claude
+//                                    Code.
+//   2026-11-05  J.J. Boyd / KG4VCF  Band stack plan Task 4: a window's
+//                                    bandStackVersion may come last before
+//                                    coreBuildInfo. AI-assisted via Claude
+//                                    Code.
+//   2026-10-26  J.J. Boyd / KG4VCF  The entry after displayCodecVersion
+//                                    is checked by name to be
+//                                    stationRoundtableVersion when it is
+//                                    there. AI-assisted via Claude Code.
+//   2026-10-25  J.J. Boyd / KG4VCF  Roundtable merge: Roundtable's
+//                                    stationRoundtableVersion may follow
+//                                    displayCodecVersion before
+//                                    coreBuildInfo. AI-assisted via Claude
+//                                    Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  Task 6: the interop matrix (older
 //                                    peer, fallback off, wide plane, a real
 //                                    window on a v2 Core and on a v1 Core).
@@ -52,6 +75,8 @@
 
 #include <cmath>
 #include <numbers>
+
+#include "CapabilityOrder.h"
 
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
@@ -380,6 +405,30 @@ QStringList capabilityNamesOn(const Test::LoopbackTransport* link)
     return names;
 }
 
+// What follows displayCodecVersion on `names`: the Roundtable, NNR warning,
+// band stack and recordings entries, when this Core sends them, then what every peer gets,
+// then zero beat when declared. Both token sessions declare audioTools.
+// StationCapabilities::toUpdates puts its offer immediately before build
+// info here because these sessions have no paired device for USB BCD.
+QStringList expectedAfterCodecField(const QStringList& names)
+{
+    QStringList expected;
+    for (const QString& optional : {QStringLiteral("stationRoundtableVersion"),
+                                    QStringLiteral("nnrLoadWarningVersion"),
+                                    QStringLiteral("bandStackVersion"),
+                                    QStringLiteral("recordingsVersion")}) {
+        if (names.contains(optional)) {
+            expected.append(optional);
+        }
+    }
+    QStringList tail = kCapabilitiesAfterPeerGatedWithBuildInfo;
+    if (names.contains(QStringLiteral("zeroBeatVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("zeroBeatVersion"));
+    }
+    tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("audioToolsVersion"));
+    return expected + tail;
+}
+
 } // namespace
 
 class TstDisplayCodecV2Link : public QObject {
@@ -466,8 +515,13 @@ private slots:
         const QStringList names = h.capabilityNames();
         QVERIFY(names.size() >= 3);
         QCOMPARE(names.last(), QStringLiteral("coreBuildInfo"));
-        QCOMPARE(names.at(names.size() - 2), kField);
-        QCOMPARE(names.at(names.size() - 3), QStringLiteral("rxMeterStampsVersion"));
+        // Roundtable's stationRoundtableVersion, when this Core runs
+        // Roundtable for a peer that declared it, sits between this entry
+        // and coreBuildInfo.
+        const qsizetype field = names.indexOf(kField);
+        QVERIFY(field >= 1);
+        QCOMPARE(names.at(field - 1), QStringLiteral("rxMeterStampsVersion"));
+        QCOMPARE(capabilityEntriesAfter(names, kField), expectedAfterCodecField(names));
         QVERIFY(h.server.displayCodecV2Available(h.server.mediaSessionEpoch()));
         QVERIFY(h.startWith(2));
         QTRY_VERIFY_WITH_TIMEOUT(!h.mediaTransport.isNull(), 10'000);
@@ -721,7 +775,7 @@ private slots:
         QCOMPARE(names.last(), QStringLiteral("coreBuildInfo"));
         QCOMPARE(names.contains(kField), v2);
         if (v2) {
-            QCOMPARE(names.at(names.size() - 2), kField);
+            QCOMPARE(capabilityEntriesAfter(names, kField), expectedAfterCodecField(names));
         }
         const QJsonObject start = lastOp(outbound, QStringLiteral("start"));
         QVERIFY(!start.isEmpty());

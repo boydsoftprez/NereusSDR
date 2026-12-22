@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Reserve room for the disconnected prompt and profile badge.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-08 - Written for the workspace visual review by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - The popover lays the rail out before it opens, so a rail
@@ -31,6 +33,7 @@
 
 #include "gui/widgets/ProfileRailDock.h"
 
+#include "gui/TitleBar.h"
 #include "gui/containers/ContainerWidget.h"
 #include "gui/containers/WorkspaceProfiles.h"
 #include "gui/styles/WorkspaceStyle.h"
@@ -195,6 +198,9 @@ ProfileRailDock::ProfileRailDock(WorkspaceProfiles* profiles, QWidget* anchor,
     });
     refreshBadge();
     hookRailBadges();
+    if (TitleBar* titleBar = qobject_cast<TitleBar*>(parent)) {
+        titleBar->setProfileRailDock(this);
+    }
 }
 
 ProfileRailDock::~ProfileRailDock()

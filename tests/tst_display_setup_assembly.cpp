@@ -1055,6 +1055,36 @@ private slots:
         QVERIFY(file.write(QJsonDocument(receipt).toJson(QJsonDocument::Indented)) > 0);
     }
 
+    void reselectingFftSizingKeepsTheModeCheckedWithoutWriting()
+    {
+        RadioModel model;
+        SetupDialog dialog(&model);
+        QWidget* page = selected(dialog, QStringLiteral("FFT & Engine"));
+        QVERIFY(page);
+        auto* source = dialog.findChild<QComboBox*>(QStringLiteral("setupFftSizingMode"));
+        QVERIFY(source);
+        const QList<QPushButton*> buttons = page->findChildren<QPushButton*>();
+        for (const QString& mode : {QStringLiteral("Fixed"), QStringLiteral("Auto"),
+                                    QStringLiteral("Hz/bin")}) {
+            QPushButton* choice = nullptr;
+            for (QPushButton* button : buttons) {
+                if (button->text() == mode) { choice = button; }
+            }
+            QVERIFY(choice);
+            choice->click();
+            QCOMPARE(source->currentText(), mode);
+            QVERIFY(choice->isChecked());
+
+            int writes = 0;
+            AppSettings::instance().setChangeHook([&writes](const QString&) { ++writes; });
+            const auto clearHook = qScopeGuard([] { AppSettings::instance().setChangeHook({}); });
+            choice->click();
+            QCOMPARE(writes, 0);
+            QCOMPARE(source->currentText(), mode);
+            QVERIFY2(choice->isChecked(), qPrintable(mode));
+        }
+    }
+
     void relocatedFftKeepsOneReleaseHandlerAndNavigationWritesNothing() {
         AppSettings::instance().setValue(QLatin1String(ControlRanges::kDisplayFftSizingModeKey),
             QLatin1String(ControlRanges::kDisplayFftSizingModeFixedToken));

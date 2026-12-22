@@ -208,6 +208,25 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
+//               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
+//               (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
+//               via xAI Grok.
+//   2026-11-16: Recording plan Task 11 fix round 2: m_voiceKeyerSelfWireId
+//               and followVoiceMessageSending. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 6: sliceControlledHere.
+//   2026-11-05: Band stack plan Task 4: bandStackAvailable and sendBandStackCommand.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: remoteCwPaddleAvailable.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-02: Track active and detail frequency record streams separately.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-30: Versioned guarded frequency-context actions and records.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26: CW transmit, remote CW (R-CW-48): remoteCwAvailable.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  RX meter stamps: declares
 //                                    rxMeterStamps 1 and holds a slice's
 //                                    stamped RX meter readings until their
@@ -495,6 +514,12 @@
 //   2026-10-15: pathPairUnknown(), a rank of ServiceRelayed that only
 //               means the ICE pair is not known yet; setPathRankForTest().
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-24: Roundtable plan Task 11: the roundtable feature, the
+//               `roundtable` object, the room streams and the thirteen
+//               Roundtable requests. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -517,6 +542,7 @@
 #include <optional>
 
 #include "core/session/IStationLink.h"
+#include "core/session/LinkDownEditWatch.h"
 #include "core/session/RemoteTransmitClient.h"
 #include "core/session/LinkVersion.h"
 #include "models/Band.h"
@@ -1116,6 +1142,15 @@ public:
     bool accessoryDataAvailable() const override;
     // Rotor control plan Task 4b: see IStationLink.
     bool rotorControlAvailable() const override;
+    // Roundtable plan Task 11: see IStationLink.
+    bool roundtableAvailable() const override;
+    bool roundtableFrequencyAvailable() const override;
+    CommandOutcome requestRoundtablePostAt(int sliceId, qint64 hz, const QString& family,
+                                           const QString& text, const QString& clientId) override;
+    CommandOutcome requestRoundtableHistory(const QJsonArray& ids, const QString& callerClientId) override;
+    CommandOutcome requestRoundtableReadAt(qint64 hz, const QString& family) override;
+    CommandOutcome requestRoundtableUnreadAt(qint64 hz, const QString& family) override;
+
     // R-R3-47 / R-R3-22: see IStationLink.
     bool pgxlDeviceSettingsAvailable() const override;
     bool tgxlDeviceSettingsAvailable() const override;
@@ -1139,6 +1174,8 @@ public:
     bool pureSignalArmingOffered() const;
     bool stationTciAvailable() const override;
     bool coreServesTciOnThisComputer() const override;
+    // Recording plan Task 5: see IStationLink.
+    bool coreIsOnThisComputer() const override;
     /// iPhone app plan Task 39 (D14, R-IOS-13): the Core's `txState` as this
     /// window last heard it (never null). Its values are the idle ones while
     /// the Core does not send it (txStateVersion 0) and after a session
@@ -1413,6 +1450,13 @@ public:
     static QString station2mUnavailableReason();
     QString band2mUnavailableReason() const override;
     CommandOutcome requestSelectBand(int sliceId, int band) override;
+    // Band stack plan Task 4: see IStationLink.
+    bool bandStackAvailable() const override;
+    CommandOutcome sendBandStackCommand(const QString& verb, const QJsonObject& arguments) override;
+    // Recording plan Task 5: see IStationLink.
+    int recordingsVersion() const override;
+    CommandOutcome sendRecordingsCommand(const QString& verb, const QJsonObject& arguments) override;
+    bool sliceControlledHere(int sliceId) const override;
     // Slice control plan Task 5 (sliceAccessVersion 1 at minor 11): listen
     // to, stop listening to, take control of and release a slice. The
     // answers arrive on deviceCommandFinished; the access objects follow.
@@ -1444,6 +1488,7 @@ public:
     CommandOutcome requestResetRfKitError() override;
     CommandOutcome requestRfKitEnabled(bool enabled) override;
     CommandOutcome requestStationTci(bool enabled, quint16 port) override;
+    void notifyStationSpotClick(int sliceId, int index, const QString& call, qint64 hz) override;
     // Parity Task 23 (stationTciVersion 2).
     bool stationTciServerAvailable() const override;
     CommandOutcome requestStationTciOptions(bool emulateExpertSdr3, bool emulateSunSdr2Pro,
@@ -1478,6 +1523,22 @@ public:
     CommandOutcome requestDisconnectRotor() override;
     CommandOutcome requestRefreshRotorPorts() override;
     CommandOutcome requestRotorPresets(const QString& presets) override;
+    // Roundtable plan Task 11 (stationRoundtableVersion 1): see IStationLink.
+    CommandOutcome requestRoundtablePost(const QString& roomId, const QString& text,
+                                         const QString& clientId) override;
+    CommandOutcome requestRoundtableDelete(const QString& messageId) override;
+    CommandOutcome requestRoundtableName(const QString& turnId, const QString& name) override;
+    CommandOutcome requestRoundtableReport(const QString& kind, const QString& target,
+                                           const QString& reason) override;
+    CommandOutcome requestRoundtableRead(const QString& roomId) override;
+    CommandOutcome requestRoundtableUnread(const QString& roomId) override;
+    CommandOutcome requestRoundtableSetHidden(bool hidden) override;
+    CommandOutcome requestRoundtableAnswerFirstRun(bool live) override;
+    CommandOutcome requestRoundtableMute(const QString& callsign) override;
+    CommandOutcome requestRoundtableUnmute(const QString& callsign) override;
+    CommandOutcome requestRoundtableMarkMentionRead(qint64 upToMs) override;
+    CommandOutcome requestRoundtableWebSignIn() override;
+    CommandOutcome requestRoundtableDeleteArchive(const QString& confirm) override;
     CommandOutcome requestPgxlName(const QString& name) override;
     CommandOutcome requestPgxlHardware(const QString& setting, const QString& value) override;
     CommandOutcome requestPgxlNetwork(bool dhcp, const QString& address,
@@ -1509,6 +1570,9 @@ public:
     CommandOutcome requestTxProfileSelect(const QString& name) override;
     CommandOutcome requestTxProfileSave(const QString& name) override;
     CommandOutcome requestTxProfileDelete(const QString& name) override;
+    // transmitSettingsVersion 17: see IStationLink. Sent only to a Core at
+    // transmitSettingsVersion 17.
+    CommandOutcome requestTxProfileImport(const QString& name, const QString& keysJson) override;
     CommandOutcome requestRadeResetVocoder() override;
     // transmitSettingsVersion 15: see IStationLink. Sent only to a Core at
     // transmitSettingsVersion 15.
@@ -1575,6 +1639,10 @@ public:
     CommandOutcome requestStartLevelCalibration(float levelDbm, double frequencyHz,
                                                 int sliceId) override;
     CommandOutcome requestCancelLevelCalibration() override;
+    /// Zero beat: the Core offers the zeroBeat verb (zeroBeatVersion 1, sent
+    /// only to a window that declared zeroBeat).
+    bool zeroBeatAvailable() const override;
+    CommandOutcome requestZeroBeat(int sliceId) override;
     /// Level Cal: the Core's stepAtt carries rx2PreampMode
     /// (radioHardwareVersion 12).
     bool rx2PreampModeAvailable() const override;
@@ -1629,6 +1697,9 @@ public:
     void setModMonitorSource(int source) override;
     /// txModMonitor.reset for a source.
     CommandOutcome requestModMonitorReset(int source) override;
+    bool txSsbModMonitorAvailable() const override;
+    void setSsbModMonitorSource(int source) override;
+    CommandOutcome requestSsbModMonitorReset(int source) override;
     /// Parity Task 21 (R-IOS-18): minor 11 and stationRadiosVersion at
     /// least 1 on a ready session.
     bool stationRadiosAvailable() const override;
@@ -1693,6 +1764,11 @@ public:
     /// the Core told this window remoteTxVersion 1 or later.
     RemoteTransmitClient* remoteTransmit() override { return m_remoteTransmit; }
     bool remoteTransmitAvailable() const;
+    /// CW transmit (R-CW-48): the cw.* verbs, while remote transmit is
+    /// available and the Core told this window remoteCwVersion 1.
+    bool remoteCwAvailable() const;
+    /// Hot keys (R-HK-13): dot and dash can go to this Core (remoteCwVersion 3).
+    bool remoteCwPaddleAvailable() const;
     bool remoteMicSourceAvailable() const override;
     CommandOutcome requestMicSource(MicSource desired, std::function<void()> accepted = {}) override;
 
@@ -1780,6 +1856,11 @@ signals:
     /// Every full state publication, including reseeding an existing session.
     /// Does not recreate media or reset the session epoch.
     void stateSnapshotApplied();
+    /// Applet and slice properties ("object.property") the operator changed
+    /// while the link was down, which this snapshot replaced with the Core's
+    /// values. The properties' counterpart to
+    /// SettingsProxy::offlineEditsSuperseded(). See LinkDownEditWatch.
+    void linkDownEditsSuperseded(const QStringList& keys);
     void audioOpusBitratesChanged();
 
     /// The session ended, with the station's own reason where it gave one
@@ -2045,10 +2126,20 @@ private:
     int m_modMonitorSource = -1;
     QString m_modMonitorStream;
     void syncModMonitorSubscription();
+    int m_ssbModMonitorSource = -1;
+    QString m_ssbModMonitorStream;
+    void syncSsbModMonitorSubscription();
     /// Task 78: this session's hello declared sessionHolder 1.
     bool m_declaredSessionHolder = false;
     bool m_declaresSessionHolder = true;
     QString m_tokenSessionHolderIdForTest;
+    // Recording plan Task 11 fix round 2: the Core's name for this window
+    // (as voiceKeyer.sending's deviceId), from the answer to its own
+    // voiceKeyer.send this session; empty until then.
+    QString m_voiceKeyerSelfWireId;
+    // Recording plan Task 11: keepalives while the Core's voice keyer sends
+    // this window's message (voiceKeyer.sending names it).
+    void followVoiceMessageSending();
     bool m_tokenSliceAccessForTest = false;
     /// Take-over parity: the sliceAccess version the hello declares.
     /// Core-slice take-over: 3, the Core's own slice may be taken.
@@ -2142,6 +2233,9 @@ private:
     QSet<QByteArray> m_unheldDeltaKeys;
 
     QHash<QByteArray, QPointer<QObject>> m_objects;
+    /// Parented to this. Runs only from a lost ready session until the next
+    /// session's first frame.
+    LinkDownEditWatch* m_linkDownEdits = nullptr;
 
     /// RX meter stamps: one slice delta's held RX meter readings.
     struct HeldRxMeterReadings {
@@ -2203,6 +2297,8 @@ private:
 
     QTimer* m_heartbeatTimer = nullptr;
     QTimer* m_writeFlushTimer = nullptr;
+    /// Read the FIR after the same tick's mode and filter edits reach the wire.
+    QList<SessionMessage> m_filterReadsAfterWrites;
 
     /// R-R3-16/17. Owned single-shot, armed by attachTransport() and stopped
     /// by the snapshot-complete marker or endSession(). The heartbeat cannot
@@ -2216,6 +2312,7 @@ private:
     int m_pingsAwaitingPong = 0;
 
     quint32 m_nextCommandId = 1;
+    quint32 m_guardResetId = 0;
     struct SettingsBackupExportPending {
         quint32 operationId = 0;
         quint32 expectedCommandId = 0;
@@ -2270,6 +2367,28 @@ private:
         QString spotSource;
     };
     QHash<quint32, PendingCommand> m_pendingCommands;
+    /// Roundtable plan Task 11: the roundtable.* commands in flight, by
+    /// command id: the verb after the dot, and a post's own id or a read's
+    /// room.
+    struct RoundtableCommand {
+        QString verb;
+        QString clientId;
+        QString roomId;
+        QJsonArray historyIds;
+    };
+    QHash<quint32, RoundtableCommand> m_roundtableCommands;
+    /// The room streams this window follows: its slices' rooms and the
+    /// room it reads.
+    QSet<QString> m_roundtableStreams;
+    QString m_roundtableReadStream;
+    QSet<QString> m_roundtableFrequencyReadStreams;
+    CommandOutcome sendRoundtableCommand(const QByteArray& verb,
+                                         const QList<MirrorUpdate>& arguments,
+                                         const QString& clientId = QString(),
+                                         const QString& roomId = QString());
+    void followRoundtableStream(const QString& stream, bool follow);
+    void syncRoundtableStreams();
+    bool handleRoundtableResult(const SessionMessage& message);
     /// Take-over fix wave (M-3): notice.takeBack commands for controlTaken
     /// notices, by command id, to their notice ids.
     QHash<quint32, qint64> m_controlTakeBacks;

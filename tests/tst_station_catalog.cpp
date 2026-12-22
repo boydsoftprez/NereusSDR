@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-14: the receive leveler's ranges in `agc`. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-09-24: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
@@ -56,6 +58,12 @@
 //               take the radio mic, the HL2 with the add-on note. J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
+//   2026-11-16: Recording plan Task 17: the Recordings tool after VAX
+//               Audio, offered where the Core runs the recordings service.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 18: Voice Keyer just before
+//               Recordings, offered with the recordings service. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -70,6 +78,7 @@
 
 #include <cmath>
 #include <memory>
+#include <utility>
 
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
@@ -78,6 +87,7 @@
 #include "core/HpsdrModel.h"
 #include "core/SampleRateCatalog.h"
 #include "core/SkuUiProfile.h"
+#include "core/dsp/RxLeveler.h"
 #include "core/session/SessionMessages.h"
 #include "core/session/StationCapabilities.h"
 #include "core/session/StationCatalog.h"
@@ -252,12 +262,12 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
                  QString::fromLatin1(grid.at(i)->label));
     }
 
-    // Session fixtures exercise the shipped default-off table. Current
+    // Session fixtures exercise the shipped default-on table. Current
     // builder OFF/ON tables are checked separately below.
-    QCOMPARE(catalog.value(QStringLiteral("radeV2Enabled")).toBool(), false);
+    QCOMPARE(catalog.value(QStringLiteral("radeV2Enabled")).toBool(), true);
     const QJsonArray modes = catalog.value(QStringLiteral("modes")).toArray();
-    QCOMPARE(modes.size(), 14);
-    for (int id = 0; id < 14; ++id) {
+    QCOMPARE(modes.size(), 16);
+    for (int id = 0; id < modes.size(); ++id) {
         const QJsonObject mode = modes.at(id).toObject();
         QCOMPARE(mode.value(QStringLiteral("id")).toInt(), id);
         QCOMPARE(mode.value(QStringLiteral("label")).toString(),
@@ -272,7 +282,7 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
 
     // Filter presets: the store's, per mode label, F1 onwards.
     const QJsonObject presets = catalog.value(QStringLiteral("filterPresets")).toObject();
-    QCOMPARE(presets.size(), 14);
+    QCOMPARE(presets.size(), 16);
     const QJsonArray usb = presets.value(QStringLiteral("USB")).toArray();
     const QList<FilterPreset> usbDefaults = FilterPresetStore().presetsForMode(DSPMode::USB);
     QCOMPARE(usb.size(), usbDefaults.size());
@@ -285,8 +295,8 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
     }
     QCOMPARE(presets.value(QStringLiteral("RADE-U")).toArray().size(), 1);
 
-    QVERIFY(!presets.contains(QStringLiteral("RADE2-U")));
-    QVERIFY(!presets.contains(QStringLiteral("RADE2-L")));
+    QCOMPARE(presets.value(QStringLiteral("RADE2-U")), presets.value(QStringLiteral("RADE-U")));
+    QCOMPARE(presets.value(QStringLiteral("RADE2-L")), presets.value(QStringLiteral("RADE-L")));
 
     // Tune steps: SliceModel's list.
     const QJsonArray steps = catalog.value(QStringLiteral("tuneSteps")).toArray();
@@ -327,6 +337,17 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
     }
     QCOMPARE(agc.value(QStringLiteral("thresholdDb")).toObject(),
              range(kAgcThresholdMinDb, kAgcThresholdMaxDb, kAgcThresholdStepDb));
+    // The receive leveler's Custom settings, as the setup page holds them.
+    QCOMPARE(agc.value(QStringLiteral("rxLevelerTargetDb")).toObject(),
+             range(RxLeveler::kTargetDbMin, RxLeveler::kTargetDbMax, 1));
+    QCOMPARE(agc.value(QStringLiteral("rxLevelerMaxBoostDb")).toObject(),
+             range(RxLeveler::kMaxBoostDbMin, RxLeveler::kMaxBoostDbMax, 1));
+    QCOMPARE(agc.value(QStringLiteral("rxLevelerMaxCutDb")).toObject(),
+             range(RxLeveler::kMaxCutDbMin, RxLeveler::kMaxCutDbMax, 1));
+    QCOMPARE(agc.value(QStringLiteral("rxLevelerAttackMs")).toObject(),
+             range(RxLeveler::kAttackMsMin, RxLeveler::kAttackMsMax, 1));
+    QCOMPARE(agc.value(QStringLiteral("rxLevelerReleaseMs")).toObject(),
+             range(RxLeveler::kReleaseMsMin, RxLeveler::kReleaseMsMax, 1));
     // Thetis's clamp in setAGCThresholdPoint, console.cs:46048-46049 [v2.10.3.15].
     QCOMPARE(kAgcThresholdMinDb, -160);
     QCOMPARE(kAgcThresholdMaxDb, 2);
@@ -553,6 +574,7 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
                                  QStringLiteral("Diversity"), QStringLiteral("CWX"),
                                  QStringLiteral("Memory Manager"), QStringLiteral("CAT Control"),
                                  QStringLiteral("TCI Server"), QStringLiteral("VAX Audio"),
+                                 QStringLiteral("Voice Keyer"), QStringLiteral("Recordings"),
                                  QStringLiteral("Network Diagnostics"),
                                  QStringLiteral("Support Bundle"), QStringLiteral("Rotor")}));
     QStringList radioItems;
@@ -874,6 +896,41 @@ private slots:
         }
         QVERIFY(found);
     }
+    // Recording plan Tasks 17 and 18: Voice Keyer, then Recordings, after
+    // VAX Audio, at the Core, offered only where the Core runs the
+    // recordings service.
+    void recordingsToolFollowsTheService()
+    {
+        BandPlanManager plans;
+        plans.loadPlans();
+        StationCatalog::Inputs inputs = inputsFor(HPSDRModel::ANAN_G2, ProtocolVersion::Protocol2, plans);
+        const auto find = [&inputs](const QString& id) {
+            const QJsonArray tools = StationCatalog::build(inputs).value(QStringLiteral("tools")).toArray();
+            for (int i = 0; i < tools.size(); ++i) {
+                const QJsonObject tool = tools.at(i).toObject();
+                if (tool.value(QStringLiteral("id")).toString() == id) {
+                    const QString before =
+                        i > 0 ? tools.at(i - 1).toObject().value(QStringLiteral("id")).toString() : QString();
+                    return std::make_pair(tool, before);
+                }
+            }
+            return std::make_pair(QJsonObject(), QString());
+        };
+        const auto [keyer, keyerBefore] = find(QStringLiteral("voiceKeyer"));
+        QCOMPARE(keyerBefore, QStringLiteral("vaxAudio"));
+        QCOMPARE(keyer.value(QStringLiteral("label")).toString(), QStringLiteral("Voice Keyer"));
+        QCOMPARE(keyer.value(QStringLiteral("where")).toString(), QStringLiteral("station"));
+        QCOMPARE(keyer.value(QStringLiteral("offered")), QJsonValue(false));
+        const auto [without, before] = find(QStringLiteral("recordings"));
+        QCOMPARE(before, QStringLiteral("voiceKeyer"));
+        QCOMPARE(without.value(QStringLiteral("label")).toString(), QStringLiteral("Recordings"));
+        QCOMPARE(without.value(QStringLiteral("where")).toString(), QStringLiteral("station"));
+        QCOMPARE(without.value(QStringLiteral("offered")), QJsonValue(false));
+        inputs.recordingService = true;
+        QCOMPARE(find(QStringLiteral("recordings")).first.value(QStringLiteral("offered")), QJsonValue(true));
+        QCOMPARE(find(QStringLiteral("voiceKeyer")).first.value(QStringLiteral("offered")), QJsonValue(true));
+    }
+
     void fixturesHoldTheDesktopsValues()
     {
         const QJsonObject g2 = catalogInFixture(QStringLiteral("catalog-anan-g2.json"));

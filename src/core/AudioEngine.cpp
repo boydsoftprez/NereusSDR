@@ -19,6 +19,32 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-16: The microphone clip tap in pullTxMic (recording plan Task
+//               12). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//   2026-11-15: Recording player (spec 6.1, 6.3): the playback slots are
+//               registered with the speakers mixer, and each drain names
+//               the local one and each owner mix's own, each topped up
+//               from the playback feed first.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-22 : Re-review: MOX resets the leveler keeping its hiss
+//                (resetForTransmit), and a new reset count lets the gain go
+//                at its rates (startOver), not in one block. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-22 : The transmitting slice's leveler starts over while MOX
+//                holds its audio back, so no key-down gain lifts the hiss
+//                after the over, and a new reset count from RadioModel
+//                starts a leveler over (a retune, a new receiver). J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-16 : The leveler gets its measuring band (the middle of the
+//                filter) from a second word per slice. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-11-14 : rxBlockReady runs each receiver's leveler (RxLeveler) on
+//                a copy for the speakers and remote-listening mix; VAX and
+//                the receiver taps keep the plain block. RX Leveler feature
+//                by Brian Sutton (W4KZO), AI-assisted via xAI Grok; engine
+//                and placement by J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-17 : openRole() gives the bus its stream event sink before
 //                 it opens, so a device lost during or right after the
 //                 open reaches the supervisor; each bus has a generation
@@ -390,6 +416,10 @@
 //               the Mac's standing helper) and leaves it running when it
 //               goes.  J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-10-26: CW transmit, the computer sidetone (R-CW-39, D15):
+//               produceCwSidetone fills the transmit monitor slot from
+//               drainMixes while it runs. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 // =================================================================
 
 #include "AudioEngine.h"
@@ -435,6 +465,8 @@
 #include <bit>
 #include <array>
 #include <thread>
+
+#include "core/audio/PlaybackFeed.h"
 #include <vector>
 
 #ifdef HAVE_WDSP
@@ -549,6 +581,16 @@ int AudioEngine::paTerminateCallsForTest()
 AudioEngine::AudioEngine(QObject* parent)
     : QObject(parent)
 {
+    auto* diagnosticTimer = new QTimer(this);
+    diagnosticTimer->setInterval(2000);
+    connect(diagnosticTimer, &QTimer::timeout, this, &AudioEngine::logRxAudioDiagnostics);
+    if (m_rxDiagnosticsEnabled) { diagnosticTimer->start(); }
+    m_rxTuningDiagnosticTimer = new QTimer(this);
+    m_rxTuningDiagnosticTimer->setSingleShot(true);
+    m_rxTuningDiagnosticTimer->setInterval(250);
+    connect(m_rxTuningDiagnosticTimer, &QTimer::timeout,
+            this, &AudioEngine::logRxAudioDiagnostics);
+
     // R-R3-45 fix wave: the mix scratch rxBlockReady uses, sized here and
     // grown only by ensureMixScratchFrames(), never on the DSP thread.
     m_mixScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
@@ -558,6 +600,13 @@ AudioEngine::AudioEngine(QObject* parent)
     m_everySliceScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
     m_avMixScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
     m_vaxScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
+    m_rxLevelerScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
+    // CW transmit (R-CW-39): the computer sidetone renders at the mix
+    // rate. From Thetis cmaster.c:235-250 [v2.10.3.15]: the raised-cosine
+    // edge of 0.005 s that create_sidetone is given.
+    m_cwSidetoneScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
+    m_cwSidetone.setEdge(CwSidetone::kRaisedCosineEdge, CwSidetone::kDefaultEdgeSeconds);
+    m_cwSidetone.configure(kMasterMixSampleRateHz, kMixScratchMinFrames);
     for (int k = 0; k < kMaxOwnerMixes; ++k) {
         m_ownerSpeakersScratch[static_cast<size_t>(k)].assign(
             static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
@@ -632,6 +681,17 @@ AudioEngine::AudioEngine(QObject* parent)
     // mixer's readiness barrier: an intermittent member would stall the
     // drain for kStallTolerance periods on every TX transition.
     m_masterMix.setSliceOpportunistic(kTxMonitorSlotId, true);
+
+    // Recording player (spec 6.1, 6.3): the playback slots, registered here
+    // for the same reason as the monitor's (no insert once the DSP thread
+    // reads the map). Each reaches only the speakers sum that names it, and
+    // never the anti-VOX mixer.
+    m_masterMix.setSliceGain(kLocalPlaybackSlotId, 1.0f, 0.0f);
+    m_masterMix.setPlaybackSlot(kLocalPlaybackSlotId, true);
+    for (int k = 0; k < kMaxOwnerMixes; ++k) {
+        m_masterMix.setSliceGain(ownerPlaybackSlotId(k), 1.0f, 0.0f);
+        m_masterMix.setPlaybackSlot(ownerPlaybackSlotId(k), true);
+    }
 
     // kTxMonitorSlotId is registered with m_masterMix and ONLY with
     // m_masterMix. Upstream hands the speakers mixer RX1 + RX1S + RX2 + MON
@@ -794,6 +854,37 @@ AudioEngine::SliceAudioView AudioEngine::sliceAudioView(int sliceId) const noexc
         ? std::bit_cast<float>(static_cast<quint32>(word >> kViewAfShift))
         : 1.0f;
     return view;
+}
+
+void AudioEngine::setSliceRxLeveler(int sliceId, const RxLevelerParams& params) noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return;
+    }
+    m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].store(params.packBand(),
+                                                             std::memory_order_release);
+    m_sliceRxLeveler[static_cast<size_t>(sliceId)].store(params.pack(),
+                                                         std::memory_order_release);
+}
+
+double AudioEngine::sliceRxLevelerGainDb(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return 0.0;
+    }
+    return m_rxLevelers[static_cast<size_t>(sliceId)].gainDb();
+}
+
+RxLevelerParams AudioEngine::sliceRxLeveler(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return RxLevelerParams{};
+    }
+    RxLevelerParams p = RxLevelerParams::unpack(
+        m_sliceRxLeveler[static_cast<size_t>(sliceId)].load(std::memory_order_acquire));
+    RxLevelerParams::unpackBand(
+        m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].load(std::memory_order_acquire), p);
+    return p;
 }
 
 #if defined(Q_OS_LINUX)
@@ -3980,6 +4071,7 @@ int AudioEngine::acquireOwnerMix()
         if (!slot.taken.load(std::memory_order_acquire)) {
             slot.sliceMask.store(0, std::memory_order_release);
             slot.monitor.store(0, std::memory_order_release);
+            slot.playback.store(false, std::memory_order_release);
             slot.listenMask.store(0, std::memory_order_release);
             slot.taken.store(true, std::memory_order_release);
             return k;
@@ -4003,6 +4095,7 @@ void AudioEngine::releaseOwnerMix(int slot)
     owner.headphones.admissionClosed.store(false, std::memory_order_seq_cst);
     owner.sliceMask.store(0, std::memory_order_release);
     owner.monitor.store(0, std::memory_order_release);
+    owner.playback.store(false, std::memory_order_release);
     owner.listenMask.store(0, std::memory_order_release);
     owner.taken.store(false, std::memory_order_release);
 }
@@ -4079,6 +4172,57 @@ MasterMixer::OwnerMonitor AudioEngine::ownerMixMonitor(int slot) const
         ? static_cast<MasterMixer::OwnerMonitor>(
               m_ownerMixes[static_cast<size_t>(slot)].monitor.load(std::memory_order_acquire))
         : MasterMixer::OwnerMonitor::None;
+}
+
+void AudioEngine::setOwnerMixPlayback(int slot, bool on)
+{
+    if (!validOwnerMixSlot(slot)) {
+        return;
+    }
+    m_ownerMixes[static_cast<size_t>(slot)].playback.store(on, std::memory_order_release);
+}
+
+void AudioEngine::setPlaybackFeed(RecordingPlaybackFeed* feed)
+{
+    m_playbackFeed.store(feed, std::memory_order_seq_cst);
+    while (m_playbackFeedCalls.load(std::memory_order_seq_cst) != 0) {
+        std::this_thread::yield();
+    }
+}
+
+// DSP thread, inside drainMixes: the slot is topped up to `frames`, what
+// this drain can take, so it never holds more than one drain's worth.
+void AudioEngine::feedPlaybackSlot(int slotId, int frames)
+{
+    m_playbackFeedCalls.fetch_add(1, std::memory_order_seq_cst);
+    RecordingPlaybackFeed* const feed = m_playbackFeed.load(std::memory_order_seq_cst);
+    if (feed != nullptr) {
+        int want = frames - m_masterMix.queuedFrames(slotId);
+        while (want > 0) {
+            const int ask = std::min(want, kPlaybackPumpFrames);
+            const int got = feed->pullSpeaker(slotId, m_playbackPumpMono.data(), ask);
+            if (got <= 0) {
+                break;
+            }
+            for (int i = 0; i < got; ++i) {
+                m_playbackPumpStereo[static_cast<size_t>(2 * i)] = m_playbackPumpMono[static_cast<size_t>(i)];
+                m_playbackPumpStereo[static_cast<size_t>(2 * i + 1)] =
+                    m_playbackPumpMono[static_cast<size_t>(i)];
+            }
+            m_masterMix.accumulate(slotId, m_playbackPumpStereo.data(), got);
+            want -= got;
+            if (got < ask) {
+                break;
+            }
+        }
+    }
+    m_playbackFeedCalls.fetch_sub(1, std::memory_order_seq_cst);
+}
+
+bool AudioEngine::ownerMixPlayback(int slot) const
+{
+    return validOwnerMixSlot(slot)
+        && m_ownerMixes[static_cast<size_t>(slot)].playback.load(std::memory_order_acquire);
 }
 
 void AudioEngine::setOwnerMixSliceMask(int slot, quint32 mask)
@@ -4288,8 +4432,86 @@ void AudioEngine::skipSliceTaps(int sliceId, int frames) noexcept
     }
 }
 
+void AudioEngine::measureRxAudio(std::atomic<quint64>& snapshot, const float* samples, int count)
+{
+    float peak = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        const float magnitude = std::abs(samples[i]);
+        if (std::isfinite(magnitude)) { peak = std::max(peak, magnitude); }
+    }
+    recordRxDiagnosticPeak(snapshot, peak);
+}
+
+void AudioEngine::recordWdspInputPeak(int sliceId, float peak)
+{
+    if (sliceId >= 0 && sliceId < kMaxSliceAudioViews && peak >= 0.0f) {
+        recordRxDiagnosticPeak(m_wdspInputDiagnostics[sliceId], peak);
+    }
+}
+
+void AudioEngine::recordRxDiagnosticPeak(std::atomic<quint64>& snapshot, float peak)
+{
+    static_assert(std::atomic<quint64>::is_always_lock_free);
+    const auto units = static_cast<quint64>(std::min(peak, 16.0f) * 1'000'000.0f);
+    quint64 previous = snapshot.load(std::memory_order_relaxed);
+    quint64 next;
+    do {
+        next = ((previous >> 32) + 1) << 32;
+        next |= std::max(previous & quint64{0xffffffff}, units);
+    } while (!snapshot.compare_exchange_weak(previous, next, std::memory_order_relaxed));
+}
+
+void AudioEngine::setRxDiagnosticContext(std::function<QString(int)> context)
+{
+    m_rxDiagnosticContext = std::move(context);
+}
+
+void AudioEngine::scheduleRxTuningDiagnostic()
+{
+    if (m_rxDiagnosticsEnabled && m_running && !m_rxTuningDiagnosticTimer->isActive()) {
+        m_rxTuningDiagnosticTimer->start();
+    }
+}
+
+void AudioEngine::logRxAudioDiagnostics()
+{
+    const auto describe = [](quint64 value) {
+        const quint64 blocks = value >> 32;
+        const double peak = (value & quint64{0xffffffff}) / 1'000'000.0;
+        const QString level = peak > 0.0
+            ? QString::number(20.0 * std::log10(peak), 'f', 1) + QStringLiteral(" dBFS")
+            : QStringLiteral("silent");
+        return QStringLiteral("%1 blocks, peak %2").arg(blocks).arg(level);
+    };
+
+    QStringList wdsp;
+    for (int id = 0; id < kMaxSliceAudioViews; ++id) {
+        const quint64 value = m_wdspAudioDiagnostics[id].exchange(0, std::memory_order_relaxed);
+        const quint64 input = m_wdspInputDiagnostics[id].exchange(0, std::memory_order_relaxed);
+        const SliceAudioView slice = sliceAudioView(id);
+        if (input || value || slice.present) {
+            QString line = QStringLiteral("slice %1 [I/Q in: %2; audio out: %3; mute=%4 headphones=%5]")
+                               .arg(id).arg(describe(input), describe(value))
+                               .arg(slice.muted).arg(slice.headphones);
+            if (m_rxDiagnosticContext) {
+                line += m_rxDiagnosticContext(id);
+            }
+            wdsp.append(line);
+        }
+    }
+    const quint64 speakers = m_speakerMixDiagnostics.exchange(0, std::memory_order_relaxed);
+    if (!m_running) { return; }
+    qCInfo(lcAudio).noquote() << "RX audio diagnostic: WDSP" << wdsp.join(QStringLiteral("; "))
+                             << "| PC speaker mix:" << describe(speakers)
+                             << "| master mute:" << masterMuted();
+}
+
 void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 {
+    // The incoming interleaved stereo block is still straight from WDSP.
+    if (m_rxDiagnosticsEnabled && sliceId >= 0 && sliceId < kMaxSliceAudioViews && samples && frames > 0) {
+        measureRxAudio(m_wdspAudioDiagnostics[sliceId], samples, frames * 2);
+    }
     // R-R3-45 fix wave: seq_cst on both sides of this gate (a Dekker
     // pattern: store-closed then load-count against increment then
     // load-closed), as the tap gates beside it already are. Acquire and
@@ -4367,6 +4589,11 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
         // R-R3-43: a receiver tap hears nothing either, but is told how
         // many frames were withheld so its positions keep real time.
         skipSliceTaps(sliceId, frames);
+        // Receive leveler: the gain it had at key-down would lift the hiss
+        // for about a second after the over, so it goes to unity while this
+        // slice transmits, keeping the hiss it learned (cheap: a few
+        // stores, no lock).
+        m_rxLevelers[static_cast<size_t>(sliceId)].resetForTransmit();
         // Remote-window parity Task 32: nothing of this slice is queued,
         // but while no other slice is a barrier member its call drains the
         // mix, so MON (the transmit monitor, an opportunistic slot that
@@ -4399,8 +4626,49 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // Slice control plan Task 6 (JJ's ruling): the slice's AF level rides
     // in too. WDSP's panel gain stays at 1.0, so the mixer applies AF to
     // the controller's sums and each listener's own level to its sum.
-    m_masterMix.accumulate(sliceId, samples, frames, slice.muted,
-                           toHeadphones, slice.afGain);
+    //
+    // Receive leveler (RxLeveler.h): the speakers, the remote listeners
+    // (their sums are built from this same mix) and anti-VOX hear the
+    // leveled copy; the receiver taps and VAX below read `samples`, the
+    // plain block, in every mode. The AF level is applied in the mix,
+    // after this, so the leveler's reading never includes the slider and
+    // the slider stays the volume. Off passes `samples` itself, untouched.
+    RxLevelerParams leveler = RxLevelerParams::unpack(
+        m_sliceRxLeveler[static_cast<size_t>(sliceId)].load(std::memory_order_acquire));
+    RxLevelerParams::unpackBand(
+        m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].load(std::memory_order_acquire),
+        leveler);
+    RxLeveler& rxLeveler = m_rxLevelers[static_cast<size_t>(sliceId)];
+    // A retune, a band, mode or filter change, or a new receiver on this id
+    // (RadioModel bumps the count): nothing learned before carries on.
+    int& resetSeen = m_rxLevelerResetSeen[static_cast<size_t>(sliceId)];
+    if (leveler.resetCount != resetSeen) {
+        rxLeveler.startOver();      // the gain lets go at its rates, no step
+        resetSeen = leveler.resetCount;
+    }
+    // The scratch is sized off this thread with the mix scratch; a larger
+    // block is leveled and queued a scratch at a time.
+    const int chunkMax = std::min(m_mixScratchFrames.load(std::memory_order_seq_cst),
+                                  static_cast<int>(m_rxLevelerScratch.size() / 2));
+    const bool leveled = leveler.on && chunkMax > 0;
+    if (!leveled) {
+        rxLeveler.process(nullptr, 0, kMasterMixSampleRateHz, RxLevelerParams{});  // resets once
+        m_masterMix.accumulate(sliceId, samples, frames, slice.muted,
+                               toHeadphones, slice.afGain);
+    } else {
+        for (int done = 0; done < frames;) {
+            const int n = std::min(chunkMax, frames - done);
+            float* copy = m_rxLevelerScratch.data();
+            std::copy(samples + static_cast<std::ptrdiff_t>(done) * 2,
+                      samples + static_cast<std::ptrdiff_t>(done + n) * 2, copy);
+            rxLeveler.process(copy, n, kMasterMixSampleRateHz, leveler);
+            m_masterMix.accumulate(sliceId, copy, n, slice.muted,
+                                   toHeadphones, slice.afGain);
+            m_antiVoxMix.accumulate(sliceId, copy, n, slice.muted,
+                                    toHeadphones, slice.afGain);
+            done += n;
+        }
+    }
 
     // Anti-VOX hears exactly what the speakers hear. From Thetis
     // cmaster.c:370-372 [v2.10.3.15], every sub-receiver's audio is handed
@@ -4426,8 +4694,11 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // nothing, since its audio is not in the room either.
     //
     // Slice control plan Task 6: at the AF level, as the speakers hear it.
-    m_antiVoxMix.accumulate(sliceId, samples, frames, slice.muted,
-                            toHeadphones, slice.afGain);
+    // (The leveled path above has queued anti-VOX with the leveled copy.)
+    if (!leveled) {
+        m_antiVoxMix.accumulate(sliceId, samples, frames, slice.muted,
+                                toHeadphones, slice.afGain);
+    }
 
     // VAX tap receives raw demodulated audio — pre-MasterMixer gain/pan,
     // pre-master-volume, matching Thetis VAC behavior and the spec §3.4
@@ -4586,6 +4857,10 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
             owner.listenLevels = levels.data();
         }
         owner.listenSlot = k;
+        // Recording player: this owner's own playback, in its speakers.
+        if (slot.playback.load(std::memory_order_acquire)) {
+            owner.playbackSlot = ownerPlaybackSlotId(k);
+        }
         ++ownerCount;
     }
     const quint32 localListen = m_localListenMask.load(std::memory_order_acquire);
@@ -4612,12 +4887,23 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
     std::vector<float>& everySum = m_everySliceScratch;
     const bool speakersPlayEvery =
         m_speakersPlayEverySlice.load(std::memory_order_acquire);
+    // CW transmit (R-CW-39, D15): the computer sidetone into the monitor
+    // slot, the frames this drain will take, just before it sums.
+    produceCwSidetone(drainFrames);
+    // Recording player (spec 6.1, 6.3): each playback slot this drain sums,
+    // topped up from the decoded playback, just before it sums.
+    feedPlaybackSlot(kLocalPlaybackSlotId, drainFrames);
+    for (int k = 0; k < ownerCount; ++k) {
+        if (owners[static_cast<size_t>(k)].playbackSlot != MasterMixer::kNoPlaybackSlot) {
+            feedPlaybackSlot(owners[static_cast<size_t>(k)].playbackSlot, drainFrames);
+        }
+    }
     const int mixed = m_masterMix.tryDrain(
         mix.data(), hpMix.data(), drainFrames,
         m_localOutputSliceMask.load(std::memory_order_acquire), owners.data(), ownerCount,
         m_txMonitorLocal.load(std::memory_order_acquire), monitorOnly, localListen,
         localListenLevels.data(), radioTapped ? radioSum.data() : nullptr,
-        speakersPlayEvery ? everySum.data() : nullptr);
+        speakersPlayEvery ? everySum.data() : nullptr, kLocalPlaybackSlotId);
 
     // Drain the anti-VOX reference in the same call stack, so both mixes are
     // paced by their own barrier over the same period.
@@ -4661,6 +4947,9 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
         emit antiVoxBlockReady(avMix.data(), avFrames);
     }
 
+    if (mixed > 0) {
+        m_cwSidetoneQueued = std::max(0, m_cwSidetoneQueued - mixed);
+    }
     if (mixed <= 0) {
         return;
     }
@@ -4787,6 +5076,8 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
             mix[i] *= vol;
         }
     }
+
+    if (m_rxDiagnosticsEnabled) { measureRxAudio(m_speakerMixDiagnostics, mix.data(), stereoFloats); }
 
     // Radio codec (2026-09-30): the radio's own speaker out. Thetis hands
     // the receive audio mixer's output, every receiver and MON, to the
@@ -5051,11 +5342,36 @@ int AudioEngine::pullTxMic(float* dst, int n)
         }
     }
 
+    // Recording plan Task 12: a copy for the microphone clip tap, before
+    // any processing. Lock-free and allocation-free; a copy that does not
+    // fit is dropped, and what goes to the transmitter is unchanged.
+    if (gotMonoSamples > 0 && m_txMicClipTapOn.load(std::memory_order_acquire)) {
+        m_txMicClipTapRateHz.store(fmt.sampleRate > 0 ? fmt.sampleRate : 48000,
+                                   std::memory_order_release);
+        (void)m_txMicClipTap.tryPush(dst, gotMonoSamples);
+    }
+
     // Phase 3M-1c TX pump architecture redesign (2026-04-29): no
     // accumulator side effects.  TxWorkerThread::onPumpTick is the
     // sole caller and uses the returned sample count directly.
 
     return gotMonoSamples;
+}
+
+void AudioEngine::setTxMicClipTap(bool on)
+{
+    if (on && !m_txMicClipTapOn.load(std::memory_order_acquire)) {
+        // The reader's side: what an earlier recording left goes first.
+        std::array<float, 4096> scratch{};
+        while (m_txMicClipTap.pop(scratch.data(), static_cast<int>(scratch.size())) > 0) {
+        }
+    }
+    m_txMicClipTapOn.store(on, std::memory_order_release);
+}
+
+int AudioEngine::drainTxMicClipTap(float* dst, int n)
+{
+    return m_txMicClipTap.pop(dst, n);
 }
 
 int AudioEngine::pullVaxTxMic(float* dst, int n)
@@ -5421,6 +5737,34 @@ void AudioEngine::txMonitorBlockReady(const float* samples, int frames)
     }
 }
 
+// CW transmit (R-CW-39, D15): DSP thread, from drainMixes. Thetis runs
+// xsidetone on the transmitter's output block and mixes its sidetone
+// buffer as the monitor (cmaster.c:391-395 [v2.10.3.15]); here it fills the
+// monitor slot instead, so it follows MON's level and output, and reaches a
+// remote owner's mix as MON does. With several slices every slice's call
+// drains (only the last one's sums), so only the frames the slot does not
+// already hold are rendered: one block per period, never ahead of it. D15:
+// it keeps running in QSK (Thetis silences it there because the radio
+// mixes its own sidetone in; NereusSDR's operator may not be at the radio).
+void AudioEngine::produceCwSidetone(int frames)
+{
+    const int want = std::min(frames, static_cast<int>(m_cwSidetoneScratch.size() / 2))
+        - m_cwSidetoneQueued;
+    if (want <= 0) {
+        return;
+    }
+    if (!m_cwSidetone.render(m_cwSidetoneScratch.data(), want)) {
+        m_cwSidetoneQueued = 0;
+        return;
+    }
+    const bool toHeadphones = m_txMonitorToHeadphones.load(std::memory_order_acquire);
+    // The slot's gain is MON's level (setTxMonitorVolume), applied in the
+    // mix as it is for MON's own audio.
+    m_masterMix.accumulate(kTxMonitorSlotId, m_cwSidetoneScratch.data(), want,
+                           /*muted*/ false, toHeadphones);
+    m_cwSidetoneQueued += want;
+}
+
 // DSP thread. The other half of txMonitorBlockReady: everything the
 // transmit thread has queued goes into the monitor's mixer slot, so this
 // drain mixes it. Called at the top of drainMixes, the only place the
@@ -5603,6 +5947,8 @@ void AudioEngine::ensureMixScratchFrames(int frames)
     m_everySliceScratch.assign(floats, 0.0f);
     m_avMixScratch.assign(floats, 0.0f);
     m_vaxScratch.assign(floats, 0.0f);
+    m_rxLevelerScratch.assign(floats, 0.0f);
+    m_cwSidetoneScratch.assign(floats, 0.0f);
     for (int k = 0; k < kMaxOwnerMixes; ++k) {
         m_ownerSpeakersScratch[static_cast<size_t>(k)].assign(floats, 0.0f);
         m_ownerHeadphonesScratch[static_cast<size_t>(k)].assign(floats, 0.0f);

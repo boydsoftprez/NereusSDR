@@ -4,11 +4,40 @@ A slice is a tuned receiver. A panadapter is the visible spectrum and waterfall 
 
 ## Create, select, and remove receivers
 
-Start with a connected radio and a visible panadapter. Click the panadapter where the new receiver should appear so that it becomes active, then use **View > Add slice on active pan** (shortcut **Ctrl+R**). A new flag should appear on that pan. Click its flag to make it the selected slice before adjusting mode, filter, volume, or DSP. The selected flag identifies which slice follows the desktop RX controls; selecting a flag does not retune it.
+Start with a connected radio and a visible panadapter. Click the panadapter where the new receiver should appear so that it becomes active, then use **View > Add slice on active pan** (shortcut **Ctrl+R**). A new flag should appear on that pan. By default the new slice copies the current receiver’s filter, AGC, noise blanker, noise reduction, squelch, step, volume and mode. RIT, XIT, lock and mute start off unless you change the new receiver defaults. When the desktop connects, it brings back every slice it had, on its pan, with the transmit and active slice; a slice the radio has no room for stays saved, and the window says so. Click its flag to make it the selected slice before adjusting mode, filter, volume, or DSP. The selected flag identifies which slice follows the desktop RX controls; selecting a flag does not retune it.
 
 If the command is disabled or no flag appears, read the toast/status reason. The radio's reported receiver capacity, active receiver use, hardware capabilities, Core permissions, and available audio/media resources can limit additions. There is no single operator-selected DDC map or universal slice count to override that allocation. Close an unneeded receiver or release a receiver you own before retrying. If an unavailable receiver belongs to another operator, do not remove it; ask the owner to release it or use the shared-slice actions described in [Core sharing](08-shared-core.md).
 
 To remove a receiver you control, right-click its flag and choose **Remove slice**. The last receiver cannot be removed. On a slice you only listen to, the close action stops your listening subscription rather than deleting the Core's receiver. Confirm that the flag disappears from your window; when receiver capacity was the issue, wait for the Core's resource state to settle before adding again. A short notice can identify a receiver stopped by the Core, a radio limit, or unavailable media. Treat that notice as the reason for the missing signal, not as a display redraw problem.
+
+### Choose how a new receiver starts
+
+Open **File > Settings… > General > New Slice**. These choices apply to
+new receivers opened by any window on this Core. Reconnecting restores
+existing receivers with their own saved settings.
+
+- Leave **Band** on **Same as the slice I am on** to start at your current
+  frequency. Pick a band to start at its usual frequency and mode instead.
+  An explicit **Mode** can override that mode. Check **Filter** if you want
+  a particular passband.
+- For noise reduction, change only the controls you want to fix in advance.
+  **Inherited** follows the receiver you copy when you create the slice.
+  **Restore inherited value** removes the override for that one control.
+- Choosing a particular **AGC** mode turns automatic threshold tracking off
+  unless you also choose to enable **AUTO AGC**. Leave the threshold
+  inherited to follow the original receiver.
+- **Lock** and **Mute** can start **Off**, start **On** or follow the
+  current slice. **RIT** and **XIT** can start **Off** or follow the
+  current slice, including its offset.
+
+For example, to compare noise reduction on the same signal, leave the band,
+mode and filter inherited and change only the noise reduction setting. Add
+the slice, check both flags and listen to each receiver in turn. Return that
+setting to **Inherited** before the next addition if it was a one-time test.
+
+[![New Slice settings with AGC, automatic threshold, AGC-T and noise reduction following the selected slice](images/desktop-new-slice-original.png)](images/desktop-new-slice-original.png)
+
+*AGC-T follows the selected receiver here. The gray −20 dB field has no effect while that choice is active.*
 
 ## Listen to and control an existing Core slice
 
@@ -54,11 +83,36 @@ The **RX2**, **SUB RX**, and **Pan Swap** two-receiver layout controls are expli
 
 ## Set a receiver's spectrum width
 
-Right-click the slice flag and open **Sample rate >**. The menu lists only rates accepted by the connected board and checks the resolved stream rate. Select a rate to change the bandwidth represented by that DDC stream. A wider rate shows more spectrum around the tuned signal but consumes more radio/network/DSP bandwidth; a narrower rate reduces the viewed window. The rate is not a private display zoom.
+Right-click the slice flag and open **Sample rate >**. The menu lists only rates accepted by the connected board and checks the resolved stream rate. Select a rate to change the bandwidth represented by that DDC stream. A new slice sharing a receiver uses that receiver’s rate. A new receiver starts at the source receiver’s rate unless the selected band view calls for a different one. Check the rate again after a band change or restart. A wider rate shows more spectrum around the tuned signal but consumes more radio/network/DSP bandwidth; a narrower rate reduces the viewed window. The rate is not a private display zoom.
 
 Slices that share one DDC stream share its sample rate, and their flags show the same resolved value. On Protocol 1 radios, the menu says **Sample rate (whole radio) >** because the rate applies radio-wide. The exact choices depend on model and protocol. Automatic allocation decides which active slices share streams, so a rate change can affect another co-hosted receiver. In a remote session the Core may ask for confirmation or refuse a rate change because of radio capability, version, ownership, or current operation. Read the confirmation's affected-slice list or the refusal reason before accepting or retrying.
 
-After choosing a rate, verify the checkmark in the flag's context menu and the width of the live spectrum. For Protocol 1, verify the other active receivers too. If the selection appears pending in **File > Settings... > Hardware > Hardware Config > Radio Info**, the page displays both pending and active rate and says **Reconnect to apply new sample rate**. Reconnect the window after receiving that instruction, then recheck the active rate. Do not assume a selected value took effect while the page still reports it as pending.
+After choosing a rate, verify the checkmark in the flag's context menu and the width of the live spectrum. For Protocol 1, verify the other active receivers too. If the selection appears pending in **File > Settings... > Hardware > Hardware Config > Radio Info**, the page displays both pending and active rate and says **Reconnect to apply new sample rate**. Reconnect the window after receiving that instruction, then recheck the active rate. Do not assume a selected value took effect while the page still reports it as pending. When slices that share a receiver come back at connect, the receiver takes the highest rate saved on them. A rate the radio does not support is refused with **This radio cannot run at that sample rate.** On Protocol 2, each pan draws at the rate of the receiver it shows, after a reconnect and after a change on the Radio Info page, including pans that are not active.
+
+### Fit a band or a segment
+
+Click **S** on the pan to fit the band-plan segment containing your slice.
+Click **B** to fit the band and limit tuning to its edges. The highlighted
+button shows the active view. Click **B** again to release the temporary
+limit. Each pan remembers band zoom separately for each band. If you
+select a different slice on the same pan, the limit follows your selection.
+Other pans keep their own settings.
+
+On a directly connected desktop, fitting a band can change the receiver
+rate. Check the brief rate notice at the bottom of the window. In a remote
+window, **B** limits your tuning without changing the Core's sample rate.
+Restoring the view follows the frequency sent by the Core.
+
+For ordinary zooming with **B** off, the current
+rate stays in use unless you turn on **View > Use highest sample rate on
+manual zoom out**. This option starts off. On a shared receiver, check who
+else is listening before changing the rate.
+
+## Zoom a pan wider than its receiver
+
+On a radio and ADC that offer wideband spectrum, you can zoom a pan out past its receiver's sample rate. The receiver's own span stays in the middle, with wideband spectrum on each side, and the pan shows **WIDE**. While it does, the radio's band-pass filter is bypassed for every receiver on that filter chain, which can let in strong out-of-band signals. A zoomed-out pan keeps its zoom across a reconnect, so the filter stays bypassed until you zoom back in to the receiver's rate or less.
+
+Only the window or device controlling a slice can bypass its filter. A window that only listens keeps its zoom on the desktop, with the sides dark unless another device's wide view is feeding them; a remote window that only listens shows the receiver's own span, and its pan can read **Refused: out of range** when its view lies wholly off the receiver. A click on the sides moves only a slice this window controls.
 
 ## Understand tuning limits at the edge of a window
 

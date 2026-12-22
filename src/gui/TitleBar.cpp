@@ -15,6 +15,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Reserve room for the disconnected prompt and profile badge.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-11-27 - setRates repaints only when the shown one-decimal Mbps text
+//                 changes, not for every new byte count. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - ConnectionSegment repaints only for what it shows: frameTick
+//                 no longer repaints, and setRttMs repaints only when the
+//                 shown RTT changes. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-12 - JJ's option B: fit small workspace text to the approved
 //                 11 logical-pixel floor. J.J. Boyd (KG4VCF), AI-assisted
 //                 via OpenAI Codex. Classic geometry and colors retained.
@@ -105,6 +114,7 @@
 #include "styles/WorkspaceStyle.h"
 #include "widgets/AppIcon.h"
 #include "widgets/MasterOutputWidget.h"
+#include "widgets/ProfileRailDock.h"
 #include "widgets/RadioSpeakerWidget.h"
 
 #include <QDateTime>
@@ -185,6 +195,18 @@ constexpr int kSideBySideReturnSpare = 16;
 // Fixed strip height. From AetherSDR TitleBar.cpp:30.
 constexpr int kStripHeight = 32;
 
+constexpr int kConnectionMinWidth = 200;
+constexpr int kConnectionDotLeft = 8;
+constexpr int kConnectionDotSize = 10;
+constexpr int kConnectionTextLeft = kConnectionDotLeft + kConnectionDotSize + 7;
+constexpr int kConnectionTextRightPad = 6;
+
+QFont connectionTextFont(const QWidget* segment)
+{
+    return WorkspacePreview::readableFont(
+        QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment);
+}
+
 } // namespace
 
 // =========================================================================
@@ -195,7 +217,7 @@ ConnectionSegment::ConnectionSegment(QWidget* parent)
     : QWidget(parent)
 {
     setFixedHeight(30);
-    setMinimumWidth(200);
+    setMinimumWidth(kConnectionMinWidth);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
@@ -261,6 +283,7 @@ void ConnectionSegment::setState(ConnectionState s)
     if (m_state == s) {
         return;
     }
+    const bool wasShowingDisconnectedPrompt = showsDisconnectedPrompt();
     m_state = s;
     if (s != ConnectionState::Connected) {
         m_controlPath.reset();
@@ -279,6 +302,9 @@ void ConnectionSegment::setState(ConnectionState s)
         m_pulseTimer.stop();
         m_pulseOn = false;
     }
+    if (wasShowingDisconnectedPrompt != showsDisconnectedPrompt()) {
+        updateGeometry();
+    }
     update();
 }
 
@@ -288,9 +314,15 @@ void ConnectionSegment::setRates(double rxMbps, double txMbps)
         qFuzzyCompare(m_txMbps + 1.0, txMbps + 1.0)) {
         return;
     }
+    // The segment shows each rate to one decimal (paintEvent's " %.1f
+    // Mbps"); a new byte count that reads the same paints nothing.
+    const auto shown = [](double mbps) { return QString::asprintf("%.1f", mbps); };
+    const bool changed = shown(m_rxMbps) != shown(rxMbps) || shown(m_txMbps) != shown(txMbps);
     m_rxMbps = rxMbps;
     m_txMbps = txMbps;
-    update();
+    if (changed) {
+        update();
+    }
 }
 
 void ConnectionSegment::setRemoteStatusText(const QString& text)
@@ -383,7 +415,7 @@ QString ConnectionSegment::audioMetricText(std::optional<double> kbps,
     case State::PlaybackProblem: break;
     }
     return tr("Audio %1 kbps %2")
-        .arg(kbps ? QString::number(*kbps, 'f', 1) : QStringLiteral("—"), status);
+        .arg(kbps ? QString::number(*kbps, 'f', 1) : QStringLiteral("–"), status);
 }
 
 void ConnectionSegment::setRemotePaths(std::optional<NetworkPathSnapshot> controls,
@@ -422,8 +454,7 @@ QWidget* ConnectionSegment::routePopup() const
 
 QSize ConnectionSegment::sizeHint() const
 {
-    QFont metricFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold);
-    const QFontMetrics metrics(WorkspacePreview::readableFont(metricFont, this), this);
+    const QFontMetrics metrics(connectionTextFont(this), this);
     const QString text = remotePresentationText();
     if (!text.isEmpty()) {
         // Dot + its gap + text + trailing breathing room. Reserve enough
@@ -431,7 +462,24 @@ QSize ConnectionSegment::sizeHint() const
         // status remains visible alongside the other three groups at 1440px.
         return {8 + 10 + 8 + metrics.horizontalAdvance(text) + 22, 30};
     }
-    return {200, 30};
+    if (m_state == ConnectionState::Disconnected) {
+        const QString prompt = disconnectedPrompt();
+        const int textWidth = qMax(metrics.horizontalAdvance(prompt),
+                                   metrics.boundingRect(prompt).right() + 1);
+        return {qMax(kConnectionMinWidth, kConnectionTextLeft + textWidth + kConnectionTextRightPad),
+                30};
+    }
+    return {kConnectionMinWidth, 30};
+}
+
+bool ConnectionSegment::showsDisconnectedPrompt() const
+{
+    return m_state == ConnectionState::Disconnected && remotePresentationText().isEmpty();
+}
+
+QString ConnectionSegment::disconnectedPrompt() const
+{
+    return tr("Disconnected. Click to connect.");
 }
 
 QString ConnectionSegment::remotePresentationText() const
@@ -475,13 +523,17 @@ void ConnectionSegment::setRttMs(int ms)
 {
     // Track the latest raw value so callers can read it back for
     // diagnostics; the painted value comes from smoothedRttMs().
+    // 2026-11-26: repaint only when the painted (smoothed) value changes.
+    const int shownBefore = smoothedRttMs();
     m_rttMs = ms;
 
     // Negative samples ("no rtt available") clear the smoothing queue
     // — re-attaching produces "— ms" until real samples flow again.
     if (ms < 0) {
         m_rttSamples.clear();
-        update();
+        if (smoothedRttMs() != shownBefore) {
+            update();
+        }
         return;
     }
 
@@ -489,7 +541,9 @@ void ConnectionSegment::setRttMs(int ms)
     while (m_rttSamples.size() > kRttSmoothingWindow) {
         m_rttSamples.dequeue();
     }
-    update();
+    if (smoothedRttMs() != shownBefore) {
+        update();
+    }
 }
 
 int ConnectionSegment::smoothedRttMs() const noexcept
@@ -542,7 +596,10 @@ void ConnectionSegment::frameTick()
     // Throttled activity tick — for now just nudges a repaint so the
     // pulse looks "live". The pulse timer above already drives the
     // animation; this slot exists for future per-frame visual cues.
-    update();
+    // 2026-11-26: no repaint here. Nothing painted depends on the frame
+    // count, and a repaint per network frame (about 2,600 a second) put
+    // raster redraws into every spectrum frame's repaint pass. MainWindow
+    // no longer connects RadioModel::frameReceived to this slot.
 }
 
 // Workspace preview: the status colours take Longpath's indicator tones
@@ -633,21 +690,22 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
     p.setBrush(WorkspacePreview::roleColour(QColor("#0f1420"), "inset"));
     p.drawRoundedRect(rect(), 3, 3);
 
-    p.setFont(WorkspacePreview::readableFont(QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), this));
+    p.setFont(connectionTextFont(this));
 
     // ── 1. State-encoding dot ──────────────────────────────────────────────
-    const QRect dotRect(8, height() / 2 - 5, 10, 10);
+    const QRect dotRect(kConnectionDotLeft, height() / 2 - kConnectionDotSize / 2,
+                        kConnectionDotSize, kConnectionDotSize);
     p.setBrush(stateDotColor());
     p.drawEllipse(dotRect);
 
-    int x = dotRect.right() + 8;
+    int x = kConnectionTextLeft;
     const int textY = height() / 2 + 4;
 
-    const QString remoteText = remoteTextForWidth(width() - x - 6);
+    const QString remoteText = remoteTextForWidth(width() - x - kConnectionTextRightPad);
     if (!remoteText.isEmpty()) {
         p.setPen(WorkspacePreview::roleColour(QColor("#c8d8e8"), "text"));
         p.drawText(x, textY, p.fontMetrics().elidedText(
-            remoteText, Qt::ElideRight, width() - x - 6));
+            remoteText, Qt::ElideRight, width() - x - kConnectionTextRightPad));
         m_lastRttX1 = x;
         m_lastRttX2 = width();
         m_lastPipX1 = m_lastPipX2 = 0;
@@ -656,7 +714,7 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
 
     if (m_state == ConnectionState::Disconnected) {
         p.setPen(WorkspacePreview::roleColour(QColor("#607080"), "text-scale"));
-        p.drawText(x, textY, tr("Disconnected — click to connect"));
+        p.drawText(x, textY, disconnectedPrompt());
         m_lastRttX1 = m_lastRttX2 = 0;
         m_lastPipX1 = m_lastPipX2 = 0;
         return;
@@ -684,10 +742,10 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
     // value too, so the green/yellow/red transitions don't flicker.
     const int rttDisplay = smoothedRttMs();
     p.setPen(rttColor(rttDisplay));
-    // QChar(0x2014) for the em-dash placeholder — same byte-escape
+    // QChar(0x2013) for the en-dash placeholder — same byte-escape
     // misinterpretation risk as the Mbps glyphs above; build via QChar.
     const QString rttText = (rttDisplay < 0)
-        ? QChar(0x2014) + QStringLiteral(" ms")
+        ? QChar(0x2013) + QStringLiteral(" ms")
         : QString::asprintf("%d ms", rttDisplay);
     p.drawText(x, textY, rttText);
     m_lastRttX1 = x;
@@ -800,6 +858,7 @@ TitleBar::TitleBar(AudioEngine* audio, QWidget* parent)
 
     // ── Left stretch ───────────────────────────────────────────────────────
     m_hbox->addStretch(1);
+    m_leftTitleStretch = m_hbox->itemAt(m_hbox->count() - 1)->spacerItem();
 
     // ── App-name label ─────────────────────────────────────────────────────
     // From AetherSDR TitleBar.cpp:101-104 — text swapped to "NereusSDR".
@@ -954,6 +1013,28 @@ void TitleBar::setRadioModel(RadioModel* model)
     m_radioSpeaker->setRadioModel(model);
 }
 
+void TitleBar::setProfileRailDock(ProfileRailDock* dock)
+{
+    if (m_profileRailDock) {
+        m_profileRailDock->removeEventFilter(this);
+    }
+    m_profileRailDock = dock;
+    if (m_profileRailDock) {
+        m_profileRailDock->installEventFilter(this);
+    }
+    m_hbox->invalidate();
+}
+
+bool TitleBar::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_profileRailDock.data()
+        && (event->type() == QEvent::Show || event->type() == QEvent::Hide
+            || event->type() == QEvent::Resize)) {
+        m_hbox->invalidate();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 bool TitleBar::event(QEvent* event)
 {
     // The layout has already placed the children for this resize or
@@ -986,17 +1067,29 @@ void TitleBar::updateVolumeForm()
     if (m_updatingVolumeForm || !isVisible()) {
         return;
     }
+    // The collapsed badge is anchored to the title and floats over the
+    // left stretch. Keep that space clear of the local connection prompt.
+    const int badgeSpace = m_connectionSegment->showsDisconnectedPrompt()
+                              && m_profileRailDock && m_profileRailDock->isVisible()
+        ? m_profileRailDock->sizeHint().width() + ProfileRailDock::kTitleGap
+        : 0;
     if (!m_stacked) {
         m_sideBySideGroupWidth = m_volumeGroup->sizeHint().width();
     }
     if (m_sideBySideGroupWidth <= 0) {
         return;
     }
-    const int need = m_connectionSegment->sizeHint().width();
+    const int need = m_connectionSegment->sizeHint().width() + badgeSpace;
     const int sideBySide = segmentWidthSideBySide();
     const bool stack = m_stacked ? sideBySide < need + kSideBySideReturnSpare
                                  : sideBySide < need;
     setVolumeStacked(stack);
+    if (m_leftTitleStretch->minimumSize().width() != badgeSpace) {
+        const QSizePolicy::Policy policy = badgeSpace > 0 ? QSizePolicy::MinimumExpanding
+                                                         : QSizePolicy::Expanding;
+        m_leftTitleStretch->changeSize(badgeSpace, 0, policy, QSizePolicy::Minimum);
+        m_hbox->invalidate();
+    }
 }
 
 void TitleBar::setVolumeStacked(bool stacked)

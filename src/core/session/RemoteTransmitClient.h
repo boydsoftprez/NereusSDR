@@ -1,4 +1,5 @@
 #pragma once
+#include "core/safety/TxKeepalive.h"
 // =================================================================
 // src/core/session/RemoteTransmitClient.h  (NereusSDR)
 // =================================================================
@@ -30,16 +31,28 @@
 // Task 37 (R-IOS-13; remote design section 12.1): while this window has a
 // key down or on, asked TUNE or two-tone on, or has VOX armed, it sends
 // tx.keepalive {sequence, epoch} every 100 ms, so the Core's watchdog
-// knows the link is alive. Each goes once: on the media connection's "tx"
-// data channel when that is open (unordered, never retransmitted), and
-// otherwise on the session. The sequence starts at 1 and rises by one with
-// every keepalive, and never starts again while the link lasts; the epoch
-// is the window's key's (from its answer), or 4294967295 before the answer
-// and for a key that has none (VOX, TUNE, two-tone), which the Core counts
-// as never older.
+// knows the link is alive. Each sequence goes on the media connection's
+// "tx" data channel when that is open, and on the session as well. The
+// channel is unordered and never retransmitted, so a relay can drop a
+// send the library already accepted; four drops in a row is the Core's
+// 400 ms quiet link, which turns VOX off and cuts a live transmission.
+// The session copy of the same sequence still arrives. The Core counts a
+// sequence once, so the copy changes nothing when the channel copy got
+// there. The sequence starts at 1 and rises by one with every keepalive,
+// and never starts again while the link lasts; the epoch is the window's
+// key's (from its answer), or 4294967295 before the answer and for a key
+// that has none (VOX, TUNE, two-tone), which the Core counts as never
+// older.
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-06: First-look fixes: a key's release ends only what that key
+//               started; cwActivityEnded. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: setCwPaddle.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25 - Created for the desktop remote window's transmit
 //                (R-IOS-13, R-R3-42). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -84,6 +97,18 @@
 //               microphone line follows a program key that arrives or ends
 //               under the screen key (the key down does not move then).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-26: CW transmit, remote CW (R-CW-48): sendCwText,
+//               sendCwMemory, stopCw, setCwKey, setCwAvailable and
+//               cwRefused. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-25: A keepalive the "tx" channel accepts is also sent on the
+//               session, same sequence. A relay drop of the channel copy
+//               was a quiet link: VOX turned off mid-transmission.
+//               J.J. Boyd (KG4VCF), AI-assisted via Grok.
+//   2026-11-05: hot keys plan Task 4: screenKeyDownChanged. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 11: setVoiceMessageSending, keepalives
+//               while the Core's voice keyer sends this window's message.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -91,6 +116,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QString>
 #include <QTimer>
 
@@ -135,6 +161,14 @@ public:
 
     // ---- Task 37: the keepalive ----
     /// Sends one keepalive; true when it went.
+    using CwKeepaliveSender = std::function<bool(const TxKeepalive&)>;
+    void setSessionCwKeepalive(CwKeepaliveSender sender) { m_sessionCwKeepalive = std::move(sender); }
+    void setChannelCwKeepalive(CwKeepaliveSender sender) { m_channelCwKeepalive = std::move(sender); }
+    void setAuxiliaryCwKeepalive(CwKeepaliveSender sender) { m_auxiliaryCwKeepalive = std::move(sender); }
+    quint32 remoteCwEpoch() const { return m_cwEpoch; }
+    void setRemoteCwActivity(quint32 epoch, bool active);
+    void setCwReleaseAvailable(bool available) { m_cwReleaseAvailable = available; }
+    void setCwPaddleAvailable(bool available) { m_cwPaddleAvailable = available; }
     using KeepaliveSender = std::function<bool(quint64 sequence, quint32 epoch)>;
     /// How often a keepalive goes (RemoteTxWatchdog::kKeepaliveIntervalMs).
     static constexpr int kKeepaliveIntervalMs = 100;
@@ -147,8 +181,9 @@ public:
     /// The session's tx.keepalive (sent once, never three times).
     void setSessionKeepalive(KeepaliveSender sender) { m_sessionKeepalive = std::move(sender); }
     /// The media connection's "tx" data channel; tried first while no
-    /// release waits for its primary-session delivery barrier. Unset, or
-    /// false (no channel open), the session carries it.
+    /// release waits for its primary-session delivery barrier. The session
+    /// carries the same sequence either way: when this send is accepted,
+    /// and when it is unset or returns false.
     void setChannelKeepalive(KeepaliveSender sender) { m_channelKeepalive = std::move(sender); }
     /// Independent watch socket: one copy of this timer's sequence/epoch.
     /// Its result never replaces the existing channel-or-primary copy.
@@ -158,6 +193,14 @@ public:
     }
     /// The Core's VOX is on (the window's mirrored transmit.voxEnabled).
     void setVoxArmed(bool armed);
+    /// Recording plan Task 11: the Core's voice keyer is sending this
+    /// window's message, or waiting to repeat it (the mirrored recordings
+    /// voiceKeyer.sending names this device). It keys the radio as this
+    /// device, which the Core's watchdog watches like any key of its, so
+    /// keepalives go while it does (and the link offers remote transmit).
+    /// The window's mirror keeps it; a new session does not clear it.
+    void setVoiceMessageSending(bool sending);
+    bool voiceMessageSending() const { return m_voiceMessageSending; }
     /// Keepalives are going out now.
     bool keepaliveRunning() const { return m_keepaliveTimer.isActive(); }
     /// The epoch the next keepalive names.
@@ -202,6 +245,27 @@ public:
     /// before its carrier keyed (its notice tuneEnded). The TUNE asked for
     /// is over: the next press asks it on again, and its keepalives stop.
     void tunerTuneEnded();
+
+    // ---- CW transmit (R-CW-48): the Core's CWX sender ----
+    /// The Core told this window remoteCwVersion 2 or later.
+    void setCwAvailable(bool available) { m_cwAvailable = available; m_cwReleaseAvailable = available; }
+    /// CW starts can go now (remote transmit and remoteCwVersion 2).
+    bool cwAvailable() const { return m_available && m_cwAvailable; }
+    /// Stop and key-up remain available with remoteCwVersion 1.
+    bool cwReleaseAvailable() const { return m_available && m_cwReleaseAvailable; }
+    /// Dot and dash can go now (remote transmit and remoteCwVersion 3).
+    bool cwPaddleAvailable() const { return m_available && m_cwPaddleAvailable; }
+    /// cw.send {text}, cw.memory {number} (1..8), cw.stop {} and cw.key
+    /// {down}, each kCopies times under one id. They return the id, or 0
+    /// when nothing could be sent. A refusal arrives as cwRefused.
+    quint32 sendCwText(const QString& text);
+    quint32 sendCwMemory(int number);
+    quint32 stopCw();
+    quint32 setCwKey(bool down);
+    /// Hot keys (R-HK-13): cw.paddle {dot, dash}, the state of both keys on
+    /// each change, kCopies times under one id, with keepalives while either
+    /// is down. Returns the id, or 0 when nothing could be sent.
+    quint32 setCwPaddle(bool dot, bool dash);
 
     // ---- A program through this window's TCI server ("tci") ----
     /// programAudio: the program's trx carried ",tci", so its own audio
@@ -258,6 +322,9 @@ signals:
     /// The Core refused the operator's press (or a release), in its words.
     void refused(const QString& reason, const QString& code, const QString& fix);
     void micKeyDownChanged(bool down);
+    /// screenKeyDown() changed. Emitted from publish(), as micKeyDownChanged,
+    /// which a program key on the same device can keep from changing.
+    void screenKeyDownChanged(bool down);
     /// 2026-10-15: programAudioKey() changed. Emitted from publish(), on
     /// this object's thread, before the call that changed it returns
     /// (keyForProgram, unkeyForProgram, an answer, a stop, a reset), also
@@ -265,6 +332,11 @@ signals:
     void programAudioKeyChanged(bool programAudio);
     void holdsTransmitChanged(bool holds);
     void micSourceChanged(RemoteMicSource accepted, bool settled, const QString& reason);
+    /// CW transmit (R-CW-48): the Core refused a cw.* request, in its words.
+    void cwRefused(const QString& reason, const QString& code, const QString& fix);
+    /// This window's CW activity is over: stopped here, ended by the Core, or
+    /// the session retired. A key still held needs a fresh press.
+    void cwActivityEnded();
 
 private:
     enum class Phase { Idle, Waiting, On };
@@ -276,15 +348,22 @@ private:
         /// A program key asked with ",tci": it brings its own audio.
         bool programAudio{false};
     };
-    enum class Kind { ScreenKey, ProgramKey, Release, Tune, TwoTone, MicSource };
+    enum class Kind { ScreenKey, ProgramKey, Release, Tune, TwoTone, MicSource, Cw, CwRelease };
+    // What started the CW activity now running, so a release ends only its own.
+    enum class CwOwner { None, Message, Key, Paddle };
+    void endCwActivityOf(CwOwner key);
     struct Pending {
         Kind kind;
         QByteArray verb;
         bool releaseIntent;
+        quint64 cwGeneration{0};
+        // Who ran before this press took over: a press that starts nothing gives it back.
+        CwOwner cwOwnerBefore{CwOwner::None};
     };
 
     quint32 send(const QByteArray& verb, const QList<MirrorUpdate>& arguments, Kind kind,
-                 bool releaseIntent = false, bool allowUnavailableRelease = false);
+                 bool releaseIntent = false, bool allowUnavailableRelease = false,
+                 CwOwner cwOwnerBefore = CwOwner::None);
     quint32 requestTwoTone(const QByteArray& verb, const char* argument, bool on);
     void release(quint32 epoch);
     void reset();
@@ -301,6 +380,18 @@ private:
     QString m_micSourceReason;
     Sender m_sender;
     bool m_available{false};
+    bool m_cwAvailable{false};
+    bool m_cwPaddleAvailable{false};
+    bool m_cwReleaseAvailable{false};
+    bool m_cwPending{false};
+    CwOwner m_cwOwner{CwOwner::None};
+    QPair<bool, bool> m_cwPaddleReported{false, false};    // dot, dash, as last sent
+    quint32 m_cwEpoch{0};
+    quint32 m_cwRetiredEpoch{0};
+    quint64 m_cwGeneration{0};
+    CwKeepaliveSender m_sessionCwKeepalive;
+    CwKeepaliveSender m_channelCwKeepalive;
+    CwKeepaliveSender m_auxiliaryCwKeepalive;
     Key m_screen;
     Key m_program;
     std::function<void(const Answer&)> m_programAnswer;
@@ -326,6 +417,7 @@ private:
     quint32 m_twoToneCommandId{0};
     quint64 m_twoToneRequestSerial{0};
     bool m_voxArmed{false};
+    bool m_voiceMessageSending{false};
     KeepaliveSender m_sessionKeepalive;
     KeepaliveSender m_channelKeepalive;
     KeepaliveSender m_auxiliaryKeepalive;
@@ -341,6 +433,7 @@ private:
     quint32 m_coreStopSerial{0};   // fix wave M7
     bool m_coreTransmitting{false};
     bool m_publishedKeyDown{false};
+    bool m_publishedScreenDown{false};
     bool m_publishedProgramAudio{false};
     bool m_publishedHolds{false};
 };

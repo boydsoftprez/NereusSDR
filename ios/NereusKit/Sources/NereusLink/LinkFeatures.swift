@@ -1,9 +1,19 @@
 // NereusSDR for iOS: the features the app declares in its hello
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-10-31: Declare measured NNR load warnings without changing legacy limits.
+//   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-22: the app declares displayCodec 2 (NSDC v2).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-24: the app declares setupDescription 30 (General's Filters page).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-30: Declare frequency-context Roundtable version 2. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-10-24: the app declares roundtable 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-26: CW transmit, the app declares remoteCw 1 and cwSettings 1
+//   (R-CW-50). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-10-28: CW v2 lease, heartbeat and retirement integration.
+//   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
@@ -26,8 +36,8 @@
 /// reads `txState`. A Core that is sent it at minor 11 watches the app's
 /// keepalives and stops a key of the app's that goes quiet.
 ///
-/// `setupDescription` 30: the app draws every Setup page the Core
-/// describes, through description version 30 (Display's Grid & Scales,
+/// `setupDescription` 31: the app draws every Setup page the Core
+/// describes, through description version 31 (Display's Grid & Scales,
 /// 3D View and the rest of Setup > Display, Appearance's Reset all
 /// colors, then the pages versions 13 to 24 add: 17 the Alex-1 low-pass
 /// rows, 18 the HL2 clock rows, 19 the CFC band editor, 20 the PA
@@ -40,7 +50,7 @@
 /// beside Fill Color, 28 Spectrum Defaults' Sizing row with the Size and
 /// Hz/bin Target rows it gates, and the two averaging times from 1 ms,
 /// 29 the regrouped Display pages, 30 General's Filters page with Limit
-/// filter edges to sidebands), and sends each control to its owner
+/// filter edges to sidebands, 31 Display’s RX Passband toggle), and sends each control to its owner
 /// (the Setup description contract); the Core sends the `setup` object
 /// and projects each category to this version. A Core that offers less
 /// is read at its own version; rows it cannot run on a phone stay greyed
@@ -230,11 +240,41 @@
 /// on, and a media `start` may ask for it; a connection that did not ask
 /// gets NSDC v1 as before.
 ///
+/// `roundtable` 1: the app shows the Core's Roundtable, the chat rooms of
+/// the stations heard on each frequency. The Core then sends
+/// `stationRoundtableVersion`, the `roundtable` object, the
+/// `roundtableRooms` and `roundtableRoom:<id>` record streams, takes the
+/// `roundtable.*` verbs, and sends its `Roundtable/` settings and the spot
+/// sources' `roundtableState` and `roundtableText`; a Core that sends none
+/// leaves Roundtable unavailable.
+/// `remoteCw` 2: the app sends CW through the Core's CWX sender (CWX on
+/// Tools: `cw.send`, `cw.memory` and `cw.stop`). The Core then sends
+/// `remoteCwVersion` 2 beside `remoteTx`, and takes those verbs from this
+/// app. CW liveness carries cwEpoch on the shared heartbeat. A v1 Core
+/// keeps Stop available and leaves CW start greyed with its reason.
+///
+/// `cwSettings` 1: the app reads and changes the CW settings on `transmit`
+/// (the keyer speed, break-in and its delay, the sidetone, the CWX
+/// memories). The Core then sends them at `transmitSettingsVersion` 16; a
+/// Core that sends none leaves the CW controls greyed with the update note.
+///
+/// `bandStack` 1: the app reads the Core's band stack document. The Core then
+/// sends `bandStackVersion` and the `bandStack` object, and takes the
+/// `bandStack.*` verbs from this app; a Core that sends none leaves the band
+/// stack greyed with the update note.
+///
+/// `recordings` 1: the app shows and works the Core's recordings and its
+/// voice keyer. The Core then sends `recordingsVersion` (1 to 3) and the
+/// `recordings` object, takes the `recordings.*` verbs and, at 3, the
+/// `voiceKeyer.*` verbs, and sends this device's own playback as
+/// `recordings.playback`; a Core that sends none leaves every recording
+/// control greyed with "This Core needs an update for recordings.".
+///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
 public enum LinkFeatures {
     public static let app: [String: Int] = ["deviceAuth": 1, "sessionHolder": 1, "remoteTx": 1,
-                                            "setupDescription": 30, "settingsHygiene": 2,
+                                            "setupDescription": 31, "settingsHygiene": 2,
                                             "radioAntennaRows": 2,
                                             "vax": 1, "txEqCurve": 2,
                                             "diversityPattern": 1, "diversityControl": 1, "logCategoryList": 1, "radioModels": 1, "band2m": 1,
@@ -247,5 +287,7 @@ public enum LinkFeatures {
                                             "audioQuality": 1, "stationCat": 1,
                                             "radioSpeaker": 1, "coreSpeaker": 1,
                                             "spectrumPicture": 1, "firmwareBeta": 1,
-                                            "tuneDriveSource": 1, "displayCodec": 2]
+                                            "tuneDriveSource": 1, "displayCodec": 2,
+                                            "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
+                                            "bandStack": 1, "recordings": 1]
 }

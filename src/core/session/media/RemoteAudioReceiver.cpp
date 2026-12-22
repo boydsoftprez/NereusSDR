@@ -1,6 +1,21 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-14: Conceal a second stall on demand when the native matcher
+//               runs dry. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-14: Let a single in-order packet prevent a dry device read.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Cover small device reads between receive worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Keep the receive worker's 2 ms timed wake on Windows.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Check native packet rescue against the current callback
+//               size. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Timestamp native playout with the queue at the time of
+//               the read. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Rescue the next queued packet if a device matcher cannot
+//               supply its next callback after a receipt gap. J.J. Boyd
+//               (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-16: remote audio rides out short network stalls (JJ approved
 //               2026-10-16, revising R-R3-21's 500 ms): a playing stream
 //               asks for a fresh context only after kNoPacketsRestartNs
@@ -46,6 +61,10 @@
 #include <mutex>
 #include <numeric>
 #include <thread>
+#ifdef Q_OS_WIN
+#include "core/LogCategories.h"
+#include <windows.h>
+#endif
 
 namespace NereusSDR {
 namespace {
@@ -118,6 +137,94 @@ AudioHeader inspectAudioRtp(const QByteArray& packet, quint32 ssrc, RemoteAudioP
 }
 }
 namespace {
+constexpr auto kReceiverWait = std::chrono::milliseconds(2);
+
+// At most one empty-queue loss is released per wake. A coarse Windows
+// timeout can cost several 4 ms lossless intervals. As in the display
+// sender, wait on a precise timer and an event for arrivals and stop.
+class ReceiverWake final {
+public:
+    ReceiverWake()
+    {
+#ifdef Q_OS_WIN
+#ifdef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+        m_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                         TIMER_ALL_ACCESS);
+        if (m_timer) {
+            m_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        }
+        if (!m_event) {
+            useFallback(GetLastError());
+        }
+#else
+        useFallback(ERROR_NOT_SUPPORTED);
+#endif
+#endif
+    }
+    ~ReceiverWake()
+    {
+#ifdef Q_OS_WIN
+        if (m_timer) { CloseHandle(m_timer); }
+        if (m_event) { CloseHandle(m_event); }
+#endif
+    }
+
+    void notify()
+    {
+#ifdef Q_OS_WIN
+        // Immutable until after the worker joins, even on timer failure.
+        if (m_event) { SetEvent(m_event); }
+#endif
+        m_condition.notify_one();
+    }
+
+    template <typename Ready>
+    void wait(std::unique_lock<std::mutex>& lock, Ready ready)
+    {
+#ifdef Q_OS_WIN
+        if (m_timer && !ready()) {
+            LARGE_INTEGER due;
+            due.QuadPart = -kReceiverWait.count() * 10'000; // relative, in 100 ns units
+            if (SetWaitableTimer(m_timer, &due, 0, nullptr, nullptr, FALSE)) {
+                const HANDLE handles[] = {m_event, m_timer};
+                // An event for an already drained packet can be pending.
+                // Recheck under the mutex without extending the deadline.
+                while (!ready()) {
+                    lock.unlock();
+                    const DWORD wake = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+                    const DWORD error = wake == WAIT_FAILED ? GetLastError() : 0;
+                    lock.lock();
+                    if (wake == WAIT_OBJECT_0 + 1) { return; }
+                    if (wake == WAIT_FAILED) {
+                        useFallback(error);
+                        break;
+                    }
+                }
+                if (ready()) { return; }
+            } else {
+                useFallback(GetLastError());
+            }
+        }
+#endif
+        m_condition.wait_for(lock, kReceiverWait, ready);
+    }
+
+private:
+    std::condition_variable m_condition;
+#ifdef Q_OS_WIN
+    // Only the worker uses the timer. The event stays valid for submit()
+    // and stop() throughout the receiver's lifetime.
+    HANDLE m_timer = nullptr;
+    HANDLE m_event = nullptr;
+    void useFallback(DWORD error)
+    {
+        if (m_timer) { CloseHandle(m_timer); }
+        m_timer = nullptr;
+        qCWarning(lcAudio) << "Remote audio using coarse Windows waits, error" << error;
+    }
+#endif
+};
+
 // One packet as submit() queued it for the worker.
 struct ReceivedAudioPacket { QByteArray bytes; quint32 timestamp; qint64 arrival; quint16 sequence; };
 }
@@ -139,7 +246,7 @@ struct RemoteAudioReceiver::WorkerState {
     // R-AUD-15: the rest of a wake when the output's bus has its own clock
     // matcher (intoMatcher): released by the jitter hold once the matcher
     // has room for the packet, written as 48 kHz stereo.
-    bool passIntoMatcher(qint64 now);
+    bool passIntoMatcher(qint64 now, std::optional<int> queuedFrames);
     // R-AUD-15: whether the bus's matcher has room for one more packet.
     bool matcherTakesPacket() const;
 
@@ -154,7 +261,7 @@ struct RemoteAudioReceiver::WorkerState {
     // a decode failure.
     QVector<float> decodePacket(const QByteArray& packet);
     void publishSpeakerQueue(const std::optional<IAudioBus::OutputPacing>& pacing);
-    RemoteAudioRateMatcherStats publishMatcherStats();
+    RemoteAudioRateMatcherStats publishMatcherStats(std::optional<int>* liveQueueFrames = nullptr);
     void notify(const QString& reason, Fault fault, bool fatal = false);
     void trimStartBacklog(std::deque<ReceivedAudioPacket>& batch, bool backlog);
     void noteReleased(quint32 timestamp, bool concealed, qint64 atNs);
@@ -225,7 +332,6 @@ struct RemoteAudioReceiver::WorkerState {
     qint64 maxWakeGap = 0;
     quint64 accepted = 0, late = 0, invalid = 0, duplicate = 0;
     quint64 publishedUnderflows = 0, publishedOverflows = 0;
-    std::optional<IAudioBus::OutputPacing> initialPacing;
     bool playing = false;
     // Connect-time start: nothing has been released for playback yet.
     // The receiver has no starting-fill constant of its own (the jitter
@@ -282,7 +388,7 @@ struct RemoteAudioReceiver::Private {
     // the passes through runWorkerPassForTest().
     bool stepMode = false;
     std::mutex mutex;
-    std::condition_variable wake;
+    ReceiverWake wake;
     std::deque<Packet> incoming;
     std::atomic<bool> running{false};
     std::atomic<quint64> decoded{0};
@@ -536,7 +642,7 @@ void RemoteAudioReceiver::stop()
     ++d->generation;
     if (d->worker.joinable()) {
         d->stopWorker.store(true);
-        d->wake.notify_one();
+        d->wake.notify();
         d->worker.join();
     }
     // Step mode: the state ends here, on the owner thread that ran it (the
@@ -706,7 +812,8 @@ void RemoteAudioReceiver::WorkerState::publishSpeakerQueue(
     d->speakerQueuedFrames.store(pacing ? pacing->queuedFrames : -1);
 }
 
-RemoteAudioRateMatcherStats RemoteAudioReceiver::WorkerState::publishMatcherStats()
+RemoteAudioRateMatcherStats RemoteAudioReceiver::WorkerState::publishMatcherStats(
+    std::optional<int>* liveQueueFrames)
 {
     RemoteAudioRateMatcherStats stats = matcher.stats();
     if (intoMatcher) {
@@ -722,6 +829,9 @@ RemoteAudioRateMatcherStats RemoteAudioReceiver::WorkerState::publishMatcherStat
             stats.ringCapacityFrames = bus->rsizeFrames;
             stats.ringFillFrames = int(std::lround(std::max(0.0, bus->fillFrames)));
             stats.controlActive = bus->controlActive;
+            if (liveQueueFrames && bus->packetFrames == packetFrames) {
+                *liveQueueFrames = bus->queuedFrames;
+            }
         }
     }
     const quint64 underflows = std::max(0, stats.underflows);
@@ -867,7 +977,7 @@ bool RemoteAudioReceiver::WorkerState::setup()
     lastAdmitted = startedAt;
     previousWake = startedAt;
     // R-R3-43: a PCM sink has no speaker to pace it and no rate matcher.
-    initialPacing = sinkMode ? std::optional<IAudioBus::OutputPacing>{}
+    const auto initialPacing = sinkMode ? std::optional<IAudioBus::OutputPacing>{}
                                         : d->engine->remotePlaybackPacing(d->output);
     if (sinkMode) {
         if (decoder && !decoder->isReady()) {
@@ -940,7 +1050,7 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     {
         std::unique_lock<std::mutex> lock(d->mutex);
         if (waitForWork && (!stageRun || !stageRun->hasRunnableWork())) {
-            d->wake.wait_for(lock, std::chrono::milliseconds(2), [this] {
+            d->wake.wait(lock, [this] {
                 return d->stopWorker.load() || !d->incoming.empty() || d->overflow;
             });
         }
@@ -1172,10 +1282,16 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     // R-R3-21: the rate matcher's fill above its working level
     // (half its ring, where WDSP rmatch starts and steers) is delay
     // too; shedding as the hold eases counts it.
+    std::optional<int> queuedFrames;
     if (intoMatcher) {
         // R-AUD-15: the bus matcher's fill above its target (half its
         // automatic size, where it starts and steers), at the device rate.
         if (const auto bus = d->engine->remotePlaybackMatcherStats(d->output)) {
+            // fillFrames becomes a control average once the clock locks.
+            // Only the live queue tells us if the next callback fits.
+            if (playing && speakerStartedAt && bus->packetFrames == packetFrames) {
+                queuedFrames = bus->queuedFrames;
+            }
             jitter.setDownstreamExcessNs(qint64(
                 (bus->fillFrames - double(bus->rsizeFrames) / 2.0) * 1e9 / double(deviceRate)));
         }
@@ -1199,7 +1315,7 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
         else { decoder->decodeRtp(shed, ssrc); }
     }
     if (intoMatcher) {
-        return passIntoMatcher(now);
+        return passIntoMatcher(now, queuedFrames);
     }
     // At most the bounded jitter window per wake, never an
     // unbounded catch-up burst.
@@ -1387,8 +1503,20 @@ bool RemoteAudioReceiver::WorkerState::matcherTakesPacket() const
     return bus->queuedFrames + bus->packetOutFrames <= bus->packetHighWaterFrames;
 }
 
-bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
+bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional<int> queuedFrames)
 {
+    // A running device can change its callback size. Read this pass's
+    // pacing before release and reuse it for the progress check below.
+    const auto pacing = d->engine->remotePlaybackPacing(d->output);
+    // The first read can be imminent. Count only complete reads and cover
+    // a read racing the next timed wake. At 48 kHz a 64-frame device can
+    // read twice in 2 ms, even with 96 frames (2 ms of audio) queued.
+    bool shortBeforeWake = false;
+    if (queuedFrames && pacing && pacing->callbackFrames > 0) {
+        const int quantum = pacing->callbackFrames;
+        const qint64 usableFrames = *queuedFrames - *queuedFrames % quantum;
+        shortBeforeWake = usableFrames * 1'000 <= qint64(deviceRate) * kReceiverWait.count();
+    }
     // R-AUD-15, settled call 30 as amended 2026-10-10: released by the
     // jitter hold (the Core's RTP clock paces the release, the bus's
     // matcher the device), at most the window per wake, each release
@@ -1403,9 +1531,16 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
     bool behindWaited = false;
     for (int i = 0; i < jitter.maxPackets(); ++i) {
         // tick() ran this wake (pass()), so the queue's answer is current.
-        if (!jitter.hasReady(now)) { break; }
+        const bool due = jitter.hasReady(now);
+        // A delayed batch can arrive one packet at a time. If the device
+        // would run dry, take the exact next packet once per pass, even
+        // if it is the only one here. A lone rewind already played as
+        // concealment and keeps its existing deadline.
+        if (!due && (i != 0 || !shortBeforeWake || jitter.hasLoneRewind())) {
+            break;
+        }
         if (!matcherTakesPacket()) {
-            matcherRefused = true;
+            matcherRefused = due;
             break;
         }
         // Read before the release: how long this interval stood ready
@@ -1413,7 +1548,14 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
         // waited).
         const qint64 waitedNs = matcherRefused || behindWaited
             ? std::max<qint64>(1, jitter.readyForNs(now)) : 0;
-        const auto frame = jitter.takeReady(now);
+        auto frame = due ? jitter.takeReady(now) : jitter.takeExpectedPresentEarly(now);
+        // Under a deepened hold, an early packet can run out before the
+        // next loss deadline. Use the same on-demand concealment as the
+        // receiver's own matcher only when the queue is empty. A later
+        // queued packet still anchors the deadline of a hole.
+        if (!due && !frame && jitter.queuedPackets() == 0) {
+            frame = jitter.concealExpectedNow(now);
+        }
         if (!frame) { break; }
         matcherRefused = false;
         behindWaited = waitedNs > 0;
@@ -1460,10 +1602,9 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
     }
     d->reorderQueuedPackets.store(jitter.queuedPackets());
     if (!playing) {
-        publishSpeakerQueue(d->engine->remotePlaybackPacing(d->output));
+        publishSpeakerQueue(pacing);
         return true;
     }
-    const auto pacing = d->engine->remotePlaybackPacing(d->output);
     if (!pacing) {
         notify(QStringLiteral("Speaker device timing became unavailable"),
                Fault::SpeakerTimingUnavailable, true);
@@ -1490,14 +1631,18 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
     // The bus's matcher counters. Its dry runs and overruns are its own to
     // repair (a slew, a crossfaded skip, a size step), so they are counted,
     // not a reason to ask for a fresh context.
-    const auto stats = publishMatcherStats();
+    const qint64 readStart = d->now();
+    std::optional<int> liveQueueFrames;
+    const auto stats = publishMatcherStats(&liveQueueFrames);
     if (stats.controlActive) {
         d->driftRatio.store(stats.currentRatio);
         d->hasDriftRatio.store(true);
     }
     // R-R3-35: the newest written sample is heard after the matcher fill,
-    // then the device. The matcher is the whole queue.
-    const qint64 readStart = d->now();
+    // then the device. Once control is active outputPacing() can report
+    // a smoothed fill. Pair the packet end with the instantaneous queue
+    // from the same read window to avoid a packet-period timing error.
+    // Keep the control average for clock steering and delay shedding.
     const auto finalPacing = d->engine->remotePlaybackPacing(d->output);
     const qint64 readEnd = d->now();
     publishSpeakerQueue(finalPacing);
@@ -1507,7 +1652,7 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
             RemoteAudioPlayoutPoint point;
             point.rtpTimestamp = *pushedEnd;
             point.measuredNs = readStart + (readEnd - readStart) / 2;
-            point.matcherFillFrames = std::max(0, finalPacing->queuedFrames);
+            point.matcherFillFrames = std::max(0, liveQueueFrames.value_or(finalPacing->queuedFrames));
             point.speakerQueuedFrames = 0;
             point.deviceLatencyNs = finalPacing->deviceLatencyNs;
             point.deviceRateHz = deviceRate;
@@ -1571,6 +1716,6 @@ void RemoteAudioReceiver::submit(const QByteArray& packet)
             d->incoming.push_back({packet, header.timestamp, d->now(), header.sequence});
         }
     }
-    d->wake.notify_one();
+    d->wake.notify();
 }
 } // namespace NereusSDR

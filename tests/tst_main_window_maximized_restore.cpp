@@ -43,6 +43,7 @@
 #include "core/AppSettings.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "gui/MainWindow.h"
+#include "gui/WindowUpdatePacer.h"
 #include "gui/SpectrumWidget.h"
 
 using namespace NereusSDR;
@@ -87,6 +88,47 @@ class TstMainWindowMaximizedRestore : public QObject {
     Q_OBJECT
 
 private slots:
+    void pacedWindowGroupsBurstsAndRecoversAfterHide()
+    {
+        class Probe final : public QWidget {
+        public:
+            int updates = 0;
+            bool event(QEvent* e) override
+            {
+                if (e->type() == QEvent::UpdateRequest) { ++updates; }
+                return QWidget::event(e);
+            }
+        };
+        Probe top;
+        top.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&top));
+        WindowUpdatePacer pacer(&top);
+        const int before = top.updates;
+        for (int i = 0; i < 12; ++i) {
+            QEvent request(QEvent::UpdateRequest);
+            QCoreApplication::sendEvent(&top, &request);
+        }
+        QCOMPARE(top.updates, before);
+        QEvent refresh(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(top.windowHandle(), &refresh);
+        QCOMPARE(top.updates, before + 1);
+        QCoreApplication::sendEvent(top.windowHandle(), &refresh);
+        QCOMPARE(top.updates, before + 1);
+
+        QEvent next(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(&top, &next);
+        QTRY_VERIFY_WITH_TIMEOUT(top.updates > before + 1, 500);
+        top.hide();
+        const int hidden = top.updates;
+        QCoreApplication::sendEvent(&top, &next);
+        QCOMPARE(top.updates, hidden + 1);
+        top.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&top));
+        const int shown = top.updates;
+        top.update();
+        QTRY_VERIFY_WITH_TIMEOUT(top.updates > shown, 500);
+    }
+
     void init()
     {
         AppSettings::instance().clear();

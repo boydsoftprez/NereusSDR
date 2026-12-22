@@ -78,6 +78,8 @@
 //                 copied into a local buffer instead of the object's
 //                 inbound_pending_syms / inbound_pending_amps.
 //                 AI tooling: Anthropic Claude Code.
+//   2026-12-13  J.J. Boyd / KG4VCF with OpenAI Codex.
+//                 Treat missing payload symbols as erasures.
 // =================================================================
 
 #include "core/RadeTextCodec.h"
@@ -296,7 +298,7 @@ bool decodeRx(const float* syms, int symSize, std::string* text)
         // This is the unused part of the EOO that was filled with a known sequence.
         const float* sym = &syms[2 * index];
         float sym_amp = std::sqrt(sym[0] * sym[0] + sym[1] * sym[1]);
-        if (sym_amp > 0)
+        if (sym_amp > 0 && std::isfinite(sym_amp))
         {
             ss += std::pow(1 - sym[0] / sym_amp, 2);
             ss += std::pow(0 - sym[1] / sym_amp, 2);
@@ -309,6 +311,13 @@ bool decodeRx(const float* syms, int symSize, std::string* text)
     {
         LdpcComp *sym = &inbound_pending_syms[index];
         float sym_amp = sqrtf(sym->real * sym->real + sym->imag * sym->imag);
+        // An erased symbol contributes no confidence. Avoid normalising
+        // silence or passing a damaged magnitude into the block average.
+        if (!(sym_amp > 0) || !std::isfinite(sym_amp)) {
+            *sym = {};
+            inbound_pending_amps[index] = 0.0f;
+            continue;
+        }
         sym->real /= sym_amp;
         sym->imag /= sym_amp;
         inbound_pending_amps[index] = sym_amp;

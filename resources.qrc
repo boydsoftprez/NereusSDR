@@ -12,6 +12,8 @@
     </qresource>
     <qresource prefix="/icons">
         <file alias="NereusSDR.png">resources/icons/NereusSDR.png</file>
+        <file alias="NereusSDR-splash.png">resources/icons/NereusSDR-splash.png</file>
+        <file alias="NereusSDR-splash-1024.png">resources/icons/NereusSDR-splash-1024.png</file>
         <file alias="spin-up.svg">resources/icons/spin-up.svg</file>
         <file alias="spin-up-workspace.svg">resources/icons/spin-up-workspace.svg</file>
         <file alias="spin-down.svg">resources/icons/spin-down.svg</file>

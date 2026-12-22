@@ -1,6 +1,21 @@
 // NereusSDR for iOS: the Tools tab and the pages it opens, in the desktop's order from the Core's tool list
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-10-25: Roundtable plan Task 18, Roundtable's page and room page, and
+// the swipes' ways onto Roundtable and Spot Hub. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
+// 2026-10-26: CW transmit, the cwx tool opens the CWX page (R-CW-50).
+//             J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: Recording plan Task 17, the recordings tool opens Recordings,
+//             with Select beside the Core chip. J.J. Boyd (KG4VCF),
+//             AI-assisted via Claude Code.
+// 2026-11-16: Recording plan Task 18, the voiceKeyer tool opens Voice
+//             Keyer; VOICE's All settings opens it too. J.J. Boyd
+//             (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: Voice Keyer is given this device's settings for its VOICE
+//             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
+import NereusMirror
 import SwiftUI
 
 @MainActor
@@ -10,6 +25,40 @@ final class ToolsRouter: ObservableObject {
     @Published private(set) var txEqualizerRequest: UInt64 = 0
     /// Opens the TX Equalizer page, as Setup's Speech Processor buttons do.
     func openTxEqualizer() { txEqualizerRequest &+= 1 }
+    @Published private(set) var roundtableRequest: UInt64 = 0
+    /// Opens Roundtable's page, all frequencies (a swipe mapped to it).
+    func openRoundtable() { roundtableRequest &+= 1 }
+    @Published private(set) var spotHubRequest: UInt64 = 0
+    /// Opens Spot Hub's page (a swipe mapped to it).
+    func openSpotHub() { spotHubRequest &+= 1 }
+    @Published private(set) var recordingsRequest: UInt64 = 0
+    /// Opens Recordings (the flag's All recordings…, Recording settings' Recordings).
+    func openRecordings() { recordingsRequest &+= 1 }
+    @Published private(set) var voiceKeyerRequest: UInt64 = 0
+    /// Opens Voice Keyer (VOICE's All settings ›, an empty message over the pan).
+    func openVoiceKeyer() { voiceKeyerRequest &+= 1 }
+    @Published private(set) var listRequest: UInt64 = 0
+    /// Shows the Tools list itself, every page closed (a swipe mapped to Tools).
+    func openList() { listRequest &+= 1 }
+    /// Told each change of the open pages, for them to be kept on this phone.
+    var keep: (@MainActor ([ToolsTab.Page]) -> Void)?
+    /// The place kept from last time, until the Core's list says whether it
+    /// exists here, or the operator goes somewhere first.
+    @Published private(set) var pendingRestore: [ToolsTab.Page]?
+
+    /// A session reached ready: `saved` is shown once the tab finds it on the Core's list.
+    func restore(_ saved: [ToolsTab.Page]) {
+        pendingRestore = saved.isEmpty ? nil : saved
+    }
+
+    func restoreDone() {
+        pendingRestore = nil
+    }
+
+    func routeChanged(_ route: [ToolsTab.Page]) {
+        pendingRestore = nil
+        keep?(route)
+    }
 }
 
 /// The Tools tab (spec section 5.2 items 3 to 5, R-IOS-18, D41, D42): the
@@ -18,7 +67,7 @@ final class ToolsRouter: ObservableObject {
 /// catalogue while the tab is open. Spot Hub opens its page and the pages
 /// under it, each with its way back (R-IOS-25, D32); FreeDV Reporter opens
 /// its station list (R-IOS-26), and Spot Hub's FreeDV row opens the Core's
-/// reporter connection. TX Equalizer, PureSignal, Diversity, TCI Server,
+/// reporter connection. TX Equalizer, PureSignal, Diversity, CWX, TCI Server,
 /// VAX Audio and Support Bundle open their own pages. CAT Control opens its
 /// page and the pages under it (a channel, CAT Options, CAT PTT, Test and
 /// log), all sharing one model while any of them is open. An older Core's
@@ -31,6 +80,8 @@ struct ToolsTab: View {
     @ObservedObject private var performance: ConnectionPerformanceModel
     /// The rotor, for its row's heading and its page (shared with the Radio tab's accessories).
     @ObservedObject private var rotor: RotorModel
+    /// Roundtable, for its row's state.
+    @ObservedObject private var roundtable: RoundtableModel
     @ObservedObject var router: ToolsRouter
     @StateObject private var list: ToolListModel
     var isActive: Bool
@@ -48,12 +99,18 @@ struct ToolsTab: View {
         case txEqualizer
         case pureSignal
         case diversity
+        case cwx
         case catControl
         case catControlPage(CatControlModel.Route)
         case tciServer
         case vaxAudio
         case supportBundle
         case rotor
+        case roundtable
+        /// One room read from Roundtable's page, with its title (`7.236.400 LSB`).
+        case roundtableRoom(id: String, title: String)
+        case recordings
+        case voiceKeyer
 
         var title: String {
             switch self {
@@ -64,12 +121,17 @@ struct ToolsTab: View {
             case .txEqualizer: return "TX Equalizer"
             case .pureSignal: return "PureSignal"
             case .diversity: return "Diversity"
+            case .cwx: return "CWX"
             case .catControl: return "CAT Control"
             case .catControlPage(let page): return page.title
             case .tciServer: return "TCI Server"
             case .vaxAudio: return "VAX Audio"
             case .supportBundle: return "Support Bundle"
             case .rotor: return "Rotor"
+            case .roundtable: return "Roundtable"
+            case .roundtableRoom(_, let title): return title
+            case .recordings: return "Recordings"
+            case .voiceKeyer: return "Voice Keyer"
             }
         }
 
@@ -81,12 +143,16 @@ struct ToolsTab: View {
             case .txEqualizer: self = .txEqualizer
             case .pureSignal: self = .pureSignal
             case .diversity: self = .diversity
+            case .cwx: self = .cwx
             case .catControl: self = .catControl
             case .tciServer: self = .tciServer
             case .vaxAudio: self = .vaxAudio
             case .performance: self = .performance
             case .supportBundle: self = .supportBundle
             case .rotor: self = .rotor
+            case .roundtable: self = .roundtable
+            case .recordings: self = .recordings
+            case .voiceKeyer: self = .voiceKeyer
             }
         }
 
@@ -107,6 +173,7 @@ struct ToolsTab: View {
         freedv = app.freedv
         performance = app.connectionPerformance
         rotor = app.main.rotor
+        roundtable = app.roundtable
         self.router = router
         _list = StateObject(wrappedValue: ToolListModel(mirror: app.mirror, catalogFeed: app.main.catalogFeed))
         self.isActive = isActive
@@ -116,6 +183,33 @@ struct ToolsTab: View {
         _cat = StateObject(wrappedValue: CatControlHolder(route: route) {
             CatControlModel(mirror: app.mirror, commands: app.commands, records: app.records)
         })
+    }
+
+    /// `saved` when the tool it opens is on the list and can open here; the
+    /// list itself otherwise. CAT channels are the Core's fixed four.
+    static func restored(_ saved: [Page], entries: [StationToolList.Entry]) -> [Page] {
+        guard let top = saved.first,
+              entries.contains(where: { $0.enabled && $0.page.map(Page.init) == top }) else {
+            return []
+        }
+        return Array(saved.prefix { page in
+            if case .catControlPage(.channel(let number)) = page {
+                return StationCat.channels.contains(number)
+            }
+            return true
+        })
+    }
+
+    private func restorePlace() {
+        guard let saved = router.pendingRestore, app.mirror.isSnapshotComplete, !app.mirror.isStale,
+              app.main.catalogFeed.catalog != nil || app.main.catalogFeed.needsNewerCore else {
+            return
+        }
+        router.restoreDone()
+        let found = Self.restored(saved, entries: list.entries)
+        guard route.isEmpty, !found.isEmpty else { return }
+        cat.follow(found)
+        route = found
     }
 
     /// Opens a page; CAT Control's model is made as its first page opens.
@@ -145,6 +239,14 @@ struct ToolsTab: View {
                     onResetSessionStats: { performance.resetSessionStats() })
                     .onAppear { if isActive { performance.open(attempt: flow.attempt) } }
                     .onDisappear { performance.close() }
+            } else if case .roundtableRoom(let id, _)? = route.last {
+                RoundtableToolsRoomPage(roundtable: app.roundtable, slices: app.main.slices,
+                                        transmit: app.main.transmit, roomId: id,
+                                        stationCallsign: app.freedv.callsign)
+            } else if route.last == .recordings {
+                RecordingsListPage(model: app.recordingsList)
+            } else if route.last == .voiceKeyer {
+                VoiceKeyerPage(model: app.voiceKeyer, take: app.main.take, settings: app.phoneSettings)
             } else if route.last == .freedvReporter {
                 // The list scrolls under its filters, with your status below it.
                 FreeDVReporterPage(freedv: freedv)
@@ -164,6 +266,21 @@ struct ToolsTab: View {
         .onChange(of: router.txEqualizerRequest) { _, _ in
             route = [.txEqualizer]
         }
+        .onChange(of: router.roundtableRequest) { _, _ in
+            route = [.roundtable]
+        }
+        .onChange(of: router.spotHubRequest) { _, _ in
+            route = [.spotHub]
+        }
+        .onChange(of: router.recordingsRequest) { _, _ in
+            route = [.recordings]
+        }
+        .onChange(of: router.voiceKeyerRequest) { _, _ in
+            route = [.voiceKeyer]
+        }
+        .onChange(of: router.listRequest) { _, _ in
+            route = []
+        }
         .onChange(of: router.performanceRequest) { _, _ in
             route = [.performance]
             if isActive { performance.open(attempt: flow.attempt) }
@@ -180,7 +297,11 @@ struct ToolsTab: View {
         .onChange(of: flow.attempt) { _, next in performance.setAttempt(next) }
         .onChange(of: route) { _, next in
             cat.follow(next)
+            router.routeChanged(next)
         }
+        // The place kept from last time, once the Core's list says it exists.
+        .onChange(of: router.pendingRestore, initial: true) { _, _ in restorePlace() }
+        .onChange(of: list.entries) { _, _ in restorePlace() }
         .confirmationDialog("Clear all spots?", isPresented: $askingToClear, titleVisibility: .visible) {
             Button("Clear all spots", role: .destructive) {
                 spots.clearAll()
@@ -200,7 +321,7 @@ struct ToolsTab: View {
                     OlderCoreNotice(core: older)
                 }
                 SpotHubPage.Card {
-                    ForEach(Array(list.entries.enumerated()), id: \.element.id) { index, entry in
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 {
                             SpotHubPage.Line()
                         }
@@ -222,6 +343,13 @@ struct ToolsTab: View {
             }
         case .spotHub?:
             SpotHubPage(spots: spots) { route.append(.spotHubPage($0)) }
+        case .roundtable?:
+            RoundtableToolsPage(roundtable: app.roundtable, slices: app.main.slices,
+                                stationCallsign: app.freedv.callsign, stationGrid: app.freedv.gridSquare) { room in
+                // A row reads the room; no slice moves.
+                open(.roundtableRoom(id: room.id, title: RoundtableText.headerFrequency(room.hz) + " "
+                                         + RoundtableText.modeLabel(room.family)))
+            }
         case .spotHubPage(.list)?:
             SpotListPage(spots: spots)
         case .spotHubPage(.display)?:
@@ -232,14 +360,15 @@ struct ToolsTab: View {
             SpotSourcePage(spots: spots, source: source)
         case .spotHubPage(.identity)?:
             SpotIdentityPage(spots: spots)
-        case .performance?, .freedvReporter?, .txEqualizer?, .pureSignal?, .diversity?, .catControl?,
-             .catControlPage?, .tciServer?, .vaxAudio?, .supportBundle?, .rotor?:
+        case .performance?, .freedvReporter?, .txEqualizer?, .pureSignal?, .diversity?, .cwx, .catControl?,
+             .catControlPage?, .tciServer?, .vaxAudio?, .supportBundle?, .rotor?, .roundtableRoom?, .recordings?,
+             .voiceKeyer?:
             EmptyView()
         }
     }
 
     /// The pages of the Core's tools, each with its own scrolling and number pad.
-    private static let stationPages: Set<Page> = [.txEqualizer, .pureSignal, .diversity, .tciServer, .vaxAudio,
+    private static let stationPages: Set<Page> = [.txEqualizer, .pureSignal, .diversity, .cwx, .tciServer, .vaxAudio,
                                                   .supportBundle, .rotor]
 
     @ViewBuilder
@@ -256,6 +385,10 @@ struct ToolsTab: View {
         case .diversity:
             ToolScreen(model: app.diversity) {
                 DiversityPage(model: $0)
+            }
+        case .cwx:
+            ToolScreen(model: CwxModel(mirror: app.mirror, commands: app.commands, lease: app.main.transmit.remoteCwLease)) {
+                CwxPage(model: $0, take: app.main.take)
             }
         case .tciServer:
             ToolScreen(model: TciServerModel(mirror: app.mirror, commands: app.commands, records: app.records),
@@ -279,6 +412,11 @@ struct ToolsTab: View {
         }
     }
 
+    /// The list, with Roundtable's row after FreeDV Reporter.
+    private var entries: [StationToolList.Entry] {
+        StationToolList.withRoundtable(list.entries, reason: roundtable.coreReason)
+    }
+
     /// One tool on the list: its line, where it runs, and why it is greyed.
     private func row(_ entry: StationToolList.Entry) -> some View {
         var detail = entry.detail
@@ -291,6 +429,18 @@ struct ToolsTab: View {
         if entry.page == .rotor, entry.enabled {
             // The heading, and where it is turning.
             detail = rotor.toolLine
+        }
+        if entry.page == .recordings, entry.enabled,
+           let reason = app.recordings.unavailableReason(needs: RecordingsClient.recordingsVersion) {
+            // A Core that lists Recordings but does not offer this app their verbs (V9).
+            detail = reason
+            enabled = false
+        }
+        if entry.page == .voiceKeyer, entry.enabled,
+           let reason = app.recordings.unavailableReason(needs: RecordingsClient.voiceKeyerVersion) {
+            // A Core that lists the voice keyer but offers this app no voice keyer verbs (V9).
+            detail = reason
+            enabled = false
         }
         let identifier = entry.page == .performance ? "tools.connectionPerformance" : "tools.\(entry.id)"
         return SpotHubPage.Row(title: entry.title, detail: detail, tag: entry.tag, enabled: enabled,
@@ -327,8 +477,13 @@ struct ToolsTab: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ChromeColours.accentText)
                 .accessibilityIdentifier("freedv.website")
-        case .spotHub, .spotHubPage(.display), .performance, .txEqualizer, .pureSignal, .diversity, .catControl,
-             .catControlPage, .tciServer, .vaxAudio, .supportBundle, .rotor:
+        case .recordings:
+            // The Core chip, and Select for deleting or sharing several.
+            RecordingsListPage.Trailing(model: app.recordingsList)
+        case .voiceKeyer:
+            SetupTagBadge(tag: .core)
+        case .spotHub, .spotHubPage(.display), .performance, .txEqualizer, .pureSignal, .diversity, .cwx, .catControl,
+             .catControlPage, .tciServer, .vaxAudio, .supportBundle, .rotor, .roundtable, .roundtableRoom:
             LinkChip(link: link, core: core)
         }
     }

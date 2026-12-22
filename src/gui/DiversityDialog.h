@@ -130,6 +130,7 @@ private:
     QPointer<SliceModel> m_boundSlice;
 
     QCheckBox*            m_enableBox{nullptr};
+    QCheckBox*            m_autoNullBox{nullptr};
     QSlider*              m_phaseSlider{nullptr};
     QSlider*              m_gainSlider{nullptr};
     QLabel*               m_phaseLabel{nullptr};

@@ -170,7 +170,7 @@ QJsonObject withoutRowsOf(const QJsonObject& category, int version)
                     controls.append(control);
                 }
             }
-            if (!controls.isEmpty()) {
+            if (!controls.isEmpty() || (section.contains("note") && section.value("controls").toArray().isEmpty())) {
                 section.insert("controls", controls);
                 sections.append(section);
             }
@@ -460,11 +460,26 @@ private slots:
         QVERIFY(!pageIdsOf(v13).contains("dsp.filterPresets"));
         QVERIFY(!QJsonDocument(v13).toJson().contains("coverageV15"));
         QVERIFY(v13.value("coverage").toString().startsWith("partial: Filter Presets"));
-        // Version 15: 30 new rows, Filter Presets before Options.
+        // Version 15 includes the two new NNR availability readouts.
         const QJsonObject v15 = projectedCategory(dsp, 15);
         QCOMPARE(v15.value("version"), QJsonValue(15));
-        QCOMPARE(controlCount(v15, 0), 135);
-        QCOMPARE(controlCount(v15, 15), 30);
+        QCOMPARE(controlCount(v15, 0), 138);
+        QCOMPARE(controlCount(v15, 15), 33);
+        QCOMPARE(controlById(v15, "dsp.nrAnf.nnrModelSlot").value("choices").toArray(),
+                 (QJsonArray{"Voice Standard", "Voice Premium", "CW Standard", "CW Premium"}));
+        for (int slot : {2, 3}) {
+            const QString name = QStringLiteral("nnrModel%1Available").arg(slot);
+            const auto readout = controlById(v15, QStringLiteral("dsp.nrAnf.") + name);
+            QCOMPARE(readout.value("kind"), QJsonValue("readout"));
+            QCOMPARE(readout.value("binding").toObject().value("property").toObject().value("name"),
+                     QJsonValue(name));
+        }
+        const QJsonObject warning = controlById(v15, "dsp.nrAnf.nnrLoadWarning");
+        QCOMPARE(warning.value("kind"), QJsonValue("readout"));
+        QCOMPARE(warning.value("binding").toObject().value("property").toObject(),
+                 (QJsonObject{{"object", "slice:active"}, {"name", "nnrLoadWarning"}}));
+        QCOMPARE(warning.value("gate").toObject(),
+                 (QJsonObject{{"capability", "nnrLoadWarningVersion"}, {"min", 1}}));
         QCOMPARE(pageIdsOf(v15), (QStringList{"dsp.agcAlc", "dsp.nrAnf", "dsp.nbSnb", "dsp.cw",
                                               "dsp.amSam", "dsp.fm", "dsp.cfc", "dsp.tnf",
                                               "dsp.filterPresets", "dsp.options"}));
@@ -1698,7 +1713,7 @@ private slots:
         QVERIFY(service.revision() > known);
         const QJsonArray blank = rowsOf(pageById(projectedCategory(service.hardware(), 13),
                                                  "hardware.radioInfo"));
-        const QString dash = QString(QChar(0x2014));
+        const QString dash = QString(QChar(0x2013));
         QCOMPARE(blank.at(4).toObject().value("value"), QJsonValue(dash));
         QCOMPARE(blank.at(5).toObject().value("value"), QJsonValue(dash));
         QCOMPARE(blank.at(6).toObject().value("value"), QJsonValue(dash));
@@ -2355,6 +2370,36 @@ private slots:
                             {"reason", "These mic settings do not apply to the Red Pitaya."}}));
                     }
                 }
+            }
+        }
+    }
+
+    // G2E peers receive the shared mic controls and their transmit bindings,
+    // without the Orion/Saturn connector controls selected by jumpers.
+    void audioG2eDescribesSharedMicControls()
+    {
+        RadioModel radio;
+        radio.setHpsdrModelForTest(HPSDRModel::ANAN_G2E);
+        SetupDescriptionService service;
+        service.setRadioContext(radio.boardCapabilities(), radio.hardwareProfile().model);
+        for (int version : {15, 24}) {
+            const QJsonObject audio = projectedCategory(service.audio(), version);
+            for (const auto& [id, property] : {
+                     std::pair{"micGain", "micGainDb"},
+                     std::pair{"hermesLineIn", "lineIn"},
+                     std::pair{"hermesMicBoost", "micBoost"},
+                     std::pair{"hermesLineInGain", "lineInBoost"}}) {
+                const QJsonObject row = controlById(
+                    audio, QStringLiteral("audio.txInput.") + QLatin1String(id));
+                QVERIFY2(!row.isEmpty(), id);
+                QCOMPARE(row.value("binding").toObject().value("property").toObject(),
+                         (QJsonObject{{"object", "transmit"}, {"name", property}}));
+            }
+            for (const char* id : {"orionMicTipRing", "orionMicBias", "orionMicPttDisabled",
+                                   "orionMicBoost", "saturnMicXlr", "saturnMicTipRing",
+                                   "saturnMicPttDisabled", "saturnMicBias", "saturnMicBoost"}) {
+                QVERIFY2(controlById(audio, QStringLiteral("audio.txInput.")
+                                                + QLatin1String(id)).isEmpty(), id);
             }
         }
     }
@@ -3911,7 +3956,7 @@ private slots:
         stableHello.remove("challenge");
         stableHello.remove("identity");
         QCOMPARE(QJsonDocument(stableHello).toJson(QJsonDocument::Compact), QByteArrayLiteral(
-            "{\"features\":{\"deviceAuth\":1,\"pairing\":1,\"radioMic\":2,\"sessionHolder\":1},"
+            "{\"features\":{\"deviceAuth\":1,\"nnrLoadWarning\":1,\"pairing\":1,\"radioMic\":2,\"sessionHolder\":1},"
             "\"major\":1,\"majors\":[1],\"minor\":11,\"peer\":\"nereusd\","
             "\"settingsSchema\":0,\"type\":\"hello\"}"));
         QVERIFY(!hasSetupTraffic(*legacy.app));
@@ -3963,14 +4008,14 @@ private slots:
             const QJsonObject display = QJsonDocument::fromJson(setupCategoryOnWire(
                 *core.app, "display", SessionMessageKind::ObjectCreate).toUtf8()).object();
             QCOMPARE(display.value("version"),
-                     QJsonValue(expected >= 29 ? 29 : expected >= 28 ? 28 : expected >= 26 ? 26 : expected >= 12 ? 12 : expected >= 11 ? 11 : expected >= 10 ? 10 : expected >= 9 ? 9 : expected >= 8 ? 8 : qMin(expected, 4)));
+                     QJsonValue(expected >= 31 ? 31 : expected >= 29 ? 29 : expected >= 28 ? 28 : expected >= 26 ? 26 : expected >= 12 ? 12 : expected >= 11 ? 11 : expected >= 10 ? 10 : expected >= 9 ? 9 : expected >= 8 ? 8 : qMin(expected, 4)));
             int displayControls = 0;
             for (const QJsonValue& page : display.value("pages").toArray()) {
                 for (const QJsonValue& section : page.toObject().value("sections").toArray()) {
                     displayControls += section.toObject().value("controls").toArray().size();
                 }
             }
-            QCOMPARE(displayControls, expected >= 29 ? 125 : expected >= 28 ? 101 : expected >= 12 ? 100 : expected >= 11 ? 48 : expected >= 10 ? 33 : expected >= 9 ? 29 : expected >= 8 ? 21 : expected >= 4 ? 14 : 11);
+            QCOMPARE(displayControls, expected >= 31 ? 126 : expected >= 29 ? 125 : expected >= 28 ? 101 : expected >= 12 ? 100 : expected >= 11 ? 48 : expected >= 10 ? 33 : expected >= 9 ? 29 : expected >= 8 ? 21 : expected >= 4 ? 14 : 11);
             QCOMPARE(display.value("pages").toArray().size(), expected >= 29 ? 8 : expected >= 12 ? 7 : expected >= 11 ? 5 : expected >= 8 ? 4 : 3);
             const QJsonObject appearance = QJsonDocument::fromJson(setupCategoryOnWire(
                 *core.app, "appearance", SessionMessageKind::ObjectCreate).toUtf8()).object();
@@ -4092,8 +4137,8 @@ private slots:
         // Tip-Ring; 25 is Audio's Outputs page and Microphone title; 26 is
         // Display's Waterfall Defaults level gates; 27 is Appearance's
         // Trace Color row; 28 is Display's FFT sizing rows; 29 is the
-        // accepted eight Display pages; 30 is General's Filters page, and
-        // the cap.
+        // accepted eight Display pages; 30 is General's Filters page;
+        // 31 adds the RX Passband overlay and is the cap.
         check(21, kSessionProtocolMinor, 21);
         check(22, kSessionProtocolMinor, 22);
         check(23, kSessionProtocolMinor, 23);
@@ -4104,7 +4149,8 @@ private slots:
         check(28, kSessionProtocolMinor, 28);
         check(29, kSessionProtocolMinor, 29);
         check(30, kSessionProtocolMinor, 30);
-        check(31, kSessionProtocolMinor, 30);
+        check(31, kSessionProtocolMinor, 31);
+        check(32, kSessionProtocolMinor, 31);
         check(2, quint16(kRadioIdentitySessionProtocolMinor - 1), 0);
         check(3, quint16(kRadioIdentitySessionProtocolMinor - 1), 0);
     }
@@ -4857,13 +4903,27 @@ private slots:
         QVERIFY(!SetupDescriptionService::validateDisplayPhoneBinding(mixed));
     }
 
+    void rxPassbandIsPanLocalAndRequiresV31()
+    {
+        SetupDescriptionService service;
+        const QString id = QStringLiteral("display.waterfallDefaults.showRxPassband");
+        const QJsonObject row = controlById(projectedCategory(service.display(), 31), id);
+        QCOMPARE(row.value("binding"), QJsonValue(QJsonObject{{"phone", "DisplayShowRxPassband"}}));
+        QCOMPARE(row.value("default"), QJsonValue(true));
+        QCOMPARE(row.value("owner"), QJsonValue("pan"));
+        QCOMPARE(row.value("requiresDescriptionVersion"), QJsonValue(31));
+        QVERIFY(SetupDescriptionService::validateDisplayPhoneBinding(row));
+        QVERIFY(!SetupDescriptionService::validateDisplaySettingBinding(row));
+        QVERIFY(controlById(projectedCategory(service.display(), 30), id).isEmpty());
+    }
+
     // Live V29 is a new exact contract. Older payload checks below remain
     // pinned independently, so regrouping cannot replace their fixtures.
     void displayV29PublishesTheApprovedPagesAndGroups()
     {
         SetupDescriptionService service;
         const QJsonObject display = service.category(QStringLiteral("display"));
-        QCOMPARE(display.value("version"), QJsonValue(29));
+        QCOMPARE(display.value("version"), QJsonValue(31));
         const QStringList titles{
             "Spectrum", "Levels", "Waterfall", "View", "Peaks & Markers",
             "FFT & Engine", "Transmit Display", "Multimeter"};
@@ -5050,7 +5110,7 @@ private slots:
     {
         SetupDescriptionService service;
         const QJsonObject display = service.category(QStringLiteral("display"));
-        QCOMPARE(display.value("version"), QJsonValue(29));
+        QCOMPARE(display.value("version"), QJsonValue(31));
         const QHash<QString, QStringList> expectedIds{
             {"Spectrum", {"display.navigation.peaks", "display.navigation.multimeter"}},
             {"Peaks & Markers", {"display.navigation.spectrumFromPeaks"}},
@@ -5096,7 +5156,7 @@ private slots:
         SetupDescriptionService service;
         for (const QString& category : {QStringLiteral("display"), QStringLiteral("appearance")}) {
             const QJsonObject root = service.category(category);
-            QCOMPARE(root.value("version"), QJsonValue(29));
+            QCOMPARE(root.value("version"), QJsonValue(category == QLatin1String("display") ? 31 : 29));
             for (const QJsonValue& page : root.value("pages").toArray()) {
                 for (const QJsonValue& section : page.toObject().value("sections").toArray()) {
                     for (const QJsonValue& value : section.toObject().value("controls").toArray()) {
@@ -5142,13 +5202,17 @@ private slots:
         for (const QString& category : {QStringLiteral("display"), QStringLiteral("appearance")}) {
             const QString source = category == QLatin1String("display") ? service.display() : service.appearance();
             const QJsonObject latest = service.category(category);
-            QCOMPARE(latest.value("version"), QJsonValue(29));
+            QCOMPARE(latest.value("version"), QJsonValue(category == QLatin1String("display") ? 31 : 29));
             for (int version = 1; version <= 28; ++version) {
                 const QByteArray text = SetupDescriptionService::fitCategoryForVersion(source, version).toUtf8();
                 QCOMPARE(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex(),
                          legacyPayloadHash(category, version));
             }
-            QCOMPARE(projectedCategory(source, 29), latest);
+            QJsonObject previous = withoutRowsOf(latest, 31);
+            previous.insert("version", 29);
+            QCOMPARE(projectedCategory(source, 29), previous);
+            QCOMPARE(projectedCategory(source, 30), previous);
+            QCOMPARE(projectedCategory(source, 31), latest);
             QCOMPARE(projectedCategory(source, 99), latest);
         }
     }

@@ -1,5 +1,15 @@
 // NereusSDR for iOS: draws the band in Metal: the spectrum, the waterfall, the strip, the scales and the Core's extras
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-10-28: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex:
+//   snapshot exact capture-row IDs in each in-flight time map.
+// 2026-11-15: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   keep the grid and trace on the GPU between draws, and give each
+//   label its own picture that moves with the view.
+// 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   leave the live trace, peak hold and extras out while
+//   BandOverlays.liveSpectrumHidden (the recorder's past spectrum).
+// 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   the past spectrum drawn through the live trace's path (PR 808).
 
 import CoreGraphics
 import Foundation
@@ -79,8 +89,6 @@ public final class BandRenderer {
     static let stackScaleBackground = SIMD4<Float>(10.0 / 255, 10.0 / 255, 24.0 / 255, 220.0 / 255)
     static let stackScaleEdge = SIMD4<Float>(48.0 / 255, 64.0 / 255, 80.0 / 255, 1)
     static let stackScaleTick = SIMD4<Float>(80.0 / 255, 112.0 / 255, 128.0 / 255, 1)
-    /// The ridge line along each row's top, in points.
-    static let stackRidgePoints: CGFloat = 1
     static let spotColour = SIMD4<Float>(1, 1, 1, 1)
     /// The extras' line width, in points. The trace's is the pan's
     /// setting (``BandDisplaySettings/traceWidthPixels(scale:)``).
@@ -156,6 +164,7 @@ public final class BandRenderer {
     private let labelPipeline: any MTLRenderPipelineState
     private let waterfallPipeline: any MTLRenderPipelineState
     private let stackedPipeline: any MTLRenderPipelineState
+    private let stackedLinePipeline: any MTLRenderPipelineState
 
     /// The 3D view's rows: levels in dBm, and each row's window from
     /// ``stackReferenceHz`` and its span.
@@ -174,6 +183,9 @@ public final class BandRenderer {
     private var waterfallReferenceHz: Double = 0
     private var waterfallGeneration: UInt64?
     private var uploadedLines: UInt64 = 0
+    /// Row selection belongs to the frame in flight, like its vertex buffers. Never overwrite GPU-owned mapping.
+    private var waterfallMapBuffers: [(any MTLBuffer)?] = Array(repeating: nil, count: BandRenderer.framesInFlight)
+    private var waterfallMapRows: [UInt32] = []
     private var paletteTexture: (any MTLTexture)?
     private var paletteDrawn: StationCatalog.Palette??
     /// The phone's own gradient last drawn, nil while a catalogue palette is.
@@ -181,6 +193,13 @@ public final class BandRenderer {
     /// The colour under the waterfall's low level the palette was drawn with.
     private var lowColourDrawn: String?
     private var labelLayers: [String: LabelLayer] = [:]
+    /// Each label's own picture, made once for its text and look and moved
+    /// wherever the label goes: a pan or zoom draws no text again.
+    private var labelGlyphs: [GlyphKey: LabelGlyph] = [:]
+    static let labelGlyphsKept = 256
+    /// The labels' widths, measured once for each text and look.
+    private var labelWidths: [GlyphKey: CGFloat] = [:]
+    static let labelWidthsKept = 1024
     /// The values drawn on the spectrum (the floor's, the blobs'), each a
     /// small texture made once for its text and kept while it is drawn.
     private var valueTextures: [ValueKey: ValueTexture] = [:]
@@ -191,15 +210,102 @@ public final class BandRenderer {
     private var underVertices: [ColourVertex] = []
     private var overVertices: [ColourVertex] = []
     private var tracePoints: [SIMD2<Float>] = []
-    /// The grid's vertices, and what they were built for.
-    private var gridVertices: [ColourVertex] = []
+    /// Where the grid's and the trace's vertices are built before they go
+    /// to the graphics processor, kept so their storage is reused.
+    private var builtVertices: [ColourVertex] = []
+    /// The grid's vertices on the graphics processor, and what they were
+    /// built for: built again only when that changes.
+    private var gridVertices = KeptVertices()
     private var gridKey: GridKey?
+    /// The trace and its fill on the graphics processor, and what they were
+    /// built for: built again only for a new frame, view or look.
+    private var traceVertices = KeptVertices()
+    private var traceKey: TraceKey?
+    /// Draws begun, for knowing when a kept buffer is free again.
+    private var frameNumber: UInt64 = 0
 
     private struct GridKey: Equatable {
         var layout: BandLayout
         var geometry: BandGeometry
         var step: Double
+        var spacingHz: Int
         var colours: [String]
+    }
+
+    /// Everything the trace and its fill are built from.
+    private struct TraceKey: Equatable {
+        /// Compared by its storage first, so the same frame costs nothing.
+        var trace: [Float]
+        var coverage: BandCoverage?
+        var geometry: BandGeometry
+        var colour: String
+        var lineColour: String
+        var fill: Bool
+        var gradient: Bool
+        var fillAlpha: Float
+        var width: CGFloat
+    }
+
+    /// Vertices kept on the graphics processor between frames, drawn from
+    /// their own buffer on every frame until what they show changes. New
+    /// vertices go into a buffer no frame in flight draws from: one last
+    /// drawn ``BandRenderer/framesInFlight`` frames ago or more, as the
+    /// ring's buffers are reused.
+    private struct KeptVertices {
+        private var buffers: [(buffer: any MTLBuffer, drawnFrame: UInt64)] = []
+        private var current: Int?
+        private(set) var count = 0
+
+        /// The buffer holding the vertices, nil when there are none.
+        var buffer: (any MTLBuffer)? {
+            current.map { buffers[$0].buffer }
+        }
+
+        /// Puts `vertices` in a free buffer, for frame `frame` to draw.
+        mutating func store(_ vertices: [ColourVertex], frame: UInt64, device: any MTLDevice) {
+            count = vertices.count
+            guard !vertices.isEmpty else {
+                current = nil
+                return
+            }
+            let length = vertices.count * MemoryLayout<ColourVertex>.stride
+            let held = current
+            let free = buffers.indices.first { index in
+                index != held && buffers[index].drawnFrame + UInt64(BandRenderer.framesInFlight) <= frame
+            }
+            let index: Int
+            if let free, buffers[free].buffer.length >= length {
+                index = free
+            } else {
+                // Grown with room to spare, so a busier frame does not reallocate.
+                guard let made = device.makeBuffer(length: length * 3 / 2, options: .storageModeShared) else {
+                    current = nil
+                    count = 0
+                    return
+                }
+                if let free {
+                    buffers[free].buffer = made
+                    index = free
+                } else {
+                    buffers.append((made, frame))
+                    index = buffers.count - 1
+                }
+            }
+            vertices.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    buffers[index].buffer.contents().copyMemory(from: base, byteCount: raw.count)
+                }
+            }
+            buffers[index].drawnFrame = frame
+            current = index
+        }
+
+        /// Frame `frame` draws the vertices held.
+        mutating func drawn(in frame: UInt64) {
+            if let current {
+                buffers[current].drawnFrame = frame
+            }
+        }
     }
     /// The rows new since the last frame, staged for a copy on the
     /// graphics processor (``RowUploads``): one staging buffer a frame in
@@ -216,9 +322,20 @@ public final class BandRenderer {
     private var vertexBuffers: [(any MTLBuffer)?] = Array(repeating: nil, count: BandRenderer.framesInFlight * 2)
     private var ring = 0
     private let inFlight = DispatchSemaphore(value: BandRenderer.framesInFlight)
+    /// Frames committed whose graphics have not finished.
+    private let pending = OSAllocatedUnfairLock(initialState: 0)
     static let framesInFlight = 3
     /// The extras last drawn, kept for frames that come without theirs.
     public private(set) var heldExtras: DisplayExtras?
+    /// Frames committed whose graphics have not finished: at
+    /// ``framesInFlight`` a draw waits for one to finish.
+    public var framesPending: Int {
+        pending.withLock { $0 }
+    }
+
+    /// How long the last draw waited for a frame in flight to finish, in
+    /// seconds: time the calling thread stood still.
+    public private(set) var lastFrameWaitSeconds = 0.0
 
     /// What a label layer's text depends on: when it is unchanged, the
     /// layer is not drawn again.
@@ -236,9 +353,34 @@ public final class BandRenderer {
         }
     }
 
+    /// A layer of labels: where it is, clipping its labels as a picture of
+    /// its size would, and each label's own picture with its top-left.
     private struct LabelLayer {
         var key: LabelKey
         var rect: CGRect
+        var placed: [PlacedGlyph]
+    }
+
+    private struct PlacedGlyph {
+        var origin: CGPoint
+        var size: CGSize
+        var texture: any MTLTexture
+        /// The pixels its ink can touch, in the target's pixels.
+        var ink: CGRect = .null
+    }
+
+    /// One label's text and look.
+    private struct GlyphKey: Hashable {
+        var text: String
+        var points: CGFloat
+        var scale: CGFloat
+        var colour: SIMD4<Float>
+        var bold: Bool
+    }
+
+    /// A label's own picture: its measures, and its texture (nil where none could be made).
+    private struct LabelGlyph {
+        var glyph: BandLabels.Glyph
         var texture: (any MTLTexture)?
     }
 
@@ -318,6 +460,7 @@ public final class BandRenderer {
         labelPipeline = try pipeline("bandRectVertex", "bandLabelFragment")
         waterfallPipeline = try pipeline("bandRectVertex", "bandWaterfallFragment")
         stackedPipeline = try pipeline("bandStackedVertex", "bandStackedFragment")
+        stackedLinePipeline = try pipeline("bandStackedLineVertex", "bandStackedLineFragment")
     }
 
     /// The compiled shaders, one library a device. The source compiles the
@@ -363,19 +506,24 @@ public final class BandRenderer {
             return nil
         }
         // At most three frames in flight, so a reused vertex buffer is free.
+        let waitStart = CFAbsoluteTimeGetCurrent()
         inFlight.wait()
+        lastFrameWaitSeconds = CFAbsoluteTimeGetCurrent() - waitStart
         guard let commandBuffer = queue.makeCommandBuffer() else {
             inFlight.signal()
             return nil
         }
         commandBufferMade?(commandBuffer)
         let semaphore = inFlight
+        let pending = pending
+        pending.withLock { $0 += 1 }
         // What this frame cost to draw: its encoding here, from after the
         // wait for a free frame, and the graphics' own time, so frames
         // queued behind others are not counted as slow (the 3D pacer).
         let encodeStart = CFAbsoluteTimeGetCurrent()
         let encodeSeconds = CPUSeconds()
         commandBuffer.addCompletedHandler { buffer in
+            pending.withLock { $0 -= 1 }
             semaphore.signal()
             if let drawTime {
                 let gpu = buffer.gpuEndTime > buffer.gpuStartTime ? buffer.gpuEndTime - buffer.gpuStartTime : 0
@@ -384,6 +532,7 @@ public final class BandRenderer {
             completed?()
         }
         ring = (ring + 1) % Self.framesInFlight
+        frameNumber &+= 1
         rowUploads.begin(with: stagingBuffers[ring])
         let settings = overlays.settings
         let layout = BandLayout(size: size, scale: overlays.scale, settings: settings)
@@ -439,7 +588,8 @@ public final class BandRenderer {
             drawBackground(settings, rect: layout.spectrum, encoder: encoder, viewport: viewport)
         }
         drawWaterfall(history, rect: layout.waterfall, view: BandCoverage(centerHz: overlays.centerHz, spanHz: overlays.spanHz),
-                      lookBack: overlays.lookBackLines, encoder: encoder, viewport: viewport)
+                      lookBack: overlays.lookBackLines, axis: overlays.waterfallTimeAxis, periodMs: settings.waterfallPeriodMs,
+                      scale: Double(overlays.scale), encoder: encoder, viewport: viewport)
         if let (overlay, stackGeometry) = stacked, let stack {
             drawStack(stack, overlay: overlay, geometry: stackGeometry, settings: settings, markers: overlays.markers,
                       view: BandCoverage(centerHz: overlays.centerHz, spanHz: overlays.spanHz), scale: overlays.scale,
@@ -447,26 +597,33 @@ public final class BandRenderer {
         }
 
         // The spectrum: grid, fill, trace, the Core's extras, the strip.
+        // The grid and the trace are kept on the graphics processor between
+        // frames and drawn in their turn between this frame's own vertices,
+        // so the order, and so the picture, is as one list drawn whole.
         var over = overVertices
         overVertices = []
         over.removeAll(keepingCapacity: true)
         defer { overVertices = over }
         addWaterfallOverlays(layout: layout, geometry: geometry, settings: settings, markers: overlays.markers,
                              scale: overlays.scale, to: &over)
+        let beforeGrid = over.count
         // In 3D the stack takes the flat spectrum's place: no grid, trace,
         // peak hold, zero line or extras over it.
         let flat = stacked == nil
-        if flat, settings.grid {
-            // The grid changes only with the view, the scale and its colours: kept between frames.
+        let drawsGrid = flat && settings.grid
+        if drawsGrid {
+            // The grid changes only with the view, the scale, its spacing and its colours: kept between frames.
             let key = GridKey(layout: layout, geometry: geometry, step: Self.gridStep(settings),
+                              spacingHz: settings.frequencyGridSpacingHz,
                               colours: [settings.gridColour, settings.gridFineColour, settings.hGridColour])
             if gridKey != key {
-                gridVertices.removeAll(keepingCapacity: true)
+                builtVertices.removeAll(keepingCapacity: true)
                 addGrid(layout: layout, geometry: geometry, settings: settings, scale: overlays.scale,
-                        to: &gridVertices)
+                        to: &builtVertices)
+                gridVertices.store(builtVertices, frame: frameNumber, device: device)
                 gridKey = key
             }
-            over.append(contentsOf: gridVertices)
+            gridVertices.drawn(in: frameNumber)
         }
         if flat {
             let edgeColour = BandPalette.rgbaWithAlpha(settings.bandEdgeColour)
@@ -477,19 +634,41 @@ public final class BandRenderer {
                              edgeColour, to: &over)
             }
         }
-        if flat, let hold = overlays.peakHold, hold.count > 1 {
+        // The recorder's past spectrum stands in for the live one.
+        let live = !overlays.liveSpectrumHidden
+        if flat, live, let hold = overlays.peakHold, hold.count > 1 {
             addPeakHold(hold, coverage: overlays.frameCoverage, geometry: geometry, settings: settings,
                         scale: overlays.scale, to: &over)
         }
-        if flat, let frame, !frame.traceDbm.isEmpty {
-            addTrace(frame.traceDbm, coverage: overlays.frameCoverage, geometry: geometry, settings: settings,
-                     scale: overlays.scale, to: &over)
+        let beforeTrace = over.count
+        var drawsTrace = false
+        // The live trace, or while it is left out the recorder's past one,
+        // drawn the same way: one drawing path for both (PR 808).
+        let shownTrace: (trace: [Float], coverage: BandCoverage?)? = live
+            ? frame.flatMap { $0.traceDbm.isEmpty ? nil : ($0.traceDbm, overlays.frameCoverage) }
+            : overlays.pastTrace.flatMap { $0.count > 1 ? ($0, overlays.pastTraceCoverage) : nil }
+        if flat, let shownTrace {
+            // The trace changes with each frame the Core sends, about half
+            // the draws: kept between frames until a new frame, view or look.
+            let key = TraceKey(trace: shownTrace.trace, coverage: shownTrace.coverage, geometry: geometry,
+                               colour: settings.traceColour, lineColour: settings.traceLineColourDrawn,
+                               fill: settings.traceFill, gradient: settings.traceGradient,
+                               fillAlpha: Self.fillAlpha(settings), width: settings.traceWidthPixels(scale: overlays.scale))
+            if traceKey != key {
+                builtVertices.removeAll(keepingCapacity: true)
+                addTrace(shownTrace.trace, coverage: shownTrace.coverage, geometry: geometry, settings: settings,
+                         scale: overlays.scale, to: &builtVertices)
+                traceVertices.store(builtVertices, frame: frameNumber, device: device)
+                traceKey = key
+            }
+            traceVertices.drawn(in: frameNumber)
+            drawsTrace = true
         }
         if flat, settings.showZeroLine {
             addZeroLine(geometry: geometry, settings: settings, scale: overlays.scale, to: &over)
         }
         valuesDrawn.removeAll(keepingCapacity: true)
-        if flat, let extras = heldExtras {
+        if flat, live, let extras = heldExtras {
             addExtras(extras, frame: frame, coverage: overlays.frameCoverage, layout: layout, geometry: geometry,
                       settings: settings, scale: overlays.scale, to: &over)
         }
@@ -511,17 +690,18 @@ public final class BandRenderer {
         if overlays.paused {
             Self.addRect(CGRect(origin: .zero, size: size), Self.pausedDim, to: &over)
         }
-        drawColour(over, slot: ring * 2 + 1, encoder: encoder, viewport: &viewport)
-
-        for name in labelLayers.keys.sorted() {
-            if let layer = labelLayers[name], let texture = layer.texture {
-                var uniforms = RectUniforms(rect: Self.vector(layer.rect), viewport: viewport)
-                encoder.setRenderPipelineState(labelPipeline)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<RectUniforms>.stride, index: 0)
-                encoder.setFragmentTexture(texture, index: 0)
-                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-            }
+        let overBuffer = fillVertices(over, slot: ring * 2 + 1)
+        drawColour(overBuffer, range: 0..<beforeGrid, encoder: encoder, viewport: &viewport)
+        if drawsGrid {
+            drawColour(gridVertices.buffer, range: 0..<gridVertices.count, encoder: encoder, viewport: &viewport)
         }
+        drawColour(overBuffer, range: beforeGrid..<beforeTrace, encoder: encoder, viewport: &viewport)
+        if drawsTrace {
+            drawColour(traceVertices.buffer, range: 0..<traceVertices.count, encoder: encoder, viewport: &viewport)
+        }
+        drawColour(overBuffer, range: beforeTrace..<over.count, encoder: encoder, viewport: &viewport)
+
+        drawLabels(target: size, encoder: encoder, viewport: viewport)
         drawValues(encoder: encoder, viewport: viewport)
         encoder.endEncoding()
         if let drawable {
@@ -535,6 +715,13 @@ public final class BandRenderer {
     /// Forgets the held extras (a new session or a new endpoint).
     public func forgetExtras() {
         heldExtras = nil
+    }
+
+    /// A draw left out while the band cannot be seen: the frame's extras
+    /// are held as a draw would hold them. Nothing else is kept from a
+    /// draw, and the next one uploads every line put in since the last.
+    public func skipDraw(frame: DisplayFrame?, extras: DisplayExtras?) {
+        hold(extras, for: frame)
     }
 
     // MARK: The Core's extras
@@ -681,7 +868,8 @@ public final class BandRenderer {
         let edgeWidth = Double(SliceMarkers.edgeWidthPoints * scale)
         for marker in markers {
             if marker.foreign {
-                addForeignMarker(marker, layout: layout, geometry: geometry, scale: scale, to: &vertices)
+                addForeignMarker(marker, layout: layout, geometry: geometry, scale: scale,
+                                 showEdges: settings.showRxPassband, to: &vertices)
                 continue
             }
             let centreX = geometry.x(forHz: marker.centerHz)
@@ -689,7 +877,7 @@ public final class BandRenderer {
             let highX = geometry.x(forHz: marker.passbandHz.upperBound)
             let fillLow = min(max(lowX, 0), width)
             let fillHigh = min(max(highX, 0), width)
-            if marker.showsPassband, let shade, fillHigh > fillLow {
+            if settings.showRxPassband, marker.showsPassband, let shade, fillHigh > fillLow {
                 if flatPassband {
                     Self.addRect(CGRect(x: fillLow, y: 0, width: fillHigh - fillLow, height: spectrumBottom), shade,
                                  to: &vertices)
@@ -697,7 +885,7 @@ public final class BandRenderer {
                 Self.addRect(CGRect(x: fillLow, y: Double(waterfall.minY), width: fillHigh - fillLow,
                                     height: Double(waterfall.height)), shade, to: &vertices)
             }
-            for edgeX in [lowX, highX] where edgeX >= 0 && edgeX <= width {
+            for edgeX in [lowX, highX] where settings.showRxPassband && edgeX >= 0 && edgeX <= width {
                 let x = edgeX.rounded(.down)
                 Self.addRect(CGRect(x: x, y: 0, width: edgeWidth, height: spectrumBottom), marker.style.edge,
                              to: &vertices)
@@ -726,14 +914,14 @@ public final class BandRenderer {
     /// dashed grey in the spectrum and the waterfall, no shading, its
     /// centre line dashed down the whole band, and its triangle hollow.
     private func addForeignMarker(_ marker: SliceMarkers.Marker, layout: BandLayout, geometry: BandGeometry,
-                                  scale: CGFloat, to vertices: inout [ColourVertex]) {
+                                  scale: CGFloat, showEdges: Bool, to vertices: inout [ColourVertex]) {
         let width = Double(geometry.size.width)
         let spectrumBottom = Double(layout.strip.minY)
         let waterfall = layout.waterfall
         let edgeWidth = Double(SliceMarkers.edgeWidthPoints * scale)
         let edgeDash = Double(ForeignSliceMarkers.edgeDashPoints * scale)
         let edgeGap = Double(ForeignSliceMarkers.edgeGapPoints * scale)
-        for hz in [marker.passbandHz.lowerBound, marker.passbandHz.upperBound] {
+        for hz in [marker.passbandHz.lowerBound, marker.passbandHz.upperBound] where showEdges {
             let edgeX = geometry.x(forHz: hz)
             guard edgeX >= 0, edgeX <= width else {
                 continue
@@ -1108,7 +1296,7 @@ public final class BandRenderer {
                 return ticks.ticks.compactMap { hz -> BandLabels.Item? in
                     let text = BandGeometry.frequencyLabel(hz: hz, stepHz: ticks.stepHz)
                     let x = CGFloat(geometry.x(forHz: hz))
-                    let width = BandLabels.width(of: text, points: CGFloat(settings.frequencyScaleFontPoints), scale: scale)
+                    let width = self.labelWidth(of: text, points: CGFloat(settings.frequencyScaleFontPoints), scale: scale)
                     let gap = 3 * scale
                     // Where the text starts and ends for its alignment on the tick.
                     let (start, labelAlignment, anchor): (CGFloat, BandLabels.Alignment, CGFloat)
@@ -1141,7 +1329,7 @@ public final class BandRenderer {
                 let strip = BandPlanStrip(plan: overlays.bandPlan, geometry: geometry, rightX: Double(stripRect.maxX))
                 return strip.pieces.compactMap { piece -> BandLabels.Item? in
                     let fitting = piece.text(scale: scale) { text in
-                        BandLabels.width(of: text, points: points, scale: scale, bold: true) + 2 * scale
+                        self.labelWidth(of: text, points: points, scale: scale, bold: true) + 2 * scale
                             <= CGFloat(piece.width)
                     }
                     guard let text = fitting else {
@@ -1164,6 +1352,14 @@ public final class BandRenderer {
         return sets
     }
 
+    /// Places a layer's labels when its key changed. Each label's picture
+    /// is made the first time its text and look are drawn, then moved: a
+    /// pan or zoom draws no text again, only labels new to the view. Each
+    /// goes at the whole pixel its line starts at in a layer drawn whole,
+    /// and the layer clips them, so the picture is the same. Where two
+    /// labels' ink would overlap (a tight forced grid spacing), the layer is
+    /// drawn whole as before: the graphics blend overlapping text with
+    /// rounding a shade off Core Text's.
     private func syncLabels(name: String, key: LabelKey, items: () -> [BandLabels.Item]) {
         if let layer = labelLayers[name], layer.key == key {
             return
@@ -1171,24 +1367,138 @@ public final class BandRenderer {
         let rect = key.rect
         let width = Int(rect.width.rounded())
         let height = Int(rect.height.rounded())
+        let layerRect = CGRect(x: rect.minX, y: rect.minY, width: CGFloat(width), height: CGFloat(height))
         guard width > 0, height > 0 else {
-            labelLayers[name] = LabelLayer(key: key, rect: rect, texture: nil)
+            labelLayers[name] = LabelLayer(key: key, rect: rect, placed: [])
             return
         }
+        let labels = items()
+        var used = Set<GlyphKey>()
+        var placed: [PlacedGlyph] = []
+        placed.reserveCapacity(labels.count)
+        for item in labels {
+            let glyphKey = GlyphKey(text: item.text, points: item.points, scale: key.scale, colour: item.colour,
+                                    bold: item.bold)
+            used.insert(glyphKey)
+            let made = labelGlyph(glyphKey, keeping: used)
+            guard let texture = made.texture else {
+                continue
+            }
+            let origin = made.glyph.origin(for: item)
+            let at = CGPoint(x: layerRect.minX + origin.x, y: layerRect.minY + origin.y)
+            placed.append(PlacedGlyph(origin: at, size: CGSize(width: made.glyph.width, height: made.glyph.height),
+                                      texture: texture, ink: made.glyph.ink.offsetBy(dx: at.x, dy: at.y)))
+        }
+        if Self.inkOverlaps(placed) {
+            placed = wholeLayer(layerRect, scale: key.scale, items: labels).map { [$0] } ?? []
+        }
+        labelLayers[name] = LabelLayer(key: key, rect: layerRect, placed: placed)
+    }
+
+    /// Whether any two labels' ink would touch the same pixel.
+    private static func inkOverlaps(_ placed: [PlacedGlyph]) -> Bool {
+        for (index, glyph) in placed.enumerated() where !glyph.ink.isNull {
+            for other in placed[(index + 1)...] where glyph.ink.intersects(other.ink) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// A layer's labels drawn together into one picture of its size.
+    private func wholeLayer(_ rect: CGRect, scale: CGFloat, items: [BandLabels.Item]) -> PlacedGlyph? {
+        let width = Int(rect.width)
+        let height = Int(rect.height)
         // A new texture each time, so a frame still in flight keeps the old one.
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
                                                                   height: height, mipmapped: false)
         descriptor.usage = .shaderRead
-        let texture = device.makeTexture(descriptor: descriptor)
-        let bytes = BandLabels.render(width: width, height: height, scale: key.scale, items: items())
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            return nil
+        }
+        let bytes = BandLabels.render(width: width, height: height, scale: scale, items: items)
         bytes.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
-                texture?.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: base,
-                                 bytesPerRow: width * 4)
+                texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: base,
+                                bytesPerRow: width * 4)
             }
         }
-        labelLayers[name] = LabelLayer(key: key, rect: CGRect(x: rect.minX, y: rect.minY, width: CGFloat(width),
-                                                              height: CGFloat(height)), texture: texture)
+        return PlacedGlyph(origin: rect.origin, size: rect.size, texture: texture)
+    }
+
+    /// The picture of a label `key`, made the first time it is drawn. Past
+    /// ``labelGlyphsKept`` only the ones in `kept` stay; a layer already
+    /// placed holds its own pictures.
+    private func labelGlyph(_ key: GlyphKey, keeping kept: Set<GlyphKey>) -> LabelGlyph {
+        if let made = labelGlyphs[key] {
+            return made
+        }
+        if labelGlyphs.count >= Self.labelGlyphsKept {
+            labelGlyphs = labelGlyphs.filter { kept.contains($0.key) }
+        }
+        let glyph = BandLabels.glyph(key.text, points: key.points, scale: key.scale, colour: key.colour,
+                                     bold: key.bold)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: glyph.width,
+                                                                  height: glyph.height, mipmapped: false)
+        descriptor.usage = .shaderRead
+        let texture = device.makeTexture(descriptor: descriptor)
+        glyph.bytes.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                texture?.replace(region: MTLRegionMake2D(0, 0, glyph.width, glyph.height), mipmapLevel: 0,
+                                 withBytes: base, bytesPerRow: glyph.width * 4)
+            }
+        }
+        var made = LabelGlyph(glyph: glyph, texture: texture)
+        // The texture holds the pixels now.
+        made.glyph.bytes = []
+        labelGlyphs[key] = made
+        return made
+    }
+
+    /// The width `text` takes in a look, in pixels, measured once.
+    private func labelWidth(of text: String, points: CGFloat, scale: CGFloat, bold: Bool = false) -> CGFloat {
+        let key = GlyphKey(text: text, points: points, scale: scale, colour: SIMD4(1, 1, 1, 1), bold: bold)
+        if let width = labelWidths[key] {
+            return width
+        }
+        if labelWidths.count >= Self.labelWidthsKept {
+            labelWidths.removeAll(keepingCapacity: true)
+        }
+        let width = BandLabels.width(of: text, points: points, scale: scale, bold: bold)
+        labelWidths[key] = width
+        return width
+    }
+
+    /// Each layer's labels in turn, clipped to the layer.
+    private func drawLabels(target: CGSize, encoder: any MTLRenderCommandEncoder, viewport: SIMD2<Float>) {
+        let targetWidth = Int(target.width)
+        let targetHeight = Int(target.height)
+        var clipped = false
+        for name in labelLayers.keys.sorted() {
+            guard let layer = labelLayers[name], !layer.placed.isEmpty else {
+                continue
+            }
+            let left = max(0, min(Int(layer.rect.minX.rounded()), targetWidth))
+            let top = max(0, min(Int(layer.rect.minY.rounded()), targetHeight))
+            let right = max(left, min(Int(layer.rect.maxX.rounded()), targetWidth))
+            let bottom = max(top, min(Int(layer.rect.maxY.rounded()), targetHeight))
+            guard right > left, bottom > top else {
+                continue
+            }
+            encoder.setScissorRect(MTLScissorRect(x: left, y: top, width: right - left, height: bottom - top))
+            clipped = true
+            encoder.setRenderPipelineState(labelPipeline)
+            for glyph in layer.placed {
+                var uniforms = RectUniforms(rect: Self.vector(CGRect(origin: glyph.origin, size: glyph.size)),
+                                            viewport: viewport)
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<RectUniforms>.stride, index: 0)
+                encoder.setFragmentTexture(glyph.texture, index: 0)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+        }
+        if clipped {
+            encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+        }
     }
 
     /// `key`'s value texture, made the first time the text is drawn. The
@@ -1255,7 +1565,7 @@ public final class BandRenderer {
         if backgroundImageKey != path {
             backgroundImageKey = path
             backgroundTextureKey = nil
-            backgroundImage = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)
+            backgroundImage = CGImageSourceCreateWithURL(BandBackgroundPicture.url(forStored: path) as CFURL, nil)
                 .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
         }
         guard let image = backgroundImage else { return }
@@ -1329,38 +1639,74 @@ public final class BandRenderer {
         guard let texture = waterfallTexture else {
             return
         }
-        let fresh = uploadAll ? UInt64(history.count)
-            : min(history.linesAppended &- uploadedLines, UInt64(history.capacity))
+        if uploadAll {
+            // A texture made this frame: no frame in flight reads it.
+            Self.uploadWhole(history, referenceHz: waterfallReferenceHz, to: texture, coverage: coverageTexture)
+            uploadedLines = history.linesAppended
+            return
+        }
+        let fresh = min(history.linesAppended &- uploadedLines, UInt64(history.capacity))
         for age in 0..<Int(min(fresh, UInt64(history.count))) {
             let row = history.storageRow(age: age)
-            var span = SIMD2<Float>(0, 0)
-            if let coverage = history.coverage(storageRow: row), coverage.spanHz > 0 {
-                span = SIMD2(Float(coverage.lowHz - waterfallReferenceHz), Float(coverage.spanHz))
+            let span = Self.coverageSpan(history.coverage(storageRow: row), referenceHz: waterfallReferenceHz)
+            // A row a frame still in flight may be drawing: the copy goes
+            // through this frame's command buffer, after those frames.
+            history.storageLine(row).withUnsafeBytes { raw in
+                rowUploads.add(raw, to: texture, row: row, width: history.columns, device: device)
             }
-            if uploadAll {
-                // A texture made this frame: no frame in flight reads it.
-                Array(history.storageLine(row)).withUnsafeBytes { raw in
-                    if let base = raw.baseAddress {
-                        texture.replace(region: MTLRegionMake2D(0, row, history.columns, 1), mipmapLevel: 0,
-                                        withBytes: base, bytesPerRow: history.columns)
-                    }
-                }
-                coverageTexture?.replace(region: MTLRegionMake2D(0, row, 1, 1), mipmapLevel: 0, withBytes: &span,
-                                         bytesPerRow: MemoryLayout<SIMD2<Float>>.stride)
-            } else {
-                // A row a frame still in flight may be drawing: the copy goes
-                // through this frame's command buffer, after those frames.
-                history.storageLine(row).withUnsafeBytes { raw in
-                    rowUploads.add(raw, to: texture, row: row, width: history.columns, device: device)
-                }
-                if let coverageTexture {
-                    withUnsafeBytes(of: span) { raw in
-                        rowUploads.add(raw, to: coverageTexture, row: row, width: 1, device: device)
-                    }
+            if let coverageTexture {
+                withUnsafeBytes(of: span) { raw in
+                    rowUploads.add(raw, to: coverageTexture, row: row, width: 1, device: device)
                 }
             }
         }
         uploadedLines = history.linesAppended
+    }
+
+    /// A waterfall row's coverage as the shader reads it: its low edge from
+    /// `referenceHz` and its span, 0 and 0 where it is not known.
+    static func coverageSpan(_ coverage: BandCoverage?, referenceHz: Double) -> SIMD2<Float> {
+        guard let coverage, coverage.spanHz > 0 else {
+            return SIMD2(0, 0)
+        }
+        return SIMD2(Float(coverage.lowHz - referenceHz), Float(coverage.spanHz))
+    }
+
+    /// Fills a waterfall texture made for `history` (its columns wide, its
+    /// capacity tall) with one copy of the whole storage, whose rows are the
+    /// texture's rows, and its coverage texture with one copy of every row's
+    /// coverage. Turning the phone re-uploads the whole history, and a copy
+    /// a row at a time took 16,384 copies into the textures.
+    ///
+    /// A history with no lines uploads nothing. Rows that hold no line yet
+    /// are zero in storage and have no coverage, so they upload zeros.
+    static func uploadWhole(_ history: WaterfallHistory, referenceHz: Double, to texture: any MTLTexture,
+                            coverage coverageTexture: (any MTLTexture)?) {
+        let columns = history.columns
+        let rows = history.capacity
+        guard history.count > 0, columns > 0, texture.width == columns, texture.height == rows else {
+            return
+        }
+        history.withStorageBytes { raw in
+            if raw.count == columns * rows, let base = raw.baseAddress {
+                texture.replace(region: MTLRegionMake2D(0, 0, columns, rows), mipmapLevel: 0,
+                                withBytes: base, bytesPerRow: columns)
+            }
+        }
+        guard let coverageTexture, coverageTexture.height == rows else {
+            return
+        }
+        var spans = [SIMD2<Float>](repeating: SIMD2(0, 0), count: rows)
+        for age in 0..<history.count {
+            let row = history.storageRow(age: age)
+            spans[row] = coverageSpan(history.coverage(storageRow: row), referenceHz: referenceHz)
+        }
+        spans.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                coverageTexture.replace(region: MTLRegionMake2D(0, 0, 1, rows), mipmapLevel: 0, withBytes: base,
+                                        bytesPerRow: MemoryLayout<SIMD2<Float>>.stride)
+            }
+        }
     }
 
     /// This phone's own gradient as the waterfall's palette.
@@ -1403,10 +1749,26 @@ public final class BandRenderer {
 
     /// Draws the waterfall `lookBack` lines back from the newest (0, live).
     private func drawWaterfall(_ history: WaterfallHistory, rect: CGRect, view: BandCoverage, lookBack: Int = 0,
-                               encoder: any MTLRenderCommandEncoder, viewport: SIMD2<Float>) {
+                               axis: WaterfallTimeAxis?, periodMs: Int, scale: Double, encoder: any MTLRenderCommandEncoder, viewport: SIMD2<Float>) {
         guard rect.width > 0, rect.height > 0, let lines = waterfallTexture ?? paletteTexture,
               let palette = paletteTexture, let coverages = coverageTexture ?? paletteTexture else {
             return
+        }
+        let height = max(1, Int(ceil(rect.height)))
+        let effectiveAxis = history.hasPresentationTimeline ? (axis ?? history.presentationTime(age: lookBack).map { WaterfallTimeAxis(topTime: $0, periodMs: periodMs) }) : nil
+        if let effectiveAxis {
+            effectiveAxis.fillAges(history: history, heightPixels: height, scale: scale, into: &waterfallMapRows)
+        } else {
+            if waterfallMapRows.count != height { waterfallMapRows = Array(repeating: WaterfallTimeAxis.blank, count: height) }
+            for y in waterfallMapRows.indices { waterfallMapRows[y] = UInt32(y + max(0, lookBack)) }
+        }
+        let bytes = height * MemoryLayout<UInt32>.stride
+        if (waterfallMapBuffers[ring]?.length ?? 0) < bytes {
+            waterfallMapBuffers[ring] = device.makeBuffer(length: bytes, options: .storageModeShared)
+        }
+        guard let map = waterfallMapBuffers[ring] else { return }
+        waterfallMapRows.withUnsafeBytes { raw in
+            if let base = raw.baseAddress { map.contents().copyMemory(from: base, byteCount: raw.count) }
         }
         var rectUniforms = RectUniforms(rect: Self.vector(rect), viewport: viewport)
         let hasLines = waterfallTexture != nil
@@ -1419,6 +1781,7 @@ public final class BandRenderer {
         encoder.setRenderPipelineState(waterfallPipeline)
         encoder.setVertexBytes(&rectUniforms, length: MemoryLayout<RectUniforms>.stride, index: 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<WaterfallUniforms>.stride, index: 0)
+        encoder.setFragmentBuffer(map, offset: 0, index: 1)
         encoder.setFragmentTexture(lines, index: 0)
         encoder.setFragmentTexture(palette, index: 1)
         encoder.setFragmentTexture(coverages, index: 2)
@@ -1451,8 +1814,8 @@ public final class BandRenderer {
         }
     }
 
-    /// Uploads the rows the renderer has not seen, all of them after the
-    /// rows' width changed.
+    /// Uploads the rows the renderer has not seen, all of them in one copy
+    /// after the stack started over.
     private func syncStack(_ stack: StackedTraceHistory, referenceHz: Double) {
         guard stack.columns > 0, stack.count > 0 else {
             return
@@ -1475,38 +1838,71 @@ public final class BandRenderer {
         guard let texture = stackTexture else {
             return
         }
-        let fresh = uploadAll ? UInt64(stack.count) : min(stack.rowsAppended &- uploadedRows, UInt64(stack.capacity))
+        if uploadAll {
+            // A texture made this frame: no frame in flight reads it.
+            Self.uploadWhole(stack, referenceHz: stackReferenceHz, to: texture, windows: stackWindows)
+            uploadedRows = stack.rowsAppended
+            return
+        }
+        let fresh = min(stack.rowsAppended &- uploadedRows, UInt64(stack.capacity))
+        let rowFloats = stack.columns * 2
         for age in 0..<Int(min(fresh, UInt64(stack.count))) {
             let row = stack.storageRow(age: age)
-            var window = SIMD4<Float>(0, 0, 0, 0)
-            if let coverage = stack.window(storageRow: row), coverage.spanHz > 0 {
-                window = SIMD4(Float(coverage.lowHz - stackReferenceHz), Float(coverage.spanHz),
-                    stack.quiet(age: age) ?? 0, stack.quiet(age: age) == nil ? 0 : 1)
+            let window = Self.stackWindow(stack, age: age, referenceHz: stackReferenceHz)
+            // A row a frame still in flight may be drawing: the copy goes
+            // through this frame's command buffer, after those frames.
+            withUnsafeTemporaryAllocation(of: Float.self, capacity: rowFloats) { packed in
+                stack.pack(storageRow: row, into: packed)
+                rowUploads.add(UnsafeRawBufferPointer(packed), to: texture, row: row, width: stack.columns, device: device)
             }
-            if uploadAll {
-                // A texture made this frame: no frame in flight reads it.
-                stack.packedStorageLine(row).withUnsafeBytes { raw in
-                    if let base = raw.baseAddress {
-                        texture.replace(region: MTLRegionMake2D(0, row, stack.columns, 1), mipmapLevel: 0,
-                                        withBytes: base, bytesPerRow: stack.columns * 2 * MemoryLayout<Float>.stride)
-                    }
-                }
-                stackWindows?.replace(region: MTLRegionMake2D(0, row, 1, 1), mipmapLevel: 0, withBytes: &window,
-                                      bytesPerRow: MemoryLayout<SIMD4<Float>>.stride)
-            } else {
-                // A row a frame still in flight may be drawing: the copy goes
-                // through this frame's command buffer, after those frames.
-                stack.packedStorageLine(row).withUnsafeBytes { raw in
-                    rowUploads.add(raw, to: texture, row: row, width: stack.columns, device: device)
-                }
-                if let stackWindows {
-                    withUnsafeBytes(of: window) { raw in
-                        rowUploads.add(raw, to: stackWindows, row: row, width: 1, device: device)
-                    }
+            if let stackWindows {
+                withUnsafeBytes(of: window) { raw in
+                    rowUploads.add(raw, to: stackWindows, row: row, width: 1, device: device)
                 }
             }
         }
         uploadedRows = stack.rowsAppended
+    }
+
+    /// The window texel of the row `age` rows old: its low edge from
+    /// `referenceHz` and its span, its quiet level and whether it has one.
+    static func stackWindow(_ stack: StackedTraceHistory, age: Int, referenceHz: Double) -> SIMD4<Float> {
+        guard let coverage = stack.window(age: age), coverage.spanHz > 0 else {
+            return SIMD4(0, 0, 0, 0)
+        }
+        let quiet = stack.quiet(age: age)
+        return SIMD4(Float(coverage.lowHz - referenceHz), Float(coverage.spanHz), quiet ?? 0, quiet == nil ? 0 : 1)
+    }
+
+    /// Writes every row of `stack` and its windows into textures made this
+    /// frame, one copy each: no frame in flight reads them. The rows not
+    /// held go in too; the shader never draws them.
+    static func uploadWhole(_ stack: StackedTraceHistory, referenceHz: Double, to texture: any MTLTexture,
+                            windows windowTexture: (any MTLTexture)?) {
+        let columns = stack.columns
+        let rows = stack.capacity
+        guard stack.count > 0, columns > 0, texture.width == columns, texture.height == rows else {
+            return
+        }
+        stack.packedStorage().withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                texture.replace(region: MTLRegionMake2D(0, 0, columns, rows), mipmapLevel: 0, withBytes: base,
+                                bytesPerRow: columns * 2 * MemoryLayout<Float>.stride)
+            }
+        }
+        guard let windowTexture else {
+            return
+        }
+        var windows = [SIMD4<Float>](repeating: SIMD4(0, 0, 0, 0), count: rows)
+        for age in 0..<stack.count {
+            windows[stack.storageRow(age: age)] = stackWindow(stack, age: age, referenceHz: referenceHz)
+        }
+        windows.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                windowTexture.replace(region: MTLRegionMake2D(0, 0, 1, rows), mipmapLevel: 0, withBytes: base,
+                                      bytesPerRow: MemoryLayout<SIMD4<Float>>.stride)
+            }
+        }
     }
 
     /// Copies the rows staged this frame into their textures, in a blit
@@ -1540,7 +1936,9 @@ public final class BandRenderer {
         blit.endEncoding()
     }
 
-    /// The stacked trace over the spectrum's plot, oldest row first.
+    /// The stacked trace over the spectrum's plot, oldest row first, each
+    /// row a curtain to the floor, the newest growing in at the front as
+    /// the glide runs.
     private func drawStack(_ stack: StackedTraceHistory, overlay: StackedTraceOverlay, geometry: StackedTraceGeometry,
                            settings: BandDisplaySettings, markers: [SliceMarkers.Marker], view: BandCoverage,
                            scale: CGFloat, target: CGSize, encoder: any MTLRenderCommandEncoder,
@@ -1558,14 +1956,25 @@ public final class BandRenderer {
                                 Float(geometry.colourRangeDb), Float(geometry.gamma))
         let rowSpan = StackedTrace.rowSpan(spanPercent: settings.threeDSpan, shape: geometry.shape,
                                            availableFactor: overlay.availableSpanFactor)
-        uniforms.look = SIMD4(Float(StackedTrace.haze), Float(StackedTrace.fillShare),
-                              Float(max(1, Self.stackRidgePoints * scale)), Float(rowSpan))
-        uniforms.view = SIMD4(Float(view.lowHz - stackReferenceHz), Float(view.spanHz),
-                              Float(min(max(overlay.glide, 0), 1)), Float(StackedTrace.visibleRows))
+        uniforms.look = SIMD4(Float(StackedTrace.haze), Float(StackedTrace.curtainFootColour),
+                              Float(StackedTrace.lineHalfWidthPixels), Float(rowSpan))
+        uniforms.view = SIMD4(Float(view.lowHz - stackReferenceHz), Float(view.spanHz), 0,
+                              Float(StackedTrace.visibleRows))
+        // The glide's depths and opacities, and the lines' and the ends'
+        // constants, from StackedTraceGeometry and StackedTrace: the
+        // numbers the tests check are the ones the shader draws with.
+        let glide = min(max(overlay.glide, 0), 1)
+        uniforms.glides = SIMD4(Float(glide), Float(StackedTraceGeometry.frontOpacity(glide: glide)),
+                                Float(StackedTraceGeometry.backOpacity(glide: glide)),
+                                Float(StackedTraceGeometry.backDepth))
+        uniforms.line = SIMD4(Float(StackedTrace.lineGrey), Float(StackedTrace.lineGreyFarShare),
+                              Float(StackedTrace.lineFarStrength), Float(StackedTrace.lineNearExtra))
+        uniforms.lineFloor = SIMD4(Float(StackedTrace.lineOverFloorShare), Float(StackedTrace.lineFloorSpan),
+                                   Float(StackedTrace.sideFadePixels), Float(StackedTrace.lineEdgeSoftening))
         var shadows = Array(repeating: SIMD4<Float>(0, 0, 0, 0), count: StackedUniforms.shadowSlots)
         var cues = shadows
         var passbands = 0
-        if settings.threeDSliceShadow {
+        if settings.showRxPassband, settings.threeDSliceShadow {
             for marker in markers where !marker.foreign && passbands < StackedUniforms.shadowSlots {
                 let low = (marker.passbandHz.lowerBound - view.lowHz) / view.spanHz
                 let high = (marker.passbandHz.upperBound - view.lowHz) / view.spanHz
@@ -1585,6 +1994,8 @@ public final class BandRenderer {
         uniforms.capacity = UInt32(stack.capacity)
         uniforms.count = UInt32(stack.count)
         uniforms.newestRow = UInt32(stack.storageRow(age: 0))
+        let mesh = StackedTrace.meshColumns(columns: stack.columns, rowSpan: rowSpan)
+        uniforms.meshColumns = UInt32(mesh)
         // Only the plot: the surface never reaches the strip or the waterfall.
         let width = min(Int(geometry.size.width), Int(target.width))
         let height = min(Int(geometry.size.height), Int(target.height))
@@ -1598,8 +2009,16 @@ public final class BandRenderer {
         encoder.setVertexTexture(rows, index: 0)
         encoder.setVertexTexture(windows, index: 1)
         encoder.setFragmentTexture(palette, index: 0)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: stack.columns * 2,
-                               instanceCount: min(stack.count, stack.capacity))
+        // The back's two layers, the rows that glide between, the front's
+        // two layers; the shader leaves out the rows the stack does not hold.
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: mesh * 2,
+                               instanceCount: StackedTrace.visibleRows + 2)
+        // The ridge lines over the whole stack, one at each row's depth from
+        // the front back, each in two layers.
+        let lineDepths = min(stack.count, stack.capacity, StackedTrace.visibleRows)
+        encoder.setRenderPipelineState(stackedLinePipeline)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: mesh * 2,
+                               instanceCount: lineDepths * 2)
         encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: Int(target.width), height: Int(target.height)))
     }
 
@@ -1607,8 +2026,15 @@ public final class BandRenderer {
 
     private func drawColour(_ vertices: [ColourVertex], slot: Int, encoder: any MTLRenderCommandEncoder,
                             viewport: inout SIMD2<Float>) {
+        drawColour(fillVertices(vertices, slot: slot), range: 0..<vertices.count, encoder: encoder,
+                   viewport: &viewport)
+    }
+
+    /// This frame's `vertices` in the ring's buffer `slot`, nil when there
+    /// are none.
+    private func fillVertices(_ vertices: [ColourVertex], slot: Int) -> (any MTLBuffer)? {
         guard !vertices.isEmpty else {
-            return
+            return nil
         }
         let length = vertices.count * MemoryLayout<ColourVertex>.stride
         if (vertexBuffers[slot]?.length ?? 0) < length {
@@ -1616,17 +2042,26 @@ public final class BandRenderer {
             vertexBuffers[slot] = device.makeBuffer(length: length * 3 / 2, options: .storageModeShared)
         }
         guard let buffer = vertexBuffers[slot] else {
-            return
+            return nil
         }
         vertices.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
                 buffer.contents().copyMemory(from: base, byteCount: raw.count)
             }
         }
+        return buffer
+    }
+
+    /// Draws the vertices `range` of `buffer`.
+    private func drawColour(_ buffer: (any MTLBuffer)?, range: Range<Int>, encoder: any MTLRenderCommandEncoder,
+                            viewport: inout SIMD2<Float>) {
+        guard let buffer, !range.isEmpty else {
+            return
+        }
         encoder.setRenderPipelineState(colourPipeline)
         encoder.setVertexBuffer(buffer, offset: 0, index: 0)
         encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count)
+        encoder.drawPrimitives(type: .triangle, vertexStart: range.lowerBound, vertexCount: range.count)
     }
 
     private static func addRect(_ rect: CGRect, _ colour: SIMD4<Float>, to vertices: inout [ColourVertex]) {
@@ -1792,8 +2227,8 @@ public final class BandRenderer {
 }
 
 /// The 3D view's shader uniforms, laid out as `StackedUniforms` in
-/// `Band.metal`: nine four-float rows and two arrays of eight, then the
-/// viewport and four counts.
+/// `Band.metal`: two four-float rows, two arrays of eight, eight more rows,
+/// then the viewport and five counts.
 struct StackedUniforms {
     typealias Eight = (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
                        SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
@@ -1809,11 +2244,15 @@ struct StackedUniforms {
     var look = SIMD4<Float>(0, 0, 0, 0)
     var view = SIMD4<Float>(0, 0, 0, 0)
     var shadowMeta = SIMD4<Float>(0, 0, 0, 0)
+    var glides = SIMD4<Float>(0, 0, 0, 0)
+    var line = SIMD4<Float>(0, 0, 0, 0)
+    var lineFloor = SIMD4<Float>(0, 0, 0, 0)
     var viewport = SIMD2<Float>(0, 0)
     var columns: UInt32 = 0
     var capacity: UInt32 = 0
     var count: UInt32 = 0
     var newestRow: UInt32 = 0
+    var meshColumns: UInt32 = 0
 
     mutating func setShadows(_ bands: [SIMD4<Float>], cues colours: [SIMD4<Float>]) {
         func eight(_ list: [SIMD4<Float>]) -> Eight {

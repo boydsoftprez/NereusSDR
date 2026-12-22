@@ -2,6 +2,8 @@
 // no-port-check: NereusSDR-original. Bounded ordering for validated audio RTP.
 //
 // Modification history (NereusSDR):
+//   2026-12-14: Distinguish a lone rewind from a single in-order packet.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-10: hasReady(), so a consumer can check its room before it
 //               takes a packet (R-AUD-15, bench regression). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -221,6 +223,11 @@ public:
     /// here is then on its way to refill it, not excess delay.
     void setDownstreamExcessNs(qint64 excessNs) { m_downstreamExcessNs = excessNs; }
     int queuedPackets() const { return static_cast<int>(m_packets.size()); }
+    /// The only packet would replay a previously concealed interval.
+    bool hasLoneRewind() const
+    {
+        return m_packets.size() == 1 && m_packets.begin()->second.rewound;
+    }
     quint32 nextTimestamp() const { return m_nextTimestamp; }
     int packetFrames() const { return m_packetFrames; }
     qint64 packetDurationNs() const { return m_packetDurationNs; }
@@ -230,7 +237,12 @@ public:
     qint64 holdNs() const { return m_holdNs; }
 
 private:
-    struct Entry { QByteArray packet; qint64 dueNs; qint64 arrivalNs; };
+    struct Entry {
+        QByteArray packet;
+        qint64 dueNs;
+        qint64 arrivalNs;
+        bool rewound{false};
+    };
     // R-R3-21: a recently released interval. A late packet finds its own
     // here to learn how late it was and what the hold was then.
     struct Released { quint32 timestamp; qint64 releasedNs; qint64 holdNs; bool concealed; };

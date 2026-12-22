@@ -34,6 +34,10 @@
 // are therefore either public statics, callable without an instance, or
 // resolved by name through staticMetaObject the way
 // tst_notch_hit_test.cpp resolves the notch fan-out slots.
+//
+// Modification history (NereusSDR):
+//   2026-10-26: CW transmit, +TNF in CWU and CWL lands on the dial
+//               (R-CW-25). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -213,6 +217,26 @@ private slots:
         QCOMPARE(centre, 14200000.0 + 250.0 + 1550.0);
     }
 
+    // CW transmit (R-CW-25): +TNF in CW lands on the dial, the carrier.
+    // The demodulated frequency carries the CW receive shift (dial - pitch
+    // in CWU) and the pitch-centered filter's middle adds it back, as
+    // Thetis's TNFAdd and AddNotch cancel.
+    void tnf_add_centre_lands_on_the_cw_carrier()
+    {
+        SliceModel slice;
+        slice.setFrequency(14030000.0);
+        slice.setDspMode(DSPMode::CWU);
+        slice.setFilter(400, 800);
+        QCOMPARE(NotchModel::tnfAddCenterHz(slice.demodulatedRxFrequency(),
+                                            slice.filterLow(), slice.filterHigh()),
+                 14030000.0);
+        slice.setDspMode(DSPMode::CWL);
+        slice.setFilter(-800, -400);
+        QCOMPARE(NotchModel::tnfAddCenterHz(slice.demodulatedRxFrequency(),
+                                            slice.filterLow(), slice.filterHigh()),
+                 14030000.0);
+    }
+
     // ── section 7: the status-bar TNF light follows the global flag ───────
 
     void tnf_indicator_lights_accent_when_enabled()
@@ -296,8 +320,8 @@ private slots:
     }
 
     // ── section 10.2: fixed accelerator, because there is nothing to
-    //    register with (KeyboardSetupPages.cpp is a 100% NYI stub and no
-    //    ShortcutManager exists anywhere in src/) ───────────────────────
+    //    register with (Setup's Keyboard page edits hot key actions, not menu
+    //    items, and no ShortcutManager exists anywhere in src/) ───────────────────────
 
     void tnf_toggle_accelerator_is_fixed_and_unclaimed()
     {

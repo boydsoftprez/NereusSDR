@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Preserve the press frequency during vertical point drags
+//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
 //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
@@ -87,6 +89,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ParametricEqWidget.h"
+#include "models/AudioTools.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/StyleConstants.h"
 #include <QDataStream>
@@ -95,6 +98,8 @@ mw0lge@grange-lane.co.uk
 
 #include "core/ParaEqCurve.h"
 
+#include <complex>
+#include <vector>
 #include <QBrush>
 #include <QCursor>
 #include <QDateTime>
@@ -1015,6 +1020,7 @@ void ParametricEqWidget::paintEvent(QPaintEvent* /*event*/) {
     if (plot.width() < 2 || plot.height() < 2) return;
 
     drawGrid(g, plot);
+    drawSpectrum(g, plot);
 
     g.save();
     g.setClipRect(plot);
@@ -1030,6 +1036,7 @@ void ParametricEqWidget::paintEvent(QPaintEvent* /*event*/) {
 
     drawGlobalGainHandle(g, plot);
     drawBorder           (g, plot);
+    drawSpectrumLabels   (g, plot);
     if (m_showReadout) drawReadout(g, plot);
 }
 
@@ -1872,6 +1879,8 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
             m_draggingPoint      = true;
             m_draggingGlobalGain = false;
             m_dragIndex          = idx;
+            m_dragPressPosition = event->pos();
+            m_dragPressHz = m_points.at(idx).frequencyHz;
             m_dragDirtyPoint         = false;
             m_dragDirtyGlobalGain    = false;
             m_dragDirtySelectedIndex = false;
@@ -1885,9 +1894,9 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
         m_widthDragSide = side;
         m_widthDragBandId = m_points.at(m_selectedIndex).bandId;
         m_dragIndex = m_selectedIndex;
-        m_widthPressPosition = event->pos();
+        m_dragPressPosition = event->pos();
         m_widthPressQ = m_points.at(m_selectedIndex).q;
-        m_widthPressHz = freqFromX(plot, event->pos().x());
+        m_dragPressHz = freqFromX(plot, event->pos().x());
         const double span = m_frequencyMaxHz - m_frequencyMinHz;
         m_widthPressHalfWidth = std::max(span / (3.0 * clamp(m_widthPressQ, m_qMin, m_qMax)), span / 6000.0) / 2.0;
         m_dragDirtyPoint = false;
@@ -1918,9 +1927,9 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
         EqPoint& point = m_points[index];
         // Apply pointer motion to the virtual (unclipped) Gaussian width.
         // Drawing a clipped handle must not make the first pixel jump Q.
-        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_widthPressHz);
+        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_dragPressHz);
         const double span = m_frequencyMaxHz - m_frequencyMinHz;
-        const double q = pt.x() == m_widthPressPosition.x() ? m_widthPressQ
+        const double q = pt.x() == m_dragPressPosition.x() ? m_widthPressQ
             : (distance > 0.0 ? clamp(span / (6.0 * distance), m_qMin, m_qMax) : m_qMax);
         if (qAbs(q - point.q) > 0.000001) {
             beginEditGesture();
@@ -1953,7 +1962,14 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
 
         gain = clamp(gain, m_dbMin, m_dbMax);
 
-        if (!isFrequencyLockedIndex(m_dragIndex)) {
+        // From Thetis ucParametricEq.cs:1707-1710 [v2.10.3.15] — map horizontal movement to Hz.
+        // NereusSDR #173: the press pixel may be rounded or off center. At that
+        // X keep the exact starting frequency shared by both CFC curves.
+        const bool atPressX = pt.x() == m_dragPressPosition.x();
+        const bool locked = isFrequencyLockedIndex(m_dragIndex);
+        if (atPressX && !locked) {
+            freq = m_dragPressHz;
+        } else if (!locked) {
             freq = freqFromX(plot, pt.x());
             freq = clamp(freq, m_frequencyMinHz, m_frequencyMaxHz);
 
@@ -1979,7 +1995,7 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
 
         bool changed = false;
 
-        if (qAbs(p.frequencyHz - freq) > 0.000001) {
+        if (atPressX ? p.frequencyHz != freq : qAbs(p.frequencyHz - freq) > 0.000001) {
             beginEditGesture();
             p.frequencyHz = freq;
             changed = true;
@@ -1992,7 +2008,12 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
         }
 
         if (changed) {
-            if (m_allowPointReorder && !isFrequencyLockedIndex(m_dragIndex)) {
+            if (atPressX) {
+                // Undo a crossing without imposing drag spacing on a saved pair.
+                if (m_allowPointReorder && oldF != freq) {
+                    enforceOrdering(false);
+                }
+            } else if (m_allowPointReorder && !locked) {
                 enforceOrdering(false);
 
                 int idx = m_dragIndex;
@@ -2336,6 +2357,196 @@ void ParametricEqWidget::setLogScale(bool on) {
     if (on == m_logScale) return;
     m_logScale = on;
     update();
+}
+
+void ParametricEqWidget::setSpectrumVisible(bool on)
+{
+    if (on == m_spectrumVisible) { return; }
+    m_spectrumVisible = on;
+    if (!on) {
+        m_spectrumDb.clear();
+        m_spectrumHoldDb.clear();
+        m_spectrumLastMs = 0;
+    }
+    update();
+}
+
+void ParametricEqWidget::setSpectrumFloorDb(int dbfs)
+{
+    const int clamped = std::clamp(dbfs, -120, -20);
+    if (clamped == m_spectrumFloorDb) { return; }
+    m_spectrumFloorDb = clamped;
+    update();
+}
+
+void ParametricEqWidget::setSpectrumHoldEnabled(bool on)
+{
+    if (on == m_spectrumHoldEnabled) { return; }
+    m_spectrumHoldEnabled = on;
+    if (!on) { m_spectrumHoldDb.clear(); }
+    update();
+}
+
+void ParametricEqWidget::setSpectrumHoldDecayDbPerSec(int dbPerSec)
+{
+    // 0 holds the trace indefinitely; higher values fall faster.
+    m_spectrumHoldDecayDbPerSec = std::clamp(dbPerSec, 0, 60);
+}
+
+void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
+                                            double sampleRateHz)
+{
+
+    if (!m_spectrumVisible || samples.size() < 64) { return; }
+    if (!std::isfinite(sampleRateHz) || sampleRateHz <= 0.0) { return; }
+    // Safety net for a future engine/mode rate: clamp rather than mis-scale.
+    sampleRateHz = std::clamp(sampleRateHz, 8000.0, 192000.0);
+    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
+    m_spectrumRate = sampleRateHz;
+    setSpectrumBins(AudioTools::spectrum(samples), sampleRateHz);
+}
+
+void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sampleRateHz)
+{
+    if (!m_spectrumVisible || values.size() != 512 || !std::isfinite(sampleRateHz) || sampleRateHz <= 0
+        || !std::all_of(values.cbegin(), values.cend(), [](float db) { return std::isfinite(db); })) {
+        return;
+    }
+    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
+    m_spectrumRate = sampleRateHz;
+    m_spectrumDb = values;
+    const int bins = int(values.size());
+
+    // Peak hold: each bin keeps its highest reading and falls at the
+    // operator's decay rate (dB/s); 0 keeps it indefinitely. This is what
+    // makes a narrow EQ notch easy to see on a moving speech signal.
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const double dtSec = m_spectrumLastMs > 0
+        ? std::clamp(double(nowMs - m_spectrumLastMs) / 1000.0, 0.0, 0.5)
+        : 0.05;
+    m_spectrumLastMs = nowMs;
+    if (m_spectrumHoldEnabled) {
+        if (m_spectrumHoldDb.size() != int(bins)) {
+            m_spectrumHoldDb.resize(int(bins));
+            m_spectrumHoldDb.fill(-400.0f);
+        }
+        const double fall = double(m_spectrumHoldDecayDbPerSec) * dtSec;
+        for (int i = 0; i < bins; ++i) {
+            const float held = m_spectrumHoldDb[i] - float(fall);
+            m_spectrumHoldDb[i] = std::max(m_spectrumDb[i], held);
+        }
+    } else if (!m_spectrumHoldDb.isEmpty()) {
+        m_spectrumHoldDb.clear();
+    }
+    update();
+}
+
+double ParametricEqWidget::spectrumPeakDb() const
+{
+    if (m_spectrumDb.isEmpty()) { return -400.0; }
+    return *std::max_element(m_spectrumDb.cbegin(), m_spectrumDb.cend());
+}
+
+double ParametricEqWidget::spectrumFloorMeasuredDb() const
+{
+    if (m_spectrumDb.isEmpty()) {
+        return -400.0;
+    }
+    std::vector<float> bins(m_spectrumDb.begin(), m_spectrumDb.end());
+    std::sort(bins.begin(), bins.end());
+    const std::size_t index = std::min(bins.size() - 1, bins.size() / 10);
+    return static_cast<double>(bins[index]);
+}
+
+void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
+{
+    if (!m_spectrumVisible || m_spectrumDb.isEmpty() || m_spectrumRate <= 0.0) { return; }
+    const int bins = m_spectrumDb.size();
+    if (bins < 2) { return; }
+    const double nyquist = m_spectrumRate * 0.5;
+    // AudioTools::spectrum returns bins 0..511 of a 1024-point FFT.
+    // Nyquist itself (bin 512) is excluded from both traces.
+    const double binWidthHz = nyquist / bins;
+    const double fMax = std::min(nyquist, m_frequencyMaxHz);
+    if (fMax <= m_frequencyMinHz) { return; }
+
+    QPainterPath path;
+    path.moveTo(xFromFreq(plot, m_frequencyMinHz), plot.bottom());
+    // True dBFS scale: top of the plot is 0 dBFS, bottom is the chosen floor,
+    // so a bin's height reads its real level rather than a fitted one.
+    const double floorDb = static_cast<double>(m_spectrumFloorDb);
+    const double spanDb = 0.0 - floorDb;
+    bool any = false;
+    for (int i = 1; i < bins; ++i) {
+        const double f = binWidthHz * i;
+        if (f < m_frequencyMinHz) { continue; }
+        if (f > fMax) { break; }
+        const double dbfs = static_cast<double>(m_spectrumDb[i]);
+        const double norm = std::clamp((dbfs - floorDb) / spanDb, 0.0, 1.0);
+        path.lineTo(xFromFreq(plot, f), plot.bottom() - norm * plot.height());
+        any = true;
+    }
+    if (!any) { return; }
+    path.lineTo(xFromFreq(plot, fMax), plot.bottom());
+    path.closeSubpath();
+
+    g.save();
+    g.setPen(Qt::NoPen);
+    g.fillPath(path, QColor(0, 190, 235, 55));
+    g.setPen(QPen(QColor(0, 190, 235, 120), 1.0));
+    g.drawPath(path);
+
+    // Held peaks: a bright trace above the live fill, falling at the decay
+    // rate, so a narrow notch stays visible between speech peaks.
+    if (m_spectrumHoldEnabled && m_spectrumHoldDb.size() == bins) {
+        QPainterPath holdPath;
+        bool started = false;
+        for (int i = 1; i < bins; ++i) {
+            const double f = binWidthHz * i;
+            if (f < m_frequencyMinHz) { continue; }
+            if (f > fMax) { break; }
+            const double dbfs = static_cast<double>(m_spectrumHoldDb[i]);
+            if (dbfs <= floorDb) { continue; }
+            const double norm = std::clamp((dbfs - floorDb) / spanDb, 0.0, 1.0);
+            const QPointF pt(xFromFreq(plot, f), plot.bottom() - norm * plot.height());
+            if (!started) { holdPath.moveTo(pt); started = true; }
+            else { holdPath.lineTo(pt); }
+        }
+        if (started) {
+            g.setPen(QPen(QColor(255, 176, 64, 210), 1.4));
+            g.drawPath(holdPath);
+        }
+    }
+    g.restore();
+}
+
+// Drawn last (above the curve and handles) so the level labels are never
+// hidden under the band paint or the curve line.
+void ParametricEqWidget::drawSpectrumLabels(QPainter& g, const QRect& plot)
+{
+    if (!m_spectrumVisible) { return; }
+    const double floorDb = static_cast<double>(m_spectrumFloorDb);
+    const double spanDb = 0.0 - floorDb;
+    if (spanDb <= 0.0) { return; }
+
+    g.save();
+    QFont small = g.font();
+    small.setPointSizeF(std::max(6.5, small.pointSizeF() - 2.0));
+    g.setFont(small);
+    const QColor text(0, 210, 245, 200);
+    // Right margin, mirroring the gain labels in the left margin. The global
+    // gain handle sits at the plot edge, so start clear of it.
+    const int x = plot.right() + 12;
+    const int width = std::min(40, this->width() - x - 2);
+    if (width < 20) { g.restore(); return; }
+    for (int db = 0; db >= m_spectrumFloorDb; db -= 20) {
+        const double norm = (static_cast<double>(db) - floorDb) / spanDb;
+        const int y = static_cast<int>(std::lround(plot.bottom() - norm * plot.height()));
+        const QRect box(x, y - 8, width, 16);
+        g.setPen(text);
+        g.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, QString::number(db));
+    }
+    g.restore();
 }
 
 // From Thetis ucParametricEq.cs:662-681 [v2.10.3.13] -- DbMin.

@@ -109,9 +109,20 @@ QVector<RadioStatus::PttEvent> RadioStatus::recentPttEvents() const
 
 // ── Setters ────────────────────────────────────────────────────────────────
 
+void RadioStatus::setPowerSampleObserved(bool observed)
+{
+    if (observed) {
+        ++m_powerPairRevision;
+        m_powerSample.start();
+    } else {
+        m_powerSample.invalidate();
+    }
+}
+
 void RadioStatus::setForwardPower(double watts)
 {
     if (qFuzzyCompare(m_forward, watts)) { return; }
+    m_powerSample.invalidate();
     m_forward = watts;
     m_swr = computeSwr(m_forward, m_reflected);
     emit powerChanged(m_forward, m_reflected, m_swr);
@@ -120,6 +131,7 @@ void RadioStatus::setForwardPower(double watts)
 void RadioStatus::setReflectedPower(double watts)
 {
     if (qFuzzyCompare(m_reflected, watts)) { return; }
+    m_powerSample.invalidate();
     m_reflected = watts;
     m_swr = computeSwr(m_forward, m_reflected);
     emit powerChanged(m_forward, m_reflected, m_swr);
@@ -127,6 +139,9 @@ void RadioStatus::setReflectedPower(double watts)
 
 void RadioStatus::setPowerReadings(double forwardWatts, double reflectedWatts, double swr)
 {
+    // TransmitState::setMeters coalesces equal values. A remote window
+    // can also replay its cached state when a gauge attaches.
+    m_powerSample.invalidate();
     if (qFuzzyCompare(1.0 + m_forward, 1.0 + forwardWatts)
         && qFuzzyCompare(1.0 + m_reflected, 1.0 + reflectedWatts)
         && qFuzzyCompare(1.0 + m_swr, 1.0 + swr)) {

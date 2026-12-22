@@ -5,6 +5,13 @@
 // NereusSDR-original. See header for attribution.
 //
 // Modification history (NereusSDR):
+//   2026-12-18 - Pop out newly inserted applets on a Blank Canvas too.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-17 - Blank Canvas: an applet ticked on (Containers > Applets,
+//                 QRZ lookup, Voice Keyer, CWX) that sits in the hidden Main
+//                 Panel pops out alone, Place Free, instead of bringing the
+//                 whole Main Panel over the canvas. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-16 - Bench fix: an applet reads ticked only while its container
 //                 is shown too, and ticking it shows that container (its
 //                 hidden, disabled, receive and macro flags cleared) and asks
@@ -14,6 +21,10 @@
 //   2026-10-08 — Bench fix: missing workspace entries are added (see the
 //                 header), by J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-11-25 - Roundtable controls land directly under Roundtable.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //
 // =================================================================
 
@@ -61,11 +72,14 @@ bool showContainer(ContainerDocument& c, bool transmitting)
     return changed;
 }
 
-ContainerDocument* containerHolding(WorkspaceDocument& document, const QString& type)
+ContainerDocument* containerHolding(WorkspaceDocument& document, const QString& type, QString& entryId)
 {
     for (auto& c : document.containers) {
         for (const auto& content : c.contents) {
-            if (content.typeId == type) { return &c; }
+            if (content.typeId == type) {
+                entryId = content.id;
+                return &c;
+            }
         }
     }
     return nullptr;
@@ -212,7 +226,9 @@ void AppletVisibilityController::setVisible(const QString& id, bool visible)
             for (auto& content : c.contents) {
                 if (content.typeId == type) {
                     changed = content.visible != visible;
-                    content.visible = visible; found = true; break;
+                    content.visible = visible;
+                    found = true;
+                    break;
                 }
             }
             if (found) { break; }
@@ -225,7 +241,19 @@ void AppletVisibilityController::setVisible(const QString& id, bool visible)
         // Bench fix 2026-10-16: ticked on, the applet is shown, so is the
         // container holding it. Unticking leaves the container alone.
         if (visible) {
-            if (ContainerDocument* holder = containerHolding(document, type); holder && showContainer(*holder, m_transmitting)) {
+            // A workspace switch can leave a registered applet without an
+            // entry. Read its ID after placeInWorkspace has supplied one.
+            QString entryId;
+            ContainerDocument* holder = containerHolding(document, type, entryId);
+            // Blank Canvas: the hidden Main Panel stays hidden, and the
+            // applet pops out alone onto the canvas. Showing the Main Panel
+            // covered the canvas with every applet in it (W4KZO 2026-12-17).
+            // A refused pop-out (a locked Main Panel) shows it as before.
+            if (holder && document.arrangement.panAreaHidden
+                && holder->id == document.mainContainerId && !containerShown(*holder, m_transmitting)
+                && m_canvasPopOut && m_canvasPopOut(document, entryId)) {
+                changed = true;
+            } else if (holder && showContainer(*holder, m_transmitting)) {
                 changed = true;
             }
         }
@@ -262,6 +290,42 @@ bool AppletVisibilityController::placeInWorkspace(WorkspaceDocument& document,
             if (content.typeId == type) { return false; }
         }
     }
+    ContentEntry entry;
+    if (m_registry) {
+        entry = m_registry->makeEntry(type);
+    } else {
+        entry.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        entry.typeId = type;
+        entry.name = type;
+    }
+    entry.visible = visible;
+    // Roundtable controls sit directly under Roundtable, wherever that panel
+    // is, unless it is popped out. A popped-out Roundtable keeps the controls
+    // on the panel with the other applets.
+    if (type == QLatin1String("applet:roundtable_controls")) {
+        for (auto& c : document.containers) {
+            if (c.popOutShell) { continue; }
+            for (int i = 0; i < c.contents.size(); ++i) {
+                if (c.contents[i].typeId == QLatin1String("applet:roundtable")) {
+                    c.contents.insert(i + 1, entry);
+                    return true;
+                }
+            }
+        }
+    }
+    // The SSB Mod Monitor sits directly under the AM Mod Monitor, wherever
+    // that panel is, unless it is popped out.
+    if (type == QLatin1String("applet:ssb_mod_monitor")) {
+        for (auto& c : document.containers) {
+            if (c.popOutShell) { continue; }
+            for (int i = 0; i < c.contents.size(); ++i) {
+                if (c.contents[i].typeId == QLatin1String("applet:mod_monitor")) {
+                    c.contents.insert(i + 1, entry);
+                    return true;
+                }
+            }
+        }
+    }
     // The panel the station accessory applets (Power Genius, Tuner Genius,
     // RF-Kit) live in; a popped-out applet's own shell does not count.
     static const QStringList kAccessoryTypes = {
@@ -284,15 +348,6 @@ bool AppletVisibilityController::placeInWorkspace(WorkspaceDocument& document,
     }
     if (!target) { target = &document.containers.first(); }
 
-    ContentEntry entry;
-    if (m_registry) {
-        entry = m_registry->makeEntry(type);
-    } else {
-        entry.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        entry.typeId = type;
-        entry.name = type;
-    }
-    entry.visible = visible;
     target->contents.append(entry);
     return true;
 }

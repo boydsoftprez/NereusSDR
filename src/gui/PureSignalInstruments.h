@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reflow the applet feedback row. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-11-03 - Extract unchanged track/fill/marker painting operations for
+//                 the optional bar Instrument face. J.J. Boyd (KG4VCF),
+//                 assisted by OpenAI Codex.
 //   2026-10-13 — Sourced feedback ranges and original Qt instruments;
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // =================================================================
@@ -54,6 +58,7 @@ mw0lge@grange-lane.co.uk
 
 #pragma once
 #include "gui/PureSignalViewStyle.h"
+#include "gui/InstrumentBarDrawing.h"
 #include "core/dsp/Ps3Snapshot.h"
 #include <QLabel>
 #include <QPainter>
@@ -119,20 +124,16 @@ protected:
         painter.setFont(textFont);
         const QRectF bar(3, 4, width() - 6, 12);
         const auto x = [&bar](double value) { return bar.left() + value / kPsFeedbackVisualMaximum * bar.width(); };
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(PureSignalViewStyle::border());
-        painter.drawRoundedRect(bar, 3, 3);
-        painter.setBrush(QColor(psFeedbackColour(150).red(), psFeedbackColour(150).green(),
-            psFeedbackColour(150).blue(), 65));
-        painter.drawRect(QRectF(x(kPsFeedbackBoundaries[1] + 1), bar.top(),
-            x(kPsFeedbackBoundaries[2]) - x(kPsFeedbackBoundaries[1] + 1), bar.height()));
+        InstrumentBarDrawing::track(painter, bar, PureSignalViewStyle::border(),
+            QRectF(x(kPsFeedbackBoundaries[1] + 1), bar.top(),
+                x(kPsFeedbackBoundaries[2]) - x(kPsFeedbackBoundaries[1] + 1), bar.height()),
+            QColor(psFeedbackColour(150).red(), psFeedbackColour(150).green(), psFeedbackColour(150).blue(), 65));
         if (m_available) {
-            painter.setBrush(WorkspacePreview::roleColour(QColor("#7098bb"), "accent"));
-            painter.drawRoundedRect(QRectF(bar.left(), bar.top() + 4,
-                x(std::clamp(m_level, 0, kPsFeedbackVisualMaximum)) - bar.left(), 4), 2, 2);
-            painter.setPen(QPen(PureSignalViewStyle::text(), 2));
-            painter.drawLine(QPointF(x(std::clamp(m_level, 0, kPsFeedbackVisualMaximum)), 1),
-                QPointF(x(std::clamp(m_level, 0, kPsFeedbackVisualMaximum)), 19));
+            InstrumentBarDrawing::fill(painter, QRectF(bar.left(), bar.top() + 4,
+                x(std::clamp(m_level, 0, kPsFeedbackVisualMaximum)) - bar.left(), 4),
+                WorkspacePreview::roleColour(QColor("#7098bb"), "accent"));
+            InstrumentBarDrawing::marker(painter, QPointF(x(std::clamp(m_level, 0, kPsFeedbackVisualMaximum)), 1),
+                QPointF(x(std::clamp(m_level, 0, kPsFeedbackVisualMaximum)), 19), PureSignalViewStyle::text(), 2);
         }
         painter.setPen(PureSignalViewStyle::muted());
         const std::array<int, 5> ticks{0, kPsFeedbackBoundaries[0] + 1,
@@ -181,10 +182,12 @@ public:
         feedbackRow->addWidget(m_classification, 1, Qt::AlignRight);
         root->addLayout(feedbackRow);
         m_feedback = label("FeedbackLevel", compact ? 26 : 40, true);
-        root->addWidget(m_feedback);
+        m_feedbackRow = new QVBoxLayout;
+        m_feedbackRow->addWidget(m_feedback);
         m_meter = new PureSignalFeedbackMeter(this);
         m_meter->setObjectName(prefix + QStringLiteral("FeedbackMeter"));
-        root->addWidget(m_meter);
+        m_feedbackRow->addWidget(m_meter);
+        root->addLayout(m_feedbackRow);
         if (!compact) {
             root->addSpacing(12);
             root->addLayout(correctionRow);
@@ -208,6 +211,18 @@ public:
             .arg(objectName(), PureSignalViewStyle::background(this).name(), PureSignalViewStyle::border().name(), PureSignalViewStyle::text().name()));
         setStatus({}, false);
     }
+    void setCompactDock(bool compact)
+    {
+        if (!m_compact) {
+            return;
+        }
+        // Give the scale enough width for all five tick labels beside the
+        // live reading. Keep the full-size Bench on its own layout.
+        layout()->setSpacing(compact ? 1 : 7);
+        m_feedbackRow->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        m_feedback->setWordWrap(!compact);
+        m_meter->setMinimumWidth(compact ? 165 : 0);
+    }
     void setStatus(const Ps3StatusSnapshot& status, bool available)
     {
         // From Thetis PSForm.cs:1100-1108 [v2.10.3.15] — applied and feedback predicates are distinct.
@@ -226,7 +241,7 @@ public:
             ? QStringLiteral("<span style='font-size:%1px;font-weight:600'>%2</span> "
                 "<span style='font-size:11px'>raw</span>")
                 .arg(feedbackSize).arg(status.feedbackLevel)
-            : QStringLiteral("—"));
+            : QStringLiteral("–"));
         const QString feedbackStyle = QStringLiteral("color: %1;").arg(
             WorkspacePreview::roleColour(QColor("#ffd24a"), "measured").name());
         if (m_feedback->styleSheet() != feedbackStyle) {
@@ -244,17 +259,23 @@ public:
         // Engine stage is calcc state; the separate correctionBusy IQC update
         // flag remains in PsForm's raw/native diagnostics (PureSignal.cpp:1260;
         // vendored WDSP iqc.c:551-560 [@b02d5bac]).
-        m_activity->setText(available ? QStringLiteral("Calibration stage: %1 (%2)")
+        const bool waiting = available && status.insufficientPeakDrive();
+        m_activity->setToolTip(waiting
+            ? tr("The current correction stays applied. PureSignal recalibrates automatically when the peaks reach its calibration range.")
+            : QString());
+        m_activity->setText(waiting ? tr("Low TX peaks, calibration waiting")
+            : available ? QStringLiteral("Calibration stage: %1 (%2)")
             .arg(psEngineCaption(status.engineState)).arg(status.engineState)
-            : QStringLiteral("Calibration stage: —"));
-        m_successes->setText(QStringLiteral("Successful calibrations  %1").arg(available ? QString::number(status.successfulCalibrations) : QStringLiteral("—")));
-        m_attempts->setText(QStringLiteral("Calibration attempts  %1").arg(available ? QString::number(status.attemptedCalibrations) : QStringLiteral("—")));
-        if (m_legacyInfo13) { m_legacyInfo13->setText(QStringLiteral("Legacy info[13]  %1").arg(available ? QString::number(status.dogCount) : QStringLiteral("—"))); }
+            : QStringLiteral("Calibration stage: –"));
+        m_successes->setText(QStringLiteral("Successful calibrations  %1").arg(available ? QString::number(status.successfulCalibrations) : QStringLiteral("–")));
+        m_attempts->setText(QStringLiteral("Calibration attempts  %1").arg(available ? QString::number(status.attemptedCalibrations) : QStringLiteral("–")));
+        if (m_legacyInfo13) { m_legacyInfo13->setText(QStringLiteral("Legacy info[13]  %1").arg(available ? QString::number(status.dogCount) : QStringLiteral("–"))); }
     }
 private:
     bool m_compact{false};
     QLabel* m_correction;
     QLabel* m_classification;
+    QBoxLayout* m_feedbackRow;
     QLabel* m_feedback;
     QLabel* m_quality;
     QLabel* m_activity;

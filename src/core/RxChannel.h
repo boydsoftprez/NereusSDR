@@ -13,6 +13,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Display-only complex response of the RX passband, isolated
+//                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
+//   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -93,6 +98,21 @@
 //                 landed fed WDSP memory past the chunk: NaN and inf). J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //                 NereusSDR-original.
+//   2026-10-25 - Issue #650: BIN sends WDSP dual mono while a stage that
+//                 zeroes Q runs (NR1 to NR4, NNR, SNB, ANF), so the right ear
+//                 is not silent; binauralEnabled() stays the operator's
+//                 choice (applyEffectiveBinaural). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code. NereusSDR-original.
+//   2026-10-25 - takeInputSizeMismatch comment: the guard is a safety net
+//                 now that a slice's stream binding and its channel's re-rate
+//                 land in one step. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
+//   2026-10-26: CW transmit, apfFreqHz(): the value last handed to
+//                 setApfFreq, for the APF centre tests (R-CW-27). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - laneKey() and a value form of runKeyed, for the meter
+//                 refresh. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -294,6 +314,7 @@ warren@wpratt.com
 #include <QObject>
 
 #include <array>
+#include <vector>
 #include <atomic>
 #include <cstring>
 #include <functional>
@@ -332,6 +353,7 @@ QString dspOptionsModeGroup(DSPMode mode);
 //
 // Ported from Thetis cmaster.c create_rcvr / wdsp-integration.md section 4.
 class NEREUS_CORE_EXPORT RxChannel : public QObject {
+    friend class AudioTools;
     Q_OBJECT
 
     Q_PROPERTY(NereusSDR::DSPMode mode READ mode WRITE setMode NOTIFY modeChanged)
@@ -358,7 +380,12 @@ public:
     // WdspEngine sets it on the lane, while the DSP worker is quiesced.
     // processIq hands fexchange2 only a chunk of exactly this size.
     int wdspInputSize() const { return m_wdspInputSize.load(std::memory_order_acquire); }
-    void setWdspInputSize(int inSize) { m_wdspInputSize.store(inSize, std::memory_order_release); }
+    void setWdspInputSize(int inSize)
+    {
+        // The rate barrier has quiesced the IQ producer.
+        m_blankerBuffer.resize(2 * static_cast<std::size_t>(inSize));
+        m_wdspInputSize.store(inSize, std::memory_order_release);
+    }
 
     // --- R-R3-39: the receive lane ---
     //
@@ -420,6 +447,7 @@ public:
 
     DSPMode mode() const { return static_cast<DSPMode>(m_mode.load()); }
     void setMode(DSPMode mode);
+    bool modemNoiseBypass() const { return isRadeDspMode(mode()); }
 
     // Translate a slice-facing DSPMode to the value that WDSP's SetRXAMode
     // should receive. RADE_U / RADE_L are NereusSDR-native (WdspTypes.h
@@ -465,7 +493,13 @@ public:
     // From Thetis Project Files/Source/Console/radio.cs:1037-1124
     // From Thetis Project Files/Source/Console/console.cs:45977
     int agcThreshold() const { return m_agcThreshold.load(); }
-    void setAgcThreshold(int dBu);
+    // Update only the setter cache after reading WDSP's threshold for a gain.
+    void cacheAgcThresholdReadback(int dBu)
+    {
+        m_agcThreshold.store(dBu);
+        m_agcThresholdCurrent.store(true);
+    }
+    void setAgcThreshold(int dBu, bool force = false);
 
     int agcHang() const { return m_agcHang.load(); }
     void setAgcHang(int ms);
@@ -713,9 +747,9 @@ public:
     NrSlot activeNr() const { return m_activeNr.load(std::memory_order_acquire); }
 
     // Accessors for post-WDSP filter atomics (filter classes land in Tasks 9-11).
-    bool dfnrActive() const { return m_dfnrActive.load(std::memory_order_acquire); }
-    bool bnrActive () const { return m_bnrActive .load(std::memory_order_acquire); }
-    bool mnrActive () const { return m_mnrActive .load(std::memory_order_acquire); }
+    bool dfnrActive() const { return !modemNoiseBypass() && m_dfnrActive.load(std::memory_order_acquire); }
+    bool bnrActive () const { return !modemNoiseBypass() && m_bnrActive .load(std::memory_order_acquire); }
+    bool mnrActive () const { return !modemNoiseBypass() && m_mnrActive .load(std::memory_order_acquire); }
 
     // DFNR — DeepFilterNet3 neural noise reduction (Sub-epic C-1, Task 9)
     // Tuning setters keep the value and forward it to the DeepFilterFilter
@@ -748,7 +782,7 @@ public:
 
     // SNB — Spectral Noise Blanker
     // From Thetis Project Files/Source/Console/radio.cs (SetRXASNBARun call site)
-    bool snbEnabled() const { return m_nb ? m_nb->snbEnabled() : false; }
+    bool snbEnabled() const { return m_snbRequested.load(); }
     void setSnbEnabled(bool enabled);
 
     // APF — Audio Peak Filter (CW narrow-peak filter via WDSP SPCW module)
@@ -757,6 +791,11 @@ public:
     bool apfEnabled() const { return m_apfEnabled.load(); }
     void setApfEnabled(bool enabled);
     void setApfFreq(double hz);
+    // The value last handed to setApfFreq, in Hz (0 before the first one).
+    // WDSP has no getter for the SPCW frequency; carried so the APF centre
+    // (CW pitch + tune offset, R-CW-27) is assertable from the caller side,
+    // as shiftOffsetHz() is for the shift.
+    double apfFreqHz() const { return m_apfFreqHz; }
     void setApfBandwidth(double hz);
     void setApfGain(double gain);
     void setApfSelection(int selection);
@@ -827,9 +866,11 @@ public:
 
     // Binaural mode: enabled → I and Q carry separate headphone channels.
     // Disabled (default) → dual-mono (Q copies I).
-    // From Thetis Project Files/Source/Console/radio.cs:1145-1162
+    // From Thetis Project Files/Source/Console/radio.cs:1147-1162 [v2.10.3.15]
     //   Thetis default bin_on = false
-    // WDSP: third_party/wdsp/src/patchpanel.c:187
+    // WDSP: third_party/wdsp/src/patchpanel.c:197
+    // binauralEnabled() is the operator's choice. WDSP gets dual mono while
+    // a stage that zeroes Q runs (issue #650, applyEffectiveBinaural).
     bool binauralEnabled() const { return m_binauralEnabled.load(); }
     void setBinauralEnabled(bool enabled);
 
@@ -982,6 +1023,8 @@ public:
 
     // --- Squelch carry (single unified squelch for state round-trip) ---
     // Carry-only; per-mode squelch (SSQL/AMSQ/FMSQ) is still the primary API.
+    bool squelchEnabled() const { return m_squelchEnabled; }
+    int squelchThresholdDb() const { return m_squelchThresholdDb; }
     void setSquelchEnabled(bool enabled);
     void setSquelchThreshold(int thresholdDb);
 
@@ -1002,16 +1045,9 @@ public:
 
     // --- Filter frequency response (Task 1.5) ---
 
-    /// Returns the FFT magnitude (in dB) of the current filter taps, sampled
-    /// at nPoints uniformly across [0, sampleRate/2].  For the high-resolution
-    /// filter graph (Section 4D, DspOptionsHighResFilterCharacteristics).
-    ///
-    /// Implementation:
-    ///   Option B (synthesized) — uses WDSP's fir_bandpass() with the same
-    ///   arguments that the internal BANDPASS struct uses, then computes the
-    ///   DFT magnitude via FFTW3 double-precision.  This matches the actual
-    ///   WDSP filter response because fir_bandpass() is the exact function
-    ///   that CalcBandpassFilter() calls internally.
+    /// WDSP nbp0 design magnitude across absolute offsets from DC to DSP
+    /// Nyquist. Includes the configured tap count, window and cutoffs.
+    /// This is the design before phase conversion and separate notch edits.
     ///
     ///   Requires HAVE_WDSP and HAVE_FFTW3.  Returns an empty vector when
     ///   either is absent or when nPoints <= 0.
@@ -1019,17 +1055,28 @@ public:
     /// NereusSDR-original — no Thetis source ported; algorithm is generic.
     QVector<float> filterResponseMagnitudes(int nPoints) const;
 
-    /// Remote-window parity Task 16 (R-R3-49): the FFT size the response
+    /// Remote-window parity Task 16 (R-R3-49): the minimum FFT size the response
     /// above is computed at, and its magnitude at every bin from DC to
-    /// Nyquist (kFilterResponseFftSize / 2 + 1 values, bin j at
-    /// j * sampleRate / kFilterResponseFftSize Hz), before any resampling.
+    /// Nyquist (fftSize / 2 + 1 values, bin j at
+    /// j * dspRate / fftSize Hz). Longer filters expand the FFT.
     /// `stepHz`, when given, receives that bin spacing. Empty, as above,
     /// without WDSP or FFTW3. filterResponseMagnitudes(n) is
     /// resampleFilterResponse(filterResponseBins(), n), so a Core can send
     /// the bins and a window draw them exactly as a local window draws its
     /// own channel's. NereusSDR-original.
-    static constexpr int kFilterResponseFftSize = 4096;
+    // Fourfold zero padding at the default tap count for the cutoff inset.
+    static constexpr int kFilterResponseFftSize = 16384;
     QVector<double> filterResponseBins(double* stepHz = nullptr) const;
+
+    // The bins cover the half-axis containing the filter centre. The
+    // design is symmetric about that centre, even when the cutoffs are
+    // asymmetric about DC. Reflect only the missing half of the axis.
+    static double filterResponseOffset(double offset, double low, double high)
+    {
+        const double centre = (low + high) * .5;
+        const double signedHz = centre < 0 ? -offset : offset;
+        return signedHz >= 0 ? signedHz : (centre < 0 ? -2 * centre : 2 * centre) - signedHz;
+    }
     /// The local filter graph's resampling: `nPoints` values in dB,
     /// normalised to the peak (0 dB), clamped at -120 dB, spread uniformly
     /// from the first bin to the last by linear interpolation of the
@@ -1071,6 +1118,7 @@ public:
     //
     // Idempotent: a no-op when the new value matches the cached current value.
     void setFilterSizeSamples(int nc);
+    int filterSizeSamples() const { return m_filterSize; }
     void setFilterTypeLinearPhase(bool linearPhase);
     bool filterTypeLinearPhase() const { return m_filterType == 1; }
 
@@ -1143,8 +1191,8 @@ public:
     // Output: outI/outQ arrays of sampleCount floats (decoded audio L/R)
     //
     // NB1/NB2 are processed before fexchange2:
-    //   xanbEXTF(id, I, Q)  -- if NB1 enabled (in-place)
-    //   xnobEXTF(id, I, Q)  -- if NB2 enabled (in-place)
+    //   xanbEXT(id, iq, iq)  -- if NB1 enabled (in-place)
+    //   xnobEXT(id, iq, iq)  -- if NB2 enabled (in-place)
     //   fexchange2(channel, Iin, Qin, Iout, Qout, &error)
     //
     // From Thetis wdsp-integration.md section 4.3
@@ -1157,7 +1205,8 @@ public:
     //                zero-padded tail.
     void processIq(float* inI, float* inQ,
                    float* outI, float* outQ,
-                   int sampleCount, int outSampleCount = -1);
+                   int sampleCount, int outSampleCount = -1,
+                   float* wdspInputPeak = nullptr);
 
     // --- Metering ---
 
@@ -1261,9 +1310,12 @@ public:
     qint64 takeOutputNonFiniteSamples() const;
 
     // 2026-10-23: chunks processIq silenced since the previous take because
-    // their size did not match wdspInputSize(). A short window while a slice
-    // changes stream is expected; a count that keeps growing means a drain
-    // threshold and the channel's input block have parted for good.
+    // their size did not match wdspInputSize(). 2026-10-25: a safety net. A
+    // slice's move to a stream at another rate reaches the DSP worker in the
+    // same step as its channel's re-rate (RadioModel::applyStreamDspGeometry),
+    // so any count means that ordering broke; a count that keeps growing
+    // means a drain threshold and the channel's input block have parted for
+    // good.
     // chunkSize and wdspInputSize are the last silenced chunk's pair, as
     // the guard saw it. False (all 0) when no chunk was silenced.
     // Diagnostics only. Lock-free; one periodic owner only: RadioModel's
@@ -1373,6 +1425,11 @@ private:
     // unkeyed, for calls whose order against the others matters (state,
     // notches, NNR, sizes). Both drop the job once the wrapper is retired.
     void runKeyed(quint64 parameter, int sub, std::function<void()> job) const;
+    // runKeyed for a job fully named by (parameter, sub, value): when the
+    // same job is already last on the lane, nothing more is queued
+    // (DspControlThread::postKeyedValue).
+    void runKeyed(quint64 parameter, int sub, quint64 value, std::function<void()> job) const;
+    quint64 laneKey(quint64 parameter, int sub) const;
     void runOrdered(std::function<void()> job) const;
     // Posts one keyed meter-cache refresh (getMeter).
     void requestMeterRefresh() const;
@@ -1382,8 +1439,24 @@ private:
     void refreshNnrDiagnosticsOnLane(const QString* explanationOverride = nullptr);
     // The body setActiveNr always ran; returns false when NNR would not run.
     bool applyActiveNrOnLane(NrSlot slot);
+    // Only touched on the receive control lane, like the WDSP run flags.
+    NrSlot m_acceptedNrOnLane{NrSlot::Off};
+    bool m_modemBypassOnLane{false};
     // Sets the NR selection flags (m_activeNr and the ones kept with it).
     void storeActiveNrFlags(NrSlot slot);
+    // Issue #650: true while a WDSP stage that writes Q = 0 is selected
+    // (NR1 to NR4, NNR not held off by its limit, legacy ANR / EMNR, SNB,
+    // ANF).
+    bool qSilencingStageSelected() const;
+    // Issue #650: where a panel job goes relative to a stage's run job.
+    enum class BinauralStep { BeforeStageRun, AfterStageRun };
+    // Issue #650: AfterStageRun sends SetRXAPanelBinaural the effective
+    // value, m_binauralEnabled && !qSilencingStageSelected(), read when the
+    // job runs. Every writer of those inputs calls it after its own WDSP
+    // job. BeforeStageRun, called before the run job, queues dual mono
+    // first when a stage is (or, with stageStarting, is about to be) on.
+    void applyEffectiveBinaural(BinauralStep step = BinauralStep::AfterStageRun,
+                                bool stageStarting = false);
     // R-R3-39: builds this channel's DeepFilterNet3 instance when `slot` is
     // DFNR and none is built yet (on the receive lane when there is one), publishes the
     // pointer, then sets m_dfnrActive from the current selection.
@@ -1440,6 +1513,7 @@ private:
     std::atomic<int> m_sampleRate;
     // wdspInputSize(): written on the lane, read by the DSP worker.
     std::atomic<int> m_wdspInputSize;
+    std::vector<double> m_blankerBuffer;
 
     // Atomic flags for lock-free audio thread reads
     std::atomic<int> m_mode{static_cast<int>(DSPMode::LSB)};  // Must match WdspEngine::createRxChannel init
@@ -1453,6 +1527,7 @@ private:
     std::atomic<bool> m_nbBypassed{false};
     std::atomic<bool> m_nrEnabled{false};
     std::atomic<bool> m_anfEnabled{false};
+    std::atomic<bool> m_snbRequested{false};
     // emnr: From Thetis radio.cs:2216 — rx_nr2_run default = 0
     std::atomic<bool> m_emnrEnabled{false};
     // apf: Audio Peak Filter — off by default
@@ -1484,9 +1559,20 @@ private:
     // from Thetis radio.cs, which sets AF as SetRXAPanelGain1.
     static constexpr double kPanelGain1Unity = 1.0;
     // binauralEnabled: binaural audio — off by default (dual-mono)
-    // From Thetis radio.cs:1145-1162 — bin_on = false
+    // From Thetis radio.cs:1147-1162 [v2.10.3.15]: bin_on = false
     std::atomic<bool> m_binauralEnabled{false};
+    // Issue #650: the bin value last sent to SetRXAPanelBinaural, so the
+    // panel is pushed only when the effective value changes (a channel
+    // never opened in WDSP sees no call while it stays at the default).
+    // create_panel opens with copy 0 (third_party/wdsp/src/RXA.c:567), but
+    // WdspEngine::openRxChannelWdsp then sends bin 0 (WdspEngine.cpp:808),
+    // and every open (create or rebuild) gets a new wrapper, so 0 is what
+    // WDSP holds when this wrapper's first job runs. Written on the lane.
+    std::atomic<int> m_panelBinauralSent{0};
     std::atomic<bool> m_active{false};
+    // A gain write replaces WDSP's threshold without changing the last
+    // slider value. Do not suppress a return to that value until readback.
+    std::atomic<bool> m_agcThresholdCurrent{true};
     // Task 8: nonzero while a no-drain stop is waiting for WDSP to report it
     // done. processIq keeps exchanging on the channel meanwhile and clears it
     // (compare-and-swap, so a newer stop's token survives); applyActive and
@@ -1600,6 +1686,7 @@ private:
 
     // Shift offset carry (mirrors what was last passed to setShiftFrequency)
     double m_shiftOffsetHz{0.0};
+    double m_apfFreqHz{0.0};
 
     // Notch tune-frequency carry (mirrors what was last passed to
     // RXANBPSetTuneFrequency). Plain member, not atomic: WDSP owns the

@@ -55,10 +55,16 @@ bool captureIfRequested(QWidget& widget, const QString& fileName,
     if (!QDir().mkpath(directory)) {
         return false;
     }
+    widget.ensurePolished();
     widget.adjustSize();
     widget.resize(qMax(widget.width(), minimumSize.width()),
                   qMax(widget.height(), minimumSize.height()));
     widget.show();
+    QApplication::processEvents();
+    // Native font/style metrics can settle only after the first show.
+    widget.adjustSize();
+    widget.resize(qMax(widget.width(), minimumSize.width()),
+                  qMax(widget.height(), minimumSize.height()));
     QApplication::processEvents();
     return widget.grab().save(QDir(directory).filePath(fileName), "PNG");
 }
@@ -72,10 +78,12 @@ class TestNnrControls final : public QObject
 private slots:
     void editsAllNineAcceptedPropertiesWithFractionalPrecision();
     void refusedEditSnapsBackToAcceptedReadback();
+    void allFourModelsRoundTrip();
     void resetPreservesModelAndNrSelection();
     void contextOpeningDoesNotEnableNnr();
     void refusedNrChoiceSnapsBackAndSaysWhy();
     void refusedNrChoiceIsShownOnceWhereItWasAsked();
+    void radeBypassFollowsTheSelectedReceiverInTheDspMenu();
     void bindingStaysWithOpenerAndInvalidatesOnDestruction();
     void stationSessionChangeInvalidatesBinding();
     void diagnosticActionIsTemporaryAndRequiresReadyRuntime();
@@ -85,6 +93,8 @@ private slots:
     void stepBackIndicatorsOnTheVfoFlagAndDashboard();
     void choosingAnotherModelAsksToTryAgainOnce();
     void remoteWindowsNameTheCoreComputer();
+    void measuredWarningRetainsSelectionAndOffersExplicitActions();
+    void wrappedDiagnosticsRemainReadable();
 };
 
 namespace {
@@ -92,6 +102,130 @@ const QString kStandardOnlyText = QStringLiteral(
     "Noise reduction is using the Standard model. This computer could not keep up with Premium.");
 const QString kOffText = QStringLiteral(
     "Noise reduction was turned off. This computer could not keep up.");
+}
+
+void TestNnrControls::wrappedDiagnosticsRemainReadable()
+{
+    SliceModel slice(0);
+    NnrDiagnostics runtime;
+    runtime.explanation = QStringLiteral(
+        "The selected noise reduction model is unavailable. Receiver processing cannot use this model. "
+        "Select an available model or inspect the station model assets before trying again.");
+    slice.updateNnrDiagnostics(runtime);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Full);
+    controls.ensurePolished();
+    controls.adjustSize();
+    controls.show();
+    QApplication::processEvents();
+    controls.adjustSize();
+    QApplication::processEvents();
+    auto* status = control<QLabel>(controls, "nnrStatusReadback");
+    QVERIFY(status->sizePolicy().hasHeightForWidth());
+    const int required = qMax(status->fontMetrics().height(), status->heightForWidth(status->width()));
+    QVERIFY2(status->height() >= required, qPrintable(QStringLiteral("Wrapped status has %1 px for %2 px of text")
+        .arg(status->height()).arg(required)));
+}
+
+void TestNnrControls::allFourModelsRoundTrip()
+{
+    SliceModel slice(0);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Full);
+    auto* combo = control<QComboBox>(controls, "nnrModelCombo");
+    QCOMPARE(combo->count(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Voice Standard"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("Voice Premium"));
+    QCOMPARE(combo->itemText(2), QStringLiteral("CW Standard"));
+    QCOMPARE(combo->itemText(3), QStringLiteral("CW Premium"));
+    QCOMPARE(combo->currentData().toInt(), 0);
+    for (int slot : {2, 3, 1, 0}) {
+        const int index = combo->findData(slot);
+        QVERIFY(index >= 0);
+        combo->setCurrentIndex(index);
+        emit combo->activated(index);
+        QCOMPARE(slice.nnrModelSlot(), slot);
+        slice.setNnrModelSlot((slot + 1) % 4);
+        QCOMPARE(combo->currentData().toInt(), slice.nnrModelSlot());
+    }
+    QCOMPARE(slice.activeNr(), NrSlot::Off);
+}
+
+void TestNnrControls::measuredWarningRetainsSelectionAndOffersExplicitActions()
+{
+    SliceModel slice(0);
+    slice.setNnrModelSlot(1);
+    slice.setActiveNr(NrSlot::NNR);
+    NnrDiagnostics runtime;
+    runtime.available = true;
+    runtime.ready = true;
+    runtime.running = true;
+    runtime.modelAvailable = {true, true};
+    runtime.actualModelSlot = 1;
+    runtime.rateSupported = true;
+    runtime.dspRateHz = 48000;
+    runtime.networkRateHz = 48000;
+    runtime.modelSources = {NnrModelSource::Bundled, NnrModelSource::Bundled};
+    slice.updateNnrDiagnostics(runtime);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Compact);
+    VfoWidget vfo;
+    vfo.setSlice(&slice);
+    RxDashboard dashboard;
+    dashboard.bindSlice(&slice);
+    const QString warning = QStringLiteral("Receiver A: receive processing is falling behind. The selected noise reduction remains running.");
+    QVERIFY(slice.applyStationNnrDiagnostic("nnrLoadWarning", warning));
+    auto* row = controls.findChild<QWidget*>(QStringLiteral("nnrLoadWarningRow"));
+    QVERIFY(row);
+    QVERIFY(row->isVisibleTo(&controls));
+    auto* notice = control<QLabel>(controls, "nnrLoadWarningNotice");
+    QCOMPARE(notice->text(), warning);
+    QCOMPARE(slice.nnrLimit(), 0);
+    QCOMPARE(slice.nnrModelSlot(), 1);
+    QCOMPARE(slice.activeNr(), NrSlot::NNR);
+    auto* standard = control<QPushButton>(controls, "nnrUseStandardButton");
+    auto* off = control<QPushButton>(controls, "nnrTurnOffButton");
+    QVERIFY(standard->isEnabled());
+    QVERIFY(off->isEnabled());
+    QVERIFY(captureIfRequested(controls, QStringLiteral("nnr-load-warning-compact.png"), QSize(420, 360)));
+    NnrControls full(nullptr, &slice, NnrControls::Presentation::Full);
+    QVERIFY(captureIfRequested(full, QStringLiteral("nnr-load-warning-full.png"), QSize(480, 720)));
+    QCOMPARE(vfo.findChild<QLabel*>(QStringLiteral("vfoNnrLimitIndicator"))->toolTip(), warning);
+    QCOMPARE(dashboard.badgeForRung(8)->toolTip(), warning);
+    QSignalSpy retry(&slice, &SliceModel::nnrRetryRequested);
+    QSignalSpy modelPicks(&slice, &SliceModel::nnrModelSlotChanged);
+    slice.setReadOnlyListener(true, QStringLiteral("Another device controls receiver A."));
+    QVERIFY(!standard->isEnabled());
+    QVERIFY(!off->isEnabled());
+    standard->click();
+    off->click();
+    QCOMPARE(slice.nnrModelSlot(), 1);
+    QCOMPARE(slice.activeNr(), NrSlot::NNR);
+    slice.setReadOnlyListener(false, {});
+    standard->click();
+    standard->click();
+    QCOMPARE(modelPicks.count(), 1);
+    QCOMPARE(slice.nnrModelSlot(), 0);
+    QCOMPARE(slice.activeNr(), NrSlot::NNR);
+    QCOMPARE(retry.count(), 0);
+    QVERIFY(slice.applyStationNnrDiagnostic("nnrLoadWarning", warning));
+    off->click();
+    off->click();
+    QCOMPARE(slice.activeNr(), NrSlot::Off);
+    QCOMPARE(slice.nnrModelSlot(), 0);
+    QVERIFY(!row->isVisibleTo(&controls));
+    slice.setActiveNr(NrSlot::NNR);
+    QVERIFY(slice.applyStationNnrDiagnostic("nnrLoadWarning", QString()));
+    QVERIFY(!row->isVisibleTo(&controls));
+    QVERIFY(vfo.findChild<QLabel*>(QStringLiteral("vfoNnrLimitIndicator"))->isHidden());
+    // A pressure warning cannot replace a real old-Core limit or runtime error.
+    QVERIFY(slice.applyStationNnrDiagnostic("nnrLoadWarning", warning));
+    slice.setNnrLimit(1);
+    QVERIFY(control<QWidget>(controls, "nnrLimitRow")->isVisibleTo(&controls));
+    QCOMPARE(control<QLabel>(controls, "nnrLimitNotice")->text(), slice.nnrLimitText());
+    slice.reportNnrEditResult(QStringLiteral("The selected NNR model is unavailable."));
+    QVERIFY(control<QLabel>(controls, "nnrStatusReadback")->text().contains(QStringLiteral("unavailable")));
+    QVERIFY(captureIfRequested(controls, QStringLiteral("nnr-warning-legacy-error-coexistence.png"), QSize(420, 360)));
+    SliceModel other(1);
+    controls.bindSlice(&other);
+    QVERIFY(!row->isVisibleTo(&controls));
 }
 
 // R-R3-40: while the Core holds the receiver below the saved choice, the
@@ -381,6 +515,62 @@ void TestNnrControls::refusedNrChoiceSnapsBackAndSaysWhy()
 // that was clicked. A choice from the DSP > NR menu is answered by the menu
 // (the text it returns for its notice) and not by the VFO flag as well; a
 // flag click is answered at the flag. Both in plain words.
+void TestNnrControls::radeBypassFollowsTheSelectedReceiverInTheDspMenu()
+{
+    RadioModel radio;
+    SliceModel modem(0);
+    SliceModel voice(1);
+    modem.setDspMode(DSPMode::RADE_U);
+    voice.setDspMode(DSPMode::LSB);
+    for (SliceModel* slice : {&modem, &voice}) {
+        slice->setActiveNr(NrSlot::NR2);
+        slice->setAnfEnabled(true);
+        slice->setSnbEnabled(true);
+    }
+
+    QActionGroup nr(nullptr);
+    QAction off(QStringLiteral("Off"));
+    QAction nr2(QStringLiteral("NR2"));
+    QAction anf(QStringLiteral("ANF"));
+    QAction snb(QStringLiteral("SNB"));
+    for (QAction* action : {&off, &nr2, &anf, &snb}) {
+        action->setCheckable(true);
+    }
+    off.setData(static_cast<int>(NrSlot::Off));
+    nr2.setData(static_cast<int>(NrSlot::NR2));
+    nr.addAction(&off);
+    nr.addAction(&nr2);
+    QSignalSpy anfChanges(&anf, &QAction::toggled);
+    QSignalSpy snbChanges(&snb, &QAction::toggled);
+
+    MainWindow::refreshNoiseMenu(radio, &modem, nr, anf, snb);
+    QVERIFY(off.isChecked());
+    for (QAction* action : {&nr2, &anf, &snb}) {
+        QVERIFY(!action->isEnabled());
+        QVERIFY(!action->isChecked());
+        QVERIFY(action->toolTip().contains(QStringLiteral("RADE")));
+    }
+    MainWindow::refreshNoiseMenu(radio, &voice, nr, anf, snb);
+    QVERIFY(!off.isChecked());
+    for (QAction* action : {&nr2, &anf, &snb}) {
+        QVERIFY(action->isEnabled());
+        QVERIFY(action->isChecked());
+        QVERIFY(!action->toolTip().contains(QStringLiteral("RADE")));
+    }
+    QCOMPARE(anfChanges.size(), 0);
+    QCOMPARE(snbChanges.size(), 0);
+    QCOMPARE(modem.activeNr(), NrSlot::NR2);
+    MainWindow::refreshNoiseMenu(radio, &modem, nr, anf, snb);
+    QVERIFY(off.isEnabled());
+    QVERIFY(off.toolTip().contains(QStringLiteral("Clear saved")));
+    QVERIFY(MainWindow::applyNrMenuChoice(&modem, NrSlot::Off).isEmpty());
+    QCOMPARE(modem.activeNr(), NrSlot::Off);
+    QCOMPARE(modem.dspMode(), DSPMode::RADE_U);
+    QCOMPARE(voice.activeNr(), NrSlot::NR2);
+    QVERIFY(modem.anfEnabled());
+    QVERIFY(modem.snbEnabled());
+}
+
 void TestNnrControls::refusedNrChoiceIsShownOnceWhereItWasAsked()
 {
     SliceModel slice(7);

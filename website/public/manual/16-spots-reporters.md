@@ -88,3 +88,103 @@ When several labels overlap at one frequency on desktop, a `+N` badge represents
 | Remove/clear spots | Right-click one overlay label and **Remove Spot**; **Clear** empties just the table; **Display > Clear All Spots** clears the shared set | **Show on the band** source pills or **Spots** hide local labels; **Clear all** is station-wide | Phone visibility controls do not remove spots from the Core list. Shared clear affects every connected device and does not stop the feed. |
 
 For FreeDV station status, filtering, messages and QSY, use [Chapter 15](15-rade-freedv.md). A reporter's incoming station list is distinct from the spot marker overlay described here.
+
+## Look up a callsign on QRZ
+
+The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containers > Applets > QRZ**. It is on the desktop only.
+
+### Sign in to QRZ
+
+Enter your **QRZ username** and **Password** and press **Sign in**. The full record needs a QRZ XML Logbook Data subscription; without one the panel says **A QRZ XML subscription is required for the full record.** and shows what QRZ sends. **Remember password** saves the password, and **Stay logged in** saves QRZ's session so the next start needs no password. Both start off. Both are saved unencrypted in NereusSDR's settings file on this computer, as the note under each says, and unchecking one removes what it saved. The sign-in belongs to this window and is not shared through the Core. **Sign out** ends it.
+
+Without an account, type a call in the **Callsign** box under the sign-in form and press **Open on QRZ.com** to open its page in your browser.
+
+### Look up a station
+
+Signed in, the panel reads **Signed in as** and your call. Type a call in **Callsign** and press **Lookup** or Return. The record shows the name and address, **Grid**, license **Class**, a previous call (**Was**), email, web page, QSL manager (**QSL via**), **eQSL**, **Paper QSL** and **LoTW**, and the photo from QRZ. Click the email address to open your mail program. **Open on QRZ.com** opens the full page in your browser, and **Clear** empties the panel. With no photo, the photo area says why, such as **No photo on file at QRZ.** Problems show in red, such as **Callsign not found.** or **QRZ ended the session. Sign in again.**
+
+You can also look up a call where you see it. Right-click a spot label on the panadapter or a row in Spot List and choose **Lookup on QRZ**, or right-click a station in **Tools > FreeDV Reporter** and choose **Look up on QRZ.com**. Signed in, the panel opens and fills in. Not signed in, the call's QRZ page opens in your browser.
+
+### Aim the beam from a lookup
+
+When the record has a location and your grid square is saved in Spot Hub **Settings**, the panel shows the heading and distance from your station, such as **Beam 47° (long path 227°), 7,420 km (4,610 mi)**. **Turn beam** sends the rotor to the short-path heading. It is grayed, with the reason in its tooltip, when there is no rotor, no grid square (**Set your grid square in Setup to aim the beam.**) or no location (**QRZ has no location for this callsign.**). To set up a rotor, see [Control a rotor](19-amplifiers-tuners.md#control-a-rotor).
+
+## Read live Roundtable reports
+
+Roundtable is a public list of who is on each frequency and how each station hears the talker. This section covers starting it on the desktop and reading its live reports on the panadapter.
+
+### Start Roundtable
+
+Open **Tools > Spot Hub**, select the **Roundtable** tab and select **Start**. The Core holds this connection. The first time, **Roundtable is public** lists what your station will share. Choose **Go live**, or **Stay hidden** to keep reading while your station and your readings are not sent. Other stations can still hear you when you talk, and may name you. The status line reads **Connected as** and your callsign once it is up. **Hide my station from Roundtable** changes that choice later, and **Auto-Start** starts the connection with the Core. On iPhone or iPad, use **Tools > Roundtable**, which has its own **Start** and **Stop**.
+
+The **Roundtable controls** panel, directly under the Roundtable panel, does the same without opening Spot Hub. **Start** turns into **Stop** while Roundtable runs, and the first time it shows **Roundtable is public** as Spot Hub does. **Hide your status** is the same choice as **Hide my station from Roundtable**. Both are grayed, with the reason in their tooltip, when this window's Core cannot run Roundtable. If Roundtable does not start, such as with no callsign saved, the reason shows in amber under the line. Show or hide the panel with **Containers > Applets > Roundtable controls**.
+
+### Read the line on your frequency
+
+While Roundtable is on, each pan has a thin Roundtable strip between the frequency scale and the waterfall. The spectrum keeps its full height; the waterfall gives up the room. When the waterfall is too short to keep some of itself under the strip, the strip is left out; the Roundtable line on the slice's flag still opens the details. Each frequency with stations has a tag in the strip at its spot. Tags that would overlap fold into one `+N` tag. Click it to list its frequencies in a box over the waterfall, and click a row to look at that frequency.
+
+On the frequency your slice is tuned to, in its current mode, a line stands in the strip beside the slice's dial whenever someone is talking or has just talked. A quiet frequency shows only its tag. The line starts with who it is about and how long the turn has run (or how long ago it ended), then one place for each station on the frequency, side by side in callsign order with you last: callsign, signal and age, with a small meter under each. A station with no report of this turn yet keeps its place, dimmed, with a dash. Reports coming and going, a new talker and a turn ending change the words in place; the line and the details move only when a station joins or leaves, or when you tune, zoom or resize. If the line cannot fit every station, it ends with a count of the rest, such as **+2 more ›**.
+
+| The line or its details show | What it means |
+| --- | --- |
+| A callsign, with **Heard by** | That station is on the air. The rows are its reports. |
+| A callsign, with **Last heard 6s ago** | The turn has ended. The reports stay, with their ages. |
+| **You · on the air**, with **Hearing you** | You are transmitting. The rows are how others hear you. |
+| **Double**, the keyed callsigns and a clock, with **Combined RF** | Two or more stations are keyed together in the same Roundtable room. Each reading measures the signals together, not any one station, so there is no distance or bearing, and the keyed stations are left out of the list. Three or more read **Double · 3**. |
+| **Last double**, with **Combined RF** | The overlap has ended. |
+| **Double ended 3s ago** | Shown for 8 seconds on the remaining talker's line. Its readings start fresh after the overlap. |
+| **Unknown** | A signal is on the air that nobody has been identified on. Roundtable does not guess who it is. |
+| A dimmed callsign with a dash | That station is on the frequency but has no report of this turn. It is not a reading of zero. |
+| **No readings** or **Waiting for readings**, in the details | Nobody is listed on the frequency yet. |
+
+Two stations keyed a few kilohertz apart in different rooms are not a double.
+
+A reading older than 20 seconds turns gray and its age turns amber. Read each report alongside its age rather than assuming it is current. While Roundtable is connecting, the tags are hidden. While it is reconnecting or offline, the line and tags freeze in gray and the details read **Last known**, so nothing claims to be live. The line adds **Reconnecting** in amber, or **Offline since** and the time in UTC, and the slice's flag says **Reconnecting** or **Offline**. While you are hidden, everything is dimmed and the line says **You are hidden**.
+
+To change the units, open the **Roundtable** tab in Spot Hub and set **Signal format:** to **dBm**, **S-units** or **Both**, or right-click a tag and choose **Signal: dBm · Change**. The choice applies to this computer only.
+
+### Look at a frequency without tuning
+
+Click any tag, your own line in the strip, or the Roundtable line on any slice's flag. A box opens over the waterfall, just under the strip and lined up with your line, showing that frequency. When the waterfall is too short for it, the box opens upward over the spectrum instead. Your radio does not move. When it is not your frequency, the box says **Viewing** and how far away it is, with **‹ Back to my slice**. It lists who is **On frequency**, with **keyed** and each station's offset, then the readings with distance and bearing. A **Your pan** row first shows the strongest signal your own panadapter sees in that sideband while someone is on the air there. It shows a dash while nobody is on the air, while you transmit, or when the frequency is off your pan.
+
+Drag the top row to move the box. In a regular workspace the box stays inside the panadapter and remembers its position between sessions. In a [Blank Canvas workspace](10-customize.md#build-a-workspace-on-a-blank-canvas), drag the box into open space beside the panadapter to clear the waterfall. It stays inside the canvas and moves or hides with the panadapter's container. The canvas remembers the box's position relative to the panadapter. Double-click the top row to put it back under the strip.
+
+Drag the striped grip in the bottom corner to resize the text, rows and buttons together. When the box opens to the left of the dial with its right edge fixed, look for the grip on the left. Double-click the grip to return to 100%.
+
+Each workspace on this computer remembers your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes that preference. Other desktops connected to the same Core keep their own sizes.
+
+**Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens a [separate chat window](#read-and-clear-roundtable-messages) for that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
+
+Right-click a tag for **Open inspector**, **Tune slice A here**, **Messages** and **Signal**.
+
+A desktop signed in to a Core over the network shows the same reports.
+
+In a [fitted dock](10-customize.md#fit-a-dock-and-group-applets), the
+Roundtable panel keeps the current speaker and **On your radio** reading
+in view as you scroll. **LAST TURN** labels readings from a finished turn.
+In the inspector, **keyed** identifies the stations talking now. A station
+can stay on the frequency after it stops transmitting.
+
+### Read and clear Roundtable messages
+
+Click **Messages** in the inspector. Check the frequency in the window
+title. You can read without moving your receiver. To post, tune a slice
+to that frequency, type a message and choose **Send**. If sending is
+unavailable, check the reason beside the message box.
+
+**Messages** lights up for new arrivals even when the window is open.
+Choose **A message names you** to jump to a mention. Leave a new message
+fully in view for two seconds to mark it read. Reading the newest message
+leaves older messages you skipped unread. This computer remembers your
+place in each room when you restart.
+
+Choose **Clear** beside the message box to hide the current room’s history
+on this computer. Everyone else can still see those messages. Later
+arrivals stay visible. Reading or clearing a mention also acknowledges it
+on the station’s other devices.
+
+In the chat window, use **Ctrl** with **+**, **−** or the mouse wheel to
+change text size. **Ctrl+0** restores the usual size. Use **Command** on
+Mac. This computer remembers the window position, size and zoom. Click
+**Messages** again for the same frequency to close the window or bring
+back a minimized one.

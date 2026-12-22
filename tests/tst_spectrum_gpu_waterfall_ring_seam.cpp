@@ -35,6 +35,20 @@
 // both: the grain of noise rows through the glide, and the share of one
 // bright row on each screen line around it.
 //
+// 2026-11-30, J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code: after
+// a stall the catch-up holds the picture back by up to about 14 rows
+// (WaterfallCatchUp.h), and with a ring of only the rows shown the bottom
+// lines then repeated the oldest row, a flat band. The ring now holds
+// kWaterfallRingMarginRows rows below the rows shown.
+// marginRows_fillTheBottomEdgeWhileHeldBack reads those rows at the bottom
+// edge, each row marked with its own number; oldestRow_holdsTheBottomEdge
+// now finds the oldest row repeated only past the margin.
+//
+// 2026-12-02, J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+// overlayUpload_sharesTheImage. The dynamic overlay's upload was described
+// while its painter was still open, which made QImage deep-copy the overlay
+// on every frame.
+//
 // Needs a real QRhi: the offscreen platform gives the widget no GPU backend,
 // so renderGpuFrame() never runs there. Registered NATIVE_WINDOW with the
 // extra `gpu` label; it skips where no QRhi comes up.
@@ -48,6 +62,7 @@
 
 #include "NativeWindowFrames.h"
 #include "gui/SpectrumWidget.h"
+#include "gui/spectrum/WaterfallCatchUp.h"
 
 using namespace NereusSDR;
 using NereusSDR::NativeWindowFrames::FrameWait;
@@ -94,6 +109,16 @@ constexpr double kMinGrain = 40.0;
 // weight by this much: eight-bit color and the frame's rounding.
 constexpr double kShareTolerance = 0.02;
 constexpr quint32 kNoiseSeed = 20261011;
+
+// Rows marked with their own number: row n is bright in band n % kBands of
+// kBandPixels row pixels each, from kFirstBandPixel, and dark elsewhere.
+// The bands lie in the left half, clear of the strip on the right edge.
+constexpr int kBands = 16;
+constexpr int kBandPixels = 6;
+constexpr int kFirstBandPixel = 20;
+// The rows a stall holds the picture back in the acceptance case, on top
+// of the glide's one row.
+constexpr int kHeldBackRows = 14;
 
 // Where the waterfall lies in a grabbed frame, in device pixels.
 struct WaterfallArea {
@@ -181,7 +206,7 @@ void pushRows(SpectrumWidget& w, int count, float dbm)
 // reach the texture the way they do in a window that is being drawn.
 void pushRowsDrawn(SpectrumWidget& w, int count, float dbm)
 {
-    const int chunk = qMax(1, w.waterfallHeightForTest() / 2);
+    const int chunk = qMax(1, w.waterfallVisibleRowsForTest() / 2);
     while (count > 0) {
         const int rows = qMin(count, chunk);
         pushRows(w, rows, dbm);
@@ -194,7 +219,7 @@ void pushRowsDrawn(SpectrumWidget& w, int count, float dbm)
 // row, from a fixed seed. Drawn every half ring, as pushRowsDrawn() does.
 void pushNoiseRowsDrawn(SpectrumWidget& w, int count, QRandomGenerator& rng)
 {
-    const int chunk = qMax(1, w.waterfallHeightForTest() / 2);
+    const int chunk = qMax(1, w.waterfallVisibleRowsForTest() / 2);
     const double span = static_cast<double>(kBrightDbm - kDarkDbm);
     for (int i = 0; i < count; ++i) {
         QVector<float> row(kRowPixels);
@@ -258,6 +283,63 @@ double blendShare(int row, int deviceRow, int devicePerRow, double glide)
     return share;
 }
 
+// Row n of a run marked with its number (see kBands).
+QVector<float> markedRow(int n)
+{
+    QVector<float> row(kRowPixels, kDarkDbm);
+    const int first = kFirstBandPixel + (n % kBands) * kBandPixels;
+    for (int x = first; x < first + kBandPixels; ++x) {
+        row[x] = kBrightDbm;
+    }
+    return row;
+}
+
+// Pushes `count` marked rows, numbered from 0, drawing a frame every half
+// of the rows shown as pushRowsDrawn() does.
+void pushMarkedRowsDrawn(SpectrumWidget& w, int count)
+{
+    const int chunk = qMax(1, w.waterfallVisibleRowsForTest() / 2);
+    for (int n = 0; n < count; ++n) {
+        w.pushWaterfallRowForTest(markedRow(n));
+        if (n % chunk == chunk - 1) {
+            static_cast<void>(w.grabFramebuffer());
+        }
+    }
+}
+
+// The band (see kBands) brightest on device row `y`: the number, modulo
+// kBands, of the row drawn there. Each band is read over its middle row
+// pixels. -1 where no band stands out from the rest.
+int markedBand(const QImage& rgb, const SpectrumWidget& w, const WaterfallArea& area, int y)
+{
+    const QRect wf = w.waterfallRectForTest();
+    const QRgb* line = reinterpret_cast<const QRgb*>(rgb.constScanLine(y));
+    double best = -1.0;
+    double second = -1.0;
+    int bestBand = -1;
+    for (int band = 0; band < kBands; ++band) {
+        const double firstPixel = kFirstBandPixel + band * kBandPixels + 1.5;
+        const double lastPixel = firstPixel + kBandPixels - 3.0;
+        const int x0 = static_cast<int>(std::lround(
+            (wf.left() + firstPixel * wf.width() / kRowPixels) * area.dpr));
+        const int x1 = static_cast<int>(std::lround(
+            (wf.left() + lastPixel * wf.width() / kRowPixels) * area.dpr));
+        qint64 sum = 0;
+        for (int x = x0; x < qMax(x0 + 1, x1); ++x) {
+            sum += qRed(line[x]) + qGreen(line[x]) + qBlue(line[x]);
+        }
+        const double level = static_cast<double>(sum) / qMax(1, x1 - x0);
+        if (level > best) {
+            second = best;
+            best = level;
+            bestBand = band;
+        } else if (level > second) {
+            second = level;
+        }
+    }
+    return (best - second >= kMinContrast / 2.0) ? bestBand : -1;
+}
+
 }  // namespace
 
 class TestSpectrumGpuWaterfallRingSeam : public QObject {
@@ -298,9 +380,9 @@ private:
             return Stage::Failed;
         }
         QTest::qWait(kHistoryResizeMs);
-        if (w.waterfallHeightForTest() < 4 * kBlockRows) {
+        if (w.waterfallVisibleRowsForTest() < 4 * kBlockRows) {
             *why = QStringLiteral("the waterfall is only %1 rows tall")
-                       .arg(w.waterfallHeightForTest());
+                       .arg(w.waterfallVisibleRowsForTest());
             return Stage::Failed;
         }
         return Stage::Ready;
@@ -329,7 +411,7 @@ private:
         const QImage rgb = frame.convertToFormat(QImage::Format_RGB32);
         const WaterfallArea area = waterfallArea(w, rgb);
         edges.wholeScaling = wholeScaling(area);
-        const int lines = w.waterfallHeightForTest();
+        const int lines = w.waterfallVisibleRowsForTest();
         const double dark = linesLevel(rgb, area, lines / 2, lines / 2 + 7);
         const double bright = linesLevel(rgb, area, brightFirstLine, brightFirstLine + 2);
         edges.contrast = bright - dark;
@@ -381,6 +463,23 @@ private:
     }
 
 private slots:
+    // The dynamic overlay (peak hold, blobs, noise floor) goes to its
+    // texture sharing the image: no frame copies it for the upload.
+    void overlayUpload_sharesTheImage()
+    {
+        SpectrumWidget w;
+        QSignalSpy submitted(&w, &QRhiWidget::frameSubmitted);
+        QString why;
+        const Stage stage = start(w, submitted, &why);
+        if (stage == Stage::NoGpu) {
+            QSKIP("no QRhi on this platform; the GPU frame path did not run");
+        }
+        QVERIFY2(stage == Stage::Ready, qPrintable(why));
+        pushRowsDrawn(w, 4, kDarkDbm);
+        QVERIFY(w.overlayDynamicUploadsForTest() > 0);
+        QCOMPARE(w.overlayDynamicUploadCopiesForTest(), 0);
+    }
+
     // The newest rows are the bright ones. Right after a row arrives, and
     // again once its glide has ended, the bottom row shows none of them and
     // the top row ends up showing nothing else.
@@ -395,8 +494,8 @@ private slots:
         }
         QVERIFY2(stage == Stage::Ready, qPrintable(why));
 
-        const int lines = w.waterfallHeightForTest();
-        pushRowsDrawn(w, lines + 4, kDarkDbm);
+        const int ringRows = w.waterfallRingRowsForTest();
+        pushRowsDrawn(w, ringRows + 4, kDarkDbm);
         pushRows(w, kBlockRows, kBrightDbm);
 
         // Lines 3 to 5 lie inside the block wherever the glide stands.
@@ -422,8 +521,12 @@ private slots:
                             + settled.text));
     }
 
-    // The oldest rows are the bright ones. The bottom row shows them, just
-    // after a row arrives as well, and the top row shows none of them.
+    // The oldest rows of the ring are the bright ones. They lie
+    // kWaterfallRingMarginRows rows below the rows shown, so at rest the
+    // bottom row shows none of them: the bottom repeats a row only past
+    // that much history. Held back past the margin, the bottom row shows
+    // the oldest row alone, just after a row arrives as well, and the top
+    // row shows none of it.
     void oldestRow_holdsTheBottomEdge()
     {
         SpectrumWidget w;
@@ -435,26 +538,49 @@ private slots:
         }
         QVERIFY2(stage == Stage::Ready, qPrintable(why));
 
-        const int lines = w.waterfallHeightForTest();
-        pushRowsDrawn(w, lines + 4, kDarkDbm);
+        const int lines = w.waterfallVisibleRowsForTest();
+        const int ringRows = w.waterfallRingRowsForTest();
+        QCOMPARE(ringRows, lines + kWaterfallRingMarginRows);
+        pushRowsDrawn(w, ringRows + 4, kDarkDbm);
         pushRows(w, kBlockRows, kBrightDbm);
-        // The block is now the oldest kBlockRows rows; the row pushed
-        // further down leaves kBlockRows - 1 of them.
-        pushRowsDrawn(w, lines - kBlockRows, kDarkDbm);
+        // The block is now the oldest kBlockRows rows of the ring.
+        pushRowsDrawn(w, ringRows - kBlockRows, kDarkDbm);
         QTest::qWait(kSettleMs);
 
-        const Edges settled = grabEdges(w, lines - 5);
-        if (!settled.wholeScaling) {
+        // At rest the block lies in the margin, out of the picture.
+        w.setWaterfallGlideForTest(0.0f);
+        const QImage restFrame = w.grabFramebuffer();
+        QVERIFY2(!restFrame.isNull(), "the framebuffer grab came back empty");
+        const QImage restRgb = restFrame.convertToFormat(QImage::Format_RGB32);
+        const WaterfallArea restArea = waterfallArea(w, restRgb);
+        if (!wholeScaling(restArea)) {
             QSKIP(kFractionalScalingSkip);
         }
-        qInfo().noquote() << "after the glide:" << settled.text;
-        QVERIFY2(settled.contrast >= kMinContrast, qPrintable(settled.text));
-        QVERIFY2(settled.bottomRow >= kPresent,
+
+        // Held back one row past the margin: the bottom line reads the row
+        // below the oldest the ring holds.
+        const float pastTheMargin = static_cast<float>(kWaterfallRingMarginRows + 1);
+        w.setWaterfallGlideForTest(pastTheMargin);
+        const Edges heldBack = grabEdges(w, lines - 5);
+        qInfo().noquote() << "held back past the margin:" << heldBack.text;
+        QVERIFY2(heldBack.contrast >= kMinContrast, qPrintable(heldBack.text));
+        QVERIFY2(heldBack.bottomRow >= kPresent,
                  qPrintable(QStringLiteral("the bottom edge is not the oldest row alone: ")
-                            + settled.text));
-        QVERIFY2(settled.topRow <= kAbsent,
+                            + heldBack.text));
+        QVERIFY2(heldBack.topRow <= kAbsent,
                  qPrintable(QStringLiteral("the oldest row shows at the top edge: ")
-                            + settled.text));
+                            + heldBack.text));
+
+        // The frame at rest, against the block's brightness held back.
+        const double dark = linesLevel(restRgb, restArea, lines / 2, lines / 2 + 7);
+        const double atRestBottom =
+            (rowLevel(restRgb, restArea, restArea.bottom) - dark) / heldBack.contrast;
+        const QString restText = QStringLiteral("at rest the bottom row is %1 of the block")
+                                     .arg(atRestBottom, 0, 'f', 3);
+        qInfo().noquote() << restText;
+        QVERIFY2(atRestBottom <= kAbsent,
+                 qPrintable(QStringLiteral("the oldest row of the ring shows at the bottom "
+                                           "edge at rest: ") + restText));
 
         pushRows(w, 1, kDarkDbm);
         const Edges arriving = grabEdges(w, lines - 5);
@@ -466,6 +592,57 @@ private slots:
         QVERIFY2(arriving.topRow <= kAbsent,
                  qPrintable(QStringLiteral("the oldest row shows at the top edge: ")
                             + arriving.text));
+        w.setWaterfallGlideForTest(-1.0f);
+    }
+
+    // Acceptance (2026-11-30): held back by the glide's row and
+    // kHeldBackRows more, as after a stall, the bottom lines show the real
+    // older rows below the rows shown, each a different row in order, and
+    // not the oldest row shown repeated.
+    void marginRows_fillTheBottomEdgeWhileHeldBack()
+    {
+        SpectrumWidget w;
+        QSignalSpy submitted(&w, &QRhiWidget::frameSubmitted);
+        QString why;
+        const Stage stage = start(w, submitted, &why);
+        if (stage == Stage::NoGpu) {
+            QSKIP("no QRhi on this platform; the GPU frame path did not run");
+        }
+        QVERIFY2(stage == Stage::Ready, qPrintable(why));
+
+        const int lines = w.waterfallVisibleRowsForTest();
+        const int ringRows = w.waterfallRingRowsForTest();
+        QCOMPARE(ringRows, lines + kWaterfallRingMarginRows);
+        const int rows = ringRows + 20;
+        pushMarkedRowsDrawn(w, rows);
+        const int glide = 1 + kHeldBackRows;
+        w.setWaterfallGlideForTest(static_cast<float>(glide));
+
+        const QImage frame = w.grabFramebuffer();
+        QVERIFY2(!frame.isNull(), "the framebuffer grab came back empty");
+        const QImage rgb = frame.convertToFormat(QImage::Format_RGB32);
+        const WaterfallArea area = waterfallArea(w, rgb);
+        if (!wholeScaling(area)) {
+            QSKIP(kFractionalScalingSkip);
+        }
+        // Line y shows the row of age y + glide: the bottom kHeldBackRows
+        // lines show rows older than any a frame at rest shows.
+        QString shown;
+        bool allMatch = true;
+        for (int line = lines - kHeldBackRows; line < lines; ++line) {
+            const int age = line + glide;
+            QVERIFY(age >= lines);
+            const int wanted = (rows - 1 - age) % kBands;
+            const int band = markedBand(rgb, w, area, area.top + line * area.rowsPerLine());
+            shown += QStringLiteral(" %1/%2").arg(band).arg(wanted);
+            allMatch = allMatch && band == wanted;
+        }
+        const QString text = QStringLiteral(
+            "glide %1, %2 lines, ring %3 rows; band shown/wanted on the bottom %4 lines:%5")
+            .arg(glide).arg(lines).arg(ringRows).arg(kHeldBackRows).arg(shown);
+        qInfo().noquote() << text;
+        QVERIFY2(allMatch, qPrintable(text));
+        w.setWaterfallGlideForTest(-1.0f);
     }
 
     // A paused waterfall does not move when a row arrives underneath it.
@@ -482,7 +659,7 @@ private slots:
 
         // A bright block in the middle of the picture, with more rows of
         // history behind it than the waterfall shows.
-        const int lines = w.waterfallHeightForTest();
+        const int lines = w.waterfallVisibleRowsForTest();
         pushRowsDrawn(w, lines + 40, kDarkDbm);
         pushRows(w, kBlockRows, kBrightDbm);
         pushRowsDrawn(w, lines / 2, kDarkDbm);
@@ -527,8 +704,9 @@ private slots:
         // down. The write row ends four rows from where the last frame saw
         // it, so a walk between the two covers four rows and misses the
         // block.
-        const int lines = w.waterfallHeightForTest();
-        pushRows(w, 2 * lines + 4 - kBlockRows - lines / 2, kDarkDbm);
+        const int lines = w.waterfallVisibleRowsForTest();
+        const int ringRows = w.waterfallRingRowsForTest();
+        pushRows(w, 2 * ringRows + 4 - kBlockRows - lines / 2, kDarkDbm);
         pushRows(w, kBlockRows, kBrightDbm);
         pushRows(w, lines / 2, kDarkDbm);
         QTest::qWait(kSettleMs);
@@ -556,8 +734,7 @@ private slots:
         QVERIFY2(stage == Stage::Ready, qPrintable(why));
 
         QRandomGenerator rng(kNoiseSeed);
-        const int lines = w.waterfallHeightForTest();
-        pushNoiseRowsDrawn(w, lines + 8, rng);
+        pushNoiseRowsDrawn(w, w.waterfallRingRowsForTest() + 8, rng);
 
         double lowest = 0.0;
         double highest = 0.0;
@@ -609,8 +786,8 @@ private slots:
 
         // One bright row about half way down, and a bright block as the
         // newest rows to read full brightness from.
-        const int lines = w.waterfallHeightForTest();
-        pushRowsDrawn(w, lines + 4, kDarkDbm);
+        const int lines = w.waterfallVisibleRowsForTest();
+        pushRowsDrawn(w, w.waterfallRingRowsForTest() + 4, kDarkDbm);
         pushRows(w, 1, kBrightDbm);
         pushRowsDrawn(w, lines / 2, kDarkDbm);
         pushRows(w, kBlockRows, kBrightDbm);

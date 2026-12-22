@@ -1,4 +1,5 @@
 #pragma once
+#include "core/safety/TxKeepalive.h"
 // =================================================================
 // src/core/session/SessionCommandDispatcher.h  (NereusSDR)
 // =================================================================
@@ -85,6 +86,27 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
+//                                    (zeroBeatVersion 1), a slice verb.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 22: handleDsr, rewind sound's verbs.
+//   2026-11-16: Recording plan Task 23: handleDsrPast, the past picture's
+//               verbs. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 5: parseBandStackRecall.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Band stack plan Task 4: the bandStack.* verbs (handleBandStack).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-05: Hot keys (R-HK-13), remote dot and dash: cw.paddle.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-27: Add approved remote CW hold/activity integration for
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-10-26  J.J. Boyd / KG4VCF  CW transmit (R-CW-49): cw.send,
+//                                    cw.memory, cw.stop and cw.key, read
+//                                    here and answered by the Core's
+//                                    TransmitAccess::cw. AI-assisted via
+//                                    Claude Code.
 //   2026-09-29  J.J. Boyd / KG4VCF  Level Cal: startLevelCalibration and
 //                                    cancelLevelCalibration. AI-assisted via
 //                                    Anthropic Claude Code.
@@ -240,6 +262,10 @@
 //                                    rotor verbs, and a session's end ends
 //                                    its rotor hold. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-10-24  J.J. Boyd / KG4VCF  Roundtable plan Task 11: the thirteen
+//                                    roundtable.* verbs (handleRoundtable,
+//                                    setRoundtableAccess). AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include <QByteArray>
@@ -247,6 +273,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QHash>
+#include <QJsonObject>
 #include <QSet>
 
 #include <functional>
@@ -270,6 +297,8 @@ class StationRadios;
 
 /// One named argument of a command verb, as dispatch() reads it: the name,
 /// the wire kind it must carry, and whether it may be left out.
+struct BandStackRecallRequest;
+
 struct CommandArgumentSpec {
     QByteArray name;
     MirrorWireKind kind = MirrorWireKind::Unsupported;
@@ -428,6 +457,23 @@ public:
     /// so a device that only listens to a slice is refused too.
     using SliceAccess = std::function<QString(const QByteArray& requester, int sliceId)>;
     void setSliceAccess(SliceAccess access) { m_sliceAccess = std::move(access); }
+    /// Recording plan Task 5: the requester's name as a recording's
+    /// startedBy and a kept recording's device ("iPhone"). Unset, or empty
+    /// for a device, a device is "Another device". The station device and an
+    /// empty requester are the Core's own window ("").
+    using RecordingsDeviceName = std::function<QString(const QByteArray& requester)>;
+    void setRecordingsDeviceName(RecordingsDeviceName name) { m_recordingsDeviceName = std::move(name); }
+    /// Recording plan Task 11: the requester as the station link names a
+    /// device (StationServer::wireIdOf): the voice keyer's `sending`
+    /// `deviceId`, so the sender's own window knows its message goes out.
+    /// Unset, the station device's id for the Core's own window and the
+    /// device id in base64url otherwise.
+    using RecordingsDeviceWireId = std::function<QString(const QByteArray& requester)>;
+    void setRecordingsDeviceWireId(RecordingsDeviceWireId wireId) { m_recordingsDeviceWireId = std::move(wireId); }
+    /// Recording plan Task 5: the listener whose recordings.play is running
+    /// now. A playback refusal for it is that command's answer, so the Core
+    /// sends it on no other path. Empty between plays.
+    const QString& recordingsPlayInFlight() const { return m_recordingsPlayInFlight; }
 
     /// iPhone app plan Task 34 (R-IOS-02, R-IOS-13; ruling 7.4, D60): the
     /// Core's transmit rules for the requester. onAir: the on-air refusal
@@ -441,6 +487,20 @@ public:
     /// Task 36: the answer comes through the reply, at once or later (a key
     /// waiting for its microphone buffer); a later one is emitted then, and
     /// the Core routes it by verb and id to the session that asked.
+    /// CW transmit (R-CW-49): a cw.* request, its arguments read.
+    struct CwRequest {
+        enum class Kind { Send, Memory, Stop, Key, Paddle };
+        Kind kind{Kind::Stop};
+        /// cw.send's text.
+        QString text;
+        /// cw.memory's number (the sender refuses one outside 1 to 8).
+        int number{0};
+        /// cw.key's down.
+        bool down{false};
+        /// cw.paddle's dot and dash (remoteCwVersion 3).
+        bool dot{false};
+        bool dash{false};
+    };
     struct TransmitAccess {
         std::function<SessionMessage(const SessionMessage&, const QString&, const QByteArray&,
                                      std::optional<RemoteMicSource>)> micSource;
@@ -456,6 +516,7 @@ public:
         /// refused stationReceiveOnly.
         std::function<void(const QByteArray& requester, quint64 sequence, quint32 epoch)>
             keepalive;
+        std::function<void(const QByteArray&, const TxKeepalive&)> keepaliveV2;
         /// Fix wave M2 (ruling 8.5): a release of the transmission (the
         /// PureSignal two-tone test off) from `requester`: empty when it may
         /// (it holds transmit, or nobody does), or the refusal naming the
@@ -482,6 +543,14 @@ public:
         /// PA profile verbs on the air (RadioModel::paOnAirEditRefusal).
         /// Unset, no requester holds it.
         std::function<bool(const QByteArray& requester)> holdsTransmit;
+        /// CW transmit (R-CW-49): cw.send, cw.memory, cw.stop and cw.key
+        /// from `requester` on the session `owner`, its arguments read.
+        /// Returns the command.result to send (the Core's rules: the
+        /// session's gate, the holder, the CWX sender and the copies).
+        /// Unset, every one is refused stationReceiveOnly.
+        std::function<SessionMessage(const SessionMessage& invoke, const QString& owner,
+                                     const QByteArray& requester, const CwRequest& request)>
+            cw;
     };
     void setTransmitAccess(TransmitAccess access) { m_transmitAccess = std::move(access); }
     /// iPhone app Task 74 (R-IOS-30): the Core's confirm step, which
@@ -501,6 +570,13 @@ public:
     /// answers them (and sends the backlog) through this; true when it did.
     using RecordAccess = std::function<bool(const NereusSDR::SessionMessage& invoke)>;
     void setRecordAccess(RecordAccess access) { m_recordAccess = std::move(access); }
+    /// Roundtable plan Task 11 (stationRoundtableVersion 1): a roundtable.*
+    /// verb whose arguments read, for the station server, which answers it
+    /// for the asking connection (a read opens that connection's room
+    /// stream; a post and a web sign-in are answered later); true when it
+    /// did.
+    using RoundtableAccess = std::function<bool(const NereusSDR::SessionMessage& invoke)>;
+    void setRoundtableAccess(RoundtableAccess access) { m_roundtableAccess = std::move(access); }
     /// R-IOS-13 / R-R3-49 (txEqCurveVersion 2): txEq.setCurve and
     /// txEq.resetCurve are the asking connection's txEqParaEqData write,
     /// so the station server applies and answers them; true when it did.
@@ -523,6 +599,12 @@ public:
     void setSupportInputs(SupportInputs inputs) { m_supportInputs = std::move(inputs); }
 
     static const QList<CommandVerbSpec>& verbSpecs();
+
+    /// Band stack plan Task 5: a recall's request, by the checks handleBandStack
+    /// answers with. Nullopt for what it would refuse as not understood, so
+    /// StationServer holds nothing that would be refused at proceed.
+    static std::optional<NereusSDR::BandStackRecallRequest> parseBandStackRecall(
+        const NereusSDR::SessionMessage& invoke);
 
 signals:
     /// Every CommandResult this dispatcher produces, in answer to some
@@ -565,6 +647,7 @@ private:
     void handleResetRfKitError(const NereusSDR::SessionMessage& invoke);
     // R-R3-48 (stationTciVersion 1): the station's TCI switch and port.
     void handleSetStationTci(const NereusSDR::SessionMessage& invoke);
+    void handleStationSpotClick(const NereusSDR::SessionMessage& invoke);
     // Parity Task 23 (stationTciVersion 2): setStationTciOptions and
     // disconnectStationTciClient.
     void handleStationTciServer(const NereusSDR::SessionMessage& invoke);
@@ -630,6 +713,29 @@ private:
     // does not hold transmit and another device does. True when it answered.
     bool refusedForTheHolder(const QByteArray& verb, quint32 commandId);
     void handlePaProfile(const NereusSDR::SessionMessage& invoke);
+    /// Band stack plan Task 4: every bandStack.* verb (bandStackVersion 1).
+    void handleBandStack(const NereusSDR::SessionMessage& invoke);
+    /// Runs a parsed recall and answers it. The arguments have been read and the
+    /// slice check passed. StationServer::handleBandStackRecall has already held
+    /// it if it had to.
+    void proceedBandStackRecall(const NereusSDR::SessionMessage& invoke,
+                                const NereusSDR::BandStackRecallRequest& request);
+    /// Who may act on a slice through the band stack: the listener's words or
+    /// the Core's changeRefusal text. Empty when the requester may.
+    QString bandStackSliceRefusal(int sliceId) const;
+    /// Recording plan Task 5: every recordings.* verb (recordingsVersion 1).
+    void handleRecordings(const NereusSDR::SessionMessage& invoke);
+    /// The requester as a recording names it: "" for the Core's own window.
+    QString recordingsDeviceName() const;
+    /// Recording plan Task 11: every voiceKeyer.* verb (recordingsVersion 3).
+    /// voiceKeyer.send keys the radio as the requester.
+    void handleVoiceKeyer(const NereusSDR::SessionMessage& invoke);
+    /// Recording plan Task 22: dsr.rewind, dsr.live and dsr.seek, rewind
+    /// sound (recordingsVersion 4). None keys the radio.
+    void handleDsr(const NereusSDR::SessionMessage& invoke);
+    /// Recording plan Task 23: dsr.rows, dsr.spectrum and dsr.hours, the
+    /// past picture, answered once the recordings worker has drawn it.
+    void handleDsrPast(const NereusSDR::SessionMessage& invoke, const QJsonObject& arguments, int slice);
     void handleRadeResetVocoder(const NereusSDR::SessionMessage& invoke);
     // R-IOS-13 / R-R3-49 (txEqCurveVersion 2): txEq.setCurve and
     // txEq.resetCurve, through TxEqCurveAccess.
@@ -658,6 +764,9 @@ private:
     // requestCancelLevelCalibration).
     void handleStartLevelCalibration(const NereusSDR::SessionMessage& invoke);
     void handleCancelLevelCalibration(const NereusSDR::SessionMessage& invoke);
+    // Zero beat (zeroBeatVersion 1): Thetis's zero beat on a slice
+    // (RadioModel::requestZeroBeat).
+    void handleZeroBeat(const NereusSDR::SessionMessage& invoke);
     // Parity Task 16 (dspInfoVersion 1): the filter graph's curve for a
     // slice's receiver (RadioModel::filterResponseForStation).
     void handleFilterResponse(const NereusSDR::SessionMessage& invoke);
@@ -702,11 +811,15 @@ private:
     std::function<void(int)> m_rateClose;
     QString m_rateChangedReason;
     SliceAccess m_sliceAccess;
+    RecordingsDeviceName m_recordingsDeviceName;
+    RecordingsDeviceWireId m_recordingsDeviceWireId;
+    QString m_recordingsPlayInFlight;
     // Slice control plan Task 4.
     QPointer<SliceAccessController> m_sliceAccessController;
     bool m_requesterSharesSlices = false;
     ConfirmAnswer m_confirmAnswer;
     RecordAccess m_recordAccess;
+    RoundtableAccess m_roundtableAccess;
     TxEqCurveAccess m_txEqCurveAccess;
     CfcProfileAccess m_cfcProfileAccess;
     SupportInputs m_supportInputs;
@@ -722,6 +835,8 @@ private:
     // R-IOS-26 (iPhone plan Task 22, parity Task 20): freedv.setMessage,
     // freedv.sendQsy and freedv.setHidden.
     void handleFreedv(const NereusSDR::SessionMessage& invoke);
+    // Roundtable plan Task 11: the roundtable.* verbs.
+    void handleRoundtable(const NereusSDR::SessionMessage& invoke);
     /// Refuses (and answers) a verb whose sliceId names another device's
     /// slice. True when it did.
     bool refusedForAnotherDevice(const NereusSDR::SessionMessage& invoke);
@@ -739,6 +854,8 @@ private:
     // Task 35: tx.key, tx.unkey, tx.tune, tx.twoTone.
     void handleTxMicSource(const NereusSDR::SessionMessage& invoke);
     void handleTxKeying(const NereusSDR::SessionMessage& invoke);
+    // CW transmit (R-CW-49): cw.send, cw.memory, cw.stop, cw.key.
+    void handleCw(const NereusSDR::SessionMessage& invoke);
     TransmitAccess m_transmitAccess;
     struct PendingPureSignalCommand {
         quint32 commandId;

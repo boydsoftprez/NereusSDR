@@ -1,5 +1,74 @@
 // no-port-check: NereusSDR-original. Authenticated GUI subscription lifecycle.
 // Modification history (NereusSDR):
+//   2026-12-14  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//               Exercise an unchanged display deadline during a burst.
+//   2026-11-26  J.J. Boyd / KG4VCF  The frequency-scale drags aim at the widget's own
+//               frequency row (freqScaleRectForTest), not the 28 px row's old
+//               numbers; AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-06  J.J. Boyd / KG4VCF  A remote listener's wide view: the Core raises no
+//               wideband, the span collapses to the receiver's rate, and control
+//               returning reopens it. AI-assisted via Claude Code.
+//   2026-11-05  J.J. Boyd / KG4VCF  aLastingSpeakerFaultLeavesTheMediaConnectionAlone,
+//               coreSilenceAfterASpeakerFaultStillRecovers: a stopped speaker is
+//               not a dead path, and a dead path is still found after one.
+//               AI-assisted via Anthropic Claude Code.
+//   2026-10-30  J.J. Boyd / KG4VCF  R-R3-21: observe every retry decision,
+//               including canceled startup steps, and test the hold boundary.
+//               AI-assisted via OpenAI Codex.
+//   2026-10-27  J.J. Boyd / KG4VCF  retiredReceiverStreamStopsWithItsReasonAndDoesNotLoop:
+//                                    a TCI app on the retired stream hears
+//                                    none of the removed slice's audio on
+//                                    the reused id: no more frames than the
+//                                    new slice sent, each block sample for
+//                                    sample the new slice's. AI-assisted via
+//                                    Anthropic Claude Code.
+//   2026-10-27  J.J. Boyd / KG4VCF  Check every restart's exact scheduling
+//                                    age, selected step and due time,
+//                                    including healthy and operator resets.
+//                                    AI-assisted via OpenAI Codex.
+//   2026-10-27  J.J. Boyd / KG4VCF  Load finding from PR 692's CI:
+//                                    repeatedAudioRestartsBackOff checks
+//                                    every request from the connection's
+//                                    first against its backoff step, so a
+//                                    restart before playback began (first
+//                                    packets late under load) no longer
+//                                    shifts the steps it expects, and waits
+//                                    for each request on its own step.
+//                                    Review: the steps start over after a
+//                                    context that ran 10 s (the product's
+//                                    healthy reset), and a failure names
+//                                    the waiting restart and the media
+//                                    stage. AI-assisted via Anthropic
+//                                    Claude Code.
+//   2026-10-27  J.J. Boyd / KG4VCF  Stabilize MediaNotReady recovery and
+//                                    cover repeated refusals and supersession.
+//                                    AI-assisted via OpenAI Codex.
+//   2026-10-27  J.J. Boyd / KG4VCF  Include the MediaNotReady recovery cases
+//                                    in the audio test groups, preserving
+//                                    the existing cases' group positions.
+//                                    AI-assisted via OpenAI Codex.
+//   2026-10-27  J.J. Boyd / KG4VCF  R-R3-21: aMediaNotReadyAnswerIsAskedForAgain
+//                                    and aMuteEndsAMediaNotReadyRetry: a
+//                                    Core answer of media-not-ready is asked
+//                                    for again on the restart backoff, once,
+//                                    and a mute ends that retry.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-10-26  J.J. Boyd / KG4VCF  Load findings from PR 654's CI.
+//                                    PacedRemoteAudio's speaker plays on the
+//                                    steady clock, as hardware does, not on
+//                                    the test thread's timer, which stalled
+//                                    it whenever that thread went
+//                                    unscheduled, and its source feeds what
+//                                    that clock has reached, so the two keep
+//                                    one rate (ClockedSource, ClockedDevice;
+//                                    the speaker format case and the three
+//                                    headphones cases use them too).
+//                                    displayRidesAStall...: the
+//                                    fake Core stamps t1 and t2 as a real
+//                                    one does, and the delay is checked
+//                                    against the round trip the test
+//                                    measured. AI-assisted via Anthropic
+//                                    Claude Code.
 //   2026-10-24  J.J. Boyd / KG4VCF  Every model the cases build is an
 //                                    IsolatedRadioModel, so none starts a
 //                                    capture helper found beside the test
@@ -299,6 +368,28 @@
 //                                    slice forgets the old binding's rows
 //                                    not yet due. AI-assisted via Claude
 //                                    Code.
+//   2026-11-15  J.J. Boyd (KG4VCF)  Hosted Linux CI: the audio functions
+//                                    run as four entries, not two, and
+//                                    every entry passes -maxwarnings 0 so
+//                                    QtTest's message cap cannot hide a
+//                                    FAIL. AI-assisted via Anthropic
+//                                    Claude Code.
+//   2026-11-15  J.J. Boyd (KG4VCF)  The two MediaNotReady supersession
+//                                    cases forge the Core's first enabled
+//                                    answer, holding back one the Core
+//                                    sent off itself under load.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-15  J.J. Boyd (KG4VCF)  The repeated-refusal and other-reason
+//                                    cases hold back an off answer the
+//                                    Core sent itself the same way, and the
+//                                    cases that hold back name the count in
+//                                    their first wait's failure message.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-16  J.J. Boyd (KG4VCF)  aMediaNotReadyAnswerIsAskedForAgain and
+//                                    aMuteEndsAMediaNotReadyRetry hold back
+//                                    an off answer the Core sent itself too;
+//                                    seen on the self-hosted Linux runner.
+//                                    AI-assisted via Anthropic Claude Code.
 #include <QTest>
 #include <QApplication>
 #include <QMetaMethod>
@@ -332,6 +423,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <numbers>
@@ -363,8 +455,10 @@
 #include "core/session/media/DisplayBudget.h"
 #include "core/session/media/DisplayLoadGovernor.h"
 #include "core/session/media/DaemonMediaController.h"
+#include "core/session/media/AudioJitterBuffer.h"
 #include "core/session/media/RemoteAudioContext.h"
 #include "core/session/media/RemoteAudioReceiver.h"
+#include "core/session/media/RemoteAudioRestartBackoff.h"
 #include "core/session/media/RemoteSpectrumContext.h"
 #include "core/session/media/SpectrumEndpoint.h"
 #include "core/session/media/WidebandDisplayContext.h"
@@ -732,24 +826,98 @@ QByteArray asACoreThatNamesNoReceiverHolderSends(const QByteArray& wire)
     return QJsonDocument(message).toJson(QJsonDocument::Compact);
 }
 
-// The station's two-slice tone and this computer's speaker, each paced
-// every 10 ms, as the real audio session test drives them.
+// The fake radio and this computer's fake devices run on one steady clock,
+// as a radio and a sound card run.
+//
+// They ran on this thread's 10 ms timers, a block per tick, and a device
+// that only consumed when its timer rendered stopped whenever this thread
+// was not scheduled: a CI runner left it unscheduled for over 900 ms while
+// the receiver's worker ran on, and the receiver saw a device that took
+// nothing for 500 ms and reported, rightly, "Speaker device stopped
+// consuming audio". A real device's callback does not wait for the GUI
+// thread. So a device has a play clock (ClockedDevice): it takes its queue
+// a callback at a time as the clock passes, at the rate it was opened at,
+// and reports that as consumed, and its timer only moves what has played
+// into `heard`. The source (ClockedSource) feeds every block the clock has
+// reached since it started, so source and devices keep one rate: a source
+// that lost the ticks a busy thread missed would run short of a device on
+// the clock and underflow the receiver's rate matcher. A stall of this
+// thread reaches the window as a stalled link, then a burst, which it rides.
+// source.stop() and start() still leave a gap: the Core sends nothing
+// meanwhile, and start() counts afresh.
+qint64 steadyClockNs()
+{
+    return qint64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      std::chrono::steady_clock::now().time_since_epoch())
+                      .count());
+}
+
+// A fake device on the steady clock: the harness's bus pointer, read on
+// each tick, so a bus a test replaces (attachRemoteHeadphones() again) is
+// the one played. A bus not yet on the clock (origin 0) is put on it before
+// anything renders it. The clock is a plain function, so a bus, which
+// outlives this object, can read it from the receiver's worker thread.
+struct ClockedDevice {
+    QTimer timer;
+    explicit ClockedDevice(PacedAudioBus* const* bus)
+    {
+        const auto onTheClock = [](PacedAudioBus* device) {
+            if (device != nullptr && device->playClockOriginNs() == 0) {
+                device->setPlayClockForTesting(&steadyClockNs);
+            }
+            return device;
+        };
+        onTheClock(*bus);
+        timer.setInterval(10);
+        timer.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&timer, &QTimer::timeout, &timer, [bus, onTheClock] {
+            if (PacedAudioBus* device = onTheClock(*bus)) { device->renderDue(); }
+        });
+        timer.start();
+    }
+    void stop() { timer.stop(); }
+};
+
+// The station's two-slice tone, every block the steady clock has reached
+// since start(). Not started on construction.
+struct ClockedSource {
+    // The station's audio rate: feedMixedTone's blocks are 48 kHz.
+    static constexpr qint64 kStationRateHz = 48000;
+    QTimer timer;
+    qint64 startedNs = 0;
+    qint64 fedFrames = 0;
+    explicit ClockedSource(Test::RemoteAudioSessionHarness& h)
+    {
+        constexpr qint64 kFrames = Test::RemoteAudioSessionHarness::kFrames;
+        timer.setInterval(10);
+        timer.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&timer, &QTimer::timeout, &timer, [this, &h] {
+            const qint64 dueFrames =
+                (steadyClockNs() - startedNs) * kStationRateHz / 1'000'000'000;
+            while (fedFrames + kFrames <= dueFrames) {
+                h.feedMixedTone();
+                fedFrames += kFrames;
+            }
+        });
+    }
+    void start()
+    {
+        startedNs = steadyClockNs();
+        fedFrames = 0;
+        timer.start();
+    }
+    void stop() { timer.stop(); }
+};
+
+// The station's tone and this computer's speaker, both on the steady clock.
 struct PacedRemoteAudio {
-    QTimer source;
-    QTimer speaker;
+    ClockedSource source;
+    ClockedDevice speaker;
 
     explicit PacedRemoteAudio(Test::RemoteAudioSessionHarness& h)
+        : source(h), speaker(&h.remoteBus)
     {
-        source.setInterval(10);
-        source.setTimerType(Qt::PreciseTimer);
-        QObject::connect(&source, &QTimer::timeout, &source, [&h] { h.feedMixedTone(); });
-        speaker.setInterval(10);
-        speaker.setTimerType(Qt::PreciseTimer);
-        QObject::connect(&speaker, &QTimer::timeout, &speaker, [&h] {
-            h.remoteBus->render(Test::RemoteAudioSessionHarness::kFrames);
-        });
         source.start();
-        speaker.start();
     }
     void stop()
     {
@@ -1136,6 +1304,70 @@ bool acceptedOff(const RemoteMediaController& media, quint32 generation,
         && context->offReason == reason;
 }
 
+// Count locally sent enabled audio requests at the synchronous transport boundary.
+std::shared_ptr<int> observeEnabledAudioRequests(Test::RewritingTransport* link, QObject* receiver)
+{
+    const auto count = std::make_shared<int>(0);
+    QObject::connect(link, &Test::LoopbackTransport::outboundText, receiver,
+                     [count](const QByteArray& wire) {
+        SessionMessage message;
+        if (SessionMessages::decode(wire, &message)
+            && message.kind == SessionMessageKind::MediaControl
+            && message.mediaPayload.value(QStringLiteral("op")) == QLatin1String("audio")
+            && message.mediaPayload.value(QStringLiteral("enabled")).toBool()) {
+            ++*count;
+        }
+    });
+    return count;
+}
+
+// 2026-10-27 (R-R3-21): the Core's real context answered off for
+// media-not-ready instead, as a Core whose media connection is not ready
+// at that moment answers (DaemonMediaController::reconcileAudio).
+QJsonObject mediaNotReadyContext(const QJsonObject& real)
+{
+    QJsonObject off = real;
+    off.insert(QStringLiteral("enabled"), false);
+    off.remove(QStringLiteral("encoder"));
+    off.insert(QStringLiteral("reason"),
+               remoteAudioOffReasonToWire(RemoteAudioOffReason::MediaNotReady));
+    return off;
+}
+
+// Hosted Linux CI, 2026-11-15: forge the Core's next enabled answer off for
+// media-not-ready. An answer the Core already sent off itself (MediaNotReady
+// while its own media peer is not yet ready, as under load) is held back, and
+// the forge waits for the Core's enabled one, so a genuine refusal is never
+// the one forged.
+QJsonObject mediaNotReadyFromEnabled(const QJsonObject& real)
+{
+    if (!real.value(QStringLiteral("enabled")).toBool()) {
+        return QJsonObject();
+    }
+    return mediaNotReadyContext(real);
+}
+
+// Passive evidence must identify canceled scheduling decisions as well as
+// delivered requests, especially when a held-step assertion fails while keyed.
+QByteArray audioRestartEvidence(const RemoteMediaController& remoteMedia)
+{
+    using Schedule = RemoteMediaController::AudioRestartScheduleForTest;
+    using Timing = RemoteMediaController::AudioRestartTimingForTest;
+    QStringList decisions;
+    for (const Schedule& schedule : remoteMedia.audioRestartSchedulesForTest()) {
+        const Timing& timing = schedule.timing;
+        decisions << QStringLiteral("generation %1, revision %2, at %3 from %4, "
+                                    "delay %5, streak %6, timer %7, dispatch %8, "
+                                    "held %9, canceled %10, request %11")
+            .arg(schedule.retryGeneration).arg(timing.revision)
+            .arg(timing.scheduledAtMs).arg(timing.scheduledFromRequestMs)
+            .arg(timing.delayMs).arg(timing.streak).arg(schedule.timerFiredMs)
+            .arg(schedule.dispatchedMs).arg(schedule.held).arg(schedule.canceled)
+            .arg(timing.requestMs);
+    }
+    return decisions.join(QStringLiteral("; ")).toUtf8();
+}
+
 // What the controller logs when this computer's speaker cannot start remote
 // playback because it reports no playback timing (R-R3-23: any rate and
 // channel count it offers is accepted).
@@ -1252,6 +1484,19 @@ private slots:
         const QString path = AppSettings::instance().filePath();
         QFile::remove(path);
         QFile::remove(path + QStringLiteral(".bak"));
+    }
+
+    void clientDestroyedBeforeMediaController()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        SettingsProxy proxy;
+        auto client = std::make_unique<StationClient>(&remote, &proxy);
+        RemoteMediaController media(client.get(), &remote, nullptr);
+
+        // QObject clears the client QPointer before destroyed() calls stop().
+        client.reset();
+        QVERIFY(!media.audioStatus().detailNegotiated);
+        QCOMPARE(media.audioStatus().microphoneFormat, RemoteAudioStatus{}.microphoneFormat);
     }
 
     void crossDllSignalsResolveToTheirDeclaredMetadata()
@@ -3121,12 +3366,14 @@ private slots:
         QSignalSpy centres(widget, &SpectrumWidget::centerChanged);
         QSignalSpy finishes(&client, &StationClient::streamCentreFinished);
         QSignalSpy notices(&remote, &RadioModel::sliceAddRejected);
-        const int gpuDivider = static_cast<int>((widget->height() - 32) * 0.40);
-        const int cpuDivider = static_cast<int>(widget->height() * 0.40);
-        const int scaleTop = std::max(gpuDivider, cpuDivider) + 4 + 6;
-        const int scaleBottom = std::min(gpuDivider, cpuDivider) + 4 + 28;
+        // The widget's own frequency row (both render paths share it), past
+        // the divider's 6 px grab under its bar. The row's height follows the
+        // text size (16 px at the default since the 2026-11-17 slim row).
+        const QRect scaleRow = widget->freqScaleRectForTest();
+        const int scaleTop = scaleRow.top() + 6;
+        const int scaleBottom = scaleRow.bottom();
         QVERIFY(scaleTop < scaleBottom);
-        const QPointF onScale(widget->width() * 0.5, (scaleTop + scaleBottom) / 2);
+        const QPointF onScale(widget->width() * 0.5, (scaleTop + scaleBottom + 1) / 2);
         const auto sendMouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
             QMouseEvent mouse(type, at, widget->mapToGlobal(at),
                 type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
@@ -3334,15 +3581,15 @@ private slots:
         }
         // Frequency-scale drag zoom.
         widget->setDisplayWindowPreservingHistory(centre, widget->bandwidth());
-        // The frequency scale sits under the spectrum/waterfall divider; the
-        // GPU and CPU layouts place the divider a little differently, so aim
-        // at the band both put inside the scale (past the divider grab).
-        const int gpuDivider = static_cast<int>((widget->height() - 32) * 0.40);
-        const int cpuDivider = static_cast<int>(widget->height() * 0.40);
-        const int scaleTop = std::max(gpuDivider, cpuDivider) + 4 + 6;
-        const int scaleBottom = std::min(gpuDivider, cpuDivider) + 4 + 28;
+        // The frequency scale sits under the spectrum/waterfall divider.
+        // The widget's own frequency row (both render paths share it), past
+        // the divider's 6 px grab under its bar. The row's height follows the
+        // text size (16 px at the default since the 2026-11-17 slim row).
+        const QRect scaleRow = widget->freqScaleRectForTest();
+        const int scaleTop = scaleRow.top() + 6;
+        const int scaleBottom = scaleRow.bottom();
         QVERIFY(scaleTop < scaleBottom);
-        const QPointF onScale(widget->width() * 0.5, (scaleTop + scaleBottom) / 2);
+        const QPointF onScale(widget->width() * 0.5, (scaleTop + scaleBottom + 1) / 2);
         const auto sendMouse = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
             QMouseEvent event(type, at, widget->mapToGlobal(at), Qt::LeftButton, held,
                               Qt::NoModifier);
@@ -3600,6 +3847,295 @@ private slots:
         QVERIFY(clarity->isPaused());
         QCOMPARE(clarity->lastLow(),retainedLow); QCOMPARE(clarity->smoothedFloor(),retainedFloor);
         client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // JJ: "No, controlling only". The Core gives a device that only listens no
+    // wideband, so the filter stays in. For now the window adopts the receiver's
+    // crop the Core sends, so its span collapses to the receiver's rate. The Core
+    // still holds the wide request, so control returning reopens the wide view
+    // with nothing asked of the window. Keeping the span is its own PR, which
+    // changes what this row pins.
+    void aListeningWindowsSpanCollapsesToTheReceiverAndControlReopensIt_data()
+    {
+        QTest::addColumn<bool>("budget");
+        QTest::newRow("no display budget") << false;
+        QTest::newRow("display budget") << true;
+    }
+
+    void aListeningWindowsSpanCollapsesToTheReceiverAndControlReopensIt()
+    {
+        QFETCH(bool, budget);
+        constexpr double kCentreHz = 50'300'000.0;
+        constexpr double kSpanHz = 768'000.0;
+        QTemporaryDir keyDir;
+        const auto identity = std::make_shared<const ClientDeviceIdentity>(
+            ClientDeviceIdentity::loadOrCreate(keyDir.path()));
+        QVERIFY(identity->isValid());
+        const QByteArray kDevice = identity->fingerprint();
+        QTemporaryDir dir;
+        AppSettings settings(dir.filePath(QStringLiteral("station.settings")));
+        P2RadioConnection p2;
+        IsolatedRadioModel station;
+        station.setBoardForTest(HPSDRHW::Saturn);
+        station.configureStreamPool(5, 5, 192000);
+        station.setConnectionStateForTest(ConnectionState::Connected);
+        const int sliceId = station.addSlice();
+        SliceModel* slice = station.sliceById(sliceId);
+        QVERIFY(slice);
+        slice->setFrequency(kCentreHz);
+        p2.setBoardForTest(HPSDRHW::Saturn);
+        station.injectConnectionForTest(&p2);
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol2;
+        station.setLastRadioInfoForTest(info);
+        station.wireWidebandConnectionForTest();
+        StationServer server(&station, settings, NereusSDR::Test::seedUpgradedCoreToken(dir.path()));
+        server.setMediaEnabled(true);
+        if (budget) {
+            QVERIFY(server.setDisplayBudgetLimits({10'000'000, 10'000'000, 1}));
+        }
+        PairedDevice paired;
+        paired.id = identity->fingerprint();
+        paired.publicKeySpki = identity->publicKeySpki();
+        paired.name = QStringLiteral("Listening window");
+        paired.kind = QStringLiteral("computer");
+        QVERIFY(server.deviceStore()->add(paired));
+        station.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        QVERIFY(station.sliceOwnership()->join(kDevice, sliceId));
+        QPointer<DisplayTransport> sourceMedia;
+        DaemonMediaController daemon(&server, &station, nullptr,
+            [&sourceMedia](QObject* owner) -> IMediaTransport* {
+                sourceMedia = new DisplayTransport(owner);
+                return sourceMedia;
+            });
+        IsolatedRadioModel remote(RadioModel::Role::Remote);
+        remote.audioEngine()->setMasterMuted(true);
+        SettingsProxy proxy;
+        StationClient client(&remote, &proxy);
+        client.setDeviceIdentity(identity, paired.name, QStringLiteral("Window"));
+        PanadapterStack stack;
+        auto* pan = stack.addPanadapter(QStringLiteral("pan"));
+        stack.setActivePan(QStringLiteral("pan"));
+        pan->addSlice(sliceId);
+        pan->setActiveSliceIndex(sliceId);
+        auto* widget = pan->spectrumWidget();
+        widget->setDisplayWindowPreservingHistory(kCentreHz, 96'000.0);
+        widget->setVfoFrequency(kCentreHz);
+        widget->setConnectionState(ConnectionState::Connected);
+        stack.resize(600, 700);
+        stack.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&stack));
+        QPointer<DisplayTransport> sinkMedia;
+        RemoteMediaController gui(&client, &remote, &stack, nullptr,
+            [&sinkMedia](QObject* owner) -> IMediaTransport* {
+                sinkMedia = new DisplayTransport(owner);
+                return sinkMedia;
+            });
+        QSignalSpy frames(&gui, &RemoteMediaController::displayFrameReceived);
+        QSignalSpy windowControls(&client, &StationClient::mediaControlReceived);
+        int subscribes = 0;
+        connect(&server, &StationServer::mediaControlReceived, &station,
+                [&subscribes](const QJsonObject& control) {
+            if (control.value(QStringLiteral("op")) == QLatin1String("subscribe")) { ++subscribes; }
+        });
+        // Asks repeating the last one. A pan's dBm window settling changes the
+        // request, which is a new ask for a reason of its own.
+        int repeatedAsks = 0;
+        QJsonObject lastAsk;
+        connect(&server, &StationServer::mediaControlReceived, &station,
+                [&repeatedAsks, &lastAsk](const QJsonObject& control) {
+            if (control.value(QStringLiteral("op")) != QLatin1String("subscribe")) { return; }
+            QJsonObject ask = control;
+            ask.remove(QStringLiteral("revision"));
+            ask.remove(QStringLiteral("endpointId"));
+            if (ask == lastAsk) { ++repeatedAsks; }
+            lastAsk = ask;
+        });
+        int wideLocks = 0;
+        connect(&station.alexController(), &AlexController::bpfStateChanged, &station,
+                [&wideLocks](int, const AlexController::AlexAdcState& state) {
+            if (state.effective == AlexController::BpfEffective::WidebandLocked) { ++wideLocks; }
+        });
+        auto* stationLink = new Test::LoopbackTransport(QStringLiteral("station"));
+        auto* clientLink = new Test::LoopbackTransport(QStringLiteral("client"));
+        QString certificatePin = server.certificateFingerprint();
+        certificatePin.remove(QLatin1Char(':'));
+        clientLink->setPeerCertificateSha256(QByteArray::fromHex(certificatePin.toLatin1()));
+        stationLink->setPeerAddress(QStringLiteral("192.0.2.30"));
+        stationLink->linkTo(clientLink);
+        client.startSession(clientLink, QString(), QString(),
+                            server.stationIdentity().fingerprint());
+        server.acceptTransport(stationLink);
+        QTRY_VERIFY(sourceMedia && sinkMedia);
+        sourceMedia->other = sinkMedia;
+        sourceMedia->activate();
+        sinkMedia->activate();
+        QTRY_VERIFY(client.stationLinkReady());
+        QTRY_VERIFY(remote.sliceById(sliceId));
+        QTRY_VERIFY(client.sliceAccess()->listeningHere(sliceId));
+        QVERIFY(client.remoteWidebandAvailable());
+        QVector<float> iq(2048, 0.001f);
+        const auto feed = [&] {
+            for (int block = 0; block < kFeedBlocksPerPoll; ++block) {
+                QMetaObject::invokeMethod(&station, "rawIqDataForStream", Qt::DirectConnection,
+                    Q_ARG(int, slice->streamIndex()), Q_ARG(QVector<float>, iq));
+            }
+        };
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), frames.count() >= 3), 10000);
+        QVERIFY(widget->remoteWidebandAvailable());
+
+        const double receiverRateHz = station.streamSampleRateHz(slice->streamIndex());
+        const auto refusals = [&windowControls] {
+            int count = 0;
+            for (const auto& call : windowControls) {
+                const QJsonObject control = call.at(0).toJsonObject();
+                const QString op = control.value(QStringLiteral("op")).toString();
+                if (op == QLatin1String("rejected")
+                    || (op == QLatin1String("allocation-result")
+                        && !control.value(QStringLiteral("accepted")).toBool())) { ++count; }
+            }
+            return count;
+        };
+
+        widget->setDisplayWindowPreservingHistory(kCentreHz, kSpanHz);
+        QCOMPARE(widget->bandwidth(), kSpanHz);
+        gui.planNowForTest();
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), qFuzzyCompare(widget->bandwidth(), receiverRateHz)),
+                                 10000);
+        QCOMPARE(wideLocks, 0);
+        QCOMPARE(p2.wbEnableMask(), quint8(0));
+        QVERIFY(widget->extendedViewAllowed());
+        QVERIFY(widget->remoteWidebandAvailable());
+        QVERIFY(!widget->remoteWidebandActive());
+
+        // Drawing goes on with the request settled, and nothing was refused.
+        int framesBefore = frames.count();
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), frames.count() >= framesBefore + 3), 10000);
+        QTest::qWait(300);
+        const int asked = subscribes;
+        framesBefore = frames.count();
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), frames.count() >= framesBefore + 5), 10000);
+        gui.planNowForTest();
+        QCOMPARE(subscribes, asked);
+        QCOMPARE(refusals(), 0);
+
+        // Control arrives: the wide view reopens, with nothing asked of the window.
+        station.sliceOwnership()->setOwner(sliceId, kDevice);
+        QTRY_COMPARE(p2.wbEnableMask(), quint8(1));
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), widget->remoteWidebandActive()), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), qFuzzyCompare(widget->bandwidth(), kSpanHz)), 10000);
+        QVERIFY(wideLocks > 0);
+
+        // Control goes, and this window still listens: the demand goes and the
+        // span collapses again, with nothing asked of the window.
+        station.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        QVERIFY(station.sliceOwnership()->isListening(kDevice, sliceId));
+        QTRY_COMPARE(p2.wbEnableMask(), quint8(0));
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), !widget->remoteWidebandActive()), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), qFuzzyCompare(widget->bandwidth(), receiverRateHz)),
+                                 10000);
+        QVERIFY(widget->extendedViewAllowed());
+        QCOMPARE(refusals(), 0);
+
+        // Control again, the view dragged so the receiver is off it, and control
+        // goes: nothing can be drawn, so the pan gets its status line, once, and
+        // does not sit on its last frame looking live.
+        station.sliceOwnership()->setOwner(sliceId, kDevice);
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), widget->remoteWidebandActive()), 10000);
+        const auto contextAtOffReceiverCentre = [&windowControls] {
+            for (const auto& call : windowControls) {
+                const QJsonObject control = call.at(0).toJsonObject();
+                if (control.value(QStringLiteral("op")) == QLatin1String("context")
+                    && qFuzzyCompare(control.value(QStringLiteral("centreHz")).toDouble(),
+                                     kCentreHz + 700'000.0)) { return true; }
+            }
+            return false;
+        };
+        widget->setDisplayWindowPreservingHistory(kCentreHz + 700'000.0, kSpanHz);
+        gui.planNowForTest();
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), contextAtOffReceiverCentre()), 10000);
+        station.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        QTRY_COMPARE_WITH_TIMEOUT(gui.panDisplayState(pan->panId()).phase,
+                                  PanDisplayState::Phase::Refused, 10000);
+        QVERIFY(!widget->remoteWidebandActive());
+        QVERIFY(!widget->extendedMode());
+        QTRY_COMPARE(p2.wbEnableMask(), quint8(0));
+        // With a budget the retire is not a refusal: the window asks once more,
+        // and that is refused, for the view reaching past the receiver.
+        const int refusalsSettled = budget ? 2 : 1;
+        QTRY_COMPARE(refusals(), refusalsSettled);
+        const int repeatedAfter = repeatedAsks;
+        for (int i = 0; i < 5; ++i) {
+            feed();
+            gui.planNowForTest();
+            QTest::qWait(30);
+        }
+        QCOMPARE(repeatedAsks, repeatedAfter);
+        QCOMPARE(gui.panDisplayState(pan->panId()).phase, PanDisplayState::Phase::Refused);
+        QVERIFY(!widget->remoteWidebandActive());
+
+        // Control comes back: the view can be granted now, and the window asks
+        // with nothing else having changed.
+        station.sliceOwnership()->setOwner(sliceId, kDevice);
+        QTRY_COMPARE_WITH_TIMEOUT(p2.wbEnableMask(), quint8(1), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), widget->remoteWidebandActive()), 10000);
+        QVERIFY(gui.panDisplayState(pan->panId()).phase != PanDisplayState::Phase::Refused);
+        QVERIFY(repeatedAsks <= repeatedAfter + 1);
+
+        // A refused pan on a slice this window controls: nothing in the slice's
+        // access entry but the arrival of control asks again. With Protocol 1
+        // reported the Core has no wideband for the ask control arrives with.
+        station.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        QTRY_VERIFY(!client.sliceAccess()->controlledHere(sliceId));
+        QTRY_COMPARE_WITH_TIMEOUT(gui.panDisplayState(pan->panId()).phase,
+                                  PanDisplayState::Phase::Refused, 10000);
+        RadioInfo protocol1;
+        protocol1.protocol = ProtocolVersion::Protocol1;
+        station.setLastRadioInfoForTest(protocol1);
+        int refused = refusals();
+        station.sliceOwnership()->setOwner(sliceId, kDevice);
+        QTRY_VERIFY(client.sliceAccess()->controlledHere(sliceId));
+        QTRY_COMPARE_WITH_TIMEOUT(refusals(), refused + 1, 10000);
+        const int repeatedWhileControlled = repeatedAsks;
+        const qsizetype listenersBefore = client.sliceAccess()->entry(sliceId)->listeners.size();
+        QVERIFY(station.sliceOwnership()->join(QByteArrayLiteral("another-device"), sliceId));
+        QTRY_COMPARE(client.sliceAccess()->entry(sliceId)->listeners.size(), listenersBefore + 1);
+        MoxController* const mox = station.moxController();
+        mox->setMoxCheck({});
+        for (const bool keyed : {true, false, true, false}) {
+            mox->setMox(keyed);
+            QTRY_COMPARE(mox->state(), keyed ? MoxState::Tx : MoxState::Rx);
+            QTest::qWait(30);
+        }
+        gui.planNowForTest();
+        QCOMPARE(repeatedAsks, repeatedWhileControlled);
+        QVERIFY(station.sliceOwnership()->leave(QByteArrayLiteral("another-device"), sliceId));
+
+        // A reconnect with this off-receiver view up, on a radio with wideband:
+        // the question is whether the rate is ready at the ask.
+        station.setLastRadioInfoForTest(info);
+        station.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        QTRY_VERIFY(!client.sliceAccess()->controlledHere(sliceId));
+        station.sliceOwnership()->setOwner(sliceId, kDevice);
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), widget->remoteWidebandActive()), 10000);
+        std::optional<double> rateAtConnected;
+        connect(&station, &RadioModel::connectionStateChanged, this,
+                [&station, &rateAtConnected, sliceId](ConnectionState state) {
+            if (state == ConnectionState::Connected) {
+                rateAtConnected = station.widebandAdcRateHz(station.sliceAdcIndex(sliceId));
+            }
+        });
+        station.setConnectionStateForTest(ConnectionState::Disconnected);
+        QTRY_VERIFY(!remote.isConnected() || daemon.activeEndpointCount() == 0);
+        QTRY_COMPARE(p2.wbEnableMask(), quint8(0));
+        station.wireWidebandConnectionForTest();
+        station.setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(rateAtConnected.has_value());
+        QTRY_COMPARE_WITH_TIMEOUT(p2.wbEnableMask(), quint8(1), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), widget->remoteWidebandActive()), 10000);
+        QVERIFY(gui.panDisplayState(pan->panId()).phase != PanDisplayState::Phase::Refused);
+        QCOMPARE(widget->centerFrequency(), kCentreHz + 700'000.0);
+        QCOMPARE(widget->bandwidth(), kSpanHz);
     }
 
     // A slice that shares its receiver and changes band is put on another
@@ -6932,8 +7468,9 @@ private slots:
         QTest::addColumn<qint64>("holdMs");
         QTest::newRow("262144 at 48 kHz") << 262144 << 48000.0 << 1 << qint64(10922);
         QTest::newRow("4096 at 192 kHz") << 4096 << 192000.0 << 1 << qint64(1000);
-        // 65536 x 4 samples at 192 kHz fill in 1365 ms.
-        QTest::newRow("65536 at 192 kHz, decimation 4") << 65536 << 192000.0 << 4 << qint64(2730);
+        // Issue #813: decimation is pixel decimation and does not lengthen
+        // the fill: 262144 samples at 192 kHz fill in 1365 ms at any value.
+        QTest::newRow("262144 at 192 kHz, decimation 4") << 262144 << 192000.0 << 4 << qint64(2730);
     }
 
     void remoteKeyEdgesAskNothingAndHoldForTheCoresFft()
@@ -8123,39 +8660,125 @@ private slots:
         QVERIFY(!display.displayDelayMs.has_value()); // no echo yet: on arrival
         QVERIFY(display.largestArrivalGapMs.has_value());
 
-        // 3. Clock echoes from a Core whose clock reads 10 s ahead.
+        // 3. Clock echoes from a Core whose clock reads 10 s ahead. Like a
+        //    real Core (DaemonMediaController::handleClockProbe), it stamps
+        //    t1 when the probe reaches it and t2 as the echo leaves, so the
+        //    time this test takes to answer is the Core's own time, which
+        //    the window takes out of the round trip. An echo with t1 = t2
+        //    counted that time as network trip: a loaded CI runner took
+        //    about 250 ms to answer and the delay read 205 ms.
+        //    The Core's clock is the window's own plus 10 s. Every receiver
+        //    built without a clock reads one steady clock, counted from the
+        //    process's first read, so this one (never started) reads the
+        //    clock the window stamps t0 and t3 on. The probe's t0 is checked
+        //    between two readings of it, so a different clock fails either
+        //    way.
         constexpr qint64 kCoreAheadNs = 10'000'000'000;
-        QTRY_VERIFY_WITH_TIMEOUT(countControl(controls, QStringLiteral("clock-probe")) >= 1, 3000);
-        const QJsonObject probe = lastControl(controls, QStringLiteral("clock-probe"));
-        QElapsedTimer sinceProbe;
-        sinceProbe.start();
+        const RemoteAudioReceiver windowClock(static_cast<AudioEngine*>(nullptr));
+        const auto coreNow = [&] { return windowClock.nowNs() + kCoreAheadNs; };
+        // The window clock just after each probe left, by probe id. The
+        // window reads t0 and sends in one call, and a probe goes only after
+        // the one before it has gone, so probe k's t0 lies between the
+        // readings after probes k - 1 and k.
+        QHash<qint64, qint64> probeSentBy;
+        const QMetaObject::Connection probeSends = connect(
+            clientLink, &Test::LoopbackTransport::outboundText, clientLink,
+            [&](const QByteArray& wire) {
+                SessionMessage message;
+                if (SessionMessages::decode(wire, &message)
+                    && message.kind == SessionMessageKind::MediaControl
+                    && message.mediaPayload.value(QStringLiteral("op"))
+                        == QStringLiteral("clock-probe")) {
+                    probeSentBy.insert(
+                        message.mediaPayload.value(QStringLiteral("id")).toInteger(),
+                        windowClock.nowNs());
+                }
+            });
+        QJsonObject probe;
+        qint64 t1 = -1;
+        const QMetaObject::Connection probeArrival = connect(
+            &server, &StationServer::mediaControlReceived, &server,
+            [&](const QJsonObject& payload, quint64) {
+                if (probe.isEmpty()
+                    && payload.value(QStringLiteral("op")) == QStringLiteral("clock-probe")
+                    && probeSentBy.contains(
+                        payload.value(QStringLiteral("id")).toInteger() - 1)) {
+                    t1 = coreNow();
+                    probe = payload;
+                }
+            });
+        // Two probes, a second apart (kClockProbeIntervalMs).
+        QTRY_VERIFY_WITH_TIMEOUT(!probe.isEmpty(), 5000);
+        disconnect(probeArrival);
+        disconnect(probeSends);
         const qint64 t0 = probe.value(QStringLiteral("t0")).toInteger();
+        const qint64 probeId = probe.value(QStringLiteral("id")).toInteger();
+        QVERIFY(probeSentBy.contains(probeId));
+        QVERIFY2(probeSentBy.value(probeId - 1) <= t0 && t0 <= probeSentBy.value(probeId),
+                 "the window's clock is not the one read here");
+        // Read just after the window takes the echo and its t3: the window
+        // made its connection when it was built, so its slot runs first.
+        qint64 echoTakenNs = -1;
+        const QMetaObject::Connection echoArrival = connect(
+            &client, &StationClient::mediaControlReceived, &client,
+            [&](const QJsonObject& payload, quint32) {
+                if (echoTakenNs < 0
+                    && payload.value(QStringLiteral("op")) == QStringLiteral("clock-echo")) {
+                    echoTakenNs = windowClock.nowNs();
+                }
+            });
+        const qint64 t2 = coreNow();
         const QJsonObject echo{
             {QStringLiteral("op"), QStringLiteral("clock-echo")},
             {QStringLiteral("connectionId"), probe.value(QStringLiteral("connectionId"))},
             {QStringLiteral("id"), probe.value(QStringLiteral("id"))},
             {QStringLiteral("t0"), t0},
-            {QStringLiteral("t1"), t0 + kCoreAheadNs},
-            {QStringLiteral("t2"), t0 + kCoreAheadNs},
+            {QStringLiteral("t1"), t1},
+            {QStringLiteral("t2"), t2},
             {QStringLiteral("generation"), 0},
             {QStringLiteral("rtpTimestamp"), 0},
             {QStringLiteral("capturedNs"), 0}};
         QVERIFY(server.sendMediaControl(echo, server.mediaSessionEpoch()));
-        QTest::qWait(30);
-        const auto coreNow = [&] { return t0 + kCoreAheadNs + sinceProbe.nsecsElapsed(); };
+        // The window has the echo before any frame is sent on its clock.
+        QTRY_VERIFY_WITH_TIMEOUT(echoTakenNs >= 0, 2000);
+        disconnect(echoArrival);
+        // The round trip the window measured, (t3 - t0) - (t2 - t1), with t3
+        // between the echo leaving (t2) and echoTakenNs, on its own clock.
+        const qint64 roundTripLowNs = (t1 - t0) - kCoreAheadNs;
+        const qint64 roundTripHighNs = (echoTakenNs - t0) - (t2 - t1);
         const int framesBefore = int(frames.count());
         encoder.reset();
         QElapsedTimer waited;
         waited.start();
-        media->deliver(encoder.encode(frameAt(60, coreNow(), -90.0f)));
+        // A burst of later frames must leave the first wakeup in place.
+        // The mapped frame at the head of the queue has not moved.
+        auto* wake = controller.findChild<QTimer*>(QStringLiteral("remoteDisplayPresentTimer"));
+        QVERIFY(wake);
+        const qint64 burstStart = coreNow();
+        media->deliver(encoder.encode(frameAt(60, burstStart, -90.0f)));
+        QVERIFY(wake->isActive());
+        const int timerId = wake->timerId();
+        media->deliver(encoder.encode(frameAt(61, burstStart + kPeriodNs, -90.0f)));
+        QCOMPARE(wake->timerId(), timerId);
         QCOMPARE(int(frames.count()), framesBefore); // waits for its time
-        QTRY_COMPARE_WITH_TIMEOUT(int(frames.count()), framesBefore + 1, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(int(frames.count()) >= framesBefore + 1, 2000);
         // The base delay: the one-way trip plus the audio's 80 ms base hold.
         QVERIFY2(waited.elapsed() >= 60, qPrintable(QString::number(waited.elapsed())));
+        QTRY_COMPARE_WITH_TIMEOUT(int(frames.count()), framesBefore + 2, 2000);
+        QVERIFY(!wake->isActive());
         display = controller.displayTelemetry();
         QVERIFY(display.displayDelayMs.has_value());
-        QVERIFY2(*display.displayDelayMs >= 79.0 && *display.displayDelayMs < 200.0,
-                 qPrintable(QString::number(*display.displayDelayMs)));
+        // Exactly half that round trip plus the hold, so between the two
+        // bounds this test measured, however slowly a loaded computer ran.
+        const double delayLowMs =
+            double(AudioJitterBuffer::kHoldNs + roundTripLowNs / 2) / 1'000'000.0;
+        const double delayHighMs =
+            double(AudioJitterBuffer::kHoldNs + roundTripHighNs / 2) / 1'000'000.0;
+        QVERIFY2(*display.displayDelayMs >= delayLowMs && *display.displayDelayMs <= delayHighMs,
+                 qPrintable(QStringLiteral("%1 ms, expected %2 to %3 ms")
+                                .arg(*display.displayDelayMs)
+                                .arg(delayLowMs)
+                                .arg(delayHighMs)));
         drainRows();
 
         // A tune while a frame waits: the axis moves at once, and the trace
@@ -8165,7 +8788,7 @@ private slots:
         const quint64 rowsBefore = widget->remoteRowsPushedForTest();
         QVector<float> split(128, -140.0f);
         for (int x = 64; x < 128; ++x) { split[x] = -60.0f; }
-        DisplayCodecFrame waiting = frameAt(61, coreNow(), -140.0f);
+        DisplayCodecFrame waiting = frameAt(62, coreNow(), -140.0f);
         waiting.waterfallDbm = split;
         waiting.traceDbm = split;
         media->deliver(encoder.encode(waiting));
@@ -8174,7 +8797,7 @@ private slots:
         widget->setCenterFrequency(centreBefore + 12023.4375);
         QCOMPARE(widget->centerFrequency(), centreBefore + 12023.4375);
         QVERIFY(!widget->renderedPixels().isEmpty());
-        // Frame 60's flat -90 dBm trace, reprojected: the right half is past
+        // Frame 61's flat -90 dBm trace, reprojected: the right half is past
         // its capture and shows its floor, which is -90 too.
         QVERIFY(std::abs(widget->renderedPixels().at(10) + 90.0f) < 1.0f);
         // The rows between the two frames (time the Core sent nothing, as
@@ -8203,7 +8826,7 @@ private slots:
         for (int step = 0; step < 12; ++step) {
             widget->setCenterFrequency(widget->centerFrequency() + 500.0);
             QVERIFY2(!widget->renderedPixels().isEmpty(), qPrintable(QString::number(step)));
-            media->deliver(encoder.encode(frameAt(62 + step, coreNow(), -100.0f)));
+            media->deliver(encoder.encode(frameAt(63 + step, coreNow(), -100.0f)));
             for (int wait = 0; wait < 5; ++wait) {
                 QTest::qWait(8);
                 QVERIFY2(!widget->renderedPixels().isEmpty(),
@@ -9185,6 +9808,86 @@ private slots:
         QTRY_VERIFY2(applet->remoteDisplayStatus().isEmpty(),
                      qPrintable(applet->remoteDisplayStatus()));
         QVERIFY(!media || !media->active);
+    }
+
+    // JJ's ruling of 2026-11-05: a window on a Core asks at its own paint
+    // rate, with the averaging timed for it, so a slow machine asks for
+    // less. With no rate of its own it asks at the Core's.
+    void subscribeAsksAtTheWindowsOwnPaintRate()
+    {
+        QTemporaryDir dir;
+        AppSettings settings(dir.filePath(QStringLiteral("station.settings")));
+        auto& appSettings = AppSettings::instance();
+        const QString fpsKey = QLatin1String(ControlRanges::kDisplaySpectrumFpsKey);
+        const QString paintKey = QLatin1String(ControlRanges::kDisplayPaintFpsKey);
+        const bool hadFps = appSettings.contains(fpsKey);
+        const QVariant savedFps = appSettings.value(fpsKey);
+        const bool hadPaint = appSettings.contains(paintKey);
+        const QVariant savedPaint = appSettings.value(paintKey);
+        appSettings.setValue(fpsKey, QStringLiteral("20"));
+        appSettings.remove(paintKey);
+        const auto restore = qScopeGuard([&] {
+            if (hadFps) { appSettings.setValue(fpsKey, savedFps); }
+            else { appSettings.remove(fpsKey); }
+            if (hadPaint) { appSettings.setValue(paintKey, savedPaint); }
+            else { appSettings.remove(paintKey); }
+        });
+        IsolatedRadioModel station;
+        station.setBoardForTest(HPSDRHW::HermesLite);
+        station.setConnectionStateForTest(ConnectionState::Connected);
+        station.addSlice(QStringLiteral("pan-0"));
+        QVERIFY(!station.slices().isEmpty());
+        SliceModel* stationSlice = station.slices().first();
+        stationSlice->setStreamIndex(0);
+        stationSlice->setFrequency(14225000);
+        StationServer server(&station, settings, NereusSDR::Test::seedUpgradedCoreToken(dir.path()));
+        server.setMediaEnabled(true);
+        IsolatedRadioModel remote(RadioModel::Role::Remote);
+        remote.audioEngine()->setMasterMuted(true); // Display fixture opens no speaker.
+        SettingsProxy proxy;
+        StationClient client(&remote, &proxy);
+        PanadapterStack stack;
+        auto* applet = stack.addPanadapter(QStringLiteral("pan-0"));
+        applet->setActiveSliceIndex(stationSlice->sliceIndex());
+        auto* widget = applet->spectrumWidget();
+        widget->setDisplayWindowPreservingHistory(14225000, 24000);
+        widget->setSpectrumAverageTimeMs(200);
+        stack.resize(600, 400);
+        stack.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&stack));
+        qint64 now = 1'000;
+        QPointer<DisplayTransport> media;
+        RemoteMediaController controller(&client, &remote, &stack, nullptr,
+            [&media](QObject* owner) -> IMediaTransport* {
+                media = new DisplayTransport(owner);
+                return media;
+            },
+            [&now] { return now; });
+        QSignalSpy controls(&server, &StationServer::mediaControlReceived);
+        auto* stationLink = new Test::LoopbackTransport(QStringLiteral("station"));
+        auto* clientLink = new Test::LoopbackTransport(QStringLiteral("client"));
+        stationLink->linkTo(clientLink);
+        client.startSession(clientLink, server.token());
+        server.acceptTransport(stationLink);
+        QTRY_VERIFY(client.mediaAvailable());
+        QTRY_VERIFY(media);
+        media->activate();
+        QTRY_COMPARE(countControl(controls, QStringLiteral("subscribe")), 1);
+        QCOMPARE(lastControl(controls, QStringLiteral("subscribe"))
+                     .value(QStringLiteral("fps")).toInt(), 20);
+
+        appSettings.setValue(paintKey, QStringLiteral("12"));
+        QTRY_COMPARE(countControl(controls, QStringLiteral("subscribe")), 2);
+        const QJsonObject asked = lastControl(controls, QStringLiteral("subscribe"));
+        QCOMPARE(asked.value(QStringLiteral("fps")).toInt(), 12);
+        QCOMPARE(asked.value(QStringLiteral("trace")).toObject()
+                     .value(QStringLiteral("averageAlpha")).toDouble(),
+                 double(averageAlphaForTimeMs(200, 12)));
+
+        // The Core's rate moving does not move a window that has its own.
+        appSettings.setValue(fpsKey, QStringLiteral("25"));
+        QTest::qWait(RemoteMediaController::kPlannerIntervalMs * 2 + 30);
+        QCOMPARE(countControl(controls, QStringLiteral("subscribe")), 2);
     }
 
     // Parity Task 17 (B3.3, B3.7, B3.10): a pan asks the Core for a dBm
@@ -11306,6 +12009,8 @@ private slots:
         const QList<QVariant>& rowShown = miniFrames.at(rowAt);
         QCOMPARE(rowShown.at(0).toInt(), sliceId);
         QVERIFY(rowShown.at(6).toBool()); // the waterfall advances
+        QVERIFY(!rowShown.at(7).toBool()); // no new trace to smooth
+        QVERIFY(miniFrames.at(wholeAt).at(7).toBool());
         const QVector<float> carried = rowShown.at(1).value<QVector<float>>();
         QCOMPARE(carried.size(), int(context.traceSamples));
         if (agreed) {
@@ -11992,16 +12697,11 @@ private slots:
         RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
         DaemonMediaController daemonMedia(&h.server, &h.station);
         QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
-        QTimer source;
-        source.setInterval(10);
-        source.setTimerType(Qt::PreciseTimer);
-        connect(&source, &QTimer::timeout, &source, [&h] { h.feedMixedTone(); });
-        QTimer speaker; // 10 ms of the speaker's own rate at a time
-        speaker.setInterval(10);
-        speaker.setTimerType(Qt::PreciseTimer);
-        connect(&speaker, &QTimer::timeout, &speaker, [&h, rate] { h.remoteBus->render(rate / 100); });
+        // Both on the steady clock; the speaker plays at the rate it was
+        // opened at.
+        ClockedSource source(h);
+        ClockedDevice speaker(&h.remoteBus);
         source.start();
-        speaker.start();
         h.connectSession();
         QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
                                   h.mediaStage(remoteMedia).constData(),
@@ -12059,6 +12759,7 @@ private slots:
         RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
         DaemonMediaController daemonMedia(&h.server, &h.station);
         QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
+        QSignalSpy recoveries(&remoteMedia, &RemoteMediaController::recoveryRequested);
         int enabledContexts = 0;
         connect(&remoteMedia, &RemoteMediaController::audioContextAccepted, this, [&] {
             const std::optional<RemoteAudioContextMessage> context =
@@ -12087,14 +12788,17 @@ private slots:
         QVERIFY(status.retryAvailable);
 
         // The speaker comes back: the next automatic attempt plays, and the
-        // problem clears.
+        // problem clears. The attempt is at most a 4 s backoff step away;
+        // what follows is a media start, so it has that wait's bound.
         h.remoteBus->setOutputPacingAvailableForTesting(true);
         QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
-                                  h.mediaStage(remoteMedia).constData(), 10000);
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
         status = remoteMedia.audioStatus();
         QVERIFY(!status.problem.has_value());
         QVERIFY(!status.retryAvailable);
         QCOMPARE(errors.size(), 1);
+        QCOMPARE(recoveries.size(), 0);
         QVERIFY(!h.remote.audioEngine()->masterMuted());
 
         // A failure after the recovery is news: the operator is told again.
@@ -12105,6 +12809,444 @@ private slots:
                  remoteAudioProblemText(RemoteAudioReceiver::Fault::SpeakerTimingUnavailable));
         QCOMPARE(remoteMedia.audioStatus().state, State::PlaybackProblem);
         h.remoteBus->setOutputPacingAvailableForTesting(true);
+
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // 2026-11-05: the window stops its own audio when its speaker fails, so
+    // the Core's silence says nothing about the path. Before, that silence
+    // moved media back to the tunnel after 5 s and 3 s later ended the whole
+    // session ("Audio from the Core stopped"), racing the 4 s retry step on
+    // a speaker that had already come back. The retry step is held here so
+    // no attempt can land first: this is the order that lost on CI. The wait
+    // is real time because both silence clocks are; the rules' tick runs
+    // every 500 ms, so two ticks past both limits covers them. A loaded
+    // machine can only run the rules late, which cannot fail this test.
+    void aLastingSpeakerFaultLeavesTheMediaConnectionAlone()
+    {
+        using State = RemoteAudioStatus::State;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
+        QSignalSpy recoveries(&remoteMedia, &RemoteMediaController::recoveryRequested);
+        PacedRemoteAudio audio(h);
+        h.connectSession();
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        const QString connectionId = remoteMedia.mediaConnectionId();
+        QVERIFY(!connectionId.isEmpty());
+
+        remoteMedia.holdAudioRestartForTest(true);
+        QTest::ignoreMessage(QtWarningMsg, speakerTimingLostLog());
+        h.remoteBus->setOutputPacingAvailableForTesting(false);
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+
+        QTest::qWait(RemoteMediaController::kDirectMediaSilenceFallbackMs
+                     + RemoteMediaController::kMediaStallMs + 1000);
+        QCOMPARE(recoveries.size(), 0);
+        QCOMPARE(remoteMedia.mediaConnectionId(), connectionId);
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(remoteMedia.audioStatus().state, State::PlaybackProblem);
+
+        // The speaker is back and the attempt that was waiting plays on the
+        // connection that was there all along.
+        h.remoteBus->setOutputPacingAvailableForTesting(true);
+        remoteMedia.holdAudioRestartForTest(false);
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        QVERIFY(!remoteMedia.audioStatus().problem.has_value());
+        QCOMPARE(recoveries.size(), 0);
+        QCOMPARE(remoteMedia.mediaConnectionId(), connectionId);
+        QCOMPARE(errors.size(), 1);
+
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // 2026-11-05: the other side of the rule above. Once the speaker works
+    // and a retry asks the Core, a Core that sends nothing is the path's
+    // fault again: the silence rules run and the window recovers, without
+    // waiting for ICE's 30 s consent check. Real time for the same reason.
+    void coreSilenceAfterASpeakerFaultStillRecovers()
+    {
+        using State = RemoteAudioStatus::State;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
+        QSignalSpy recoveries(&remoteMedia, &RemoteMediaController::recoveryRequested);
+        PacedRemoteAudio audio(h);
+        h.connectSession();
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+
+        QTest::ignoreMessage(QtWarningMsg, speakerTimingLostLog());
+        h.remoteBus->setOutputPacingAvailableForTesting(false);
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, 5000);
+
+        // The Core goes quiet, and the speaker comes back to nothing.
+        audio.source.stop();
+        h.remoteBus->setOutputPacingAvailableForTesting(true);
+        // About 11 s: the retry and the receiver running dry, media moves at
+        // 5 s, the tunnel's rule fires at 3 s. A limit that beats ICE's 30 s, with room for load.
+        QElapsedTimer quiet;
+        quiet.start();
+        QTRY_COMPARE_WITH_TIMEOUT(recoveries.size(), 1, 20000);
+        qInfo().noquote() << QStringLiteral("recovery %1 ms after the Core went quiet")
+                                 .arg(quiet.elapsed());
+
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // 2026-10-27 (R-R3-21): the Core can answer a request off for
+    // media-not-ready (its media connection said it was not ready at that
+    // moment, with no move), and it sends nothing more once the connection
+    // is ready again. The window asks again on the restart backoff, so the
+    // audio plays with no mute and unmute and no Retry. Before, the window
+    // took the off context, stopped, and nothing asked again. The retry is
+    // a backoff step, not an immediate request, and only one is made.
+    void aMediaNotReadyAnswerIsAskedForAgain()
+    {
+        using State = RemoteAudioStatus::State;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
+        int requests = 0;
+        connect(&h.server, &StationServer::mediaControlReceived, this,
+                [&](const QJsonObject& control) {
+            if (control.value(QStringLiteral("op")) == QLatin1String("audio")
+                && control.value(QStringLiteral("enabled")).toBool()) {
+                ++requests;
+            }
+        });
+        PacedRemoteAudio audio(h);
+        remoteMedia.holdAudioRestartForTest(true);
+        h.forgeReplacesFirstContext = true;
+        h.connectSession(std::nullopt, mediaNotReadyFromEnabled);
+        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        QCOMPARE(h.stationLink->forgedContexts, 1);
+        QCOMPARE(requests, 1);
+        QVERIFY(remoteMedia.audioRestartPendingForTest());
+        const QString connectionId = remoteMedia.mediaConnectionId();
+        QVERIFY(!connectionId.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+        QCOMPARE(requests, 1);
+        remoteMedia.holdAudioRestartForTest(false);
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(), 10000);
+        QCOMPARE(requests, 2);
+        QCOMPARE(remoteMedia.mediaConnectionId(), connectionId);
+        QVERIFY(!remoteMedia.audioRestartPendingForTest());
+        QVERIFY(errors.isEmpty());
+
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // Repeated refusals each wait for one due step; the third request recovers
+    // on the same peer, with a fresh request revision each time.
+    void repeatedMediaNotReadyAnswersRecoverOnTheSamePeer()
+    {
+        using State = RemoteAudioStatus::State;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        QList<qint64> revisions;
+        connect(&h.server, &StationServer::mediaControlReceived, this,
+                [&](const QJsonObject& control) {
+            if (control.value(QStringLiteral("op")) == QLatin1String("audio")
+                && control.value(QStringLiteral("enabled")).toBool()) {
+                revisions.append(control.value(QStringLiteral("revision")).toInteger());
+                if (revisions.size() == 2) {
+                    h.stationLink->forgeNextAudioContext = mediaNotReadyFromEnabled;
+                }
+            }
+        });
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
+        PacedRemoteAudio audio(h);
+        remoteMedia.holdAudioRestartForTest(true);
+        h.forgeReplacesFirstContext = true;
+        h.connectSession(std::nullopt, mediaNotReadyFromEnabled);
+        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        const QString connectionId = remoteMedia.mediaConnectionId();
+        QVERIFY(!connectionId.isEmpty());
+        QCOMPARE(revisions.size(), 1);
+        QVERIFY(remoteMedia.audioRestartPendingForTest());
+        const quint32 firstGeneration = remoteMedia.acceptedAudioContext()->generation;
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+        QCOMPARE(revisions.size(), 1);
+        remoteMedia.holdAudioRestartForTest(false);
+        remoteMedia.holdAudioRestartForTest(true);
+        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, firstGeneration,
+                                              RemoteAudioOffReason::MediaNotReady),
+                                  h.mediaStage(remoteMedia).constData(), 5000);
+        QCOMPARE(revisions.size(), 2);
+        QVERIFY(revisions.at(1) > revisions.at(0));
+        QVERIFY(remoteMedia.audioRestartPendingForTest());
+        QCOMPARE(remoteMedia.audioRestartStepsHeldForTest(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+        QCOMPARE(revisions.size(), 2);
+        remoteMedia.holdAudioRestartForTest(false);
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(), 10000);
+        QCOMPARE(revisions.size(), 3);
+        QVERIFY(revisions.at(2) > revisions.at(1));
+        QCOMPARE(h.stationLink->forgedContexts, 2);
+        QCOMPARE(remoteMedia.mediaConnectionId(), connectionId);
+        QVERIFY(!remoteMedia.audioRestartPendingForTest());
+        QVERIFY(errors.isEmpty());
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // A newer enabled context for the same request supersedes the refusal.
+    // Its obsolete due step must not ask again or stop recovered playback.
+    void enabledContextSupersedesMediaNotReadyRetry()
+    {
+        using State = RemoteAudioStatus::State;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        QSignalSpy errors(&remoteMedia, &RemoteMediaController::errorOccurred);
+        int requests = 0;
+        connect(&h.server, &StationServer::mediaControlReceived, this,
+                [&](const QJsonObject& control) {
+            if (control.value(QStringLiteral("op")) == QLatin1String("audio")
+                && control.value(QStringLiteral("enabled")).toBool()) { ++requests; }
+        });
+        QJsonObject enabledContext;
+        PacedRemoteAudio audio(h);
+        remoteMedia.holdAudioRestartForTest(true);
+        h.forgeReplacesFirstContext = true;
+        // The Core's first enabled answer is the one forged off; an answer it
+        // sends off itself (MediaNotReady while its own media peer is not yet
+        // ready, as under load) is held back until it sends the enabled one.
+        h.connectSession(std::nullopt, [&](const QJsonObject& real) {
+            if (!real.value(QStringLiteral("enabled")).toBool()) { return QJsonObject(); }
+            enabledContext = real;
+            return mediaNotReadyContext(real);
+        });
+        const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        QVERIFY(remoteMedia.audioRestartPendingForTest());
+        QCOMPARE(requests, 1);
+        QVERIFY(!enabledContext.isEmpty());
+        QVERIFY(enabledContext.value(QStringLiteral("enabled")).toBool());
+        const QString connectionId = remoteMedia.mediaConnectionId();
+        const qint64 revision = enabledContext.value(QStringLiteral("revision")).toInteger();
+        const qint64 generation = enabledContext.value(QStringLiteral("generation")).toInteger() + 1;
+        enabledContext.insert(QStringLiteral("generation"), double(generation));
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+        QVERIFY(h.server.sendMediaControl(enabledContext, h.server.mediaSessionEpoch()));
+        QTRY_VERIFY_WITH_TIMEOUT(remoteMedia.acceptedAudioContext()
+                                 && remoteMedia.acceptedAudioContext()->enabled
+                                 && remoteMedia.acceptedAudioContext()->generation == generation, 5000);
+        QCOMPARE(qint64(remoteMedia.acceptedAudioContext()->revision), revision);
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(), 10000);
+        QVERIFY(!remoteMedia.audioRestartPendingForTest());
+        const int outboundBeforeRelease = *outboundRequests;
+        remoteMedia.holdAudioRestartForTest(false);
+        QCOMPARE(*outboundRequests, outboundBeforeRelease);
+        QCOMPARE(requests, 1);
+        QCOMPARE(remoteMedia.mediaConnectionId(), connectionId);
+        QCOMPARE(remoteMedia.audioStatus().state, State::Playing);
+        QVERIFY(errors.isEmpty());
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // Cancel before the timer can fire, then arm a new held scenario. The
+    // obsolete startup timer must remain in passive evidence without becoming
+    // one of that scenario's held steps or losing its consumed backoff step.
+    void canceledMediaNotReadyBeforeHoldKeepsTheBackoffEvidence()
+    {
+        using Backoff = RemoteAudioRestartBackoff;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        remoteMedia.observeAudioRestartsForTest();
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        QJsonObject enabledContext;
+        bool superseded = false;
+        connect(&remoteMedia, &RemoteMediaController::audioContextAccepted, this, [&] {
+            if (superseded || !acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady)) {
+                return;
+            }
+            superseded = true;
+            enabledContext.insert(QStringLiteral("generation"),
+                enabledContext.value(QStringLiteral("generation")).toDouble() + 1);
+            // Synchronous delivery through the controller's normal receive
+            // signal orders both contexts before any due-timer event, even
+            // when a loaded event loop notices the first context late.
+            h.client.mediaControlReceived(enabledContext, h.client.sessionEpoch());
+            remoteMedia.holdAudioRestartForTest(true);
+        });
+        PacedRemoteAudio audio(h);
+        h.forgeReplacesFirstContext = true;
+        // Hosted Linux CI, 2026-11-15: under load the Core can answer the
+        // first request MediaNotReady itself (its own media peer not yet
+        // ready), and replaying that answer is no enabled context. Such an
+        // answer is held back until the Core sends its first enabled one,
+        // which is the one forged off and replayed.
+        h.connectSession(std::nullopt, [&](const QJsonObject& real) {
+            if (!real.value(QStringLiteral("enabled")).toBool()) { return QJsonObject(); }
+            enabledContext = real;
+            return mediaNotReadyContext(real);
+        });
+        const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+        QTRY_VERIFY2_WITH_TIMEOUT(superseded, h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        QVERIFY(enabledContext.value(QStringLiteral("enabled")).toBool());
+        QVERIFY(remoteMedia.acceptedAudioContext()->enabled);
+        QCOMPARE(remoteMedia.acceptedAudioContext()->revision,
+                 quint32(enabledContext.value(QStringLiteral("revision")).toInteger()));
+        QVERIFY(!remoteMedia.audioRestartPendingForTest());
+        auto schedules = remoteMedia.audioRestartSchedulesForTest();
+        QCOMPARE(schedules.size(), 1);
+        QVERIFY(schedules.first().canceled);
+        QCOMPARE(schedules.first().timerFiredMs, -1);
+        QCOMPARE(schedules.first().dispatchedMs, -1);
+        QCOMPARE(schedules.first().timing.streak, 1);
+        const int beforeDue = *outboundRequests;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            remoteMedia.audioRestartSchedulesForTest().first().timerFiredMs >= 0, 5000);
+        QCOMPARE(remoteMedia.audioRestartStepsHeldForTest(), 0);
+        QCOMPARE(*outboundRequests, beforeDue);
+        schedules = remoteMedia.audioRestartSchedulesForTest();
+        QVERIFY(schedules.first().canceled);
+        QVERIFY(!schedules.first().held);
+        QCOMPARE(schedules.first().dispatchedMs, -1);
+
+        remoteMedia.raiseAudioRestartForTest(RemoteAudioReceiver::Fault::NoPackets);
+        schedules = remoteMedia.audioRestartSchedulesForTest();
+        QCOMPARE(schedules.size(), 2);
+        const auto retry = schedules.last();
+        const qint64 age = retry.timing.scheduledAtMs - retry.timing.scheduledFromRequestMs;
+        const bool healthyReset = age >= Backoff::kHealthyResetMs;
+        const qint64 step = healthyReset ? Backoff::kFirstDelayMs : 2 * Backoff::kFirstDelayMs;
+        QCOMPARE(retry.timing.streak, healthyReset ? 1 : 2);
+        QCOMPARE(retry.timing.delayMs, std::max<qint64>(0, step - age));
+        QCOMPARE(retry.timing.revision, schedules.first().timing.revision);
+        QCOMPARE(retry.timing.scheduledFromRequestMs,
+                 schedules.first().timing.scheduledFromRequestMs);
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+        QCOMPARE(*outboundRequests, beforeDue);
+        remoteMedia.holdAudioRestartForTest(false);
+        QCOMPARE(*outboundRequests, beforeDue + 1);
+        schedules = remoteMedia.audioRestartSchedulesForTest();
+        QCOMPARE(schedules.first().dispatchedMs, -1);
+        QVERIFY(schedules.last().dispatchedMs
+                >= retry.timing.scheduledAtMs + retry.timing.delayMs);
+        QVERIFY(!schedules.last().canceled);
+        audio.stop();
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // Other accepted off reasons supersede the MediaNotReady-owned step.
+    void otherOffReasonsSupersedeMediaNotReadyRetry()
+    {
+        for (const RemoteAudioOffReason reason : {RemoteAudioOffReason::RadioOffline,
+                                                  RemoteAudioOffReason::EncoderUnavailable,
+                                                  RemoteAudioOffReason::ClientDisabled}) {
+            Test::RemoteAudioSessionHarness h;
+            RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+            DaemonMediaController daemonMedia(&h.server, &h.station);
+            int requests = 0;
+            connect(&h.server, &StationServer::mediaControlReceived, this,
+                    [&](const QJsonObject& control) {
+                if (control.value(QStringLiteral("op")) == QLatin1String("audio")
+                    && control.value(QStringLiteral("enabled")).toBool()) { ++requests; }
+            });
+            QJsonObject offContext;
+            PacedRemoteAudio audio(h);
+            remoteMedia.holdAudioRestartForTest(true);
+            h.forgeReplacesFirstContext = true;
+            h.connectSession(std::nullopt, [&](const QJsonObject& real) {
+                offContext = mediaNotReadyFromEnabled(real);
+                return offContext;
+            });
+            const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+            QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                      h.mediaStage(remoteMedia).constData(),
+                                      h.kMediaConnectionWaitMs);
+            QVERIFY(remoteMedia.audioRestartPendingForTest());
+            QCOMPARE(requests, 1);
+            const quint32 generation = remoteMedia.acceptedAudioContext()->generation;
+            QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+            offContext.insert(QStringLiteral("generation"), double(generation + 1));
+            offContext.insert(QStringLiteral("reason"), remoteAudioOffReasonToWire(reason));
+            QVERIFY(h.server.sendMediaControl(offContext, h.server.mediaSessionEpoch()));
+            QTRY_VERIFY_WITH_TIMEOUT(acceptedOff(remoteMedia, generation, reason), 5000);
+            QVERIFY(!remoteMedia.audioRestartPendingForTest());
+            const int outboundBeforeRelease = *outboundRequests;
+            remoteMedia.holdAudioRestartForTest(false);
+            QCOMPARE(*outboundRequests, outboundBeforeRelease);
+            QCOMPARE(requests, 1);
+            QVERIFY(!remoteMedia.audioRestartPendingForTest());
+            audio.stop();
+            h.client.disconnectFromStation(QStringLiteral("test complete"));
+        }
+    }
+
+    // 2026-10-27 (R-R3-21): a mute while that retry waits ends it. The
+    // step, come due after the mute, asks for nothing; the unmute asks once
+    // and plays.
+    void aMuteEndsAMediaNotReadyRetry()
+    {
+        using State = RemoteAudioStatus::State;
+        Test::RemoteAudioSessionHarness h;
+        RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        DaemonMediaController daemonMedia(&h.server, &h.station);
+        int requests = 0;
+        connect(&h.server, &StationServer::mediaControlReceived, this,
+                [&](const QJsonObject& control) {
+            if (control.value(QStringLiteral("op")) == QLatin1String("audio")
+                && control.value(QStringLiteral("enabled")).toBool()) {
+                ++requests;
+            }
+        });
+        PacedRemoteAudio audio(h);
+        remoteMedia.holdAudioRestartForTest(true);
+        h.forgeReplacesFirstContext = true;
+        h.connectSession(std::nullopt, mediaNotReadyFromEnabled);
+        const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                  h.mediaStage(remoteMedia).constData(),
+                                  h.kMediaConnectionWaitMs);
+        QVERIFY(remoteMedia.audioRestartPendingForTest());
+        QCOMPARE(requests, 1);
+
+        const quint32 beforeMute = remoteMedia.acceptedAudioContext()->generation;
+        h.remote.audioEngine()->setMasterMuted(true);
+        QVERIFY(!remoteMedia.audioRestartPendingForTest());
+        QTRY_VERIFY_WITH_TIMEOUT(acceptedOff(remoteMedia, beforeMute,
+                                             RemoteAudioOffReason::ClientDisabled), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(remoteMedia.audioRestartStepsHeldForTest(), 1, 5000);
+        const int outboundBeforeRelease = *outboundRequests;
+        remoteMedia.holdAudioRestartForTest(false);
+        QCOMPARE(*outboundRequests, outboundBeforeRelease);
+        QCOMPARE(requests, 1);
+        QVERIFY(!remoteMedia.audioRestartPendingForTest());
+        QCOMPARE(remoteMedia.audioStatus().state, State::MutedHere);
+
+        h.remote.audioEngine()->setMasterMuted(false);
+        QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
+                                  h.mediaStage(remoteMedia).constData(), 10000);
+        QCOMPARE(requests, 2);
 
         audio.stop();
         h.client.disconnectFromStation(QStringLiteral("test complete"));
@@ -12561,30 +13703,40 @@ private slots:
         QVERIFY(!statusTimer->isActive());
     }
 
-    // R-R3-21 (review M5): the window's retry timer backs off. The Core's
-    // audio stops (a true outage), so each context the window asks for
-    // ends with no packets and asks again: 1 s after the first request
-    // (already past), then 2 s, then 4 s, then 4 s again, each counted from
-    // the request before. The operator's Retry starts the count over.
+    // R-R3-21 (review M5): each automatic retry selects the 1, 2, 4, 4 s
+    // step from the controller's exact scheduling inputs. Startup retries
+    // count too. A request-to-scheduling age of 10 s resets the streak;
+    // late timer dispatch or server delivery does not. Retry starts over.
     void repeatedAudioRestartsBackOff()
     {
         using State = RemoteAudioStatus::State;
+        using Backoff = RemoteAudioRestartBackoff;
+        using Timing = RemoteMediaController::AudioRestartTimingForTest;
+        using Schedule = RemoteMediaController::AudioRestartScheduleForTest;
         Test::RemoteAudioSessionHarness h;
         RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
-        // The Core's display keeps running through the audio outage, as it
-        // does in production, so the direct path is not silent and this
-        // measures the restart backoff alone (the silence fallback has its
-        // own test below).
+        remoteMedia.observeAudioRestartsForTest();
+        // The Core's display keeps running through the audio outage, so
+        // the direct path stays active and only audio retries are measured.
         CoreDisplayKeepAlive display;
         DaemonMediaController daemonMedia(&h.server, &h.station, nullptr, display.factory());
         QElapsedTimer clock;
         clock.start();
-        QList<qint64> requestMs;
+        struct Request {
+            qint64 receivedMs;
+            quint32 revision;
+            Timing timing;
+        };
+        QList<Request> requests;
         connect(&h.server, &StationServer::mediaControlReceived, this,
                 [&](const QJsonObject& control) {
             if (control.value(QStringLiteral("op")) == QLatin1String("audio")
                 && control.value(QStringLiteral("enabled")).toBool()) {
-                requestMs << clock.elapsed();
+                // This captures dispatch time; the separate passive history
+                // includes every schedule, even one canceled before dispatch.
+                requests.append({clock.elapsed(),
+                                 quint32(control.value(QStringLiteral("revision")).toDouble()),
+                                 remoteMedia.audioRestartTimingForTest()});
             }
         });
         PacedRemoteAudio audio(h);
@@ -12592,36 +13744,144 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state == State::Playing,
                                   h.mediaStage(remoteMedia).constData(),
                                   h.kMediaConnectionWaitMs);
-        const qsizetype before = requestMs.size();
+        const qsizetype before = requests.size();
+        QVERIFY2(before >= 1, "no request for audio");
         const QString connectionId = remoteMedia.mediaConnectionId();
+        const auto evidence = [&] {
+            QStringList parts;
+            for (const Request& request : requests) {
+                const Timing& timing = request.timing;
+                parts << QStringLiteral("received %1, request %2, revision %3, scheduled %4 "
+                                        "from %5 (age %6), delay %7, streak %8, base revision %9")
+                             .arg(request.receivedMs).arg(timing.requestMs).arg(request.revision)
+                             .arg(timing.scheduledAtMs).arg(timing.scheduledFromRequestMs)
+                             .arg(timing.scheduledAtMs - timing.scheduledFromRequestMs)
+                             .arg(timing.delayMs).arg(timing.streak).arg(timing.revision);
+            }
+            return QStringLiteral("requests [%1] ms (outage from request %2); now %3 ms, "
+                                  "connection %4, restart pending %5; %6; schedules [%7]")
+                .arg(parts.join(QStringLiteral("; "))).arg(before + 1).arg(clock.elapsed())
+                .arg(remoteMedia.mediaConnectionId() == connectionId
+                         ? QStringLiteral("unchanged") : QStringLiteral("changed"))
+                .arg(remoteMedia.audioRestartPendingForTest() ? QStringLiteral("yes")
+                                                              : QStringLiteral("no"))
+                .arg(QString::fromUtf8(h.mediaStage(remoteMedia)))
+                .arg(QString::fromUtf8(audioRestartEvidence(remoteMedia))).toUtf8();
+        };
+        const auto stepMs = [](int streak) -> int {
+            return int(streak == 0 ? Backoff::kFirstDelayMs
+                       : streak == 1 ? 2 * Backoff::kFirstDelayMs : Backoff::kMaxDelayMs);
+        };
+        const auto nextRevision = [](quint32 revision) {
+            ++revision;
+            if (revision == 0) { ++revision; }
+            return revision;
+        };
+        constexpr int kOutageNoticedMs =
+            int(RemoteAudioReceiver::kNoPacketsRestartNs / 1'000'000);
+        constexpr int kNewContextNoticedMs =
+            int(RemoteAudioReceiver::kNoPacketsBeforePlayNs / 1'000'000);
+        constexpr int kLateMs = 5000;
+        // Independently track every schedule, rather than infer a reset
+        // from a delivered request gap or use the reported streak as truth.
+        int expectedStreak = 0;
+        bool sawFirstStep = false;
+        bool sawSecondStep = false;
+        int cappedSteps = 0;
+        qsizetype inspectedSchedules = 0;
+        const auto matchesSchedules = [&] {
+            const QList<Schedule> schedules = remoteMedia.audioRestartSchedulesForTest();
+            // This finite scenario must retain all its history, not silently
+            // accept an oracle whose earliest decisions have been evicted.
+            if (schedules.size() >= 256) { return false; }
+            for (; inspectedSchedules < schedules.size(); ++inspectedSchedules) {
+                const Schedule& schedule = schedules.at(inspectedSchedules);
+                const Timing& timing = schedule.timing;
+                const qint64 age = timing.scheduledAtMs - timing.scheduledFromRequestMs;
+                if (age >= Backoff::kHealthyResetMs) { expectedStreak = 0; }
+                const int step = stepMs(expectedStreak);
+                const qint64 delay = std::max<qint64>(0, step - age);
+                expectedStreak = std::min(expectedStreak + 1, 3);
+                sawFirstStep = sawFirstStep || step == Backoff::kFirstDelayMs;
+                sawSecondStep = sawSecondStep || step == 2 * Backoff::kFirstDelayMs;
+                if (step == Backoff::kMaxDelayMs) { ++cappedSteps; }
+                const auto base = std::find_if(requests.cbegin(), requests.cend(),
+                    [&](const Request& request) { return request.revision == timing.revision; });
+                if (timing.scheduledAtMs < 0 || age < 0 || base == requests.cend()
+                    || timing.scheduledFromRequestMs != base->timing.requestMs
+                    || timing.delayMs != delay || timing.streak != expectedStreak) {
+                    return false;
+                }
+            }
+            // Revisit disposition as timers fire, including canceled ones.
+            for (const Schedule& schedule : schedules) {
+                if (schedule.canceled && schedule.dispatchedMs >= 0) { return false; }
+                if (schedule.dispatchedMs >= 0
+                    && (schedule.timerFiredMs < schedule.timing.scheduledAtMs
+                                                     + schedule.timing.delayMs
+                        || schedule.dispatchedMs < schedule.timing.scheduledAtMs
+                                                     + schedule.timing.delayMs
+                        || (schedule.timing.requestMs >= 0
+                            && schedule.timing.requestMs < schedule.timing.scheduledAtMs
+                                                               + schedule.timing.delayMs))) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto matchesAutomaticRetry = [&](qsizetype k) {
+            if (!matchesSchedules()) { return false; }
+            const Request& previous = requests.at(k - 1);
+            const Request& request = requests.at(k);
+            const QList<Schedule> schedules = remoteMedia.audioRestartSchedulesForTest();
+            return std::any_of(schedules.cbegin(), schedules.cend(), [&](const Schedule& schedule) {
+                return !schedule.canceled && schedule.timing.requestMs == request.timing.requestMs
+                    && schedule.timing.scheduledFromRequestMs == previous.timing.requestMs
+                    && schedule.timing.revision == previous.revision
+                    && request.revision == nextRevision(schedule.timing.revision);
+            });
+        };
 
-        // The Core has no audio to send from here on; its display goes on.
         display.timer.start();
         audio.source.stop();
-        QTRY_VERIFY_WITH_TIMEOUT(requestMs.size() >= before + 4, 15000);
-        QList<qint64> waits;
-        for (qsizetype i = before + 1; i < before + 4; ++i) {
-            waits << requestMs.at(i) - requestMs.at(i - 1);
+        // Inspect at least four outage retries, including all startup
+        // retries, and acquire 1/2/4/4 coverage within eight outage retries.
+        // Legitimate later healthy resets are checked on every iteration;
+        // repeated starvation fails this finite bound with exact evidence.
+        const qsizetype lastAttempt = before + 7;
+        qsizetype inspected = 0;
+        for (qsizetype k = 1; k <= lastAttempt; ++k) {
+            const int dueMs = std::max(k == before ? kOutageNoticedMs
+                                                   : kNewContextNoticedMs,
+                                       stepMs(expectedStreak));
+            QTRY_VERIFY2_WITH_TIMEOUT(requests.size() > k, evidence().constData(),
+                                      dueMs + kLateMs);
+            QVERIFY2(matchesAutomaticRetry(k), evidence().constData());
+            inspected = k;
+            if (k >= before + 3 && sawFirstStep && sawSecondStep && cappedSteps >= 2) {
+                break;
+            }
         }
-        const QString evidence = QStringLiteral("waits between requests: %1 ms").arg(
-            [&] { QStringList parts; for (qint64 w : waits) parts << QString::number(w);
-                  return parts.join(QStringLiteral(", ")); }());
-        qInfo().noquote() << evidence;
-        // 2 s, 4 s, 4 s, each from the request before. Never sooner (the
-        // retry timers are Qt::PreciseTimer, which does not fire early; a
-        // coarse one may, by up to 5%); a loaded machine may be later, so
-        // the upper bounds only tell the steps apart.
-        QVERIFY2(waits.at(0) >= 1990 && waits.at(0) < 3500, qPrintable(evidence));
-        QVERIFY2(waits.at(1) >= 3990 && waits.at(1) < 6000, qPrintable(evidence));
-        QVERIFY2(waits.at(2) >= 3990 && waits.at(2) < 6000, qPrintable(evidence));
+        QVERIFY2(sawFirstStep && sawSecondStep && cappedSteps >= 2, evidence().constData());
+        qInfo().noquote() << evidence();
 
-        // Retry starts over: the next automatic retry is 1 s out again.
-        const qsizetype beforeRetry = requestMs.size();
+        // Consume any requests delivered in the final wait's event-loop
+        // turn before marking the operator's immediate, unscheduled Retry.
+        for (qsizetype k = inspected + 1; k < requests.size(); ++k) {
+            QVERIFY2(matchesAutomaticRetry(k), evidence().constData());
+        }
+        QVERIFY2(matchesSchedules(), evidence().constData());
+        const qsizetype beforeRetry = requests.size();
         remoteMedia.retryAudio();
-        QTRY_VERIFY_WITH_TIMEOUT(requestMs.size() >= beforeRetry + 2, 5000);
-        const qint64 afterRetry = requestMs.at(beforeRetry + 1) - requestMs.at(beforeRetry);
-        QVERIFY2(afterRetry >= 990 && afterRetry < 3500, qPrintable(QString::number(afterRetry)));
-        // Audio and display stayed on the connection they started on.
+        expectedStreak = 0;
+        QTRY_VERIFY2_WITH_TIMEOUT(requests.size() >= beforeRetry + 2, evidence().constData(),
+                                  stepMs(0) + kLateMs);
+        QVERIFY2(requests.at(beforeRetry).revision
+                     == nextRevision(requests.at(beforeRetry - 1).revision),
+                 evidence().constData());
+        for (qsizetype k = beforeRetry + 1; k < requests.size(); ++k) {
+            QVERIFY2(matchesAutomaticRetry(k), evidence().constData());
+        }
         QCOMPARE(remoteMedia.mediaConnectionId(), connectionId);
 
         display.timer.stop();
@@ -12749,6 +14009,7 @@ private slots:
         const auto routes = qScopeGuard([&h] { h.resetOutputRoutes(); });
         h.attachRemoteHeadphones();
         RemoteMediaController remoteMedia(&h.client, &h.remote, nullptr);
+        remoteMedia.observeAudioRestartsForTest();
         // The Core's display runs through the silence, as in production.
         CoreDisplayKeepAlive display;
         DaemonMediaController daemonMedia(&h.server, &h.station, nullptr, display.factory());
@@ -12758,13 +14019,7 @@ private slots:
         const int sliceA = h.sliceA;
         const auto release = qScopeGuard([&] { remoteMedia.releaseReceiverAudio(sliceA, &app); });
         PacedRemoteAudio audio(h);
-        QTimer headphones;
-        headphones.setInterval(10);
-        headphones.setTimerType(Qt::PreciseTimer);
-        connect(&headphones, &QTimer::timeout, &headphones, [&h] {
-            h.remoteHeadphonesBus->render(Test::RemoteAudioSessionHarness::kFrames);
-        });
-        headphones.start();
+        ClockedDevice headphones(&h.remoteHeadphonesBus);
         h.station.sliceById(h.sliceB)->setOutputRoute(SliceModel::OutputRoute::Headphones);
         h.connectSession();
         QVERIFY(h.client.capabilities().txStateVersion >= 1);
@@ -12801,7 +14056,8 @@ private slots:
         QCOMPARE(enabledRequests(coreControls, QStringLiteral("receiver-audio"), sliceA),
                  receiver);
         QVERIFY(!remoteMedia.audioRestartPendingForTest());
-        QVERIFY(!remoteMedia.audioRestartStepHeldForTest());
+        QVERIFY2(!remoteMedia.audioRestartStepHeldForTest(),
+                 audioRestartEvidence(remoteMedia).constData());
         const RemoteAudioStatus keyed = remoteMedia.audioStatus();
         QCOMPARE(keyed.state, State::WaitingForAudio);
         QVERIFY(!keyed.problem.has_value());
@@ -12837,7 +14093,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(app.frames(sliceA) >= appFrames + 9600, 10000);
         QCOMPARE(enabledRequests(coreControls, QStringLiteral("receiver-audio"), sliceA),
                  receiver);
-        QVERIFY(!remoteMedia.audioRestartStepHeldForTest());
+        QVERIFY2(!remoteMedia.audioRestartStepHeldForTest(),
+                 audioRestartEvidence(remoteMedia).constData());
         QVERIFY(errors.isEmpty());
 
         remoteMedia.holdAudioRestartForTest(false);
@@ -13563,8 +14820,8 @@ private slots:
             auto* choice = panel.findChild<QComboBox*>(QStringLiteral("remoteAudioQuality"));
             QVERIFY(choice);
             QCOMPARE(choice->count(), 3);
-            QCOMPARE(choice->itemText(0), QStringLiteral("High — 48 kbps"));
-            QCOMPARE(choice->itemText(1), QStringLiteral("Save data — 24 kbps"));
+            QCOMPARE(choice->itemText(0), QStringLiteral("High (48 kbps)"));
+            QCOMPARE(choice->itemText(1), QStringLiteral("Save data (24 kbps)"));
             QCOMPARE(choice->itemText(2), QStringLiteral("Lossless"));
             QCOMPARE(choice->currentIndex(), fixture.second);
         }
@@ -14067,7 +15324,9 @@ private slots:
     // reason, and the app plays silence: nothing asks again in a loop. A
     // slice id that never existed is answered once. When the Core brings
     // the slice id back, the waiting app is asked for once more, with a
-    // revision above every one sent for that id.
+    // revision above every one sent for that id. A TCI app on the stream
+    // hears none of the removed slice's audio on the reused id: the stop
+    // ends its stream, where a stream restart carries it on.
     void retiredReceiverStreamStopsWithItsReasonAndDoesNotLoop()
     {
         Test::RemoteAudioSessionHarness h;
@@ -14090,9 +15349,33 @@ private slots:
                                   h.mediaStage(remoteMedia).constData(),
                                   h.kMediaConnectionWaitMs);
 
-        remoteMedia.requestReceiverAudio(sliceB, &app);
+        const std::shared_ptr<RemoteTciAudioStage> tci =
+            remoteMedia.requestReceiverAudio(sliceB, &app);
+        QVERIFY(tci);
+        tci->publish({{1, 1, 48000, 2, 3, 2048, 1.0f}});
+        int tciFrames = 0;
+        bool keepTciBlocks = false;
+        QList<QVector<float>> tciBlocks;
+        const auto takeTci = [&tci, &tciFrames, &keepTciBlocks, &tciBlocks] {
+            RemoteTciAudioStage::Result result;
+            while (tci->popNext(&result)) {
+                const int samples =
+                    int(qFromLittleEndian<quint32>(result.bytes.constData() + 20));
+                tciFrames += samples / 2;
+                if (keepTciBlocks) {
+                    QVector<float> block(samples);
+                    std::memcpy(block.data(), result.bytes.constData() + 64,
+                                std::size_t(samples) * sizeof(float));
+                    tciBlocks.append(block);
+                }
+            }
+        };
         QTRY_VERIFY_WITH_TIMEOUT(app.frames(sliceB) >= 9600, 10000);
         QVERIFY(receivesIn(remoteMedia, sliceB, RemoteAudioProfile::Opus));
+        QTRY_VERIFY_WITH_TIMEOUT((takeTci(), tciFrames >= 4096), 5000);
+        // The TCI app stops taking its audio a while before the slice goes:
+        // its mailbox fills and the slice's audio waits in the stage.
+        QTest::qWait(300);
 
         // The slice goes away at the station.
         h.station.removeSlice(sliceB);
@@ -14133,8 +15416,37 @@ private slots:
         const int reused = h.station.addSlice();
         QCOMPARE(reused, sliceB);
         h.station.sliceById(reused)->setAudioPan(0.95);
-        QTRY_VERIFY_WITH_TIMEOUT(app.frames(sliceB) >= framesAtStop + 9600, 15000);
+        tciFrames = 0;
+        keepTciBlocks = true;
+        QTRY_VERIFY_WITH_TIMEOUT((takeTci(), app.frames(sliceB) >= framesAtStop + 9600), 15000);
         QVERIFY(receivesIn(remoteMedia, sliceB, RemoteAudioProfile::Opus));
+        // The TCI app heard no more than the new slice has sent: nothing of
+        // what waited for it when the old slice went.
+        takeTci();
+        QVERIFY2(tciFrames > 0 && tciFrames <= app.frames(sliceB) - framesAtStop,
+                 qPrintable(QStringLiteral("TCI app %1 frames, the new slice %2")
+                                .arg(tciFrames).arg(app.frames(sliceB) - framesAtStop)));
+        // And each block it heard is the new slice's audio, sample for
+        // sample, in order: the app's sink gets the same PCM first.
+        const QVector<float> heard = app.audio(sliceB);
+        qsizetype from = qsizetype(framesAtStop) * 2;
+        for (qsizetype b = 0; b < tciBlocks.size(); ++b) {
+            const QVector<float>& block = tciBlocks.at(b);
+            qsizetype at = -1;
+            for (qsizetype i = from; i + block.size() <= heard.size(); i += 2) {
+                if (std::memcmp(heard.constData() + i, block.constData(),
+                                std::size_t(block.size()) * sizeof(float)) == 0) {
+                    at = i;
+                    break;
+                }
+            }
+            QVERIFY2(at >= 0,
+                     qPrintable(QStringLiteral("TCI block %1 of %2 (%3 frames) is not the new "
+                                               "slice's audio after frame %4")
+                                    .arg(b + 1).arg(tciBlocks.size())
+                                    .arg(block.size() / 2).arg(from / 2)));
+            from = at + block.size();
+        }
         const QList<QJsonObject> requests = receiverRequests(coreControls, sliceB);
         QCOMPARE(requests.size(), qsizetype(requestsAtStop + 1));
         for (qsizetype i = 1; i < requests.size(); ++i) {
@@ -14282,9 +15594,9 @@ private slots:
         auto* details = panel.findChild<QLabel*>(QStringLiteral("remoteAudioDetails"));
         QVERIFY(choice && details);
         QCOMPARE(choice->count(), 3);
-        QCOMPARE(choice->itemText(0), QStringLiteral("High — 48 kbps"));
+        QCOMPARE(choice->itemText(0), QStringLiteral("High (48 kbps)"));
         QCOMPARE(choice->itemText(2), QStringLiteral("Lossless"));
-        QCOMPARE(choice->currentText(), QStringLiteral("High — 48 kbps"));
+        QCOMPARE(choice->currentText(), QStringLiteral("High (48 kbps)"));
         QVERIFY(details->text().contains(QStringLiteral("Current receive format: Opus")));
 
         choice->setCurrentIndex(2);
@@ -14341,13 +15653,7 @@ private slots:
             remoteMedia.findChild<QTimer*>(QStringLiteral("remoteAudioLinkTrialTimer"));
         QVERIFY(trialTimer);
         PacedRemoteAudio audio(h);
-        QTimer headphones;
-        headphones.setInterval(10);
-        headphones.setTimerType(Qt::PreciseTimer);
-        connect(&headphones, &QTimer::timeout, &headphones, [&h] {
-            h.remoteHeadphonesBus->render(Test::RemoteAudioSessionHarness::kFrames);
-        });
-        headphones.start();
+        ClockedDevice headphones(&h.remoteHeadphonesBus);
         h.remote.audioEngine()->setMasterMuted(true);
         h.station.sliceById(h.sliceB)->setOutputRoute(SliceModel::OutputRoute::Headphones);
         h.connectSession();
@@ -14404,13 +15710,7 @@ private slots:
         QSignalSpy problems(&remoteMedia, &RemoteMediaController::headphonesProblemChanged);
         QSignalSpy coreControls(&h.server, &StationServer::mediaControlReceived);
         PacedRemoteAudio audio(h);
-        QTimer headphones;
-        headphones.setInterval(10);
-        headphones.setTimerType(Qt::PreciseTimer);
-        connect(&headphones, &QTimer::timeout, &headphones, [&h] {
-            h.remoteHeadphonesBus->render(Test::RemoteAudioSessionHarness::kFrames);
-        });
-        headphones.start();
+        ClockedDevice headphones(&h.remoteHeadphonesBus);
         h.station.sliceById(h.sliceB)->setOutputRoute(SliceModel::OutputRoute::Headphones);
         h.connectSession();
         QTRY_VERIFY2_WITH_TIMEOUT(remoteMedia.audioStatus().state
@@ -16131,7 +17431,7 @@ namespace {
 
 // The audio functions: the speakers, headphones, lossless trial and the
 // microphone uplink (each starts real audio and a real DTLS/SRTP link, and
-// together they take about half the run). They run as two ctest entries,
+// together they take about half the run). They run as four ctest entries,
 // every other function as three (main()); unset, NEREUS_REMOTE_MEDIA_GROUP
 // runs everything. A name here that is not a test function stops the run,
 // so a rename cannot quietly drop a test from every entry.
@@ -16139,6 +17439,8 @@ const QStringList kAudioFunctions{
     QStringLiteral("anIntentionalCollectorPauseIsNotReportedAsAStall"),
     QStringLiteral("playsOnTheSpeakerFormatThisComputerChose"),
     QStringLiteral("speakerFaultRetriesOnItsOwnUntilItPlays"),
+    QStringLiteral("aLastingSpeakerFaultLeavesTheMediaConnectionAlone"),
+    QStringLiteral("coreSilenceAfterASpeakerFaultStillRecovers"),
     QStringLiteral("speakerProblemClearsOncePlayingOnANewConnection"),
     QStringLiteral("speakersWaitForTheDeviceListWithoutAProblem"),
     QStringLiteral("aDeviceListThatNeverComesShowsTheProblemAfterTheWait"),
@@ -16198,6 +17500,12 @@ const QStringList kAudioFunctions{
     QStringLiteral("aShortAudioGapKeepsTheContextAndPlaysOn"),
     QStringLiteral("anAudioGapPastTheBoundAsksForAFreshContext"),
     QStringLiteral("aTransportFailureDuringAGapRestartsAtOnce"),
+    QStringLiteral("aMediaNotReadyAnswerIsAskedForAgain"),
+    QStringLiteral("aMuteEndsAMediaNotReadyRetry"),
+    QStringLiteral("repeatedMediaNotReadyAnswersRecoverOnTheSamePeer"),
+    QStringLiteral("enabledContextSupersedesMediaNotReadyRetry"),
+    QStringLiteral("otherOffReasonsSupersedeMediaNotReadyRetry"),
+    QStringLiteral("canceledMediaNotReadyBeforeHoldKeepsTheBackoffEvidence"),
 };
 
 } // namespace
@@ -16216,15 +17524,22 @@ int main(int argc, char** argv)
     // hosted Linux shard running four tests at once, and the audio
     // functions took 171 to 204 s. So five entries, each function in one by
     // its place in the list, so a new function lands in one with no list to
-    // edit: the audio functions alternate between
-    // tst_remote_media_controller_audio and _audio2, and every other
+    // edit: the audio functions alternate among the audio entries
+    // (tst_remote_media_controller_audio and _audio2 then; four since the
+    // note below), and every other
     // function, in declaration order, goes in turn to
     // tst_remote_media_controller (the rest), _part2 and _part3
     // (tests/CMakeLists.txt).
-    constexpr int kAudioEntries = 2;
+    // Hosted Linux CI, 2026-11-15: _audio passed the 300 s limit beside
+    // three CPU-bound simulations, where one wait on the media connection
+    // may last 125.5 s, so the audio functions alternate among four
+    // entries, _audio to _audio4, each short enough for such a wait to end
+    // in a FAIL inside the limit.
+    constexpr int kAudioEntries = 4;
     constexpr int kOtherEntries = 3;
     QList<NereusSDR::TestFunctionGroups::Group> groups{
         {QStringLiteral("audio"), {}}, {QStringLiteral("audio2"), {}},
+        {QStringLiteral("audio3"), {}}, {QStringLiteral("audio4"), {}},
         {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}};
     for (int i = 0; i < kAudioFunctions.size(); ++i) {
         groups[i % kAudioEntries].entries.append(kAudioFunctions.at(i));
@@ -16240,9 +17555,18 @@ int main(int argc, char** argv)
             groups[kAudioEntries + slot - 1].entries.append(name);
         }
     }
-    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+    std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
         test.metaObject(), app.arguments(), "NEREUS_REMOTE_MEDIA_GROUP", groups);
-    return arguments ? QTest::qExec(&test, *arguments) : 1;
+    if (!arguments) {
+        return 1;
+    }
+    // The real sessions log thousands of lines, and past QtTest's default
+    // cap of 2000 it drops the rest, a FAIL's message among them (hosted
+    // Linux CI, 2026-11-15). Added here, not on the ctest command line,
+    // where any option would make the run ignore its group.
+    arguments->insert(1, QStringLiteral("0"));
+    arguments->insert(1, QStringLiteral("-maxwarnings"));
+    return QTest::qExec(&test, *arguments);
 }
 
 #include "tst_remote_media_controller.moc"

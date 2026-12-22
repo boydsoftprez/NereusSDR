@@ -13,6 +13,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Preserve requested SNB across a channel rebuild in RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Display-only complex response of the RX passband, isolated
+//                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
+//   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -92,6 +99,24 @@
 //                 inf) into its filters, AGC, meters and audio. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //                 NereusSDR-original.
+//   2026-10-25 - Issue #650: applyEffectiveBinaural sends WDSP dual mono
+//                 while a stage that zeroes Q runs (NR1 to NR4, NNR, SNB,
+//                 ANF), so BIN no longer silences the right ear; the
+//                 operator's BIN choice is kept. Dual mono is queued before
+//                 a stage starts, binaural only after it stops. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//                 NereusSDR-original.
+//   2026-10-25 - The processIq guard's comment: the move no longer feeds the
+//                 channel early (the stream binding now rides the geometry
+//                 barrier), so the guard is a safety net. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-10-26: CW transmit, setApfFreq keeps the value for apfFreqHz()
+//                 (R-CW-27). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - The meter refresh posts nothing when the same refresh is
+//                 already last on the receive lane (runKeyed with a value).
+//                 Control lane only; no I/Q or audio path changes.
+//                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -350,12 +375,8 @@ warren@wpratt.com
 #include "MacNRFilter.h"
 #endif
 
-// filterResponseMagnitudes() uses fir_bandpass() from WDSP and fftw_* from FFTW3.
-// Both are guarded below with #if defined(HAVE_WDSP) && defined(HAVE_FFTW3).
 #if defined(HAVE_WDSP) && defined(HAVE_FFTW3)
-extern "C" {
-#include "fir.h"         // fir_bandpass() — third_party/wdsp/src/fir.h (C linkage)
-}
+#include <numbers>
 #include <fftw3.h>       // fftw_plan_dft_1d, fftw_execute, fftw_alloc_complex, etc.
 #endif
 
@@ -413,6 +434,7 @@ RxChannel::RxChannel(int channelId, int bufferSize, int sampleRate,
     , m_bufferSize(bufferSize)
     , m_sampleRate(sampleRate)
     , m_wdspInputSize(bufferSize)
+    , m_blankerBuffer(2 * static_cast<std::size_t>(bufferSize))
 {
     m_lane = lane;
     for (auto& slot : m_meterCache) {
@@ -490,20 +512,42 @@ void RxChannel::setControlLane(DspControlThread* lane)
 #endif
 }
 
+quint64 RxChannel::laneKey(quint64 parameter, int sub) const
+{
+    return parameter
+        ^ (static_cast<quint64>(static_cast<quint32>(m_channelId) + 1u) * 0x9E3779B97F4A7C15ull)
+        ^ (static_cast<quint64>(static_cast<quint32>(sub)) << 17);
+}
+
 void RxChannel::runKeyed(quint64 parameter, int sub, std::function<void()> job) const
 {
     if (m_lane == nullptr || m_lane->isCurrentThread()) {
         job();
         return;
     }
-    const quint64 key = parameter
-        ^ (static_cast<quint64>(static_cast<quint32>(m_channelId) + 1u) * 0x9E3779B97F4A7C15ull)
-        ^ (static_cast<quint64>(static_cast<quint32>(sub)) << 17);
+    const quint64 key = laneKey(parameter, sub);
     m_lane->postKeyed(key, [alive = m_alive, job = std::move(job)]() {
         if (alive->load(std::memory_order_acquire)) {
             job();
         }
     });
+}
+
+void RxChannel::runKeyed(quint64 parameter, int sub, quint64 value,
+                         std::function<void()> job) const
+{
+    if (m_lane == nullptr || m_lane->isCurrentThread()) {
+        job();
+        return;
+    }
+    // Every meter reader asks for a refresh; while the same refresh is
+    // still last in the queue, a second one would replace it in place.
+    m_lane->postKeyedValue(laneKey(parameter, sub), value,
+                           [alive = m_alive, job = std::move(job)]() {
+                               if (alive->load(std::memory_order_acquire)) {
+                                   job();
+                               }
+                           });
 }
 
 void RxChannel::runOrdered(std::function<void()> job) const
@@ -591,8 +635,8 @@ void RxChannel::setSampleRateCarry(int newRateHz)
 
 void RxChannel::applySampleRateOnLane(int rateHz, int bufferSize)
 {
-    // Task 8: the caller rebuilds the WDSP channel next (WdspEngine::
-    // setRxChannelRate, SetInputSamplerate), which clears exchange and the
+    // Task 8: the engine rebuilds the WDSP channel (WdspEngine::
+    // setRxChannelRate, WdspSetInputSizeAndRate), which clears exchange and the
     // flush and slew flags (pre_main_destroy channel.c:119, pre_main_build
     // channel.c:69, the slews rebuilt at iobuffs.c:78-79) and leaves a
     // stopped channel's exchange clear (post_main_build channel.c:73-78). A
@@ -632,7 +676,12 @@ void RxChannel::setMode(DSPMode mode)
         return;
     }
 
+    const bool bypassChanged = modemNoiseBypass() != isRadeDspMode(mode);
     m_mode.store(val);
+    if (bypassChanged) {
+        // Only SNB is per channel. NB1/2 still serve the shared DDC stream.
+        setSnbEnabled(m_snbRequested.load());
+    }
 
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setMode"), 0, [=, this]() {
@@ -648,6 +697,22 @@ void RxChannel::setMode(DSPMode mode)
         // enum and triggers undefined behavior (review finding
         // 2026-05-12, PR #238).
         // From Thetis wdsp-integration.md section 4.2
+        const bool bypass = isRadeDspMode(mode);
+        if (m_modemBypassOnLane != bypass) {
+            // Restore the last accepted selection, never a pending model
+            // change. Keyed mode updates can collapse rapid sideband changes.
+            m_modemBypassOnLane = bypass;
+            if (!applyActiveNrOnLane(m_acceptedNrOnLane)) {
+                qCWarning(lcDsp) << "Could not resume NR on channel" << m_channelId;
+            }
+            if (!bypass && m_acceptedNrOnLane == NrSlot::Off) {
+                // The legacy ANR/EMNR toggles can run without a selected slot.
+                SetRXAANRRun(m_channelId, m_nrEnabled.load() ? 1 : 0);
+                SetRXAEMNRRun(m_channelId, m_emnrEnabled.load() ? 1 : 0);
+            }
+            SetRXAANFRun(m_channelId, !bypass && m_anfEnabled.load() ? 1 : 0);
+            refreshNnrDiagnosticsOnLane();
+        }
         SetRXAMode(m_channelId, static_cast<int>(wdspModeFor(mode)));
     });
 #endif
@@ -726,6 +791,8 @@ void RxChannel::setAgcMode(AGCMode mode)
 void RxChannel::setAgcTop(double topdB)
 {
 #ifdef HAVE_WDSP
+    // Both setters write max_gain (third_party/wdsp/src/wcpAGC.c:504-532).
+    m_agcThresholdCurrent.store(false);
     runKeyed(laneParameter("setAgcTop"), 0, [=, this]() {
         SetRXAAGCTop(m_channelId, topdB);
     });
@@ -808,18 +875,18 @@ void RxChannel::requestAgcReadBack(QObject* context,
         });
 }
 
-void RxChannel::setAgcThreshold(int dBu)
+void RxChannel::setAgcThreshold(int dBu, bool force)
 {
-    if (dBu == m_agcThreshold.load()) {
+    if (!force && m_agcThresholdCurrent.load() && dBu == m_agcThreshold.load()) {
         return;
     }
 
-    m_agcThreshold.store(dBu);
+    cacheAgcThresholdReadback(dBu);
 
 #ifdef HAVE_WDSP
     // The rate is read here, on the owner's thread, where it changes.
     const int sampleRate = m_sampleRate;
-    runKeyed(laneParameter("setAgcThreshold"), 0, [=, this]() {
+    auto apply = [=, this]() {
         // From Thetis Project Files/Source/Console/console.cs:45976-45977
         //   size = (double)specRX.GetSpecRX(0).FFTSize;  // 4096
         //   WDSP.SetRXAAGCThresh(WDSP.id(0, 0), agc_thresh_point, size, sample_rate_rx1);
@@ -833,7 +900,13 @@ void RxChannel::setAgcThreshold(int dBu)
         SetRXAAGCThresh(m_channelId, static_cast<double>(dBu),
                         kDspSize,
                         static_cast<double>(sampleRate));
-    });
+    };
+    if (force) {
+        // A restore must follow the filter and all other AGC writes already posted.
+        runOrdered(std::move(apply));
+    } else {
+        runKeyed(laneParameter("setAgcThreshold"), 0, std::move(apply));
+    }
 #else
     Q_UNUSED(dBu);
 #endif
@@ -968,6 +1041,7 @@ void RxChannel::setAgcMaxGain(int dB)
     m_agcMaxGain.store(dB);
 
 #ifdef HAVE_WDSP
+    m_agcThresholdCurrent.store(false);
     runKeyed(laneParameter("setAgcMaxGain"), 0, [=, this]() {
         // From Thetis v2.10.3.13 setup.cs:9011
         //   WDSP.SetRXAAGCTop(WDSP.id(0, 0), (double)value)
@@ -1019,10 +1093,12 @@ void RxChannel::setNrEnabled(bool enabled)
     m_nrEnabled.store(enabled);
 
 #ifdef HAVE_WDSP
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runKeyed(laneParameter("setNrEnabled"), 0, [=, this]() {
-        SetRXAANRRun(m_channelId, enabled ? 1 : 0);
+        SetRXAANRRun(m_channelId, enabled && !m_modemBypassOnLane ? 1 : 0);
     });
 #endif
+    applyEffectiveBinaural();
 }
 
 void RxChannel::setAnfEnabled(bool enabled)
@@ -1034,10 +1110,12 @@ void RxChannel::setAnfEnabled(bool enabled)
     m_anfEnabled.store(enabled);
 
 #ifdef HAVE_WDSP
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runKeyed(laneParameter("setAnfEnabled"), 0, [=, this]() {
-        SetRXAANFRun(m_channelId, enabled ? 1 : 0);
+        SetRXAANFRun(m_channelId, enabled && !m_modemBypassOnLane ? 1 : 0);
     });
 #endif
+    applyEffectiveBinaural();
 }
 
 // ---------------------------------------------------------------------------
@@ -1053,15 +1131,17 @@ void RxChannel::setEmnrEnabled(bool enabled)
     m_emnrEnabled.store(enabled);
 
 #ifdef HAVE_WDSP
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runKeyed(laneParameter("setEmnrEnabled"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:2216-2232
         //   WDSP.SetRXAEMNRRun(WDSP.id(thread, subrx), value)
         // WDSP third_party/wdsp/src/emnr.c:1283
-        SetRXAEMNRRun(m_channelId, enabled ? 1 : 0);
+        SetRXAEMNRRun(m_channelId, enabled && !m_modemBypassOnLane ? 1 : 0);
     });
 #else
     Q_UNUSED(enabled);
 #endif
+    applyEffectiveBinaural();
 }
 
 void RxChannel::setEmnrGainMethod(int method)
@@ -1508,7 +1588,7 @@ bool RxChannel::setNnrTuning(const NnrSettings& settings, QString* reason)
         return false;
     }
     if (const auto known = knownNnrDiagnostics();
-        known && (!known->available || settings.modelSlot < 0 || settings.modelSlot > 1
+        known && (!known->available || !NnrSettings::validModelSlot(settings.modelSlot)
                   || !known->modelAvailable[static_cast<std::size_t>(settings.modelSlot)])) {
         if (reason) {
             *reason = QStringLiteral("The requested NNR model is not ready; no tuning was changed.");
@@ -1635,15 +1715,18 @@ bool RxChannel::requestNnrLimit(int limit)
             return false;
         }
         m_nnrLimit.store(limit, std::memory_order_release);
+        applyEffectiveBinaural();
         return true;
     }
     if (!isValidNnrLimit(limit)) {
         return false;
     }
     m_nnrLimit.store(limit, std::memory_order_release);
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     // In order with the other NNR calls: RadioModel clears a limit before
     // NNR goes on and after it goes off (R-R3-40).
     runOrdered([this, limit]() { NnrAdapter::requestLimit(m_channelId, limit); });
+    applyEffectiveBinaural();
     return true;
 }
 
@@ -1738,6 +1821,10 @@ bool RxChannel::applyActiveNrOnLane(NrSlot slot)
     // R-R3-39: DFNR's instance is built at its first selection, here, on
     // the receive lane; any other selection re-reads the DFNR flag so a
     // build that raced a newer selection cannot leave DFNR running.
+    const NrSlot requested = slot;
+    if (m_modemBypassOnLane) {
+        slot = NrSlot::Off;
+    }
     ensureDfnrOnLane(slot);
 
     // Disable NNR before changing any retained NR run flag. Readiness and
@@ -1757,7 +1844,9 @@ bool RxChannel::applyActiveNrOnLane(NrSlot slot)
 
     // Channel lifetime is serialized by WdspEngine. If that boundary was
     // nevertheless lost, report bypass instead of a running NNR claim.
-    return slot != NrSlot::NNR || NnrAdapter::setRunning(m_channelId, true);
+    const bool accepted = slot != NrSlot::NNR || NnrAdapter::setRunning(m_channelId, true);
+    m_acceptedNrOnLane = accepted ? requested : NrSlot::Off;
+    return accepted;
 }
 
 bool RxChannel::setActiveNr(NrSlot slot)
@@ -1779,9 +1868,11 @@ bool RxChannel::setActiveNr(NrSlot slot)
         }
         if (!applyActiveNrOnLane(slot)) {
             storeActiveNrFlags(NrSlot::Off);
+            applyEffectiveBinaural();
             return false;
         }
         storeActiveNrFlags(slot);
+        applyEffectiveBinaural();
         return true;
     }
 
@@ -1794,6 +1885,7 @@ bool RxChannel::setActiveNr(NrSlot slot)
         }
     }
     storeActiveNrFlags(slot);
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runOrdered([this, slot]() {
         if (!applyActiveNrOnLane(slot)) {
             NrSlot expected = slot;
@@ -1807,6 +1899,8 @@ bool RxChannel::setActiveNr(NrSlot slot)
         }
         refreshNnrDiagnosticsOnLane();
     });
+    // After the selection job, so it reads the selection the lane kept.
+    applyEffectiveBinaural();
     return true;
 }
 
@@ -1838,7 +1932,7 @@ bool RxChannel::selectNr(NrSlot slot, const NnrSettings* tuningFirst, NrSlot pre
             }
             return false;
         }
-        if (known && (!known->available || tuningFirst->modelSlot < 0 || tuningFirst->modelSlot > 1
+        if (known && (!known->available || !NnrSettings::validModelSlot(tuningFirst->modelSlot)
                       || !known->modelAvailable[static_cast<std::size_t>(tuningFirst->modelSlot)])) {
             if (reason) {
                 *reason = QStringLiteral("The requested NNR model is not ready; no tuning was changed.");
@@ -1864,6 +1958,7 @@ bool RxChannel::selectNr(NrSlot slot, const NnrSettings* tuningFirst, NrSlot pre
         m_nnrTuning = *tuningFirst;
     }
     storeActiveNrFlags(slot);
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runOrdered([this, slot, tuning, previousTuning, previous]() {
         auto refuse = [this, slot, previous](const QString& why) {
             NrSlot expected = slot;
@@ -1904,6 +1999,7 @@ bool RxChannel::selectNr(NrSlot slot, const NnrSettings* tuningFirst, NrSlot pre
         }
         refreshNnrDiagnosticsOnLane();
     });
+    applyEffectiveBinaural();
     return true;
 }
 
@@ -1918,6 +2014,7 @@ void RxChannel::applyNnrState(int limit, const NnrSettings& settings, NrSlot slo
         m_nnrLimit.store(limit, std::memory_order_release);
     }
     storeActiveNrFlags(optimistic);
+    applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runOrdered([this, limit, settings, slot, nr3Blocked, before, optimistic]() {
         QString reason;
         // R-R3-40: a new or reopened channel starts with the slice's runtime
@@ -1949,6 +2046,7 @@ void RxChannel::applyNnrState(int limit, const NnrSettings& settings, NrSlot slo
         }
         refreshNnrDiagnosticsOnLane(accepted ? nullptr : &reason);
     });
+    applyEffectiveBinaural();
 }
 
 // ---------------------------------------------------------------------------
@@ -1957,7 +2055,15 @@ void RxChannel::applyNnrState(int limit, const NnrSettings& settings, NrSlot slo
 
 void RxChannel::setSnbEnabled(bool enabled)
 {
-    if (m_nb) m_nb->setSnbEnabled(enabled);
+    if (m_nb) {
+        // Issue #650: SNB writes Q = 0 too (snb.c:569-570).
+        if (enabled) {
+            applyEffectiveBinaural(BinauralStep::BeforeStageRun, /*stageStarting=*/true);
+        }
+        m_snbRequested.store(enabled);
+        m_nb->setSnbEnabled(enabled && !modemNoiseBypass());
+        applyEffectiveBinaural();
+    }
 }
 
 // ── NB1 / NB2 / SNB detailed tuning ─────────────────────────────────────────
@@ -2033,6 +2139,7 @@ void RxChannel::setApfEnabled(bool enabled)
 
 void RxChannel::setApfFreq(double hz)
 {
+    m_apfFreqHz = hz;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfFreq"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1929-1946
@@ -2344,18 +2451,70 @@ void RxChannel::setBinauralEnabled(bool enabled)
     }
 
     m_binauralEnabled.store(enabled);
+    applyEffectiveBinaural();
+}
 
+// Issue #650: every WDSP noise stage writes Q = 0 on its output:
+// third_party/wdsp/src/anr.c:113 (NR1), emnr.c:1281 (NR2), rnnr.c:334
+// (NR3), sbnr.c:158 (NR4), nnr.c:644 (NNR, output mode 1, RXA.c:366),
+// snb.c:569-570 (SNB) and anf.c:113 (ANF). The panel runs after all of
+// them (xrxa, RXA.c), so with BIN on (copy = 0) the right ear was silent.
+// Thetis has the same bug.
+// While one of them is selected WDSP gets dual mono (copy = 1); the
+// operator's BIN choice (m_binauralEnabled) is not changed. DFNR and MNR
+// write their mono output to both channels; BNR runs nothing here.
+bool RxChannel::qSilencingStageSelected() const
+{
+    const NrSlot nr = m_activeNr.load(std::memory_order_acquire);
+    const bool wdspNr = nr == NrSlot::NR1 || nr == NrSlot::NR2
+                     || nr == NrSlot::NR3 || nr == NrSlot::NR4;
+    // A runtime "off" limit holds NNR off in WDSP (nnr.c nnr_effective_run).
+    const bool nnr = nr == NrSlot::NNR
+        && m_nnrLimit.load(std::memory_order_acquire) != static_cast<int>(NnrLimit::Off);
+    // The legacy setNrEnabled / setEmnrEnabled run flags. With NNR selected,
+    // m_nrEnabled is only storeActiveNrFlags' mirror and ANR is off.
+    const bool legacy = (m_nrEnabled.load() && nr != NrSlot::NNR) || m_emnrEnabled.load();
+    // SNB's run flag is NbFamily's atomic (m_nb lives as long as the channel).
+    const bool snb = m_nb && m_nb->snbEnabled();
+    return wdspNr || nnr || legacy || snb || m_anfEnabled.load();
+}
+
+void RxChannel::applyEffectiveBinaural(BinauralStep step, bool stageStarting)
+{
 #ifdef HAVE_WDSP
-    runKeyed(laneParameter("setBinauralEnabled"), 0, [=, this]() {
+    if (step == BinauralStep::BeforeStageRun) {
+        // Queued ahead of a stage's run job, so Q is never zeroed with the
+        // panel still binaural. Ordered, not keyed, so the AfterStageRun
+        // job cannot replace it. It only ever sets dual mono, which is
+        // never silent; the AfterStageRun job settles the value.
+        if (m_binauralEnabled.load() && (stageStarting || qSilencingStageSelected())) {
+            runOrdered([this]() {
+                if (m_panelBinauralSent.exchange(0) != 0) {
+                    // WDSP: third_party/wdsp/src/patchpanel.c:197
+                    SetRXAPanelBinaural(m_channelId, 0);
+                }
+            });
+        }
+        return;
+    }
+    // Read when the job runs, after the run-flag jobs queued before it, so
+    // binaural returns only once the stage has stopped.
+    runKeyed(laneParameter("setBinauralEnabled"), 0, [this]() {
+        const int bin = (m_binauralEnabled.load() && !qSilencingStageSelected()) ? 1 : 0;
+        // Only a change reaches WDSP (m_panelBinauralSent).
+        if (m_panelBinauralSent.exchange(bin) == bin) {
+            return;
+        }
         // bin=1 → copy=0 → binaural (I/Q separate headphone stereo image)
         // bin=0 → copy=1 → dual-mono (Q := I, same audio on both channels)
-        // From Thetis Project Files/Source/Console/radio.cs:1145-1162
+        // From Thetis Project Files/Source/Console/radio.cs:1147-1162 [v2.10.3.15]
         //   default bin_on = false → dual-mono
-        // WDSP: third_party/wdsp/src/patchpanel.c:187
-        SetRXAPanelBinaural(m_channelId, enabled ? 1 : 0);
+        // WDSP: third_party/wdsp/src/patchpanel.c:197
+        SetRXAPanelBinaural(m_channelId, bin);
     });
 #else
-    Q_UNUSED(enabled);
+    Q_UNUSED(step);
+    Q_UNUSED(stageStarting);
 #endif
 }
 
@@ -2374,9 +2533,8 @@ void RxChannel::setShiftFrequency(double offsetHz)
 #ifdef HAVE_WDSP
     // From Thetis radio.cs:1419-1420 [v2.10.3.15]: both calls use the same
     // sign, and both fire on EVERY RXOsc change, including a change back to
-    // zero. Thetis has no run gate at all: SetRXAShiftRun appears nowhere in
-    // its Console tree, so the gate below is NereusSDR-original and now
-    // covers only the run flag.
+    // zero. Like Thetis, keep the oscillator running at zero offset so
+    // bypassing it cannot discard the accumulated phase.
     //
     // The two frequency pushes used to sit inside the else of an
     // if (std::abs(offsetHz) < 0.5) branch, so returning to zero skipped
@@ -2393,15 +2551,12 @@ void RxChannel::setShiftFrequency(double offsetHz)
     // in here, which equals frequencyHz - centreHz at
     // SliceStreamAllocator.cpp:70.
     runKeyed(laneParameter("setShiftFrequency"), 0, [this, offsetHz]() {
-        SetRXAShiftFreq(m_channelId, offsetHz);
+        SetRXAShiftFreqSmooth(m_channelId, offsetHz);
         RXANBPSetShiftFrequency(m_channelId, offsetHz);
         // Written here, next to the call it mirrors, and not up beside
         // m_shiftOffsetHz: notchShiftHz() exists to say whether the push above
         // really happened.
         m_notchShiftHz.store(offsetHz, std::memory_order_release);
-        // No offset: disable shift for efficiency. The run flag is the only
-        // thing the magnitude gate still controls.
-        SetRXAShiftRun(m_channelId, std::abs(offsetHz) < 0.5 ? 0 : 1);
     });
 #else
     m_notchShiftHz.store(offsetHz, std::memory_order_release);
@@ -2985,7 +3140,8 @@ void RxChannel::finishPendingStop()
 
 void RxChannel::processIq(float* inI, float* inQ,
                           float* outI, float* outQ,
-                          int sampleCount, int outSampleCount)
+                          int sampleCount, int outSampleCount,
+                          [[maybe_unused]] float* wdspInputPeak)
 {
     // fexchange2 writes outSampleCount samples (WDSP's decimated output
     // rate) which may be smaller than sampleCount (input rate). Post-WDSP
@@ -3008,14 +3164,17 @@ void RxChannel::processIq(float* inI, float* inQ,
     // the memory there (NaN and inf among it) goes through the filters, AGC,
     // meters and audio. With NB1 or NB2 on it was a write as well: the
     // blanker below writes its buffsize (the old in_size) back into the
-    // legs (NB1: xanbEXTF, nob.c:437-446; NB2: xnobEXTF, nobII.c:742). A longer chunk is in bounds but at the wrong
-    // rate: wrong-pitch audio and a wrong S-meter. Both happen when a slice
-    // moves to a stream at another rate: the DSP worker drains the new
-    // stream's chunks at once, while the channel's SetInputBuffsize waits
-    // on the receive lane (RadioModel::applyStreamDspGeometry). Thetis
-    // cannot reach this state: SetXcmInrate and the receive loop take the
-    // same per-stream critical section (ChannelMaster/cmaster.c:343 and 457
-    // [v2.10.3.15]), which the audio path here may not do.
+    // legs via the interleaved blanker buffer. A longer chunk is in bounds but at the wrong
+    // rate: wrong-pitch audio and a wrong S-meter. Both happened when a slice
+    // moved to a stream at another rate: the DSP worker drained the new
+    // stream's chunks at once, while the channel's SetInputBuffsize waited
+    // on the receive lane. Thetis cannot reach this state: SetXcmInrate and
+    // the receive loop take the same per-stream critical section
+    // (ChannelMaster/cmaster.c:343 and 457 [v2.10.3.15]), which the audio
+    // path here may not do. 2026-10-25: nor can NereusSDR now. The slice's
+    // new stream binding reaches the DSP worker inside the same receive-lane
+    // barrier as the re-rate (RadioModel::applyStreamDspGeometry), so this
+    // guard is a safety net: a silenced chunk means that ordering broke.
     //
     // The check is sound because every caller of applyRateOnLane quiesces
     // this worker first, so wdspInputSize() cannot change between this read
@@ -3069,7 +3228,7 @@ void RxChannel::processIq(float* inI, float* inQ,
 
 #ifdef HAVE_WDSP
     // NB1 and NB2 process raw I/Q BEFORE the main WDSP channel.
-    // They operate in-place on separate I and Q buffers.
+    // TAPR WDSP 2.2.0 nob.c:429 and nobII.c:745 [@92e842f] take interleaved doubles.
     // From Thetis wdsp-integration.md section 4.3
     // From design doc §sub-epic B — mutually exclusive NB/NB2 via one atomic.
     //
@@ -3080,11 +3239,32 @@ void RxChannel::processIq(float* inI, float* inQ,
     // holds one ANB / NOB per receiver rather than per sub-receiver
     // (ChannelMaster cmaster.h:79-81 [v2.10.3.15]).
     if (!m_nbBypassed.load(std::memory_order_acquire)) {
-        switch (m_nb ? m_nb->mode() : NereusSDR::NbMode::Off) {
-            case NereusSDR::NbMode::NB:  xanbEXTF(m_channelId, inI, inQ); break;
-            case NereusSDR::NbMode::NB2: xnobEXTF(m_channelId, inI, inQ); break;
-            case NereusSDR::NbMode::Off: /* no-op */                      break;
+        const auto mode = m_nb ? m_nb->mode() : NereusSDR::NbMode::Off;
+        if (mode != NereusSDR::NbMode::Off) {
+            double* iq = m_blankerBuffer.data();
+            for (int i = 0; i < sampleCount; ++i) {
+                iq[2 * i] = inI[i];
+                iq[2 * i + 1] = inQ[i];
+            }
+            if (mode == NereusSDR::NbMode::NB) {
+                xanbEXT(m_channelId, iq, iq);
+            } else {
+                xnobEXT(m_channelId, iq, iq);
+            }
+            for (int i = 0; i < sampleCount; ++i) {
+                inI[i] = static_cast<float>(iq[2 * i]);
+                inQ[i] = static_cast<float>(iq[2 * i + 1]);
+            }
         }
+    }
+
+    if (wdspInputPeak) {
+        float peak = 0.0f;
+        for (int i = 0; i < sampleCount; ++i) {
+            const float magnitude = inI[i] * inI[i] + inQ[i] * inQ[i];
+            if (std::isfinite(magnitude)) { peak = std::max(peak, magnitude); }
+        }
+        *wdspInputPeak = std::sqrt(peak);
     }
 
     // Main WDSP processing: demod, AGC, NR, ANF, filter, EQ, audio panel.
@@ -3117,7 +3297,7 @@ void RxChannel::processIq(float* inI, float* inQ,
     // R-R3-39: the flag first (acquire), then the instance (acquire); the
     // instance is published before the flag is ever set, so a set flag
     // means a fully built instance. No lock on this thread.
-    if (m_dfnrActive.load(std::memory_order_acquire)) {
+    if (dfnrActive()) {
         if (NereusSDR::DeepFilterFilter* dfnr =
                 m_dfnrInstance.load(std::memory_order_acquire)) {
             // 2026-10-22: timed for the slow NR call log (lock-free).
@@ -3134,7 +3314,7 @@ void RxChannel::processIq(float* inI, float* inQ,
     // outI/outQ are 48 kHz stereo float at this point.
     // Ported from AetherSDR src/core/MacNRFilter.{h,cpp} [@0cd4559]; retuned
     // for 48 kHz (LOG2N 9→10, FFT 512→1024, hop 256→512).
-    if (m_mnr && m_mnrActive.load(std::memory_order_acquire)) {
+    if (m_mnr && mnrActive()) {
         // 2026-10-22: timed for the slow NR call log (lock-free).
         const auto nrStart = std::chrono::steady_clock::now();
         m_mnr->process(outI, outQ, postCount);
@@ -3203,7 +3383,7 @@ double RxChannel::getMeter(RxMeterType type) const
 void RxChannel::requestMeterRefresh() const
 {
     const quint64 generation = m_meterGeneration.load(std::memory_order_acquire);
-    runKeyed(laneParameter("meterRefresh"), 0,
+    runKeyed(laneParameter("meterRefresh"), 0, generation,
              [this, generation]() { refreshMeterCacheOnLane(generation); });
 }
 
@@ -3577,6 +3757,7 @@ RxChannelState RxChannel::captureState() const
     s.nnrTuning           = nnrTuning();
     s.nnrLimit            = nnrLimit();
     s.anfEnabled          = m_anfEnabled.load();
+    s.snbEnabled          = snbEnabled();
 
     // EQ
     s.eqEnabled           = m_eqEnabled;
@@ -3631,6 +3812,7 @@ void RxChannel::applyState(const RxChannelState& s)
     setNnrTuning(s.nnrTuning);
     setActiveNr(s.activeNr);
     setAnfEnabled(s.anfEnabled);
+    setSnbEnabled(s.snbEnabled);
 
     // EQ
     setEqEnabled(s.eqEnabled);
@@ -3933,14 +4115,11 @@ qint64 RxChannel::onModeChanged(DSPMode newMode)
 // Filter frequency response (Task 1.5)
 // ---------------------------------------------------------------------------
 //
-// NereusSDR-original — no Thetis source ported; algorithm is generic FFT-of-
-// filter-taps.  Uses WDSP fir_bandpass() because it is the exact function
-// that WDSP's CalcBandpassFilter() calls internally, so the synthesized taps
-// match the filter WDSP is actually running.  The taps are zero-padded into a
-// double-precision FFTW3 FFT of size fftSize, then the positive half-spectrum
-// magnitude is decimated to nPoints output samples.
-//
-// Approach: Option B (synthesized via fir_bandpass).
+// NereusSDR display design. Integrate the signed rectangular passband at
+// each tap time, then apply the standard four-term Blackman-Harris window.
+// Do not call fir_bandpass here. Its impulse LRU also serves the RX lane,
+// and the settings lock does not guard list edits (third_party/wdsp/src/
+// fir.c:239-241,310-312 and impulse_cache.c:127-183).
 // Fallback:  returns empty QVector when HAVE_WDSP or HAVE_FFTW3 absent.
 
 QVector<float> RxChannel::filterResponseMagnitudes(int nPoints) const
@@ -3959,57 +4138,56 @@ QVector<double> RxChannel::filterResponseBins(double* stepHz) const
         *stepHz = 0.0;
     }
 #if defined(HAVE_WDSP) && defined(HAVE_FFTW3)
-    // Number of FIR taps.  The default WDSP BANDPASS uses nc = 1025 taps
-    // (a power-of-two-plus-one) with wintype=1 (7-term Blackman-Harris) and
-    // rtype=0 (real output) at gain=1.  We replicate those choices here.
-    // WDSP fir_bandpass() normalises frequencies in [0, 0.5) relative to
-    // samplerate (it computes ft = (f_high - f_low) / (2.0 * samplerate)).
-    static constexpr int kTapCount = 1025;  // nc default for BANDPASS struct
-
-    // f_low and f_high in Hz (signed; can be negative for LSB).
-    const double fLow  = m_filterLow;
-    const double fHigh = m_filterHigh;
-    const double sr    = static_cast<double>(m_sampleRate.load());
-
-    // Synthesise filter taps using the exact WDSP function.
-    // rtype=0 → real coefficients (N doubles), not complex pairs.
-    // scale=1.0 (no gain correction needed here; we normalise the response).
-    // The return pointer is owned by WDSP's impulse cache — do NOT free it.
-    const double* taps = fir_bandpass(kTapCount, fLow, fHigh, sr,
-                                      /*wintype=*/ 1,
-                                      /*rtype=*/   0,
-                                      /*scale=*/   1.0);
-    if (!taps) {
-        return {};
-    }
-
-    // Zero-pad taps into a double-precision FFTW3 buffer.
-    // FFT size must be >= kTapCount; use next power-of-two >= 4096 to ensure
-    // sufficient frequency resolution for the display (≥ 4 Hz/bin at 48 kHz).
-    // A 4096-point FFT gives 48000 / 4096 ≈ 11.7 Hz/bin.
-    constexpr int kFftSize = kFilterResponseFftSize;
-    static_assert(kFftSize >= kTapCount, "FFT size must exceed tap count");
-
-    // Allocate aligned FFTW3 buffers.
-    fftw_complex* in  = fftw_alloc_complex(kFftSize);
-    fftw_complex* out = fftw_alloc_complex(kFftSize);
+    // WDSP nbp0 uses the DSP rate, configured coefficient count and
+    // window type 0. See third_party/wdsp/src/RXA.c:148-163,1199-1204,
+    // nbp.c:217-240 and fir.c:273-281. Relative dB cancels scalar gain.
+    constexpr double kDspHz = WdspEngine::kRxDspSampleRate;
+    const int tapsCount = m_filterSize;
+    if (tapsCount < 2 || m_filterHigh <= m_filterLow) { return {}; }
+    const int fftSize = std::max(kFilterResponseFftSize, tapsCount);
+    fftw_complex* in  = fftw_alloc_complex(fftSize);
+    fftw_complex* out = fftw_alloc_complex(fftSize);
     if (!in || !out) {
         if (in)  { fftw_free(in);  }
         if (out) { fftw_free(out); }
         return {};
     }
 
-    // Zero-fill, then copy real taps into the real part of the input buffer.
-    for (int i = 0; i < kFftSize; ++i) {
+    // Evaluate the Fourier integral at each signed delay. Expressing the
+    // standard BH4 cosine series about the midpoint makes all terms positive
+    // at the centre. Coefficients as in FFTEngine.cpp:724-733, equivalent
+    // to the cosine polynomial in third_party/wdsp/src/fir.c:275-280.
+    constexpr double kTau = 2.0 * std::numbers::pi;
+    constexpr double kWindowDc = 0.35875;
+    constexpr double kWindowFirst = 0.48829;
+    constexpr double kWindowSecond = 0.14128;
+    constexpr double kWindowThird = 0.01168;
+    const double middle = (tapsCount - 1) * 0.5;
+    for (int i = 0; i < tapsCount; ++i) {
+        const double delay = i - middle;
+        if (delay == 0.0) {
+            in[i][0] = (m_filterHigh - m_filterLow) / kDspHz;
+            in[i][1] = 0.0;
+            continue;
+        }
+        const double phase = kTau * delay / (tapsCount - 1);
+        const double weight = (kWindowDc + kWindowFirst * std::cos(phase)
+                               + kWindowSecond * std::cos(2 * phase)
+                               + kWindowThird * std::cos(3 * phase)) / (kTau * delay);
+        const double low = kTau * delay * m_filterLow / kDspHz;
+        const double high = kTau * delay * m_filterHigh / kDspHz;
+        in[i][0] = weight * (std::sin(high) - std::sin(low));
+        in[i][1] = weight * (std::cos(high) - std::cos(low));
+    }
+    for (int i = tapsCount; i < fftSize; ++i) {
         in[i][0] = 0.0;
         in[i][1] = 0.0;
     }
-    for (int i = 0; i < kTapCount; ++i) {
-        in[i][0] = taps[i];
-    }
 
-    // Use FFTW_ESTIMATE to avoid touching the global FFTW wisdom/mutex.
-    fftw_plan plan = fftw_plan_dft_1d(kFftSize, in, out, FFTW_FORWARD, FFTW_ESTIMATE);
+    // WDSP modulates with negative sine (fir.c:300-305). Sample the
+    // selected sideband in increasing absolute offset for graph clients.
+    const int direction = m_filterLow + m_filterHigh < 0 ? FFTW_FORWARD : FFTW_BACKWARD;
+    fftw_plan plan = fftw_plan_dft_1d(fftSize, in, out, direction, FFTW_ESTIMATE);
     if (!plan) {
         fftw_free(in);
         fftw_free(out);
@@ -4019,9 +4197,9 @@ QVector<double> RxChannel::filterResponseBins(double* stepHz) const
     fftw_execute(plan);
     fftw_destroy_plan(plan);
 
-    // Magnitude for the positive half-spectrum [0, sampleRate/2].
-    // out[0..kFftSize/2] covers DC to Nyquist — kFftSize/2 + 1 unique bins.
-    const int halfSize = kFftSize / 2 + 1;  // DC + positive frequencies
+    // Magnitude from DC to DSP Nyquist.
+    // out[0..fftSize/2] covers DC to Nyquist — fftSize/2 + 1 unique bins.
+    const int halfSize = fftSize / 2 + 1;  // DC + positive frequencies
     QVector<double> bins(halfSize);
     for (int j = 0; j < halfSize; ++j) {
         const double re = out[j][0];
@@ -4033,7 +4211,7 @@ QVector<double> RxChannel::filterResponseBins(double* stepHz) const
     fftw_free(out);
 
     if (stepHz) {
-        *stepHz = sr / static_cast<double>(kFftSize);
+        *stepHz = kDspHz / static_cast<double>(fftSize);
     }
     return bins;
 

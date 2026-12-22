@@ -18,12 +18,14 @@ Use this chapter to locate common commands and distinguish which part of the sta
 | PureSignal status and controls | **Tools > PureSignal...** | **Tools > PureSignal** | Radio/Core; requires compatible capability |
 | Control NereusSDR from a CAT program | **Tools > CAT Control...**, **File > Settings... > CAT & Network > Serial Ports / TCP/IP CAT / CAT Options / CAT PTT**; **CAT** applet | **Tools > CAT Control** (needs a 2026.10.1 Core) | CAT channels and their transmit rules; see [chapter 9](09-tools.md#control-nereussdr-from-cat-programs) |
 | Rotor setup and control | **File > Settings... > CAT & Network > Rotor**; **Rotor** applet (**TURN TO**, **STOP**, **PRESETS**); **Turn beam to <call>** on a spot's right-click menu | Rotor page | The Core's rotor, shared with every window and the phone |
+| QRZ lookup and beam heading | **Containers > Applets > QRZ**; **Lookup on QRZ** on a spot's right-click menu; **Look up on QRZ.com** in FreeDV Reporter | No QRZ panel on the phone | This window; see [Look up a callsign on QRZ](16-spots-reporters.md#look-up-a-callsign-on-qrz) |
 | Turn the beam when tuning to a spot | **File > Settings... > General > Options > Turn the beam when I tune to a spot** (off by default) | **Tools**, under **Rotor setting**: **Turn the beam when I tune to a spot** (off by default) | This computer / This phone |
 | Workspace profiles and arranging | **Containers > Arrange Workspace**, **Containers > Manage Workspace Profiles…**; the profile rail; Ctrl+1 to Ctrl+9 | No desktop workspace on phone | Desktop layout on this computer; see [chapter 2](02-desktop-window.md#workspace-profiles) |
 | Support diagnostics | **Tools > Support Bundle...** | **Tools > Support Bundle** | Bundle identifies phone and Core contents |
 | Display and appearance | **File > Settings... > Display**; **File > Settings... > Appearance** | **Setup > Display** | Page labels identify phone/Core scope |
 | Inspect saved Core, retain addresses and rename | **File > Settings... > Cores > Your Cores** | Saved Core row actions; **Setup > Devices** when connected | Desktop inspection is local; accepted rename changes the shared Core. |
 | Core audio quality and media recovery | **File > Settings... > Cores > Audio with the Core** | **Sound**, **Setup > Data use** | Current window/device preference; read actual format/health. |
+| Recordings, voice keyer and spectrum recorder | **File > Settings... > Cores > Recordings** and **Digital Spectrum Recorder**; **Containers > Applets > Recordings**, **Voice keyer** | **Setup > Recording settings**, **Setup > Digital Spectrum Recorder**, **Tools > Recordings**, **Tools > Voice Keyer** | Core; every device sees the same. See [Recordings](21-recordings.md). |
 | Canvas, meter sources and individual controls | **Containers > New / Edit Container** | No desktop Canvas editor on phone | Desktop arrangement; live controls retain their ordinary receiver/TX authority. |
 | Core service and pairing | **File > Settings... > CAT & Network > Remote Access** | Welcome/connect flow; **Setup > Devices** for paired-device administration | Service on this computer; device registry on Core |
 | Radio selection and saved targets | **Radio > Connections…** (or **Manage Radios…** in a radio-panel window) | **Radio > More > Manage Radios** for the radio the connected Core runs; **Your Cores** list for saved connection targets | Choosing a different radio changes the Core's shared radio and reconnects devices; this is not the same as choosing a saved Core target. |
@@ -78,8 +80,8 @@ until that readback is ready.
 
 | Category | Implemented pages in the covered source | Detailed instructions |
 | --- | --- | --- |
-| **General** | Startup & Preferences; Options; This Core in a remote window. | [Connect](01-desktop-connect.md), [sharing](08-shared-core.md), [spots and identity](16-spots-reporters.md). |
-| **Cores** | Your Cores (Overview, Addresses, Radio, Devices); Audio with the Core. Inspection and current connection are distinct. | [Core Settings and audio](01-desktop-connect.md), [sharing](08-shared-core.md). |
+| **General** | Startup & Preferences; Options; Filters; This Core in a remote window. | [Connect](01-desktop-connect.md), [sharing](08-shared-core.md), [spots and identity](16-spots-reporters.md), [filter limits](13-receiver-dsp.md#set-filter-edges-and-edit-the-shared-preset-bank). |
+| **Cores** | Your Cores (Overview, Addresses, Radio, Devices); Audio with the Core; Digital Spectrum Recorder; Recordings. Inspection and current connection are distinct. | [Core Settings and audio](01-desktop-connect.md), [sharing](08-shared-core.md). |
 | **Hardware** | Hardware Config, whose tabs depend on the radio. | [Hardware and antennas](17-hardware-antennas-calibration.md). |
 | **PA** | PA Gain; Watt Meter; PA Values, with radio capability reasons. | [Calibration](17-hardware-antennas-calibration.md). |
 | **Audio** | Outputs (speakers, headphones, radio speaker, Core speaker); Microphone; Digital modes (VAX and TCI); Advanced; TX Profile. | [Transmit](05-transmit.md), [digital routing](09-tools.md), [profiles](14-voice-profiles.md). |
@@ -104,12 +106,12 @@ sessions, Data use, PTT buttons, Devices, Logs and About pages are covered in
 | --- | --- |
 | **File** | Settings, profile editor routes, configuration Import/Export routes, Quit. |
 | **Radio** | Connect last target, Disconnect, Manage Radios, state-dependent radio management and Protocol Info. |
-| **View** | Pan Layout, add slice, float pan, display duplex, Band Plan and performance presentation. |
-| **Band** | Choose available HF/GEN/WWV band targets. |
+| **View** | Pan Layout, add slice, float pan, display duplex, Band Plan, performance presentation, **Keyboard Shortcuts...** and **Use Shortcuts**. |
+| **Band** | Choose available HF/GEN/WWV band targets, and open **Band Stacking...**. |
 | **Mode** | Set active slice's demodulation. FM availability here is receive support, not FM transmit. |
 | **DSP** | Quick NR/NB/ANF/SNB/APF/AGC/TNF actions for the selected receiver or stated master function. |
 | **Containers** | Applet visibility, container creation/editing, default-layout reset, Arrange Workspace, Align to 8 px Grid, Manage Workspace Profiles… and the Hidden list. |
-| **Tools** | VAX/TCI when built, CAT Control..., TX Equalizer..., Spot Hub, FreeDV Reporter, RADE-related operating surfaces, PureSignal, Diversity, Network Diagnostics and Support Bundle as offered. |
+| **Tools** | VAX/TCI when built, CAT Control..., CWX..., MIDI Mapping..., TX Equalizer..., Spot Hub, FreeDV Reporter, RADE-related operating surfaces, PureSignal, Diversity, Network Diagnostics and Support Bundle as offered. |
 | **Help** | What's New, About and platform-specific diagnostics. Integrated Getting Started/Help/Data Modes pages remain unbuilt. |
 
 The **Containers** menu's **Applets** section and the panel **☰** menu show
@@ -151,13 +153,14 @@ confirmation and an accepted readback are different states.
 | **Ctrl+Shift+S** | Open **Spot Hub...** |
 | **Ctrl+Shift+R** | Open **FreeDV Reporter...** |
 | **Ctrl+Shift+D** | Open **Diversity...** |
+| **Ctrl+X** | Show the **CWX** applet (**Tools > CWX...**). |
 | **Ctrl+Shift+X** | Clear all spots. |
 | **Ctrl+Shift+N** | Toggle TNF master processing. |
 | **Ctrl+Shift+A** | Arrange Workspace (on and off). |
 | **Ctrl+1** to **Ctrl+9** | Switch to the first to ninth workspace profile. |
 | **Ctrl+Q** | Quit NereusSDR |
 
-These actions are present in the desktop menus of the source build covered by this draft. The current build has no shortcut-remapping page. macOS may display the platform's Command modifier in place of Ctrl; use the shortcut shown in the menu.
+These actions are present in the desktop menus of the source build covered by this draft. These menu shortcuts can't be changed. The keys that tune, change band and mode, and key the radio are hot keys, listed with their defaults in [Keys, knobs and controllers](10-customize.md#keys-knobs-and-controllers) and changed under **File > Settings... > Keys and controllers > Keyboard**. macOS may display the platform's Command modifier in place of Ctrl; use the shortcut shown in the menu.
 
 ## Gesture reference
 
@@ -190,12 +193,10 @@ The operator-facing exclusions below explain common missing controls.
 
 | Missing/unimplemented surface | Supported alternative or boundary |
 | --- | --- |
-| MIDI and its status/tool pages. | Use CAT or supported TCI where suitable; each is its own interface. |
-| CWX, Phone/CW keyer page, CW keyer settings. | CW receive mode/filter/APF controls remain separately usable. Do not infer a working software keyer from CW modes. |
-| Voice recorder/playback, DVK, macro buttons, Memory Manager and memory spots. | Use ordinary live receive/transmit and the implemented spot sources. |
+| Macro buttons, Memory Manager and memory spots. | Use ordinary live receive/transmit and the implemented spot sources. |
 | FM TX/repeater/offset/reverse, CTCSS encode/tone squelch and FM Phone/CW page. | FM receive/squelch remain; do not plan repeater transmission with these shells. |
-| Transverters, VHF band/OC pages and band stacking. | Current implemented band selection and HF hardware controls. |
-| Minimal Mode, UI Scale/Theme page, desktop Navigation editor, skins and keyboard remapping. | Actual fixed menu shortcuts, supported layout/colors and phone Navigation. |
+| Transverters and VHF band/OC pages. | Current implemented band selection and HF hardware controls. |
+| Minimal Mode, UI Scale/Theme page, desktop Navigation editor and skins. | Supported layout/colors and phone Navigation. |
 | Receive DSP Equalizer. | TX Equalizer is a separate implemented feature. |
 | SAM advanced options and APF bandwidth/gain fields. | SAM demodulation and APF enable/frequency have their own implemented paths. |
 | Container Var1/Var2, RX2/Sub RX/Pan Swap, macros, Voice, Click Box. | Slices and ordinary filter presets; only wired designer items should be used. |
@@ -241,7 +242,7 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
 | Listen to two parts of a band or arrange multiple panes. | [Slices and panadapters](04-slices.md). |
 | Prepare a microphone and make an over. | [Transmit](05-transmit.md), then [voice profiles](14-voice-profiles.md). |
 | Connect a digital application. | [Complete VAX receive/TX/restore route](09-tools.md#worked-route-receive-through-vax-key-from-nereussdr). |
-| Use RADE digital voice and find another station. | [RADE receive](15-rade-freedv.md#receive-with-rade), [short call](15-rade-freedv.md#prepare-and-transmit-rade), then [reporter connection](15-rade-freedv.md#open-freedv-reporter). |
+| Use RADE digital voice and find another station. | [RADE receive](15-rade-freedv.md#receive-with-rade), [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop), [short call](15-rade-freedv.md#prepare-and-transmit-rade), then [reporter connection](15-rade-freedv.md#open-freedv-reporter). |
 | Watch the RADE microphone or decoded speech. | [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container). |
 | Configure the radio front end, antenna or PA readings. | [Hardware/calibration](17-hardware-antennas-calibration.md). |
 | Operate feedback calibration or two-ADC diversity. | [PureSignal/diversity](18-puresignal-diversity.md). |
@@ -265,6 +266,6 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
 
 **VAX**: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.
 
-**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are off until the Core turns them on.
+**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are available by default on updated Cores.
 
 **TXcontrol**: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.

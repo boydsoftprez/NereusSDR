@@ -24,6 +24,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-16 - VOICE, the third button in the TUNE / MOX row (the voice
+//                 keyer, recording plan Task 12; VoiceButton drives it).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-10-25 - The row's parts (SectionParts), which a container copy
+//                 hides and orders from its entry config. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-23 - A container copy can hide the slice-letter row.
 //                 Brian Sutton, AI-assisted via xAI Grok.
 //   2026-10-20 - A copy of this row in a container is told the outer
@@ -143,6 +149,18 @@ m_moxBtn->setAccessibleName(QStringLiteral("MOX transmit"));
 m_moxBtn->setToolTip(QStringLiteral("Manual transmit (MOX)"));
 row->addWidget(m_moxBtn, 1);
 
+// Recording plan Task 12 (spec 6.6, Desktop VOICE): the voice keyer's
+// button, the third in the row, the same height and stretch as TUNE and
+// MOX. VoiceButton opens its box and shows a message going out.
+m_voiceBtn = new QPushButton(QStringLiteral("VOICE"), this);
+m_voiceBtn->setObjectName(QStringLiteral("TxVoiceButton"));
+m_voiceBtn->setFixedHeight(22);
+m_voiceBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+m_voiceBtn->setStyleSheet(btnStyle);
+m_voiceBtn->setAccessibleName(QStringLiteral("Voice keyer"));
+m_voiceBtn->setToolTip(QStringLiteral("Voice keyer: send one of your eight recorded messages"));
+row->addWidget(m_voiceBtn, 1);
+
 vbox->addLayout(row);
 
 // Slice control plan Task 11 (U8): which slice transmits, one letter
@@ -178,6 +196,15 @@ m_takeTransmitBtn->setToolTip(
                    "when no device does, so MOX, TUNE and programs transmit from here."));
 m_takeTransmitBtn->setVisible(false);
 vbox->addWidget(m_takeTransmitBtn);
+
+// The parts a container copy hides and orders (SectionParts).  The slice
+// indicators are the letter row, the holder line and Take transmit
+// together, as setSliceIndicatorsHidden hides them.
+m_parts.add(QStringLiteral("tune"), QStringLiteral("TUNE button"), 0, {m_tuneBtn});
+m_parts.add(QStringLiteral("mox"), QStringLiteral("MOX button"), 0, {m_moxBtn});
+m_parts.add(QStringLiteral("voice"), QStringLiteral("VOICE button"), 0, {m_voiceBtn});
+m_parts.add(QStringLiteral("sliceIndicators"), QStringLiteral("Slice indicators"), -1,
+            {m_sliceIndicatorRow, m_holderLabel, m_takeTransmitBtn});
 }
 
 void TxKeyingSection::clearTransmitSliceButtons()
@@ -220,11 +247,10 @@ QPushButton* TxKeyingSection::addTransmitSliceButton(const QString& letter,
 
 void TxKeyingSection::setSliceIndicatorsHidden(bool hidden)
 {
-    m_hideSliceIndicators = hidden;
-    if (m_sliceIndicatorRow) { m_sliceIndicatorRow->setVisible(!hidden); }
-    if (!hidden) { return; }
-    if (m_holderLabel) { m_holderLabel->setVisible(false); }
-    if (m_takeTransmitBtn) { m_takeTransmitBtn->setVisible(false); }
+    // The part hides the letter row, the holder line and Take transmit; the
+    // holder line and Take transmit still show only when the applet allows
+    // them (SectionParts::setDynamicVisible).
+    m_parts.setHidden(QStringLiteral("sliceIndicators"), hidden);
 }
 
 } // namespace NereusSDR

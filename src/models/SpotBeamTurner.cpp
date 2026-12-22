@@ -9,6 +9,11 @@
 // Modification history (NereusSDR):
 //   2026-10-08  J.J. Boyd / KG4VCF  Created (rotor control plan, Task 8).
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  turnBeam asks QRZ first when the
+//                                    window's lookup is set and turns to
+//                                    the QRZ heading when it answers within
+//                                    the wait. AI-assisted via Anthropic
+//                                    Claude Code (Opus 5.5).
 // =================================================================
 
 #include "models/SpotBeamTurner.h"
@@ -23,6 +28,7 @@
 #include "models/RotorModel.h"
 
 #include <cmath>
+#include <memory>
 
 namespace NereusSDR {
 
@@ -139,13 +145,53 @@ bool SpotBeamTurner::turnBeam(const QString& call, double servedBearingDeg, QStr
         emit turnRefused(a.reason);
         return false;
     }
+    if (!m_qrzLookup) {
+        return sendTurn(call, servedBearingDeg, std::nullopt, reason);
+    }
+    // Ask QRZ first. Whichever comes first, its answer or the end of the
+    // wait, decides; a late answer is ignored.
+    auto inside = std::make_shared<bool>(true);
+    auto sentNow = std::make_shared<bool>(true);
+    QrzBeam::awaitPosition(this, m_qrzLookup, call.trimmed().toUpper(), m_qrzWaitMs,
+                           [this, call, servedBearingDeg, reason, inside, sentNow](
+                               std::optional<GeoPosition> at) {
+        if (*inside) {
+            // Decided before turnBeam returns (QRZ could not be asked, or
+            // answered from memory): the caller hears the result.
+            *sentNow = sendTurn(call, servedBearingDeg, at, reason);
+            return;
+        }
+        sendTurn(call, servedBearingDeg, at, nullptr);
+    });
+    *inside = false;
+    // Still waiting on QRZ: the turn is under way.
+    return *sentNow;
+}
+
+bool SpotBeamTurner::sendTurn(const QString& call, double servedBearingDeg,
+                              const std::optional<GeoPosition>& at, QString* reason)
+{
+    RotorCommandSink* sink = commands();
+    if (sink == nullptr) {
+        setReason(reason, StationRotorController::noRotorReason());
+        emit turnRefused(StationRotorController::noRotorReason());
+        return false;
+    }
     QString why;
-    // A Core-served bearing is the Core's own number: turn to it. Any other
-    // spot turns to its callsign, so the rotor's computer works the bearing
-    // out from its own cty.dat and grid square.
-    const bool sent = isBearing(servedBearingDeg)
-        ? commands()->requestRotorTarget(servedBearingDeg, -1.0, &why)
-        : commands()->requestTurnRotorToCall(call.trimmed().toUpper(), false, &why);
+    // The QRZ location when QRZ gave one and this window has a grid square.
+    // Otherwise a Core-served bearing is the Core's own number: turn to it.
+    // Any other spot turns to its callsign, so the rotor's computer works
+    // the bearing out from its own cty.dat and grid square.
+    const std::optional<QrzBeam::Aim> aim =
+        at ? QrzBeam::aim(SpotSourceHost::freedvGridSquare(), *at) : std::nullopt;
+    bool sent = false;
+    if (aim) {
+        sent = sink->requestRotorTarget(aim->shortPathDeg, -1.0, &why);
+    } else if (isBearing(servedBearingDeg)) {
+        sent = sink->requestRotorTarget(servedBearingDeg, -1.0, &why);
+    } else {
+        sent = sink->requestTurnRotorToCall(call.trimmed().toUpper(), false, &why);
+    }
     if (!sent) {
         setReason(reason, why);
         emit turnRefused(why);

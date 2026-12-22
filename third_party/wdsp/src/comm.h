@@ -20,35 +20,26 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
 
-// NereusSDR modifications (2026-09-23, J.J. Boyd KG4VCF, with Anthropic
-// Claude Code): EnterCriticalSection is redirected to dsplock.c's
-// WdspEnterCS so a channel's DSP worker gives waiting control calls a
-// bounded turn at csDSP; every other lock still takes the platform call.
-// Source DSP algorithms and all upstream attribution are retained.
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
-#ifdef _WIN32
-#include <Windows.h>
-#include <process.h>
-#include <intrin.h>
-#include <avrt.h>
-#else
-#include "linux_port.h"
-/* Avoid the POSIX dprintf(int, ...) symbol and prototype. */
-#define dprintf wdsp_dprintf
-#endif
-/* NereusSDR: route every WDSP lock entry through dsplock.c (see dsplock.h).
-   Files that need the platform call itself #undef this. */
+#include "wdsp_platform.h"
+#include WDSP_FFTW3_H
+
+// Give control calls a bounded turn while a channel is processing audio.
 void WdspEnterCS (LPCRITICAL_SECTION cs);
+#undef EnterCriticalSection
 #define EnterCriticalSection(cs) WdspEnterCS(cs)
-#include <math.h>
-#include <stdint.h>
-#include <time.h>
-#include <assert.h>
-#include "fftw3.h"
+#include "dsplock.h"
+#include "rnnr.h"
+#include "sbnr.h"
+#include "impulse_cache.h"
+#include "syncbuffs.h"
 
 #include "amd.h"
 #include "ammod.h"
@@ -56,6 +47,7 @@ void WdspEnterCS (LPCRITICAL_SECTION cs);
 #include "analyzer.h"
 #include "anf.h"
 #include "anr.h"
+#include "anull.h"
 #include "apfshadow.h"
 #include "bandpass.h"
 #include "calcc.h"
@@ -82,12 +74,12 @@ void WdspEnterCS (LPCRITICAL_SECTION cs);
 #include "fmd.h"
 #include "fmmod.h"
 #include "fmsq.h"
+#include "functions.h"
 #include "gain.h"
 #include "gaussian.h"
 #include "gen.h"
 #include "icfir.h"
 #include "iir.h"
-#include "impulse_cache.h"
 #include "iobuffs.h"
 #include "iqc.h"
 #include "lmath.h"
@@ -97,6 +89,7 @@ void WdspEnterCS (LPCRITICAL_SECTION cs);
 #include "meterlog10.h"
 #include "nbp.h"
 #include "nnr.h"
+#include "nnrbypass.h"
 #include "nob.h"
 #include "nobII.h"
 #include "nurbs.h"
@@ -113,55 +106,43 @@ void WdspEnterCS (LPCRITICAL_SECTION cs);
 #include "slew.h"
 #include "snb.h"
 #include "ssql.h"
-#include "syncbuffs.h"
 #include "TXA.h"
 #include "utilities.h"
 #include "varsamp.h"
 #include "wbfm.h"
 #include "wcpAGC.h"
 
-// manage differences among consoles
 #define _Thetis
 
-// channel definitions
-#define MAX_CHANNELS					32					// maximum number of supported channels
-#define DSP_MULT						2					// number of dsp_buffsizes that are held in an iobuff pseudo-ring
-#define INREAL							float				// data type for channel input buffer
-#define OUTREAL							float				// data type for channel output buffer
+#define MAX_CHANNELS					32
+#define DSP_MULT						2
+#define INREAL							float
+#define OUTREAL							float
 
-// display definitions
-#define dMAX_DISPLAYS					72					// maximum number of displays = max instances
-#define dMAX_STITCH						4					// maximum number of sub-spans to stitch together
-#define dMAX_NUM_FFT					1					// maximum number of ffts for an elimination
-#define dMAX_PIXELS						16384				// maximum number of pixels that can be requested
-#define dMAX_AVERAGE					60					// maximum number of pixel frames that will be window-averaged
+#define dMAX_DISPLAYS					72
+#define dMAX_STITCH						4
+#define dMAX_NUM_FFT					1
+#define dMAX_PIXELS						16384
+#define dMAX_AVERAGE					60
 #ifdef _Thetis
 #define dINREAL							double
 #else
 #define dINREAL							float
 #endif
 #define dOUTREAL						float
-#define dSAMP_BUFF_MULT					2					// ratio of input sample buffer size to fft size (for overlap)
-#define dNUM_PIXEL_BUFFS				3					// number of pixel output buffers
-#define dMAX_M							1					// number of variables to calibrate
-#define dMAX_N							100					// maximum number of frequencies at which to calibrate
-#define dMAX_CAL_SETS					2					// maximum number of calibration data sets
-#define dMAX_PIXOUTS					4					// maximum number of det/avg/outputs per display instance
+#define dSAMP_BUFF_MULT					2
+#define dNUM_PIXEL_BUFFS				3
+#define dMAX_M							1
+#define dMAX_N							100
+#define dMAX_CAL_SETS					2
+#define dMAX_PIXOUTS					4
 
-// wisdom definitions
 #define MAX_WISDOM_SIZE                 262144
 
-// math definitions
 #define PI								3.1415926535897932
 #define TWOPI							6.2831853071795864
 
-// miscellaneous
 typedef double complex[2];
-#ifdef WDSP_STATIC_BUILD
-#define PORT
-#else
-#define PORT							__declspec( dllexport )
-#endif
 #ifndef M_PI
 #  define M_PI 3.14159265358979323846
 #endif
