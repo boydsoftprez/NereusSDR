@@ -741,7 +741,8 @@ the other device's short name in place of "the iPad"). It stays, too, when a tra
 ends. The new band's transmit antenna still applies at key-down, since every MOX change
 re-routes the Alex antennas (`RadioModel.cpp:16293-16298`). Once the other device's slices
 leave that ADC, the next band crossing switches as today; the Core does not switch on its
-own when they leave.
+own when they leave, except for a transmit slice that is waiting for another antenna (JJ,
+2026-12-22: the transmit slice wins except over another device that is listening).
 
 ### 5.8 Pans on the Core
 

@@ -108,7 +108,7 @@ slices by frequency alone.
 |---|---|---|
 | 1 | How a slice gets onto a transverter | Each transverter is a band of its own with its own band button. A typed frequency picks the first transverter whose range holds it, but a slice already on a transverter that covers the frequency stays on it. The slice's transverter decides its input jack, band output pins, drive and power. The slice flag names the transverter. |
 | 2 | Which input jacks a transverter can use | Every receive jack the radio has, named as on its back panel, plus "same as the IF band" as the default. RX2 puts the slice on the second hardware receiver; every other jack is on the first. |
-| 3 | Two slices want different jacks on the first receiver | The transmit slice keeps the jack. With no transmit slice, A comes before B, B before C. A slice that loses stays on screen with an amber "Not receiving" line naming the jack it lost to. |
+| 3 | Two slices want different jacks on the first receiver | The transmit slice keeps the jack. With no transmit slice, A comes before B, B before C. A slice that loses stays on screen with an amber "Not receiving" line naming the jack it lost to. JJ, 2026-12-22: the transmit slice wins except over another device that is listening. |
 | - | FM and CW transmit | Their own designs, in a separate session. Both are must-haves before this ships to OZ1CT. CW transmit has shipped. FM transmit has a design (branch `claude/fm-cw-transmit-brainstorm-835b20`) and is not built. |
 
 On 2026-10-25 JJ handed the remaining calls to the manager ("I believe in you and trust your
@@ -360,6 +360,13 @@ first ADC; there is no per-DDC antenna bit on either protocol (`buildAlex0`,
   through the Alex relays (`trxAnt != 0`, every jack but `Rx2`), the transmit slice wins, otherwise the
   lowest slice index. -1 when none. The test is the relays, not `adc == 0`: the EXT1/EXT2 rule above puts
   those jacks on ADC 1, and a lone slice on EXT1 still needs its relay bit, as it gets today.
+- JJ, 2026-12-22: the transmit slice wins except over another device that is listening. When transmit is
+  handed to a slice on another jack while another device listens through the relays, the antenna stays
+  with that device, and the person handing transmit over is told as when tuning (ruling 5.11a, D61).
+  Closing the transmit slice hands transmit over first, so it follows the same rule. The new transmit
+  slice transmits on its own band's transmit antenna, and the relays go back to the kept antenna after
+  each transmission. Its flag shows "Not receiving" and names the device. It gets its jack when no other
+  device listens on the kept one.
 - `applyAlexAntennaForBand` splits in two. Its transmit branch is unchanged. A new
   `applyReceiveRouting()` takes `trxAnt` and `rxOnlyAnt` from the owner's jack and the XVTR receive
   flag from whether the owner is on a transverter (as `Alex.cs:350-365` applies the XVTR box only on

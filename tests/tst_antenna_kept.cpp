@@ -19,6 +19,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: the antenna stays with a listening device when transmit is
+//               handed to a slice on another jack, and goes to that slice once
+//               the device stops listening. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-12-22: a slice closed by another device's change; which slices are on
 //               the kept antenna with "Use TX antenna for RX"; the listening
 //               devices in a blocked slice's conflict. J.J. Boyd (KG4VCF),
@@ -175,6 +179,25 @@ struct SharedRelays {
     ~SharedRelays() { model.injectConnectionForTest(nullptr); }
 
     SliceModel* slice(int id) { return model.sliceById(id); }
+};
+
+// Bench with a third slice: A's slice 2 on 40 m (receive and transmit ANT2),
+// waiting while A's slice 0 transmits on 20 m and holds the relays on ANT1,
+// which B's slice 1 listens on too.
+struct HandoffBench : Bench {
+    HandoffBench() : Bench(1, /*streams=*/3)
+    {
+        model.sliceOwnership()->setOwner(1, kA);
+        const int id = model.addSlice(QStringLiteral("pan-2"));
+        model.sliceOwnership()->setOwner(id, kA);
+        c()->setFrequency(7074000.0);
+        a()->setFrequency(14076000.0);
+        model.sliceOwnership()->setOwner(1, kB);
+        connection->calls.clear();
+    }
+    SliceModel* b() { return model.sliceById(1); }
+    SliceModel* c() { return model.sliceById(2); }
+    int rxAntOnRelays() const { return connection->calls.last().trxAnt; }
 };
 
 } // namespace
@@ -597,6 +620,137 @@ private slots:
         QVERIFY(bench.slice(1)->receiveConflict().blocked);
         QVERIFY(!bench.slice(1)->receiveConflict().keptForListeners);
         QVERIFY(bench.slice(1)->receiveConflict().listenerNames.isEmpty());
+    }
+
+    // JJ, 2026-12-22: the transmit slice wins except over another device that
+    // is listening.
+    void handingTransmitOverKeepsTheListeningDevicesAntenna()
+    {
+        HandoffBench bench;
+        bench.model.setListeningDeviceName(
+            [](const QByteArray&) { return QStringLiteral("the iPad"); });
+        QCOMPARE(bench.model.txBoundSlice(), bench.a());
+        QCOMPARE(bench.c()->rxJack(), RxJack::Ant2);
+        QVERIFY(!bench.b()->receiveConflict().blocked);
+        QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
+
+        QVERIFY(bench.model.txSliceArbiter()->requestHandoff(2));
+        QCOMPARE(bench.model.txBoundSlice(), bench.c());
+        QVERIFY(!bench.connection->calls.isEmpty());
+        for (const AntennaRouting& r : std::as_const(bench.connection->calls)) {
+            QCOMPARE(r.trxAnt, 1);
+        }
+        // Its own band's transmit antenna goes with it.
+        QCOMPARE(bench.connection->calls.last().txAnt, 2);
+        QCOMPARE(kept.size(), 1);
+        QCOMPARE(kept.first().at(0).toInt(), 2);
+        QCOMPARE(kept.first().at(1).toString(), QStringLiteral("ANT1"));
+        QCOMPARE(kept.first().at(2).value<QList<QByteArray>>(), QList<QByteArray>{kB});
+        QVERIFY(!bench.b()->receiveConflict().blocked);
+        const ReceiveConflict waiting = bench.c()->receiveConflict();
+        QVERIFY(waiting.blocked);
+        QCOMPARE(waiting.wanted, RxJack::Ant2);
+        QCOMPARE(waiting.held, RxJack::Ant1);
+        QCOMPARE(waiting.listenerNames, QStringList{QStringLiteral("the iPad")});
+    }
+
+    // Keyed it transmits on its own antenna, and the relays go back to the
+    // kept one after, not to the transmit slice's.
+    void afterAHandoffATransmissionEndsOnTheKeptAntenna()
+    {
+        HandoffBench bench;
+        QVERIFY(bench.model.txSliceArbiter()->requestHandoff(2));
+        bench.model.onMoxHardwareFlipped(true);
+        QCOMPARE(bench.connection->calls.last().tx, true);
+        QCOMPARE(bench.connection->calls.last().trxAnt, 2);
+        QCOMPARE(bench.connection->calls.last().txAnt, 2);
+        bench.model.onMoxHardwareFlipped(false);
+        QCOMPARE(bench.connection->calls.last().tx, false);
+        QCOMPARE(bench.rxAntOnRelays(), 1);
+        QVERIFY(bench.c()->receiveConflict().blocked);
+        // Its transmit antenna picked on the band the station is on, too.
+        bench.c()->setFrequency(7076000.0);
+        bench.c()->setTxAntenna(QStringLiteral("ANT3"));
+        QCOMPARE(bench.connection->calls.last().txAnt, 3);
+        QCOMPARE(bench.rxAntOnRelays(), 1);
+    }
+
+    void theTransmitSliceGetsItsAntennaWhenTheDeviceStopsListening()
+    {
+        for (const QString& how : {QStringLiteral("closes"), QStringLiteral("other jack"),
+                                   QStringLiteral("no longer its slice")}) {
+            AppSettings::instance().clear();   // the last bench's antennas
+            HandoffBench bench;
+            QVERIFY(bench.model.txSliceArbiter()->requestHandoff(2));
+            QCOMPARE(bench.rxAntOnRelays(), 1);
+            if (how == QLatin1String("closes")) {
+                bench.model.removeSlice(1);
+            } else if (how == QLatin1String("other jack")) {
+                bench.b()->setRxJack(RxJack::Ant3);
+            } else {
+                bench.model.sliceOwnership()->setOwner(1, kA);
+            }
+            QVERIFY2(!bench.model.keptReceiveAntennaBandForTest().has_value(), qPrintable(how));
+            QCOMPARE(bench.rxAntOnRelays(), 2);
+            QVERIFY(!bench.c()->receiveConflict().blocked);
+        }
+    }
+
+    // Tuning to another band on the same antenna is still listening on it.
+    void theListeningDeviceMayTuneAfterAHandoff()
+    {
+        HandoffBench bench;
+        QVERIFY(bench.model.txSliceArbiter()->requestHandoff(2));
+        bench.b()->setFrequency(18100000.0);
+        QCOMPARE(bench.rxAntOnRelays(), 1);
+        QVERIFY(!bench.b()->receiveConflict().blocked);
+        QVERIFY(bench.c()->receiveConflict().blocked);
+        // Onto a band on another antenna it stays on this one, as A's slice 0
+        // listens on it as well (ruling 5.11a), and is told.
+        bench.b()->setFrequency(7074000.0);
+        QCOMPARE(bench.rxAntOnRelays(), 1);
+        QVERIFY(!bench.b()->receiveConflict().blocked);
+        QVERIFY(bench.c()->receiveConflict().blocked);
+        // With nobody else there it leaves, and the transmit slice's antenna
+        // is on the relays.
+        bench.model.removeSlice(0);
+        bench.b()->setFrequency(18100000.0);
+        bench.b()->setFrequency(7074000.0);
+        QCOMPARE(bench.rxAntOnRelays(), 2);
+        QVERIFY(!bench.c()->receiveConflict().blocked);
+    }
+
+    // Closing the transmit slice hands transmit over first. The closed slice
+    // itself is not listening, and its own device is the one told.
+    void closingTheTransmitSliceKeepsTheListeningDevicesAntenna()
+    {
+        {
+            HandoffBench bench;
+            bench.model.sliceOwnership()->setTransmitHolder(kA);
+            QList<QByteArray> told;
+            connect(&bench.model, &RadioModel::receiveAntennaKept, &bench.model,
+                    [&](int id, const QString&, const QList<QByteArray>& listeners) {
+                        QCOMPARE(listeners, QList<QByteArray>{kB});
+                        told.append(bench.model.sliceOwnership()->mark(id).subject());
+                    });
+            bench.model.removeSlice(0);
+            QCOMPARE(bench.model.txBoundSlice(), bench.c());
+            QCOMPARE(told, QList<QByteArray>{kA});
+            QCOMPARE(bench.rxAntOnRelays(), 1);
+            QCOMPARE(bench.connection->calls.last().txAnt, 2);
+            QVERIFY(bench.c()->receiveConflict().blocked);
+        }
+        {
+            // Transmit goes to B's slice on ANT3; only the closed one was on
+            // ANT1.
+            HandoffBench bench;
+            bench.b()->setRxJack(RxJack::Ant3);
+            QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
+            bench.model.removeSlice(0);
+            QCOMPARE(bench.model.txBoundSlice(), bench.b());
+            QCOMPARE(kept.size(), 0);
+            QCOMPARE(bench.rxAntOnRelays(), 3);
+        }
     }
 
     // A receive pick reaches another slice only by taking the relays from it.

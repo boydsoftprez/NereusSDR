@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The receive antenna stays with a listening device over the
+//                 transmit slice: transmitSliceHeldOut, devicesListeningOn.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): transverterGainOffsetDb in the
 //                 receive offset, effectiveJack, and the XVTR input only on a
 //                 transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
@@ -3354,7 +3357,8 @@ public:
         m_listeningDeviceName = std::move(name);
     }
     /// The devices or their names changed: a blocked slice's conflict names
-    /// the ones the antenna is kept for.
+    /// the ones the antenna is kept for, and with none left the transmit
+    /// slice gets its antenna.
     void refreshKeptAntennaListeners();
     QString cwxHolderRefusal(const QByteArray& device) const;
     /// CW transmit (R-CW-04, R-CW-36): the serial key reader on
@@ -8005,10 +8009,9 @@ private:
     /// What makes the relays be decided again, other than tuning.
     enum class RxRoutingCause { SliceAdded, SliceRemoved, TransmitHandoff };
     /// applyReceiveRouting after `slice` was added, removed or handed
-    /// transmit. While another device listens through the relays an add or a
-    /// remove leaves the antenna, and the slice's device is told
-    /// (receiveAntennaKept), as when it tunes (ruling 5.11a). A handoff moves
-    /// it. The choice is one condition there. `causedBy` as in removeSlice.
+    /// transmit. While another device listens through the relays the antenna
+    /// stays, and the slice's device is told (receiveAntennaKept), as when it
+    /// tunes (ruling 5.11a). `causedBy` as in removeSlice.
     void applyReceiveRoutingAfter(RxRoutingCause cause, SliceModel* slice,
                                   const QByteArray& causedBy = {});
     /// The antenna the last applyReceiveRouting chose.
@@ -8025,10 +8028,15 @@ private:
     void takeRxJackOnBand(SliceModel* slice, Band band);
     bool receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAntenna& b) const;
     QString receiveAntennaLabel(const RxRelayAntenna& antenna) const;
-    /// The devices listening on the relays' antenna, leaving out `causedBy`,
-    /// or the tuner's own device when that is empty.
-    QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner,
-                                                   const QByteArray& causedBy = {}) const;
+    /// The devices listening on the relays' antenna, leaving out the tuner's
+    /// own.
+    QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
+    /// The same for the relays on `onRelays`, leaving out `causedBy` instead
+    /// when it is not empty.
+    QList<QByteArray> devicesListeningOn(const RxRelayAntenna& onRelays, const SliceModel* tuner,
+                                         const QByteArray& causedBy = {}) const;
+    /// Whether the kept antenna keeps the transmit slice from its own.
+    bool transmitSliceHeldOut() const;
     void wireBandTrackingForTest(SliceModel* slice);
 
     /// The transmitter's RADE passband snap: entering RADE_U/RADE_L keeps the
@@ -9673,6 +9681,9 @@ private:
     /// antenna, which "Use TX antenna for RX" can make another one. Means
     /// nothing while no antenna is kept.
     QSet<int> m_slicesOnKeptRxAntenna;
+    /// The transmit slice being closed, while it hands transmit over: it is
+    /// no longer listening (removeSlice).
+    const SliceModel* m_sliceHandingOnTransmit{nullptr};
     /// applyTxAntennaFromBoundSlice is writing the band's transmit row.
     bool m_txAntennaRowFromSlice{false};
     /// The antenna the last applyReceiveRouting chose.
