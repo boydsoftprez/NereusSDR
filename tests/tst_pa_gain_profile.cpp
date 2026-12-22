@@ -10,6 +10,9 @@
 //   - HL2 row from mi0bot clsHardwareSpecific.cs:769-797 [v2.10.3.13-beta2].
 //   - bypassPaGainsForBand(band) is the all-100.0f sentinel profile used
 //     by the "Bypass" factory entry in PaProfileManager.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): their gain per model. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
 //   - NereusSDR-specific Band slots (GEN, WWV, XVTR, SWL bands) fall through
 //     to the 100.0f sentinel — Thetis has no equivalent for those bands in
 //     the gain table, and the HL2 sentinel short-circuit handles them
@@ -255,7 +258,7 @@ private slots:
                         Band::Band10m, Band::Band6m }) {
             QCOMPARE(defaultPaGainsForBand(HPSDRModel::ANAN_G2E, b), 53.0f);
         }
-        // NereusSDR has no VHF0-VHF13 slots — XVTR returns sentinel.
+        // XVTR returns the sentinel.
         QCOMPARE(defaultPaGainsForBand(HPSDRModel::ANAN_G2E, Band::XVTR), 100.0f);
         // The radios Thetis groups the G2E with keep the ANAN7000D row.
         QCOMPARE(defaultPaGainsForBand(HPSDRModel::ANAN7000D, Band::Band20m), 50.9f);
@@ -319,6 +322,26 @@ private slots:
     }
     void hermes_xvtr_returns_sentinel() {
         QCOMPARE(defaultPaGainsForBand(HPSDRModel::HERMES,    Band::XVTR), 100.0f);
+    }
+    // VHF0 .. VHF13, one value for all 14 in each model.
+    // From Thetis clsHardwareSpecific.cs:484-758 [v2.10.3.15] and mi0bot
+    // clsHardwareSpecific.cs:769-795 [v2.10.3.13-beta2].
+    // Upstream tags preserved: //N1GP G2E added (clsHardwareSpecific.cs:699 [v2.10.3.15])
+    void transverter_gains_match_each_model() {
+        const QHash<HPSDRModel, float> notHermes{
+            {HPSDRModel::ANAN7000D, 63.1f},    {HPSDRModel::ANAN_G2E, 63.1f},
+            {HPSDRModel::ANAN_G2, 63.1f},      {HPSDRModel::ANAN_G2_1K, 63.1f},
+            {HPSDRModel::ANVELINAPRO3, 63.1f}, {HPSDRModel::REDPITAYA, 63.1f},
+            {HPSDRModel::HERMESLITE, 38.8f}};
+        for (int m = static_cast<int>(HPSDRModel::FIRST);
+             m < static_cast<int>(HPSDRModel::LAST); ++m) {
+            const auto model = static_cast<HPSDRModel>(m);
+            for (int slot = 0; slot < kTransverterCount; ++slot) {
+                QCOMPARE(defaultPaGainsForBand(model, bandForTransverterSlot(slot)),
+                         notHermes.value(model, 56.2f));
+            }
+        }
+        QCOMPARE(bypassPaGainsForBand(Band::VHF0), 56.2f);
     }
     // SWL bands also have no Thetis gain-table equivalent.
     void anan8000d_swl_returns_sentinel() {

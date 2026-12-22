@@ -39,8 +39,9 @@
 //   2026-10-21 - kAnanG2eRow comment: the 100 W hold is at full drive and
 //                the 53.0 dB figure is bench-checked on 20 m only. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-12-22 - Transverters (VHF0-VHF13): no row in the HF table. J.J.
-//                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): each takes the model's own VHF
+//                gain from Thetis and mi0bot-Thetis, kept beside the HF
+//                table. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From clsHardwareSpecific.cs (Thetis v2.10.3.13) ---
@@ -144,11 +145,9 @@ constexpr float kPaGainSentinel = 100.0f;
 // Thetis enum slots are B160M, B80M, B60M, B40M, B30M, B20M, B17M, B15M,
 // B12M, B10M, B6M.
 //
-// NereusSDR has no equivalent for Thetis's VHF0..VHF13 slots (they were
-// for transverter sub-bands above 6m); those values are dropped here. The
-// upstream switch-statement assigns identical values to VHF0..VHF13 within
-// each model row, so dropping them loses no per-band specificity — and
-// NereusSDR's single XVTR slot returns the 100.0f sentinel anyway.
+// The upstream switch-statement assigns one value to all of VHF0..VHF13
+// within each model row, so those are transverterGain() below, not columns
+// here. NereusSDR's own XVTR slot returns the 100.0f sentinel.
 struct HfRow {
     float band160m;
     float band80m;
@@ -291,6 +290,53 @@ constexpr HfRow kHermesliteRow = {
     100.0f, 100.0f, 100.0f, 100.0f, 100.0f, 38.8f
 };
 
+// VHF0..VHF13, the transverters' bands: one value for all 14 in each model.
+// From Thetis clsHardwareSpecific.cs:500-513, 531-544, 561-574, 591-604,
+// 621-634, 651-664, 681-694 [v2.10.3.15]:
+//   gains[(int)Band.VHF0] = 56.2f;
+constexpr float kTransverterGain = 56.2f;
+// From Thetis clsHardwareSpecific.cs:715-728, 745-758 [v2.10.3.15]:
+//   gains[(int)Band.VHF0] = 63.1f;
+constexpr float kAnan7000dTransverterGain = 63.1f;
+// From mi0bot clsHardwareSpecific.cs:782-795 [v2.10.3.13-beta2]:
+//   gains[(int)Band.VHF0] = 38.8f;
+constexpr float kHermesliteTransverterGain = 38.8f;
+
+// Every HPSDRModel is listed, as in defaultPaGainsForBand, so -Wswitch
+// warns when a new one has no gain here.
+constexpr float transverterGain(HPSDRModel model) noexcept {
+    switch (model) {
+        // From Thetis clsHardwareSpecific.cs:484-668 [v2.10.3.15] (the case labels).
+        case HPSDRModel::FIRST:
+        case HPSDRModel::HERMES:
+        case HPSDRModel::HPSDR:
+        case HPSDRModel::ORIONMKII:
+        case HPSDRModel::ANAN10:
+        case HPSDRModel::ANAN10E:
+        case HPSDRModel::ANAN100:
+        case HPSDRModel::ANAN100B:
+        case HPSDRModel::ANAN100D:
+        case HPSDRModel::ANAN200D:
+        case HPSDRModel::ANAN8000D:
+            return kTransverterGain;
+        // From Thetis clsHardwareSpecific.cs:698-758 [v2.10.3.15]. The G2E
+        // keeps Thetis's value here; only its 160 m to 6 m gains are ours.
+        case HPSDRModel::ANAN7000D:
+        case HPSDRModel::ANAN_G2E: //N1GP G2E added
+        case HPSDRModel::ANAN_G2:
+        case HPSDRModel::ANVELINAPRO3:
+        case HPSDRModel::REDPITAYA:
+        case HPSDRModel::ANAN_G2_1K:
+            return kAnan7000dTransverterGain;
+        // From mi0bot clsHardwareSpecific.cs:769-795 [v2.10.3.13-beta2].
+        case HPSDRModel::HERMESLITE:
+            return kHermesliteTransverterGain;
+        case HPSDRModel::LAST:
+            return kPaGainSentinel;
+    }
+    return kPaGainSentinel;
+}
+
 // Look up an HfRow column by NereusSDR Band. Returns the sentinel for any
 // non-HF band (NereusSDR-specific GEN/WWV/XVTR/SWL slots — no Thetis
 // equivalent in the gain table).
@@ -329,7 +375,7 @@ constexpr float lookupHfBand(const HfRow& row, Band band) noexcept {
         // ("no output") fill (clsHardwareSpecific.cs:477-479 [v2.10.3.15]),
         // and its IsOKToTX refuses 2 m (a VHF row), so no 2 m gain is used.
         case Band::Band2m:
-        // The transverters' bands: no row in the HF table either.
+        // The transverters' bands: transverterGain() answers for these.
         case Band::VHF0:
         case Band::VHF1:
         case Band::VHF2:
@@ -372,6 +418,9 @@ constexpr float lookupHfBand(const HfRow& row, Band band) noexcept {
 // Every HPSDRModel enumerator is listed explicitly so `-Wswitch` warns
 // when a new SKU is added to HpsdrModel.h without a gain row here.
 float defaultPaGainsForBand(HPSDRModel model, Band band) noexcept {
+    if (isTransverterBand(band)) {
+        return transverterGain(model);
+    }
     switch (model) {
         // FIRST/HERMES/HPSDR/ORIONMKII shared row.
         // From Thetis clsHardwareSpecific.cs:471-502 [v2.10.3.13].

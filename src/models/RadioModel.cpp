@@ -2114,6 +2114,9 @@ mw0lge@grange-lane.co.uk
 //   2026-11-15 - Recording plan Task 3: the recording service in Role::Local,
 //                fed your voice from the transmit monitor. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA profile edits and the
+//                on-the-air lock reach their rows. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/cat/CatService.h"
@@ -8237,11 +8240,9 @@ int RadioModel::paOnAirBandIndex() const
     //   lblTXattBand.Text = newBand.ToString(); //[2.3.10.6]MW0LGE added (also in ATTOnTX)
     //   if (!((b >= Band.B160M && b <= Band.B6M) || (b >= Band.VHF0 && b <= Band.VHF13)))
     //       _adjustingBand = Band.FIRST; // MW0LGE_[2.9.0.7] reset
-    // NereusSDR's XVTR row stands for Thetis's VHF0..VHF13.
     const bool adjustable = (txBand >= Band::Band160m && txBand <= Band::Band6m)
-                            || txBand == Band::XVTR;
-    const int index = static_cast<int>(txBand);
-    return (adjustable && index >= 0 && index < PaProfile::kBandCount) ? index : -1;
+                            || txBand == Band::XVTR || isTransverterBand(txBand);
+    return adjustable ? PaProfile::rowForBand(txBand) : -1;
 }
 
 int RadioModel::paTransmitBand() const
@@ -8343,7 +8344,7 @@ QString paValueRangeRefusal(RadioModel::PaProfileAction action, double value)
 QString paRowRangeRefusal(const PaProfile& incoming, const PaProfile& current, int band)
 {
     using Action = RadioModel::PaProfileAction;
-    const Band b = static_cast<Band>(band);
+    const Band b = PaProfile::bandForRow(band);
     if (incoming.getGainForBand(b) != current.getGainForBand(b)) {
         if (const QString r = paValueRangeRefusal(Action::SetGain, incoming.getGainForBand(b));
             !r.isEmpty()) {
@@ -8387,7 +8388,7 @@ bool paProfilesDifferOutsideBand(const PaProfile& a, const PaProfile& b, int ban
         if (i == band) {
             continue;
         }
-        const Band b0 = static_cast<Band>(i);
+        const Band b0 = PaProfile::bandForRow(i);
         if (a.getGainForBand(b0) != b.getGainForBand(b0)
             || a.getMaxPower(b0) != b.getMaxPower(b0)
             || a.getMaxPowerUse(b0) != b.getMaxPowerUse(b0)) {
@@ -8426,7 +8427,7 @@ QString RadioModel::paSettingOnAirRefusal(const QString& key, const QString* val
         return paOnAirLockedReason();
     }
     PaProfile incoming;
-    if (!incoming.dataFromString(*value)) {
+    if (!incoming.dataFromString(*value, m_hardwareProfile.model)) {
         return paOnAirLockedReason();
     }
     // From Thetis setup.cs:24169-24192 [v2.10.3.15] enabledAllPAnuds:
@@ -8456,7 +8457,7 @@ void RadioModel::applyPaSettingOnAir(const QString& key, const QString& value)
     }
     const int txBand = paOnAirBandIndex();
     PaProfile incoming;
-    if (txBand < 0 || !incoming.dataFromString(value)) {
+    if (txBand < 0 || !incoming.dataFromString(value, m_hardwareProfile.model)) {
         return;
     }
     const PaProfile before = *bank->activeProfile();
@@ -8466,7 +8467,7 @@ void RadioModel::applyPaSettingOnAir(const QString& key, const QString& value)
     // What Thetis does after each value box's change on the transmitting
     // band (applyPaEditOnAir): a gain re-applies the drive, an adjust moves
     // the drive to its step. A window changes one box at a time.
-    const Band band = static_cast<Band>(txBand);
+    const Band band = PaProfile::bandForRow(txBand);
     if (incoming.getGainForBand(band) != before.getGainForBand(band)) {
         applyPaEditOnAir(PaProfileAction::SetGain, -1);
     }
@@ -8850,7 +8851,7 @@ bool RadioModel::paProfileActionForStation(const PaProfileRequest& request, QStr
     const double rounded = std::round(request.value * 10.0) / 10.0;
     const QString rangeRefusal = paValueRangeRefusal(request.action, request.value);
     const bool bandOk = request.band >= 0 && request.band < PaProfile::kBandCount;
-    const Band band = static_cast<Band>(bandOk ? request.band : 0);
+    const Band band = PaProfile::bandForRow(bandOk ? request.band : 0);
 
     switch (request.action) {
     case PaProfileAction::Select: {
@@ -8919,7 +8920,7 @@ bool RadioModel::paProfileActionForStation(const PaProfileRequest& request, QStr
         break;
     }
     if (!bandOk) {
-        return fail(QStringLiteral("Choose a band from 160 m to XVTR."));
+        return fail(QStringLiteral("Choose a band that has a PA gain."));
     }
     PaProfile edited = *bank->activeProfile();
     switch (request.action) {
@@ -39273,7 +39274,7 @@ void RadioModel::flushRemoteHardwareApply()
     // one), read back as saved without seeding or writing anything.
     if (reloads.contains(QStringLiteral("pa")) && m_paProfileManager) {
         m_paProfileManager->setMacAddress(mac);
-        m_paProfileManager->reloadFromSettings();
+        m_paProfileManager->reloadFromSettings(m_hardwareProfile.model);
         observe(QStringLiteral("pa"));
     }
     if (reloads.contains(QStringLiteral("alex"))) {
@@ -39588,7 +39589,7 @@ void RadioModel::reloadRemotePaState()
     const QString mac = m_lastRadioInfo.macAddress;
     if (m_paProfileManager) {
         m_paProfileManager->setMacAddress(mac);
-        m_paProfileManager->reloadFromSettings();
+        m_paProfileManager->reloadFromSettings(m_hardwareProfile.model);
     }
     if (mac.isEmpty()) {
         return;

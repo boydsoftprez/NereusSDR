@@ -10,7 +10,7 @@
 //
 //   - profile combo (comboPAProfile)
 //   - 4 lifecycle buttons (New / Copy / Delete / Reset Defaults)
-//   - 14-band gain spinbox grid (nud160M..nudVHF13)
+//   - per-band gain spinbox grid (nud160M..nudVHF13)
 //   - 14x9 drive-step adjust spinbox matrix (panelAdjustGain — NereusSDR
 //     densification: Thetis ships only the row for the selected band)
 //   - per-band max-power column (nudMaxPowerForBandPA + chkUsePowerOnDrvTunPA)
@@ -33,6 +33,10 @@
 //   - setNextProfileNameForTest(QString) — bypass QInputDialog::getText
 //   - setDeleteConfirmedForTest(bool)    — bypass QMessageBox confirm
 //   - setResetConfirmedForTest(bool)     — bypass QMessageBox confirm
+//
+// 2026-12-22: Transverters (VHF0-VHF13): a row for each one in use, and no
+// XVTR row. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include <QApplication>
@@ -46,6 +50,7 @@
 #include "core/AppSettings.h"
 #include "core/PaProfile.h"
 #include "core/PaProfileManager.h"
+#include "core/UnbuiltFeatureList.h"
 #include "gui/setup/PaSetupPages.h"
 #include "models/Band.h"
 #include "core/MoxController.h"
@@ -102,6 +107,7 @@ private slots:
     void cleanup()
     {
         AppSettings::instance().clear();
+        UnbuiltFeatures::resetForTest();
     }
 
     void combo_populates_from_profile_manager();
@@ -122,6 +128,9 @@ private slots:
     void on_air_adjust_moves_the_drive_to_the_step_like_thetis();
     void on_air_locks_the_transmitting_band_while_another_device_holds();
     void on_air_follows_the_transmitting_band_through_a_band_change();
+    void transverters_have_rows_after_wwv_and_xvtr_has_none();
+    void transverter_row_edits_its_own_band_and_keeps_xvtr();
+    void on_air_opens_the_transmitting_transverters_row();
 };
 
 // ---------------------------------------------------------------------------
@@ -194,11 +203,10 @@ void TstPaGainByBandPageEditor::selecting_profile_loads_gain_spinbox_values()
     QCOMPARE(page.gainSpinForTest(Band::Band80m)->value(),  41.2);
     QCOMPARE(page.gainSpinForTest(Band::Band20m)->value(),  40.5);
     QCOMPARE(page.gainSpinForTest(Band::Band6m)->value(),   38.8);
-    // GEN/WWV/XVTR retain the kPaGainSentinel = 100.0f (no Thetis
+    // GEN/WWV retain the kPaGainSentinel = 100.0f (no Thetis
     // equivalent in the gain table; lookupHfBand fall-through).
     QCOMPARE(page.gainSpinForTest(Band::GEN)->value(),  100.0);
     QCOMPARE(page.gainSpinForTest(Band::WWV)->value(),  100.0);
-    QCOMPARE(page.gainSpinForTest(Band::XVTR)->value(), 100.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -548,7 +556,11 @@ void TstPaGainByBandPageEditor::gain_spinbox_bounds_match_thetis_minimum_38_8()
     PaGainByBandPage page(&model);
 
     for (int n = 0; n < PaGainByBandPage::kPaBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
+        const Band band = PaProfile::bandForRow(n);
+        if (band == Band::XVTR || isTransverterBand(band)) {
+            QVERIFY(page.gainSpinForTest(band) == nullptr);
+            continue;
+        }
         auto* spin = page.gainSpinForTest(band);
         QVERIFY2(spin != nullptr,
                  qPrintable(QStringLiteral("Missing gain spinbox for band %1")
@@ -599,7 +611,10 @@ void TstPaGainByBandPageEditor::on_air_locks_profiles_and_other_bands_like_theti
     }
     QCOMPARE(page.gainSpinForTest(Band::Band40m)->toolTip(), RadioModel::paOnAirLockedReason());
     for (int n = 0; n < PaGainByBandPage::kPaBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
+        const Band band = PaProfile::bandForRow(n);
+        if (band == Band::XVTR || isTransverterBand(band)) {
+            continue;  // no row here
+        }
         const bool open = (band == txBand);
         QCOMPARE(page.gainSpinForTest(band)->isEnabled(), open);
         QCOMPARE(page.maxPowerSpinForTest(band)->isEnabled(), open);
@@ -756,6 +771,140 @@ void TstPaGainByBandPageEditor::on_air_follows_the_transmitting_band_through_a_b
     QVERIFY(!page.gainSpinForTest(Band::Band20m)->isEnabled());
     mox->setMox(false);
     QTRY_VERIFY(!model.isCoreOnAir());
+}
+
+// The transverters in use follow WWV in slot order, by the operator's names;
+// one that only receives says so in place of its values.
+void TstPaGainByBandPageEditor::transverters_have_rows_after_wwv_and_xvtr_has_none()
+{
+    using Row = PaGainByBandPage::TransverterRow;
+    RadioModel model;
+    primeModelWithProfiles(model);
+    PaGainByBandPage page(&model);
+    page.applyCapabilityVisibility(model.boardCapabilities());
+    QVERIFY(page.bandLabelForTest(Band::WWV) != nullptr);
+    QVERIFY(page.bandLabelForTest(Band::XVTR) == nullptr);
+    QVERIFY(page.bandLabelForTest(Band::VHF0) == nullptr);
+
+    // Not built yet: told of transverters, the page shows none.
+    const QList<Row> rows{{2, QStringLiteral("1296"), false},
+                          {0, QStringLiteral("144H"), false},
+                          {1, QStringLiteral("144V"), true}};
+    page.setTransverterRows(rows);
+    QVERIFY(page.bandLabelForTest(Band::VHF0) == nullptr);
+
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    // 1296 alone first, so the rows are not built in slot order.
+    page.setTransverterRows({rows.first()});
+    page.setTransverterRows(rows);
+    page.resize(1100, 1400);
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+
+    QCOMPARE(page.bandLabelForTest(Band::VHF0)->text(), QStringLiteral("144H"));
+    QCOMPARE(page.bandLabelForTest(Band::VHF1)->text(), QStringLiteral("144V"));
+    QCOMPARE(page.bandLabelForTest(Band::VHF2)->text(), QStringLiteral("1296"));
+    QVERIFY(page.bandLabelForTest(Band::VHF3) == nullptr);
+    int above = page.bandLabelForTest(Band::WWV)->y();
+    for (Band band : {Band::VHF0, Band::VHF1, Band::VHF2}) {
+        const int y = page.bandLabelForTest(band)->y();
+        QVERIFY(y > above);
+        above = y;
+    }
+    // Every row the same height apart, the receive-only one included.
+    const int pitch = page.bandLabelForTest(Band::WWV)->y() - page.bandLabelForTest(Band::GEN)->y();
+    QCOMPARE(page.bandLabelForTest(Band::VHF2)->y() - page.bandLabelForTest(Band::WWV)->y(), 3 * pitch);
+
+    // This radio's transverter gain (ANAN-8000D).
+    QCOMPARE(page.gainSpinForTest(Band::VHF0)->value(), 56.2);
+    QVERIFY(page.gainSpinForTest(Band::VHF0)->isVisible());
+    QVERIFY(page.gainSpinForTest(Band::VHF0)->toolTip().contains(QStringLiteral("144H")));
+    QVERIFY(!page.receiveOnlyLabelForTest(Band::VHF0)->isVisible());
+    QCOMPARE(page.receiveOnlyLabelForTest(Band::VHF1)->text(), QStringLiteral("receive only"));
+    QVERIFY(page.receiveOnlyLabelForTest(Band::VHF1)->isVisible());
+    QVERIFY(!page.gainSpinForTest(Band::VHF1)->isVisible());
+    QVERIFY(!page.adjustSpinForTest(Band::VHF1, 0)->isVisible());
+    QVERIFY(!page.maxPowerSpinForTest(Band::VHF1)->isVisible());
+    QVERIFY(!page.useMaxPowerCheckForTest(Band::VHF1)->isVisible());
+
+    // Tab goes from WWV down the rows that take values.
+    QCOMPARE(page.useMaxPowerCheckForTest(Band::WWV)->nextInFocusChain(),
+             page.gainSpinForTest(Band::VHF0));
+
+    // Renamed, now transmitting, and one removed.
+    page.setTransverterRows({{1, QStringLiteral("2MV"), false}, {2, QString(), false}});
+    QVERIFY(!page.bandLabelForTest(Band::VHF0)->isVisible());
+    QVERIFY(!page.gainSpinForTest(Band::VHF0)->isVisible());
+    QCOMPARE(page.bandLabelForTest(Band::VHF1)->text(), QStringLiteral("2MV"));
+    QVERIFY(page.gainSpinForTest(Band::VHF1)->isVisible());
+    QVERIFY(page.gainSpinForTest(Band::VHF1)->toolTip().contains(QStringLiteral("2MV")));
+    QVERIFY(!page.receiveOnlyLabelForTest(Band::VHF1)->isVisible());
+    QCOMPARE(page.bandLabelForTest(Band::VHF2)->text(), QStringLiteral("VHF2"));
+}
+
+void TstPaGainByBandPageEditor::transverter_row_edits_its_own_band_and_keeps_xvtr()
+{
+    RadioModel model;
+    primeModelWithProfiles(model);
+    auto* mgr = model.paProfileManager();
+    PaProfile stored = *mgr->activeProfile();
+    stored.setGainForBand(Band::XVTR, 45.5f);
+    mgr->saveProfile(mgr->activeProfileName(), stored);
+
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    PaGainByBandPage page(&model);
+    page.setTransverterRows({{0, QStringLiteral("144H"), false}});
+    QCOMPARE(page.gainSpinForTest(Band::VHF0)->value(), 56.2);
+    // XVTR's old value is not on the page, so it is no reason to warn.
+    QVERIFY(!page.warningLabelForTest()->isVisibleTo(&page));
+
+    page.gainSpinForTest(Band::VHF0)->setValue(59.0);
+    page.adjustSpinForTest(Band::VHF0, 3)->setValue(0.4);
+    page.maxPowerSpinForTest(Band::VHF0)->setValue(25.0);
+    page.useMaxPowerCheckForTest(Band::VHF0)->setChecked(true);
+    QVERIFY(page.warningLabelForTest()->isVisibleTo(&page));
+
+    PaProfileManager reread;
+    reread.setMacAddress(testMac());
+    reread.load(HPSDRModel::ANAN8000D);
+    const PaProfile* saved = reread.activeProfile();
+    QVERIFY(saved != nullptr);
+    QCOMPARE(saved->getGainForBand(Band::VHF0), 59.0f);
+    QCOMPARE(saved->getAdjust(Band::VHF0, 3), 0.4f);
+    QCOMPARE(saved->getMaxPower(Band::VHF0), 25.0f);
+    QCOMPARE(saved->getMaxPowerUse(Band::VHF0), true);
+    QCOMPARE(saved->getGainForBand(Band::VHF1), 56.2f);
+    QCOMPARE(saved->getGainForBand(Band::XVTR), 45.5f);
+}
+
+void TstPaGainByBandPageEditor::on_air_opens_the_transmitting_transverters_row()
+{
+    RadioModel model;
+    primeModelWithProfiles(model);
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    PaGainByBandPage page(&model);
+    page.applyCapabilityVisibility(model.boardCapabilities());
+    page.setTransverterRows({{0, QStringLiteral("144H"), false}});
+    model.setLastBandForTest(Band::VHF0);
+    QCOMPARE(model.paOnAirBandIndex(), PaProfile::rowForBand(Band::VHF0));
+
+    MoxController* mox = model.moxController();
+    mox->setMoxCheck({});
+    mox->setMox(true);  // logical test state, no radio transport
+    QTRY_VERIFY(model.isCoreOnAir());
+    QVERIFY(page.gainSpinForTest(Band::VHF0)->isEnabled());
+    QVERIFY(!page.gainSpinForTest(Band::Band10m)->isEnabled());
+
+    // A transverter first shown while keyed is locked like the rest.
+    page.setTransverterRows({{0, QStringLiteral("144H"), false},
+                             {2, QStringLiteral("1296"), false}});
+    QVERIFY(!page.gainSpinForTest(Band::VHF2)->isEnabled());
+    QCOMPARE(page.gainSpinForTest(Band::VHF2)->toolTip(), RadioModel::paOnAirLockedReason());
+
+    mox->setMox(false);
+    QTRY_VERIFY(!model.isCoreOnAir());
+    QVERIFY(page.gainSpinForTest(Band::VHF2)->isEnabled());
+    QVERIFY(page.gainSpinForTest(Band::VHF2)->toolTip().contains(QStringLiteral("1296")));
 }
 
 QTEST_MAIN(TstPaGainByBandPageEditor)

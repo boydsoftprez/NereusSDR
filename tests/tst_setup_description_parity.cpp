@@ -1198,6 +1198,11 @@ private slots:
             const Band band = static_cast<Band>(bands.at(b).toObject().value("band").toInt());
             const QString label = bands.at(b).toObject().value("label").toString();
             QCOMPARE(label, bandLabel(band));
+            if (band == Band::XVTR) {
+                // The native table shows no XVTR row; the phone's keeps it.
+                QVERIFY(page.gainSpinForTest(band) == nullptr);
+                continue;
+            }
             for (int c = 0; c < columns.size(); ++c) {
                 const QJsonObject column = columns.at(c).toObject();
                 const QString field = column.value("field").toString();

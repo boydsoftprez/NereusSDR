@@ -176,6 +176,9 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA Gain has a row for each
+//                 transverter in use (setTransverterRows) and no XVTR row.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -241,6 +244,7 @@
 #include "core/RadioConnection.h"
 #include "core/RadioStatus.h"
 #include "core/StepAttenuatorFacade.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/session/IStationLink.h"
 #include "core/session/TransmitStateFacade.h"
 #include "gui/StyleConstants.h"
@@ -328,7 +332,7 @@ QString bannerInfoStyle()
 constexpr int kGainSpinWidth      = 64;   // 0..100 dB, 1 decimal
 constexpr int kAdjustSpinWidth    = 56;   // -10..+10 dB, 1 decimal — narrower
 constexpr int kMaxPowerSpinWidth  = 72;   // 0..1500 W, 1 decimal — wider for "1500.0"
-constexpr int kBandLabelWidth     = 56;   // band names ("160m" .. "XVTR")
+constexpr int kBandLabelWidth     = 56;   // "160m" .. "WWV", a transverter's name (5 letters at most)
 
 } // namespace
 
@@ -368,12 +372,17 @@ QDoubleSpinBox* buildSpin(double minimum, double maximum, double step,
     return spin;
 }
 
-// True if the given Band participates in the 14-band PA editor surface.
-// SWL bands are silently no-op'd by PaProfile setters; we hide them from
-// the editor entirely.
+// True if the given Band has a row in the PA editor. Bands with no PA
+// profile row (SWL, 2 m) have none, and XVTR's values stay in the profile
+// without one: each transverter has its own row instead.
 bool isPaEditableBand(Band b) noexcept {
-    const int idx = static_cast<int>(b);
-    return idx >= 0 && idx < PaGainByBandPage::kPaBandCount;
+    return b != Band::XVTR && PaProfile::rowForBand(b) >= 0;
+}
+
+// Where PA profile row `row` sits in the table: under the header, with the
+// transverters straight after WWV (XVTR's row between them is not shown).
+constexpr int tableRowFor(int row) noexcept {
+    return row < PaProfile::kFirstTransverterRow ? row + 1 : row;
 }
 
 }  // namespace
@@ -588,7 +597,7 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     contentLayout()->insertLayout(contentLayout()->count() - 1, warningRow);
 
     // ── Main grid: PA Gain by Band (dB) ──────────────────────────────────
-    // 14 bands x (band label + gain + 9 adjusts + max-power + use-max)
+    // One row per band x (band label + gain + 9 adjusts + max-power + use-max)
     m_gainByBandGroup = new QGroupBox(QStringLiteral("PA Gain by Band (dB)"), this);
     m_gainByBandGroup->setProperty("nereusSetupId", "pa.gain.table");
     auto* gainGroup = m_gainByBandGroup;
@@ -605,7 +614,7 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     // they line up with the spinboxes below (which render numeric content
     // right-aligned by default but are visually centered within their fixed
     // column width).
-    int row = 0;
+    constexpr int row = 0;
     auto* hdrBand = new QLabel(QStringLiteral("Band"), gainGroup);
     auto* hdrGain = new QLabel(QStringLiteral("Gain (dB)"), gainGroup);
     hdrGain->setAlignment(Qt::AlignCenter);
@@ -623,89 +632,30 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     hdrUse->setAlignment(Qt::AlignCenter);
     grid->addWidget(hdrMax, row, kColMaxPower);
     grid->addWidget(hdrUse, row, kColUseMaxPower);
-    ++row;
 
-    // NereusSDR-spin: 14 per-band columns expand chkUsePowerOnDrvTunPA +
+    // NereusSDR-spin: the per-band columns expand chkUsePowerOnDrvTunPA +
     // nudMaxPowerForBandPA which Thetis renders as a single shared row pivoting
     // on _adjustingBand (setup.cs:24142-24173 + setup.designer.cs:47515-47568
     // [v2.10.3.13]). Step + decimals matched to Thetis precision.
     //
-    // Per-band rows: 14 entries.
+    // Per-band rows: 160 m to 6 m, GEN and WWV. A transverter's row is built
+    // when it is first shown (setTransverterRows).
     // From Thetis nud160M..nudVHF13 setup.designer.cs:47386-47525 [v2.10.3.13].
-    for (int n = 0; n < kPaBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
-        if (!isPaEditableBand(band)) {
-            continue;
+    m_gainGrid = grid;
+    for (int n = 0; n < PaProfile::kFirstTransverterRow; ++n) {
+        const Band band = PaProfile::bandForRow(n);
+        if (isPaEditableBand(band)) {
+            buildBandRow(n, bandLabel(band));
         }
-
-        // Band label. Fixed width so the column edge is consistent across
-        // all 14 rows (per STYLEGUIDE.md layout polish).
-        auto* bandLbl = new QLabel(bandLabel(band), gainGroup);
-        bandLbl->setFixedWidth(kBandLabelWidth);
-        grid->addWidget(bandLbl, row, kColBand);
-
-        // Per-band gain spinbox (38.8..100 dB, 0.1 step, 1 decimal).
-        // Issue #199: Thetis hard-clamps the minimum at 38.8 across all 25
-        // PA-gain spinboxes (11 HF nud<Band>M + 14 nudVHF<n>) — values below
-        // 38.8 saturate computeAudioVolume's drive byte at 1.0 with no
-        // further effect on RF output (funsutton field report on ANAN-10E:
-        // 30.8 produced same RF as 38.8 on 80m).
-        // From Thetis setup.designer.cs:48537-48546 [v2.10.3.13] — nudVHF1
-        // (`Maximum = 100`, `Minimum = 38.8`) and 24 sibling sites match.
-        m_gainSpins[n] = buildSpin(38.8, 100.0, 0.1, 1, gainGroup);
-        m_gainSpins[n]->setFixedWidth(kGainSpinWidth);
-        // R-R3-49: plain words (it named the audio-volume scalar and the
-        // TX FIFO the scalar drives).
-        m_gainSpins[n]->setToolTip(QStringLiteral(
-            "PA gain for %1 in dB. The Core subtracts it from the power you "
-            "ask for to set the drive.").arg(bandLabel(band)));
-        grid->addWidget(m_gainSpins[n], row, kColGain);
-        wireGainSpin(m_gainSpins[n], band);
-
-        // Per-band drive-step adjust matrix — NereusSDR-spin densification.
-        // From Thetis panelAdjustGain [v2.10.3.13] (Thetis ships only the
-        // row for the currently-selected band; NereusSDR exposes all 14 x 9
-        // cells so the user does not have to scrub through bands to see
-        // their full per-step compensation table).
-        for (int step = 0; step < kColAdjustCount; ++step) {
-            auto* spin = buildSpin(-10.0, 10.0, 0.1, 1, gainGroup);
-            spin->setFixedWidth(kAdjustSpinWidth);
-            spin->setToolTip(QStringLiteral(
-                "Per-step adjust at %1% drive for %2.")  // R-R3-49: showed "10%%"
-                .arg((step + 1) * 10).arg(bandLabel(band)));
-            m_adjustSpins[n][step] = spin;
-            grid->addWidget(spin, row, kAdjustColumnFirst + step);
-            wireAdjustSpin(spin, band, step);
-        }
-
-        // Per-band max-power column.
-        // From Thetis nudMaxPowerForBandPA + chkUsePowerOnDrvTunPA [v2.10.3.13].
-        // 0..1500 W range, 0.1 W single-step (Thetis nudMaxPowerForBandPA.TinyStep=true),
-        // 1 decimal (Thetis DecimalPlaces=1, setup.designer.cs:47541 [v2.10.3.13]).
-        m_maxPowerSpins[n] = buildSpin(0.0, 1500.0, 0.1, 1, gainGroup);
-        m_maxPowerSpins[n]->setFixedWidth(kMaxPowerSpinWidth);
-        m_maxPowerSpins[n]->setToolTip(QStringLiteral(
-            "Per-band max-power ceiling in watts for %1.")
-            .arg(bandLabel(band)));
-        grid->addWidget(m_maxPowerSpins[n], row, kColMaxPower);
-        wireMaxPowerSpin(m_maxPowerSpins[n], band);
-
-        m_useMaxPowerChecks[n] = new QCheckBox(gainGroup);
-        m_useMaxPowerChecks[n]->setToolTip(QStringLiteral(
-            "Apply the per-band max-power ceiling on %1.")
-            .arg(bandLabel(band)));
-        grid->addWidget(m_useMaxPowerChecks[n], row, kColUseMaxPower);
-        wireUseMaxCheck(m_useMaxPowerChecks[n], band);
-
-        ++row;
     }
 
-    // D25: fourteen bands by thirteen columns of fixed-width boxes cannot
+    // D25: the bands by thirteen columns of fixed-width boxes cannot
     // fit the Settings window, so the table scrolls sideways inside its own
     // frame (the page itself never does).
     auto* gainFrame = new SetupFit::SidewaysFrame(this);
     gainFrame->setObjectName(QStringLiteral("paGainTableFrame"));
     gainFrame->setWidget(gainGroup);
+    m_gainFrame = gainFrame;
     contentLayout()->insertWidget(contentLayout()->count() - 1, gainFrame);
 
     // ── Bottom: chkAutoPACalibrate + auto-cal sub-panel (Phase 7 of #167) ─
@@ -977,6 +927,163 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     }
 }
 
+void PaGainByBandPage::buildBandRow(int row, const QString& name)
+{
+    const Band band = PaProfile::bandForRow(row);
+    const int gridRow = tableRowFor(row);
+    QGridLayout* const grid = m_gainGrid;
+    QGroupBox* const gainGroup = m_gainByBandGroup;
+
+    // Band label. Fixed width so the column edge is consistent across
+    // all the rows (per STYLEGUIDE.md layout polish).
+    auto* bandLbl = new QLabel(name, gainGroup);
+    bandLbl->setFixedWidth(kBandLabelWidth);
+    grid->addWidget(bandLbl, gridRow, kColBand);
+    m_bandLabels[row] = bandLbl;
+
+    // Per-band gain spinbox (38.8..100 dB, 0.1 step, 1 decimal).
+    // Issue #199: Thetis hard-clamps the minimum at 38.8 across all 25
+    // PA-gain spinboxes (11 HF nud<Band>M + 14 nudVHF<n>) — values below
+    // 38.8 saturate computeAudioVolume's drive byte at 1.0 with no
+    // further effect on RF output (funsutton field report on ANAN-10E:
+    // 30.8 produced same RF as 38.8 on 80m).
+    // From Thetis setup.designer.cs:48537-48546 [v2.10.3.13] — nudVHF1
+    // (`Maximum = 100`, `Minimum = 38.8`) and 24 sibling sites match.
+    m_gainSpins[row] = buildSpin(38.8, 100.0, 0.1, 1, gainGroup);
+    m_gainSpins[row]->setFixedWidth(kGainSpinWidth);
+    grid->addWidget(m_gainSpins[row], gridRow, kColGain);
+    wireGainSpin(m_gainSpins[row], band);
+
+    // Per-band drive-step adjust matrix — NereusSDR-spin densification.
+    // From Thetis panelAdjustGain [v2.10.3.13] (Thetis ships only the
+    // row for the currently-selected band; NereusSDR exposes every row's
+    // cells so the user does not have to scrub through bands to see
+    // their full per-step compensation table).
+    for (int step = 0; step < kColAdjustCount; ++step) {
+        auto* spin = buildSpin(-10.0, 10.0, 0.1, 1, gainGroup);
+        spin->setFixedWidth(kAdjustSpinWidth);
+        m_adjustSpins[row][step] = spin;
+        grid->addWidget(spin, gridRow, kAdjustColumnFirst + step);
+        wireAdjustSpin(spin, band, step);
+    }
+
+    // Per-band max-power column.
+    // From Thetis nudMaxPowerForBandPA + chkUsePowerOnDrvTunPA [v2.10.3.13].
+    // 0..1500 W range, 0.1 W single-step (Thetis nudMaxPowerForBandPA.TinyStep=true),
+    // 1 decimal (Thetis DecimalPlaces=1, setup.designer.cs:47541 [v2.10.3.13]).
+    m_maxPowerSpins[row] = buildSpin(0.0, 1500.0, 0.1, 1, gainGroup);
+    m_maxPowerSpins[row]->setFixedWidth(kMaxPowerSpinWidth);
+    grid->addWidget(m_maxPowerSpins[row], gridRow, kColMaxPower);
+    wireMaxPowerSpin(m_maxPowerSpins[row], band);
+
+    m_useMaxPowerChecks[row] = new QCheckBox(gainGroup);
+    grid->addWidget(m_useMaxPowerChecks[row], gridRow, kColUseMaxPower);
+    wireUseMaxCheck(m_useMaxPowerChecks[row], band);
+
+    setBandRowToolTips(row, name);
+}
+
+void PaGainByBandPage::setBandRowToolTips(int row, const QString& name)
+{
+    // R-R3-49: plain words (it named the audio-volume scalar and the
+    // TX FIFO the scalar drives).
+    m_gainSpins[row]->setToolTip(QStringLiteral(
+        "PA gain for %1 in dB. The Core subtracts it from the power you "
+        "ask for to set the drive.").arg(name));
+    for (int step = 0; step < kColAdjustCount; ++step) {
+        m_adjustSpins[row][step]->setToolTip(QStringLiteral(
+            "Per-step adjust at %1% drive for %2.")  // R-R3-49: showed "10%%"
+            .arg((step + 1) * 10).arg(name));
+    }
+    m_maxPowerSpins[row]->setToolTip(QStringLiteral(
+        "Per-band max-power ceiling in watts for %1.").arg(name));
+    m_useMaxPowerChecks[row]->setToolTip(QStringLiteral(
+        "Apply the per-band max-power ceiling on %1.").arg(name));
+}
+
+bool PaGainByBandPage::rowShowsValues(int row) const
+{
+    if (!m_gainSpins[row]) {
+        return false;
+    }
+    const int slot = row - PaProfile::kFirstTransverterRow;
+    return slot < 0 || m_transverterShowsValues[slot];
+}
+
+void PaGainByBandPage::setTransverterRows(const QList<TransverterRow>& rows)
+{
+    if (!m_gainGrid) {
+        return;  // no radio model: the page is a placeholder
+    }
+    const bool built = UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters);
+    std::array<const TransverterRow*, kTransverterCount> bySlot{};
+    for (const TransverterRow& entry : rows) {
+        if (built && entry.slot >= 0 && entry.slot < kTransverterCount) {
+            bySlot[entry.slot] = &entry;
+        }
+    }
+
+    // Tab moves down the table in slot order, whichever row was built first.
+    QWidget* tabAfter = m_useMaxPowerChecks[PaProfile::rowForBand(Band::WWV)];
+    const int rowHeight = m_gainSpins[PaProfile::rowForBand(Band::WWV)]->sizeHint().height();
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        const int row = PaProfile::kFirstTransverterRow + slot;
+        const TransverterRow* const entry = bySlot[slot];
+        const bool showValues = entry && !entry->receiveOnly;
+        m_transverterShowsValues[slot] = showValues;
+        if (!entry && !m_bandLabels[row]) {
+            continue;
+        }
+        const QString name = (entry && !entry->name.isEmpty())
+            ? entry->name : bandLabel(PaProfile::bandForRow(row));
+        if (!m_bandLabels[row]) {
+            buildBandRow(row, name);
+            for (QWidget* control : paBandControls(row)) {
+                control->setEnabled(m_editorEnabled);
+            }
+            m_receiveOnlyLabels[row] = new QLabel(tr("receive only"), m_gainByBandGroup);
+            m_receiveOnlyLabels[row]->setStyleSheet(
+                QStringLiteral("QLabel { color: %1; }").arg(Style::kTextSecondary));
+            // A receive-only row has no boxes to hold it to the others' height.
+            m_bandLabels[row]->setFixedHeight(rowHeight);
+            m_receiveOnlyLabels[row]->setFixedHeight(rowHeight);
+            m_gainGrid->addWidget(m_receiveOnlyLabels[row], tableRowFor(row), kColGain,
+                                  1, kColUseMaxPower - kColGain + 1);
+        } else if (m_bandLabels[row]->text() != name) {
+            m_bandLabels[row]->setText(name);
+            // A lock holds the tooltips it covered: lift it, then
+            // applyPaSettingsGate below lays it back.
+            gateTransmitControls(paBandControls(row), true, QString());
+            setBandRowToolTips(row, name);
+        }
+        m_bandLabels[row]->setVisible(entry != nullptr);
+        m_receiveOnlyLabels[row]->setVisible(entry && entry->receiveOnly);
+        for (QWidget* control : paBandControls(row)) {
+            control->setVisible(showValues);
+        }
+        if (showValues) {
+            QList<QWidget*> order{m_gainSpins[row]};
+            for (QDoubleSpinBox* spin : m_adjustSpins[row]) {
+                order << spin;
+            }
+            order << m_maxPowerSpins[row] << m_useMaxPowerChecks[row];
+            for (QWidget* control : order) {
+                QWidget::setTabOrder(tabAfter, control);
+                tabAfter = control;
+            }
+        }
+    }
+
+    const PaProfile* const active = m_paProfileManager->activeProfile();
+    if (active) {
+        loadProfileIntoUi(*active);
+    }
+    applyPaSettingsGate();
+    // The frame is as tall as the table, and does not follow it by itself.
+    m_gainGrid->activate();
+    m_gainFrame->updateGeometry();
+}
+
 QList<QWidget*> PaGainByBandPage::paSettingsControls() const
 {
     QList<QWidget*> controls{m_profileCombo, m_btnNew, m_btnCopy, m_btnDelete, m_btnReset,
@@ -1165,6 +1272,7 @@ void PaGainByBandPage::applyCapabilityVisibility(const BoardCapabilities& caps)
     // isn't built; m_placeholderLabel rides the same editorEnabled flag
     // so test seams can verify the toggle behavior.
     const bool editorEnabled = caps.hasPaProfile;
+    m_editorEnabled = editorEnabled;
 
     // R-R3-46 (parity Task 6): the capability decides each control's own
     // enabled state; the transmit gates are laid over it again below.
@@ -1323,7 +1431,7 @@ void PaGainByBandPage::loadProfileIntoUi(const PaProfile& profile)
     m_updatingFromProfile = true;
 
     for (int n = 0; n < kPaBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
+        const Band band = PaProfile::bandForRow(n);
         if (m_gainSpins[n]) {
             m_gainSpins[n]->setValue(profile.getGainForBand(band, /*driveValue=*/-1));
         }
@@ -1371,7 +1479,11 @@ void PaGainByBandPage::warnIfProfileDiverged()
     // 8000DLE row, regardless of what radio is connected now.
     bool diverged = false;
     for (int n = 0; n < kPaBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
+        // Only what the table shows: a warning must have a row to look at.
+        if (!rowShowsValues(n)) {
+            continue;
+        }
+        const Band band = PaProfile::bandForRow(n);
         const float actual    = active->getGainForBand(band, /*driveValue=*/-1);
         const float canonical = defaultPaGainsForBand(active->model(), band);
         if (std::fabs(actual - canonical) > 0.001f) {
@@ -1638,7 +1750,7 @@ void PaGainByBandPage::applyEditOnAir(Band band, bool adjust, int step)
     // the band is read at the edit, never latched at key.
     RadioModel* const radio = model();
     if (radio && radio->ownsLocalDsp() && radio->paOnAirNow()
-        && static_cast<int>(band) == radio->paOnAirBandIndex()) {
+        && PaProfile::rowForBand(band) == radio->paOnAirBandIndex()) {
         radio->applyPaEditOnAir(adjust ? RadioModel::PaProfileAction::SetAdjust
                                        : RadioModel::PaProfileAction::SetGain,
                                 step);
@@ -2166,31 +2278,43 @@ void PaGainByBandPage::wireUseMaxCheck(QCheckBox* check, Band band)
 #ifdef NEREUS_BUILD_TESTS
 QDoubleSpinBox* PaGainByBandPage::gainSpinForTest(Band b) const
 {
-    const int idx = static_cast<int>(b);
-    if (idx < 0 || idx >= kPaBandCount) { return nullptr; }
+    const int idx = PaProfile::rowForBand(b);
+    if (idx < 0) { return nullptr; }
     return m_gainSpins[idx];
 }
 
 QDoubleSpinBox* PaGainByBandPage::adjustSpinForTest(Band b, int step) const
 {
-    const int idx = static_cast<int>(b);
-    if (idx < 0 || idx >= kPaBandCount) { return nullptr; }
+    const int idx = PaProfile::rowForBand(b);
+    if (idx < 0) { return nullptr; }
     if (step < 0 || step >= 9) { return nullptr; }
     return m_adjustSpins[idx][step];
 }
 
 QDoubleSpinBox* PaGainByBandPage::maxPowerSpinForTest(Band b) const
 {
-    const int idx = static_cast<int>(b);
-    if (idx < 0 || idx >= kPaBandCount) { return nullptr; }
+    const int idx = PaProfile::rowForBand(b);
+    if (idx < 0) { return nullptr; }
     return m_maxPowerSpins[idx];
 }
 
 QCheckBox* PaGainByBandPage::useMaxPowerCheckForTest(Band b) const
 {
-    const int idx = static_cast<int>(b);
-    if (idx < 0 || idx >= kPaBandCount) { return nullptr; }
+    const int idx = PaProfile::rowForBand(b);
+    if (idx < 0) { return nullptr; }
     return m_useMaxPowerChecks[idx];
+}
+
+QLabel* PaGainByBandPage::bandLabelForTest(Band b) const
+{
+    const int idx = PaProfile::rowForBand(b);
+    return idx < 0 ? nullptr : m_bandLabels[idx];
+}
+
+QLabel* PaGainByBandPage::receiveOnlyLabelForTest(Band b) const
+{
+    const int idx = PaProfile::rowForBand(b);
+    return idx < 0 ? nullptr : m_receiveOnlyLabels[idx];
 }
 #endif
 

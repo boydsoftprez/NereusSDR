@@ -28,6 +28,9 @@
 //                 160 m to 6 m moves, every edited band is kept.
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a copied profile saved before
+//                 their rows takes the connected radio's gains for them.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -234,6 +237,7 @@ void PaProfileManager::load(HPSDRModel connectedModel)
         return;
     }
 
+    m_connectedModel = connectedModel;
     QStringList names = readManifest();
     const bool firstLaunch = names.isEmpty();
 
@@ -400,8 +404,9 @@ void PaProfileManager::load(HPSDRModel connectedModel)
 // read-only reload of what load() reads, with no seeding and no writes, so
 // it can run in a remote window (whose writes would go to the Core) and on
 // the Core after a window's change.
-void PaProfileManager::reloadFromSettings()
+void PaProfileManager::reloadFromSettings(HPSDRModel connectedModel)
 {
+    m_connectedModel = connectedModel;
     if (m_mac.isEmpty()) {
         return;
     }
@@ -723,7 +728,7 @@ bool PaProfileManager::readProfileBlob(const QString& name, PaProfile& outProfil
     if (blob.isEmpty()) {
         return false;
     }
-    return outProfile.dataFromString(blob);
+    return outProfile.dataFromString(blob, m_connectedModel);
 }
 
 void PaProfileManager::removeProfileBlob(const QString& name)
@@ -752,7 +757,7 @@ void PaProfileManager::seedFactoryProfile(const QString& name,
     // documented purpose of the Bypass entry.
     if (isBypass) {
         for (int n = 0; n < PaProfile::kBandCount; ++n) {
-            const Band band = static_cast<Band>(n);
+            const Band band = PaProfile::bandForRow(n);
             p.setGainForBand(band, bypassPaGainsForBand(band));
         }
     }

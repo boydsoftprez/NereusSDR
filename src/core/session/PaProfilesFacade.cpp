@@ -66,8 +66,9 @@ QString PaProfilesFacade::jsonFor(const PaProfileManager& manager, HPSDRModel mo
         names.append(name);
     }
     QJsonArray bands;
-    for (int n = 0; n < PaProfile::kBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
+    // The phone's table has the 14 rows before the transverters'.
+    for (int n = 0; n < PaProfile::kFirstTransverterRow; ++n) {
+        const Band band = PaProfile::bandForRow(n);
         QJsonArray adjust;
         for (int step = 0; step < PaProfile::kDriveSteps; ++step) {
             adjust.append(oneDecimal(profile->getAdjust(band, step)));

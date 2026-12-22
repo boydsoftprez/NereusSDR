@@ -23,6 +23,9 @@
 //   2026-12-22 - followTxAntennaRow: an Antenna Control transmit edit reaches
 //                every slice on the band. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA edits and paOnAirBandIndex
+//                go by PA profile row. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): p1AdcWordOverride. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRouting, which slice
@@ -4165,9 +4168,10 @@ public:
     // True for the four DSP > Options RX buffer size keys
     // (DspOptionsBufferSize{Phone,Fm,Cw,Dig}Rx).
     static bool isRxDspBufferSizeKey(const QString& key);
-    // The PA band the radio transmits on (Thetis _adjustingBand): the
-    // transmit slice's band, else the last band, when it is 160 m..6 m or
-    // XVTR; -1 when that band has no PA values. A remote window whose Core
+    // The PA profile row (PaProfile::rowForBand) of the band the radio
+    // transmits on (Thetis _adjustingBand): the transmit slice's band, else
+    // the last band, when it is 160 m..6 m, XVTR or a transverter's; -1 when
+    // that band has no PA values. A remote window whose Core
     // sends paTransmitBand takes the Core's row.
     int paOnAirBandIndex() const;
     // The paTransmitBand property: paOnAirBandIndex().
@@ -5185,7 +5189,7 @@ public:
     struct PaProfileRequest {
         PaProfileAction action = PaProfileAction::Select;
         QString name;
-        int band = -1;     // Band 0 (160m) .. 13 (XVTR)
+        int band = -1;     // PA profile row: 0 (160m) .. 13 (XVTR), 14 .. 27 (VHF0 .. VHF13)
         int step = -1;     // drive step 0 (10%) .. 8 (90%)
         double value = 0.0;
         bool on = false;

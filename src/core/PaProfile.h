@@ -27,6 +27,9 @@
 //                 see PaProfile.cpp note for safety rationale).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a row for each, after the 14
+//                 there were. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                 Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -99,20 +102,48 @@ namespace NereusSDR {
 /// per-band PA gain table eats the dB headroom that the high-gain ANAN-
 /// 8000DLE PA otherwise turns into too-much-output.
 ///
-/// NereusSDR uses a 14-band window (vs Thetis's 42). Indices 0..13 cover
-/// `Band::Band160m` through `Band::XVTR`; SWL bands (`Band::Band120m` and
-/// later) are silently no-op'd by setters and return safe defaults from
-/// getters. This mirrors Thetis's `(int)b > Band.FIRST && (int)b < Band.LAST`
+/// NereusSDR keeps 28 rows (vs Thetis's 42 bands). Rows 0..13 are
+/// `Band::Band160m` through `Band::XVTR`, rows 14..27 the transverters'
+/// bands `Band::VHF0` through `Band::VHF13`. A row number is not a band
+/// number past 13: use `rowForBand` and `bandForRow`. The SWL bands and 2 m
+/// have no row: setters silently no-op and getters return safe defaults.
+/// This mirrors Thetis's `(int)b > Band.FIRST && (int)b < Band.LAST`
 /// guard pattern at the boundary of its larger band enum.
 ///
-/// Serialization is NereusSDR-canonical 171-field pipe-delimited format
+/// Serialization is NereusSDR-canonical 339-field pipe-delimited format;
+/// the 171-field one from before the transverter rows still loads
 /// (NOT byte-compatible with Thetis 423/507-field format). One-way Thetis
 /// import is out of scope for this hotfix.
 class PaProfile {
 public:
-    /// Number of NereusSDR bands tracked by PaProfile (160m..6m + GEN/WWV/XVTR).
-    /// SWL bands are outside this window — see `Band` enum (`models/Band.h`).
-    static constexpr int kBandCount  = 14;
+    /// The first transverter row: rows before it are 160m..6m + GEN/WWV/XVTR,
+    /// numbered as their bands. Also the row count of an older profile.
+    static constexpr int kFirstTransverterRow = 14;
+
+    /// Number of rows: the 14 above, then VHF0..VHF13.
+    /// SWL bands and 2 m have none (see the `Band` enum, `models/Band.h`).
+    static constexpr int kBandCount  = kFirstTransverterRow + kTransverterCount;
+
+    /// The row holding `b`'s values, or -1 for a band with none.
+    static constexpr int rowForBand(Band b) noexcept
+    {
+        const int slot = transverterSlotForBand(b);
+        if (slot >= 0) {
+            return kFirstTransverterRow + slot;
+        }
+        const int n = static_cast<int>(b);
+        return (n >= 0 && n < kFirstTransverterRow) ? n : -1;
+    }
+
+    /// The band whose values row `row` holds; Band::Count when out of range.
+    static constexpr Band bandForRow(int row) noexcept
+    {
+        if (row < 0 || row >= kBandCount) {
+            return Band::Count;
+        }
+        return row < kFirstTransverterRow ? static_cast<Band>(row)
+                                          : bandForTransverterSlot(row - kFirstTransverterRow);
+    }
 
     /// Drive-step bin count. Each band carries a 9-entry gain-adjust array
     /// covering drive percentages 10/20/.../90 (Thetis setup.cs:23792
@@ -125,9 +156,15 @@ public:
     ///   + kBandCount (gains)
     ///   + kBandCount * kDriveSteps (adjusts)
     ///   + kBandCount * 2 (max-power use + value pair)
-    /// = 3 + 14 + 126 + 28 = 171.
+    /// = 3 + 28 + 252 + 56 = 339.
     static constexpr int kSerializedFieldCount =
         3 + kBandCount + kBandCount * kDriveSteps + kBandCount * 2;
+
+    /// The field count from before the transverter rows:
+    /// 3 + 14 + 126 + 28 = 171. Read, never written.
+    static constexpr int kSerializedFieldCountNoTransverters =
+        3 + kFirstTransverterRow + kFirstTransverterRow * kDriveSteps
+        + kFirstTransverterRow * 2;
 
     /// Empty default constructor — name "", model HPSDRModel::FIRST,
     /// non-default flag, gain table all-100.0f sentinel, adjusts and
@@ -155,8 +192,8 @@ public:
     /// `calcDriveAdjust(b, driveValue)` to subtract the corresponding
     /// 9-step lerp value from the base.
     ///
-    /// Out-of-range Band (i.e. SWL slots `Band::Band120m`+ or any raw int
-    /// cast outside [0, kBandCount)) returns the 1000.0f Thetis sentinel
+    /// A Band with no row (the SWL bands, 2 m, or any raw int cast outside
+    /// the enum) returns the 1000.0f Thetis sentinel
     /// (setup.cs:23866 [v2.10.3.13]).  `TransmitModel::computeAudioVolume`
     /// (Phase 3B) consults `gbb >= 99.5` to short-circuit to its linear
     /// fallback, so the sentinel feeds the safety net automatically.
@@ -192,29 +229,36 @@ public:
     /// `ResetGainDefaultsForModel` (setup.cs:24027-24046 [v2.10.3.13]).
     void resetGainDefaultsForModel(HPSDRModel m);
 
-    /// Serialize to NereusSDR-canonical 171-field pipe-delimited string.
+    /// Serialize to NereusSDR-canonical 339-field pipe-delimited string.
     /// Layout:
     ///   [0]      base64-encoded name
     ///   [1]      model int (HPSDRModel value)
     ///   [2]      isFactoryDefault bool ("True" / "False")
-    ///   [3..16]  gain values for bands 0..13
-    ///   [17..142] drive-step adjusts (band-major: band 0 steps 0..8,
-    ///            band 1 steps 0..8, ...)
-    ///   [143..170] max-power column (band-major: useFlag, value, useFlag,
+    ///   [3..30]  gain values for rows 0..27
+    ///   [31..282] drive-step adjusts (row-major: row 0 steps 0..8,
+    ///            row 1 steps 0..8, ...)
+    ///   [283..338] max-power column (row-major: useFlag, value, useFlag,
     ///              value, ...)
     /// Mirrors Thetis DataToString pattern (setup.cs:23884-23913
-    /// [v2.10.3.13]) but uses NereusSDR's 14-band layout.
+    /// [v2.10.3.13]) but uses NereusSDR's 28-row layout.
     QString dataToString() const;
 
     /// Deserialize from a `dataToString` blob. Returns true on success.
     /// Returns false on:
     ///   - empty string
-    ///   - field count != kSerializedFieldCount (171)
+    ///   - field count neither kSerializedFieldCount (339) nor
+    ///     kSerializedFieldCountNoTransverters (171)
+    /// The 171-field string has rows 0..13 only; its transverter rows take
+    /// the factory gain of the profile's model, with no adjusts and no max
+    /// power. A copied profile is stored with no model (HPSDRModel::FIRST,
+    /// see PaGainByBandPage::onCopyProfile), so it takes `boardModel`'s
+    /// gains: the FIRST row is 7 dB lower than some radios', which would
+    /// overdrive them.
     /// Permissive on individual field parse failures: if a numeric field
     /// fails to parse, it's left at its default value and parsing
     /// continues. Matches Thetis tolerance to malformed numeric fields
     /// (setup.cs DataFromString silently swallows parse errors).
-    bool dataFromString(const QString& data);
+    bool dataFromString(const QString& data, HPSDRModel boardModel = HPSDRModel::FIRST);
 
 private:
     /// 9-step drive-adjust lerp. Faithful port of Thetis calcDriveAdjust
@@ -225,9 +269,11 @@ private:
     ///   return a + frac * (b - a);
     static float lerp(float a, float b, float frac) noexcept;
 
-    /// True iff `b` is within the 14-band PA window (i.e. its enum int
-    /// is in [0, kBandCount)).
+    /// True iff `b` has a row.
     static bool inRange(Band b) noexcept;
+
+    /// Factory gain, no adjusts and no max power in row `row`.
+    void resetRowForModel(int row, HPSDRModel m);
 
     QString    m_name;
     HPSDRModel m_model;

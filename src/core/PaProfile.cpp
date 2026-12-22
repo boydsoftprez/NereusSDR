@@ -19,6 +19,9 @@
 //                 and produced audio_volume = 1.0 on out-of-range
 //                 Band casts).  J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a row for each; a stored
+//                 profile from before them still loads. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -158,8 +161,7 @@ PaProfile::PaProfile(QString name, HPSDRModel model, bool isFactoryDefault)
 // ── Accessors ──────────────────────────────────────────────────────────────
 
 bool PaProfile::inRange(Band b) noexcept {
-    const int idx = static_cast<int>(b);
-    return idx >= 0 && idx < kBandCount;
+    return rowForBand(b) >= 0;
 }
 
 // From Thetis setup.cs:23866 [v2.10.3.13] — GetGainForBand(Band, int):
@@ -181,7 +183,7 @@ float PaProfile::getGainForBand(Band b, int driveValue) const noexcept {
     if (!inRange(b)) {
         return 1000.0f;
     }
-    const int idx = static_cast<int>(b);
+    const int idx = rowForBand(b);
     if (driveValue == -1) {
         return m_gainValues[idx];
     }
@@ -196,7 +198,7 @@ float PaProfile::getAdjust(Band b, int stepIndex) const noexcept {
     if (stepIndex < 0 || stepIndex >= kDriveSteps) {
         return 0.0f;
     }
-    return m_gainAdjust[static_cast<int>(b)][stepIndex];
+    return m_gainAdjust[rowForBand(b)][stepIndex];
 }
 
 // From Thetis setup.cs:23969-23973 [v2.10.3.13] — GetMaxPower(Band).
@@ -204,7 +206,7 @@ float PaProfile::getMaxPower(Band b) const noexcept {
     if (!inRange(b)) {
         return 0.0f;
     }
-    return m_maxPower[static_cast<int>(b)];
+    return m_maxPower[rowForBand(b)];
 }
 
 // From Thetis setup.cs:23979-23983 [v2.10.3.13] — GetMaxPowerUse(Band).
@@ -212,7 +214,7 @@ bool PaProfile::getMaxPowerUse(Band b) const noexcept {
     if (!inRange(b)) {
         return false;
     }
-    return m_useMaxPower[static_cast<int>(b)];
+    return m_useMaxPower[rowForBand(b)];
 }
 
 // ── Mutators ───────────────────────────────────────────────────────────────
@@ -222,7 +224,7 @@ void PaProfile::setGainForBand(Band b, float gainDb) {
     if (!inRange(b)) {
         return;
     }
-    m_gainValues[static_cast<int>(b)] = gainDb;
+    m_gainValues[rowForBand(b)] = gainDb;
 }
 
 // From Thetis setup.cs:23984-23990 [v2.10.3.13] — SetAdjust(Band, int, float).
@@ -233,7 +235,7 @@ void PaProfile::setAdjust(Band b, int stepIndex, float gainDb) {
     if (stepIndex < 0 || stepIndex >= kDriveSteps) {
         return;
     }
-    m_gainAdjust[static_cast<int>(b)][stepIndex] = gainDb;
+    m_gainAdjust[rowForBand(b)][stepIndex] = gainDb;
 }
 
 // From Thetis setup.cs:23964-23968 [v2.10.3.13] — SetMaxPower(Band, float).
@@ -241,7 +243,7 @@ void PaProfile::setMaxPower(Band b, float watts) {
     if (!inRange(b)) {
         return;
     }
-    m_maxPower[static_cast<int>(b)] = watts;
+    m_maxPower[rowForBand(b)] = watts;
 }
 
 // From Thetis setup.cs:23974-23978 [v2.10.3.13] — SetMaxPowerUse(Band, bool).
@@ -249,7 +251,7 @@ void PaProfile::setMaxPowerUse(Band b, bool use) {
     if (!inRange(b)) {
         return;
     }
-    m_useMaxPower[static_cast<int>(b)] = use;
+    m_useMaxPower[rowForBand(b)] = use;
 }
 
 // ── copySettings ───────────────────────────────────────────────────────────
@@ -281,15 +283,15 @@ void PaProfile::copySettings(const PaProfile& other) {
 void PaProfile::resetGainDefaultsForModel(HPSDRModel m) {
     m_model = m;
     for (int n = 0; n < kBandCount; ++n) {
-        for (int i = 0; i < kDriveSteps; ++i) {
-            m_gainAdjust[n][i] = 0.0f;
-        }
-        m_maxPower[n] = 0.0f;
-        m_useMaxPower[n] = false;
-
-        const Band band = static_cast<Band>(n);
-        setGainForBand(band, defaultPaGainsForBand(m, band));
+        resetRowForModel(n, m);
     }
+}
+
+void PaProfile::resetRowForModel(int row, HPSDRModel m) {
+    m_gainAdjust[row].fill(0.0f);
+    m_maxPower[row] = 0.0f;
+    m_useMaxPower[row] = false;
+    m_gainValues[row] = defaultPaGainsForBand(m, bandForRow(row));
 }
 
 // ── calcDriveAdjust ────────────────────────────────────────────────────────
@@ -308,7 +310,7 @@ void PaProfile::resetGainDefaultsForModel(HPSDRModel m) {
 //       return lerp(low, high, frac);
 //   }
 float PaProfile::calcDriveAdjust(Band b, int driveValue) const noexcept {
-    const int nBand = static_cast<int>(b);
+    const int nBand = rowForBand(b);
 
     // Defensive clamp to Thetis's 0-100 drive-percent contract.
     // Real callers (TransmitModel::computeAudioVolume,
@@ -360,11 +362,11 @@ float PaProfile::lerp(float a, float b, float frac) noexcept {
 // ── dataToString ───────────────────────────────────────────────────────────
 //
 // From Thetis setup.cs:23884-23913 [v2.10.3.13] — DataToString. NereusSDR
-// uses the 14-band layout instead of Thetis's 42-band; total field count
-// 171 (vs Thetis 423/507).
+// uses its 28-row layout instead of Thetis's 42-band; total field count
+// 339 (vs Thetis 423/507).
 QString PaProfile::dataToString() const {
     QString out;
-    out.reserve(1024);
+    out.reserve(2048);
 
     out += base64Encode(m_name);
     out += QLatin1Char('|');
@@ -406,17 +408,22 @@ QString PaProfile::dataToString() const {
 //
 // From Thetis setup.cs:23835-23883 [v2.10.3.13] — DataFromString. NereusSDR
 // Upstream tags preserved: //MW0LGE (from cited setup.cs:23838) [v2.10.3.15]
-// uses the 14-band layout exclusively; we accept exactly kSerializedFieldCount
-// (171) fields. Thetis tolerates 45 / 423 / 507-field inputs as legacy
+// accepts its own two layouts: kSerializedFieldCount (339) fields, and the 171
+// from before the transverter rows, which take factory gains. Thetis tolerates 45 / 423 / 507-field inputs as legacy
 // versions; that backward-compat path is intentionally NOT ported (a fresh
 // 0.3.2 install regenerates factory profiles via PaProfileManager).
-bool PaProfile::dataFromString(const QString& data) {
+bool PaProfile::dataFromString(const QString& data, HPSDRModel boardModel) {
     if (data.isEmpty()) {
         return false;
     }
 
     const QStringList parts = data.split(QLatin1Char('|'));
-    if (parts.size() != kSerializedFieldCount) {
+    int rows = 0;
+    if (parts.size() == kSerializedFieldCount) {
+        rows = kBandCount;
+    } else if (parts.size() == kSerializedFieldCountNoTransverters) {
+        rows = kFirstTransverterRow;
+    } else {
         return false;
     }
 
@@ -447,8 +454,8 @@ bool PaProfile::dataFromString(const QString& data) {
     m_isFactoryDefault = (parts[2].compare(QStringLiteral("True"),
                                            Qt::CaseInsensitive) == 0);
 
-    // [3..16] gain values.
-    for (int n = 0; n < kBandCount; ++n) {
+    // From [3]: gain values.
+    for (int n = 0; n < rows; ++n) {
         bool ok = false;
         const float v = parts[n + 3].toFloat(&ok);
         if (ok) {
@@ -456,13 +463,13 @@ bool PaProfile::dataFromString(const QString& data) {
         }
     }
 
-    // [17..142] gain adjust matrix.
+    // Then the gain adjust matrix.
     int idx = 0;
-    constexpr int kAdjustStart = 3 + kBandCount;       // 17
-    for (int n = 0; n < kBandCount; ++n) {
+    const int adjustStart = 3 + rows;
+    for (int n = 0; n < rows; ++n) {
         for (int i = 0; i < kDriveSteps; ++i) {
             bool ok = false;
-            const float v = parts[idx + kAdjustStart].toFloat(&ok);
+            const float v = parts[idx + adjustStart].toFloat(&ok);
             if (ok) {
                 m_gainAdjust[n][i] = v;
             }
@@ -470,20 +477,25 @@ bool PaProfile::dataFromString(const QString& data) {
         }
     }
 
-    // [143..170] max-power column (useFlag, value pairs).
+    // Then the max-power column (useFlag, value pairs).
     idx = 0;
-    constexpr int kMaxPowerStart =
-        3 + kBandCount + kBandCount * kDriveSteps;     // 143
-    for (int n = 0; n < kBandCount; ++n) {
-        m_useMaxPower[n] = (parts[idx + kMaxPowerStart]
+    const int maxPowerStart = adjustStart + rows * kDriveSteps;
+    for (int n = 0; n < rows; ++n) {
+        m_useMaxPower[n] = (parts[idx + maxPowerStart]
                                 .compare(QStringLiteral("True"),
                                          Qt::CaseInsensitive) == 0);
         bool ok = false;
-        const float v = parts[idx + kMaxPowerStart + 1].toFloat(&ok);
+        const float v = parts[idx + maxPowerStart + 1].toFloat(&ok);
         if (ok) {
             m_maxPower[n] = v;
         }
         idx += 2;
+    }
+
+    // A string from before the transverter rows: factory gains for them.
+    const bool noModelOfItsOwn = !m_isFactoryDefault && m_model == HPSDRModel::FIRST;
+    for (int n = rows; n < kBandCount; ++n) {
+        resetRowForModel(n, noModelOfItsOwn ? boardModel : m_model);
     }
 
     return true;

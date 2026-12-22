@@ -34,6 +34,9 @@
 //   2026-09-29 - R-R3-49 / R-IOS-18: profileSaved, bankLoaded and defaultProfileName,
 //                 for the Core's paProfiles mirror and verbs. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): reloadFromSettings() takes the
+//                 connected model. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -157,7 +160,10 @@ public:
     /// to show the Core's bank. Emits profileListChanged when the names
     /// change, activeProfileChanged when the active profile does, and
     /// profileDataChanged when any stored profile's values do.
-    void reloadFromSettings();
+    ///
+    /// `connectedModel` as in load(): it gives a copied profile saved before
+    /// the transverter rows its gains for them (PaProfile::dataFromString).
+    void reloadFromSettings(HPSDRModel connectedModel);
 
     /// List all profile names currently in the manager (sorted).
     QStringList profileNames() const;
@@ -294,6 +300,9 @@ private:
     /// Per-MAC scope. Empty until setMacAddress() is called; all mutators
     /// no-op when empty.
     QString m_mac;
+
+    /// The radio's model from the last load() or reloadFromSettings().
+    HPSDRModel m_connectedModel{HPSDRModel::FIRST};
 
     /// In-memory cache of every profile in this MAC's bank. Indexed by
     /// profile name. Reloaded from AppSettings on every load() / setActive

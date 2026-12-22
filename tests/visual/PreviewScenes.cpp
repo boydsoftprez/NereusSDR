@@ -375,6 +375,8 @@
 //                dsr-rewind--roundtable (rewind with the Roundtable strip and panel paused) and
 //                voice-button--switched-off (VOICE off, TUNE and MOX close up).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF): the PA Gain scenes pose three transverters: 144H, 144V
+//                (receive only) and 1296. AI-assisted via Claude Code.
 
 #include "models/MainPowerMeter.h"
 #include "models/AmplifierModel.h"
@@ -541,6 +543,7 @@
 #include "gui/SpectrumWidget.h"
 #include "gui/TitleBar.h"
 #include "gui/UnbuiltFeatures.h"
+#include "gui/setup/PaSetupPages.h"
 #include "gui/applets/CwxApplet.h"
 #include "core/CwTypes.h"
 #include "models/CwKeyerController.h"
@@ -13619,6 +13622,25 @@ void sceneDsrSetup(SceneContext& ctx, const QString& name, DsrSetupPose pose)
     box.hide();
 }
 
+// PA Gain with three transverters set up, one of them receive only, as the
+// transverter mockup shows it. Transverters are still on the unbuilt list,
+// so the feature is on just while the page takes the rows.
+void posePaGainTransverters(SceneContext& ctx, SetupDialog* d)
+{
+    auto* const page = d->findChild<PaGainByBandPage*>();
+    if (page == nullptr) {
+        ctx.failure = QStringLiteral("PA Gain is not in the dialog");
+        return;
+    }
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    page->setTransverterRows({{0, QStringLiteral("144H"), false},
+                              {1, QStringLiteral("144V"), true},
+                              {2, QStringLiteral("1296"), false}});
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, false);
+    pump(kFinalSettleMs);
+    ctx.notes.append(QStringLiteral("three transverters posed: 144H, 144V (receive only), 1296"));
+}
+
 QVector<Scene> setupPageScenes(MainWindow* window)
 {
     QVector<Scene> scenes;
@@ -13650,6 +13672,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
                 : openSetupPageScene(ctx, index);
             if (d == nullptr) {
                 return;
+            }
+            if (label == QLatin1String("PA Gain")) {
+                posePaGainTransverters(ctx, d);
             }
             ctx.notes.append(QStringLiteral("Setup page %1 / %2 (registry index %3)%4")
                                  .arg(category, label).arg(index)
@@ -13699,6 +13724,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             if (d == nullptr) {
                 return;
             }
+            if (leaf.label == QLatin1String("PA Gain")) {
+                posePaGainTransverters(ctx, d);
+            }
             ctx.notes.append(QStringLiteral("%1 (registry index %2)").arg(title).arg(leaf.index));
             captureSetupScrollSteps(ctx, d, name, title);
         }});
@@ -13714,6 +13742,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             SetupDialog* d = openSetupTabScene(ctx, leaf.index, leaf.label, spec.path, spec.board);
             if (d == nullptr) {
                 return;
+            }
+            if (leaf.label == QLatin1String("PA Gain")) {
+                posePaGainTransverters(ctx, d);
             }
             d->resize(spec.size);
             pump(kFinalSettleMs);
