@@ -24,6 +24,7 @@ case "$deps" in
     *libmp3lame0*) ;;
     *) echo 'Package lacks the libmp3lame0 dependency (MP3 recordings)' >&2; exit 1 ;;
 esac
+bash "$script_root/packaging/deb/check-sql-driver.sh" "$deb"
 contents=$(dpkg-deb --contents "$deb")
 printf '%s\n' "$contents" | grep -q 'usr/bin/nereusd$'
 printf '%s\n' "$contents" | grep -q 'systemd/system/nereusd.service$'
