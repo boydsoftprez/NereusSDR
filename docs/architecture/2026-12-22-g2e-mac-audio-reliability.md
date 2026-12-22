@@ -112,9 +112,54 @@ successive delays, a late packet at the last concealed position and
 a deeper rewind. The full replay was a local experiment with synthetic
 packet data. No station audio or logbook contents were captured.
 
+## Local worker timing
+
+In an earlier live minute (09:16:06–09:17:07) the Mac recorded 2,646
+underflows, four additional missing packets, 224 trimmed packets and
+164 stream reanchors. Over the surrounding 62 seconds the Pi supplied
+2,976,000 source frames and accepted 1,550 sends with no new radio
+underruns, trims or socket errors. The old Mac log lacks worker
+timing for that minute. These readings alone cannot identify the cause.
+
+A separate offline test withheld either delivery to the receiver or
+execution of the receiver worker for the first N milliseconds of each
+100 ms, 600 times. The device kept reading 64 frames per callback.
+All packets arrived in order with no loss. The original Wavelog library
+and the candidate produced the same results.
+
+| N | Dry reads with delayed delivery | Dry reads with delayed worker | Packets trimmed with delayed worker |
+| ---: | ---: | ---: | ---: |
+| 0 ms | 0 | 0 | 0 |
+| 20 ms | 0 | 0 | 0 |
+| 40 ms | 0 | 231 | 92 |
+| 60 ms | 0 | 3,271 | 296 |
+| 80 ms | 0 | 12,277 | 895 |
+
+This stress test shows how repeated local stalls can exhaust playback
+despite uninterrupted packet arrivals. The gap fix requires the worker
+to run. A similar count in a station log would not prove the same cause.
+
+The minute log now carries two pairs of per-context measurements.
+Compare counter changes within the same context. The maxima can come
+from an earlier minute.
+
+* `workerStalls` counts gaps between worker passes above the jitter
+  buffer's 20 ms stall threshold. `maxWorkerWakeGapMs` gives the peak.
+* `arrivalStalls` counts gaps between submitted packets observed by the
+  worker above one packet duration plus 20 ms (60 ms for Opus).
+  `maxArrivalGapMs` gives the peak. This includes transport and application
+  dispatch. Compare with kernel timestamps to separate them.
+
+All nine replays of the three traces with the new measurements recorded
+zero dry reads, overflows and worker stalls. The three arrival stall
+counts were 49, 53 and 304 at each callback size. These matched an
+independent count from the rounded kernel timestamps, including gaps
+across missing packets. The path table above compares consecutive
+sequence numbers only.
+
 ## G2E radio speaker
 
-The [earlier two-stream test](wdsp220-verification/pi5-nnr-cpu.md)
+The [earlier two-stream test](https://github.com/boydsoftprez/NereusSDR/blob/217561a684c30819c5c9def888fad22592a8f2dd/docs/architecture/wdsp220-verification/pi5-nnr-cpu.md)
 recorded six radio underruns and 5,568 trimmed frames in 38 seconds
 with both Premium models. The consumer in RadioConnection::takeRadioAudio
 needs 1,024 frames to start with a 64-frame producer. A backlog above
@@ -124,11 +169,15 @@ the backlog with the next packet built a queue of 2,112 frames.
 Each repeat caused an underrun followed by a trim of 1,088 frames.
 The sender kept its cadence. This reproduces the size of a common trim
 in the station log. It does not establish the original producer timing,
-which the two-second station reports cannot resolve. Measure the time
-between mixer writes and the queue at re-prime before changing the
-radio's latency policy.
+which the two-second station reports cannot resolve. The live Core
+reported one more underrun and 1,088 trimmed frames at 11:17:44.
+The same interval included a 57.5 ms remote send gap. Neither counter
+identifies which thread ran late.
 
-The radio diagnostics append two fields after the first underrun.
+The radio diagnostics append three fields after the first underrun.
+`lastMixerAgeUs` estimates time from the latest successful mixer write
+to the last dry transition using a monotonic clock. A concurrent write
+can make this age small. It remains fixed through re-priming.
 `reprimeSilenceFrames` counts frames requested but unavailable from
 the first dry read until each recovery, cumulatively. Initial clocked
 silence is excluded. Divide the change between reports by 48 to get
@@ -148,6 +197,6 @@ Build the individual targets and run the matching tests with the
 repository's isolated test settings.
 
 ```sh
-cmake --build build --target tst_remote_audio_receiver tst_audio_jitter_buffer tst_radio_codec_speaker_out
-ctest --test-dir build -R '^tst_(remote_audio_receiver(_wifi)?|audio_jitter_buffer|radio_codec_speaker_out)$' --output-on-failure
+cmake --build build --target tst_remote_audio_receiver tst_audio_jitter_buffer tst_radio_codec_speaker_out tst_remote_telemetry
+ctest --test-dir build -R '^tst_(remote_audio_receiver(_wifi)?|audio_jitter_buffer|radio_codec_speaker_out|remote_telemetry)$' --output-on-failure
 ```

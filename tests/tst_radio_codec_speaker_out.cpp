@@ -28,6 +28,8 @@
 // transmit ring empty.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Record the age of mixer output at radio underrun.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22  J.J. Boyd / KG4VCF  Measure radio speaker recovery
 //                                    after mixer stalls. AI-assisted via OpenAI Codex.
 //   2026-11-01  J.J. Boyd / KG4VCF  Radio audio clock regression coverage
@@ -437,6 +439,9 @@ private slots:
         for (int cycle = 0; cycle < 4; ++cycle) {
             // A producer stalls for 17 packets, then resumes at its normal
             // rate for 15 packets and hands over the entire backlog.
+            // The sender uses simulated time. Let the mixer's real
+            // monotonic clock advance before the first dry read.
+            QTest::qSleep(3);
             for (int i = 0; i < 17; ++i) {
                 tick();
             }
@@ -461,6 +466,9 @@ private slots:
             }
             QVERIFY(silentFrames > 0);
             const QString text = RadioConnection::radioAudioStatsText(stats);
+            QVERIFY(stats.lastMixerAgeUs >= 1'000);
+            QVERIFY2(text.contains(QStringLiteral(" lastMixerAgeUs=%1").arg(stats.lastMixerAgeUs)),
+                     qPrintable(text));
             QVERIFY2(text.contains(QStringLiteral("reprimeSilenceFrames=%1 ").arg(silentFrames)),
                      qPrintable(text));
             // The first returning burst has 15 packets saved plus 18

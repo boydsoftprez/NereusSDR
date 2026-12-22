@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original. Observational Core/GUI telemetry adapter.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Distinguish late audio arrivals and late worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-22: the diagnostics line carries displayRowsBlanked, the
 //               waterfall rows NB Blank replaced. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -447,6 +449,10 @@ void RemoteTelemetryController::logDiagnostics(qint64 now) const
            << QStringLiteral("deviceConsumedFrames=%1").arg(p.deviceConsumedFrames)
            << QStringLiteral("lastAdmittedPacketAgeMs=%1").arg(logged(p.lastAdmittedPacketAgeMs))
            << QStringLiteral("arrivalJitterMs=%1").arg(logged(p.arrivalJitterMs))
+           << QStringLiteral("maxWorkerWakeGapMs=%1").arg(p.maxWorkerWakeGapMs, 0, 'f', 1)
+           << QStringLiteral("workerStalls=%1").arg(p.workerStalls)
+           << QStringLiteral("maxArrivalGapMs=%1").arg(p.maxArrivalGapMs, 0, 'f', 1)
+           << QStringLiteral("arrivalStalls=%1").arg(p.arrivalStalls)
            << QStringLiteral("speakerQueuedMs=%1").arg(logged(p.speakerQueuedMs))
            << QStringLiteral("reorderQueuedMs=%1").arg(logged(p.reorderQueuedMs))
            << QStringLiteral("jitterHoldMs=%1").arg(logged(p.jitterHoldMs))

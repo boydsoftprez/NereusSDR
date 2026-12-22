@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-22: Distinguish late audio arrivals and late worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Cover consecutive arrival gaps and single-interval
 //               rewinds in native playback. J.J. Boyd (KG4VCF),
 //               AI-assisted via OpenAI Codex.
@@ -2306,6 +2308,34 @@ private slots:
         const float* samples = rig.device->lastRead();
         const QVector<float> heard(samples, samples + 2 * frames);
         QVERIFY(heardToneAmplitude(heard, 2, 0, 997, 48'000, 0, frames) > 0.05);
+    }
+
+    void matcherDistinguishesLateArrivalsFromLateWorkerWakes()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        QVERIFY(rig.run(99, false));
+        QVERIFY(rig.tick());
+        const auto link = rig.telemetry();
+        QCOMPARE(link.maxArrivalGapMs, 100.0);
+        QCOMPARE(link.arrivalStalls, quint64(1));
+        QCOMPARE(link.workerStalls, quint64(0));
+
+        QVERIFY(rig.run(99, true, false));
+        QVERIFY(rig.tick());
+        const auto worker = rig.telemetry();
+        QCOMPARE(worker.maxWorkerWakeGapMs, 100.0);
+        QCOMPARE(worker.workerStalls, quint64(1));
+        QCOMPARE(worker.arrivalStalls, quint64(1));
+        rig.stop();
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(200));
+        const auto fresh = rig.telemetry();
+        QCOMPARE(fresh.maxArrivalGapMs, 40.0);
+        QCOMPARE(fresh.maxWorkerWakeGapMs, 1.0);
+        QCOMPARE(fresh.workerStalls, quint64(0));
+        QCOMPARE(fresh.arrivalStalls, quint64(0));
     }
 
     void matcherCoversASecondGapAfterEarlyRelease()

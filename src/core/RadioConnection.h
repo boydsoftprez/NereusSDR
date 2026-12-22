@@ -7,6 +7,8 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Record the age of mixer output at radio underrun.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Count post-underrun silence and pre-trim queue depth
 //               on recovery. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
@@ -105,6 +107,7 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -1002,6 +1005,8 @@ public:
         if (m_radioAudioRing.tryPushCopy(reinterpret_cast<const uint8_t*>(stereo), bytes)
             != bytes) {
             m_radioAudioDroppedFrames.fetch_add(quint64(frames), std::memory_order_relaxed);
+        } else {
+            m_lastMixerWriteUs.store(radioAudioClockUs(), std::memory_order_relaxed);
         }
     }
     /// Frames the full ring refused, since the connection was made. Any thread.
@@ -1021,6 +1026,7 @@ public:
         quint64 sendErrors{0};
         quint64 reprimeSilenceFrames{0};  // sender demand unmet after running dry
         int lastReprimeQueued{0};         // frames before trimming on last recovery
+        qint64 lastMixerAgeUs{0};         // time since last successful push at underrun
     };
     virtual RadioAudioStats radioAudioStats() const
     {
@@ -1032,6 +1038,7 @@ public:
         st.cushionFrames = radioAudioCushionFrames();
         st.reprimeSilenceFrames = m_reprimeSilenceFrames.load(std::memory_order_relaxed);
         st.lastReprimeQueued = m_lastReprimeQueued.load(std::memory_order_relaxed);
+        st.lastMixerAgeUs = m_lastMixerAgeUs.load(std::memory_order_relaxed);
         return st;
     }
     /// One log fragment ("radioOut dropped=... underruns=..."). Log only.
@@ -1047,8 +1054,8 @@ public:
             text += QStringLiteral(" sent=%1 sendErrors=%2").arg(st.packetsSent).arg(st.sendErrors);
         }
         if (st.underruns != 0) {
-            text += QStringLiteral(" reprimeSilenceFrames=%1 lastReprimeQueued=%2")
-                        .arg(st.reprimeSilenceFrames).arg(st.lastReprimeQueued);
+            text += QStringLiteral(" reprimeSilenceFrames=%1 lastReprimeQueued=%2 lastMixerAgeUs=%3")
+                        .arg(st.reprimeSilenceFrames).arg(st.lastReprimeQueued).arg(st.lastMixerAgeUs);
         }
         return text;
     }
@@ -1425,6 +1432,15 @@ private:
     std::atomic<quint64> m_radioAudioTrimmedFrames{0};
     std::atomic<quint64> m_reprimeSilenceFrames{0};
     std::atomic<int> m_lastReprimeQueued{0};
+    std::atomic<qint64> m_lastMixerWriteUs{0};
+    std::atomic<qint64> m_lastMixerAgeUs{0};
+
+    static qint64 radioAudioClockUs() noexcept
+    {
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
     bool m_radioAudioFlowing{false};
 
     struct ByteSample { qint64 ms; qint64 bytes; };
@@ -1517,6 +1533,10 @@ protected:
         }
         if (queued < frames) {
             m_radioAudioFlowing = false;
+            // Approximate when the producer races this empty read. Never
+            // wait for the mixer or sample the clock on normal sender ticks.
+            const qint64 lastWrite = m_lastMixerWriteUs.load(std::memory_order_relaxed);
+            m_lastMixerAgeUs.store(radioAudioClockUs() - lastWrite, std::memory_order_relaxed);
             m_radioAudioUnderruns.fetch_add(1, std::memory_order_relaxed);
             m_reprimeSilenceFrames.fetch_add(quint64(frames), std::memory_order_relaxed);
             return false;

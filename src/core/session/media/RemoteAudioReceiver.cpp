@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Distinguish late audio arrivals and late worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Cover consecutive arrival gaps and single-interval
 //               rewinds in native playback. J.J. Boyd (KG4VCF),
 //               AI-assisted via OpenAI Codex.
@@ -435,6 +437,9 @@ struct RemoteAudioReceiver::Private {
     std::atomic<quint64> skipped{0};
     std::atomic<quint64> rewound{0};
     std::atomic<qint64> maxWakeGapNs{0};
+    std::atomic<quint64> workerStalls{0};
+    std::atomic<qint64> maxArrivalGapNs{0};
+    std::atomic<quint64> arrivalStalls{0};
     std::atomic<quint64> linkInterruptions{0};
     // Rate matcher ratio, published by the playback loop (R-R3-07). Like
     // reorderQueuedPackets it is reported only for a running context.
@@ -585,6 +590,9 @@ RemoteAudioReceiverTelemetry RemoteAudioReceiver::telemetry() const
         snapshot.skippedAudioMs = double(snapshot.skippedIntervals)
             * (double(d->packetDurationNs.load()) / 1'000'000.0);
         snapshot.maxWorkerWakeGapMs = double(d->maxWakeGapNs.load()) / 1'000'000.0;
+        snapshot.workerStalls = d->workerStalls.load();
+        snapshot.maxArrivalGapMs = double(d->maxArrivalGapNs.load()) / 1'000'000.0;
+        snapshot.arrivalStalls = d->arrivalStalls.load();
         snapshot.linkInterruptions = d->linkInterruptions.load();
         snapshot.receivedAudioPayloadBytes = d->receivedAudioPayloadBytes.load();
         snapshot.deviceConsumedFrames = d->deviceConsumedFrames.load();
@@ -726,6 +734,9 @@ bool RemoteAudioReceiver::start(quint32 ssrc, quint32 firstTimestamp, RemoteAudi
     d->skipped.store(0);
     d->rewound.store(0);
     d->maxWakeGapNs.store(0);
+    d->workerStalls.store(0);
+    d->maxArrivalGapNs.store(0);
+    d->arrivalStalls.store(0);
     d->linkInterruptions.store(0);
     d->hasDriftRatio.store(false);
     d->driftRatio.store(1.0);
@@ -1068,7 +1079,11 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     if (d->stopWorker.load()) { return false; }
     publishHold();
     const qint64 wakeAt = d->now();
-    maxWakeGap = std::max(maxWakeGap, wakeAt - previousWake);
+    const qint64 wakeGap = wakeAt - previousWake;
+    if (wakeGap > AudioJitterBuffer::kStallNs) {
+        ++d->workerStalls;
+    }
+    maxWakeGap = std::max(maxWakeGap, wakeGap);
     d->maxWakeGapNs.store(maxWakeGap);
     previousWake = wakeAt;
     // R-R3-21: a network interruption this wake (an arrival burst,
@@ -1109,7 +1124,14 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     bool admittedThisBatch = false;
     for (const auto& packet : incoming) {
         if (previousArrival != 0) {
-            maxArrivalGap = std::max(maxArrivalGap, packet.arrival - previousArrival);
+            const qint64 arrivalGap = packet.arrival - previousArrival;
+            if (arrivalGap > maxArrivalGap) {
+                maxArrivalGap = arrivalGap;
+                d->maxArrivalGapNs.store(maxArrivalGap);
+            }
+            if (arrivalGap > jitter.packetDurationNs() + AudioJitterBuffer::kStallNs) {
+                ++d->arrivalStalls;
+            }
         }
         previousArrival = packet.arrival;
         // 2026-10-16: the stream comes back after a quiet spell longer
