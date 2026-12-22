@@ -178,6 +178,7 @@ bool StationHost::start()
             && cfg.settings->value("Wavelog/Uploads").toString() == "True";
         if (!directory.isEmpty() || saved) {
             auto sync = std::make_unique<WavelogSync>([] { return std::optional<WavelogRadio>(); });
+            sync->uploads()->setLogbook(m_radioModel->logbookService());
             if (WavelogCredentials::restoreService(*sync, directory, qEnvironmentVariable("STATE_DIRECTORY"))) {
                 if (!sync->uploads()->enabled() && !sync->uploads()->serviceManaged()) {
                     qCWarning(lcApp) << "Wavelog uploads off. Check the service credential.";

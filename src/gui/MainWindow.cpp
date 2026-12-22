@@ -21850,6 +21850,7 @@ void MainWindow::ensureWavelog()
         m_wavelog->setRemoteClient(m_station.isRemote());
         WavelogCredentials::restore(*m_wavelog);
         if (!m_station.isRemote()) {
+            m_wavelog->uploads()->setLogbook(m_radioModel->logbookService());
             m_wavelog->uploads()->restore();
             if (m_qsoLog) { m_qsoLog->setUploads(m_wavelog->uploads()); }
         }

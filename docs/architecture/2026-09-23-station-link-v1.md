@@ -7579,43 +7579,80 @@ These command groups need a sentence beyond the table:
 
   Every message has `v` 2 and a `type`. `{"v":2,"error":"..."}`, in words
   for the operator, answers a message that cannot be read, is too large, is
-  of a type this Core does not know, or finds a log that cannot be shared.
-  It says nothing about single changes, so a device keeps them and may send
-  them again.
+  of a type this Core does not know, comes while the Core is busy, or finds a
+  log that cannot be shared. It says nothing about single changes, so a device
+  keeps them and may send them again. One paired device may have 4 requests
+  waiting, over all its sessions. A command id that is still waiting and is
+  sent again with another verb or message is answered with an error as well.
+  What a device still waits for when it is removed from the Core is not done.
 
   `exchange` sends a device's changes and asks for everyone else's:
   `book` and `after`, the last change it holds, and `changes`, each with
   `op` (a UUID made once, so a change sent again is applied once), `group`
   (what Undo takes back as one, or empty), `undoes` (the group it takes
-  back, or empty; it then names no contacts), `title`, `at` and `contacts`:
-  `uid`, `action` (`add`, `edit`, `delete` or `restore`), `base` (the
-  revision it was made on, or 0) and `fields`, by ADIF name, only what
-  changed, with an empty value for a field taken away. The answer has
-  `head`, `results` in the same order (`op`, `status` `applied`, `already`,
-  `refused` or `failed`, and `reason`; a `failed` one and those after it are
-  sent again later), and `changes` after `after`, in order: `seq`, `uid`,
-  `rev`, `action`, `fields` (each `[before, after]`), `at`, `device`,
-  `source`, `group`, `op`, `undoes` and `title`. `more` is true when others
-  remain. The Core names the device in the history by its pairing. Nothing
-  in the message does.
+  back, or empty; it then names no contacts), `title` (cut at 200
+  characters), `at` (when it was made, or empty), `source` (`operator`, which
+  is meant when it is left out, or `import`, whose contacts are never sent to
+  a service; nothing else is taken) and `contacts`: `uid`, `action` (`add`,
+  `edit`, `delete` or `restore`), `base` (the revision it was made on, or 0)
+  and `fields`, by ADIF name, only what changed, with an empty value for a
+  field taken away. A `group` belongs to the device and source that began it.
+  A change that names another's is refused.
+
+  The answer has `head`, `results` in the same order (`op`, `status` and
+  `reason`) and `changes` after `after`, in order. `status` is one of:
+
+  - `applied`, or `already` when it was sent before.
+  - `kept`: saved, but a contact it deletes was not deleted, because another
+    device had changed that contact first; `reason` says so. The device puts
+    the contact back. A change sent again is told the same again.
+  - `refused`: it will not be saved. The device gives it up and shows
+    `reason`.
+  - `failed`: it was not saved, and neither were those after it. The device
+    sends them again later.
+
+  Each of the answer's `changes` has `seq`, `uid`, `rev`, `action`, `fields`
+  (each `[before, after]`), `at` (when it was made), `received` (when the Core
+  saved it), `device`, `source`, `group`, `op`, `undoes` and `title`. `at` is
+  only for showing, and is `received` when the device gave no time or one
+  still to come. `seq` alone is the order. `more` is true when others remain.
+  The next `after` is then the `seq` of the last change in this answer, not
+  `head`. The Core names the device in the history by its pairing. Nothing in
+  the message does. Two devices of one name are still two devices to the Core.
+
+  An `edit` with no `fields` is a note: nothing about the contact changed, its
+  `rev` is the one it had, and `title` says why, as when a delete was kept. A
+  device shows it in the contact's history.
 
   `snapshot` copies the log: `after` 0, then each answer's `next` until that
   is 0. `rows` have `n`, `uid`, `rev`, `deleted` (when, or empty) and `adif`.
   Contacts may change meanwhile. A device then asks for the changes after the
-  first page's `head`, skips each whose `rev` it already has, and holds the
+  first page's `head`, does not apply one whose `rev` it already has to the
+  contact, but keeps every one, notes too, in its history, and holds the
   Core's exact log.
 
   A `book` that is not this log's, or an `after` past its `head`, is
   answered with an error and `"resync": true`, and no change is applied: the
-  device copies the log again. `lookup`, `answer`, `service`, `backup` and
-  `spot` ask the Core for something else; their answers have the same `type`.
+  device copies the log again.
 
-  A message is at most 256 KiB, its changes 64 contacts and 192 KiB
-  together. An answer's rows or changes stop at the same two limits, but one
-  is always sent.
+  `lookup`, `answer`, `service`, `backup` and `spot` ask the Core for
+  something else; their answers have the same `type`, `ok`, and `reason` when
+  that is false. `backup` has `action` `list`, `make`, `preview` or `restore`,
+  the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
+  made once. Sent again with it after a lost answer, it restores nothing more
+  and is answered as it was the first time, with `headSeq` and `groupId`, the
+  group that Undo takes back.
+
+  A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
+  more is answered with an error and `"tooLarge": true`, and the device sends
+  fewer changes at a time. A single change is never held up that way: one
+  contact may take more than 192 KiB, and one change that is too large in any
+  other way is `refused` by itself. When a message with one change in it is
+  over 256 KiB, `tooLarge` means that this change is refused. An answer's
+  rows or changes stop at 64 and 192 KiB, but one is always sent.
 - **The station log for older devices.** `logbook.exchange.v1` (`batch`
   utf8) adds a device's contacts and returns the Core's new ones, and never
-  carries an edit or a delete. `wavelog.configure.v1` (`batch` utf8) sets up
+  carries an edit or a delete. The history names the paired device. `wavelog.configure.v1` (`batch` utf8) sets up
   the Core's Wavelog uploads. Both are taken from any paired device signed in
   with its own key, with no declaration, and refused to anyone else.
 - **The amp's and tuner's own settings.** `setPgxlName`,

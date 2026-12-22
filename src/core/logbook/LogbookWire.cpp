@@ -14,6 +14,7 @@ using Status = ApplyResult::Status;
 
 constexpr auto kUnread = "The Core could not read this logbook request.";
 constexpr auto kTooMuch = "This logbook request is too large. Send fewer contacts at a time.";
+constexpr auto kTooMuchChange = "This change is too large to save at once.";
 constexpr auto kUnreadChange = "The Core could not read this change.";
 constexpr auto kMakeAgain = "This copy of the logbook no longer matches the Core and has to be copied again.";
 constexpr auto kEarlierFailed = "An earlier change could not be saved, so this one was not tried.";
@@ -28,6 +29,7 @@ QString nameOf(Status status)
     switch (status) {
     case Status::Applied: return QStringLiteral("applied");
     case Status::AlreadyApplied: return QStringLiteral("already");
+    case Status::Kept: return QStringLiteral("kept");
     case Status::Refused: return QStringLiteral("refused");
     case Status::Failed: break;
     }
@@ -67,10 +69,11 @@ Answer exchange(LogbookStore& store, const QJsonObject& request, const Asker& as
     }
     qsizetype contacts = 0;
     for (const QJsonValue& change : changes) { contacts += change.toObject().value("contacts").toArray().size(); }
-    if (changes.size() > kMaxContacts || contacts > kMaxContacts
-        || QJsonDocument(changes).toJson(QJsonDocument::Compact).size() > kMaxBatchBytes) {
-        return {refusal(QString::fromLatin1(kTooMuch))};
-    }
+    // One change that is too much is refused by itself further down, so that it
+    // does not hold up the ones after it for ever.
+    const bool tooMuch = changes.size() > kMaxContacts || contacts > kMaxContacts
+        || (contacts > 1 && QJsonDocument(changes).toJson(QJsonDocument::Compact).size() > kMaxBatchBytes);
+    if (tooMuch && changes.size() > 1) { return {tooLarge(), false, {}}; }
     const QString book = store.book();
     if (book.isEmpty() || !store.upgradeNotice().isEmpty()) { return {refusal(problemWith(store))}; }
     const qint64 known = store.headSeq();
@@ -86,14 +89,16 @@ Answer exchange(LogbookStore& store, const QJsonObject& request, const Asker& as
         if (failed) {
             // It may depend on the one that was not saved.
             result = {Status::Failed, 0, QString::fromLatin1(kEarlierFailed), {}};
+        } else if (tooMuch) {
+            result.reason = QString::fromLatin1(kTooMuchChange);
         } else if (set) {
-            set->device = asker.device;
-            set->source = LogSource::Operator;
+            set->device = asker.device.name;
+            set->deviceId = asker.device.id;
             if (asker.beforeChange) { asker.beforeChange(store, *set); }
             result = store.apply(*set, asker.destination);
         }
         failed = failed || result.status == Status::Failed;
-        out.changed = out.changed || result.status == Status::Applied;
+        out.changed = out.changed || result.status == Status::Applied || result.status == Status::Kept;
         results.append(QJsonObject{{"op", change.toObject().value("op").toString()}, {"status", nameOf(result.status)},
                                    {"reason", result.reason}});
     }
@@ -158,6 +163,16 @@ Answer snapshot(LogbookStore& store, const QJsonObject& request)
 
 } // namespace
 
+bool isTooLong(const QString& request)
+{
+    return request.size() > kMaxRequestBytes || request.toUtf8().size() > kMaxRequestBytes;
+}
+
+QString tooLarge()
+{
+    return textOf(QJsonObject{{"v", kVersion}, {"error", QString::fromLatin1(kTooMuch)}, {"tooLarge", true}});
+}
+
 QString refusal(const QString& words)
 {
     return textOf(QJsonObject{{"v", kVersion},
@@ -176,7 +191,7 @@ QString serviceReply(const QJsonObject& request, const QJsonObject& answer)
 Answer answer(LogbookStore& store, const QString& request, const Asker& asker)
 {
     const QByteArray bytes = request.toUtf8();
-    if (bytes.size() > kMaxRequestBytes) { return {refusal(QString::fromLatin1(kTooMuch))}; }
+    if (bytes.size() > kMaxRequestBytes) { return {tooLarge(), false, {}}; }
     const QJsonObject json = QJsonDocument::fromJson(bytes).object();
     const QString type = json.value("type").toString();
     if (json.value("v").toInt() != kVersion || type.isEmpty()) { return {refusal(QString::fromLatin1(kUnread))}; }
@@ -191,7 +206,16 @@ std::optional<ChangeSet> changeSetFrom(const QJsonObject& json)
     set.opId = QUuid(json.value("op").toString());
     set.groupId = QUuid(json.value("group").toString());
     set.undoes = QUuid(json.value("undoes").toString());
-    set.title = json.value("title").toString();
+    set.title = json.value("title").toString().left(kMaxTitle);
+    if (!set.title.isEmpty() && set.title.back().isHighSurrogate()) { set.title.chop(1); }
+    set.madeAt = QDateTime::fromString(json.value("at").toString(), Qt::ISODate);
+    // The only two that a device may name.
+    const QString source = json.value("source").toString(QStringLiteral("operator"));
+    if (source == LogbookStore::nameOf(LogSource::Import)) {
+        set.source = LogSource::Import;
+    } else if (source != LogbookStore::nameOf(LogSource::Operator)) {
+        return std::nullopt;
+    }
     // A name that is there and is not one would otherwise mean "none".
     if (set.opId.isNull() || set.groupId.isNull() != json.value("group").toString().isEmpty()
         || set.undoes.isNull() != json.value("undoes").toString().isEmpty()) { return std::nullopt; }
@@ -222,7 +246,8 @@ QJsonObject toJson(const LogChange& change)
         fields.insert(field.key(), QJsonArray{field.value().first, field.value().second});
     }
     return {{"seq", change.seq}, {"uid", textOf(change.uid)}, {"rev", change.rev},
-            {"action", LogbookStore::nameOf(change.action)}, {"fields", fields}, {"at", textOf(change.at)},
+            {"action", LogbookStore::nameOf(change.action)}, {"fields", fields}, {"at", textOf(change.madeAt)},
+            {"received", textOf(change.at)},
             {"device", change.device}, {"source", LogbookStore::nameOf(change.source)},
             {"group", textOf(change.groupId)}, {"op", textOf(change.opId)}, {"undoes", textOf(change.undoes)},
             {"title", change.title}};

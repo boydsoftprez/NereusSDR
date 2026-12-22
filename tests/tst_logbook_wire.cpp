@@ -40,7 +40,7 @@ QJsonObject exchange(const QString& book, qint64 after, const QJsonArray& change
 }
 QJsonObject ask(LogbookStore& store, const QJsonObject& request)
 {
-    return parsed(LogbookWire::answer(store, written(request), {QStringLiteral("Bench phone"), {}, {}}).text);
+    return parsed(LogbookWire::answer(store, written(request), {{QStringLiteral("Bench phone"), QStringLiteral("a")}, {}, {}}).text);
 }
 
 // Whether `got` is what `wanted` says, with its $ words.
@@ -49,6 +49,10 @@ bool same(const QJsonValue& got, const QJsonValue& wanted, const QString& book)
     if (wanted == "$any") { return true; }
     if (wanted == "$book") { return got == book; }
     if (wanted == "$text") { return !got.toString().isEmpty(); }
+    if (wanted == "$now") {
+        const QDateTime at = QDateTime::fromString(got.toString(), Qt::ISODate);
+        return at.isValid() && at <= QDateTime::currentDateTimeUtc();
+    }
     if (wanted == "$at") {
         return got.toString().endsWith('Z') && QDateTime::fromString(got.toString(), Qt::ISODate).isValid();
     }
@@ -94,7 +98,9 @@ private slots:
         for (const QJsonValue& item : cases) {
             const QString request = written(item["request"].toObject()).replace("$book", m_book);
             const LogbookWire::Answer answer =
-                LogbookWire::answer(*m_store, request, {fixture.value("device").toString(), {}, {}});
+                LogbookWire::answer(*m_store, request, {{fixture.value("device").toString(),
+                                                          item["deviceId"].toString(fixture.value("deviceId").toString())}, {}, {}});
+            QVERIFY2(!answer.text.contains("invented-"), "a device's id was sent");
             QVERIFY2(same(parsed(answer.text), item["reply"], m_book),
                      qPrintable(item["name"].toString() + ": " + answer.text));
         }
@@ -119,17 +125,34 @@ private slots:
     {
         QJsonArray contacts;
         for (int i = 0; i < 65; ++i) { contacts.append(newContact(i)); }
-        QVERIFY(ask(*m_store, exchange(m_book, 0, {change(contacts)})).contains("error"));
+        // Alone, such a change is refused by itself, and does not hold up what
+        // is behind it.
+        QJsonObject reply = ask(*m_store, exchange(m_book, 0, {change(contacts)}));
+        QCOMPARE(reply.value("results")[0]["status"].toString(), "refused");
         // Divided over two changes, they are still 65.
         const QJsonObject last = contacts.takeAt(64).toObject();
         QVERIFY(ask(*m_store, exchange(m_book, 0, {change(contacts), change({last})})).contains("error"));
         const QString long_(100 * 1024, 'x');
-        QVERIFY(ask(*m_store, exchange(m_book, 0, {change({newContact(1, long_), newContact(2, long_)})})).contains("error"));
+        QVERIFY(ask(*m_store, exchange(m_book, 0, {change({newContact(1, long_)}), change({newContact(2, long_)})})).value("tooLarge").toBool());
+        reply = ask(*m_store, exchange(m_book, 0, {change({newContact(1, long_), newContact(2, long_)})}));
+        QCOMPARE(reply.value("results")[0]["status"].toString(), "refused");
+        // One contact that is written longer than it is, and one that no log takes.
+        const QJsonObject quotes = change({newContact(2000, QString(120 * 1024, u'"'))});
+        QCOMPARE(ask(*m_store, exchange(m_book, 0, {change({newContact(1, QString(200 * 1024, 'x'))})}))
+                     .value("results")[0]["status"].toString(), "refused");
         // A long request is refused whatever is in it.
         QVERIFY(ask(*m_store, {{"v", 2}, {"type", "snapshot"}, {"after", 0}, {"pad", QString(256 * 1024, 'x')}}).contains("error"));
         QCOMPARE(m_store->headSeq(), 0);
         QCOMPARE(ask(*m_store, exchange(m_book, 0, {change(contacts)})).value("results")[0]["status"].toString(), "applied");
         QCOMPARE(m_store->headSeq(), 64);
+        reply = ask(*m_store, exchange(m_book, 64, {quotes}));
+        QCOMPARE(reply.value("results")[0]["status"].toString(), "applied");
+        QCOMPARE(reply.value("changes").toArray().size(), 1);
+        // A long title is cut, and never in the middle of a character.
+        QJsonObject titled = change({newContact(3000)});
+        titled.insert("title", QString(199, 'x') + QStringLiteral("\U0001F4FB and more"));
+        reply = ask(*m_store, exchange(m_book, 65, {titled}));
+        QCOMPARE(reply.value("changes")[0]["title"].toString(), QString(199, 'x'));
         for (const char* const text : {"", "[]", "{", "null", R"({"v":2,"type":"exchange","book":3,"after":0,"changes":[]})",
                                        R"({"v":2,"type":"exchange","book":"","after":-1,"changes":[]})"}) {
             QVERIFY2(parsed(LogbookWire::answer(*m_store, QString::fromLatin1(text), {}).text).contains("error"), text);
@@ -226,6 +249,19 @@ private slots:
         for (auto it = core.cbegin(); it != core.cend(); ++it) {
             QVERIFY2(device.value(it.key()) == it.value(), qPrintable(it.key().toString()));
         }
+    }
+
+    // Only contacts the operator logs go to a service.
+    void anImportQueuesNothing()
+    {
+        const LogbookWire::Asker asker{{QStringLiteral("Bench phone"), QStringLiteral("a")}, QStringLiteral("somewhere"), {}};
+        QJsonObject imported = change({newContact(1)});
+        imported.insert("source", "import");
+        LogbookWire::answer(*m_store, written(exchange(m_book, 0, {imported})), asker);
+        QCOMPARE(m_store->counts("somewhere").contacts, 1);
+        QCOMPARE(m_store->counts("somewhere").waiting, 0);
+        LogbookWire::answer(*m_store, written(exchange(m_book, 0, {change({newContact(2)})})), asker);
+        QCOMPARE(m_store->counts("somewhere").waiting, 1);
     }
 
     void aChangeThatWasNotSavedStopsTheOnesAfterIt()

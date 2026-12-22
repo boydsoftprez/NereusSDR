@@ -303,6 +303,11 @@ private slots:
 
         QCOMPARE(core.undo(QUuid(opId)).status, Status::Applied);
         QCOMPARE(core.contacts(), beforeRestore);
+        // Even now it is answered as it was the first time, and does nothing.
+        QCOMPARE(ask("restore", id, opId), restored);
+        QCOMPARE(core.contacts(), beforeRestore);
+        QVERIFY(!ask("restore", id, "not an identity").value("ok").toBool());
+        QCOMPARE(core.contacts(), beforeRestore);
         QCOMPARE(ask("preview", "../station-logbook").value("reason").toString(), "This backup is no longer there.");
         QVERIFY(!ask("restore", "").value("ok").toBool());
         QVERIFY(!core.request({{"request", "nothing"}}).value("ok").toBool());

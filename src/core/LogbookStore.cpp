@@ -795,7 +795,7 @@ bool LogbookStore::startWriting(Writing& writing)
         return failDatabase(writing.insert.lastError(), writing.adding);
     }
     if (!writing.history.prepare("INSERT INTO changes(seq,uid,rev,kind,fields,at,device,source,group_id,op_id,undoes,"
-                                 "title) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                                 "title,device_id,made_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
         return failDatabase(writing.history.lastError(), writing.adding);
     }
     QSqlQuery query(m_db);
@@ -819,10 +819,12 @@ bool LogbookStore::addHistory(Writing& writing, const QUuid& uid, qint64 rev, Lo
                               const QJsonObject& fields, const QString& title)
 {
     const ChangeSet& set = writing.set;
+    const bool dated = set.madeAt.isValid() && set.madeAt.toSecsSinceEpoch() <= writing.at;
     const QVariantList values{++writing.seq, text(uid), rev, nameOf(action),
                               QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)), writing.at,
                               textOrNull(set.device), nameOf(set.source), text(set.groupId), text(set.opId),
-                              textOrNull(set.undoes), textOrNull(title)};
+                              textOrNull(set.undoes), textOrNull(title), textOrNull(set.deviceId),
+                              dated ? QVariant(set.madeAt.toSecsSinceEpoch()) : QVariant()};
     for (int i = 0; i < values.size(); ++i) { writing.history.bindValue(i, values.at(i)); }
     if (!writing.history.exec()) { return failDatabase(writing.history.lastError(), writing.adding); }
     if (++writing.written % kBatch == 0) { QThread::yieldCurrentThread(); }
@@ -1009,11 +1011,24 @@ ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destinati
         if (query.next()) {
             result.status = Status::AlreadyApplied;
             result.headSeq = query.value(0).toLongLong();
+            // A delete that was not made is still not made.
+            query.prepare("SELECT uid,title FROM changes WHERE op_id=? AND kind='edit' AND fields='{}' ORDER BY seq");
+            query.addBindValue(text(set.opId));
+            if (!query.exec()) { failDatabase(query.lastError(), writing.adding); return stop(Status::Failed, m_error); }
+            while (query.next()) {
+                result.status = Status::Kept;
+                result.blocking.append(QUuid(query.value(0).toString()));
+                result.reason = query.value(1).toString();
+            }
             return result;
         }
         // An undo is one set, and a group that is undone is closed. Otherwise
-        // what Undo reverses would not be the whole group.
-        query.prepare("SELECT count(*),count(undoes) FROM changes WHERE group_id=?");
+        // what Undo reverses would not be the whole group. Nor may anyone else
+        // add to it, whose changes would then be undone with it.
+        query.prepare("SELECT count(*),count(undoes),coalesce(sum(coalesce(device_id,'')<>? OR source<>?),0) "
+                      "FROM changes WHERE group_id=?");
+        query.addBindValue(set.deviceId.isEmpty() ? QStringLiteral("") : set.deviceId);
+        query.addBindValue(NereusSDR::nameOf(set.source));
         query.addBindValue(text(set.groupId));
         bool undone = false;
         if (!query.exec() || !query.next()) {
@@ -1022,11 +1037,16 @@ ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destinati
         }
         const bool used = query.value(0).toInt() > 0;
         const bool isUndo = query.value(1).toInt() > 0;
+        const bool isOthers = query.value(2).toInt() > 0;
         query.finish();
         if (!isUndone(text(set.groupId), undone)) { return stop(Status::Failed, m_error); }
         if (isUndo || undone || (used && !set.undoes.isNull())) {
             return stop(Status::Refused, QStringLiteral("This belongs to a change that was undone, "
                                                         "so nothing more can be added to it."));
+        }
+        if (isOthers) {
+            return stop(Status::Refused, QStringLiteral("This belongs to a change that was made elsewhere, "
+                                                        "so nothing can be added to it."));
         }
     }
     if (!startWriting(writing)) { return stop(Status::Failed, m_error); }
@@ -1046,7 +1066,9 @@ ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destinati
     result.headSeq = writing.seq;
     // A log that could not be upgraded has no list of what was applied. There,
     // finding every contact already logged says the same.
-    result.status = m_schema == 1 && writing.written == 0 ? Status::AlreadyApplied : Status::Applied;
+    result.status = !result.blocking.isEmpty()              ? Status::Kept
+        : m_schema == 1 && writing.written == 0 ? Status::AlreadyApplied
+                                                : Status::Applied;
     return result;
 }
 
@@ -1066,11 +1088,12 @@ ApplyResult LogbookStore::apply(const ChangeSet& set, const QString& destination
     });
 }
 
-ApplyResult LogbookStore::undo(const QUuid& groupId, const QUuid& opId, const QString& device)
+ApplyResult LogbookStore::undo(const QUuid& groupId, const QUuid& opId, const LogDevice& device)
 {
     ChangeSet set;
     set.opId = opId;
-    set.device = device;
+    set.device = device.name;
+    set.deviceId = device.id;
     set.undoes = groupId;
     if (groupId.isNull()) {
         ApplyResult result;
@@ -1119,8 +1142,10 @@ bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, Ap
     if (change.action == LogAction::Delete) {
         bool changed = false;
         if (stored->deleted()) { return true; }
-        if (!changedElsewhere(*stored, change, writing.set.device, changed)) { return false; }
+        if (!changedElsewhere(*stored, change, writing.set.deviceId, changed)) { return false; }
         if (changed) {
+            result.blocking.append(stored->uid);
+            result.reason = QString::fromLatin1(kDeleteNotMade);
             return addHistory(writing, stored->uid, stored->rev, LogAction::Edit, {}, QString::fromLatin1(kDeleteNotMade));
         }
         return changeContact(writing, *stored, true, {}, writing.set.title, nullptr);
@@ -1142,15 +1167,15 @@ bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, Ap
     return changeContact(writing, *stored, false, fields, title, &result);
 }
 
-bool LogbookStore::changedElsewhere(const Stored& stored, const ContactChange& change, const QString& device,
+bool LogbookStore::changedElsewhere(const Stored& stored, const ContactChange& change, const QString& deviceId,
                                     bool& changed)
 {
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral("SELECT 1 FROM changes WHERE uid=? AND rev>? AND kind IN ('edit','restore') "
-                                 "AND NOT %1 AND coalesce(device,'')<>? LIMIT 1").arg(QLatin1StringView(kIsNote)));
+                                 "AND NOT %1 AND coalesce(device_id,'')<>? LIMIT 1").arg(QLatin1StringView(kIsNote)));
     query.addBindValue(text(stored.uid));
     query.addBindValue(change.baseRev);
-    query.addBindValue(device.isEmpty() ? QStringLiteral("") : device);
+    query.addBindValue(deviceId.isEmpty() ? QStringLiteral("") : deviceId);
     if (!query.exec()) { return failDatabase(query.lastError(), false); }
     changed = query.next();
     return true;
@@ -1310,7 +1335,7 @@ QVector<LogChange> LogbookStore::readChanges(const QString& filter, const QVaria
     if (!hasHistory()) { return out; }
     QSqlQuery query(m_db);
     query.setForwardOnly(true);
-    query.prepare("SELECT seq,uid,rev,kind,fields,at,device,source,group_id,op_id,undoes,title FROM changes " + filter);
+    query.prepare("SELECT seq,uid,rev,kind,fields,at,device,source,group_id,op_id,undoes,title,made_at FROM changes " + filter);
     for (const QVariant& value : values) { query.addBindValue(value); }
     if (!query.exec()) {
         failDatabase(query.lastError(), false);
@@ -1334,6 +1359,8 @@ QVector<LogChange> LogbookStore::readChanges(const QString& filter, const QVaria
         change.opId = QUuid(query.value(9).toString());
         change.undoes = QUuid(query.value(10).toString());
         change.title = query.value(11).toString();
+        change.madeAt = query.value(12).isNull() ? change.at
+                                                 : QDateTime::fromSecsSinceEpoch(query.value(12).toLongLong(), QTimeZone::utc());
         out.append(change);
     }
     if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
@@ -1752,13 +1779,15 @@ bool LogbookStore::request(QJsonObject& packet)
     return true;
 }
 
-bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination, int& added)
+bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination, const LogDevice& device, int& added)
 {
     if (rows.size() > kBatch) { return fail("Invalid logbook batch."); }
     if (rows.isEmpty()) { return true; }
     ChangeSet set;
     set.opId = QUuid::createUuid();
     set.groupId = set.opId;
+    set.device = device.name;
+    set.deviceId = device.id;
     set.source = LogSource::OldDevice;
     set.title = m_replica ? QStringLiteral("Received from the Core") : QStringLiteral("Received from a device");
     Writing writing(set, destination, m_db);
@@ -1811,7 +1840,8 @@ bool LogbookStore::bookAndLastId(QString& book, qint64& lastId)
     return !book.isEmpty() || fail("The logbook has no identity.");
 }
 
-bool LogbookStore::exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination)
+bool LogbookStore::exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination,
+                            const LogDevice& device)
 {
     bool ok = false;
     const qint64 after = packet.value("after").toString().toLongLong(&ok);
@@ -1831,7 +1861,7 @@ bool LogbookStore::exchange(const QJsonObject& packet, QJsonObject& reply, const
     }
     int added = 0;
     QJsonArray rows;
-    if (!writeBatch(packet.value("rows").toArray(), destination, added) || !readBatch(false, after, rows)) {
+    if (!writeBatch(packet.value("rows").toArray(), destination, device, added) || !readBatch(false, after, rows)) {
         m_db.rollback();
         return false;
     }
@@ -1868,7 +1898,7 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
         if (!query.exec()) { return rollback(query.lastError().text()); }
     }
     int inserted = 0;
-    if (!writeBatch(rows, {}, inserted)) { return rollback(m_error); }
+    if (!writeBatch(rows, {}, {}, inserted)) { return rollback(m_error); }
     query.prepare("DELETE FROM pending_core WHERE contact_id=?");
     for (const auto& item : packet.value("rows").toArray()) {
         query.bindValue(0, item.toObject().value("id").toString());

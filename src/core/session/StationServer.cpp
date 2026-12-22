@@ -1326,6 +1326,7 @@
 #include "core/session/BandStackFacade.h"
 #include "core/session/LogbookFacade.h"
 #include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWire.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
@@ -1798,6 +1799,10 @@ bool isBandStackMessage(const SessionMessage& message)
 // logbookVersion 2: the state of the Core's station log.
 constexpr const char* kLogbookKey = "logbook";
 constexpr auto kLogbookRefusal = "Core logbook unavailable.";
+// What one device may have waiting for the log, over all its sessions. A
+// device asks one thing at a time.
+constexpr int kMaxLogbookWaiting = 4;
+constexpr qint64 kLogbookBacklogLimit = 1024 * 1024;
 
 bool isLogbookMessage(const SessionMessage& message)
 {
@@ -3750,6 +3755,12 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
         // on transmit is released through a transfer to nobody.
         if (m_transmitHolder) {
             m_transmitHolder->release(id, QStringLiteral("The device was removed from the Core."));
+        }
+    });
+    // What a removed device still waits for in the log is not done.
+    connect(m_devices.get(), &DeviceStore::deviceRemoved, this, [this](const QByteArray& id) {
+        if (const std::shared_ptr<LogbookDevice> device = m_logbookDevices.take(id)) {
+            device->removed = true;
         }
     });
     // iPhone app Task 73 (ruling 4.11): revoking a device closes its slices,
@@ -11188,23 +11199,56 @@ void StationServer::handleLogbookExchange(SessionTransport* transport, const Ses
     // thread, so the answer comes later (answerLogbook).
     const bool second = message.commandVerb == "logbook.exchange.v2";
     LogbookService* const logbook = allowed ? m_radioModel->logbookService() : nullptr;
-    if (logbook == nullptr || (second && !peerGetsLogbook(transport))) {
+    // The name in the history is the one the device was paired with.
+    const std::optional<PairedDevice> record =
+        allowed ? m_devices->find(peerFor(transport).deviceId) : std::nullopt;
+    if (logbook == nullptr || !record || (second && !peerGetsLogbook(transport))) {
         send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, false,
                                                        QString::fromLatin1(kLogbookRefusal), {}));
         return;
     }
-    const Peer& peer = peerFor(transport);
-    const quint64 sessionId = peer.sessionId;
+    // Not taken now. Version 2 is told as for any message that was not
+    // answered, so the device keeps its changes and sends them again.
+    const auto notNow = [&](const QString& words, const QString& batch) {
+        send(transport, SessionMessages::commandResult(
+                            message.commandVerb, message.commandId, second, second ? QString() : words, {},
+                            second ? QList<MirrorUpdate>{{0, "batch", MirrorWireKind::Utf8, batch}}
+                                   : QList<MirrorUpdate>{}));
+    };
+    const QString request = message.arguments.first().value.toString();
+    if (LogbookWire::isTooLong(request)) {
+        notNow(QString::fromLatin1(kLogbookRefusal), LogbookWire::tooLarge());
+        return;
+    }
+    const quint64 sessionId = peerFor(transport).sessionId;
     LogbookSession& session = m_logbookSessions[sessionId];
-    if (session.running.contains(message.commandId)) {
+    const LogbookSession::Asked asked{message.commandVerb, request};
+    if (const auto running = session.running.constFind(message.commandId); running != session.running.cend()) {
+        if (*running != asked) {
+            const QString words = QStringLiteral("This request has the number of another that is not answered yet.");
+            notNow(words, LogbookWire::refusal(words));
+        }
         return; // Sent again. The answer to the first answers both.
     }
-    session.running.insert(message.commandId);
-    const QString request = message.arguments.first().value.toString();
+    // However often the device signs in, it is the same one that waits.
+    std::shared_ptr<LogbookDevice>& waiting = m_logbookDevices[record->id];
+    if (!waiting) {
+        waiting = std::make_shared<LogbookDevice>();
+    }
+    if (waiting->waiting >= kMaxLogbookWaiting || transport->backlogBytes() >= kLogbookBacklogLimit) {
+        const QString words = QStringLiteral("The Core is busy with the logbook. Try again shortly.");
+        notNow(words, LogbookWire::refusal(words));
+        return;
+    }
+    ++waiting->waiting;
+    session.running.insert(message.commandId, asked);
+    LogDevice device(record->name, StationIdentity::toBase64Url(record->id));
+    device.removed = std::shared_ptr<const std::atomic<bool>>(waiting, &waiting->removed);
     WavelogUploads* const uploads = wavelogUploads();
-    const auto answer = [this, to = QPointer<SessionTransport>(transport), sessionId,
+    const auto answer = [this, to = QPointer<SessionTransport>(transport), sessionId, waiting,
                          verb = message.commandVerb, id = message.commandId](bool accepted, const QString& batch,
                                                                              bool changed, bool nothingCarried) {
+        --waiting->waiting;
         if (changed) {
             // Whoever shows the log on this computer reads it again.
             if (auto* local = m_radioModel ? m_radioModel->findChild<LogbookSync*>() : nullptr) {
@@ -11214,15 +11258,13 @@ void StationServer::handleLogbookExchange(SessionTransport* transport, const Ses
         answerLogbook(to, sessionId, verb, id, accepted, batch, nothingCarried);
     };
     if (!second) {
-        LogbookSync::serve(*logbook, request, uploads, session.group, this,
+        LogbookSync::serve(*logbook, request, uploads, session.group, device, this,
                            [answer](const LogbookSync::Served& served) {
                                answer(served.accepted, served.reply, served.added > 0, served.nothingCarried);
                            });
         return;
     }
-    // The name in the history is the one the device was paired with.
-    const std::optional<PairedDevice> device = m_devices->find(peer.deviceId);
-    logbook->exchange(request, device ? device->name : QString(), uploads ? uploads->destination() : QString(), this,
+    logbook->exchange(request, device, uploads ? uploads->destination() : QString(), this,
                       [answer, uploads = QPointer<WavelogUploads>(uploads)](const QString& reply, bool changed) {
                           if (changed && uploads) { uploads->wake(); }
                           answer(true, reply, changed, false);

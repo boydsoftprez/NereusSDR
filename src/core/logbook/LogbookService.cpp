@@ -85,7 +85,7 @@ void LogbookService::apply(const ChangeSet& set, const QString& destination, QOb
     }, std::move(done));
 }
 
-void LogbookService::undo(const QUuid& groupId, const QUuid& opId, const QString& device, QObject* context,
+void LogbookService::undo(const QUuid& groupId, const QUuid& opId, const LogDevice& device, QObject* context,
                           std::function<void(ApplyResult)> done)
 {
     m_worker->ask<ApplyResult>(context, [backups = m_backups.get(), groupId, opId, device, now = m_now()](LogbookStore& store) {
@@ -97,7 +97,7 @@ void LogbookService::undo(const QUuid& groupId, const QUuid& opId, const QString
     }, std::move(done));
 }
 
-void LogbookService::request(const QJsonObject& request, const QString& device, QObject* context,
+void LogbookService::request(const QJsonObject& request, const LogDevice& device, QObject* context,
                              std::function<void(QJsonObject)> answer)
 {
     const QString action = request.value("action").toString();
@@ -112,7 +112,7 @@ void LogbookService::request(const QJsonObject& request, const QString& device, 
     } else if (backup && action == "make") {
         m_backups->make(context, [answer = std::move(answer)](const QString& reason) {
             answer(reason.isEmpty() ? QJsonObject{{"ok", true}} : refused(reason));
-        });
+        }, device);
     } else if (backup && action == "preview") {
         m_backups->preview(id, context, [answer = std::move(answer)](const std::optional<BackupPreview>& preview,
                                                                     const QString& reason) {
@@ -127,6 +127,12 @@ void LogbookService::request(const QJsonObject& request, const QString& device, 
         });
     } else if (backup && action == "restore") {
         QUuid opId(request.value("opId").toString());
+        if (opId.isNull() && !request.value("opId").toString().isEmpty()) {
+            m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
+                answer(refused(QStringLiteral("The Core could not read this restore request.")));
+            });
+            return;
+        }
         if (opId.isNull()) { opId = QUuid::createUuid(); }
         m_backups->restore(id, opId, device, context, [answer = std::move(answer), opId](const ApplyResult& result) {
             const bool ok = result.status == ApplyResult::Status::Applied
@@ -144,7 +150,7 @@ void LogbookService::request(const QJsonObject& request, const QString& device, 
     }
 }
 
-void LogbookService::exchange(const QString& request, const QString& device, const QString& destination,
+void LogbookService::exchange(const QString& request, const LogDevice& device, const QString& destination,
                               QObject* context, std::function<void(QString, bool)> done)
 {
     LogbookWire::Asker asker{device, destination,
@@ -152,9 +158,10 @@ void LogbookService::exchange(const QString& request, const QString& device, con
                                  backups->beforeChange(store, set, now);
                              }};
     m_worker->ask<LogbookWire::Answer>(context, [request, asker = std::move(asker)](LogbookStore& store) {
+        if (asker.device.isRemoved()) { return LogbookWire::Answer{LogbookWire::refusal({}), false, {}}; }
         return LogbookWire::answer(store, request, asker);
     }, [service = QPointer<LogbookService>(this), device, context, done = std::move(done)](const LogbookWire::Answer& answer) {
-        if (!answer.text.isEmpty() || !service) {
+        if (!answer.text.isEmpty() || !service || device.isRemoved()) {
             done(answer.text.isEmpty() ? LogbookWire::refusal({}) : answer.text, answer.changed);
             return;
         }

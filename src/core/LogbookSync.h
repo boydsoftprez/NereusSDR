@@ -12,6 +12,7 @@
 
 namespace NereusSDR {
 class LogbookService;
+struct LogDevice;
 class StationClient;
 class WavelogUploads;
 struct SessionMessage;
@@ -32,7 +33,7 @@ public:
         bool nothingCarried = false;
     };
     static void serve(LogbookService& logbook, const QString& input, WavelogUploads* uploader, const QUuid& session,
-                      QObject* context, std::function<void(Served)> done);
+                      const LogDevice& device,                      QObject* context, std::function<void(Served)> done);
     void wake();
     QString status() const { return m_status; }
     bool canConfigureUploads() const;

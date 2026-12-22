@@ -46,7 +46,8 @@ public:
     static bool isKeptElsewhere(const QString& path);
     // Replication is append-only, matching the logbook's save/import operations.
     bool request(QJsonObject& packet);
-    bool exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination = {});
+    bool exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination = {},
+                  const LogDevice& device = {});
     bool acknowledge(const QJsonObject& packet, const QJsonObject& reply, int& added);
     static constexpr int kBatch = 64;
     bool open(const QString& path);
@@ -106,7 +107,7 @@ public:
     ApplyResult apply(const ChangeSet& set, const QString& destination = {});
     // Reverses a whole group as a new group named by `opId`, which can itself
     // be undone.
-    ApplyResult undo(const QUuid& groupId, const QUuid& opId, const QString& device);
+    ApplyResult undo(const QUuid& groupId, const QUuid& opId, const LogDevice& device);
     // Oldest first. A limit below 0 means all.
     QVector<LogChange> changesSince(qint64 seq, int limit);
     // Empty for a contact that has not changed since the log was upgraded.
@@ -202,7 +203,7 @@ private:
     bool addHistory(Writing& writing, const QUuid& uid, qint64 rev, LogAction action, const QJsonObject& fields,
                     const QString& title);
     bool load(const QUuid& uid, std::optional<Stored>& stored);
-    bool changedElsewhere(const Stored& stored, const ContactChange& change, const QString& device, bool& changed);
+    bool changedElsewhere(const Stored& stored, const ContactChange& change, const QString& deviceId, bool& changed);
     bool isUndone(const QString& group, bool& undone);
     // The contacts a later change stops this group being undone for.
     bool laterChanges(const QString& group, QVector<QUuid>& blocking, QString& reason);
@@ -243,7 +244,7 @@ private:
     bool bookAndLastId(QString& book, qint64& lastId);
     bool ensureQueue();
     bool configureReplica();
-    bool writeBatch(const QJsonArray& rows, const QString& destination, int& added);
+    bool writeBatch(const QJsonArray& rows, const QString& destination, const LogDevice& device, int& added);
     bool readBatch(bool outbox, qint64 after, QJsonArray& rows);
     bool m_replica = false;
     bool fail(const QString& reason);

@@ -3092,9 +3092,17 @@ private:
     // What each session has asked of the log and not been answered yet, and
     // the name under which its version 1 contacts have their one backup.
     struct LogbookSession {
-        QSet<quint32> running;
+        using Asked = std::pair<QByteArray, QString>; // The verb and the request.
+        QHash<quint32, Asked> running;
         QUuid group = QUuid::createUuid();
     };
+    // What a paired device waits for, however many sessions asked. `removed`
+    // is read on the log's thread.
+    struct LogbookDevice {
+        int waiting = 0;
+        std::atomic<bool> removed{false};
+    };
+    QHash<QByteArray, std::shared_ptr<LogbookDevice>> m_logbookDevices;
     QHash<quint64, LogbookSession> m_logbookSessions;
     std::unique_ptr<SetupDescriptionService> m_setupDescription;
     // Parity Task 19 (R-IOS-25): the record streams by name, the id of the

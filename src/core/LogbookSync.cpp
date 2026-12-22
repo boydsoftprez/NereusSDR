@@ -109,20 +109,20 @@ ChangeSet newContactsIn(LogbookStore& store, const QJsonArray& rows, const QUuid
 } // namespace
 
 void LogbookSync::serve(LogbookService& logbook, const QString& input, WavelogUploads* uploader, const QUuid& session,
-                        QObject* context, std::function<void(Served)> done)
+                        const LogDevice& device, QObject* context, std::function<void(Served)> done)
 {
     struct Exchanged {
         Served served;
         QJsonObject reply;
     };
-    logbook.worker()->ask<Exchanged>(context, [input, session, destination = uploader ? uploader->destination() : QString(),
+    logbook.worker()->ask<Exchanged>(context, [input, session, device, destination = uploader ? uploader->destination() : QString(),
                                                backups = logbook.backups(), now = QDateTime::currentDateTime()](LogbookStore& store) {
         Exchanged out;
-        if (input.size() > 256 * 1024) { return out; }
+        if (input.size() > 256 * 1024 || device.isRemoved()) { return out; }
         const QJsonObject request = QJsonDocument::fromJson(input.toUtf8()).object();
         const QJsonArray rows = request.value("rows").toArray();
         backups->beforeChange(store, newContactsIn(store, rows, session), now);
-        out.served.accepted = store.exchange(request, out.reply, destination);
+        out.served.accepted = store.exchange(request, out.reply, destination, device);
         out.served.added = out.reply.value("added").toInt();
         out.served.nothingCarried = rows.isEmpty() && out.reply.value("rows").toArray().isEmpty();
         return out;

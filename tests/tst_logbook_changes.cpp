@@ -66,6 +66,7 @@ ChangeSet setOf(const QVector<ContactChange>& changes, const QString& device = "
     ChangeSet set;
     set.opId = QUuid::createUuid();
     set.device = device;
+    set.deviceId = device;
     set.title = title;
     set.changes = changes;
     return set;
@@ -276,7 +277,7 @@ private slots:
         QCOMPARE(change.rev, 2);
         QCOMPARE(change.device, "Shack");
 
-        QCOMPARE(store.undo(rename.opId, QUuid::createUuid(), "Shack").status, Status::Applied);
+        QCOMPARE(store.undo(rename.opId, QUuid::createUuid(), LogDevice("Shack", "Shack")).status, Status::Applied);
         QCOMPARE(stored(), record);
         // A new field goes at the end of the record, and an empty value removes one.
         QCOMPARE(store.apply(setOf({edit(uid, 3, {{"STATE", "MA"}, {"name", ""}})})).status, Status::Applied);
@@ -334,7 +335,7 @@ private slots:
         QCOMPARE(store.apply(correct).status, Status::Applied);
         QCOMPARE(country(), "Canada");
         QCOMPARE(store.contact(uid)->field(mark), "Y");
-        QCOMPARE(store.undo(correct.opId, QUuid::createUuid(), "Shack").status, Status::Applied);
+        QCOMPARE(store.undo(correct.opId, QUuid::createUuid(), LogDevice("Shack", "Shack")).status, Status::Applied);
         QCOMPARE(country(), derived);
         QCOMPARE(store.contact(uid)->field(mark), "");
         QCOMPARE(store.apply(setOf({edit(uid, 4, {{"COUNTRY", "Canada"}})})).status, Status::Applied);
@@ -383,7 +384,7 @@ private slots:
         const ChangeSet restore = setOf({{uid, LogAction::Restore, 2, {}}});
         QCOMPARE(store.apply(restore).status, Status::Applied);
         QVERIFY(isDeleted(false));
-        QCOMPARE(store.undo(restore.opId, QUuid::createUuid(), "Shack").status, Status::Applied);
+        QCOMPARE(store.undo(restore.opId, QUuid::createUuid(), LogDevice("Shack", "Shack")).status, Status::Applied);
         QVERIFY(isDeleted(true));
         QVERIFY(store.exportAdif(m_dir->filePath("out.adi")));
         QCOMPARE(AdifLog::read(m_dir->filePath("out.adi")).size(), 1);
@@ -397,18 +398,18 @@ private slots:
         const QUuid undo1 = QUuid::createUuid();
         const QUuid undo2 = QUuid::createUuid();
         const QUuid undo3 = QUuid::createUuid();
-        QCOMPARE(store.undo(second.opId, undo1, "Phone").status, Status::Applied);
+        QCOMPARE(store.undo(second.opId, undo1, LogDevice("Phone", "Phone")).status, Status::Applied);
         QVERIFY(store.contact(other)->deletedAt.isValid());
         QCOMPARE(store.historyOf(other).last().undoes, second.opId);
         QCOMPARE(store.historyOf(other).last().title, "Undid: Logged K2ABC");
-        QCOMPARE(store.undo(second.opId, QUuid::createUuid(), "Phone").reason, "This was already undone.");
-        QCOMPARE(store.undo(undo1, undo2, "Phone").status, Status::Applied);
+        QCOMPARE(store.undo(second.opId, QUuid::createUuid(), LogDevice("Phone", "Phone")).reason, "This was already undone.");
+        QCOMPARE(store.undo(undo1, undo2, LogDevice("Phone", "Phone")).status, Status::Applied);
         QVERIFY(!store.contact(other)->deletedAt.isValid());
         QCOMPARE(store.historyOf(other).last().title, "Redid: Logged K2ABC");
-        QCOMPARE(store.undo(second.opId, undo3, "Phone").status, Status::Applied);
+        QCOMPARE(store.undo(second.opId, undo3, LogDevice("Phone", "Phone")).status, Status::Applied);
         QVERIFY(store.contact(other)->deletedAt.isValid());
-        QCOMPARE(store.undo(second.opId, undo3, "Phone").status, Status::AlreadyApplied);
-        QCOMPARE(store.undo(QUuid::createUuid(), QUuid::createUuid(), "Phone").reason, "There is nothing to undo.");
+        QCOMPARE(store.undo(second.opId, undo3, LogDevice("Phone", "Phone")).status, Status::AlreadyApplied);
+        QCOMPARE(store.undo(QUuid::createUuid(), QUuid::createUuid(), LogDevice("Phone", "Phone")).reason, "There is nothing to undo.");
     }
 
     void undoStopsAtALaterChange()
@@ -429,7 +430,7 @@ private slots:
         const QString reason = "K1ABCD was changed after this. Undo that change first.";
         const QStringList before = everything(m_path);
         const QUuid refusedOp = QUuid::createUuid();
-        const ApplyResult refused = store.undo(many.opId, refusedOp, "Shack");
+        const ApplyResult refused = store.undo(many.opId, refusedOp, LogDevice("Shack", "Shack"));
         QCOMPARE(refused.status, Status::Refused);
         QCOMPARE(refused.blocking, QVector<QUuid>{b});
         QCOMPARE(refused.reason, reason);
@@ -449,18 +450,18 @@ private slots:
         // Doing as the reason says works, though undoing is itself a change.
         // The refused undo may be sent again unchanged.
         const QUuid undoLater = QUuid::createUuid();
-        QCOMPARE(store.undo(later.opId, undoLater, "Phone").status, Status::Applied);
+        QCOMPARE(store.undo(later.opId, undoLater, LogDevice("Phone", "Phone")).status, Status::Applied);
         QCOMPARE(store.groups(1, 1).first().undone, true);
-        QCOMPARE(store.undo(many.opId, refusedOp, "Shack").status, Status::Applied);
+        QCOMPARE(store.undo(many.opId, refusedOp, LogDevice("Shack", "Shack")).status, Status::Applied);
         for (const QUuid& uid : {a, b, c}) { QCOMPARE(store.contact(uid)->entry.comment, ""); }
         QCOMPARE(store.contact(b)->entry.name, "Alma");
         // Bringing the later change back now would mix the two.
-        QCOMPARE(store.undo(undoLater, QUuid::createUuid(), "Phone").blocking, QVector<QUuid>{b});
-        QCOMPARE(store.undo(refusedOp, QUuid::createUuid(), "Shack").status, Status::Applied);
+        QCOMPARE(store.undo(undoLater, QUuid::createUuid(), LogDevice("Phone", "Phone")).blocking, QVector<QUuid>{b});
+        QCOMPARE(store.undo(refusedOp, QUuid::createUuid(), LogDevice("Shack", "Shack")).status, Status::Applied);
         QCOMPARE(store.contact(c)->entry.comment, "Field Day");
-        QCOMPARE(store.undo(undoLater, QUuid::createUuid(), "Phone").status, Status::Applied);
+        QCOMPARE(store.undo(undoLater, QUuid::createUuid(), LogDevice("Phone", "Phone")).status, Status::Applied);
         QCOMPARE(store.contact(b)->entry.name, "Bruno");
-        QCOMPARE(store.undo(many.opId, QUuid::createUuid(), "Shack").reason, reason);
+        QCOMPARE(store.undo(many.opId, QUuid::createUuid(), LogDevice("Shack", "Shack")).reason, reason);
     }
 
     void groupOfSeveralSets()
@@ -496,7 +497,7 @@ private slots:
         QCOMPARE(store.apply(knot).status, Status::Refused);
         knot.groupId = group;
         QCOMPARE(store.apply(knot).status, Status::Refused);
-        QCOMPARE(store.undo(undo.opId, QUuid::createUuid(), "Shack").status, Status::Applied);
+        QCOMPARE(store.undo(undo.opId, QUuid::createUuid(), LogDevice("Shack", "Shack")).status, Status::Applied);
         QCOMPARE(store.contact(a)->entry.name, "Bruno");
         QCOMPARE(countOf(store), 2);
         QCOMPARE(store.apply(late).status, Status::Applied);
@@ -517,7 +518,7 @@ private slots:
         QCOMPARE(now.entry.comment, "Loud");
         QCOMPARE(now.entry.name, "Celia");
         QCOMPARE(store.historyOf(uid).last().fields.value("NAME"), qMakePair(QString("Bruno"), QString("Celia")));
-        QCOMPARE(store.undo(last.opId, QUuid::createUuid(), "Tablet").status, Status::Applied);
+        QCOMPARE(store.undo(last.opId, QUuid::createUuid(), LogDevice("Tablet", "Tablet")).status, Status::Applied);
         QCOMPARE(store.contact(uid)->entry.name, "Bruno");
         const QVector<LogChange> recent = store.changesSince(1, 2);
         QCOMPARE(recent.size(), 2);
@@ -543,7 +544,13 @@ private slots:
 
         // The other way round: the delete arrives after an edit it did not know.
         const ChangeSet lateDelete = setOf({{uid, LogAction::Delete, 2, {}}}, "Phone", "Deleted K1ABC");
-        QCOMPARE(store.apply(lateDelete).status, Status::Applied);
+        ApplyResult kept = store.apply(lateDelete);
+        for (int i = 0; i < 2; ++i) {
+            QCOMPARE(kept.status, Status::Kept);
+            QCOMPARE(kept.blocking, QVector<QUuid>{uid});
+            QCOMPARE(kept.reason, "Kept in the log. Another device had changed it before this delete arrived");
+            kept = store.apply(lateDelete); // The answer was lost.
+        }
         QCOMPARE(countOf(store), 1);
         QCOMPARE(store.contact(uid)->rev, 3);
         QCOMPARE(store.historyOf(uid).size(), 4);
@@ -552,7 +559,7 @@ private slots:
         QVERIFY(note.fields.isEmpty());
         QCOMPARE(store.groups(0, 1).first().cannotUndo, "There is nothing to undo.");
         // That entry changed nothing, so it does not stand in the way.
-        QCOMPARE(store.undo(late.opId, QUuid::createUuid(), "Tablet").status, Status::Applied);
+        QCOMPARE(store.undo(late.opId, QUuid::createUuid(), LogDevice("Tablet", "Tablet")).status, Status::Applied);
         QVERIFY(store.contact(uid)->deletedAt.isValid());
         QCOMPARE(store.contact(uid)->entry.name, "Alma");
 
@@ -635,7 +642,7 @@ private slots:
             QCOMPARE(refused.status, Status::Refused);
             QCOMPARE(refused.reason, cannot);
         }
-        QCOMPARE(store.undo(logged.opId, QUuid::createUuid(), "Shack").status, Status::Refused);
+        QCOMPARE(store.undo(logged.opId, QUuid::createUuid(), LogDevice("Shack", "Shack")).status, Status::Refused);
         Raw raw(m_path);
         QCOMPARE(raw.one("PRAGMA user_version").toInt(), 1);
         QCOMPARE(raw.one("SELECT count(*) FROM contacts").toInt(), 201);
@@ -669,7 +676,7 @@ private slots:
         QCOMPARE(refused.status, Status::Refused);
         QVERIFY(!refused.reason.isEmpty());
         QCOMPARE(refused.reason, store.upgradeNotice());
-        QCOMPARE(store.undo(QUuid::createUuid(), QUuid::createUuid(), "Shack").reason, store.upgradeNotice());
+        QCOMPARE(store.undo(QUuid::createUuid(), QUuid::createUuid(), LogDevice("Shack", "Shack")).reason, store.upgradeNotice());
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), before);
     }

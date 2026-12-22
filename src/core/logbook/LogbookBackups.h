@@ -63,13 +63,13 @@ public:
     // As entries(), but after everything asked before this is done.
     void list(QObject* context, std::function<void(QVector<BackupEntry>)> done);
     // One the operator asked for. An empty reason means it was made.
-    void make(QObject* context, std::function<void(QString reason)> done);
+    void make(QObject* context, std::function<void(QString reason)> done, const LogDevice& device = {});
     // Nothing, with the reason, when the backup cannot be restored.
     void preview(const QString& id, QObject* context,
                  std::function<void(std::optional<BackupPreview>, QString reason)> done);
     // One change group, which Undo reverses. A second request with the same
     // `opId` changes nothing.
-    void restore(const QString& id, const QUuid& opId, const QString& device, QObject* context,
+    void restore(const QString& id, const QUuid& opId, const LogDevice& device, QObject* context,
                  std::function<void(ApplyResult)> done);
     // For a log that is damaged: the newest backup that is whole.
     void findNewestGood(QObject* context, std::function<void(std::optional<BackupEntry>)> done);

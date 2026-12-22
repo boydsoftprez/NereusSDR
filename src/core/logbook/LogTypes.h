@@ -13,6 +13,9 @@
 #include <QUuid>
 #include <QVector>
 
+#include <atomic>
+#include <memory>
+
 namespace NereusSDR {
 
 enum class LogAction { Add, Edit, Delete, Restore };
@@ -42,18 +45,39 @@ struct ContactChange {
     QMap<QString, QString> fields;
 };
 
+// Who makes a change: a paired device, or nobody named on the Core itself.
+struct LogDevice {
+    LogDevice() = default;
+    LogDevice(const QString& pairedName, const QString& pairedId = {}) : name(pairedName), id(pairedId) {}
+    LogDevice(const char* pairedName) : name(QString::fromUtf8(pairedName)) {}
+    QString name; // To show. Several devices can have the same one.
+    // The pairing's own. It tells devices apart, and stays in this log: it is
+    // never sent to a device or written to the program's log.
+    QString id;
+    // Set when the device is removed from the Core. What it asked for and has
+    // not been started is then left.
+    std::shared_ptr<const std::atomic<bool>> removed;
+    bool isRemoved() const { return removed && removed->load(); }
+};
+
 // Changes that are saved together or not at all.
 struct ChangeSet {
     QUuid opId; // Applied once, however often it arrives.
-    // What Undo reverses as one. Several sets may share it. When null the set
-    // is a group of its own and its opId names the group.
+    // What Undo reverses as one. Several sets of one device and source may
+    // share it. When null the set is a group of its own and its opId names the
+    // group.
     QUuid groupId;
     // The group this set reverses. The log works out the changes for itself,
     // so `changes` is not read.
     QUuid undoes;
     QString device;
+    QString deviceId; // LogDevice::id.
     QString title;
     LogSource source{LogSource::Operator};
+    // When the change was made, as its device says. Only shown: `seq` is the
+    // order and revisions decide who wins. A time that is still to come is
+    // left out.
+    QDateTime madeAt;
     QVector<ContactChange> changes;
 };
 
@@ -61,12 +85,15 @@ struct ApplyResult {
     enum class Status {
         Applied,
         AlreadyApplied,
+        // Saved, but `blocking` were not deleted, and `reason` says why. The
+        // history has a note for each. Sending it again says the same.
+        Kept,
         Refused, // Asking again will not help until something else changes.
         Failed   // Nothing was saved. The same set may be tried again.
     };
     Status status{Status::Failed};
     qint64 headSeq{0};
-    QString reason; // For the operator, when refused or failed.
+    QString reason; // For the operator, when refused, failed or kept.
     QVector<QUuid> blocking;
 };
 
@@ -78,7 +105,8 @@ struct LogChange {
     qint64 rev{0};
     LogAction action{LogAction::Edit};
     QMap<QString, QPair<QString, QString>> fields; // Before and after.
-    QDateTime at;
+    QDateTime at;     // When this log saved it.
+    QDateTime madeAt; // When it was made, for the operator. `at` when not known.
     QString device;
     LogSource source{LogSource::Operator};
     QUuid groupId, opId, undoes;

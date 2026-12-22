@@ -133,9 +133,10 @@ void LogbookBackups::list(QObject* context, std::function<void(QVector<BackupEnt
     m_worker.ask<QVector<BackupEntry>>(context, [this](LogbookStore&) { return allEntries(); }, std::move(done));
 }
 
-void LogbookBackups::make(QObject* context, std::function<void(QString)> done)
+void LogbookBackups::make(QObject* context, std::function<void(QString)> done, const LogDevice& device)
 {
-    m_worker.ask<QString>(context, [this, now = m_now()](LogbookStore& store) {
+    m_worker.ask<QString>(context, [this, device, now = m_now()](LogbookStore& store) {
+        if (device.isRemoved()) { return QString(); }
         return makeNow(store, Kind::Asked, now);
     }, std::move(done));
 }
@@ -171,16 +172,18 @@ void LogbookBackups::preview(const QString& id, QObject* context,
     });
 }
 
-void LogbookBackups::restore(const QString& id, const QUuid& opId, const QString& device, QObject* context,
+void LogbookBackups::restore(const QString& id, const QUuid& opId, const LogDevice& device, QObject* context,
                              std::function<void(ApplyResult)> done)
 {
     m_worker.ask<ApplyResult>(context, [this, id, opId, device, now = m_now()](LogbookStore& store) {
         ApplyResult result;
         result.status = ApplyResult::Status::Refused;
+        if (device.isRemoved()) { return result; }
         if (store.hasApplied(opId)) {
-            result.status = ApplyResult::Status::AlreadyApplied;
-            result.headSeq = store.headSeq();
-            return result;
+            // Answered as it was the first time, whatever the log holds now.
+            ChangeSet again;
+            again.opId = opId;
+            return store.apply(again);
         }
         const QString path = pathOf(id);
         const std::optional<File> file = fileOf(path);
@@ -203,7 +206,8 @@ void LogbookBackups::restore(const QString& id, const QUuid& opId, const QString
         makeNow(store, Kind::Restore, now, id);
         // One set, so that a log is never left half restored.
         set.opId = opId;
-        set.device = device;
+        set.device = device.name;
+        set.deviceId = device.id;
         set.source = LogSource::Backup;
         set.title = QStringLiteral("Restored the backup of %1")
                         .arg(file->entry.at.toTimeZone(now.timeZone()).toString(QStringLiteral("yyyy-MM-dd HH:mm")));

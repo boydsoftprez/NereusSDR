@@ -46,7 +46,7 @@ private slots:
         QString reply;
         const auto serve = [&] {
             std::optional<LogbookSync::Served> served;
-            LogbookSync::serve(logbook, QJsonDocument(request).toJson(), &uploader, QUuid::createUuid(), this,
+            LogbookSync::serve(logbook, QJsonDocument(request).toJson(), &uploader, QUuid::createUuid(), {}, this,
                                [&](const LogbookSync::Served& answer) { served = answer; });
             if (!QTest::qWaitFor([&] { return served.has_value(); }, 30000)) { return false; }
             reply = served->reply;

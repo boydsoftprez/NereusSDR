@@ -58,11 +58,14 @@
 #include "WavelogSync.h"
 #include "core/AdifLog.h"
 #include "core/AppSettings.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWorker.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <optional>
 #include <utility>
 
 namespace NereusSDR {
@@ -88,6 +91,9 @@ void WavelogUploads::cancel()
     m_paused = false;
     m_lastRejected = 0;
     m_rejectedCount = 0;
+    ++m_turn;
+    m_reading = false;
+    m_wakeAgain = false;
     if (m_reply) {
         m_reply->disconnect(this);
         m_reply->abort();
@@ -151,12 +157,13 @@ void WavelogUploads::select(int id, bool enabled)
 
 void WavelogUploads::wake()
 {
-    if (m_enabled && !m_reply && !m_paused && !m_timer.isActive()) { m_timer.start(0); }
+    if (m_reading) { m_wakeAgain = true; }
+    if (m_enabled && !busy() && !m_paused && !m_timer.isActive()) { m_timer.start(0); }
 }
 
 void WavelogUploads::retry()
 {
-    if (!m_enabled || m_reply) { return; }
+    if (!m_enabled || busy()) { return; }
     cancel();
     wake();
 }
@@ -226,18 +233,60 @@ void WavelogUploads::loadStations()
     });
 }
 
+void WavelogUploads::setLogbook(LogbookService* logbook) { m_logbook = logbook; }
+
+template <class R> void WavelogUploads::inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done)
+{
+    if (m_logbook) {
+        m_logbook->worker()->ask<R>(this, std::move(work), std::move(done));
+        return;
+    }
+    LogbookStore store;
+    store.open(m_path); // One that does not open answers everything with false.
+    done(work(store));
+}
+
 void WavelogUploads::sendNext()
 {
     if (busy() || !enabled()) { return; }
-    LogbookStore db;
-    LogbookStore::PendingUpload pending;
     const QString target = destination();
-    if (!db.open(m_path) || !db.nextUpload(target, pending, m_lastRejected)) {
+    using Next = std::optional<LogbookStore::PendingUpload>;
+    m_reading = true;
+    m_wakeAgain = false;
+    inLog<Next>([target, after = m_lastRejected](LogbookStore& store) -> Next {
+        LogbookStore::PendingUpload pending;
+        return store.nextUpload(target, pending, after) ? Next(pending) : std::nullopt;
+    }, [this, target, turn = m_turn](const Next& pending) {
+        if (turn != m_turn) { return; }
+        m_reading = false;
+        if (pending) {
+            send(target, *pending);
+            return;
+        }
         report(tr("Could not read the upload queue. Retrying in 30 s."), Trouble::Waiting);
         m_timer.start(30000);
+    });
+}
+
+void WavelogUploads::delivered(bool saved)
+{
+    if (!saved) {
+        m_paused = true;
+        report(tr("Wavelog accepted the contact but the queue could not be updated. Retry now."), Trouble::Stopped);
         return;
     }
+    m_delay = 5;
+    m_lastSuccess = QDateTime::currentDateTimeUtc();
+    m_timer.start(500);
+}
+
+void WavelogUploads::send(const QString& target, const LogbookStore::PendingUpload& pending)
+{
     if (!pending.count) {
+        if (m_wakeAgain) {
+            m_timer.start(0);
+            return;
+        }
         report(m_rejectedCount
             ? tr("%1 rejected by Wavelog · Saved locally. Check station details and retry.").arg(m_rejectedCount)
             : tr("Up to date · No contacts waiting for this station"),
@@ -256,17 +305,17 @@ void WavelogUploads::sendNext()
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto body = QJsonDocument::fromJson(reply->readAll()).object();
         if (accepted(code, body)) {
-            LogbookStore store;
-            if (!store.open(m_path) || !store.completeUpload(target, pending.id)) {
-                m_paused = true;
-                report(tr("Wavelog accepted the contact but the queue could not be updated. Retry now."), Trouble::Stopped);
-                return;
-            }
-            m_delay = 5;
-            m_lastSuccess = QDateTime::currentDateTimeUtc();
-            const auto contacts = AdifLog::parse(pending.adif.toUtf8());
-            if (!contacts.isEmpty()) { emit confirmed(pending.id, contacts.first().call); }
-            m_timer.start(500);
+            m_reading = true;
+            inLog<bool>([target, id = pending.id](LogbookStore& store) { return store.completeUpload(target, id); },
+                        [this, pending, turn = m_turn](bool saved) {
+                if (saved) {
+                    const auto contacts = AdifLog::parse(pending.adif.toUtf8());
+                    if (!contacts.isEmpty()) { emit confirmed(pending.id, contacts.first().call); }
+                }
+                if (turn != m_turn) { return; }
+                m_reading = false;
+                delivered(saved);
+            });
             return;
         }
         // A bad ADIF record must not keep later contacts from reaching the

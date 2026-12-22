@@ -19,16 +19,17 @@ namespace NereusSDR::LogbookWire {
 constexpr int kVersion = 2;
 
 // One request may change this many contacts, in changes that together take
-// this many bytes, and be this long. A reply's contacts or changes stop at the
+// this many bytes, and be this long. One contact alone may take more. A reply's contacts or changes stop at the
 // same two limits, but one is always sent, however large it is.
 constexpr int kMaxContacts = LogbookStore::kBatch;
 constexpr qsizetype kMaxBatchBytes = 192 * 1024;
 constexpr qsizetype kMaxRequestBytes = 256 * 1024;
+constexpr int kMaxTitle = 200; // Characters. A longer title is cut.
 
 // Who asks. The Core fills this in from the pairing. Nothing in a message says
 // who sent it, and a message that tries is not listened to.
 struct Asker {
-    QString device;
+    LogDevice device;
     // Where new contacts are to be uploaded, as LogbookStore::apply takes it.
     QString destination;
     // Runs before each change set is applied. For the backup.
@@ -44,6 +45,10 @@ struct Answer {
 
 // On the log's thread. A request that is too long is not parsed.
 NEREUS_CORE_EXPORT Answer answer(LogbookStore& store, const QString& request, const Asker& asker);
+// Longer than kMaxRequestBytes, and what is answered then. It has "tooLarge",
+// so a device that sent one change alone knows that it is that change.
+NEREUS_CORE_EXPORT bool isTooLong(const QString& request);
+NEREUS_CORE_EXPORT QString tooLarge();
 // {"v":2,"error":words}, for a request that was not answered. It names no
 // change, so a device keeps everything it was sending.
 NEREUS_CORE_EXPORT QString refusal(const QString& words);

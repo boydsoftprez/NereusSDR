@@ -41,20 +41,22 @@ public:
     // As LogbookStore::apply and undo, with a backup first where one is due.
     void apply(const ChangeSet& set, const QString& destination, QObject* context,
                std::function<void(ApplyResult)> done);
-    void undo(const QUuid& groupId, const QUuid& opId, const QString& device, QObject* context,
+    void undo(const QUuid& groupId, const QUuid& opId, const LogDevice& device, QObject* context,
               std::function<void(ApplyResult)> done);
 
     // {"request":"backup","action":"list"}, "make", or "preview" or "restore"
-    // with an "id". A restore may carry an "opId" of its own, which makes it
-    // safe to send again. The answer has "ok" and, when that is false, a
+    // with an "id". A restore may carry an "opId", a UUID of its own. Sent
+    // again with the same one it restores nothing more and is answered as the
+    // first time. The answer has "ok" and, when that is false, a
     // "reason" for the operator, and "unknown" when it is not such a request.
-    void request(const QJsonObject& request, const QString& device, QObject* context,
+    void request(const QJsonObject& request, const LogDevice& device, QObject* context,
                  std::function<void(QJsonObject)> answer);
 
     // Answers the text of one logbook.exchange.v2 request (LogbookWire) from a
-    // paired device. `changed` says that the log is different now. `device` is
-    // the name the pairing has, and `destination` is where new contacts go.
-    void exchange(const QString& request, const QString& device, const QString& destination, QObject* context,
+    // paired device. `changed` says that the log is different now, and
+    // `destination` is where new contacts go. What a device that is removed
+    // was still waiting for is not done.
+    void exchange(const QString& request, const LogDevice& device, const QString& destination, QObject* context,
                   std::function<void(QString reply, bool changed)> done);
 
     // The state of the log, without any contact:

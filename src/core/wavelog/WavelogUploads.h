@@ -7,15 +7,22 @@
 #include <QDateTime>
 #include <QMap>
 #include <QNetworkAccessManager>
+#include <QPointer>
 #include <QTimer>
 
+#include <functional>
+
 namespace NereusSDR {
+class LogbookService;
 class WavelogSync;
 
 class NEREUS_CORE_EXPORT WavelogUploads final : public QObject {
     Q_OBJECT
 public:
     explicit WavelogUploads(WavelogSync* sync, QString path = LogbookStore::defaultPath());
+    // The log that this program keeps on its own thread. The queue is then
+    // read there, and nothing here waits for it.
+    void setLogbook(LogbookService* logbook);
     void reset();
     void restore();
     void enableServiceStation(int stationId, bool enabled = true);
@@ -42,7 +49,7 @@ public:
     bool stopped() const { return m_trouble == Trouble::Stopped; }
     // When the station last took a contact since this started.
     QDateTime lastSuccess() const { return m_lastSuccess; }
-    bool busy() const { return m_reply != nullptr; }
+    bool busy() const { return m_reply != nullptr || m_reading; }
 
 signals:
     void changed();
@@ -51,6 +58,11 @@ signals:
 private:
     void cancel();
     void sendNext();
+    void send(const QString& target, const LogbookStore::PendingUpload& pending);
+    void delivered(bool saved);
+    // Runs `work` on the queue and then `done`, on this thread, with what it
+    // returned. On the log's own thread when there is one.
+    template <class R> void inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done);
     enum class Trouble { None, Waiting, Stopped };
     void report(const QString& status, Trouble trouble = Trouble::None);
     QUrl api(const QString& method) const;
@@ -58,6 +70,10 @@ private:
     const QString m_path;
     QNetworkAccessManager m_network;
     QNetworkReply* m_reply = nullptr;
+    QPointer<LogbookService> m_logbook;
+    bool m_reading = false;   // Waiting for the log.
+    bool m_wakeAgain = false; // Something was added meanwhile.
+    int m_turn = 0;           // Moves on when what was being done is given up.
     QTimer m_timer;
     QMap<int, QString> m_stations;
     int m_station = 0;

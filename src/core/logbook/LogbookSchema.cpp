@@ -281,7 +281,7 @@ bool createOtherTables(QSqlDatabase& db)
         // `fields` is JSON: each changed ADIF field with its value before and after.
         "CREATE TABLE changes (seq INTEGER PRIMARY KEY, uid TEXT NOT NULL, rev INTEGER NOT NULL, kind TEXT NOT NULL,"
         "fields TEXT NOT NULL, at INTEGER NOT NULL, device TEXT, source TEXT NOT NULL, group_id TEXT, op_id TEXT,"
-        "undoes TEXT, title TEXT)",
+        "undoes TEXT, title TEXT, device_id TEXT, made_at INTEGER)",
         "CREATE INDEX changes_uid ON changes(uid,seq)",
         "CREATE INDEX changes_group ON changes(group_id,seq)",
         "CREATE INDEX changes_op ON changes(op_id)",

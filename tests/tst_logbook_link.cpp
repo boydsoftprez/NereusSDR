@@ -7,6 +7,7 @@
 
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookBackups.h"
+#include "core/session/LogbookFacade.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/wavelog/WavelogSync.h"
@@ -16,6 +17,10 @@
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QSemaphore>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTcpServer>
+#include <QTcpSocket>
 
 #include <ctime>
 
@@ -64,6 +69,48 @@ QJsonObject changeAdding(int number)
 {
     const ContactChange added = add(number);
     return change({contact(added.uid, "add", 0, added.fields)});
+}
+
+// A Wavelog that takes every contact, on this computer. The path has an
+// invented word, as an operator's address can.
+class StandIn {
+public:
+    StandIn()
+    {
+        m_server.listen(QHostAddress::LocalHost);
+        QObject::connect(&m_server, &QTcpServer::newConnection, &m_server, [this] {
+            QTcpSocket* const socket = m_server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, bytes = QByteArray()]() mutable {
+                bytes += socket->readAll();
+                const auto split = bytes.indexOf("\r\n\r\n");
+                const auto at = bytes.toLower().indexOf("content-length: ");
+                if (split < 0 || at < 0 || bytes.size() - split - 4 < bytes.mid(at + 16).split('\r').first().toInt()) { return; }
+                requests.append(bytes);
+                socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n{\"status\":\"created\",\"adif_errors\":0}");
+                socket->disconnectFromHost();
+            });
+        });
+    }
+    QString address() const
+    {
+        return QStringLiteral("http://127.0.0.1:%1/%2/").arg(m_server.serverPort()).arg(kSignInWords.at(1));
+    }
+    QList<QByteArray> requests;
+
+private:
+    QTcpServer m_server;
+};
+
+// A version 1 message that carries these contacts.
+QString olderBatch(const QList<int>& numbers)
+{
+    QJsonArray rows;
+    for (const int number : numbers) {
+        rows.append(QJsonObject{{"id", QString::number(rows.size() + 1)}, {"live", true},
+                                {"adif", QString::fromLatin1(entry(number).toAdifRecord().toUtf8().toBase64())}});
+    }
+    return written({{"book", ""}, {"after", "0"}, {"rows", rows}});
 }
 
 // What the program logs, from every thread.
@@ -138,23 +185,39 @@ private:
     bool m_ok = false;
 };
 
-// The longest any one event took on this thread, in the processor time it
-// used, so that a busy computer does not count.
+// The longest any one event took on this thread, by the clock and in the
+// processor time it used. A busy computer does not count in the second.
 class TimedApplication : public QApplication {
 public:
     using QApplication::QApplication;
     bool notify(QObject* receiver, QEvent* event) override
     {
-        if (m_inside || !m_timing) { return QApplication::notify(receiver, event); }
+        // This is called on every thread, the log's too, which may wait.
+        if (QThread::currentThread() != thread() || m_inside || !m_timing) {
+            return QApplication::notify(receiver, event);
+        }
         m_inside = true;
         const double before = used();
+        const QByteArray what = QByteArray(receiver->metaObject()->className()) + ' ' + QByteArray::number(int(event->type()));
+        QElapsedTimer clock;
+        clock.start();
         const bool result = QApplication::notify(receiver, event);
-        m_longestMs = std::max(m_longestMs, used() - before);
+        m_longest.usedMs = std::max(m_longest.usedMs, used() - before);
+        const double taken = clock.nsecsElapsed() / 1e6;
+        if (taken > m_longest.takenMs) {
+            m_longest.takenMs = taken;
+            m_longest.what = what;
+        }
         m_inside = false;
         return result;
     }
-    void start() { m_longestMs = 0; m_timing = true; }
-    double stop() { m_timing = false; return m_longestMs; }
+    struct Longest {
+        double usedMs = 0;  // Processor time.
+        double takenMs = 0; // By the clock, waiting included.
+        QByteArray what;    // Who the event that took it was for, and its type.
+    };
+    void start() { m_longest = {}; m_timing = true; }
+    Longest stop() { m_timing = false; return m_longest; }
 
 private:
     static double used()
@@ -169,7 +232,7 @@ private:
     }
     bool m_timing = false;
     bool m_inside = false;
-    double m_longestMs = 0;
+    Longest m_longest;
 };
 
 // A Core with a log.
@@ -182,6 +245,15 @@ struct Bench {
     explicit Bench(bool withLog = true, bool withToken = false) : core(withToken)
     {
         if (withLog) { core.model->setLogbookService(&logbook); }
+    }
+
+    WavelogSync* uploadTo(const StandIn& service)
+    {
+        auto* sync = new WavelogSync([] { return std::optional<WavelogRadio>(); }, core.model.get());
+        sync->uploads()->setLogbook(&logbook);
+        sync->configure(service.address(), QStringLiteral("Desktop"), kSignInWords.at(0), false);
+        sync->uploads()->enableServiceStation(7);
+        return sync;
     }
 
     template<typename R> R inLog(std::function<R(LogbookStore&)> work)
@@ -223,6 +295,16 @@ struct Bench {
 QJsonObject stateOn(const LoopbackTransport* app)
 {
     return parsed(latest(app->received(), QStringLiteral("logbook"), QStringLiteral("json")).toString());
+}
+// Every message about the log that reached `app`. The list of paired devices,
+// which has their ids for whoever manages them, is another matter.
+QList<QByteArray> ofLogbook(const LoopbackTransport* app)
+{
+    QList<QByteArray> out;
+    for (const QByteArray& wire : app->received()) {
+        if (wire.contains("logbook") && !wire.contains("StationDevicesFacade")) { out.append(wire); }
+    }
+    return out;
 }
 int answersTo(const LoopbackTransport* app, quint32 id)
 {
@@ -424,13 +506,17 @@ private slots:
         // A device that is removed while it waits.
         LogHeld again(bench.logbook.worker());
         QVERIFY(again.ok());
-        sendInvoke(second, "logbook.exchange.v2", 901, written(request));
+        // What it still waits for is not done.
+        QJsonObject unwanted = request;
+        unwanted.insert("changes", QJsonArray{changeAdding(2)});
+        sendInvoke(second, "logbook.exchange.v2", 901, written(unwanted));
+        sendInvoke(second, "logbook.exchange.v1", 902, olderBatch({3}));
         QTest::qWait(50);
         QVERIFY(bench.core.server->deviceStore()->remove(device.record().id));
         again.letGo();
-        bench.head();
+        QCOMPARE(bench.contacts(), 1);
         QTest::qWait(100);
-        QCOMPARE(answersTo(second, 901), 0);
+        QCOMPARE(answersTo(second, 901) + answersTo(second, 902), 0);
 
         // The whole Core.
         LogHeld last(bench.logbook.worker());
@@ -454,6 +540,7 @@ private slots:
         Core& core = bench.core;
         Device a(QStringLiteral("Bench phone"), QStringLiteral("phone"));
         Device b(QStringLiteral("Bench tablet"), QStringLiteral("tablet"));
+        const QString idOfA = a.id();
         core.pair(a);
         core.pair(b);
         LoopbackTransport* appA = core.signIn(a, kLogbook);
@@ -466,7 +553,6 @@ private slots:
 
         QJsonObject named = changeAdding(1);
         named.insert("device", "Somebody else");
-        named.insert("source", "wavelog");
         QJsonObject request = bench.exchange({named});
         request.insert("device", "Somebody else");
         QCOMPARE(bench.ask(appA, request).value("head").toInt(), 1);
@@ -475,9 +561,130 @@ private slots:
         const QJsonValue got = bench.ask(appB, bench.exchange()).value("changes")[0];
         QCOMPARE(got["device"].toString(), "Bench phone");
         QCOMPARE(got["source"].toString(), "operator");
-        // A device cannot write the state.
-        core.invoke(appB, "logbook.exchange.v3", {utf8("batch", "{}")});
-        QCOMPARE(stateOn(appB).value("version").toInt(), 2);
+        // Its pairing is between it and the Core.
+        QVERIFY(ofLogbook(appB).size() > 1);
+        for (const QByteArray& wire : ofLogbook(appB)) { QVERIFY(!wire.contains(idOfA.toUtf8())); }
+
+        // The state is read, not written, however it is named.
+        const QJsonObject before = stateOn(appB);
+        MirrorUpdate revision = int64("revision", 99);
+        revision.ordinal = 1;
+        quint32 writeId = 40;
+        for (const MirrorUpdate& write : {utf8("json", R"({"version":2,"head":77})"), revision}) {
+            appB->sendText(SessionMessages::encode(SessionMessages::propertyWrite("logbook", {write}, ++writeId)));
+            QTRY_VERIFY_WITH_TIMEOUT(!propertyResult(appB, writeId).isEmpty(), kWaitMs);
+            const QJsonValue result = propertyResult(appB, writeId).value("results")[0];
+            QVERIFY(!result["accepted"].toBool(true));
+        }
+        QCOMPARE(parsed(core.server->logbookFacade()->json()), before);
+        QCOMPARE(stateOn(appB), before);
+    }
+
+    // Two devices that are both called "iPhone". One edits a contact and the
+    // other, not knowing, deletes it.
+    void devicesOfOneNameAreTwoDevices()
+    {
+        Bench bench;
+        Device a, b;
+        QCOMPARE(a.name, b.name);
+        bench.core.pair(a);
+        bench.core.pair(b);
+        LoopbackTransport* appA = bench.core.signIn(a, kLogbook);
+        LoopbackTransport* appB = bench.core.signIn(b, kLogbook);
+        QVERIFY(admitted(appA) && admitted(appB));
+        const ContactChange added = add(1);
+        bench.ask(appA, bench.exchange({change({contact(added.uid, "add", 0, added.fields)})}));
+        const QJsonObject edited = change({contact(added.uid, "edit", 1, {{"NAME", "Ann"}})});
+        QCOMPARE(bench.ask(appA, bench.exchange({edited}, 1)).value("results")[0]["status"].toString(), "applied");
+        const QJsonObject deleting = bench.exchange({change({contact(added.uid, "delete", 1, {})})}, 1);
+        for (int i = 0; i < 2; ++i) { // The second time as after a lost answer.
+            const QJsonObject reply = bench.ask(appB, deleting);
+            QCOMPARE(reply.value("results")[0]["status"].toString(), "kept");
+            QVERIFY(!reply.value("results")[0]["reason"].toString().isEmpty());
+            const QJsonValue note = reply.value("changes")[1];
+            QCOMPARE(note["rev"].toInt(), 2);
+            QVERIFY(note["fields"].toObject().isEmpty());
+        }
+        QCOMPARE(bench.contacts(), 1);
+
+        // Nor can one add to the other's change, to be undone with it.
+        QJsonObject joining = changeAdding(2);
+        joining.insert("group", edited.value("op"));
+        const QJsonValue refused = bench.ask(appB, bench.exchange({joining}, 1)).value("results")[0];
+        QCOMPARE(refused["status"].toString(), "refused");
+        QVERIFY(!refused["reason"].toString().isEmpty());
+        QCOMPARE(bench.contacts(), 1);
+        QCOMPARE(bench.ask(appA, bench.exchange({joining}, 1)).value("results")[0]["status"].toString(), "applied");
+
+        // A device's own edit is no reason to keep what it then deletes.
+        const QJsonObject own = change({contact(added.uid, "delete", 1, {})});
+        QCOMPARE(bench.ask(appA, bench.exchange({own}, 1)).value("results")[0]["status"].toString(), "applied");
+    }
+
+    void aDeviceHasOnlySoMuchWaiting()
+    {
+        Bench bench;
+        Device a, b;
+        bench.core.pair(a);
+        bench.core.pair(b);
+        LoopbackTransport* appA = bench.core.signIn(a, kLogbook);
+        LoopbackTransport* appB = bench.core.signIn(b, kLogbook);
+        QVERIFY(admitted(appA) && admitted(appB));
+        const QString book = bench.book();
+        const auto adding = [&book](int number) {
+            return written({{"v", 2}, {"type", "exchange"}, {"book", book}, {"after", 0}, {"changes", QJsonArray{changeAdding(number)}}});
+        };
+        const auto resultOf = [](const LoopbackTransport* app, quint32 id) {
+            for (const QJsonObject& result : ofType(app->received(), QStringLiteral("command.result"))) {
+                if (result.value("id").toInteger() == id) { return result; }
+            }
+            return QJsonObject();
+        };
+        LogHeld held(bench.logbook.worker());
+        QVERIFY(held.ok());
+        for (int i = 0; i < 4; ++i) { sendInvoke(appA, "logbook.exchange.v2", 800 + i, adding(i)); }
+        // A number that is still waiting, with another request.
+        sendInvoke(appA, "logbook.exchange.v2", 800, adding(50));
+        QTRY_COMPARE_WITH_TIMEOUT(answersTo(appA, 800), 1, kWaitMs);
+        QVERIFY(Bench::batchIn(resultOf(appA, 800)).contains("error"));
+        // One too many, in either version, also after signing in again.
+        sendInvoke(appA, "logbook.exchange.v2", 804, adding(4));
+        QTRY_COMPARE_WITH_TIMEOUT(answersTo(appA, 804), 1, kWaitMs);
+        const QString busy = Bench::batchIn(resultOf(appA, 804)).value("error").toString();
+        QVERIFY(!busy.isEmpty());
+        LoopbackTransport* again = bench.core.signIn(a, kLogbook);
+        QVERIFY(admitted(again));
+        sendInvoke(again, "logbook.exchange.v1", 805, olderBatch({5}));
+        QTRY_COMPARE_WITH_TIMEOUT(answersTo(again, 805), 1, kWaitMs);
+        QVERIFY(!resultOf(again, 805).value("accepted").toBool(true));
+        QCOMPARE(resultOf(again, 805).value("reason").toString(), busy);
+        // The other device is not in its way, and the first is served again.
+        sendInvoke(appB, "logbook.exchange.v2", 806, adding(6));
+        held.letGo();
+        QTRY_COMPARE_WITH_TIMEOUT(answersTo(appB, 806), 1, kWaitMs);
+        QCOMPARE(bench.contacts(), 5);
+        QCOMPARE(bench.ask(again, parsed(adding(7))).value("results")[0]["status"].toString(), "applied");
+    }
+
+    // A window's radio model does not have the log it shows.
+    void aModelOfAnotherCoreIsNotAnswered()
+    {
+        Bench bench(false);
+        RadioModel remote(RadioModel::Role::Remote);
+        remote.setLogbookService(&bench.logbook);
+        AppSettings settings(bench.dir.filePath("remote.settings"));
+        const QString security = Test::withSharedTlsIdentity(Test::seedCoreIdentity(bench.dir.filePath("security")));
+        bench.core.server = std::make_unique<StationServer>(&remote, settings, security);
+        bench.core.server->setHeartbeatIntervalMs(0);
+        Device device;
+        bench.core.pair(device);
+        LoopbackTransport* app = bench.core.signIn(device, kLogbook);
+        QVERIFY(admitted(app));
+        QVERIFY(!offered(app));
+        QVERIFY(saysNothing(bench.core.invoke(app, "logbook.exchange.v2", {utf8("batch", written(bench.exchange({changeAdding(1)})))})));
+        QVERIFY(saysNothing(bench.core.invoke(app, "logbook.exchange.v1", {utf8("batch", olderBatch({1}))})));
+        QCOMPARE(bench.head(), 0);
+        bench.core.server.reset();
     }
 
     void otherKindsOfMessage()
@@ -582,6 +789,9 @@ private slots:
         QVERIFY(exchange() >= 0);
         QCOMPARE(bench.contacts(), 2);
         QCOMPARE(calls(replica), 2);
+        const LogChange logged = bench.inLog<LogChange>([](LogbookStore& store) { return store.changesSince(1, 1).value(0); });
+        QCOMPARE(logged.device, device.name);
+        QCOMPARE(logged.source, LogSource::OldDevice);
 
         // An edit here stays here, and new contacts still get there.
         QVERIFY(bench.inLog<bool>([uid = first.uid](LogbookStore& store) {
@@ -631,20 +841,21 @@ private slots:
     {
         LogCapture log;
         Bench bench;
-        auto* sync = new WavelogSync([] { return std::optional<WavelogRadio>(); }, bench.core.model.get());
-        sync->configure(QStringLiteral("https://%1.example").arg(kSignInWords.at(1)), QStringLiteral("Desktop"),
-                        kSignInWords.at(0), false);
-        sync->uploads()->enableServiceStation(7);
+        StandIn service;
+        WavelogSync* const sync = bench.uploadTo(service);
         bench.fill(1, 2);
         Device device;
         bench.core.pair(device);
         LoopbackTransport* app = bench.core.signIn(device, kLogbook);
         QVERIFY(admitted(app));
         QTRY_COMPARE_WITH_TIMEOUT(stateOn(app).value("contacts").toInt(), 2, kWaitMs);
-        const QJsonValue service = stateOn(app).value("services")[0];
-        QCOMPARE(service["id"].toString(), "wavelog");
-        QVERIFY(service["state"].toString() != "off");
+        QCOMPARE(stateOn(app).value("services")[0]["id"].toString(), "wavelog");
+        QVERIFY(stateOn(app).value("services")[0]["state"].toString() != "off");
         QVERIFY(bench.ask(app, bench.exchange({changeAdding(5)})).contains("results"));
+        // It was sent, with the words, to the stand-in and nowhere else.
+        QTRY_COMPARE_WITH_TIMEOUT(service.requests.size(), 1, kWaitMs);
+        for (const QString& word : kSignInWords) { QVERIFY(service.requests.first().contains(word.toUtf8())); }
+        QTRY_VERIFY_WITH_TIMEOUT(!stateOn(app).value("services")[0]["lastOk"].toString().isEmpty(), kWaitMs);
         bench.ask(app, {{"v", 2}, {"type", "snapshot"}, {"after", 0}});
         bench.ask(app, {{"v", 2}, {"type", "backup"}, {"action", "list"}});
         QVERIFY(bench.core.invoke(app, "logbook.exchange.v1",
@@ -659,6 +870,47 @@ private slots:
             for (const QByteArray& wire : app->received()) { QVERIFY(!wire.contains(word.toUtf8())); }
             QVERIFY(!log.all().contains(word));
         }
+    }
+
+    // Another program holds the log's file, as a copy or a check can. The
+    // uploads wait for it on the log's own thread.
+    void aLogHeldElsewhereDoesNotHoldTheCore()
+    {
+        Bench bench;
+        StandIn service;
+        bench.uploadTo(service);
+        Device device;
+        bench.core.pair(device);
+        LoopbackTransport* app = bench.core.signIn(device, kLogbook);
+        QVERIFY(admitted(app));
+        const QString request = written(bench.exchange({changeAdding(1)}));
+        auto* const application = static_cast<TimedApplication*>(qApp);
+        const QString name = QStringLiteral("held elsewhere");
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", name);
+            other.setDatabaseName(bench.logbook.places().logPath);
+            QVERIFY(other.open());
+            // Before the queue is read.
+            QVERIFY(QSqlQuery(other).exec("BEGIN EXCLUSIVE"));
+            application->start();
+            bench.core.model->findChild<WavelogSync*>()->uploads()->wake();
+            QTest::qWait(3000);
+            QVERIFY(QSqlQuery(other).exec("ROLLBACK"));
+            sendInvoke(app, "logbook.exchange.v2", 900, request);
+            QTRY_COMPARE_WITH_TIMEOUT(answersTo(app, 900), 1, kWaitMs);
+            const auto uploads = bench.core.model->findChild<WavelogSync*>()->uploads();
+            uploads->retry();
+            // Before a contact that was sent is taken from the queue.
+            QTRY_COMPARE_WITH_TIMEOUT(service.requests.size(), 1, kWaitMs);
+            QVERIFY(QSqlQuery(other).exec("BEGIN EXCLUSIVE"));
+            QTest::qWait(3000);
+            QVERIFY(QSqlQuery(other).exec("ROLLBACK"));
+        }
+        QSqlDatabase::removeDatabase(name);
+        const TimedApplication::Longest longest = application->stop();
+        qInfo("held elsewhere: the longest event used %.1f ms and took %.1f ms (%s)", longest.usedMs, longest.takenMs,
+              longest.what.constData());
+        QVERIFY(longest.takenMs < 1000); // The wait is 2 s.
     }
 
     // On 2026-12-21 the first copy of a log to a device held the Core for up
@@ -690,10 +942,12 @@ private slots:
             copied += rows;
             next = reply.value("next").toInteger();
         }
-        double longest = application->stop();
+        TimedApplication::Longest longest = application->stop();
         QCOMPARE(copied, kContacts);
-        qInfo("version 2: the longest event used %.1f ms", longest);
-        QVERIFY(longest < 50);
+        qInfo("version 2: the longest event used %.1f ms and took %.1f ms (%s)", longest.usedMs, longest.takenMs,
+              longest.what.constData());
+        QVERIFY(longest.usedMs < 50);
+        QVERIFY(longest.takenMs < 1000); // A wait for the log would be longer. A busy computer is not.
 
         copied = 0;
         QString after = QStringLiteral("0");
@@ -708,8 +962,10 @@ private slots:
             book = reply.value("book").toString();
         }
         longest = application->stop();
-        qInfo("version 1: the longest event used %.1f ms", longest);
-        QVERIFY(longest < 50);
+        qInfo("version 1: the longest event used %.1f ms and took %.1f ms (%s)", longest.usedMs, longest.takenMs,
+              longest.what.constData());
+        QVERIFY(longest.usedMs < 50);
+        QVERIFY(longest.takenMs < 1000); // A wait for the log would be longer. A busy computer is not.
     }
 };
 
