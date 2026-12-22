@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): names the slice's own band. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-05-27 Created in C++20/Qt6 for NereusSDR by J.J. Boyd (KG4VCF),
 //              with AI-assisted transformation via Anthropic Claude Code.
 // =================================================================
@@ -29,9 +31,7 @@ AntennaPickerMenu::AntennaPickerMenu(SliceModel* slice,
                                      QWidget* parent)
     : QMenu(parent)
 {
-    // SliceModel doesn't currently expose a public band accessor; derive
-    // the band from its frequency via the canonical Band:: free function.
-    const Band sliceBand = bandFromFrequency(slice->frequency());
+    const Band sliceBand = slice->band();
     addSection(QStringLiteral("Slice %1 - Antenna for %2")
                    .arg(slice->sliceLetter())
                    .arg(bandLabel(sliceBand)));

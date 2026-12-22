@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): ifHzForSlice and its inverse,
+//                 streamCentreHz as heard on the air, the transverter in the
+//                 input keys, slices leaving a transverter that is off or
+//                 gone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetTransverterBand, a
 //                 removed one leaves nothing in its slot. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -2213,6 +2217,39 @@ public:
     // The connect path's load, checked against the board connected to.
     void loadTransverterTable(const QString& mac);
 
+    // A slice's frequency is the one on the air. The radio tunes the IF: the
+    // same frequency brought down by the slice's transverter, or unchanged
+    // on none. The stream allocator and the connection hold the IF; every
+    // public frequency and center of a stream is the one on the air.
+    double ifHzForSlice(const SliceModel& slice, double skyHz) const;
+    double skyHzForSlice(const SliceModel& slice, double ifHz) const;
+    /// The band `slice` would be on at `frequencyHz`, and what the radio
+    /// would tune for it. `named` as in SliceModel::bandAfterTuning.
+    Band bandAfterTuning(const SliceModel& slice, double frequencyHz,
+                         std::optional<Band> named = std::nullopt) const;
+    double ifHzAfterTuning(const SliceModel& slice, double frequencyHz,
+                           std::optional<Band> named = std::nullopt) const;
+    /// The Antenna Control row a band is received and transmitted on: a
+    /// transverter's is its IF band's, any other's its own.
+    Band antennaBand(Band band) const;
+    /// Where a slice saved at `frequencyHz` on `transverterSlot` (-1: none)
+    /// comes back: on it, or on `ifFrequencyHz` when it no longer covers it.
+    struct SavedTuning {
+        double frequencyHz{0.0};
+        std::optional<Band> band;
+    };
+    SavedTuning savedTuning(double frequencyHz, int transverterSlot,
+                            double ifFrequencyHz) const;
+    /// The ifFrequencyHz a saved slice needs, 0 on no transverter.
+    double savedIfHz(const SliceModel& slice) const;
+    /// The transverter a receiver hears through, or -1.
+    int streamTransverterSlot(int stream) const;
+    /// What the radio tunes for `skyHz` on this receiver.
+    double streamIfHz(int stream, double skyHz) const;
+    /// Why the slice on the air may not go to `band`, or empty: a
+    /// transverter cannot transmit yet.
+    QString transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const;
+
     // HL2 I/O board model — single instance; non-null on any HL2 connection.
     // Pushed into P1RadioConnection::setIoBoard() at connect time so the
     // codec layer can dequeue I2C transactions.  Phase 3P-E Task 2.
@@ -2436,19 +2473,24 @@ public:
     }
     /// The receive input a slice is on, for the stream allocator: slices
     /// share a receiver only when their keys are equal.
-    /// adc * 10000 + relayJack * 100, where relayJack is int(RxJack) + 1 for
-    /// a jack that goes through the Alex relays and 0 for the RX2 jack. 0 on
-    /// a radio with no Alex, which has one receive input.
+    /// adc * 10000 + relayJack * 100 + transverterSlot + 1, where relayJack is
+    /// int(RxJack) + 1 for a jack that goes through the Alex relays and 0 for
+    /// the RX2 jack. adc and relayJack are 0 on a radio with no Alex, which
+    /// has one receive input. The slot is -1 on no transverter.
     int inputKeyForSlice(const SliceModel& slice) const;
     int inputKeyForJack(RxJack jack) const;
     /// The key of a slice at `frequencyHz` on `jack`. With "Use TX antenna for
     /// RX" that is the antenna the band transmits on, whichever ANT it names.
-    int inputKeyForJackAt(RxJack jack, double frequencyHz) const;
+    /// `named` is its band when the frequency alone does not say (a slice on
+    /// a transverter).
+    int inputKeyForJackAt(RxJack jack, double frequencyHz,
+                          std::optional<Band> named = std::nullopt) const;
     /// The key the slice will have once tuned to `frequencyHz`, on the jack
     /// band tracking gives it there.
-    int inputKeyForSliceAt(const SliceModel& slice, double frequencyHz) const;
+    int inputKeyForSliceAt(const SliceModel& slice, double frequencyHz,
+                           std::optional<Band> named = std::nullopt) const;
     /// The key of a slice at `frequencyHz` on its band's default jack.
-    int defaultInputKeyAt(double frequencyHz) const;
+    int defaultInputKeyAt(double frequencyHz, std::optional<Band> named = std::nullopt) const;
     /// Whether a jack picked for `slice` can be had. It cannot when the slice
     /// shares its receiver and none is free for the new jack: the operator is
     /// told why (sliceRetuneRejected) and nothing changes.
@@ -3768,7 +3810,9 @@ public:
     /// rollback in wireSliceSignals uses, or empty when it would not be. Asks
     /// the allocator with the inputs bindSliceToStream gives it and changes
     /// nothing. A slice with no live receiver is never refused here.
-    QString retuneRefusalFor(const SliceModel* slice, double frequencyHz) const;
+    /// `named` is the band a band button or a memory names.
+    QString retuneRefusalFor(const SliceModel* slice, double frequencyHz,
+                             std::optional<Band> named = std::nullopt) const;
 
     /// A slice's held and current per-band memory for `band` goes to settings,
     /// as a band change saves the band it leaves. Writes nothing while
@@ -7869,7 +7913,8 @@ private:
     /// `slice` is now on `band`: when it is the one on the air, the relays
     /// take that band's transmit antenna at once.
     void followKeyedTransmitSlice(const SliceModel* slice, Band band);
-    /// The receive side of the antenna relay: a band and the jack on it.
+    /// The receive side of the antenna relay: a band's Antenna Control row
+    /// (antennaBand) and the jack on it.
     struct RxRelayAntenna {
         Band   band{Band::Band20m};
         RxJack jack{RxJack::Ant1};
@@ -7877,7 +7922,8 @@ private:
     /// The antenna `slice` will be on once tuned to `frequencyHz`, as
     /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
     /// after the tune is placed. Its own when it is not moving.
-    RxRelayAntenna rxAntennaAfterTuning(const SliceModel& slice, double frequencyHz) const;
+    RxRelayAntenna rxAntennaAfterTuning(const SliceModel& slice, double frequencyHz,
+                                        std::optional<Band> named = std::nullopt) const;
     /// The antenna `slice` means by `jack` on `band`: the kept one when it
     /// was put on that, otherwise its band's.
     RxRelayAntenna namedRxAntenna(const std::optional<RxRelayAntenna>& kept,
@@ -7892,6 +7938,19 @@ private:
     /// the ANT its band transmits on.
     RxJack heardRxJack(const RxRelayAntenna& antenna) const;
     int inputKeyForAntenna(const RxRelayAntenna& antenna) const;
+    /// The part of an input key that says which transverter `band` is.
+    static int transverterKey(Band band);
+    Band antennaBandOf(const SliceModel& slice) const;
+    /// The band the radio itself is tuned to for `slice`.
+    Band radioBandOf(const SliceModel& slice) const;
+    /// The slot's transverter changed, or is gone. Slices it still covers
+    /// stay on the air where they are and the radio moves under them; the
+    /// others go to the frequency the radio was tuned to for them.
+    void settleSlicesOnTransverter(int slot);
+    /// Puts a live receiver on another center (the radio's own frequency).
+    void recentreStream(int stream, double ifCentreHz);
+    /// Its slices' offsets, and streamCentreChanged, from where it is now.
+    void publishStreamCentre(int stream);
     /// Whether `slice` hears its own antenna with the relays on `onRelays`.
     bool hearsRelays(const SliceModel& slice, const RxRelayAntenna& onRelays) const;
     /// Which antenna the relays should be on, and the slice they serve there:
@@ -8551,6 +8610,7 @@ public:
     void retireStream(int streamIndex);
     // iPhone app Task 74: claim a stream, or move a live one, centred on
     // `centreHz` (bindSliceToStream's NewStream / RetunedStream arm).
+    /// `centreHz` is what the radio tunes.
     void activateStreamAt(int streamIndex, double centreHz, int claimRateHz = 0);
 
     /// Emit ddcAssignmentRequested and drive the per-board codec recompute.
@@ -8661,10 +8721,10 @@ public:
     /// Current allocator geometry for a live stream. These are read-only
     /// production accessors for daemon media consumers; they deliberately
     /// forward the same allocator values exposed by the older test seams
-    /// below, rather than deriving geometry from a slice frequency.
-    double streamCentreHz(int streamIndex) const {
-        return m_streamAllocator.streamCentreHz(streamIndex);
-    }
+    /// below, rather than deriving geometry from a slice frequency. The
+    /// center is the frequency on the air, above the allocator's by the
+    /// receiver's transverter.
+    double streamCentreHz(int streamIndex) const;
     int streamSampleRateHz(int streamIndex) const {
         return m_streamAllocator.streamSampleRateHz(streamIndex);
     }
@@ -8685,9 +8745,7 @@ public:
     /// centre, so a test can reconstruct the frequency WDSP is actually
     /// demodulating (centre + the slice's shift offset) and require it to
     /// match what the VFO reads.
-    double streamCentreHzForTest(int streamIndex) const {
-        return m_streamAllocator.streamCentreHz(streamIndex);
-    }
+    double streamCentreHzForTest(int streamIndex) const { return streamCentreHz(streamIndex); }
     int streamSampleRateHzForTest(int streamIndex) const {
         return m_streamAllocator.streamSampleRateHz(streamIndex);
     }
@@ -9085,6 +9143,8 @@ private:
 
     // The radio's transverters. Dirty from an edit until it is saved.
     TransverterTable m_transverterTable;
+    // As settleSlicesOnTransverter last saw them, for the LO an edit replaced.
+    std::array<Transverter, kTransverterCount> m_transvertersInUse{};
     bool m_transverterTableDirty{false};
     bool m_loadingTransverterTable{false};
 

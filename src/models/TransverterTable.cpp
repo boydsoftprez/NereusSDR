@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): toSkyHz for one the table no longer
+//               holds. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the IF, its band and whether it
 //               can be tuned, for one still being typed in. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -338,8 +340,12 @@ Band TransverterTable::ifBand(const Transverter& transverter)
 
 double TransverterTable::toSkyHz(int slot, double ifHz) const
 {
-    const Transverter& t = this->slot(slot);
-    return t.used ? ifHz + offsetHz(t) : ifHz;
+    return toSkyHz(this->slot(slot), ifHz);
+}
+
+double TransverterTable::toSkyHz(const Transverter& transverter, double ifHz)
+{
+    return transverter.used ? ifHz + offsetHz(transverter) : ifHz;
 }
 
 bool TransverterTable::ifTunable(int slot, const BoardCapabilities& caps) const

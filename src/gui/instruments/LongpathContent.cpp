@@ -34,6 +34,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): typed frequencies are checked
+//                against the slice. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Recover the visible part of a filter when detail stops.
@@ -336,6 +339,9 @@ QWidget* makeFrequency(const ContentEntry& entry, QWidget* parent, const Sources
         // The operator's own edit: the slice's existing setter, the same
         // path the VFO flag uses (MainWindow, VfoWidget::frequencyChanged).
         QPointer<SliceModel> target(slice);
+        guard->setTuningCheck([target](double hz) {
+            return target && target->limitReceiveFrequencyHz(hz, 0.0) == hz;
+        });
         follower->track(QObject::connect(guard, &FrequencyInstrument::frequencyEdited, slice, [target](double hz) {
             if (target) { target->setFrequency(hz); }
         }));

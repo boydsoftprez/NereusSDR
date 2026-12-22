@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): typing, wheel and drag reach the
+//                slice's transverters. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-19 - Follow ANF restored after a flag is bound (#904).
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
@@ -1374,9 +1377,11 @@ void VfoWidget::buildFrequencyRow()
                         "background: #0a0a18; border: 1px solid #00b4d8;"
                         "border-radius: 3px; padding: 0 4px;"));
     connect(m_freqEdit, &QLineEdit::returnPressed, this, [this]() {
-        const double hz = parseUserFrequency(m_freqEdit->text());
+        const double hz = parseUserFrequency(m_freqEdit->text(), [this](double typedHz) {
+            return m_slice && m_slice->limitReceiveFrequencyHz(typedHz, 0.0) == typedHz;
+        });
         if (hz > 0.0) {
-            const double clamped = std::clamp(hz, 100000.0, 61440000.0);
+            const double clamped = limitedFrequencyHz(hz);
             m_frequency = clamped;
             updateFreqLabel();
             emit frequencyChanged(clamped);
@@ -4918,13 +4923,20 @@ QString VfoWidget::frequencyLabelForTest() const
     return m_freqLabel->text();
 }
 
+double VfoWidget::limitedFrequencyHz(double hz) const
+{
+    constexpr double kLowestHz = 100000.0;
+    return m_slice ? m_slice->limitReceiveFrequencyHz(hz, kLowestHz)
+                   : std::clamp(hz, kLowestHz, SliceModel::kMaxReceiveFrequencyHz);
+}
+
 bool VfoWidget::tuneFromDrag(double hz)
 {
     if (m_locked || isListening()) {
         return false;
     }
     // The same band limits as the wheel below.
-    const double newFreq = std::clamp(hz, 100000.0, 61440000.0);
+    const double newFreq = limitedFrequencyHz(hz);
     if (qFuzzyCompare(newFreq, m_frequency)) {
         return false;
     }
@@ -4947,7 +4959,7 @@ void VfoWidget::wheelEvent(QWheelEvent* event)
         return;
     }
     double newFreq = m_frequency + steps * m_stepHz;
-    newFreq = std::clamp(newFreq, 100000.0, 61440000.0);
+    newFreq = limitedFrequencyHz(newFreq);
 
     if (!qFuzzyCompare(newFreq, m_frequency)) {
         m_frequency = newFreq;
@@ -5154,7 +5166,8 @@ void VfoWidget::populateContextMenu(QMenu& menu)
 
 // ---- Helpers ----
 
-double VfoWidget::parseUserFrequency(const QString& raw)
+double VfoWidget::parseUserFrequency(const QString& raw,
+                                     const std::function<bool(double)>& admits)
 {
     QString s = raw.trimmed();
     if (s.isEmpty()) { return -1.0; }
@@ -5247,6 +5260,7 @@ double VfoWidget::parseUserFrequency(const QString& raw)
     const double asKHz = v * 1e3;
     const double asHz  = v;
     if (asMHz >= kMinHz && asMHz <= kMaxHz) { return asMHz; }
+    if (asMHz > kMaxHz && admits && admits(asMHz)) { return asMHz; }
     if (asKHz >= kMinHz && asKHz <= kMaxHz) { return asKHz; }
     if (asHz  >= kMinHz && asHz  <= kMaxHz) { return asHz;  }
     // No interpretation in range: fall back to MHz; caller will clamp.

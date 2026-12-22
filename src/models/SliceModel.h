@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): transverterSlot, the band and
+//                the highest frequency of a slice on a transverter. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - rxJackSku is public, for the flag's "Not receiving" line.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - rxJackNamed, a receive antenna's jack by its name. J.J. Boyd
@@ -910,6 +913,31 @@ public:
     // Authoritative Core state must update a locked Remote view. Ordinary
     // operator tuning still uses setFrequency and keeps the lock guard.
     bool applyStationFrequency(double freq);
+    /// The Core's band for its slice, which alone says it is on a
+    /// transverter. Remote only.
+    bool applyStationBand(Band band);
+
+    /// The transverter the slice is on, or -1. Its frequency is always the
+    /// one on the air; what the radio tunes is RadioModel::ifHzForSlice's.
+    int transverterSlot() const;
+    /// Puts the slice on a transverter (or, with -1, on none) at the
+    /// frequency it has. Tuning selects one by itself.
+    void setTransverterSlot(int slot);
+
+    /// The band the slice would be on at `freq`: a transverter's when one
+    /// covers it. `named` is the band a band button, a memory or a band
+    /// command names, which wins over the frequency.
+    Band bandAfterTuning(double freq, std::optional<Band> named = std::nullopt) const;
+
+    /// The top of what this slice can be tuned to where it is now: its
+    /// transverter's, 2 m's, or the radio's own.
+    double maxReceiveFrequencyHz() const;
+    /// Whether the slice can be tuned to `hz`: the radio receives it, or a
+    /// transverter covers it.
+    bool admitsReceiveFrequency(double hz) const;
+    /// `hz` held to what the operator can tune this slice to, for a control
+    /// that stops at the ends.
+    double limitReceiveFrequencyHz(double hz, double minimumHz) const;
 
     // ---- Demodulation mode ----
 
@@ -1125,9 +1153,9 @@ public:
 
     // Remote Daemon R2 Task 6: plain getter over m_currentBand for the
     // Q_PROPERTY above. Deliberately does not compute or normalise
-    // anything; setFrequency is the only writer of m_currentBand, via
-    // Band::bandFromFrequency(), so this accessor cannot diverge from what
-    // the frequency-driven bandChanged signal already announced.
+    // anything. The band goes with the frequency (commitTuning), so ask
+    // this rather than bandFromFrequency(frequency()), which never knows a
+    // transverter.
     Band band() const { return m_currentBand; }
 
     // Remote Daemon R2 Task 12: per-slice S-meter reading, in dBm.
@@ -1834,7 +1862,8 @@ public:
     // A parentless SliceModel is refused.  It cannot prove the Local role or
     // that no RadioModel-owned receive resources are live, including in unit
     // tests; exercise this path with an offline Local RadioModel parent.
-    bool restoreReceiveState(double frequencyHz, NereusSDR::DSPMode mode);
+    bool restoreReceiveState(double frequencyHz, NereusSDR::DSPMode mode,
+                             std::optional<Band> transverterBand = std::nullopt);
 
     static void migrateLegacyKeys();
 
@@ -1925,6 +1954,8 @@ signals:
     // Uses Band::bandFromFrequency(freq) to detect crossings; emits once per
     // distinct Band change. Consumed by MainWindow to notify PgxlConnection.
     void bandChanged(NereusSDR::Band newBand);
+    /// The slice is on another transverter, or on none (-1).
+    void transverterSlotChanged(int slot);
     // Remote Daemon R2 Task 12: per-slice S-meter readings changed.
     void signalStrengthDbmChanged(double dbm);
     void signalPeakDbmChanged(double dbm);
@@ -2125,6 +2156,9 @@ private:
     void setReceiveConflict(const ReceiveConflict& conflict);
     bool offersRxJack(RxJack jack) const;
     void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
+    void commitTuning(double freq, Band band);
+    /// A slice on the air may not go to a transverter; the operator is told.
+    bool refusesWhileKeyed(Band band);
     Band memoryForRestore(double frequencyHz) const;
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
     // used when setDspMode transitions into DSPMode::RADE_U or
@@ -2139,7 +2173,9 @@ private:
     QString radeModelPath() const;
 
     double  m_frequency{14225000.0};     // Default: 14.225 MHz (20m USB)
-    Band    m_currentBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    Band    m_currentBand{Band::Band20m}; // Moves with m_frequency
+    Band    m_announcedBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    quint64 m_tuningRevision{0};
     Band    m_receiverBand{Band::Band20m}; // Slice settings, including separate SWL memories
     // Remote Daemon R2 Task 12: per-slice S-meter reading, dBm. -140.0
     // matches MeterPoller.cpp's smeterDbm / TciServer.cpp's rx1Dbm "no WDSP

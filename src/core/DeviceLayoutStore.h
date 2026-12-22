@@ -34,6 +34,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a slice's transverter and IF. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): forgetSliceBand, for a removed
 //               one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: forgetSliceSetting, one setting out of every saved slice.
@@ -63,6 +65,11 @@ struct SavedSlice {
     DSPMode dspMode {DSPMode::USB};
     /// The slice's own settings, relative ("Slice/<rest>", "radio/<rest>").
     QMap<QString, QString> settings;
+    /// The transverter it was on (-1: none), and what the radio was tuned to
+    /// there: where it comes back when that transverter is off or gone.
+    /// Stored only on one.
+    int transverterSlot {-1};
+    double ifFrequencyHz {0.0};
 };
 
 class DeviceLayoutStore final {

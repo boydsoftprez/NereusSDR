@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice's transverter band is the
+//                Core's. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
@@ -5957,6 +5959,8 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         // exactly as on the daemon, so the frequency delta in the same
         // batch already produced it. Accepted rather than counted as a
         // gap, because nothing is actually missing.
+        // A transverter's is not in the frequency: only the Core says so.
+        slice->applyStationBand(static_cast<Band>(native.toInt()));
         return true;
     }
     return false;

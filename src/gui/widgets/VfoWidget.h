@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): limitedFrequencyHz. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - setReceiveConflict, the "Not receiving" line at the foot of
 //                 the flag. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
@@ -411,6 +413,7 @@ warren@wpratt.com
 #include "gui/WheelStepAccumulator.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
 
+#include <functional>
 #include <QWidget>
 #include <QLabel>
 #include <QPushButton>
@@ -463,7 +466,10 @@ public:
     // suffix ("7.23 MHz" / "7230 kHz" / "7230000 Hz" / "7.23M" / "7230k"), or
     // a plain number (best-fit unit by Red Pitaya range). Separate from the
     // returnPressed lambda so the logic is unit-testable. See issue #73.
-    static double parseUserFrequency(const QString& raw);
+    // `admits` says whether a frequency above 61.44 MHz can be tuned (a
+    // transverter covers it), for a plain number in MHz.
+    static double parseUserFrequency(const QString& raw,
+                                     const std::function<bool(double)>& admits = {});
 
     // --- State setters (called from model, guarded against re-emit) ---
 
@@ -593,6 +599,8 @@ public:
     // frequencyChanged, and refuses a locked slice or one this window only
     // listens to. Returns whether the frequency changed.
     bool tuneFromDrag(double hz);
+    // `hz` held to what the shown slice can be tuned to.
+    double limitedFrequencyHz(double hz) const;
     // Opens the frequency for typing, as a double click on it does. The caller
     // decides whether this window may change the slice.
     void beginFrequencyEdit();

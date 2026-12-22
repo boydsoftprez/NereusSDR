@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): toSkyHz for one the table no longer
+//               holds. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the IF, its band and whether it
 //               can be tuned, for one still being typed in. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -152,6 +154,7 @@ public:
     /// The same for a transverter the table does not hold, one still being
     /// typed in.
     static double toIfHz(const Transverter& transverter, double skyHz);
+    static double toSkyHz(const Transverter& transverter, double ifHz);
     static bool ifTunable(const Transverter& transverter, const BoardCapabilities& caps);
 
     /// The band the transverter's IF starts on: the Antenna Control row a

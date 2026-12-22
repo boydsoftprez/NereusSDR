@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a notch on a transverter keeps its
+//               frequency in the list. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-11-14: RX Leveler section (Brian Sutton, W4KZO, AI-assisted via
 //               xAI Grok): maximum cut in
 //               place of pause hold, new ranges, and the live gain read
@@ -3688,7 +3691,7 @@ void MnfSetupPage::rebuildTable()
         freqSpin->setProperty("nereusSetupId", "dsp.tnf.list.centreHz");
         freqSpin->setDecimals(0);
         freqSpin->setRange(NotchModel::kMinNotchCentreHz,
-                           NotchModel::kMaxNotchCentreHz);
+                           std::max(rm->notchModel()->maxCentreHz(), n.centerHz));
         freqSpin->setSingleStep(1.0);
         freqSpin->setValue(n.centerHz);
         freqSpin->setStyleSheet(kMnfEditorStyle);

@@ -7,6 +7,8 @@
 //   Project Files/Source/Console/TCIServer.cs, original licence included below
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the transmit band is the slice's.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-01: CW compatibility reporting by J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex: share the selected CW wire
 //                 mode across initial state, queries, acknowledgments and
@@ -650,6 +652,15 @@ void TciProtocol::enqueueLocalBroadcastCentre(int rxIndex)
 // on the wire.
 //
 // From Thetis sendTXFrequencyChanged at TCIServer.cs:2246-2259 [v2.10.3.13].
+QString TciProtocol::txBandLabel(qint64 hz) const
+{
+    // The transmit slice's own band, which can be a transverter's.
+    const auto* const radio = qobject_cast<const RadioModel*>(m_radio);
+    const SliceModel* const slice = radio != nullptr ? radio->txBoundSlice() : nullptr;
+    return bandLabel(slice != nullptr && static_cast<qint64>(slice->frequency()) == hz
+                         ? slice->band() : bandFromFrequency(static_cast<double>(hz)));
+}
+
 void TciProtocol::enqueueLocalBroadcastTxFrequency(qint64 hz)
 {
     const int txGate = static_cast<int>(TciUpdateGap::Gate::TxFrequency);
@@ -665,7 +676,7 @@ void TciProtocol::enqueueLocalBroadcastTxFrequency(qint64 hz)
     // TCIServer.cs:2249-2254 [v2.10.3.15]: tx_frequency_thetis:hz,band,
     // rx2en,txvfob.
     const bool rx2en = rx2EnabledNow();
-    const QString band = bandLabel(bandFromFrequency(static_cast<double>(hz)));
+    const QString band = txBandLabel(hz);
     const QString txThetisKey = QStringLiteral("tx_frequency_thetis");
     const QString txThetisFrame =
         QStringLiteral("tx_frequency_thetis:%1,%2,%3,false;")
@@ -861,7 +872,7 @@ QStringList TciProtocol::buildInitialRadioStateLines() const
     // Band::bandFromFrequency (IARU Region 2 lookup) + bandLabel ("20m"
     // lowercase format), matching the golden capture format
     // (tx_frequency_thetis:14250000,20m,false,false;).
-    const QString txBand    = bandLabel(bandFromFrequency(static_cast<double>(txFreqHz)));
+    const QString txBand    = txBandLabel(txFreqHz);
 
     // Per-rx mode reader -- From Thetis TCIServer.cs:2508-2509 [v2.10.3.15] --
     // sendMode reads consoleThreadSafe.RX1DSPMode / RX2DSPMode and uppercases.

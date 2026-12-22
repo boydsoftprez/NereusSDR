@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the slice's own band. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-06 - Band stack plan Task 8: a band grid press goes through the
 //                 window's router; STACK+ and STACK- step the container's
 //                 slice. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -1246,7 +1248,7 @@ Band ContainerButtonDispatcher::tunePowerBand(int rxSource) const
     // or the active slice.
     SliceModel* slice = m_model->sliceById(ContainerWidget::sliceIdForRxSource(rxSource));
     if (!slice) { slice = m_model->activeSlice(); }
-    return slice ? bandFromFrequency(slice->frequency()) : Band::Band20m;
+    return slice ? slice->band() : Band::Band20m;
 }
 
 QString ContainerButtonDispatcher::clickTransmitSetting(Id id, int rxSource)
@@ -1363,7 +1365,9 @@ void ContainerButtonDispatcher::applyBand(BandButtonItem* item, int rxSource) co
     // The slice's own band group (each slice keeps its own).
     if (slice) {
         item->setSliceBand(slice->sliceIndex(),
-                           BandDefaults::bandGridBandFromFrequency(slice->frequency()));
+                           slice->transverterSlot() >= 0
+                               ? slice->band()
+                               : BandDefaults::bandGridBandFromFrequency(slice->frequency()));
     } else {
         item->clearSliceBand();
     }

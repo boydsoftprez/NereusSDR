@@ -31,6 +31,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): maxCentreHz. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-08-01  J.J. Boyd / KG4VCF  TNF (tunable notch filter) Task 3.
 //                 Reimplemented in C++20/Qt6 for NereusSDR, with
 //                 AI-assisted transformation via Anthropic Claude Code.
@@ -387,7 +389,7 @@ int NotchModel::addNotch(double centerHz, double widthHz)
 
     //constrain
     // From Thetis console.cs:40256-40257 [v2.10.3.15]
-    if (centerHz < kMinNotchCentreHz || centerHz > kMaxNotchCentreHz) {
+    if (centerHz < kMinNotchCentreHz || centerHz > m_maxCentreHz) {
         emit notchAddRejected(
             QStringLiteral("Frequency is outside the radio tuning range"));
         return -1;
@@ -429,7 +431,7 @@ bool NotchModel::setCenter(int id, double centerHz)
 {
     //constrain
     // From Thetis console.cs:40076-40077 [v2.10.3.15]
-    if (centerHz < kMinNotchCentreHz || centerHz > kMaxNotchCentreHz) {
+    if (centerHz < kMinNotchCentreHz || centerHz > m_maxCentreHz) {
         return false;
     }
 
@@ -500,7 +502,7 @@ bool NotchModel::setWidth(int id, double widthHz)
     if (centreHz - (widthHz / 2) < 0) {
         return false;
     }
-    if (centreHz + (widthHz / 2) > kMaxNotchCentreHz) {
+    if (centreHz + (widthHz / 2) > m_maxCentreHz) {
         return false;
     }
 
@@ -531,7 +533,7 @@ bool NotchModel::move(int id, double centerHz, double widthHz)
     if (m_mirrorMode) {
         return false;
     }
-    if (centerHz < kMinNotchCentreHz || centerHz > kMaxNotchCentreHz) {
+    if (centerHz < kMinNotchCentreHz || centerHz > m_maxCentreHz) {
         return false;
     }
     if (m_adminBusy) {
@@ -543,7 +545,7 @@ bool NotchModel::move(int id, double centerHz, double widthHz)
         return false;
     }
     widthHz = std::clamp(widthHz, 0.0, kMaxNotchWidthHz);
-    if (centerHz - (widthHz / 2) < 0 || centerHz + (widthHz / 2) > kMaxNotchCentreHz) {
+    if (centerHz - (widthHz / 2) < 0 || centerHz + (widthHz / 2) > m_maxCentreHz) {
         return false;
     }
     Notch& n = m_notches[index];

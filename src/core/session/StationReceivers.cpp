@@ -45,6 +45,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): receivers are planned at the radio's
+//               own frequency; band words name the slice's band. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 74 (R-IOS-02, R-IOS-30),
 //               with AI-assisted implementation via Anthropic Claude Code.
@@ -448,7 +451,9 @@ QJsonArray savedSlicesJson(const QList<SavedSlice>& saved)
             {QStringLiteral("letter"), ReceiverPlanner::letterOf(s.id)},
             {QStringLiteral("frequencyHz"), s.frequencyHz},
             {QStringLiteral("mode"), static_cast<int>(s.dspMode)},
-            {QStringLiteral("band"), static_cast<int>(bandFromFrequency(s.frequencyHz))},
+            {QStringLiteral("band"), static_cast<int>(s.transverterSlot >= 0
+                                                       ? bandForTransverterSlot(s.transverterSlot)
+                                                       : bandFromFrequency(s.frequencyHz))},
         });
     }
     return out;
@@ -748,7 +753,7 @@ StationServer::PanMoveCheck StationServer::checkPanMove(const QByteArray& reques
         // Ruling 6.5: a write to one of the anchor's slices that leaves its
         // receiver's window while a slice not its own shares it.
         const double half = live.streamSampleRateHz(stream) / 2.0;
-        const double offset = centreHz - live.streamCentreHz(stream);
+        const double offset = centreHz - m_radioModel->streamCentreHz(stream);
         const bool inWindow = offset > -half && offset < half;
         bool othersThere = false;
         for (int id : members) {
@@ -1008,7 +1013,8 @@ bool StationServer::handleBandStackRecall(SessionTransport* transport, const Ses
         const QJsonObject change{
             {QStringLiteral("label"), receiverLabel(check.stream)},
             {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
-            {QStringLiteral("to"), ReceiverPlanner::bandWords(bandFromFrequency(check.centreHz))},
+            {QStringLiteral("to"), ReceiverPlanner::bandWords(
+                m_radioModel->bandAfterTuning(*slice, check.centreHz))},
         };
         askPanMove(transport, message, check, change);
         return true;
@@ -1076,7 +1082,8 @@ bool StationServer::handleSliceRetune(SessionTransport* transport, const Session
             {QStringLiteral("label"),
              receiverLabel(check.stream)},
             {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
-            {QStringLiteral("to"), ReceiverPlanner::bandWords(bandFromFrequency(frequencyHz))},
+            {QStringLiteral("to"), ReceiverPlanner::bandWords(
+                m_radioModel->bandAfterTuning(*slice, frequencyHz))},
         };
         askPanMove(transport, message, check, change);
         return true;
@@ -1099,7 +1106,8 @@ bool StationServer::handleSliceRetune(SessionTransport* transport, const Session
     SliceStreamAllocator copy = live;
     const bool sole = m_radioModel->slicesOnStream(stream).size() <= 1;
     const auto placement =
-        copy.retuneSlice(stream, sole, slice->streamCtunPinned(), frequencyHz,
+        copy.retuneSlice(stream, sole, slice->streamCtunPinned(),
+                         m_radioModel->ifHzAfterTuning(*slice, frequencyHz),
                          m_radioModel->inputKeyForSliceAt(*slice, frequencyHz));
     if (placement.outcome != SliceStreamAllocator::Outcome::Rejected) {
         return false;
@@ -1550,7 +1558,7 @@ bool StationServer::heldFitsNow(const ConfirmStep::Question& question) const
         SliceStreamAllocator copy = live;
         const bool sole = m_radioModel->slicesOnStream(slice->streamIndex()).size() <= 1;
         return copy.retuneSlice(slice->streamIndex(), sole, slice->streamCtunPinned(),
-                                question.centreHz,
+                                m_radioModel->ifHzAfterTuning(*slice, question.centreHz),
                                 m_radioModel->inputKeyForSliceAt(*slice, question.centreHz))
                    .outcome
             != SliceStreamAllocator::Outcome::Rejected;
@@ -2034,7 +2042,8 @@ SessionMessage StationServer::proceedPanMove(SessionTransport* transport,
                         {QStringLiteral("label"), receiverLabel(check.stream)},
                         {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
                         {QStringLiteral("to"),
-                         ReceiverPlanner::bandWords(bandFromFrequency(check.centreHz))},
+                         ReceiverPlanner::bandWords(
+                             m_radioModel->bandAfterTuning(*slice, check.centreHz))},
                     };
                 }
             }
@@ -2491,7 +2500,7 @@ SessionMessage StationServer::proceedTakeBack(SessionTransport* transport,
             DeviceLayoutStore::writeSliceSettings(store, mac, sliceId, entry.settings);
         }
         const ReceiveSliceState state{sliceId, entry.panKey, entry.frequencyHz, entry.dspMode, {},
-                                      {}};
+                                      {}, entry.transverterSlot, entry.ifFrequencyHz};
         QString reason;
         if (m_radioModel->restoreSliceFor(device, sliceId, state, &reason) < 0) {
             qCInfo(lcReceivers) << "A slice taken back did not fit:" << reason;

@@ -1901,6 +1901,9 @@ nereus_add_test(tst_band_2m_stores)
 nereus_add_test(tst_band_transverter_slots)
 # The table of transverters: selection, translation, checks and storage.
 nereus_add_test(tst_transverter_table)
+# A slice on a transverter: the air's frequency above, the IF in the radio.
+nereus_add_test(tst_transverter_frequency)
+target_compile_definitions(tst_transverter_frequency PRIVATE NEREUS_BUILD_TESTS)
 # Setup > Hardware Config > Transverters.
 nereus_add_test(tst_transverters_tab)
 target_compile_definitions(tst_transverters_tab PRIVATE NEREUS_BUILD_TESTS)

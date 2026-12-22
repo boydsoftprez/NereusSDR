@@ -6,6 +6,8 @@
 // stream allocator.  RADE worker acceptance belongs in its worker tests.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a slice on one comes back on it,
+//                or on its IF. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: A new receiver leaves a held saved layout's RIT and XIT alone.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
 
@@ -16,13 +18,16 @@
 #include <QScopeGuard>
 
 #include "core/AppSettings.h"
+#include "core/BoardCapabilities.h"
 #include "core/ReceiveLayoutStore.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/daemon/DaemonConfig.h"
 #define private public
 #include "core/daemon/DaemonApp.h"
 #undef private
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "core/HpsdrModel.h"
 
 using namespace NereusSDR;
@@ -188,6 +193,58 @@ private slots:
                                  QStringLiteral("pan-1")));
             app.stop();
         }
+    }
+
+    void aSliceOnATransverterComesBackOnItOrOnItsIf()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        const auto saveTransverter = [](bool enabled) {
+            TransverterTable table;
+            table.setBoardCapabilities(BoardCapsTable::forBoard(HPSDRHW::HermesLite));
+            table.load(kMacA);
+            Transverter t;
+            t.used = true;
+            t.enabled = enabled;
+            t.name = QStringLiteral("144H");
+            t.beginMhz = 144.0;
+            t.endMhz = 146.0;
+            t.loMhz = 116.0;
+            const bool set = table.setSlot(0, t);
+            table.save();
+            return set;
+        };
+        QVERIFY(saveTransverter(true));
+        QVERIFY(saveLayout(kMacA, twoReceiverLayout()));
+        {
+            DaemonApp app;
+            app.primeBoardForTest(HPSDRHW::HermesLite, kMacA);
+            QVERIFY(app.start(configWithCount(1)));
+            SliceModel* const slice = model(app)->sliceById(0);
+            QVERIFY(slice != nullptr);
+            slice->setFrequency(144'120'000.0);
+            QCOMPARE(slice->band(), Band::VHF0);
+            app.stop();
+        }
+        reloadSingletonFromDisk();
+        {
+            DaemonApp app;
+            app.primeBoardForTest(HPSDRHW::HermesLite, kMacA);
+            QVERIFY(app.start(configWithCount(1)));
+            QVERIFY(sliceMatches(model(app), 0, 144'120'000.0, DSPMode::USB,
+                                 QStringLiteral("pan-0")));
+            QCOMPARE(model(app)->sliceById(0)->band(), Band::VHF0);
+            app.stop();
+        }
+        reloadSingletonFromDisk();
+        QVERIFY(saveTransverter(false));
+        DaemonApp app;
+        app.primeBoardForTest(HPSDRHW::HermesLite, kMacA);
+        QVERIFY(app.start(configWithCount(1)));
+        QCOMPARE(app.sliceCount(), 2);
+        QCOMPARE(model(app)->sliceById(0)->frequency(), 28'120'000.0);
+        QCOMPARE(model(app)->sliceById(0)->band(), Band::Band10m);
+        app.stop();
     }
 
     void deletionSurvivesRestartDespiteLargerConfiguredCount()

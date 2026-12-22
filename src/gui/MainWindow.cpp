@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the VFO display, meters and tuner
+//                take the slice's band. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the meter antenna buttons pick a slice's own jack.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Blank Canvas: the applet controller pops an applet out of
@@ -10245,7 +10248,7 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
         const int stream = s->streamIndex();
         if (stream >= 0 && m_radioModel->receiverManager()) {
             m_radioModel->receiverManager()->forceHardwareFrequency(
-                stream, static_cast<quint64>(centerHz));
+                stream, static_cast<quint64>(m_radioModel->streamIfHz(stream, centerHz)));
             // The DDC sits here now, so a pan put back on this stream later
             // (its own slice changes and changes back) maps its bins from
             // here, not from the center the allocator last published.
@@ -19791,7 +19794,8 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
         state.frequencyHz = qint64(std::llround(s->frequency()));
         state.mode = SliceModel::modeName(s->dspMode());
         state.filter = filterTextFor(s);
-        state.band = bandLabel(bandFromFrequency(s->frequency()));
+        state.bandId = s->band();
+        state.band = bandLabel(s->band());
         const double mhz = s->frequency() / 1.0e6;
         for (const BandSegment& segment : segments) {
             if (mhz >= segment.lowMhz && mhz <= segment.highMhz) { state.bandText = segment.label; break; }
@@ -19953,7 +19957,7 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
         skuUiProfileFor(m_radioModel->hardwareProfile().model).rxOnlyLabels;
 
     const QString filterText = filterTextFor(slice);
-    const Band band = bandFromFrequency(slice->frequency());
+    const Band band = slice->band();
 
     // VHF S9 rule, per entry: each item takes the scale of the slice its
     // entry resolves to (a fixed slice, or the selected one when it follows).
@@ -21061,7 +21065,7 @@ void MainWindow::wireSliceToSpectrum()
                 m_tunerApplet, &TunerApplet::setBand);
         // Seed with the slice's current band so the first context-menu open
         // before any band crossing is already correct.
-        m_tunerApplet->setBand(bandFromFrequency(slice->frequency()));
+        m_tunerApplet->setBand(slice->band());
     }
 }
 

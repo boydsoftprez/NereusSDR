@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the transmit slice's own band. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
@@ -1409,7 +1411,7 @@ Band TxApplet::txBand() const
     // Slice control plan Task 11 fix: the band followTransmitSlice holds
     // (Thetis's _tx_band), which a retune under MOX does not change.
     if (m_txBandKnown && slice == m_followedTxSlice.data()) { return m_txBand; }
-    return bandFromFrequency(slice->frequency());
+    return slice->band();
 }
 
 SliceModel* TxApplet::transmitSlice() const
@@ -1561,7 +1563,7 @@ void TxApplet::followTransmitSlice()
         return;
     }
     if (moved || !m_txBandKnown) {
-        m_txBand = bandFromFrequency(slice->frequency());
+        m_txBand = slice->band();
         m_txBandKnown = true;
     }
     m_moxModeConnection = connect(slice, &SliceModel::dspModeChanged,
@@ -1570,16 +1572,16 @@ void TxApplet::followTransmitSlice()
         refreshTxFilterStatus();
     });
     m_txFreqConnection = connect(slice, &SliceModel::frequencyChanged,
-                                 this, [this](double hz) {
+                                 this, [this, slice](double) {
         if (m_model && m_model->isTransmitting()) { return; }
-        const Band band = bandFromFrequency(hz);
+        const Band band = slice->band();
         m_txBand = band;
         m_txBandKnown = true;
         if (band != m_currentBand) { setCurrentBand(band); }
     });
     onMoxModeChanged(slice->dspMode());
     if (moved) {
-        setCurrentBand(bandFromFrequency(slice->frequency()));
+        setCurrentBand(slice->band());
     }
 }
 

@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See DaemonMediaController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a display follows its slice's band.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12: #864: discard held spectrum frames and extras across a
 //               diversity switch. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-05: Issue #813: an endpoint's source context carries its
@@ -6909,7 +6911,7 @@ DisplayExtrasInputs DaemonMediaController::displayExtrasInputs(const EndpointEnt
             inputs.sliceHz = slice->frequency();
             inputs.filterLowHz = slice->filterLow();
             inputs.filterHighHz = slice->filterHigh();
-            inputs.band = static_cast<int>(bandFromFrequency(slice->frequency()));
+            inputs.band = static_cast<int>(slice->band());
         }
         inputs.mox = displayKeyed();
         if (const SliceModel* slice = m_radioModel->sliceById(entry.sliceId)) {

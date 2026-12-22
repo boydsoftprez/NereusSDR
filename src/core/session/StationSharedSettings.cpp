@@ -59,6 +59,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the antenna notice names the slice's
+//               band. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 75 (R-IOS-30), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -2053,17 +2055,8 @@ void StationServer::onReceiveAntennaKept(int sliceId, const QString& antenna,
     notice.device = device;
     notice.reason = antennaKeptReason(antenna, names);
     notice.prompt.kind = QStringLiteral("antennaKept");
-    // Sent from inside the retune, before the slice's band follows its new
-    // frequency: the band is the frequency's.
-    QJsonArray slices = receiverPlanner().noticeSlicesJson({sliceId});
-    if (!slices.isEmpty()) {
-        QJsonObject slice = slices.first().toObject();
-        slice.insert(QStringLiteral("band"),
-                     static_cast<int>(bandFromFrequency(
-                         slice.value(QStringLiteral("frequencyHz")).toDouble())));
-        slices.replace(0, slice);
-    }
-    notice.prompt.slices = slices;
+    // Sent from inside the retune: the slice's band moved with its frequency.
+    notice.prompt.slices = receiverPlanner().noticeSlicesJson({sliceId});
     // About the device's own tuning: no `by` keys (7.4).
     tellDevice(notice, QByteArray());
 }

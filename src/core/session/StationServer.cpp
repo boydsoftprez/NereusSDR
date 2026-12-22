@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): saved slices keep their
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
@@ -13048,7 +13050,7 @@ void StationServer::placeSlicesForAdmission(const QByteArray& deviceId)
             }
             DeviceLayoutStore::writeSliceSettings(store, mac, sliceId, entry.settings);
             const ReceiveSliceState state{sliceId, entry.panKey, entry.frequencyHz, entry.dspMode,
-                                          {}, {}};
+                                          {}, {}, entry.transverterSlot, entry.ifFrequencyHz};
             QString reason;
             if (m_radioModel->restoreSliceFor(deviceId, sliceId, state, &reason) < 0) {
                 qCInfo(lcStation) << "A saved slice did not fit:" << reason;
@@ -13107,6 +13109,8 @@ bool StationServer::closeSliceFor(int sliceId, const QByteArray& saveFor, SavedS
     saved.panKey = slice->panKey();
     saved.frequencyHz = slice->frequency();
     saved.dspMode = slice->dspMode();
+    saved.transverterSlot = slice->transverterSlot();
+    saved.ifFrequencyHz = m_radioModel->savedIfHz(*slice);
     const QString mac = m_radioModel->currentRadioMac();
     // Persistence audit: with no radio connected there is no layout store to
     // save in (as saveTakenSlicesFor), so the slice of a device that can come

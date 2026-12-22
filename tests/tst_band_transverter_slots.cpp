@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the jack on one is Setup's. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): a removed one's stores go back to
 //               their defaults. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
@@ -547,13 +549,27 @@ private slots:
         QCOMPARE(radio.values(Band::VHF1), before);
     }
 
-    void slice_jack_memory_is_the_bands_own()
+    // A transverter's jack is the one Setup gives it, for every slice on it;
+    // what a slice remembers for the band does not count.
+    void slice_jack_on_a_transverter_is_setups()
     {
         const QString key = SliceModel::rxJackSettingsKey(0, Band::VHF3);
         QCOMPARE(key, QStringLiteral("Slice0/BandVHF3/RxJack"));
         AppSettings::instance().setValue(key, jackKey(RxJack::Ant3));
-        const SliceModel slice(0);
-        QCOMPARE(slice.storedRxJack(Band::VHF3), std::optional<RxJack>(RxJack::Ant3));
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        FilledRadio radio;
+        SliceModel slice(0, &radio.model);
+        QCOMPARE(slice.storedRxJack(Band::VHF3), std::optional<RxJack>());
+        Transverter wired;
+        wired.used = true;
+        wired.name = QStringLiteral("222");
+        wired.beginMhz = 222.0;
+        wired.endMhz = 225.0;
+        wired.loMhz = 194.0;
+        wired.input = RxJack::Ant2;
+        QVERIFY(radio.model.transverterTable().setSlot(3, wired));
+        QCOMPARE(slice.storedRxJack(Band::VHF3), std::optional<RxJack>(RxJack::Ant2));
         QCOMPARE(slice.storedRxJack(Band::GEN), std::optional<RxJack>());
     }
 };

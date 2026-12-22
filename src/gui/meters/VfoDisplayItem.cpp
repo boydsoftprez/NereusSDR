@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the slice's band beside its
+//                frequency. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-28 - A digit's wheel takes one step per mouse notch, or per
 //                 about 15 px of trackpad travel (WheelStepAccumulator).
 //                 A smaller tick is kept until it adds up to a step.
@@ -497,7 +499,7 @@ BandGroup VfoDisplayItem::screenBandGroup(int sliceIndex) const
 {
     const auto it = m_screens.constFind(sliceIndex);
     if (it != m_screens.cend()) { return it.value().group; }
-    return bandGroupForBand(bandFromFrequency(static_cast<double>(stateFor(sliceIndex).frequencyHz)));
+    return bandGroupForBand(stateFor(sliceIndex).bandOnAir());
 }
 
 int VfoDisplayItem::screenColumns(Screen screen)
@@ -520,7 +522,7 @@ void VfoDisplayItem::openScreen(int sliceIndex, Screen screen)
     state.screen = screen;
     // The BAND screen opens on the group of the slice's band (Thetis
     // GetBandGroupFromBand, MeterManager.cs:15051 [v2.10.3.15]).
-    state.group = bandGroupForBand(bandFromFrequency(static_cast<double>(stateFor(sliceIndex).frequencyHz)));
+    state.group = bandGroupForBand(stateFor(sliceIndex).bandOnAir());
     state.changed.start();
     m_screens.insert(sliceIndex, state);
     armScreenTimer();
@@ -1047,7 +1049,7 @@ void VfoDisplayItem::paintScreen(QPainter& p, const QRect& col, const VfoSliceSt
     case Screen::Band: {
         const BandGroup group = screenBandGroup(s.index);
         const QVector<BandGroupSlot>& layout = bandGroupLayout(group);
-        current = bandGroupPosition(group, bandFromFrequency(static_cast<double>(s.frequencyHz)));
+        current = bandGroupPosition(group, s.bandOnAir());
         for (const BandGroupSlot& slot : layout) {
             switch (slot.kind) {
             case BandGroupSlot::Band: {

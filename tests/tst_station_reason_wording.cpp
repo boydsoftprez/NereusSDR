@@ -139,6 +139,9 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the words for
+//                                    a transverter that is off or on the
+//                                    air. AI-assisted via Claude Code.
 //   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): RadioModel's
 //                                    rxJackRefusal scanned. AI-assisted
 //                                    via Claude Code.
@@ -1864,6 +1867,10 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("slice->sliceLetter()"),
           QStringLiteral("slice->frequency() / 1.0e6, 0, 'f', 4"),
           QStringLiteral("placement.reason")}},
+        // Transverters: a slice on the air may not go to one yet.
+        {"src/models/RadioModel.cpp", {QStringLiteral("transverterRefusalWhileKeyed")}, {}, 1,
+         {QStringLiteral("slice.sliceLetter()"),
+          QStringLiteral("slice.frequency() / 1.0e6, 0, 'f', 4")}},
         // Transverters: a receive jack no receiver is free for. A slice
         // letter, the antenna's name on the radio, and the allocator's
         // refusal (SliceStreamAllocator.cpp, scanned).
@@ -2169,6 +2176,8 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("request.name"),
           // onBandButtonClicked: the band's own label ("40m").
           QStringLiteral("bandLabel(band)"),
+          // And a transverter's name, as the operator typed it ("144H").
+          QStringLiteral("transverter.name"),
           // ioBoardFaultReason: the board's fault code, a number.
           QStringLiteral("code"), QStringLiteral("holder"),
           QStringLiteral("QString(QChar('A' + sliceId))"),
@@ -2181,7 +2190,8 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("text"), QStringLiteral("result.reason"),
           // onBandButtonClicked forwards the shared-stream refusal. The
           // retuneRefusalFor entry above checks its text and allocator reason.
-          QStringLiteral("retuneRefusalFor(slice, targetHz)"),
+          // On a transverter while transmitting, transverterRefusalWhileKeyed's.
+          QStringLiteral("keyed.isEmpty() ? retuneRefusalFor(slice, targetHz, band) : keyed"),
           // R-R3-49 / R-IOS-18: paProfileActionForStation's name check, its
           // literals in that function.
           QStringLiteral("nameRefusal(name)"),

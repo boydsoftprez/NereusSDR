@@ -87,6 +87,8 @@ Added extended CAT commands for APF funtions - May 2017.
 
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+// 2026-12-22 - Transverters (VHF0-VHF13): frequency and band writes reach a
+//              transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-22 - Filter writes answer against the pair the slice keeps after
 //              its minimum width and constraint (SliceModel::filterForRequest),
 //              so a clamped ZZSF/ZZFL/ZZFH/SH/SL write answers "" as Thetis's
@@ -834,7 +836,7 @@ CatCommandResult CatRxCommands::execute(const CatRequest& request, CatSessionCon
     const auto stillValid=[&](const CatWriteToken& write) { return model && service && slice && service->session(context.sessionId) && m_adapter.revalidateWrite(write); };
     const auto setFrequency=[&](double hz) {
         const CatWriteToken write=token("frequency");
-        if (!stillValid(write) || slice->locked() || !std::isfinite(hz) || hz < 0 || hz > SliceModel::kMaxReceiveFrequencyHz) { return error(); }
+        if (!stillValid(write) || slice->locked() || !std::isfinite(hz) || slice->limitReceiveFrequencyHz(hz, 0.0) != hz) { return error(); }
         slice->setFrequency(hz);
         return stillValid(write) && slice->frequency() == hz ? silence() : error();
     };
@@ -1612,7 +1614,7 @@ CatCommandResult CatRxCommands::execute(const CatRequest& request, CatSessionCon
     // From Thetis CAT/CATCommands.cs:134-151,1430-1452,1603-1632,10076-10324 [v2.10.3.15]. Existing scoped native band transaction.
     const QList<QByteArray> bands{"BD","BU","ZZBD","ZZBU","ZZBS","ZZBT","ZZBA","ZZBB"};
     if (bands.contains(code)) {
-        const Band current=bandFromFrequency(slice->frequency());
+        const Band current=slice->band();
         const auto found=std::find(kBands.begin(),kBands.end(),current);
         if (get) { return readable() && found != kBands.end() ? payload(kBandTokens[found-kBands.begin()]) : error(); }
         Band desired=current;
@@ -1636,7 +1638,7 @@ CatCommandResult CatRxCommands::execute(const CatRequest& request, CatSessionCon
         }
         const CatWriteToken write=token("band"); if (!stillValid(write) || slice->locked()) { return error(); }
         model->onBandButtonClicked(slice,desired);
-        return stillValid(write) && bandFromFrequency(slice->frequency()) == desired ? silence() : error();
+        return stillValid(write) && slice->band() == desired ? silence() : error();
     }
     return error();
 }

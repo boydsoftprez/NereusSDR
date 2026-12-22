@@ -31,6 +31,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): maxCentreHz follows the highest
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-08-01  J.J. Boyd / KG4VCF  TNF (tunable notch filter) Task 3.
 //                 Reimplemented in C++20/Qt6 for NereusSDR, with
 //                 AI-assisted transformation via Anthropic Claude Code.
@@ -244,6 +246,11 @@ public:
     static constexpr double kMinNotchCentreHz = 100000.0;
     static constexpr double kMaxNotchCentreHz = 61440000.0;
 
+    // Notches are at frequencies on the air, so the top follows the highest
+    // transverter in use (RadioModel keeps it).
+    double maxCentreHz() const { return m_maxCentreHz; }
+    void   setMaxCentreHz(double hz) { m_maxCentreHz = hz; }
+
     // ── Queries ──────────────────────────────────────────────────────────
     const QList<Notch>& notches() const { return m_notches; }
     const Notch*        notchById(int id) const;
@@ -409,6 +416,8 @@ signals:
     void notchRequestRefused(const QString& reason);
 
 private:
+    double m_maxCentreHz{kMaxNotchCentreHz};
+
     // A window-side edit shown before the Core has answered it.
     struct PendingEdit {
         bool    deleted{false};

@@ -57,6 +57,8 @@
 
 // Ported from Thetis Project Files/Source/Console/console.cs
 // Modification history (NereusSDR):
+// 2026-12-22 - Transverters (VHF0-VHF13): reports to the top of the slice's
+//              range. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-04 - Native event-loop CAT adaptation by J.J. Boyd (KG4VCF),
 //              AI-assisted via OpenAI Codex.
 
@@ -201,7 +203,7 @@ void CatReporter::refreshChanges()
             SliceModel* slice = m_service->adapter().resolveSlice(binding, vfo);
             if (!slice || !changes.contains(slice->sliceIndex()) || !m_service->adapter().mayRead(binding, vfo)) { continue; }
             const double frequency = slice->frequency();
-            if (!std::isfinite(frequency) || frequency < 0 || frequency > SliceModel::kMaxReceiveFrequencyHz) { continue; }
+            if (!std::isfinite(frequency) || frequency < 0 || frequency > slice->maxReceiveFrequencyHz()) { continue; }
             // From Thetis console.cs:7923-7929 [v2.10.3.15]. Raw event frequency, no CAT getter RTTY offset.
             //MW0LGE_22a
             // [original inline comment from console.cs:7927]
