@@ -23,6 +23,8 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -304,6 +306,39 @@ private slots:
         QVERIFY(!restored.uploads()->enabled());
         automatic->click();
         QVERIFY(!sync.uploads()->enabled());
+    }
+
+    void damagedLogKeepsTheForm()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        const QString name = QUuid::createUuid().toString();
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", name);
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec("CREATE TABLE contacts (id INTEGER PRIMARY KEY, callsign TEXT NOT NULL,"
+                               "utc INTEGER NOT NULL, band TEXT, mode TEXT, adif BLOB NOT NULL UNIQUE)"));
+            QVERIFY(query.exec("PRAGMA user_version=1"));
+        }
+        QSqlDatabase::removeDatabase(name);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.seek(36)); // The header's count of free pages, of which there are none.
+        QCOMPARE(file.write(QByteArray::fromHex("00000009")), 4);
+        file.close();
+        const std::optional<WavelogRadio> radio = WavelogRadio{{14205000, "USB", 'B'}, {}};
+        QsoLogApplet applet(nullptr, [&] { return radio; }, path);
+        applet.syncFromModel();
+        auto* call = applet.findChild<QLineEdit*>("call");
+        auto* comment = applet.findChild<QLineEdit*>("comment");
+        call->setText("K1QRA");
+        comment->setText("Keep me");
+        applet.findChild<QPushButton*>("save")->click();
+        QCOMPARE(call->text(), "K1QRA");
+        QCOMPARE(comment->text(), "Keep me");
+        QVERIFY(applet.findChild<QLabel*>("status")->text().contains("damaged"));
     }
 
     void failedSaveKeepsDraft()

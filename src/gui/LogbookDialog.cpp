@@ -225,8 +225,13 @@ void LogbookDialog::transfer(const QString& file, bool importing)
                 result = tr("Import failed. %1").arg(store.error());
             }
         } else {
-            result = store.exportAdif(file) ? tr("Exported all contacts to %1").arg(file)
-                                            : tr("Export failed. %1").arg(store.error());
+            if (!store.exportAdif(file)) {
+                result = tr("Export failed. %1").arg(store.error());
+            } else if (store.damaged()) {
+                result = tr("Exported the contacts that could be read to %1. The logbook file is damaged.").arg(file);
+            } else {
+                result = tr("Exported all contacts to %1").arg(file);
+            }
         }
         promise->addResult(result);
         promise->finish();

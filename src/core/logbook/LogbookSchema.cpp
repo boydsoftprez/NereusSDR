@@ -8,7 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
-#include <QSqlError>
+#include <QRegularExpression>
 #include <QSqlQuery>
 #include <QStorageInfo>
 #include <QThread>
@@ -22,10 +22,29 @@ Q_LOGGING_CATEGORY(lcLogbook, "nereus.logbook")
 constexpr QUuid kIdentityNamespace(0x7a0c3a0e, 0x6f0b, 0x5d1c, 0x9b, 0x1e, 0x4e, 0x65, 0x72, 0x65, 0x75, 0x73);
 constexpr qint64 kSpareBytes = 50LL * 1024 * 1024;
 constexpr int kBatch = 64;
-constexpr int kBusyMs = 250;
 constexpr int kUpgradeBusyMs = 10000;
 constexpr auto kNewerVersion = "This logbook was made by a newer version.";
+constexpr auto kBusyReason = "The logbook is busy. Try again in a moment.";
+constexpr auto kUnreadableReason = "The logbook could not be read.";
 constexpr auto kFailed = "The logbook could not be upgraded. Your log is unchanged.";
+constexpr auto kDamaged = "The logbook file is damaged, so nothing can be saved to it. "
+                          "Contacts that can still be read can be exported.";
+
+// The answer to a question about the file. Unknown when it could not be asked,
+// which is never taken for damage or for its absence.
+enum class Answer { No, Yes, Unknown };
+
+// SQLite's own numbers: 5 busy, 6 locked, 11 corrupt, 26 not a database.
+bool isBusy(const QSqlError& error)
+{
+    const int code = error.nativeErrorCode().toInt() & 0xff;
+    return code == 5 || code == 6;
+}
+bool isDamage(const QSqlError& error)
+{
+    const int code = error.nativeErrorCode().toInt() & 0xff;
+    return code == 11 || code == 26;
+}
 
 bool run(QSqlDatabase& db, const QString& sql, const QVariantList& values = {})
 {
@@ -38,10 +57,11 @@ bool run(QSqlDatabase& db, const QString& sql, const QVariantList& values = {})
 }
 
 // The first value of the first row. Invalid when there is none.
-QVariant one(QSqlDatabase& db, const QString& sql)
+QVariant one(QSqlDatabase& db, const QString& sql, QSqlError* error = nullptr)
 {
     QSqlQuery query(db);
     if (!query.exec(sql)) {
+        if (error) { *error = query.lastError(); }
         qCWarning(lcLogbook) << "logbook database:" << query.lastError().text();
         return {};
     }
@@ -53,20 +73,30 @@ bool hasTable(QSqlDatabase& db, const QString& name)
     return one(db, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='" + name + "'").toInt() == 1;
 }
 
-bool isSound(QSqlDatabase& db)
+Answer isSound(QSqlDatabase& db)
 {
-    return one(db, "PRAGMA integrity_check(1)").toString() == "ok";
+    QSqlError error;
+    const QVariant found = one(db, "PRAGMA integrity_check(1)", &error);
+    if (found.isValid()) { return found.toString() == "ok" ? Answer::Yes : Answer::No; }
+    return isDamage(error) ? Answer::No : Answer::Unknown;
 }
 
-// Same number of contacts, and every one of `from` in `to` under the same row
-// number with the same bytes.
+// Is every contact of `from` in `to`, under the same row number, with the same
+// bytes?
+Answer holdsAll(QSqlDatabase& db, const QString& from, const QString& to)
+{
+    QSqlError error;
+    const QVariant missing = one(db, "SELECT count(*) FROM " + from + " a LEFT JOIN " + to
+                                         + " b ON b.id=a.id AND b.adif=a.adif WHERE b.id IS NULL", &error);
+    if (missing.isValid()) { return missing.toLongLong() == 0 ? Answer::Yes : Answer::No; }
+    return isDamage(error) ? Answer::No : Answer::Unknown;
+}
+
 bool sameContacts(QSqlDatabase& db, const QString& from, const QString& to)
 {
     const QVariant before = one(db, "SELECT count(*) FROM " + from);
-    const QVariant after = one(db, "SELECT count(*) FROM " + to);
-    const QVariant missing = one(db, "SELECT count(*) FROM " + from + " a LEFT JOIN " + to
-                                         + " b ON b.id=a.id AND b.adif=a.adif WHERE b.id IS NULL");
-    return before.isValid() && before == after && missing.isValid() && missing.toLongLong() == 0;
+    return before.isValid() && before == one(db, "SELECT count(*) FROM " + to)
+        && holdsAll(db, from, to) == Answer::Yes;
 }
 
 // A second connection, closed and forgotten when it goes out of scope.
@@ -108,25 +138,119 @@ QString nameCopy(const QString& partial, const QString& path)
     return {};
 }
 
+QString partialName(const QString& path)
+{
+    return path + "." + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".partial";
+}
+
+// Removes copies a crash left unfinished. Only an upgrade of this same log
+// makes a file with such a name, and only while it holds the write lock. The
+// caller holds that lock, so none of these is in use.
+void removePartials(const QString& path)
+{
+    const QFileInfo info(path);
+    const QRegularExpression ours("^" + QRegularExpression::escape(info.fileName())
+        + "\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.partial(-journal)?$");
+    QDir dir = info.absoluteDir();
+    for (const QString& name : dir.entryList(QDir::Files | QDir::Hidden | QDir::NoSymLinks)) {
+        if (ours.match(name).hasMatch() && !dir.remove(name)) {
+            qCWarning(lcLogbook) << "an unfinished copy could not be removed:" << name;
+        }
+    }
+}
+
 // The caller holds the write lock, so the file cannot change between this
 // copy and the upgrade. SQLite writes the copy itself; the file is never
 // opened any other way here, because closing it would drop SQLite's locks.
-bool makeCopy(const QString& path, const QString& copyPath)
+bool writeCopy(const QString& path, const QString& copyPath)
 {
     {
         Connection original(path);
         if (!run(original.db, "VACUUM INTO ?", {copyPath})) { return false; }
     }
     // As private as the log itself.
-    if (!QFile::setPermissions(copyPath, QFileInfo(path).permissions())) { return false; }
+    return QFile::setPermissions(copyPath, QFileInfo(path).permissions());
+}
+
+bool checkCopy(const QString& path, const QString& copyPath)
+{
     Connection copy(copyPath);
     if (!run(copy.db, "ATTACH DATABASE ? AS old", {path})) { return false; }
     const bool same = sameContacts(copy.db, "old.contacts", "main.contacts") && version(copy.db) == 1;
     // VACUUM INTO does not wait for the disk. Writing the version number again
     // at full safety makes SQLite flush the whole file.
-    return run(copy.db, "DETACH DATABASE old") && same && isSound(copy.db)
+    return run(copy.db, "DETACH DATABASE old") && same && isSound(copy.db) == Answer::Yes
         && run(copy.db, "PRAGMA fullfsync=ON") && run(copy.db, "PRAGMA synchronous=FULL")
         && run(copy.db, "PRAGMA user_version=1");
+}
+
+// Is the old log all there after a failed upgrade? Another program may already
+// have added to it, so more contacts than before is no fault.
+Answer isWhole(QSqlDatabase& db, const QString& path, const QString& copyPath, const QVariant& before)
+{
+    const int now = version(db);
+    if (now == kBusy) { return Answer::Unknown; }
+    if (now != 1) { return Answer::No; }
+    const Answer sound = isSound(db);
+    if (sound != Answer::Yes) { return sound; }
+    if (!copyPath.isEmpty()) {
+        Connection copy(copyPath);
+        if (!run(copy.db, "ATTACH DATABASE ? AS old", {path})) { return Answer::Unknown; }
+        return holdsAll(copy.db, "main.contacts", "old.contacts");
+    }
+    const QVariant count = one(db, "SELECT count(*) FROM contacts");
+    if (!count.isValid() || !before.isValid()) { return Answer::Unknown; }
+    return count.toLongLong() >= before.toLongLong() ? Answer::Yes : Answer::No;
+}
+
+UpgradeResult refuse(const QString& reason)
+{
+    qCWarning(lcLogbook) << reason;
+    return {false, true, reason, {}, false};
+}
+
+// The log cannot be used at all just now.
+UpgradeResult unusable(const QString& reason)
+{
+    qCWarning(lcLogbook) << reason;
+    return {false, false, reason, {}, false};
+}
+
+UpgradeResult damaged(const QString& reason, const QString& copyPath = {})
+{
+    qCWarning(lcLogbook) << reason;
+    return {false, false, reason, copyPath, true};
+}
+
+// After the transaction is gone: what state is the old log in?
+UpgradeResult afterFailure(QSqlDatabase& db, const QString& path, const QString& copyPath, const QVariant& before,
+                           const QString& reason = QString::fromLatin1(kFailed))
+{
+    const int now = version(db);
+    if (now >= kVersion) {
+        // Another program upgraded it meanwhile, and made its own copy first.
+        if (!copyPath.isEmpty()) { QFile::remove(copyPath); }
+        return now == kVersion ? UpgradeResult{true, false, {}, {}, false} : unusable(versionProblem(now));
+    }
+    const Answer whole = isWhole(db, path, copyPath, before);
+    if (whole == Answer::Yes) {
+        // The copy made by this try goes, so repeated tries cannot fill the disk.
+        UpgradeResult result = refuse(reason);
+        if (!copyPath.isEmpty() && !QFile::remove(copyPath)) { result.copyPath = copyPath; }
+        return result;
+    }
+    if (!copyPath.isEmpty()) {
+        qCWarning(lcLogbook) << "the logbook as it was before the upgrade is kept in" << copyPath;
+    }
+    if (whole == Answer::Unknown) {
+        UpgradeResult result = unusable(QString::fromLatin1(kBusyReason));
+        result.copyPath = copyPath;
+        return result;
+    }
+    if (copyPath.isEmpty()) { return damaged(QString::fromLatin1(kDamaged)); }
+    return damaged(QStringLiteral("The logbook may be damaged, so nothing can be saved to it. "
+                                  "A copy made just before is in the same folder: %1.")
+                       .arg(QFileInfo(copyPath).fileName()), copyPath);
 }
 
 QString contactsTable(const QString& name)
@@ -287,8 +411,22 @@ bool hasRoom(qint64 fileBytes, qint64 freeBytes)
 
 int version(QSqlDatabase& db)
 {
-    const QVariant value = one(db, "PRAGMA user_version");
-    return value.isValid() ? value.toInt() : -1;
+    QSqlError error;
+    const QVariant value = one(db, "PRAGMA user_version", &error);
+    if (value.isValid()) { return value.toInt(); }
+    return isBusy(error) ? kBusy : kUnreadable;
+}
+
+QString versionProblem(int version)
+{
+    if (version == kBusy) { return QString::fromLatin1(kBusyReason); }
+    if (version < 0) { return QString::fromLatin1(kUnreadableReason); }
+    return version > kVersion ? QString::fromLatin1(kNewerVersion) : QString();
+}
+
+QString plainReason(const QSqlError& error)
+{
+    return isBusy(error) ? QString::fromLatin1(kBusyReason) : error.text();
 }
 
 QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
@@ -346,65 +484,73 @@ bool create(QSqlDatabase& db, bool deviceCopy, QString* reason)
 UpgradeResult upgrade(QSqlDatabase& db, const QString& path, const std::function<bool(int step)>& faultForTest)
 {
     const auto faulted = [&](UpgradeStep step) { return faultForTest && faultForTest(step); };
-    const auto refuse = [](const QString& reason) {
-        qCWarning(lcLogbook) << reason;
-        return UpgradeResult{false, true, reason, {}};
-    };
     const int found = version(db);
-    if (found == kVersion) { return {true, false, {}, {}}; }
-    if (found > kVersion) { return {false, false, QString::fromLatin1(kNewerVersion), {}}; }
-    if (found != 1) { return {false, false, QStringLiteral("The logbook could not be read."), {}}; }
-
-    // Negative when the system cannot say. The copy then finds out.
-    const qint64 freeBytes = QStorageInfo(QFileInfo(path).absolutePath()).bytesAvailable();
-    if (freeBytes >= 0 && !hasRoom(QFileInfo(path).size(), freeBytes)) {
-        return refuse(QStringLiteral("The logbook could not be upgraded because there is not enough free space. "
-                                     "Your log is unchanged."));
+    if (found == kVersion) { return {true, false, {}, {}, false}; }
+    if (found != 1) {
+        return unusable(found == 0 ? QString::fromLatin1(kUnreadableReason) : versionProblem(found));
     }
-    if (faulted(SpaceChecked)) { return refuse(QString::fromLatin1(kFailed)); }
 
     // Another window may be upgrading the same file, which is worth waiting for.
     run(db, QStringLiteral("PRAGMA busy_timeout=%1").arg(kUpgradeBusyMs));
     run(db, "PRAGMA foreign_keys=OFF"); // Replacing a table others refer to.
-    const auto restoreTimeout = qScopeGuard([&db] { run(db, QStringLiteral("PRAGMA busy_timeout=%1").arg(kBusyMs)); });
-    if (!run(db, "BEGIN IMMEDIATE")) { return refuse(QString::fromLatin1(kFailed)); }
-    if (version(db) != 1) {
-        const int now = version(db);
-        db.rollback();
-        if (now == kVersion) { return {true, false, {}, {}}; }
-        return {false, false, QString::fromLatin1(kNewerVersion), {}};
+    const auto restoreTimeout = qScopeGuard([&db] {
+        run(db, QStringLiteral("PRAGMA busy_timeout=%1").arg(kBusyWaitMs));
+    });
+    {
+        QSqlQuery query(db);
+        if (!query.exec("BEGIN IMMEDIATE")) {
+            const QSqlError error = query.lastError();
+            qCWarning(lcLogbook) << "logbook upgrade:" << error.text();
+            if (isBusy(error)) {
+                // Its state is not known, so nothing may be added to it yet.
+                return version(db) == kVersion ? UpgradeResult{true, false, {}, {}, false}
+                                               : unusable(QString::fromLatin1(kBusyReason));
+            }
+            return afterFailure(db, path, {}, 0);
+        }
     }
-    if (!isSound(db)) {
+    const int now = version(db);
+    if (now != 1) {
         db.rollback();
-        return refuse(QStringLiteral("The logbook could not be upgraded because the file is damaged. "
-                                     "Nothing was changed."));
+        if (now == kVersion) { return {true, false, {}, {}, false}; }
+        return unusable(now == 0 ? QString::fromLatin1(kUnreadableReason) : versionProblem(now));
+    }
+    const Answer sound = isSound(db);
+    if (sound != Answer::Yes) {
+        db.rollback();
+        return sound == Answer::No ? damaged(QString::fromLatin1(kDamaged)) : unusable(QString::fromLatin1(kBusyReason));
     }
 
     const QVariant before = one(db, "SELECT count(*) FROM contacts");
-    // Under a name of its own until it is whole and checked.
-    const QString partial = path + "." + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".partial";
-    const QString copyPath = makeCopy(path, partial) ? nameCopy(partial, path) : QString();
+    removePartials(path);
+    // Negative when the system cannot say. The copy then finds out.
+    const qint64 freeBytes = QStorageInfo(QFileInfo(path).absolutePath()).bytesAvailable();
+    if (freeBytes >= 0 && !hasRoom(QFileInfo(path).size(), freeBytes)) {
+        db.rollback();
+        return afterFailure(db, path, {}, before,
+                            QStringLiteral("The logbook could not be upgraded because there is not enough free space. "
+                                           "Your log is unchanged."));
+    }
+
+    // The copy has a name of its own until it is whole and checked.
+    const QString partial = partialName(path);
+    QString copyPath;
+    if (!faulted(SpaceChecked) && writeCopy(path, partial) && !faulted(CopyMade) && checkCopy(path, partial)) {
+        copyPath = nameCopy(partial, path);
+    }
     if (copyPath.isEmpty()) { QFile::remove(partial); }
-    const bool ok = !copyPath.isEmpty() && !faulted(CopyMade)
+    const bool ok = !copyPath.isEmpty()
         && run(db, contactsTable("contacts_new")) && createOtherTables(db) && !faulted(TablesCreated)
         && copyContacts(db) && !faulted(ContactsCopied)
         && sameContacts(db, "contacts", "contacts_new") && !faulted(CountsChecked)
         && replaceContacts(db) && !faulted(BeforeCommit);
     if (ok && db.commit()) {
         qCInfo(lcLogbook) << "logbook upgraded," << before.toLongLong() << "contacts";
-        return {true, false, {}, copyPath};
+        return {true, false, {}, copyPath, false};
     }
-
     if (ok) { qCWarning(lcLogbook) << "logbook upgrade:" << db.lastError().text(); }
     db.rollback();
-    UpgradeResult result = refuse(QString::fromLatin1(kFailed));
-    if (copyPath.isEmpty()) { return result; }
-    // The copy made by this try goes, so repeated tries cannot fill the disk,
-    // but only once the old log is seen to be whole.
-    const bool whole = version(db) == 1 && isSound(db) && before.isValid()
-        && one(db, "SELECT count(*) FROM contacts") == before;
-    if (!whole || !QFile::remove(copyPath)) { result.copyPath = copyPath; }
-    return result;
+    return afterFailure(db, path, copyPath, before);
 }
 
 } // namespace NereusSDR::LogbookSchema

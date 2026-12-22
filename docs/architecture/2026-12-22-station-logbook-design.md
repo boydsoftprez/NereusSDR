@@ -130,8 +130,11 @@ automatically.
    operation. Never overwrite an earlier copy.
 3. Upgrade in one transaction. Compare the contact count and the set of ADIF
    records before committing.
-4. On any mismatch, roll back and leave the old log in use, read and add only,
-   with the reason shown.
+4. On any mismatch, roll back. If the old log is whole, leave it in use, read
+   and add only, with the reason shown. If it is damaged, or is not whole after
+   the attempt, follow section 10: leave the file untouched, read and export
+   what can still be read, refuse every write with the reason, and keep the
+   contact in the form. Name the copy when one was made.
 
 Unsent contacts keep their place in the sending queue. Schema 1 does not record
 which other contacts were sent or imported, so none of them is queued. The

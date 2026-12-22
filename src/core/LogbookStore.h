@@ -40,12 +40,17 @@ public:
     QString error() const { return m_error; }
     // The log could not be upgraded and is still in use as it was. Contacts
     // can be read and added, and the next upgrade carries them over.
-    bool readAndAddOnly() const { return !m_notice.isEmpty(); }
+    bool readAndAddOnly() const { return !m_notice.isEmpty() && !m_damaged; }
+    // The file is damaged. What can still be read is read and exported, and
+    // every write is refused with upgradeNotice().
+    bool damaged() const { return m_damaged; }
     // Why, in words for the operator. Empty when there is nothing to say.
     QString upgradeNotice() const { return m_notice; }
     // Passed to LogbookSchema::upgrade by every open. Setting it, or clearing
     // it, also forgets earlier failures.
     static void setUpgradeFaultForTest(std::function<bool(int step)> fault);
+    // Milliseconds, for the wait before a failed upgrade is tried again.
+    static void setUpgradeClockForTest(std::function<qint64()> now);
     enum class SaveResult { Saved, Similar, Identical, Error };
     SaveResult saveContact(const LogEntry& entry, bool allowSimilar = false,
                            const QString& destination = {}, qint64* savedId = nullptr);
@@ -77,6 +82,15 @@ private:
     // since it was opened, so each write learns the layout again.
     bool begin();
     bool upgradeIfDue(const QString& path);
+    // True, with the reason as error(), when nothing may be written.
+    bool refusedAsDamaged();
+    struct ReadableContact {
+        Contact contact;
+        QByteArray adif;
+    };
+    // Reads a damaged log one contact at a time, newest first, leaving out
+    // what cannot be read.
+    QVector<ReadableContact> readableContacts();
     bool insertContact(QSqlQuery& insert, const LogEntry& entry, const QByteArray& record);
     bool prepareInsert(QSqlQuery& insert);
     bool bookAndLastId(QString& book, qint64& lastId);
@@ -90,5 +104,7 @@ private:
     int m_schema = 0;
     QString m_error;
     QString m_notice;
+    QString m_key; // The file, as failed upgrades are remembered.
+    bool m_damaged = false;
 };
 } // namespace NereusSDR

@@ -13,6 +13,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QtEndian>
 #include <QtTest>
 
 #include <atomic>
@@ -109,6 +110,61 @@ QVariantList numbers(const QString& path) { return Raw(path).column("SELECT id F
 QVariantList records(const QString& path) { return Raw(path).column("SELECT adif FROM contacts ORDER BY id"); }
 QStringList copies(const QString& dir) { return QDir(dir).entryList({"*before-upgrade*", "*partial*"}, QDir::Files); }
 
+QByteArray bytesOf(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+bool writeBytes(const QString& path, const QByteArray& bytes)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+quint32 number(const QByteArray& bytes, qsizetype at) { return qFromBigEndian<quint32>(bytes.constData() + at); }
+void setNumber(QByteArray& bytes, qsizetype at, quint32 value) { qToBigEndian(value, bytes.data() + at); }
+
+// A page of the table that holds contacts, counted from 1.
+quint32 contactsPage(const QByteArray& bytes)
+{
+    const quint32 size = qFromBigEndian<quint16>(bytes.constData() + 16);
+    for (quint32 page = 2; page <= bytes.size() / size; ++page) {
+        const QByteArray data = bytes.mid((page - 1) * size, size);
+        if (data.at(0) == 0x0d && data.count("<CALL:") > 3) { return page; }
+    }
+    return 0;
+}
+
+// The list of free pages names a page that holds contacts, so SQLite would
+// write the next contacts over old ones and report success.
+bool damageFreeList(const QString& path)
+{
+    {
+        Raw raw(path);
+        if (!raw.run("CREATE TABLE spare(a)") || !raw.run("DROP TABLE spare")) { return false; }
+    }
+    QByteArray bytes = bytesOf(path);
+    const quint32 size = qFromBigEndian<quint16>(bytes.constData() + 16);
+    const quint32 trunk = number(bytes, 32);
+    const quint32 victim = contactsPage(bytes);
+    if (trunk == 0 || victim == 0) { return false; }
+    setNumber(bytes, (trunk - 1) * size + 4, 1);
+    setNumber(bytes, (trunk - 1) * size + 8, victim);
+    setNumber(bytes, 36, 2);
+    return writeBytes(path, bytes);
+}
+
+LogEntry newContact(const QString& call)
+{
+    LogEntry entry;
+    entry.call = call;
+    entry.timeOn = QDateTime(QDate(2026, 12, 22), QTime(1, 2, 3), QTimeZone::utc());
+    entry.band = "20m";
+    entry.mode = "SSB";
+    return entry;
+}
+
 QStringList upgradeSteps()
 {
     return {"space check", "copy", "table creation", "contact copy", "count check", "before commit"};
@@ -119,7 +175,11 @@ QStringList upgradeSteps()
 class TestLogbookSchema : public QObject {
     Q_OBJECT
 private slots:
-    void cleanup() { LogbookStore::setUpgradeFaultForTest({}); }
+    void cleanup()
+    {
+        LogbookStore::setUpgradeFaultForTest({});
+        LogbookStore::setUpgradeClockForTest({});
+    }
 
     void failureKeepsTheOldLog_data()
     {
@@ -357,27 +417,306 @@ private slots:
         QVERIFY(!LogbookSchema::hasRoom(1000, 1999 + kFifty));
     }
 
+    // Nothing may be written to a damaged log: SQLite can report success while
+    // it writes over older contacts.
     void damagedLogIsNotUpgraded()
     {
         QTemporaryDir dir;
         const QString path = dir.filePath("station-logbook.sqlite");
         QVERIFY(makeVersion1(path));
-        {
-            // One callsign spelled differently in the table and its index.
-            QFile file(path);
-            QVERIFY(file.open(QIODevice::ReadWrite));
-            const qsizetype at = file.readAll().lastIndexOf("K4QSH");
-            QVERIFY(at > 0);
-            QVERIFY(file.seek(at));
-            QCOMPARE(file.write("K4QSZ"), 5);
+        QVERIFY(damageFreeList(path));
+        const QByteArray before = bytesOf(path);
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.damaged());
+        QVERIFY(!store.readAndAddOnly());
+        QVERIFY2(store.upgradeNotice().contains("damaged"), qPrintable(store.upgradeNotice()));
+
+        for (int i = 0; i < 40; ++i) {
+            QCOMPARE(store.saveContact(newContact(QStringLiteral("K%1QRZ").arg(i)), true, kWavelog),
+                     LogbookStore::SaveResult::Error);
+            QCOMPARE(store.error(), store.upgradeNotice());
         }
+        LogbookStore::ImportResult imported;
+        QVERIFY(!store.importContacts({newContact("K1QRZ")}, imported));
+        QCOMPARE(store.error(), store.upgradeNotice());
+        LogbookStore::PendingUpload pending;
+        QVERIFY(!store.nextUpload(kWavelog, pending));
+        QVERIFY(!store.completeUpload(kWavelog, 42));
+        QCOMPARE(store.error(), store.upgradeNotice());
+        QJsonObject reply;
+        QVERIFY(!store.exchange({{"book", kBook}, {"after", "0"}, {"rows", QJsonArray{}}}, reply, kWavelog));
+        QCOMPARE(store.error(), store.upgradeNotice());
+        QCOMPARE(bytesOf(path), before);
+
+        QVector<LogbookStore::Contact> rows;
+        int total = 0;
+        QVERIFY(store.page({}, 0, -1, rows, total));
+        QCOMPARE(total, 200);
+        QVERIFY(store.exportAdif(dir.filePath("saved.adi")));
+        QCOMPARE(AdifLog::read(dir.filePath("saved.adi")).size(), 200);
+        QCOMPARE(bytesOf(path), before);
+        QCOMPARE(copies(dir.path()), QStringList());
+    }
+
+    void damagedDeviceCopyIsLeftAlone()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("logbook-replicas/device.sqlite");
+        QVERIFY(makeVersion1(path, true));
+        QVERIFY(damageFreeList(path));
+        const QByteArray before = bytesOf(path);
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.damaged());
+        QCOMPARE(store.saveContact(newContact("K1QRZ")), LogbookStore::SaveResult::Error);
+        QJsonObject packet;
+        QVERIFY(!store.request(packet)); // Damaged records must not reach the Core.
+        int added = 0;
+        const QJsonObject reply{{"book", kBook}, {"after", "150"}, {"rows", QJsonArray{}}, {"added", 0}};
+        const QJsonObject sent{{"book", kBook}, {"after", "150"},
+                               {"rows", QJsonArray{QJsonObject{{"id", "199"}}}}};
+        QVERIFY(!store.acknowledge(sent, reply, added));
+        QCOMPARE(store.error(), store.upgradeNotice());
+        QCOMPARE(bytesOf(path), before);
+    }
+
+    // One page of contacts is gone. The rest are still shown and exported.
+    void damagedLogIsReadAsFarAsItGoes()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        QByteArray bytes = bytesOf(path);
+        const quint32 size = qFromBigEndian<quint16>(bytes.constData() + 16);
+        const quint32 page = contactsPage(bytes);
+        QVERIFY(page > 0);
+        const int lost = bytes.mid((page - 1) * size, size).count("<CALL:");
+        bytes.replace((page - 1) * size, size, QByteArray(size, '\0'));
+        QVERIFY(writeBytes(path, bytes));
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.damaged());
+        QVector<LogbookStore::Contact> rows;
+        int total = 0;
+        QVERIFY(store.page({}, 0, 50, rows, total));
+        QVERIFY(lost > 0 && lost < 50);
+        QCOMPARE(total, 200 - lost);
+        QCOMPARE(rows.size(), 50);
+        QVERIFY(rows.first().entry.timeOn > rows.last().entry.timeOn);
+        QVERIFY(store.page("IT9", 0, 50, rows, total));
+        QVERIFY(total > 0 && total == rows.size());
+        QVector<LogbookStore::HistoryRow> history;
+        QVERIFY(store.historySince(0, history));
+        QCOMPARE(history.size(), 200 - lost);
+        QVERIFY(store.exportAdif(dir.filePath("saved.adi")));
+        QCOMPARE(AdifLog::read(dir.filePath("saved.adi")).size(), 200 - lost);
+        QCOMPARE(bytesOf(path), bytes);
+    }
+
+    // The comparison of the new table, and of the copy, with the old log.
+    void changedContactStopsTheUpgrade_data()
+    {
+        QTest::addColumn<int>("step");
+        QTest::addColumn<QString>("change");
+        const QString byte = "SET adif=CAST(substr(adif,1,9)||'Z'||substr(adif,11) AS BLOB) WHERE id=100";
+        QTest::newRow("new table, one missing") << int(LogbookSchema::ContactsCopied)
+                                                << "DELETE FROM contacts_new WHERE id=100";
+        QTest::newRow("new table, one byte") << int(LogbookSchema::ContactsCopied) << "UPDATE contacts_new " + byte;
+        QTest::newRow("new table, one extra") << int(LogbookSchema::ContactsCopied)
+            << "INSERT INTO contacts_new(id,uid,rev,callsign,utc,adif) VALUES(900,'x',1,'K1QRZ',1,x'00')";
+        QTest::newRow("copy, one missing") << int(LogbookSchema::CopyMade) << "DELETE FROM contacts WHERE id=100";
+        QTest::newRow("copy, one byte") << int(LogbookSchema::CopyMade) << "UPDATE contacts " + byte;
+    }
+
+    void changedContactStopsTheUpgrade()
+    {
+        QFETCH(int, step);
+        QFETCH(QString, change);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        const QByteArray before = bytesOf(path);
+        bool changed = false;
+        {
+            Raw raw(path);
+            const auto result = LogbookSchema::upgrade(raw.db, path, [&](int at) {
+                if (at == step) {
+                    if (step == LogbookSchema::CopyMade) {
+                        Raw copy(dir.filePath(copies(dir.path()).value(0)));
+                        changed = copy.run(change);
+                    } else {
+                        changed = raw.run(change);
+                    }
+                }
+                return false;
+            });
+            QVERIFY(changed);
+            QVERIFY(!result.ok);
+            QVERIFY(result.readOnly);
+            QVERIFY(!result.damaged);
+        }
+        QCOMPARE(bytesOf(path), before);
+        QCOMPARE(copies(dir.path()), QStringList());
+    }
+
+    void oldLogNotWholeKeepsTheCopy_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::newRow("one missing") << "DELETE FROM contacts WHERE id=100";
+        QTest::newRow("one byte") << "UPDATE contacts SET adif=CAST(substr(adif,1,9)||'Z'||substr(adif,11) AS BLOB) "
+                                     "WHERE id=100";
+    }
+
+    void oldLogNotWholeKeepsTheCopy()
+    {
+        QFETCH(QString, change);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        const auto before = records(path);
+        {
+            Raw raw(path);
+            const auto result = LogbookSchema::upgrade(raw.db, path, [&](int at) {
+                return at == LogbookSchema::BeforeCommit && raw.db.rollback() && raw.run(change);
+            });
+            QVERIFY(!result.ok);
+            QVERIFY(!result.readOnly);
+            QVERIFY(result.damaged);
+            QVERIFY(QFile::exists(result.copyPath));
+            QCOMPARE(records(result.copyPath), before);
+            QVERIFY2(result.reason.contains("may be damaged"), qPrintable(result.reason));
+            QVERIFY(result.reason.contains(QFileInfo(result.copyPath).fileName()));
+            QVERIFY(!result.reason.contains("unchanged"));
+        }
+
+        // The same through the store: nothing is saved, now or later.
+        QVERIFY(QFile::remove(path));
+        QVERIFY(makeVersion1(path));
+        qint64 now = 0;
+        LogbookStore::setUpgradeClockForTest([&] { return now; });
+        LogbookStore::setUpgradeFaultForTest([&](int at) {
+            if (at != LogbookSchema::BeforeCommit) { return false; }
+            // Ends the upgrade's transaction from outside, as a failing disk would.
+            for (const QString& name : QSqlDatabase::connectionNames()) {
+                QSqlDatabase db = QSqlDatabase::database(name, false);
+                if (db.databaseName() == path) { db.rollback(); }
+            }
+            return Raw(path).run(change);
+        });
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.damaged());
+        QCOMPARE(store.saveContact(newContact("K1QRZ")), LogbookStore::SaveResult::Error);
+        QVERIFY2(store.error().contains("before-upgrade"), qPrintable(store.error()));
+        now += 24LL * 3600 * 1000;
+        LogbookStore later;
+        QVERIFY(later.open(path));
+        QVERIFY(later.damaged());
+    }
+
+    void upgradedByAnotherProcessMeanwhileIsSuccess()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        const auto before = records(path);
+        Raw raw(path);
+        const auto result = LogbookSchema::upgrade(raw.db, path, [&](int at) {
+            if (at != LogbookSchema::BeforeCommit) { return false; }
+            raw.db.rollback();
+            Raw other(path);
+            LogbookSchema::upgrade(other.db, path);
+            return true;
+        });
+        QVERIFY2(result.ok, qPrintable(result.reason));
+        QCOMPARE(raw.one("PRAGMA user_version").toInt(), 2);
+        QCOMPARE(records(path), before);
+        QCOMPARE(copies(dir.path()).size(), 1);
+    }
+
+    void deviceCopyKeepsWhatIsWaitingAfterAFailure()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("logbook-replicas/device.sqlite");
+        QVERIFY(makeVersion1(path, true));
+        LogbookStore::setUpgradeFaultForTest([](int at) { return at == LogbookSchema::BeforeCommit; });
         LogbookStore store;
         QVERIFY(store.open(path));
         QVERIFY(store.readAndAddOnly());
-        QVERIFY2(store.upgradeNotice().contains("damaged"), qPrintable(store.upgradeNotice()));
-        QCOMPARE(Raw(path).one("PRAGMA user_version").toInt(), 1);
-        QCOMPARE(records(path).size(), 200);
-        QCOMPARE(copies(dir.path()), QStringList());
+        QCOMPARE(Raw(path).column("SELECT contact_id*10+live FROM pending_core ORDER BY 1"),
+                 QVariantList({1991, 2050}));
+        QCOMPARE(store.saveContact(newContact("K1QRZ")), LogbookStore::SaveResult::Saved);
+        QCOMPARE(Raw(path).one("SELECT count(*) FROM pending_core").toInt(), 3);
+        QCOMPARE(Raw(path).one("SELECT book||seq FROM core_cursor").toString(), kBook + "150");
+    }
+
+    void failedUpgradeIsTriedAgainAfterTenMinutes()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        qint64 now = 5000;
+        int tries = 0;
+        LogbookStore::setUpgradeClockForTest([&] { return now; });
+        LogbookStore::setUpgradeFaultForTest([&](int at) {
+            tries += at == LogbookSchema::SpaceChecked;
+            return tries == 1;
+        });
+        LogbookStore first;
+        QVERIFY(first.open(path));
+        QVERIFY(first.readAndAddOnly());
+        now += 10 * 60 * 1000 - 1;
+        {
+            LogbookStore early;
+            QVERIFY(early.open(path));
+            QVERIFY(early.readAndAddOnly());
+            QCOMPARE(tries, 1);
+        }
+        now += 1;
+        LogbookStore due;
+        QVERIFY(due.open(path));
+        QCOMPARE(tries, 2);
+        QVERIFY(!due.readAndAddOnly());
+        // The one left open stops saying so once it writes to the new layout.
+        QCOMPARE(first.saveContact(newContact("K1QRZ")), LogbookStore::SaveResult::Saved);
+        QVERIFY(!first.readAndAddOnly());
+        QCOMPARE(first.upgradeNotice(), QString());
+    }
+
+    void busyLogSaysSo()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        Raw raw(path);
+        QVERIFY(raw.run("BEGIN EXCLUSIVE"));
+        {
+            LogbookStore store;
+            QVERIFY(!store.open(path));
+            QCOMPARE(store.error(), "The logbook is busy. Try again in a moment.");
+        }
+        QVERIFY(raw.db.rollback());
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(!store.readAndAddOnly());
+    }
+
+    void unfinishedCopyFromACrashIsRemoved()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("station-logbook.sqlite");
+        QVERIFY(makeVersion1(path));
+        const QString id = ".0b0a6c1e-52a3-4a4e-9d0b-6a1f6d8f2c11.partial";
+        const QStringList ours{"station-logbook.sqlite" + id, "station-logbook.sqlite" + id + "-journal"};
+        const QStringList others{"other.sqlite" + id, "station-logbook.sqlite.mine.partial",
+                                 "station-logbook.sqlite.partial"};
+        for (const QString& name : ours + others) { QVERIFY(writeBytes(dir.filePath(name), "x")); }
+        LogbookStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(!store.readAndAddOnly());
+        for (const QString& name : ours) { QVERIFY2(!QFile::exists(dir.filePath(name)), qPrintable(name)); }
+        for (const QString& name : others) { QVERIFY2(QFile::exists(dir.filePath(name)), qPrintable(name)); }
     }
 
     void newerLogIsRefused()

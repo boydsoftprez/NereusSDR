@@ -7,7 +7,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
-#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -15,21 +14,35 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
+#include <QSet>
 #include <QUuid>
+
+#include <algorithm>
+#include <chrono>
+#include <limits>
 
 namespace NereusSDR {
 namespace {
 // The log is opened every few seconds while a device is in step. A failed
 // upgrade copies and checks the whole file, so it is not tried on every open.
-constexpr auto kUpgradeRetry = std::chrono::minutes(10);
+constexpr qint64 kUpgradeRetryMs = 10 * 60 * 1000;
+constexpr qint64 kNever = std::numeric_limits<qint64>::max();
 struct UpgradeFailures {
     struct Failure {
-        QDeadlineTimer retry;
+        qint64 retryAt = 0;
         QString reason;
+        bool damaged = false;
     };
     QMutex mutex;
     QHash<QString, Failure> byPath;
     std::function<bool(int)> faultForTest;
+    std::function<qint64()> clockForTest;
+    qint64 now() const
+    {
+        using namespace std::chrono;
+        return clockForTest ? clockForTest()
+                            : duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    }
 };
 UpgradeFailures& upgradeFailures()
 {
@@ -44,6 +57,13 @@ void LogbookStore::setUpgradeFaultForTest(std::function<bool(int step)> fault)
     const QMutexLocker lock(&failures.mutex);
     failures.byPath.clear();
     failures.faultForTest = std::move(fault);
+}
+
+void LogbookStore::setUpgradeClockForTest(std::function<qint64()> now)
+{
+    UpgradeFailures& failures = upgradeFailures();
+    const QMutexLocker lock(&failures.mutex);
+    failures.clockForTest = std::move(now);
 }
 
 QString LogbookStore::defaultPath()
@@ -90,10 +110,9 @@ bool LogbookStore::open(const QString& path)
     m_db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
     m_replica = isReplica(path);
     m_db.setDatabaseName(path);
-    m_db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=250");
+    m_db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(LogbookSchema::kBusyWaitMs));
     if (!m_db.open()) { return fail(m_db.lastError().text()); }
     m_schema = LogbookSchema::version(m_db);
-    if (m_schema < 0) { return fail("The logbook could not be read."); }
     if (m_schema == 0) {
         // Another window may be making the same new log, so look again inside.
         if (!begin()) { return false; }
@@ -111,21 +130,23 @@ bool LogbookStore::open(const QString& path)
             return fail(reason);
         }
     }
-    if (m_schema > LogbookSchema::kVersion) { return fail("This logbook was made by a newer version."); }
+    const QString problem = LogbookSchema::versionProblem(m_schema);
+    if (!problem.isEmpty()) { return fail(problem); }
     if (m_schema < LogbookSchema::kVersion && !upgradeIfDue(path)) { return false; }
-    return !m_replica || configureReplica();
+    return !m_replica || m_damaged || configureReplica();
 }
 
 bool LogbookStore::upgradeIfDue(const QString& path)
 {
     UpgradeFailures& failures = upgradeFailures();
-    const QString key = QFileInfo(path).canonicalFilePath();
+    m_key = QFileInfo(path).canonicalFilePath();
     std::function<bool(int)> fault;
     {
         const QMutexLocker lock(&failures.mutex);
-        const auto failed = failures.byPath.constFind(key);
-        if (failed != failures.byPath.constEnd() && !failed->retry.hasExpired()) {
+        const auto failed = failures.byPath.constFind(m_key);
+        if (failed != failures.byPath.constEnd() && failures.now() < failed->retryAt) {
             m_notice = failed->reason;
+            m_damaged = failed->damaged;
             return true;
         }
         fault = failures.faultForTest;
@@ -133,26 +154,86 @@ bool LogbookStore::upgradeIfDue(const QString& path)
     const LogbookSchema::UpgradeResult result = LogbookSchema::upgrade(m_db, path, fault);
     const QMutexLocker lock(&failures.mutex);
     if (result.ok) {
-        failures.byPath.remove(key);
+        failures.byPath.remove(m_key);
         m_schema = LogbookSchema::kVersion;
         return true;
     }
-    if (!result.readOnly) { return fail(result.reason); }
-    failures.byPath.insert(key, {QDeadlineTimer(kUpgradeRetry), result.reason});
+    if (!result.readOnly && !result.damaged) { return fail(result.reason); }
+    // Contacts missing from a log leave nothing for a later check to find, so
+    // one that lost some to a failed upgrade is not tried again.
+    const bool lost = result.damaged && !result.copyPath.isEmpty();
+    failures.byPath.insert(m_key, {lost ? kNever : failures.now() + kUpgradeRetryMs, result.reason, result.damaged});
     m_notice = result.reason;
+    m_damaged = result.damaged;
+    return true;
+}
+
+bool LogbookStore::refusedAsDamaged()
+{
+    if (m_schema >= LogbookSchema::kVersion) { return false; }
+    {
+        // Another window may have found the damage since this one opened.
+        UpgradeFailures& failures = upgradeFailures();
+        const QMutexLocker lock(&failures.mutex);
+        const auto failed = failures.byPath.constFind(m_key);
+        if (failed == failures.byPath.constEnd() || !failed->damaged) { return false; }
+        m_notice = failed->reason;
+    }
+    // Another program may have put it right.
+    if (LogbookSchema::version(m_db) == LogbookSchema::kVersion) { return false; }
+    m_damaged = true;
+    fail(m_notice);
     return true;
 }
 
 bool LogbookStore::begin()
 {
+    if (refusedAsDamaged()) { return false; }
     QSqlQuery query(m_db);
-    if (!query.exec("BEGIN IMMEDIATE")) { return fail(query.lastError().text()); }
+    if (!query.exec("BEGIN IMMEDIATE")) { return fail(LogbookSchema::plainReason(query.lastError())); }
     m_schema = LogbookSchema::version(m_db);
-    if (m_schema < 0 || m_schema > LogbookSchema::kVersion) {
+    const QString problem = LogbookSchema::versionProblem(m_schema);
+    if (!problem.isEmpty()) {
         m_db.rollback();
-        return fail(m_schema < 0 ? "The logbook could not be read." : "This logbook was made by a newer version.");
+        return fail(problem);
+    }
+    if (m_schema == LogbookSchema::kVersion) {
+        m_notice.clear();
+        m_damaged = false;
+    } else if (refusedAsDamaged()) {
+        m_db.rollback();
+        return false;
     }
     return true;
+}
+
+QVector<LogbookStore::ReadableContact> LogbookStore::readableContacts()
+{
+    // The table and its index each know the row numbers. Where one is broken
+    // the other may not be.
+    QSet<qint64> ids;
+    for (const char* sql : {"SELECT id FROM contacts NOT INDEXED", "SELECT id FROM contacts INDEXED BY contacts_time"}) {
+        QSqlQuery query(m_db);
+        query.setForwardOnly(true);
+        if (!query.exec(QString::fromLatin1(sql))) { continue; }
+        while (query.next()) { ids.insert(query.value(0).toLongLong()); }
+    }
+    QVector<ReadableContact> out;
+    for (const qint64 id : std::as_const(ids)) {
+        QSqlQuery query(m_db);
+        query.prepare("SELECT adif FROM contacts NOT INDEXED WHERE id=?");
+        query.addBindValue(id);
+        if (!query.exec() || !query.next()) { continue; }
+        const QByteArray adif = query.value(0).toByteArray();
+        const auto parsed = AdifLog::parse(adif);
+        if (parsed.size() == 1) { out.append({{id, parsed.first()}, adif}); }
+    }
+    std::sort(out.begin(), out.end(), [](const ReadableContact& a, const ReadableContact& b) {
+        const QDateTime left = a.contact.entry.timeOn;
+        const QDateTime right = b.contact.entry.timeOn;
+        return left == right ? a.contact.id > b.contact.id : left > right;
+    });
+    return out;
 }
 
 // Until every writer sends identities, a contact saved here is known to the
@@ -217,7 +298,7 @@ bool LogbookStore::ensureQueue()
 bool LogbookStore::nextUpload(const QString& destination, PendingUpload& pending, qint64 afterId)
 {
     pending = {};
-    if (!ensureQueue()) { return false; }
+    if (refusedAsDamaged() || !ensureQueue()) { return false; }
     QSqlQuery query(m_db);
     query.prepare("SELECT c.id,c.adif,(SELECT count(*) FROM wavelog_pending WHERE destination=?) "
                   "FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id "
@@ -237,6 +318,7 @@ bool LogbookStore::nextUpload(const QString& destination, PendingUpload& pending
 
 bool LogbookStore::completeUpload(const QString& destination, qint64 id)
 {
+    if (refusedAsDamaged()) { return false; }
     QSqlQuery query(m_db);
     query.prepare("DELETE FROM wavelog_pending WHERE destination=? AND contact_id=?");
     query.addBindValue(destination);
@@ -390,6 +472,7 @@ bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)
 bool LogbookStore::request(QJsonObject& packet)
 {
     if (!m_replica) { return fail("A Core logbook cannot be used as a client copy."); }
+    if (refusedAsDamaged()) { return false; } // What it holds may not be what was logged.
     QSqlQuery query(m_db);
     if (!query.exec("SELECT book,seq FROM core_cursor WHERE singleton=1") || !query.next()) {
         return fail(query.lastError().text());
@@ -524,6 +607,16 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
 bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
 {
     rows.clear();
+    if (m_damaged) {
+        for (const ReadableContact& row : readableContacts()) {
+            const LogEntry& e = row.contact.entry;
+            if (row.contact.id <= id) { continue; }
+            rows.append(HistoryRow{row.contact.id, e.call.trimmed().toUpper(), e.timeOn.toSecsSinceEpoch(),
+                                  e.band.trimmed().toLower(), e.mode.trimmed().toUpper(), row.adif});
+        }
+        std::sort(rows.begin(), rows.end(), [](const HistoryRow& a, const HistoryRow& b) { return a.id < b.id; });
+        return true;
+    }
     QSqlQuery query(m_db);
     query.setForwardOnly(true);
     // Only fetch the full record if the band needs inferring or normalization.
@@ -549,6 +642,13 @@ bool LogbookStore::page(const QString& call, int offset, int limit, QVector<Cont
     total = 0;
     m_error.clear();
     const QString needle = call.trimmed().toUpper();
+    if (m_damaged) {
+        for (const ReadableContact& row : readableContacts()) {
+            if (!row.contact.entry.call.trimmed().toUpper().contains(needle)) { continue; }
+            if (total++ >= offset && (limit < 0 || rows.size() < limit)) { rows.append(row.contact); }
+        }
+        return true;
+    }
     const QString filter = needle.isEmpty() ? QString() : QStringLiteral(" WHERE instr(callsign, ?) > 0");
     QSqlQuery query(m_db);
     if (!query.prepare("SELECT count(*) FROM contacts" + filter)) { return fail(query.lastError().text()); }
