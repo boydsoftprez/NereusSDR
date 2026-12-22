@@ -328,7 +328,7 @@ private slots:
         RecordingsAccess* access = core.model->recordings();
         QVERIFY(qobject_cast<LocalRecordingsAccess*>(access) != nullptr);
         QCOMPARE(access->state(), RecordingsAccess::State::Ready);
-        QCOMPARE(access->coreVersion(), 4);
+        QCOMPARE(access->coreVersion(), 5);
         QVERIFY(access->coreIsOnThisComputer());
 
         QSignalSpy state(access, &RecordingsAccess::stateChanged);
@@ -358,7 +358,9 @@ private slots:
         QCOMPARE(access->unavailableReason(3), QString());
         // Version 4 (Task 21): the Digital Spectrum Recorder.
         QCOMPARE(access->unavailableReason(RecordingsAccess::kDsrVersion), QString());
-        QCOMPARE(access->unavailableReason(5), kNewerCore);
+        // Version 5: the recording levels.
+        QCOMPARE(access->unavailableReason(5), QString());
+        QCOMPARE(access->unavailableReason(6), kNewerCore);
         QSignalSpy refused(access, &RecordingsAccess::refused);
         QSignalSpy kept(access, &RecordingsAccess::kept);
         QCOMPARE(stateOfSlice(access->document(), 0), QStringLiteral("idle"));
@@ -499,7 +501,7 @@ private slots:
         RecordingsAccess* access = remote.access();
         QVERIFY(remote.connectTo(core, this));
         QTRY_COMPARE(access->state(), RecordingsAccess::State::Ready);
-        QCOMPARE(access->coreVersion(), 4);
+        QCOMPARE(access->coreVersion(), 5);
         QCOMPARE(access->unavailableReason(), QString());
         // Version 2 (Task 10): the on-air switches work on this Core.
         QCOMPARE(access->unavailableReason(2), QString());
@@ -507,7 +509,9 @@ private slots:
         QCOMPARE(access->unavailableReason(3), QString());
         // Version 4 (Task 21): the Digital Spectrum Recorder.
         QCOMPARE(access->unavailableReason(RecordingsAccess::kDsrVersion), QString());
-        QCOMPARE(access->unavailableReason(5), kNewerCore);
+        // Version 5: the recording levels.
+        QCOMPARE(access->unavailableReason(5), QString());
+        QCOMPARE(access->unavailableReason(6), kNewerCore);
         QCOMPARE(stateOfSlice(access->document(), 0), QStringLiteral("idle"));
         QSignalSpy refused(access, &RecordingsAccess::refused);
         QSignalSpy kept(access, &RecordingsAccess::kept);

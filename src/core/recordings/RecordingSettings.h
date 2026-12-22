@@ -11,6 +11,8 @@
 //             Spectrum Recorder's default for a missing key depends on
 //             where it runs (off in a desktop window running its own
 //             radio, on in a Core). AI tooling: Anthropic Claude Code.
+// 2026-12-22  J.J. Boyd / KG4VCF; how loud each side goes into a recording.
+//             AI tooling: Anthropic Claude Code.
 #pragma once
 
 #include "core/NereusCoreExport.h"
@@ -29,11 +31,16 @@ struct NEREUS_CORE_EXPORT RecordingSettings {
 
     static constexpr int kQuietMinutesMin = 1;
     static constexpr int kQuietMinutesMax = 60;
+    static constexpr int kLevelDbMin = -20;
+    static constexpr int kLevelDbMax = 10;
     static constexpr int kDsrSizeLimitGbMin = 1;
     // 100 TB: far past any disk a Core has, so a typing slip is refused.
     static constexpr int kDsrSizeLimitGbMax = 100000;
 
     bool keepMyVoice = true; bool sidesApart = false;
+    // Below 0 so ordinary peaks stay clear of the limiter: the receiver's
+    // AGC and the transmitter's ALC both aim just under full scale.
+    int receiveLevelDb = -3; int myVoiceLevelDb = -3;                                        // -20..10
     bool autoStartOnTransmit = false; bool autoStopWhenQuiet = true; int quietMinutes = 2;   // 1..60
     AudioFileFormat format = AudioFileFormat::Mp3; QString disk;                           // empty = Core's own disk
     bool onAirUseTxEq = false, onAirUseCompressor = false, onAirUseLeveler = false,

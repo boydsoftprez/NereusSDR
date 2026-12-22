@@ -423,7 +423,7 @@ private slots:
             }
         }
         QCOMPARE(found, expected);
-        QCOMPARE(RecordingsFacade::kVersion, 4);
+        QCOMPARE(RecordingsFacade::kVersion, 5);
     }
 
     // A device's send keys the radio as that device and its stop unkeys;
@@ -908,7 +908,7 @@ private slots:
         QCOMPARE(names.count(QStringLiteral("recordingsVersion")), 1);
         QCOMPARE(capabilityEntriesAfter(names, QStringLiteral("bandStackVersion")),
                  QStringList{QStringLiteral("recordingsVersion")} + kCapabilitiesAfterPeerGated);
-        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(4));
+        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(5));
         QCOMPARE(capabilityBytesWithout(caps, {QStringLiteral("recordingsVersion")}),
                  capabilityBytesWithout(golden));
     }
@@ -941,9 +941,9 @@ private slots:
         core.pair(phone);
         LoopbackTransport* app = core.signIn(phone, kRecordings);
         QVERIFY(admitted(app));
-        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(4));
+        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(5));
         const QJsonObject document = mirrored(app);
-        QCOMPARE(document.value(QStringLiteral("version")).toInt(), 4);
+        QCOMPARE(document.value(QStringLiteral("version")).toInt(), 5);
         QCOMPARE(stateIn(document, 0), QStringLiteral("idle"));
         for (const char* key : {"slices", "kept", "index", "settings", "voiceKeyer", "dsr"}) {
             QVERIFY2(document.contains(QLatin1String(key)), key);
@@ -987,6 +987,17 @@ private slots:
         QVERIFY(!core.model->recordingService()->settings().onAirUseTxEq);
         QCOMPARE(reasonOf(core.invoke(app, "recordings.setSettings", {int64("quietMinutes", 0)})),
                  QStringLiteral("Quiet can be 1 to 60 minutes."));
+
+        // Version 5: how loud each side goes into a recording.
+        QCOMPARE(settings.value(QStringLiteral("receiveLevelDb")).toInt(), -3);
+        QCOMPARE(settings.value(QStringLiteral("myVoiceLevelDb")).toInt(), -3);
+        QCOMPARE(refusalOf(core.invoke(app, "recordings.setSettings",
+                                       {int64("receiveLevelDb", -12), int64("myVoiceLevelDb", 10)})),
+                 QString());
+        QCOMPARE(core.model->recordingService()->settings().receiveLevelDb, -12);
+        QCOMPARE(core.model->recordingService()->settings().myVoiceLevelDb, 10);
+        QCOMPARE(reasonOf(core.invoke(app, "recordings.setSettings", {int64("receiveLevelDb", 11)})),
+                 QStringLiteral("A recording level can be -20 to 10 dB."));
 
         // Version 4: the Digital Spectrum Recorder, on at 10 GB on the
         // Core's own disk by default, writing while the radio streams.

@@ -223,6 +223,9 @@ extern struct _dexp* pdexp[];
 
 namespace NereusSDR {
 
+static_assert(TxChannel::kTxMonitorSampleRateHz == WdspEngine::kTxDspSampleRate,
+              "the transmit monitor comes at the transmit DSP rate");
+
 // R-R3-39: WDSP plans its FFTs with double-precision FFTW, and FFTW's
 // planner is not thread-safe by default. The receive lane (every RX
 // channel's OpenChannel, SetInputSamplerate, RXASetNC, SetDSPBuffsize) and

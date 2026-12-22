@@ -4070,6 +4070,9 @@ target_compile_definitions(tst_tx_mic_latency PRIVATE NEREUS_BUILD_TESTS)
 # WDSP channels: the Setup > DSP filter type reaches TXASetMP / RXASetMP as
 # Thetis sends it (Low Latency is minimum phase).
 nereus_add_test(tst_tx_latency_dsp)
+# The transmit monitor's audio (MON, contact recordings) on a real WDSP TX
+# channel: no PureSignal correction in it, the audio itself in AM and FM.
+nereus_add_test(tst_tx_monitor_tap)
 # Receive leveler (2026-11-14): the leveler and its station check on
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.

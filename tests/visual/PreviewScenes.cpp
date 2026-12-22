@@ -13380,6 +13380,7 @@ void sceneRecordingsSetup(SceneContext& ctx, const QString& name, bool sdCard)
     QJsonObject settings{{QStringLiteral("keepMyVoice"), true},  {QStringLiteral("sidesApart"), false},
                          {QStringLiteral("autoStart"), false},   {QStringLiteral("autoStop"), true},
                          {QStringLiteral("quietMinutes"), 2},    {QStringLiteral("format"), QStringLiteral("mp3")},
+                         {QStringLiteral("receiveLevelDb"), -3}, {QStringLiteral("myVoiceLevelDb"), -3},
                          {QStringLiteral("disk"), QString()},    {QStringLiteral("disks"), disks}};
     auto* access = new FakeRecordingsAccess(ctx.window);
     QJsonObject doc = FakeRecordingsAccess::document({}, 1, QString(), settings);
@@ -13388,6 +13389,8 @@ void sceneRecordingsSetup(SceneContext& ctx, const QString& name, bool sdCard)
     index0.insert(QStringLiteral("usedBytes"), qint64(1400) * 1000 * 1000);
     index0.insert(QStringLiteral("freeBytes"), (sdCard ? 58 : 412) * gb);
     doc.insert(QStringLiteral("index"), index0);
+    // The SD card scene is also an older Core, with no recording levels.
+    access->version = sdCard ? RecordingsSetupPage::kLevelsVersion - 1 : RecordingsSetupPage::kLevelsVersion;
     access->setDocument(doc);
     page->setAccess(access);
     pump(kTabSettleMs);

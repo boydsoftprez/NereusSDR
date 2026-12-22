@@ -920,7 +920,8 @@ TxChannel::TxChannel(int channelId,
     m_in.assign(static_cast<size_t>(m_inputBufferSize) * 2, 0.0);
     m_out.assign(static_cast<size_t>(m_outputBufferSize) * 2, 0.0);
     m_outInterleavedFloat.assign(static_cast<size_t>(m_outputBufferSize) * 2, 0.0f);
-    m_outIFloatScratch.assign(static_cast<size_t>(m_outputBufferSize), 0.0f);
+    // The mic input is 48 kHz on every radio.
+    m_monitorBlock.assign(static_cast<size_t>(m_inputBufferSize) * (kTxMonitorSampleRateHz / 48000), 0.0f);
 
     // R-R3-39: the transmit lane. A lane wrapper is made before its WDSP
     // channel opens (the open is the first job queued for it), so the
@@ -3965,19 +3966,25 @@ void TxChannel::driveOneTxBlockFromInterleaved(const double* interleavedIn)
         tap->pushIq(m_outInterleavedFloat.data(), outN);
     }
 
-    // Siphon signal — MON path (3M-1b D.5).
+    // Monitor signal: MON, contact recordings and the spectrum recorder.
     //
-    // Emit post-SSB-modulator I-channel audio to any subscribed MON consumer
-    // (AudioEngine::txMonitorBlockReady wired in Phase L).  Cache an I-only
-    // float view in m_outIFloatScratch for the legacy float* signal API.
+    // The operator's audio after ALC and before the PureSignal correction,
+    // not m_out: the corrected signal is bent on purpose to cancel the
+    // amplifier's distortion, so listened to directly it sounds distorted.
+    // A deliberate departure from Thetis, which mixes the monitor from the
+    // transmit channel's output (cmaster.c:389-394 [v2.10.3.15]). In AM and
+    // FM it is the audio ahead of the modulator (WDSP TXA.c xtxa,
+    // capture_monitor). WDSP hands over the block that belongs to the I/Q
+    // just sent; silence when it has none (the unkey drain).
     //
     // CRITICAL: DirectConnection ONLY. The pointer is valid only during
     // this synchronous slot dispatch.  See sip1OutputReady doc-comment.
-    for (int i = 0; i < outN; ++i) {
-        m_outIFloatScratch[static_cast<size_t>(i)] =
-            static_cast<float>(m_out[static_cast<size_t>(2 * i + 0)]);
-    }
-    emit sip1OutputReady(m_outIFloatScratch.data(), m_outputBufferSize);
+    const int monitorFrames = static_cast<int>(m_monitorBlock.size());
+    std::fill(m_monitorBlock.begin(), m_monitorBlock.end(), 0.0f);
+#ifdef HAVE_WDSP
+    NereusTxMonitorBlock(m_channelId, m_monitorBlock.data(), monitorFrames);
+#endif
+    emit sip1OutputReady(m_monitorBlock.data(), monitorFrames);
 }
 
 // ---------------------------------------------------------------------------

@@ -331,6 +331,8 @@ QJsonObject RecordingsFacade::settingsJson(const RecordingSettings& settings)
     return QJsonObject{
         {QStringLiteral("keepMyVoice"), settings.keepMyVoice},
         {QStringLiteral("sidesApart"), settings.sidesApart},
+        {QStringLiteral("receiveLevelDb"), settings.receiveLevelDb},
+        {QStringLiteral("myVoiceLevelDb"), settings.myVoiceLevelDb},
         {QStringLiteral("autoStart"), settings.autoStartOnTransmit},
         {QStringLiteral("autoStop"), settings.autoStopWhenQuiet},
         {QStringLiteral("quietMinutes"), settings.quietMinutes},
@@ -446,6 +448,18 @@ bool RecordingsFacade::applySettingsChange(const QJsonObject& changed,
                                   .arg(RecordingSettings::kQuietMinutesMax));
             }
             next.quietMinutes = static_cast<int>(minutes);
+        } else if (name == QLatin1String("receiveLevelDb") || name == QLatin1String("myVoiceLevelDb")) {
+            const double db = value.toDouble(0.5);
+            if (!value.isDouble() || db != static_cast<double>(static_cast<qint64>(db))) {
+                return refuse(notUnderstood);
+            }
+            if (db < RecordingSettings::kLevelDbMin || db > RecordingSettings::kLevelDbMax) {
+                return refuse(QStringLiteral("A recording level can be %1 to %2 dB.")
+                                  .arg(RecordingSettings::kLevelDbMin)
+                                  .arg(RecordingSettings::kLevelDbMax));
+            }
+            (name == QLatin1String("receiveLevelDb") ? next.receiveLevelDb : next.myVoiceLevelDb) =
+                static_cast<int>(db);
         } else if (name == QLatin1String("format")) {
             const QString format = value.toString();
             if (format == QLatin1String("mp3")) {

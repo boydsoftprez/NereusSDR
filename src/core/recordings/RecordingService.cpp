@@ -370,6 +370,7 @@ void RecordingService::setSettings(const RecordingSettings& s)
     for (const std::unique_ptr<ContactRecorder>& recorder : m_recorders) {
         if (recorder) {
             recorder->setKeepMyVoice(m_settings.keepMyVoice);
+            recorder->setLevelsDb(m_settings.receiveLevelDb, m_settings.myVoiceLevelDb);
         }
     }
     for (SliceRecord& rec : m_records) {
@@ -522,6 +523,7 @@ void RecordingService::startRecording(int sliceId, const QString& byDeviceName)
 
     ContactRecorder* recorder = recorderFor(sliceId);
     recorder->setKeepMyVoice(m_settings.keepMyVoice);
+    recorder->setLevelsDb(m_settings.receiveLevelDb, m_settings.myVoiceLevelDb);
     recorder->setTransmitting(m_transmitting);
     recorder->takeHeardSound();
 
@@ -2503,6 +2505,9 @@ struct RecordingService::SaveJob {
     std::unique_ptr<Resampler> resampler;
     std::vector<float> sound;
     std::vector<float> resampled;
+    // At the level of what you hear, and limited, as a Contact recording is.
+    float gain = 1.0f;
+    RecordingLimiter limiter;
 };
 
 std::shared_ptr<DsrRingFile> RecordingService::stretchFor(int slice, qint64 utcNs) const
@@ -2742,6 +2747,7 @@ bool RecordingService::startSave(std::shared_ptr<DsrRingFile> source, const DsrS
     job->source = std::move(source);
     job->extent = extent;
     job->path = pending.workPath;
+    job->gain = std::pow(10.0f, float(m_settings.receiveLevelDb) / 20.0f);
     const AudioFileSpec spec{format, ContactRecorder::kFileRateHz, 1, ContactRecorder::kMonoKbitPerSec};
     QMetaObject::invokeMethod(m_workerContext, [this, job, spec, sound, soundReceiver, soundRateHz] {
         QString error;
@@ -2794,11 +2800,21 @@ void RecordingService::workerSaveStep(const std::shared_ptr<SaveJob>& job)
         const int n = rendered > 0 ? job->resampler->processInto(job->sound.data(), rendered, job->resampled.data(),
                                                                  int(job->resampled.size()))
                                    : 0;
-        if (n > 0 && !job->writer->write(job->resampled.data(), n)) {
+        for (int i = 0; i < n; ++i) {
+            job->resampled[size_t(i)] *= job->gain;
+        }
+        int ready = job->limiter.process(job->resampled.data(), n);
+        bool wrote = ready <= 0 || job->writer->write(job->resampled.data(), ready);
+        const bool last = job->render->done() || rendered <= 0;
+        if (wrote && last) {
+            ready = job->limiter.flush(job->resampled.data());
+            wrote = ready <= 0 || job->writer->write(job->resampled.data(), ready);
+        }
+        if (!wrote) {
             done = true;
             ok = false;
             error = QStringLiteral("the disk refused the sound");
-        } else if (job->render->done() || rendered <= 0) {
+        } else if (last) {
             done = true;
             ok = job->writer->finish();
             lengthMs = job->render->framesDone() * 1000 / DsrSoundRender::kDspRateHz;

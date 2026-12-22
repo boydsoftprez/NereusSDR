@@ -27,6 +27,9 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-22 - J.J. Boyd (KG4VCF), with Anthropic Claude Code assistance.
+//   Transmit monitor: the operator's audio from before the PureSignal
+//   correction, paced beside the output ring (NereusTxMonitorBlock).
 
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
@@ -563,8 +566,20 @@ static void xoutlimit (int channel)
 	}
 }
 
+// NereusSDR: this block's monitor audio, handed to dexchange () with it.
+static void capture_monitor (int channel)
+{
+	int i;
+	double* out = ch[channel].iob.p->mon_next;
+	const double* in = txa[channel].midbuff;
+	if (out)
+		for (i = 0; i < ch[channel].dsp_size; i++)
+			out[i] = in[2 * i + 0];
+}
+
 void xtxa (int channel)
 {
+	int early;
 	xHBResampler (txa[channel].rsmpin.p);
 	xgen (txa[channel].gen0.p);
 	xpanel (txa[channel].panel.p);
@@ -587,6 +602,10 @@ void xtxa (int channel)
 	xbandpass (txa[channel].bp2.p, 0);
 	xmeter (txa[channel].compmeter.p);
 	xwcpagc (txa[channel].alc.p);
+	// NereusSDR: AM and FM are heard as the audio, from ahead of their
+	// modulators; a test tone (gen1) is made after them, so it is not.
+	early = (getRun_ammod (txa[channel].ammod.p) || getRun_fmmod (txa[channel].fmmod.p)) && !txa[channel].gen1.p->run;
+	if (early) capture_monitor (channel);
 	xammod (txa[channel].ammod.p);
 	xemphp (txa[channel].preemph.p, 1);
 	xfmmod (txa[channel].fmmod.p);
@@ -594,6 +613,7 @@ void xtxa (int channel)
 	xuslew (txa[channel].uslew.p);
 	xmeter (txa[channel].alcmeter.p);
 	xsiphon (txa[channel].sip1.p, 0);
+	if (!early) capture_monitor (channel);
 	xiqc (txa[channel].iqc.p);
 	publishPeak_iqc (txa[channel].iqc.p, &txa[channel].ps_inpeak, &txa[channel].ps_outpeak);
 	xcfir(txa[channel].cfir.p);

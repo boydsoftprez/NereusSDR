@@ -1280,6 +1280,9 @@ void SetTXAEQRun(int channel, int run);
 void NereusSetRxEqPosition(int channel, int late);
 unsigned int NereusRequestRxPeaks(int channel, double* peaks);
 unsigned int NereusAudioFrame(int channel, int tx, float* samples, int size, int* rate);
+// iobuffs.c: the monitor audio of the block fexchange0 just returned, at the
+// channel's dsp_rate. 1, or 0 with `out` untouched when there is none.
+int NereusTxMonitorBlock(int channel, float* out, int frames);
 void NereusRxEqProfile(int channel, int nfreqs, double* f, double* g, double* q);
 // third_party/wdsp/src/eq.c:656
 void SetRXAEQRun(int channel, int run);

@@ -1333,7 +1333,7 @@ table.
 | `stationRoundtableVersion` | 2 |
 | `nnrLoadWarningVersion` | 1 |
 | `bandStackVersion` | 1 |
-| `recordingsVersion` | 4 |
+| `recordingsVersion` | 5 |
 | `txSsbModMonitorVersion` | 1 |
 | `zeroBeatVersion` | 1 |
 | `hfAutoVersion` | 1 |
@@ -1684,7 +1684,10 @@ When a feature is off, its version is 0:
   document, and `recordings.saveSoundOnly` and `recordings.openStretch`; a
   peer that declared
   `recordings` 1 is sent 4, and a client below 4 leaves its recorder
-  controls visible and greyed with the words below. The session protocol
+  controls visible and greyed with the words below. At 5 the document's
+  `settings` add `receiveLevelDb` and `myVoiceLevelDb`, how loud each side
+  goes into a recording, which `recordings.setSettings` takes; a client
+  below 5 greys its two level controls the same way. The session protocol
   minor did not change. A client on a Core that sends no entry shows
   its recording controls greyed with "This Core needs an update for
   recordings." and sends nothing.
@@ -3872,10 +3875,10 @@ destroyed during the session.
 
 Notes on the keys:
 
-- **`recordings`** (`RecordingsFacade`, `recordingsVersion` 4). The Core's
+- **`recordings`** (`RecordingsFacade`, `recordingsVersion` 5). The Core's
   recordings, read-only (a write is refused; the `recordings.*` verbs change
   them), sent only to a peer at agreed minor 11 that declared `recordings` 1.
-  `json` is the document: `version` 4, `slices` (one per open slice: `slice`,
+  `json` is the document: `version` 5, `slices` (one per open slice: `slice`,
   `state` `idle`, `armed` or `recording`, `startUtc`, `startedBy` with "" for
   the Core's own window, `elapsedMs`, `myVoice`), `kept` (the last recording
   kept: `seq`, moving by one for each and 0 for none yet, `slice`, `id`,
@@ -3892,7 +3895,10 @@ Notes on the keys:
   `onAirUseCfc`, `onAirUsePhaseRotator`, each false by default: while a
   recording goes on the air the TX EQ, compressor, leveler, CFC and phase
   rotator are off unless their switch is on, and return to the transmit
-  settings when it stops going out), and from version 3 `voiceKeyer`
+  settings when it stops going out), and from version 5 `receiveLevelDb` and
+  `myVoiceLevelDb`, how loud what is heard and the operator's own voice go
+  into a recording, -20 to 10 dB, each -3 by default (an older Core leaves
+  them out and records both at 0)), and from version 3 `voiceKeyer`
   (`slots`, eight of `n` 1 to 8, `name`, `lengthMs`, `empty`; `repeat`;
   `repeatDelaySec` 1 to 60, 5 by default; `sending`, null unless a message
   goes out or waits to repeat: `n`, `positionMs`, `lengthMs`, `waitingMs`,
@@ -6759,7 +6765,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `recordings.rename` | `id` utf8, `name` utf8 | `recordingsVersion` | 1 | 11 |
 | `recordings.delete` | `ids` utf8 | `recordingsVersion` | 1 | 11 |
 | `recordings.export` | `id` utf8, `offset` i64 | `recordingsVersion` | 1 | 11 |
-| `recordings.setSettings` | `keepMyVoice` bool (optional), `sidesApart` bool (optional), `autoStart` bool (optional), `autoStop` bool (optional), `quietMinutes` i64 (optional), `format` utf8 (optional), `disk` utf8 (optional), `onAirUseTxEq` bool (optional), `onAirUseCompressor` bool (optional), `onAirUseLeveler` bool (optional), `onAirUseCfc` bool (optional), `onAirUsePhaseRotator` bool (optional), `dsrEnabled` bool (optional), `dsrDisk` utf8 (optional), `dsrSizeLimitGb` i64 (optional) | `recordingsVersion` | 1 | 11 |
+| `recordings.setSettings` | `keepMyVoice` bool (optional), `sidesApart` bool (optional), `autoStart` bool (optional), `autoStop` bool (optional), `quietMinutes` i64 (optional), `format` utf8 (optional), `disk` utf8 (optional), `onAirUseTxEq` bool (optional), `onAirUseCompressor` bool (optional), `onAirUseLeveler` bool (optional), `onAirUseCfc` bool (optional), `onAirUsePhaseRotator` bool (optional), `dsrEnabled` bool (optional), `dsrDisk` utf8 (optional), `dsrSizeLimitGb` i64 (optional), `receiveLevelDb` i64 (optional), `myVoiceLevelDb` i64 (optional) | `recordingsVersion` | 1 | 11 |
 | `voiceKeyer.send` | `n` i64 | `recordingsVersion` | 3 | 11 |
 | `voiceKeyer.stop` | none | `recordingsVersion` | 3 | 11 |
 | `voiceKeyer.beginImport` | `n` i64, `name` utf8, `size` i64, `imported` bool (optional) | `recordingsVersion` | 3 | 11 |
@@ -7232,7 +7238,8 @@ These command groups need a sentence beyond the table:
   `recordings.setSettings` takes any of the document's settings names, and
   from version 4 the recorder's `dsrEnabled`, `dsrDisk` (a disk's `root`
   from `disks`, "" for the Core's own; an SD card is taken, and the recorder
-  then stays off with its reason) and `dsrSizeLimitGb`.
+  then stays off with its reason) and `dsrSizeLimitGb`, and from version 5
+  `receiveLevelDb` and `myVoiceLevelDb`, whole numbers from -20 to 10.
   Refusals: "Update this app to use recordings on this Core." without the
   feature, "The request for recordings was not understood." for a missing or
   wrong argument, "That slice is not open.", "That recording is no longer

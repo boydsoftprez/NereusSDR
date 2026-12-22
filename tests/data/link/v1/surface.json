@@ -602,7 +602,7 @@
         {
             "kind": "i64",
             "name": "recordingsVersion",
-            "value": 4
+            "value": 5
         },
         {
             "kind": "i64",
@@ -1839,6 +1839,16 @@
                 {
                     "kind": "i64",
                     "name": "dsrSizeLimitGb",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "receiveLevelDb",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "myVoiceLevelDb",
                     "optional": true
                 }
             ],

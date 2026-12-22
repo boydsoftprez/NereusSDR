@@ -135,7 +135,7 @@ import Testing
         #expect((capabilities[117]["value"] as? NSNumber)?.intValue == 2)
         #expect((capabilities[118]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[119]["value"] as? NSNumber)?.intValue == 1)
-        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 4)
+        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 5)
         #expect((capabilities[121]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[122]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[123]["value"] as? NSNumber)?.intValue == 1)

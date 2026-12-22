@@ -24,6 +24,11 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-22 - J.J. Boyd (KG4VCF), with Anthropic Claude Code assistance.
+//   Transmit monitor: the operator's audio from before the PureSignal
+//   correction, paced beside the output ring (NereusTxMonitorBlock).
+
 #ifndef _iobuffs_h
 #define _iobuffs_h
 #include "comm.h"
@@ -78,6 +83,16 @@ typedef struct _iobf
 	HANDLE Evt_FlushExited;						// set by flush thread as its last act
 	HANDLE Evt_MainExited;						// set by DSP thread as its last act
 	int flush_running;							// 1=>flush thread started; 0 couldn't be
+	// NereusSDR transmit monitor (TX channels only, else NULL). mon_ring is
+	// the output pseudo-ring's shadow at dsp_rate, real samples: the same
+	// block is written and read at the same place in each.
+	double* mon_next;							// the DSP thread's current block, dsp_size samples
+	double* mon_ring;
+	int mon_size;								// samples in mon_ring
+	int mon_outsize;							// monitor samples per fexchange0 ()
+	int mon_ready;								// fexchange0 () returned a block not yet read
+	int mon_fade;								// that block was down-slewed
+	double mon_gain;
 } iob, *IOB;
 
 extern void create_slews (IOB a);
@@ -112,5 +127,11 @@ PORT
 extern void fexchange2 (int channel, INREAL *Iin, INREAL *Qin, OUTREAL *Iout, OUTREAL *Qout, int* error);
 
 extern int dexchange (int channel, double* in, double* out);
+
+// NereusSDR: the monitor audio of the block the last fexchange0 () returned,
+// 'frames' real samples at dsp_rate. Returns 1, or 0 with 'out' untouched
+// when there is none. Call from the fexchange0 () thread, after it.
+PORT
+int NereusTxMonitorBlock (int channel, float* out, int frames);
 
 #endif

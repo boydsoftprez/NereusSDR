@@ -77,9 +77,9 @@ struct RecordingsPagesShotTests {
     @Test("Setup > Recording settings draws its five groups, on an older Core and not connected")
     func settingsPictures() async throws {
         for (name, version, connected, scheme) in [
-            ("setup-recording-settings", Int64(3), true, ColorScheme.dark),
-            ("setup-recording-settings-light", Int64(3), true, ColorScheme.light),
-            // Recordings but not the on-air switches: only those dim, their reason under them.
+            ("setup-recording-settings", RecordingsClient.levelsVersion, true, ColorScheme.dark),
+            ("setup-recording-settings-light", RecordingsClient.levelsVersion, true, ColorScheme.light),
+            // Recordings but not the on-air switches or the levels: only those dim, their reason under them.
             ("setup-recording-settings-core-without-on-air-switches", RecordingsClient.recordingsVersion, true,
              ColorScheme.dark),
             // No recordings at all: every group dims, the reason at the top.
@@ -91,7 +91,7 @@ struct RecordingsPagesShotTests {
                 Flag.publish(rig, Self.document(), revision: 1)
             }
             let model = RecordingSettingsModel(client: rig.client)
-            try await shoot(name, height: 1900, scheme: scheme, tab: .setup) {
+            try await shoot(name, height: 2200, scheme: scheme, tab: .setup) {
                 NavigationStack {
                     RecordingSettingsPage(model: model)
                 }
@@ -114,12 +114,12 @@ struct RecordingsPagesShotTests {
         try await shoot("tools-recordings-walk-playing-\(shape)", height: screen.height, width: screen.width,
                         type: shape.type, sideways: shape.sideways) { Self.page(model) }
         for (name, connected) in [("connected", true), ("not-connected", false)] {
-            let settingsRig = await Flag.rig(version: 3, connected: connected)
+            let settingsRig = await Flag.rig(version: RecordingsClient.levelsVersion, connected: connected)
             if connected {
                 Flag.publish(settingsRig, Self.document(), revision: 1)
             }
             let settings = RecordingSettingsModel(client: settingsRig.client)
-            try await shoot("setup-recording-settings-walk-\(name)-\(shape)", height: 1900, width: screen.width,
+            try await shoot("setup-recording-settings-walk-\(name)-\(shape)", height: 2200, width: screen.width,
                             type: shape.type, sideways: shape.sideways, tab: .setup) {
                 NavigationStack {
                     RecordingSettingsPage(model: settings)
@@ -137,7 +137,8 @@ struct RecordingsPagesShotTests {
     nonisolated static let largeTypeScreens: [(name: String, width: CGFloat, sideways: Bool)] = [
         ("big-upright", 393, false), ("small-upright", 375, false), ("big-sideways", 852, true)]
     nonisolated static let settingsRowIds = [
-        "recordingSettings.hear", "recordingSettings.myVoice", "recordingSettings.together",
+        "recordingSettings.hear", "recordingSettings.receiveLevel", "recordingSettings.myVoice",
+        "recordingSettings.myVoiceLevel", "recordingSettings.together",
         "recordingSettings.apart", "recordingSettings.autoStart", "recordingSettings.autoStop",
         "recordingSettings.quiet", "recordingSettings.mp3", "recordingSettings.wav", "recordingSettings.nameExample",
         "recordingSettings.disk", "recordingSettings.recordings", "recordingSettings.onAirUseTxEq",
@@ -162,7 +163,7 @@ struct RecordingsPagesShotTests {
         }
         for screen in Self.largeTypeScreens {
             for (disk, document) in [("named-disk", Self.document()), ("long-disk-path", longPath)] {
-                let rig = await Flag.rig(version: 3, connected: true)
+                let rig = await Flag.rig(version: RecordingsClient.levelsVersion, connected: true)
                 Flag.publish(rig, document, revision: 1)
                 let settings = RecordingSettingsModel(client: rig.client)
                 // 2700 points: at 3x a taller window draws blank (past the
