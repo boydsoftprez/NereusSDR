@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - followKeyedTransmitSlice. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRoutingAfter,
 //                heardRxJack and slicesLosingRelaysTo. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -7814,6 +7816,9 @@ private:
     /// keeps the receive antenna while another device listens (ruling
     /// 5.11a).
     void crossBandForSlice(SliceModel* slice, Band newBand);
+    /// `slice` is now on `band`: when it is the one on the air, the relays
+    /// take that band's transmit antenna at once.
+    void followKeyedTransmitSlice(const SliceModel* slice, Band band);
     /// The receive side of the antenna relay: a band and the jack on it.
     struct RxRelayAntenna {
         Band   band{Band::Band20m};

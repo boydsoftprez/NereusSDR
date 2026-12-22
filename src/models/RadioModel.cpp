@@ -26,6 +26,9 @@
 //                through "Use TX antenna for RX" share it (heardRxJack); an
 //                Antenna Control edit reaches the slices saved for devices.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - A keyed transmit slice tuned onto the band the station is
+//                already on takes that band's transmit antenna at once, as at
+//                a crossing. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The transmit antenna is always the transmit slice's band's:
 //                a new slice takes it once it is on its band, a receive
 //                message carries it, and an Antenna Control edit reaches
@@ -27706,13 +27709,17 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     // transmit on); a receive slice's crossing sends nothing mid-TX, and
     // its receive routing goes out when the radio returns to receive
     // (onMoxHardwareFlipped), as the antennaChanged handler does while keyed.
-    const bool keyed = m_alexRoutingTx;
-    const bool txSliceCrossed = keyed && slice == txBoundSlice();
-    if (txSliceCrossed) {
-        m_alexRoutingTxBand = newBand;
-        applyAlexAntennaForBand(newBand, /*isTx=*/true);
-    }
+    followKeyedTransmitSlice(slice, newBand);
     takeRxJackOnBand(slice, newBand);
+}
+
+void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)
+{
+    const bool keyed = m_alexRoutingTx;
+    if (keyed && slice == txBoundSlice()) {
+        m_alexRoutingTxBand = band;
+        applyAlexAntennaForBand(band, /*isTx=*/true);
+    }
 }
 
 void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
@@ -27739,7 +27746,7 @@ void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
     // Phase 3P-I-a T10 — reapply per-band antenna on boundary
     // crossing. Thetis UpdateAlexAntSelection equivalent
     // (HPSDR/Alex.cs:310 [@501e3f5]). Keyed, the transmit routing went
-    // out in crossBandForSlice and the receive routing waits for the return
+    // out in followKeyedTransmitSlice and the receive routing waits for the return
     // to receive. It goes out once the slice is on its new jack.
     m_rxRoutingDue = true;
     // Phase 3P-I-a T10 follow-up — refresh the slice's cached
@@ -27772,6 +27779,8 @@ void RadioModel::takeRxJackOnBand(SliceModel* slice, Band band)
 // slice it would write that TX label into this band's row at key-down.
 void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
 {
+    // Keyed, the relays hold its old band's transmit antenna.
+    followKeyedTransmitSlice(slice, band);
     // A receive antenna already kept for another device is kept again there,
     // or goes when nobody listens on it any more, as at a crossing.
     takeRxJackOnBand(slice, band);
