@@ -16,6 +16,8 @@
 //                 moving, not for a fixed time, before it freezes, feeds
 //                 and grabs. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-22 - openInventedLog, for the logbook window. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -36,7 +38,16 @@ namespace NereusSDR {
 class MainWindow;
 class SpectrumWidget;
 
+namespace Test {
+class FakeLogbookAccess;
+}
+
 namespace Preview {
+
+// Opens a log in `folder` with the invented contacts of
+// tests/data/logbook/invented.adi, and services that work. False when it could
+// not be filled.
+bool openInventedLog(Test::FakeLogbookAccess& log, const QString& folder);
 
 // Shape of one illustrative signal on a pan.
 enum class SignalShape {

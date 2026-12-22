@@ -2678,6 +2678,7 @@ private:
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);
     void showQrzPanelLookup(const QString& call);
+    void showQrzPanel();
     // The QRZ position of a call, for turning the rotor: asks the QRZ
     // panel's client without showing anything, when a username and
     // password are at hand (the same rule as Lookup on QRZ).

@@ -273,6 +273,9 @@ QString baseSceneFor(const QString& name)
         return name;
     }
     const QString rest = name.mid(int(qstrlen(kLookPrefix)));
+    if (rest.startsWith(QLatin1String("logbook-"))) {
+        return name; // There is no older look of the logbook window.
+    }
     if (rest.startsWith(QLatin1String("dialog-")) || isMenuSceneName(rest)) {
         return rest;
     }

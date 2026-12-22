@@ -479,6 +479,22 @@ python3 tests/visual/capture.py --out <dir> --scenes 'strip-fit-*' \
     --profiles 'mac-1512x869@2,laptop-1280x800@1'
 ```
 
+### Logbook window scenes
+
+The `look-logbook-*` scenes show the logbook window (Tools > Logbook) over
+the invented contacts of `tests/data/logbook/invented.adi`, never a real log.
+Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
+(`<scene>--small`), whatever the profile, so one profile is enough. There is a
+scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
+`-trouble` (a service that needs the operator), `-filled` (the map fills the
+window) and `-menus`. A panel that the window does not have yet is a plain one
+with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`).
+
+```
+python3 tests/visual/capture.py --out <dir> --scenes 'look-logbook-*' \
+    --profiles 'mac-1512x869@2' --jobs 4
+```
+
 ### Container item parity scenes
 
 The `container-parity-*` scenes show the container items and editors the

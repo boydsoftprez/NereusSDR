@@ -2477,6 +2477,10 @@ set(GUI_SOURCES
     src/gui/setup/RemoteRigctldPage.cpp
     src/gui/setup/WavelogPage.cpp
     src/gui/LogbookDialog.cpp
+    # The station logbook's window and its panels.
+    src/gui/logbook/LogbookLayouts.cpp
+    src/gui/logbook/LogbookWindow.cpp
+    src/gui/logbook/PanelArea.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp

@@ -15,6 +15,8 @@
 
 #include "PreviewData.h"
 
+#include "fakes/FakeLogbookAccess.h"
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJsonObject>
@@ -820,6 +822,27 @@ LayoutQuiet waitForQuietLayout(const QList<QWidget*>& roots, int maxMs)
     }
     q.waitedMs = total.elapsed();
     return q;
+}
+
+bool openInventedLog(Test::FakeLogbookAccess& log, const QString& folder)
+{
+    log.openLog(folder + QStringLiteral("/invented.sqlite"));
+    bool asked = false;
+    bool filled = false;
+    log.worker->ask<bool>(&log, [](LogbookStore& store) {
+        LogbookStore::ImportResult result;
+        return store.importAdif(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/invented.adi"), result);
+    }, [&](bool ok) {
+        asked = true;
+        filled = ok;
+    });
+    QElapsedTimer waited;
+    waited.start();
+    while (!asked && waited.elapsed() < kQuietLayoutMaxMs) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
+    log.answer = {{"ok", true}, {"state", "ok"}, {"problem", ""}};
+    log.setDocument({{"problem", ""}, {"waiting", 0},
+                     {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}}}}});
+    return filled;
 }
 
 } // namespace NereusSDR::Preview

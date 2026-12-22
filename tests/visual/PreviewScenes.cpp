@@ -70,6 +70,9 @@
 //   2026-10-25 - roundtable-panel-twenty: slice A in 14.212 USB, the
 //                 header's 10-character frequency at 340, 298 and 260 px.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - The look-logbook-* scenes: the logbook window over the
+//                 invented log. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-25 - Every roundtable-* scene runs with the workspace look on
 //                 (Scene::workspacePreview), the app's default. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -483,7 +486,11 @@
 #include "core/session/StationClient.h"
 #include "gui/AboutDialog.h"
 #include "gui/AddCustomRadioDialog.h"
+#include "fakes/FakeLogbookAccess.h"
+#include "fakes/PlainLogbookPanels.h"
 #include "gui/AmpViewWindow.h"
+#include "gui/logbook/LogbookLayouts.h"
+#include "gui/logbook/LogbookWindow.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -11671,11 +11678,91 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
     add(QStringLiteral("container-parity-long-title"), sceneParityLongTitle);
 }
 
+// The logbook window over the invented log, with plain panels where the real
+// ones are still to come, at the two sizes it is designed for.
+void appendLogbookScenes(QVector<Scene>& scenes)
+{
+    constexpr QSize kLarge(1512, 869);
+    constexpr QSize kSmall(900, 600);
+    using Pose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
+    const auto add = [&scenes, kLarge, kSmall](const QString& name, const QString& layout, bool panels, bool radio,
+                                               const Pose& pose = {}) {
+        scenes.append({name, QStringLiteral("2v"), true,
+                       [=](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            QTemporaryDir folder;
+            Test::FakeLogbookAccess log;
+            if (!openInventedLog(log, folder.path())) {
+                ctx.failure = QStringLiteral("%1: the invented log could not be filled").arg(name);
+                return;
+            }
+            const WavelogSync::Reader reader = [radio] {
+                return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt})
+                             : std::nullopt;
+            };
+            LogbookWindow window(&log, reader, nullptr,
+                                 [] { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); });
+            // As openWindow does: only an unshown window gets this
+            // empty band on top.
+            window.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+            if (panels) { Test::addPlainPanels(window.panels()); }
+            window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
+            window.showLayout(layout);
+            for (const QSize size : {kLarge, kSmall}) {
+                const QString image = size == kLarge ? name : name + QStringLiteral("--small");
+                window.resize(size);
+                window.show();
+                pump(kDialogSettleMs);
+                if (window.size() != size) {
+                    ctx.failure = QStringLiteral("%1: the window is %2 by %3").arg(image).arg(window.width()).arg(window.height());
+                    return;
+                }
+                if (pose) {
+                    pose(ctx, window, log, image);
+                } else {
+                    captureDialog(ctx, &window, image);
+                }
+            }
+            window.hide();
+        }, true});
+    };
+    const QStringList names = LogbookLayouts::names();
+    for (const QString& layout : names) {
+        add(QStringLiteral("look-logbook-") + layout.toLower().replace(QLatin1Char(' '), QLatin1Char('-')), layout, true, true);
+    }
+    add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
+    add(QStringLiteral("look-logbook-trouble"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        log.setDocument({{"problem", ""}, {"waiting", 3},
+                         {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "broken"}, {"waiting", 12},
+                              {"problem", "Wavelog does not take this key. 12 contacts are waiting."}}}}});
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-filled"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        if (window.panels()->filling().isEmpty()) { window.panels()->fill(QStringLiteral("map")); }
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-menus"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        auto* const list = window.findChild<QMenu*>(QStringLiteral("logbookPanelsMenu"));
+        list->popup(window.mapToGlobal(QPoint(40, 40)));
+        captureDialog(ctx, list, image + QStringLiteral("-panels"));
+        list->close();
+        const std::unique_ptr<QMenu> panel(window.panels()->menuFor(QStringLiteral("map"), &window));
+        panel->popup(window.mapToGlobal(QPoint(40, 40)));
+        captureDialog(ctx, panel.get(), image + QStringLiteral("-panel"));
+        panel->close();
+    });
+}
+
 } // namespace
 
 QVector<Scene> fixedScenes()
 {
     QVector<Scene> scenes;
+
+    appendLogbookScenes(scenes);
 
     scenes.append({QStringLiteral("baseline-default"), QStringLiteral("1"), false,
                    [](SceneContext& ctx) {

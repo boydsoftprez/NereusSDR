@@ -447,8 +447,9 @@
 //               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
 //   2026-12-22 - A window with its own radio starts the station logbook's
 //                 service, and one with a paired Core the copy of that Core's
-//                 log. What the Core did not do is shown as a toast. J.J. Boyd
-//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//                 log. What the Core did not do is shown as a toast. Tools >
+//                 Logbook opens the logbook window. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
 //                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1891,7 +1892,7 @@ warren@wpratt.com
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
 #include "core/wavelog/WavelogCredentials.h"
-#include "LogbookDialog.h"
+#include "logbook/LogbookWindow.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
@@ -2540,7 +2541,6 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     connect(m_qsoLog, &QsoLogApplet::contactSaved, m_radioModel->logbook(), &LogbookAccess::wake);
     connect(m_radioModel->logbook(), &LogbookAccess::changed, this, [this] {
         m_qsoLog->refreshHistory();
-        if (auto* log = findChild<LogbookDialog*>("localLogbook")) { log->reload(); }
     });
     if (!m_station.isRemote()) {
         if (const LogbookService* logbook = m_radioModel->logbookService()) {
@@ -21434,12 +21434,18 @@ void MainWindow::showQrzLookup(const QString& call)
 void MainWindow::showQrzPanelLookup(const QString& call)
 {
     if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
+    m_qrzApplet->lookup(call);
+    showQrzPanel();
+}
+
+void MainWindow::showQrzPanel()
+{
+    if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
     m_appletVis->setVisible(QStringLiteral("Qrz"), true);
     if (m_containerManager) {
         m_containerManager->bringAppletOnScreen(
             ContainerContentRegistry::appletTypeForVisibilityId(QStringLiteral("Qrz")));
     }
-    m_qrzApplet->lookup(call);
     QPointer<QWidget> applet(m_qrzApplet);
     QTimer::singleShot(0, this, [applet]() {
         if (applet.isNull()) { return; }
@@ -21825,21 +21831,23 @@ void MainWindow::openCoreSettings(const QString& targetId)
 
 void MainWindow::showLogbook()
 {
-    auto* dialog = findChild<LogbookDialog*>(QStringLiteral("localLogbook"));
-    if (!dialog) {
-        dialog = new LogbookDialog(this, m_qsoLog->logbookPath());
-        if (m_station.isRemote()) {
-            dialog->setReplication(qobject_cast<RemoteLogbookAccess*>(m_radioModel->logbook()));
-        }
-        dialog->setHistoryTarget(m_qsoLog);
-        connect(m_qsoLog, &QsoLogApplet::contactSaved, dialog, &LogbookDialog::reload);
-        dialog->setObjectName(QStringLiteral("localLogbook"));
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+    if (!window) {
+        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logRadioSnapshot(); }, this);
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        connect(window, &LogbookWindow::fixRequested, this, [this](const QString& service) {
+            if (service == "qrz") {
+                showQrzPanel();
+            } else if (SetupDialog* const setup = createSetupDialog()) {
+                setup->selectPage(QStringLiteral("Wavelog"));
+                setup->show();
+            }
+        });
     }
-    if (dialog->isMinimized()) { dialog->showNormal(); }
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    if (window->isMinimized()) { window->showNormal(); }
+    window->show();
+    window->raise();
+    window->activateWindow();
 }
 
 std::optional<WavelogRadio> MainWindow::logRadioSnapshot()

@@ -867,6 +867,9 @@ nereus_add_test(tst_logbook_merge fakes/LoopbackTransport.cpp EXTRA_LABELS sessi
 target_compile_definitions(tst_logbook_merge PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 nereus_add_test(tst_logbook_dialog)
+# Station logbook: its window, the ten layouts and the panels in them.
+nereus_add_test(tst_logbook_window)
+target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_qso_log_applet)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
