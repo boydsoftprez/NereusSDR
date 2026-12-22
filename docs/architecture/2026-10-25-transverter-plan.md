@@ -358,8 +358,8 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
     `retuneSlice(int currentStream, bool soleOccupant, bool ddcPinned, double frequencyHz, int inputKey)`,
     `rejoinStream(int currentStream, double frequencyHz, int inputKey, const QVector<int>& candidates)`.
   - `int RadioModel::inputKeyForSlice(const SliceModel&) const`:
-    `adc * 10000 + jackOnAdc0 * 100`, where `jackOnAdc0` is `int(RxJack) + 1` for a jack on ADC 0
-    and 0 for ADC 1. Task 11 adds `transverterSlot + 1` (1 to 14) in the last two digits. Constant 0
+    `adc * 10000 + relayJack * 100`, where `relayJack` is `int(RxJack) + 1` for a jack that goes
+    through the Alex relays (`trxAnt != 0`, so EXT1 and EXT2 too) and 0 for `Rx2`. Task 11 adds `transverterSlot + 1` (1 to 14) in the last two digits. Constant 0
     on boards with no Alex.
 
 **Acceptance:**
@@ -398,7 +398,7 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
 - Consumes: Tasks 1 to 3.
 - Produces:
   ```cpp
-  struct ArbiterSlice { int sliceIndex; RxJack jack; int adc; bool isTx; bool bound; };
+  struct ArbiterSlice { int sliceIndex; RxJack jack; bool usesRelays; bool isTx; bool bound; };  // usesRelays = trxAnt != 0
   int firstReceiverOwner(const QVector<ArbiterSlice>& slices, std::optional<RxJack> keptJack);
   struct ReceiveConflict { bool blocked{false}; RxJack wanted{RxJack::Ant1}; RxJack held{RxJack::Ant1};
                            int holderSliceIndex{-1}; bool holderIsTx{false}; };
@@ -411,6 +411,8 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
   EXT1, held ANT1, holder 0, holderIsTx false.
 - Same with B as the transmit slice: owner B; A blocked, holderIsTx true.
 - A on `Rx2`, B on ANT2: owner B; A never blocked.
+- One slice on EXT1 on a two-ADC board (EXT1 is on ADC 1 in the table): it is the owner and its relay bit is
+  sent, byte for byte as today.
 - Kept jack (relay listener) present: it wins over both, as `tst_antenna_kept` expects today; that
   test is rewritten to the jack model with the same scenarios.
 - The `AntennaRouting` sent on receive equals the owner's `jackRoute` (trxAnt, rxOnlyAnt) with the
@@ -456,6 +458,7 @@ Requires Task 1. Not parallel with Tasks 3 to 5 (same files).
 **Acceptance:**
 - P2, one slice on `Rx2`: its DDC's two bits in `adcCtrl1/adcCtrl2` are ADC 1; others ADC 0.
 - P2, one slice on EXT1 on a 7000D: ADC 1, as today (pending hardware check 1).
+- P1 acts only on `RxJack::Rx2`, never on `adc == 1`: one slice on EXT1 leaves the P1 bank 4 word as today.
 - P1 Orion class, one slice on `Rx2`: that stream's slot bits set to ADC 1; all other slots keep
   today's default word. With `hardware/<mac>/p1AdcCntrl` set, the override is sent unchanged.
 - `tst_p1_regression_freeze` and `tst_p2_regression_freeze` pass with no baseline change.

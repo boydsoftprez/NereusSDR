@@ -356,8 +356,10 @@ offer falls back to the band default, silently, since the slice keys are not per
 first ADC; there is no per-DDC antenna bit on either protocol (`buildAlex0`,
 `P2CodecOrionMkII.cpp:437`; P1 bank 0 C3 and C4, `P1RadioConnection.cpp:2975`). So:
 
-- `int firstReceiverOwner(slices, txSlice)` is a pure function: among bound slices whose jack is on
-  ADC 0, the transmit slice wins, otherwise the lowest slice index. -1 when none.
+- `int firstReceiverOwner(slices, txSlice)` is a pure function: among bound slices whose jack goes
+  through the Alex relays (`trxAnt != 0`, every jack but `Rx2`), the transmit slice wins, otherwise the
+  lowest slice index. -1 when none. The test is the relays, not `adc == 0`: the EXT1/EXT2 rule above puts
+  those jacks on ADC 1, and a lone slice on EXT1 still needs its relay bit, as it gets today.
 - `applyAlexAntennaForBand` splits in two. Its transmit branch is unchanged. A new
   `applyReceiveRouting()` takes `trxAnt` and `rxOnlyAnt` from the owner's jack and the XVTR receive
   flag from whether the owner is on a transverter (as `Alex.cs:350-365` applies the XVTR box only on
@@ -368,7 +370,7 @@ first ADC; there is no per-DDC antenna bit on either protocol (`buildAlex0`,
 - `m_lastBand` stops deciding the receive routing. `m_keptRxAntennaBand` (the iPhone relay
   listener's kept antenna) becomes a kept jack fed into the arbiter, so a relay listener keeps
   priority as it does today.
-- A slice on ADC 0 that is not the owner and needs a different jack gets
+- A slice whose jack goes through the relays, that is not the owner and needs a different jack, gets
   `SliceModel::receiveConflict()`, a `ReceiveConflict { bool blocked; RxJack wanted; RxJack held;
   int holderSliceIndex; bool holderIsTx; }`, with a `receiveConflictChanged` signal. The flag shows
   the amber line from the mockup: "Not receiving: the first receiver is listening on <held> for
@@ -379,7 +381,7 @@ first ADC; there is no per-DDC antenna bit on either protocol (`buildAlex0`,
 **Allocator.** `SliceStreamAllocator::Stream` gains `int inputKey`. `placeSlice`, `joinStream`,
 `retuneSlice` and `rejoinStream` take the slice's key and only co-host slices with equal keys;
 otherwise they claim a free DDC, or return Rejected with a reason through the existing path. The
-key is built from (ADC, jack on ADC 0, transverter slot). It is constant on boards with no Alex, so
+key is built from (ADC, jack when it goes through the Alex relays, transverter slot). It is constant on boards with no Alex, so
 placement there is exactly today's. `rejoinCandidateStreams` (`RadioModel.cpp:16579-16656`)
 compares keys instead of antenna labels. A jack change re-places the slice through
 `bindSliceToStream`, not only `requestDdcAssignment()`.
@@ -388,7 +390,7 @@ compares keys instead of antenna labels. A jack change re-places the slice throu
 reading the first slice's label and passes each stream's ADC from the jack table.
 - P2: the per-DDC ADC bits in `adcCtrl1/adcCtrl2` (`P2CodecOrionMkII.cpp:1334-1374`) come from the
   stream's ADC. `P2CodecHermes` keeps ADC 0.
-- P1: the bank 4 word starts from today's default (`P1RadioConnection.cpp:4264-4273`), and the
+- P1 acts only on `RxJack::Rx2`, never on `adc == 1`: the EXT1/EXT2 rule is P2's. The bank 4 word starts from today's default (`P1RadioConnection.cpp:4264-4273`), and the
   slot of each stream on `Rx2` is set to ADC 1. Every other slot keeps its default bits, so with no
   slice on `Rx2` the word is unchanged byte for byte. When the per-MAC override
   `hardware/<mac>/p1AdcCntrl` is set, it still wins, as today.
