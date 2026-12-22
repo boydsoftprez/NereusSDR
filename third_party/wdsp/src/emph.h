@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2014, 2016, 2023 Warren Pratt, NR0V
+Copyright (C) 2014, 2016, 2023, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,19 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
 
-/********************************************************************************************************
-*																										*
-*								Partitioned Overlap-Save FM Pre-Emphasis								*
-*																										*
-********************************************************************************************************/
-
-// NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
-// Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
-// pinned TAPR WDSP 2.10 tree at b02d5bac): declares getRun_emphp.
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 #ifndef _emphp_h
 #define _emphp_h
@@ -56,55 +50,17 @@ extern void setSamplerate_emphp (EMPHP a, int rate);
 
 extern void setSize_emphp (EMPHP a, int size);
 
-__declspec (dllexport) void SetTXAFMEmphMP (int channel, int mp);
+extern int getNc_emphp (EMPHP a);
 
-__declspec (dllexport) void SetTXAFMEmphNC (int channel, int nc);
+#include "wdsp_platform.h"
 
-__declspec (dllexport) void SetTXAFMPreEmphFreqs(int channel, double low, double high);
+PORT void SetTXAFMEmphMP (int channel, int mp);
+
+PORT int SetTXAFMEmphNC (int channel, int nc);
+
+PORT void SetTXAFMPreEmphFreqs(int channel, double low, double high);
 
 extern void SetTXAFMPreEmphRun(int channel, int run);
 
 #endif
 
-/********************************************************************************************************
-*																										*
-*										Overlap-Save FM Pre-Emphasis									*
-*																										*
-********************************************************************************************************/
-
-#ifndef _emph_h
-#define _emph_h
-
-typedef struct _emph
-{
-	int run;
-	int position;
-	int size;
-	double* in;
-	double* out;
-	int ctype;
-	double f_low;
-	double f_high;
-	double* infilt;
-	double* product;
-	double* mults;
-	double rate;
-	fftw_plan CFor;
-	fftw_plan CRev;
-} emph, *EMPH;
-
-extern EMPH create_emph (int run, int position, int size, double* in, double* out, int rate, int ctype, double f_low, double f_high);
-
-extern void destroy_emph (EMPH a);
-
-extern void flush_emph (EMPH a);
-
-extern void xemph (EMPH a, int position);
-
-extern void setBuffers_emph (EMPH a, double* in, double* out);
-
-extern void setSamplerate_emph (EMPH a, int rate);
-
-extern void setSize_emph (EMPH a, int size);
-
-#endif

@@ -38,12 +38,19 @@ struct NnrSettings {
 
     bool operator==(const NnrSettings&) const = default;
 
+    static constexpr int kModelCount = static_cast<int>(ControlRanges::kNnrModels.size());
+
+    [[nodiscard]] static constexpr bool validModelSlot(int slot) noexcept
+    {
+        return slot >= 0 && slot < kModelCount;
+    }
+
     [[nodiscard]] bool isValid() const noexcept
     {
         const auto within = [](double value, const ControlRanges::NrControl& control) {
             return std::isfinite(value) && value >= control.min && value <= control.max;
         };
-        return (modelSlot == 0 || modelSlot == 1)
+        return validModelSlot(modelSlot)
             && (position == NrPosition::PreAgc || position == NrPosition::PostAgc)
             && within(maskFloorDb, ControlRanges::kNnrMaskFloor)
             && within(alpha, ControlRanges::kNnrAlpha)
@@ -72,11 +79,16 @@ enum class NnrLimitSite : int { ThisComputer = 0, CoreComputer = 1 };
 
 // What the operator reads while a limit is in force; empty when there is none.
 [[nodiscard]] inline QString nnrLimitExplanation(
-    int limit, NnrLimitSite site = NnrLimitSite::ThisComputer)
+    int limit, NnrLimitSite site = NnrLimitSite::ThisComputer, int modelSlot = 1)
 {
     const bool core = site == NnrLimitSite::CoreComputer;
     switch (limit) {
     case static_cast<int>(NnrLimit::StandardOnly):
+        if (modelSlot >= 2 && NnrSettings::validModelSlot(modelSlot)) {
+            return (core ? QStringLiteral("Noise reduction is using the Standard model. The Core computer could not keep up with %1.")
+                         : QStringLiteral("Noise reduction is using the Standard model. This computer could not keep up with %1."))
+                .arg(QString::fromLatin1(ControlRanges::kNnrModels[modelSlot].label));
+        }
         return core ? QStringLiteral("Noise reduction is using the Standard model. "
                                      "The Core computer could not keep up with Premium.")
                     : QStringLiteral("Noise reduction is using the Standard model. "
@@ -100,8 +112,8 @@ struct NnrDiagnostics {
     bool running{false};
     bool rateSupported{false};
     int actualModelSlot{-1};
-    std::array<bool, 2> modelAvailable{};
-    std::array<NnrModelSource, 2> modelSources{};
+    std::array<bool, NnrSettings::kModelCount> modelAvailable{};
+    std::array<NnrModelSource, NnrSettings::kModelCount> modelSources{};
     int dspRateHz{0};
     int networkRateHz{0};
     int delaySamples{0};

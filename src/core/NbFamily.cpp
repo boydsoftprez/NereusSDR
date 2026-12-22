@@ -274,7 +274,7 @@ void NbFamily::createWdspObjects()
     //   xanb() at nob.c:113 gates the ENTIRE blanker body behind
     //   `if (a->run)`. The mutual-exclusion dispatch lives in
     //   RxChannel::processIq (switch on m_mode), which only calls
-    //   xanbEXTF when mode==NB; so a->run can safely stay at 1 for the
+    //   xanbEXT when mode==NB; so a->run can safely stay at 1 for the
     //   whole channel lifetime and the Qt-side mode atomic is what
     //   actually enables/disables blanking. Shipping with run=0 here
     //   made the blanker a no-op in the original sub-epic B PR (user
@@ -399,7 +399,7 @@ void NbFamily::setMode(NbMode mode)
         if (prev == NbMode::NB2 && mode != NbMode::NB2) flush_nobEXT(m_channelId);
     });
 #endif
-    // The per-buffer xanbEXTF / xnobEXTF dispatch in RxChannel::processIq()
+    // The per-buffer xanbEXT / xnobEXT dispatch in RxChannel::processIq()
     // reads m_mode and picks the right path; no WDSP run-flag toggle needed.
 }
 

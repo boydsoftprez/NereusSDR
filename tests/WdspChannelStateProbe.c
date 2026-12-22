@@ -12,12 +12,12 @@ int nereus_channel_exchange(int channel)
 
 int nereus_channel_downflag(int channel)
 {
-    return (int)(_InterlockedAnd(&ch[channel].iob.pc->slew.downflag, 1) != 0);
+    return (int)(_InterlockedAnd(&ch[channel].iob.p->slew.downflag, 1) != 0);
 }
 
 int nereus_channel_exec_bypass(int channel)
 {
-    return (int)(_InterlockedAnd(&ch[channel].iob.pc->exec_bypass, 1) != 0);
+    return (int)(_InterlockedAnd(&ch[channel].iob.p->exec_bypass, 1) != 0);
 }
 
 int nereus_channel_flushflag(int channel)

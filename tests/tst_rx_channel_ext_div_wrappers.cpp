@@ -12,6 +12,10 @@
 #include <QtTest/QtTest>
 
 #include "core/WdspEngine.h"
+#include "core/wdsp_api.h"
+#include <array>
+#include <cmath>
+#include <random>
 
 using namespace NereusSDR;
 
@@ -73,6 +77,59 @@ class TestWdspEngineExternalDiversity : public QObject {
     }
 
 private slots:
+#ifdef HAVE_WDSP
+    void floorNullCancelsCoherentNoiseAndReturnsToManualRotation()
+    {
+        WdspEngine engine;
+        constexpr int kBlock = 1024;
+        constexpr int kRate = 48000;
+        constexpr int kSlot = 0;
+        QVERIFY(engine.createExternalDiversity(kSlot, 2, kBlock));
+        const double real[] = {1.0, 0.5};
+        const double imaginary[] = {0.0, 0.0};
+        engine.configureExternalDiversity(kSlot, 2, real, imaginary, 2);
+        engine.setExternalDiversityRunning(kSlot, true);
+        std::array<double, 2 * kBlock> primary{}, reference{}, output{};
+        double* inputs[] = {primary.data(), reference.data()};
+        std::mt19937 rng(17);
+        std::normal_distribution<double> noise(0.0, 0.02);
+        const auto feed = [&]() {
+            for (double& sample : primary) { sample = noise(rng); }
+            reference = primary;
+            return engine.processExternalDiversity(kSlot, kBlock, inputs, output.data());
+        };
+        QVERIFY(feed());
+        QVERIFY(std::abs(output[0] - 1.5 * primary[0]) < 1e-12);
+        engine.configureAutoNull(kSlot, kRate, 200, 3000, 500, false);
+        // anull.h:32–53 [@92e842f]. The estimator owns a worker thread.
+        std::array<double, 16> info{};
+        constexpr int kNulling = 2;
+        for (int frame = 0; frame < 200 && info[0] != kNulling; ++frame) {
+            QVERIFY(feed());
+            QTest::qWait(5);
+            GetEXTANULLInfo(kSlot, info.data());
+        }
+        QCOMPARE(info[0], double(kNulling));
+        QVERIFY(feed()); // Mixer slews to new weights over a block.
+        QVERIFY(feed());
+        double residual = 0.0;
+        double power = 0.0;
+        for (size_t i = 0; i < primary.size(); ++i) {
+            residual += output[i] * output[i];
+            power += primary[i] * primary[i];
+        }
+        QVERIFY(residual < power * 0.1);
+        engine.disableAutoNull(kSlot);
+        QVERIFY(feed());
+        QVERIFY(feed());
+        QVERIFY(std::abs(output[0] - 1.5 * primary[0]) < 1e-12);
+        engine.configureAutoNull(kSlot, kRate, -3000, -200, 0, true);
+        engine.destroyExternalDiversity(kSlot);
+        GetEXTANULLInfo(kSlot, info.data());
+        QCOMPARE(info[13], 0.0); // No surviving estimator FFT.
+    }
+#endif
+
     void configure_before_create_is_a_noop()
     {
         QStringList calls;

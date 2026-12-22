@@ -541,6 +541,8 @@ const MirrorPolicy::Entry kEntries[] = {
     // slice's RX meter readings, read-only; only to a peer that declared
     // rxMeterStamps (StationServer::fitPeerOnlyProperties).
     { "SliceModel", "meterReadingNs", MirrorDirection::Outbound },
+    { "SliceModel", "nnrModel2Available", MirrorDirection::Outbound },
+    { "SliceModel", "nnrModel3Available", MirrorDirection::Outbound },
 
     // ---- TransmitModel (117 entries) ----
     // iPhone app plan Task 35 (R-IOS-13): MOX and TUNE travel from the

@@ -314,6 +314,7 @@ warren@wpratt.com
 #include <QObject>
 
 #include <array>
+#include <vector>
 #include <atomic>
 #include <cstring>
 #include <functional>
@@ -379,7 +380,12 @@ public:
     // WdspEngine sets it on the lane, while the DSP worker is quiesced.
     // processIq hands fexchange2 only a chunk of exactly this size.
     int wdspInputSize() const { return m_wdspInputSize.load(std::memory_order_acquire); }
-    void setWdspInputSize(int inSize) { m_wdspInputSize.store(inSize, std::memory_order_release); }
+    void setWdspInputSize(int inSize)
+    {
+        // The rate barrier has quiesced the IQ producer.
+        m_blankerBuffer.resize(2 * static_cast<std::size_t>(inSize));
+        m_wdspInputSize.store(inSize, std::memory_order_release);
+    }
 
     // --- R-R3-39: the receive lane ---
     //
@@ -1185,8 +1191,8 @@ public:
     // Output: outI/outQ arrays of sampleCount floats (decoded audio L/R)
     //
     // NB1/NB2 are processed before fexchange2:
-    //   xanbEXTF(id, I, Q)  -- if NB1 enabled (in-place)
-    //   xnobEXTF(id, I, Q)  -- if NB2 enabled (in-place)
+    //   xanbEXT(id, iq, iq)  -- if NB1 enabled (in-place)
+    //   xnobEXT(id, iq, iq)  -- if NB2 enabled (in-place)
     //   fexchange2(channel, Iin, Qin, Iout, Qout, &error)
     //
     // From Thetis wdsp-integration.md section 4.3
@@ -1507,6 +1513,7 @@ private:
     std::atomic<int> m_sampleRate;
     // wdspInputSize(): written on the lane, read by the DSP worker.
     std::atomic<int> m_wdspInputSize;
+    std::vector<double> m_blankerBuffer;
 
     // Atomic flags for lock-free audio thread reads
     std::atomic<int> m_mode{static_cast<int>(DSPMode::LSB)};  // Must match WdspEngine::createRxChannel init

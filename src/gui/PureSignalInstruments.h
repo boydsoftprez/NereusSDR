@@ -259,7 +259,12 @@ public:
         // Engine stage is calcc state; the separate correctionBusy IQC update
         // flag remains in PsForm's raw/native diagnostics (PureSignal.cpp:1260;
         // vendored WDSP iqc.c:551-560 [@b02d5bac]).
-        m_activity->setText(available ? QStringLiteral("Calibration stage: %1 (%2)")
+        const bool waiting = available && status.insufficientPeakDrive();
+        m_activity->setToolTip(waiting
+            ? tr("The current correction stays applied. PureSignal recalibrates automatically when the peaks reach its calibration range.")
+            : QString());
+        m_activity->setText(waiting ? tr("Low TX peaks, calibration waiting")
+            : available ? QStringLiteral("Calibration stage: %1 (%2)")
             .arg(psEngineCaption(status.engineState)).arg(status.engineState)
             : QStringLiteral("Calibration stage: –"));
         m_successes->setText(QStringLiteral("Successful calibrations  %1").arg(available ? QString::number(status.successfulCalibrations) : QStringLiteral("–")));

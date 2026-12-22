@@ -2648,7 +2648,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // is saved with the restart manifest (ruling 5.3).
     m_sliceOwnership = new SliceOwnership(this);
     connect(m_sliceOwnership, &SliceOwnership::controlRevisionChanged, this,
-            [this](int, quint64) { publishDiversityState(); });
+            [this](int id, quint64) {
+        // Never transfer a previous controller's automatic weights to a new owner.
+        if (m_role == Role::Local && id == m_diversityTargetSliceId && m_diversityAutoNull) {
+            m_diversityAutoNull = false;
+            updateDiversityAutoNull(diversityTargetSlice());
+        }
+        publishDiversityState();
+    });
     connect(this, &RadioModel::sliceAdded, this, [this](int id) {
         wireDiversitySlice(sliceById(id));
         publishDiversityState();
@@ -2885,6 +2892,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         connect(m_dspLoadTimer, &QTimer::timeout, this, [this] {
             reportDspDiagnostics(m_nnrGovernorClock.elapsed());
         });
+        connect(m_dspLoadTimer, &QTimer::timeout, this, &RadioModel::sampleAutoNull);
         m_dspLoadTimer->start();
     }
 
@@ -17644,7 +17652,7 @@ QString sliceLogName(int sliceIndex)
     return QStringLiteral("index %1").arg(sliceIndex);
 }
 
-QString nnrModelNames(int stages, int standardBit, int premiumBit)
+QString nnrModelNames(int stages, int standardBit, int premiumBit, int model2Bit, int model3Bit)
 {
     QStringList names;
     if ((stages & standardBit) != 0) {
@@ -17653,6 +17661,8 @@ QString nnrModelNames(int stages, int standardBit, int premiumBit)
     if ((stages & premiumBit) != 0) {
         names << QStringLiteral("Premium");
     }
+    if ((stages & model2Bit) != 0) { names << QStringLiteral("CW Standard"); }
+    if ((stages & model3Bit) != 0) { names << QStringLiteral("CW Premium"); }
     return names.isEmpty() ? QStringLiteral("off") : names.join('/');
 }
 
@@ -17671,6 +17681,8 @@ QString RadioModel::nrStagesLogName(int stages)
         {WDSP_NR_STAGE_SBNR, "NR4"},
         {WDSP_NR_STAGE_NNR_STANDARD, "NNR Standard"},
         {WDSP_NR_STAGE_NNR_PREMIUM, "NNR Premium"},
+        {WDSP_NR_STAGE_NNR_MODEL2, "NNR CW Standard"},
+        {WDSP_NR_STAGE_NNR_MODEL3, "NNR CW Premium"},
         {WDSP_NR_STAGE_DFNR, "DFNR"},
         {WDSP_NR_STAGE_MNR, "MNR"},
     };
@@ -17683,9 +17695,9 @@ QString RadioModel::nrStagesLogName(int stages)
     if ((stages & WDSP_NR_NNR_LIMIT_APPLIED) != 0) {
         names << QStringLiteral("the NNR limit switched NNR from %1 to %2 inside the call")
                      .arg(nnrModelNames(stages, WDSP_NR_NNR_FROM_STANDARD,
-                                        WDSP_NR_NNR_FROM_PREMIUM),
+                                        WDSP_NR_NNR_FROM_PREMIUM, WDSP_NR_NNR_FROM_MODEL2, WDSP_NR_NNR_FROM_MODEL3),
                           nnrModelNames(stages, WDSP_NR_NNR_TO_STANDARD,
-                                        WDSP_NR_NNR_TO_PREMIUM));
+                                        WDSP_NR_NNR_TO_PREMIUM, WDSP_NR_NNR_TO_MODEL2, WDSP_NR_NNR_TO_MODEL3));
     }
     return names.isEmpty() ? QStringLiteral("no stage recorded") : names.join(QStringLiteral(", "));
 }
@@ -17801,8 +17813,8 @@ void RadioModel::applyNnrLimit(SliceModel* slice, NnrLimit limit)
                                      channel->dspLoad(counters) ? counters.blocks : 0);
     slice->setNnrLimit(static_cast<int>(limit));
     qCInfo(lcDsp) << "Receiver" << slice->sliceIndex() << "could not keep up with"
-                  << (slice->nnrModelSlot() == 1 && limit == NnrLimit::StandardOnly
-                          ? "Premium noise reduction; using Standard"
+                  << (slice->nnrModelSlot() > 0 && limit == NnrLimit::StandardOnly
+                          ? "the selected noise reduction model, using Standard"
                           : "noise reduction; turned it off")
                   << "until the operator tries again";
 }
@@ -27371,6 +27383,7 @@ void RadioModel::pushNotchOrigin(SliceModel* slice, RxChannel* ch,
     // that produced this.
     ch->setNotchTuneFrequency(streamCentreHz);
     ch->setShiftFrequency(composedShiftHz(slice, streamCentreHz));
+    if (m_diversityAutoNull) { updateDiversityAutoNull(slice); }
     m_audioEngine->scheduleRxTuningDiagnostic();
 }
 
@@ -27857,6 +27870,7 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
         if (rxCh) {
             rxCh->setFilterFreqs(low, high);
+            if (m_diversityAutoNull) { updateDiversityAutoNull(slice); }
         }
         scheduleSettingsSave(slice);
     });
@@ -31871,6 +31885,7 @@ void RadioModel::teardownConnection()
     // its worker feed, stop Run, and destroy it before the DSP thread or any
     // target RxChannel begins teardown. WdspEngine::shutdown's global sweep is
     // then an idempotent safety net rather than the primary lifecycle owner.
+    m_diversityAutoNull = false;
     stopExternalDiversityRoute();
 
     // 2026-07-27 (ANAN-G2E lockup): quiet period for discovery.  Disconnect
@@ -40689,7 +40704,13 @@ void RadioModel::wireDiversitySlice(SliceModel* slice)
     connect(slice, &SliceModel::diversityFineNullEnabledChanged, this, blendChanged);
     connect(slice, &SliceModel::diversityPatternChanged, this, [this]() { publishDiversityState(false); });
     connect(slice, &SliceModel::frequencyChanged, this, [this]() { publishDiversityState(false); });
-    connect(slice, &SliceModel::bandChanged, this, [this]() { publishDiversityState(false); });
+    connect(slice, &SliceModel::bandChanged, this, [this, slice]() {
+        if (m_diversityAutoNull) { updateDiversityAutoNull(slice, true); }
+        publishDiversityState(false);
+    });
+    connect(slice, &SliceModel::rxAntennaChanged, this, [this, slice]() {
+        if (m_diversityAutoNull) { updateDiversityAutoNull(slice, true); }
+    });
     connect(slice, &SliceModel::streamIndexChanged, this, [this]() { publishDiversityState(); });
 }
 
@@ -40812,10 +40833,12 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
             QStringLiteral("The Core has no radio ready."), {});
     }
     bool offered = stationEntry;
+    const bool autoNull = invoke.commandVerb == "diversity.setAutoNull";
+    bool includeAutoNull = stationEntry;
     bool includePattern = stationEntry;
     QByteArray requester = stationEntry ? SliceOwnership::stationDevice() : QByteArray();
     const QPointer<RadioModel> self(this);
-    const auto reply = [self, &invoke, &offered, &includePattern](bool accepted,
+    const auto reply = [self, &invoke, &offered, &includePattern, &includeAutoNull](bool accepted,
         const QString& code, const QString& reason, const QList<QByteArray>& keys = {}) {
         if (!self) {
             return SessionMessages::commandResult(invoke.commandVerb, invoke.commandId, false,
@@ -40824,13 +40847,13 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
         QList<MirrorUpdate> values;
         if (offered) {
             values.append({0, "diversityState", MirrorWireKind::Utf8,
-                           self->diversityStateForPeer(includePattern)});
+                           self->diversityStateForPeer(includePattern, includeAutoNull)});
             values.append({0, "reasonCode", MirrorWireKind::Utf8, code});
         }
         return SessionMessages::commandResult(invoke.commandVerb, invoke.commandId,
                                              accepted, reason, keys, values);
     };
-    if (invoke.kind != SessionMessageKind::CommandInvoke || invoke.commandVerb != "diversity.setTarget") {
+    if (invoke.kind != SessionMessageKind::CommandInvoke || (!autoNull && invoke.commandVerb != "diversity.setTarget")) {
         return reply(false, "invalidRequest", QStringLiteral("The Core could not read this request."));
     }
     if (!stationEntry) {
@@ -40843,6 +40866,10 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
         offered = peer.agreedMinor >= kRadioIdentitySessionProtocolMinor
             && peer.features.value("diversityControl", 0) >= 1;
         includePattern = peer.features.value("diversityPattern", 0) >= 1;
+        includeAutoNull = offered && peer.features.value("diversityControl", 0) >= 2;
+        if (autoNull && !includeAutoNull) {
+            return reply(false, "unsupported", QStringLiteral("Update this app and Core to use automatic nulling."));
+        }
         if (!offered || !server->peerHasSliceAccess(transport) || peer.sessionDeviceId.isEmpty()
             || !peer.authenticated || !peer.snapshotComplete) {
             return reply(false, "unsupported", QStringLiteral("Update this app and Core to move Diversity between slices."));
@@ -40862,7 +40889,8 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
     QHash<QByteArray, qint64> integers;
     bool enabled = false;
     bool haveEnabled = false;
-    bool valid = invoke.arguments.size() == 8;
+    // Version 2 only adjusts the live pair. It cannot move, create or release a pair.
+    bool valid = invoke.arguments.size() == (autoNull ? 5 : 8);
     const QSet<QByteArray> names{"stateRevision", "sourceSliceId", "sourceIncarnation",
         "sourceControlRevision", "targetSliceId", "targetIncarnation", "targetControlRevision"};
     constexpr qint64 kMaxExactInteger = (qint64(1) << 53) - 1;
@@ -40884,9 +40912,9 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
         return id == -1 ? incarnation == 0 && revision == 0
             : id >= 0 && id < WdspEngine::kMaxSliceChannels && incarnation > 0 && revision > 0;
     };
-    if (!valid || !haveEnabled || integers.size() != 7 || integers.value("stateRevision") < 0
-        || !participantShape("source") || !participantShape("target")
-        || enabled != (integers.value("targetSliceId") >= 0)) {
+    if (!valid || !haveEnabled || integers.value("stateRevision", -1) < 0
+        || !participantShape("source") || (autoNull && integers.value("sourceSliceId") < 0)
+        || (!autoNull && (!participantShape("target") || enabled != (integers.value("targetSliceId") >= 0)))) {
         return reply(false, "invalidRequest", QStringLiteral("The Core could not read this request."));
     }
     // Authentication and the typed contract still precede this refusal.
@@ -40896,7 +40924,7 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
         return reply(false, "stateChanged", QStringLiteral("Diversity changed on the Core. Try again."));
     }
     const int source = int(integers.value("sourceSliceId"));
-    const int target = int(integers.value("targetSliceId"));
+    const int target = int(integers.value("targetSliceId", -1));
     const QJsonObject state = QJsonDocument::fromJson(this->diversityState().toUtf8()).object();
     const int live = state.value("live").isNull() ? -1 : state.value("live").toObject().value("sliceId").toInt(-1);
     if (live != source || quint64(integers.value("stateRevision")) != this->diversityStateRevision()) {
@@ -40904,7 +40932,7 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
     }
     const SliceOwnership* own = this->sliceOwnership();
     for (const QByteArray& prefix : {QByteArray("source"), QByteArray("target")}) {
-        const int id = int(integers.value(prefix + "SliceId"));
+        const int id = int(integers.value(prefix + "SliceId", -1));
         if (id < 0) { continue; }
         const SliceOwnership::SliceRef ref{id, quint64(integers.value(prefix + "Incarnation"))};
         if (!own->matches(ref) || own->controlRevision(id) != quint64(integers.value(prefix + "ControlRevision"))) {
@@ -40925,6 +40953,14 @@ SessionMessage RadioModel::invokeAdmittedDiversityControl(const SessionMessage& 
         if (!frozen.isEmpty()) {
             return reply(false, "onAir", frozen.text);
         }
+    }
+    if (autoNull) {
+        if (enabled && !autoNullPairReady()) {
+            return reply(false, "resourcesUnavailable",
+                         QStringLiteral("Automatic nulling needs a running synchronized receiver pair."));
+        }
+        commitAutoNull(enabled);
+        return reply(true, {}, {}, {"radio"});
     }
     QString reason;
     QString code;
@@ -40991,6 +41027,7 @@ bool RadioModel::setDiversityTarget(int sliceId, QString* reason)
         const auto committing = qScopeGuard([self, previous] {
             if (self) { self->m_diversityCommitting = previous; }
         });
+        m_diversityAutoNull = false;
         m_diversityTargetSliceId = sliceId;
         QList<QPointer<SliceModel>> slices;
         slices.reserve(m_slices.size());
@@ -41016,10 +41053,11 @@ bool RadioModel::setDiversityTarget(int sliceId, QString* reason)
 
 QString RadioModel::diversityState() const
 {
-    return diversityStateForPeer(true);
+    if (m_role == Role::Remote) { return m_stationDiversityState; }
+    return diversityStateForPeer(true, true);
 }
 
-QString RadioModel::diversityStateForPeer(bool includePattern) const
+QString RadioModel::diversityStateForPeer(bool includePattern, bool includeAutoNull) const
 {
     QJsonArray targets;
     QList<SliceModel*> ordered = m_slices;
@@ -41083,18 +41121,23 @@ QString RadioModel::diversityStateForPeer(bool includePattern) const
             }
         }
     }
-    const QJsonObject root{{"version", 1}, {"revision", qint64(m_diversityStateRevision)},
+    QJsonObject root{{"version", 1}, {"revision", qint64(m_diversityStateRevision)},
         {"requested", requested}, {"running", running}, {"paused", requested && !running},
         {"reasonCode", code}, {"reason", reason}, {"live", liveValue}, {"targets", targets}};
+    if (includeAutoNull && requested && m_diversityAutoNull) {
+        root.insert("autoNull", true);
+        root.insert("autoNullState", running ? m_autoNullState : 0);
+    }
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
 void RadioModel::publishDiversityState(bool structural)
 {
-    if (m_diversityCommitting) { return; }
+    if (m_diversityCommitting || m_role == Role::Remote) { return; }
     if (structural) {
         QJsonObject shape = QJsonDocument::fromJson(diversityStateForPeer(false).toUtf8()).object();
         shape.remove("revision");
+        shape.insert("autoNull", m_diversityAutoNull);
         QJsonObject live = shape.value("live").toObject();
         for (const char* name : {"frequencyHz", "phaseDeg", "gainDb", "band", "fineNullEnabled", "pattern"}) {
             live.remove(QLatin1String(name));
@@ -41112,6 +41155,10 @@ void RadioModel::publishDiversityState(bool structural)
 
 SliceModel* RadioModel::diversityTargetSlice() const
 {
+    if (m_role == Role::Remote) {
+        const auto live = QJsonDocument::fromJson(m_stationDiversityState.toUtf8()).object()["live"].toObject();
+        return sliceById(live["sliceId"].toInt(0));
+    }
     return sliceById(m_diversityTargetSliceId >= 0 ? m_diversityTargetSliceId : 0);
 }
 
@@ -41185,6 +41232,153 @@ bool RadioModel::resolveExternalDiversitySources(
     return false;
 }
 
+void RadioModel::setStationDiversityController(const QString& device)
+{
+    if (m_role != Role::Remote) { return; }
+    m_stationDiversityController = device;
+    emit diversityStateChanged(m_stationDiversityState);
+}
+
+void RadioModel::applyStationDiversityState(const QString& state)
+{
+    if (m_role != Role::Remote) { return; }
+    const QJsonObject root = QJsonDocument::fromJson(state.toUtf8()).object();
+    m_stationDiversityState = state;
+    // Never write the local route owner from a mirror update. Its removal
+    // would otherwise start a local routing transaction on the desktop.
+    m_diversityAutoNull = root.value("live").isObject() && root.value("autoNull").toBool();
+    m_autoNullState = root.value("autoNullState").toInt();
+    emit diversityStateChanged(state);
+}
+
+bool RadioModel::autoNullPairReady() const
+{
+#ifdef HAVE_WDSP
+    return isConnected() && boardCapabilities().hasDiversityReceiver
+        && m_externalDiversityRouteActive && m_externalDiversityRateHz > 0 && diversityPairAssigned();
+#else
+    return false;
+#endif
+}
+
+bool RadioModel::canSetDiversityAutoNull() const
+{
+    if (m_role == Role::Remote) {
+        const auto root = QJsonDocument::fromJson(m_stationDiversityState.toUtf8()).object();
+        const auto live = root.value("live").toObject();
+        const SliceModel* slice = sliceById(live.value("sliceId").toInt(-1));
+        return slice && !slice->isReadOnlyListener() && !m_stationDiversityController.isEmpty()
+            && live.value("controllerDeviceId").toString() == m_stationDiversityController
+            && (m_diversityAutoNull || root.value("running").toBool());
+    }
+    const SliceModel* target = sliceById(m_diversityTargetSliceId);
+    if (role() != Role::Local || !target || target->isReadOnlyListener()
+        || !target->diversityEnabled() || m_diversityCommitting || !isConnected()
+        || !boardCapabilities().hasDiversityReceiver) {
+        return false;
+    }
+    const int id = target->sliceIndex();
+    const bool controls = SliceAccessPolicy::mayChange(*m_sliceOwnership, SliceOwnership::stationDevice(), id)
+        || SliceAccessPolicy::stationMayChangeUnclaimed(*m_sliceOwnership, id);
+    return controls && (m_diversityAutoNull || autoNullPairReady());
+}
+
+void RadioModel::setDiversityAutoNull(bool enabled)
+{
+    if (enabled == m_diversityAutoNull || !canSetDiversityAutoNull()) { return; }
+    if (m_role == Role::Remote) {
+        const auto root = QJsonDocument::fromJson(m_stationDiversityState.toUtf8()).object();
+        const auto live = root.value("live").toObject();
+        emit stationAutoNullRequested(enabled, live.value("sliceId").toInt(-1), root.value("revision").toInteger(),
+                                      live.value("incarnation").toInteger(), live.value("controlRevision").toInteger());
+        return;
+    }
+    commitAutoNull(enabled);
+}
+
+void RadioModel::commitAutoNull(bool enabled)
+{
+    if (enabled == m_diversityAutoNull) { return; }
+    m_diversityAutoNull = enabled;
+    m_autoNullState = 0;
+    updateDiversityAutoNull(diversityTargetSlice());
+    publishDiversityState();
+}
+
+QString RadioModel::diversityAutoNullStatus() const
+{
+    if (!m_diversityAutoNull) { return {}; }
+    const bool running = m_role == Role::Remote
+        ? QJsonDocument::fromJson(m_stationDiversityState.toUtf8()).object().value("running").toBool()
+        : m_externalDiversityRouteActive;
+    if (!running) { return tr("Paused while the receiver pair is unavailable"); }
+    // TAPR WDSP anull.h:51–57 [@92e842f], ANULL_STATE_*.
+    switch (m_autoNullState) {
+    case 1: return tr("Acquiring");
+    case 2: return tr("Nulling");
+    case 3: return tr("Low coherence");
+    case 4: return tr("Held");
+    case 5: return tr("No lock");
+    case 6: return tr("Obscured");
+    default: return tr("Waiting for estimator");
+    }
+}
+
+void RadioModel::sampleAutoNull()
+{
+#ifdef HAVE_WDSP
+    if (!m_diversityAutoNull || !m_externalDiversityRouteActive || m_autoNullPollPending
+        || m_role != Role::Local || !m_rxLane) { return; }
+    m_autoNullPollPending = true;
+    const quint64 generation = m_autoNullGeneration;
+    // GetEXTANULLInfo copies under the estimator lock. Keep reads on the
+    // same control lane as creation and destruction, away from the audio callback.
+    m_rxLane->request<int>([] {
+        // TAPR WDSP anull.h:32–34,108 [@92e842f].
+        constexpr int kInfoSize = 16;
+        constexpr int kStateIndex = 0;
+        std::array<double, kInfoSize> info{};
+        GetEXTANULLInfo(kExternalDiversityId, info.data());
+        return int(info[kStateIndex]);
+    }, this, [this, generation](int state) {
+        m_autoNullPollPending = false;
+        if (!m_diversityAutoNull || generation != m_autoNullGeneration
+            || !m_externalDiversityRouteActive || state == m_autoNullState) { return; }
+        m_autoNullState = state;
+        publishDiversityState(false);
+    });
+#endif
+}
+
+void RadioModel::updateDiversityAutoNull(const SliceModel* target, bool restart)
+{
+    if (!target || target->sliceIndex() != m_diversityTargetSliceId
+        || !m_wdspEngine || !m_externalDiversityRouteActive) { return; }
+    WdspEngine* const engine = m_wdspEngine;
+    const RxChannel* channel = engine->rxChannel(target->sliceIndex());
+    const double low = channel ? channel->filterLow() : target->filterLow();
+    const double high = channel ? channel->filterHigh() : target->filterHigh();
+    const double shift = channel ? channel->shiftOffsetHz() : composedShiftHz(target);
+    const int rate = m_externalDiversityRateHz;
+    const bool enabled = m_diversityAutoNull;
+    if (!enabled || restart) {
+        ++m_autoNullGeneration;
+        m_autoNullState = 0;
+    }
+    const auto configure = [engine, enabled, rate, low, high, shift, restart]() {
+        if (enabled) {
+            engine->configureAutoNull(kExternalDiversityId, rate, low, high, shift, restart);
+        } else {
+            engine->disableAutoNull(kExternalDiversityId);
+        }
+    };
+    if (m_rxLane) {
+        m_rxLane->post(configure);
+    } else {
+        configure();
+    }
+}
+
 void RadioModel::configureExternalDiversityRotation(
     const SliceModel* target)
 {
@@ -41250,6 +41444,7 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_externalDiversityRouteActive
         && m_externalDiversityPrimaryDdc == primaryDdc
         && m_externalDiversitySecondaryDdc == secondaryDdc
+        && m_externalDiversityRateHz == assignment.rate[primaryDdc]
         && m_externalDiversityChunkSize == chunkSize
         && m_spectrumFeedHold->isDiversityStream(target->streamIndex());
     if (unchanged) {
@@ -41268,6 +41463,7 @@ void RadioModel::reconcileExternalDiversityRoute(
     const auto spectrum = m_spectrumFeedHold->startDiversity(
         target->streamIndex(), quint32(generation), chunkSize);
     ReceiverManager* const receivers = m_receiverManager;
+    m_externalDiversityRateHz = assignment.rate[primaryDdc];
     receivers->prepareExternalDiversityPair(quint32(generation));
     if (m_rxLane) {
         // R-R3-39: the same order as one receive-lane barrier (create, then
@@ -41292,6 +41488,7 @@ void RadioModel::reconcileExternalDiversityRoute(
             created->store(true);
         });
         configureExternalDiversityRotation(target);
+        if (m_diversityAutoNull) { updateDiversityAutoNull(target); }
         m_rxLane->postBarrier([this, engine, worker, targetSliceId, primaryDdc,
                                secondaryDdc, created, spectrum, receivers, generation]() {
             if (!created->load()) {
@@ -41357,10 +41554,13 @@ void RadioModel::reconcileExternalDiversityRoute(
     m_externalDiversityPrimaryDdc = primaryDdc;
     m_externalDiversitySecondaryDdc = secondaryDdc;
     m_externalDiversityChunkSize = chunkSize;
+    if (m_diversityAutoNull) { updateDiversityAutoNull(target); }
 }
 
 void RadioModel::stopExternalDiversityRoute()
 {
+    ++m_autoNullGeneration;
+    m_autoNullState = 0;
     if (m_rxLane) {
         // R-R3-39: the same order as one receive-lane barrier. The lane,
         // not the event loop, waits for the worker to clear the route

@@ -2,6 +2,9 @@
 // 2026-10-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-03: reentrant close/commit/hydration regression coverage, same author/assistant.
 #include "MultiDeviceHarness.h"
+#include "models/RxDspWorker.h"
+#include "core/WdspEngine.h"
+#include "core/wdsp_api.h"
 #include "core/MoxController.h"
 #include "core/TxSliceArbiter.h"
 #include "core/ReceiverManager.h"
@@ -12,6 +15,7 @@
 #include "core/session/StateMirror.h"
 #include "core/safety/TxRefusal.h"
 #include <QMetaMethod>
+#include <array>
 #include <thread>
 
 namespace {
@@ -95,6 +99,42 @@ private slots:
         QFile::remove(path);
         QFile::remove(path + QStringLiteral(".bak"));
     }
+
+#ifdef HAVE_WDSP
+    void autoNullFollowsOnlyTheLiveLocalPair()
+    {
+        RxDspWorker worker;
+        Local local;
+        auto& model = local.model;
+        model.attachDspWorkerForTest(&worker);
+        worker.setEngines(model.wdspEngine(), nullptr);
+        worker.setBufferSizes(64, 64);
+        auto* slice = model.sliceById(0);
+        QVERIFY(slice);
+        QVERIFY(!model.canSetDiversityAutoNull());
+        slice->setDiversityGainDb(-4);
+        slice->setDiversityPhaseDeg(73);
+        slice->setDiversityEnabled(true);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(model.canSetDiversityAutoNull());
+        QVERIFY(!model.diversityAutoNull());
+        model.setDiversityAutoNull(true);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(model.diversityAutoNull());
+        // TAPR anull.h:32–47 [@92e842f], FFT length and bin width.
+        std::array<double, 16> info{};
+        GetEXTANULLInfo(0, info.data());
+        QVERIFY(info[13] > 0);
+        QCOMPARE(qRound(info[13] * info[14]), 192000);
+        slice->setDiversityEnabled(false);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(!model.diversityAutoNull());
+        GetEXTANULLInfo(0, info.data());
+        QCOMPARE(info[13], 0.0);
+        QCOMPARE(slice->diversityGainDb(), -4.0);
+        QCOMPARE(slice->diversityPhaseDeg(), 73.0);
+    }
+#endif
 
     // Real current producer, no stub or removed earlier fix. A synchronous
     // summary observer retires the model just as the prepared desktop row does.

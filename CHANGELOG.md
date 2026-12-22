@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### WDSP 2.2.0
+
+- Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
+  Each receiver remembers one choice for CWU and CWL and one for other modes.
+  Voice Standard remains the default. Existing choices and voice model files carry over.
+- With a synchronized diversity pair running, the station desktop or the
+  paired desktop controlling the slice can use **Auto null broadband noise**
+  in Tools → Diversity. The dialog shows acquisition and lock status.
+  Switch it off to resume the saved manual phase and gain. The ANAN-G2E
+  has a single ADC and cannot run this mode.
+- The PureSignal applet and bench show when low TX peaks are holding up
+  recalibration. The existing correction stays applied.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the

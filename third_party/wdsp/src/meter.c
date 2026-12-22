@@ -2,7 +2,7 @@
 
 This file is part of a program that implements a Software-Defined Radio.
 
-Copyright (C) 2013 Warren Pratt, NR0V
+Copyright (C) 2013, 2026 Warren Pratt, NR0V
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,9 +20,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 The author can be reached by email at  
 
-warren@wpratt.com
+warren@pratt.one
 
 */
+
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 // NereusSDR modifications (2026-10-23, J.J. Boyd KG4VCF, with Anthropic Claude
 // Code; against the pinned TAPR WDSP 2.10 tree at b02d5bac, and the same in
@@ -38,7 +42,9 @@ warren@wpratt.com
 
 #include "comm.h"
 
-void calc_meter (METER a)
+
+
+static void calc_meter (METER a)
 {
 	a->mult_average = exp(-1.0 / (a->rate * a->tau_average));
 	a->mult_peak = exp(-1.0 / (a->rate * a->tau_peak_decay));
@@ -60,11 +66,11 @@ METER create_meter (int run, int* prun, int size, double* buff, int rate, double
 	a->enum_pk = enum_pk;
 	a->enum_gain = enum_gain;
 	a->pgain = pgain;
-	calc_meter(a);
 	InitializeCriticalSectionAndSpinCount (&a->mtupdate, 2500);
-	pmtupdate[enum_av]   = &a->mtupdate;
-	pmtupdate[enum_pk]   = &a->mtupdate;
-	pmtupdate[enum_gain] = &a->mtupdate;
+	calc_meter(a);
+	if (enum_av   >= 0) pmtupdate[enum_av]   = &a->mtupdate;
+	if (enum_pk   >= 0) pmtupdate[enum_pk]   = &a->mtupdate;
+	if (enum_gain >= 0) pmtupdate[enum_gain] = &a->mtupdate;
 	return a;
 }
 
@@ -76,12 +82,14 @@ void destroy_meter (METER a)
 
 void flush_meter (METER a)
 {
+	EnterCriticalSection (&a->mtupdate);
 	a->avg  = 0.0;
 	a->peak = 0.0;
-	a->result[a->enum_av] = -400.0;
-	a->result[a->enum_pk] = -400.0;
+	if (a->enum_av >= 0) a->result[a->enum_av] = -400.0;
+	if (a->enum_pk >= 0) a->result[a->enum_pk] = -400.0;
 	if ((a->pgain != 0) && (a->enum_gain >= 0))
 		a->result[a->enum_gain] = -400.0;
+	LeaveCriticalSection (&a->mtupdate);
 }
 
 void xmeter (METER a)
@@ -143,15 +151,11 @@ void setSize_meter (METER a, int size)
 	flush_meter (a);
 }
 
-/********************************************************************************************************
-*																										*
-*											RXA Properties												*
-*																										*
-********************************************************************************************************/
-
 PORT
 double GetRXAMeter (int channel, int mt)
 {
+	if (!unit_open (channel, 0)) return -400.0;
+	if (mt < 0 || mt >= RXA_METERTYPE_LAST) return -400.0;
 	double val;
 	CRITICAL_SECTION* a = rxa[channel].pmtupdate[mt];
 	EnterCriticalSection (a);
@@ -160,15 +164,11 @@ double GetRXAMeter (int channel, int mt)
 	return val;
 }
 
-/********************************************************************************************************
-*																										*
-*											TXA Properties												*
-*																										*
-********************************************************************************************************/
-
 PORT
 double GetTXAMeter (int channel, int mt)
 {
+	if (!unit_open (channel, 1)) return -400.0;
+	if (mt < 0 || mt >= TXA_METERTYPE_LAST) return -400.0;
 	double val;
 	CRITICAL_SECTION* a = txa[channel].pmtupdate[mt];
 	EnterCriticalSection (a);

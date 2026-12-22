@@ -86,6 +86,10 @@ warren@pratt.one
 
 */
 
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+
 // NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
 // Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
 // pinned TAPR WDSP 2.10 tree at b02d5bac): adds the stopping field to the IQC
@@ -118,6 +122,8 @@ typedef struct _iqc
 	int count;
 	int ntup;
 	int state;
+	double blk_inpk2;						// largest |input|^2 in the last block (publishPeak_iqc ())
+	double blk_outpk2;						// largest |output|^2 in the last block
 	
 } iqc, *IQC;
 
@@ -135,7 +141,10 @@ extern void setSamplerate_iqc (IQC a, int rate);
 
 extern void setSize_iqc (IQC a, int size);
 
-// TXA Properties
+extern void clearBusy_iqc (IQC a);
+
+#define IQC_PEAK_SCALE		16777216.0
+extern void publishPeak_iqc (IQC a, volatile long* in_dst, volatile long* out_dst);
 
 extern void GetTXAiqcValues(int channel, 
 	NS_Spline** m_spline, CurveEMA* m_calavg, double* m_prev_y,

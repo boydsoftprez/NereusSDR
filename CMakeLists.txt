@@ -3554,7 +3554,7 @@ if(TARGET wdsp_static AND NOT WIN32)
     set_target_properties(wdsp_nnet_relaxed nereus-nnr-bench nereus-nnr-bench-relaxed
         PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     foreach(_nnr_bench nereus-nnr-bench nereus-nnr-bench-relaxed)
-        target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD)
+        target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD NNET_NSLOTS=4)
         target_include_directories(${_nnr_bench} PRIVATE ${FFTW3_INCLUDE_DIRS})
         target_link_libraries(${_nnr_bench} PRIVATE wdsp_static)
         nereus_apply_warnings(${_nnr_bench})

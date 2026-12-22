@@ -817,6 +817,15 @@ void SliceModel::setDspMode(DSPMode mode)
         // applyRadeModeChange, which restoreFromSettings runs too.
         applyRadeModeChange(oldMode, mode);
         if (!currentMode()) { return; }
+        const bool wasCw = oldMode == DSPMode::CWU || oldMode == DSPMode::CWL;
+        // Only the Core chooses on mode changes. A station mirror must never
+        // echo a speculative model write or reset the runtime load limit.
+        if (wasCw != usesCwNnrPreference() && !m_stationApplyProbe) {
+            NnrSettings recalled = m_nnrSettings;
+            recalled.modelSlot = usesCwNnrPreference() ? m_nnrCwSlot : m_nnrVoiceSlot;
+            applyNnrSettings(recalled);
+        }
+        if (!currentMode()) { return; }
         // A newer filter survives, but the committed mode still needs its notification.
         if (filterRevision != m_modeFilterRevision) { notifyMode(); return; }
     }
@@ -2224,7 +2233,11 @@ bool SliceModel::applyNnrSettings(const NnrSettings& requested)
     }
     const auto before = m_nnrSettings;
     m_nnrSettings = *accepted;
-    if (before.modelSlot != m_nnrSettings.modelSlot) emit nnrModelSlotChanged(m_nnrSettings.modelSlot);
+    if (before.modelSlot != m_nnrSettings.modelSlot) {
+        int& preference = usesCwNnrPreference() ? m_nnrCwSlot : m_nnrVoiceSlot;
+        preference = m_nnrSettings.modelSlot;
+        emit nnrModelSlotChanged(m_nnrSettings.modelSlot);
+    }
     if (before.maskFloorDb != m_nnrSettings.maskFloorDb) emit nnrMaskFloorDbChanged(m_nnrSettings.maskFloorDb);
     if (before.position != m_nnrSettings.position) emit nnrPositionChanged(m_nnrSettings.position);
     if (before.alpha != m_nnrSettings.alpha) emit nnrAlphaChanged(m_nnrSettings.alpha);
@@ -2360,7 +2373,7 @@ void SliceModel::updateNnrDiagnostics(const NnrDiagnostics& diagnostics)
 QString SliceModel::nnrModelSource() const
 {
     const int slot = m_nnrDiagnostics.actualModelSlot;
-    if (slot < 0 || slot >= 2) return QStringLiteral("Unavailable");
+    if (!NnrSettings::validModelSlot(slot)) { return QStringLiteral("Unavailable"); }
     switch (m_nnrDiagnostics.modelSources[slot]) {
     case NnrModelSource::Bundled: return QStringLiteral("Bundled");
     case NnrModelSource::File: return QStringLiteral("Station asset");
@@ -2392,6 +2405,8 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
     else if (name == "nnrRateSupported") status.rateSupported = value.toBool();
     else if (name == "nnrStandardAvailable") status.modelAvailable[0] = value.toBool();
     else if (name == "nnrPremiumAvailable") status.modelAvailable[1] = value.toBool();
+    else if (name == "nnrModel2Available") { status.modelAvailable[2] = value.toBool(); }
+    else if (name == "nnrModel3Available") { status.modelAvailable[3] = value.toBool(); }
     else if (name == "nnrActualModelSlot") status.actualModelSlot = value.toInt();
     else if (name == "nnrDspRateHz") status.dspRateHz = value.toInt();
     else if (name == "nnrNetworkRateHz") status.networkRateHz = value.toInt();
@@ -2420,13 +2435,13 @@ bool SliceModel::applyStationNnrDiagnostic(const QByteArray& name, const QVarian
         return true;
     }
     else if (name == "nnrModelSource") {
-        if (status.actualModelSlot >= 0 && status.actualModelSlot < 2) {
+        if (NnrSettings::validModelSlot(status.actualModelSlot)) {
             status.modelSources[status.actualModelSlot] = value.toString() == QStringLiteral("Bundled")
                 ? NnrModelSource::Bundled : value.toString() == QStringLiteral("Station asset")
                 ? NnrModelSource::File : NnrModelSource::Unavailable;
         }
     } else return false;
-    if (status.actualModelSlot < -1 || status.actualModelSlot > 1
+    if (status.actualModelSlot < -1 || status.actualModelSlot >= NnrSettings::kModelCount
         || status.dspRateHz < 0 || status.networkRateHz < 0 || status.delaySamples < 0
         || !std::isfinite(status.latencyMs) || status.latencyMs < 0
         || status.testMode < 0 || status.testMode > 2 || status.outputMode < 0 || status.outputMode > 1) {
@@ -2449,6 +2464,8 @@ void SliceModel::saveNnrSettings() const
     auto& settings = AppSettings::instance();
     settings.setValue(prefix + QStringLiteral("NrActive"), static_cast<int>(m_activeNr));
     settings.setValue(prefix + QStringLiteral("NnrModelSlot"), m_nnrSettings.modelSlot);
+    settings.setValue(prefix + QStringLiteral("NnrVoiceModelSlot"), m_nnrVoiceSlot);
+    settings.setValue(prefix + QStringLiteral("NnrCwModelSlot"), m_nnrCwSlot);
     settings.setValue(prefix + QStringLiteral("NnrMaskFloorDb"), m_nnrSettings.maskFloorDb);
     settings.setValue(prefix + QStringLiteral("NnrPosition"), static_cast<int>(m_nnrSettings.position));
     settings.setValue(prefix + QStringLiteral("NnrAlpha"), m_nnrSettings.alpha);
@@ -2477,6 +2494,17 @@ void SliceModel::restoreNnrSettings()
         if (ok && candidate.isValid()) restored = candidate;
         else rejected.append(QStringLiteral("NnrModelSlot"));
     }
+    // A pre-upgrade slice had a single selection for every mode.
+    const auto readPreference = [&](const QString& key) {
+        bool ok = false;
+        const int slot = settings.value(prefix + key, restored.modelSlot).toInt(&ok);
+        if (ok && NnrSettings::validModelSlot(slot)) { return slot; }
+        rejected.append(key);
+        return restored.modelSlot;
+    };
+    const int voiceSlot = readPreference(QStringLiteral("NnrVoiceModelSlot"));
+    const int cwSlot = readPreference(QStringLiteral("NnrCwModelSlot"));
+    restored.modelSlot = usesCwNnrPreference() ? cwSlot : voiceSlot;
     if (settings.contains(prefix + QStringLiteral("NnrMaskFloorDb"))) {
         bool ok = false;
         const auto value = settings.value(prefix + QStringLiteral("NnrMaskFloorDb")).toDouble(&ok);
@@ -2541,7 +2569,9 @@ void SliceModel::restoreNnrSettings()
         if (ok && candidate.isValid()) restored = candidate;
         else rejected.append(QStringLiteral("NnrReleaseMs"));
     }
-    if (!applyNnrSettings(restored)) return;
+    if (!applyNnrSettings(restored)) { return; }
+    m_nnrVoiceSlot = voiceSlot;
+    m_nnrCwSlot = cwSlot;
     NrSlot active = NrSlot::Off;
     if (settings.contains(prefix + QStringLiteral("NrActive"))) {
         bool ok = false;
@@ -2601,7 +2631,12 @@ void SliceModel::copyNoiseReductionFrom(const SliceModel& source)
     setMnrGsmooth(source.mnrGsmooth());
     setSnbEnabled(source.snbEnabled());
     setAnfEnabled(source.anfEnabled());
-    applyNnrSettings(source.nnrSettings());
+    NnrSettings copied = source.nnrSettings();
+    copied.modelSlot = usesCwNnrPreference() ? source.m_nnrCwSlot : source.m_nnrVoiceSlot;
+    if (applyNnrSettings(copied)) {
+        m_nnrVoiceSlot = source.m_nnrVoiceSlot;
+        m_nnrCwSlot = source.m_nnrCwSlot;
+    }
     setActiveNr(source.activeNr());
 }
 

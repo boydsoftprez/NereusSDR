@@ -420,10 +420,20 @@ tuning inside the current receiver window. See [the receive guide](docs/manual/0
   CTUN and per-band settings keep each receiver easy to follow. The native
   3D spectrum/waterfall adds depth and history; the transmit receiver has
   its own spectrum and waterfall settings.
-- **Receive DSP.** WDSP 2.10 brings the processing engine forward. NNR offers
-  Standard and Premium station-owned models, with per-radio and per-receiver
-  tuning and a Models manager. AGC, noise reduction, squelch and other DSP
-  controls remain available alongside Core-owned Diversity on eligible receivers.
+- **Receive DSP.** WDSP 2.2.0 offers four NNR models with per-radio and
+  per-receiver tuning. Voice Standard is the default. The Models manager
+  accepts station files for Voice Standard and Voice Premium. CW Standard
+  and CW Premium are bundled. Choose a model while in CWU or CWL to save
+  the CW selection. Other modes share a separate selection. Upgrading keeps
+  the current choice for both until you change it.
+- **Diversity.** Open **Tools → Diversity** and enable the synchronized
+  receiver pair. Select **Auto null broadband noise** on the station desktop
+  or on a paired desktop controlling the slice. Remote use requires an
+  updated Core and client. WDSP estimates interference shared by the
+  antennas outside the tuned passband. Wait for **Nulling** to confirm
+  acquisition. Clear the checkbox to resume manual phase and gain.
+  Moving or disabling Diversity or changing controllers resets auto null.
+  The single-ADC ANAN-G2E cannot supply the two independent inputs.
 - **Transmit audio.** Microphone profiles carry Graphic and Parametric EQ,
   5/10/18-band curves, CFC and the rest of the transmit processing chain.
   Native graph editors provide exact entry, frequency/width handles, shared

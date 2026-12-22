@@ -137,9 +137,13 @@ import Testing
         // Zero beat adds one slice command. StationServer handles HF-Auto, the two
         // audio tools commands and USB BCD before generic command dispatch.
         // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
-        #expect(commands.count == 245)
+        // Diversity v2 adds automatic nulling and keeps the v1 target command.
+        #expect(commands.count == 246)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
+            ("diversity.setAutoNull", "diversityControlVersion", 2,
+             ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision"],
+             ["bool", "i64", "i64", "i64", "i64"]),
             ("diversity.setTarget", "diversityControlVersion", 1,
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision",
               "targetSliceId", "targetIncarnation", "targetControlRevision"],

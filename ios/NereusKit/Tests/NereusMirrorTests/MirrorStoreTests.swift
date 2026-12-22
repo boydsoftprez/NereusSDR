@@ -101,13 +101,15 @@ import Testing
         }
         #expect(store.objects(ofClass: "SliceModel").map(\.key) == ["slice:0"])
         #expect(store.objects(ofClass: "RadioModel").map(\.key) == ["radio"])
-        // 157 with the receive leveler's six settings and live gain.
-        #expect(store.propertyNames(ofClass: "SliceModel")?.count == 157)
+        // This negotiated snapshot includes both CW model availability flags.
+        #expect(store.propertyNames(ofClass: "SliceModel")?.count == 159)
 
         // Enum values are numbers, as the Core sent them.
         let slice = try #require(store.object("slice:0"))
         #expect(slice["dspMode"] == .enumeration(1))
         #expect(slice["band"] == .enumeration(5))
+        #expect(slice["nnrModel2Available"] == .bool(true))
+        #expect(slice["nnrModel3Available"] == .bool(true))
         #expect(store.object("tuner")?["connectionPhase"] == .enumeration(1))
         // Capabilities arrive as a set.
         #expect(store.capabilities["propertyResultVersion"] == .int(1))

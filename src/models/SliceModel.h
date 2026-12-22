@@ -869,6 +869,9 @@ private:
     // RADE status 3. Receive selection is independent of dspMode (the TX mode).
     Q_PROPERTY(int radeReceivePolicy READ radeReceivePolicy WRITE setRadeReceivePolicy NOTIFY radeReceivePolicyChanged)
     Q_PROPERTY(QString radeDetectedMode READ radeDetectedMode NOTIFY radeDetectedModeChanged)
+    // Append so existing mirror ordinals stay stable.
+    Q_PROPERTY(bool nnrModel2Available READ nnrModel2Available NOTIFY nnrDiagnosticsChanged)
+    Q_PROPERTY(bool nnrModel3Available READ nnrModel3Available NOTIFY nnrDiagnosticsChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1409,6 +1412,12 @@ public:
     bool nnrReady() const { return m_nnrDiagnostics.ready; }
     bool nnrRunning() const { return m_nnrDiagnostics.running; }
     bool nnrStandardAvailable() const { return m_nnrDiagnostics.modelAvailable[0]; }
+    bool nnrModelAvailable(int slot) const
+    {
+        return NnrSettings::validModelSlot(slot) && m_nnrDiagnostics.modelAvailable[slot];
+    }
+    bool nnrModel2Available() const { return nnrModelAvailable(2); }
+    bool nnrModel3Available() const { return nnrModelAvailable(3); }
     bool nnrPremiumAvailable() const { return m_nnrDiagnostics.modelAvailable[1]; }
     bool nnrRateSupported() const { return m_nnrDiagnostics.rateSupported; }
     int nnrActualModelSlot() const { return m_nnrDiagnostics.actualModelSlot; }
@@ -1445,7 +1454,7 @@ public:
     QString nnrLimitText() const
     {
         return nnrLimitExplanation(m_nnrLimit, m_nnrLimitFromCore ? NnrLimitSite::CoreComputer
-                                                                  : NnrLimitSite::ThisComputer);
+                                                                  : NnrLimitSite::ThisComputer, nnrModelSlot());
     }
     // The operator asks to try the saved choice again ("Try again").
     // Emits nnrRetryRequested; the session owner clears the limit.
@@ -2212,6 +2221,13 @@ private:
     // See Thetis console.cs:43297-43450 SelectNR() [v2.10.3.13].
     NereusSDR::NrSlot m_activeNr{NereusSDR::NrSlot::Off};
     NnrSettings m_nnrSettings;
+    // CWU and CWL share a preference. Keep the active slot on the existing wire.
+    int m_nnrVoiceSlot{m_nnrSettings.modelSlot};
+    int m_nnrCwSlot{m_nnrSettings.modelSlot};
+    bool usesCwNnrPreference() const
+    {
+        return m_dspMode == DSPMode::CWU || m_dspMode == DSPMode::CWL;
+    }
     NnrDiagnostics m_nnrDiagnostics;
     NnrSettingsApplier m_nnrSettingsApplier;
     NrSelectionApplier m_nrSelectionApplier;

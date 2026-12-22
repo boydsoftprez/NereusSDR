@@ -21,6 +21,8 @@
 #include "gui/DiversityDialog.h"
 #include "core/ReceiverManager.h"
 #include "core/codec/P2CodecHermes.h"
+#include "core/codec/P2CodecOrionMkII.h"
+#include "models/RxDspWorker.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -58,6 +60,48 @@ class TestDiversityDialogOwner : public QObject {
     Q_OBJECT
 
 private slots:
+    void automaticModeLeavesManualSettingsIntact()
+    {
+        RxDspWorker worker;
+        P2CodecOrionMkII codec;
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::OrionMKII);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.configureStreamPool(5, 5, 192000);
+        model.receiverManager()->setMaxReceivers(5);
+        model.bindUnboundSlices();
+        model.receiverManager()->setP2Codec(&codec);
+        QCOMPARE(model.addSlice("pan-0"), 0);
+        model.attachDspWorkerForTest(&worker);
+        worker.setEngines(model.wdspEngine(), nullptr);
+        worker.setBufferSizes(64, 64);
+        DiversityDialog dialog(&model);
+        auto* enable = dialog.findChild<QCheckBox*>();
+        auto* automatic = dialog.findChild<QCheckBox*>("diversityAutoNull");
+        auto* phase = phaseSlider(dialog);
+        auto* gain = gainSlider(dialog);
+        QVERIFY(enable && automatic && phase && gain);
+        QVERIFY(!automatic->isEnabled());
+        enable->click();
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(automatic->isEnabled());
+        phase->setValue(730);
+        gain->setValue(-40);
+        automatic->click();
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(model.diversityAutoNull());
+        QVERIFY(!phase->isEnabled() && !gain->isEnabled());
+        automatic->click();
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(!model.diversityAutoNull());
+        QVERIFY(phase->isEnabled() && gain->isEnabled());
+        QCOMPARE(phase->value(), 730);
+        QCOMPARE(gain->value(), -40);
+        enable->click();
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(!automatic->isEnabled());
+    }
+
     void refused_enable_does_not_claim_the_pair_is_engaged()
     {
         P2CodecHermes codec;
@@ -71,6 +115,11 @@ private slots:
         auto* enable = dialog.findChild<QCheckBox*>();
         QLabel* status = statusLabel(dialog);
         QVERIFY(enable && status);
+        auto* autoNull = dialog.findChild<QCheckBox*>("diversityAutoNull");
+        QVERIFY(autoNull);
+        QVERIFY(!autoNull->isEnabled());
+        model.setDiversityAutoNull(true);
+        QVERIFY(!model.diversityAutoNull());
         enable->click();
         QVERIFY(!model.sliceById(0)->diversityEnabled());
         QVERIFY(!enable->isChecked());

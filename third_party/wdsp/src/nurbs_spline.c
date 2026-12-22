@@ -24,40 +24,21 @@ warren@pratt.one
 
 */
 
-/* This file was developed with the assistance of Claude (Anthropic),
- * an AI assistant, including both earlier implementations and the
- * subsequent clean-room rewrite.  The earlier AI-generated
- * implementations were replaced in their entirety by the clean-room
- * rewrite described below, which was derived from published algorithm
- * descriptions without reference to any prior implementation.
- */
-
- /* Clean-room implementation of not-a-knot cubic spline construction
-  * derived from standard published numerical methods (Thomas algorithm
-  * for tridiagonal systems; not-a-knot end conditions as described in
-  * de Boor, C., "A Practical Guide to Splines", Springer, 1978).
-  * No GPL-encumbered or proprietary source code was consulted
-  * in the writing of this file.
-  */
-
-// NereusSDR modifications (2026-09-30 notice, J.J. Boyd KG4VCF, with Anthropic
-// Claude Code; changes made between 2026-09-22 and 2026-09-30 against the
-// pinned TAPR WDSP 2.10 tree at b02d5bac): correction-file parsing is bounded: keys
-// are checked, values must be finite and inside their limits, trailing data
-// is rejected, and the file size is capped.
+// Modification history (NereusSDR):
+//   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
 #include "nurbs_spline.h"
 #include "nurbs_fit.h"
 
 #include <math.h>
 #include <float.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
-#ifndef _WIN32
-#include "linux_port.h"
-#endif
+#include "wdsp_align.h"
 
 #ifndef NAN
 #  define NAN (0.0/0.0)
@@ -553,7 +534,7 @@ static int find_seg(const double *xs, int n, double x)
     return lo;
 }
 
-double ns_eval(const NS_Spline *s, double x)
+static double ns_eval(const NS_Spline *s, double x)
 {
     if (!s || s->n_branches == 0) return NAN;
     if (s->n_branches == 1) {
@@ -593,7 +574,7 @@ double ns_eval(const NS_Spline *s, double x)
     return best_y;
 }
 
-double ns_eval_near(const NS_Spline *s, double x, double prev_y)
+static double ns_eval_near(const NS_Spline *s, double x, double prev_y)
 {
     if (!s || s->n_branches == 0) return NAN;
     if (s->n_branches == 1) {
@@ -652,7 +633,6 @@ double ns_eval_left_edge(const NS_Spline *s)
 
     if (b_best < 0) return 0.0;
     const NS_Branch *br = &s->branches[b_best];
-    double dx = 0.0;
     return br->segs[0].a;
 }
 
@@ -693,7 +673,7 @@ int ns_eval_all(const NS_Spline *s, double x,
     return found;
 }
 
-void ns_x_range(const NS_Spline *s, double *x_min, double *x_max)
+static void ns_x_range(const NS_Spline *s, double *x_min, double *x_max)
 {
     double lo=DBL_MAX, hi=-DBL_MAX;
     if (s) {                                            
@@ -787,7 +767,6 @@ NS_Spline *ns_copy(const NS_Spline *src)
 }
 
 #define CORRECTION_FILE_MAX_BYTES (1024L * 1024L)
-#define CORRECTION_MAX_BRANCHES 16
 #define CORRECTION_MAX_SPLINE_POINTS 1614
 
 static int write_spline(FILE *f, const NS_Spline *s, double *cksum)
@@ -814,11 +793,13 @@ static NS_Spline *read_spline(FILE *f, double *cksum)
     char key[64];
     int total_pts = 0;
 
-    if (fscanf(f, "%63s %d", key, &s->n_branches) != 2) goto err;
-    if (strcmp(key, "n_branches") != 0 || s->n_branches < 1 ||
-        s->n_branches > CORRECTION_MAX_BRANCHES) goto err;
+    int n_branches;
+    if (fscanf(f, "%63s %d", key, &n_branches) != 2) goto err;
+    if (strcmp(key, "n_branches") != 0 || n_branches < 1 ||
+        n_branches > NS_MAX_BRANCHES) goto err;
+    s->n_branches = n_branches;
     *cksum += s->n_branches;
-    s->branches = (NS_Branch*)ns_calloc(s->n_branches, sizeof(NS_Branch));
+    s->branches = (NS_Branch*)ns_calloc((size_t)s->n_branches, sizeof(NS_Branch));
 
     for (int b = 0; b < s->n_branches; b++) {
         NS_Branch *br = &s->branches[b];
@@ -835,6 +816,9 @@ static NS_Spline *read_spline(FILE *f, double *cksum)
             goto err;
         total_pts += br->n_pts;
         if (total_pts > CORRECTION_MAX_SPLINE_POINTS) goto err;
+        if (bnum != b || br->n_pts < 0 ||
+            (size_t)br->n_pts > SIZE_MAX / sizeof(double) ||
+            (br->n_pts > 0 && (size_t)(br->n_pts - 1) > SIZE_MAX / sizeof(NS_Seg))) goto err;
         *cksum += br->n_pts + br->t_mid;
 
         if (br->n_pts == 0) {
@@ -983,7 +967,7 @@ double get_mag_correction_ema(const CurveEMA *e, double x, double *prev_y)
     return ema_interp(e, x);
 }
 
-double get_phase_correction_ema(const CurveEMA* e, double x, double* prev_y)
+double get_phase_correction_ema(const CurveEMA *e, double x, double *prev_y)
 {
     (void)prev_y;
     if (!e) return 0.0;

@@ -31,6 +31,18 @@ using namespace NereusSDR;
 class TestWdspNnr : public QObject {
     Q_OBJECT
 private slots:
+    void linkedReleaseAndChannelValidation()
+    {
+        // TAPR WDSP 2.2.0 version.c and channel.h [@92e842f].
+        QCOMPARE(GetWDSPVersion(), 220);
+        char info[128]{};
+        QVERIFY(GetWDSPBuildInfo(info, sizeof(info)) > 0);
+        QVERIFY(QByteArray(info).startsWith("WDSP 2.2.0 (release 2.2.0,"));
+        QVERIFY(!m_engine->createRxChannel(3, 238, 4096, 48000, 48000, 48000));
+        QVERIFY(!m_engine->rxChannel(3));
+        QCOMPARE(OpenChannel(-1, 256, 1024, 48000, 48000, 48000, 0, 0, 0, 0, 0, 0, 1), -1);
+    }
+
     void initTestCase()
     {
         QVERIFY(m_directory.isValid());
@@ -170,14 +182,16 @@ private slots:
         QVERIFY(m_a->setNnrDiagnostics(0, 1));
     }
 
-    void realNetworkProducesFiniteAudioForBothModels()
+    void realNetworkProducesFiniteAudioForAllModels()
     {
         std::array<float, 256> inI{}, inQ{}, outI{}, outQ{};
-        for (int model = 0; model < 2; ++model) {
+        for (int model = 0; model < NnrSettings::kModelCount; ++model) {
             auto settings = m_b->nnrTuning();
             settings.modelSlot = model;
             QVERIFY(m_b->setNnrTuning(settings));
             QVERIFY(m_b->setActiveNr(NrSlot::NNR));
+            QCOMPARE(m_b->nnrDiagnostics().actualModelSlot, model);
+            QCOMPARE(m_b->nnrDiagnostics().modelSources[model], NnrModelSource::Bundled);
             m_b->setActive(true);
             double maximum = 0.0;
             for (int block = 0; block < 64; ++block) {
@@ -393,13 +407,9 @@ private slots:
         QCOMPARE(status.active_model_slot, 1);
     }
 
-    // R-R3-40: the worker's "off" step (applied in xnnr, with the channel
-    // found through the owner the request recorded) updates the receive
-    // bandpass as the locked NNR setters do. NNR running raises that
-    // bandpass's gain to 2 (RXAbp1Check); a step that left it there would
-    // play about 6 dB louder than NNR switched off by the operator. The
-    // level is read on the AGC meter, which follows the bandpass; the AGC
-    // runs at a fixed gain so it cannot even the difference out.
+    // R-R3-40: compare the settled receive level after worker and operator
+    // off transitions. The absolute bp1 gain by mode and passband is
+    // exercised separately in tst_wdsp_recovery (WDSP 2.2.0).
     void workerOffStepUpdatesTheBandpassLikeTheOperatorsOff()
     {
         using Clock = std::chrono::steady_clock;
@@ -482,6 +492,26 @@ private slots:
               running, workerOff, operatorOff);
         QVERIFY2(std::abs(workerOff - operatorOff) < 1.5,
                  "the worker's off step left the NNR bandpass gain in place");
+    }
+
+    void trainingBandModelsSurviveLimitAndRetry()
+    {
+        for (int slot : {2, 3}) {
+            auto settings = m_a->nnrTuning();
+            settings.modelSlot = slot;
+            settings.position = NrPosition::PostAgc;
+            QVERIFY(m_a->setNnrTuning(settings));
+            QVERIFY(m_a->setActiveNr(NrSlot::NNR));
+            QVERIFY(m_a->requestNnrLimit(1));
+            QVERIFY(m_a->setNnrTuning(settings));
+            QCOMPARE(m_a->nnrDiagnostics().actualModelSlot, 0);
+            QVERIFY(m_a->nnrTuning() == settings);
+            QVERIFY(m_a->requestNnrLimit(0));
+            QVERIFY(m_a->setNnrTuning(settings));
+            QCOMPARE(m_a->nnrDiagnostics().actualModelSlot, slot);
+            QVERIFY(m_a->nnrTuning() == settings);
+            QVERIFY(m_a->nnrDiagnostics().running);
+        }
     }
 
     // R-R3-40: RxChannel carries the limit to WDSP and across a rebuild, and

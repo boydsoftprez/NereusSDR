@@ -400,27 +400,33 @@ extern "C" {
 // Channel lifecycle (channel.h)
 // ---------------------------------------------------------------------------
 
-void OpenChannel(int channel, int in_size, int dsp_size,
+int OpenChannel(int channel, int in_size, int dsp_size,
                  int input_samplerate, int dsp_rate, int output_samplerate,
                  int type, int state,
                  double tdelayup, double tslewup,
                  double tdelaydown, double tslewdown, int bfo);
 
-void CloseChannel(int channel);
+int CloseChannel(int channel);
 
 int  SetChannelState(int channel, int state, int dmode);
 
-void SetAllRates(int channel, int in_rate, int dsp_rate, int out_rate);
+// TAPR WDSP 2.2.0 channel.h [@92e842f]. Zero means success.
+int SetChannelSizesAndRates(int channel, int inSize, int dspSize, int inputRate,
+                            int dspRate, int outputRate);
+int SetAllRates(int channel, int in_rate, int dsp_rate, int out_rate);
 
-void SetInputBuffsize(int channel, int in_size);
+// NereusSDR adapters to TAPR 2.2.0 channel.c check_config and SetChannelSizesAndRates.
+int WdspCheckChannelConfig(int channel, int inSize, int dspSize, int inRate, int dspRate, int outRate);
+int WdspSetInputSizeAndRate(int channel, int inSize, int inRate);
+int SetInputBuffsize(int channel, int in_size);
 
-void SetDSPBuffsize(int channel, int dsp_size);
+int SetDSPBuffsize(int channel, int dsp_size);
 
-void SetInputSamplerate(int channel, int samplerate);
+int SetInputSamplerate(int channel, int samplerate);
 
-void SetDSPSamplerate(int channel, int samplerate);
+int SetDSPSamplerate(int channel, int samplerate);
 
-void SetOutputSamplerate(int channel, int samplerate);
+int SetOutputSamplerate(int channel, int samplerate);
 
 // Test-only (NereusSDR dsplock.c): busy-wait this many microseconds inside
 // the channel worker's csDSP section on every block, simulating an
@@ -533,7 +539,13 @@ enum {
     WDSP_NR_NNR_TO_PREMIUM = 0x0400,
     WDSP_NR_STAGE_DFNR = 0x1000,
     WDSP_NR_STAGE_MNR = 0x2000,
-    WDSP_NR_STAGE_MASK = 0xFFFF
+    WDSP_NR_STAGE_NNR_MODEL2 = 0x4000,
+    WDSP_NR_STAGE_NNR_MODEL3 = 0x8000,
+    WDSP_NR_NNR_FROM_MODEL2 = 0x10000,
+    WDSP_NR_NNR_FROM_MODEL3 = 0x20000,
+    WDSP_NR_NNR_TO_MODEL2 = 0x40000,
+    WDSP_NR_NNR_TO_MODEL3 = 0x80000,
+    WDSP_NR_STAGE_MASK = 0xFFFFF
 };
 #endif
 
@@ -599,9 +611,9 @@ void WDSPSetThreadStartHook(void (*hook)(int kind, int channel));
 //      third_party/wdsp/src/TXA.c:909-928 [v2.10.3.13]
 // ---------------------------------------------------------------------------
 
-void RXASetNC(int channel, int nc);
+int RXASetNC(int channel, int nc);
 void RXASetMP(int channel, int mp);
-void TXASetNC(int channel, int nc);
+int TXASetNC(int channel, int nc);
 void TXASetMP(int channel, int mp);
 
 // ---------------------------------------------------------------------------
@@ -638,7 +650,7 @@ void SetRXABandpassFreqs(int channel, double f_low, double f_high);
 // (rxa.cs:110-111, radio.cs:603-604). Call both in setFilterFreqs.
 void RXANBPSetFreqs(int channel, double flow, double fhigh);
 
-void SetRXABandpassNC(int channel, int nc);
+int SetRXABandpassNC(int channel, int nc);
 
 void SetRXABandpassMP(int channel, int mp);
 
@@ -880,7 +892,7 @@ void SetRXASBNRpostFilterThreshold(int channel, float threshold);
 
 void SetRXASBNRnoiseScalingType(int channel, int noise_scaling_type);
 
-// NNR, pinned TAPR WDSP 2.10 nnr.c/nnet.c [b02d5bac]. Model paths are
+// NNR, pinned TAPR WDSP 2.2.0 nnr.c/nnet.c [92e842f]. Model paths are
 // process-wide and are set before channel creation. Application code uses
 // NnrAdapter's accepted configuration/status boundary for live tuning.
 void SetNNRModelPathSlot(int slot, const char* path);
@@ -938,9 +950,6 @@ void flush_anbEXT(int id);
 
 void xanbEXT(int id, double* in, double* out);
 
-// Float version (nob.c — not in header, but exported)
-void xanbEXTF(int id, float* I, float* Q);
-
 // NB1 post-create setters — called after create_anbEXT to override defaults.
 // Declared in Thetis Project Files/Source/Console/HPSDR/specHPSDR.cs:965-977
 // WDSP: third_party/wdsp/src/nob.c
@@ -974,9 +983,6 @@ void destroy_nobEXT(int id);
 void flush_nobEXT(int id);
 
 void xnobEXT(int id, double* in, double* out);
-
-// Float version (nobII.c — not in header, but exported)
-void xnobEXTF(int id, float* I, float* Q);
 
 // NB2 advanced sub-parameters — called after create_nobEXT to override defaults.
 // Declared in Thetis Project Files/Source/Console/HPSDR/specHPSDR.cs:922-937
@@ -1135,6 +1141,7 @@ void use_impulse_cache(int use);
 // ---------------------------------------------------------------------------
 
 int GetWDSPVersion(void);
+int GetWDSPBuildInfo(char* info, int size);
 
 // ---------------------------------------------------------------------------
 // TX PostGen (gen1) — TUNE-tone carrier (gen.c)
@@ -1262,6 +1269,8 @@ void SetTXAPHROTReverse(int channel, int reverse);
 
 // amsq (stage 5): TX AM squelch / downward expander.
 // From Thetis wdsp/amsq.c:246-252 [v2.10.3.13] and amsq.h:83.
+// TAPR 2.2.0 ammod.c, SetTXAAMCarrierLevel [@92e842f]
+void SetTXAAMCarrierLevel(int channel, double c_level);
 void SetTXAAMSQRun(int channel, int run);
 
 // eqp (stage 6): TX parametric EQ.
@@ -1734,7 +1743,7 @@ void DestroyAnalyzer(int disp);
 // analyzer.c:1173 — SetAnalyzer (configure analyzer parameters)
 //   typ=1: complex I/Q input; typ=0: real input
 //   win_type=0..7: 0=rectangular, 1=Blackman-Harris 4-term, 4=Kaiser, etc.
-void SetAnalyzer(int disp, int n_pixout, int n_fft, int typ,
+int SetAnalyzer(int disp, int n_pixout, int n_fft, int typ,
                  int* flp, int sz, int bf_sz, int win_type, double pi,
                  int ovrlp, int clp, double fscLin, double fscHin,
                  int n_pix, int n_stch, int calset,
@@ -1825,6 +1834,16 @@ void SetEXTDIVOutput(int id, int output);
 // 1.0 / 0.0 for the "reference receiver".
 // From Thetis wdsp/div.c:180 [v2.10.3.15].
 void SetEXTDIVRotate(int id, int nr, double* Irotate, double* Qrotate);
+
+// TAPR WDSP 2.2.0 div.c:283 and anull.h:91-108 [@92e842f].
+void SetEXTDIVAutoNull(int id, int anull_id);
+void create_anullEXT(int id, int run, int nr, int ref, int rate);
+void destroy_anullEXT(int id);
+void flush_anullEXT(int id);
+void SetEXTANULLRun(int id, int run);
+void SetEXTANULLPassband(int id, double f_low, double f_high);
+void SetEXTANULLShift(int id, double fshift);
+void GetEXTANULLInfo(int id, double* info);
 
 } // extern "C"
 

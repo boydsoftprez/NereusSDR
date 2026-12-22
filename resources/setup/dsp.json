@@ -943,7 +943,7 @@
             {
               "id": "dsp.nrAnf.nnrModelSlot",
               "label": "Model",
-              "tooltip": "This preference remains editable while offline.",
+              "tooltip": "CW and other modes remember separate model choices, even offline.",
               "kind": "choice",
               "binding": {
                 "property": {
@@ -957,8 +957,10 @@
                 "min": 1
               },
               "choices": [
-                "Standard",
-                "Premium"
+                "Voice Standard",
+                "Voice Premium",
+                "CW Standard",
+                "CW Premium"
               ]
             },
             {
@@ -1258,7 +1260,7 @@
             },
             {
               "id": "dsp.nrAnf.nnrStandardAvailable",
-              "label": "Standard model",
+              "label": "Voice Standard",
               "tooltip": "",
               "kind": "readout",
               "binding": {
@@ -1276,13 +1278,49 @@
             },
             {
               "id": "dsp.nrAnf.nnrPremiumAvailable",
-              "label": "Premium model",
+              "label": "Voice Premium",
               "tooltip": "",
               "kind": "readout",
               "binding": {
                 "property": {
                   "object": "slice:active",
                   "name": "nnrPremiumAvailable"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "nnrVersion",
+                "min": 1
+              }
+            },
+            {
+              "id": "dsp.nrAnf.nnrModel2Available",
+              "label": "CW Standard",
+              "tooltip": "",
+              "kind": "readout",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "nnrModel2Available"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "nnrVersion",
+                "min": 1
+              }
+            },
+            {
+              "id": "dsp.nrAnf.nnrModel3Available",
+              "label": "CW Premium",
+              "tooltip": "",
+              "kind": "readout",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "nnrModel3Available"
                 }
               },
               "applies": "live",

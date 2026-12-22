@@ -39,7 +39,7 @@ int nereus_ps_stop_and_rearm(int channel)
 // sets exec_bypass. SetChannelState's no-samples timeout does not set that bit.
 int nereus_ps_native_quiescent(int channel)
 {
-    IOB io = ch[channel].iob.pc;
+    IOB io = ch[channel].iob.p;
     int quiescent;
     EnterCriticalSection(&ch[channel].csDSP);
     EnterCriticalSection(&ch[channel].csEXCH);

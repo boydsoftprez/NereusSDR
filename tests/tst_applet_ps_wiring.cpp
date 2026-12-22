@@ -164,6 +164,24 @@ private slots:
         QCOMPARE(applet.findChild<QLabel*>("PsAppletCorrectionState")->text(), QStringLiteral("Unavailable"));
     }
 
+    void lowPeaksHoldCorrectionUntilRecalibrationCanResume()
+    {
+        RemotePs3Harness harness;
+        PureSignalApplet applet(&harness.radio);
+        auto* activity = applet.findChild<QLabel*>("PsAppletActivity");
+        QVERIFY(activity);
+        for (int bits : {2, 4, 5, 0}) {
+            const QString status = statusJson([bits](QJsonObject& object) {
+                object["solutionStatusBits"] = bits;
+                object["correctionsApplied"] = true;
+                object["engineState"] = 4;
+            });
+            QVERIFY(harness.facade->applyRemoteProperty("statusJson", status));
+            QCOMPARE(activity->text().contains(QStringLiteral("Low TX peaks")), (bits & 4) != 0);
+        }
+        QVERIFY(harness.requests.isEmpty());
+    }
+
     void pureSignalApplet_consumesPs3StatusSemantics()
     {
         RemotePs3Harness harness;

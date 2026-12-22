@@ -460,11 +460,20 @@ private slots:
         QVERIFY(!pageIdsOf(v13).contains("dsp.filterPresets"));
         QVERIFY(!QJsonDocument(v13).toJson().contains("coverageV15"));
         QVERIFY(v13.value("coverage").toString().startsWith("partial: Filter Presets"));
-        // Version 15: 30 new rows, Filter Presets before Options.
+        // Version 15 includes the two new NNR availability readouts.
         const QJsonObject v15 = projectedCategory(dsp, 15);
         QCOMPARE(v15.value("version"), QJsonValue(15));
-        QCOMPARE(controlCount(v15, 0), 136);
-        QCOMPARE(controlCount(v15, 15), 31);
+        QCOMPARE(controlCount(v15, 0), 138);
+        QCOMPARE(controlCount(v15, 15), 33);
+        QCOMPARE(controlById(v15, "dsp.nrAnf.nnrModelSlot").value("choices").toArray(),
+                 (QJsonArray{"Voice Standard", "Voice Premium", "CW Standard", "CW Premium"}));
+        for (int slot : {2, 3}) {
+            const QString name = QStringLiteral("nnrModel%1Available").arg(slot);
+            const auto readout = controlById(v15, QStringLiteral("dsp.nrAnf.") + name);
+            QCOMPARE(readout.value("kind"), QJsonValue("readout"));
+            QCOMPARE(readout.value("binding").toObject().value("property").toObject().value("name"),
+                     QJsonValue(name));
+        }
         const QJsonObject warning = controlById(v15, "dsp.nrAnf.nnrLoadWarning");
         QCOMPARE(warning.value("kind"), QJsonValue("readout"));
         QCOMPARE(warning.value("binding").toObject().value("property").toObject(),

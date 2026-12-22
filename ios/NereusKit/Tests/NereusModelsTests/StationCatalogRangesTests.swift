@@ -154,7 +154,10 @@ import Testing
             Issue.record("NNR's model is not a choice")
             return
         }
-        #expect(choices.options.count == 2 && choices.reset == nil)
+        #expect(choices.options.map(\.id) == [0, 1, 2, 3])
+        #expect(choices.options.map(\.label) == ["Voice Standard", "Voice Premium", "CW Standard", "CW Premium"])
+        #expect(choices.defaultId == 0)
+        #expect(choices.reset == nil)
     }
 
     // MARK: Helpers

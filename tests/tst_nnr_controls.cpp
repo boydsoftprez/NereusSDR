@@ -78,6 +78,7 @@ class TestNnrControls final : public QObject
 private slots:
     void editsAllNineAcceptedPropertiesWithFractionalPrecision();
     void refusedEditSnapsBackToAcceptedReadback();
+    void allFourModelsRoundTrip();
     void resetPreservesModelAndNrSelection();
     void contextOpeningDoesNotEnableNnr();
     void refusedNrChoiceSnapsBackAndSaysWhy();
@@ -123,6 +124,29 @@ void TestNnrControls::wrappedDiagnosticsRemainReadable()
     const int required = qMax(status->fontMetrics().height(), status->heightForWidth(status->width()));
     QVERIFY2(status->height() >= required, qPrintable(QStringLiteral("Wrapped status has %1 px for %2 px of text")
         .arg(status->height()).arg(required)));
+}
+
+void TestNnrControls::allFourModelsRoundTrip()
+{
+    SliceModel slice(0);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Full);
+    auto* combo = control<QComboBox>(controls, "nnrModelCombo");
+    QCOMPARE(combo->count(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Voice Standard"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("Voice Premium"));
+    QCOMPARE(combo->itemText(2), QStringLiteral("CW Standard"));
+    QCOMPARE(combo->itemText(3), QStringLiteral("CW Premium"));
+    QCOMPARE(combo->currentData().toInt(), 0);
+    for (int slot : {2, 3, 1, 0}) {
+        const int index = combo->findData(slot);
+        QVERIFY(index >= 0);
+        combo->setCurrentIndex(index);
+        emit combo->activated(index);
+        QCOMPARE(slice.nnrModelSlot(), slot);
+        slice.setNnrModelSlot((slot + 1) % 4);
+        QCOMPARE(combo->currentData().toInt(), slice.nnrModelSlot());
+    }
+    QCOMPARE(slice.activeNr(), NrSlot::Off);
 }
 
 void TestNnrControls::measuredWarningRetainsSelectionAndOffersExplicitActions()

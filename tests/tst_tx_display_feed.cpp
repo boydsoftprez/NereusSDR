@@ -47,6 +47,7 @@
 // Inspect applied native geometry on the same lane that configures it.
 extern "C" {
 #include "../third_party/wdsp/src/comm.h"
+int WdspTestAnalyzerBlock(int disp);
 }
 #undef min
 #undef max
@@ -198,12 +199,8 @@ void TstTxDisplayFeed::first_key_uses_pending_dsp_geometry()
         if (txa[channel->channelId()].sip1.p) {
             result.siphon = txa[channel->channelId()].sip1.p->insize;
         }
-        if (pdisp[TxAnalyzer::kTxDispId]) {
-            result.mainAnalyzer = pdisp[TxAnalyzer::kTxDispId]->buff_size;
-        }
-        if (pdisp[TxAnalyzer::kMiniTxDispId]) {
-            result.miniAnalyzer = pdisp[TxAnalyzer::kMiniTxDispId]->buff_size;
-        }
+        result.mainAnalyzer = WdspTestAnalyzerBlock(TxAnalyzer::kTxDispId);
+        result.miniAnalyzer = WdspTestAnalyzerBlock(TxAnalyzer::kMiniTxDispId);
         return result;
     }, &replyContext, [&](Geometry result) {
         geometry = result;

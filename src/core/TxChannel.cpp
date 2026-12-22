@@ -1352,7 +1352,7 @@ bool TxChannel::stageRunningNow(Stage s) const
     const int ch = m_channelId;
     switch (s) {
     // From TXA.c:40   run=0 — rsmpin (turned on later if rate conversion needed)
-    case Stage::RsmpIn:    return txa[ch].rsmpin.p->run    != 0;
+    case Stage::RsmpIn:    return getRun_HBResampler(txa[ch].rsmpin.p)    != 0;
     // From TXA.c:51   run=0 — gen0 (PreGen, 2-TONE noise source)
     case Stage::Gen0:      return txa[ch].gen0.p->run      != 0;
     // From TXA.c:59   run=1 — panel (audio panel/gain control)
@@ -1378,23 +1378,23 @@ bool TxChannel::stageRunningNow(Stage s) const
     // From TXA.c:224  run=1 — cfcmeter (gated on cfcomp.run)
     case Stage::CfcMeter:  return txa[ch].cfcmeter.p->run  != 0;
     // From TXA.c:239  run=1 — bp0 (mandatory BPF, always runs)
-    case Stage::Bp0:       return txa[ch].bp0.p->run       != 0;
+    case Stage::Bp0:       return getRun_bandpass(txa[ch].bp0.p)       != 0;
     // From TXA.c:253  run=0 — compressor (OFF by default)
-    case Stage::Compressor:return txa[ch].compressor.p->run!= 0;
+    case Stage::Compressor:return getRun_compressor(txa[ch].compressor.p)!= 0;
     // From TXA.c:260  run=0 — bp1 (only runs when compressor is used)
-    case Stage::Bp1:       return txa[ch].bp1.p->run       != 0;
+    case Stage::Bp1:       return getRun_bandpass(txa[ch].bp1.p)       != 0;
     // From TXA.c:274  run=0 — osctrl (output soft clip)
-    case Stage::OsCtrl:    return txa[ch].osctrl.p->run    != 0;
+    case Stage::OsCtrl:    return getRun_osctrl(txa[ch].osctrl.p)    != 0;
     // From TXA.c:282  run=0 — bp2 (only runs when compressor is used)
-    case Stage::Bp2:       return txa[ch].bp2.p->run       != 0;
+    case Stage::Bp2:       return getRun_bandpass(txa[ch].bp2.p)       != 0;
     // From TXA.c:296  run=1 — compmeter (gated on compressor.run)
     case Stage::CompMeter: return txa[ch].compmeter.p->run != 0;
     // From TXA.c:311  run=1 — alc (ALC, always-on AGC)
     case Stage::Alc:       return txa[ch].alc.p->run       != 0;
     // From TXA.c:336  run=0 — ammod (AM modulation, OFF by default)
-    case Stage::AmMod:     return txa[ch].ammod.p->run     != 0;
+    case Stage::AmMod:     return getRun_ammod(txa[ch].ammod.p)     != 0;
     // From TXA.c:345  run=0 — fmmod (FM modulation, OFF by default)
-    case Stage::FmMod:     return txa[ch].fmmod.p->run     != 0;
+    case Stage::FmMod:     return getRun_fmmod(txa[ch].fmmod.p)     != 0;
     // From TXA.c:361  run=0 — gen1 (PostGen, TUNE tone source)
     case Stage::Gen1:      return txa[ch].gen1.p->run      != 0;
     // From TXA.c:369  — uslew: no "run" parameter in create_uslew();
@@ -1421,7 +1421,7 @@ bool TxChannel::stageRunningNow(Stage s) const
     // From TXA.c:434  run=0 — cfir (custom CIC FIR, turned on if needed)
     case Stage::Cfir:      return getRun_cfir(txa[ch].cfir.p) != 0;
     // From TXA.c:451  run=0 — rsmpout (output resampler, turned on if needed)
-    case Stage::RsmpOut:   return txa[ch].rsmpout.p->run   != 0;
+    case Stage::RsmpOut:   return getRun_HBResampler(txa[ch].rsmpout.p)   != 0;
     // From TXA.c:462  run=1 — outmeter
     case Stage::OutMeter:  return txa[ch].outmeter.p->run  != 0;
     default:
@@ -5633,7 +5633,7 @@ int TxChannel::bandpassMinimumPhaseForTest() const
     if (m_channelId < 0 || m_channelId >= MAX_CHANNELS || txa[m_channelId].bp0.p == nullptr) {
         return -1;
     }
-    return txa[m_channelId].bp0.p->mp;
+    return getMp_bandpass(txa[m_channelId].bp0.p);
 #else
     return -1;
 #endif

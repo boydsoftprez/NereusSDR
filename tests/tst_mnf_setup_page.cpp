@@ -37,6 +37,7 @@
 
 #include "core/AppSettings.h"
 #include "core/RxChannel.h"
+#include "core/SampleRateCatalog.h"
 #include "core/WdspEngine.h"
 #include "gui/setup/DspSetupPages.h"
 #include "models/NotchModel.h"
@@ -510,7 +511,7 @@ private slots:
         engine->m_initialized = true;   // friend access (NEREUS_BUILD_TESTS)
 
         RxChannel* ch = engine->createRxChannel(WdspEngine::kFirstSliceChannelId,
-                                                /*inputBufferSize*/ 238,
+                                                bufferSizeForRate(48000),
                                                 /*dspBufferSize*/ 4096,
                                                 /*inputSampleRate*/ 48000,
                                                 /*dspSampleRate*/ 48000,
@@ -549,7 +550,7 @@ private slots:
 
     // Bench row 7: "Min-width readout changes when nc changes". WDSP's
     // min_notch_width is 1600.0 / (nc / 256) * (rate / 48000) for wintype 0
-    // (third_party/wdsp/src/nbp.c:82-96), so halving the coefficient count
+    // (third_party/wdsp/src/nbp.c:91-105), so halving the coefficient count
     // doubles it. Nothing in the tree signalled that before this task, which
     // is why RxChannel gained minNotchWidthChanged.
     void minWidthLabel_followsMinNotchWidthChanged()
@@ -560,7 +561,7 @@ private slots:
         engine->m_initialized = true;   // friend access (NEREUS_BUILD_TESTS)
 
         RxChannel* ch = engine->createRxChannel(WdspEngine::kFirstSliceChannelId,
-                                                238, 4096, 48000, 48000, 48000);
+                                                bufferSizeForRate(48000), 4096, 48000, 48000, 48000);
         QVERIFY(ch);
         // R-R3-39: the lane opens the channel and reads its minimum width.
         QVERIFY(model.waitForReceiveLaneForTest());

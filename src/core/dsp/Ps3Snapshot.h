@@ -85,6 +85,12 @@ struct Ps3StatusSnapshot {
     int feedbackLevel{0};             // info[4]
     int successfulCalibrations{0};    // info[5]
     int solutionStatusBits{0};        // info[6]
+    // TAPR WDSP 2.2.0 calcc.c:2426-2434 and Guide §6.3.20, info[6] & 4.
+    bool insufficientPeakDrive() const
+    {
+        constexpr int kTopBucketOutOfReach = 0x04;
+        return (solutionStatusBits & kTopBucketOutOfReach) != 0;
+    }
     int attemptedCalibrations{0};     // info[7]
     int fileStatusBits{0};            // info[12]
     int dogCount{0};                  // info[13]
