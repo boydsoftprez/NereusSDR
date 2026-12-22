@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): transverterTable, the radio's
+//                transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - removeSlice names the device that caused it;
 //                m_slicesOnKeptRxAntenna; setListeningDeviceName. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -1094,6 +1097,7 @@
 #include "PanadapterModel.h"
 #include "MeterModel.h"
 #include "TransmitModel.h"
+#include "TransverterTable.h"
 #include "core/Hl2OptionsModel.h"
 #include "core/OcMatrix.h"
 #include "core/AnvelinaDxOutputs.h"
@@ -2197,6 +2201,14 @@ public:
     // bank 17).
     const AnvelinaDxOutputs& anvelinaDxOutputs() const { return m_anvelinaDxOutputs; }
     AnvelinaDxOutputs&       anvelinaDxOutputsMutable() { return m_anvelinaDxOutputs; }
+
+    // The radio's transverters, loaded per MAC at connect time and saved with
+    // the other settings after an edit. Empty while Transverters is on the
+    // unbuilt list, and in a remote window.
+    const TransverterTable& transverterTable() const { return m_transverterTable; }
+    TransverterTable&       transverterTable()       { return m_transverterTable; }
+    // The connect path's load, checked against the board connected to.
+    void loadTransverterTable(const QString& mac);
 
     // HL2 I/O board model — single instance; non-null on any HL2 connection.
     // Pushed into P1RadioConnection::setIoBoard() at connect time so the
@@ -9055,6 +9067,11 @@ private:
     // DX OUT 7..10 UI and the connection read the same instance).
     AnvelinaDxOutputs m_anvelinaDxOutputs;
 
+    // The radio's transverters. Dirty from an edit until it is saved.
+    TransverterTable m_transverterTable;
+    bool m_transverterTableDirty{false};
+    bool m_loadingTransverterTable{false};
+
     // HL2 Options model — 9 HL2-specific behavior knobs.  Owned here
     // so the Hl2OptionsTab and (eventually) the P1 codec wire-format
     // layer share one instance.  MAC and load() are called on connect.
@@ -9646,6 +9663,7 @@ private:
     enum class SettingsSaveMode { Blocking, Background };
     void flushPendingSettingsSave(SettingsSaveMode mode);
     void scheduleSettingsSaveRetry();
+    void saveTransverterTableIfDirty();
     void onBackgroundSettingsSaveFinished(quint64 ticket, bool saved, const QString& error);
     QString m_settingsSaveError;
     QSet<int> m_dirtySettingsSliceIds;

@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the table of transverters is
+//                loaded per radio and saved with the other settings.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): adding or closing a slice leaves
 //                the receive antenna where another device listens on it
 //                (applyReceiveRoutingAfter); slices that hear one antenna
@@ -3097,6 +3100,18 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             [this](int, const AlexController::AlexAdcState&) {
         republishAlexAdcSlices();
     });
+    // An edited transverter is saved with the next debounced save. A load,
+    // which also reports its changes, is not an edit.
+    const auto saveTransverters = [this]() {
+        if (!m_loadingTransverterTable) {
+            m_transverterTableDirty = true;
+            scheduleSettingsSave();
+        }
+    };
+    connect(&m_transverterTable, &TransverterTable::slotChanged, this, saveTransverters);
+    connect(&m_transverterTable, &TransverterTable::slotRemoved, this, saveTransverters);
+    connect(&m_transverterTable, &TransverterTable::tunePowerFromTransverterChanged, this,
+            saveTransverters);
     // Shared-input filters, ruling (d): on the HL2 the receive low-pass is
     // the N2ADR board's pins, so a pin edit in Setup (this window's, or a
     // remote window's through the "oc" reload) can change which slices are
@@ -22880,6 +22895,8 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
         m_alexController.setMacAddress(info.macAddress);
         m_alexController.load();
 
+        loadTransverterTable(info.macAddress);
+
         // Load per-MAC Apollo accessory state (present/filter/tuner bools).
         // Phase 3P-F Task 5a.
         m_apolloController.setMacAddress(info.macAddress);
@@ -32360,7 +32377,8 @@ bool RadioModel::saveForStationHandover(QString* error)
             flushPendingSettingsSave();
         }
         if (m_stationHandoverSuppressedReceiverEdits || m_settingsSaveScheduled
-            || !m_dirtySettingsSliceIds.isEmpty() || m_alexControllerDirty) {
+            || !m_dirtySettingsSliceIds.isEmpty() || m_alexControllerDirty
+            || m_transverterTableDirty) {
             if (error) {
                 *error = tr("The Core has unsaved receiver changes while the radio is unavailable. "
                             "It still owns the radio.");
@@ -32473,12 +32491,30 @@ void RadioModel::saveSliceState(SliceModel* slice)
         m_alexController.save();
         m_alexControllerDirty = false;
     }
+    saveTransverterTableIfDirty();
 
     // Flush per-band tune power on every slice save (matches AlexController
     // cadence; save() no-ops when MAC is empty, so pre-connect calls are
     // harmless).
     // Phase 3M-1a G.3. Source: Thetis console.cs:3087-3091 [v2.10.3.13].
     m_transmitModel.save();
+}
+
+void RadioModel::saveTransverterTableIfDirty()
+{
+    if (m_transverterTableDirty) {
+        m_transverterTable.save();
+        m_transverterTableDirty = false;
+    }
+}
+
+void RadioModel::loadTransverterTable(const QString& mac)
+{
+    saveTransverterTableIfDirty();  // an edit still waiting is the last radio's
+    m_loadingTransverterTable = true;
+    m_transverterTable.setBoardCapabilities(boardCapabilities());
+    m_transverterTable.load(mac);
+    m_loadingTransverterTable = false;
 }
 
 void RadioModel::setRemoteVaxChannelStore(SliceModel::VaxChannelStore store)
@@ -32760,6 +32796,7 @@ void RadioModel::teardownConnection()
         m_alexController.save();
         m_alexControllerDirty = false;
     }
+    saveTransverterTableIfDirty();
 
     // Flush per-band tune power on disconnect.
     // Phase 3M-1a G.3. Source: Thetis console.cs:3087-3091 [v2.10.3.13].

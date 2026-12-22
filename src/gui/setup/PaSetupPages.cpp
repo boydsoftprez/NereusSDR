@@ -176,6 +176,9 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA Gain's transverter rows
+//                 follow the radio's table of transverters. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): PA Gain has a row for each
 //                 transverter in use (setTransverterRows) and no XVTR row.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -254,6 +257,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -869,6 +873,13 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         loadProfileIntoUi(*active);
     }
 
+    // The transverter rows follow the radio's table.
+    TransverterTable* const table = &model->transverterTable();
+    const auto showTransverters = [this, table]() { showTransvertersInUse(*table); };
+    connect(table, &TransverterTable::slotChanged, this, showTransverters);
+    connect(table, &TransverterTable::slotRemoved, this, showTransverters);
+    showTransverters();
+
     // R-R3-46 / R-R3-49 (remote-window parity Task 6): a profile's values
     // saved elsewhere (another window, the Core, or the Core handing back
     // its own after a refused change) reach the editor.
@@ -1008,6 +1019,19 @@ bool PaGainByBandPage::rowShowsValues(int row) const
     }
     const int slot = row - PaProfile::kFirstTransverterRow;
     return slot < 0 || m_transverterShowsValues[slot];
+}
+
+void PaGainByBandPage::showTransvertersInUse(const TransverterTable& table)
+{
+    QList<TransverterRow> rows;
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        const Transverter& transverter = table.slot(slot);
+        if (transverter.used) {
+            rows.append({slot, transverter.name,
+                         transverter.txThrough == TransmitThrough::ReceiveOnly});
+        }
+    }
+    setTransverterRows(rows);
 }
 
 void PaGainByBandPage::setTransverterRows(const QList<TransverterRow>& rows)

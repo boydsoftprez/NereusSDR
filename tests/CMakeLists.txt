@@ -1899,6 +1899,8 @@ nereus_add_test(tst_band_2m)
 nereus_add_test(tst_band_2m_stores)
 # The transverters' bands VHF0 to VHF13 and their per-band state.
 nereus_add_test(tst_band_transverter_slots)
+# The table of transverters: selection, translation, checks and storage.
+nereus_add_test(tst_transverter_table)
 nereus_add_test(tst_band_link_fit EXTRA_LABELS session)
 nereus_add_test(tst_slice_has_settings_for)
 nereus_add_test(tst_band_defaults)

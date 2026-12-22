@@ -34,6 +34,8 @@
 //   - setDeleteConfirmedForTest(bool)    — bypass QMessageBox confirm
 //   - setResetConfirmedForTest(bool)     — bypass QMessageBox confirm
 //
+// 2026-12-22: Transverters (VHF0-VHF13): the rows follow the radio's table.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Transverters (VHF0-VHF13): a row for each one in use, and no
 // XVTR row. J.J. Boyd (KG4VCF),
 // AI-assisted via Claude Code.
@@ -129,6 +131,7 @@ private slots:
     void on_air_locks_the_transmitting_band_while_another_device_holds();
     void on_air_follows_the_transmitting_band_through_a_band_change();
     void transverters_have_rows_after_wwv_and_xvtr_has_none();
+    void transverter_rows_follow_the_radios_table();
     void transverter_row_edits_its_own_band_and_keeps_xvtr();
     void on_air_opens_the_transmitting_transverters_row();
 };
@@ -840,6 +843,40 @@ void TstPaGainByBandPageEditor::transverters_have_rows_after_wwv_and_xvtr_has_no
     QVERIFY(page.gainSpinForTest(Band::VHF1)->toolTip().contains(QStringLiteral("2MV")));
     QVERIFY(!page.receiveOnlyLabelForTest(Band::VHF1)->isVisible());
     QCOMPARE(page.bandLabelForTest(Band::VHF2)->text(), QStringLiteral("VHF2"));
+}
+
+// Without anyone telling the page: what is in the radio's table shows, when
+// the page opens and after each edit.
+void TstPaGainByBandPageEditor::transverter_rows_follow_the_radios_table()
+{
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    RadioModel model;
+    primeModelWithProfiles(model);
+    TransverterTable& table = model.transverterTable();
+    Transverter one;
+    one.used = true;
+    one.name = QStringLiteral("144H");
+    one.beginMhz = 144.0;
+    one.endMhz = 146.0;
+    one.loMhz = 116.0;
+    QVERIFY(table.setSlot(0, one));
+
+    PaGainByBandPage page(&model);
+    QVERIFY(page.bandLabelForTest(Band::VHF0) != nullptr);
+    QCOMPARE(page.bandLabelForTest(Band::VHF0)->text(), QStringLiteral("144H"));
+    QVERIFY(page.gainSpinForTest(Band::VHF0)->isVisibleTo(&page));
+    QVERIFY(page.bandLabelForTest(Band::VHF1) == nullptr);
+
+    one.name = QStringLiteral("144V");
+    one.txThrough = TransmitThrough::ReceiveOnly;
+    QVERIFY(table.setSlot(1, one));
+    QCOMPARE(page.bandLabelForTest(Band::VHF1)->text(), QStringLiteral("144V"));
+    QVERIFY(page.receiveOnlyLabelForTest(Band::VHF1)->isVisibleTo(&page));
+    QVERIFY(!page.gainSpinForTest(Band::VHF1)->isVisibleTo(&page));
+
+    table.removeSlot(0);
+    QVERIFY(!page.bandLabelForTest(Band::VHF0)->isVisibleTo(&page));
+    QVERIFY(page.bandLabelForTest(Band::VHF1)->isVisibleTo(&page));
 }
 
 void TstPaGainByBandPageEditor::transverter_row_edits_its_own_band_and_keeps_xvtr()

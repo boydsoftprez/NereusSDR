@@ -129,6 +129,9 @@
 //                 the adjust tooltip's stray %, and the Default profile found
 //                 by its real name after a delete). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA Gain's transverter rows
+//                 follow the radio's table (showTransvertersInUse). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): PA Gain has a row for each
 //                 transverter in use (setTransverterRows) and no XVTR row.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -206,6 +209,7 @@ namespace NereusSDR {
 class PaCalibrationGroup;
 class PaProfileManager;
 class MetricLabel;
+class TransverterTable;
 struct BoardCapabilities;
 
 // ---------------------------------------------------------------------------
@@ -517,6 +521,8 @@ private:
     void setBandRowToolTips(int row, const QString& name);
     /// Whether row `row` shows its values: built, in use, not receive only.
     bool rowShowsValues(int row) const;
+    // setTransverterRows for the transverters the radio's table has.
+    void showTransvertersInUse(const TransverterTable& table);
 
     /// Borrowed PaProfileManager from RadioModel (Phase 4A wiring).
     /// Lifetime is RadioModel's lifetime; not owned.

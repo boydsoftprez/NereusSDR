@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): receives2m. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-11-06 - ddcIndexLimit: the reported count limits which DDCs a
 //                 gateware 2-ADC board has. J.J. Boyd (KG4VCF), with
 //                 AI-assisted transformation via Anthropic Claude Code.
@@ -461,6 +463,19 @@ struct BoardCapabilities {
     bool hasAlexTxRouting;
     int  xvtrJackCount;
     int  antennaInputCount;
+
+    // The radio receives 144 to 148 MHz itself, so a transverter's IF may be
+    // on 2 m. True only for a board with a source that says so. None has one
+    // yet, so every row is false. Checked 2026-12-22:
+    //   - Thetis and mi0bot-Thetis allow 2 m on any model by an operator's
+    //     setting, never by board: MaxFreq is 61.44 MHz unless changed.
+    //     From Thetis console.cs:15552, setup.cs:14070-14072 [v2.10.3.15]
+    //   - No text or source in n1gp-Anvelina_PROIII [@8e86a61] or
+    //     TAPR-OpenHPSDR-Firmware [@e7c6584] was found to name a board that
+    //     receives 2 m, and the ANAN-7000DLE guides Thetis carries
+    //     (Documentation/Radio) give 9 kHz to 60 MHz.
+    // The transverter bench check on a 7000DLE decides that board's row.
+    bool receives2m {false};
 
     // Antenna extensions (Phase 3P-I-a)
     // hasAlex2:           P2 second BPF bank (OrionMKII + Saturn family).
