@@ -37,6 +37,13 @@
 //                                    and what is assumed. Behaviour
 //                                    unchanged. AI tooling: Anthropic
 //                                    Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook: the (CQ), [ITU] and
+//                                    {continent} overrides are kept per
+//                                    alias; entityForExactCallsign,
+//                                    entityForPrefix, isAlias and
+//                                    entityByName. The upstream lookups
+//                                    are unchanged. AI tooling: Anthropic
+//                                    Claude Code.
 
 #include "CtyDatParser.h"
 
@@ -136,6 +143,8 @@ void CtyDatParser::parse(const QStringList& lines)
     m_maxPrefixLen = 0;
     m_exactPosition.clear();
     m_prefixPosition.clear();
+    m_exactZones.clear();
+    m_prefixZones.clear();
 
     // We accumulate alias lines until we hit a new entity header.
     DxccEntity current;
@@ -151,6 +160,7 @@ void CtyDatParser::parse(const QStringList& lines)
         // Register primary prefix itself
         m_prefixTable.insert(current.primaryPrefix, current.primaryPrefix);
         m_prefixPosition.remove(current.primaryPrefix);
+        m_prefixZones.remove(current.primaryPrefix);
         m_maxPrefixLen = std::max(m_maxPrefixLen, (int)current.primaryPrefix.length());
 
         // Parse accumulated alias buffer
@@ -171,6 +181,7 @@ void CtyDatParser::parse(const QStringList& lines)
                 const QString exact = cleanPrefix(tok.mid(1)).toUpper();
                 if (!exact.isEmpty()) {
                     m_exactMatch.insert(exact, current.primaryPrefix);
+                    m_exactZones.insert(exact, zoneOverride(tok));
                     // NereusSDR: the override belongs to this alias only.
                     if (const auto pos = latLongOverride(tok)) {
                         m_exactPosition.insert(exact, *pos);
@@ -183,6 +194,7 @@ void CtyDatParser::parse(const QStringList& lines)
                 const QString pfx = cleanPrefix(tok).toUpper();
                 if (!pfx.isEmpty()) {
                     m_prefixTable.insert(pfx, current.primaryPrefix);
+                    m_prefixZones.insert(pfx, zoneOverride(tok));
                     m_maxPrefixLen = std::max(m_maxPrefixLen, (int)pfx.length());
                     // NereusSDR: the override belongs to this alias only.
                     if (const auto pos = latLongOverride(tok)) {
@@ -327,6 +339,74 @@ std::optional<GeoPosition> CtyDatParser::positionForCallsign(const QString& call
         return std::nullopt;
     }
     return GeoPosition{entity->latitude, entity->longitude};
+}
+
+// NereusSDR additions for the logbook, from here down.
+CtyDatParser::ZoneOverride CtyDatParser::zoneOverride(const QString& raw)
+{
+    static const QRegularExpression cqRe(R"(\((\d+)\))");
+    static const QRegularExpression ituRe(R"(\[(\d+)\])");
+    static const QRegularExpression continentRe(R"(\{(\w+)\})");
+    return {cqRe.match(raw).captured(1).toInt(), ituRe.match(raw).captured(1).toInt(),
+            continentRe.match(raw).captured(1).toUpper()};
+}
+
+std::optional<DxccEntity> CtyDatParser::withOverride(const QString& primaryPrefix,
+                                                     const ZoneOverride& zones) const
+{
+    const DxccEntity* entity = entityByPrefix(primaryPrefix);
+    if (entity == nullptr) {
+        return std::nullopt;
+    }
+    DxccEntity result = *entity;
+    if (zones.cqZone > 0) {
+        result.cqZone = zones.cqZone;
+    }
+    if (zones.ituZone > 0) {
+        result.ituZone = zones.ituZone;
+    }
+    if (!zones.continent.isEmpty()) {
+        result.continent = zones.continent;
+    }
+    return result;
+}
+
+std::optional<DxccEntity> CtyDatParser::entityForExactCallsign(const QString& callsign) const
+{
+    const QString call = callsign.toUpper();
+    const auto it = m_exactMatch.constFind(call);
+    if (it == m_exactMatch.constEnd()) {
+        return std::nullopt;
+    }
+    return withOverride(it.value(), m_exactZones.value(call));
+}
+
+std::optional<DxccEntity> CtyDatParser::entityForPrefix(const QString& part) const
+{
+    const QString text = part.toUpper();
+    for (qsizetype length = std::min<qsizetype>(m_maxPrefixLen, text.size()); length >= 1; --length) {
+        const QString prefix = text.left(length);
+        const auto it = m_prefixTable.constFind(prefix);
+        if (it != m_prefixTable.constEnd()) {
+            return withOverride(it.value(), m_prefixZones.value(prefix));
+        }
+    }
+    return std::nullopt;
+}
+
+bool CtyDatParser::isAlias(const QString& part) const
+{
+    return m_prefixTable.contains(part.toUpper());
+}
+
+const DxccEntity* CtyDatParser::entityByName(const QString& name) const
+{
+    for (auto it = m_entityByPrefix.constBegin(); it != m_entityByPrefix.constEnd(); ++it) {
+        if (it.value().name.compare(name.trimmed(), Qt::CaseInsensitive) == 0) {
+            return &it.value();
+        }
+    }
+    return nullptr;
 }
 
 } // namespace NereusSDR

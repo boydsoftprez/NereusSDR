@@ -27,6 +27,13 @@
 //                                    prefix or exact call;
 //                                    positionForCallsign. AI tooling:
 //                                    Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook: the (CQ), [ITU] and
+//                                    {continent} overrides are kept per
+//                                    alias; entityForExactCallsign,
+//                                    entityForPrefix, isAlias and
+//                                    entityByName. The upstream lookups
+//                                    are unchanged. AI tooling: Anthropic
+//                                    Claude Code.
 
 #pragma once
 
@@ -79,6 +86,16 @@ public:
     // header position. std::nullopt when the callsign resolves to nothing.
     std::optional<GeoPosition> positionForCallsign(const QString& callsign) const;
 
+    // NereusSDR additions for the logbook. Each returned entity carries the
+    // matched alias's own zones and continent where cty.dat gives them.
+    // The whole callsign, slashes included, listed as an exact call ("=").
+    std::optional<DxccEntity> entityForExactCallsign(const QString& callsign) const;
+    // The longest prefix of one part of a callsign (no slash).
+    std::optional<DxccEntity> entityForPrefix(const QString& part) const;
+    // Is this, whole, one of the listed prefixes?
+    bool isAlias(const QString& part) const;
+    const DxccEntity* entityByName(const QString& name) const;
+
     int entityCount() const { return m_entityByPrefix.size(); }
     bool isLoaded()   const { return !m_entityByPrefix.isEmpty(); }
 
@@ -102,6 +119,16 @@ private:
     // NereusSDR addition: <lat/long> overrides keyed like the tables above.
     QHash<QString, GeoPosition> m_exactPosition;
     QHash<QString, GeoPosition> m_prefixPosition;
+    // NereusSDR addition: (CQ), [ITU] and {continent} overrides, likewise.
+    struct ZoneOverride {
+        int cqZone{0};
+        int ituZone{0};
+        QString continent;
+    };
+    static ZoneOverride zoneOverride(const QString& raw);
+    std::optional<DxccEntity> withOverride(const QString& primaryPrefix, const ZoneOverride& zones) const;
+    QHash<QString, ZoneOverride> m_exactZones;
+    QHash<QString, ZoneOverride> m_prefixZones;
 };
 
 } // namespace NereusSDR

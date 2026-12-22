@@ -7,6 +7,8 @@
 #include <QSqlDatabase>
 #include <QJsonObject>
 
+#include <functional>
+
 namespace NereusSDR {
 
 class NEREUS_CORE_EXPORT LogbookStore final {
@@ -36,6 +38,14 @@ public:
     static constexpr int kBatch = 64;
     bool open(const QString& path);
     QString error() const { return m_error; }
+    // The log could not be upgraded and is still in use as it was. Contacts
+    // can be read and added, and the next upgrade carries them over.
+    bool readAndAddOnly() const { return !m_notice.isEmpty(); }
+    // Why, in words for the operator. Empty when there is nothing to say.
+    QString upgradeNotice() const { return m_notice; }
+    // Passed to LogbookSchema::upgrade by every open. Setting it, or clearing
+    // it, also forgets earlier failures.
+    static void setUpgradeFaultForTest(std::function<bool(int step)> fault);
     enum class SaveResult { Saved, Similar, Identical, Error };
     SaveResult saveContact(const LogEntry& entry, bool allowSimilar = false,
                            const QString& destination = {}, qint64* savedId = nullptr);
@@ -63,6 +73,13 @@ public:
 private:
     bool insertContacts(const QVector<LogEntry>& contacts, ImportResult& result, bool allowSimilar,
                         const QString& destination = {}, qint64* savedId = nullptr);
+    // Starts a write. Another program or window may have upgraded the file
+    // since it was opened, so each write learns the layout again.
+    bool begin();
+    bool upgradeIfDue(const QString& path);
+    bool insertContact(QSqlQuery& insert, const LogEntry& entry, const QByteArray& record);
+    bool prepareInsert(QSqlQuery& insert);
+    bool bookAndLastId(QString& book, qint64& lastId);
     bool ensureQueue();
     bool configureReplica();
     bool writeBatch(const QJsonArray& rows, const QString& destination, int& added);
@@ -70,6 +87,8 @@ private:
     bool m_replica = false;
     bool fail(const QString& reason);
     QSqlDatabase m_db;
+    int m_schema = 0;
     QString m_error;
+    QString m_notice;
 };
 } // namespace NereusSDR

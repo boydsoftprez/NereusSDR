@@ -835,6 +835,12 @@ nereus_add_test(tst_container_picker_catalog)
 nereus_add_test(tst_qrz_lookup)
 nereus_add_test(tst_wavelog_sync)
 nereus_add_test(tst_logbook_store)
+# Station logbook: schema 2, permanent identities and the upgrade of an
+# operator's log, with a forced failure after each step.
+nereus_add_test(tst_logbook_schema)
+target_compile_definitions(tst_logbook_schema PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_contact_fields)
+target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 nereus_add_test(tst_logbook_dialog)
 nereus_add_test(tst_qso_log_applet)

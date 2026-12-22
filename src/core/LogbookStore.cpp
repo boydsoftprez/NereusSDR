@@ -3,17 +3,49 @@
 #include "LogbookStore.h"
 #include "AdifLog.h"
 #include "AppSettings.h"
+#include "logbook/LogbookSchema.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
+#include <QMutex>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QUuid>
 
 namespace NereusSDR {
+namespace {
+// The log is opened every few seconds while a device is in step. A failed
+// upgrade copies and checks the whole file, so it is not tried on every open.
+constexpr auto kUpgradeRetry = std::chrono::minutes(10);
+struct UpgradeFailures {
+    struct Failure {
+        QDeadlineTimer retry;
+        QString reason;
+    };
+    QMutex mutex;
+    QHash<QString, Failure> byPath;
+    std::function<bool(int)> faultForTest;
+};
+UpgradeFailures& upgradeFailures()
+{
+    static UpgradeFailures failures;
+    return failures;
+}
+} // namespace
+
+void LogbookStore::setUpgradeFaultForTest(std::function<bool(int step)> fault)
+{
+    UpgradeFailures& failures = upgradeFailures();
+    const QMutexLocker lock(&failures.mutex);
+    failures.byPath.clear();
+    failures.faultForTest = std::move(fault);
+}
+
 QString LogbookStore::defaultPath()
 {
     return corePath(AppSettings::instance().filePath());
@@ -60,29 +92,104 @@ bool LogbookStore::open(const QString& path)
     m_db.setDatabaseName(path);
     m_db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=250");
     if (!m_db.open()) { return fail(m_db.lastError().text()); }
-    QSqlQuery query(m_db);
-    if (!query.exec("PRAGMA user_version") || !query.next()) { return fail(query.lastError().text()); }
-    const int version = query.value(0).toInt();
-    query.finish();
-    if (version == 1) { return !m_replica || configureReplica(); }
-    if (version != 0) { return fail("Unsupported logbook database version."); }
-    if (!m_db.transaction()) { return fail(m_db.lastError().text()); }
-    // Keep the complete ADIF record alongside searchable fields, including
-    // vendor extensions and confirmation tags unknown to this version.
-    if (!query.exec("CREATE TABLE contacts (id INTEGER PRIMARY KEY, callsign TEXT NOT NULL,"
-                    "utc INTEGER NOT NULL, band TEXT, mode TEXT, adif BLOB NOT NULL UNIQUE)")
-        || !query.exec("CREATE INDEX contacts_time ON contacts(utc DESC,id DESC)")
-        || !query.exec("CREATE INDEX contacts_call ON contacts(callsign,utc)")
-        || !query.exec("PRAGMA user_version=1")) {
-        m_db.rollback();
-        return fail(query.lastError().text());
+    m_schema = LogbookSchema::version(m_db);
+    if (m_schema < 0) { return fail("The logbook could not be read."); }
+    if (m_schema == 0) {
+        // Another window may be making the same new log, so look again inside.
+        if (!begin()) { return false; }
+        if (m_schema == 0) {
+            QString reason;
+            if (!LogbookSchema::create(m_db, m_replica, &reason)) {
+                m_db.rollback();
+                return fail(reason);
+            }
+            m_schema = LogbookSchema::kVersion;
+        }
+        if (!m_db.commit()) {
+            const QString reason = m_db.lastError().text();
+            m_db.rollback();
+            return fail(reason);
+        }
     }
-    if (!m_db.commit()) {
-        const QString reason = m_db.lastError().text();
-        m_db.rollback();
-        return fail(reason);
-    }
+    if (m_schema > LogbookSchema::kVersion) { return fail("This logbook was made by a newer version."); }
+    if (m_schema < LogbookSchema::kVersion && !upgradeIfDue(path)) { return false; }
     return !m_replica || configureReplica();
+}
+
+bool LogbookStore::upgradeIfDue(const QString& path)
+{
+    UpgradeFailures& failures = upgradeFailures();
+    const QString key = QFileInfo(path).canonicalFilePath();
+    std::function<bool(int)> fault;
+    {
+        const QMutexLocker lock(&failures.mutex);
+        const auto failed = failures.byPath.constFind(key);
+        if (failed != failures.byPath.constEnd() && !failed->retry.hasExpired()) {
+            m_notice = failed->reason;
+            return true;
+        }
+        fault = failures.faultForTest;
+    }
+    const LogbookSchema::UpgradeResult result = LogbookSchema::upgrade(m_db, path, fault);
+    const QMutexLocker lock(&failures.mutex);
+    if (result.ok) {
+        failures.byPath.remove(key);
+        m_schema = LogbookSchema::kVersion;
+        return true;
+    }
+    if (!result.readOnly) { return fail(result.reason); }
+    failures.byPath.insert(key, {QDeadlineTimer(kUpgradeRetry), result.reason});
+    m_notice = result.reason;
+    return true;
+}
+
+bool LogbookStore::begin()
+{
+    QSqlQuery query(m_db);
+    if (!query.exec("BEGIN IMMEDIATE")) { return fail(query.lastError().text()); }
+    m_schema = LogbookSchema::version(m_db);
+    if (m_schema < 0 || m_schema > LogbookSchema::kVersion) {
+        m_db.rollback();
+        return fail(m_schema < 0 ? "The logbook could not be read." : "This logbook was made by a newer version.");
+    }
+    return true;
+}
+
+// Until every writer sends identities, a contact saved here is known to the
+// other side only by its ADIF text. Its identity comes from that text, so a
+// device and the Core still agree.
+bool LogbookStore::prepareInsert(QSqlQuery& insert)
+{
+    if (m_schema == 1) {
+        return insert.prepare("INSERT INTO contacts(callsign,utc,band,mode,adif) "
+                              "VALUES(?,?,?,?,?) ON CONFLICT(adif) DO NOTHING");
+    }
+    QString names = "uid,rev,adif";
+    QString marks = "?,1,?";
+    for (const auto& column : LogbookSchema::searchColumns({})) {
+        names += "," + column.first;
+        marks += ",?";
+    }
+    return insert.prepare("INSERT INTO contacts(" + names + ") SELECT " + marks
+                          + " WHERE NOT EXISTS(SELECT 1 FROM contacts WHERE adif=?) ON CONFLICT(uid) DO NOTHING");
+}
+
+bool LogbookStore::insertContact(QSqlQuery& insert, const LogEntry& entry, const QByteArray& record)
+{
+    int at = 0;
+    if (m_schema == 1) {
+        insert.bindValue(at++, entry.call.trimmed().toUpper());
+        insert.bindValue(at++, entry.timeOn.toSecsSinceEpoch());
+        insert.bindValue(at++, entry.band);
+        insert.bindValue(at++, entry.mode);
+        insert.bindValue(at++, record);
+    } else {
+        insert.bindValue(at++, LogbookSchema::identityFor(record).toString(QUuid::WithoutBraces));
+        insert.bindValue(at++, record);
+        for (const auto& column : LogbookSchema::searchColumns(entry)) { insert.bindValue(at++, column.second); }
+        insert.bindValue(at++, record);
+    }
+    return insert.exec();
 }
 
 bool LogbookStore::importAdif(const QString& path, ImportResult& result)
@@ -163,7 +270,7 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
     result = {};
     m_error.clear();
     if (contacts.isEmpty()) { return fail("No contacts found in the ADIF file."); }
-    if (!m_db.transaction()) { return fail(m_db.lastError().text()); }
+    if (!begin()) { return false; }
     const auto rollback = [this](const QString& reason) {
         m_db.rollback();
         return fail(reason);
@@ -175,10 +282,7 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
     if (m_replica && !outbox.prepare("INSERT INTO pending_core(contact_id,live) VALUES(?,?)")) {
         return rollback(outbox.lastError().text());
     }
-    if (!insert.prepare("INSERT INTO contacts(callsign,utc,band,mode,adif) "
-                        "VALUES(?,?,?,?,?) ON CONFLICT(adif) DO NOTHING")) {
-        return rollback(insert.lastError().text());
-    }
+    if (!prepareInsert(insert)) { return rollback(insert.lastError().text()); }
     if (!nearTime.prepare("SELECT adif FROM contacts WHERE callsign=? AND utc BETWEEN ? AND ? AND id<>?")) {
         return rollback(nearTime.lastError().text());
     }
@@ -189,16 +293,11 @@ bool LogbookStore::insertContacts(const QVector<LogEntry>& contacts, ImportResul
         }
         const QString call = entry.call.trimmed().toUpper();
         const qint64 utc = entry.timeOn.toSecsSinceEpoch();
-        insert.bindValue(0, call);
-        insert.bindValue(1, utc);
-        insert.bindValue(2, entry.band);
-        insert.bindValue(3, entry.mode);
         const QByteArray record = entry.toAdifRecord().toUtf8();
         if (record.size() > 144 * 1024) {
             return rollback("A contact exceeds the 144 KiB sync limit. Nothing was saved.");
         }
-        insert.bindValue(4, record);
-        if (!insert.exec()) { return rollback(insert.lastError().text()); }
+        if (!insertContact(insert, entry, record)) { return rollback(insert.lastError().text()); }
         if (insert.numRowsAffected() == 0) {
             ++pending.duplicates;
             continue;
@@ -305,8 +404,7 @@ bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination
 {
     if (rows.size() > kBatch) { return fail("Invalid logbook batch."); }
     QSqlQuery insert(m_db);
-    if (!insert.prepare("INSERT INTO contacts(callsign,utc,band,mode,adif) VALUES(?,?,?,?,?) "
-                        "ON CONFLICT(adif) DO NOTHING")) { return fail(insert.lastError().text()); }
+    if (!prepareInsert(insert)) { return fail(insert.lastError().text()); }
     qint64 previous = 0;
     for (const auto& item : rows) {
         const QJsonObject row = item.toObject();
@@ -322,12 +420,7 @@ bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination
             return fail("Invalid ADIF in shared logbook.");
         }
         const auto& e = parsed.first();
-        insert.bindValue(0, e.call.trimmed().toUpper());
-        insert.bindValue(1, e.timeOn.toSecsSinceEpoch());
-        insert.bindValue(2, e.band);
-        insert.bindValue(3, e.mode);
-        insert.bindValue(4, e.toAdifRecord().toUtf8());
-        if (!insert.exec()) { return fail(insert.lastError().text()); }
+        if (!insertContact(insert, e, e.toAdifRecord().toUtf8())) { return fail(insert.lastError().text()); }
         if (!insert.numRowsAffected()) { continue; }
         ++added;
         if (!m_replica && !destination.isEmpty() && row.value("live").toBool()) {
@@ -342,29 +435,44 @@ bool LogbookStore::writeBatch(const QJsonArray& rows, const QString& destination
     return true;
 }
 
+bool LogbookStore::bookAndLastId(QString& book, qint64& lastId)
+{
+    QSqlQuery query(m_db);
+    if (m_schema == 1
+        && (!query.exec("CREATE TABLE IF NOT EXISTS book_identity (singleton INTEGER PRIMARY KEY,book TEXT)")
+            || !query.exec("INSERT OR IGNORE INTO book_identity VALUES(1,lower(hex(randomblob(16))))"))) {
+        return fail(query.lastError().text());
+    }
+    const QString source = m_schema == 1 ? "(SELECT book FROM book_identity WHERE singleton=1)"
+                                         : "(SELECT value FROM meta WHERE key='book')";
+    if (!query.exec("SELECT " + source + ",coalesce((SELECT max(id) FROM contacts),0)") || !query.next()) {
+        return fail(query.lastError().text());
+    }
+    book = query.value(0).toString();
+    lastId = query.value(1).toLongLong();
+    return !book.isEmpty() || fail("The logbook has no identity.");
+}
+
 bool LogbookStore::exchange(const QJsonObject& packet, QJsonObject& reply, const QString& destination)
 {
     bool ok = false;
     const qint64 after = packet.value("after").toString().toLongLong(&ok);
     if (m_replica || !ok || after < 0 || !packet.value("rows").isArray()
         || !packet.value("book").isString()) { return fail("Invalid logbook request."); }
-    QSqlQuery query(m_db);
-    const QString identitySql = QStringLiteral(
-        "SELECT book,coalesce((SELECT max(id) FROM contacts),0) FROM book_identity WHERE singleton=1");
-    if (!query.exec(identitySql) || !query.next()) {
-        if (!query.exec("CREATE TABLE IF NOT EXISTS book_identity (singleton INTEGER PRIMARY KEY,book TEXT)")
-            || !query.exec("INSERT OR IGNORE INTO book_identity VALUES(1,lower(hex(randomblob(16))))")
-            || !query.exec(identitySql) || !query.next()) { return fail(query.lastError().text()); }
-    }
-    const QString book = query.value(0).toString();
+    if (!begin()) { return false; }
+    const auto rollback = [this](const QString& reason) {
+        m_db.rollback();
+        return fail(reason);
+    };
+    QString book;
+    qint64 lastId = 0;
+    if (!bookAndLastId(book, lastId)) { return rollback(m_error); }
     const QString requested = packet.value("book").toString();
-    if ((!requested.isEmpty() && requested != book) || after > query.value(1).toLongLong()) {
-        return fail("The Core logbook changed. Existing copy preserved.");
+    if ((!requested.isEmpty() && requested != book) || after > lastId) {
+        return rollback("The Core logbook changed. Existing copy preserved.");
     }
-    query.finish();
     int added = 0;
     QJsonArray rows;
-    if (!m_db.transaction()) { return fail(m_db.lastError().text()); }
     if (!writeBatch(packet.value("rows").toArray(), destination, added) || !readBatch(false, after, rows)) {
         m_db.rollback();
         return false;
@@ -387,7 +495,7 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
         return fail("Unexpected Core logbook response.");
     }
     if (rows.isEmpty() && packet.value("rows").toArray().isEmpty() && old == book) { return true; }
-    if (!m_db.transaction()) { return fail(m_db.lastError().text()); }
+    if (!begin()) { return false; }
     const auto rollback = [this](QString reason) { m_db.rollback(); return fail(reason); };
     QSqlQuery query(m_db);
     query.prepare("UPDATE core_cursor SET book=?,seq=? WHERE singleton=1 AND book=? AND seq=?");
@@ -396,6 +504,11 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
     query.addBindValue(old);
     query.addBindValue(after);
     if (!query.exec() || query.numRowsAffected() != 1) { return rollback("Stale Core reply."); }
+    if (m_schema >= 2) {
+        query.prepare("UPDATE meta SET value=? WHERE key='book'");
+        query.addBindValue(book);
+        if (!query.exec()) { return rollback(query.lastError().text()); }
+    }
     int inserted = 0;
     if (!writeBatch(rows, {}, inserted)) { return rollback(m_error); }
     query.prepare("DELETE FROM pending_core WHERE contact_id=?");

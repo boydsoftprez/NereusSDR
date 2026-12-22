@@ -1400,6 +1400,8 @@ set(CORE_SOURCES
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
+    src/core/logbook/ContactFields.cpp
+    src/core/logbook/LogbookSchema.cpp
     src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp
