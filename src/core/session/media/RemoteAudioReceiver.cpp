@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Cover consecutive arrival gaps and single-interval
+//               rewinds in native playback. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-12-22: Conceal a gap before a delayed successor starves the
 //               device matcher. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Conceal a second stall on demand when the native matcher
@@ -1536,9 +1539,12 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
         const bool due = jitter.hasReady(now);
         // A delayed batch can arrive one packet at a time. If the device
         // would run dry, take the exact next packet once per pass, even
-        // if it is the only one here. A lone rewind already played as
-        // concealment and keeps its existing deadline.
-        if (!due && (i != 0 || !shortBeforeWake || jitter.hasLoneRewind())) {
+        // if it is the only one here. A late copy of the last concealed
+        // interval has the same source position. A deeper rewind moves
+        // the source clock backwards and keeps its existing deadline.
+        const bool rewindsPastLast = jitter.hasLoneRewind()
+            && matcherLastTimestamp != jitter.nextTimestamp();
+        if (!due && (i != 0 || !shortBeforeWake || rewindsPastLast)) {
             break;
         }
         if (!matcherTakesPacket()) {
@@ -1554,10 +1560,14 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
         // The next interval is missing and the device cannot wait for
         // another wake. A delayed successor moves the normal loss deadline
         // later, even past the last playable callback. Conceal the hole
-        // in order, as in the receiver-owned matcher. An empty queue
-        // still follows the jitter buffer's hold policy.
+        // in order, as in the receiver-owned matcher. When an early
+        // release emptied the queue, its original deadline may also
+        // leave a second stall uncovered. At the base hold, wait for
+        // the next packet's expected arrival before concealing an empty
+        // queue. The dry-read check above still gates demand release.
         if (!due && !frame) {
-            frame = jitter.concealExpectedNow(now);
+            const bool arrivalOverdue = now - lastAdmitted > jitter.packetDurationNs();
+            frame = jitter.concealExpectedNow(now, arrivalOverdue);
         }
         if (!frame) { break; }
         matcherRefused = false;

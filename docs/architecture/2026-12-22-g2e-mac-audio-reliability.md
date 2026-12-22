@@ -24,6 +24,7 @@ packets counts as an internal loss. The table excludes the first run's
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 10:51:57–10:54:56 | 4,500 | 4,469 | 16 | 42.7 ms | 149.8 ms |
 | 10:57:14–10:58:59 | 2,625 | 2,617 | 8 | 40.1 ms | 152.6 ms |
+| 11:08:20–11:10:19 | 3,000 | 2,974 | 26 | 40.2 ms | 225.0 ms |
 
 At 10:53:24 the Pi sent consecutive probes 40.1 ms apart. They reached
 the Mac kernel 149.8 ms apart. The test process read the second one
@@ -44,6 +45,18 @@ run. Its playback underflow counter moved from 13 to 19 between the
 10:58:09 and 10:59:09 reports. A minute counter cannot assign those six
 underflows to specific packets.
 
+The third run included one reordering. We counted missing sequence
+numbers after collecting all arrivals. At 11:08:41 two datagrams sent
+40 ms apart reached the Mac kernel 225 ms apart. The reader picked up
+the latter 0.1 ms later. The 99th percentile kernel-to-reader delay
+was 0.21 ms. Over 116 s of Core reports the source supplied 5,568,064
+frames and the sender accepted 2,900 packets with a maximum spacing
+of 43.5 ms. Speaker underruns, trims, source drops, send rejections
+and radio send errors did not increase. In an overlapping window of
+the same Mac session (11:08:07–11:10:08), the live receiver counted
+224 additional underflows and 28 additional missing packets. The two
+windows have different boundaries.
+
 ## Native playback
 
 The receiver's own matcher already uses AudioJitterBuffer::concealExpectedNow
@@ -51,10 +64,17 @@ when a missing interval blocks the next device read. The native device
 matcher excluded this case whenever a later packet was queued. A delayed
 successor moves the projected loss deadline past the device deadline.
 The native path now invokes the same concealment when the device cannot
-cover the next worker wake. Startup, regular reordering, lone rewinds,
-empty-queue policy, clock matching and configured delay stay unchanged.
-The change is in the shared receive path and applies to native matcher
-playback on all platforms.
+cover the next worker wake. This affects the shared receive path on
+all platforms using the native device matcher.
+
+The third run exposed two further cases. A second arrival gap after
+early release can exhaust the device while the queue is empty. At
+the base hold we now permit concealment when a packet interval has
+elapsed since the last admission and a dry read is imminent. A late
+copy of the most recently concealed packet can also play early when
+its source position matches the last one submitted. A deeper rewind
+keeps its deadline. Startup, normal reordering, clock matching and
+configured delay stay unchanged.
 
 In tst_remote_audio_receiver the old +108 ms successor case allowed
 two dry reads before the projected deadline. A +119 ms case allowed
@@ -73,11 +93,24 @@ device reads, not durations or numbers of audible interruptions.
 | --- | ---: | ---: | ---: |
 | First, original → fixed | 0 → 0 | 0 → 0 | 0 → 0 |
 | Second, original → fixed | 21 → 0 | 10 → 0 | 7 → 0 |
+| Third, original → fixed | 151 → 0 | 115 → 0 | 61 → 0 |
 
-The replay compared merged #916 with this patch. Neither version
-overflowed. Decoded and concealed counts stayed identical for each
-trace. This isolates the recovery change under deterministic scheduling.
-It does not reproduce a stalled Mac scheduler or a hardware speaker.
+The first two traces gave the same dry-read results on merged #916
+and the Wavelog build. We replayed all three against the original
+Wavelog library and a separate relink using the same Wavelog objects
+with the two receive source files rebuilt. No replay overflowed. On
+the first two traces decoded and concealed counts stayed identical.
+On the third, the delayed-successor fix alone still left 32, 30 and
+19 dry reads. The complete fix concealed 34, 34 and 36 intervals
+respectively, up from 31 each. This trades empty device reads for
+synthesized audio. A zero count cannot guarantee inaudible recovery,
+especially during longer outages. Replay does not model a stalled Mac
+scheduler, actual RF audio or a physical speaker.
+
+The short regression cases in tst_remote_audio_receiver exercise
+successive delays, a late packet at the last concealed position and
+a deeper rewind. The full replay was a local experiment with synthetic
+packet data. No station audio or logbook contents were captured.
 
 ## G2E radio speaker
 
