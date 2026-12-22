@@ -254,7 +254,8 @@ private slots:
                     if (!data.contains("<EOR>")) { return; }
                     QVERIFY(data.contains("W1AW"));
                     ++uploads;
-                    socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n{\"status\":\"created\"}");
+                    socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n"
+                                  R"({"status":"created","adif_count":1,"adif_errors":0})");
                 }
                 socket->disconnectFromHost();
             });
