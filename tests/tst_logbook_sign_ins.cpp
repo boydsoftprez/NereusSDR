@@ -15,7 +15,14 @@
 #include <QJsonDocument>
 #include <QMutex>
 #include <QTemporaryDir>
+#include <QElapsedTimer>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QThread>
+#include <QTimer>
 #include <QtTest>
+
+#include <atomic>
 
 #include <sodium.h>
 
@@ -61,6 +68,7 @@ private:
 struct FakeKeys final : SignInStore::SystemKeys {
     bool read(const QString& label, const QUuid& id, QByteArray& data) override
     {
+        noteThread();
         const auto found = held.constFind({label, id});
         if (locked || found == held.constEnd()) { return false; }
         data = *found;
@@ -68,18 +76,27 @@ struct FakeKeys final : SignInStore::SystemKeys {
     }
     bool write(const QString& label, const QUuid& id, const QByteArray& data) override
     {
+        noteThread();
         if (locked) { return false; }
         held.insert({label, id}, data);
         return true;
     }
     bool remove(const QString& label, const QUuid& id) override
     {
+        noteThread();
         if (locked) { return false; }
         held.remove({label, id});
         return true;
     }
     QMap<QPair<QString, QUuid>, QByteArray> held;
-    bool locked{false};
+    std::atomic<bool> locked{false};
+    void noteThread()
+    {
+        QThread::msleep(slowMs);
+        ++(QThread::isMainThread() ? onMain : elsewhere);
+    }
+    int slowMs{0};
+    std::atomic<int> onMain{0}, elsewhere{0};
 };
 
 const QByteArray kStoreKey(32, 'k');
@@ -255,6 +272,33 @@ private slots:
         QCOMPARE(service.requests.last().verb, "PATCH");
         QCOMPARE(service.requests.last().body, "{\"b\":2}");
         QVERIFY(!service.requests.last().head.toLower().contains("cookie"));
+        // As a date, which is how a web server may put it.
+        const QDateTime later = QDateTime::currentDateTimeUtc().addSecs(600);
+        service.answer(503, "{}", "Retry-After: " + QLocale::c().toString(later, "ddd, dd MMM yyyy hh:mm:ss").toLatin1()
+                                      + " GMT\r\n");
+        const int wait = send(http, here).retryAfterSec;
+        QVERIFY2(wait > 500 && wait <= 600, qPrintable(QString::number(wait)));
+        service.answer(503, "{}", "Retry-After: 99999999\r\n");
+        QCOMPARE(send(http, here).retryAfterSec, 24 * 60 * 60);
+        for (const auto& request : service.requests) {
+            QVERIFY(request.head.toLower().contains("\r\naccept-language: en\r\n"));
+        }
+        // One that sends a little all the time ends too.
+        QTcpServer slow;
+        QVERIFY(slow.listen(QHostAddress::LocalHost));
+        connect(&slow, &QTcpServer::newConnection, this, [&slow] {
+            QTcpSocket* const socket = slow.nextPendingConnection();
+            socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n");
+            auto* const drip = new QTimer(socket);
+            connect(drip, &QTimer::timeout, socket, [socket] { socket->write("x"); });
+            drip->start(50);
+        });
+        ServiceHttp whole(2000, 5000, 600);
+        QElapsedTimer took;
+        took.start();
+        QCOMPARE(send(whole, QNetworkRequest(QUrl(QStringLiteral("http://127.0.0.1:%1/").arg(slow.serverPort())))).failure,
+                 ServiceReply::Failure::NoAnswer);
+        QVERIFY(took.elapsed() >= 550 && took.elapsed() < 1900);
         // Nobody is told once the one who asked is gone.
         bool told = false;
         {
@@ -282,6 +326,13 @@ private slots:
         QVERIFY(bench.sync->uploads()->enabled());
         QCOMPARE(bench.sync->uploads()->destination(), "https://log.example/index.php/api/qso#7");
         QVERIFY(readByVersion1(bench.bin()).uses);
+
+        // This computer's own Wavelog, which the first version's Core reads and
+        // then leaves off: it took https only. The next start here uses it.
+        QVERIFY(store->write("wavelog", {{}, kKey, {{"server", "http://localhost:8086"}, {"station", 7}, {"enabled", true}}}));
+        QCOMPARE(readByVersion1(bench.bin()).key, kKey);
+        QVERIFY(!readByVersion1(bench.bin()).uses);
+        QVERIFY(store->write("wavelog", *found));
 
         // Changed here, by a newer device and by an older desktop.
         QVERIFY(bench.reply({{"do", "set"}, {"enabled", false}}).value("ok").toBool());
@@ -402,6 +453,133 @@ private slots:
         QVERIFY(!WavelogCredentials::remembered());
         QVERIFY(!store->read("wavelog"));
         QVERIFY(store->read("qrz"));
+    }
+
+    // A new credential file is a new key, whatever became of the one before.
+    void aReplacedCredentialFile()
+    {
+        Bench bench;
+        const QString place = bench.service.address("/index.php/api/qso#7");
+        QVERIFY(bench.reply({{"do", "state"}}).value("ok").toBool()); // The log is open.
+        {
+            LogbookStore store;
+            QVERIFY(store.open(bench.dir.filePath("station-logbook.sqlite")));
+            LogEntry entry;
+            entry.call = "K1ABC";
+            entry.band = "20m";
+            entry.mode = "SSB";
+            entry.timeOn = QDateTime::currentDateTimeUtc();
+            QCOMPARE(store.saveContact(entry, false, place), LogbookStore::SaveResult::Saved);
+        }
+        const auto start = [&](const char* key) {
+            QVERIFY(writeFile(bench.dir.filePath("nereusd.wavelog"),
+                              json({{"server", bench.service.address()}, {"key", key}, {"station", 7}})));
+            bench.start();
+        };
+        bench.service.answer(401, R"({"status":"failed","reason":"missing or wrong api key"})");
+        bench.service.answerAlways(201, R"({"status":"created","adif_count":1,"adif_errors":0})");
+        start(kKey);
+        QTRY_VERIFY(bench.sync->uploads()->stopped());
+        start(kKey);
+        QTRY_VERIFY(bench.sync->uploads()->stopped());
+        QCOMPARE(bench.service.requests.size(), 1);
+        start(kOther);
+        QTRY_VERIFY(bench.sync->uploads()->status().contains("Up to date"));
+        QCOMPARE(bench.service.requests.size(), 2);
+    }
+
+    // The system may ask the operator before it answers, and must not hold up
+    // the window or the Core meanwhile.
+    void theSystemStoreIsUsedElsewhere()
+    {
+        Bench bench;
+        bench.sync = std::make_unique<WavelogSync>(kNoRadio);
+        bench.sync->uploads()->setLogbook(&bench.logbook);
+        bench.sync->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        m_keys->slowMs = 100;
+        bench.service.answerAlways(200, kStations);
+        QVERIFY(bench.reply({{"do", "signIn"}, {"server", bench.service.address()}, {"key", kKey}, {"station", 3}})
+                    .value("ok").toBool());
+        QVERIFY(bench.reply({{"do", "set"}, {"enabled", false}}).value("ok").toBool());
+        QVERIFY(!bench.sync->uploads()->enabled());
+        QCOMPARE(AppSettings::instance().value("Wavelog/Uploads").toString(), "False");
+        // Asked one after the other without waiting, and done so.
+        int answers = 0;
+        for (const QJsonObject& request : {QJsonObject{{"do", "set"}, {"enabled", true}}, QJsonObject{{"do", "signOut"}}}) {
+            QJsonObject whole = request;
+            whole.insert("request", "service");
+            whole.insert("service", "wavelog");
+            bench.logbook.request(whole, LogDevice("Phone", "phone"), this, [&](const QJsonObject&) { ++answers; });
+        }
+        QTRY_COMPARE(answers, 2);
+        QVERIFY(bench.sync->key().isEmpty());
+        QVERIFY(m_keys->held.isEmpty());
+        QVERIFY(!WavelogCredentials::remembered());
+        QCOMPARE(m_keys->onMain.load(), 0);
+        QVERIFY(m_keys->elsewhere.load() >= 4);
+    }
+
+    void aStoreThatFailsKeepsTheOneInUse()
+    {
+        Bench bench;
+        bench.sync = std::make_unique<WavelogSync>(kNoRadio);
+        bench.sync->uploads()->setLogbook(&bench.logbook);
+        bench.sync->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        bench.service.answerAlways(200, kStations);
+        const auto signIn = [&](const char* key) {
+            return bench.reply({{"do", "signIn"}, {"server", bench.service.address()}, {"key", key}, {"station", 3}});
+        };
+        QVERIFY(signIn(kKey).value("ok").toBool());
+        const QString destination = bench.sync->uploads()->destination();
+        m_keys->locked = true;
+        const QJsonObject failed = signIn(kOther);
+        QVERIFY(!failed.value("ok").toBool(true));
+        QVERIFY(failed.value("reason").toString().contains("still in use"));
+        QVERIFY(!bench.reply({{"do", "set"}, {"enabled", false}}).value("ok").toBool(true));
+        QVERIFY(!bench.reply({{"do", "signOut"}}).value("ok").toBool(true));
+        QCOMPARE(bench.sync->key(), kKey);
+        QCOMPARE(bench.sync->uploads()->destination(), destination);
+        m_keys->locked = false;
+        QCOMPARE(SignInStore::forDesktop()->read("wavelog")->secret, kKey);
+
+        // A device that is removed while its sign-in is being tried.
+        const auto removed = std::make_shared<std::atomic<bool>>(false);
+        LogDevice phone("Phone", "phone");
+        phone.removed = removed;
+        bool answered = false;
+        QTRY_VERIFY(!bench.sync->uploads()->busy());
+        const qsizetype before = bench.service.requests.size();
+        bench.logbook.request({{"request", "service"}, {"service", "wavelog"}, {"do", "signIn"},
+                               {"server", bench.service.address()}, {"key", kOther}, {"station", 3}},
+                              phone, this, [&](const QJsonObject& reply) { answered = !reply.value("ok").toBool(true); });
+        *removed = true;
+        QTRY_VERIFY(answered);
+        QCOMPARE(bench.service.requests.size(), before + 1);
+        QCOMPARE(bench.sync->key(), kKey);
+        QCOMPARE(SignInStore::forDesktop()->read("wavelog")->secret, kKey);
+    }
+
+    void aNewKeyResumesLiveUpdatesAndSigningOutEndsThem()
+    {
+        Bench bench;
+        bench.sync = std::make_unique<WavelogSync>(
+            [] { return std::optional(WavelogRadio{{14205000, "USB", 'A'}, std::nullopt}); });
+        bench.sync->uploads()->setLogbook(&bench.logbook);
+        bench.sync->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        bench.service.answer(403, R"({"status":"failed","reason":"API key does not have write permissions"})");
+        bench.sync->configure(bench.service.address(), "Desk", kKey, true);
+        AppSettings::instance().setValue("Wavelog/Enabled", "True");
+        QTRY_VERIFY(bench.sync->keyIsRefused());
+        QVERIFY(!bench.sync->enabled() && bench.sync->wanted());
+        bench.service.answer(200, kStations);
+        bench.service.answerAlways(200, R"({"status":"success"})");
+        QVERIFY(bench.reply({{"do", "signIn"}, {"server", bench.service.address()}, {"key", kOther}, {"station", 3}})
+                    .value("ok").toBool());
+        QTRY_VERIFY(!bench.sync->lastUpdate().isEmpty());
+        QVERIFY(bench.sync->enabled());
+        QVERIFY(bench.reply({{"do", "signOut"}}).value("ok").toBool());
+        QVERIFY(!bench.sync->enabled() && !bench.sync->wanted());
+        QVERIFY(AppSettings::instance().value("Wavelog/Enabled").toString() != "True");
     }
 
     void aSignInIsTriedBeforeItIsUsed()

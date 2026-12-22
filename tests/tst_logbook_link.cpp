@@ -87,7 +87,7 @@ public:
                 const auto at = bytes.toLower().indexOf("content-length: ");
                 if (split < 0 || at < 0 || bytes.size() - split - 4 < bytes.mid(at + 16).split('\r').first().toInt()) { return; }
                 requests.append(bytes);
-                socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n{\"status\":\"created\",\"adif_errors\":0}");
+                socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n{\"status\":\"created\",\"adif_count\":1,\"adif_errors\":0}");
                 socket->disconnectFromHost();
             });
         });

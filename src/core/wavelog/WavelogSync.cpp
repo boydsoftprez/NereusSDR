@@ -3,7 +3,6 @@
 #include "WavelogSync.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
-#include "core/logbook/ServiceHttp.h"
 #include "core/session/StationClient.h"
 #include "core/session/TransmitStateFacade.h"
 #include "WavelogUploads.h"
@@ -11,7 +10,7 @@
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkReply>
+#include <algorithm>
 #include <utility>
 
 namespace NereusSDR {
@@ -49,12 +48,8 @@ void WavelogSync::report(const QString& status)
 
 void WavelogSync::cancel()
 {
-    if (m_pending) {
-        m_pending->disconnect(this);
-        m_pending->abort();
-        m_pending->deleteLater();
-        m_pending = nullptr;
-    }
+    m_http.cancel();
+    m_pending = false;
     m_sent.reset();
     m_retry = QDeadlineTimer();
     m_backoff = 1;
@@ -64,23 +59,35 @@ void WavelogSync::configure(QString server, QString name, QString key, bool enab
 {
     m_timer.stop();
     cancel();
-    const QString next = key.trimmed();
-    if (m_server != server.trimmed() || m_key != next) {
+    m_testAsked = false;
+    if (m_server != server.trimmed() || m_key != key.trimmed()) {
+        setKeyState(KeyState::NotAsked);
         m_uploads->reset();
-    }
-    if (!next.isEmpty() && next != m_key && (!m_key.isEmpty() || !m_refusedKey.isEmpty()) && next != m_refusedKey) {
-        m_uploads->signInReplaced();
     }
     m_server = server.trimmed();
     m_name = name.trimmed();
     m_key = key.trimmed();
     m_lastUpdate.clear();
+    m_wanted = enabled;
     if (!enabled) {
         report(tr("Live updates off"));
         return;
     }
     m_timer.start();
     poll();
+}
+
+void WavelogSync::setKeyState(KeyState state)
+{
+    m_keyState = state;
+    if (state == KeyState::NotAsked) { ++m_keyTurn; }
+}
+
+void WavelogSync::stop(const QString& status)
+{
+    m_timer.stop();
+    m_wanted = m_wanted && keyIsRefused();
+    report(status);
 }
 
 const SliceModel* WavelogSync::logTxSlice(const RadioModel& model, const StationClient* client)
@@ -113,6 +120,7 @@ void WavelogSync::sendTest()
 {
     if (!m_pending) {
         cancel();
+        m_testAsked = true;
         poll();
     }
 }
@@ -121,13 +129,19 @@ void WavelogSync::poll()
 {
     const QUrl url = endpoint();
     if (url.isEmpty() || m_key.isEmpty() || m_name.isEmpty()) {
-        m_timer.stop();
-        report(tr("Enter an HTTPS server URL, write-enabled API key and radio name."));
+        stop(tr("Enter an HTTPS server URL, write-enabled API key and radio name."));
+        return;
+    }
+    if (m_keyState == KeyState::NotAsked) {
+        report(tr("Checking the key…"));
+        m_uploads->knowKey([this](bool) {
+            if (m_keyState != KeyState::NotAsked && (m_timer.isActive() || m_testAsked)) { poll(); }
+        });
         return;
     }
     if (keyIsRefused()) {
-        m_timer.stop();
-        report(tr("Check the API key and write permission."));
+        m_testAsked = false;
+        stop(tr("Check the API key and write permission."));
         return;
     }
     const std::optional<WavelogRadio> radio = m_read();
@@ -137,26 +151,27 @@ void WavelogSync::poll()
         return;
     }
     if (m_pending || !m_retry.hasExpired() || radio == m_sent) { return; }
+    m_testAsked = false;
+    send(*radio);
+}
 
+void WavelogSync::send(const WavelogRadio& radio)
+{
     QJsonObject body{{"key", m_key}, {"radio", m_name},
-                     {"frequency", radio->tx.hz}, {"mode", radio->tx.mode}};
-    if (radio->rx) {
-        body.insert("frequency_rx", radio->rx->hz);
-        body.insert("mode_rx", radio->rx->mode);
+                     {"frequency", radio.tx.hz}, {"mode", radio.tx.mode}};
+    if (radio.rx) {
+        body.insert("frequency_rx", radio.rx->hz);
+        body.insert("mode_rx", radio.rx->mode);
     }
-    QNetworkRequest request(url);
+    QNetworkRequest request(endpoint());
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("Accept", "application/json");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(10000);
-    m_pending = m_network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    report(tr("Sending radio update…"));
-    connect(m_pending, &QNetworkReply::finished, this, [this, radio] {
-        QNetworkReply* reply = std::exchange(m_pending, nullptr);
-        reply->deleteLater();
-        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (reply->error() == QNetworkReply::NoError && code == 200
-            && QJsonDocument::fromJson(reply->readAll()).object().value("status") == "success") {
+    m_pending = true;
+    m_http.send(request, "POST", QJsonDocument(body).toJson(QJsonDocument::Compact), this,
+                [this, radio](const ServiceReply& reply) {
+        m_pending = false;
+        if (reply.status == 200
+            && QJsonDocument::fromJson(reply.body).object().value("status") == "success") {
             m_sent = radio;
             m_backoff = 1;
             const auto describe = [](const WavelogSlice& slice) {
@@ -164,29 +179,34 @@ void WavelogSync::poll()
                     .arg(slice.hz / 1e6, 0, 'f', 6).arg(slice.mode);
             };
             m_lastUpdate = QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'")
-                + "\nTX    " + describe(radio->tx);
-            if (radio->rx) { m_lastUpdate += "\nRX    " + describe(*radio->rx); }
+                + "\nTX    " + describe(radio.tx);
+            if (radio.rx) { m_lastUpdate += "\nRX    " + describe(*radio.rx); }
             report(tr("Accepted by Wavelog"));
             return;
         }
         // A lost response may still have changed the server. Re-send the latest
         // state even if the operator has tuned back to the previous frequency.
         m_sent.reset();
-        if (code == 429 || code >= 500 || code == 0) {
-            bool ok = false;
-            const int delay = reply->rawHeader("Retry-After").toInt(&ok);
-            const int seconds = ok ? qMax(delay, m_backoff) : m_backoff;
+        const ServiceProblem problem = WavelogUploads::problemIn(reply);
+        const bool inBetween = reply.status == 401 || reply.status == 403; // By something that is not Wavelog.
+        if (problem == ServiceProblem::NoAnswer || (problem == ServiceProblem::BadAnswer && inBetween)) {
+            const int seconds = std::max(reply.retryAfterSec, m_backoff);
             m_retry = QDeadlineTimer(qint64(seconds) * 1000);
             m_backoff = qMin(60, m_backoff * 2);
             report(enabled() ? tr("Update failed. Retrying in %1 s.").arg(seconds)
                              : tr("Update failed. Check the server connection."));
             return;
         }
-        m_timer.stop();
-        if (code == 401 || code == 403) { refuseKey(); }
-        report(code == 401 || code == 403 ? tr("Check the API key and write permission.")
-            : tr("Unexpected Wavelog response (HTTP %1). Check the server URL.").arg(code));
+        if (problem == ServiceProblem::KeyRefused) {
+            m_uploads->keyRefused();
+            stop(tr("Check the API key and write permission."));
+        } else if (reply.status > 0) {
+            stop(tr("Unexpected Wavelog response (HTTP %1). Check the server URL.").arg(reply.status));
+        } else {
+            stop(tr("Unexpected Wavelog response. Check the server URL."));
+        }
     });
+    report(tr("Sending radio update…"));
 }
 
 } // namespace NereusSDR

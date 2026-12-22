@@ -156,13 +156,15 @@ private slots:
 
     void rejectsNonApiAndBadKey()
     {
+        // A key of its own: the log remembers that it was refused.
         WavelogSync sync([this] { return radio; });
         responses.append("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n<html>Login</html>");
-        responses.append("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-        sync.configure(base, "Desk", "test-key", true);
+        responses.append("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"
+                         R"({"status":"failed","reason":"API key does not have write permissions"})");
+        sync.configure(base, "Desk", "refused-key", true);
         QTRY_VERIFY(!sync.enabled());
         QVERIFY(sync.lastUpdate().isEmpty());
-        sync.configure(base, "Desk", "test-key", true);
+        sync.configure(base, "Desk", "refused-key", true);
         QTRY_VERIFY(!sync.enabled());
         QVERIFY(sync.status().contains("permission"));
         QCOMPARE(posts.size(), 2);
@@ -229,6 +231,7 @@ private slots:
             QCOMPARE(queue.station(), 0);
             queue.select(3, true);
             destination = queue.destination();
+            QTRY_VERIFY(!queue.busy() && queue.status().contains("Up to date")); // The log is open.
             QVERIFY(!destination.contains("test-key"));
             QVERIFY(!destination.isEmpty());
             qint64 id = 0;
@@ -258,6 +261,7 @@ private slots:
         // It still waits after the failure before the restart.
         QTRY_VERIFY(queue.status().contains("keeps trying"));
         QCOMPARE(posts.size(), 1);
+        QTRY_VERIFY(!queue.busy());
         queue.retry();
         QTRY_VERIFY(queue.status().contains("cannot use"));
         QVERIFY(store.nextUpload(destination, pending));
@@ -267,7 +271,7 @@ private slots:
         responses.append("HTTP/1.1 400 Rejected\r\nConnection: close\r\n\r\n"
                          R"({"status":"abort","messages":["","Duplicate for W1AW<br>"]})");
         responses.append("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n"
-                         R"({"status":"created","adif_errors":0})");
+                         R"({"status":"created","adif_count":1,"adif_errors":0})");
         queue.retry();
         QTRY_VERIFY(queue.status().contains("Up to date"));
         QCOMPARE(posts.size(), 4);
@@ -280,7 +284,7 @@ private slots:
         responses.append("HTTP/1.1 400 Rejected\r\nConnection: close\r\n\r\n"
                          R"({"status":"abort","messages":["Invalid contact"]})");
         responses.append("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n"
-                         R"({"status":"created","adif_errors":0})");
+                         R"({"status":"created","adif_count":1,"adif_errors":0})");
         queue.wake();
         QTRY_VERIFY(queue.status().contains("1 rejected"));
         QVERIFY(store.nextUpload(destination, pending));

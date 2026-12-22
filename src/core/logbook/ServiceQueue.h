@@ -16,10 +16,12 @@
 namespace NereusSDR {
 
 class LogbookStore;
+struct LogDevice;
 
 // What keeps a service from working. It is stored by name.
 enum class ServiceProblem { None, KeyRefused, NoAnswer, KeyLacksPermission, TooOld, PasswordRefused,
-                            SubscriptionEnded, CertificateExpired, ProgramMissing, NotHeard, BadAnswer, StorageFull };
+                            SubscriptionEnded, CertificateExpired, ProgramMissing, NotHeard, BadAnswer, StorageFull,
+                            StationRefused };
 
 // The service as the operator knows it, or empty when there is no such id. The
 // ids are wavelog, qrz, qrzLogbook, eqsl, lotw, wsjtx, cluster, pota and sota.
@@ -28,8 +30,9 @@ NEREUS_CORE_EXPORT QString serviceName(const QString& id);
 NEREUS_CORE_EXPORT bool isSignInRefused(ServiceProblem problem);
 // What to tell the operator, and the only place where that is written. It ends
 // with how many contacts wait, and says that nothing is lost only when they
-// are kept here. The service "core" is the Core as a device sees it. `missing`
-// names a permission that a key lacks, when that is known.
+// are kept here. A count below 0 is one that is not known. The service "core"
+// is the Core as a device sees it. `missing` names a permission that a key
+// lacks, when that is known.
 NEREUS_CORE_EXPORT QString problemText(const QString& service, ServiceProblem problem, qint64 waiting,
                                        const QString& missing = {});
 
@@ -44,7 +47,10 @@ public:
     // {"service":"<id>","do":"state|set|test|signIn|signOut|retry"} and what
     // each of them needs. The answer has "ok" and, when that is false, a
     // "reason" for the operator. It never holds a key or a password.
-    virtual void request(const QJsonObject& request, std::function<void(QJsonObject)> answer) = 0;
+    // Nothing is kept or removed for a device that is no longer paired when it
+    // comes to that.
+    virtual void request(const QJsonObject& request, const LogDevice& device,
+                         std::function<void(QJsonObject)> answer) = 0;
 };
 
 // What waits for one service and destination, and how sending it has gone. All
@@ -53,6 +59,14 @@ public:
 // error() says why.
 class NEREUS_CORE_EXPORT ServiceQueue {
 public:
+    // What the service is told to know who asks. A refusal is about this, so it
+    // is kept with a salted fingerprint of the secret, too short to find the
+    // secret with. One that is about another secret does not count.
+    struct Key {
+        QString account; // Where the secret is used, for all destinations there.
+        QString secret;
+        bool refused{false}; // Known already, which saves the time to compare.
+    };
     struct Contact {
         qint64 row{0};
         qint64 id{0}; // The log's own number.
@@ -81,6 +95,8 @@ public:
         std::optional<Contact> next;
     };
 
+    ServiceQueue(LogbookStore& store, const QString& service, const QString& destination, const Key& key);
+    // Without a key, a refusal is about `destination` alone.
     ServiceQueue(LogbookStore& store, const QString& service, const QString& destination);
 
     std::optional<Look> look(const QDateTime& now);
@@ -92,21 +108,30 @@ public:
     bool refused(const Contact& contact, const QString& reason);
     // Nothing got through. The next try is after a wait that grows, or after
     // `retryAfterSec` when the service named one. After a refused sign-in there
-    // is no next try until signInReplaced(). `contact` can be an empty one.
+    // is no next try until signInReplaced() or another key, and after a refused
+    // station also none until retry(). `contact` can be an empty one.
     bool failed(const Contact& contact, ServiceProblem problem, const QDateTime& now, int retryAfterSec = 0);
     // The operator asks for everything to be tried now, refused contacts too.
     // A refused sign-in stays refused.
     bool retry();
     bool signInReplaced();
+    // Whether the service refused this key before. Nothing when the log cannot
+    // say.
+    std::optional<bool> isKeyRefused();
+    // How many contacts wait for this service at every destination but this.
+    std::optional<int> waitingElsewhere();
 
     static int waitSec(int attempts); // After this many failures.
 
 private:
+    // The problem stored for `place`, if it is about this key.
+    std::optional<ServiceProblem> stoppedAt(const QString& place);
     bool write(const std::function<bool()>& changes);
     bool run(const QString& sql, const QVariantList& values = {});
     LogbookStore& m_store;
     const QString m_service;
     const QString m_destination;
+    const Key m_key;
 };
 
 } // namespace NereusSDR

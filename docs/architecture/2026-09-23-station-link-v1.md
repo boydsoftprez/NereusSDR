@@ -7663,13 +7663,18 @@ These command groups need a sentence beyond the table:
   Core does not run answers `state` with `off` and refuses the rest. For
   `wavelog`, `state` answers `state` as the mirrored document has it,
   `problem`, `waiting`, `refused` (contacts Wavelog will not take: `uid`,
-  `call`, `attempts` and `reason`), `lastOk`, `nextTry`, `signedIn`,
+  `call`, `attempts` and `reason`), `waitingElsewhere` (how many
+  wait for another address or station), `lastOk`, `nextTry`, `signedIn`,
   `canSignIn`, `address` (the name of the computer only), `station` and
   `enabled`. `test` tries `server` and `key`, or without them the ones in use,
   and answers `stations` (`id` and `name`). `signIn` also has `station` and
   may have `enabled`. It tries the sign-in first, and until that works the
   one before stays in use. `set` changes `station`, `enabled` or both,
-  `retry` tries everything again now, and `signOut` forgets the sign-in. No
+  `retry` tries everything again now, or with a `note` once what is being done
+  is done, and `signOut` forgets the sign-in and ends the live radio updates.
+  After `signIn`, `waitingElsewhere` and a `note` say what still waits for an
+  earlier address or station. Nothing is kept or removed for a device that was
+  unpaired meanwhile. No
   answer ever holds a key, a password or a whole address.
 
   A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;

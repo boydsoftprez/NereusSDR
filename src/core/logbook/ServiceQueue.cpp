@@ -8,6 +8,8 @@
 #include <QSqlQuery>
 #include <QTimeZone>
 
+#include <sodium.h>
+
 #include <algorithm>
 #include <iterator>
 
@@ -36,7 +38,7 @@ constexpr ProblemName kProblems[] = {
     {ServiceProblem::PasswordRefused, "password-refused"}, {ServiceProblem::SubscriptionEnded, "subscription-ended"},
     {ServiceProblem::CertificateExpired, "certificate-expired"}, {ServiceProblem::ProgramMissing, "program-missing"},
     {ServiceProblem::NotHeard, "not-heard"}, {ServiceProblem::BadAnswer, "bad-answer"},
-    {ServiceProblem::StorageFull, "storage-full"}};
+    {ServiceProblem::StorageFull, "storage-full"}, {ServiceProblem::StationRefused, "station-refused"}};
 
 QVariant nameOf(ServiceProblem problem)
 {
@@ -52,6 +54,41 @@ ServiceProblem problemNamed(const QString& name)
         if (name == QLatin1StringView(known.name)) { return known.problem; }
     }
     return ServiceProblem::None;
+}
+
+bool isAboutKey(ServiceProblem problem) { return isSignInRefused(problem) || problem == ServiceProblem::StationRefused; }
+
+// Slow on purpose, so that trying many secrets takes long, and cut so short
+// that many secrets have the same one.
+constexpr int kFingerprintBytes = 4;
+QByteArray fingerprint(const QString& secret, const QByteArray& salt)
+{
+    const QByteArray text = secret.toUtf8();
+    unsigned char whole[crypto_pwhash_BYTES_MIN];
+    if (salt.size() != crypto_pwhash_SALTBYTES || sodium_init() < 0
+        || crypto_pwhash(whole, sizeof whole, text.constData(), text.size(),
+                         reinterpret_cast<const unsigned char*>(salt.constData()), crypto_pwhash_OPSLIMIT_INTERACTIVE,
+                         crypto_pwhash_MEMLIMIT_INTERACTIVE, crypto_pwhash_ALG_ARGON2ID13) != 0) {
+        return {};
+    }
+    return QByteArray(reinterpret_cast<const char*>(whole), kFingerprintBytes);
+}
+
+// "key-refused:<salt>:<fingerprint>"
+QString nameWithKey(ServiceProblem problem, const QString& secret)
+{
+    QByteArray salt(crypto_pwhash_SALTBYTES, 0);
+    if (sodium_init() < 0) { return nameOf(problem).toString(); }
+    randombytes_buf(salt.data(), size_t(salt.size()));
+    return nameOf(problem).toString() + u':' + QString::fromLatin1(salt.toHex()) + u':'
+        + QString::fromLatin1(fingerprint(secret, salt).toHex());
+}
+
+bool isAbout(const QString& stored, const QString& secret)
+{
+    const QStringList parts = stored.split(u':');
+    if (parts.size() != 3 || parts.at(2).size() != 2 * kFingerprintBytes) { return false; }
+    return fingerprint(secret, QByteArray::fromHex(parts.at(1).toLatin1())).toHex() == parts.at(2).toLatin1();
 }
 
 QDateTime timeOf(const QVariant& value)
@@ -115,6 +152,9 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
                               "Check the address.").arg(name);
     case ServiceProblem::StorageFull:
         return QStringLiteral("There is no room to save. The contact is not logged.");
+    case ServiceProblem::StationRefused:
+        return QStringLiteral("The %1 key may not use this station location. Choose another station location in Setup, "
+                              "or enter a key of the account that owns it.").arg(name);
     }
     return {};
 }
@@ -137,6 +177,10 @@ bool isSignInRefused(ServiceProblem problem)
 QString problemText(const QString& service, ServiceProblem problem, qint64 waiting, const QString& missing)
 {
     if (problem == ServiceProblem::None) { return {}; }
+    if (waiting < 0) {
+        return wordsFor(service, problem, missing)
+            + QStringLiteral(" The logbook cannot say how many contacts are waiting.");
+    }
     const QString place = service == u"core" ? QStringLiteral(" on this device") : QString();
     const QString count = waiting <= 0 ? QStringLiteral("No contacts are waiting%1.").arg(place)
         : waiting == 1                 ? QStringLiteral("1 contact is waiting%1.").arg(place)
@@ -147,8 +191,15 @@ QString problemText(const QString& service, ServiceProblem problem, qint64 waiti
     return wordsFor(service, problem, missing) + u' ' + count + (held ? QStringLiteral(" Nothing is lost.") : QString());
 }
 
+ServiceQueue::ServiceQueue(LogbookStore& store, const QString& service, const QString& destination, const Key& key)
+    : m_store(store), m_service(service),
+      m_destination(destination.isNull() ? QStringLiteral("") : destination), // SQL compares nothing with NULL.
+      m_key{key.account.isEmpty() ? destination : key.account, key.secret, key.refused}
+{
+}
+
 ServiceQueue::ServiceQueue(LogbookStore& store, const QString& service, const QString& destination)
-    : m_store(store), m_service(service), m_destination(destination)
+    : ServiceQueue(store, service, destination, Key())
 {
 }
 
@@ -175,10 +226,57 @@ bool ServiceQueue::write(const std::function<bool()>& changes)
     return m_store.commit(false);
 }
 
+std::optional<ServiceProblem> ServiceQueue::stoppedAt(const QString& place)
+{
+    QSqlQuery query(m_store.m_db);
+    if (!m_store.ask(query, "SELECT last_problem FROM service_state WHERE service=? AND destination=?",
+                     {m_service, place})) {
+        return std::nullopt;
+    }
+    const QString stored = query.next() ? query.value(0).toString() : QString();
+    query.finish();
+    const ServiceProblem problem = problemNamed(stored.section(u':', 0, 0));
+    if (!isAboutKey(problem)) { return ServiceProblem::None; }
+    if (m_key.refused || isAbout(stored, m_key.secret)) { return problem; }
+    // It was about another key, so it is over. When this cannot be written, it
+    // is only compared again the next time.
+    write([&] {
+        return run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL "
+                   "WHERE service=? AND destination=? AND last_problem=?", {m_service, place, stored});
+    });
+    m_store.m_error.clear();
+    return ServiceProblem::None;
+}
+
+std::optional<bool> ServiceQueue::isKeyRefused()
+{
+    m_store.m_error.clear();
+    if (!m_store.takeOlderQueue()) { return std::nullopt; }
+    const std::optional<ServiceProblem> problem = stoppedAt(m_key.account);
+    if (!problem) { return std::nullopt; }
+    return isSignInRefused(*problem);
+}
+
+std::optional<int> ServiceQueue::waitingElsewhere()
+{
+    m_store.m_error.clear();
+    if (!m_store.takeOlderQueue()) { return std::nullopt; }
+    QSqlQuery query(m_store.m_db);
+    if (!m_store.ask(query, "SELECT count(*) FROM service_queue q JOIN contacts c ON c.uid=q.uid "
+                            "WHERE q.service=? AND q.destination<>? AND c.deleted_at IS NULL",
+                     {m_service, m_destination}) || !query.next()) {
+        return std::nullopt;
+    }
+    return query.value(0).toInt();
+}
+
 std::optional<ServiceQueue::Look> ServiceQueue::look(const QDateTime& now)
 {
     m_store.m_error.clear();
     if (!m_store.takeOlderQueue()) { return std::nullopt; }
+    const std::optional<ServiceProblem> key = stoppedAt(m_key.account);
+    const std::optional<ServiceProblem> here = key && !isAboutKey(*key) ? stoppedAt(m_destination) : key;
+    if (!here) { return std::nullopt; }
     Look out;
     QSqlQuery query(m_store.m_db);
     // A contact deleted before it was sent waits, in case it is restored.
@@ -198,9 +296,13 @@ std::optional<ServiceQueue::Look> ServiceQueue::look(const QDateTime& now)
         out.status.lastSuccess = timeOf(query.value(0));
         out.status.nextAttempt = timeOf(query.value(1));
         out.status.attempts = query.value(2).toInt();
-        out.status.problem = problemNamed(query.value(3).toString());
+        out.status.problem = problemNamed(query.value(3).toString().section(u':', 0, 0));
     }
-    if (isSignInRefused(out.status.problem)) { return out; }
+    if (isAboutKey(*here)) {
+        out.status.problem = *here;
+        out.status.nextAttempt = {};
+        return out;
+    }
     if (const QDateTime at = out.status.nextAttempt; at.isValid() && at > now && now.secsTo(at) <= kLongestWaitSec) {
         return out;
     }
@@ -263,33 +365,37 @@ bool ServiceQueue::refused(const Contact& contact, const QString& reason)
 
 bool ServiceQueue::failed(const Contact& contact, ServiceProblem problem, const QDateTime& now, int retryAfterSec)
 {
+    const bool stops = isAboutKey(problem);
+    // Before the log is held, because it takes a while.
+    const QVariant name = stops ? QVariant(nameWithKey(problem, m_key.secret)) : nameOf(problem);
+    const QString place = isSignInRefused(problem) ? m_key.account : m_destination;
     return write([&] {
         QSqlQuery query(m_store.m_db);
         if (!m_store.ask(query, "SELECT attempts FROM service_state WHERE service=? AND destination=?",
-                         {m_service, m_destination})) {
+                         {m_service, place})) {
             return false;
         }
         const int attempts = 1 + (query.next() ? query.value(0).toInt() : 0);
         query.finish();
         const qint64 wait = retryAfterSec > 0 ? std::min<qint64>(retryAfterSec, kLongestWaitSec) : waitSec(attempts);
-        const QVariant next = isSignInRefused(problem) ? QVariant() : QVariant(now.toSecsSinceEpoch() + wait);
+        const QVariant next = stops ? QVariant() : QVariant(now.toSecsSinceEpoch() + wait);
         return run("UPDATE service_queue SET attempts=attempts+1 WHERE id=? AND service=? AND destination=?",
                    {contact.row, m_service, m_destination})
             && run("INSERT INTO service_state(service,destination,next_attempt,attempts,last_problem) VALUES(?,?,?,?,?) "
                    "ON CONFLICT(service,destination) DO UPDATE SET next_attempt=excluded.next_attempt,"
                    "attempts=excluded.attempts,last_problem=excluded.last_problem",
-                   {m_service, m_destination, next, attempts, nameOf(problem)});
+                   {m_service, place, next, attempts, name});
     });
 }
 
 bool ServiceQueue::retry()
 {
     return write([&] {
-        QVariantList values{m_service, m_destination};
-        return run("UPDATE service_queue SET last_refusal=NULL WHERE service=? AND destination=?", values)
+        const QVariantList mine{m_service, m_destination};
+        return run("UPDATE service_queue SET last_refusal=NULL WHERE service=? AND destination=?", mine)
             && run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL WHERE service=? AND destination=? "
-                   "AND coalesce(last_problem,'') NOT IN(?,?)",
-                   values << nameOf(ServiceProblem::KeyRefused) << nameOf(ServiceProblem::PasswordRefused));
+                   "AND coalesce(last_problem,'') NOT LIKE 'key-refused%' "
+                   "AND coalesce(last_problem,'') NOT LIKE 'password-refused%'", mine);
     });
 }
 
@@ -297,8 +403,9 @@ bool ServiceQueue::signInReplaced()
 {
     return write([&] {
         return run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL "
-                   "WHERE service=? AND destination=? AND last_problem IN(?,?)",
-                   {m_service, m_destination, nameOf(ServiceProblem::KeyRefused), nameOf(ServiceProblem::PasswordRefused)});
+                   "WHERE service=? AND destination IN(?,?) AND (last_problem LIKE 'key-refused%' "
+                   "OR last_problem LIKE 'password-refused%' OR last_problem LIKE 'station-refused%')",
+                   {m_service, m_key.account, m_destination});
     });
 }
 

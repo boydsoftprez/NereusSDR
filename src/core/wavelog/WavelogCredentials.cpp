@@ -87,7 +87,7 @@ bool save(const WavelogSync& sync)
     settings.remove(kEnabled);
     if (!sync.validServer() || sync.key().isEmpty()) { return false; }
     if (!SignInStore::forDesktop()->write(kService, {{}, sync.key(), {{"server", sync.server()}}})) { return false; }
-    settings.setValue(kEnabled, sync.enabled() ? "True" : "False");
+    settings.setValue(kEnabled, sync.wanted() ? "True" : "False");
     return true;
 }
 

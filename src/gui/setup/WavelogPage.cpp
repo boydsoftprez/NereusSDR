@@ -199,7 +199,7 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
             uploads->reset();
             if (!sync->enabled()) { sync->configure(url->text(), name->text(), key->text(), false); }
         } else if (!sync->enabled()) {
-            apply(false);
+            apply(sync->wanted());
         }
         uploads->loadStations();
     });
@@ -269,7 +269,7 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
         } else if (sync->enabled()) {
             persist();
         } else {
-            apply(false);
+            apply(sync->wanted());
         }
     });
     // Changing the destination must never carry a saved key to another server.
@@ -283,12 +283,12 @@ WavelogPage::WavelogPage(WavelogSync* sync, QWidget* parent)
         if (remember->isChecked() && !sync->enabled() && key->isModified()) {
             key->setModified(false);
             if (key->text().trimmed().isEmpty()) { remember->setChecked(false); }
-            apply(false);
+            apply(sync->wanted()); // A new key resumes what a refused one stopped.
         }
     });
     connect(enable, &QCheckBox::toggled, this, apply);
     connect(test, &QPushButton::clicked, this, [=] {
-        if (!sync->enabled()) { apply(false); }
+        if (!sync->enabled()) { apply(sync->wanted()); }
         sync->sendTest();
     });
     refresh();

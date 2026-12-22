@@ -144,7 +144,7 @@ private slots:
             key->setText("fake-test-key");
             enable->click();
             QVERIFY(sync.enabled());
-            QVERIFY(sync.status().contains("Waiting"));
+            QTRY_VERIFY(sync.status().contains("Waiting")); // Once the log said that the key may be used.
             QVERIFY(url->isReadOnly());
             const QString capture = qEnvironmentVariable("NEREUS_WAVELOG_CAPTURE_DIR");
             if (!capture.isEmpty()) {

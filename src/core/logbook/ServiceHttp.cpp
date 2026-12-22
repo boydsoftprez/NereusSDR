@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QNetworkReply>
+#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -18,7 +19,9 @@ int retryAfter(const QByteArray& header)
     bool ok = false;
     qint64 seconds = header.trimmed().toLongLong(&ok);
     if (!ok) {
-        const QDateTime at = QDateTime::fromString(QString::fromLatin1(header.trimmed()), Qt::RFC2822Date);
+        // "Tue, 22 Dec 2026 12:00:00 GMT", and Qt knows no "GMT" there.
+        const QString text = QString::fromLatin1(header.trimmed()).replace(QStringLiteral("GMT"), QStringLiteral("+0000"));
+        const QDateTime at = QDateTime::fromString(text, Qt::RFC2822Date);
         seconds = at.isValid() ? QDateTime::currentDateTimeUtc().secsTo(at) : 0;
     }
     return int(std::clamp<qint64>(seconds, 0, kLongestRetryAfterSec));
@@ -26,7 +29,10 @@ int retryAfter(const QByteArray& header)
 
 } // namespace
 
-ServiceHttp::ServiceHttp(int timeoutMs, qint64 maxBytes) : m_timeoutMs(timeoutMs), m_maxBytes(maxBytes) {}
+ServiceHttp::ServiceHttp(int timeoutMs, qint64 maxBytes, int wholeMs)
+    : m_timeoutMs(timeoutMs), m_maxBytes(maxBytes), m_wholeMs(wholeMs)
+{
+}
 
 ServiceHttp::~ServiceHttp() { cancel(); }
 
@@ -65,10 +71,12 @@ void ServiceHttp::send(const QNetworkRequest& asked, const QByteArray& verb, con
     request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     request.setTransferTimeout(m_timeoutMs);
+    request.setRawHeader("Accept-Language", "en");
     QNetworkReply* const reply = verb == "GET" ? m_network.get(request)
         : verb == "POST"                       ? m_network.post(request, body)
                                                : m_network.sendCustomRequest(request, verb, body);
     reply->setParent(&m_network);
+    QTimer::singleShot(m_wholeMs, reply, &QNetworkReply::abort);
     struct Read {
         QByteArray body;
         bool tooLarge{false};

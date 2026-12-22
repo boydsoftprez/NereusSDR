@@ -172,7 +172,7 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
         if (device.isRemoved()) {
             reply(refused(QStringLiteral("This device is no longer paired with the Core.")));
         } else if (running) {
-            running->request(request, reply);
+            running->request(request, device, reply);
         } else if (request.value("do").toString() == "state") {
             reply({{"ok", true}, {"service", service}, {"state", "off"}, {"problem", ""}, {"waiting", 0}});
         } else {

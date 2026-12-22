@@ -282,11 +282,67 @@ class DesktopStore final : public SignInStore {
 public:
     std::optional<SignIn> read(const QString& service) override
     {
-        QByteArray data;
+        return both(startRead(service));
+    }
+    bool write(const QString& service, const SignIn& signIn) override { return both(startWrite(service, signIn)); }
+    bool forget(const QString& service) override { return both(startForget(service)); }
+
+    Parts<std::optional<SignIn>> startRead(const QString& service) override
+    {
         const QUuid id = idOf(service);
-        if (serviceName(service).isEmpty() || id.isNull() || !systemKeys()->read(serviceName(service), id, data)) {
-            return std::nullopt;
-        }
+        if (serviceName(service).isEmpty() || id.isNull()) { return {[] {}, [] { return std::optional<SignIn>(); }}; }
+        struct Found {
+            bool ok{false};
+            QByteArray data;
+        };
+        const auto found = std::make_shared<Found>();
+        return {[keys = systemKeys(), service, id, found] {
+                    found->ok = keys->read(serviceName(service), id, found->data);
+                },
+                [service, found] { return found->ok ? signInFrom(service, found->data) : std::nullopt; }};
+    }
+
+    Parts<bool> startWrite(const QString& service, const SignIn& signIn) override
+    {
+        if (serviceName(service).isEmpty() || signIn.secret.isEmpty()) { return {[] {}, [] { return false; }}; }
+        const QJsonObject json = service == kWavelog
+            ? QJsonObject{{"server", signIn.options.value("server")}, {"key", signIn.secret}}
+            : packed(service, signIn);
+        QUuid id = idOf(service);
+        if (id.isNull()) { id = QUuid::createUuid(); }
+        const auto ok = std::make_shared<bool>(false);
+        return {[keys = systemKeys(), service, id, ok, data = QJsonDocument(json).toJson(QJsonDocument::Compact)] {
+                    *ok = keys->write(serviceName(service), id, data);
+                },
+                [service, id, ok, options = signIn.options] {
+                    if (*ok) { note(service, id, options); }
+                    return *ok;
+                }};
+    }
+
+    Parts<bool> startForget(const QString& service) override
+    {
+        if (serviceName(service).isEmpty()) { return {[] {}, [] { return false; }}; }
+        const QUuid id = idOf(service);
+        const auto ok = std::make_shared<bool>(id.isNull());
+        return {[keys = systemKeys(), service, id, ok] {
+                    if (!*ok) { *ok = keys->remove(serviceName(service), id); }
+                },
+                [service, ok] {
+                    if (*ok) { AppSettings::instance().remove(settingOf(service)); }
+                    return *ok;
+                }};
+    }
+
+private:
+    template <class R> static R both(const Parts<R>& parts)
+    {
+        parts.away();
+        return parts.here();
+    }
+
+    static std::optional<SignIn> signInFrom(const QString& service, const QByteArray& data)
+    {
         if (service != kWavelog) { return unpacked(service, data); }
         const QJsonObject stored = QJsonDocument::fromJson(data).object();
         const QString key = stored.value("key").toString();
@@ -302,41 +358,21 @@ public:
         return out;
     }
 
-    bool write(const QString& service, const SignIn& signIn) override
+    static void note(const QString& service, const QUuid& id, const QJsonObject& options)
     {
-        if (serviceName(service).isEmpty() || signIn.secret.isEmpty()) { return false; }
-        const bool wavelog = service == kWavelog;
-        const QString server = signIn.options.value("server").toString();
-        const QJsonObject json = wavelog ? QJsonObject{{"server", server}, {"key", signIn.secret}}
-                                         : packed(service, signIn);
-        QUuid id = idOf(service);
-        if (id.isNull()) { id = QUuid::createUuid(); }
-        if (!systemKeys()->write(serviceName(service), id, QJsonDocument(json).toJson(QJsonDocument::Compact))) {
-            return false;
-        }
+        const QString server = options.value("server").toString();
         AppSettings& settings = AppSettings::instance();
         settings.setValue(settingOf(service), id.toString(QUuid::WithoutBraces));
-        if (!wavelog) { return true; }
+        if (service != kWavelog) { return; }
         settings.setValue("Wavelog/Server", server);
-        if (signIn.options.contains("station")) {
+        if (options.contains("station")) {
             settings.setValue("Wavelog/UploadServer", server);
-            settings.setValue("Wavelog/StationId", signIn.options.value("station").toInt());
-            settings.setValue("Wavelog/StationLabel", signIn.options.value("label").toString());
-            settings.setValue("Wavelog/Uploads", signIn.options.value("enabled").toBool() ? "True" : "False");
+            settings.setValue("Wavelog/StationId", options.value("station").toInt());
+            settings.setValue("Wavelog/StationLabel", options.value("label").toString());
+            settings.setValue("Wavelog/Uploads", options.value("enabled").toBool() ? "True" : "False");
         }
-        return true;
     }
 
-    bool forget(const QString& service) override
-    {
-        const QUuid id = idOf(service);
-        if (serviceName(service).isEmpty()) { return false; }
-        if (!id.isNull() && !systemKeys()->remove(serviceName(service), id)) { return false; }
-        AppSettings::instance().remove(settingOf(service));
-        return true;
-    }
-
-private:
     static QString settingOf(const QString& service)
     {
         if (service == kWavelog) { return QStringLiteral("Wavelog/CredentialId"); }
@@ -361,6 +397,95 @@ std::unique_ptr<SignInStore> SignInStore::forCore(const QString& stateFolder, co
 }
 
 std::unique_ptr<SignInStore> SignInStore::forDesktop() { return std::make_unique<DesktopStore>(); }
+
+SignInStore::Parts<std::optional<SignIn>> SignInStore::startRead(const QString& service)
+{
+    const auto found = std::make_shared<std::optional<SignIn>>();
+    return {[this, service, found] { *found = read(service); }, [found] { return *found; }};
+}
+
+SignInStore::Parts<bool> SignInStore::startWrite(const QString& service, const SignIn& signIn)
+{
+    const auto ok = std::make_shared<bool>(false);
+    return {[this, service, signIn, ok] { *ok = write(service, signIn); }, [ok] { return *ok; }};
+}
+
+SignInStore::Parts<bool> SignInStore::startForget(const QString& service)
+{
+    const auto ok = std::make_shared<bool>(false);
+    return {[this, service, ok] { *ok = forget(service); }, [ok] { return *ok; }};
+}
+
+SignInWorker::SignInWorker(std::shared_ptr<SignInStore> store) : m_store(std::move(store))
+{
+    m_thread.setMaxThreadCount(1);
+}
+
+SignInWorker::~SignInWorker() = default;
+
+void SignInWorker::add(std::function<void()> task)
+{
+    m_tasks.append(std::move(task));
+    if (!m_running) { next(); }
+}
+
+void SignInWorker::next()
+{
+    m_running = !m_tasks.isEmpty();
+    if (m_running) { m_tasks.takeFirst()(); }
+}
+
+void SignInWorker::finish(const Done& done, bool ok)
+{
+    // Later, so that whoever is told may also ask for more or end this.
+    QMetaObject::invokeMethod(&m_here, [this] { next(); }, Qt::QueuedConnection);
+    done(ok);
+}
+
+template <class R> void SignInWorker::run(const SignInStore::Parts<R>& parts, std::function<void(R)> then)
+{
+    m_thread.start([this, parts, then = std::move(then)] {
+        parts.away();
+        QMetaObject::invokeMethod(&m_here, [parts, then] { then(parts.here()); }, Qt::QueuedConnection);
+    });
+}
+
+void SignInWorker::write(const QString& service, const SignIn& signIn, std::function<bool()> wanted, Done done)
+{
+    add([this, service, signIn, wanted = std::move(wanted), done = std::move(done)] {
+        if (!wanted()) {
+            finish(done, false);
+            return;
+        }
+        run<bool>(m_store->startWrite(service, signIn), [this, done](bool ok) { finish(done, ok); });
+    });
+}
+
+void SignInWorker::forget(const QString& service, std::function<bool()> wanted, Done done)
+{
+    add([this, service, wanted = std::move(wanted), done = std::move(done)] {
+        if (!wanted()) {
+            finish(done, false);
+            return;
+        }
+        run<bool>(m_store->startForget(service), [this, done](bool ok) { finish(done, ok); });
+    });
+}
+
+void SignInWorker::change(const QString& service,
+                          std::function<std::optional<SignIn>(const std::optional<SignIn>&)> edit, Done done)
+{
+    add([this, service, edit = std::move(edit), done = std::move(done)] {
+        run<std::optional<SignIn>>(m_store->startRead(service), [this, service, edit, done](const std::optional<SignIn>& kept) {
+            const std::optional<SignIn> next = edit(kept);
+            if (!next) {
+                finish(done, false);
+                return;
+            }
+            run<bool>(m_store->startWrite(service, *next), [this, done](bool ok) { finish(done, ok); });
+        });
+    });
+}
 
 void SignInStore::setSystemKeysForTest(std::shared_ptr<SystemKeys> keys)
 {

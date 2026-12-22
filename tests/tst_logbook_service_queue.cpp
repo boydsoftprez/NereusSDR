@@ -9,8 +9,10 @@
 #include "core/wavelog/WavelogUploads.h"
 #include "fakes/FakeHttpService.h"
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTimeZone>
@@ -22,7 +24,7 @@ using NereusSDR::Test::FakeHttpService;
 namespace {
 
 const QString kPlace = QStringLiteral("https://log.example/index.php/api/qso#4");
-const QByteArray kTaken = R"({"status":"created","adif_errors":0})";
+const QByteArray kTaken = R"({"status":"created","adif_count":1,"adif_errors":0})";
 
 LogEntry entryOf(const QString& call)
 {
@@ -48,6 +50,37 @@ QVariant one(const QString& path, const QString& sql, bool write = false)
     QSqlDatabase::removeDatabase(name);
     return out;
 }
+
+// Wavelog 3.2.6's own answers.
+const QByteArray kKeyRefused = R"({"status":"failed","reason":"missing or wrong api key"})";
+const QByteArray kStationRefused = R"({"status":"failed","reason":"station id does not belong to the API key owner."})";
+
+struct KeepsNothing final : SignInStore {
+    std::optional<SignIn> read(const QString&) override { return std::nullopt; }
+    bool write(const QString&, const SignIn&) override { return true; }
+    bool forget(const QString&) override { return true; }
+};
+
+// One run of a program that owns a log and sends it to Wavelog.
+struct Run {
+    LogbookService logbook;
+    WavelogSync sync;
+    WavelogUploads* const uploads;
+    Run(const QString& path, std::function<QDateTime()> now, WavelogSync::Reader radio = [] { return std::optional<WavelogRadio>(); })
+        : logbook({path, path + ".backups", QFileInfo(path).path()}, now), sync(std::move(radio)), uploads(sync.uploads())
+    {
+        bool open = false;
+        logbook.worker()->ask<bool>(&logbook, [](LogbookStore&) { return true; }, [&](bool) { open = true; });
+        if (!QTest::qWaitFor([&] { return open; }, 20000)) { qFatal("no log"); }
+        uploads->setLogbook(&logbook);
+        uploads->setClock(now);
+    }
+    void use(const QString& server, const QString& key, int station = 4)
+    {
+        sync.configure(server, "Desk", key, false);
+        uploads->enableServiceStation(station);
+    }
+};
 
 } // namespace
 
@@ -86,6 +119,7 @@ private slots:
         row("DX cluster does not answer", "cluster", P::NoAnswer, {"DX cluster does not answer", "try another", "Logging is not affected"});
         row("the Core is unreachable", "core", P::NoAnswer, {"Core offline", "on this device"});
         row("storage is full", "wavelog", P::StorageFull, {"no room to save", "not logged"}, false);
+        row("the station belongs to somebody else", "wavelog", P::StationRefused, {"may not use this station location", "another station location"});
         row("an answer of another kind", "wavelog", P::BadAnswer, {"Wavelog sent an answer", "Check the address"});
         row("QRZ logbook key refused", "qrzLogbook", P::KeyRefused, {"QRZ logbook refused the key"});
     }
@@ -113,6 +147,8 @@ private slots:
         const QString named = problemText("wavelog", ServiceProblem::KeyLacksPermission, 0, "delete contacts");
         QVERIFY(named.contains("lacks a permission: delete contacts."));
         QVERIFY(!named.contains("read contacts"));
+        const QString unknown = problemText("wavelog", ServiceProblem::NoAnswer, -1);
+        QVERIFY(unknown.endsWith("The logbook cannot say how many contacts are waiting."));
     }
 
     void waitsGrowAndSurviveARestart()
@@ -274,6 +310,7 @@ private slots:
         };
         auto [sync, uploads] = start("walrus-lantern");
         const QString place = uploads->destination();
+        QTRY_VERIFY(uploads->status().contains("Up to date")); // The log is open.
         log({"K1ABC", "K2ABC"}, place);
         service.answer(503, "{}");
         uploads->wake();
@@ -300,12 +337,131 @@ private slots:
         QCOMPARE(after->state(1), "broken");
         QCOMPARE(after->lastSuccess(), m_now);
         std::optional<QJsonObject> state;
-        after->request({{"service", "wavelog"}, {"do", "state"}}, [&](const QJsonObject& out) { state = out; });
+        after->request({{"service", "wavelog"}, {"do", "state"}}, {}, [&](const QJsonObject& out) { state = out; });
         QTRY_VERIFY(state.has_value());
         const QJsonObject refused = state->value("refused")[0].toObject();
         QCOMPARE(refused.value("call").toString(), "K2ABC"); // K1ABC had been tried before, so it went last.
         QCOMPARE(refused.value("reason").toString(), "Bad band for (key)");
         QCOMPARE(state->value("waiting").toInt(), 1);
+    }
+
+    // A refusal is about one key, wherever and whenever that key is used.
+    void aNewKeyIsNotTheRefusedOne()
+    {
+        FakeHttpService service;
+        const auto now = [this] { return m_now; };
+        const QString other = service.address("/index.php/api/qso#5");
+        const QString place = service.address("/index.php/api/qso#4");
+        log({"K1ABC"}, place);
+        log({"K2ABC"}, other);
+        service.answerAlways(401, kKeyRefused);
+        {
+            Run first(m_path, now);
+            first.use(service.address(), "walrus-lantern");
+            QTRY_VERIFY(first.uploads->stopped());
+            QCOMPARE(service.requests.size(), 1);
+        }
+        {
+            Run same(m_path, now); // The same key, also at another station.
+            same.use(service.address(), "walrus-lantern");
+            QTRY_VERIFY(same.uploads->stopped());
+            same.uploads->enableServiceStation(5);
+            QTRY_VERIFY(same.uploads->stopped());
+            QCOMPARE(service.requests.size(), 1);
+        }
+        service.answerAlways(201, kTaken);
+        Run second(m_path, now);
+        second.use(service.address(), "pickle-orbit", 5);
+        QTRY_VERIFY(second.uploads->status().contains("Up to date"));
+        QCOMPARE(service.requests.size(), 2);
+        second.uploads->enableServiceStation(4);
+        QTRY_VERIFY(second.uploads->status().contains("Up to date"));
+        QCOMPARE(service.requests.size(), 3);
+        QVERIFY(service.requests.last().body.contains("pickle-orbit"));
+    }
+
+    void aKeyRefusedForTheRadioIsNotSentAtTheNextStart()
+    {
+        FakeHttpService service;
+        service.answerAlways(401, kKeyRefused);
+        const auto now = [this] { return m_now; };
+        const auto radio = [] { return std::optional(WavelogRadio{{14205000, "USB", 'A'}, std::nullopt}); };
+        {
+            Run run(m_path, now, radio);
+            run.sync.configure(service.address(), "Desk", "walrus-lantern", true);
+            QTRY_VERIFY(!run.sync.enabled());
+            QCOMPARE(service.requests.size(), 1);
+        }
+        Run run(m_path, now, radio);
+        run.sync.configure(service.address(), "Desk", "walrus-lantern", true);
+        QTRY_VERIFY(!run.sync.enabled());
+        QTest::qWait(700);
+        QCOMPARE(service.requests.size(), 1);
+        run.uploads->loadStations();
+        run.use(service.address(), "walrus-lantern");
+        log({"K1ABC"}, run.uploads->destination());
+        run.uploads->wake();
+        QTRY_VERIFY(run.uploads->stopped() && !run.uploads->busy());
+        QCOMPARE(service.requests.size(), 1);
+    }
+
+    void aStationOfSomebodyElseIsItsOwnProblem()
+    {
+        FakeHttpService service;
+        const auto now = [this] { return m_now; };
+        log({"K1ABC"}, service.address("/index.php/api/qso#4"));
+        service.answer(401, kStationRefused);
+        service.answerAlways(201, kTaken);
+        for (int start = 0; start < 2; ++start) {
+            Run run(m_path, now);
+            run.use(service.address(), "walrus-lantern");
+            QTRY_VERIFY(run.uploads->stopped());
+            QVERIFY2(run.uploads->problem().contains("another station location"), qPrintable(run.uploads->problem()));
+            QVERIFY(run.uploads->problem().endsWith("1 contact is waiting. Nothing is lost."));
+            QVERIFY(!run.uploads->problem().contains("still go"));
+            m_now = m_now.addDays(1);
+            run.uploads->wake();
+            QTest::qWait(300);
+            QCOMPARE(service.requests.size(), 1);
+        }
+    }
+
+    // A firewall or a sign-in page in between is not Wavelog.
+    void onlyWavelogItselfRefusesAKey_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QByteArray>("body");
+        QTest::newRow("page") << 403 << QByteArray("<html>Forbidden</html>");
+        QTest::newRow("nothing") << 401 << QByteArray();
+        QTest::newRow("another program") << 403 << QByteArray(R"({"error":"forbidden"})");
+        QTest::newRow("no reason") << 401 << QByteArray(R"({"status":"failed"})");
+    }
+    void onlyWavelogItselfRefusesAKey()
+    {
+        QFETCH(int, status);
+        QFETCH(QByteArray, body);
+        FakeHttpService service;
+        service.answerAlways(status, body);
+        Run run(m_path, [this] { return m_now; },
+                [] { return std::optional(WavelogRadio{{14205000, "USB", 'A'}, std::nullopt}); });
+        run.use(service.address(), "walrus-lantern");
+        log({"K1ABC"}, run.uploads->destination());
+        run.uploads->wake();
+        QTRY_VERIFY2(run.uploads->problem().contains("an answer that NereusSDR cannot use"), qPrintable(run.uploads->problem()));
+        QVERIFY(!run.uploads->stopped());
+        QVERIFY(!run.sync.keyIsRefused());
+        run.sync.configure(service.address(), "Desk", "walrus-lantern", true);
+        QTRY_VERIFY(service.requests.last().path.endsWith("/radio"));
+        QTest::qWait(100);
+        QVERIFY(run.sync.enabled());
+        for (const auto& request : service.requests) {
+            QVERIFY(request.head.toLower().contains("\r\naccept-language: en\r\n"));
+        }
+        service.answerAlways(201, kTaken);
+        run.uploads->enableServiceStation(4);
+        m_now = m_now.addSecs(30);
+        run.uploads->wake();
+        QTRY_VERIFY(run.uploads->status().contains("Up to date"));
     }
 
     void aRefusedKeyIsNotUsedAgain()
@@ -335,11 +491,14 @@ private slots:
         uploads->retry();
         QTRY_VERIFY(!uploads->busy() && uploads->stopped());
         std::optional<QJsonObject> tried;
-        uploads->request({{"do", "test"}}, [&](const QJsonObject& out) { tried = out; });
-        QVERIFY(tried && !tried->value("ok").toBool(true));
+        uploads->request({{"do", "test"}}, {}, [&](const QJsonObject& out) { tried = out; });
+        QTRY_VERIFY(tried.has_value());
+        QVERIFY(!tried->value("ok").toBool(true));
+        QVERIFY(tried->value("reason").toString().endsWith("1 contact is waiting. Nothing is lost."));
         uploads->select(4, false);
         uploads->loadStations();
-        QVERIFY(uploads->status().contains("Wavelog refused the key."));
+        QTRY_VERIFY(uploads->status().contains("Wavelog refused the key."));
+        QVERIFY(uploads->status().endsWith("1 contact is waiting. Nothing is lost."));
         sync.sendTest();
         uploads->select(4, true);
         QTRY_VERIFY(uploads->stopped());
@@ -354,12 +513,92 @@ private slots:
 
         // Refused for the station, the key is still good.
         log({"K2ABC"}, uploads->destination());
-        service.answer(401, R"({"status":"failed","reason":"station id does not belong to the API key owner."})");
+        service.answer(401, kStationRefused);
         uploads->wake();
-        QTRY_VERIFY(uploads->problem().contains("lacks a permission: use this station location"));
+        QTRY_VERIFY(uploads->problem().contains("may not use this station location"));
         QVERIFY(!sync.keyIsRefused());
+        QTRY_VERIFY(!uploads->busy());
         uploads->retry();
         QTRY_VERIFY(uploads->status().contains("Up to date"));
+    }
+
+    // Nothing in the log says what the key was, only which one it was not.
+    void aStoredRefusalHoldsNoKey()
+    {
+        log({"K1ABC"});
+        LogbookStore store;
+        QVERIFY(store.open(m_path));
+        const ServiceQueue::Key key{"https://log.example", "walrus-lantern"};
+        for (const auto problem : {ServiceProblem::KeyRefused, ServiceProblem::StationRefused}) {
+            QVERIFY(ServiceQueue(store, "wavelog", kPlace, key).failed({}, problem, m_now));
+            const QString kept = one(m_path, "SELECT last_problem FROM service_state WHERE last_problem IS NOT NULL").toString();
+            QVERIFY(QRegularExpression("^(key|station)-refused:[0-9a-f]{32}:[0-9a-f]{8}$").match(kept).hasMatch());
+            QCOMPARE(ServiceQueue(store, "wavelog", kPlace, key).look(m_now)->status.problem, problem);
+            QVERIFY(ServiceQueue(store, "wavelog", kPlace, {key.account, "pickle-orbit"}).look(m_now)->next);
+        }
+        QCOMPARE(*ServiceQueue(store, "wavelog", "https://two.example/api/qso#1").waitingElsewhere(), 1);
+        QCOMPARE(*ServiceQueue(store, "wavelog", kPlace).waitingElsewhere(), 0);
+    }
+
+    // Wavelog has it, and the log cannot write that down.
+    void aContactThatCannotBeNotedIsNotSentAgain()
+    {
+        FakeHttpService service;
+        service.answerAlways(201, kTaken);
+        const auto now = [this] { return m_now; };
+        log({"K1ABC", "K2ABC"}, service.address("/index.php/api/qso#4"));
+        one(m_path, "CREATE TRIGGER fault BEFORE DELETE ON service_queue BEGIN SELECT RAISE(ABORT,'fault'); END", true);
+        Run run(m_path, now);
+        run.use(service.address(), "walrus-lantern");
+        QTRY_VERIFY(run.uploads->problem().contains("Wavelog has the contact with K1ABC"));
+        QVERIFY(run.uploads->stopped());
+        for (int i = 0; i < 3; ++i) {
+            run.uploads->wake();
+            QTest::qWait(50);
+            QTRY_VERIFY(!run.uploads->busy());
+        }
+        // Said as it is, and done once it can be.
+        QJsonObject reply;
+        run.uploads->request({{"do", "retry"}}, {}, [&](const QJsonObject& out) { reply = out; });
+        QVERIFY(reply.value("ok").toBool() && !reply.value("note").toString().isEmpty());
+        QCOMPARE(service.requests.size(), 1);
+        one(m_path, "DROP TRIGGER fault", true);
+        run.uploads->wake();
+        QTRY_VERIFY(run.uploads->status().contains("Up to date"));
+        QCOMPARE(service.requests.size(), 2);
+        QVERIFY(service.requests.last().body.contains("K2ABC"));
+    }
+
+    void anAnswerWithoutAContactIsNotSuccess()
+    {
+        FakeHttpService service;
+        log({"K1ABC"}, service.address("/index.php/api/qso#4"));
+        service.answerAlways(201, R"({"status":"created","adif_count":0,"adif_errors":0})");
+        Run run(m_path, [this] { return m_now; });
+        run.use(service.address(), "walrus-lantern");
+        QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
+        QCOMPARE(service.requests.size(), 1);
+        // Asked for while it is being sent, and done after that.
+        service.stayQuiet(true);
+        QTRY_VERIFY(!run.uploads->busy());
+        run.uploads->retry();
+        QTRY_COMPARE(service.requests.size(), 2);
+        QJsonObject reply;
+        run.uploads->request({{"do", "retry"}}, {}, [&](const QJsonObject& out) { reply = out; });
+        QVERIFY(reply.value("ok").toBool() && reply.value("note").toString().contains("after that"));
+        // Another sign-in says what is left behind.
+        run.uploads->select(4, false);
+        service.stayQuiet(false);
+        service.answer(200, R"([{"station_id":"9","station_callsign":"K1ABC","station_profile_name":"Hill"}])");
+        service.answerAlways(500, "{}");
+        run.uploads->setSignIns(std::make_unique<KeepsNothing>(), false);
+        std::optional<QJsonObject> signedIn;
+        run.uploads->request({{"do", "signIn"}, {"server", service.address()}, {"key", "pickle-orbit"}, {"station", 9}}, {},
+                             [&](const QJsonObject& out) { signedIn = out; });
+        QTRY_VERIFY(signedIn.has_value());
+        QVERIFY(signedIn->value("ok").toBool());
+        QCOMPARE(signedIn->value("waitingElsewhere").toInt(), 1);
+        QVERIFY(signedIn->value("note").toString().startsWith("1 contact still waits for another"));
     }
 
     void aLogThatCouldNotBeUpgradedKeepsWhatWaits()

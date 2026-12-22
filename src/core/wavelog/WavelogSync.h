@@ -2,9 +2,9 @@
 // no-port-check: NereusSDR-original client for https://docs.wavelog.org/developer/api/
 #pragma once
 #include "core/NereusCoreExport.h"
+#include "core/logbook/ServiceHttp.h"
 
 #include <QDeadlineTimer>
-#include <QNetworkAccessManager>
 #include <QTimer>
 #include <functional>
 #include <optional>
@@ -48,12 +48,19 @@ public:
     QUrl endpoint() const { return endpointOf(m_server); }
     /// Empty for an address that a key may not be sent to.
     static QUrl endpointOf(const QString& server);
-    /// Wavelog refused the key in use. Nothing more is sent with it, here or by
-    /// the uploads, until another is set or the operator enters it again.
-    bool keyIsRefused() const { return !m_key.isEmpty() && m_key == m_refusedKey; }
-    void refuseKey() { m_refusedKey = m_key; }
-    void allowKey() { m_refusedKey.clear(); }
+    /// What is known of the key in use. A refused one is not sent anywhere, here
+    /// or by the uploads, until another is set or the operator enters it again.
+    /// The log may hold a refusal from before, so nothing is sent before it was
+    /// asked (WavelogUploads::knowKey).
+    enum class KeyState { NotAsked, Usable, Refused };
+    KeyState keyState() const { return m_keyState; }
+    bool keyIsRefused() const { return m_keyState == KeyState::Refused; }
+    void setKeyState(KeyState state);
+    /// Changes when what was asked about the key no longer counts.
+    int keyTurn() const { return m_keyTurn; }
     bool enabled() const { return m_timer.isActive(); }
+    /// The operator wants live updates, also while a refused key stops them.
+    bool wanted() const { return m_wanted; }
     bool validServer() const { return !endpoint().isEmpty(); }
     QString server() const { return m_server; }
     QString name() const { return m_name; }
@@ -67,17 +74,22 @@ signals:
 private:
     void poll();
     void cancel();
+    void stop(const QString& status);
+    void send(const WavelogRadio& radio);
     void report(const QString& status);
     WavelogUploads* m_uploads;
     Reader m_read;
     bool m_remoteClient = false;
     QTimer m_timer;
-    QNetworkAccessManager m_network;
-    QNetworkReply* m_pending = nullptr;
+    ServiceHttp m_http{10 * 1000};
+    bool m_pending = false;
+    bool m_wanted = false;
+    bool m_testAsked = false; // One update, once the key is known.
     QString m_server;
     QString m_name;
     QString m_key;
-    QString m_refusedKey;
+    KeyState m_keyState = KeyState::NotAsked;
+    int m_keyTurn = 0;
     QString m_status;
     QString m_lastUpdate;
     std::optional<WavelogRadio> m_sent;

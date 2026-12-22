@@ -21858,10 +21858,15 @@ void MainWindow::ensureWavelog()
     if (!m_wavelog) {
         m_wavelog = new WavelogSync([this] { return logRadioSnapshot(); }, m_radioModel);
         m_wavelog->setRemoteClient(m_station.isRemote());
-        WavelogCredentials::restore(*m_wavelog);
-        if (!m_station.isRemote()) {
+        // The log first: it knows whether Wavelog refused the key before.
+        if (m_station.isRemote()) {
+            m_wavelog->uploads()->setLog(m_radioModel->logbook()->log());
+        } else {
             m_wavelog->uploads()->setLogbook(m_radioModel->logbookService());
             m_wavelog->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        }
+        WavelogCredentials::restore(*m_wavelog);
+        if (!m_station.isRemote()) {
             m_wavelog->uploads()->restore();
             if (m_qsoLog) { m_qsoLog->setUploads(m_wavelog->uploads()); }
         }

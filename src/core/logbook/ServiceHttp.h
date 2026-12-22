@@ -26,8 +26,9 @@ struct ServiceReply {
 class NEREUS_CORE_EXPORT ServiceHttp {
 public:
     static constexpr int kTimeoutMs = 30 * 1000;
+    static constexpr int kWholeMs = 120 * 1000;
     static constexpr qint64 kMaxBytes = 32LL * 1024 * 1024;
-    explicit ServiceHttp(int timeoutMs = kTimeoutMs, qint64 maxBytes = kMaxBytes);
+    explicit ServiceHttp(int timeoutMs = kTimeoutMs, qint64 maxBytes = kMaxBytes, int wholeMs = kWholeMs);
     ~ServiceHttp();
     Q_DISABLE_COPY_MOVE(ServiceHttp)
 
@@ -37,8 +38,10 @@ public:
 
     // `done` runs once on the thread of `context`, which is this one, and
     // never before send() returns. It does not run when `context` is gone or
-    // after cancel(). A reply that stops halfway, and one with nothing new in
-    // it for the time limit, is NoAnswer.
+    // after cancel(). A reply that stops halfway, one with nothing new in it
+    // for `timeoutMs`, and one that takes `wholeMs` in all, is NoAnswer. Every
+    // request asks for English, whatever this computer speaks, because some
+    // answers can only be told apart by their words.
     void send(const QNetworkRequest& request, const QByteArray& verb, const QByteArray& body, QObject* context,
               std::function<void(ServiceReply)> done);
     void cancel();
@@ -46,6 +49,7 @@ public:
 private:
     const int m_timeoutMs;
     const qint64 m_maxBytes;
+    const int m_wholeMs;
     QNetworkAccessManager m_network;
 };
 

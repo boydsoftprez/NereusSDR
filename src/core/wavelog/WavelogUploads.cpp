@@ -68,7 +68,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QScopeGuard>
 #include <QUrl>
 #include <optional>
 #include <utility>
@@ -93,8 +92,8 @@ QJsonObject refusal(const QString& reason) { return {{"ok", false}, {"reason", r
 bool accepted(int code, const QJsonObject& body)
 {
     const QString status = body.value("status").toString();
-    if (code == 201 && status == "created"
-        && (!body.contains("adif_errors") || body.value("adif_errors").toInt(-1) == 0)) {
+    if (code == 201 && status == "created" && body.value("adif_count").toInt() >= 1
+        && body.value("adif_errors").toInt() == 0) {
         return true;
     }
     if (code != 400 || status != "abort") { return false; }
@@ -122,6 +121,15 @@ QString reasonIn(const QJsonObject& body, const QString& key)
     return words.join(QStringLiteral(". ")).replace(key, QStringLiteral("(key)")).left(kLongestReason);
 }
 
+QJsonArray jsonOf(const QMap<int, QString>& stations)
+{
+    QJsonArray out;
+    for (auto it = stations.cbegin(); it != stations.cend(); ++it) {
+        out.append(QJsonObject{{"id", it.key()}, {"name", it.value()}});
+    }
+    return out;
+}
+
 } // namespace
 
 WavelogUploads::WavelogUploads(WavelogSync* sync, QString path)
@@ -134,6 +142,7 @@ WavelogUploads::WavelogUploads(WavelogSync* sync, QString path)
 
 WavelogUploads::~WavelogUploads()
 {
+    m_signInWork.reset(); // What it was told to do is done.
     m_http.cancel();
     if (m_logbook) { m_logbook->removeService(this); }
 }
@@ -153,7 +162,7 @@ void WavelogUploads::cancel()
     m_wakeAgain = false;
     m_http.cancel();
     m_sending = false;
-    m_missing.clear();
+    m_stationRefused = false;
     if (const auto givenUp = std::exchange(m_givenUp, {})) { givenUp(); }
 }
 
@@ -165,19 +174,90 @@ void WavelogUploads::reset()
     m_station = 0;
     m_enabled = false;
     m_waiting = 0;
+    m_retryAsked = false;
     report(tr("Uploads off"));
 }
 
 void WavelogUploads::setSignIns(std::unique_ptr<SignInStore> store, bool managed)
 {
+    m_signInWork.reset();
+    m_storing = 0;
     m_signIns = std::move(store);
+    if (m_signIns) { m_signInWork = std::make_unique<SignInWorker>(m_signIns); }
     m_managed = managed;
 }
 
 void WavelogUploads::signInReplaced()
 {
-    m_sync->allowKey();
     m_replaced = true;
+    m_stationRefused = false;
+    m_sync->setKeyState(WavelogSync::KeyState::NotAsked);
+}
+
+ServiceQueue::Key WavelogUploads::keyInUse() const
+{
+    return {api("qso").toString(QUrl::FullyEncoded), m_sync->key(), m_sync->keyIsRefused() || m_stationRefused};
+}
+
+void WavelogUploads::knowKey(std::function<void(bool)> then)
+{
+    using KeyState = WavelogSync::KeyState;
+    if (m_sync->keyState() != KeyState::NotAsked) {
+        then(true);
+        return;
+    }
+    m_askedKey.append(std::move(then));
+    if (m_askedKey.size() > 1) { return; }
+    const auto tellAll = [this](bool known) {
+        for (const auto& one : std::exchange(m_askedKey, {})) { one(known); }
+    };
+    const bool replaced = std::exchange(m_replaced, false);
+    const bool asked = inLog<std::optional<bool>>([service = id(), key = keyInUse(), replaced](LogbookStore& store) {
+        ServiceQueue queue(store, service, key.account, key);
+        if (replaced) { queue.signInReplaced(); }
+        return queue.isKeyRefused();
+    }, [this, tellAll, replaced, turn = m_sync->keyTurn()](std::optional<bool> refused) {
+        if (turn != m_sync->keyTurn()) {
+            const auto again = std::exchange(m_askedKey, {}); // About another key by now.
+            for (const auto& one : again) { knowKey(one); }
+            return;
+        }
+        if (replaced && !refused) { m_replaced = true; }
+        // A log that cannot say must not stop the live updates for good.
+        m_sync->setKeyState(refused.value_or(false) ? KeyState::Refused : KeyState::Usable);
+        tellAll(true);
+    });
+    if (!asked) {
+        m_replaced = m_replaced || replaced;
+        tellAll(false);
+    }
+}
+
+void WavelogUploads::keyRefused()
+{
+    if (m_sync->keyIsRefused()) { return; }
+    const ServiceQueue::Key key = keyInUse();
+    m_sync->setKeyState(WavelogSync::KeyState::Refused);
+    inLog<bool>([service = id(), key, now = m_now()](LogbookStore& store) {
+        return ServiceQueue(store, service, key.account, key).failed({}, ServiceProblem::KeyRefused, now);
+    }, [this](bool) { wake(); });
+}
+
+ServiceProblem WavelogUploads::problemIn(const ServiceReply& reply)
+{
+    if (reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
+        || reply.status >= 500) {
+        return ServiceProblem::NoAnswer;
+    }
+    const QJsonObject body = QJsonDocument::fromJson(reply.body).object();
+    const QString reason = body.value("reason").toString().trimmed();
+    if ((reply.status != 401 && reply.status != 403) || body.value("status").toString() != "failed" || reason.isEmpty()) {
+        return ServiceProblem::BadAnswer;
+    }
+    // Wavelog 3.2.6, Api.php: "station id does not belong to the API key owner."
+    // Every other reason with these numbers is about the key.
+    return reason.startsWith("station id", Qt::CaseInsensitive) ? ServiceProblem::StationRefused
+                                                                : ServiceProblem::KeyRefused;
 }
 
 QUrl WavelogUploads::apiOf(QUrl radio, const QString& method)
@@ -243,8 +323,32 @@ void WavelogUploads::wake()
 void WavelogUploads::retry()
 {
     if (!m_enabled || busy()) { return; }
+    if (m_outcome) {
+        m_retryAsked = true;
+        m_timer.start(0);
+        return;
+    }
+    retryNow({});
+}
+
+void WavelogUploads::retryNow(std::function<void(bool)> done)
+{
     cancel();
-    note(destination(), [](ServiceQueue& queue) { return queue.retry(); });
+    m_reading = true;
+    const bool asked = inLog<bool>([target = destination(), service = id(), key = keyInUse()](LogbookStore& store) {
+        return ServiceQueue(store, service, target, key).retry();
+    }, [this, done, turn = m_turn](bool saved) {
+        if (turn == m_turn) {
+            m_reading = false;
+            if (saved) {
+                m_timer.start(0);
+            } else {
+                lookAgain(kLogRetryMs, tr("The logbook could not be changed. Retrying in 30 s."));
+            }
+        }
+        if (done) { done(saved); }
+    });
+    if (!asked && done) { done(false); }
 }
 
 void WavelogUploads::askStations(const QString& server, const QString& key,
@@ -258,12 +362,8 @@ void WavelogUploads::askStations(const QString& server, const QString& key,
     m_http.send(requestFor(QUrl::fromEncoded(url)), "GET", {}, this, [this, done = std::move(done)](const ServiceReply& reply) {
         m_sending = false;
         const QJsonDocument doc = QJsonDocument::fromJson(reply.body);
-        if (reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 429 || reply.status >= 500) {
-            done(ServiceProblem::NoAnswer, {});
-        } else if (reply.status == 401 || reply.status == 403) {
-            done(ServiceProblem::KeyRefused, {});
-        } else if (reply.status != 200 || !doc.isArray()) {
-            done(ServiceProblem::BadAnswer, {});
+        if (reply.status != 200 || !doc.isArray()) {
+            done(problemIn(reply), {});
         } else {
             Stations found;
             for (const auto& value : doc.array()) {
@@ -285,21 +385,36 @@ void WavelogUploads::loadStations()
         report(tr("Enter the server URL and v1 API key first."));
         return;
     }
-    if (m_sync->keyIsRefused()) {
-        report(words(ServiceProblem::KeyRefused));
-        return;
-    }
-    askStations(m_sync->server(), m_sync->key(), [this](ServiceProblem problem, const Stations& found) {
-        if (problem == ServiceProblem::KeyRefused) { m_sync->refuseKey(); }
-        if (problem != ServiceProblem::None) {
-            report(words(problem));
+    const auto fail = [this](ServiceProblem problem) {
+        tell(problem, [this, turn = m_turn](const QString& text) {
+            if (turn == m_turn) { report(text); }
+        });
+    };
+    m_sending = true;
+    report(tr("Loading stations…"));
+    knowKey([this, fail, turn = m_turn](bool known) {
+        if (turn != m_turn) { return; }
+        m_sending = false;
+        if (!known) {
+            report(tr("The logbook is not open. Try again in a moment."));
             return;
         }
-        m_stations = found;
-        if (!m_stations.contains(m_station)) { m_station = 0; }
-        report(m_stations.isEmpty() ? tr("No station profiles available.") : tr("Choose a station to enable uploads."));
+        if (m_sync->keyIsRefused()) {
+            fail(ServiceProblem::KeyRefused);
+            return;
+        }
+        askStations(m_sync->server(), m_sync->key(), [this, fail](ServiceProblem problem, const Stations& found) {
+            if (problem == ServiceProblem::KeyRefused) { keyRefused(); }
+            if (problem != ServiceProblem::None) {
+                fail(problem);
+                return;
+            }
+            m_stations = found;
+            if (!m_stations.contains(m_station)) { m_station = 0; }
+            report(m_stations.isEmpty() ? tr("No station profiles available.")
+                                        : tr("Choose a station to enable uploads."));
+        });
     });
-    report(tr("Loading stations…"));
 }
 
 void WavelogUploads::setLogbook(LogbookService* logbook)
@@ -308,42 +423,58 @@ void WavelogUploads::setLogbook(LogbookService* logbook)
     if (m_logbook) { m_logbook->removeService(this); }
     m_logbook = logbook;
     if (!logbook) { return; }
-    m_ownFile = false;
     logbook->addService(this);
+    setLog(logbook->worker());
+}
+
+void WavelogUploads::setLog(LogbookWorker* log)
+{
+    if (!log) { return; }
+    m_log = log;
+    m_logGiven = true;
+    m_ownLog.reset();
+    for (const auto& one : std::exchange(m_askedKey, {})) { knowKey(one); } // The other one may not answer.
     wake();
 }
 
-template <class R> void WavelogUploads::inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done)
+template <class R> bool WavelogUploads::inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done)
 {
-    if (m_logbook) {
-        m_logbook->worker()->ask<R>(this, std::move(work), std::move(done));
-        return;
-    }
-    if (!m_ownFile) {
+    if (!m_log && m_logGiven) {
         cancel(); // It was closed. Another one starts this again.
-        return;
+        return false;
     }
-    LogbookStore store;
-    store.open(m_path); // One that does not open answers everything with false.
-    done(work(store));
+    if (!m_log) {
+        m_ownLog = std::make_unique<LogbookWorker>(m_path);
+        m_log = m_ownLog.get();
+    }
+    m_log->ask<R>(this, std::move(work), std::move(done));
+    return true;
 }
 
-void WavelogUploads::lookAgain(int ms, const QString& status)
+void WavelogUploads::lookAgain(int ms, const QString& status, Trouble trouble)
 {
-    report(status, Trouble::Waiting);
+    report(status, trouble);
     m_timer.start(ms);
 }
 
 void WavelogUploads::sendNext()
 {
     if (busy() || !enabled()) { return; }
+    if (m_outcome) {
+        writeOutcome();
+        return;
+    }
+    if (std::exchange(m_retryAsked, false)) {
+        retryNow({});
+        return;
+    }
     const QString target = destination();
     using Look = std::optional<ServiceQueue::Look>;
     m_reading = true;
     m_wakeAgain = false;
     const bool replaced = std::exchange(m_replaced, false);
-    inLog<Look>([target, replaced, service = id(), now = m_now()](LogbookStore& store) -> Look {
-        ServiceQueue queue(store, service, target);
+    inLog<Look>([target, replaced, service = id(), key = keyInUse(), now = m_now()](LogbookStore& store) -> Look {
+        ServiceQueue queue(store, service, target, key);
         if (replaced && !queue.signInReplaced()) { return std::nullopt; }
         return queue.look(now);
     }, [this, target, replaced, turn = m_turn](const Look& look) {
@@ -372,13 +503,21 @@ void WavelogUploads::show(const QString& target, const std::optional<ServiceQueu
         return;
     }
     if (isSignInRefused(status.problem)) {
-        m_sync->refuseKey();
+        m_sync->setKeyState(WavelogSync::KeyState::Refused);
         report(words(status.problem), Trouble::Stopped);
         return;
     }
     if (m_sync->keyIsRefused()) {
-        // The radio updates found out.
-        note(target, [now = m_now()](ServiceQueue& queue) { return queue.failed({}, ServiceProblem::KeyRefused, now); });
+        // Found out by another request, and the log does not have it.
+        note({target, keyInUse(), [now = m_now()](ServiceQueue& queue) {
+            return queue.failed({}, ServiceProblem::KeyRefused, now);
+        }, {}, {}});
+        return;
+    }
+    m_sync->setKeyState(WavelogSync::KeyState::Usable);
+    m_stationRefused = status.problem == ServiceProblem::StationRefused;
+    if (m_stationRefused) {
+        report(words(status.problem), Trouble::Stopped);
         return;
     }
     if (look->next) {
@@ -402,20 +541,36 @@ void WavelogUploads::show(const QString& target, const std::optional<ServiceQueu
         status.refused ? Trouble::Stopped : Trouble::None);
 }
 
-void WavelogUploads::note(const QString& target, std::function<bool(ServiceQueue&)> outcome, std::function<void()> after)
+void WavelogUploads::note(Outcome outcome)
+{
+    m_outcome = std::move(outcome);
+    ++m_outcomes;
+    writeOutcome();
+}
+
+void WavelogUploads::writeOutcome()
 {
     m_reading = true;
-    inLog<bool>([target, service = id(), outcome = std::move(outcome)](LogbookStore& store) {
-        ServiceQueue queue(store, service, target);
-        return outcome(queue);
-    }, [this, after = std::move(after), turn = m_turn](bool saved) {
-        if (saved && after) { after(); }
+    inLog<bool>([outcome = *m_outcome, service = id()](LogbookStore& store) {
+        ServiceQueue queue(store, service, outcome.target, outcome.key);
+        return outcome.write(queue);
+    }, [this, turn = m_turn, number = m_outcomes](bool saved) {
+        const bool last = m_outcome && number == m_outcomes;
+        const std::function<void()> after = last ? m_outcome->after : nullptr;
+        const QString taken = last ? m_outcome->taken : QString();
+        if (saved && last) {
+            m_outcome.reset();
+            if (after) { after(); }
+        }
         if (turn != m_turn) { return; }
         m_reading = false;
         if (saved) {
             m_timer.start(after ? kBetweenMs : 0);
         } else {
-            lookAgain(kLogRetryMs, tr("The logbook could not be changed. Retrying in 30 s."));
+            lookAgain(kLogRetryMs, taken.isEmpty()
+                ? tr("The logbook could not note what Wavelog answered. Nothing more is sent until it can.")
+                : tr("Wavelog has the contact with %1, but the logbook could not note that. "
+                     "Nothing more is sent until it can.").arg(taken), Trouble::Stopped);
         }
     });
 }
@@ -429,115 +584,175 @@ void WavelogUploads::send(const QString& target, const ServiceQueue::Contact& co
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     m_sending = true;
     m_http.send(request, "POST", QJsonDocument(body).toJson(QJsonDocument::Compact), this,
-                [this, target, contact](const ServiceReply& reply) {
+                [this, target, contact, key = keyInUse()](const ServiceReply& reply) {
         m_sending = false;
-        m_missing.clear();
         const auto body = QJsonDocument::fromJson(reply.body).object();
         const QDateTime now = m_now();
         if (accepted(reply.status, body)) {
-            note(target, [contact, now](ServiceQueue& queue) { return queue.sent(contact, now); }, [this, contact] {
-                const auto contacts = AdifLog::parse(contact.adif);
-                if (!contacts.isEmpty()) { emit confirmed(contact.id, contacts.first().call); }
-            });
+            const auto contacts = AdifLog::parse(contact.adif);
+            const QString call = contacts.isEmpty() ? tr("an unknown station") : contacts.first().call;
+            note({target, key, [contact, now](ServiceQueue& queue) { return queue.sent(contact, now); },
+                  [this, contact, call] { emit confirmed(contact.id, call); }, call});
             return;
         }
         // A bad ADIF record must not keep later contacts from reaching the
         // same station. Retry now visits all retained records again.
-        if (reply.status == 400 && body.value("status").toString() == "abort") {
-            note(target, [contact, reason = reasonIn(body, m_sync->key())](ServiceQueue& queue) {
-                return queue.refused(contact, reason);
-            }, [] {});
+        const bool foundNone = reply.status == 201 && body.value("status").toString() == "created"
+            && body.value("adif_count").isDouble() && body.value("adif_count").toInt() == 0;
+        if (foundNone || (reply.status == 400 && body.value("status").toString() == "abort")) {
+            const QString reason = foundNone ? tr("Wavelog found no contact in what was sent.")
+                                             : reasonIn(body, m_sync->key());
+            note({target, key, [contact, reason](ServiceQueue& queue) { return queue.refused(contact, reason); },
+                  [] {}, {}});
             return;
         }
-        ServiceProblem problem = ServiceProblem::BadAnswer;
-        if (reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
-            || reply.status >= 500) {
-            problem = ServiceProblem::NoAnswer;
-        } else if (reply.status == 401 || reply.status == 403) {
-            // The same number says that the station belongs to somebody else,
-            // where the key itself is good.
-            const bool station = body.value("reason").toString().contains("station", Qt::CaseInsensitive);
-            problem = station ? ServiceProblem::KeyLacksPermission : ServiceProblem::KeyRefused;
-            if (!station) { m_sync->refuseKey(); }
-            if (station) { m_missing = tr("use this station location"); }
-        }
-        note(target, [contact, problem, now, after = reply.retryAfterSec](ServiceQueue& queue) {
+        const ServiceProblem problem = problemIn(reply);
+        if (problem == ServiceProblem::KeyRefused) { m_sync->setKeyState(WavelogSync::KeyState::Refused); }
+        note({target, key, [contact, problem, now, after = reply.retryAfterSec](ServiceQueue& queue) {
             return queue.failed(contact, problem, now, after);
-        });
+        }, {}, {}});
     });
     report(tr("%1 waiting · Uploading…").arg(m_waiting));
 }
 
-void WavelogUploads::request(const QJsonObject& request, std::function<void(QJsonObject)> answer)
+void WavelogUploads::countElsewhere(const QString& target, std::function<void(std::optional<int>)> then)
+{
+    const bool asked = inLog<std::optional<int>>([service = id(), target](LogbookStore& store) {
+        return ServiceQueue(store, service, target).waitingElsewhere();
+    }, then);
+    if (!asked) { then(std::nullopt); }
+}
+
+void WavelogUploads::tell(ServiceProblem problem, std::function<void(QString)> then)
+{
+    countElsewhere({}, [service = id(), problem, then = std::move(then)](std::optional<int> waiting) {
+        then(problemText(service, problem, waiting.value_or(-1)));
+    });
+}
+
+void WavelogUploads::request(const QJsonObject& request, const LogDevice& device, std::function<void(QJsonObject)> answer)
 {
     const QString what = request.value("do").toString();
     if (what == "state") {
         tellState(std::move(answer));
     } else if (what == "test" || what == "signIn") {
-        tryKey(request, what == "signIn", std::move(answer));
+        tryKey(request, what == "signIn", device, std::move(answer));
     } else if (what == "retry") {
         if (!m_enabled) {
             answer(refusal(tr("Uploads to Wavelog are off.")));
         } else if (m_sync->keyIsRefused()) {
             answer(refusal(words(ServiceProblem::KeyRefused)));
+        } else if (busy() || m_outcome) {
+            m_retryAsked = true;
+            answer({{"ok", true}, {"note", tr("Something is being done now. Everything is tried again after that.")}});
         } else {
-            // While it is sending there is nothing to wait for.
-            retry();
-            answer({{"ok", true}});
+            retryNow([answer](bool saved) {
+                answer(saved ? QJsonObject{{"ok", true}} : refusal(tr("The logbook could not be changed. Try again in a moment.")));
+            });
         }
     } else if (what == "set") {
-        answer(changeSettings(request) ? QJsonObject{{"ok", true}}
-                                       : refusal(tr("The Core could not change this. Nothing was changed.")));
+        changeSettings(request, device, std::move(answer));
     } else if (what == "signOut") {
-        if (!m_signIns || !m_signIns->forget(id())) {
-            answer(refusal(tr("The Core could not remove the sign-in.")));
-            return;
-        }
-        m_sync->configure({}, m_sync->name(), {}, false);
-        reset();
-        answer({{"ok", true}});
+        signOut(device, std::move(answer));
     } else {
         answer(refusal(tr("Wavelog does not know that request.")));
     }
 }
 
-bool WavelogUploads::changeSettings(const QJsonObject& request)
+void WavelogUploads::signOut(const LogDevice& device, std::function<void(QJsonObject)> answer)
 {
+    if (!m_signInWork) {
+        answer(refusal(tr("The Core could not remove the sign-in.")));
+        return;
+    }
+    // One that is being tried must not be kept after this.
+    if (m_givenUp) { cancel(); }
+    ++m_storing;
+    m_signInWork->forget(id(), [device] { return !device.isRemoved(); }, [this, answer](bool ok) {
+        --m_storing;
+        if (!ok) {
+            wake();
+            answer(refusal(tr("The Core could not remove the sign-in.")));
+            return;
+        }
+        if (!m_managed) {
+            // Another key later must not start either by itself.
+            AppSettings::instance().remove("Wavelog/Enabled");
+            AppSettings::instance().remove("Wavelog/Uploads");
+        }
+        m_sync->configure({}, m_sync->name(), {}, false);
+        reset();
+        answer({{"ok", true}});
+    });
+}
+
+void WavelogUploads::changeSettings(const QJsonObject& request, const LogDevice& device,
+                                    std::function<void(QJsonObject)> answer)
+{
+    const QJsonObject no = refusal(tr("The Core could not change this. Nothing was changed."));
     const QJsonValue enabled = request.value("enabled");
     const QJsonValue station = request.value("station");
     const int next = station.isUndefined() ? m_station : station.toInt();
     if ((!enabled.isUndefined() && !enabled.isBool()) || (enabled.isUndefined() && station.isUndefined()) || next <= 0
-        || m_sync->key().isEmpty() || !m_signIns) { return false; }
-    std::optional<SignIn> kept = m_signIns->read(id());
-    if (!kept || kept->secret != m_sync->key()) { return false; }
+        || m_sync->key().isEmpty() || !m_signInWork) {
+        answer(no);
+        return;
+    }
     const bool on = enabled.toBool(m_enabled);
     const QString label = m_stations.value(next);
-    kept->options.insert("server", m_sync->server());
-    kept->options.insert("station", next);
-    kept->options.insert("label", label);
-    kept->options.insert("enabled", on);
-    if (!m_signIns->write(id(), *kept)) { return false; }
-    m_stations.insert(next, label);
-    select(next, on);
-    return true;
+    ++m_storing;
+    m_signInWork->change(id(), [this, device, next, on, label](const std::optional<SignIn>& kept) -> std::optional<SignIn> {
+        if (device.isRemoved() || !kept || kept->secret != m_sync->key()) { return std::nullopt; }
+        SignIn changed = *kept;
+        changed.options.insert("server", m_sync->server());
+        changed.options.insert("station", next);
+        changed.options.insert("label", label);
+        changed.options.insert("enabled", on);
+        return changed;
+    }, [this, no, next, on, label, answer, turn = m_sync->keyTurn()](bool ok) {
+        --m_storing;
+        if (ok && turn == m_sync->keyTurn()) {
+            m_stations.insert(next, label);
+            select(next, on);
+        } else {
+            wake();
+        }
+        answer(ok ? QJsonObject{{"ok", true}} : no);
+    });
 }
 
-void WavelogUploads::tryKey(const QJsonObject& request, bool keep, std::function<void(QJsonObject)> answer)
+struct WavelogUploads::Trial {
+    QString server;
+    QString key;
+    int station{0};
+    bool on{true};
+    bool inUse{false}; // It is the sign-in in use.
+    bool keep{false};
+    LogDevice device;
+    std::function<void(QJsonObject)> answer;
+};
+
+void WavelogUploads::tryKey(const QJsonObject& request, bool keep, const LogDevice& device,
+                            std::function<void(QJsonObject)> answer)
 {
-    const bool inUse = !keep && !request.contains("server") && !request.contains("key");
-    const QString server = inUse ? m_sync->server() : request.value("server").toString().trimmed();
-    const QString key = inUse ? m_sync->key() : request.value("key").toString().trimmed();
-    const int station = request.value("station").toInt();
-    const bool on = request.value("enabled").toBool(true);
-    if (key.isEmpty()) {
+    Trial trial;
+    trial.keep = keep;
+    trial.inUse = !keep && !request.contains("server") && !request.contains("key");
+    trial.server = trial.inUse ? m_sync->server() : request.value("server").toString().trimmed();
+    trial.key = trial.inUse ? m_sync->key() : request.value("key").toString().trimmed();
+    trial.station = request.value("station").toInt();
+    trial.on = request.value("enabled").toBool(true);
+    trial.device = device;
+    trial.answer = answer;
+    if (trial.key.isEmpty()) {
         answer(refusal(tr("Enter the address and the key of your Wavelog.")));
         return;
     }
-    if (WavelogSync::endpointOf(server).isEmpty()) {
+    if (WavelogSync::endpointOf(trial.server).isEmpty()) {
         answer(refusal(tr("The address has to start with https:// and hold no name, password or question mark.")));
         return;
     }
-    if (keep && station <= 0) {
+    if (keep && trial.station <= 0) {
         answer(refusal(tr("Choose a Wavelog station location.")));
         return;
     }
@@ -545,47 +760,90 @@ void WavelogUploads::tryKey(const QJsonObject& request, bool keep, std::function
         answer(refusal(tr("This Core has no safe place to keep a sign-in.")));
         return;
     }
-    if (inUse && m_sync->keyIsRefused()) {
-        answer(refusal(words(ServiceProblem::KeyRefused)));
-        return;
-    }
     if (busy()) {
-        answer(refusal(tr("Contacts are being sent to Wavelog. Try again in a moment.")));
+        answer(refusal(tr("Something else is being done with Wavelog. Try again in a moment.")));
         return;
     }
     m_timer.stop();
+    m_sending = true;
     m_givenUp = [answer] { answer(refusal(tr("The Wavelog settings changed meanwhile. Try again."))); };
-    askStations(server, key, [this, server, key, station, on, inUse, keep, answer](ServiceProblem problem,
-                                                                                   const Stations& found) {
-        m_givenUp = {};
-        // What waited for this goes on, unless there is a new sign-in below.
-        const auto goOn = qScopeGuard([this] { wake(); });
-        if (problem != ServiceProblem::None) {
-            if (inUse && problem == ServiceProblem::KeyRefused) { m_sync->refuseKey(); }
-            answer(refusal(problemText(id(), problem, m_waiting)));
+    if (!trial.inUse) {
+        tryNow(trial);
+        return;
+    }
+    knowKey([this, trial, turn = m_turn](bool known) {
+        if (turn != m_turn) { return; } // It was answered.
+        if (known && !m_sync->keyIsRefused()) {
+            tryNow(trial);
             return;
         }
-        QJsonArray stations;
-        for (auto it = found.cbegin(); it != found.cend(); ++it) {
-            stations.append(QJsonObject{{"id", it.key()}, {"name", it.value()}});
+        m_sending = false;
+        m_givenUp = {};
+        wake();
+        if (!known) {
+            trial.answer(refusal(tr("The logbook is not open. Try again in a moment.")));
+        } else {
+            tell(ServiceProblem::KeyRefused, [trial](const QString& text) { trial.answer(refusal(text)); });
         }
-        if (keep) {
-            if (!found.contains(station)) {
-                answer(refusal(tr("That station location is not in this Wavelog. Choose another one.")));
-                return;
+    });
+}
+
+void WavelogUploads::tryNow(const Trial& trial)
+{
+    askStations(trial.server, trial.key, [this, trial](ServiceProblem problem, const Stations& found) {
+        m_givenUp = {};
+        if (problem != ServiceProblem::None) {
+            if (problem == ServiceProblem::KeyRefused && trial.key == m_sync->key() && trial.server == m_sync->server()) {
+                keyRefused();
             }
-            const SignIn next{{}, key, {{"server", server}, {"station", station}, {"label", found.value(station)},
-                                        {"enabled", on}}};
-            if (!m_signIns->write(id(), next)) {
-                answer(refusal(tr("The Core could not keep this sign-in. The one from before is still in use.")));
-                return;
-            }
-            m_sync->configure(server, m_sync->name(), key, m_sync->enabled());
-            signInReplaced();
-            m_stations = found;
-            select(station, on);
+            wake();
+            tell(problem, [trial](const QString& text) { trial.answer(refusal(text)); });
+            return;
         }
-        answer({{"ok", true}, {"stations", stations}});
+        if (trial.keep) {
+            keepSignIn(trial, found);
+            return;
+        }
+        wake();
+        trial.answer({{"ok", true}, {"stations", jsonOf(found)}});
+    });
+}
+
+void WavelogUploads::keepSignIn(const Trial& trial, const Stations& found)
+{
+    if (!found.contains(trial.station)) {
+        wake();
+        trial.answer(refusal(tr("That station location is not in this Wavelog. Choose another one.")));
+        return;
+    }
+    const SignIn next{{}, trial.key, {{"server", trial.server}, {"station", trial.station},
+                                      {"label", found.value(trial.station)}, {"enabled", trial.on}}};
+    ++m_storing;
+    m_signInWork->write(id(), next, [trial] { return !trial.device.isRemoved(); }, [this, trial, found](bool ok) {
+        --m_storing;
+        if (!ok) {
+            wake();
+            trial.answer(refusal(tr("The Core could not keep this sign-in. The one from before is still in use.")));
+            return;
+        }
+        // Before the live updates ask about the key.
+        signInReplaced();
+        m_sync->configure(trial.server, m_sync->name(), trial.key, m_sync->wanted());
+        m_stations = found;
+        select(trial.station, trial.on);
+        const QString target = apiOf(WavelogSync::endpointOf(trial.server), "qso").toString(QUrl::FullyEncoded)
+            + "#" + QString::number(trial.station);
+        countElsewhere(target, [trial, found](std::optional<int> waiting) {
+            QJsonObject out{{"ok", true}, {"stations", jsonOf(found)}};
+            if (waiting) { out.insert("waitingElsewhere", *waiting); }
+            const QString note = !waiting
+                ? tr("The logbook cannot say how many contacts still wait for another address or station location.")
+                : *waiting == 1 ? tr("1 contact still waits for another address or station location.")
+                : *waiting > 1  ? tr("%1 contacts still wait for another address or station location.").arg(*waiting)
+                                : QString();
+            if (!note.isEmpty()) { out.insert("note", note); }
+            trial.answer(out);
+        });
     });
 }
 
@@ -598,6 +856,7 @@ void WavelogUploads::tellState(std::function<void(QJsonObject)> answer)
     struct Read {
         std::optional<ServiceQueue::Look> look;
         std::optional<QVector<ServiceQueue::Refusal>> refusals;
+        std::optional<int> elsewhere;
     };
     const auto tell = [this, known, answer](const Read& read) {
         QJsonObject out = known;
@@ -612,21 +871,21 @@ void WavelogUploads::tellState(std::function<void(QJsonObject)> answer)
         out.insert("problem", problem());
         out.insert("waiting", status.waiting);
         out.insert("refused", refused);
+        if (read.elsewhere) { out.insert("waitingElsewhere", *read.elsewhere); }
         out.insert("lastOk", time(status.lastSuccess));
         out.insert("nextTry", time(status.nextAttempt));
         answer(out);
     };
-    if (!m_enabled || (!m_logbook && !m_ownFile)) {
-        tell({});
-        return;
-    }
-    inLog<Read>([target = destination(), service = id(), now = m_now()](LogbookStore& store) {
-        ServiceQueue queue(store, service, target);
+    const bool asked = inLog<Read>([target = destination(), service = id(), key = keyInUse(), now = m_now()](LogbookStore& store) {
+        ServiceQueue queue(store, service, target, key);
         Read read;
+        read.elsewhere = queue.waitingElsewhere();
+        if (target.isEmpty()) { return read; }
         read.look = queue.look(now);
         read.refusals = queue.refusals();
         return read;
     }, tell);
+    if (!asked) { tell({}); }
 }
 
 } // namespace NereusSDR

@@ -8,15 +8,18 @@
 #include "core/logbook/ServiceQueue.h"
 #include "core/logbook/SignInStore.h"
 #include <QDateTime>
+#include <QList>
 #include <QMap>
 #include <QPointer>
 #include <QTimer>
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace NereusSDR {
 class LogbookService;
+class LogbookWorker;
 class WavelogSync;
 
 // Sends new contacts through Wavelog's version 1 interface.
@@ -33,11 +36,15 @@ public:
     // "enabled" or both.
     QString id() const override { return QStringLiteral("wavelog"); }
     void work() override { wake(); }
-    void request(const QJsonObject& request, std::function<void(QJsonObject)> answer) override;
-    // The log that this program keeps on its own thread. The queue is then
-    // read there, and nothing here waits for it. Once it is gone, nothing is
-    // sent until there is another.
+    void request(const QJsonObject& request, const LogDevice& device,
+                 std::function<void(QJsonObject)> answer) override;
+    // The log that holds the queue, on its own thread, so nothing here waits
+    // for it. Without one this opens the log at `path` itself. Once the one
+    // that was given is gone, nothing is sent until there is another.
     void setLogbook(LogbookService* logbook);
+    // Only for what Wavelog said about the key: a paired window's copy of the
+    // Core's log.
+    void setLog(LogbookWorker* log);
     void reset();
     void restore();
     void enableServiceStation(int stationId, bool enabled = true);
@@ -48,6 +55,14 @@ public:
     bool serviceManaged() const { return m_managed; }
     // The operator entered a key, which may be the same one again.
     void signInReplaced();
+    // Asks the log whether the key in use was refused before, unless that is
+    // known, and then runs `then`: true once WavelogSync::keyState() says.
+    void knowKey(std::function<void(bool)> then);
+    // Wavelog refused the key in use.
+    void keyRefused();
+    // What an answer that was not a success means. Only Wavelog's own words are
+    // a refusal: a firewall in between uses the same numbers.
+    static ServiceProblem problemIn(const ServiceReply& reply);
     void setClock(std::function<QDateTime()> now) { m_now = std::move(now); }
     void loadStations();
     void select(int stationId, bool enabled);
@@ -66,30 +81,48 @@ public:
     QString state(int waiting) const;
     // When the station last took a contact.
     QDateTime lastSuccess() const { return m_lastSuccess; }
-    bool busy() const { return m_sending || m_reading; }
+    bool busy() const { return m_sending || m_reading || m_storing > 0; }
 
 signals:
     void changed();
     void confirmed(qint64 id, const QString& call);
 
 private:
+    enum class Trouble { None, Waiting, Stopped };
     void cancel();
     void sendNext();
     void show(const QString& target, const std::optional<ServiceQueue::Look>& look);
     void send(const QString& target, const ServiceQueue::Contact& contact);
-    // Notes in the queue how it went, and then goes on.
-    void note(const QString& target, std::function<bool(ServiceQueue&)> outcome, std::function<void()> after = {});
-    void lookAgain(int ms, const QString& status);
-    QString words(ServiceProblem problem) const { return problemText(id(), problem, m_waiting, m_missing); }
+    // How sending something went. Nothing else is sent before the log has it,
+    // or the same contact would be sent again and again.
+    struct Outcome {
+        QString target;
+        ServiceQueue::Key key;
+        std::function<bool(ServiceQueue&)> write;
+        std::function<void()> after; // Once it is written.
+        QString taken;               // The call, when Wavelog has the contact.
+    };
+    void note(Outcome outcome);
+    void writeOutcome();
+    void lookAgain(int ms, const QString& status, Trouble trouble = Trouble::Waiting);
+    QString words(ServiceProblem problem) const { return problemText(id(), problem, m_waiting); }
+    // The same with every contact that waits for Wavelog, wherever it is to go.
+    void tell(ServiceProblem problem, std::function<void(QString)> then);
+    void countElsewhere(const QString& target, std::function<void(std::optional<int>)> then);
+    ServiceQueue::Key keyInUse() const;
+    void retryNow(std::function<void(bool)> done);
     using Stations = QMap<int, QString>;
     void askStations(const QString& server, const QString& key, std::function<void(ServiceProblem, Stations)> done);
-    void tryKey(const QJsonObject& request, bool keep, std::function<void(QJsonObject)> answer);
+    struct Trial;
+    void tryKey(const QJsonObject& request, bool keep, const LogDevice& device, std::function<void(QJsonObject)> answer);
+    void tryNow(const Trial& trial);
+    void keepSignIn(const Trial& trial, const Stations& found);
     void tellState(std::function<void(QJsonObject)> answer);
-    bool changeSettings(const QJsonObject& request);
-    // Runs `work` on the queue and then `done`, on this thread, with what it
-    // returned. On the log's own thread when there is one.
-    template <class R> void inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done);
-    enum class Trouble { None, Waiting, Stopped };
+    void changeSettings(const QJsonObject& request, const LogDevice& device, std::function<void(QJsonObject)> answer);
+    void signOut(const LogDevice& device, std::function<void(QJsonObject)> answer);
+    // Runs `work` on the log's thread and then `done` on this one with what it
+    // returned. False, and neither runs, when the log was closed.
+    template <class R> bool inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done);
     void report(const QString& status, Trouble trouble = Trouble::None);
     QUrl api(const QString& method) const;
     static QUrl apiOf(QUrl radio, const QString& method);
@@ -98,12 +131,21 @@ private:
     ServiceHttp m_http;
     bool m_sending = false;   // Waiting for Wavelog.
     std::function<void()> m_givenUp; // Answers a request that is dropped.
-    std::unique_ptr<SignInStore> m_signIns;
+    std::shared_ptr<SignInStore> m_signIns;
+    std::unique_ptr<SignInWorker> m_signInWork;
+    int m_storing = 0;        // Asked of the store and not done.
     bool m_managed = false;
     bool m_replaced = false;  // A key was entered and the queue does not know yet.
     std::function<QDateTime()> m_now;
     QPointer<LogbookService> m_logbook;
-    bool m_ownFile = true;    // There has been no such log.
+    QPointer<LogbookWorker> m_log;
+    std::unique_ptr<LogbookWorker> m_ownLog;
+    bool m_logGiven = false;
+    std::optional<Outcome> m_outcome;
+    int m_outcomes = 0;       // How many there have been, to tell them apart.
+    bool m_retryAsked = false; // Once what is being done is done.
+    bool m_stationRefused = false;
+    QList<std::function<void(bool)>> m_askedKey;
     bool m_reading = false;   // Waiting for the log.
     bool m_wakeAgain = false; // Something was added meanwhile.
     int m_turn = 0;           // Moves on when what was being done is given up.
@@ -112,7 +154,6 @@ private:
     int m_station = 0;
     bool m_enabled = false;
     int m_waiting = 0;
-    QString m_missing;        // The permission that the key lacks.
     QString m_status;
     Trouble m_trouble = Trouble::None;
     QDateTime m_lastSuccess;
