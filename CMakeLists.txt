@@ -1890,6 +1890,7 @@ if(MSVC)
 endif()
 
 set(MODEL_SOURCES
+    src/models/FirstReceiverArbiter.cpp
     src/models/RadioModel.cpp
     src/models/CwKeyerController.cpp
     src/models/RxDspWorker.cpp

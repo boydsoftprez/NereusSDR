@@ -8,9 +8,9 @@
 // another device listens through it.
 //
 // Band tracking's per-band antenna switch (RadioModel's frequency handler)
-// re-applies the new band's receive antenna only when no other device has a
-// slice on a receiver fed by the ADC the relay feeds: every receiver on a
-// 1-ADC board, ADC0's receivers on a 2-ADC board. Otherwise tuning goes
+// gives a slice the new band's receive jack only when that does not take the
+// antenna relays off a jack another device is listening on. A slice on the
+// RX2 jack does not need the relays and holds nothing. Otherwise tuning goes
 // ahead, the relay keeps the earlier band's receive antenna, and the person
 // tuning is told (notice antennaKept). The new band's transmit antenna
 // still applies at key-down, and the kept antenna comes back when the
@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): what is kept is a receive jack.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
@@ -253,7 +255,9 @@ private slots:
         QVERIFY(bench.model.keptReceiveAntennaBandForTest().has_value());
         bench.model.removeSlice(1);
         // Nothing switches on its own.
-        QVERIFY(bench.connection->calls.isEmpty());
+        for (const AntennaRouting& r : std::as_const(bench.connection->calls)) {
+            QCOMPARE(r.trxAnt, 1);
+        }
         QVERIFY(bench.model.keptReceiveAntennaBandForTest().has_value());
         // The next crossing switches as always: to 80 m's ANT3.
         QSignalSpy kept(&bench.model, &RadioModel::receiveAntennaKept);
@@ -298,6 +302,42 @@ private slots:
             QCOMPARE(bench.model.keptReceiveAntennaBandForTest(),
                      std::optional<Band>(Band::Band20m));
         }
+    }
+
+    // The jack decides, not the band or the ADC: a listener on RX2 or waiting
+    // for another jack loses nothing.
+    void onlyAListenerOnTheHeldJackKeepsIt()
+    {
+        for (const RxJack jack : {RxJack::Rx2, RxJack::RxOnly1}) {
+            Bench bench(2);   // two ADCs, each with its own filters
+            bench.model.setBoardForTest(HPSDRHW::OrionMKII);
+            RadioInfo info;
+            info.protocol = ProtocolVersion::Protocol2;
+            bench.model.setLastRadioInfoForTest(info);
+            SliceModel* const b = bench.model.sliceById(1);
+            b->setRxJack(jack);
+            QCOMPARE(b->rxJack(), jack);
+            QVERIFY(b->streamIndex() >= 0);
+            bench.a()->setFrequency(7074000.0);
+            QVERIFY(!bench.model.keptReceiveAntennaBandForTest().has_value());
+            QCOMPARE(bench.connection->calls.last().trxAnt, 2);
+            QCOMPARE(b->receiveConflict().blocked, jack != RxJack::Rx2);
+        }
+    }
+
+    // While a jack is kept, the slices on it hear it; a slice picked onto
+    // another is the operator's choice and ends the keeping.
+    void aSliceOnTheKeptJackIsNotBlocked()
+    {
+        Bench bench;
+        bench.a()->setFrequency(7074000.0);
+        QCOMPARE(bench.a()->rxJack(), RxJack::Ant1);
+        QVERIFY(!bench.a()->receiveConflict().blocked);
+        QVERIFY(!bench.model.sliceById(1)->receiveConflict().blocked);
+        bench.a()->setRxJack(RxJack::Ant2);
+        QVERIFY(!bench.model.keptReceiveAntennaBandForTest().has_value());
+        QCOMPARE(bench.connection->calls.last().trxAnt, 2);
+        QVERIFY(bench.model.sliceById(1)->receiveConflict().blocked);
     }
 
     // ── Over the link: the person tuning gets antennaKept ────────────────

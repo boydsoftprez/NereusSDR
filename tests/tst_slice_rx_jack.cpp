@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the relays serve the transmit
+//               slice, not the last pick. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): each slice's receive jack and
 //               its memory. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
@@ -125,14 +128,12 @@ private slots:
         QVERIFY(!AppSettings::instance().contains(kSlice0On80));
     }
 
-    // Until each slice's jack is routed on its own, the relay follows the
-    // last pick, even one for the jack the slice was already on.
-    void theRelayFollowsTheLastPick()
+    // The relays serve the transmit slice (A here), not the last pick.
+    void aPickOnAnotherSliceLeavesTheRelaysAlone()
     {
         Bench bench;
         bench.b->setRxJack(RxJack::RxOnly2);
-        QCOMPARE(bench.connection.calls.last().rxOnlyAnt, 2);
-        bench.a->setRxJack(RxJack::Ant1);
+        QCOMPARE(bench.b->rxJack(), RxJack::RxOnly2);
         QCOMPARE(bench.connection.calls.last().rxOnlyAnt, 0);
         QCOMPARE(bench.connection.calls.last().trxAnt, 1);
 
@@ -145,7 +146,7 @@ private slots:
         bench.model.onMoxHardwareFlipped(true);
         bench.model.onMoxHardwareFlipped(false);
         QCOMPARE(bench.connection.calls.last().trxAnt, 3);
-        // With A closed the relay goes to the slice on the station's band.
+        // With A closed the relays go to B.
         bench.model.removeSlice(0);
         QCOMPARE(bench.connection.calls.last().trxAnt, 1);
     }

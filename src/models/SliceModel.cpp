@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setReceiveConflict. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setRxJack, the slice's own
 //                receive jack, remembered per band; setRxAntenna maps a name
 //                to a jack the radio has. J.J. Boyd (KG4VCF), AI-assisted
@@ -1477,6 +1479,14 @@ void SliceModel::applyRxJack(RxJack jack, const QString& label)
     m_rxAntenna = label;
     if (jackChanged) { emit rxJackChanged(jack); }
     if (labelChanged) { emit rxAntennaChanged(label); }
+}
+
+void SliceModel::setReceiveConflict(const ReceiveConflict& conflict)
+{
+    if (m_receiveConflict != conflict) {
+        m_receiveConflict = conflict;
+        emit receiveConflictChanged();
+    }
 }
 
 void SliceModel::setTxAntenna(const QString& ant)

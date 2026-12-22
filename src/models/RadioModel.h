@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRouting, which slice
+//                the receive antenna relays serve. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice's receive antenna pick
 //                is that slice's alone; Antenna Control is each band's
 //                default (resetSliceJacksForBand). J.J. Boyd (KG4VCF),
@@ -1096,6 +1099,7 @@
 #include "core/StationNetwork.h"  // StationBind (R-R3-22 station listeners)
 #include "core/StationAccessoryAdmission.h"
 #include "core/RxJack.h"
+#include "models/FirstReceiverArbiter.h"
 #include "core/SkuUiProfile.h"  // issue #257 — setLastBandForTest passes the SKU into refreshAntennasFromAlex
 #include "core/safety/SwrProtectionController.h"
 #include "core/safety/TxInhibitMonitor.h"
@@ -2415,6 +2419,11 @@ public:
     /// shares its receiver and none is free for the new jack: the operator is
     /// told why (sliceRetuneRejected) and nothing changes.
     bool admitRxJackPick(const SliceModel& slice, RxJack jack);
+    /// Decide which slice the receive antenna relays serve, send their
+    /// routing, and tell each slice whether it hears its own jack. Runs on
+    /// every change that can move them. While the radio transmits nothing is
+    /// sent: the return to receive runs it again.
+    void applyReceiveRouting();
     /// Antenna Control's receive cell for `band` changed: every slice
     /// forgets the jack it was given on that band and takes the new default.
     void resetSliceJacksForBand(Band band);
@@ -5871,7 +5880,7 @@ public:
     void enableBandTrackingForTest();
     /// The band whose receive antenna is kept on the relay, if any.
     std::optional<NereusSDR::Band> keptReceiveAntennaBandForTest() const {
-        return m_keptRxAntennaBand;
+        return m_keptRxAntenna ? std::optional(m_keptRxAntenna->band) : std::nullopt;
     }
     void setLastBandForTest(NereusSDR::Band b) {
         const bool cross = (b != m_lastBand);
@@ -5889,15 +5898,19 @@ public:
                     NereusSDR::skuUiProfileFor(m_hardwareProfile.model);
                 m_activeSlice->refreshAntennasFromAlex(m_alexController, b, &sku);
             }
-            applyAlexAntennaForBand(b);
+            applyReceiveRouting();
         }
     }
     void onConnectedForTest() {
-        applyAlexAntennaForBand(m_lastBand);
+        applyReceiveRouting();
     }
     // Phase 3P-I-b (T6): expose with isTx parameter for composition tests.
     void applyAlexAntennaForBandForTest(NereusSDR::Band band, bool isTx) {
-        applyAlexAntennaForBand(band, isTx);
+        if (isTx) {
+            applyAlexAntennaForBand(band, true);
+        } else {
+            applyReceiveRouting();
+        }
     }
     void setCapsForTest(bool hasAlex) {
         m_testCapsOverride  = true;
@@ -7716,11 +7729,11 @@ private:
     // Full port of Thetis HPSDR/Alex.cs:310-413 UpdateAlexAntSelection.
     // Phase 3P-I-b (T6): adds isTx branch, Ext1/Ext2OnTx mapping, xvtrActive
     // gating, and rxOutOverride clamp. MOX coupling and Aries clamp deferred
-    // to Phase 3M-1 (TX bring-up). isTx defaults to false so existing callers
-    // are unaffected.
+    // to Phase 3M-1 (TX bring-up). With isTx false only applyReceiveRouting
+    // calls it.
     //
     // Source: Thetis HPSDR/Alex.cs:310-413 [@501e3f5].
-    void applyAlexAntennaForBand(NereusSDR::Band band, bool isTx = false);
+    void applyAlexAntennaForBand(NereusSDR::Band band, bool isTx);
     // Reconciles the TX-bound slice's stored antenna intent into the
     // per-band Alex state. Called at every authority boundary (slice edit,
     // TX handoff, and immediately before MOX routing).
@@ -7749,11 +7762,13 @@ private:
     /// together. One that needs a receiver of its own when none is free goes
     /// back to the jack its receiver is on, and the operator is told.
     void settleStreamInputKeys();
+    /// After a jack changed: settleStreamInputKeys, then the relays, once.
+    void settleChangedRxJacks();
     /// Several slices' jacks change as one: settled once, at the end.
     void changeRxJacksTogether(const std::function<void()>& change);
     QString rxJackRefusal(const SliceModel& slice, const QString& reason) const;
-    /// SliceModel::rxJackPicked: the relay follows the last pick or band
-    /// crossing, whichever slice made it.
+    /// SliceModel::rxJackPicked: a pick is the operator's own choice, and
+    /// ends the keeping of an antenna for another device.
     void onSliceRxJackPicked(SliceModel* slice);
     // A slice tuned onto the station's current band (no crossing) takes
     // that band's antenna labels; while the receive antenna is kept, the
@@ -7790,19 +7805,27 @@ private:
         Band   band{Band::Band20m};
         RxJack jack{RxJack::Ant1};
     };
-    /// The slice the relay follows. Good while the station's band is
-    /// stationBand; sliceId is -1 when it is only the band's default.
-    struct RxRelayHolder {
-        Band           stationBand{Band::Band20m};
+    /// Which antenna the relays should be on, and the slice they serve there:
+    /// -1 when no slice is on it.
+    struct RxRelayChoice {
         RxRelayAntenna antenna;
-        int            sliceId{-1};
+        int            ownerId{-1};
+        bool           ownerIsTx{false};
     };
-    RxRelayAntenna rxRelayAntenna(Band stationBand) const;
-    RxRelayHolder rxRelayHolderFor(Band stationBand) const;
-    /// The slice stopped using the relay (closed, or picked a jack that has
-    /// no relay): another slice on the station's band takes it. With -1, a
-    /// relay no slice is using is offered to the slices there.
-    void releaseRxRelay(int sliceId);
+    /// FirstReceiverArbiter's answer for the slices as they are now.
+    RxRelayChoice rxRelayChoice() const;
+    /// The antenna the last applyReceiveRouting chose.
+    RxRelayAntenna rxRelayAntenna() const;
+    /// Tell each slice whether it hears its own jack
+    /// (SliceModel::receiveConflict).
+    void publishReceiveConflicts();
+    JackRoute rxJackRoute(RxJack jack) const;
+    bool rxJackUsesRelays(RxJack jack) const;
+    /// Whether another device's listening holds the relays against `tuner`
+    /// arriving on a band that wants another antenna (ruling 5.11a).
+    bool mustKeepRxAntenna(const SliceModel* tuner, const RxRelayAntenna& arriving) const;
+    /// `slice` is now on `band`: it takes its jack there, or the kept one.
+    void takeRxJackOnBand(SliceModel* slice, Band band);
     bool receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAntenna& b) const;
     QString receiveAntennaLabel(const RxRelayAntenna& antenna) const;
     QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
@@ -9427,13 +9450,14 @@ private:
     // applyTransmitBand first runs.
     Band m_txBand{Band::Band20m};
     bool m_txBandKnown{false};
-    /// iPhone app Task 75 (ruling 5.11a): the band whose receive antenna the
-    /// relay keeps while another device listens through it; empty when the
-    /// relay follows m_lastBand as always.
-    std::optional<Band> m_keptRxAntennaBand;
-    /// The jack on the relay while m_keptRxAntennaBand is set.
-    RxJack m_keptRxJack{RxJack::Ant1};
-    std::optional<RxRelayHolder> m_rxRelayHolder;
+    /// iPhone app Task 75 (ruling 5.11a): the antenna the relays keep while
+    /// another device listens through it; empty when FirstReceiverArbiter
+    /// alone decides.
+    std::optional<RxRelayAntenna> m_keptRxAntenna;
+    /// The antenna the last applyReceiveRouting chose.
+    std::optional<RxRelayAntenna> m_rxRelayAntenna;
+    /// A jack or band changed and the relays have not been decided again.
+    bool m_rxRoutingDue{false};
     /// Above 0 while jacks change together or are being settled.
     int m_rxJackSettleHeld{0};
     /// Slices told this pass that no receiver is free for their jack: one

@@ -47,6 +47,9 @@
 //               codec, receivers at different rates, and the routing word
 //               cleared by a scope guard. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a slice back from EXT1 shares
+//               again at once on Protocol 2. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): slices share a receiver only on
 //               the same receive jack, and a jack change places the slice
 //               again. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -595,6 +598,33 @@ private slots:
         // Back on the same jack, it shares again and frees the receiver.
         b->setRxJack(RxJack::Ant1);
         QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
+    }
+
+    // On Protocol 2 EXT1 points the receiver at the second ADC. Back on ANT1
+    // the slice shares again at once, not at its next tune.
+    void a_slice_back_from_ext1_shares_at_once_on_protocol_2()
+    {
+        RadioModel model;
+        model.setHpsdrModelForTest(HPSDRModel::ANAN7000D);
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol2;
+        model.setLastRadioInfoForTest(info);
+        model.configureStreamPool(/*userDdcCount*/ 5, /*maxSlices*/ 5, 192000);
+        static P2CodecSaturn codec;
+        model.receiverManager()->setP2Codec(&codec);
+        SliceModel* a = nullptr;
+        SliceModel* b = nullptr;
+        QVERIFY(sharedOn40m(model, a, b));
+        const auto forget = forgetJackOn40m(b);
+
+        b->setRxJack(RxJack::RxOnly2);   // EXT1
+        QCOMPARE(b->streamIndex(), 1);
+        QCOMPARE(model.receiveAdcForStream(1), 1);
+
+        b->setRxJack(RxJack::Ant1);
+        QCOMPARE(b->streamIndex(), 0);
+        QCOMPARE(a->streamIndex(), 0);
         QCOMPARE(model.streamAllocator().activeStreamCount(), 1);
     }
 

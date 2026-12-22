@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): receiveConflict, why a slice
+//                does not hear its own jack. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): each slice has its own receive
 //                jack (rxJack, setRxJack), remembered per band. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -361,6 +364,7 @@
 #include "core/ControlRanges.h"
 #include "core/NbFamily.h"
 #include "core/RxJack.h"
+#include "models/FirstReceiverArbiter.h"
 #include "core/SampleRateCatalog.h"
 #include "core/WdspTypes.h"
 #include "core/dsp/NnrSettings.h"
@@ -1048,6 +1052,9 @@ public:
 
     RxJack rxJack() const { return m_rxJack; }
     void setRxJack(RxJack jack);
+    /// Whether the radio's receive antenna is on another slice's jack, so
+    /// this slice does not hear its own. RadioModel sets it.
+    ReceiveConflict receiveConflict() const { return m_receiveConflict; }
 
     /// The settings key of slice `sliceIndex`'s remembered jack on `band`.
     static QString rxJackSettingsKey(int sliceIndex, NereusSDR::Band band);
@@ -1954,6 +1961,7 @@ signals:
     /// The operator picked `jack` for this slice, whether or not it was on
     /// it already. A band change or an Antenna Control edit is not a pick.
     void rxJackPicked(RxJack jack);
+    void receiveConflictChanged();
     void txAntennaChanged(const QString& ant);
     void activeChanged(bool active);
     void txSliceChanged(bool tx);
@@ -2106,6 +2114,7 @@ private:
     // Shows and uses `jack` without it being a pick: nothing is remembered.
     void followRxJack(RxJack jack);
     void applyRxJack(RxJack jack, const QString& label);
+    void setReceiveConflict(const ReceiveConflict& conflict);
     bool offersRxJack(RxJack jack) const;
     SkuUiProfile rxJackSku() const;
     void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
@@ -2187,6 +2196,7 @@ private:
     int     m_afGain{50};                // 0-100, maps to 0.0-1.0 volume
     int     m_rfGain{80};                // -20..120, AGC-T / WDSP AGC top (Thetis ptbRF, console.designer.cs:3708-3709 [v2.10.3.15])
     RxJack  m_rxJack{RxJack::Ant1};
+    ReceiveConflict m_receiveConflict;
     QString m_rxAntenna{QStringLiteral("ANT1")};  // m_rxJack's name on this radio
     QString m_txAntenna{QStringLiteral("ANT1")};
     bool    m_active{false};

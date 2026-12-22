@@ -1,5 +1,8 @@
 // no-port-check: test fixture asserts RadioModel antenna pump (Phase 3P-I-a T14)
 // Modification history (NereusSDR):
+//   2026-12-22: the return to receive routes the transmit slice's receive
+//               antenna, not the last slice to change band. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
@@ -565,9 +568,9 @@ private slots:
     }
 
     // A receive slice crossing a band edge while another slice transmits
-    // sends no receive routing mid-transmission; its routing goes out when
-    // the radio returns to receive (the NereusSDR slice rule the antenna
-    // change handler already follows while keyed).
+    // sends no receive routing mid-transmission, and does not take the
+    // receive antenna from the transmit slice when the radio returns to
+    // receive.
     void keyedBandCrossingOfAReceiveSliceSendsNoReceiveRouting() {
         RadioModel model;
         model.setCapsForTest(/*hasAlex=*/true);
@@ -592,15 +595,15 @@ private slots:
             QVERIFY2(r.tx, "a receive routing went out while keyed");
         }
 
-        // Unkey: the receive band's routing, the band the receive slice
-        // crossed to (40 m, ANT3), not the transmit slice's 20 m. Thetis
-        // HdwMOXChanged routes the transmit band at key-down and rx1_band
-        // on return to receive (console.cs:29161-29169 [v2.10.3.15]).
+        // Unkey: the transmit slice's receive antenna (20 m, ANT1). The
+        // receive slice waits for ANT3 (40 m), and says so.
         mock->calls.clear();
         model.onMoxHardwareFlipped(false);
         QVERIFY(!mock->calls.isEmpty());
         QVERIFY(!mock->calls.last().tx);
-        QCOMPARE(mock->calls.last().trxAnt, 3);
+        QCOMPARE(mock->calls.last().trxAnt, 1);
+        QVERIFY(rx->receiveConflict().blocked);
+        QCOMPARE(rx->receiveConflict().wanted, RxJack::Ant3);
 
         model.injectConnectionForTest(nullptr);
         delete mock;
