@@ -6,6 +6,9 @@
 // Modification history (NereusSDR):
 //   2026-12-22 - Created. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-22 - Make the settings folder when a first run has none yet,
+//                 or the marker cannot be written. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/plugins/PluginLoadGuard.h"
@@ -103,6 +106,8 @@ void PluginLoadGuard::writeMarker()
         QFile::remove(markerPath());
         return;
     }
+    // A first run has no settings folder until the settings are first saved.
+    QDir().mkpath(QFileInfo(markerPath()).absolutePath());
     QFile file(markerPath());
     const QByteArray bytes =
         (QStringList{thisRun()} + m_starting).join(QLatin1Char('\n')).toUtf8();
