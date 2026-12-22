@@ -6,7 +6,81 @@ models produced byte-identical output relative to that integration. The results
 measure the standalone NNR stage on the G2E's Pi 5. The running station Core
 remained on `p1-9aac203f8` throughout.
 
-## Matched runs
+## After the WDSP merge
+
+On December 21, the stock G2E's Pi 5 repeated the four comparisons against
+the merge of [#916](https://github.com/boydsoftprez/NereusSDR/pull/916).
+The [eight timed runs](pi5-nnr-after-916.csv) compare `b0d7e23b0` with
+`c65701a01` using the latter's benchmark in both builds, GCC 14.2 and
+`-march=armv8-a -O3`. The output of each optimized model matched its
+reference byte for byte. This is a separate run from the three-trial
+medians below.
+
+| Model | Mean elapsed per block, ms | Mean thread CPU per block, ms | Late blocks out of 59 |
+| --- | ---: | ---: | ---: |
+| Voice Standard | 40.50 → 23.73 | 35.54 → 20.78 | 0 → 0 |
+| Voice Premium | 85.87 → 50.07 | 76.35 → 43.88 | 19 → 0 |
+| CW Standard | 43.46 → 24.94 | 38.40 → 21.91 | 0 → 0 |
+| CW Premium | 97.55 → 53.88 | 86.35 → 47.54 | 59 → 0 |
+
+Each model processed six seconds of synthetic audio in a separate process
+on CPU 2 with idle scheduling and 35 ms of rest outside each timed block.
+The first 12 blocks warmed up the model. The slowest measured optimized
+block took 74.12 ms against an 85.33 ms deadline. The Pi stayed at 2.4 GHz
+with no throttle flags. The single-stream Core ran the station's existing
+logbook build throughout. From 19:45:47 to 19:47:03 local time, its source
+averaged 48,000 frames/s. Its speaker underrun count held at 21,318. There
+were no source drops, send rejections or radio send errors.
+
+### Reproduce the audio comparison
+
+On Linux ARM64, the optional reference executable compiles the original
+general convolution loops from the same checkout. The normal benchmark
+links the production WDSP library. Neither benchmark is installed.
+
+```sh
+cmake --build build --target nereus-nnr-bench-reference nereus-nnr-bench
+python3 scripts/verify-nnr-output.py build/nereus-nnr-bench-reference build/nereus-nnr-bench
+```
+
+The reference exports FFTW wisdom for each slot and the candidate imports
+it. Independent timing-based plan selection produced a last-bit difference
+even between two runs of the same Mac executable. The check requires
+exact equality with shared plans and still rejects the relaxed-math build.
+
+### What the station logs show
+
+During the earlier two-stream interval, the channel-rate log and ten-second
+I/Q counts agreed on 1.536 MHz and 768 kHz. For Protocol 2 the partial
+PureSignal configuration in `DDCAssign fire` is an observation, as described
+in `src/models/RadioModel.cpp:24761–24765`. From 19:08:27 to 19:09:59
+the running Core delivered about 42,927 source frames/s and added 342 radio
+speaker underruns. After the second stream closed at 19:10:51, the same
+audio context held 48,000 frames/s with zero additional underruns from
+19:15:01 through 19:43:31. No source drop or send rejection was recorded
+in either interval. The FFT input queue also reported drops.
+
+In the 92-second two-stream window, the speaker sender maintained its
+cadence of 69,000 packets of 64 frames each. The audio source counted
+3,949,248 frames against 4,416,000 speaker frames. The 466,752-frame gap
+is consistent with a shortfall in the mixed audio supply. Protocol 2
+sends silence while the speaker ring refills
+(`P2RadioConnection.h:1036`, `P2RadioConnection.cpp:3040–3063`,
+`RadioConnection.h:1478–1504`). The single-stream comparison had no gap.
+These counters cannot attribute the shortfall to one DSP stage.
+
+A separate synthetic channel stress check on the Pi stopped at one new
+speaker underrun during a two-channel case with NNR disabled in the test
+process. Its source still averaged 47,999 frames/s over the surrounding
+64 seconds. The following 248 seconds had zero additional underruns.
+The remaining channel checks ran in a Linux ARM64 VM. Two real
+WDSP RX channels at the measured rates processed 4.096 seconds of generated
+I/Q after 16 warm-up blocks. Combined process CPU fell from 1.91 to 1.10 s
+for the two Standard models and from 4.45 to 2.39 s for the two Premium
+models. Those checks exercised the WDSP exchange and model readback. The
+station's mixer, network and radio speaker were outside the VM test.
+
+## Original matched runs
 
 Each percentage is the median of three runs, expressed as a fraction of the
 85.33 ms available per 4,096 samples at 48 kHz. Elapsed time includes scheduling
@@ -47,7 +121,6 @@ thread placement in the application or DSP parameter changed.
 
 ```sh
 chrt -i 0 ./nereus-nnr-bench --cpu 2 --slot "$slot" --seconds 6 --rest-ms 50 --dump signal.raw
-python3 scripts/verify-nnr-output.py /path/to/stock/nereus-nnr-bench /path/to/optimized/nereus-nnr-bench
 ```
 
 ## Why the change works
