@@ -104,8 +104,11 @@ void LocalLogbookAccess::ask(const QJsonObject& request, std::function<void(QJso
     // The same way in as for a device, so that both can ask the same.
     QJsonObject asked = request;
     asked.insert("v", LogbookWire::kVersion);
-    m_service->exchange(QString::fromUtf8(QJsonDocument(asked).toJson(QJsonDocument::Compact)), {}, {}, this,
-                        [done = std::move(done)](const QString& text, bool) {
+    WavelogUploads* const uploader = uploads();
+    m_service->exchange(QString::fromUtf8(QJsonDocument(asked).toJson(QJsonDocument::Compact)), {},
+                        uploader ? uploader->destination() : QString(), this,
+                        [this, done = std::move(done)](const QString& text, bool changed) {
+                            if (WavelogUploads* const now = uploads(); now && changed) { now->wake(); }
                             if (done) { done(LogbookWire::readReply(text)); }
                         });
 }

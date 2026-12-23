@@ -23,6 +23,7 @@ class QPushButton;
 
 namespace NereusSDR {
 
+class LogMenus;
 class LogbookAccess;
 class LogbookWorker;
 class PanelArea;
@@ -50,6 +51,9 @@ public:
     void showLayout(const QString& name);
     QString layoutName() const { return m_layout; }
     void resetLayout(); // The one that is shown.
+    // Opens the Log panel with these contacts, for a panel that opens some.
+    void showInLog(const LogFilter& filter);
+    LogMenus* logMenus() const { return m_logMenus; }
     // Where the station logs from. Empty shows a dash.
     void setLocation(const QString& words);
 
@@ -98,6 +102,7 @@ private:
     QString m_layout;
     PanelArea* m_panels{nullptr};
     QMenu* m_panelsMenu{nullptr};
+    LogMenus* m_logMenus{nullptr};
     QHash<QString, QAbstractButton*> m_layoutButtons;
 
     QTimer m_radioTimer;

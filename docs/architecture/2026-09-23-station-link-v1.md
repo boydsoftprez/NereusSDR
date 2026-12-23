@@ -7645,6 +7645,17 @@ These command groups need a sentence beyond the table:
   answered with an error and `"resync": true`, and no change is applied: the
   device copies the log again.
 
+  `history` has the `uid` of a contact, and answers `ok` and its `changes`,
+  each as above but newest first. `more` is true when older ones were left
+  out. A device whose copy is new has no history of its own.
+
+  `send` has `uids`, up to 64 contacts that the operator chose to send to the
+  Core's logging services, as after an import. The answer has `ok`, the
+  `services` they go to, and how many of them are now `waiting`, were `there`
+  already, or are `missing`: not in the Core's log yet, as when the device's
+  changes are still on their way. One in Deleted is left out. With no service
+  set up `ok` is false. Asked again, it adds nothing twice.
+
   `lookup`, `answer`, `service`, `backup` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
   that is false. `answer` has `question`, its `id`, and `choice`. For

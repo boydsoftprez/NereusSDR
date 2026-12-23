@@ -2,6 +2,8 @@
 // no-port-check: NereusSDR-original station logbook window.
 #include "LogbookWindow.h"
 
+#include "FlowLayout.h"
+#include "LogMenus.h"
 #include "LogbookLayouts.h"
 #include "PanelArea.h"
 #include "core/AppSettings.h"
@@ -228,8 +230,8 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
     column->setSpacing(0);
     column->addWidget(makeHeader());
     column->addWidget(makeTrouble());
-    column->addWidget(makeButtons());
     m_panels = new PanelArea(this);
+    column->addWidget(makeButtons());
     auto* around = new QVBoxLayout;
     around->setContentsMargins(8, 0, 8, 8);
     around->addWidget(m_panels);
@@ -387,9 +389,8 @@ QWidget* LogbookWindow::makeTrouble()
 QWidget* LogbookWindow::makeButtons()
 {
     auto* bar = new QWidget(this);
-    auto* row = new QHBoxLayout(bar);
+    auto* row = new FlowLayout(bar, 4);
     row->setContentsMargins(8, 7, 8, 7);
-    row->setSpacing(4);
     auto* group = new QButtonGroup(this);
     const QStringList names = LogbookLayouts::names();
     for (const QString& name : names) {
@@ -400,13 +401,14 @@ QWidget* LogbookWindow::makeButtons()
         m_layoutButtons.insert(name, button);
         row->addWidget(button);
     }
-    row->addStretch();
+    row->setRightFrom(row->count());
     QPushButton* const panels = makeButton(QStringLiteral("logbookPanels"), tr("Panels"), bar);
     m_panelsMenu = new QMenu(panels);
     m_panelsMenu->setObjectName(QStringLiteral("logbookPanelsMenu"));
     connect(m_panelsMenu, &QMenu::aboutToShow, this, &LogbookWindow::fillPanelsMenu);
     panels->setMenu(m_panelsMenu);
     row->addWidget(panels);
+    m_logMenus = new LogMenus(m_logbook, m_panels, bar);
     return bar;
 }
 
@@ -462,6 +464,8 @@ void LogbookWindow::saveArrangement()
         QLatin1String(kLayoutsKey) + m_layout,
         QString::fromUtf8(QJsonDocument(m_panels->arrangement()).toJson(QJsonDocument::Compact)));
 }
+
+void LogbookWindow::showInLog(const LogFilter& filter) { m_logMenus->showInLog(filter); }
 
 // ---- the window -----------------------------------------------------------
 

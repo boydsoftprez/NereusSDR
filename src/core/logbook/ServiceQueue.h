@@ -102,6 +102,14 @@ public:
     std::optional<Look> look(const QDateTime& now);
     // Contacts that the service will not take, in the order they were logged.
     std::optional<QVector<Refusal>> refusals();
+    // The operator wants these to go to the service, whoever logged them. One
+    // that waits already, or is in the service's log, is not added twice.
+    struct Added {
+        int waiting{0}; // Of these, now.
+        int there{0};   // Of these, in the service's log already.
+        int missing{0}; // Of these, not in this log.
+    };
+    std::optional<Added> add(const QVector<QUuid>& contacts);
     // The service has it.
     bool sent(const Contact& contact, const QDateTime& now);
     // The service will not take this one, for the reason it gave. Others go on.

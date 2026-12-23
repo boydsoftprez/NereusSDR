@@ -95,6 +95,8 @@ public:
     // Is this, whole, one of the listed prefixes?
     bool isAlias(const QString& part) const;
     const DxccEntity* entityByName(const QString& name) const;
+    // Every DXCC entity by name, in the order of the alphabet.
+    QStringList dxccNames() const;
 
     int entityCount() const { return m_entityByPrefix.size(); }
     bool isLoaded()   const { return !m_entityByPrefix.isEmpty(); }

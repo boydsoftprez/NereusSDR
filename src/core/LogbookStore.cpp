@@ -33,7 +33,6 @@
 
 namespace NereusSDR {
 namespace {
-constexpr int kLargestContact = 144 * 1024;
 constexpr int kDiskFull = 13; // SQLite's own number.
 constexpr auto kNoRoomToAdd = "There is no room to save. The contact is not logged.";
 constexpr auto kNoRoomToChange = "There is no room to save. Nothing was changed.";
@@ -1673,13 +1672,14 @@ std::optional<LogContact> LogbookStore::contact(const QUuid& uid)
     if (!hasHistory()) {
         // This layout does not hold identities, but each can be worked out.
         for (const ReadableContact& row : readableContacts()) {
-            if (row.uid == uid) { return LogContact{row.contact.id, uid, row.rev, {}, row.contact.entry}; }
+            if (row.uid == uid) { return LogContact{row.contact.id, uid, row.rev, {}, row.contact.entry, row.adif}; }
         }
         return std::nullopt;
     }
     std::optional<Stored> stored;
     if (!load(uid, stored) || !stored) { return std::nullopt; }
-    LogContact out{stored->id, uid, stored->rev, {}, completeEntry(stored->record).value_or(stored->columns)};
+    LogContact out{stored->id, uid, stored->rev, {}, completeEntry(stored->record).value_or(stored->columns),
+                   stored->record};
     if (stored->deleted()) {
         out.deletedAt = QDateTime::fromSecsSinceEpoch(stored->deletedAt.toLongLong(), QTimeZone::utc());
     }
@@ -3114,6 +3114,7 @@ QVector<LogContact> LogbookStore::readContacts(const QString& rest, const QVaria
             contact.entry.band = query.value(7).toString();
             contact.entry.mode = query.value(8).toString();
         }
+        contact.adif = query.value(4).toByteArray();
         out.append(contact);
     }
     if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
@@ -3145,7 +3146,7 @@ QVector<LogContact> LogbookStore::plainContacts(const LogFilter& filter)
                 continue;
             }
         }
-        out.append({row.contact.id, row.uid, row.rev, {}, row.contact.entry});
+        out.append({row.contact.id, row.uid, row.rev, {}, row.contact.entry, row.adif});
     }
     return out;
 }
@@ -3173,6 +3174,100 @@ LogPage LogbookStore::page(const LogFilter& filter, const LogSort& sort, qint64 
         out.rows = readContacts(rowsAfter(where, sort, filter.deleted), where.values + QVariantList{limit, offset});
     }
     return out;
+}
+
+QVector<QUuid> LogbookStore::identities(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit)
+{
+    assertThread();
+    m_error.clear();
+    QVector<QUuid> out;
+    if (!hasHistory()) {
+        for (const LogContact& contact : page(filter, sort, offset, limit).rows) { out.append(contact.uid); }
+        return out;
+    }
+    const Condition where = conditionOf(filter);
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT uid FROM contacts WHERE " + rowsAfter(where, sort, filter.deleted),
+             where.values + QVariantList{limit, std::max<qint64>(offset, 0)})) {
+        return out;
+    }
+    while (query.next()) { out.append(QUuid(query.value(0).toString())); }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
+bool LogbookStore::choices(const LogFilter& filter, int part, LogChoices& out)
+{
+    m_error.clear();
+    if (!hasHistory()) { return false; }
+    const auto count = [this](const LogFilter& of, const QString& column, QMap<QString, qint64>& into) {
+        const Condition where = conditionOf(of);
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT " + column + ",count(*) FROM contacts WHERE " + where.sql + " GROUP BY 1", where.values)) {
+            return false;
+        }
+        while (query.next()) {
+            if (!query.value(0).toString().isEmpty()) { into.insert(query.value(0).toString(), query.value(1).toLongLong()); }
+        }
+        return !query.lastError().isValid() || failDatabase(query.lastError(), false);
+    };
+    LogFilter rest = filter;
+    switch (part) {
+    case 0:
+        rest.bands.clear();
+        return count(rest, QStringLiteral("band"), out.bands);
+    case 1:
+        rest.modeGroups.clear();
+        return count(rest, QStringLiteral("mode_group"), out.modeGroups);
+    case 2:
+        rest.countries.clear();
+        return count(rest, QStringLiteral("country"), out.countries);
+    case 3:
+        rest.continents.clear();
+        return count(rest, QStringLiteral("continent"), out.continents);
+    case 4: {
+        rest.from = {};
+        rest.to = {};
+        const Condition where = conditionOf(rest);
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT CAST(strftime('%Y',utc,'unixepoch') AS INTEGER)*12+"
+                        "CAST(strftime('%m',utc,'unixepoch') AS INTEGER)-1,band,count(*) FROM contacts WHERE "
+                            + where.sql + " GROUP BY 1,2 ORDER BY 1,2", where.values)) {
+            return false;
+        }
+        while (query.next()) {
+            out.months.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toLongLong()});
+        }
+        return !query.lastError().isValid() || failDatabase(query.lastError(), false);
+    }
+    case 5: {
+        QMap<QString, qint64> bands;
+        if (!count({}, QStringLiteral("band"), bands)) { return false; }
+        out.allBands = bands.keys();
+        QSqlQuery query(m_db);
+        if (!ask(query, QStringLiteral("SELECT (SELECT count(*) FROM contacts WHERE deleted_at IS NULL),"
+                                       "(SELECT count(*) FROM contacts WHERE deleted_at IS NOT NULL)")) || !query.next()) {
+            return false;
+        }
+        out.all = query.value(0).toLongLong();
+        out.deleted = query.value(1).toLongLong();
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+LogbookStore::Known LogbookStore::isKnown(const QUuid& uid, const QByteArray& record, const LogEntry& entry)
+{
+    m_error.clear();
+    Match match;
+    if (m_damaged || !m_db.isOpen()) {
+        fail(m_notice);
+        return Known::CannotTell;
+    }
+    if (!findMatch(uid, record, entry, match)) { return Known::CannotTell; }
+    return match.identical ? Known::Identical : match.similar ? Known::Similar : Known::New;
 }
 
 QStringList LogbookStore::queryPlanForTest(const LogFilter& filter, const LogSort& sort)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original station logbook messages.
 #include "LogbookWire.h"
+#include "ServiceQueue.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -168,6 +169,44 @@ Answer snapshot(LogbookStore& store, const QJsonObject& request)
                                {"next", next}})};
 }
 
+// What happened to one contact, newest first.
+Answer history(LogbookStore& store, const QJsonObject& request)
+{
+    const QUuid uid(request.value("uid").toString());
+    if (uid.isNull()) { return {refusal(QString::fromLatin1(kUnread))}; }
+    const QVector<LogChange> changes = store.historyOf(uid);
+    if (!problemWith(store).isEmpty()) { return {refusal(problemWith(store))}; }
+    QJsonArray rows;
+    qsizetype bytes = 0;
+    qsizetype sent = 0;
+    while (sent < changes.size() && fits(rows, bytes, toJson(changes.at(changes.size() - 1 - sent)))) { ++sent; }
+    return {textOf(QJsonObject{{"v", kVersion}, {"type", "history"}, {"ok", true}, {"changes", rows},
+                               {"more", sent < changes.size()}})};
+}
+
+// Contacts the operator chose go to the logging services.
+Answer sendToServices(LogbookStore& store, const QJsonObject& request, const QString& destination)
+{
+    QVector<QUuid> contacts;
+    for (const QJsonValue& uid : request.value("uids").toArray()) {
+        contacts.append(QUuid(uid.toString()));
+        if (contacts.last().isNull()) { return {refusal(QString::fromLatin1(kUnread))}; }
+    }
+    if (contacts.isEmpty()) { return {refusal(QString::fromLatin1(kUnread))}; }
+    if (contacts.size() > kMaxContacts) { return {tooLarge()}; }
+    if (!store.upgradeNotice().isEmpty()) { return {refusal(problemWith(store))}; }
+    if (destination.isEmpty()) {
+        return {textOf(QJsonObject{{"v", kVersion}, {"type", "send"}, {"ok", false},
+                                   {"reason", "No logging service is set up to take contacts."}})};
+    }
+    const QString service = QStringLiteral("wavelog");
+    const std::optional<ServiceQueue::Added> added = ServiceQueue(store, service, destination).add(contacts);
+    if (!added) { return {refusal(problemWith(store))}; }
+    return {textOf(QJsonObject{{"v", kVersion}, {"type", "send"}, {"ok", true}, {"services", QJsonArray{service}},
+                               {"waiting", added->waiting}, {"there", added->there}, {"missing", added->missing}}),
+            added->waiting > 0, {}};
+}
+
 } // namespace
 
 bool isTooLong(const QString& request)
@@ -212,6 +251,8 @@ Answer answer(LogbookStore& store, const QString& request, const Asker& asker)
     if (json.value("v").toInt() != kVersion || type.isEmpty()) { return {refusal(QString::fromLatin1(kUnread))}; }
     if (type == "exchange") { return exchange(store, json, asker); }
     if (type == "snapshot") { return snapshot(store, json); }
+    if (type == "history") { return history(store, json); }
+    if (type == "send") { return sendToServices(store, json, asker.destination); }
     return {{}, false, json};
 }
 

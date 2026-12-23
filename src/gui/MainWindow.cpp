@@ -1893,6 +1893,9 @@ warren@wpratt.com
 #include "core/wavelog/WavelogUploads.h"
 #include "core/wavelog/WavelogCredentials.h"
 #include "logbook/LogbookWindow.h"
+#include "logbook/LogbookLayouts.h"
+#include "logbook/PanelArea.h"
+#include "logbook/panels/LogTablePanel.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
@@ -21835,6 +21838,8 @@ void MainWindow::showLogbook()
     if (!window) {
         window = new LogbookWindow(m_radioModel->logbook(), [this] { return logRadioSnapshot(); }, this);
         window->setAttribute(Qt::WA_DeleteOnClose);
+        window->panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
+                                  [log = m_radioModel->logbook()](QWidget* parent) { return new LogTablePanel(log, parent); });
         connect(window, &LogbookWindow::fixRequested, this, [this](const QString& service) {
             if (service == "qrz") {
                 showQrzPanel();

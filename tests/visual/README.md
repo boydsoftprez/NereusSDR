@@ -487,7 +487,9 @@ Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 (`<scene>--small`), whatever the profile, so one profile is enough. There is a
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 `-trouble` (a service that needs the operator), `-filled` (the map fills the
-window) and `-menus`. A panel that the window does not have yet is a plain one
+window) and `-menus`. The Log panel has scenes of its own: `-log-filtered`,
+`-log-choosing` (its filters in a narrow panel), `-log-menus`, `-log-edit-1`,
+`-5` and `-24` (contacts at once) and `-log-import`. A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`).
 
 ```

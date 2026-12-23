@@ -409,4 +409,15 @@ const DxccEntity* CtyDatParser::entityByName(const QString& name) const
     return nullptr;
 }
 
+QStringList CtyDatParser::dxccNames() const
+{
+    QStringList out;
+    for (auto it = m_entityByPrefix.constBegin(); it != m_entityByPrefix.constEnd(); ++it) {
+        // The ones with a "*" count for the Worked All Europe award only.
+        if (!it.key().startsWith(u'*')) { out << it.value().name; }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace NereusSDR

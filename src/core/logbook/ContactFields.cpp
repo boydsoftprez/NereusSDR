@@ -317,38 +317,86 @@ bool sameValue(const QString& adifName, const QString& a, const QString& b)
     return left == right;
 }
 
-QStringList problems(const LogEntry& entry)
+QString modeName(const QString& mode, const QString& submode)
+{
+    return (submode.trimmed().isEmpty() ? mode : submode).trimmed().toUpper();
+}
+
+QPair<QString, QString> modeNamed(const QString& name)
+{
+    // The ADIF 3.1.4 Submode enumeration, for the modes an operator names by
+    // their submode.
+    static const QHash<QString, QString> kModeOf{
+        {QStringLiteral("USB"), QStringLiteral("SSB")}, {QStringLiteral("LSB"), QStringLiteral("SSB")},
+        {QStringLiteral("FT4"), QStringLiteral("MFSK")}, {QStringLiteral("FST4"), QStringLiteral("MFSK")},
+        {QStringLiteral("JS8"), QStringLiteral("MFSK")}, {QStringLiteral("Q65"), QStringLiteral("MFSK")},
+        {QStringLiteral("PSK31"), QStringLiteral("PSK")}, {QStringLiteral("PSK63"), QStringLiteral("PSK")},
+        {QStringLiteral("PSK125"), QStringLiteral("PSK")}, {QStringLiteral("VARA HF"), QStringLiteral("DYNAMIC")},
+        {QStringLiteral("FREEDV"), QStringLiteral("DIGITALVOICE")}, {QStringLiteral("DMR"), QStringLiteral("DIGITALVOICE")},
+        {QStringLiteral("C4FM"), QStringLiteral("DIGITALVOICE")}, {QStringLiteral("DSTAR"), QStringLiteral("DIGITALVOICE")}};
+    const QString wanted = name.trimmed().toUpper();
+    const auto mode = kModeOf.constFind(wanted);
+    return mode == kModeOf.cend() ? QPair<QString, QString>{wanted, {}} : QPair<QString, QString>{*mode, wanted};
+}
+
+QStringList bandNames()
 {
     QStringList out;
+    for (const BandEdges& band : kBands) { out << QString::fromLatin1(band.name); }
+    return out;
+}
+
+QStringList countryNames()
+{
+    static const QStringList names = countries().dxccNames();
+    return names;
+}
+
+QVector<Problem> findProblems(const LogEntry& entry, const QDateTime& now)
+{
+    QVector<Problem> out;
+    const auto wrong = [&out](const char* field, const QString& words) { out.append({QString::fromLatin1(field), words}); };
     const QString call = entry.call.trimmed().toUpper();
     static const QRegularExpression letters(QStringLiteral("^[A-Z0-9]+(/[A-Z0-9]+)*$"));
     if (call.isEmpty()) {
-        out << QStringLiteral("Enter a callsign.");
+        wrong("CALL", QStringLiteral("Enter a callsign."));
     } else if (call.size() < 3 || !letters.match(call).hasMatch()
                || !call.contains(QRegularExpression(QStringLiteral("[A-Z]")))
                || !call.contains(QRegularExpression(QStringLiteral("[0-9]")))) {
-        out << QStringLiteral("%1 is not a callsign.").arg(call);
+        wrong("CALL", QStringLiteral("%1 is not a callsign.").arg(call));
     }
-    if (!entry.timeOn.isValid()) { out << QStringLiteral("Enter the date and time."); }
+    constexpr int kClocksDiffer = 5 * 60;
+    if (!entry.timeOn.isValid()) {
+        wrong("TIME_ON", QStringLiteral("Enter the date and time."));
+    } else if (now.isValid() && entry.timeOn > now.addSecs(kClocksDiffer)) {
+        wrong("TIME_ON", QStringLiteral("This time is still to come."));
+    }
 
     const QString band = normalized(QStringLiteral("BAND"), entry.band);
     bool bandKnown = false;
     for (const BandEdges& edges : kBands) { bandKnown = bandKnown || band == QLatin1StringView(edges.name); }
-    if (!band.isEmpty() && !bandKnown) { out << QStringLiteral("%1 is not an amateur band.").arg(entry.band.trimmed()); }
+    if (!band.isEmpty() && !bandKnown) { wrong("BAND", QStringLiteral("%1 is not an amateur band.").arg(entry.band.trimmed())); }
     if (entry.freqMHz > 0.0) {
         const QString megahertz = QString::number(entry.freqMHz, 'g', 12);
         const QString actual = bandOf(entry.freqMHz);
         if (actual.isEmpty()) {
-            out << QStringLiteral("%1 MHz is not in an amateur band.").arg(megahertz);
+            wrong("FREQ", QStringLiteral("%1 MHz is not in an amateur band.").arg(megahertz));
         } else if (bandKnown && actual != band) {
-            out << QStringLiteral("%1 MHz is in the %2 band, not %3.").arg(megahertz, actual, band);
+            wrong("FREQ", QStringLiteral("%1 MHz is in the %2 band, not %3.").arg(megahertz, actual, band));
         }
     } else if (band.isEmpty()) {
-        out << QStringLiteral("Enter a band or a frequency.");
+        wrong("BAND", QStringLiteral("Enter a band or a frequency."));
     }
 
     const QString grid = entry.gridSquare.trimmed();
-    if (!grid.isEmpty() && !isGrid(grid)) { out << QStringLiteral("%1 is not a grid square.").arg(grid); }
+    if (!grid.isEmpty() && !isGrid(grid)) { wrong("GRIDSQUARE", QStringLiteral("%1 is not a grid square.").arg(grid)); }
+    return out;
+}
+
+QStringList problems(const LogEntry& entry)
+{
+    QStringList out;
+    for (const Problem& problem : findProblems(entry)) { out << problem.words; }
     return out;
 }
 

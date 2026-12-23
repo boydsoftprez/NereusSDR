@@ -29,6 +29,9 @@ struct NEREUS_CORE_EXPORT LogContact {
     qint64 rev{0};
     QDateTime deletedAt; // Invalid unless the contact is in Deleted.
     LogEntry entry;
+    // The record as the log holds it, with everything LogEntry has no place
+    // for. Empty when it was not read from a log.
+    QByteArray adif;
     // The value stored under an ADIF name (upper case), as the ADIF record
     // spells it. Empty when the contact does not have it.
     QString field(const QString& adifName) const;
@@ -157,6 +160,20 @@ struct LogSort {
 struct LogPage {
     QVector<LogContact> rows;
     qint64 total{0}; // Of the whole filter, not of this page.
+};
+
+// How many contacts each choice of a filter would show, with the rest of that
+// filter as it is. By name as the filter takes it.
+struct LogChoices {
+    struct Month {
+        int month{0}; // Years times 12, and the month counted from 0. UTC.
+        QString band;
+        qint64 contacts{0};
+    };
+    QMap<QString, qint64> bands, modeGroups, countries, continents;
+    QVector<Month> months; // Whatever dates the filter has. Oldest first.
+    QStringList allBands;  // Every band in the log.
+    qint64 all{0}, deleted{0}; // In the log and in Deleted, without a filter.
 };
 
 // Countries are DXCC entities, states the 50 of the United States (the
