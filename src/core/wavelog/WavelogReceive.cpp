@@ -455,8 +455,10 @@ bool WavelogReceive::commit(QVector<Prepared>& all, const QString& title)
         question.askedAt = open ? open->askedAt : m_setup.now;
         question.details = {{"account", account()}, {"call", one.call}, {"at", here.value(kTimeOn)},
                             {"lines", lines}, {"state", QString::fromLatin1(state)}};
-        m_open.reset();
         if (!m_store.saveQuestion(question)) { return false; }
+        // Not read again: a first look can ask thousands.
+        m_open->removeIf([&question](const LogQuestion& other) { return other.id == question.id; });
+        m_open->append(question);
     }
     return m_queue.write([&] {
         return std::all_of(all.cbegin(), all.cend(), [this](const Prepared& one) {

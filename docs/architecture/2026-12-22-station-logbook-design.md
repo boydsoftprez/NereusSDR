@@ -225,8 +225,9 @@ Read from the Wavelog 3.2.6 source, `application/libraries/api_v2/`:
 * There is no "changed since" request, no list of deleted contacts and no time
   of last change. Corrections and deletions can only be found by reading the
   log and comparing it with the last reading.
-* `POST` adds. It refuses a contact matching an existing one by station, own
-  callsign, band and mode within 15 minutes.
+* `POST` adds. It refuses a contact matching an existing one by station
+  location, callsign, band and mode in the same minute. Version 1 does the
+  same.
 * `PATCH` changes only the fields sent. `DELETE` removes one contact.
 * `PATCH` cannot change LoTW or eQSL status, contest name or operator, and does
   not recalculate the country. `GET` does not return the country or LoTW and
@@ -283,7 +284,7 @@ An added contact is matched with Wavelog before it is counted as sent, so a
 lost reply cannot create a second copy. If Wavelog refuses it as a duplicate,
 the Core finds that contact by station, band, mode and time and links the two.
 If that Wavelog contact is already linked to another of ours, ours is listed as
-"Wavelog already has this station within 15 minutes and will not take another."
+"Wavelog already has this station in the same minute and will not take another."
 It does not hold up later contacts.
 
 ### 6.5 First connection

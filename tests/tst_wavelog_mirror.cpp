@@ -60,6 +60,11 @@ class TestWavelogMirror : public QObject {
     {
         return run.inLog<QVector<LogQuestion>>([](LogbookStore& store) { return store.openQuestions(); });
     }
+    static QString whyNotRead(Run& run)
+    {
+        const QJsonObject state = run.ask({{"do", "state"}});
+        return state["check"]["problem"].toString();
+    }
     static qint64 head(Run& run) { return run.inLog<qint64>([](LogbookStore& store) { return store.headSeq(); }); }
     static QVector<LogContact> contacts(Run& run, bool deleted = false)
     {
@@ -165,7 +170,7 @@ private slots:
         QCOMPARE(links(), 5);
         QCOMPARE(queued(), "");
         QCOMPARE(writes(), sent);
-        QVERIFY(!run.ask({{"do", "state"}})["check"]["problem"].toString().isEmpty());
+        QVERIFY(!whyNotRead(run).isEmpty());
 
         // The same contacts, read whole.
         m_server->spoil = {};
@@ -176,7 +181,7 @@ private slots:
         QCOMPARE(contacts(run).size(), 6);
         QCOMPARE(questions(run).size(), 1);
         QCOMPARE(writes(), sent);
-        QCOMPARE(run.ask({{"do", "state"}})["check"]["problem"].toString(), "");
+        QCOMPARE(whyNotRead(run), "");
     }
 
     void aReadingThatIsInterruptedChangesNothing()

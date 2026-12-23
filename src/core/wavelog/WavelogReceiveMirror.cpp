@@ -10,7 +10,11 @@
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 
+#include <QTimeZone>
+
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <utility>
 
 namespace NereusSDR {
