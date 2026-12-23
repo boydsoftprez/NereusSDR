@@ -69,8 +69,11 @@ SendSpotDialog::SendSpotDialog(const Ways& ways, const Station& station, QWidget
     column->addWidget(m_named);
     auto* more = new QGridLayout;
     more->setVerticalSpacing(3);
+    // What helps others to find it. A comment for the operator's own log is not
+    // for everyone, so that one is not here.
+    const QString helps = QString(station.mode + u' ' + station.reference).trimmed();
     m_comment = addField(more, 0, 0, 1, QStringLiteral("spotComment"), tr("Comment"),
-                         station.reference.size() <= SpotSender::kMostComment ? station.reference : QString());
+                         helps.size() <= SpotSender::kMostComment ? helps : station.mode);
     m_count = makeLabel(QStringLiteral("spotCount"), 11, Style::kTextSecondary, this);
     more->addWidget(m_count, 0, 0, Qt::AlignRight);
     column->addLayout(more);

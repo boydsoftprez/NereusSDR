@@ -11723,7 +11723,8 @@ QJsonObject answerInventedPlaces(const QJsonObject& request)
 {
     const QHash<QString, QString> names{{"NZ-9001", "Sampleton Bay Reserve"}, {"NZ-9002", "Invented Ridge Forest"},
                                         {"BR-9003", "Parque Inventado"}, {"OH/QR-001", "Keksitty Kukkula"},
-                                        {"US-9004", "Made Up Lake State Park"}};
+                                        {"US-9004", "Made Up Lake State Park"}, {"SM/QR-901", "Uppdiktad Topp"},
+                                        {"GR-9005", "Invented Olive Grove"}};
     QJsonArray rows;
     for (const QJsonValue& one : request.value("references").toArray()) {
         if (names.contains(one.toString())) { rows.append(QJsonArray{one, names.value(one.toString()), 1.0, 2.0}); }
@@ -11736,11 +11737,11 @@ void hearInventedSpots(SpotModel& spots, const QDateTime& now)
 {
     struct Heard { const char* call; double mhz; const char* mode; int minutes; const char* comment = ""; };
     constexpr Heard kHeard[] = {
-        {"SM5QRA", 14.2050, "USB", 2},  {"OH2QRB", 14.2150, "USB", 7, "OH/QR-001"},  {"JA1QRC", 14.2240, "USB", 4},
+        {"SM5QRA", 14.2050, "USB", 2, "SM/QR-901"},  {"OH2QRB", 14.2150, "USB", 7, "OH/QR-001"},  {"JA1QRC", 14.2240, "USB", 4},
         {"LU4QRD", 14.2310, "USB", 1},  {"G4QRE", 14.2360, "RADE", 3},  {"DL3QRF", 14.2415, "USB", 11},
         {"ZL2QRI", 14.2503, "USB", 0, "NZ-9001,NZ-9002"},  {"F5QRG", 14.2510, "USB", 5},   {"EA8QRH", 14.2610, "USB", 8},
         {"VK3QRJ", 14.2700, "USB", 14}, {"PY2QRK", 14.2850, "USB", 6, "BR-9003 cq"},  {"W6QRL", 14.2920, "USB", 9},
-        {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3},
+        {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3, "GR-9005"},
         {"I2QRP", 7.1550, "LSB", 16},   {"HB9QRQ", 21.0250, "CW", 5},   {"K4QRR", 21.2950, "USB", 1},
         {"CE3QRS", 28.4500, "USB", 9},  {"GM4QRT", 28.0740, "FT8", 4},  {"VE3QRU", 3.7800, "LSB", 19}};
     int index = 0;

@@ -203,6 +203,7 @@ private slots:
         cluster.socket->write("login: ");
         QTRY_COMPARE_WITH_TIMEOUT(cluster.lines, QStringList("K9TEST"), kWaitMs);
         cluster.dropsAfter = 2;
+        cluster.prompts = true; // it asks again when the client comes back
         core.sender.setSettleMsForTest(kWaitMs / 2);
         result = Core::result(core.send());
         QVERIFY(!result.value("ok").toBool(true));
@@ -224,7 +225,7 @@ private slots:
         log.holds = true;
         SendSpotDialog dialog({&log, &core.sources, nullptr, {}, {}, {}}, kStation, nullptr);
         dialog.show();
-        QCOMPARE(label(dialog, "spotLine")->text(), "DX 14250.0 K1ABCD US-0001");
+        QCOMPARE(label(dialog, "spotLine")->text(), "DX 14250.0 K1ABCD USB US-0001");
         for (const char* const field : {"spotCall", "spotMhz", "spotMode", "spotReference", "spotComment"}) {
             QTest::keyClick(edit(dialog, field), Qt::Key_Return);
         }
@@ -313,7 +314,7 @@ private slots:
         button(dialog, "potaButton")->click();
         QCOMPARE(opened, QList<QUrl>{QUrl("https://pota.app/#/")});
         QCOMPARE(QGuiApplication::clipboard()->text().replace("\r\n", "\n"),
-                 "Callsign: K1ABCD\nPark: US-0001\nFrequency: 14250.0 kHz\nMode: USB\nComment: US-0001");
+                 "Callsign: K1ABCD\nPark: US-0001\nFrequency: 14250.0 kHz\nMode: USB\nComment: USB US-0001");
         QCOMPARE(label(dialog, "spotStatus")->text(), "Copied. Paste it on the POTA page.");
         edit(dialog, "spotReference")->setText("W1/AM-001");
         QVERIFY(!button(dialog, "potaButton")->isEnabled());
