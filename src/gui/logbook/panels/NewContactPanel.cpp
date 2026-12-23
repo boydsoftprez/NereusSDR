@@ -29,9 +29,10 @@ NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* r
     auto* inside = new QWidget(scroll);
     inside->setAutoFillBackground(false);
     auto* column = new QVBoxLayout(inside);
-    column->setContentsMargins(10, 8, 10, 8);
-    column->setSpacing(6);
+    column->setContentsMargins(10, 8, 10, 4);
+    column->setSpacing(4);
     m_entry = new ContactEntry(contact, tr("Log contact"), inside);
+    m_entry->layout()->setSpacing(4); // Room for all of it in Operate, below an alert too.
     const auto comingButton = [this](const QString& name, const QString& words) {
         QPushButton* const button = makeButton(name, words, m_entry);
         button->setEnabled(false);

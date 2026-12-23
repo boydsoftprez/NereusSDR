@@ -209,8 +209,8 @@ private slots:
                 QTRY_VERIFY(area->widget()->width() <= area->viewport()->width());
             }
         }
-        // At its usual size everything fits, and nothing scrolls.
-        entry.resize(475, 330);
+        // In Operate, below an alert, everything fits and nothing scrolls.
+        entry.resize(370, 305);
         QCoreApplication::processEvents();
         const QScrollArea* const all = entry.findChild<QScrollArea*>();
         QTRY_VERIFY2(all->verticalScrollBar()->maximum() == 0,

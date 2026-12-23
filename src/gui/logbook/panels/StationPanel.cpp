@@ -44,7 +44,7 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
     outer->addWidget(m_empty);
     m_body = new QWidget(inside);
     outer->addWidget(m_body);
-    outer->addStretch();
+    outer->addStretch(1); // All that is left, so that nothing above is pulled apart.
     auto* column = new QVBoxLayout(m_body);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(9);

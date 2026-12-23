@@ -493,7 +493,7 @@ invented spots and three alerts. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` and `-chosen-review` a contact chosen in the Log panel and shown in Station, then all of them
 (`-several`) and one just deleted there (`-deleted`), and `-map-sizes` the map panel by itself at its smallest, at half the
 window and as a wide strip, its grid squares, and the small beam map of the Station panel.
-The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
+The Log panel has scenes of its own: `-log-filtered` (and `-first`, the first contacts on each band), `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
 at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
 and `-cards` who to ask for a card (`-ask`) and the three designs of the card.

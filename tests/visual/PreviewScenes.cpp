@@ -11834,6 +11834,15 @@ void appendLogPanelScenes(const std::function<void(const QString&, const QString
         select(window, 1, 3);
         panelIn(window)->say(QStringLiteral("Changed 5 contacts."), QUuid::createUuid());
         captureDialog(ctx, &window, image);
+        filter = {};
+        filter.first = QStringLiteral("band");
+        window.showInLog(filter);
+        pump(2 * kDialogSettleMs);
+        QWidget* const chip = panelIn(window)->findChild<QWidget*>(QStringLiteral("logChip_first_band"));
+        for (QScrollArea* const area : panelIn(window)->findChildren<QScrollArea*>()) {
+            if (area->isAncestorOf(chip)) { area->ensureWidgetVisible(chip); }
+        }
+        captureDialog(ctx, &window, image + QStringLiteral("-first"));
     });
     add(QStringLiteral("look-logbook-log-choosing"), QStringLiteral("Operate"), true, true,
         [panelIn](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
