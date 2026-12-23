@@ -1,13 +1,52 @@
 # Receive plugins: handoff to a Windows session
 
 Written 2026-12-19 on the Mac, for a Claude Code session on Windows that picks
-this work up. **Updated 2026-12-20 to 2026-12-22 by the Windows session, for the trip
-back to the Mac: start with "Phase 2 on Windows" just below.** Read this first, then the
-design and plan beside it:
+this work up, and updated from both machines since. **Start with "Where things stand" below**; the
+sections after it are a record, newest first. In them "the maintainer" is this branch's author, not
+upstream's. Read this first, then the design and plan beside it:
 
 - [2026-12-19-rx-vst3-plugins-design.md](2026-12-19-rx-vst3-plugins-design.md) (approved)
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
+
+## Where things stand (Windows, 2026-12-23)
+
+**PR 923** (`boydsoftprez/NereusSDR`) is open, from **`feature/rx-plugins-ios`** on the fork. It holds everything:
+phase 1, phase 2 and the iPhone and iPad part. Work on that branch; `feature/rx-plugins` and
+`feature/rx-plugins-remote` are older. The last code change is **`5fb79f986`** (the scaled limit, below). It awaits
+the upstream maintainer's review, and that limit needs their yes. Read the PR's checks for CI: the Mac, Linux and
+iOS jobs were still running on `5fb79f986` when this was written.
+
+**On Windows:** the branch merged with `main` at `22ed7d4b4` (no conflicts) builds, and the plugin tests pass. The
+headless Core and the desktop app from that build both run on the radio.
+
+| Question left open below | Answer now |
+| --- | --- |
+| Does the merge with WDSP 2.2.0 build on Windows? | Yes. `tst_wdsp_recovery`, from `main`, did not link (WDSP twice, in NereusCore and `wdsp_static`); last tried at `be73b32f9`. Linux is left to CI |
+| Does FX work from a real iPhone? | Yes, on 2026-12-22 against the Windows Core: it scanned, chose Clear, stayed connected through an 11.8 s load, and sent 172 control moves and 11 on/off switches in 7 minutes. The Core's log can't say how the app looked. An iPad has not been tried |
+| Does FX work from the Mac with `caf5f2d1b`? | Yes, the same evening: chose Clear, 82 control moves, no bypass logged in that Core's run |
+| Is Clear still bypassed? | Not since the limit scaled: over 10 minutes alone on the i5-14500T, no bypass |
+
+**Still open, most useful first:**
+
+1. **Every Windows result with Clear since 2026-12-21 is from a different build** in `C:\VST Plugins`; Antinode's own
+   is no longer installed. The author has been asked to install it, clear the extra folder and rescan. It matters for
+   the limit: Antinode's own averaged 134-137 µs on this PC in the timing test on 2026-12-20, against 333-450 µs for
+   that build in the app. The two were not measured the same way, so measure Antinode's in the app.
+2. **Clear sometimes takes 112-113 s to load** (twice: the Core on 2026-12-22, the app on 2026-12-23), at full CPU in
+   its own startup code. Seen only with the build above; not explained. Remote clients wait 90 s at most, so such a load may drop them; not seen yet.
+3. The new limit with a heavy NR model on, and with Clear on two slices.
+4. Transmit pressed during Clear's load is refused; GOTT loads at connect. No log shows either.
+5. Two installed files with one plugin id: which wins is still not decided.
+
+**Learned on Windows:**
+
+- Stop a headless Core with `nereusd ... release` (same `--profile`, `--config` and `--security-dir` as it was
+  started with). Closing its console window left the ANAN reporting "in use", and the next Core then waits for it
+  without saying so in the log. A power cycle, or a Protocol 1 stop, frees it.
+- Run `tst_rx_plugin_controller`, `tst_rx_plugins_station` and `tst_rx_plugin_restore_at_connect` one after another.
+  They share the test settings folder, so side by side one can find another's `plugin-starting` file and skip the
+  plugin.
 
 ## The too-slow limit scales (Windows, 2026-12-23)
 
@@ -19,9 +58,9 @@ design and plan beside it:
   and not bypassed. The three-windows rule is unchanged.
 - **Log fix:** turning FX off after a bypass logged `plugin bypassed: too slow` every 50 ms until FX was
   turned on again. It is logged once now, with the limit that applied.
-- **On the radio:** this branch's author ran Clear alone on the i5-14500T and it works: 4.5 minutes
+- **On the radio:** this branch's author ran Clear alone on the i5-14500T and it works: over 10 minutes
   in the log without a bypass, where the night before the first came within 40 seconds.
-- **Seen again:** that copy of Clear took 113 s to load, all of it in its own `Clear.bin`; most loads take
+- **Seen again:** that copy of Clear took 113 s to load, all of it in its own startup code; most loads take
   0.5-17 s. A remote client waits 90 s at most.
 - **It is a DSP limit, so it needs review.** Not known to have been tried: Clear alone with a heavy NR
   model on, and Clear on two slices (each still has 333 µs, so a slower PC may bypass both).
@@ -34,8 +73,8 @@ A long plugin start is waited for (`StationSession.setCoreBusy`) and no key is s
 (`PttController.setCoreLoading`).
 
 Tested in the simulator against a stand-in Core (`UITestFx`; launch arguments `-NereusShowBand
--NereusFlagsOnBand -NereusBandMenuFixture -NereusFxFixture`). Not yet run against a real Core, with Clear,
-on an iPad or on a real phone.
+-NereusFlagsOnBand -NereusBandMenuFixture -NereusFxFixture`). (Since run on a
+real iPhone against the Windows Core, with Clear; see the top. Not on an iPad.)
 
 ## Main merged, and two fixes (Mac, later on 2026-12-22)
 
@@ -53,14 +92,14 @@ The maintainer confirmed on their radio that Clear no longer drops out (`caf5f2d
 - `tst_link_conformance_session` runs its fixtures in parts: run `_part2` and `_part3` as well. The
   `rxPlugins` fixture had never run until this merge.
 
-**To check on Windows:** build this branch, load GOTT and Clear, and press transmit during Clear's load.
-The Windows and Linux builds of the merge have not been made.
+**To check on Windows:** load GOTT and Clear, and press transmit during Clear's load. (The Windows build
+has since been made; see the top.)
 
 ## Phase 2 on Windows (2026-12-22)
 
 Branch: `feature/rx-plugins-remote`. The code tip is **`77b6ceb19`**: `ff945034f` (phase 2) →
 `caf5f2d1b` (one stalled call no longer bypasses a plugin) → `77b6ceb19` (the GOTT crash fix below).
-A commit updating this file follows. No pull request is open.
+A commit updating this file follows. (PR 923 has been opened since.)
 
 ### The GOTT crash, fixed in `77b6ceb19`
 
@@ -90,12 +129,12 @@ From the Windows Core's log, 2026-12-21 23:57 to 00:29. This Core did not have `
 | Do the controls work from the Mac? | The Core accepted all 134 `rxPlugins.setParameter` commands it was sent |
 | Did Clear keep stopping? | FX was switched 16 times in the half hour, often off and on within a second. That fits the bypass `caf5f2d1b` addresses, but this Core did not log bypasses |
 
-**Which Clear that was.** That run loaded `C:/VST Plugins/Clear.vst3`, the 260 KB memory-patching loader
-described in "Back from Windows", not the official install. On 2026-12-22 the official `Clear.vst3` was no
+**Which Clear that was.** That run loaded `C:/VST Plugins/Clear.vst3`, a different build of Clear
+(see "Back from Windows"), not the official install. On 2026-12-22 the official `Clear.vst3` was no
 longer in `C:\Program Files\Common Files\VST3` (its `voiceclarity*.dll` files still were), and
-`PluginExtraFolder` still named `C:/VST Plugins`, so the catalog held only the patched copy. Treat that
-run's bypasses and stability as evidence about that copy. The maintainer needs to reinstall the official
-Clear and clear the extra folder before results about Clear count. Don't add code to support the patched copy.
+`PluginExtraFolder` still named `C:/VST Plugins`, so the catalog held only that build. Treat that
+run's bypasses and stability as evidence about that build. The maintainer needs to reinstall the official
+Clear and clear the extra folder before results about Clear count. Don't add code specific to that build.
 
 ### Checked, and still to check
 
@@ -134,7 +173,7 @@ window press FX and choose Clear. What to look for (written before the first run
 - Moving a wheel in Clear's own window on the Core moves the Mac's slider within a second.
 
 **Known gap:** a key pressed in a remote window while the Core is loading a plugin reaches the radio only
-when the load ends, followed at once by its release. Not handled; ask the maintainer.
+when the load ends, followed at once by its release. Fixed since, in `be73b32f9`: such a key is refused.
 
 How it works: design 4.6, and the station link document (sections 6.3, 7.1 and 9). Code:
 `src/core/session/RxPluginsFacade.*`, `handleRxPlugins` in `SessionCommandDispatcher.cpp`, the remote side
@@ -162,11 +201,11 @@ but too small to notice. That led to the overlay in `c2a7b0a26`.
 | --- | --- | --- |
 | "signal not found in PluginCatalog / RxPluginController" in Grok's log | Grok's build came from before `68b743694` (the export fix). Grok had merged the branch at `5cb4d6f76` | Built from the branch tip. No code change |
 | `nereus-plugin-scan.exe` was not built by a fresh configure | `CMakeLists.txt` tested `NEREUS_ENABLE_PLUGINS` in the scan helper block about 600 lines before `option()` declared it | **`b53db22ce`**: the `option()` moved above the helper block (Grok found it; committed here) |
-| Clear crashed the scan helper ("This plugin stopped while it was being read.") | The copy in `C:\VST Plugins` was not Antinode's install. `Clear.vst3` there was a 260 KB loader that patches memory and loads a renamed `Clear.bin`. That isn't something to support | The maintainer installed Antinode's official Clear into `C:\Program Files\Common Files\VST3`. No code change |
+| Clear crashed the scan helper ("This plugin stopped while it was being read.") | The copy in `C:\VST Plugins` was a different build, not Antinode's install. It isn't one to add support for | The maintainer installed Antinode's official Clear into `C:\Program Files\Common Files\VST3`. No code change |
 | After a relaunch, slice A's saved plugin was never loaded, though FX said On | `RadioModel::activateSliceChannel` loads a slice's plugin at its end, but returns early when the channel is already active. Slice A's channel is activated earlier, in `connectToRadio`'s WDSP-ready handler. FX said On because `RxPluginController::updateStatus` reports the saved choice while a slice has no channel | **`c094aa13a`**: that handler now queues `applyToChannel` for slice A. New test `tests/tst_rx_plugin_restore_at_connect.cpp` (failed before the fix) |
 | The window froze while Clear loaded | Loading runs on the GUI thread (VST 3 tags `initialize`, `setActive` and the rest `[UI-thread]`). Clear's load took 9.9 s in-process. The scan helper's `--describe`, which only loads the DLL and reads its factory and never calls `initialize`, took 25 s. So nearly all the time is in Clear's own DLL startup (`LoadLibrary`/`InitDll`/`GetPluginFactory`), not in our code. TDR Nova's describe takes 0.14 s | **`c094aa13a`**, the maintainer's choice ("loading notice only"): a new status `RxPluginStatus::Loading`. FX reads `FX…` with a tooltip saying the window may not respond, and the load starts `kLoadStartDelayMs` (50 ms; 250 ms since phase 2) later so the window redraws first. A load overtaken by another choice or a clear is dropped (a generation counter in `RxPluginController::Entry`). Each load's time is logged: `slice N loaded "Clear" in … ms` |
 | The `FX…` notice went unnoticed during the freeze | It was drawn (the screenshot shows it), but a three-letter change on a small button is easy to miss, and its tooltip can't be read while the window is frozen | **`c2a7b0a26`**, asked for by the maintainer: `RxPluginController` emits `pluginLoadStarted`/`pluginLoadFinished` directly around the load, and `MainWindow` shows `PluginLoadingOverlay` (`src/gui/plugins/`), a translucent cover over the whole window saying **"Loading FX plugin…"** (the maintainer's wording; no plugin name) with "NereusSDR will respond again when the plugin has started." below. It is drawn with `repaint()` before the load starts and hidden when the load ends, loaded or not. Clicks pass through it. FX is also repainted at once when it says Loading. The maintainer confirmed it on screen |
-| After a relaunch Clear still failed to load at times: `LoadLibraryW failed for path C:/VST Plugins/Clear.vst3` | Setup's extra folder still pointed to `C:\VST Plugins`, and a later scan described the patched loader there with the same id as the official Clear. `PluginCatalog::find` takes the first match in a list sorted by name with `std::sort`, so with two "Clear" entries either file can win | **`c2a7b0a26`** only makes it visible: `PluginHost::load` logs `loading <id> from <file>`, and warns `2 installed files carry plugin …` naming the file it picked. The maintainer was asked to clear the extra folder and rescan. **Not fixed in code:** trying the next copy when one fails, or a fixed order, was offered and not yet chosen |
+| After a relaunch Clear still failed to load at times: `LoadLibraryW failed for path C:/VST Plugins/Clear.vst3` | Setup's extra folder still pointed to `C:\VST Plugins`, and a later scan described the build there with the same id as the official Clear. `PluginCatalog::find` takes the first match in a list sorted by name with `std::sort`, so with two "Clear" entries either file can win | **`c2a7b0a26`** only makes it visible: `PluginHost::load` logs `loading <id> from <file>`, and warns `2 installed files carry plugin …` naming the file it picked. The maintainer was asked to clear the extra folder and rescan. **Not fixed in code:** trying the next copy when one fails, or a fixed order, was offered and not yet chosen |
 
 The freeze itself is still there; the overlay explains it. The maintainer
 chose a notice over moving work off the GUI thread. One option was discussed and **not** chosen, so don't
@@ -183,7 +222,7 @@ and plugins that do UI-thread work in their DLL startup.
   (restore at connect + Loading) → `e0958478c` (handoff update) →
   `c2a7b0a26` (loading overlay + load logging). A commit updating this file
   follows them.
-- No pull request is open.
+- No pull request was open then.
 - The maintainer's Windows main checkout (`C:\Users\funsu\src\NereusSDR`, local
   `main` with Grok's merge) has all of this as uncommitted edits, and its
   `build/` was rebuilt with it.
@@ -223,7 +262,7 @@ Windows 11, MinGW 13.1, Qt 6.8.3, Ninja, RelWithDebInfo:
 - `PluginExtraFolder` in the maintainer's settings pointed to
   `C:/VST Plugins`. They were asked to clear it in Setup → NR/ANF → Plugins and
   rescan. On 2026-12-22 it was still set, and the catalog held only the
-  patched copy (see "Phase 2 on Windows").
+  build there (see "Phase 2 on Windows").
 - The overlay with several slices loading at once (each load shows and hides
   it in turn), and with Setup or another dialog open on top.
 
@@ -250,7 +289,7 @@ Windows 11, MinGW 13.1, Qt 6.8.3, Ninja, RelWithDebInfo:
   (the timing test's path list). See "Already fixed" below. **A Windows build
   from before `68b743694` has the export bug.** (2026-12-20: the tip has moved
   on; see "Back from Windows".)
-- No pull request has been opened.
+- No pull request had been opened then; PR 923 is now.
 
 ## The problem to solve
 
