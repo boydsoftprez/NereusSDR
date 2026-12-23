@@ -33,6 +33,7 @@ class DaemonTelemetryController;
 class LogbookService;
 class EqslService;
 class QrzLogbook;
+class LotwService;
 class QrzLookupService;
 class RadioModel;
 class SharedHostSampler;
@@ -159,6 +160,7 @@ private:
     std::unique_ptr<QrzLookupService> m_qrz;   // With m_logbook.
     std::unique_ptr<EqslService> m_eqsl;       // The same.
     std::unique_ptr<QrzLogbook> m_qrzLogbook;  // The same.
+    std::unique_ptr<LotwService> m_lotw;       // The same.
     bool m_started {false};
     bool m_quiescing {false};
     bool m_quiescingInProgress {false};

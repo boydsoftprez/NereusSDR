@@ -1430,6 +1430,9 @@ set(CORE_SOURCES
     # The station logbook: contacts from WSJT-X.
     src/core/logbook/WsjtxLogging.cpp
     src/core/logbook/SpotRanking.cpp
+    src/core/logbook/LotwLog.cpp
+    src/core/logbook/LotwService.cpp
+    src/core/logbook/TqslRunner.cpp
     src/core/qrz/QrzClient.cpp
     src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
@@ -1798,6 +1801,7 @@ list(APPEND CORE_SOURCES
     src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LiveSpots.cpp
     src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/LotwSigner.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.

@@ -321,6 +321,14 @@ bool createOtherTables(QSqlDatabase& db)
         // that was sent and the service's own number where they are known.
         "CREATE TABLE service_sent (service TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, rev INTEGER, number TEXT,"
         "PRIMARY KEY(service,uid))",
+        // Contacts lent to a computer that sends them to a service, all of them
+        // with one of the service's own names, and until when. One that is lent
+        // again belongs to the newer lease.
+        "CREATE TABLE service_leases (id TEXT PRIMARY KEY, service TEXT NOT NULL, name TEXT NOT NULL, until INTEGER NOT NULL,"
+        "contacts INTEGER NOT NULL, settled INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE service_lent (service TEXT NOT NULL, uid TEXT NOT NULL, lease TEXT NOT NULL, rev INTEGER NOT NULL,"
+        "PRIMARY KEY(service,uid))",
+        "CREATE INDEX service_lent_lease ON service_lent(lease)",
         // Confirmations that fit no contact, or `several`. `key` is what the
         // service says of the contact, so none is listed twice. `seq` is the
         // newest change of the log that it was compared with.

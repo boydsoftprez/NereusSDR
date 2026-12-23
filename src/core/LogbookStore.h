@@ -298,6 +298,7 @@ private:
     friend class ServiceLog;
     friend class EqslLog;
     friend class QrzComparison;
+    friend class LotwLog;
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.

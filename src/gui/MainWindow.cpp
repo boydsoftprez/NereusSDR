@@ -1919,6 +1919,8 @@ warren@wpratt.com
 #include "core/logbook/QrzLogbook.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
+#include "core/logbook/LotwService.h"
+#include "models/logbook/LotwSigner.h"
 #include "core/qrz/QrzLookupService.h"
 #include "models/logbook/RemoteLogbookAccess.h"
 #include "photo/SmallPhoto.h"
@@ -2354,6 +2356,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
             new EqslService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
             new QrzLogbook(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new LotwService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
         }
     } else if (m_station.identityFingerprint.size() == 32) {
         auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
@@ -2363,6 +2366,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             showToast(words, ToastSeverity::Warning, 6000);
         });
     }
+    // Contacts go to LoTW through TQSL on this computer, whichever Core has them.
+    new LotwSigner(m_radioModel->logbook(), m_radioModel);
     buildUI();
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
     if (DeviceInput::realDevicesAllowed()) {
