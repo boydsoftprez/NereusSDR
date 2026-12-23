@@ -12548,5 +12548,17 @@ foreach(_entry IN LISTS _nereus_dir_tests)
     endif()
 endforeach()
 
+# Not a test: run.sh in tests/live/wavelog runs it against a real Wavelog in a
+# container. Nothing builds or runs it unasked.
+add_executable(wavelog_live_check EXCLUDE_FROM_ALL
+    live/wavelog/wavelog_live_check.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+target_include_directories(wavelog_live_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wavelog_live_check PRIVATE NereusSDRLib Qt6::Test)
+
 # Workspace visual preview tool (not a test): tests/visual/.
 add_subdirectory(visual)
