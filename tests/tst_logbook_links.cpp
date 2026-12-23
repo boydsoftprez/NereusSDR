@@ -193,9 +193,17 @@ private slots:
         desk.contact.clear(); // Clear, with nothing typed.
         QVERIFY(!station->isShowingChosen());
 
+        // Counted as Statistics and the filters count: eQSL alone is not enough.
+        ChangeSet confirmed;
+        for (int row = 0; row < 2; ++row) {
+            const auto one = desk.table()->model()->contactAt(row);
+            const bool japan = one->entry.call == "JA9QXD";
+            confirmed.changes.append({one->uid, LogAction::Edit, one->rev, {{japan ? "LOTW_QSL_RCVD" : "EQSL_QSL_RCVD", "Y"}}});
+        }
+        desk.log.apply(confirmed, {});
         desk.rows()->selectAll();
         QTRY_COMPARE(words("chosenCall"), "2 contacts");
-        QCOMPARE(words("chosen_confirmed"), "0 of 2");
+        QTRY_COMPARE(words("chosen_confirmed"), "1 of 2");
         QCOMPARE(button("chosenEdit")->text(), "Edit all…");
         desk.rows()->clearSelection();
         QTRY_VERIFY(!station->isShowingChosen());

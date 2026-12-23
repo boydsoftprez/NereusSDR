@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original station logbook database layout.
 #include "LogbookSchema.h"
 #include "ContactFields.h"
+#include "LogFiles.h"
 #include "core/AdifLog.h"
 #include "core/LogCategories.h"
 
@@ -591,10 +592,6 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
                                                                : entry.myPotaRef.trimmed().toUpper();
     // QRZ's own export marks a contact both stations have logged with C.
     const bool qrz = coded("APP_QRZLOG_STATUS") == "C";
-    const auto counts = [&](const char* name) {
-        const QString received = coded(name);
-        return received == "Y" || received == "V";
-    };
     // No word holds a line break, so none is found across two details.
     const QString searchText = searchable(QStringList{entry.call, entry.name, entry.qth, derived.country, entry.country,
                                                       derived.grid, entry.comment}.join(u'\n'));
@@ -623,7 +620,7 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
         {"eqsl_rcvd", text(coded("EQSL_QSL_RCVD"))},
         {"qrz_rcvd", qrz ? QVariant("Y") : QVariant()},
         // For awards, which QRZ and eQSL do not count toward.
-        {"confirmed", counts("LOTW_QSL_RCVD") || counts("QSL_RCVD") ? 1 : 0},
+        {"confirmed", LogFiles::isConfirmed(contact) ? 1 : 0},
         {"search_text", searchText},
     };
 }

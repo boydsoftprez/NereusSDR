@@ -147,6 +147,7 @@ QString cell(const LogContact& contact, const QString& column)
         if (isYes(contact, "LOTW_QSL_RCVD")) { by << QStringLiteral("LoTW"); }
         if (isYes(contact, "QSL_RCVD")) { by << QStringLiteral("card"); }
         if (isYes(contact, "EQSL_QSL_RCVD")) { by << QStringLiteral("eQSL"); }
+        if (contact.field(QStringLiteral("APP_QRZLOG_STATUS")).trimmed().toUpper() == u"C") { by << QStringLiteral("QRZ"); }
         return by.join(QStringLiteral(" and "));
     }
     if (column == u"comment") { return entry.comment; }
@@ -159,6 +160,8 @@ QString cell(const LogContact& contact, const QString& column)
     if (column == u"contest") { return contact.field(QStringLiteral("CONTEST_ID")); }
     return {};
 }
+
+bool isConfirmed(const LogContact& contact) { return isYes(contact, "LOTW_QSL_RCVD") || isYes(contact, "QSL_RCVD"); }
 
 QByteArray csvHeader(const QStringList& columns)
 {

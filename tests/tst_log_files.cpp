@@ -147,6 +147,22 @@ private slots:
         QCOMPARE(AdifLog::parse(out).value(0).call, "W1QRA");
     }
 
+    void whoConfirmedAContact()
+    {
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        const QByteArray file = record("JA9QXD", "120000", "<APP_QRZLOG_STATUS:1>C ")
+            + record("DL9QXC", "130000", "<LOTW_QSL_RCVD:1>Y <EQSL_QSL_RCVD:1>Y ");
+        QVERIFY(add(store, LogFiles::plan(store, file).toAdd));
+        const QVector<LogContact> both = all(store);
+        QCOMPARE(both.size(), 2);
+        QCOMPARE(LogFiles::cell(both[0], "confirmed"), "QRZ");
+        QVERIFY(!LogFiles::isConfirmed(both[0]));
+        QCOMPARE(LogFiles::cell(both[1], "confirmed"), "LoTW and eQSL");
+        QVERIFY(LogFiles::isConfirmed(both[1]));
+    }
+
     void csv_data()
     {
         QTest::addColumn<QString>("comment");

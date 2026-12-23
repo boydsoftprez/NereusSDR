@@ -12220,6 +12220,7 @@ void appendCheckScenes(const Add& add)
                                             {"problem", ""}, {"group", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
         look("-brought-in");
         press("qrzMessageClose");
+        panel->findChild<QPushButton*>(QStringLiteral("qrzSendOn"))->hide(); // The next poses brought nothing in.
         state.remove("bringIn");
         state.insert("refused", QJsonArray{QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "OH9QXH"}, {"attempts", 1},
                                                        {"reason", "Unable to add QSO to database: outside date range"}}});
@@ -12341,7 +12342,10 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                         panel->setSpots(&live, [](int) { return QString(); });
                         return panel;
                     });
-                log.answers = answerInventedPlaces;
+                // A pose says in log.answer what everything else is answered.
+                log.answers = [&log](const QJsonObject& request) {
+                    return request.value("do").toString() == "places" ? answerInventedPlaces(request) : log.answer;
+                };
                 contact.setRadioReader([reader] { return RadioNow::from(reader()); });
                 const GoToSpot stay = [](int) { return QString(); };
                 live.lightLampOf(&contact);

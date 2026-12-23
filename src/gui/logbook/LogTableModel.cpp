@@ -29,6 +29,7 @@ QString shortened(const LogContact& contact, const QString& column)
         if (whole.contains(u"LoTW")) { letters += u'L'; }
         if (whole.contains(u"card")) { letters += u'C'; }
         if (whole.contains(u"eQSL")) { letters += u'E'; }
+        if (whole.contains(u"QRZ")) { letters += u'Q'; }
         return letters;
     }
     return whole.simplified();
@@ -240,7 +241,7 @@ QVariant LogTableModel::headerData(int section, Qt::Orientation orientation, int
                                                  | (column == u"miles" || column == u"watts" ? Qt::AlignRight : Qt::AlignLeft)));
     }
     if (role == Qt::ToolTipRole) {
-        const QString meaning = column == u"confirmed" ? tr("Confirmed: L is LoTW, C is a card and E is eQSL. ") : QString();
+        const QString meaning = column == u"confirmed" ? tr("Confirmed: L is LoTW, C is a card, E is eQSL and Q is QRZ. ") : QString();
         return meaning + (sortName(column).isEmpty() ? tr("The log cannot be sorted by this column.") : tr("Click to sort."));
     }
     return {};
