@@ -15,6 +15,9 @@
 //   2026-11-05 - Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): a transverter's list is its own:
+//                 no region seeds, and it empties with the transverter.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From clsBandStackManager.cs ---
@@ -234,13 +237,18 @@ public:
     /// Returns how many went.
     int clearUnlocked(std::optional<Band> band);
 
+    /// Removes everything held for `band`: locked entries, the places on it and
+    /// its return mode.
+    void forgetBand(Band band);
+
     /// Replaces the whole stack with `seeds`, every one marked seeded and
     /// keeping its lock. Options and region stay.
     void loadSeeds(const QList<BandStackEntry>& seeds);
 
     /// Region change: removes everything except entries locked and no longer
     /// seeded, then adds `seeds` as loadSeeds does, leaving out any seed within
-    /// 100 Hz of a kept entry on the same band.
+    /// 100 Hz of a kept entry on the same band. A transverter's band has no
+    /// seeds, so its entries stay as they are.
     void replaceWithSeeds(const QList<BandStackEntry>& seeds);
 
     /// Removes and returns entries past the expiry time, skipping locked,

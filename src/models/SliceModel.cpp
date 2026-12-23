@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): band zoom holds
+//                tuning inside a transverter's range. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): transverterSlot and
 //               receiveConflictJson go over the link, and a frequency entered
 //               in a remote window picks a transverter. J.J. Boyd (KG4VCF),
@@ -537,7 +540,9 @@ void SliceModel::setFrequency(double freq)
     if (radio && !(m_stationApplyProbe && m_stationApplyProbe())
         && (m_bandViewActive || (BandPlanManager::limitTuning() && BandPlanManager::showEdges()))) {
         const auto& manager = radio->bandPlanManager();
-        const auto edges = m_bandViewActive ? manager.bandViewEdgesHz(frequency()) : std::nullopt;
+        const auto edges = m_bandViewActive
+            ? manager.bandViewEdgesHz(frequency(), radio->transverterTable().rangeHz(band()))
+            : std::nullopt;
         freq = edges ? std::clamp(freq, edges->first, edges->second)
                      : manager.limitTuningHz(frequency(), freq);
         if (!m_bandViewFollowsTuning) {

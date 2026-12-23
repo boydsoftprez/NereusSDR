@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): each has a stack of its own, kept
+//               by the slice's band; entries outside its range are skipped, a
+//               region change leaves it alone, and removing the transverter
+//               clears it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - Carry the recalled band into receiver memory.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-05 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
@@ -237,8 +241,13 @@ std::optional<BandStackRecallRequest> BandStackController::parseRecall(const QJs
 // The slice's band for the stack: the band its last recall put it on while it
 // stays in that frequency's range, then a place holding this very frequency
 // (the same thing after a restart), then the band its frequency falls in.
+// A slice on a transverter is on that transverter's band, whatever ordinary
+// band has the same frequency.
 Band BandStackController::stackBandFor(const SliceModel* slice) const
 {
+    if (slice->transverterSlot() >= 0) {
+        return slice->band();
+    }
     const double hz = slice->frequency();
     const Band grid = BandDefaults::bandGridBandFromFrequency(hz);
     const QChar letter = slice->sliceLetter();
@@ -258,7 +267,7 @@ Band BandStackController::stackBandFor(const SliceModel* slice) const
     }
     for (int i = 0; i < static_cast<int>(Band::Count); ++i) {
         const Band band = static_cast<Band>(i);
-        if (holdsThisFrequency(band)) {
+        if (!isTransverterBand(band) && holdsThisFrequency(band)) {
             return band;
         }
     }
@@ -315,6 +324,19 @@ std::optional<BandStackSpot> BandStackController::lastSpot(const SliceModel* sli
     return spot;
 }
 
+// What the operator calls it: "144H", and "40m" as before.
+QString BandStackController::bandName(Band band) const
+{
+    return isTransverterBand(band) ? m_model->transverterTable().bandName(band)
+                                   : bandKeyName(band);
+}
+
+bool BandStackController::outsideRange(Band band, qint64 frequencyHz) const
+{
+    return m_model->transverterTable().outsideRange(transverterSlotForBand(band),
+                                                    static_cast<double>(frequencyHz));
+}
+
 BandStackController::Resolution
 BandStackController::resolve(const BandStackRecallRequest& request) const
 {
@@ -340,24 +362,40 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
         band = entry->band;
     }
     r.plan.band = band;
+    const TransverterTable& transverters = m_model->transverterTable();
+    const QString name = transverters.bandName(band);
 
     // Design section 5.5 step 1. Who may press for a slice is the link's check.
     if (slice->locked()) {
         r.plan.refusal = QStringLiteral(
                              "Band %1 ignored: the slice is locked. Unlock it to change bands.")
-                             .arg(bandLabel(band));
+                             .arg(name);
         return r;
     }
     if (m_model->txBoundSlice() == slice && m_model->isTransmitting()) {
         r.plan.refusal = QStringLiteral("Band %1 ignored: Slice %2 is transmitting.")
-                             .arg(bandLabel(band), QString(letter));
+                             .arg(name, QString(letter));
         return r;
     }
     if (band == Band::XVTR) {
         // Design V12, in the words of RadioModel::onBandButtonClicked.
         r.plan.refusal = QStringLiteral("Band %1 ignored: transverter settings are not available")
-                             .arg(bandLabel(band));
+                             .arg(name);
         return r;
+    }
+    if (isTransverterBand(band)) {
+        // In the words of RadioModel::onBandButtonClicked.
+        const Transverter& transverter = transverters.slot(transverterSlotForBand(band));
+        if (!transverter.used || !transverter.enabled) {
+            r.plan.refusal = transverter.used
+                ? tr("Band %1 ignored: the transverter is off. Turn it on in Setup.").arg(name)
+                : tr("Band %1 ignored: no transverter is set up for it.").arg(bandLabel(band));
+            return r;
+        }
+        r.plan.refusal = m_model->transverterRefusalWhileKeyed(*slice, band);
+        if (!r.plan.refusal.isEmpty()) {
+            return r;
+        }
     }
 
     // Save first, so a press that lands on the spot it just left (one entry,
@@ -379,16 +417,27 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
         after.saveOnLeave(letter, current, r.leftSpot, nowMs(), slicesOnBand(current));
     }
 
+    // An entry left outside a transverter's range by an edit in Setup is listed
+    // but never landed on, so the choice is made as if it were not there.
+    BandStackStore usable = after;
+    if (isTransverterBand(band)) {
+        for (const BandStackEntry& entry : after.entries(band)) {
+            if (outsideRange(band, entry.frequencyHz)) {
+                usable.remove(entry.id);
+            }
+        }
+    }
+
     BandStackTarget target;
     switch (request.kind) {
     case BandStackRecallRequest::Press:
         // Detached, a press of this band arrives at the place, not a step past it.
         target = detached && band == current
-            ? after.planArrive(letter, band)
-            : after.planPress(letter, current, band, request.direction);
+            ? usable.planArrive(letter, band)
+            : usable.planPress(letter, current, band, request.direction);
         break;
     case BandStackRecallRequest::Step:
-        target = after.planStep(letter, band, request.direction);
+        target = usable.planStep(letter, band, request.direction);
         break;
     case BandStackRecallRequest::GoTo:
         target = {BandStackTarget::Entry, request.entryId, band};
@@ -398,8 +447,8 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
     std::optional<BandStackSpot> last;
     if (target.kind == BandStackTarget::LastUsed) {
         last = lastSpot(slice, band);
-        if (!last.has_value()) {
-            target = after.planCurrent(letter, band);
+        if (!last.has_value() || outsideRange(band, last->frequencyHz)) {
+            target = usable.planCurrent(letter, band);
         }
     }
 
@@ -408,6 +457,11 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
         const BandStackEntry* entry = after.entry(target.entryId);
         if (entry == nullptr) {
             r.plan.refusal = kNoEntry;
+            return r;
+        }
+        if (outsideRange(band, entry->frequencyHz)) {
+            r.plan.refusal = tr("%1 is outside %2's range.")
+                                 .arg(BandStackStore::displayFrequency(entry->frequencyHz), name);
             return r;
         }
         if (!knownMode(entry->mode).has_value()) {
@@ -426,7 +480,7 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
             ++position;
         }
         r.report = QStringLiteral("%1: %2 %3, %4 of %5")
-                       .arg(bandKeyName(band),
+                       .arg(bandName(band),
                             BandStackStore::displayFrequency(entry->frequencyHz), entry->mode)
                        .arg(position + 1)
                        .arg(onBand.size());
@@ -441,32 +495,35 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
         r.filterLow = last->filterLowHz;
         r.filterHigh = last->filterHighHz;
         r.report = QStringLiteral("%1: %2 %3")
-                       .arg(bandKeyName(band), BandStackStore::displayFrequency(last->frequencyHz),
+                       .arg(bandName(band), BandStackStore::displayFrequency(last->frequencyHz),
                             last->mode);
         // It is not an entry, so the slice has no place here (design 5.2).
         after.clearPlace(letter, band);
         break;
     case BandStackTarget::EmptyBand: {
-        const std::optional<double> middle = BandDefaults::bandMiddleHz(band);
+        const BandSeed seed = isTransverterBand(band) ? m_model->transverterSeed(band)
+                                                      : BandDefaults::seedFor(band);
+        const std::optional<double> middle = isTransverterBand(band)
+            ? (seed.valid ? std::optional(seed.frequencyHz) : std::nullopt)
+            : BandDefaults::bandMiddleHz(band);
         if (!middle.has_value()) {
             r.plan.refusal = QStringLiteral("Band %1 ignored: it has no starting frequency")
-                                 .arg(bandLabel(band));
+                                 .arg(name);
             return r;
         }
         r.plan.frequencyHz = qRound64(*middle);
         // The band's own starting mode, as a first visit to a band takes. The
         // filter is whatever that mode's change brings.
-        const BandSeed seed = BandDefaults::seedFor(band);
         if (seed.valid) {
             r.mode = SliceModel::modeName(seed.mode);
         }
         r.report = QStringLiteral("%1: empty stack, tuned to the middle of the band")
-                       .arg(bandKeyName(band));
+                       .arg(bandName(band));
         break;
     }
     case BandStackTarget::None:
         r.plan.refusal = QStringLiteral("%1 has no band stack entries to step to.")
-                             .arg(bandLabel(band));
+                             .arg(name);
         return r;
     }
 
@@ -490,7 +547,7 @@ bool BandStackController::performRecall(const BandStackRecallRequest& request, Q
 
     SliceModel* slice = r.slice;
     const double targetHz = static_cast<double>(r.plan.frequencyHz);
-    const QString retuneRefusal = m_model->retuneRefusalFor(slice, targetHz);
+    const QString retuneRefusal = m_model->retuneRefusalFor(slice, targetHz, r.plan.band);
     if (!retuneRefusal.isEmpty()) {
         setRefusal(refusal, retuneRefusal);
         return false;
@@ -546,7 +603,12 @@ bool BandStackController::performRecall(const BandStackRecallRequest& request, Q
     m_store = std::move(r.after);
     m_lastUsed[letter][r.leftBand] = r.leftSpot;
     m_lastUsed[letter][band] = currentSpot(slice, {}, nullptr);
-    m_recalledBand[letter] = {band, BandDefaults::bandGridBandFromFrequency(targetHz)};
+    if (isTransverterBand(band)) {
+        // The slice itself says it is on a transverter.
+        m_recalledBand.remove(letter);
+    } else {
+        m_recalledBand[letter] = {band, BandDefaults::bandGridBandFromFrequency(targetHz)};
+    }
     m_onBand[letter] = band;
     m_detached.remove(letter);
 
@@ -580,9 +642,16 @@ bool BandStackController::add(int sliceId, const BandStackView& view, QString* r
         setRefusal(refusal, QStringLiteral("That slice is not open."));
         return false;
     }
-    const QString id = m_store.add(slice->sliceLetter(), stackBandFor(slice),
-                                   currentSpot(slice, view, nullptr), nowMs(), refusal);
+    const Band band = stackBandFor(slice);
+    const BandStackSpot spot = currentSpot(slice, view, nullptr);
+    const QString id = m_store.add(slice->sliceLetter(), band, spot, nowMs(), refusal);
     if (id.isEmpty()) {
+        // The store knows only VHF0.
+        if (isTransverterBand(band)) {
+            setRefusal(refusal, QStringLiteral("%1 is already in %2")
+                                    .arg(BandStackStore::displayFrequency(spot.frequencyHz),
+                                         bandName(band)));
+        }
         return false;
     }
     // The new entry is the slice's place, and it is standing on it.
@@ -610,7 +679,8 @@ bool BandStackController::saveHere(int sliceId, const QString& entryId, const Ba
     }
     if (entry->band != stackBandFor(slice)) {
         setRefusal(refusal, QStringLiteral("Slice %1 is not on %2.")
-                                .arg(QString(slice->sliceLetter()), bandLabel(entry->band)));
+                                .arg(QString(slice->sliceLetter()),
+                                     m_model->transverterTable().bandName(entry->band)));
         return false;
     }
     m_store.saveHere(slice->sliceLetter(), entryId, currentSpot(slice, view, entry), nowMs());
@@ -645,7 +715,8 @@ bool BandStackController::reorder(Band band, const QStringList& ids, QString* re
 {
     if (!m_store.reorder(band, ids)) {
         setRefusal(refusal,
-                   QStringLiteral("That list does not match the entries on %1.").arg(bandLabel(band)));
+                   QStringLiteral("That list does not match the entries on %1.")
+                                .arg(m_model->transverterTable().bandName(band)));
         return false;
     }
     markChanged();
@@ -669,6 +740,22 @@ bool BandStackController::clear(std::optional<Band> band, QString* /*refusal*/)
         markChanged();
     }
     return true;
+}
+
+void BandStackController::forgetBand(Band band)
+{
+    for (QMap<Band, BandStackSpot>& spots : m_lastUsed) {
+        spots.remove(band);
+    }
+    if (m_lastExpired.removeIf([band](const BandStackEntry& e) { return e.band == band; }) > 0) {
+        m_lastExpiredSpecific.remove(band);
+        m_lastExpiryCount = static_cast<int>(m_lastExpired.size());
+        if (m_lastExpired.isEmpty()) {
+            m_lastExpiryBatchId.clear();
+        }
+    }
+    m_store.forgetBand(band);
+    markChanged();
 }
 
 bool BandStackController::reseed(QString* /*refusal*/)
@@ -1030,11 +1117,18 @@ void BandStackController::adoptSavedSpots(const SliceModel* slice)
         if (band == Band::XVTR || !slice->hasSettingsFor(band)) {
             continue;
         }
+        if (isTransverterBand(band)
+            && !m_model->transverterTable().slot(transverterSlotForBand(band)).used) {
+            continue;
+        }
         const std::optional<SliceModel::SavedBandSpot> saved = slice->savedBandSpot(band);
         if (!saved.has_value()) {
             continue;
         }
         const qint64 hz = qRound64(saved->frequencyHz);
+        if (outsideRange(band, hz)) {
+            continue;
+        }
         const QString existing = m_store.entryNear(band, hz);
         if (!existing.isEmpty()) {
             m_store.setPlace(letter, band, existing);

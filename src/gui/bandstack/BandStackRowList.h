@@ -22,6 +22,9 @@
 //   2026-11-06 - A list that is not on screen asks for the rename to happen
 //                 where it can be seen (band stack plan Task 11). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): each has its own rows, by its name.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 // =================================================================
 
 #include <QColor>
@@ -49,12 +52,16 @@ class QMenu;
 namespace NereusSDR {
 
 class BandStackAccess;
+class TransverterTable;
 
 /// A slice as the rows need to know it, to flag the spot it is on.
 struct BandStackSliceInfo {
     int id{-1};
     QChar letter;
     double frequencyHz{0.0};
+    /// The transverter's band, for a slice on one: the frequency alone cannot
+    /// tell 2 m from a transverter that covers it.
+    std::optional<Band> transverterBand{};
 };
 
 /// What the rows ask the window. Any of these may be empty, which reads as an
@@ -67,6 +74,8 @@ struct BandStackRowContext {
     /// Why a recall on this slice will be refused, empty when it will not be.
     /// The rows dim and say so; the refusal itself comes from the access.
     std::function<QString(int sliceId)> blockedReason;
+    /// The transverters set up now, or null for none.
+    std::function<const TransverterTable*()> transverters;
 };
 
 class NEREUS_GUI_EXPORT BandStackRowList : public QWidget {
@@ -96,6 +105,15 @@ public:
 
     /// The slices moved, or a slice's blocked reason or the band plan changed.
     void refreshSlices();
+    /// A transverter was added, removed, renamed, turned off or given another
+    /// range.
+    void refreshTransverters();
+
+    /// `band` as the operator reads it: a transverter by its name.
+    QString bandName(Band band) const;
+    /// Why a band's rows cannot be used at all, empty when they can: its
+    /// transverter is turned off.
+    QString bandOffReason(Band band) const;
 
     bool isBandOpen(Band band) const;
     void setBandOpen(Band band, bool open);
@@ -124,6 +142,9 @@ public:
     QRect addRect() const;
     QString keyboardRowId() const { return m_keyboardId; }
     QString placeRowId() const;
+    /// Why this row cannot be recalled, empty when it can: it is outside its
+    /// transverter's range, or the transverter is turned off.
+    QString rowReason(const QString& entryId) const;
     /// The band a dragged row is in, while a drag is under way.
     bool isDragging() const { return m_dragging; }
     QString blockedReason() const { return m_blockedReason; }
@@ -197,6 +218,10 @@ private:
     QChar sliceLetter() const;
     bool isPlaceRow(Band band, const QString& entryId) const;
     std::optional<Band> stackBandFor(QChar letter, double frequencyHz) const;
+    const TransverterTable* transverters() const;
+    /// The bands in the order their headers show.
+    QList<Band> bandOrder() const;
+    QString rowReason(const Entry& entry) const;
     BandStackView currentView() const;
     QStringList rowOrderShown() const;
 

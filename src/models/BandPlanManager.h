@@ -23,6 +23,10 @@
 //                                    first-launch plan, for the Core's
 //                                    catalogue. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): band zoom
+//                                    takes a transverter's range in place
+//                                    of the band plan's. AI-assisted via
+//                                    Claude Code.
 
 #pragma once
 
@@ -79,9 +83,14 @@ public:
         double spanHz;
         bool wholeBand;
     };
-    std::optional<std::pair<double, double>> bandViewEdgesHz(double frequencyHz) const;
-    std::optional<BandView> bandView(double frequencyHz, int rateHz) const;
-    int bandViewRateHz(double frequencyHz, const QVector<int>& supportedRates) const;
+    using BandRange = std::optional<std::pair<double, double>>;
+    // Band zoom. With a transverter's range the band plan is not asked: the
+    // view is that range, with the same margin and choice of rate.
+    BandRange bandViewEdgesHz(double frequencyHz, const BandRange& transverterRange = {}) const;
+    std::optional<BandView> bandView(double frequencyHz, int rateHz,
+                                     const BandRange& transverterRange = {}) const;
+    int bandViewRateHz(double frequencyHz, const QVector<int>& supportedRates,
+                       const BandRange& transverterRange = {}) const;
     double limitTuningHz(double currentHz, double requestedHz) const;
     static bool showEdges();
     static bool limitTuning();

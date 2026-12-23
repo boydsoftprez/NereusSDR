@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a right-click on a
+//                transverter's button opens its band stack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the band flyout's row of
 //                transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -1094,6 +1097,11 @@ void SpectrumOverlayPanel::setTransverterButtons(const QList<TransverterButton>&
         btn->setAccessibleDescription(entry.reason);
         connect(btn, &QPushButton::clicked, this, [this, bandName = entry.bandName] {
             emit bandSelected(bandName, 0.0, QString());
+        });
+        btn->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(btn, &QWidget::customContextMenuRequested, this,
+                [this, btn, bandName = entry.bandName](const QPoint& pos) {
+            emit bandContextRequested(bandName, btn->mapToGlobal(pos));
         });
         grid->addWidget(btn, kFirstRow + (index / kBandGridColumns), index % kBandGridColumns);
         m_transverterButtonWidgets.append(btn);

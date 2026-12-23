@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): removing one clears its band
+//               stack; no diversity for a slice already on the RX2 jack; the
+//               4O3A amplifier and tuner keep the last ordinary band while
+//               the transmit slice is on a transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): CW where the output pins switch:
 //               the app's own CW raises MOX, and the pins do not move under a
 //               CW key. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -22624,14 +22629,13 @@ void RadioModel::onBandButtonClicked(Band band)
     onBandButtonClicked(activeSlice(), band);
 }
 
-namespace {
-
 // Where a transverter's band opens the first time.
-BandSeed transverterSeed(Band band, const Transverter& transverter)
+BandSeed RadioModel::transverterSeed(Band band) const
 {
     // From Thetis console.cs:45717-45724 [v2.10.3.15]:
     // attempt to get freq ranges from xvtr form
     constexpr double kHzPerMhz = 1.0e6;
+    const Transverter& transverter = m_transverterTable.slot(transverterSlotForBand(band));
     const double centreMhz =
         transverter.beginMhz + ((transverter.endMhz - transverter.beginMhz) / 2);
     // Whole Hz, as the radio tunes. USB is NereusSDR's own: Thetis keeps the
@@ -22639,8 +22643,6 @@ BandSeed transverterSeed(Band band, const Transverter& transverter)
     return {band, std::round(centreMhz * kHzPerMhz), DSPMode::USB,
             transverter.used && transverter.beginMhz < transverter.endMhz};
 }
-
-} // namespace
 
 void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
 {
@@ -22721,7 +22723,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
         }
     }
     const BandSeed seed = slot >= 0
-        ? transverterSeed(band, m_transverterTable.slot(slot))
+        ? transverterSeed(band)
         : BandDefaults::seedFor(band);
     // What the slice remembers there, unless the transverter no longer covers it.
     bool recall = saved;
@@ -29237,6 +29239,9 @@ void RadioModel::resetTransverterBand(int slot)
         m_stepAttController->forgetBand(radioMac, band);
     }
     PanadapterModel::resetBandToDefaults(band);
+    if (m_bandStackController) {
+        m_bandStackController->forgetBand(band);
+    }
     if (m_tuneMemoryStore) {
         const QVector<TuneMemory> memories = m_tuneMemoryStore->listAll();
         for (const TuneMemory& memory : memories) {

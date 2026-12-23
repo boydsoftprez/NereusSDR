@@ -30,6 +30,10 @@
 //                                    first-launch default is
 //                                    kDefaultPlanName. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): band zoom
+//                                    takes a transverter's range in place
+//                                    of the band plan's. AI-assisted via
+//                                    Claude Code.
 
 #include "BandPlanManager.h"
 #include "Band.h"
@@ -123,8 +127,14 @@ void BandPlanManager::setLimitTuning(bool enabled)
     settings.save();
 }
 
-std::optional<std::pair<double, double>> BandPlanManager::bandViewEdgesHz(double frequencyHz) const
+BandPlanManager::BandRange BandPlanManager::bandViewEdgesHz(double frequencyHz,
+                                                            const BandRange& transverterRange) const
 {
+    if (transverterRange) {
+        const auto [low, high] = *transverterRange;
+        return low < high && frequencyHz >= low && frequencyHz <= high ? transverterRange
+                                                                       : std::nullopt;
+    }
     const Band band = bandFromFrequency(frequencyHz);
     std::optional<std::pair<double, double>> edges;
     for (const auto& segment : m_segments) {
@@ -142,9 +152,10 @@ std::optional<std::pair<double, double>> BandPlanManager::bandViewEdgesHz(double
     return std::nullopt;
 }
 
-std::optional<BandPlanManager::BandView> BandPlanManager::bandView(double frequencyHz, int rateHz) const
+std::optional<BandPlanManager::BandView> BandPlanManager::bandView(double frequencyHz, int rateHz,
+                                                                    const BandRange& transverterRange) const
 {
-    const auto edges = bandViewEdgesHz(frequencyHz);
+    const auto edges = bandViewEdgesHz(frequencyHz, transverterRange);
     if (!edges || rateHz <= 0) { return std::nullopt; }
     const auto [low, high] = *edges;
     // Match Thetis: leave 4% of the capture on either side of the display.
@@ -156,12 +167,13 @@ std::optional<BandPlanManager::BandView> BandPlanManager::bandView(double freque
     return BandView{std::clamp(frequencyHz, low + half, high - half), usableHz, false};
 }
 
-int BandPlanManager::bandViewRateHz(double frequencyHz, const QVector<int>& supportedRates) const
+int BandPlanManager::bandViewRateHz(double frequencyHz, const QVector<int>& supportedRates,
+                                    const BandRange& transverterRange) const
 {
     int smallestFit = 0;
     int largest = 0;
     for (int rate : supportedRates) {
-        const auto view = bandView(frequencyHz, rate);
+        const auto view = bandView(frequencyHz, rate, transverterRange);
         if (!view) { continue; }
         largest = std::max(largest, rate);
         if (view->wholeBand && (smallestFit == 0 || rate < smallestFit)) {

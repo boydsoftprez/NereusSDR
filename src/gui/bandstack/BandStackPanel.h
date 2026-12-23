@@ -20,6 +20,9 @@
 //                 Claude Code.
 //   2026-11-06 - Says when Show on the spectrum changes (band stack plan Task
 //                 11). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): "on 144H", and the band menu, use
+//                 the transverter's name. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 #include <QPointer>
@@ -98,6 +101,9 @@ public:
 
     /// Test seam: stands in for the system's reduced motion setting.
     static void setReducedMotionForTest(std::optional<bool> reduced);
+
+    /// A transverter changed: its rows and its name again.
+    void refreshTransverters();
 
 signals:
     void closeRequested();

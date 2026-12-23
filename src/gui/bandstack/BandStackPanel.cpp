@@ -14,6 +14,9 @@
 //                 Claude Code.
 //   2026-11-06 - Says when Show on the spectrum changes (band stack plan Task
 //                 11). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): "on 144H", and the band menu, use
+//                 the transverter's name. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 #include "gui/bandstack/BandStackPanel.h"
@@ -311,8 +314,14 @@ void BandStackPanel::refreshHeader()
 void BandStackPanel::refreshOnBand()
 {
     const std::optional<Band> band = m_rows->currentBand();
-    m_onBand->setText(band.has_value() ? QStringLiteral("on %1").arg(bandLabel(*band))
+    m_onBand->setText(band.has_value() ? QStringLiteral("on %1").arg(m_rows->bandName(*band))
                                        : QStringLiteral("No slice"));
+}
+
+void BandStackPanel::refreshTransverters()
+{
+    m_rows->refreshTransverters();
+    refreshOnBand();
 }
 
 void BandStackPanel::fillBandMenu(QMenu& menu, Band band)
@@ -354,11 +363,17 @@ void BandStackPanel::fillBandMenu(QMenu& menu, Band band)
     });
 
     const bool open = m_rows->isBandOpen(band);
-    connect(menu.addAction(open ? QStringLiteral("Collapse") : QStringLiteral("Expand")),
-            &QAction::triggered, this, [this, band, open] { m_rows->setBandOpen(band, !open); });
+    QAction* const expand =
+        menu.addAction(open ? QStringLiteral("Collapse") : QStringLiteral("Expand"));
+    if (const QString off = m_rows->bandOffReason(band); !off.isEmpty()) {
+        expand->setEnabled(false);
+        expand->setToolTip(off);
+    }
+    connect(expand, &QAction::triggered, this,
+            [this, band, open] { m_rows->setBandOpen(band, !open); });
     menu.addSeparator();
 
-    const QString label = bandLabel(band);
+    const QString label = m_rows->bandName(band);
     connect(menu.addAction(QStringLiteral("Clear unlocked %1 entries").arg(label)),
             &QAction::triggered, this, [this, band, label] {
                 if (confirm(QStringLiteral("Clear the unlocked entries on %1?").arg(label),

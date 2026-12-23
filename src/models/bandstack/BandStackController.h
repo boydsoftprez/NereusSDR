@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): forgetBand, for a removed one.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
 // =================================================================
@@ -104,6 +106,10 @@ public:
     bool setReturn(Band band, BandStackReturnMode mode, const QString& entryId, QString* refusal);
     bool clear(std::optional<Band> band, QString* refusal);
 
+    /// A transverter was removed: everything the stack holds for its band
+    /// goes, locked entries too, so the next one in its slot starts empty.
+    void forgetBand(Band band);
+
     /// Replaces unlocked and seed entries with the current region's seeds.
     /// No slice moves.
     bool reseed(QString* refusal);
@@ -147,6 +153,9 @@ private:
 
     Resolution resolve(const BandStackRecallRequest& request) const;
     Band stackBandFor(const SliceModel* slice) const;
+    QString bandName(Band band) const;
+    /// A transverter's range, edited in Setup, no longer holds the frequency.
+    bool outsideRange(Band band, qint64 frequencyHz) const;
     QSet<QChar> slicesOnBand(Band band) const;
     BandStackSpot currentSpot(const SliceModel* slice, const BandStackView& view,
                               const BandStackEntry* existing) const;

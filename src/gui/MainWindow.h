@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): band stack, band
+//                zoom and meters on a transverter. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the transverters in the Band menu,
 //                the pans' band flyouts and the flags. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -1678,6 +1681,10 @@ private:
     std::optional<Band> transverterBandOnPan(const QString& panId) const;
     /// Every pan's band again, where a transverter is or was shown.
     void refreshPanTransverterBands();
+    /// The range of the transverter a pan shows, for band zoom. Returns
+    /// whether it changed.
+    bool refreshPanTransverterRange(const QString& panId);
+    void noteTransverterOnPan(const QString& panId, const SliceModel* slice);
     bool panShowsStream(const QString& panId, int streamIndex) const;
     /// The id of the pan a spectrum widget belongs to (empty for none).
     QString panIdOfSpectrum(const SpectrumWidget* sw) const;
@@ -2810,6 +2817,9 @@ private:
     QHash<QString, QPointer<class SpectrumOverlayPanel>> m_overlayPanels;
     // Each B preset lends its tuning limit to one controlled slice at a time.
     QHash<QString, QPointer<SliceModel>> m_bandViewTargets;
+    // The transverter each pan's slice was last tuned on, which its frequency
+    // cannot say: leaving one for 2 m is a change of band at one frequency.
+    QHash<QString, Band> m_panLastTransverter;
 
 
 

@@ -24,6 +24,8 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-16 - F2 on a focused row renames and sends no Message 2.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): their own rows.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -43,6 +45,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSignalSpy>
 #include <QTimer>
@@ -71,6 +74,7 @@
 #include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 
@@ -1116,6 +1120,91 @@ private slots:
         other.ignore();
         QCoreApplication::sendEvent(f.rows, &other);
         QVERIFY(!other.isAccepted());
+    }
+
+    // The transverters have sections of their own after WWV, by their names. An
+    // entry outside the range is there, not usable, and says why.
+    void theTransvertersHaveTheirOwnRows()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto restore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        TransverterTable table;
+        Transverter h144;
+        h144.used = true;
+        h144.enabled = true;
+        h144.name = QStringLiteral("144H");
+        h144.beginMhz = 144.0;
+        h144.endMhz = 145.0;
+        h144.loMhz = 116.0;
+        QVERIFY(table.setSlot(0, h144));
+        Transverter off = h144;
+        off.name = QStringLiteral("432");
+        off.enabled = false;
+        QVERIFY(table.setSlot(1, off));
+
+        QJsonObject document = stackDocument();
+        QJsonArray entries = document.value(QStringLiteral("entries")).toArray();
+        entries.append(stackEntry(QStringLiteral("in"), QStringLiteral("VHF0"), 144200000,
+                                  QStringLiteral("USB"), 100, 2800));
+        entries.append(stackEntry(QStringLiteral("out"), QStringLiteral("VHF0"), 145600000,
+                                  QStringLiteral("FM"), -8000, 8000));
+        document.insert(QStringLiteral("entries"), entries);
+        QJsonObject places = document.value(QStringLiteral("places")).toObject();
+        places.insert(QStringLiteral("A"), QJsonObject{{QStringLiteral("VHF0"), QStringLiteral("in")}});
+        document.insert(QStringLiteral("places"), places);
+
+        FakeBandStackAccess fake;
+        fake.setDocument(document);
+        BandStackRowList rows(&fake);
+        rows.resize(158, 100);
+        std::optional<Band> on = Band::VHF0;
+        BandStackRowContext context = stackContext();
+        context.slices = [&on] {
+            return QList<BandStackSliceInfo>{{0, QLatin1Char('A'), 144200000.0, on}};
+        };
+        context.transverters = [&table] { return &table; };
+        rows.setContext(context);
+        rows.setSliceId(0);
+        rows.setSliceFrequency(144200000.0);
+        rows.show();
+        settle();
+
+        QCOMPARE(rows.currentBand(), std::optional(Band::VHF0));
+        QCOMPARE(rows.bandName(Band::VHF0), QStringLiteral("144H"));
+        QCOMPARE(rows.visibleRowIds(), QStringList({QStringLiteral("in"), QStringLiteral("out")}));
+        QVERIFY(rows.sectionRect(Band::VHF0).top() > rows.sectionRect(Band::WWV).top());
+        QVERIFY(rows.sectionRect(Band::VHF1).top() > rows.sectionRect(Band::VHF0).top());
+        QVERIFY(rows.sectionRect(Band::GEN).top() > rows.sectionRect(Band::VHF1).top());
+
+        QCOMPARE(rows.rowReason(QStringLiteral("in")), QString());
+        QCOMPARE(rows.rowReason(QStringLiteral("out")), QStringLiteral("Outside 144H's range"));
+        const qsizetype before = fake.calls.size();
+        QTest::mouseClick(&rows, Qt::LeftButton, Qt::NoModifier,
+                          centerOf(rows.rowRect(QStringLiteral("out"))));
+        QCOMPARE(fake.calls.size(), before);
+        QMenu menu;
+        rows.fillRowMenu(menu, QStringLiteral("out"));
+        QVERIFY(!actionNamed(menu, QStringLiteral("Go there"))->isEnabled());
+        QCOMPARE(actionNamed(menu, QStringLiteral("Go there"))->toolTip(),
+                 QStringLiteral("Outside 144H's range"));
+        QTest::mouseClick(&rows, Qt::LeftButton, Qt::NoModifier,
+                          centerOf(rows.rowRect(QStringLiteral("in"))));
+        QCOMPARE(fake.calls.size(), before + 1);
+
+        // One turned off is there and does not open.
+        QCOMPARE(rows.bandOffReason(Band::VHF1), QStringLiteral("Turned off in Setup"));
+        QTest::mouseClick(&rows, Qt::LeftButton, Qt::NoModifier,
+                          centerOf(rows.sectionRect(Band::VHF1)));
+        QVERIFY(!rows.isBandOpen(Band::VHF1));
+
+        // The same frequency on 2 m is 2 m's.
+        on.reset();
+        rows.refreshSlices();
+        QCOMPARE(rows.currentBand(), std::optional(Band::Band2m));
+
+        table.removeSlot(0);
+        rows.refreshTransverters();
+        QVERIFY(!rows.sectionRect(Band::VHF0).isValid());
     }
 
     void theRowMenuSendsEachVerb()

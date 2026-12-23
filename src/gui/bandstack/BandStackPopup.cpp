@@ -9,6 +9,8 @@
 // Modification history (NereusSDR):
 //   2026-11-06 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the title is the transverter's name.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "gui/bandstack/BandStackPopup.h"
@@ -178,8 +180,14 @@ void BandStackPopup::refreshHeader()
     m_chip->setStyleSheet(QStringLiteral(
         "QLabel { background: %1; border-radius: 3px; color: #ffffff;"
         " font-size: 11px; font-weight: 700; }").arg(flag.name()));
-    m_title->setText(m_band ? bandLabel(*m_band) : QString());
+    m_title->setText(m_band ? m_rows->bandName(*m_band) : QString());
     m_count->setText(usable && m_band ? QString::number(m_rows->entryCount(*m_band)) : QString());
+}
+
+void BandStackPopup::refreshTransverters()
+{
+    m_rows->refreshTransverters();
+    refreshHeader();
 }
 
 void BandStackPopup::refreshContent()

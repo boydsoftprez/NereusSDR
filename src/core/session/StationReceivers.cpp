@@ -45,6 +45,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): a band stack recall is asked about
+//               on the band it names, and a transverter goes by its own name.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): receivers are planned at the radio's
 //               own frequency; band words name the slice's band. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -619,7 +622,15 @@ namespace {
 struct RecallTarget {
     int sliceId = -1;
     double frequencyHz = 0.0;
+    Band band = Band::GEN;
 };
+
+// A band in a question to another device: a transverter by its own name.
+QString bandWordsOn(const RadioModel& model, Band band)
+{
+    return isTransverterBand(band) ? model.transverterTable().bandName(band)
+                                   : ReceiverPlanner::bandWords(band);
+}
 
 std::optional<RecallTarget> recallTargetOf(const RadioModel& model, const SessionMessage& message)
 {
@@ -636,7 +647,7 @@ std::optional<RecallTarget> recallTargetOf(const RadioModel& model, const Sessio
     if (!plan.valid) {
         return std::nullopt;
     }
-    return RecallTarget{request->sliceId, static_cast<double>(plan.frequencyHz)};
+    return RecallTarget{request->sliceId, static_cast<double>(plan.frequencyHz), plan.band};
 }
 
 } // namespace
@@ -1012,8 +1023,8 @@ bool StationServer::handleBandStackRecall(SessionTransport* transport, const Ses
         }
         const QJsonObject change{
             {QStringLiteral("label"), receiverLabel(check.stream)},
-            {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
-            {QStringLiteral("to"), ReceiverPlanner::bandWords(
+            {QStringLiteral("from"), bandWordsOn(*m_radioModel, slice->band())},
+            {QStringLiteral("to"), bandWordsOn(*m_radioModel,
                 m_radioModel->bandAfterTuning(*slice, check.centreHz))},
         };
         askPanMove(transport, message, check, change);
@@ -1029,7 +1040,8 @@ bool StationServer::handleBandStackRecall(SessionTransport* transport, const Ses
     // Today's retune, on the allocator's copy performRecall asks too. Refused
     // when every receiver is in use: the refusal names who holds them and, for
     // a device with the feature, the chooser follows (section 6.4).
-    const QString refusal = m_radioModel->retuneRefusalFor(slice, target->frequencyHz);
+    const QString refusal = m_radioModel->retuneRefusalFor(slice, target->frequencyHz,
+                                                            target->band);
     if (refusal.isEmpty()) {
         return false;
     }
@@ -1081,8 +1093,8 @@ bool StationServer::handleSliceRetune(SessionTransport* transport, const Session
         QJsonObject change{
             {QStringLiteral("label"),
              receiverLabel(check.stream)},
-            {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
-            {QStringLiteral("to"), ReceiverPlanner::bandWords(
+            {QStringLiteral("from"), bandWordsOn(*m_radioModel, slice->band())},
+            {QStringLiteral("to"), bandWordsOn(*m_radioModel,
                 m_radioModel->bandAfterTuning(*slice, frequencyHz))},
         };
         askPanMove(transport, message, check, change);
@@ -2040,9 +2052,9 @@ SessionMessage StationServer::proceedPanMove(SessionTransport* transport,
                 if (slice != nullptr) {
                     prompt.change = QJsonObject{
                         {QStringLiteral("label"), receiverLabel(check.stream)},
-                        {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
+                        {QStringLiteral("from"), bandWordsOn(*m_radioModel, slice->band())},
                         {QStringLiteral("to"),
-                         ReceiverPlanner::bandWords(
+                         bandWordsOn(*m_radioModel,
                              m_radioModel->bandAfterTuning(*slice, check.centreHz))},
                     };
                 }

@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): band zoom shows
+//                a transverter's range. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22  J.J. Boyd / KG4VCF. The level scale and the grid lines stand
 //                 still: dbmToY() takes a level in dBm, rawToY() one read
 //                 from the pixels, which takes the offset. The noise floor,
@@ -8751,7 +8754,7 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
             }
         };
         const auto bandEdges = m_zoomPreset == ZoomPreset::Band
-            ? m_bandPlanMgr->bandViewEdgesHz(m_vfoHz) : std::nullopt;
+            ? m_bandPlanMgr->bandViewEdgesHz(m_vfoHz, m_transverterRangeHz) : std::nullopt;
         if (bandEdges) {
             drawEdge(bandEdges->first);
             drawEdge(bandEdges->second);
@@ -11905,13 +11908,24 @@ void SpectrumWidget::clearBandZoom()
     if (m_zoomPreset == ZoomPreset::Band) { setZoomPreset(ZoomPreset::None); }
 }
 
+bool SpectrumWidget::setTransverterRange(
+    const std::optional<std::pair<double, double>>& rangeHz)
+{
+    if (m_transverterRangeHz == rangeHz) { return false; }
+    m_transverterRangeHz = rangeHz;
+    markOverlayDirty();
+    update();
+    return true;
+}
+
 void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
 {
     if (!m_bandPlanMgr) { return; }
-    const auto edges = m_bandPlanMgr->bandViewEdgesHz(vfoHz);
+    const auto edges = m_bandPlanMgr->bandViewEdgesHz(vfoHz, m_transverterRangeHz);
     if (!edges) { return; }
     const auto [low, high] = *edges;
-    const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz));
+    const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz),
+                                              m_transverterRangeHz);
     applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
                       view ? view->spanHz : high - low, requestCentre);
     setZoomPreset(ZoomPreset::Band, requestCentre);

@@ -18,6 +18,9 @@
 //   2026-11-05 - Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): a transverter's list is its own:
+//                 no region seeds, and it empties with the transverter.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From clsBandStackManager.cs ---
@@ -616,6 +619,15 @@ int BandStackStore::clearUnlocked(std::optional<Band> band)
     return static_cast<int>(doomed.size());
 }
 
+void BandStackStore::forgetBand(Band band)
+{
+    const QStringList ids = m_bands.value(band).order;
+    for (const QString& id : ids) {
+        eraseEntry(id);
+    }
+    m_bands.remove(band);
+}
+
 void BandStackStore::loadSeeds(const QList<BandStackEntry>& seeds)
 {
     m_entries.clear();
@@ -628,7 +640,7 @@ void BandStackStore::replaceWithSeeds(const QList<BandStackEntry>& seeds)
 {
     QStringList doomed;
     for (const BandStackEntry& entry : std::as_const(m_entries)) {
-        if (!entry.locked || entry.seeded) {
+        if (!isTransverterBand(entry.band) && (!entry.locked || entry.seeded)) {
             doomed.append(entry.id);
         }
     }

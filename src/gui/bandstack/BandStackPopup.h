@@ -15,6 +15,8 @@
 // Modification history (NereusSDR):
 //   2026-11-06 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the title is the transverter's name.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QPoint>
@@ -59,6 +61,9 @@ public:
     std::optional<Band> band() const { return m_band; }
     /// What shows in place of the rows now, empty when the rows show.
     QString shownReason() const;
+
+    /// A transverter changed: its rows and its name again.
+    void refreshTransverters();
 
 private:
     void refreshHeader();

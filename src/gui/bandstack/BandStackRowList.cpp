@@ -15,6 +15,9 @@
 //   2026-11-06 - A list that is not on screen asks for the rename to happen
 //                 where it can be seen (band stack plan Task 11). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): each has its own rows, by its name,
+//                 after WWV. A row outside its range is there but not usable. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 // =================================================================
 
 #include "gui/bandstack/BandStackRowList.h"
@@ -46,6 +49,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/BandDefaults.h"
+#include "models/TransverterTable.h"
 #include "models/bandstack/BandStackAccess.h"
 
 namespace NereusSDR {
@@ -53,7 +57,8 @@ namespace NereusSDR {
 namespace {
 
 // desktop.html's ORDER: the ham bands, then WWV, GEN and the shortwave bands.
-// XVTR is not stacked (design V12).
+// XVTR is not stacked (design V12). The transverters go after WWV, in the order
+// they are set up (bandOrder).
 constexpr std::array<Band, 27> kBandOrder{
     Band::Band160m, Band::Band80m,  Band::Band60m,  Band::Band40m, Band::Band30m, Band::Band20m,
     Band::Band17m,  Band::Band15m,  Band::Band12m,  Band::Band10m, Band::Band6m,  Band::Band2m,
@@ -94,6 +99,8 @@ constexpr qreal kDragOpacity = 0.7;
 constexpr qreal kReadOnlyRowOpacity = 0.55;
 constexpr qreal kReadOnlyAddOpacity = 0.4;
 constexpr qreal kGreyedOpacity = 0.45;
+// transverters.html's .en.dis and .sec.off
+constexpr qreal kUnusableOpacity = 0.45;
 // .add: margin 2px 0 3px 3px.
 constexpr int kAddHeight = 20;
 constexpr int kAddMarginTop = 2;
@@ -307,6 +314,72 @@ void BandStackRowList::refreshSlices()
     }
 }
 
+void BandStackRowList::refreshTransverters()
+{
+    if (m_dragging) {
+        m_documentChangedInDrag = true;
+        return;
+    }
+    refreshDerived();
+    relayout();
+}
+
+const TransverterTable* BandStackRowList::transverters() const
+{
+    return m_context.transverters ? m_context.transverters() : nullptr;
+}
+
+QString BandStackRowList::bandName(Band band) const
+{
+    const TransverterTable* table = transverters();
+    return table ? table->bandName(band) : bandLabel(band);
+}
+
+QString BandStackRowList::bandOffReason(Band band) const
+{
+    const TransverterTable* table = transverters();
+    if (!isTransverterBand(band) || (table && table->slot(transverterSlotForBand(band)).enabled)) {
+        return {};
+    }
+    return QStringLiteral("Turned off in Setup");
+}
+
+QString BandStackRowList::rowReason(const Entry& entry) const
+{
+    const QString off = bandOffReason(entry.band);
+    if (!off.isEmpty()) {
+        return off;
+    }
+    const TransverterTable* table = transverters();
+    if (table && isTransverterBand(entry.band)
+        && table->outsideRange(transverterSlotForBand(entry.band),
+                               static_cast<double>(entry.frequencyHz))) {
+        return QStringLiteral("Outside %1's range").arg(bandName(entry.band));
+    }
+    return {};
+}
+
+QString BandStackRowList::rowReason(const QString& entryId) const
+{
+    const Entry* entry = entryById(entryId);
+    return entry ? rowReason(*entry) : QString();
+}
+
+QList<Band> BandStackRowList::bandOrder() const
+{
+    QList<Band> order;
+    const TransverterTable* table = transverters();
+    for (Band band : kBandOrder) {
+        order.append(band);
+        for (int slot = 0; table && band == Band::WWV && slot < kTransverterCount; ++slot) {
+            if (table->slot(slot).used) {
+                order.append(bandForTransverterSlot(slot));
+            }
+        }
+    }
+    return order;
+}
+
 void BandStackRowList::reloadDocument()
 {
     if (m_dragging) {
@@ -423,9 +496,14 @@ void BandStackRowList::refreshDerived()
         const QList<BandStackSliceInfo> slices = m_context.slices();
         for (const BandStackSliceInfo& slice : slices) {
             if (slice.id == m_sliceId) {
+                if (m_currentBand.has_value() && slice.transverterBand.has_value()) {
+                    m_currentBand = slice.transverterBand;
+                }
                 continue;
             }
-            const std::optional<Band> band = stackBandFor(slice.letter, slice.frequencyHz);
+            const std::optional<Band> band = slice.transverterBand.has_value()
+                ? slice.transverterBand
+                : stackBandFor(slice.letter, slice.frequencyHz);
             const QString place = band ? m_places.value(slice.letter).value(*band) : QString();
             if (!place.isEmpty()) {
                 m_flags[place].append({slice.id, slice.letter});
@@ -445,6 +523,9 @@ void BandStackRowList::refreshDerived()
 
 bool BandStackRowList::isBandOpen(Band band) const
 {
+    if (!bandOffReason(band).isEmpty()) {
+        return false;
+    }
     return (band == m_currentBand && !m_userClosed.contains(band)) || m_userOpen.contains(band);
 }
 
@@ -482,7 +563,7 @@ BandStackReturnMode BandStackRowList::returnMode(Band band) const
 QString BandStackRowList::defaultSpecificEntry(Band band) const
 {
     const QString place = m_places.value(sliceLetter()).value(band);
-    if (!place.isEmpty() && entryById(place)) {
+    if (!place.isEmpty() && entryById(place) && rowReason(place).isEmpty()) {
         return place;
     }
     const auto found = m_bands.constFind(band);
@@ -490,7 +571,13 @@ QString BandStackRowList::defaultSpecificEntry(Band band) const
         return {};
     }
     for (const Entry& entry : found->entries) {
-        if (entry.mode == QStringLiteral("LSB") || entry.mode == QStringLiteral("USB")) {
+        if ((entry.mode == QStringLiteral("LSB") || entry.mode == QStringLiteral("USB"))
+            && rowReason(entry).isEmpty()) {
+            return entry.id;
+        }
+    }
+    for (const Entry& entry : found->entries) {
+        if (rowReason(entry).isEmpty()) {
             return entry.id;
         }
     }
@@ -579,7 +666,8 @@ void BandStackRowList::relayout()
                 addRow(*m_singleBand);
             }
         } else if (m_grouped) {
-            for (Band band : kBandOrder) {
+            const QList<Band> order = bandOrder();
+            for (Band band : order) {
                 y += qMax(margin, kSectionMarginTop);
                 Item section;
                 section.kind = Item::Section;
@@ -686,7 +774,7 @@ QRect BandStackRowList::addRect() const
 
 void BandStackRowList::goTo(const QString& entryId)
 {
-    if (m_access && m_sliceId >= 0) {
+    if (m_access && m_sliceId >= 0 && rowReason(entryId).isEmpty()) {
         m_access->goTo(m_sliceId, entryId, currentView());
     }
 }
@@ -735,6 +823,9 @@ void BandStackRowList::fillRowMenu(QMenu& menu, const QString& entryId)
     if (m_sliceId < 0) {
         goThere->setEnabled(false);
         goThere->setToolTip(QStringLiteral("Select a slice first."));
+    } else if (const QString reason = rowReason(*entry); !reason.isEmpty()) {
+        goThere->setEnabled(false);
+        goThere->setToolTip(reason);
     }
     connect(goThere, &QAction::triggered, this, [this, id] { goTo(id); });
 
@@ -748,7 +839,7 @@ void BandStackRowList::fillRowMenu(QMenu& menu, const QString& entryId)
                              ? QStringLiteral("Select a slice first.")
                              : QStringLiteral("Slice %1 is not on %2. Tune to %2 to save here.")
                                    .arg(sliceLetter())
-                                   .arg(bandLabel(band)));
+                                   .arg(bandName(band)));
     }
     connect(save, &QAction::triggered, this, [this, id] {
         if (m_access && m_sliceId >= 0) {
@@ -968,7 +1059,11 @@ void BandStackRowList::mouseMoveEvent(QMouseEvent* event)
         m_hoverItem = hover;
         if (hover < 0) {
             unsetCursor();
-        } else if (m_items.at(hover).kind != Item::Section && !m_blockedReason.isEmpty()) {
+        } else if ((m_items.at(hover).kind != Item::Section && !m_blockedReason.isEmpty())
+                   || (m_items.at(hover).kind == Item::Section
+                       && !bandOffReason(m_items.at(hover).band).isEmpty())
+                   || (m_items.at(hover).kind == Item::Row
+                       && !rowReason(m_items.at(hover).entryId).isEmpty())) {
             setCursor(Qt::ForbiddenCursor);
         } else {
             setCursor(Qt::PointingHandCursor);
@@ -1000,7 +1095,9 @@ void BandStackRowList::mouseReleaseEvent(QMouseEvent* event)
     }
     switch (item.kind) {
     case Item::Section:
-        toggleSection(item.band);
+        if (bandOffReason(item.band).isEmpty()) {
+            toggleSection(item.band);
+        }
         break;
     case Item::Add:
         addCurrentSpot();
@@ -1143,8 +1240,13 @@ bool BandStackRowList::event(QEvent* event)
         auto* help = static_cast<QHelpEvent*>(event);
         const int index = itemAt(help->pos());
         QString tip;
-        if (index >= 0 && m_items.at(index).kind != Item::Section) {
+        if (index >= 0 && m_items.at(index).kind == Item::Section) {
+            tip = bandOffReason(m_items.at(index).band);
+        } else if (index >= 0) {
             tip = m_blockedReason;
+            if (tip.isEmpty()) {
+                tip = rowReason(m_items.at(index).entryId);
+            }
             if (tip.isEmpty() && m_items.at(index).kind == Item::Row) {
                 if (const Entry* entry = entryById(m_items.at(index).entryId)) {
                     tip = entry->name;
@@ -1297,10 +1399,14 @@ void BandStackRowList::paintSection(QPainter& painter, const Item& item) const
     const RowColours colours = rowColours();
     const bool hover = m_hoverItem >= 0 && m_items.at(m_hoverItem).band == item.band
         && m_items.at(m_hoverItem).kind == Item::Section;
-    if (hover) {
+    if (hover && bandOffReason(item.band).isEmpty()) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(colours.surfaceHover);
         painter.drawRoundedRect(item.rect, 3, 3);
+    }
+    painter.save();
+    if (!bandOffReason(item.band).isEmpty()) {
+        painter.setOpacity(painter.opacity() * kUnusableOpacity);
     }
     const bool current = item.band == m_currentBand;
     QRect content = item.rect.adjusted(4, 0, -4, 0);
@@ -1313,7 +1419,7 @@ void BandStackRowList::paintSection(QPainter& painter, const Item& item) const
     painter.setFont(paintFont(12, QFont::DemiBold));
     painter.setPen(current ? colours.text : colours.secondary);
     painter.drawText(content.adjusted(13, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
-                     bandLabel(item.band));
+                     bandName(item.band));
 
     const auto found = m_bands.constFind(item.band);
     int total = 0;
@@ -1339,6 +1445,7 @@ void BandStackRowList::paintSection(QPainter& painter, const Item& item) const
         paintLock(painter, QRectF(right - lockCountWidth - 4 - 9,
                                   content.center().y() - 4.5, 9, 10));
     }
+    painter.restore();
 }
 
 void BandStackRowList::paintRow(QPainter& painter, const Item& item) const
@@ -1355,6 +1462,8 @@ void BandStackRowList::paintRow(QPainter& painter, const Item& item) const
     painter.save();
     if (!m_blockedReason.isEmpty()) {
         painter.setOpacity(painter.opacity() * kReadOnlyRowOpacity);
+    } else if (!rowReason(*entry).isEmpty()) {
+        painter.setOpacity(painter.opacity() * kUnusableOpacity);
     }
     if (dragged) {
         painter.setOpacity(painter.opacity() * kDragOpacity);

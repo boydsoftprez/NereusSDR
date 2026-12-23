@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): bandName and outsideRange, for the
+//               band stack. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): anyUsed, for CAT and TCI. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): showStationTable, a remote window's
@@ -145,10 +147,15 @@ double offsetHz(const Transverter& t)
 // the very number the operator typed, so both ends are inside.
 // From Thetis Console/xvtr.cs:5320 [v2.10.3.15] XVTRFreq:
 //   if(freq >= (double)begin[i].Value && freq <= (double)end[i].Value)
-bool covers(const Transverter& t, double skyHz)
+bool inRange(const Transverter& t, double skyHz)
 {
     const double skyMhz = skyHz / kHzPerMhz;
-    return t.used && t.enabled && skyMhz >= t.beginMhz && skyMhz <= t.endMhz;
+    return skyMhz >= t.beginMhz && skyMhz <= t.endMhz;
+}
+
+bool covers(const Transverter& t, double skyHz)
+{
+    return t.used && t.enabled && inRange(t, skyHz);
 }
 
 bool ifRangeTunable(const Transverter& t, const BoardCapabilities& caps)
@@ -312,6 +319,33 @@ void TransverterTable::removeSlot(int slot)
     }
     m_slots[static_cast<std::size_t>(slot)] = Transverter{};
     emit slotRemoved(slot);
+}
+
+QString TransverterTable::bandName(Band band) const
+{
+    const int number = transverterSlotForBand(band);
+    if (number < 0) {
+        return bandLabel(band);
+    }
+    const QString& name = slot(number).name;
+    return name.isEmpty() ? QStringLiteral("XVTR") : name;
+}
+
+std::optional<std::pair<double, double>> TransverterTable::rangeHz(Band band) const
+{
+    constexpr double kHzPerMhz = 1.0e6;
+    const Transverter& transverter = slot(transverterSlotForBand(band));
+    if (!transverter.used) {
+        return std::nullopt;
+    }
+    return std::pair{std::round(transverter.beginMhz * kHzPerMhz),
+                     std::round(transverter.endMhz * kHzPerMhz)};
+}
+
+bool TransverterTable::outsideRange(int slot, double skyHz) const
+{
+    const Transverter& transverter = this->slot(slot);
+    return transverter.used && !inRange(transverter, skyHz);
 }
 
 int TransverterTable::selectFor(double skyHz, int currentSlot, bool direct2mHolds) const

@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): band stack, band
+//                zoom and meters on a transverter. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a remote window has the Core's
 //                transverters in its band menus. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -3067,11 +3070,18 @@ void MainWindow::openBandStackPopup(SliceModel* slice, Band band, const QPoint& 
     m_bandStackPopup->showFor(slice, band, globalPos);
 }
 
+// The band button a slice is on: its transverter's, else the band its frequency
+// is in. 2 m and a transverter that covers it are two bands at one frequency.
+static Band bandButtonOf(const SliceModel& slice)
+{
+    return slice.transverterSlot() >= 0
+        ? slice.band() : BandDefaults::bandGridBandFromFrequency(slice.frequency());
+}
+
 void MainWindow::pressBand(SliceModel* slice, Band band, Qt::KeyboardModifiers mods)
 {
     if (!m_radioModel) { return; }
-    // The band stack keeps no spots for a transverter.
-    if (isTransverterBand(band) || !m_bandStackAccess
+    if (!m_bandStackAccess
         || m_bandStackAccess->state() != BandStackAccess::State::Ready) {
         m_radioModel->onBandButtonClicked(slice, band);
         return;
@@ -3079,7 +3089,7 @@ void MainWindow::pressBand(SliceModel* slice, Band band, Qt::KeyboardModifiers m
     if (!slice) { return; }
     const int sliceId = slice->sliceIndex();
     const BandStackView view = viewForSlice(slice);
-    const bool sameBand = BandDefaults::bandGridBandFromFrequency(slice->frequency()) == band;
+    const bool sameBand = bandButtonOf(*slice) == band;
     if (sameBand && mods.testFlag(Qt::ControlModifier)) {
         m_bandStackAccess->add(sliceId, view);
     } else if (sameBand && mods.testFlag(Qt::ShiftModifier)) {
@@ -3177,15 +3187,18 @@ void MainWindow::bindBandStackAccess(BandStackAccess* access)
     refreshBandStackAvailability();
 }
 
-static QString bandZoomSettingsKey(const QString& panId, double frequencyHz)
+// The saved choice is a transverter's own, under VHF0 to VHF13.
+static QString bandZoomSettingsKey(const QString& panId, const SliceModel& slice)
 {
-    return QStringLiteral("Pan/%1/BandZoom/%2").arg(panId, bandLabel(bandFromFrequency(frequencyHz)));
+    const Band band = slice.transverterSlot() >= 0 ? slice.band()
+                                                   : bandFromFrequency(slice.frequency());
+    return QStringLiteral("Pan/%1/BandZoom/%2").arg(panId, bandLabel(band));
 }
 
-static bool restoredBandZoom(const QString& panId, double frequencyHz)
+static bool restoredBandZoom(const QString& panId, const SliceModel& slice)
 {
     auto& settings = AppSettings::instance();
-    const QString key = bandZoomSettingsKey(panId, frequencyHz);
+    const QString key = bandZoomSettingsKey(panId, slice);
     const QString legacyKey = QStringLiteral("Pan/%1/BandZoom").arg(panId);
     if (settings.contains(legacyKey)) {
         // The old pan-wide choice belongs to the band restored on this pan.
@@ -3221,8 +3234,9 @@ bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool se
     const int stream = slice->streamIndex();
     const double hz = slice->frequency();
     const auto& manager = m_radioModel->bandPlanManager();
+    const auto range = m_radioModel->transverterTable().rangeHz(slice->band());
     const int currentRate = m_radioModel->streamSampleRateHz(stream);
-    if (!manager.bandView(hz, currentRate)) {
+    if (!manager.bandView(hz, currentRate, range)) {
         slice->setBandViewTuning(false);
         return false;
     }
@@ -3230,7 +3244,8 @@ bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool se
     const QScopedValueRollback<bool> handlingJump(m_handlingBandJump, true);
     int pendingRate = 0;
     if (selectRate) {
-        const int chosen = manager.bandViewRateHz(hz, m_radioModel->allowedStreamSampleRates());
+        const int chosen = manager.bandViewRateHz(
+            hz, m_radioModel->allowedStreamSampleRates(), range);
         if (chosen > 0 && chosen != currentRate
             && m_radioModel->setStreamSampleRate(stream, chosen)) {
             pendingRate = chosen;
@@ -3241,7 +3256,7 @@ bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool se
     if (selectRate && (!pendingRate || pendingRate == rate)) {
         showRxSampleRate(statusBar(), rate);
     }
-    const auto view = manager.bandView(hz, rate);
+    const auto view = manager.bandView(hz, rate, range);
     if (!view) { return false; }
     slice->setBandViewTuning(true, !view->wholeBand);
 
@@ -3509,7 +3524,9 @@ BandStackRowContext MainWindow::bandStackRowContext()
         if (m_radioModel) {
             for (const SliceModel* slice : m_radioModel->slices()) {
                 if (slice) {
-                    slices.append({slice->sliceIndex(), slice->sliceLetter(), slice->frequency()});
+                    slices.append({slice->sliceIndex(), slice->sliceLetter(), slice->frequency(),
+                                   slice->transverterSlot() >= 0 ? std::optional(slice->band())
+                                                                 : std::nullopt});
                 }
             }
         }
@@ -3525,6 +3542,10 @@ BandStackRowContext MainWindow::bandStackRowContext()
         return QColor();
     };
     context.blockedReason = [this](int sliceId) { return bandStackBlockedReason(sliceId); };
+    context.transverters = [this]() -> const TransverterTable* {
+        return m_radioModel && UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)
+            ? &m_radioModel->transverterTable() : nullptr;
+    };
     return context;
 }
 
@@ -3569,14 +3590,16 @@ void MainWindow::watchBandStackSlice(SliceModel* slice)
     }
     connect(slice, &SliceModel::frequencyChanged, this, &MainWindow::refreshBandStackRows);
     connect(slice, &SliceModel::lockedChanged, this, &MainWindow::refreshBandStackRows);
-    connect(slice, &SliceModel::frequencyChanged, this, [this, slice](double hz) {
-        if (slice == activeSliceForWindow()
-            && m_bandStackNumberBand != BandDefaults::bandGridBandFromFrequency(hz)) {
+    connect(slice, &SliceModel::frequencyChanged, this, [this, slice] {
+        if (slice == activeSliceForWindow() && m_bandStackNumberBand != bandButtonOf(*slice)) {
             refreshBandStackNumber();
         }
     });
     connect(slice, &SliceModel::transverterSlotChanged, this, [this, slice]() {
         if (slice == activeSliceForWindow()) { refreshBandStackNumber(); }
+        refreshBandStackRows();
+        // A transverter's ticks belong on its own pan only.
+        refreshBandStackTicks();
     });
 }
 
@@ -3605,8 +3628,12 @@ void MainWindow::refreshBandStackAvailability()
 namespace {
 
 // The ticks of a band stack document, for a pan whose slice has this letter
-// (null for a pan with no slice). desktop.html's draw() and its tooltip.
-QVector<BandStackTick> bandStackTicksFromDocument(const QJsonObject& document, QChar sliceLetter)
+// (null for a pan with no slice). desktop.html's draw() and its tooltip. A pan
+// on a transverter shows that transverter's entries, and any other pan none of
+// a transverter's: 2 m and 144H can be the same frequency.
+QVector<BandStackTick> bandStackTicksFromDocument(const QJsonObject& document, QChar sliceLetter,
+                                                  std::optional<Band> transverterBand,
+                                                  const TransverterTable& table)
 {
     const QJsonObject bands = document.value(QStringLiteral("bands")).toObject();
     const QJsonObject places = sliceLetter.isNull()
@@ -3643,7 +3670,10 @@ QVector<BandStackTick> bandStackTicksFromDocument(const QJsonObject& document, Q
     for (const QJsonValue& value : entries) {
         const QJsonObject entry = value.toObject();
         const QString band = entry.value(QStringLiteral("band")).toString();
-        if (!BandStackStore::bandFromKey(band).has_value()) {
+        const std::optional<Band> stacked = BandStackStore::bandFromKey(band);
+        if (!stacked.has_value()
+            || (transverterBand.has_value() ? stacked != transverterBand
+                                            : isTransverterBand(*stacked))) {
             continue;
         }
         const QString id = entry.value(QStringLiteral("id")).toString();
@@ -3663,7 +3693,8 @@ QVector<BandStackTick> bandStackTicksFromDocument(const QJsonObject& document, Q
                        .arg(frequency, mode, BandStackRowList::filterText(low, high))
                        .arg(listed.indexOf(id) + 1)
                        .arg(listed.size())
-                       .arg(band);
+                       .arg(isTransverterBand(*stacked) ? table.bandName(*stacked).toHtmlEscaped()
+                                                        : band);
         if (!name.isEmpty()) {
             tick.tip += QStringLiteral("<br><i>%1</i>").arg(name.toHtmlEscaped());
         }
@@ -3699,7 +3730,10 @@ void MainWindow::refreshBandStackTicks()
         }
         const SliceModel* slice = show ? sliceForPan(applet->panId()) : nullptr;
         spectrum->setBandStackTicks(
-            show ? bandStackTicksFromDocument(document, slice ? slice->sliceLetter() : QChar())
+            show ? bandStackTicksFromDocument(document, slice ? slice->sliceLetter() : QChar(),
+                                              slice && slice->transverterSlot() >= 0
+                                                  ? std::optional(slice->band()) : std::nullopt,
+                                              m_radioModel->transverterTable())
                  : QVector<BandStackTick>{});
         spectrum->setBandStackTicksHidden(onAir);
     }
@@ -3839,17 +3873,11 @@ void MainWindow::refreshBandStackNumber()
     QString tip = reason;
     m_bandStackNumberBand.reset();
     if (slice) {
-        const Band band = BandDefaults::bandGridBandFromFrequency(slice->frequency());
+        const Band band = bandButtonOf(*slice);
         m_bandStackNumberBand = band;
         const QString key = bandKeyName(band);
-        shown = key;
-        // On a transverter the bar names the transverter; the number and its
-        // tooltip stay those of the band's own list.
-        const int slot = slice->transverterSlot();
-        if (slot >= 0) {
-            const QString name = m_radioModel->transverterTable().slot(slot).name;
-            shown = name.isEmpty() ? QStringLiteral("XVTR") : name;
-        }
+        // On a transverter the bar names the transverter, whose list it counts.
+        shown = isTransverterBand(band) ? m_radioModel->transverterTable().bandName(band) : key;
         if (reason.isEmpty()) {
             const QJsonObject document = m_bandStackAccess->document();
             const QStringList ids = bandStackIdsOn(document, key);
@@ -3862,9 +3890,9 @@ void MainWindow::refreshBandStackNumber()
                          .arg(ids.size());
             tip = index < 0
                 ? QStringLiteral("Slice %1 has no place among the %2 saved on %3.")
-                      .arg(slice->sliceLetter()).arg(ids.size()).arg(key)
+                      .arg(slice->sliceLetter()).arg(ids.size()).arg(shown)
                 : QStringLiteral("Slice %1 is on %2 of %3 saved on %4.")
-                      .arg(slice->sliceLetter()).arg(index + 1).arg(ids.size()).arg(key);
+                      .arg(slice->sliceLetter()).arg(index + 1).arg(ids.size()).arg(shown);
         }
     } else if (reason.isEmpty()) {
         tip = QStringLiteral("Select a slice first.");
@@ -7415,11 +7443,20 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // shows another stream, and its geometry would put the slice off
         // frequency for the device that controls it.
         const bool foreignHost = hostIsNotSlicesOwnPan(slice);
-        const bool crossedBand = bandFromFrequency(host->vfoFrequency()) != bandFromFrequency(hz);
+        // 2 m and a transverter that covers it are two bands at one frequency.
+        const QString hostPanId = panIdOfSpectrum(host);
+        refreshPanTransverterRange(hostPanId);
+        const bool onTransverter = slice->transverterSlot() >= 0;
+        const Band lastTransverter = m_panLastTransverter.value(hostPanId, Band::GEN);
+        const bool crossedBand = onTransverter
+            ? lastTransverter != slice->band()
+            : lastTransverter != Band::GEN
+                || bandFromFrequency(host->vfoFrequency()) != bandFromFrequency(hz);
+        if (sliceForPan(hostPanId) == slice) { noteTransverterOnPan(hostPanId, slice); }
         if (!foreignHost && crossedBand && sliceForPan(panIdOfSpectrum(host)) == slice
             && windowControlsSlice(slice->sliceIndex())) {
             const bool wanted = AppSettings::instance()
-                .value(bandZoomSettingsKey(panIdOfSpectrum(host), hz), false).toBool();
+                .value(bandZoomSettingsKey(panIdOfSpectrum(host), *slice), false).toBool();
             const bool active = host->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
             if (wanted != active) {
                 if (wanted) {
@@ -8221,8 +8258,11 @@ void MainWindow::scheduleBandZoomRestore(const QString& panId)
             if (stream < 0 || !panShowsStream(panId, stream)
                 || m_radioModel->streamSampleRateHz(stream) <= 0) { return; }
         }
-        if (!m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
-            || !restoredBandZoom(panId, slice->frequency())) { return; }
+        refreshPanTransverterRange(panId);
+        noteTransverterOnPan(panId, slice);
+        if (!m_radioModel->bandPlanManager().bandViewEdgesHz(
+                slice->frequency(), m_radioModel->transverterTable().rangeHz(slice->band()))
+            || !restoredBandZoom(panId, *slice)) { return; }
         sw->restoreBandZoom(slice->frequency());
     });
 }
@@ -8265,6 +8305,29 @@ std::optional<Band> MainWindow::transverterBandOnPan(const QString& panId) const
 void MainWindow::refreshPanTransverterBands()
 {
     if (m_panModels && !m_shuttingDown) { m_panModels->refreshTransverterBands(); }
+    if (m_panStack && !m_shuttingDown) {
+        for (const PanadapterApplet* applet : m_panStack->allApplets()) {
+            if (applet) { refreshPanTransverterRange(applet->panId()); }
+        }
+    }
+}
+
+void MainWindow::noteTransverterOnPan(const QString& panId, const SliceModel* slice)
+{
+    if (slice->transverterSlot() >= 0) {
+        m_panLastTransverter.insert(panId, slice->band());
+    } else {
+        m_panLastTransverter.remove(panId);
+    }
+}
+
+bool MainWindow::refreshPanTransverterRange(const QString& panId)
+{
+    SpectrumWidget* const sw = m_panStack ? m_panStack->spectrum(panId) : nullptr;
+    if (!sw || !m_radioModel) { return false; }
+    const std::optional<Band> band = transverterBandOnPan(panId);
+    return sw->setTransverterRange(
+        band ? m_radioModel->transverterTable().rangeHz(*band) : std::nullopt);
 }
 
 bool MainWindow::panShowsStream(const QString& panId, int streamIndex) const
@@ -10127,6 +10190,24 @@ void MainWindow::refreshTransverterSurfaces()
         refreshDisplayPillBandGrid(it.key());
     }
     refreshBandStackNumber();   // a renamed transverter
+    if (m_bandStackPanel) { m_bandStackPanel->refreshTransverters(); }
+    if (m_bandStackPopup) { m_bandStackPopup->refreshTransverters(); }
+    refreshBandStackTicks();
+    refreshContainerControls();
+    // A new range under band zoom.
+    if (!m_panStack) { return; }
+    for (const PanadapterApplet* applet : m_panStack->allApplets()) {
+        if (!applet || !refreshPanTransverterRange(applet->panId())) { continue; }
+        SpectrumWidget* const sw = m_panStack->spectrum(applet->panId());
+        SliceModel* const slice = sliceForPan(applet->panId());
+        if (!slice || sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) { continue; }
+        if (!m_radioModel->bandPlanManager().bandViewEdgesHz(
+                slice->frequency(), table.rangeHz(slice->band()))) {
+            sw->clearBandZoom();
+        } else if (!updateBandZoom(sw, slice, true)) {
+            sw->restoreBandZoom(slice->frequency());
+        }
+    }
 }
 
 // Display pill plan Task 13: the size, decimation and rate of the engine
@@ -10700,12 +10781,14 @@ void MainWindow::ensureOverlayPanels()
             const int id = applet->activeSliceIndex();
             SliceModel* slice = m_radioModel->sliceById(id);
             if (!slice || !windowControlsSlice(id) || markerOnlyPlacement(id)) { return; }
+            noteTransverterOnPan(panId, slice);
             const auto& manager = m_radioModel->bandPlanManager();
-            if (!manager.bandViewEdgesHz(slice->frequency())) { return; }
+            const auto range = m_radioModel->transverterTable().rangeHz(slice->band());
+            if (!manager.bandViewEdgesHz(slice->frequency(), range)) { return; }
             const int rate = m_radioModel->ownsLocalDsp()
                 ? m_radioModel->streamSampleRateHz(slice->streamIndex())
                 : static_cast<int>(sw->sampleRate());
-            const auto view = manager.bandView(slice->frequency(), rate);
+            const auto view = manager.bandView(slice->frequency(), rate, range);
             slice->setBandViewTuning(true, view && !view->wholeBand);
             m_bandViewTargets.insert(panId, slice);
         };
@@ -10720,7 +10803,7 @@ void MainWindow::ensureOverlayPanels()
             if (m_shuttingDown) { return; }
             if (const auto* slice = sliceForPan(panId)) {
                 auto& settings = AppSettings::instance();
-                settings.setValue(bandZoomSettingsKey(panId, slice->frequency()), active);
+                settings.setValue(bandZoomSettingsKey(panId, *slice), active);
                 settings.save();
             }
         });
@@ -19426,8 +19509,7 @@ void MainWindow::wireContainerControls(ContainerWidget* c)
                 ContainerButtonDispatcher::noSliceReason(containerControlRxSource(c)));
             return;
         }
-        openBandStackPopup(slice, BandDefaults::bandGridBandFromFrequency(slice->frequency()),
-                           QCursor::pos());
+        openBandStackPopup(slice, bandButtonOf(*slice), QCursor::pos());
     });
     connect(c, &ContainerWidget::antennaSelected, this,
             [this, c](int index) { onContainerAntennaSelected(c, index); });
@@ -19940,10 +20022,11 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
         state.mode = SliceModel::modeName(s->dspMode());
         state.filter = filterTextFor(s);
         state.bandId = s->band();
-        state.band = bandLabel(s->band());
+        state.band = m_radioModel->transverterTable().bandName(s->band());
         const double mhz = s->frequency() / 1.0e6;
+        if (s->transverterSlot() >= 0) { state.bandText = state.band; }
         for (const BandSegment& segment : segments) {
-            if (mhz >= segment.lowMhz && mhz <= segment.highMhz) { state.bandText = segment.label; break; }
+            if (s->transverterSlot() < 0 && mhz >= segment.lowMhz && mhz <= segment.highMhz) { state.bandText = segment.label; break; }
         }
         state.stepHz = s->stepHz();
         // The FILTER screen's names, and the preset the filter is on
@@ -20102,7 +20185,7 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
         skuUiProfileFor(m_radioModel->hardwareProfile().model).rxOnlyLabels;
 
     const QString filterText = filterTextFor(slice);
-    const Band band = slice->band();
+    const QString bandText = m_radioModel->transverterTable().bandName(slice->band());
 
     // VHF S9 rule, per entry: each item takes the scale of the slice its
     // entry resolves to (a fixed slice, or the selected one when it follows).
@@ -20111,13 +20194,13 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
         item->setAboveS9Frequency(aboveS9);
         if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
             face->setUnavailableText({}); face->setFrequency(qint64(std::llround(slice->frequency())));
-            face->setModeLabel(modeName); face->setBandLabel(bandLabel(band));
+            face->setModeLabel(modeName); face->setBandLabel(bandText);
         }
         if (frequencyOnly) {
             if (auto* bandItem = qobject_cast<BandButtonItem*>(item)) { m_containerButtons->applyBand(bandItem, rxSource); }
             if (auto* vfo = qobject_cast<VfoDisplayItem*>(item)) {
                 vfo->setFrequency(static_cast<int64_t>(std::llround(slice->frequency())));
-                vfo->setBandLabel(bandLabel(band));
+                vfo->setBandLabel(bandText);
                 feedVfo(vfo);
             }
             if (auto* overlay = qobject_cast<TextOverlayItem*>(item)) { feedOverlay(overlay); }
@@ -20153,7 +20236,7 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
             vfo->setFrequency(static_cast<int64_t>(std::llround(slice->frequency())));
             vfo->setModeLabel(modeName);
             vfo->setFilterLabel(filterText);
-            vfo->setBandLabel(bandLabel(band));
+            vfo->setBandLabel(bandText);
             feedVfo(vfo);
         }
     };

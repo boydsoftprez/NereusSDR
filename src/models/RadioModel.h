@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): transverterSeed,
+//                diversityJackRefusal and dropDiversityOnRx2Jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): CW where the output pins switch
 //               (cwPinsSwitch, syncCwPinKeying). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -1132,6 +1135,7 @@
 #include "core/TxInterlockPolicy.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
 #include "core/TuneMemoryStore.h"
+#include "models/BandDefaults.h"
 #include "models/RotorCommandSink.h"
 #include "models/TunerModel.h"
 #include "models/ReceiverDspLoadSampler.h"
@@ -2295,6 +2299,9 @@ public:
     int streamTransverterSlot(int stream) const;
     /// What the radio tunes for `skyHz` on this receiver.
     double streamIfHz(int stream, double skyHz) const;
+    /// Where a transverter's band opens the first time: the middle of its
+    /// range, in USB. Not valid when it is not set up.
+    BandSeed transverterSeed(Band band) const;
     /// Why the slice on the air may not go to `band`, or empty: it moves
     /// onto a transverter only while not transmitting, the release of a key
     /// included.
@@ -2591,7 +2598,7 @@ public:
     void applyReceiveRouting();
     /// Everything remembered for a transverter's band goes back to what a new
     /// radio starts with, for a removed transverter: the next one in its slot
-    /// inherits nothing. The band stack keeps its own list. A slice still on
+    /// inherits nothing. Its band stack is emptied too. A slice still on
     /// the band would store its settings there again: move it first.
     void resetTransverterBand(int slot);
     /// Antenna Control's receive cell for `band` changed: every slice

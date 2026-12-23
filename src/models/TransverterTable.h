@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): bandName, outsideRange and rangeHz,
+//               for the band stack and band zoom. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): anyUsed, for CAT and TCI. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): showStationTable, a remote window's
@@ -81,6 +83,7 @@
 
 #include <array>
 #include <optional>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -146,6 +149,17 @@ public:
 
     /// Frees the slot. The others keep theirs. Emits slotRemoved only.
     void removeSlot(int slot);
+
+    /// `band` as the operator reads it: a transverter's own name (XVTR for one
+    /// with none), any other band's label.
+    QString bandName(Band band) const;
+
+    /// True when the transverter is in use and its range leaves out `skyHz`.
+    bool outsideRange(int slot, double skyHz) const;
+
+    /// The range of the transverter whose band this is, low then high; none
+    /// for any other band and for one that is not set up.
+    std::optional<std::pair<double, double>> rangeHz(Band band) const;
 
     /// The transverter a frequency belongs to: `currentSlot` while it covers
     /// it, else none if `direct2mHolds` (a slice put on 2 m itself, still in

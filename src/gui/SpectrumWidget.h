@@ -1,4 +1,7 @@
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): band zoom shows
+//                a transverter's range. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - rawToY() and rawToYf(): the offset goes on levels read from
 //                the pixels, and dbmToY() leaves the scale and the grid still.
 //                Grid lines stand at whole multiples of the step. J.J. Boyd
@@ -864,6 +867,10 @@ public:
     /// Restore the saved fit for an incoming VFO without sending a pan gesture.
     void restoreBandZoom(double vfoHz);
     void clearBandZoom();
+    /// The range of the transverter this pan's slice is on, which band zoom
+    /// shows in place of the band plan's edges; none on any other band.
+    /// Returns whether it changed.
+    bool setTransverterRange(const std::optional<std::pair<double, double>>& rangeHz);
 
     /// Re-aim the display window WITHOUT touching waterfall history.
     ///
@@ -5791,6 +5798,7 @@ private:
     /// keyed, which does not care whether the operator meant it.
     void setZoomPreset(ZoomPreset preset, bool operatorChange = false);
     ZoomPreset m_zoomPreset{ZoomPreset::None};
+    std::optional<std::pair<double, double>> m_transverterRangeHz;
     void requestTune(double hz);
 
     bool   m_draggingDbmRange{false};

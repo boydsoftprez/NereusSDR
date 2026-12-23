@@ -20,6 +20,8 @@
 //                slice's mode. AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-07 - Simo (IU3QEZ), zero beat step 4: tune.zerobeat presses the
 //                container's 0 Beat button. AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): Next and Previous band go on through
+//                the transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // no-port-check: NereusSDR-original.
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 
@@ -29,6 +31,8 @@
 #include "core/CwxSender.h"
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
+#include "core/UnbuiltFeatureList.h"
+#include "core/accessories/TransverterFacade.h"
 #include "core/WdspTypes.h"
 #include "core/safety/TxRefusal.h"
 #include "core/session/IStationLink.h"
@@ -53,6 +57,7 @@
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "models/recordings/RecordingsAccess.h"
 
 #include <QApplication>
@@ -1091,8 +1096,19 @@ void MainWindowHotKeyTargets::walkBand(SliceModel* slice, int direction)
             bands.append(entry.band);
         }
     }
+    // Then the transverters whose buttons work, as the band flyout shows them.
+    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)
+        && model->transverterFacade()->unavailableReason().isEmpty()) {
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const Transverter& transverter = model->transverterTable().slot(slot);
+            if (transverter.used && transverter.enabled) {
+                bands.append(bandForTransverterSlot(slot));
+            }
+        }
+    }
     // The band the grid lights for this slice. GEN, XVTR and SWL have no row.
-    const Band current = BandDefaults::bandGridBandFromFrequency(slice->frequency());
+    const Band current = slice->transverterSlot() >= 0
+        ? slice->band() : BandDefaults::bandGridBandFromFrequency(slice->frequency());
     const int from = static_cast<int>(bands.indexOf(current));
     m_window->pressBand(slice, bands[steppedIndex(from, direction, static_cast<int>(bands.size()))], Qt::NoModifier);
 }
