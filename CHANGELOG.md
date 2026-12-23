@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Station logbook
+
+- One log for the station, with its own window: **Tools > Logbook**. Log from
+  the desktop, the iPhone or iPad, or WSJT-X. The frequency, band, mode and
+  time come from your transmit slice.
+- Correct, delete and undo, with the history of each contact. The Core backs
+  the log up every night and before big changes, and **Look** shows what a
+  restore would do first.
+- Wavelog is kept in step both ways after a first look that only counts. QRZ,
+  eQSL and LoTW get new contacts and bring back confirmations. Corrections and
+  deletions are not sent to QRZ, eQSL or LoTW.
+- Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
+  and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
+  finished on their own pages.
+- Country flags are being added to the screens.
+- **Color spots by DXCC history** now starts on once your log has contacts.
+- A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- If you used an earlier test build of the logbook: an older version cannot
+  open the upgraded log. A dated copy is saved beside it first. See the
+  [logbook guide](docs/manual/logbook.md#before-you-upgrade).
+- Not yet tried on a real radio or with real service sign-ins.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.

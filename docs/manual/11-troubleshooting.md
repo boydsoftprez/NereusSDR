@@ -262,6 +262,8 @@ On desktop choose **Tools > Support Bundle...** and use the displayed diagnostic
 
 The desktop **Support & Diagnostics** dialog offers category switches,
 **Refresh**, **Clear Log**, **Open Log Folder**, and **Create Support Bundle**.
+A [station logbook](logbook.md) adds `logbook.json` to the bundle. It holds
+counts and kinds of problems, not your contacts or sign-ins.
 In a remote window, the Core's category/log readings are distinct from the
 computer's log. Create the bundle and wait for the result and saved path;
 use **Open Folder** to locate it. If the Core's collection fails or times out,

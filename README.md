@@ -304,14 +304,14 @@ A rotor or serial CAT on the Core also needs the `dialout` group, through a
 
 #### Shared logbook and Wavelog on a paired Core
 
-Open **Tools → Logbook…** to see the synced contacts, search by callsign,
-or import and export ADIF. For existing Wavelog contacts, export the station
-profile from Wavelog as ADIF, then choose **Import ADIF…** here. Imports
-sync to the Core and its paired desktops. They never join the upload queue.
+The [station logbook](docs/manual/logbook.md) is not in a released version
+yet. The Core keeps one log for all your devices. Open **Tools > Logbook...**
+and set up Wavelog, QRZ, LoTW and eQSL under **Settings > Logbook**.
 
 On the Linux Core, the optional systemd credential `nereusd.wavelog-store`
-holds a random 32-byte storage key. Provision it once on a host with
-systemd-creds before configuring Wavelog from the desktop. Keep the existing
+holds a random 32-byte storage key. It protects every logbook sign-in the
+Core keeps. Provision it once on a host with systemd-creds before setting up
+a service from the desktop. Keep the existing
 key when upgrading. Replacing it makes the saved configuration unreadable.
 
 ```sh
@@ -324,23 +324,11 @@ sudo sh -ec '
 '
 ```
 
-Restart the Core when idle. In **Settings → CAT & Network → Wavelog**,
-enter the HTTPS URL and v1 read/write key, click **Load stations**, choose
-the station and click **Save to Core and enable uploads**. Only save to a
-trusted paired Core. The live radio checkbox and computer keychain are
-separate from the Core upload setting. Changing the connection on the
-desktop requires switching live updates off first.
-
-The Core encrypts its configuration in `StateDirectory/wavelog.bin`. An
-optional `nereusd.wavelog` systemd credential can supply an initial JSON
-object with `server`, `key` and a numeric `station`. A saved configuration
-takes precedence. Protect the host key and backups. Host-based encryption
-does not protect against access to the full disk or root account.
-
-Paired devices can manage uploads. The Core reports the station number
-and queue status without returning the API key. Turning uploads off
-prevents new contacts from being queued. **Retry now** retries queued
-contacts for the enabled destination. It does not backfill the logbook.
+Restart the Core when idle. An optional `nereusd.wavelog` systemd credential
+can supply an initial Wavelog JSON object with `server`, `key` and a numeric
+`station`. A saved sign-in takes precedence. Protect the host key and backups.
+Host-based encryption does not protect against access to the full disk or root
+account.
 
 #### The system setting the Core's installer changes
 
