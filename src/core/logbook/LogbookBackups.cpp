@@ -2,13 +2,16 @@
 // no-port-check: NereusSDR-original station logbook backups.
 #include "LogbookBackups.h"
 #include "ContactFields.h"
+#include "LogFiles.h"
 #include "LogbookSchema.h"
+#include "LogbookWire.h"
 #include "LogbookWorker.h"
 #include "core/AdifLog.h"
 #include "core/LogCategories.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QStorageInfo>
 #include <QTimeZone>
@@ -184,6 +187,44 @@ void LogbookBackups::preview(const QString& id, QObject* context,
         return {preview, QString()};
     }, [done = std::move(done)](const Seen& seen) {
         if (done) { done(seen.first, seen.second); }
+    });
+}
+
+void LogbookBackups::contacts(const QString& id, qint64 after, QObject* context,
+                              std::function<void(std::optional<BackupPart>, QString)> done)
+{
+    using Read = std::pair<std::optional<BackupPart>, QString>;
+    m_worker.ask<Read>(context, [this, id, after](LogbookStore&) -> Read {
+        const QString path = pathOf(id);
+        if (path.isEmpty()) { return {std::nullopt, QString::fromLatin1(kNotThere)}; }
+        QString reason;
+        const auto rows = LogbookSchema::partOfCopy(path, after, LogbookWire::kMaxContacts + 1, &reason);
+        if (!rows) { return {std::nullopt, reason}; }
+        BackupPart part;
+        qsizetype bytes = 0;
+        qint64 last = after;
+        for (const auto& [number, adif] : *rows) {
+            const QVector<LogEntry> read = AdifLog::parse(adif);
+            const QString record = read.size() == 1
+                ? QString::fromUtf8(LogFiles::adifRecord({number, {}, 0, {}, read.first(), adif})) : QString();
+            const qsizetype size = QJsonDocument(QJsonArray{record}).toJson(QJsonDocument::Compact).size();
+            const bool full = part.records.size() + part.unreadable >= LogbookWire::kMaxContacts
+                || (!part.records.isEmpty() && bytes + size > LogbookWire::kMaxBatchBytes);
+            if (full) {
+                part.next = last;
+                break;
+            }
+            last = number;
+            bytes += size;
+            if (record.isEmpty()) {
+                ++part.unreadable;
+            } else {
+                part.records.append(record);
+            }
+        }
+        return {part, QString()};
+    }, [done = std::move(done)](const Read& read) {
+        if (done) { done(read.first, read.second); }
     });
 }
 

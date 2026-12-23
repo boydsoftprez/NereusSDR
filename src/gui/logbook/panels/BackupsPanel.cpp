@@ -5,6 +5,7 @@
 #include "core/logbook/LogTypes.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
+#include "gui/logbook/LogExporter.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "gui/logbook/PanelTable.h"
@@ -43,10 +44,14 @@ constexpr int kCountWide = 74;
 
 QString BackupsPanel::title() const { return LogbookLayouts::panelTitle(id()); }
 
-BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* parent, std::function<QString(QWidget*)> chooseFolder)
+BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* parent, std::function<QString(QWidget*)> chooseFolder,
+                           ChooseFile chooseFile)
     : LogbookPanel(parent), m_logbook(logbook), m_second(second),
       m_chooseFolder(chooseFolder ? std::move(chooseFolder) : [](QWidget* over) {
           return QFileDialog::getExistingDirectory(over, tr("Folder for the second copy"));
+      }),
+      m_chooseFile(chooseFile ? std::move(chooseFile) : [](QWidget* over, const QString& name) {
+          return QFileDialog::getSaveFileName(over, tr("Save a backup as ADIF"), name, tr("ADIF files (*.adi *.adif)"));
       })
 {
     auto* outer = new QVBoxLayout(this);
@@ -175,6 +180,7 @@ BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* 
             if (isVisible() && (last != m_last || trouble != m_logTrouble)) { read(); }
         });
         connect(logbook, &LogbookAccess::stateChanged, this, [this] {
+            m_cannotSave.clear(); // It may be another Core.
             if (isVisible()) { read(); }
         });
         // What a restore would do is another thing after the log has changed.
@@ -302,7 +308,7 @@ void BackupsPanel::refresh()
     }
     const QString trouble = m_logbook ? m_logbook->document().value("backup").toObject().value("problem").toString() : QString();
     setWords(m_status, !cannot.isEmpty() ? cannot : !m_problem.isEmpty() ? m_problem : !m_read ? tr("Asking for the backups…")
-                       : m_backups.isEmpty() ? tr("No backups yet. The first one is made tonight.") : trouble);
+                       : m_backups.isEmpty() ? tr("No backups so far. The first one is made tonight.") : trouble);
     m_status->setVisible(!m_status->text().isEmpty());
 }
 
@@ -338,6 +344,22 @@ QWidget* BackupsPanel::makeRow(const QJsonObject& backup)
     return row;
 }
 
+void BackupsPanel::saveAsAdif(const QJsonObject& backup)
+{
+    if (m_busy || !cannot().isEmpty()) { return; }
+    m_busy = true;
+    m_said->say(tr("Reading the backup…"));
+    refresh();
+    const QString name = QStringLiteral("logbook-backup-%1.adi").arg(whenOf(backup).remove(u':').replace(u' ', u'-'));
+    LogExporter::saveBackup(m_logbook, this, backup.value("id").toString(), [this, name] { return m_chooseFile(this, name); },
+                            [this](LogExporter::Saved saved, const QString& words) {
+        m_busy = false;
+        if (saved == LogExporter::Saved::CoreTooOld) { m_cannotSave = words; }
+        m_said->say(words);
+        refresh();
+    });
+}
+
 QWidget* BackupsPanel::makeLook(const QJsonObject& backup)
 {
     const QString id = backup.value("id").toString();
@@ -353,6 +375,18 @@ QWidget* BackupsPanel::makeLook(const QJsonObject& backup)
         label->setWordWrap(true);
         column->addWidget(label);
     };
+    // The buttons come last. A file needs no log here, so it can always be asked for.
+    const auto finish = [&](QPushButton* first) {
+        auto* buttons = new FlowLayout(nullptr, 8);
+        if (first) { buttons->addWidget(first); }
+        QPushButton* const save = makeButton(QStringLiteral("backupSave"), tr("Save as ADIF…"), box);
+        save->setEnabled(!m_busy && m_cannotSave.isEmpty());
+        connect(save, &QPushButton::clicked, this, [this, backup] { saveAsAdif(backup); }, Qt::QueuedConnection);
+        buttons->addWidget(save);
+        column->addLayout(buttons);
+        if (!m_cannotSave.isEmpty()) { add("lookCannotSave", m_cannotSave, Style::kTextSecondary); }
+        return box;
+    };
     if (m_replace) {
         add("lookTitle", tr("This backup has %1. It takes the place of the log.").arg(contactsInWords(backup.value("contacts").toInteger())),
             Style::kTextPrimary);
@@ -364,16 +398,15 @@ QWidget* BackupsPanel::makeLook(const QJsonObject& backup)
                 m_said->say(tr("The backup is your log now, with %1.").arg(contactsInWords(count)));
             });
         }, Qt::QueuedConnection);
-        column->addWidget(use, 0, Qt::AlignLeft);
-        return box;
+        return finish(use);
     }
     if (m_preview.isEmpty()) {
         add("lookTitle", tr("Comparing this backup with your log…"), Style::kTextSecondary);
-        return box;
+        return finish(nullptr);
     }
     if (!m_preview.value("ok").toBool()) {
         add("lookTitle", m_preview.value("reason").toString(tr("This backup could not be read.")), Style::kAmberText);
-        return box;
+        return finish(nullptr);
     }
     const int back = m_preview.value("bringsBack").toInt();
     const int away = m_preview.value("movesToDeleted").toInt();
@@ -402,10 +435,10 @@ QWidget* BackupsPanel::makeLook(const QJsonObject& backup)
     if (left > 0) {
         add("lookLeft", tr("%1 in it have no callsign or no time and are left out.").arg(contactsInWords(left)), Style::kTextSecondary);
     }
-    if (back + away + changed == 0) { return box; }
-    add("lookNote", tr("Your log is backed up first, and you can undo this. Wavelog gets the same changes."), Style::kTextSecondary);
+    const bool same = back + away + changed == 0;
+    if (!same) { add("lookNote", tr("Your log is backed up first, and you can undo this. Wavelog gets the same changes."), Style::kTextSecondary); }
     QPushButton* const restore = makeButton(QStringLiteral("backupRestore"), tr("Restore"), box, true);
-    restore->setEnabled(!m_busy);
+    restore->setEnabled(!m_busy && !same);
     connect(restore, &QPushButton::clicked, this, [this, id, when = whenOf(backup)] {
         ask(QStringLiteral("restore"), id, tr("Restoring…"), [this, when](const QJsonObject& answer) {
             const QUuid group(answer.value("groupId").toString());
@@ -418,8 +451,7 @@ QWidget* BackupsPanel::makeLook(const QJsonObject& backup)
             });
         });
     }, Qt::QueuedConnection);
-    column->addWidget(restore, 0, Qt::AlignLeft);
-    return box;
+    return finish(restore);
 }
 
 void BackupsPanel::showSecond()

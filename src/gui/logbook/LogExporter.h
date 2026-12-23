@@ -38,5 +38,13 @@ struct Job {
 NEREUS_GUI_EXPORT void run(LogbookAccess* logbook, QObject* context, const Job& job,
                            std::function<void(bool ok, QString words)> done);
 
+// Writes every contact of one of the Core's backups to an ADIF file on this
+// computer, as run() writes one. They come in parts. Only reads the backup.
+// `choose` gives the file, and is asked once the Core has sent the first part;
+// without one nothing is written.
+enum class Saved { Yes, No, NotChosen, CoreTooOld };
+NEREUS_GUI_EXPORT void saveBackup(LogbookAccess* logbook, QObject* context, const QString& id,
+                                  std::function<QString()> choose, std::function<void(Saved, QString words)> done);
+
 } // namespace LogExporter
 } // namespace NereusSDR

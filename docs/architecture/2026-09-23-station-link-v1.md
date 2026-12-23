@@ -7720,7 +7720,12 @@ These command groups need a sentence beyond the table:
   of its `samples`. When the Core's log is missing or damaged, `list` has
   `replace`, and `missing` when there is none. `useInstead`, with an `id`, then
   puts that backup in its place, and `startNew` starts an empty log where one is
-  missing. Both are refused while the log works.
+  missing. Both are refused while the log works. `contacts`, with an `id` and
+  `after`, reads a backup for a file and changes nothing: `records` has the next
+  contacts outside Deleted as ADIF, within the limits of a `snapshot`,
+  `unreadable` counts those that are no contact any more, and `next` is the
+  `after` of the next request, or 0 when there are no more. A damaged backup is
+  refused with the `reason`. An older Core does not know `contacts` and says so.
 
   `locations` has `action` `list`, `save` with a `location`, or `remove` with
   its `id`. Each answers `locations`, all of them, with how many `contacts` were

@@ -935,6 +935,7 @@ nereus_add_test(tst_qso_log_applet)
 # and the strip that says what is wrong.
 nereus_add_test(tst_logbook_sync_panel)
 nereus_add_test(tst_logbook_problem_strip)
+nereus_add_test(tst_logbook_backup_file fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)

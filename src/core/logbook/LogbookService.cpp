@@ -255,6 +255,13 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
                     {"changes", preview->changes}, {"leftOut", preview->leftOut}, {"samples", samples},
                     {"sampleWords", QJsonArray::fromStringList(preview->words)}});
         });
+    } else if (backup && action == "contacts") {
+        m_backups->contacts(id, request.value("after").toInteger(), context,
+                            [answer = std::move(answer)](const std::optional<BackupPart>& part, const QString& reason) {
+            answer(!part ? refused(reason)
+                         : QJsonObject{{"ok", true}, {"records", part->records}, {"unreadable", part->unreadable},
+                                       {"next", part->next}});
+        });
     } else if (backup && action == "restore") {
         QUuid opId(request.value("opId").toString());
         if (opId.isNull() && !request.value("opId").toString().isEmpty()) {

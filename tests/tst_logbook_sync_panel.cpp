@@ -361,6 +361,37 @@ private slots:
         QCOMPARE(bench.log.asked.first().value("id").toString(), "b1");
     }
 
+    // An older Core does not know the request.
+    void saysWhenTheCoreCannotSaveABackup()
+    {
+        Bench bench;
+        bench.other = [](const QJsonObject& asked) {
+            const QString action = asked.value("action").toString();
+            if (action == "list") {
+                return QJsonObject{{"ok", true}, {"backups", QJsonArray{QJsonObject{
+                    {"id", "b1"}, {"at", "2026-12-20T07:00:00Z"}, {"why", "Nightly"}, {"contacts", 40}}}}};
+            }
+            if (action == "preview") { return QJsonObject{{"ok", true}, {"bringsBack", 0}, {"movesToDeleted", 0}, {"changes", 0}}; }
+            return QJsonObject{{"ok", false}, {"unknown", true}, {"reason", "This logbook does not know that request."}};
+        };
+        bool chosen = false;
+        BackupsPanel panel(&bench.log, nullptr, nullptr, {}, [&chosen](QWidget*, const QString&) {
+            chosen = true;
+            return QString();
+        });
+        panel.resize(560, 500);
+        panel.show();
+        QTRY_VERIFY(button(panel, "backupLookAt"));
+        button(panel, "backupLookAt")->click();
+        QTRY_VERIFY(button(panel, "backupRestore"));
+        QVERIFY(!button(panel, "backupRestore")->isEnabled()); // It is the same as the log.
+        QVERIFY(button(panel, "backupSave")->isEnabled());
+        button(panel, "backupSave")->click();
+        QTRY_COMPARE(texts(panel, "lookCannotSave"), QStringList("This Core needs an update to save a backup as ADIF."));
+        QVERIFY(button(panel, "backupSave") && !button(panel, "backupSave")->isEnabled());
+        QVERIFY(!chosen);
+    }
+
     void offersABackupForALogThatIsGone()
     {
         Bench bench;

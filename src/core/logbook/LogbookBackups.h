@@ -4,6 +4,7 @@
 #include "core/NereusCoreExport.h"
 #include "core/logbook/LogTypes.h"
 
+#include <QJsonArray>
 #include <QObject>
 #include <QSet>
 #include <QTimer>
@@ -33,6 +34,13 @@ struct BackupPreview {
     QStringList words;      // Of each of them: "K1ABC, 2026-03-14, 20m SSB".
     // Contacts in the backup without a callsign or a time. They stay behind.
     int leftOut{0};
+};
+
+// Some contacts of a backup, for a file.
+struct BackupPart {
+    QJsonArray records; // As ADIF, each as an export writes it.
+    int unreadable{0};  // Those that are no contact any more, and are not in it.
+    qint64 next{0};     // Where to go on. 0 when these are the last.
 };
 
 // Whole copies of the log in one folder. Copies are made and read on the log's
@@ -68,6 +76,11 @@ public:
     // Nothing, with the reason, when the backup cannot be restored.
     void preview(const QString& id, QObject* context,
                  std::function<void(std::optional<BackupPreview>, QString reason)> done);
+    // The contacts of a backup outside Deleted, in as many parts as it takes.
+    // `after` is 0 and then the `next` of the part before. Each is as large as
+    // a reply to a device may be. Only reads.
+    void contacts(const QString& id, qint64 after, QObject* context,
+                  std::function<void(std::optional<BackupPart>, QString reason)> done);
     // One change group, which Undo reverses. A second request with the same
     // `opId` changes nothing.
     void restore(const QString& id, const QUuid& opId, const LogDevice& device, QObject* context,

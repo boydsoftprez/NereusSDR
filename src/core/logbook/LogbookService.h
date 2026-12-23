@@ -62,6 +62,10 @@ public:
     // first time. The answer has "ok" and, when that is false, a
     // "reason" for the operator, and "unknown" when it is not such a request.
     //
+    // "contacts" with an "id" answers some "records" of that backup as ADIF, how
+    // many were "unreadable", and "next", which goes into the next request as
+    // "after" until it is 0. Nothing is changed by it.
+    //
     // {"request":"service","service":"<id>","do":"..."} goes to that service,
     // as LogService::request takes it.
     //

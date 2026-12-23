@@ -1111,6 +1111,11 @@ const QList<ReasonSource>& reasonSources()
           // Fix wave after parity Tasks 19 and 21 (I5): the radio verbs'
           // refusal to a token sign-in, scanned in StationRadios.cpp.
           QStringLiteral("StationRadios::pairedDeviceReason()"),
+          // Station logbook: a constant of this file, its literal scanned
+          // here, and the words notNow is given in handleLogbookExchange.
+          QStringLiteral("QString::fromLatin1(kLogbookRefusal)"),
+          QStringLiteral("second ? QString() : words"),
+          QStringLiteral("accepted ? QString() : QString::fromLatin1(kLogbookRefusal)"),
           QStringLiteral("AccessoryDataModel::readOnlyReason()"),
           QStringLiteral("AccessorySettingsModel::readOnlyReason()"),
           // Literals inserted into `refusals` in this file.
@@ -1997,6 +2002,7 @@ const QList<ReasonSource>& reasonSources()
         {"src/core/SpotSourceHost.cpp",
          {QStringLiteral("readOnlyReason"), QStringLiteral("connectSource"),
           QStringLiteral("disconnectSource"), QStringLiteral("sendCommand"),
+          QStringLiteral("sendSpot"),
           QStringLiteral("setFreedvMessage"), QStringLiteral("sendFreedvQsy"),
           QStringLiteral("startFreedvWith"), QStringLiteral("setFreedvHidden"),
           // Roundtable plan Task 12: Roundtable's start (the reason it did
@@ -2027,6 +2033,16 @@ const QList<ReasonSource>& reasonSources()
           // Slice control plan Task 17: the controller's kind word.
           QStringLiteral("kind")}},
         {"src/models/TunerModel.cpp", {QStringLiteral("applyMirroredValue")}, {}, 2},
+        // Station logbook: why the log or a backup of it cannot be used.
+        {"src/core/logbook/LogbookSchema.cpp",
+         {QStringLiteral("damagedReason"), QStringLiteral("plainReason"), QStringLiteral("readCopy"),
+          QStringLiteral("partOfCopy"), QStringLiteral("create")},
+         {}, 1,
+         {// Into statements for the database, never into a reason.
+          QStringLiteral("QLatin1StringView(found >= kVersion ? \"uid\" : \"NULL\")"),
+          QStringLiteral("kVersion")},
+         {// The refuse helper's parameter: these functions' own literals.
+          QStringLiteral("why")}},
         // This exact body constructs the authoritative Diversity summary.
         // Its reasonCode values are wire codes; only reason assignments carry
         // operator words. The two eligibility calls forward that separately
@@ -2577,6 +2593,16 @@ const QList<AppSideReason>& appSideReasons()
          "a window shows the Core's Roundtable refusal it was given"},
         // Band stack plan Task 6: the window's access classes. Their words
         // are BandStackAccess.h's (scanned) or a refusal they were given.
+        {"src/models/logbook/LocalLogbookAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control of the logbook"},
+        {"src/models/logbook/RemoteLogbookAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control of the logbook"},
+        {"src/models/logbook/ActivationInProgress.cpp", "unavailableReason",
+         "the reason shown on a disabled control of Parks and summits"},
+        {"src/models/logbook/ContestInProgress.cpp", "unavailableReason",
+         "the reason shown on a disabled control of the Contest panel"},
+        {"src/core/logbook/SummitList.cpp", "spotsReason",
+         "the reason beside SOTAwatch on the Spots page"},
         {"src/models/bandstack/LocalBandStackAccess.cpp", "unavailableReason",
          "the reason shown on a disabled control, in BandStackAccess.h's words"},
         {"src/models/bandstack/RemoteBandStackAccess.cpp", "unavailableReason",

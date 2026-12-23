@@ -27,7 +27,10 @@ class NEREUS_GUI_EXPORT BackupsPanel final : public LogbookPanel {
 public:
     // `chooseFolder` asks the operator for a folder, and answers with none when
     // it was closed.
-    BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* parent, std::function<QString(QWidget*)> chooseFolder = {});
+    // `chooseFile` does so for the ADIF file of a backup, with a name to start from.
+    using ChooseFile = std::function<QString(QWidget* over, const QString& name)>;
+    BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* parent, std::function<QString(QWidget*)> chooseFolder = {},
+                 ChooseFile chooseFile = {});
     QString id() const override { return QStringLiteral("backups"); }
     QString title() const override;
     QSize usableMinimum() const override { return {320, 180}; }
@@ -43,12 +46,14 @@ private:
     void ask(const QString& action, const QString& id, const QString& busy, std::function<void(const QJsonObject&)> done);
     QWidget* makeRow(const QJsonObject& backup);
     QWidget* makeLook(const QJsonObject& backup);
+    void saveAsAdif(const QJsonObject& backup);
     void showSecond();
     QString cannot() const;
 
     const QPointer<LogbookAccess> m_logbook;
     const QPointer<SecondCopy> m_second;
     const std::function<QString(QWidget*)> m_chooseFolder;
+    const ChooseFile m_chooseFile;
     QWidget* m_replaceBox;
     QLabel* m_replaceWords;
     QPushButton* m_startNew;
@@ -65,6 +70,7 @@ private:
     QString m_problem;  // Why there is no list.
     QString m_open;     // The backup that is looked at.
     QJsonObject m_preview;
+    QString m_cannotSave; // Why this Core gives no backup as ADIF, once it has said so.
     QString m_last;     // The Core's newest, when the list was asked for.
     QString m_logTrouble;
     bool m_replace{false};
