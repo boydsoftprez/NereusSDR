@@ -217,7 +217,7 @@ void ActivationInProgress::makeFiles(Program program, bool chaser, std::function
     const Activation activation = this->activation(program);
     if (!m_log || (!chaser && !activation.isKnown())) {
         ActivationFiles none;
-        none.problem = m_log ? tr("There are no contacts for a file yet.") : unavailableReason();
+        none.problem = m_log ? tr("There are no contacts for a file.") : unavailableReason();
         done(none);
         return;
     }

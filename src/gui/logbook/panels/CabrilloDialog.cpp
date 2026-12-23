@@ -233,7 +233,7 @@ void CabrilloDialog::check()
     if (!m_known) {
         why = tr("Reading the contest…");
     } else if (!m_session.isKnown()) {
-        why = tr("There is no contest in this logbook yet. Start one in the Contest panel.");
+        why = tr("There is no contest in this logbook. Start one in the Contest panel.");
     } else if (m_score.contacts + m_score.dupes + m_score.outside == 0) {
         why = m_score.problem.isEmpty() ? tr("Log a contact first.") : m_score.problem;
     } else if (location != u"DX" && !Contests::sections().contains(location)) {

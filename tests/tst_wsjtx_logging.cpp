@@ -397,7 +397,7 @@ private slots:
         QTest::qWait(120);
         QCOMPARE(logging.hearing(), Hearing::NotHeardYet);
         QCOMPARE(logging.problem(), ServiceProblem::None);
-        QCOMPARE(logging.statusText(), "Not heard yet.");
+        QCOMPARE(logging.statusText(), "Nothing heard so far.");
         QCOMPARE(logging.helpText(), QString("In WSJT-X, open Settings, then Reporting. Set UDP Server to 127.0.0.1 "
                                              "and its port number to %1.").arg(port));
         window.hear("not from WSJT-X");

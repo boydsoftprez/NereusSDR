@@ -104,12 +104,12 @@ void WavelogLogPage::buildConnection()
     line->setContentsMargins(0, 0, 0, 0);
     line->setSpacing(8);
     QLabel* const label = makeLabel(QStringLiteral("fieldLabel"), 12, Style::kTextSecondary, m_stationLine);
-    label->setText(tr("Station location"));
+    label->setText(tr("Wavelog location"));
     label->setMinimumWidth(120);
     line->addWidget(label);
     m_station = new QComboBox(m_stationLine);
     m_station->setObjectName(QStringLiteral("wavelogStation"));
-    m_station->setAccessibleName(tr("Station location for contacts that name none"));
+    m_station->setAccessibleName(tr("Wavelog location for contacts that name none"));
     m_station->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), m_station)
                              + WorkspacePreview::lookQss(Style::darkPageDisabledRules(), m_station));
     m_station->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -258,9 +258,9 @@ void WavelogLogPage::trySignIn(const QJsonObject& entered)
         }
         m_form->setBusy(false);
         const bool none = m_station->count() == 0;
-        m_form->say(none ? tr("This key works, but this Wavelog has no station location. Make one there first.")
-                         : tr("This key works. Choose the station location, and it is saved."), none);
-        m_station->setPlaceholderText(tr("Choose a station location"));
+        m_form->say(none ? tr("This key works, but this Wavelog has no location. Make one there first.")
+                         : tr("This key works. Choose the Wavelog location, and it is saved."), none);
+        m_station->setPlaceholderText(tr("Choose a Wavelog location"));
         refresh();
         m_stationLine->show();
         m_station->setEnabled(!none);
@@ -648,8 +648,8 @@ void WavelogLogPage::refresh()
                               : tr("%1 contacts in Wavelog could be more than one of yours, and are left alone.").arg(unsure));
     }
     if (const int elsewhere = json.value("waitingElsewhere").toInt(); elsewhere > 0) {
-        known << (elsewhere == 1 ? tr("1 contact waits for another address or station location.")
-                                 : tr("%1 contacts wait for another address or station location.").arg(elsewhere));
+        known << (elsewhere == 1 ? tr("1 contact waits for another address or location.")
+                                 : tr("%1 contacts wait for another address or location.").arg(elsewhere));
     }
     setWords(m_checked, known.join(u' '));
     m_checked->setVisible(!known.isEmpty());
@@ -683,7 +683,7 @@ void WavelogLogPage::refresh()
     if (!look.isEmpty()) {
         setWords(m_placesSaid, look);
     } else if (rows.isEmpty() && m_placesSaid->text().isEmpty()) {
-        setWords(m_placesSaid, tr("Your log has no station locations."));
+        setWords(m_placesSaid, tr("Your log has no locations."));
     } else if (!rows.isEmpty() && m_placesSaid->text() != tr("Saved.")) {
         setWords(m_placesSaid, {});
     }

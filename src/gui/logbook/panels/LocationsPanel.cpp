@@ -53,7 +53,7 @@ LocationEditor::LocationEditor(StationPlaces* places, const QJsonObject& place, 
 {
     const bool isNew = place.value("id").toString().isEmpty();
     setObjectName(QStringLiteral("locationEditor"));
-    setWindowTitle(isNew ? tr("Add a station location") : tr("Edit station location"));
+    setWindowTitle(isNew ? tr("Add a location") : tr("Edit a location"));
     setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QDialog#locationEditor { background: %1; }").arg(Style::kAppBg), this));
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(16, 12, 16, 12);
@@ -120,7 +120,7 @@ LocationEditor::LocationEditor(StationPlaces* places, const QJsonObject& place, 
     buttons->addStretch(1);
     m_remove = makeButton(QStringLiteral("locationRemove"), tr("Remove"), this);
     m_remove->setAutoDefault(false);
-    const QString stays = isNew ? tr("It is not saved yet") : cannotRemove;
+    const QString stays = isNew ? tr("It is not saved") : cannotRemove;
     m_remove->setEnabled(stays.isEmpty());
     if (!stays.isEmpty() && !isNew) {
         QLabel* const why = makeLabel(QStringLiteral("locationStays"), 12, Style::kTextSecondary, this);
@@ -248,7 +248,7 @@ LocationsPanel::LocationsPanel(LogbookAccess* logbook, StationPlaces* places, QW
     column->addWidget(words);
     m_empty = makeLabel(QStringLiteral("locationsEmpty"), 12, Style::kTextPrimary, page);
     m_empty->setWordWrap(true);
-    m_empty->setText(tr("No station locations yet. Add the place you log from, and new contacts carry its callsign and grid."));
+    m_empty->setText(tr("No locations saved. Add the place you log from, and new contacts carry its callsign and grid."));
     column->addWidget(m_empty);
     m_cards = new QVBoxLayout;
     m_cards->setSpacing(8);

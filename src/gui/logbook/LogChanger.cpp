@@ -178,7 +178,7 @@ void LogChanger::sendToServices(LogbookAccess* logbook, QObject* context, const 
             if (sending->waiting > 0) { words << tr("%1 will go to Wavelog.").arg(contactsInWords(sending->waiting)); }
             if (sending->there > 0) { words << tr("Wavelog has %1 already.").arg(contactsInWords(sending->there)); }
             if (sending->missing > 0) {
-                words << tr("%1 did not go: the Core does not have them yet. Try again once it does.")
+                words << tr("%1 did not go: the Core does not have them. Try again once it does.")
                              .arg(contactsInWords(sending->missing));
             }
             tell(true, words.isEmpty() ? tr("There is nothing to send.") : words.join(u' '));

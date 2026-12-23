@@ -4061,7 +4061,7 @@ bool LogbookStore::saveRow(const QString& table, const QJsonObject& row)
     QStringList columns{"body"};
     QVariantList values{id};
     if (table == "locations") {
-        if (row.value("name").toString().trimmed().isEmpty()) { return fail("A station location needs a name."); }
+        if (row.value("name").toString().trimmed().isEmpty()) { return fail("A location needs a name."); }
         columns = locationColumns();
         for (const QString& column : columns) {
             const QJsonValue value = row.value(column);

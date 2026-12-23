@@ -186,16 +186,16 @@ void StationLamps::refresh()
     const WorkedStatus is = m_contact->worked();
     const QString country = is.country;
     const QString band = m_contact->value("BAND");
-    m_lamps[0]->show(is.newCountry, is.newCountry ? tr("%1 is not in your log yet.").arg(country) : QString());
-    m_lamps[1]->show(is.newBand, is.newBand ? tr("%1 is not in your log on %2 yet.").arg(country, band) : QString());
-    m_lamps[2]->show(is.newMode, is.newMode ? tr("%1 is not in your log in this mode on %2 yet.").arg(country, band) : QString());
+    m_lamps[0]->show(is.newCountry, is.newCountry ? tr("%1 is not in your log.").arg(country) : QString());
+    m_lamps[1]->show(is.newBand, is.newBand ? tr("%1 is not in your log on %2.").arg(country, band) : QString());
+    m_lamps[2]->show(is.newMode, is.newMode ? tr("%1 is not in your log in this mode on %2.").arg(country, band) : QString());
     const ContestInProgress& contest = *m_contact->contest();
     m_lamps[3]->show(is.dupe, is.dupe && contest.isRunning()
         ? tr("Already in this contest on %1. You can log it again, and it does not count.").arg(band)
         : is.dupe ? tr("Worked on this band and mode at %1 UTC. You can log it again.")
                                             .arg(QLocale().toString(is.dupeAt.toUTC(), QStringLiteral("d MMM yyyy HH:mm"))) : QString());
     m_lamps[4]->show(is.needQsl, !is.needQsl ? QString()
-        : tr("No contact with %1 is confirmed yet.").arg(is.needState.isEmpty() ? country : is.needState));
+        : tr("No contact with %1 is confirmed.").arg(is.needState.isEmpty() ? country : is.needState));
     const QString alert = m_contact->alert();
     m_lamps[5]->show(!alert.isEmpty(), alert.isEmpty() || m_contact->call().isEmpty() ? alert : tr("Your alert: %1").arg(alert));
     const bool inLog = std::any_of(m_contact->earlier().cbegin(), m_contact->earlier().cend(), [](const LogContact& row) {
@@ -373,8 +373,8 @@ void WorkedTable::refresh()
     m_shown = shows;
     if (m_grid) { m_grid->hide(); std::exchange(m_grid, nullptr)->deleteLater(); }
     setWords(m_title, country.isEmpty() ? QString()
-        : cells.isEmpty() ? tr("%1 is not in your log yet.").arg(country)
-                          : tr("%1: C confirmed, W worked, boxed with this station").arg(country));
+        : cells.isEmpty() ? tr("%1 is not in your log.").arg(country)
+                          : tr("%1: C confirmed, W worked, boxed with this callsign").arg(country));
     m_title->setVisible(!country.isEmpty());
     if (cells.isEmpty()) { return; }
     m_grid = new QWidget(this);

@@ -142,13 +142,13 @@ private slots:
         OnAirPanel panel(desk.live.get(), &desk.contact, desk.go(), nullptr);
         panel.resize(300, 400);
         panel.show();
-        QTRY_VERIFY(text(panel, "onAirWords").startsWith("No spots yet."));
+        QTRY_VERIFY(text(panel, "onAirWords").startsWith("No spots so far."));
         desk.hear(1, "DL2QRB", 14.210, "USB");
         desk.hear(2, "ZL1QRA", 14.250, "USB");
         desk.hear(3, "DL3QRC", 7.150, "LSB");
         auto* const list = panel.findChild<QListView*>("onAirList");
         QTRY_COMPARE(list->model()->rowCount(), 2); // Everything new.
-        QCOMPARE(text(panel, "onAirWords"), "2 stations");
+        QCOMPARE(text(panel, "onAirWords"), "2 callsigns");
         QVERIFY(list->model()->index(0, 0).data().toString().startsWith("ZL1QRA on 20m, 14.2500 USB, New Zealand. New country."));
 
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(list->model()->index(0, 0)).center());
@@ -186,7 +186,7 @@ private slots:
         desk.hear(1, "ZL1QRA", 14.260, "USB");
         desk.hear(2, "JA1QRB", 14.260, "USB"); // On the same frequency.
         desk.hear(3, "DL1QRC", 14.340, "USB"); // Beyond 60 kHz.
-        QTRY_COMPARE(text(panel, "bandMapWords"), "2 stations");
+        QTRY_COMPARE(text(panel, "bandMapWords"), "2 callsigns");
         const auto one = panel.placeOf("ZL1QRA");
         const auto two = panel.placeOf("JA1QRB");
         QVERIFY(one && two && std::abs(one->y() - two->y()) >= 16);
@@ -202,7 +202,7 @@ private slots:
         QTest::keyClick(scale, Qt::Key_Return);
         QCOMPARE(text(panel, "bandMapWords"), desk.refusal);
         panel.findChild<QPushButton*>("bandMapWider")->click();
-        QCOMPARE(text(panel, "bandMapWords"), "3 stations");
+        QCOMPARE(text(panel, "bandMapWords"), "3 callsigns");
         desk.contact.setRadio({});
         QCOMPARE(text(panel, "bandMapWords"), "Connect a radio to see the band around it.");
     }
@@ -353,7 +353,7 @@ private slots:
         map.resize(300, 500);
         air.show();
         map.show();
-        QTRY_VERIFY(text(air, "onAirWords").startsWith("No spots yet."));
+        QTRY_VERIFY(text(air, "onAirWords").startsWith("No spots so far."));
         QSignalSpy changed(desk.live.get(), &LiveSpots::changed);
         const Qt::HANDLE window = QThread::currentThreadId();
         // Behind long work on the log's thread, the window still answers.

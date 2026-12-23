@@ -694,8 +694,8 @@ QString EqslService::problemIn(const Look& look) const
     for (const EqslLog::Place& place : look.places) {
         if (!look.on || !place.nickname.isEmpty() || place.waiting == 0) { continue; }
         return (place.name.isEmpty()
-            ? tr("Contacts without a station location have no eQSL nickname, so they are not sent. Enter one in Setup.")
-            : tr("The station location %1 has no eQSL nickname, so its contacts are not sent. Enter one in Setup.").arg(place.name))
+            ? tr("Contacts without a location have no eQSL nickname, so they are not sent. Enter one in Setup.")
+            : tr("The location %1 has no eQSL nickname, so its contacts are not sent. Enter one in Setup.").arg(place.name))
             + u' ' + countOf(place.waiting) + tr(" Nothing is lost.");
     }
     if (look.on && look.status.refused > 0) {

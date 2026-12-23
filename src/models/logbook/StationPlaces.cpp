@@ -113,7 +113,7 @@ void StationPlaces::ask(const QJsonObject& request, std::function<void(QString)>
         if (ok && answer.value("locations").isArray()) { self->take(answer); }
         if (!done) { return; }
         done(ok                               ? QString()
-             : answer.value("unknown").toBool() ? tr("This Core needs an update for station locations.")
+             : answer.value("unknown").toBool() ? tr("This Core needs an update to keep your locations.")
                                                 : answer.value("reason").toString());
     });
 }

@@ -491,7 +491,6 @@
 #include "gui/AboutDialog.h"
 #include "gui/AddCustomRadioDialog.h"
 #include "fakes/FakeLogbookAccess.h"
-#include "fakes/PlainLogbookPanels.h"
 #include "fakes/WsjtxPackets.h"
 #include "core/WsjtxClient.h"
 #include "core/logbook/WsjtxLogging.h"
@@ -501,6 +500,7 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/PanelArea.h"
 #include "gui/logbook/panels/AwardsPanel.h"
 #include "gui/logbook/CardPicture.h"
 #include "gui/logbook/panels/BeamMap.h"
@@ -12250,7 +12250,7 @@ void appendCheckScenes(const Add& add)
         state.remove("refused");
         state.insert("problem", problemText(QStringLiteral("qrzLogbook"), ServiceProblem::SubscriptionEnded, 3));
         look("-subscription");
-        state.insert("problem", "This QRZ logbook key is for W9QXY, and this station is W1QRA. Nothing is sent or read until you confirm that this is right.");
+        state.insert("problem", "This QRZ logbook key is for W9QXY, and your callsign is W1QRA. Nothing is sent or read until you confirm that this is right.");
         state.insert("otherCallsign", true);
         look("-other-callsign");
         state.insert("otherCallsign", false);
@@ -12721,12 +12721,6 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&log](QWidget* parent) { return new AwardsPanel(&log, parent); });
                 window.panels()->addKind(QStringLiteral("qrzLogbook"), LogbookLayouts::panelTitle(QStringLiteral("qrzLogbook")),
                     [&log](QWidget* parent) { return new QrzLogbookPanel(&log, parent); });
-                // These layouts are shown as an operator has them, without
-                // the panels that are still to come.
-                static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
-                                              QStringLiteral("look-logbook-review"), QStringLiteral("look-logbook-chosen"),
-                                              QStringLiteral("look-logbook-digital"), QStringLiteral("look-logbook-dx-chase"),
-                                              QStringLiteral("look-logbook-chosen-review")};
                 window.panels()->addKind(QStringLiteral("contest"), LogbookLayouts::panelTitle(QStringLiteral("contest")),
                     [&contact](QWidget* parent) { return new ContestPanel(contact.contest(), parent); });
                 const bool contest = name.startsWith(QStringLiteral("look-logbook-contest"));
@@ -12735,7 +12729,6 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     ctx.failure = QStringLiteral("%1: the invented contest could not be entered").arg(name);
                     return;
                 }
-                if (!asIs.contains(name) && !contest) { Test::addPlainPanels(window.panels()); }
                 enterInventedContact(contact);
                 contact.setSpotted("NZ-9001,NZ-9002", {});
             }

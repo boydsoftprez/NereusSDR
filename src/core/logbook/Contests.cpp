@@ -138,7 +138,7 @@ QString exchangeProblem(const QString& contest, const QString& typed)
     if (!parts.hasMatch()) { return QStringLiteral("A class and section look like 3A CT."); }
     const QString section = parts.captured(2);
     return section == u"DX" || sections().contains(section)
-        ? QString() : QStringLiteral("%1 is not an ARRL or RAC section. Stations elsewhere send DX.").arg(section);
+        ? QString() : QStringLiteral("%1 is not an ARRL or RAC section. Outside the US and Canada it is DX.").arg(section);
 }
 
 QString problem(const ContestSession& session)

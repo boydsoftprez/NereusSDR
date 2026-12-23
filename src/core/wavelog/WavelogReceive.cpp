@@ -1640,10 +1640,10 @@ QString WavelogReceive::mapLocations(const QJsonObject& asked, const QSet<int>& 
     QJsonObject map = known->value(kStations).toObject();
     if (asked.isEmpty()) { return QStringLiteral("The Core could not read this request."); }
     for (auto it = asked.begin(); it != asked.end(); ++it) {
-        if (!ours.contains(it.key())) { return QStringLiteral("That station location is no longer in this log."); }
+        if (!ours.contains(it.key())) { return QStringLiteral("That location is no longer in this log."); }
         const bool isNotSent = it.value().toString() == kDoNotSend;
         if (!isNotSent && !it.value().isNull() && !stations.contains(it.value().toInt())) {
-            return QStringLiteral("That station location is not in this Wavelog. Choose another one.");
+            return QStringLiteral("That location is not in this Wavelog. Choose another one.");
         }
         it.value().isNull() ? void(map.remove(it.key())) : void(map.insert(it.key(), it.value()));
     }

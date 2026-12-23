@@ -736,7 +736,7 @@ void WavelogLiveCheck::aMissingPermission_data()
     QTest::newRow("qso:read") << "Read QSOs" << "change,remove";
     QTest::newRow("qso:write") << "Create and update QSOs" << "change,add";
     QTest::newRow("qso:delete") << "Delete QSOs" << "remove";
-    QTest::newRow("station:read") << "Read station locations" << "";
+    QTest::newRow("station:read") << "Read your station locations" << "";
     QTest::newRow("radio:write") << "Create and update radios" << "";
 }
 

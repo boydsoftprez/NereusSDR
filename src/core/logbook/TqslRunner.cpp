@@ -39,10 +39,10 @@ struct KindName {
 constexpr KindName kKinds[] = {
     {Kind::Sent, "sent", "The contacts were sent."},
     {Kind::Cancelled, "cancelled", "The signing was cancelled in TQSL."},
-    {Kind::Rejected, "rejected", "LoTW did not accept the signed contacts. Check the station location in TQSL."},
+    {Kind::Rejected, "rejected", "LoTW did not accept the signed contacts. Check your station location in TQSL."},
     {Kind::UnexpectedAnswer, "unexpected-answer", "LoTW sent TQSL an answer that it did not expect. NereusSDR keeps trying."},
-    {Kind::ProgramError, "program-error", "TQSL stopped with an error. Open TQSL and check that it can sign with this station location."},
-    {Kind::LibraryError, "library-error", "TQSL could not sign the contacts. Open TQSL and check the certificate and the station location."},
+    {Kind::ProgramError, "program-error", "TQSL stopped with an error. Open TQSL and check that it can sign with your station location."},
+    {Kind::LibraryError, "library-error", "TQSL could not sign the contacts. Open TQSL and check your certificate and your station location."},
     {Kind::InputFile, "input-file", "TQSL could not open the file with the contacts."},
     {Kind::OutputFile, "output-file", "TQSL could not write its file. Check that the computer with TQSL has free disk space."},
     {Kind::AllDuplicates, "all-duplicates", "LoTW had all of the last contacts already, or they are outside the dates of the certificate."},

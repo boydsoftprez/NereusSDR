@@ -169,7 +169,7 @@ WsjtxPanel::WsjtxPanel(WsjtxLogging* logging, QWidget* parent) : LogbookPanel(pa
     m_loggedTitle->setText(tr("Logged from WSJT-X"));
     m_column->addWidget(m_loggedTitle);
     m_neededTitle = wrapped(QStringLiteral("neededTitle"), 13, Style::kTextPrimary, inside, true);
-    m_neededTitle->setText(tr("FT8 stations you need"));
+    m_neededTitle->setText(tr("FT8 callsigns you need"));
     m_refused = wrapped(QStringLiteral("neededRefused"), 12, Style::kAmberText, inside);
     m_neededNone = wrapped(QStringLiteral("neededNone"), 12, Style::kTextSecondary, inside);
     for (QLabel* const label : {m_neededTitle, m_refused, m_neededNone}) {

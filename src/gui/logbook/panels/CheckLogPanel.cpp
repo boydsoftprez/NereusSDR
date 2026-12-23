@@ -71,7 +71,7 @@ public:
     void setCount(int count) // Below 0 it is not known.
     {
         m_count = count;
-        const QString said = count < 0 ? tr("not checked yet") : count == 0 ? tr("nothing wrong") : contactsInWords(count);
+        const QString said = count < 0 ? tr("not checked") : count == 0 ? tr("nothing wrong") : contactsInWords(count);
         setAccessibleName(tr("%1, %2").arg(text(), said));
         update();
     }

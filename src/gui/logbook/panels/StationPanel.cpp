@@ -40,7 +40,7 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
     outer->setContentsMargins(10, 8, 10, 8);
     outer->setSpacing(8);
     m_empty = makeLabel(QStringLiteral("stationEmpty"), 13, Style::kTextSecondary, inside);
-    m_empty->setText(tr("Enter a callsign to see the station."));
+    m_empty->setText(tr("Enter a callsign to see who it is."));
     m_empty->setWordWrap(true);
     outer->addWidget(m_empty);
     m_body = new QWidget(inside);

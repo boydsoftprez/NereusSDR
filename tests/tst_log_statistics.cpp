@@ -421,7 +421,7 @@ private slots:
         Desk desk(false);
         QLabel* const words = desk.stats()->findChild<QLabel*>("statsEmpty");
         QTRY_VERIFY(words->isVisible());
-        QCOMPARE(words->text(), "No contacts yet");
+        QCOMPARE(words->text(), "No contacts");
         QVERIFY(!desk.stats()->findChild<QWidget*>("statsHours")->isVisible());
         // The first one is counted by itself.
         desk.log.apply(contacts({{{"CALL", "W1QRA"}, {"QSO_DATE", "20260101"}, {"TIME_ON", "120000"}, {"BAND", "20m"}, {"MODE", "CW"}}}), {});

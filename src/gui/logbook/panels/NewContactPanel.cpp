@@ -93,7 +93,7 @@ void NewContactPanel::refreshNext()
     m_next->setToolTip(best ? tr("Tunes to %1, the best spot on %2: %3").arg(best->call, band, SpotRanking::words(*best)) : why);
     const QString noSpot = m_openSpot ? QString() : tr("Spot… needs the main window.");
     m_spot->setEnabled(noSpot.isEmpty());
-    m_spot->setToolTip(noSpot.isEmpty() ? tr("Tell others about this station") : noSpot);
+    m_spot->setToolTip(noSpot.isEmpty() ? tr("Tell others that this callsign is on the air") : noSpot);
     const QString notes = QString(why + u' ' + noSpot).trimmed();
     setWords(m_notes, notes);
     m_notes->setVisible(!notes.isEmpty());

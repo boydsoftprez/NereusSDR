@@ -589,7 +589,7 @@ private slots:
         QVERIFY(!bench.does("compare").value("ok").toBool(true));
         const QJsonObject state = bench.state();
         QCOMPARE(state.value("state").toString(), "broken");
-        QCOMPARE(state.value("problem").toString(), "This QRZ logbook key is for K1ABC, and this station is W9QXY/P. "
+        QCOMPARE(state.value("problem").toString(), "This QRZ logbook key is for K1ABC, and your callsign is W9QXY/P. "
                                                     "Nothing is sent or read until you confirm that this is right.");
         QTest::qWait(300);
         QCOMPARE(bench.qrz.requests.size(), 1);

@@ -129,7 +129,7 @@ ChosenContact::ChosenContact(LogbookAccess* logbook, ContactActions* actions, Ro
         LogFilter filter;
         filter.text = m_station->call();
         emit contactsWanted(filter);
-    }, m_log, tr("Contacts with this station")));
+    }, m_log, tr("Contacts with this callsign")));
     column->addWidget(m_log);
 
     connect(m_station, &ContactInProgress::changed, this, &ChosenContact::refreshStation);
@@ -255,7 +255,7 @@ void ChosenContact::showOne(const One& one)
     put("county", m_contact->field(QStringLiteral("CNTY")).section(u',', -1).trimmed());
     put("zone", m_contact->field(QStringLiteral("CQZ")).trimmed());
     put("power", cell("watts").isEmpty() ? QString() : tr("%1 W").arg(cell("watts")));
-    put("confirmed", cell("confirmed").isEmpty() ? tr("Not yet") : tr("Yes, by %1").arg(cell("confirmed")));
+    put("confirmed", cell("confirmed").isEmpty() ? tr("No") : tr("Yes, by %1").arg(cell("confirmed")));
     put("park", cell("park"));
     put("summit", cell("summit"));
     put("contest", cell("contest"));

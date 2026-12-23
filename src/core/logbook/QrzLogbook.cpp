@@ -1035,7 +1035,7 @@ QString QrzLogbook::problemIn(const Look& look) const
     const int waiting = look.status.waiting;
     if (m_refused || isSignInRefused(look.status.problem)) { return problemText(id(), ServiceProblem::KeyRefused, waiting); }
     if (isOtherCallsign()) {
-        return tr("This QRZ logbook key is for %1, and this station is %2. Nothing is sent or read until you confirm that this is right.")
+        return tr("This QRZ logbook key is for %1, and your callsign is %2. Nothing is sent or read until you confirm that this is right.")
             .arg(option("callsign"), m_stationCall().trimmed().toUpper());
     }
     if (!m_notSaved.isEmpty()) { return m_notSaved; }

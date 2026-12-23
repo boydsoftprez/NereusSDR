@@ -11227,7 +11227,7 @@ void StationServer::handleLogbookExchange(SessionTransport* transport, const Ses
     const LogbookSession::Asked asked{message.commandVerb, request};
     if (const auto running = session.running.constFind(message.commandId); running != session.running.cend()) {
         if (*running != asked) {
-            const QString words = QStringLiteral("This request has the number of another that is not answered yet.");
+            const QString words = QStringLiteral("This request has the number of another that still waits for its answer.");
             notNow(words, LogbookWire::refusal(words));
         }
         return; // Sent again. The answer to the first answers both.

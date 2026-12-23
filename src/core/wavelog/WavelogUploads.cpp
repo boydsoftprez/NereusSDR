@@ -295,7 +295,8 @@ ServiceProblem WavelogUploads::problemIn(const ServiceReply& reply)
     }
     // Wavelog 3.2.6, Api.php: "station id does not belong to the API key owner."
     // Every other reason with these numbers is about the key.
-    return reason.startsWith("station id", Qt::CaseInsensitive) ? ServiceProblem::StationRefused
+    static const QRegularExpression aboutStation(QStringLiteral("^station\\s+id"), QRegularExpression::CaseInsensitiveOption);
+    return aboutStation.match(reason).hasMatch() ? ServiceProblem::StationRefused
                                                                 : ServiceProblem::KeyRefused;
 }
 
@@ -461,7 +462,7 @@ void WavelogUploads::loadStations()
         });
     };
     m_sending = true;
-    report(tr("Loading stations…"));
+    report(tr("Loading your Wavelog locations…"));
     knowKey([this, fail, turn = m_turn](bool known) {
         if (turn != m_turn) { return; }
         m_sending = false;
@@ -481,8 +482,8 @@ void WavelogUploads::loadStations()
             }
             m_stations = found;
             if (!m_stations.contains(m_station)) { m_station = 0; }
-            report(m_stations.isEmpty() ? tr("No station profiles available.")
-                                        : tr("Choose a station to enable uploads."));
+            report(m_stations.isEmpty() ? tr("This Wavelog has no locations.")
+                                        : tr("Choose a Wavelog location to enable uploads."));
         });
     });
 }
@@ -624,8 +625,8 @@ void WavelogUploads::show(const QString& target, const Read& read)
 void WavelogUploads::nothingToSend(const ServiceQueue::Status& status)
 {
     report(status.refused
-        ? tr("%1 rejected by Wavelog · Saved locally. Check station details and retry.").arg(status.refused)
-        : tr("Up to date · No contacts waiting for this station"),
+        ? tr("%1 rejected by Wavelog · Saved locally. Sync and history in the logbook says why.").arg(status.refused)
+        : tr("Up to date · No contacts waiting"),
         status.refused ? Trouble::Stopped : Trouble::None);
 }
 
@@ -678,7 +679,7 @@ void WavelogUploads::send(const QString& target, const ServiceQueue::Contact& co
         const QDateTime now = m_now();
         if (accepted(reply.status, body)) {
             const auto contacts = AdifLog::parse(contact.adif);
-            const QString call = contacts.isEmpty() ? tr("an unknown station") : contacts.first().call;
+            const QString call = contacts.isEmpty() ? tr("an unknown callsign") : contacts.first().call;
             note({target, key, [contact, now](ServiceQueue& queue) { return queue.sent(contact, now); },
                   [this, contact, call] { emit confirmed(contact.id, call); }, call});
             return;
@@ -845,7 +846,7 @@ void WavelogUploads::tryKey(const QJsonObject& request, bool keep, const LogDevi
         return;
     }
     if (keep && trial.station <= 0) {
-        answer(refusal(tr("Choose a Wavelog station location.")));
+        answer(refusal(tr("Choose a Wavelog location.")));
         return;
     }
     if (keep && (!m_signIns || !m_signIns->canWrite())) {
@@ -933,7 +934,7 @@ void WavelogUploads::keepSignIn(const Trial& trial, const Stations& found, const
 {
     if (!found.contains(trial.station)) {
         wake();
-        trial.answer(refusal(tr("That station location is not in this Wavelog. Choose another one.")));
+        trial.answer(refusal(tr("That location is not in this Wavelog. Choose another one.")));
         return;
     }
     const SignIn next{{}, trial.key, {{"server", trial.server}, {"station", trial.station},
@@ -959,9 +960,9 @@ void WavelogUploads::keepSignIn(const Trial& trial, const Stations& found, const
             out.insert("stations", jsonOf(found));
             if (waiting) { out.insert("waitingElsewhere", *waiting); }
             const QString note = !waiting
-                ? tr("The logbook cannot say how many contacts still wait for another address or station location.")
-                : *waiting == 1 ? tr("1 contact still waits for another address or station location.")
-                : *waiting > 1  ? tr("%1 contacts still wait for another address or station location.").arg(*waiting)
+                ? tr("The logbook cannot say how many contacts still wait for another address or location.")
+                : *waiting == 1 ? tr("1 contact still waits for another address or location.")
+                : *waiting > 1  ? tr("%1 contacts still wait for another address or location.").arg(*waiting)
                                 : QString();
             if (!note.isEmpty()) { out.insert("note", note); }
             trial.answer(out);

@@ -223,7 +223,7 @@ private slots:
         QCOMPARE(area->panel("map")->width(), area->panel("map")->usableMinimum().width());
         const std::unique_ptr<QMenu> menu(area->menuFor("map", nullptr));
         QCOMPARE(menu->findChild<QAction*>("narrower")->text(), "Make narrower (as small as it goes)");
-        QCOMPARE(menu->findChild<QAction*>("mainWindow")->text(), "Show in the main window (not in this version yet)");
+        QCOMPARE(menu->findChild<QAction*>("mainWindow")->text(), "Show in the main window (not in this version)");
         QVERIFY(!menu->findChild<QAction*>("mainWindow")->isEnabled());
 
         QVERIFY(choose("map", "fill"));
@@ -343,10 +343,10 @@ private slots:
         FakeLogbookAccess log;
         const auto window = open(log, {900, 600}, false);
         QCOMPARE(text(*window, "panelWords"),
-                 "This layout will hold New contact, Station and QRZ, Map, Log, On the air and Band map. "
-                 "They are not in this version yet.");
+                 "This layout will hold New contact, Callsign and QRZ, Map, Log, On the air and Band map. "
+                 "They are not in this version.");
         window->showLayout("Stats");
-        QCOMPARE(text(*window, "panelWords"), "This layout will hold Statistics. It is not in this version yet.");
+        QCOMPARE(text(*window, "panelWords"), "This layout will hold Statistics. It is not in this version.");
         window->showLayout("Operate");
         addPlainPanels(window->panels(), {"map", "log"});
         QVERIFY(!window->findChild<QLabel*>("panelWords")->isVisible());

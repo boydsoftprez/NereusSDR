@@ -105,7 +105,7 @@ WsjtxPage::WsjtxPage(RadioModel* model, QWidget* parent)
 
     column = section(tr("Finished contacts"));
     m_automatic = new ServiceSwitch(QStringLiteral("wsjtxAutomatic"), tr("Log them by themselves"),
-                                    tr("A station you logged a few minutes ago waits for you either way."), column->parentWidget());
+                                    tr("A callsign you logged a few minutes ago waits for you either way."), column->parentWidget());
     column->addWidget(m_automatic);
     m_notice = words(column, QStringLiteral("wsjtxNotice"), {}, false);
 

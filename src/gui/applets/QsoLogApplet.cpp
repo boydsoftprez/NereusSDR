@@ -119,7 +119,7 @@ QsoLogApplet::QsoLogApplet(RadioModel* model, ContactInProgress* contact, QWidge
     m_entry = new ContactEntry(contact, tr("Log QSO"), inside);
     column->addWidget(m_entry);
     QPushButton* const spot = makeButton(QStringLiteral("spot"), tr("Spot…"), m_entry);
-    spot->setToolTip(tr("Tell others about this station"));
+    spot->setToolTip(tr("Tell others that this callsign is on the air"));
     connect(spot, &QPushButton::clicked, this, &QsoLogApplet::openSpot);
     m_entry->buttons()->addWidget(spot);
     QPushButton* const book = makeButton(QStringLiteral("openLogbook"), tr("Logbook"), m_entry);

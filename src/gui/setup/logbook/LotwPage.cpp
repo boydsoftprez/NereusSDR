@@ -58,7 +58,7 @@ LotwPage::LotwPage(RadioModel* model, QWidget* parent)
     m_said = words(column, QStringLiteral("lotwSaid"), {}, false);
     m_said->hide();
 
-    column = section(tr("TQSL station locations"));
+    column = section(tr("TQSL locations"));
     m_places = new LocationTable(QStringLiteral("lotwPlaces"), tr("Signed as"), column->parentWidget());
     column->addWidget(m_places);
 
@@ -152,8 +152,8 @@ void LotwPage::refresh()
             if (!value.toObject().value("chosen").toBool()) { unchosen += value.toObject().value("waiting").toInt(); }
         }
         m_strip->tell(waiting + unchosen > 0 ? Look::Waiting : Look::Working, tr("TQSL is ready"),
-                      unchosen > 0 ? (unchosen == 1 ? tr("1 contact waits until you choose its station location below.")
-                                                    : tr("%1 wait until you choose their station location below.").arg(contacts(unchosen)))
+                      unchosen > 0 ? (unchosen == 1 ? tr("1 contact waits until you choose its TQSL location below.")
+                                                    : tr("%1 wait until you choose their TQSL location below.").arg(contacts(unchosen)))
                       : waiting > 0 ? tr("%1 to go. They are sent once a day.").arg(contacts(waiting)) : tr("Everything is sent."));
     }
     setWords(m_program, program.isEmpty() ? QString() : QDir::toNativeSeparators(program));

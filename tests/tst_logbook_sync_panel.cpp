@@ -211,7 +211,7 @@ private slots:
         }
         // Neither of these keeps Wavelog from being asked.
         for (const QString& words : {QString("2 rejected by Wavelog. Saved locally."),
-                                     problemText("wavelog", ServiceProblem::KeyLacksPermission, 0, "Read station locations")}) {
+                                     problemText("wavelog", ServiceProblem::KeyLacksPermission, 0, "Read your station locations")}) {
             bench.wavelog("broken", words);
             QVERIFY(enabled("putBack"));
         }
@@ -438,7 +438,7 @@ private slots:
         auto* const list = form.findChild<QComboBox*>("locationPicker");
         QVERIFY(list->isVisible());
         QVERIFY(!list->isEnabled());
-        QCOMPARE(list->placeholderText(), "No station locations yet");
+        QCOMPARE(list->placeholderText(), "No locations saved");
         LocationsPanel panel(&bench.log, &places, nullptr);
         panel.resize(520, 500);
         panel.show();

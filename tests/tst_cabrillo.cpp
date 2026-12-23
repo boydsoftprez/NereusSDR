@@ -173,7 +173,7 @@ private slots:
         log.openLog(folder.filePath("log.sqlite"));
         CabrilloDialog none(&log, {}, nullptr);
         auto* const problem = none.findChild<QLabel*>("cabrilloProblem");
-        QTRY_COMPARE(problem->text(), "There is no contest in this logbook yet. Start one in the Contest panel.");
+        QTRY_COMPARE(problem->text(), "There is no contest in this logbook. Start one in the Contest panel.");
         QVERIFY(!none.findChild<QPushButton*>("cabrilloSave")->isEnabled());
 
         bool ready = false;

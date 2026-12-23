@@ -397,7 +397,7 @@ private slots:
         button(page, "wavelogTest")->click();
         auto* const stations = find<QComboBox>(page, "wavelogStation");
         QTRY_COMPARE_WITH_TIMEOUT(stations->count(), 2, 30000);
-        QVERIFY(words(page, "wavelogSaid").contains("Choose the station location"));
+        QVERIFY(words(page, "wavelogSaid").contains("Choose the Wavelog location"));
         QVERIFY(desk.kept->isEmpty());
         stations->setCurrentIndex(1);
         emit stations->activated(1);

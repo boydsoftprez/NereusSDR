@@ -201,7 +201,7 @@ private slots:
         AwardsPanel other(&empty);
         other.show();
         other.showAward(Award::Parks);
-        QTRY_COMPARE(other.findChild<QLabel*>("awardMessage")->text(), QString("Nothing worked yet."));
+        QTRY_COMPARE(other.findChild<QLabel*>("awardMessage")->text(), QString("Nothing worked so far."));
     }
 
     // No bar that has nothing to scroll, and no strip that is left over.

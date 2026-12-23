@@ -229,7 +229,7 @@ QString WsjtxLogging::statusText() const
     }
     switch (m_hearing) {
     case Hearing::Off: return tr("Not listening for WSJT-X.");
-    case Hearing::NotHeardYet: return tr("Not heard yet.");
+    case Hearing::NotHeardYet: return tr("Nothing heard so far.");
     case Hearing::Heard: return tr("Hearing WSJT-X now.");
     case Hearing::Silent: return problemText(QStringLiteral("wsjtx"), ServiceProblem::NotHeard, m_held.size());
     }

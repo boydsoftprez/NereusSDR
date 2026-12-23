@@ -199,12 +199,12 @@ void ImportPreview::start(const QString& path)
             }
             top->setExpanded(kind != Kind::Duplicate);
         };
-        group(Kind::Similar, m_plan.similar, tr("Close to one in your log: same station, band and mode within two minutes"));
+        group(Kind::Similar, m_plan.similar, tr("Close to one in your log: same callsign, band and mode within two minutes"));
         group(Kind::Unreadable, m_plan.unreadable, tr("Cannot be read"));
         group(Kind::Duplicate, m_plan.duplicate, tr("Already in your log or in Deleted"));
         m_items->resizeColumnToContents(1);
         m_items->setColumnWidth(0, 150);
-        show(Step::Plan, tr("Nothing has been added yet."));
+        show(Step::Plan, tr("Nothing has been added so far."));
         showPlan();
     });
 }

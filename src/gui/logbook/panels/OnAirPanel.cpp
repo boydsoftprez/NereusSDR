@@ -180,7 +180,7 @@ OnAirPanel::OnAirPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpot go
     };
     AppSettings& settings = AppSettings::instance();
     // Each says how far down the ranking to go.
-    m_show = picker(QStringLiteral("onAirShow"), tr("Which stations to show"), 3);
+    m_show = picker(QStringLiteral("onAirShow"), tr("Which callsigns to show"), 3);
     m_show->addItem(tr("New countries"), static_cast<int>(SpotNeed::NewCountry));
     m_show->addItem(tr("New countries and bands"), static_cast<int>(SpotNeed::NewOnBand));
     m_show->addItem(tr("Everything new"), static_cast<int>(SpotNeed::NewForMode));
@@ -200,7 +200,7 @@ OnAirPanel::OnAirPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpot go
     m_rows = new Rows(contact->places(), this);
     m_list = new QListView(this);
     m_list->setObjectName(QStringLiteral("onAirList"));
-    m_list->setAccessibleName(tr("Stations on the air"));
+    m_list->setAccessibleName(tr("Callsigns on the air"));
     m_list->setFrameShape(QFrame::NoFrame);
     m_list->setStyleSheet(QStringLiteral("QListView { background: transparent; }"));
     m_list->viewport()->setAutoFillBackground(false);
@@ -294,11 +294,11 @@ void OnAirPanel::refresh()
         m_list->viewport()->update();
     }
     const QString problem = m_spots->problem();
-    QString words = shown.size() == 1 ? tr("1 station") : tr("%1 stations").arg(shown.size());
+    QString words = shown.size() == 1 ? tr("1 callsign") : tr("%1 callsigns").arg(shown.size());
     if (!problem.isEmpty()) {
         words = problem;
     } else if (m_spots->spots().isEmpty()) {
-        words = tr("No spots yet. Tools > Spot Hub turns on where they come from.");
+        words = tr("No spots so far. Tools > Spot Hub turns on where they come from.");
     } else if (shown.isEmpty()) {
         words = least == SpotNeed::Worked ? tr("Nobody is spotted on %1 right now.").arg(band)
             : band.isEmpty()              ? tr("Nothing on the air right now that you need.")

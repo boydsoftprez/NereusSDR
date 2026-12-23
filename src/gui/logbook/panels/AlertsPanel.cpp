@@ -56,7 +56,7 @@ AlertRule AlertsPanel::ruleFor(const QString& who, int need, const QString& band
     } else if (band.isEmpty() && mode.isEmpty()) {
         return {}; // Nothing is chosen yet.
     } else {
-        name = tr("Any station");
+        name = tr("Any callsign");
     }
     if (!band.isEmpty()) {
         rule.bands = {band};
@@ -83,7 +83,7 @@ AlertsPanel::AlertsPanel(LiveSpots* spots, QWidget* parent) : LogbookPanel(paren
     m_column->setContentsMargins(8, 8, 8, 8);
     m_column->setSpacing(6);
     m_empty = makeLabel(QStringLiteral("alertsEmpty"), 13, Style::kTextSecondary, inside);
-    m_empty->setText(tr("No alerts yet. Choose what to be told of when it is spotted."));
+    m_empty->setText(tr("No alerts so far. Choose what to be told of when it is spotted."));
     m_empty->setWordWrap(true);
     m_column->addWidget(m_empty);
 

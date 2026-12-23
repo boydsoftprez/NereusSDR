@@ -441,7 +441,7 @@ void LotwService::lend(const QJsonObject& request, const LogDevice& device, Answ
     if (request.contains("locations")) {
         const QJsonArray named = request.value("locations").toArray();
         if (named.size() > kMostLocations) {
-            answer(refusal(tr("These are too many station locations.")));
+            answer(refusal(tr("These are too many TQSL locations.")));
             return;
         }
         locations.emplace();
@@ -582,8 +582,8 @@ QString LotwService::sendingProblem(const Look& look, bool& stopped) const
         if (place.tqsl || place.waiting == 0) { continue; }
         stopped = true;
         return (place.name.isEmpty()
-            ? tr("Contacts without a station location have no TQSL location, so they are not sent. Choose one in Setup.")
-            : tr("The station location %1 has no TQSL location, so its contacts are not sent. Choose one in Setup.").arg(place.name))
+            ? tr("Contacts without a location have no TQSL location, so they are not sent. Choose one in Setup.")
+            : tr("The location %1 has no TQSL location, so its contacts are not sent. Choose one in Setup.").arg(place.name))
             + endingFor(place.waiting);
     }
     for (const LotwLog::Course& course : look.courses) {
@@ -592,7 +592,7 @@ QString LotwService::sendingProblem(const Look& look, bool& stopped) const
             stopped = true;
             return problemText(id(), ServiceProblem::ProgramMissing, look.waiting);
         }
-        return tr("Contacts for LoTW wait for a computer that runs NereusSDR and has TQSL with the station location %1.").arg(course.tqsl)
+        return tr("Contacts for LoTW wait for a computer that runs NereusSDR and has TQSL with the location %1.").arg(course.tqsl)
             + endingFor(look.waiting);
     }
     if (const qsizetype refused = look.refusals.size(); refused > 0) {
@@ -696,7 +696,7 @@ void LotwService::changeSettings(const QJsonObject& request, const LogDevice& de
             tqsl = QString();
         }
         if (name.size() > kLongestLocation || !isPlainText(name)) {
-            answer(refusal(tr("That is not a station location of TQSL.")));
+            answer(refusal(tr("That is not a location in TQSL.")));
             return;
         }
         m_logbook->worker()->ask<QString>(this, [place, tqsl, device, no, gone](LogbookStore& store) {

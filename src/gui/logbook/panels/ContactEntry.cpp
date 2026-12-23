@@ -126,7 +126,7 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     from->addWidget(fromWords);
     m_place = new QComboBox(m_from);
     m_place->setObjectName(QStringLiteral("locationPicker"));
-    m_place->setAccessibleName(tr("Station location"));
+    m_place->setAccessibleName(tr("Your station location"));
     m_place->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), m_place));
     m_place->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     connect(m_place, &QComboBox::activated, this, [this] {
@@ -263,9 +263,9 @@ void ContactEntry::showPlaces()
             m_place->addItem(StationPlaces::inWords(place, QStringLiteral(" · ")), place.value("id").toString());
         }
     }
-    m_place->setPlaceholderText(all.isEmpty() ? tr("No station locations yet") : tr("Choose a station location"));
+    m_place->setPlaceholderText(all.isEmpty() ? tr("No locations saved") : tr("Choose your location"));
     m_place->setEnabled(!all.isEmpty());
-    m_place->setToolTip(all.isEmpty() ? tr("Add one under Station locations in the logbook.") : QString());
+    m_place->setToolTip(all.isEmpty() ? tr("Add one under Your station locations in the logbook.") : QString());
     m_place->setCurrentIndex(m_place->findData(places->inUse()));
 }
 

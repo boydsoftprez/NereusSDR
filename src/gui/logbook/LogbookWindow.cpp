@@ -385,7 +385,7 @@ void LogbookWindow::fillPanelsMenu()
             connect(back, &QAction::triggered, this, [this, id] { bringBack(id); });
             continue;
         }
-        QAction* const action = m_panelsMenu->addAction(here ? title : tr("%1 (not in this version yet)").arg(title));
+        QAction* const action = m_panelsMenu->addAction(here ? title : tr("%1 (not in this version)").arg(title));
         action->setObjectName(id);
         action->setEnabled(here);
         action->setCheckable(true);
@@ -673,9 +673,9 @@ void LogbookWindow::fillPlaces()
         action->setChecked(id == m_places->inUse());
         connect(action, &QAction::triggered, this, [this, id] { m_places->use(id); });
     }
-    if (all.isEmpty()) { m_placesMenu->addAction(tr("No station locations yet"))->setEnabled(false); }
+    if (all.isEmpty()) { m_placesMenu->addAction(tr("No locations saved"))->setEnabled(false); }
     m_placesMenu->addSeparator();
-    QAction* const open = m_placesMenu->addAction(tr("Station locations…"));
+    QAction* const open = m_placesMenu->addAction(tr("Your station locations…"));
     open->setObjectName(QStringLiteral("openLocations"));
     open->setEnabled(m_panels->hasKind(QStringLiteral("locations")));
     connect(open, &QAction::triggered, this, [this] { m_panels->show(QStringLiteral("locations")); });

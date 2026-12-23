@@ -318,7 +318,7 @@ void SyncPanel::refreshTiles()
             sub = tr("Not set up");
         } else if (!state.isEmpty()) {
             big = waiting > 0 ? waits : state == "ok" ? QStringLiteral("✓") : QStringLiteral("!");
-            sub = waiting > 0 ? tr("not sent yet") : state == "ok" ? tr("All sent") : tr("Not working");
+            sub = waiting > 0 ? tr("waiting to be sent") : state == "ok" ? tr("All sent") : tr("Not working");
         }
         if (wavelog && m_open > 0 && waiting > 0 && problem.isEmpty()) { dim << tr("%1 waiting to be sent.").arg(contactsInWords(waiting)); }
         if (!off && json.value("confirmed").toInt() > 0) { sub += tr(" · %1 confirmed").arg(QLocale().toString(json.value("confirmed").toInt())); }
@@ -459,7 +459,7 @@ void SyncPanel::showHistory()
     }
     m_head->setVisible(!m_narrow && !m_groups.isEmpty());
     setWords(m_empty, m_shown || !m_logbook || !m_logbook->log()
-                          ? tr("No changes yet. Edit, delete or log something and it shows up here.") : tr("Reading the log…"));
+                          ? tr("No changes so far. Edit, delete or log something and it shows up here.") : tr("Reading the log…"));
     m_empty->setVisible(m_groups.isEmpty());
     for (const Group& group : std::as_const(m_groups)) { m_rows->addWidget(makeRow(group)); }
     m_older->setVisible(m_more);

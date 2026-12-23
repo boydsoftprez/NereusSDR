@@ -292,7 +292,7 @@ LogChecks::Page LogChecks::check(LogbookStore& store, qint64 afterId, int contac
                 : minutes == 1               ? QStringLiteral("1 minute")
                                              : QStringLiteral("%1 minutes").arg(minutes);
             found.append({contact.uid, QString::fromLatin1(kDuplicate),
-                          QStringLiteral("Same station, band and kind of mode %1 earlier").arg(ago), std::nullopt, {}, contact.id,
+                          QStringLiteral("Same callsign, band and kind of mode %1 earlier").arg(ago), std::nullopt, {}, contact.id,
                           contact.rev, contact.entry.call.trimmed().toUpper(), contact.entry.timeOn});
         }
         std::stable_sort(found.begin(), found.end(), [&place](const LogProblem& a, const LogProblem& b) { return place(a) < place(b); });
