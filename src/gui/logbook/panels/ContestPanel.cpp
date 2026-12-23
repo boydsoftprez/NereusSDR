@@ -416,7 +416,7 @@ ContestSetup::ContestSetup(ContestInProgress* contest, const ContestSession& ses
     const auto combo = [this](const char* key) {
         auto* box = new QComboBox(this);
         box->setObjectName(QString::fromLatin1(key));
-        box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), box));
+        box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle) + Style::darkPageDisabledRules(), box));
         connect(box, &QComboBox::currentIndexChanged, this, &ContestSetup::check);
         return box;
     };
@@ -454,8 +454,8 @@ ContestSetup::ContestSetup(ContestInProgress* contest, const ContestSession& ses
     column->addLayout(rows);
     QLabel* const words = makeLabel(QStringLiteral("contestHelp"), 12, Style::kTextSecondary, this);
     words->setText(m_fieldDay
-        ? tr("5 watts from the mains or a generator is times 2. Bonus points are added after the multiplier, and you can "
-             "enter them later with Change….")
+        ? tr("5 watts from the mains or a generator is times 2. Bonus points are added after the multiplier. You can "
+             "change all of this while the contest runs.")
         : tr("The report is added by itself. Your band, frequency and transmitter are left as they are."));
     words->setWordWrap(true);
     column->addWidget(words);

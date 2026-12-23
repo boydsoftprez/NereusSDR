@@ -77,7 +77,7 @@ CabrilloDialog::CabrilloDialog(LogbookAccess* logbook, const ContestSession& con
     const auto combo = [this](const char* key, const QList<Choice>& choices) {
         auto* box = new QComboBox(this);
         box->setObjectName(QString::fromLatin1(key));
-        box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), box));
+        box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle) + Style::darkPageDisabledRules(), box));
         for (const Choice& one : choices) { box->addItem(tr(one.words), QString::fromLatin1(one.tag)); }
         connect(box, &QComboBox::currentIndexChanged, this, &CabrilloDialog::check);
         return box;

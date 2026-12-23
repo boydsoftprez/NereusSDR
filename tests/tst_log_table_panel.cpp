@@ -274,7 +274,10 @@ private slots:
         QCOMPARE(log.applied.size(), 3); // 64 at a time, in one group.
         QCOMPARE(log.applied.first().groupId, log.applied.last().groupId);
         settled(*panel);
-        child<QAbstractButton>(*panel, "logChip_deleted")->click();
+        // It is off until the counts have been read again, and a click is lost.
+        auto* const deleted = child<QAbstractButton>(*panel, "logChip_deleted");
+        QTRY_VERIFY(deleted->isEnabled());
+        deleted->click();
         QTRY_COMPARE(panel->shownCount(), 150);
         settled(*panel);
         table->selectRow(2);
