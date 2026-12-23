@@ -130,7 +130,11 @@ bool hours(LogbookStore& store, const LogFilter& filter, StatisticsResult& out)
         QVector<StatisticsEntry> entries;
         for (int hour = 0; hour < 24; ++hour) {
             LogFilter one = of;
-            one.hour = hour;
+            if (of.hour >= 0 && of.hour != hour) {
+                one = oneContact(of, QUuid()); // The filter leaves out this hour.
+            } else {
+                one.hour = hour;
+            }
             entries.append({QString::number(hour), 0, 0, one});
         }
         return entries;

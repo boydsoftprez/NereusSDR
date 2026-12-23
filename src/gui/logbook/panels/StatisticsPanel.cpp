@@ -473,7 +473,7 @@ protected:
             for (const auto& part : row.bar) { all += part.second; }
             most = std::max(most, all);
         }
-        names = std::min(names + 2, width() * 45 / 100);
+        names = std::min(names + 2, width() / 2);
         const double left = names + 10;
         const double room = std::max(0.0, width() - left - values - 12);
         for (qsizetype i = 0; i < m_rows.size(); ++i) {
