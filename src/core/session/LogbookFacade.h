@@ -65,7 +65,7 @@ signals:
     void changed();
 
 private:
-    void publish(const QString& book, qint64 head, qint64 contacts, int waiting);
+    void publish(const QString& book, qint64 head, qint64 contacts, int waiting, const QJsonObject& contest);
 
     QPointer<LogbookService> m_service;
     std::function<WavelogUploads*()> m_findUploads;

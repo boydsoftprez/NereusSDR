@@ -1409,6 +1409,7 @@ set(CORE_SOURCES
     src/core/LogbookStore.cpp
     src/core/logbook/Awards.cpp
     src/core/logbook/Confirmations.cpp
+    src/core/logbook/Cabrillo.cpp
     src/core/logbook/ContactFields.cpp
     src/core/logbook/EqslLog.cpp
     src/core/logbook/EqslService.cpp
@@ -1416,6 +1417,7 @@ set(CORE_SOURCES
     src/core/logbook/QrzComparison.cpp
     src/core/logbook/QrzLogbook.cpp
     src/core/logbook/LogChecks.cpp
+    src/core/logbook/Contests.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp
@@ -1800,6 +1802,7 @@ list(APPEND CORE_SOURCES
     src/core/session/LogbookFacade.cpp
     src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LiveSpots.cpp
+    src/models/logbook/ContestInProgress.cpp
     src/models/logbook/LocalLogbookAccess.cpp
     src/models/logbook/LotwSigner.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
@@ -2512,7 +2515,9 @@ set(GUI_SOURCES
     src/gui/logbook/LogExporter.cpp
     src/gui/logbook/LogMenus.cpp
     src/gui/logbook/LogTableModel.cpp
+    src/gui/logbook/panels/CabrilloDialog.cpp
     src/gui/logbook/panels/ContactEditor.cpp
+    src/gui/logbook/panels/ContestPanel.cpp
     src/gui/logbook/panels/ImportPreview.cpp
     src/gui/logbook/panels/CheckLogPanel.cpp
     src/gui/logbook/panels/ConfirmationsPanel.cpp
@@ -2726,6 +2731,8 @@ qt_add_resources(RESOURCES resources/maps.qrc)
 # reads the same one copy through NereusCore.
 qt_add_resources(CORE_RESOURCES resources/bandplans.qrc resources/pairing.qrc resources/setup.qrc
     resources/cat.qrc resources/cty.qrc)
+# The contest sections, which the Core and the app both check exchanges with.
+qt_add_resources(CORE_RESOURCES resources/contest.qrc)
 
 # --------------------------------------------------------------------------
 # App icon (per-platform) — from main (PR #11)

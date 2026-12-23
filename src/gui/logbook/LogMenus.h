@@ -52,6 +52,7 @@ private:
     QMenu* m_exportMenu;
     QPushButton* m_import;
     QVector<QJsonObject> m_views;
+    QString m_contest; // The newest in this copy of the log, for when no Core is there.
 };
 
 } // namespace NereusSDR

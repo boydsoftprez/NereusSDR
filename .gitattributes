@@ -13,3 +13,6 @@ third_party/asiosdk/** -text
 
 # Preserve upstream rade_c CRLF bytes in the OFDM sources.
 third_party/rade/src/rade_ofdm.[ch] -text whitespace=cr-at-eol
+
+# Contest logs that the tests compare byte for byte, on Windows too.
+tests/data/logbook/*.cbr text eol=lf

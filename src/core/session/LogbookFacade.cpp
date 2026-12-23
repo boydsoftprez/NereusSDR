@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original. See LogbookFacade.h.
 #include "core/session/LogbookFacade.h"
 
+#include "core/logbook/Contests.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/wavelog/WavelogUploads.h"
@@ -44,6 +45,7 @@ void LogbookFacade::refresh()
         QString book;
         qint64 head{0};
         LogbookStore::Counts counts;
+        QJsonObject contest;
     };
     const QString destination = uploads ? uploads->destination() : QString();
     m_service->worker()->ask<Read>(this, [destination](LogbookStore& store) {
@@ -51,10 +53,11 @@ void LogbookFacade::refresh()
         read.book = store.book();
         read.head = store.headSeq();
         read.counts = store.counts(destination);
+        if (const auto contest = ContestBook::latest(store)) { read.contest = contest->toJson(); }
         return read;
     }, [this](const Read& read) {
         m_asking = false;
-        publish(read.book, read.head, read.counts.contacts, read.counts.waiting);
+        publish(read.book, read.head, read.counts.contacts, read.counts.waiting, read.contest);
         if (m_askAgain) {
             m_askAgain = false;
             refresh();
@@ -62,7 +65,7 @@ void LogbookFacade::refresh()
     });
 }
 
-void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, int waiting)
+void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, int waiting, const QJsonObject& contest)
 {
     if (!m_service) { return; }
     const QJsonObject document = m_service->document();
@@ -73,10 +76,11 @@ void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, i
     const QDateTime lastOk = on ? m_uploads->lastSuccess() : QDateTime();
     const QJsonObject wavelog{{"id", "wavelog"}, {"state", state}, {"problem", problem}, {"waiting", waiting},
                               {"lastOk", lastOk.isValid() ? lastOk.toUTC().toString(Qt::ISODate) : QString()}};
-    const QJsonObject json{{"version", kVersion}, {"book", book}, {"head", head}, {"contacts", contacts},
+    QJsonObject json{{"version", kVersion}, {"book", book}, {"head", head}, {"contacts", contacts},
                            {"questions", document.value("questions")}, {"services", QJsonArray{wavelog}},
                            {"backup", QJsonObject{{"last", backup.value("last").toObject().value("at").toString()},
                                                   {"problem", backup.value("problem")}}}};
+    if (!contest.isEmpty()) { json.insert("contest", contest); }
     const QString next = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
     if (next == m_json) { return; }
     m_json = next;

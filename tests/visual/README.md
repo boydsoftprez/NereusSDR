@@ -487,8 +487,10 @@ Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 (`<scene>--small`), whatever the profile, so one profile is enough. There is a
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 `-dx-chase-quiet` (its alerts dismissed), `-trouble` (a service that needs the operator), `-filled` (the map fills the
-window) and `-menus`. New contact, Station, Map, Log, Check log,
-Confirmations, Your QRZ logbook, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
+window) and `-menus`. `-contest` has a contest running over the invented
+contacts of `cqww.adi`; `-contest-none`, `-contest-field-day` and
+`-contest-offline` have the rest of it, with its forms. New contact, Station, Map, Log, Check log,
+Confirmations, Your QRZ logbook, Contest, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
 invented spots and three alerts. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` and `-chosen-review` a contact chosen in the Log panel and shown in Station, then all of them
 (`-several`) and one just deleted there (`-deleted`), and `-map-sizes` the map panel by itself at its smallest, at half the

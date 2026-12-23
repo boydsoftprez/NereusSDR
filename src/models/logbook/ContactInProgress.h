@@ -21,6 +21,7 @@
 namespace NereusSDR {
 
 struct WavelogRadio;
+class ContestInProgress;
 
 // What the transmit slice is on, with the mode as ADIF names it.
 struct NEREUS_CORE_EXPORT RadioNow {
@@ -70,7 +71,11 @@ public:
 
     // An id in the log's station locations. Written on every contact.
     void setLocation(const QString& id);
-    void setContest(const QString& id);
+    // With `from`, only its contacts since then make a dupe.
+    void setContest(const QString& id, const QDateTime& from = {});
+    // While one runs, a contact needs the exchange, as SRX_STRING, and is
+    // logged with it, with what was sent and with its number.
+    ContestInProgress* contest() const { return m_contestRun; }
 
     WorkedStatus worked() const { return m_worked; }
     // Why the contact cannot be logged now. Empty when it can.
@@ -131,6 +136,7 @@ signals:
 private:
     struct Question {
         QString call, band, group, contest, state;
+        QDateTime from;
         bool operator==(const Question&) const = default;
     };
     struct Answer {
@@ -143,6 +149,7 @@ private:
     QString mode() const;
     QString group() const;
     LogEntry entryNow() const;
+    void save(const ChangeSet& set);
     void askLog();
     void forgetStation();
     void ask(const QString& call, bool byHand);
@@ -160,6 +167,8 @@ private:
     QString m_band, m_mode; // As picked.
     RadioNow m_radio;
     QString m_locationId, m_contest;
+    QDateTime m_contestFrom;
+    ContestInProgress* const m_contestRun;
     QJsonObject m_location;
 
     WorkedStatus m_worked;

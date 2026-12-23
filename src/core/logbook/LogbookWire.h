@@ -41,6 +41,7 @@ struct Answer {
     bool changed{false}; // The log was changed.
     // Set, with no text, for a request that LogbookService::request answers.
     QJsonObject forService{};
+    bool document{false}; // What LogbookFacade says is different, and the contacts are not.
 };
 
 // On the log's thread. A request that is too long is not parsed.

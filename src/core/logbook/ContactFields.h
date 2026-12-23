@@ -42,6 +42,15 @@ NEREUS_CORE_EXPORT std::optional<Place> placeOf(const LogEntry& entry);
 // By Derived::entityPrefix.
 NEREUS_CORE_EXPORT std::optional<GeoPosition> countryPosition(const QString& entityPrefix);
 
+// Where a contest that counts by the Worked All Europe list has a callsign.
+// None for a station at sea or in the air, and when cty.dat cannot tell.
+struct ContestPlace {
+    QString prefix; // "*IT9" for Sicily.
+    QString dxcc;   // The DXCC entity it is in, "I" for that.
+    QString continent;
+};
+NEREUS_CORE_EXPORT std::optional<ContestPlace> contestPlaceOf(const QString& call);
+
 // The band of a frequency as ADIF names it ("20m"), or empty.
 NEREUS_CORE_EXPORT QString bandOf(double freqMHz);
 
