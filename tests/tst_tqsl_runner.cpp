@@ -127,7 +127,7 @@ private slots:
         for (QString& one : given) { one = one.normalized(QString::NormalizationForm_C); }
         QCOMPARE(given, QStringList({"-a", "compliant", "-d", "-u", "-x", "-l", name, path}));
         QCOMPARE(seen.value("adif").toString().toUtf8(), kAdif);
-        QCOMPARE(seen.value("others").toInt(-2), 0); // Nobody else can use the file.
+        QCOMPARE(seen.value("others").toString("not told"), ""); // Nobody else can use the file.
         QVERIFY(bench.isGone());
         // It can run again.
         QCOMPARE(bench.sign(), Kind::Sent);
