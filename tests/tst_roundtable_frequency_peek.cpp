@@ -15,6 +15,8 @@
 // Modification history (NereusSDR):
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-22: The top and bottom edges change its height. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.6.
 //   2026-12-13: The corner grip zooms it as a whole, on a pan and on a canvas:
 //               words, buttons and hit areas grow with its width, the size is
 //               saved for each workspace, and a double-click on the grip puts
@@ -198,6 +200,18 @@ void dragHead(QWidget* peek, const QPoint& by)
     sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
     sendMouse(peek, QEvent::MouseMove, grab + by, Qt::LeftButton);
     sendMouse(peek, QEvent::MouseButtonRelease, grab + by, Qt::NoButton);
+}
+
+// Pulls the top or bottom edge up or down by `by` pixels on screen.
+void pull(QWidget* edge, int by)
+{
+    const QPoint at = edge->rect().center();
+    const QPoint target = edge->mapToGlobal(at) + QPoint(0, by);
+    sendMouse(edge, QEvent::MouseButtonPress, at, Qt::LeftButton);
+    // Two moves to the same point: the edge has moved under it by the second.
+    sendMouse(edge, QEvent::MouseMove, edge->mapFromGlobal(target), Qt::LeftButton);
+    sendMouse(edge, QEvent::MouseMove, edge->mapFromGlobal(target), Qt::LeftButton);
+    sendMouse(edge, QEvent::MouseButtonRelease, edge->mapFromGlobal(target), Qt::NoButton);
 }
 
 // Whether any pixel of `rect` is `color`.
@@ -387,6 +401,8 @@ private slots:
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorHeight"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorHeight/ws-pan"));
     }
 
     void zoomStaysOnThisDesktopWithARemoteCore()
@@ -656,6 +672,149 @@ private slots:
         sendMouse(pan.peek, QEvent::MouseMove, grab + QPoint(40, 30), Qt::LeftButton);
         sendMouse(pan.peek, QEvent::MouseButtonRelease, grab + QPoint(40, 30), Qt::NoButton);
         QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft() + QPoint(40, 30));
+    }
+
+    // The bottom edge changes only the height: the top, the width and the zoom
+    // stay, and the corner still zooms.
+    void theBottomEdgeChangesOnlyTheHeight()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 100, 1100, 540), QRect(0, 0, 1200, 90), 100);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = pan.peek->geometry();
+        QSignalSpy moved(pan.peek, &RoundtableFrequencyPeek::moved);
+        pull(pan.peek->bottomEdgeForTest(), 90);
+        QCOMPARE(pan.peek->geometry(), home.adjusted(0, 0, 0, 90));
+        QVERIFY(std::abs(pan.peek->scale() - 1.0) < 1e-6);
+        QVERIFY(!pan.peek->dragTopLeftForTest().has_value());
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorHeight")).toString(),
+                 QString::number(home.height() + 90));
+        // The buttons stay at the bottom, clear of both handles.
+        QVERIFY(!pan.peek->bottomEdgeForTest()->geometry().intersects(pan.messages()->geometry()));
+        QVERIFY(!pan.peek->bottomEdgeForTest()->geometry().intersects(pan.peek->gripForTest()->geometry()));
+        QVERIFY(pan.peek->height() - pan.tune()->geometry().bottom() < 12);
+        QVERIFY(!pan.peek->topEdgeForTest()->geometry().intersects(pan.close()->geometry()));
+
+        // Stations coming and going leave the height alone.
+        pan.peek->refresh(doubled(), std::nullopt, false);
+        QCOMPARE(pan.peek->height(), home.height() + 90);
+
+        // Never past the pan, never too short for a station and the buttons.
+        pull(pan.peek->bottomEdgeForTest(), 5000);
+        QCOMPARE(pan.peek->geometry().bottom(), 100 + 540 - 1 - kRoundtableDetailsGap);
+        pull(pan.peek->bottomEdgeForTest(), -5000);
+        QVERIFY(pan.peek->bodyHeightForTest() >= 36);
+        QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft());
+
+        // The corner zooms the height with everything else.
+        pan.peek->setChosenHeight(home.height() + 40);
+        pan.peek->setScale(1.25);
+        QVERIFY(std::abs(pan.peek->height() - (home.height() + 40) * 1.25) <= 1);
+        pan.peek->setScale(1.0);
+
+        // A new view opens as tall; a double-click fits the stations again.
+        Pan other;
+        QCOMPARE(other.peek->chosenHeight(), std::optional<int>(home.height() + 40));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QTest::mouseDClick(pan.peek->bottomEdgeForTest(), Qt::LeftButton);
+        QCOMPARE(pan.peek->geometry(), home);
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Roundtable/InspectorHeight")));
+    }
+
+    // A long list in a full waterfall: the top edge pulls it up over the
+    // spectrum until every station shows, the bottom staying put.
+    void theTopEdgeMakesRoomForMoreStations()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 390, 1100, 250), QRect(0, 0, 1200, 380), 100);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(longTalker(), -71.0, false);
+        QVERIFY(!pan.peek->upwardForTest());
+        QVERIFY(pan.peek->foldedForTest());
+        QVERIFY(pan.peek->maxScrollForTest() > 0);
+        const QRect home = pan.peek->geometry();
+        pull(pan.peek->topEdgeForTest(), -5000);
+        QCOMPARE(pan.peek->geometry().bottom(), home.bottom());
+        QCOMPARE(pan.peek->geometry().top(), 0);
+        QCOMPARE(pan.peek->maxScrollForTest(), 0);
+        QVERIFY(!pan.peek->foldedForTest());
+        QVERIFY(pan.peek->dragTopLeftForTest().has_value());
+        // It opens there again.
+        const QRect tall = pan.peek->geometry();
+        pan.peek->closePeek();
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(longTalker(), -71.0, false);
+        QCOMPARE(pan.peek->geometry(), tall);
+        // A double-click on the head puts it back in its spot's room.
+        pan.peek->resetDragPosition();
+        QCOMPARE(pan.peek->geometry(), home);
+    }
+
+    // Standing on the divider its bottom is held: the top edge grows it with
+    // no change of spot.
+    void openedUpwardTheTopEdgeIsTheFreeOne()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 560, 1100, 80), QRect(0, 0, 1200, 550), 100);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QVERIFY(pan.peek->upwardForTest());
+        const QRect home = pan.peek->geometry();
+        pull(pan.peek->topEdgeForTest(), -60);
+        QCOMPARE(pan.peek->geometry(), home.adjusted(0, -60, 0, 0));
+        QVERIFY(!pan.peek->dragTopLeftForTest().has_value());
+        pull(pan.peek->bottomEdgeForTest(), 40);
+        QCOMPARE(pan.peek->geometry(), home.adjusted(0, -60, 0, 40));
+        QVERIFY(pan.peek->dragTopLeftForTest().has_value());
+    }
+
+    // Zoomed, dragged off its spot or on a canvas, an edge follows the mouse
+    // and the other one holds; a still pointer changes nothing.
+    void anEdgeFollowsTheMouseOnACanvasAndZoomed()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        canvas.peek->setScale(1.3);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(longTalker(), std::nullopt, false);
+        const QRect home = canvas.peek->geometry();
+        // Past the pan's own bottom (840), over the open canvas.
+        pull(canvas.peek->bottomEdgeForTest(), 200);
+        QCOMPARE(canvas.peek->geometry().topLeft(), home.topLeft());
+        QVERIFY(std::abs(canvas.peek->height() - home.height() - 200) <= 1);
+        const QRect grown = canvas.peek->geometry();
+        QVERIFY(grown.bottom() > 840);
+        pull(canvas.peek->topEdgeForTest(), -51);
+        QCOMPARE(canvas.peek->geometry().bottom(), grown.bottom());
+        QVERIFY(std::abs(canvas.peek->height() - grown.height() - 51) <= 1);
+
+        const QRect before = canvas.peek->geometry();
+        pull(canvas.peek->topEdgeForTest(), 0);
+        QCOMPARE(canvas.peek->geometry(), before);
+    }
+
+    // Each workspace keeps its own height, on this desktop alone; a fold's
+    // list is always as tall as its rows.
+    void theHeightIsTheWorkspacesAndNotTheFoldLists()
+    {
+        Pan pan;
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        pan.peek->setChosenHeight(400);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorHeight/ws-pan")).toString(),
+                 QStringLiteral("400"));
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QCOMPARE(pan.peek->height(), 400);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(!pan.peek->chosenHeight().has_value());
+        QVERIFY(pan.peek->height() != 400);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        QCOMPARE(pan.peek->height(), 400);
+        pan.peek->showFold(QVector<RoundtableFoldRow>(3));
+        QCOMPARE(pan.peek->height(), roundtableFoldListHeight(3));
+        QVERIFY(!pan.peek->bottomEdgeForTest()->isVisibleTo(pan.peek));
     }
 
     // On a canvas the grip zooms it just the same.
@@ -2101,6 +2260,8 @@ private slots:
         QTest::newRow("short-120") << QStringLiteral("short-120");
         QTest::newRow("no-slice") << QStringLiteral("no-slice");
         QTest::newRow("flag-flipped") << QStringLiteral("flag-flipped");
+        QTest::newRow("taller-before") << QStringLiteral("taller-before");
+        QTest::newRow("taller-after") << QStringLiteral("taller-after");
     }
 
     void capturesForTheBoard()
@@ -2157,7 +2318,12 @@ private slots:
         } else {
             pan.peek->showFor(kViewedHz, freedv ? QStringLiteral("fdvu") : QStringLiteral("lsb"));
         }
+        if (scene.startsWith(QLatin1String("taller"))) {
+            pan.peek->setInspectorSpot(QRect(0, 390, 1100, 250), QRect(0, 0, 1200, 380), 100);
+            card = longTalker();
+        }
         pan.peek->refresh(card, level, false);
+        if (scene == QLatin1String("taller-after")) { pull(pan.peek->topEdgeForTest(), -5000); }
         if (fold) {
             // Exactly the room the folded list needs, and one row less than the whole.
             const RoundtableViewLayout folded = roundtableViewLayout(pan.peek->viewForTest(), 300, true, pan.peek);

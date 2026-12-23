@@ -895,26 +895,36 @@ private slots:
         QVERIFY(profiles.load().ok());
         const QString original = profiles.activeId();
         const auto key = [](const QString& id) { return QStringLiteral("Roundtable/InspectorScale/") + id; };
+        const auto heightKey = [](const QString& id) { return QStringLiteral("Roundtable/InspectorHeight/") + id; };
         const QByteArray legacy = profiles.exportProfile(original);
         f.settings.setValue(key(original), QStringLiteral("1.650"));
+        f.settings.setValue(heightKey(original), QStringLiteral("420"));
         const auto copy = profiles.duplicate(original, QStringLiteral("Copy"));
         QVERIFY(copy.ok());
         QCOMPARE(f.settings.value(key(copy.id)).toString(), QStringLiteral("1.650"));
+        QCOMPARE(f.settings.value(heightKey(copy.id)).toString(), QStringLiteral("420"));
         const QByteArray portable = profiles.exportProfile(copy.id);
         QVERIFY(profiles.remove(copy.id).ok());
         QVERIFY(!f.settings.contains(key(copy.id)));
+        QVERIFY(!f.settings.contains(heightKey(copy.id)));
         const auto imported = profiles.importProfile(portable);
         QVERIFY(imported.ok());
         QCOMPARE(f.settings.value(key(imported.id)).toString(), QStringLiteral("1.650"));
+        QCOMPARE(f.settings.value(heightKey(imported.id)).toString(), QStringLiteral("420"));
         const auto fromCurrent = profiles.createFromCurrent(QStringLiteral("From current"));
         QVERIFY(fromCurrent.ok());
         QCOMPARE(f.settings.value(key(fromCurrent.id)).toString(), QStringLiteral("1.650"));
+        QCOMPARE(f.settings.value(heightKey(fromCurrent.id)).toString(), QStringLiteral("420"));
         const auto old = profiles.importProfile(legacy);
         QVERIFY(old.ok());
         QVERIFY(!f.settings.contains(key(old.id)));
+        QVERIFY(!f.settings.contains(heightKey(old.id)));
         QJsonObject bad = QJsonDocument::fromJson(portable).object();
         bad.insert(QStringLiteral("roundtableInspectorScale"), 3.0);
         QVERIFY(!profiles.importProfile(QJsonDocument(bad).toJson()).ok());
+        QJsonObject badHeight = QJsonDocument::fromJson(portable).object();
+        badHeight.insert(QStringLiteral("roundtableInspectorHeight"), 5);
+        QVERIFY(!profiles.importProfile(QJsonDocument(badHeight).toJson()).ok());
         QCOMPARE(f.settings.value(key(original)).toString(), QStringLiteral("1.650"));
     }
 

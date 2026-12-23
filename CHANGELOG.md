@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Make the Roundtable inspector taller.** Drag its bottom or top edge to
+  show more stations. The corner grip still resizes everything together.
+  Double-click an edge to fit the stations again. Each workspace remembers
+  its height.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
