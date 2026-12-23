@@ -94,14 +94,14 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
         m_details.insert(QString::fromLatin1(name), {head, text});
     }
     column->addLayout(grid);
+    m_map = new BeamMap(m_body);
+    column->addWidget(m_map);
     column->addWidget(new WorkedTable(contact, m_body));
     column->addWidget(new EarlierContacts(contact, [this] {
         LogFilter filter;
         filter.text = m_contact->call();
         emit contactsWanted(filter);
     }, m_body));
-    m_map = new BeamMap(m_body);
-    column->addWidget(m_map);
     scroll->setWidget(inside);
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);

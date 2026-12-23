@@ -64,7 +64,7 @@ QString stationKey(const SpotData& spot, QString& band, QString& group)
 QString words(const LogContact& contact)
 {
     const LogEntry& entry = contact.entry;
-    const QString mode = entry.submode.isEmpty() ? entry.mode : entry.submode;
+    const QString mode = ContactFields::modeName(entry.mode, entry.submode);
     return QStringList{entry.call, entry.band, mode, entry.timeOn.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm"))}
         .join(QStringLiteral("  "));
 }

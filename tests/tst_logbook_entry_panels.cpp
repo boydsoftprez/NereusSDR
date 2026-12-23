@@ -496,6 +496,20 @@ private slots:
         QCOMPARE(dynamic_cast<LogTablePanel*>(again->panels()->panel("log"))->filter().bands, QStringList("20m"));
     }
 
+    void theStationFitsItsNarrowestPanel()
+    {
+        Desk desk;
+        desk.add({{"CALL", "K1ABCD"}, {"MODE", "OLIVIA"}, {"NAME", "Somebody With A Long Name"}});
+        StationPanel station(&desk.contact, nullptr, nullptr);
+        station.resize(station.usableMinimum());
+        station.show();
+        desk.contact.setCall("K1ABCD");
+        desk.contact.answerLookup("K1ABCD", true, kRecord, {});
+        QTRY_VERIFY(station.findChild<QPushButton*>("earlierFill"));
+        const auto* const area = station.findChild<QScrollArea*>();
+        QTRY_COMPARE(area->widget()->width(), area->viewport()->width()); // Nothing is cut at the right.
+    }
+
     void everyLampIsReadWhole()
     {
         Desk desk;
