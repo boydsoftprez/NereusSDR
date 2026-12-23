@@ -12075,17 +12075,18 @@ void appendCheckScenes(const Add& add)
         look("-compared");
         captureDialog(ctx, &window, image);
         auto* const table = panel->findChild<QAbstractScrollArea*>(QStringLiteral("qrzTable"));
+        table->verticalScrollBar()->setValue(table->verticalScrollBar()->maximum() * 2 / 3);
+        pump(kDialogSettleMs);
         for (QPushButton* const use : panel->findChildren<QPushButton*>(QStringLiteral("qrzUse"))) {
             if (use->accessibleName().contains(QLatin1String("Report"))) { use->click(); }
         }
-        pump(kDialogSettleMs);
-        table->verticalScrollBar()->setValue(table->verticalScrollBar()->maximum() / 2);
         pump(kDialogSettleMs);
         captureDialog(ctx, panel, image + QStringLiteral("-different"));
         state.remove("compare");
         state.insert("bringIn", QJsonObject{{"phase", "done"}, {"asked", 4}, {"added", 4}, {"confirmed", 5}, {"changed", 1}, {"left", 0},
                                             {"problem", ""}, {"group", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
         look("-brought-in");
+        press("qrzMessageClose");
         state.remove("bringIn");
         state.insert("refused", QJsonArray{QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "OH9QXH"}, {"attempts", 1},
                                                        {"reason", "Unable to add QSO to database: outside date range"}}});

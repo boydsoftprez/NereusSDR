@@ -66,6 +66,7 @@ private:
     void readLists();
     void readList(const QString& name, qint64 after);
     void refresh();
+    void fitWords();
     void showRows();
     QString wordsNow() const;
     void tick(const Row& row, bool on);
@@ -98,6 +99,7 @@ private:
     QUuid m_group;  // What Undo takes back.
     QVector<QUuid> m_added;
 
+    QWidget* m_above; // The words and their buttons.
     QLabel* m_words;
     QLabel* m_sending;
     QWidget* m_buttons;

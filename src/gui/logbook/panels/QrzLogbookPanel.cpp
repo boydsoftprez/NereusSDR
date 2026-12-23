@@ -197,7 +197,8 @@ QrzLogbookPanel::QrzLogbookPanel(LogbookAccess* logbook, QWidget* parent) : Logb
     auto* down = new QVBoxLayout(this);
     down->setContentsMargins(0, 0, 0, 0);
     down->setSpacing(0);
-    auto* above = new QVBoxLayout;
+    m_above = new QWidget(this);
+    auto* above = new QVBoxLayout(m_above);
     above->setContentsMargins(8, 8, 8, 8);
     above->setSpacing(6);
     m_words = makeLabel(QStringLiteral("qrzWords"), 12, Style::kTextPrimary, this);
@@ -234,7 +235,7 @@ QrzLogbookPanel::QrzLogbookPanel(LogbookAccess* logbook, QWidget* parent) : Logb
         refresh();
     });
     above->addWidget(choices);
-    down->addLayout(above);
+    down->addWidget(m_above);
 
     m_rows = new Rows(this);
     m_table = new PanelTable(QStringLiteral("qrzTable"), kHeadingHigh, this);
@@ -307,6 +308,14 @@ void QrzLogbookPanel::resizeEvent(QResizeEvent* event)
 {
     LogbookPanel::resizeEvent(event);
     m_table->horizontalHeader()->resizeSection(1, std::clamp(width() * 6 / 10, 190, 340));
+    fitWords();
+}
+
+// The words and their buttons are never cut off. The list has what is left.
+void QrzLogbookPanel::fitWords()
+{
+    m_above->layout()->activate();
+    m_above->setFixedHeight(std::max(1, m_above->layout()->heightForWidth(width())));
 }
 
 // ---- what the Core says ----------------------------------------------------
@@ -496,6 +505,7 @@ void QrzLogbookPanel::refresh()
     m_notYet->setVisible(asking);
     m_send->parentWidget()->setVisible(m_send->isVisibleTo(m_send->parentWidget()) || asking);
 
+    fitWords();
     showRows();
     const int count = picked();
     m_below->setVisible(compared);
@@ -529,11 +539,11 @@ void QrzLogbookPanel::showRows()
             Row row;
             row.kind = Kind::Confirmations;
             row.call = count == 1 ? tr("1 new QRZ confirmation") : tr("%1 new QRZ confirmations").arg(countOf(count));
-            row.more = tr("These do not count for DXCC.");
+            row.details = tr("These do not count for DXCC.");
             QStringList calls;
             for (const QJsonValue& call : compare.value("confirmedCalls").toArray()) { calls << call.toString(); }
-            row.details = calls.join(QStringLiteral(", "));
-            if (count > calls.size()) { row.details += QStringLiteral("…"); }
+            row.more = calls.join(QStringLiteral(", "));
+            if (count > calls.size()) { row.more += QStringLiteral("…"); }
             rows.append(row);
         }
         list("different", Kind::Different, tr("QRZ says something different"), compare.value("different").toInteger());
@@ -582,7 +592,7 @@ QWidget* QrzLogbookPanel::choice(const Row& row, QWidget* parent)
         out->setToolTip(words);
         out->setMinimumWidth(0);
         out->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        const int room = (m_table->horizontalHeader()->sectionSize(1) - 12) / 2 - 18;
+        const int room = (m_table->horizontalHeader()->sectionSize(1) - 12) / 2 - 28; // Its edges and padding.
         out->setText(out->fontMetrics().elidedText(words, Qt::ElideRight, room).replace(u'&', QStringLiteral("&&")));
         connect(out, &QPushButton::clicked, this, [this, row, use] {
             QSet<QString>& fields = m_use[row.row];

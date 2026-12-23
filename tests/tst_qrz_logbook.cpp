@@ -769,6 +769,15 @@ private slots:
         QVERIFY(button("qrzFromToday")->isVisible() && button("qrzOlderToo")->isVisible());
         QVERIFY(panel.findChild<QLabel*>("qrzSending")->text().startsWith("12 contacts from before today"));
         QVERIFY(!last("set").contains("older"));
+        // In the smallest panel none of the words and buttons is cut off.
+        panel.resize(panel.usableMinimum());
+        for (const char* name : {"qrzWords", "qrzSending"}) {
+            const auto* const words = panel.findChild<QLabel*>(name);
+            QTRY_VERIFY2(words->height() >= words->heightForWidth(words->width()), name);
+        }
+        const QPushButton* const notYet = button("qrzNotYet");
+        QTRY_VERIFY(notYet->geometry().bottom() < notYet->parentWidget()->height());
+        panel.resize(330, 500);
         set = {{"ok", true}};
         state.insert("enabled", true);
         button("qrzOlderToo")->click();
