@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# no-port-check: NereusSDR-original. A throwaway Wavelog for wavelog_live_check.
+#
+# Only run.sh starts this. It makes up the name and the passwords for each run,
+# and nothing here has a value of its own for them.
+name: ${WLTEST_NAME:?run.sh starts this}
+
+services:
+  db:
+    image: mariadb:11.8
+    pull_policy: never
+    container_name: ${WLTEST_NAME}-db
+    restart: "no"
+    environment:
+      MARIADB_ROOT_PASSWORD: ${WLTEST_ROOT:?}
+      MARIADB_DATABASE: wavelog
+      MARIADB_USER: wavelog
+      MARIADB_PASSWORD: ${WLTEST_DB:?}
+    volumes:
+      - data:/var/lib/mysql
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  app:
+    image: ghcr.io/wavelog/wavelog:3.2.6
+    pull_policy: never
+    container_name: ${WLTEST_NAME}-app
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DISABLE_CRON: "true" # Its cron job asks other servers for news.
+    ports:
+      - "127.0.0.1::80" # A free high port, on this computer only.
+    # Names outside this network cannot be looked up, so Wavelog asks nobody.
+    dns: ["127.0.0.1"]
+    networks: [private]
+
+networks:
+  private:
+    name: ${WLTEST_NAME}-net
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false" # No way out.
+
+volumes:
+  data:
+    name: ${WLTEST_NAME}-data

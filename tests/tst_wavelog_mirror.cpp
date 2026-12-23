@@ -1057,10 +1057,10 @@ private slots:
         Run run(m_path, m_now);
         fill(run, 1);
         const QUuid uid = uidOf(callOf(0));
-        run.apply(LogAction::Edit, uid, {{"QTH", QString(80, 'x')}, {"NAME", "Ann"}});
-        QTRY_COMPARE(m_server->contacts.first()["qth"].toString().size(), 64);
+        run.apply(LogAction::Edit, uid, {{"QTH", QString(200, 'x')}, {"NAME", "Ann"}});
+        QTRY_COMPARE(m_server->contacts.first()["qth"].toString().size(), 128);
         QTRY_COMPARE(queued(), "");
-        QCOMPARE(contact(run, uid).field("QTH").size(), 80);
+        QCOMPARE(contact(run, uid).field("QTH").size(), 200);
         QCOMPARE(lastTitle(run, uid), "Wavelog did not keep this as it was sent: QTH");
         const qint64 before = head(run);
         QVERIFY(run.ask(kCheckNow)["ok"].toBool());

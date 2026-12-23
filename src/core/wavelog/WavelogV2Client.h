@@ -32,12 +32,23 @@ NEREUS_CORE_EXPORT Values ofWavelog(const QJsonObject& contact);
 NEREUS_CORE_EXPORT bool same(const QString& field, const QString& a, const QString& b);
 // Every field that differs, with the value in `now`.
 NEREUS_CORE_EXPORT Values differences(const Values& before, const Values& now);
+// The record with values that are too long for Wavelog cut, and without words
+// where it has a number.
+NEREUS_CORE_EXPORT QByteArray fitted(const QByteArray& adif);
 // A new contact with all its fields, as POST takes it.
+// With only as much of each value as Wavelog can keep.
 NEREUS_CORE_EXPORT QJsonObject toAdd(const QByteArray& adif);
 // `fields` as PATCH takes them. `whole` is the contact as Wavelog will have it
-// then, because some can only be changed together.
+// then, because some can only be changed together. Without what Wavelog cannot
+// take, which may leave nothing.
 NEREUS_CORE_EXPORT QJsonObject toChange(const Values& fields, const Values& whole);
+// Whether PATCH can say when `whole` starts and ends. If not, the times must not
+// go: Wavelog would put the end on another day.
+NEREUS_CORE_EXPORT bool takesTimes(const Values& whole);
 } // namespace WavelogFields
+
+// What Wavelog says in HTML, as plain text.
+QString wavelogWords(const QString& html);
 
 // Requests to Wavelog's version 2 interface, which came with 3.1.0. Names,
 // limits and answers are those of Wavelog 3.2.6, application/libraries/api_v2.
@@ -68,6 +79,7 @@ public:
         // Wavelog said no before it did anything. When false and not ok, what
         // was asked may have been done.
         bool untouched{false};
+        bool fault{false};     // Wavelog failed inside. With the same contact it may do so every time.
         QString words;      // Plain text, from Wavelog.
         int retryAfterSec{0};
         QJsonValue data;
