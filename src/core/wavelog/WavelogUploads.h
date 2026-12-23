@@ -82,6 +82,8 @@ public:
     // When the station last took a contact.
     QDateTime lastSuccess() const { return m_lastSuccess; }
     bool busy() const { return m_sending || m_reading || m_storing > 0; }
+    // A look at the queue can be dropped and made again. These cannot.
+    bool mustFinish() const { return m_sending || m_storing > 0 || m_outcome; }
 
 signals:
     void changed();

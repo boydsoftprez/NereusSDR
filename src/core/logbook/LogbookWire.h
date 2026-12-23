@@ -40,7 +40,7 @@ struct Answer {
     QString text;
     bool changed{false}; // The log was changed.
     // Set, with no text, for a request that LogbookService::request answers.
-    QJsonObject forService;
+    QJsonObject forService{};
 };
 
 // On the log's thread. A request that is too long is not parsed.

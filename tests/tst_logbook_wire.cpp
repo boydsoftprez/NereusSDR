@@ -199,7 +199,11 @@ private slots:
             qint64 rev{0};
             bool deleted{false};
             QMap<QString, QString> fields;
-            bool operator==(const Held&) const = default;
+            // Spelled out: GCC 13 does not link a defaulted one that compares a QMap.
+            bool operator==(const Held& other) const
+            {
+                return rev == other.rev && deleted == other.deleted && fields == other.fields;
+            }
         };
         QMap<QUuid, Held> device;
         qint64 head = -1;
