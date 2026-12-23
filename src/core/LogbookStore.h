@@ -189,6 +189,12 @@ public:
     // `text` can be asked for.
     LogPage page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit); // Below 0 means all.
     LogTotals totals(const LogFilter& filter = {});
+    // For the map: the contacts added up by place and band. Where that is more
+    // than `mostPlaces` places, by 4 character squares.
+    static constexpr int kMostPlaces = 20000;
+    LogPlaces places(const LogFilter& filter, int mostPlaces = kMostPlaces);
+    // The newest contacts of these places, named as in LogPlace::at.
+    QVector<LogContact> contactsAt(const LogFilter& filter, const QStringList& places, int gridLength, int limit);
     // `now` is when the contact would be made. A dupe is the same callsign,
     // band and mode group in the 24 hours before it or in the named contest.
     WorkedStatus worked(const QString& call, const QString& band, const QString& modeGroup, const QDateTime& now,

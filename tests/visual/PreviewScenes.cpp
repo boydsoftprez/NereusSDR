@@ -436,6 +436,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <QWindow>
 #include <QSplitter>
 #include <QSplitterHandle>
@@ -491,6 +492,8 @@
 #include "gui/AmpViewWindow.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/MapPanel.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -560,7 +563,9 @@
 #include "gui/applets/TxCfcDialog.h"
 #include "gui/applets/TxEqDialog.h"
 #include "gui/containers/ContainerManager.h"
+#include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "models/SpotModel.h"
 #include "gui/containers/ContainerSettingsDialog.h"
 #include "gui/containers/ContainerTypes.h"
 #include "gui/containers/ContainerWidget.h"
@@ -11678,6 +11683,74 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
     add(QStringLiteral("container-parity-long-title"), sceneParityLongTitle);
 }
 
+QDateTime logbookNow() { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); }
+
+// Stations nobody is, on the air now.
+void addInventedSpots(SpotModel& spots)
+{
+    int index = 0;
+    for (const auto& [call, mhz, mode] : {std::tuple("3B8QXA", "14.195", "USB"), std::tuple("VU2QXB", "21.005", "CW"),
+                                          std::tuple("DL9QXC", "18.120", "USB"), std::tuple("JA9QXD", "28.027", "CW"),
+                                          std::tuple("ZL9QXE", "14.074", "FT8"), std::tuple("PY9QXF", "3.512", "CW")}) {
+        spots.applySpotStatus(++index, {{"callsign", call}, {"rx_freq", mhz}, {"mode", mode}});
+    }
+}
+
+// The map panel by itself in a frame of the workspace's color, as small as it
+// may be and at half the window; and the small map of the Station panel.
+void sceneLogbookMapSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    SpotModel spots;
+    addInventedSpots(spots);
+    QWidget board(nullptr, Qt::Window);
+    board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+    board.setAttribute(Qt::WA_StyledBackground);
+    board.setObjectName(QStringLiteral("mapBoard"));
+    board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#mapBoard { background: %1; }").arg(Style::kPanelBg), &board));
+    MapPanel map(&log, &spots, &board, logbookNow);
+    const auto take = [&](const QString& image, const QSize& size) {
+        board.resize(size);
+        map.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-map-sizes--") + image);
+    };
+    const auto click = [&map](const char* name) { map.findChild<QPushButton*>(QLatin1String(name))->click(); };
+    for (const bool beam : {false, true}) {
+        click(beam ? "mapBeam" : "mapWorld");
+        const QString view = beam ? QStringLiteral("-beam") : QStringLiteral("-world");
+        take(QStringLiteral("least") + view, map.usableMinimum());
+        take(QStringLiteral("half") + view, {750, 700});
+    }
+    click("mapWorld");
+    click("mapGrids");
+    click("mapColors");
+    take(QStringLiteral("grids"), {1000, 560});
+    const QPointF home = map.canvas()->screen(*GreatCircle::fromMaidenhead(QStringLiteral("EM85")));
+    QWheelEvent wheel(home, map.canvas()->mapToGlobal(home), {}, {0, 900}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(map.canvas(), &wheel);
+    take(QStringLiteral("grids-near"), {1000, 560});
+    click("mapBeam");
+    take(QStringLiteral("grids-beam"), {1000, 560});
+    click("mapGrids");
+    click("mapColors");
+    map.hide();
+    BeamMap small(&board);
+    small.setHome(GreatCircle::fromMaidenhead(QStringLiteral("EM85AA")));
+    small.setStation(GreatCircle::fromMaidenhead(QStringLiteral("JN58")), 70.0);
+    small.setGeometry(14, 14, 172, 172);
+    small.show();
+    take(QStringLiteral("small"), {200, 200});
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -11700,13 +11773,19 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt})
                              : std::nullopt;
             };
-            LogbookWindow window(&log, reader, nullptr,
-                                 [] { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); });
+            LogbookWindow window(&log, reader, nullptr, logbookNow);
             // As openWindow does: only an unshown window gets this
             // empty band on top.
             window.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
-            if (panels) { Test::addPlainPanels(window.panels()); }
+            SpotModel spots;
+            addInventedSpots(spots);
+            if (panels) {
+                window.panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
+                                         [&log, &spots](QWidget* parent) { return new MapPanel(&log, &spots, parent, logbookNow); });
+                Test::addPlainPanels(window.panels());
+            }
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
             window.showLayout(layout);
             for (const QSize size : {kLarge, kSmall}) {
                 const QString image = size == kLarge ? name : name + QStringLiteral("--small");
@@ -11731,6 +11810,19 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         add(QStringLiteral("look-logbook-") + layout.toLower().replace(QLatin1Char(' '), QLatin1Char('-')), layout, true, true);
     }
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
+    scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
+    add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        auto* const map = dynamic_cast<MapPanel*>(window.panels()->panel(QStringLiteral("map")));
+        map->findChild<QPushButton*>(QStringLiteral("mapBeam"))->click();
+        log.worker->ask<QVector<LogContact>>(map, [](LogbookStore& store) {
+            return store.contactsAt({}, {QStringLiteral("JN45")}, 4, 1);
+        }, [map](const QVector<LogContact>& found) {
+            if (!found.isEmpty()) { map->select({found.first().uid}); }
+        });
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
     add(QStringLiteral("look-logbook-trouble"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
         log.setDocument({{"problem", ""}, {"waiting", 3},

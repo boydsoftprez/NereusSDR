@@ -5,6 +5,8 @@
 
 #include <QStringList>
 
+#include <optional>
+
 namespace NereusSDR::ContactFields {
 
 // A record carries this field, set to Y, once the operator has corrected its
@@ -23,6 +25,16 @@ struct Derived {
     int cqZone{0}, ituZone{0}; // 0 when not known.
 };
 NEREUS_CORE_EXPORT Derived derive(const LogEntry& entry);
+
+// Where a contact is on a map: the middle of its grid square or, without one,
+// the place cty.dat gives its country.
+struct Place {
+    GeoPosition position;
+    bool fromGrid{false};
+};
+NEREUS_CORE_EXPORT std::optional<Place> placeOf(const LogEntry& entry);
+// By Derived::entityPrefix.
+NEREUS_CORE_EXPORT std::optional<GeoPosition> countryPosition(const QString& entityPrefix);
 
 // The band of a frequency as ADIF names it ("20m"), or empty.
 NEREUS_CORE_EXPORT QString bandOf(double freqMHz);

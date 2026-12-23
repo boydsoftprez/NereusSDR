@@ -1893,6 +1893,9 @@ warren@wpratt.com
 #include "core/wavelog/WavelogUploads.h"
 #include "core/wavelog/WavelogCredentials.h"
 #include "logbook/LogbookWindow.h"
+#include "logbook/LogbookLayouts.h"
+#include "logbook/PanelArea.h"
+#include "logbook/panels/MapPanel.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
@@ -21842,6 +21845,23 @@ void MainWindow::showLogbook()
                 setup->selectPage(QStringLiteral("Wavelog"));
                 setup->show();
             }
+        });
+        // The map panel. A click on a spot tunes the active slice, as in the Spot List.
+        window->panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
+                                  [this](QWidget* parent) {
+            auto* map = new MapPanel(m_radioModel->logbook(), m_radioModel->spotModel(), parent);
+            connect(map, &MapPanel::spotChosen, this, [this](int index) {
+                SpotModel* const spots = m_radioModel->spotModel();
+                const auto spot = spots->spots().constFind(index);
+                SliceModel* const slice = activeSliceForWindow();
+                if (spot == spots->spots().cend() || !slice || slice->locked() || m_radioModel->isTransmitting()) { return; }
+                const double hz = spot->rxFreqMhz * 1.0e6;
+                const QString call = spot->callsign;
+                slice->setFrequency(hz);
+                spots->reportClick(slice->sliceIndex(), index, call, hz);
+                applySpotModeToSlice(m_radioModel, slice, index);
+            });
+            return map;
         });
     }
     if (window->isMinimized()) { window->showNormal(); }
