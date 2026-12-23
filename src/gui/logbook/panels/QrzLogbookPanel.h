@@ -68,6 +68,7 @@ private:
     void refresh();
     void fitWords();
     void showRows();
+    void fitRows();
     QString wordsNow() const;
     void tick(const Row& row, bool on);
     bool isTicked(const Row& row) const;

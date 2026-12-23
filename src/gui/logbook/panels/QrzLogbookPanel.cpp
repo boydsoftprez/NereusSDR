@@ -18,9 +18,11 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
+#include <QTextLayout>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace NereusSDR {
@@ -57,6 +59,46 @@ QString fieldInWords(const QString& name)
         : name == u"STATE"         ? QrzLogbookPanel::tr("State")
         : name == u"GRIDSQUARE"    ? QrzLogbookPanel::tr("Grid")
                                    : name;
+}
+
+// What the two buttons of a difference say, in full. Side by side where both
+// fit, and otherwise one above the other, in as many lines as it takes.
+struct Sides {
+    QString keep, use;
+    bool stacked{false};
+};
+constexpr int kButtonEdges = 28; // Its border and padding.
+constexpr int kSidesAcross = 12; // Around the two, as wide as high.
+constexpr int kBetweenSides = 4;
+
+QString inLines(const QString& words, const QFont& font, int room)
+{
+    QTextLayout layout(words, font);
+    QTextOption wrap;
+    wrap.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    layout.setTextOption(wrap);
+    QStringList lines;
+    layout.beginLayout();
+    for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+        line.setLineWidth(std::max(room, 1));
+        lines << words.mid(line.textStart(), line.textLength()).trimmed();
+    }
+    layout.endLayout();
+    return lines.join(u'\n');
+}
+
+Sides sidesOf(const QString& here, const QString& there, const QFont& font, int width)
+{
+    Sides out{QrzLogbookPanel::tr("Keep %1").arg(here.simplified()), QrzLogbookPanel::tr("Use %1").arg(there.simplified())};
+    const QFontMetrics metrics(font);
+    const int widest = std::max(metrics.horizontalAdvance(out.keep), metrics.horizontalAdvance(out.use));
+    out.stacked = widest > (width - kSidesAcross) / 2 - kButtonEdges;
+    if (out.stacked) {
+        const int room = width - kSidesAcross - kButtonEdges;
+        out.keep = inLines(out.keep, font, room);
+        out.use = inLines(out.use, font, room);
+    }
+    return out;
 }
 
 } // namespace
@@ -130,6 +172,10 @@ public:
             return;
         }
         QRect inside = option.rect.adjusted(8, 4, -6, -4);
+        if (!heading && inside.height() > kRowHigh - 8) { // Its two lines stay together.
+            inside.setHeight(kRowHigh - 8);
+            inside.moveCenter(QPoint(inside.center().x(), option.rect.center().y()));
+        }
         if (Rows::canTick(row)) {
             drawTick(p, QRect(inside.left(), option.rect.center().y() - kTick / 2 + 1, kTick, kTick),
                      index.data(Qt::CheckStateRole).toInt() == Qt::Checked);
@@ -307,7 +353,11 @@ void QrzLogbookPanel::showEvent(QShowEvent* event)
 void QrzLogbookPanel::resizeEvent(QResizeEvent* event)
 {
     LogbookPanel::resizeEvent(event);
-    m_table->horizontalHeader()->resizeSection(1, std::clamp(width() * 6 / 10, 190, 340));
+    const int wide = std::clamp(width() * 6 / 10, 190, 340);
+    if (wide != m_table->horizontalHeader()->sectionSize(1)) {
+        m_table->horizontalHeader()->resizeSection(1, wide);
+        fitRows();
+    }
     fitWords();
 }
 
@@ -566,34 +616,54 @@ void QrzLogbookPanel::showRows()
     m_rows->set(rows);
     m_table->clearSpans();
     for (int row = 0; row < rows.size(); ++row) {
-        const Row& one = rows.at(row);
-        m_table->verticalHeader()->resizeSection(row, one.kind == Kind::Heading ? kHeadingHigh : kRowHigh);
-        if (one.kind != Kind::Different) { m_table->setSpan(row, 0, 1, 2); }
+        if (rows.at(row).kind != Kind::Different) { m_table->setSpan(row, 0, 1, 2); }
     }
-    m_table->renewRowWidgets(); // The lines have their heights only now.
+    fitRows();
     m_table->verticalScrollBar()->setValue(at);
     const bool same = !m_compare.isEmpty() && rows.isEmpty();
     m_table->setWords(same ? tr("Your log and your QRZ logbook have the same contacts.") : QString());
+}
+
+void QrzLogbookPanel::fitRows()
+{
+    const std::unique_ptr<QPushButton> like(makeButton({}, QStringLiteral("Keep"), this));
+    like->ensurePolished();
+    const int oneLine = like->sizeHint().height();
+    const int nextLine = like->fontMetrics().lineSpacing();
+    const int width = m_table->horizontalHeader()->sectionSize(1);
+    for (int at = 0; at < m_rows->rowCount(); ++at) {
+        const Row& row = m_rows->at(at);
+        int high = row.kind == Row::Kind::Heading ? kHeadingHigh : kRowHigh;
+        if (row.kind == Row::Kind::Different) {
+            const Sides sides = sidesOf(row.here, row.there, like->font(), width);
+            const auto more = static_cast<int>(sides.keep.count(u'\n') + sides.use.count(u'\n'));
+            if (sides.stacked) { high = kSidesAcross + 2 * oneLine + kBetweenSides + more * nextLine; }
+        }
+        m_table->verticalHeader()->resizeSection(at, high);
+    }
+    m_table->renewRowWidgets(); // The lines have their heights only now.
 }
 
 QWidget* QrzLogbookPanel::choice(const Row& row, QWidget* parent)
 {
     if (row.kind != Row::Kind::Different) { return nullptr; }
     auto* box = new QWidget(parent);
-    auto* line = new QHBoxLayout(box);
+    auto* line = new QBoxLayout(QBoxLayout::LeftToRight, box);
     line->setContentsMargins(4, 6, 8, 6);
-    line->setSpacing(0);
     const bool theirs = m_use.value(row.row).contains(row.field);
     const auto side = [&](const char* name, const QString& words, bool use) {
         QPushButton* const out = makeButton(QString::fromLatin1(name), {}, box);
+        out->ensurePolished();
+        const Sides sides = sidesOf(row.here, row.there, out->font(), m_table->horizontalHeader()->sectionSize(1));
+        line->setDirection(sides.stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        line->setSpacing(sides.stacked ? kBetweenSides : 0);
         out->setCheckable(true);
         out->setChecked(use == theirs);
         out->setAccessibleName(QStringLiteral("%1, %2, %3").arg(row.call, row.details, words));
         out->setToolTip(words);
         out->setMinimumWidth(0);
         out->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        const int room = (m_table->horizontalHeader()->sectionSize(1) - 12) / 2 - 28; // Its edges and padding.
-        out->setText(out->fontMetrics().elidedText(words, Qt::ElideRight, room).replace(u'&', QStringLiteral("&&")));
+        out->setText(QString(use ? sides.use : sides.keep).replace(u'&', QStringLiteral("&&")));
         connect(out, &QPushButton::clicked, this, [this, row, use] {
             QSet<QString>& fields = m_use[row.row];
             if (use) {
