@@ -1845,6 +1845,7 @@ warren@wpratt.com
 #include "core/FreeDVReporterClient.h"
 #include "core/DxClusterClient.h"
 #include "core/WsjtxClient.h"
+#include "core/logbook/WsjtxLogging.h"
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
 #include "core/PskReporterClient.h"
@@ -1899,6 +1900,7 @@ warren@wpratt.com
 #include "logbook/SentPanels.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
+#include "logbook/panels/WsjtxPanel.h"
 #include "models/logbook/ContactInProgress.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
@@ -21892,6 +21894,10 @@ void MainWindow::setupLogbookPanels()
                     [this, contact](QWidget* parent) { return new NewContactPanel(contact, m_radioModel, parent); });
     addLogbookPanel(QStringLiteral("station"),
                     [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent); });
+    // Contacts from WSJT-X. This is made without the panel too, as it logs them.
+    auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
+                                         WsjtxLogging::heldPath(), m_radioModel);
+    addLogbookPanel(QStringLiteral("wsjtx"), [wsjtx](QWidget* parent) { return new WsjtxPanel(wsjtx, parent); });
     for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
         if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
             column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));

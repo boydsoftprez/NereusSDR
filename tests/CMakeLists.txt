@@ -7508,6 +7508,8 @@ nereus_add_test(tst_dx_cluster_parser)
 # skipsLowConfidence, extractsCallsign (data-driven, 7 rows). Source:
 # AetherSDR src/core/WsjtxClient.cpp [@0cd4559].
 nereus_add_test(tst_wsjtx_decoder)
+# Station logbook: contacts from WSJT-X, logged, held and shown.
+nereus_add_test(tst_wsjtx_logging)
 
 # ── Phase 3J-2 Task B5: FreeDVReporterClient Engine.IO/Socket.IO parser ─────
 # Pins the contract that FreeDVReporterClient implements the Engine.IO v4 /
