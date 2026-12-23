@@ -108,7 +108,7 @@ private slots:
         row("own callsign", {{"STATION_CALLSIGN", "DL9QXC"}}, "own-callsign", "You logged yourself");
         row("own callsign, portable", {{"CALL", "DL9QXC/P"}, {"OPERATOR", "dl9qxc"}}, "own-callsign", "You logged yourself");
         row("country", {{"COUNTRY", "Japan"}}, "wrong-country", "Japan, but the callsign says Fed. Rep. of Germany");
-        row("far grid", {{"GRIDSQUARE", "PM95"}}, "far-grid", "Fed. Rep. of Germany, but grid PM95 is 5,6");
+        row("far grid", {{"GRIDSQUARE", "PM95"}}, "far-grid", "Fed. Rep. of Germany, but grid PM95 is 5,707 miles away");
         row("state", {{"CALL", "K4QSH"}, {"COUNTRY", ""}, {"GRIDSQUARE", "EM73"}, {"STATE", "ZZ"}}, "state", "State is \"ZZ\"");
         row("state in full", {{"CALL", "W7QRC"}, {"COUNTRY", ""}, {"GRIDSQUARE", "CN85"}, {"STATE", "OREGON"}}, "state",
             "State is \"OREGON\"", "STATE=OR");
