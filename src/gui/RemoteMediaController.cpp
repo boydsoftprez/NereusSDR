@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-23: a mini display's receive window is asked for around the
+//               slice's filter offset 0 (R-CW-24). Simo (IU3QEZ),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-14 - Capture decoded RX display inputs before presentation.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Hold the mini display's dBm range between subscription
@@ -1801,8 +1804,10 @@ struct RemoteMediaController::Private {
         constexpr int kFps = 30;
         const bool transmit = miniUsesTransmit(slice);
         const double span = transmit ? kTxSpanHz : kRxSpanHz;
+        // R-CW-24: a receive window is centred on filter offset 0, as a local
+        // window's is (MainWindow::dispatchFftFrameToPans).
         const double centre = transmit ? double(model->txFrequencyForSlice(slice))
-                                       : slice->frequency();
+                                       : slice->passbandOriginHz();
         const int base = fftSizeFor(AppSettings::instance().value(
             QLatin1String(ControlRanges::kDisplayFftSizeKey),
             QString::number(ControlRanges::kDisplayFftSizeDefault)).toString().toInt());
