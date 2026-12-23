@@ -126,6 +126,7 @@ private:
     bool m_checkNow{false};  // The operator asked for the inbox.
     bool m_checkAll{false};
     QSet<QString> m_checked; // Since then.
+    QString m_since;         // Of the inbox that is being read.
     int m_confirmed{0};      // At the last look at the inbox.
     int m_notInLog{0};
     std::unique_ptr<Trial> m_trial;

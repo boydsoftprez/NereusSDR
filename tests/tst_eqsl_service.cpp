@@ -342,6 +342,17 @@ private slots:
         QCOMPARE(bench.since(), "202612211200");
         QTRY_VERIFY_WITH_TIMEOUT(bench.does("state").value("inboxAt").toString().startsWith("2026-12-23"), 30000);
         QCOMPARE(bench.does("state").value("problem").toString(), "");
+        // All of it once more. That fails, and the next try is still for all.
+        bench.eqsl.answer(500, "");
+        QVERIFY(bench.does("checkInbox", {{"all", true}}).value("ok").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(bench.does("state").value("problem").toString(),
+                                  problemText("eqsl", ServiceProblem::NoAnswer, 0), 30000);
+        QCOMPARE(bench.inboxes().size(), 4);
+        bench.now = bench.now.addSecs(3600);
+        bench.service->work();
+        QTRY_COMPARE_WITH_TIMEOUT(bench.inboxes().size(), 5, 30000);
+        QCOMPARE(bench.since(), "");
+        QTRY_COMPARE_WITH_TIMEOUT(bench.does("state").value("problem").toString(), "", 30000);
     }
 
     void onlyAWholeFileOfTheSameHostIsTaken_data()

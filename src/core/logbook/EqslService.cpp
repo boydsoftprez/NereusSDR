@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original eQSL client. No code is taken from another program.
 //
-// What eQSL is asked and what it says was learned from its two pages of help,
-// ImportADIF.txt and DownloadInBox.txt, and from how these programs read it:
+// What eQSL is asked and what it says was learned from how these programs use
+// it. It was not tried with eQSL itself.
 //   QLog      service/eqsl/Eqsl.cpp and tests/EQSLUploaderTest: the form with a
 //             file, "Result:", the kinds of "Warning:" and "Error:", and that a
 //             whole inbox file has a header and ends with a record.
@@ -293,10 +293,11 @@ void EqslService::sleep(const Look& look)
         if (m_unknown.contains(inbox.nickname)) { continue; }
         const bool asked = m_checkNow && !m_checked.contains(inbox.nickname);
         const bool wait = inbox.status.nextAttempt.isValid() && inbox.status.nextAttempt > now;
-        const bool stale = !inbox.status.lastSuccess.isValid() || inbox.status.lastSuccess < night;
+        const bool stale = !inbox.status.lastSuccess.isValid() || inbox.status.lastSuccess < night
+            || inbox.status.problem != ServiceProblem::None;
         const bool held = m_readAfter.isValid() && m_readAfter > now;
         if (asked || (stale && !wait && !held)) {
-            checkInbox(inbox.nickname, m_checkNow && m_checkAll ? QString() : inbox.since);
+            checkInbox(inbox.nickname, asked && m_checkAll ? QString() : inbox.since);
             return;
         }
         until(inbox.status.nextAttempt);
@@ -549,6 +550,7 @@ void EqslService::checkInbox(const QString& nickname, const QString& since)
 {
     m_busy = true;
     m_checked.insert(nickname);
+    m_since = since;
     askInbox(*m_signIn, nickname, since, [this, nickname, began = m_now()](const ServiceReply& reply) {
         const ServiceProblem problem = problemWith(reply);
         if (problem != ServiceProblem::None) {
@@ -603,16 +605,16 @@ void EqslService::readFile(const QString& nickname, const QDateTime& began, cons
             // The same file is asked for again, and what is marked stays so.
             m_notRead = tr("The confirmations from eQSL could not be saved. They are asked for again later. %1").arg(report.problem);
             m_readAfter = m_now().addSecs(kReadRetrySec);
-            m_busy = false;
-            work();
+            note([nickname, since = m_since](LogbookStore& store) { return EqslLog(store).setSince(nickname, since); });
         });
     });
 }
 
 void EqslService::inboxFailed(const QString& nickname, ServiceProblem problem, int retryAfterSec)
 {
-    note([nickname, problem, retryAfterSec, key = key(), now = m_now()](LogbookStore& store) {
-        return ServiceQueue(store, QString::fromLatin1(EqslLog::kService), EqslLog::inbox(nickname), key)
+    // The next try is from the same time, also when that was the beginning.
+    note([nickname, problem, retryAfterSec, since = m_since, key = key(), now = m_now()](LogbookStore& store) {
+        return EqslLog(store).setSince(nickname, since) && ServiceQueue(store, QString::fromLatin1(EqslLog::kService), EqslLog::inbox(nickname), key)
             .failed({}, problem, now, retryAfterSec);
     });
 }
