@@ -208,14 +208,12 @@ void OcOutputsTransvertersTab::syncRows()
 
 void OcOutputsTransvertersTab::syncKeyWarning()
 {
-    QStringList names;
-    for (int slot = 0; m_model && slot < kTransverterCount; ++slot) {
-        if (Hl2KeyJackWarning::applies(*m_model, slot)) {
-            names << m_model->transverterTable().slot(slot).name;
-        }
+    QList<int> all;
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        all << slot;
     }
-    m_keyWarning->setText(Hl2KeyJackWarning::text(names));
-    m_keyWarning->setVisible(!names.isEmpty());
+    m_keyWarning->setText(m_model ? Hl2KeyJackWarning::textFor(*m_model, all) : QString());
+    m_keyWarning->setVisible(!m_keyWarning->text().isEmpty());
 }
 
 void OcOutputsTransvertersTab::syncPins()

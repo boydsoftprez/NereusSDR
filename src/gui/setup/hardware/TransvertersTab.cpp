@@ -939,9 +939,8 @@ void TransvertersTab::refreshPins()
     m_pinsHelp->setText(tr("The same pins as %1 > Transverters. TX pin actions for all "
                            "transverters are set there.").arg(pinsTabName()));
     m_openOcOutputs->setText(tr("Open %1").arg(pinsTabName()));
-    const bool warn = Hl2KeyJackWarning::applies(*m_model, m_slot);
-    m_keyWarning->setText(warn ? Hl2KeyJackWarning::text({m_table->slot(m_slot).name}) : QString());
-    m_keyWarning->setVisible(warn);
+    m_keyWarning->setText(Hl2KeyJackWarning::textFor(*m_model, {m_slot}));
+    m_keyWarning->setVisible(!m_keyWarning->text().isEmpty());
 }
 
 void TransvertersTab::refreshAvailability(const Transverter& transverter)

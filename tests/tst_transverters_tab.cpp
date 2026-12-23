@@ -338,6 +338,16 @@ private slots:
                      radio == HPSDRModel::HERMESLITE);
             b.tab->selectSlot(1);
             QVERIFY(warning->isHidden());
+            Transverter listens = b.table().slot(1);
+            listens.txThrough = TransmitThrough::ReceiveOnly;
+            QVERIFY(b.table().setSlot(1, listens));
+            QCOMPARE(warning->isHidden(), radio != HPSDRModel::HERMESLITE);
+            QCOMPARE(warning->text(), radio == HPSDRModel::HERMESLITE
+                ? QStringLiteral("The Hermes Lite 2's key jack can transmit on 144V even though it is receive only. Unplug the key.")
+                : QString());
+            // Which it is says nothing of the pins of the other.
+            b.tab->selectSlot(0);
+            QVERIFY(!warning->text().contains(QStringLiteral("receive only")));
         }
     }
 

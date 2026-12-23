@@ -163,26 +163,33 @@ private slots:
         OcOutputsTransvertersTab tab(&model, &pins);
         auto* const warning = tab.findChild<QLabel*>(QStringLiteral("transverterKeyWarning"));
         QVERIFY(warning);
-        QVERIFY(warning->isHidden());
+        // The key jack does not know 144V is receive only, pins or not.
+        const QString receiveOnly = QStringLiteral(
+            "The Hermes Lite 2's key jack can transmit on 144V even though it is receive only. Unplug the key.");
+        QVERIFY(!warning->isHidden());
+        QCOMPARE(warning->text(), receiveOnly);
         pins.setPin(Band::VHF0, 0, /*tx=*/false, true);
         pins.setPin(Band::VHF0, 0, /*tx=*/true, true);
         pins.setPin(Band::VHF1, 1, /*tx=*/false, true);
-        QVERIFY(warning->isHidden());
+        QCOMPARE(warning->text(), receiveOnly);
         pins.setPin(Band::VHF0, 1, /*tx=*/true, true);
         QVERIFY(!warning->isHidden());
         QCOMPARE(warning->text(),
                  QStringLiteral("The Hermes Lite 2's key jack can transmit before the pins switch for "
-                                "144H. Unplug the key, or use a sequencer."));
+                                "144H. Unplug the key, or use a sequencer.\n") + receiveOnly);
         pins.setPin(Band::VHF2, 2, /*tx=*/true, true);
         QVERIFY(warning->text().contains(QStringLiteral("for 144H, 1296. ")));
         pins.setPinAction(OcGroup::Transverter, 2, Action::Tune);
         QVERIFY(warning->text().contains(QStringLiteral("for 144H. ")));
         table.removeSlot(0);
+        QCOMPARE(warning->text(), receiveOnly);
+        table.removeSlot(1);
         QVERIFY(warning->isHidden());
 
         RadioModel anan;
         anan.setBoardForTest(HPSDRHW::Saturn);
         QVERIFY(anan.transverterTable().setSlot(0, transverter(QStringLiteral("144H"))));
+        QVERIFY(anan.transverterTable().setSlot(1, listens));
         anan.ocMatrixMutable().setPin(Band::VHF0, 1, /*tx=*/true, true);
         OcOutputsTransvertersTab other(&anan, &anan.ocMatrixMutable());
         QVERIFY(other.findChild<QLabel*>(QStringLiteral("transverterKeyWarning"))->isHidden());
