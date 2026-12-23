@@ -1,0 +1,261 @@
+// NereusSDR for iOS: the entry sheet: what a contact is saved with, what QRZ adds, another radio, and its pictures
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+
+import Foundation
+import NereusBand
+import NereusKitTesting
+import NereusMirror
+import NereusModels
+@testable import NereusSDR
+import SwiftUI
+import Testing
+import UIKit
+
+/// Station logbook plan Task 32 (design section 9.2). Every contact is
+/// invented; the Core and QRZ are stand-ins.
+@Suite("Entry sheet", .serialized, .timeLimit(.minutes(5)))
+@MainActor
+struct EntrySheetTests {
+    final class Dial {
+        var radio: EntryModel.Radio? = EntryModel.Radio(hertz: 14_250_000, mode: "USB")
+    }
+
+    /// 2026-12-20 22:33:05 UTC.
+    private static let at = Date(timeIntervalSince1970: 1_797_805_985)
+
+    private func entry(_ shack: LogbookShack, _ dial: Dial, place: PhonePlace? = nil) -> EntryModel {
+        shack.logbook.stationGrid = { "EM85aa" }
+        return EntryModel(logbook: shack.logbook, settings: shack.app.phoneSettings,
+                          place: place ?? PhonePlace(locator: { LogbookSettingsTests.FakeLocator() }), rest: .zero,
+                          now: { Self.at }, radio: { dial.radio })
+    }
+
+    @Test("frequency, band and mode come from the radio, and the report is the usual one for the mode")
+    func fromTheRadio() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        entry.call = " w1qra "
+        var fields = try entry.fields()
+        #expect(fields == ["CALL": "W1QRA", "QSO_DATE": "20261220", "TIME_ON": "223305", "BAND": "20m", "FREQ": "14.250",
+                           "MODE": "SSB", "SUBMODE": "USB", "RST_SENT": "59", "RST_RCVD": "59", "MY_GRIDSQUARE": "EM85aa"])
+        #expect(entry.tunedText == "14.250.000 USB")
+        // The radio is tuned while the sheet is open: the contact follows.
+        dial.radio = EntryModel.Radio(hertz: 7_030_500, mode: "CWU")
+        fields = try entry.fields()
+        #expect(fields["FREQ"] == "7.0305" && fields["BAND"] == "40m" && fields["MODE"] == "CW" && fields["SUBMODE"] == nil)
+        #expect(fields["RST_SENT"] == "599")
+        dial.radio = EntryModel.Radio(hertz: 14_236_000, mode: "RADE-U")
+        #expect(try entry.fields()["MODE"] == "DIGITALVOICE" && entry.fields()["SUBMODE"] == "FREEDV")
+        // A data mode the radio cannot name is asked for.
+        dial.radio = EntryModel.Radio(hertz: 14_074_000, mode: "DIGU")
+        #expect(entry.asksDataMode)
+        #expect(throws: EntryModel.Problem(text: "Choose the mode of this contact.")) { try entry.fields() }
+        entry.dataMode = "FT4"
+        fields = try entry.fields()
+        #expect(fields["MODE"] == "MFSK" && fields["SUBMODE"] == "FT4" && fields["RST_SENT"] == nil)
+        dial.radio = EntryModel.Radio(hertz: 10_500_000, mode: "USB")
+        #expect(throws: EntryModel.Problem(text: "10.500 MHz is not in an amateur band.")) { try entry.fields() }
+        entry.call = "alma"
+        #expect(throws: EntryModel.Problem(text: "Enter a callsign.")) { try entry.fields() }
+    }
+
+    @Test("Another radio sets band, frequency and mode by hand, and the Core's radio is left alone")
+    func anotherRadio() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        entry.call = "K4QSH"
+        entry.choose(other: true)
+        #expect(throws: EntryModel.Problem(text: "Set the band and mode first.")) { try entry.fields() }
+        entry.chooseBand("2m")
+        entry.otherMode = "FM"
+        var fields = try entry.fields()
+        #expect(fields["BAND"] == "2m" && fields["MODE"] == "FM" && fields["FREQ"] == nil)
+        entry.otherMegahertz = "146,52"
+        fields = try entry.fields()
+        #expect(fields["FREQ"] == "146.520" && fields["BAND"] == "2m" && entry.tunedText == "146.520 FM")
+        // The frequency sets the band, and another band drops the frequency.
+        entry.otherMegahertz = "14.074"
+        #expect(entry.otherBand == "20m")
+        entry.chooseBand("40m")
+        #expect(entry.otherMegahertz.isEmpty)
+        entry.otherMegahertz = "fourteen"
+        #expect(throws: EntryModel.Problem(text: "Enter the frequency in MHz, such as 14.250.")) { try entry.fields() }
+        #expect(dial.radio == EntryModel.Radio(hertz: 14_250_000, mode: "USB"))
+        entry.choose(other: false)
+        #expect(try entry.fields()["FREQ"] == "14.250")
+        // With no radio to read, the sheet opens on another one.
+        dial.radio = nil
+        await entry.opened()
+        #expect(entry.usesOther)
+        // And goes back to the Core's when there is one again.
+        dial.radio = EntryModel.Radio(hertz: 14_250_000, mode: "USB")
+        await entry.opened()
+        #expect(!entry.usesOther)
+        entry.choose(other: true)
+        await entry.opened()
+        #expect(entry.usesOther, "another radio by choice stays")
+    }
+
+    @Test("a park or a summit is saved by its own name, and anything else is asked again")
+    func references() throws {
+        #expect(try EntryModel.reference(" us-1234 ") == ["POTA_REF": "US-1234"])
+        #expect(try EntryModel.reference("w4c/em-001") == ["SOTA_REF": "W4C/EM-001"])
+        #expect(try EntryModel.reference(" ") == [:])
+        #expect(throws: EntryModel.Problem.self) { try EntryModel.reference("the big hill") }
+    }
+
+    @Test("QRZ fills what was not typed, and what is typed stays")
+    func fromQrz() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        shack.station.coreLog.setStation("W1QRA", ["call": "W1QRA", "name": "Alma Example", "city": "Sampletown", "state": "ME",
+                                                   "country": "United States", "grid": "FN54AA"])
+        await shack.connect()
+        entry.call = "W1QRA"
+        await entry.look()
+        #expect(entry.name == "Alma Example" && entry.nameIsFromQrz && entry.grid == "FN54aa" && entry.gridIsFromQrz)
+        #expect(entry.station?.all.isEmpty == true && entry.station?.status.newCountry == true)
+        #expect(entry.path != nil && entry.placeText == "Sampletown, ME, United States")
+        entry.name = "Al"
+        entry.received = "57"
+        #expect(!entry.nameIsFromQrz)
+        #expect(await entry.log())
+        #expect(entry.logged == "Logged W1QRA, 20m, 22:33 UTC." && entry.call.isEmpty && entry.name.isEmpty)
+        #expect(await shack.settle { shack.station.coreLog.head == 1 })
+        let row = try #require(try await shack.logbook.client.copy?.page(LogFilter(), offset: 0, limit: 1).rows.first)
+        #expect(row.name == "Al" && row.record["RST_RCVD"] == "57" && row.record["GRIDSQUARE"] == "FN54aa" && row.record["QTH"] == "Sampletown")
+        // The same station again: worked, and on this band and mode today.
+        entry.call = "W1QRA"
+        await entry.look()
+        #expect(entry.station?.all.count == 1 && entry.station?.status.newCountry == false)
+    }
+
+    @Test("a contact logged before QRZ answered, or with no Core, gets its details later")
+    func detailsLater() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        shack.station.coreLog.setStation("K7QRC", ["call": "K7QRC", "name": "Enid Example", "city": "Example Hill", "grid": "CN87UO"])
+        shack.station.coreLog.setStation("W1QRA", ["call": "W1QRA", "name": "Alma Example"])
+        entry.call = "K7QRC"
+        await entry.look()
+        #expect(entry.lookupNote?.contains("saved on this phone") == true)
+        #expect(await entry.log())
+        await shack.connect()
+        func name(_ call: String) async -> String? {
+            try? await shack.logbook.client.copy?.page(LogFilter(text: call), offset: 0, limit: 1).rows.first?.name
+        }
+        #expect(await shack.holds { await name("K7QRC") == "Enid Example" })
+        // Connected, and logged at once: no answer was waited for.
+        entry.call = "W1QRA"
+        #expect(await entry.log())
+        #expect(await shack.holds { await name("W1QRA") == "Alma Example" })
+    }
+
+    @Test("what the log refuses, or cannot save, keeps what was typed")
+    func notSaved() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        entry.call = "W1QRA"
+        entry.grid = "somewhere"
+        #expect(await !entry.log())
+        #expect(entry.problem == "Enter their grid as FN31 or FN31pr." && entry.call == "W1QRA")
+        entry.grid = ""
+        await shack.logbook.use(core: nil)
+        #expect(await !entry.log())
+        #expect(entry.problem?.isEmpty == false && entry.call == "W1QRA")
+    }
+
+    @Test("from where this phone is, a contact has this phone's grid, and Home is one press away")
+    func fromHere() async throws {
+        let shack = try await LogbookShack(), dial = Dial()
+        let locator = LogbookSettingsTests.FakeLocator(permission: .allowed)
+        let entry = entry(shack, dial, place: PhonePlace(locator: { locator }))
+        entry.call = "W1QRA"
+        await entry.opened()
+        #expect(locator.located == 0 && entry.fromText == "From Home \u{00B7} EM85aa")
+        shack.app.phoneSettings.logFromHere = true
+        #expect(throws: EntryModel.Problem.self) { try entry.fields() }
+        await entry.opened()
+        #expect(locator.located == 1 && locator.asked == 0)
+        #expect(try entry.fields()["MY_GRIDSQUARE"] == "FN31pr" && entry.fromText.hasSuffix("FN31pr"))
+        #expect(try entry.fields().keys.allSatisfy { !["LAT", "LON", "MY_LAT", "MY_LON"].contains($0) })
+        entry.chosenFromPhone = false
+        #expect(try entry.fields()["MY_GRIDSQUARE"] == "EM85aa")
+    }
+
+    // MARK: Pictures
+
+    @Test("pictures of the sheet: empty, filled, another radio, logged, without a Core, sideways and at the largest text")
+    func pictures() async throws {
+        let phone = try LogButtonShotTests.thisPhone()
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        dial.radio = EntryModel.Radio(hertz: 7_236_400, mode: "LSB")
+        shack.station.coreLog.setStation("T8XX", ["call": "T8XX", "name": "Invented Operator", "city": "Koror", "country": "Palau",
+                                                  "grid": "PJ77FI"])
+        await shack.connect()
+        try shack.log(try LogbookShack.invented())
+        await shack.tell()
+        func shoot(_ name: String, sideways: Bool = false, type: DynamicTypeSize = .large) async throws {
+            try await window(phone, sideways: sideways, type: type, shack, entry) { window in
+                await entry.look()
+                try await Task.sleep(for: .milliseconds(300))
+                await ShotWait.laidOut(window)
+                LogButtonShotTests.write(window, "entry-\(name)")
+                // PTT and Log contact are whole on the screen, and apart.
+                let bounds = window.bounds
+                let ptt = try #require(Self.frame("ptt", window)), log = try #require(Self.frame("entry.log", window))
+                #expect(bounds.contains(ptt) && bounds.contains(log) && !ptt.intersects(log), "\(name): \(ptt) \(log)")
+            }
+        }
+        try await shoot("empty")
+        try await shoot("empty-sideways", sideways: true)
+        entry.call = "T8XX"
+        try await shoot("filled")
+        try await shoot("filled-sideways", sideways: true)
+        try await shoot("filled-largest", type: .accessibility5)
+        #expect(await entry.log())
+        entry.call = "W1QRA"
+        try await shoot("worked")
+        entry.choose(other: true)
+        entry.clear()
+        try await shoot("another-radio")
+        try await shoot("another-radio-sideways", sideways: true)
+        entry.choose(other: false)
+        dial.radio = EntryModel.Radio(hertz: 14_074_000, mode: "DIGU")
+        try await shoot("data-mode")
+        dial.radio = EntryModel.Radio(hertz: 7_236_400, mode: "LSB")
+        await shack.app.disconnect()
+        entry.call = "K7QRC"
+        try await shoot("no-core")
+    }
+
+    private static func frame(_ id: String, _ window: UIWindow) -> CGRect? {
+        IPadShotTests.element(id, in: window).map { window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace) }
+    }
+
+    private func window(_ phone: LogPhone, sideways: Bool, type: DynamicTypeSize, _ shack: LogbookShack, _ entry: EntryModel,
+                        body: (UIWindow) async throws -> Void) async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        // The large sheet: under the top bar upright, the whole screen sideways.
+        var size = phone.size(sideways: sideways)
+        let insets = phone.insets(sideways: sideways)
+        size.height -= sideways ? 0 : insets.top + 10
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: CGPoint(x: 0, y: sideways ? 120 : insets.top + 10), size: size)
+        window.windowLevel = .alert + 1
+        let app = shack.app
+        let host = ShotHosting.host(EntrySheet(model: entry, transmit: app.main.transmit, slices: app.main.slices,
+                                               settings: app.phoneSettings, linkUp: true, opensKeyboard: false)
+            .background(ConnectChrome.sheetFill.ignoresSafeArea())
+            .preferredColorScheme(.dark).dynamicTypeSize(type))
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let own = host.view.safeAreaInsets
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: -own.top, left: insets.left - own.left,
+                                                     bottom: insets.bottom - own.bottom, right: insets.right - own.right)
+        await ShotWait.laidOut(window)
+        try await body(window)
+    }
+}

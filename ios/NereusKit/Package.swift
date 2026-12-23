@@ -286,11 +286,14 @@ let package = Package(
         .target(
             name: "NereusMirror",
             dependencies: ["NereusLink", "NereusModels"],
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [.swiftLanguageMode(.v6)],
+            // The system's own, for this phone's copy of the station log.
+            linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .testTarget(
             name: "NereusMirrorTests",
-            dependencies: ["NereusMirror", "NereusModels", "NereusLink", "LinkTestSupport", "LinkSessionTestSupport"],
+            dependencies: ["NereusMirror", "NereusModels", "NereusLink", "NereusKitTesting", "LinkTestSupport",
+                           "LinkSessionTestSupport"],
             resources: [.copy("Fixtures/DiversityProducerV1"), .copy("Fixtures/TxProfileWatch60")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -313,7 +316,7 @@ let package = Package(
         // Never a dependency of the app.
         .target(
             name: "NereusKitTesting",
-            dependencies: ["NereusLink", "NereusMedia", "LinkTestSupport", "LinkSessionTestSupport"],
+            dependencies: ["NereusLink", "NereusMedia", "NereusModels", "LinkTestSupport", "LinkSessionTestSupport"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(

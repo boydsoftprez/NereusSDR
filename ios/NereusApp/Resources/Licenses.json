@@ -54,5 +54,19 @@
       "licence": "BSD-2-Clause",
       "notice": "BSD 2-Clause License\n\nCopyright (c) 2017-2026, Frank Denis\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
     }
+  ],
+  "data": [
+    {
+      "name": "Country file (cty.dat)",
+      "version": "VER20260325",
+      "licence": "No license stated in the file",
+      "notice": "Country file (cty.dat), version of 2026-03-25\nBy Jim Reisert, AD1C\nhttps://www.country-files.com\n\nIt lists the callsign prefixes of each country with its continent and zones. The app uses it to show where a station is and what a contact counts for.\n\nThe file is included unchanged. It states no license terms of its own.\n"
+    },
+    {
+      "name": "Natural Earth (map outlines)",
+      "version": "Land 4.1.0, states 5.1.1",
+      "licence": "Public domain",
+      "notice": "Natural Earth\nhttps://www.naturalearthdata.com\n\nThe outlines of land and of the United States on the Logbook's map, from the 1:110m land and the states and provinces, with positions rounded to 2 decimals.\n\nNatural Earth places its map data in the public domain. No permission is needed to use it.\n\nMade with Natural Earth. Free vector and raster map data at naturalearthdata.com.\n"
+    }
   ]
 }
