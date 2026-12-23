@@ -9,7 +9,8 @@ checked against it.
     python3 tests/data/logbook/make_statistics.py           write the file
     python3 tests/data/logbook/make_statistics.py --check   fail if it differs
 
-Times are UTC. Distances are in miles, between the middles of the grid squares.
+Times are UTC. Distances are in miles, between the middles of the grid squares,
+from the contact's own MY_GRIDSQUARE and from HOME where it has none.
 """
 
 import json
@@ -60,9 +61,9 @@ def middle(grid):
     return math.radians(lat + b / 24), math.radians(lon + a / 12)
 
 
-def miles(grid):
+def miles(home, grid):
     # The angle between two points, by the cosine rule.
-    (lat1, lon1), (lat2, lon2) = middle(HOME), middle(grid)
+    (lat1, lon1), (lat2, lon2) = middle(home), middle(grid)
     cosine = math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(lon2 - lon1)
     return math.acos(max(-1.0, min(1.0, cosine))) * EARTH_KM / KM_PER_MILE
 
@@ -75,7 +76,7 @@ def build():
         c["group"] = "CW" if c["MODE"] == "CW" else "PHONE" if c["MODE"] in PHONE else "DATA"
         c["country"] = COUNTRIES[c["CALL"][: c["CALL"].index("Q")]]
         c["confirmed"] = c.get("LOTW_QSL_RCVD") == "Y" or c.get("QSL_RCVD") == "Y"
-        c["miles"] = miles(c["GRIDSQUARE"]) if "GRIDSQUARE" in c else None
+        c["miles"] = miles(c.get("MY_GRIDSQUARE", HOME), c["GRIDSQUARE"]) if "GRIDSQUARE" in c else None
 
     def count(name, some=log):
         return dict(sorted(Counter(c[name] for c in some).items()))

@@ -193,6 +193,10 @@ private slots:
         QTest::newRow("opened from a figure")
             << QJsonObject{{"hour", 12}, {"distances", QJsonArray{QJsonObject{{"from", "FN42"}, {"units", "km"}, {"below", 6000}}}}}
             << "EM85AA" << true;
+        // The awards that eQSL and QRZ confirm too, and one that leaves out a band.
+        QTest::newRow("prefixes") << QJsonObject{{"award", "wpx"}} << "EM85AA" << true;
+        QTest::newRow("confirmed grids") << QJsonObject{{"award", "grids"}, {"confirmed", true}} << "EM85AA" << true;
+        QTest::newRow("states") << QJsonObject{{"award", "states"}} << "EM85AA" << true;
         QTest::newRow("deleted") << QJsonObject{{"deleted", true}} << "EM85AA" << true;
     }
     void everyFigureOpensThatManyContacts()
@@ -238,6 +242,16 @@ private slots:
         // Enough of the days: the first and last and every seventh.
         for (qsizetype i = 0; i < got.days.size(); i += 7) { opens(got.days.at(i)); }
         opens(got.days.last());
+        // The light strip of a band is what "confirmed" finds there.
+        qint64 strips = 0;
+        for (const StatisticsEntry& band : got.bands) {
+            strips += band.confirmed;
+            if (asked.confirmed == 0) { continue; }
+            LogFilter confirmed = band.filter;
+            confirmed.confirmed = 1;
+            QCOMPARE(band.confirmed, store.page(confirmed, {}, 0, 0).total);
+        }
+        QCOMPARE(strips, got.confirmed.contacts);
         qint64 onBands = 0;
         for (const StatisticsBandHours& band : got.bandHours) {
             QCOMPARE(band.hours.size(), 24);
@@ -245,7 +259,7 @@ private slots:
             for (const StatisticsEntry& hour : band.hours) { opens(hour); }
         }
         QCOMPARE(onBands, all);
-        QCOMPARE(got.farthest.has_value(), !home.isEmpty());
+        QVERIFY(got.farthest); // The invented contacts say where they were made.
         QVector<FarthestContact> far = got.farthestOnBand;
         if (got.farthest) { far.append(*got.farthest); }
         for (const FarthestContact& contact : std::as_const(far)) {
@@ -275,6 +289,58 @@ private slots:
         QCOMPARE(none.problem, QString());
         QCOMPARE(none.all.contacts, 0);
         QVERIFY(!none.bestDay() && !none.farthest);
+    }
+
+    // From the contact's own grid square when it has one that is one, and from
+    // the station's when not.
+    void distancesRunFromWhereTheContactWasMade()
+    {
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        const auto made = [](const char* call, const char* time, const char* band, const char* mine) {
+            return QMap<QString, QString>{{"CALL", call}, {"QSO_DATE", "20260101"}, {"TIME_ON", time}, {"BAND", band}, {"MODE", "CW"},
+                                          {"GRIDSQUARE", "EM85AA"}, {"MY_GRIDSQUARE", mine}};
+        };
+        // From New Zealand, from beside the other station, and three from the
+        // station itself: with nothing, and with what is no grid square.
+        QCOMPARE(store.apply(contacts({made("W1QRA", "120000", "20m", "RE78"), made("W1QRB", "120100", "40m", "em85aa07"),
+                                       made("W1QRC", "120200", "80m", ""), made("W1QRD", "120300", "80m", "ZZ99"),
+                                       made("W1QRE", "120400", "80m", "home")})).status, ApplyResult::Status::Applied);
+        const auto far = [&store](const char* home) { return statistics(store, {}, {home, true}); };
+        const auto groups = [&store](const StatisticsResult& of) {
+            QStringList out;
+            for (const StatisticsDistance& group : of.distances) {
+                if (group.contacts == 0) { continue; }
+                const qint64 opened = store.page(LogFilter::fromJson(group.filter.toJson()), {}, 0, 0).total;
+                out << QStringLiteral("%1: %2, %3").arg(group.range.unknown ? -1 : group.range.atLeast).arg(group.contacts).arg(opened);
+            }
+            return out;
+        };
+        StatisticsResult got = far("EM85AA"); // Beside the other station too.
+        QCOMPARE(groups(got), (QStringList{"0: 4, 4", "7500: 1, 1"}));
+        QCOMPARE(got.farthest->callsign, "W1QRA");
+        QCOMPARE(got.farthestOnBand.size(), 3);
+        QCOMPARE(got.farthestOnBand.first().callsign, "W1QRE"); // The newest of three as far.
+        got = far("CM87"); // The station has moved to California. Only the three follow.
+        QCOMPARE(groups(got), (QStringList{"0: 1, 1", "1000: 3, 3", "7500: 1, 1"}));
+        got = far("");
+        QCOMPARE(groups(got), (QStringList{"0: 1, 1", "7500: 1, 1", "-1: 3, 3"}));
+        QCOMPARE(got.farthestOnBand.size(), 2);
+
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("panel.sqlite"));
+        AppSettings::instance().setValue("User/GridSquare", "");
+        StatisticsPanel panel(&log);
+        panel.resize(870, 1300);
+        panel.show();
+        log.apply(contacts({made("W1QRC", "120200", "80m", "")}), {});
+        QTRY_COMPARE(panel.result().all.contacts, 1);
+        QVERIFY(!panel.findChild<QWidget*>("statsDistances")->isVisible()); // Neither says where from.
+        log.apply(contacts({made("W1QRA", "120000", "20m", "RE78")}), {});
+        QTRY_COMPARE(panel.result().all.contacts, 2);
+        QVERIFY(panel.findChild<QWidget*>("statsDistances")->isVisible());
+        QVERIFY(panel.findChild<QWidget*>("statsFarthest")->isVisible());
     }
 
     void theNewFiltersSurviveJson()

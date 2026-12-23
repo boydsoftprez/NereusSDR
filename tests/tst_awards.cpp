@@ -53,7 +53,7 @@ private slots:
         QVERIFY(m_store.open(m_dir.filePath("log.sqlite")));
         LogbookStore::ImportResult imported;
         QVERIFY(m_store.importAdif(kFolder + "awards.adi", imported));
-        QCOMPARE(imported.inserted, 60);
+        QCOMPARE(imported.inserted, 62);
         LogSort oldest;
         oldest.descending = false;
         const QVector<LogContact> contacts = m_store.page(LogFilter(), oldest, 0, -1).rows;
@@ -120,6 +120,38 @@ private slots:
         LogFilter filter;
         filter.bands = {"20m"};
         QCOMPARE(m_store.totals(filter).statesConfirmed, awards(m_store, Award::States, {"20m", {}}).confirmed);
+    }
+
+    // An award leaves 60m out. The operator's own log does not.
+    void sixtyMetersCountsForNeitherDxccNorStates()
+    {
+        for (const Award award : kAwards) {
+            const bool counts = award != Award::Dxcc && award != Award::States;
+            QCOMPARE(countsOnBand(award, "60m"), counts);
+            QVERIFY(countsOnBand(award, "40m") && countsOnBand(award, {}));
+            const AwardResult there = awards(m_store, award, {"60m", {}});
+            QCOMPARE(there.bandCounts, counts);
+            if (counts) { continue; }
+            QCOMPARE(there.worked, 0);
+            QVERIFY(needed(there).isEmpty()); // Nothing is needed on a band that does not count.
+        }
+        QVERIFY(needed(m_store, Award::Dxcc).contains("OY"));
+        QVERIFY(needed(m_store, Award::States).contains("UT"));
+        LogFilter there;
+        there.bands = {"60m"};
+        const LogTotals totals = m_store.totals(there);
+        QCOMPARE(totals.contacts, 2);
+        QCOMPARE(totals.countries, 0);
+        QCOMPARE(totals.states, 0);
+        QCOMPARE(totals.zonesConfirmed, 2);
+
+        const QDateTime now = QDateTime::fromString("2026-12-01T00:00:00Z", Qt::ISODate);
+        QVERIFY(m_store.worked("OY3QTT", "20m", "CW", now, {}).newBand);
+        QVERIFY(!m_store.worked("OY3QTT", "20m", "CW", now, {}).newCountry);
+        there.first = "country";
+        QCOMPARE(m_store.page(there, {}, 0, 0).total, 1);
+        there.first = "state";
+        QCOMPARE(m_store.page(there, {}, 0, 0).total, 1);
     }
 
     void listsWhatIsNeeded()

@@ -134,12 +134,14 @@ struct LogGroup {
 // Contacts by how far away they were, measured between the middles of the grid
 // squares. A contact without a square has no distance.
 struct NEREUS_CORE_EXPORT LogDistance {
-    QString from; // The grid square it is measured from.
+    QString from; // Where a contact was made from that does not say so itself.
     bool miles{true}; // What the two ends are in. Kilometers otherwise.
     int atLeast{0}, below{0}; // 0 for `below` means no limit.
     bool unknown{false}; // Only those whose distance is not known.
-    std::optional<double> to(const QString& grid) const; // In those units.
-    bool holds(const QString& grid) const;
+    // In those units. `mine` is the operator's own square in the contact, and
+    // `from` takes its place when it is none.
+    std::optional<double> to(const QString& grid, const QString& mine) const;
+    bool holds(const QString& grid, const QString& mine) const;
     QJsonObject toJson() const;
     static LogDistance fromJson(const QJsonObject& json);
     bool operator==(const LogDistance&) const = default;
@@ -234,8 +236,9 @@ struct LogChoices {
 };
 
 // Countries are DXCC entities, states the 50 of the United States (the
-// District of Columbia counts as Maryland) and zones CQ zones. LoTW and cards
-// confirm them. eQSL and QRZ do not.
+// District of Columbia counts as Maryland) and zones CQ zones, as the awards
+// count them: LoTW and cards confirm, eQSL and QRZ do not, and countries and
+// states on 60m are left out.
 struct LogTotals {
     qint64 contacts{0};
     int countries{0}, countriesConfirmed{0}, states{0}, statesConfirmed{0}, zones{0}, zonesConfirmed{0};

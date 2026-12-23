@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original confirmations of logged contacts.
 #include "Confirmations.h"
+#include "Awards.h"
 #include "ContactFields.h"
 #include "LogbookService.h"
 #include "LogbookWorker.h"
@@ -309,19 +310,17 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
         store.fail(QStringLiteral("This logbook cannot say who to ask until it is upgraded."));
         return out;
     }
-    // As LogbookStore::totals counts them.
-    const QString american = QStringLiteral("entity_prefix IN ('K','KL','KH6')");
-    const QString state = QStringLiteral("CASE WHEN state='DC' THEN 'MD' ELSE state END");
-    struct Award {
+    struct Wanted {
         CardToAsk::For what;
-        QString key, which;
+        Award award;
+        const char* order; // Of those with as many contacts.
     };
-    const Award awards[] = {{CardToAsk::For::Country, QStringLiteral("country"), QStringLiteral("entity_prefix IS NOT NULL")},
-                            {CardToAsk::For::State, state, american + QStringLiteral(" AND state IS NOT NULL")},
-                            {CardToAsk::For::Zone, QStringLiteral("cq_zone"), QStringLiteral("cq_zone IS NOT NULL")}};
+    constexpr Wanted all[] = {{CardToAsk::For::Country, Award::Dxcc, "country"},
+                              {CardToAsk::For::State, Award::States, "entry"},
+                              {CardToAsk::For::Zone, Award::CqZones, "cq_zone"}};
     QSet<QString> states;
     QSet<QString> zones;
-    for (const Award& award : awards) {
+    for (const Wanted& wanted : all) {
         struct Missing {
             QString key;
             qint64 id{0};
@@ -331,25 +330,23 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
         QSqlQuery query(store.m_db);
         // Read through once, whatever the number of countries: the contact to
         // ask of each is the one that was asked already, or the latest.
-        if (!store.ask(query, "SELECT award,id,contacts FROM (SELECT " + award.key + " AS award,id,"
-                              "count(*) OVER w AS contacts,max(confirmed) OVER w AS confirmed,"
-                              "row_number() OVER (PARTITION BY " + award.key
-                              + " ORDER BY coalesce(qsl_rcvd,'')='R' DESC,utc DESC,id DESC) AS place "
-                              "FROM contacts WHERE deleted_at IS NULL AND " + award.which
-                              + " WINDOW w AS (PARTITION BY " + award.key + ")) "
-                              "WHERE place=1 AND confirmed=0 ORDER BY contacts DESC,award")) { return {}; }
+        if (!store.ask(query, "SELECT entry,id,contacts FROM (SELECT entry,id,country,cq_zone,"
+                              "count(*) OVER w AS contacts,max(yes) OVER w AS confirmed,"
+                              "row_number() OVER (PARTITION BY entry ORDER BY coalesce(qsl_rcvd,'')='R' DESC,utc DESC,id DESC) AS place "
+                              "FROM (SELECT id,country,cq_zone,qsl_rcvd,utc,(" + AwardSql::source(wanted.award).entry + ") AS entry,"
+                              + AwardSql::confirmed(wanted.award) + " AS yes FROM contacts WHERE deleted_at IS NULL) "
+                              "WHERE entry IS NOT NULL WINDOW w AS (PARTITION BY entry)) "
+                              "WHERE place=1 AND confirmed=0 ORDER BY contacts DESC," + QString::fromLatin1(wanted.order))) { return {}; }
         while (query.next()) {
             missing.append({query.value(0).toString(), query.value(1).toLongLong(), query.value(2).toInt()});
         }
         query.finish();
         for (const Missing& one : std::as_const(missing)) {
-            QString name = one.key;
-            if (award.what == CardToAsk::For::State) {
-                name = ContactFields::usStates().value(one.key);
-                if (name.isEmpty() || states.contains(one.key)) { continue; }
-            } else if (award.what == CardToAsk::For::Zone && zones.contains(one.key)) {
+            if ((wanted.what == CardToAsk::For::State && states.contains(one.key))
+                || (wanted.what == CardToAsk::For::Zone && zones.contains(one.key))) {
                 continue;
             }
+            const QString name = wanted.what == CardToAsk::For::Zone ? one.key : awardEntryName(wanted.award, one.key);
             const QVector<LogContact> found = store.readContacts(QStringLiteral("id=?"), {one.id});
             if (!store.m_error.isEmpty()) { return {}; }
             if (found.isEmpty()) { continue; }
@@ -357,7 +354,7 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
             const ContactFields::Derived derived = ContactFields::derive(contact.entry);
             states.insert(derived.state == u"DC" ? QStringLiteral("MD") : derived.state);
             zones.insert(QString::number(derived.cqZone));
-            out.append({award.what, name, contact, one.contacts,
+            out.append({wanted.what, name, contact, one.contacts,
                         contact.field(QStringLiteral("QSL_RCVD")).trimmed().compare(u"R", Qt::CaseInsensitive) == 0});
         }
     }

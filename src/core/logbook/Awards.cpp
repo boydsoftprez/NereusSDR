@@ -3,6 +3,7 @@
 #include "Awards.h"
 
 #include "ContactFields.h"
+#include "LogbookSchema.h"
 #include "core/LogbookStore.h"
 
 #include <QCoreApplication>
@@ -50,15 +51,12 @@ QStringList stateCodes()
 QString inQuotes(const QStringList& values) { return "'" + values.join(QStringLiteral("','")) + "'"; }
 
 constexpr auto kInTheStates = "entity_prefix IN ('K','KL','KH6')";
+constexpr auto k60m = "60m";
 
-// The text of one field of the stored record, or NULL. A record is written by
-// this program, with its names in capital letters and the length in bytes.
-QString recordField(const QByteArray& name)
+// Only for contacts on a band that counts.
+QString onItsBands(const QString& entry)
 {
-    const QByteArray tag = "<" + name + ":";
-    return QStringLiteral("(SELECT CAST(substr(r,instr(r,x'3E')+1,CAST(r AS INTEGER)) AS TEXT) FROM "
-                          "(SELECT substr(adif,instr(adif,x'%1')+%2) AS r WHERE instr(adif,x'%1')>0))")
-        .arg(QString::fromLatin1(tag.toHex().toUpper()), QString::number(tag.size()));
+    return QStringLiteral("CASE WHEN ifnull(band,'')<>'%1' THEN %2 END").arg(QLatin1StringView(k60m), entry);
 }
 
 // "A,B" as a JSON list. Nothing where it has characters that no reference has.
@@ -102,6 +100,11 @@ QString awardTitle(Award award) { return QCoreApplication::translate("Awards", k
 bool isConfirmedByCardsOnly(Award award)
 {
     return award == Award::Dxcc || award == Award::States || award == Award::CqZones;
+}
+
+bool countsOnBand(Award award, const QString& band)
+{
+    return band != QLatin1StringView(k60m) || (award != Award::Dxcc && award != Award::States);
 }
 
 int awardGoal(Award award) { return known(award).goal; }
@@ -157,15 +160,20 @@ QString awardEntryName(Award award, const QString& key)
 
 namespace AwardSql {
 
+QString state()
+{
+    return QStringLiteral("CASE WHEN %1 THEN CASE WHEN state='DC' THEN 'MD' WHEN state IN (%2) THEN state END END")
+        .arg(QLatin1StringView(kInTheStates), inQuotes(stateCodes()));
+}
+
 Source source(Award award)
 {
     const QString states = inQuotes(stateCodes());
     switch (award) {
     case Award::Dxcc:
-        return {QStringLiteral("entity_prefix"), {}};
+        return {onItsBands(QStringLiteral("entity_prefix")), {}};
     case Award::States:
-        return {QStringLiteral("CASE WHEN %1 THEN CASE WHEN state='DC' THEN 'MD' WHEN state IN (%2) THEN state END END")
-                    .arg(QLatin1StringView(kInTheStates), states), {}};
+        return {onItsBands(state()), {}};
     case Award::CqZones:
         return {QStringLiteral("CAST(cq_zone AS TEXT)"), {}};
     case Award::Continents:
@@ -175,16 +183,16 @@ Source source(Award award)
         return {QStringLiteral("CASE WHEN value GLOB '[A-R][A-R][0-9][0-9]*' THEN substr(value,1,4) END"),
                 QStringLiteral("'[\"'||CASE WHEN grid GLOB '[A-R][A-R][0-9][0-9]*' THEN substr(grid,1,4) ELSE '' END||'\",'||")
                     + "coalesce((SELECT " + asList(QStringLiteral("v")) + " FROM (SELECT upper("
-                    + recordField("VUCC_GRIDS") + ") AS v) WHERE v IS NOT NULL),'\"\"')||']'"};
+                    + LogbookSchema::recordField("VUCC_GRIDS") + ") AS v) WHERE v IS NOT NULL),'\"\"')||']'"};
     case Award::Wpx:
         return {QStringLiteral("callsign"), {}};
     case Award::Iota:
-        return {"(SELECT v FROM (SELECT upper(trim(" + recordField("IOTA")
+        return {"(SELECT v FROM (SELECT upper(trim(" + LogbookSchema::recordField("IOTA")
                     + ")) AS v) WHERE v GLOB '[A-Z][A-Z]-[0-9][0-9][0-9]')", {}};
     case Award::Counties:
         return {QStringLiteral("CASE WHEN %1 THEN (SELECT v FROM (SELECT replace(upper(trim(%2)),', ',',') AS v) "
                                "WHERE substr(v,3,1)=',' AND length(v)>3 AND substr(v,1,2) IN (%3)) END")
-                    .arg(QLatin1StringView(kInTheStates), recordField("CNTY"), states), {}};
+                    .arg(QLatin1StringView(kInTheStates), LogbookSchema::recordField("CNTY"), states), {}};
     case Award::Parks:
         // "US-0001@US-WY" says in which state a park that lies in several was.
         return {QStringLiteral("(SELECT v FROM (SELECT substr(value,1,instr(value||'@','@')-1) AS v) WHERE v GLOB '?*-[0-9]*')"),
@@ -204,17 +212,18 @@ QString confirmed(Award award)
 
 } // namespace AwardSql
 
-AwardResult awards(LogbookStore& store, Award award, const AwardFilter& filter)
+AwardResult awards(LogbookStore& store, Award award, const AwardFilter& filter, const LogFilter& among)
 {
     AwardResult out;
     out.award = award;
+    out.bandCounts = countsOnBand(award, filter.band);
     struct Row {
         AwardRow row;
         bool counts{false};
     };
     QMap<QString, Row> rows;
     QHash<QString, QString> prefixes;
-    for (const LogbookStore::AwardGroup& group : store.awardGroups(award)) {
+    for (const LogbookStore::AwardGroup& group : store.awardGroups(award, among)) {
         QString key = group.entry;
         if (award == Award::Wpx) {
             const auto known = prefixes.constFind(key);
@@ -263,7 +272,7 @@ AwardResult awards(LogbookStore& store, Award award, const AwardFilter& filter)
 QStringList needed(const AwardResult& result)
 {
     QStringList out;
-    if (!result.problem.isEmpty()) { return out; }
+    if (!result.problem.isEmpty() || !result.bandCounts) { return out; }
     QSet<QString> confirmed;
     for (const AwardRow& row : result.rows) {
         if (row.confirmed > 0) { confirmed.insert(row.key); }

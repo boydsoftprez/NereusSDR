@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Write awards.adi and awards-expected.json beside this file.
 
-Sixty invented contacts, and what each of them counts for. The right-hand half
+Sixty-two invented contacts, and what each of them counts for. The right-hand half
 of every row below was worked out by hand from the awards' published rules and
 the country file, and says why. This script only copies it and adds it up. It
 knows nothing of how a program finds the answers, and no program's output was
@@ -153,6 +153,12 @@ ROWS = [
      dx("4X", 20, "AS", grids="KM72", wpx="4X4"), "V means that the award itself has checked it, so it is confirmed."),
     ("7X2QTR", "40m", "SSB", "C", {"GRIDSQUARE": "jm16", "IOTA": "af-094"},
      dx("7X", 33, "AF", grids="JM16", wpx="7X2", iota="AF-094"), "Small letters in the file mean the same."),
+    ("W7QTS", "60m", "CW", "L", {"GRIDSQUARE": "DN40", "STATE": "UT", "CQZ": "3", "CNTY": "UT,Salt Lake"},
+     dict(cqZones="3", continents="NA", grids="DN40", wpx="W7", counties="UT,SALT LAKE"),
+     "The ARRL counts 60 meters for neither DXCC nor Worked All States, so Utah is still needed. Other awards take it."),
+    ("OY1QTT", "60m", "CW", "C", {"GRIDSQUARE": "IP62", "IOTA": "EU-018"},
+     dict(cqZones="14", continents="EU", grids="IP62", wpx="OY1", iota="EU-018"),
+     "The Faroe Islands on 60 meters only: worked, and still needed for DXCC."),
 ]
 
 # From the CQ WPX rules and their questions and answers.
@@ -175,8 +181,8 @@ FIFTY = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN M
          "OR PA RI SC SD TN TX UT VT VA WA WV WI WY").split()
 ENTRIES = {"states": FIFTY, "cqZones": [str(n) for n in range(1, 41)], "continents": ["NA", "SA", "EU", "AF", "AS", "OC"]}
 RULES = {
-    "dxcc": "Entities of the DXCC list. LoTW and cards confirm. https://www.arrl.org/dxcc",
-    "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. https://www.arrl.org/was",
+    "dxcc": "Entities of the DXCC list. LoTW and cards confirm. 60 meters does not count (section I, rule 6). https://www.arrl.org/dxcc",
+    "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. 60 meters does not count (rules 3 and 9). https://www.arrl.org/was",
     "cqZones": "The 40 CQ zones. LoTW and cards confirm.",
     "continents": "The six continents of Worked All Continents.",
     "grids": "Squares of four characters. A contact on a line or corner counts for each square in VUCC_GRIDS. https://www.arrl.org/vucc",
@@ -278,7 +284,7 @@ def files():
 
 
 def main():
-    assert len(ROWS) == 60
+    assert len(ROWS) == 62
     bad = []
     for name, text in files().items():
         path = HERE / name

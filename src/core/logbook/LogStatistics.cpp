@@ -189,7 +189,7 @@ bool modesAndCountries(LogbookStore& store, const LogFilter& filter, StatisticsR
 bool distances(LogbookStore& store, const LogFilter& filter, StatisticsResult& out)
 {
     QVector<Counted> rows;
-    if (!store.countBy(filter, {CountBy::Grid, CountBy::Band}, rows)) { return false; }
+    if (!store.countBy(filter, {CountBy::Grid, CountBy::Band, CountBy::MyGrid}, rows)) { return false; }
     const bool miles = out.home.miles;
     const auto& edges = miles ? kMileEdges : kKmEdges;
     const auto addGroup = [&](const LogDistance& range) {
@@ -205,40 +205,43 @@ bool distances(LogbookStore& store, const LogFilter& filter, StatisticsResult& o
     }
     addGroup({out.home.grid, miles, 0, 0, true});
 
+    // The newest of the contacts that are as far.
     struct Far {
-        QString grid;
+        QString band;
         double distance{-1};
+        QUuid uid;
+        qint64 at{0};
+        void take(const Counted& row, const QString& on, double far)
+        {
+            if (far > distance || (far == distance && row.latestAt > at)) { *this = {on, far, row.latest, row.latestAt}; }
+        }
     };
-    QMap<int, QPair<QString, Far>> onBands;
-    QPair<QString, Far> farthest;
+    QMap<int, Far> onBands;
+    Far farthest;
     QSet<QString> squares;
     for (const Counted& row : rows) {
         const QString grid = row.values.at(0);
+        const QString mine = row.values.at(2);
         const auto group = std::find_if(out.distances.begin(), out.distances.end(),
-                                        [&grid](const StatisticsDistance& one) { return one.range.holds(grid); });
+                                        [&](const StatisticsDistance& one) { return one.range.holds(grid, mine); });
         add(group == out.distances.end() ? out.distances.last() : *group, row);
         if (GreatCircle::fromMaidenhead(grid)) { squares.insert(grid.left(4)); }
-        const std::optional<double> distance = out.distances.first().range.to(grid);
+        const std::optional<double> distance = out.distances.first().range.to(grid, mine);
         if (!distance) { continue; }
         const QString band = knownBand(row.values.at(1));
-        if (*distance > farthest.second.distance) { farthest = {row.values.at(1), {grid, *distance}}; }
-        if (band.isEmpty()) { continue; }
-        QPair<QString, Far>& ofBand = onBands[bandRank(band)];
-        if (*distance > ofBand.second.distance) { ofBand = {band, {grid, *distance}}; }
+        farthest.take(row, row.values.at(1), *distance);
+        if (!band.isEmpty()) { onBands[bandRank(band)].take(row, band, *distance); }
     }
     out.gridSquares = static_cast<int>(squares.size());
 
-    // The newest contact with that square.
-    const auto find = [&](const QPair<QString, Far>& of) -> std::optional<FarthestContact> {
-        const QVector<LogContact> found = store.contactsAt(
-            of.first.isEmpty() ? without(filter, "band") : onBand(filter, of.first), {of.second.grid}, 6, 1);
-        if (found.isEmpty()) { return std::nullopt; }
-        const LogContact& contact = found.first();
-        return FarthestContact{contact.uid, contact.entry.call.trimmed().toUpper(), ContactFields::derive(contact.entry).country,
-                               of.first, contact.entry.timeOn, of.second.distance, oneContact(filter, contact.uid)};
+    const auto find = [&](const Far& of) -> std::optional<FarthestContact> {
+        const std::optional<LogContact> contact = store.contact(of.uid);
+        if (!contact) { return std::nullopt; }
+        return FarthestContact{contact->uid, contact->entry.call.trimmed().toUpper(), ContactFields::derive(contact->entry).country,
+                               of.band, contact->entry.timeOn, of.distance, oneContact(filter, contact->uid)};
     };
-    if (farthest.second.distance >= 0) { out.farthest = find(farthest); }
-    for (const auto& one : std::as_const(onBands)) {
+    if (farthest.distance >= 0) { out.farthest = find(farthest); }
+    for (const Far& one : std::as_const(onBands)) {
         if (const std::optional<FarthestContact> contact = find(one)) { out.farthestOnBand.append(*contact); }
     }
     return store.error().isEmpty();
@@ -263,17 +266,18 @@ bool figures(LogbookStore& store, const LogFilter& filter, StatisticsResult& out
 
 // ---- a range of distances in a filter --------------------------------------
 
-std::optional<double> LogDistance::to(const QString& grid) const
+std::optional<double> LogDistance::to(const QString& grid, const QString& mine) const
 {
-    const std::optional<GeoPosition> home = GreatCircle::fromMaidenhead(from);
+    std::optional<GeoPosition> home = GreatCircle::fromMaidenhead(mine);
+    if (!home) { home = GreatCircle::fromMaidenhead(from); }
     const std::optional<GeoPosition> there = GreatCircle::fromMaidenhead(grid);
     if (!home || !there) { return std::nullopt; }
     return GreatCircle::distanceKm(*home, *there) / (miles ? kKmPerMile : 1.0);
 }
 
-bool LogDistance::holds(const QString& grid) const
+bool LogDistance::holds(const QString& grid, const QString& mine) const
 {
-    const std::optional<double> distance = to(grid);
+    const std::optional<double> distance = to(grid, mine);
     if (unknown) { return !distance; }
     return distance && *distance >= atLeast && (below <= 0 || *distance < below);
 }

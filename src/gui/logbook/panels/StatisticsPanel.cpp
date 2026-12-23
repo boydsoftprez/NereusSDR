@@ -917,7 +917,7 @@ void StatisticsPanel::take(const StatisticsResult& result)
     for (const StatisticsEntry& mode : result.modes) { rows.append(plain(mode, modeWords(mode.name), barTone())); }
     m_modes->setRows(rows);
     rows.clear();
-    const bool home = GreatCircle::fromMaidenhead(result.home.grid).has_value();
+    const bool measured = GreatCircle::fromMaidenhead(result.home.grid) || result.farthest; // Some contacts say where they were made.
     for (const StatisticsDistance& group : result.distances) {
         const LogDistance& range = group.range;
         // Nothing is said about a detail that no contact is without.
@@ -925,8 +925,8 @@ void StatisticsPanel::take(const StatisticsResult& result)
         rows.append(plain(group, range.unknown ? tr("Not known") : distanceInWords(range), barTone()));
     }
     m_distances->setRows(rows);
-    m_distances->setVisible(home);
-    m_distancesTile->note()->setVisible(!home);
+    m_distances->setVisible(measured);
+    m_distancesTile->note()->setVisible(!measured);
     rows.clear();
     for (const FarthestContact& contact : result.farthestOnBand) {
         Bars::Row row;
@@ -942,7 +942,7 @@ void StatisticsPanel::take(const StatisticsResult& result)
     }
     m_farthest->setRows(rows);
     m_farthest->setVisible(!rows.isEmpty());
-    m_farthestTile->note()->setText(home ? tr("None of these contacts has a grid square.") : m_distancesTile->note()->text());
+    m_farthestTile->note()->setText(measured ? tr("None of these contacts has a grid square.") : m_distancesTile->note()->text());
     m_farthestTile->note()->setVisible(rows.isEmpty());
     showCountries();
 

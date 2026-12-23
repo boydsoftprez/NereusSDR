@@ -191,7 +191,7 @@ public:
     // empty and error() says why. In a log that could not be upgraded only
     // `text` can be asked for.
     LogPage page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit); // Below 0 means all.
-    LogTotals totals(const LogFilter& filter = {});
+    LogTotals totals(const LogFilter& filter = {}); // Counted by awards().
     // For awards(): the contacts that count, added up by what they count for,
     // band and mode group.
     struct AwardGroup {
@@ -199,15 +199,19 @@ public:
         QString band, modeGroup;
         int contacts{0}, confirmed{0};
     };
-    QVector<AwardGroup> awardGroups(Award award);
-    // For the statistics: how many contacts, and how many of them confirmed,
-    // there are of each of these things, or of each two of them together. What
-    // a contact does not have is an empty text. Grid is up to 6 characters. In
-    // the order of the first and then the second. False when it could not be read.
-    enum class CountBy { Hour, Day, Band, ModeGroup, Country, Grid };
+    QVector<AwardGroup> awardGroups(Award award, const LogFilter& filter = {});
+    // For the statistics: how many contacts, and how many of them confirmed as
+    // `filter` means it, there are of each of these things, or of each
+    // combination of several. What a contact does not have is an empty text.
+    // Grid and MyGrid, the operator's own in that contact, are up to 6
+    // characters. In the order of the first, then of the second and so on.
+    // False when it could not be read.
+    enum class CountBy { Hour, Day, Band, ModeGroup, Country, Grid, MyGrid };
     struct Counted {
         QStringList values;
         qint64 contacts{0}, confirmed{0};
+        QUuid latest; // The newest of them.
+        qint64 latestAt{0};
     };
     bool countBy(const LogFilter& filter, const QVector<CountBy>& by, QVector<Counted>& out);
     qint64 stations(const LogFilter& filter); // Different callsigns.

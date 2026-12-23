@@ -11814,7 +11814,7 @@ void sceneLogbookAwardSizes(SceneContext& ctx)
         ctx.failure = QStringLiteral("the invented log could not be filled");
         return;
     }
-    // Sixty more, with islands, counties, parks and summits.
+    // Some more, with islands, counties, parks and summits.
     log.worker->ask<bool>(&log, [](LogbookStore& store) {
         LogbookStore::ImportResult result;
         return store.importAdif(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/awards.adi"), result);
@@ -11887,8 +11887,23 @@ void sceneLogbookStatisticsSizes(SceneContext& ctx)
     none.openLog(folder.filePath(QStringLiteral("none.sqlite")));
     take(none, QStringLiteral("empty"), {470, 300});
     take(none, QStringLiteral("nothing-found"), {470, 300}, filter);
+    // Neither the contacts nor the station say where they were made from.
+    QFile source(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/invented.adi"));
+    QFile placeless(folder.filePath(QStringLiteral("placeless.adi")));
+    if (!source.open(QIODevice::ReadOnly) || !placeless.open(QIODevice::WriteOnly)) {
+        ctx.failure = QStringLiteral("the contacts without a place could not be written");
+        return;
+    }
+    placeless.write(source.readAll().replace("<MY_GRIDSQUARE:", "<APP_NEREUS_NOGRID:"));
+    placeless.close();
+    Test::FakeLogbookAccess nowhere;
+    nowhere.openLog(folder.filePath(QStringLiteral("nowhere.sqlite")));
+    nowhere.worker->ask<bool>(&nowhere, [path = placeless.fileName()](LogbookStore& store) {
+        LogbookStore::ImportResult result;
+        return store.importAdif(path, result);
+    }, {});
     AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QString());
-    take(log, QStringLiteral("no-grid-square"), {870, 1300});
+    take(nowhere, QStringLiteral("no-grid-square"), {870, 1300});
 }
 
 // The Log panel at work, in the Review layout: what is selected, the filters,

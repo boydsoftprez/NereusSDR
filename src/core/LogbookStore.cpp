@@ -285,6 +285,18 @@ struct Condition {
 // The hour of a contact, and its grid square to 6 characters.
 constexpr auto kHour = "CAST(strftime('%H',utc,'unixepoch') AS INTEGER)";
 constexpr auto kSquare = "ifnull(substr(grid,1,6),'')";
+// The square it was made from, as far as the contact itself says.
+QString mySquareSql()
+{
+    return "ifnull(substr(upper(trim(" + LogbookSchema::recordField("MY_GRIDSQUARE") + ")),1,6),'')";
+}
+
+// What `confirmed` means together with the rest of a filter.
+QString confirmedSql(const LogFilter& filter)
+{
+    const std::optional<Award> award = awardWithId(filter.award);
+    return award ? AwardSql::confirmed(*award) : QStringLiteral("confirmed");
+}
 
 // The filter's values as the columns spell them.
 QStringList spelled(const QStringList& values, const char* adifName)
@@ -305,7 +317,7 @@ QString firstSql(const QString& first)
     const QString country = "id IN " + oldest(QStringLiteral("country"));
     if (first == u"country") { return country; }
     if (first == u"band") { return "band<>'' AND id IN " + oldest(QStringLiteral("country,band")) + " AND NOT " + country; }
-    const QString state = AwardSql::source(Award::States).entry;
+    const QString state = AwardSql::state();
     if (first == u"state") { return state + " IS NOT NULL AND id IN " + oldest(state) + " AND NOT " + country; }
     return QStringLiteral("0");
 }
@@ -374,20 +386,23 @@ void requireFigure(Condition& out, const LogFilter& filter, const QSqlDatabase& 
         }
     }
     if (filter.distances.isEmpty()) { return; }
-    // The database cannot work out a distance, so it is given the squares.
+    // The database cannot work out a distance, so it is given the squares: of
+    // each contact the other station's and the operator's own.
+    const QString pair = QString::fromLatin1(kSquare) + "||'|'||" + mySquareSql();
     QStringList squares;
     QSqlQuery query(db);
     query.setForwardOnly(true);
-    if (!query.exec("SELECT DISTINCT " + QString::fromLatin1(kSquare) + " FROM contacts")) {
+    if (!query.exec("SELECT DISTINCT " + pair + " FROM contacts")) {
         qCWarning(lcLogbook) << "logbook database:" << query.lastError().text();
     }
     while (query.next()) { squares << query.value(0).toString(); }
     for (const LogDistance& distance : filter.distances) {
         QJsonArray in;
         for (const QString& square : std::as_const(squares)) {
-            if (distance.holds(square)) { in.append(square); }
+            const qsizetype between = square.indexOf(u'|');
+            if (distance.holds(square.left(between), square.mid(between + 1))) { in.append(square); }
         }
-        out.require(QString::fromLatin1(kSquare) + " IN (SELECT value FROM json_each(?))", {listed(in)});
+        out.require("(" + pair + ") IN (SELECT value FROM json_each(?))", {listed(in)});
     }
 }
 
@@ -429,10 +444,7 @@ Condition conditionOf(const LogFilter& filter, const QSqlDatabase& db)
     reference(filter.contestId, "contest_id=?", 1);
     reference(filter.park, "(park=? OR my_park=?)", 2);
     reference(filter.summit, "(summit=? OR my_summit=?)", 2);
-    if (filter.confirmed >= 0) {
-        const std::optional<Award> award = awardWithId(filter.award);
-        out.require((award ? AwardSql::confirmed(*award) : QStringLiteral("confirmed")) + "=?", {filter.confirmed > 0 ? 1 : 0});
-    }
+    if (filter.confirmed >= 0) { out.require(confirmedSql(filter) + "=?", {filter.confirmed > 0 ? 1 : 0}); }
     if (!filter.award.isEmpty()) { requireAward(out, filter, db); }
     if (filter.needsYou) {
         out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE " + QString::fromLatin1(kIsOpen) + ")");
@@ -3448,25 +3460,24 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
         out.contacts = plainContacts(filter).size();
         return out;
     }
-    const Condition where = conditionOf(filter, m_db);
-    QString sql = "SELECT count(*)";
-    for (const Award award : {Award::Dxcc, Award::States, Award::CqZones}) {
-        const QString counted = AwardSql::source(award).entry;
-        sql += ",count(DISTINCT " + counted + "),count(DISTINCT CASE WHEN " + AwardSql::confirmed(award) + "=1 THEN " + counted + " END)";
+    const auto count = [&](Award award, int& worked, int& confirmed) {
+        const AwardResult result = awards(*this, award, {}, filter);
+        worked = result.worked;
+        confirmed = result.confirmed;
+        return result.problem.isEmpty();
+    };
+    if (!count(Award::Dxcc, out.countries, out.countriesConfirmed) || !count(Award::States, out.states, out.statesConfirmed)
+        || !count(Award::CqZones, out.zones, out.zonesConfirmed)) {
+        return {};
     }
+    const Condition where = conditionOf(filter, m_db);
     QSqlQuery query(m_db);
-    if (!ask(query, sql + " FROM contacts WHERE " + where.sql, where.values) || !query.next()) { return out; }
+    if (!ask(query, countSql(where), where.values) || !query.next()) { return {}; }
     out.contacts = query.value(0).toLongLong();
-    out.countries = query.value(1).toInt();
-    out.countriesConfirmed = query.value(2).toInt();
-    out.states = query.value(3).toInt();
-    out.statesConfirmed = query.value(4).toInt();
-    out.zones = query.value(5).toInt();
-    out.zonesConfirmed = query.value(6).toInt();
     return out;
 }
 
-QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award)
+QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award, const LogFilter& filter)
 {
     assertThread();
     m_error.clear();
@@ -3479,14 +3490,15 @@ QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award)
     }
     const AwardSql::Source source = AwardSql::source(award);
     const QString each = "SELECT id AS contact,band,mode_group," + AwardSql::confirmed(award) + " AS yes,";
-    const QString live = " FROM contacts WHERE deleted_at IS NULL";
+    const Condition where = conditionOf(filter, m_db);
+    const QString found = " FROM contacts WHERE " + where.sql;
     const QString counted = source.list.isEmpty()
-        ? each + "(" + source.entry + ") AS entry" + live
+        ? each + "(" + source.entry + ") AS entry" + found
         // A contact counts once for an entry, also where its list has it twice.
         : "SELECT DISTINCT contact,band,mode_group,yes,(" + source.entry + ") AS entry FROM (" + each + source.list + " AS entries"
-              + live + ") c,json_each(c.entries)";
+              + found + ") c,json_each(c.entries)";
     QSqlQuery query(m_db);
-    if (!ask(query, "SELECT entry,band,mode_group,count(*),sum(yes) FROM (" + counted + ") WHERE entry IS NOT NULL GROUP BY 1,2,3")) {
+    if (!ask(query, "SELECT entry,band,mode_group,count(*),sum(yes) FROM (" + counted + ") WHERE entry IS NOT NULL GROUP BY 1,2,3", where.values)) {
         return out;
     }
     while (query.next()) {
@@ -3517,12 +3529,14 @@ bool LogbookStore::countBy(const LogFilter& filter, const QVector<CountBy>& by, 
         case CountBy::ModeGroup: columns << QStringLiteral("mode_group"); break;
         case CountBy::Country: columns << QStringLiteral("country"); break;
         case CountBy::Grid: columns << QString::fromLatin1(kSquare); break;
+        case CountBy::MyGrid: columns << mySquareSql(); break;
         }
         numbers << QString::number(numbers.size() + 1);
     }
     const Condition where = conditionOf(filter, m_db);
     QSqlQuery query(m_db);
-    if (!ask(query, "SELECT " + columns.join(u',') + ",count(*),sum(confirmed) FROM contacts WHERE " + where.sql
+    // With max(utc), SQLite takes the uid from that same row.
+    if (!ask(query, "SELECT " + columns.join(u',') + ",count(*),sum(" + confirmedSql(filter) + "),uid,max(utc) FROM contacts WHERE " + where.sql
                         + " GROUP BY " + numbers.join(u',') + " ORDER BY " + numbers.join(u','), where.values)) {
         return false;
     }
@@ -3532,6 +3546,8 @@ bool LogbookStore::countBy(const LogFilter& filter, const QVector<CountBy>& by, 
         for (int i = 0; i < values; ++i) { row.values << query.value(i).toString(); }
         row.contacts = query.value(values).toLongLong();
         row.confirmed = query.value(values + 1).toLongLong();
+        row.latest = QUuid(query.value(values + 2).toString());
+        row.latestAt = query.value(values + 3).toLongLong();
         out.append(row);
     }
     return !query.lastError().isValid() || failDatabase(query.lastError(), false);

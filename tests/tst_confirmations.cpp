@@ -309,7 +309,9 @@ private slots:
             contact("K4QSH", "120000", {{"STATE", "GA"}, {"QSL_RCVD", "Y"}, {"CQZ", "5"}}),
             contact("K8QSH", "120000", {{"STATE", "OH"}, {"CQZ", "4"}}),
             contact("W3QSD", "120000", {{"STATE", "DC"}, {"CQZ", "5"}}),
-            contact("W6QSH", "120000", {{"STATE", "ZZ"}, {"CQZ", "3"}})};
+            contact("W6QSH", "120000", {{"STATE", "ZZ"}, {"CQZ", "3"}}),
+            // On 60m, which counts for neither a country nor a state.
+            contact("OY1QXC", "120000", {{"BAND", "60m"}}), contact("K7QSH", "120000", {{"BAND", "60m"}, {"STATE", "UT"}, {"CQZ", "3"}})};
         QCOMPARE(store.apply(set).status, ApplyResult::Status::Applied);
 
         const auto words = [&store] {
@@ -320,7 +322,7 @@ private slots:
             return out;
         };
         // Germany brings zone 14 and Ohio brings zone 4. DC counts as Maryland.
-        QCOMPARE(words(), (QStringList{"Fed. Rep. of Germany DL8QXC 2", "Maryland W3QSD 1", "Ohio K8QSH 1", "3 W6QSH 1"}));
+        QCOMPARE(words(), (QStringList{"Fed. Rep. of Germany DL8QXC 2", "Maryland W3QSD 1", "Ohio K8QSH 1", "3 W6QSH 2"}));
 
         const LogContact alma = Confirmations::whoToAsk(store).first().contact;
         QVERIFY(Confirmations::hasAddress(alma));

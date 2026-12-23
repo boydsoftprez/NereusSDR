@@ -20,7 +20,8 @@ struct StatisticsEntry {
     // not have this detail or have one the log does not know.
     QString name;
     qint64 contacts{0};
-    qint64 confirmed{0}; // Of them, by LoTW or a card.
+    // Of them, by LoTW or a card. With an award in the filter, as that counts it.
+    qint64 confirmed{0};
     LogFilter filter;
 };
 
@@ -47,7 +48,8 @@ struct FarthestContact {
 
 // Where distances are measured from, and in what.
 struct StatisticsHome {
-    QString grid; // Without one no distance is known.
+    // For the contacts that do not say from which square they were made.
+    QString grid;
     bool miles{true};
 };
 
@@ -64,7 +66,7 @@ struct StatisticsResult {
     QVector<StatisticsEntry> days;  // UTC, only those with contacts. Oldest first.
     QVector<StatisticsYear> years;
     QVector<StatisticsEntry> modes, countries; // The most contacts first.
-    // Every group, the nearest first, and then the contacts without a grid square.
+    // Every group, the nearest first, and then the contacts whose distance is not known.
     QVector<StatisticsDistance> distances;
     std::optional<FarthestContact> farthest;
     QVector<FarthestContact> farthestOnBand;

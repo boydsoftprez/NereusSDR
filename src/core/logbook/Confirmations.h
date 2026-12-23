@@ -40,7 +40,8 @@ using ApplyChanges = std::function<void(const ChangeSet& set, std::function<void
 // The records are compared on the log's thread and saved 64 at a time as one
 // group. Applying the same ones again changes nothing. Call it on the thread of
 // `context`, where `done` is called too, unless `context` is gone by then.
-// There is no window in it, so a Core uses it as it is.
+// For a computer that is not the Core. The program that owns the log uses the
+// one below, which also keeps what fits no contact.
 NEREUS_CORE_EXPORT void applyConfirmations(LogbookWorker* log, const ApplyChanges& apply, LogSource source,
                                            const QVector<LogEntry>& records, QObject* context,
                                            std::function<void(ConfirmationReport)> done);
@@ -101,7 +102,7 @@ public:
     static bool hideUnmatched(LogbookStore& store, qint64 id, bool hidden);
 
     // Every country, US state and CQ zone that was worked and is not confirmed
-    // by LoTW or a card. A state or zone that comes with a contact for another
+    // by LoTW or a card, as awards() counts them. A state or zone that comes with a contact for another
     // one is left out. Those with the most contacts are first.
     static QVector<CardToAsk> whoToAsk(LogbookStore& store);
 

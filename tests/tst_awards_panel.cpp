@@ -83,7 +83,15 @@ private slots:
             QTRY_VERIFY(panel.result().worked > 0);
             QCOMPARE(panel.findChild<QLabel*>("awardNote")->text().contains("eQSL and QRZ do not"),
                      award == Award::Dxcc || award == Award::States || award == Award::CqZones);
+            QCOMPARE(panel.findChild<QLabel*>("awardNote")->text().contains("60m"), award == Award::Dxcc || award == Award::States);
         }
+        // 60m by itself, for an award that does not take it.
+        panel.showAward(Award::States);
+        panel.showFilter({"60m", {}});
+        panel.showOnlyNeeded(true);
+        QTRY_VERIFY(!panel.result().bandCounts);
+        QCOMPARE(panel.findChild<QLabel*>("awardMessage")->text(), QString("60m does not count for this award."));
+        QVERIFY(panel.shownEntries().isEmpty());
     }
 
     void everyFigureOpensItsContacts()
@@ -244,6 +252,14 @@ private slots:
         window.show();
         auto* const panel = dynamic_cast<AwardsPanel*>(window.panels()->panel("awards"));
         QVERIFY(panel);
+        // The counters at the top and the cards say the same.
+        const auto same = [&window, panel](const char* counter, const char* card) {
+            const QString words = panel->findChild<QAbstractButton*>(card)->findChild<QPushButton*>("awardCardConfirmed")->text();
+            return words == window.findChild<QLabel*>(counter)->text() + " confirmed";
+        };
+        QTRY_VERIFY(same("logbookDxcc", "award_dxcc"));
+        QTRY_VERIFY(same("logbookStates", "award_states"));
+        QTRY_VERIFY(same("logbookZones", "award_cqZones"));
         panel->showAward(Award::Wpx);
         QTRY_COMPARE(panel->result().award, Award::Wpx);
         panel->openEntry("W1");

@@ -102,4 +102,9 @@ NEREUS_CORE_EXPORT QVector<QPair<QString, QVariant>> searchColumns(const LogEntr
 // however its accents are stored. `search_text` holds it.
 NEREUS_CORE_EXPORT QString searchable(const QString& text);
 
+// For a query: the text of one field of the stored record, or NULL. A record is
+// written by this program, with its names in capital letters and the length in
+// bytes.
+NEREUS_CORE_EXPORT QString recordField(const QByteArray& name);
+
 } // namespace NereusSDR::LogbookSchema

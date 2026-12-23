@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original award counts of the station log.
 #pragma once
 #include "core/NereusCoreExport.h"
+#include "core/logbook/LogTypes.h"
 
 #include <QMap>
 #include <QString>
@@ -25,6 +26,10 @@ NEREUS_CORE_EXPORT QString awardTitle(Award award);
 // Only LoTW and paper cards confirm for DXCC, States and CQ zones. For the
 // others eQSL and QRZ do too.
 NEREUS_CORE_EXPORT bool isConfirmedByCardsOnly(Award award);
+// Contacts on 60m count for neither DXCC nor Worked All States: section I, rule
+// 6 of the ARRL's DXCC rules, and rules 3 and 9 of its WAS rules. In the log
+// they are contacts like any other.
+NEREUS_CORE_EXPORT bool countsOnBand(Award award, const QString& band);
 // How many confirmed entries the basic award takes, or 0 where there is no one
 // number: grid squares are counted for each band, and the park and summit
 // programs do not go by confirmations.
@@ -66,14 +71,16 @@ struct AwardResult {
     QVector<AwardRow> rows; // Worked at least once, in the order of their keys.
     int worked{0}, confirmed{0}; // Rows.
     QMap<QString, AwardCount> byBand, byModeGroup; // Rows, as in AwardRow.
+    bool bandCounts{true}; // False when the filter is for a band that the award leaves out.
     QString problem; // Why there is no answer, for the operator.
 };
 
-// Counts the contacts outside Deleted, inside the database. On the log's
-// thread. DXCC, States and CqZones without a filter are LogbookStore::totals().
-NEREUS_CORE_EXPORT AwardResult awards(LogbookStore& store, Award award, const AwardFilter& filter = {});
+// Counts the contacts that `among` finds, inside the database. On the log's
+// thread. LogbookStore::totals() has its countries, states and zones from here.
+NEREUS_CORE_EXPORT AwardResult awards(LogbookStore& store, Award award, const AwardFilter& filter = {}, const LogFilter& among = {});
 // The keys that are not confirmed: of everything the award asks for, worked or
-// not, and where that is not a fixed list of what was worked.
+// not, and where that is not a fixed list of what was worked. None on a band
+// that the award leaves out.
 NEREUS_CORE_EXPORT QStringList needed(const AwardResult& result);
 NEREUS_CORE_EXPORT QStringList needed(LogbookStore& store, Award award, const AwardFilter& filter = {});
 
@@ -84,8 +91,8 @@ NEREUS_CORE_EXPORT QStringList needed(LogbookStore& store, Award award, const Aw
 // for /P, /M, /MM and the like. Empty when there is none.
 NEREUS_CORE_EXPORT QString wpxPrefix(const QString& call);
 
-// How the database finds what a contact counts for. LogbookStore counts, adds
-// up and filters with these, so that they always agree.
+// How the database finds what a contact counts for. Whatever counts, filters or
+// asks for confirmations goes by these, so that they always agree.
 namespace AwardSql {
 // Awards that can take several entries of one contact have a JSON list, and
 // `entry` is then for each `value` in it. NULL where a contact does not count.
@@ -95,6 +102,8 @@ struct Source {
 };
 Source source(Award award);
 QString confirmed(Award award); // 1 or 0.
+// The one of the 50 United States that a contact is with, or NULL, on any band.
+QString state();
 } // namespace AwardSql
 
 } // namespace NereusSDR

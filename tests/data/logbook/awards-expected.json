@@ -1,8 +1,8 @@
 {
  "about": "What the contacts of awards.adi count for, worked out by hand. `line` is the contact's place in that file, from 1. Contacts marked deleted are deleted before counting. Written by make_awards_log.py.",
  "rules": {
-  "dxcc": "Entities of the DXCC list. LoTW and cards confirm. https://www.arrl.org/dxcc",
-  "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. https://www.arrl.org/was",
+  "dxcc": "Entities of the DXCC list. LoTW and cards confirm. 60 meters does not count (section I, rule 6). https://www.arrl.org/dxcc",
+  "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. 60 meters does not count (rules 3 and 9). https://www.arrl.org/was",
   "cqZones": "The 40 CQ zones. LoTW and cards confirm.",
   "continents": "The six continents of Worked All Continents.",
   "grids": "Squares of four characters. A contact on a line or corner counts for each square in VUCC_GRIDS. https://www.arrl.org/vucc",
@@ -1816,6 +1816,62 @@
     ]
    },
    "why": "Small letters in the file mean the same."
+  },
+  {
+   "line": 61,
+   "call": "W7QTS",
+   "band": "60m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DN40"
+    ],
+    "wpx": [
+     "W7"
+    ],
+    "counties": [
+     "UT,SALT LAKE"
+    ]
+   },
+   "why": "The ARRL counts 60 meters for neither DXCC nor Worked All States, so Utah is still needed. Other awards take it."
+  },
+  {
+   "line": 62,
+   "call": "OY1QTT",
+   "band": "60m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "IP62"
+    ],
+    "wpx": [
+     "OY1"
+    ],
+    "iota": [
+     "EU-018"
+    ]
+   },
+   "why": "The Faroe Islands on 60 meters only: worked, and still needed for DXCC."
   }
  ],
  "awards": {
@@ -2827,6 +2883,10 @@
      "worked": 3,
      "confirmed": 1
     },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    },
     "17m": {
      "worked": 1,
      "confirmed": 0
@@ -2920,8 +2980,8 @@
      }
     },
     "3": {
-     "contacts": 6,
-     "confirmed": 3,
+     "contacts": 7,
+     "confirmed": 4,
      "byBand": {
       "10m": {
        "contacts": 2,
@@ -2934,6 +2994,10 @@
       "40m": {
        "contacts": 1,
        "confirmed": 0
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
       }
      },
      "byModeGroup": {
@@ -2942,8 +3006,8 @@
        "confirmed": 1
       },
       "CW": {
-       "contacts": 1,
-       "confirmed": 1
+       "contacts": 2,
+       "confirmed": 2
       },
       "DATA": {
        "contacts": 1,
@@ -2988,8 +3052,8 @@
      }
     },
     "14": {
-     "contacts": 10,
-     "confirmed": 6,
+     "contacts": 11,
+     "confirmed": 7,
      "byBand": {
       "20m": {
        "contacts": 5,
@@ -3002,6 +3066,10 @@
       "17m": {
        "contacts": 1,
        "confirmed": 0
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
       }
      },
      "byModeGroup": {
@@ -3010,8 +3078,8 @@
        "confirmed": 5
       },
       "CW": {
-       "contacts": 4,
-       "confirmed": 1
+       "contacts": 5,
+       "confirmed": 2
       },
       "DATA": {
        "contacts": 1,
@@ -3297,6 +3365,10 @@
      "worked": 1,
      "confirmed": 1
     },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    },
     "17m": {
      "worked": 1,
      "confirmed": 0
@@ -3318,8 +3390,8 @@
    },
    "entries": {
     "NA": {
-     "contacts": 26,
-     "confirmed": 18,
+     "contacts": 27,
+     "confirmed": 19,
      "byBand": {
       "20m": {
        "contacts": 11,
@@ -3348,6 +3420,10 @@
       "12m": {
        "contacts": 1,
        "confirmed": 1
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
       }
      },
      "byModeGroup": {
@@ -3356,8 +3432,8 @@
        "confirmed": 9
       },
       "CW": {
-       "contacts": 8,
-       "confirmed": 4
+       "contacts": 9,
+       "confirmed": 5
       },
       "DATA": {
        "contacts": 6,
@@ -3398,8 +3474,8 @@
      }
     },
     "EU": {
-     "contacts": 16,
-     "confirmed": 10,
+     "contacts": 17,
+     "confirmed": 11,
      "byBand": {
       "20m": {
        "contacts": 9,
@@ -3416,6 +3492,10 @@
       "80m": {
        "contacts": 1,
        "confirmed": 0
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
       }
      },
      "byModeGroup": {
@@ -3424,8 +3504,8 @@
        "confirmed": 6
       },
       "CW": {
-       "contacts": 6,
-       "confirmed": 3
+       "contacts": 7,
+       "confirmed": 4
       },
       "DATA": {
        "contacts": 3,
@@ -3512,8 +3592,8 @@
    }
   },
   "grids": {
-   "worked": 53,
-   "confirmed": 35,
+   "worked": 55,
+   "confirmed": 37,
    "byBand": {
     "20m": {
      "worked": 25,
@@ -3546,6 +3626,10 @@
     "12m": {
      "worked": 1,
      "confirmed": 1
+    },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
     }
    },
    "byModeGroup": {
@@ -3554,8 +3638,8 @@
      "confirmed": 20
     },
     "CW": {
-     "worked": 20,
-     "confirmed": 10
+     "worked": 22,
+     "confirmed": 12
     },
     "DATA": {
      "worked": 13,
@@ -4454,12 +4538,44 @@
        "confirmed": 1
       }
      }
+    },
+    "DN40": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "IP62": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
     }
    }
   },
   "wpx": {
-   "worked": 48,
-   "confirmed": 34,
+   "worked": 49,
+   "confirmed": 35,
    "byBand": {
     "20m": {
      "worked": 27,
@@ -4481,6 +4597,10 @@
      "worked": 4,
      "confirmed": 1
     },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    },
     "80m": {
      "worked": 3,
      "confirmed": 1
@@ -4500,8 +4620,8 @@
      "confirmed": 22
     },
     "CW": {
-     "worked": 19,
-     "confirmed": 9
+     "worked": 20,
+     "confirmed": 10
     },
     "DATA": {
      "worked": 10,
@@ -4670,18 +4790,22 @@
      }
     },
     "W7": {
-     "contacts": 1,
-     "confirmed": 1,
+     "contacts": 2,
+     "confirmed": 2,
      "byBand": {
       "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "60m": {
        "contacts": 1,
        "confirmed": 1
       }
      },
      "byModeGroup": {
       "CW": {
-       "contacts": 1,
-       "confirmed": 1
+       "contacts": 2,
+       "confirmed": 2
       }
      }
     },
@@ -5344,12 +5468,28 @@
        "confirmed": 1
       }
      }
+    },
+    "OY1": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
     }
    }
   },
   "iota": {
-   "worked": 7,
-   "confirmed": 7,
+   "worked": 8,
+   "confirmed": 8,
    "byBand": {
     "15m": {
      "worked": 3,
@@ -5362,6 +5502,10 @@
     "40m": {
      "worked": 1,
      "confirmed": 1
+    },
+    "60m": {
+     "worked": 1,
+     "confirmed": 1
     }
    },
    "byModeGroup": {
@@ -5370,8 +5514,8 @@
      "confirmed": 5
     },
     "CW": {
-     "worked": 2,
-     "confirmed": 2
+     "worked": 3,
+     "confirmed": 3
     }
    },
    "entries": {
@@ -5486,12 +5630,28 @@
        "confirmed": 1
       }
      }
+    },
+    "EU-018": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
     }
    }
   },
   "counties": {
-   "worked": 5,
-   "confirmed": 5,
+   "worked": 6,
+   "confirmed": 6,
    "byBand": {
     "20m": {
      "worked": 3,
@@ -5508,6 +5668,10 @@
     "10m": {
      "worked": 1,
      "confirmed": 1
+    },
+    "60m": {
+     "worked": 1,
+     "confirmed": 1
     }
    },
    "byModeGroup": {
@@ -5516,8 +5680,8 @@
      "confirmed": 2
     },
     "CW": {
-     "worked": 2,
-     "confirmed": 2
+     "worked": 3,
+     "confirmed": 3
     },
     "DATA": {
      "worked": 2,
@@ -5608,6 +5772,22 @@
        "confirmed": 1
       },
       "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "UT,SALT LAKE": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
        "contacts": 1,
        "confirmed": 1
       }

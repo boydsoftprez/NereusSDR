@@ -547,6 +547,14 @@ QString searchable(const QString& text)
     return text.normalized(QString::NormalizationForm_KC).toCaseFolded();
 }
 
+QString recordField(const QByteArray& name)
+{
+    const QByteArray tag = "<" + name + ":";
+    return QStringLiteral("(SELECT CAST(substr(r,instr(r,x'3E')+1,CAST(r AS INTEGER)) AS TEXT) FROM "
+                          "(SELECT substr(adif,instr(adif,x'%1')+%2) AS r WHERE instr(adif,x'%1')>0))")
+        .arg(QString::fromLatin1(tag.toHex().toUpper()), QString::number(tag.size()));
+}
+
 QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
 {
     const ContactFields::Derived derived = ContactFields::derive(entry);

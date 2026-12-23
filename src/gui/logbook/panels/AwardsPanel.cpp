@@ -794,8 +794,9 @@ void AwardsPanel::showResult()
     setFigure(m_worked, worked, m_result.worked, worked);
     setFigure(m_confirmed, confirmed, m_result.confirmed, confirmed);
     m_neededButton->setChecked(m_onlyNeeded);
-    setWords(m_note, isConfirmedByCardsOnly(award) ? tr("Only LoTW and paper cards count here. eQSL and QRZ do not.")
-                                                   : tr("Confirmed by LoTW, a card, eQSL or QRZ."));
+    setWords(m_note, !countsOnBand(award, QStringLiteral("60m")) ? tr("Only LoTW and paper cards count here. eQSL and QRZ do not, nor do contacts on 60m.")
+                     : isConfirmedByCardsOnly(award) ? tr("Only LoTW and paper cards count here. eQSL and QRZ do not.")
+                                                     : tr("Confirmed by LoTW, a card, eQSL or QRZ."));
     int most = 1;
     for (const AwardCount& count : std::as_const(m_result.byBand)) { most = std::max(most, count.worked); }
     const int full = awardEntries(award).isEmpty() ? most : sizeOf(award);
@@ -829,7 +830,7 @@ void AwardsPanel::showResult()
         row.name = one.name;
         return shown(row);
     };
-    if (!known) {
+    if (!known || !m_result.bandCounts) {
         // Nothing can be said about any of them.
     } else if (award == Award::Dxcc) {
         for (const AwardEntry& continent : awardEntries(Award::Continents)) {
@@ -883,6 +884,7 @@ void AwardsPanel::showResult()
     const bool nothing = std::none_of(wall.cbegin(), wall.cend(), [](const Shown& one) { return one.kind == Shown::Kind::Entry; });
     m_wall->show(nothing ? QVector<Shown>() : wall, least, mapped ? 12 : 0, m_bands);
     const QString words = !known   ? m_result.problem
+        : !m_result.bandCounts     ? tr("%1 does not count for this award.").arg(m_filter.band)
         : !nothing                 ? QString()
         : m_result.rows.isEmpty()  ? tr("Nothing worked%1 yet.").arg(where)
                                    : tr("Everything here is confirmed%1.").arg(where);
