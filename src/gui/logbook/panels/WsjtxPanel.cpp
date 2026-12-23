@@ -3,14 +3,19 @@
 #include "WsjtxPanel.h"
 
 #include "core/logbook/WsjtxLogging.h"
+#include "gui/logbook/BandColours.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
+#include "models/logbook/LiveSpots.h"
 
 #include <QHBoxLayout>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+
+#include <utility>
 
 namespace NereusSDR {
 
@@ -39,6 +44,83 @@ QLabel* wrapped(const QString& name, int px, const char* tone, QWidget* parent, 
 }
 
 } // namespace
+
+// A station as one button: callsign, band, country and why it is needed. In a
+// narrow panel the last two go below.
+class WsjtxPanel::NeededRow final : public QPushButton {
+public:
+    explicit NeededRow(QWidget* parent) : QPushButton(parent)
+    {
+        setObjectName(QStringLiteral("neededStation"));
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setFixedHeight(kLine);
+    }
+    void setSpot(const RankedSpot& spot)
+    {
+        m_spot = spot;
+        setAccessibleName(QStringList{spot.call, spot.band, spot.country, SpotRanking::words(spot)}.join(QStringLiteral(", ")));
+        setToolTip(tr("%1 MHz. Click to tune.").arg(spotMhz(spot.hz)));
+        update();
+    }
+    void hold() { m_held = m_spot.index; }
+    int held() const { return m_held; }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QPushButton::resizeEvent(event);
+        setFixedHeight(width() < kNarrow ? 2 * kLine - 6 : kLine);
+    }
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (underMouse() || hasFocus()) {
+            QColor over = colour(Style::kAccent, "accent");
+            over.setAlpha(36);
+            p.setPen(Qt::NoPen);
+            p.setBrush(over);
+            p.drawRoundedRect(rect(), 3, 3);
+        }
+        const auto write = [&](const QRect& at, const QString& words, const QColor& tone, int px, bool bold, Qt::Alignment align) {
+            QFont font = this->font();
+            font.setPixelSize(px);
+            font.setBold(bold);
+            p.setFont(font);
+            p.setPen(tone);
+            p.drawText(at, align | Qt::AlignVCenter, p.fontMetrics().elidedText(words, Qt::ElideRight, at.width()));
+        };
+        const bool narrow = width() < kNarrow;
+        const int left = 4;
+        const int callWide = 84;
+        write({left, 0, callWide, kLine}, m_spot.call, QColor(QLatin1String(kCallColour)), 13, true, Qt::AlignLeft);
+        const QRect pill(left + callWide + 4, 4, 42, kLine - 8);
+        p.setPen(Qt::NoPen);
+        p.setBrush(bandColour(m_spot.band));
+        p.drawRoundedRect(pill, 3, 3);
+        write(pill, m_spot.band, QColor(QStringLiteral("#06101a")), 11, true, Qt::AlignHCenter);
+        QFont small = font();
+        small.setPixelSize(12);
+        const QString why = SpotRanking::words(m_spot);
+        const int whyWide = QFontMetrics(small).horizontalAdvance(why) + 14;
+        const int y = narrow ? kLine - 6 : 0;
+        const QRect tag(width() - whyWide - 2, y + 3, whyWide, kLine - 6);
+        const QColor tone = needColour(m_spot.need);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(tone);
+        p.drawRoundedRect(QRectF(tag).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+        write(tag, why, tone, 12, false, Qt::AlignHCenter);
+        const int from = narrow ? left : pill.right() + 10;
+        write({from, y, tag.left() - 8 - from, kLine}, m_spot.country, colour(Style::kTextPrimary, "text-primary"), 12, false, Qt::AlignLeft);
+    }
+
+private:
+    static constexpr int kLine = 26;
+    static constexpr int kNarrow = 340;
+    RankedSpot m_spot;
+    int m_held{-1};
+};
 
 WsjtxPanel::WsjtxPanel(WsjtxLogging* logging, QWidget* parent) : LogbookPanel(parent), m_logging(logging)
 {
@@ -86,6 +168,31 @@ WsjtxPanel::WsjtxPanel(WsjtxLogging* logging, QWidget* parent) : LogbookPanel(pa
     m_loggedTitle = wrapped(QStringLiteral("wsjtxLoggedTitle"), 13, Style::kTextPrimary, inside, true);
     m_loggedTitle->setText(tr("Logged from WSJT-X"));
     m_column->addWidget(m_loggedTitle);
+    m_neededTitle = wrapped(QStringLiteral("neededTitle"), 13, Style::kTextPrimary, inside, true);
+    m_neededTitle->setText(tr("FT8 stations you need"));
+    m_refused = wrapped(QStringLiteral("neededRefused"), 12, Style::kAmberText, inside);
+    m_neededNone = wrapped(QStringLiteral("neededNone"), 12, Style::kTextSecondary, inside);
+    for (QLabel* const label : {m_neededTitle, m_refused, m_neededNone}) {
+        m_column->addWidget(label);
+        label->hide();
+    }
+    auto* needed = new QVBoxLayout;
+    needed->setSpacing(0);
+    for (int i = 0; i < kMostNeeded; ++i) {
+        auto* row = new NeededRow(inside);
+        row->hide();
+        needed->addWidget(row);
+        m_needed.append(row);
+        // It may show another station by the time the button is up again.
+        connect(row, &QPushButton::pressed, this, [row] { row->hold(); });
+        connect(row, &QPushButton::clicked, this, [this, row] {
+            if (!m_go) { return; }
+            const QString why = m_go(row->held());
+            setWords(m_refused, why);
+            m_refused->setVisible(!why.isEmpty());
+        });
+    }
+    m_column->addLayout(needed);
     m_column->addStretch();
     scroll->setWidget(inside);
     auto* all = new QVBoxLayout(this);
@@ -101,6 +208,7 @@ void WsjtxPanel::showEvent(QShowEvent* event)
 {
     LogbookPanel::showEvent(event);
     m_logging->readHeld();
+    drawNeeded();
 }
 
 void WsjtxPanel::refresh()
@@ -122,6 +230,35 @@ void WsjtxPanel::refresh()
     put(m_notice, m_logging->notice());
     drawHeld();
     drawLogged();
+}
+
+void WsjtxPanel::setSpots(LiveSpots* spots, GoToSpot go)
+{
+    if (m_spots) { disconnect(m_spots, nullptr, this, nullptr); }
+    m_spots = spots;
+    m_go = std::move(go);
+    if (spots) {
+        connect(spots, &LiveSpots::changed, this, [this] {
+            if (isVisible()) { drawNeeded(); }
+        });
+    }
+    drawNeeded();
+}
+
+void WsjtxPanel::drawNeeded()
+{
+    qsizetype count = 0;
+    if (m_spots) {
+        for (const RankedSpot& spot : m_spots->spots()) { // The best first.
+            if (count == m_needed.size() || spot.need == SpotNeed::Worked) { break; }
+            if (spot.mode == u"FT8") { m_needed.at(count++)->setSpot(spot); }
+        }
+        const QString why = m_spots->problem();
+        setWords(m_neededNone, why.isEmpty() ? tr("None right now.") : why);
+    }
+    for (qsizetype i = 0; i < m_needed.size(); ++i) { m_needed.at(i)->setVisible(i < count); }
+    m_neededTitle->setVisible(m_spots);
+    m_neededNone->setVisible(m_spots && count == 0);
 }
 
 void WsjtxPanel::drawHeld()
@@ -187,7 +324,7 @@ void WsjtxPanel::drawHeld()
 void WsjtxPanel::drawLogged()
 {
     QStringList now;
-    for (const LogEntry& entry : m_logging->logged()) { now << entry.call << whereAndWhen(entry); }
+    for (const auto& contact : m_logging->logged()) { now << contact.entry.call << whereAndWhen(contact.entry); }
     const QString shown = now.join(u'\n');
     if (m_logged && shown == m_loggedNow) { return; }
     m_loggedNow = shown;
@@ -200,7 +337,8 @@ void WsjtxPanel::drawLogged()
     auto* rows = new QVBoxLayout(m_logged);
     rows->setContentsMargins(0, 0, 0, 0);
     rows->setSpacing(3);
-    for (const LogEntry& entry : m_logging->logged()) {
+    for (const auto& contact : m_logging->logged()) {
+        const LogEntry& entry = contact.entry;
         auto* line = new QHBoxLayout;
         line->setSpacing(8);
         QLabel* const call = makeLabel(QStringLiteral("loggedCall"), 13, kCallColour, m_logged, true);
@@ -210,6 +348,23 @@ void WsjtxPanel::drawLogged()
         line->addWidget(call, 1);
         line->addWidget(where);
         rows->addLayout(line);
+        const QString tag = contact.first == u"country" ? tr("New country")
+            : contact.first == u"band"  ? tr("New on %1").arg(entry.band)
+            : contact.first == u"state" ? tr("New state") : QString();
+        if (contact.country.isEmpty() && tag.isEmpty()) { continue; }
+        auto* more = new QHBoxLayout;
+        more->setSpacing(8);
+        QLabel* const country = makeLabel(QStringLiteral("loggedCountry"), 12, Style::kTextPrimary, m_logged);
+        country->setText(contact.country);
+        country->setToolTip(contact.country);
+        country->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        more->addWidget(country, 1);
+        if (!tag.isEmpty()) {
+            QLabel* const label = makeLabel(QStringLiteral("loggedTag"), 12, Style::kAmberText, m_logged, true);
+            label->setText(tag);
+            more->addWidget(label);
+        }
+        rows->addLayout(more);
     }
     if (m_logging->logged().isEmpty()) {
         QLabel* const none = wrapped(QStringLiteral("loggedNone"), 12, Style::kTextSecondary, m_logged);

@@ -29,6 +29,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -208,6 +209,12 @@ private slots:
                 QTRY_VERIFY(area->widget()->width() <= area->viewport()->width());
             }
         }
+        // At its usual size everything fits, and nothing scrolls.
+        entry.resize(475, 330);
+        QCoreApplication::processEvents();
+        const QScrollArea* const all = entry.findChild<QScrollArea*>();
+        QTRY_VERIFY2(all->verticalScrollBar()->maximum() == 0,
+                     qPrintable(QStringLiteral("%1 px too high").arg(all->verticalScrollBar()->maximum())));
         // Disabled looks disabled.
         QVERIFY(entry.findChild<QPushButton*>("spot")->styleSheet().contains(":disabled"));
     }

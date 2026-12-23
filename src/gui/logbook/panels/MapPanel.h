@@ -6,6 +6,7 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/logbook/LogbookPanel.h"
 #include "gui/logbook/panels/MapCanvas.h"
+#include "gui/logbook/panels/SpotLook.h"
 
 #include <QHash>
 #include <QPointer>
@@ -19,9 +20,9 @@ class QPushButton;
 
 namespace NereusSDR {
 
+class LiveSpots;
 class LogbookAccess;
 class LogbookWorker;
-class SpotModel;
 
 // Where the contacts are: the world or beam headings, with paths, grid
 // squares, day and night and live spots. The log adds the contacts up by place
@@ -33,13 +34,16 @@ class SpotModel;
 class NEREUS_GUI_EXPORT MapPanel final : public LogbookPanel {
     Q_OBJECT
 public:
-    // `spots` may be null. `now` gives the time for day and night.
-    MapPanel(LogbookAccess* logbook, SpotModel* spots, QWidget* parent = nullptr, std::function<QDateTime()> now = {});
+    // `now` gives the time for day and night.
+    explicit MapPanel(LogbookAccess* logbook, QWidget* parent = nullptr, std::function<QDateTime()> now = {});
     ~MapPanel() override;
 
     QString id() const override;
     QString title() const override;
     QSize usableMinimum() const override { return {300, 220}; }
+
+    // The rings, ranked as in every other panel, and what a click on one does.
+    void setSpots(LiveSpots* spots, GoToSpot go);
 
     // Only these contacts. All of them until this is called.
     void showContacts(const LogFilter& filter) override;
@@ -47,6 +51,7 @@ public:
     // Marks contacts, as when they are chosen in another panel. Not more than
     // kMostChosen are marked.
     void select(const QVector<QUuid>& contacts);
+    void revealChosen(); // Moves the map when none of them can be seen.
     static constexpr int kMostChosen = 60;
     static constexpr int kMostListed = 500;
 
@@ -55,8 +60,6 @@ public:
 signals:
     // The operator picked this contact on the map. Null for none.
     void contactSelected(const QUuid& uid);
-    // The operator wants to hear this spot: its index in the SpotModel.
-    void spotChosen(int index);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -65,10 +68,6 @@ protected:
 
 private:
     class Strip;
-    struct Station { // What a spot's callsign, band and mode say.
-        std::optional<GeoPosition> position;
-        MapCanvas::Need need{MapCanvas::Need::None};
-    };
 
     QPushButton* addButton(const QString& name, const QString& words, const QString& tip, bool checkable = true);
     void change(const std::function<void(MapCanvas::Options&)>& how);
@@ -80,15 +79,14 @@ private:
     void openPlaces(const QStringList& places, const QPoint& globalAt);
     void choose(const QUuid& uid);
     void listContacts(const QVector<LogContact>& contacts, qint64 total, const QPoint& globalAt);
-    void refreshSpots();
     void placeSpots();
+    void goTo(int spot);
     void togglePlay();
     void playStep();
     void stopPlay();
     void showNote();
 
     const QPointer<LogbookAccess> m_logbook;
-    const QPointer<SpotModel> m_spotModel;
     const std::function<QDateTime()> m_now;
     LogFilter m_filter;
     MapCanvas::Options m_options; // As the operator set them, also without a grid square.
@@ -115,11 +113,14 @@ private:
     QVector<QUuid> m_chosen;
     int m_choice{0};
 
-    QHash<QString, Station> m_stations; // By callsign, band and mode group.
-    bool m_askedSpots{false};
-    int m_logState{0}; // Counts changes to the log, which m_stations depends on.
+    bool m_reveal{false}; // Once what is chosen has been read.
 
-    QTimer m_loadTimer{this}, m_spotTimer{this}, m_nightTimer{this}, m_playTimer{this};
+    QPointer<LiveSpots> m_live;
+    GoToSpot m_go;
+    QString m_refused; // Why the last click on a spot did nothing.
+    QHash<QString, std::optional<GeoPosition>> m_spotPlaces; // By callsign.
+
+    QTimer m_loadTimer{this}, m_nightTimer{this}, m_playTimer{this};
     int m_month{0}, m_monthStep{1};
 };
 

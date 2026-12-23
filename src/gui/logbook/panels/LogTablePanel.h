@@ -29,9 +29,9 @@ class QTableView;
 
 namespace NereusSDR {
 
+class ContactActions;
 class ContactEditor;
 class LogbookAccess;
-class LogChanger;
 class LogDateBar;
 class LogTableModel;
 
@@ -79,6 +79,7 @@ public:
     void deleteSelected(); // To Deleted, with an Undo beside the message.
     void restoreSelected();
     void exportSelected();
+    void showSelectedOnMap();
     // One line at the foot, with an Undo when a group is named.
     void say(const QString& words, const QUuid& undoGroup = {});
 
@@ -108,14 +109,12 @@ private:
     void restoreSelection();
     void selectRows(const QHash<QUuid, int>& rows);
     void whenSelected(std::function<void()> act);
-    void change(LogAction action, const QString& title, const QString& did);
 
     const QPointer<LogbookAccess> m_logbook;
     const std::function<QDateTime()> m_now;
     LogFilter m_filter;
     LogTableModel* m_model;
-    LogChanger* m_changer;
-    QPointer<ContactEditor> m_editor;
+    ContactActions* m_actions;
 
     QTimer m_changedTimer;
     QTimer m_searchTimer;
@@ -156,6 +155,7 @@ private:
     QLabel* m_dateProblem;
     Chip* m_confirmed;
     Chip* m_notConfirmed;
+    QHash<QString, Chip*> m_firsts; // As LogFilter::first names them.
     Chip* m_deleted;
     QLabel* m_noneDeleted;
     QWidget* m_crumbs;

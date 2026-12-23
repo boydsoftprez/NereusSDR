@@ -12,6 +12,7 @@
 #include "gui/logbook/panels/BeamMap.h"
 #include "gui/logbook/panels/MapPanel.h"
 #include "models/SpotModel.h"
+#include "models/logbook/LiveSpots.h"
 
 #include <QElapsedTimer>
 #include <QLabel>
@@ -99,11 +100,12 @@ class TestMapPanel : public QObject {
         log->openLog(m_folder.filePath(QStringLiteral("log%1.sqlite").arg(++m_logs)));
         return log;
     }
-    std::unique_ptr<MapPanel> open(LogbookAccess& log, SpotModel* spots = nullptr, QSize size = {900, 500})
+    std::unique_ptr<MapPanel> open(LogbookAccess& log, LiveSpots* spots = nullptr, QSize size = {900, 500}, GoToSpot go = {})
     {
-        auto panel = std::make_unique<MapPanel>(&log, spots, nullptr, [] {
+        auto panel = std::make_unique<MapPanel>(&log, nullptr, [] {
             return QDateTime(QDate(2026, 3, 20), QTime(12, 0), QTimeZone::utc());
         });
+        panel->setSpots(spots, std::move(go));
         panel->resize(size);
         panel->show();
         return panel;
@@ -237,7 +239,8 @@ private slots:
         QVERIFY(!fill(*log, kFew).isEmpty());
         SpotModel spots;
         spots.applySpotStatus(1, {{"callsign", "ZL2QRK"}, {"rx_freq", "14.205"}, {"mode", "USB"}});
-        auto panel = open(*log, &spots);
+        LiveSpots live(&spots, log.get());
+        auto panel = open(*log, &live);
         QVERIFY(shows(*panel, 4));
         QTRY_VERIFY(panel->canvas()->spotAt(panel->canvas()->screen(*ContactFields::countryPosition("ZL"))));
         for (const char* const name : {"mapBeam", "mapWorld", "mapPaths", "mapGrids", "mapNight", "mapSpots", "mapColors",
@@ -251,7 +254,7 @@ private slots:
         // What the operator chose is there the next time.
         button(*panel, "mapBeam")->click();
         button(*panel, "mapNight")->click();
-        panel = open(*log, &spots);
+        panel = open(*log, &live);
         QVERIFY(panel->canvas()->options().beam && !panel->canvas()->options().night && panel->canvas()->options().paths);
     }
 
@@ -260,17 +263,106 @@ private slots:
         const auto log = newLog();
         QVERIFY(!fill(*log, kFew).isEmpty());
         SpotModel spots;
-        const auto panel = open(*log, &spots);
+        LiveSpots live(&spots, log.get());
+        QVector<int> asked;
+        QString refusal;
+        const auto panel = open(*log, &live, {900, 500}, [&](int index) {
+            asked.append(index);
+            return refusal;
+        });
         QVERIFY(shows(*panel, 4));
         spots.applySpotStatus(7, {{"callsign", "ZL2QRK"}, {"rx_freq", "14.205"}, {"mode", "USB"}});
         const QPointF at = panel->canvas()->screen(*ContactFields::countryPosition("ZL"));
         QTRY_VERIFY(panel->canvas()->spotAt(at));
-        const QSignalSpy wanted(panel.get(), &MapPanel::spotChosen);
+        // The same word and color as in every other panel.
+        const RankedSpot& ranked = live.spots().first();
+        QCOMPARE(ranked.need, SpotNeed::NewCountry);
+        QCOMPARE(panel->canvas()->spots().first().need, ranked.need);
+        QVERIFY(panel->canvas()->spots().first().words.contains(SpotRanking::words(ranked)));
+        const QString before = note(*panel);
         click(panel->canvas(), at);
-        QCOMPARE(wanted.size(), 1);
-        QCOMPARE(wanted.first().first().toInt(), 7);
+        QCOMPARE(asked, QVector<int>{7});
+        QCOMPARE(note(*panel), before);
+        // Why nothing was tuned stands on the map until the next one is.
+        refusal = "Receiver A is locked.";
+        click(panel->canvas(), at);
+        QVERIFY(note(*panel).startsWith(refusal));
+        refusal.clear();
+        click(panel->canvas(), at);
+        QCOMPARE(note(*panel), before);
+        QCOMPARE(asked.size(), 3);
         spots.removeSpot(7);
         QTRY_VERIFY(!panel->canvas()->spotAt(at));
+    }
+
+    // A wide panel shows part of the world twice. Both can be pointed at.
+    void theWorldFillsAWidePanel()
+    {
+        const auto log = newLog();
+        const QVector<QUuid> uids = fill(*log, kFew);
+        SpotModel spots;
+        spots.applySpotStatus(7, {{"callsign", "ZL2QRK"}, {"rx_freq", "14.205"}, {"mode", "USB"}});
+        LiveSpots live(&spots, log.get());
+        QVector<int> asked;
+        const auto panel = open(*log, &live, {1500, 420}, [&](int index) {
+            asked.append(index);
+            return QString();
+        });
+        QVERIFY(shows(*panel, 4));
+        button(*panel, "mapNight")->click();
+        MapCanvas* const canvas = panel->canvas();
+        const double middle = canvas->width() / 2.0;
+        const double world = std::abs(canvas->screen({0, 10}).x() - canvas->screen({0, -10}).x()) * 18;
+        QVERIFY(world < canvas->width());
+        QVERIFY(std::abs(canvas->screen({0, 10}).x() - middle) <= world / 2);
+        const QImage picture = canvas->grab().toImage();
+        const double k = picture.devicePixelRatio();
+        for (const int x : {2, canvas->width() - 3}) {
+            QVERIFY(picture.pixelColor(QPoint(int(x * k), int(canvas->height() * k / 2))) != QColor(Qt::black));
+        }
+        // Each place that is in the panel twice.
+        const auto everywhere = [&](const GeoPosition& at) {
+            QVector<QPointF> out;
+            for (const int by : {-1, 0, 1}) {
+                const QPointF point = canvas->screen(at) + QPointF(by * world, 0);
+                if (point.x() > 4 && point.x() < canvas->width() - 4) { out.append(point); }
+            }
+            return out;
+        };
+        QTRY_VERIFY(canvas->spotAt(canvas->screen(*ContactFields::countryPosition("ZL"))));
+        const QVector<QPointF> rings = everywhere(*ContactFields::countryPosition("ZL"));
+        const QVector<QPointF> dots = everywhere(*GreatCircle::fromMaidenhead("PM95"));
+        QVERIFY(rings.size() + dots.size() > 2);
+        for (const QPointF& at : rings) {
+            asked.clear();
+            click(canvas, at);
+            QCOMPARE(asked, QVector<int>{7});
+        }
+        const QSignalSpy chosen(panel.get(), &MapPanel::contactSelected);
+        for (const QPointF& at : dots) {
+            const qsizetype before = chosen.size();
+            click(canvas, at);
+            QTRY_VERIFY(chosen.size() > before);
+            QCOMPARE(chosen.last().first().toUuid(), uids.at(2));
+        }
+    }
+
+    void aChosenContactIsBroughtIntoView()
+    {
+        const auto log = newLog();
+        const QVector<QUuid> uids = fill(*log, kFew);
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        MapCanvas* const canvas = panel->canvas();
+        canvas->zoomBy(8);
+        const GeoPosition japan = *GreatCircle::fromMaidenhead("PM95");
+        for (int i = 0; i < 60 && canvas->rect().contains(canvas->screen(japan).toPoint()); ++i) { QTest::keyClick(canvas, Qt::Key_Right); }
+        QVERIFY(!canvas->rect().contains(canvas->screen(japan).toPoint()));
+        const double zoom = canvas->zoom();
+        panel->showChosen({uids.at(2)});
+        panel->revealChosen();
+        QTRY_VERIFY(canvas->rect().contains(canvas->screen(japan).toPoint()));
+        QCOMPARE(canvas->zoom(), zoom);
     }
 
     void replayGrowsTheLog()
@@ -435,7 +527,7 @@ private slots:
         const auto log = newLog();
         QVERIFY(!fill(*log, kFew).isEmpty());
         LogbookWindow window(log.get(), {});
-        window.panels()->addKind("map", "Map", [&log](QWidget* parent) { return new MapPanel(log.get(), nullptr, parent); });
+        window.panels()->addKind("map", "Map", [&log](QWidget* parent) { return new MapPanel(log.get(), parent); });
         Test::addPlainPanels(window.panels());
         window.resize(900, 600);
         window.showLayout("Operate");

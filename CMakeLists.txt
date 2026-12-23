@@ -2487,6 +2487,7 @@ set(GUI_SOURCES
     src/gui/setup/WavelogPage.cpp
     # The station logbook's window and its panels.
     src/gui/logbook/CardPicture.cpp
+    src/gui/logbook/ContactActions.cpp
     src/gui/logbook/LogChanger.cpp
     src/gui/logbook/PanelTable.cpp
     src/gui/logbook/LogDateBar.cpp
@@ -2506,6 +2507,7 @@ set(GUI_SOURCES
     src/gui/logbook/SentPanels.cpp
     src/gui/logbook/panels/ContactEntry.cpp
     src/gui/logbook/panels/NewContactPanel.cpp
+    src/gui/logbook/panels/ChosenContact.cpp
     src/gui/logbook/panels/StationPanel.cpp
     src/gui/logbook/panels/StationViews.cpp
     src/gui/logbook/panels/BeamMap.cpp

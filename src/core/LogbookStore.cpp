@@ -289,6 +289,31 @@ QStringList spelled(const QStringList& values, const char* adifName)
     return out;
 }
 
+// One of the 50 United States, or NULL.
+QString stateSql()
+{
+    return QStringLiteral(
+        "CASE WHEN entity_prefix IN ('K','KL','KH6') THEN CASE WHEN state='DC' THEN 'MD' WHEN state IN ("
+        "'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI',"
+        "'MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT',"
+        "'VT','VA','WA','WV','WI','WY') THEN state END END");
+}
+
+// See LogFilter::first.
+QString firstSql(const QString& first)
+{
+    const auto oldest = [](const QString& of) {
+        // With min(utc), SQLite takes the id from that same row.
+        return QStringLiteral("(SELECT id FROM (SELECT id,min(utc) AS oldest FROM contacts WHERE deleted_at IS NULL "
+                              "AND country<>'' GROUP BY %1) WHERE oldest IS NOT NULL)").arg(of);
+    };
+    const QString country = "id IN " + oldest(QStringLiteral("country"));
+    if (first == u"country") { return country; }
+    if (first == u"band") { return "band<>'' AND id IN " + oldest(QStringLiteral("country,band")) + " AND NOT " + country; }
+    if (first == u"state") { return stateSql() + " IS NOT NULL AND id IN " + oldest(stateSql()) + " AND NOT " + country; }
+    return QStringLiteral("0");
+}
+
 Condition conditionOf(const LogFilter& filter)
 {
     Condition out;
@@ -331,6 +356,7 @@ Condition conditionOf(const LogFilter& filter)
     if (filter.needsYou) {
         out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE " + QString::fromLatin1(kIsOpen) + ")");
     }
+    if (!filter.first.isEmpty()) { out.require(firstSql(filter.first)); }
     // What LogChecks found in the contact as it is now.
     if (!filter.check.isEmpty()) {
         out.require("(uid,rev) IN (SELECT uid,rev FROM temp.check_findings WHERE rule=?)", {filter.check});
@@ -3067,6 +3093,7 @@ QJsonObject LogFilter::toJson() const
     if (confirmed >= 0) { json.insert("confirmed", confirmed > 0); }
     if (deleted) { json.insert("deleted", true); }
     if (needsYou) { json.insert("needsYou", true); }
+    put("first", first);
     put("check", check);
     return json;
 }
@@ -3099,6 +3126,7 @@ LogFilter LogFilter::fromJson(const QJsonObject& json)
     filter.confirmed = confirmed.isBool() ? (confirmed.toBool() ? 1 : 0) : -1;
     filter.deleted = json.value("deleted").toBool();
     filter.needsYou = json.value("needsYou").toBool();
+    filter.first = text("first");
     filter.check = text("check");
     return filter;
 }
@@ -3319,13 +3347,8 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
         return out;
     }
     const Condition where = conditionOf(filter);
-    const QString state = QStringLiteral(
-        "CASE WHEN entity_prefix IN ('K','KL','KH6') THEN CASE WHEN state='DC' THEN 'MD' WHEN state IN ("
-        "'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI',"
-        "'MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT',"
-        "'VT','VA','WA','WV','WI','WY') THEN state END END");
     QString sql = "SELECT count(*)";
-    for (const QString& counted : {QStringLiteral("entity_prefix"), state, QStringLiteral("cq_zone")}) {
+    for (const QString& counted : {QStringLiteral("entity_prefix"), stateSql(), QStringLiteral("cq_zone")}) {
         sql += ",count(DISTINCT " + counted + "),count(DISTINCT CASE WHEN confirmed=1 THEN " + counted + " END)";
     }
     QSqlQuery query(m_db);
@@ -3480,6 +3503,21 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
         out.dupeAt = QDateTime::fromSecsSinceEpoch(query.value(0).toLongLong(), QTimeZone::utc());
     }
     return out;
+}
+
+QString LogbookStore::firstOf(const QUuid& uid)
+{
+    m_error.clear();
+    if (!hasHistory()) { return {}; }
+    for (const char* const first : {"country", "state", "band"}) {
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT 1 FROM contacts WHERE uid=? AND deleted_at IS NULL AND " + firstSql(QString::fromLatin1(first)),
+                 {text(uid)})) {
+            return {};
+        }
+        if (query.next()) { return QString::fromLatin1(first); }
+    }
+    return {};
 }
 
 QVector<WorkedOn> LogbookStore::workedOn(const QString& country)

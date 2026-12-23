@@ -124,6 +124,7 @@ public:
 
 signals:
     void changed();
+    void cleared(); // The form was emptied, also when it was empty.
     void logged(const QUuid& uid);
     void notLogged(const QString& reason);
 

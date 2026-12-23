@@ -214,6 +214,9 @@ public:
     // with that state is confirmed.
     WorkedStatus worked(const QString& call, const QString& band, const QString& modeGroup, const QDateTime& now,
                         const QString& contestId, const QString& state = {});
+    // What this contact is the first of, as LogFilter::first names it: its
+    // country, or else its state, or else its country on its band.
+    QString firstOf(const QUuid& uid);
     // The bands and mode groups the country has been worked on.
     QVector<WorkedOn> workedOn(const QString& country);
     // Newest first.

@@ -15,12 +15,16 @@ class QPushButton;
 namespace NereusSDR {
 
 class BeamMap;
+class ChosenContact;
+class ContactActions;
 class ContactInProgress;
 class RotorCommandSink;
 namespace RotorLink { class RotorModel; }
 
 // The station in the contact in progress: who and where it is, what is in the
-// log with it, and the way to turn the beam.
+// log with it, and the way to turn the beam. Or, once contacts are chosen in the
+// log, those, until the operator goes on with the entry. Two buttons on top say
+// which of the two it is.
 class NEREUS_GUI_EXPORT StationPanel final : public LogbookPanel {
 public:
     // `rotor` turns the beam and `beam` says where it points. Null without one.
@@ -29,6 +33,9 @@ public:
     QString id() const override { return QStringLiteral("station"); }
     QString title() const override;
     QSize usableMinimum() const override { return {250, 180}; }
+    void showChosen(const QVector<QUuid>& contacts) override;
+    bool isShowingChosen() const { return m_showsChosen; }
+    ContactActions* actions() const { return m_actions; } // Null before something is chosen.
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -36,8 +43,22 @@ protected:
 private:
     void refresh();
     void refreshMap();
+    void present(bool chosen);
+    void say(const QString& words, const QUuid& undoGroup);
     ContactInProgress* const m_contact;
+    RotorCommandSink* const m_sink;
     const QPointer<const RotorLink::RotorModel> m_rotor;
+    QString m_seenCall;
+    bool m_showsChosen{false};
+    QVector<QUuid> m_chosenNow;
+    ContactActions* m_actions{nullptr};
+    ChosenContact* m_chosen{nullptr};
+    QWidget* m_inside;
+    QPushButton* m_showEntry;
+    QPushButton* m_showChosen;
+    QLabel* m_said;
+    QPushButton* m_undo;
+    QUuid m_undoGroup;
     BeamMap* m_map;
     QLabel* m_call;
     QLabel* m_name;

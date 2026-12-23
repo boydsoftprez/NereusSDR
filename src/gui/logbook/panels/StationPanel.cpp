@@ -3,13 +3,15 @@
 #include "StationPanel.h"
 
 #include "BeamMap.h"
+#include "ChosenContact.h"
 #include "StationViews.h"
-#include "core/SpotSourceHost.h"
 #include "gui/applets/QrzApplet.h"
+#include "gui/logbook/ContactActions.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/RotorModel.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LogbookAccess.h"
 
 #include <QDesktopServices>
 #include <QGridLayout>
@@ -25,13 +27,14 @@ using Lookup = ContactInProgress::Lookup;
 
 StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent,
                            const RotorLink::RotorModel* beam)
-    : LogbookPanel(parent), m_contact(contact), m_rotor(beam)
+    : LogbookPanel(parent), m_contact(contact), m_sink(rotor), m_rotor(beam), m_seenCall(contact->call())
 {
     auto* scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* inside = new QWidget(scroll);
+    m_inside = inside;
     auto* outer = new QVBoxLayout(inside);
     outer->setContentsMargins(10, 8, 10, 8);
     outer->setSpacing(8);
@@ -105,13 +108,97 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
     scroll->setWidget(inside);
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);
-    all->addWidget(scroll);
-    connect(contact, &ContactInProgress::changed, this, &StationPanel::refresh);
+    all->setSpacing(0);
+    auto* which = new QHBoxLayout;
+    which->setContentsMargins(10, 8, 10, 0);
+    which->setSpacing(6);
+    m_showEntry = makeButton(QStringLiteral("stationShowEntry"), tr("New contact"), this);
+    m_showChosen = makeButton(QStringLiteral("stationShowChosen"), tr("Chosen in the log"), this);
+    for (QPushButton* const button : {m_showEntry, m_showChosen}) {
+        button->setCheckable(true);
+        which->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [this, button] { present(button == m_showChosen); });
+    }
+    which->addStretch();
+    all->addLayout(which);
+    auto* news = new QHBoxLayout;
+    news->setContentsMargins(10, 6, 10, 0);
+    news->setSpacing(6);
+    m_said = makeLabel(QStringLiteral("stationSaid"), 12, Style::kTextPrimary, this);
+    m_said->setWordWrap(true);
+    m_undo = makeButton(QStringLiteral("stationUndo"), tr("Undo"), this);
+    connect(m_undo, &QPushButton::clicked, this, [this] {
+        m_undo->setEnabled(false);
+        m_actions->undo(m_undoGroup);
+    });
+    news->addWidget(m_said, 1);
+    news->addWidget(m_undo, 0, Qt::AlignTop);
+    all->addLayout(news);
+    all->addWidget(scroll, 1);
+    connect(contact, &ContactInProgress::changed, this, [this] {
+        if (m_seenCall != m_contact->call()) {
+            m_seenCall = m_contact->call();
+            say({}, {});
+            present(false); // The operator went on with the entry.
+        }
+        if (!m_showsChosen) { refresh(); }
+    });
+    connect(contact, &ContactInProgress::cleared, this, [this] {
+        say({}, {});
+        present(false);
+    });
     if (beam) {
         connect(beam, &RotorLink::RotorModel::positionChanged, this, &StationPanel::refreshMap);
         connect(beam, &RotorLink::RotorModel::stateChanged, this, &StationPanel::refreshMap);
     }
-    refresh();
+    say({}, {});
+    present(false);
+}
+
+void StationPanel::showChosen(const QVector<QUuid>& contacts)
+{
+    if (contacts == m_chosenNow) { return; }
+    m_chosenNow = contacts;
+    LogbookAccess* const logbook = m_contact->logbook();
+    if (!contacts.isEmpty() && logbook) {
+        if (!m_chosen) {
+            m_actions = new ContactActions(logbook, this, {});
+            connect(m_actions, &ContactActions::said, this, &StationPanel::say);
+            m_chosen = new ChosenContact(logbook, m_actions, m_sink, m_rotor, m_inside);
+            connect(m_chosen, &ChosenContact::contactsWanted, this, &LogbookPanel::contactsWanted);
+            connect(m_chosen, &ChosenContact::mapWanted, this, &LogbookPanel::mapWanted);
+            static_cast<QVBoxLayout*>(m_inside->layout())->insertWidget(2, m_chosen);
+        }
+        say({}, {});
+        m_chosen->showContacts(contacts);
+    }
+    // After a delete nothing is chosen any more. What was said of it stays.
+    present(!contacts.isEmpty());
+}
+
+void StationPanel::present(bool chosen)
+{
+    m_showsChosen = chosen && m_chosen && !m_chosenNow.isEmpty();
+    m_showEntry->setChecked(!m_showsChosen);
+    m_showChosen->setChecked(m_showsChosen);
+    m_showChosen->setEnabled(!m_chosenNow.isEmpty() && m_chosen);
+    m_showChosen->setToolTip(m_chosenNow.isEmpty() ? tr("Choose a contact in the log or on the map first.") : QString());
+    if (m_chosen) { m_chosen->setVisible(m_showsChosen); }
+    if (m_showsChosen) {
+        m_empty->hide();
+        m_body->hide();
+    } else {
+        refresh();
+    }
+}
+
+void StationPanel::say(const QString& words, const QUuid& undoGroup)
+{
+    setWords(m_said, words);
+    m_said->setVisible(!words.isEmpty());
+    m_undoGroup = undoGroup;
+    m_undo->setVisible(!undoGroup.isNull());
+    m_undo->setEnabled(true);
 }
 
 QString StationPanel::title() const { return LogbookLayouts::panelTitle(id()); }
@@ -124,11 +211,7 @@ void StationPanel::showEvent(QShowEvent* event)
 
 void StationPanel::refreshMap()
 {
-    if (m_contact->call().isEmpty()) { return; }
-    m_map->setHome(GreatCircle::fromMaidenhead(SpotSourceHost::freedvGridSquare()));
-    const double heading = m_rotor ? m_rotor->azimuthDeg() : -1;
-    // As the Turn beam button has it, so that the two agree.
-    m_map->setStation(m_contact->position(), heading >= 0 ? std::optional(heading) : std::nullopt);
+    ChosenContact::aim(m_map, *m_contact, m_rotor);
 }
 
 void StationPanel::refresh()

@@ -277,6 +277,7 @@ void ContactInProgress::clear()
     m_typed.clear();
     forgetStation();
     emit changed();
+    emit cleared();
 }
 
 // ---- alerts ---------------------------------------------------------------

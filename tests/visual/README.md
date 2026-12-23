@@ -490,17 +490,18 @@ scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 window) and `-menus`. New contact, Station, Map, Log, Check log,
 Confirmations, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
 invented spots and three alerts. `-map-beam` shows beam headings with a contact
-chosen, `-chosen` a contact chosen in the Log panel, and `-map-sizes` the map panel by itself at its smallest and at half the
-window, its grid squares, and the small beam map of the Station panel.
+chosen, `-chosen` and `-chosen-review` a contact chosen in the Log panel and shown in Station, then all of them
+(`-several`) and one just deleted there (`-deleted`), and `-map-sizes` the map panel by itself at its smallest, at half the
+window and as a wide strip, its grid squares, and the small beam map of the Station panel.
 The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
 at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
 and `-cards` who to ask for a card (`-ask`) and the three designs of the card.
 WSJT-X, in `-digital`, is the real panel too, with invented contacts logged and
-waiting.
+waiting, and the invented FT8 spots that the log needs.
 A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
-except in Operate, Map and Review, which leave those out.
+except in Operate, Map, Digital, DX chase and Review, which leave those out.
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels
 and the same station.
 

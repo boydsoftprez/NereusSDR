@@ -4,6 +4,9 @@
 
 #include "LogbookPanel.h"
 #include "panels/LogTablePanel.h"
+#include "panels/MapPanel.h"
+
+#include <utility>
 
 namespace NereusSDR {
 
@@ -15,6 +18,7 @@ void LogbookLinks::join(LogbookPanel* panel)
             [this, panel](const QVector<QUuid>& contacts) { choose(contacts, panel); });
     connect(panel, &LogbookPanel::filterChosen, this, [this, panel](const LogFilter& filter) { setFilter(filter, panel); });
     connect(panel, &LogbookPanel::contactsWanted, this, &LogbookLinks::showInLog);
+    connect(panel, &LogbookPanel::mapWanted, this, &LogbookLinks::showOnMap);
     connect(panel, &QObject::destroyed, this, [this] {
         m_panels.removeIf([](const QPointer<LogbookPanel>& one) { return one.isNull(); });
         if (!m_panels.isEmpty()) { return; }
@@ -30,6 +34,15 @@ void LogbookLinks::showInLog(const LogFilter& filter)
 {
     setFilter(filter, nullptr);
     emit logWanted();
+}
+
+void LogbookLinks::showOnMap(const QVector<QUuid>& contacts)
+{
+    if (contacts != m_chosen) { choose(contacts, nullptr); }
+    emit mapWanted();
+    for (const QPointer<LogbookPanel>& panel : std::as_const(m_panels)) {
+        if (auto* const map = dynamic_cast<MapPanel*>(panel.data())) { map->revealChosen(); }
+    }
 }
 
 LogTablePanel* LogbookLinks::logPanel(const QWidget* beside) const

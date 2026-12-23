@@ -29,7 +29,9 @@ public:
     StationLamps(ContactInProgress* contact, QWidget* parent);
     bool hasHeightForWidth() const override { return true; }
     int heightForWidth(int width) const override;
-    QSize sizeHint() const override { return {240, heightForWidth(240)}; }
+    // As high as it has to be at its width, so that a scroll area around it
+    // does not keep room for lines that are not there.
+    QSize sizeHint() const override { return {240, m_height}; }
     QSize minimumSizeHint() const override { return {80, 0}; }
 
 protected:
@@ -43,6 +45,7 @@ private:
     void refresh();
     ContactInProgress* const m_contact;
     QVector<Lamp*> m_lamps;
+    int m_height{0};
 };
 
 // The photo, no larger than its box. Hidden while there is none.
@@ -102,12 +105,13 @@ class NEREUS_GUI_EXPORT EarlierContacts final : public QWidget {
 public:
     static constexpr int kMostRows = 20;
     // `showAll` opens them in the Log panel.
-    EarlierContacts(ContactInProgress* contact, std::function<void()> showAll, QWidget* parent);
+    EarlierContacts(ContactInProgress* contact, std::function<void()> showAll, QWidget* parent, const QString& title = {});
 
 private:
     void refresh();
     void say(const QString& words);
     ContactInProgress* const m_contact;
+    const QString m_heading;
     QLabel* m_title;
     QPushButton* m_all;
     QLabel* m_status;

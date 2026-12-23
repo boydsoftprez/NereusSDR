@@ -126,6 +126,7 @@ StationLamps::StationLamps(ContactInProgress* contact, QWidget* parent) : QWidge
                new Lamp("lampAlert", tr("ALERT"), orange, this),
                new Lamp("lampLotw", tr("LoTW"), green(), this),
                new Lamp("lampQrz", tr("QRZ"), blue, this)};
+    m_height = heightForWidth(240);
     connect(contact, &ContactInProgress::changed, this, &StationLamps::refresh);
     refresh();
 }
@@ -172,6 +173,10 @@ void StationLamps::resizeEvent(QResizeEvent* event)
         m_lamps.at(i)->setTextSize(fit.px);
         m_lamps.at(i)->setGeometry(x, i / across * (Lamp::kHeight + kGap), wide, Lamp::kHeight);
         x += wide + kGap;
+    }
+    if (const int high = heightForWidth(width()); high != m_height) {
+        m_height = high;
+        updateGeometry();
     }
 }
 
@@ -412,7 +417,8 @@ void WorkedTable::refresh()
 
 // ---- earlier contacts -----------------------------------------------------
 
-EarlierContacts::EarlierContacts(ContactInProgress* contact, std::function<void()> showAll, QWidget* parent) : QWidget(parent), m_contact(contact)
+EarlierContacts::EarlierContacts(ContactInProgress* contact, std::function<void()> showAll, QWidget* parent, const QString& title)
+    : QWidget(parent), m_contact(contact), m_heading(title.isEmpty() ? tr("Earlier contacts") : title)
 {
     setObjectName(QStringLiteral("earlierContacts"));
     auto* column = new QVBoxLayout(this);
@@ -465,8 +471,8 @@ void EarlierContacts::refresh()
     if (m_rows) { m_rows->hide(); std::exchange(m_rows, nullptr)->deleteLater(); }
     m_title->setVisible(!all.isEmpty());
     m_all->setVisible(!all.isEmpty());
-    setWords(m_title, all.size() > kMostRows ? tr("Earlier contacts, the latest %1 of %2").arg(kMostRows).arg(all.size())
-                                             : tr("Earlier contacts"));
+    setWords(m_title, all.size() > kMostRows ? tr("%1, the latest %2 of %3").arg(m_heading).arg(kMostRows).arg(all.size())
+                                             : m_heading);
     if (all.isEmpty()) { return; }
     m_rows = new QWidget(this);
     auto* grid = new QGridLayout(m_rows);

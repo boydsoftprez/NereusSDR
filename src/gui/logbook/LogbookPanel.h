@@ -38,6 +38,8 @@ signals:
     void filterChosen(const NereusSDR::LogFilter& filter);
     // The Log panel is to come up with these, from a count or a question.
     void contactsWanted(const NereusSDR::LogFilter& filter);
+    // The map is to come up and show these.
+    void mapWanted(const QVector<QUuid>& contacts);
 };
 
 } // namespace NereusSDR

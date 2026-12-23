@@ -109,6 +109,12 @@ void LogMenus::fillViews()
     filter = {};
     filter.modeGroups = {QStringLiteral("PHONE")};
     add(QStringLiteral("viewVoice"), tr("Voice contacts"), filter);
+    for (const auto& [first, words] : {std::pair{"country", tr("New countries")}, {"band", tr("New on band")},
+                                       {"state", tr("New states")}}) {
+        filter = {};
+        filter.first = QString::fromLatin1(first);
+        add(QStringLiteral("viewFirst_") + filter.first, words, filter);
+    }
     if (!m_views.isEmpty()) { m_viewsMenu->addSeparator(); }
     for (const QJsonObject& view : std::as_const(m_views)) {
         const QString name = view.value("name").toString();

@@ -145,6 +145,10 @@ struct NEREUS_CORE_EXPORT LogFilter {
     int confirmed{-1};    // 1 confirmed for awards (LoTW or a card), 0 not, -1 both.
     bool deleted{false};  // Only the contacts in Deleted. They are left out otherwise.
     bool needsYou{false}; // Only contacts with an open question.
+    // "country", "band" or "state": only the first contact with each country,
+    // with each country on each further band, or with each further one of the
+    // United States. It is the first of the whole log, whatever else is set here.
+    QString first;
     QString check;        // One of LogChecks::rules(). It finds what the last check of the log here found.
     QJsonObject toJson() const;
     static LogFilter fromJson(const QJsonObject& json);

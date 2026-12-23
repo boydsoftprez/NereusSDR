@@ -11756,13 +11756,15 @@ void sceneLogbookMapSizes(SceneContext& ctx)
         return;
     }
     SpotModel spots;
+    LiveSpots live(&spots, &log, nullptr, logbookNow);
     addInventedSpots(spots);
     QWidget board(nullptr, Qt::Window);
     board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
     board.setAttribute(Qt::WA_StyledBackground);
     board.setObjectName(QStringLiteral("mapBoard"));
     board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#mapBoard { background: %1; }").arg(Style::kPanelBg), &board));
-    MapPanel map(&log, &spots, &board, logbookNow);
+    MapPanel map(&log, &board, logbookNow);
+    map.setSpots(&live, [](int) { return QString(); });
     const auto take = [&](const QString& image, const QSize& size) {
         board.resize(size);
         map.resize(size);
@@ -11776,6 +11778,7 @@ void sceneLogbookMapSizes(SceneContext& ctx)
         const QString view = beam ? QStringLiteral("-beam") : QStringLiteral("-world");
         take(QStringLiteral("least") + view, map.usableMinimum());
         take(QStringLiteral("half") + view, {750, 700});
+        take(QStringLiteral("wide") + view, {1488, 420});
     }
     click("mapWorld");
     click("mapGrids");
@@ -11994,7 +11997,7 @@ void appendCheckScenes(const Add& add)
     });
 }
 
-// Two that WSJT-X logged and two that wait: one that was already logged, and
+// Three that WSJT-X logged and two that wait: one that was already logged, and
 // one that came with automatic logging off.
 void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
 {
@@ -12002,8 +12005,9 @@ void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
     logging.setAutomatic(true);
     Test::WsjtxContact contact;
     int minute = 5;
-    for (const auto& [call, mode] : {std::pair{"K1ABCD", "FT8"}, {"VE3XYZA", "FT4"}, {"K1ABCD", "FT8"}, {"G4ABCD", "FT8"}}) {
-        if (minute == 14) { logging.setAutomatic(false); }
+    for (const auto& [call, mode] : {std::pair{"K1ABCD", "FT8"}, {"VE3XYZA", "FT4"}, {"TF3ABCD", "FT8"}, {"K1ABCD", "FT8"},
+                                      {"G4ABCD", "FT8"}}) {
+        if (minute == 17) { logging.setAutomatic(false); }
         contact.call = QString::fromLatin1(call);
         contact.mode = QString::fromLatin1(mode);
         contact.on = QDateTime(QDate(2026, 12, 20), QTime(14, minute), QTimeZone::utc());
@@ -12025,7 +12029,9 @@ void hearInventedSpots(SpotModel& spots, const QDateTime& now)
         {"VK3QRJ", 14.2700, "USB", 14}, {"PY2QRK", 14.2850, "USB", 6},  {"W6QRL", 14.2920, "USB", 9},
         {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3},
         {"I2QRP", 7.1550, "LSB", 16},   {"HB9QRQ", 21.0250, "CW", 5},   {"K4QRR", 21.2950, "USB", 1},
-        {"CE3QRS", 28.4500, "USB", 9},  {"GM4QRT", 28.0740, "FT8", 4},  {"VE3QRU", 3.7800, "LSB", 19}};
+        {"CE3QRS", 28.4500, "USB", 9},  {"GM4QRT", 28.0740, "FT8", 4},
+        {"3B8QXA", 21.0740, "FT8", 1},  {"OX3QXC", 7.0740, "FT8", 3},   {"5R8QXD", 18.1000, "FT8", 6},
+        {"A35QXE", 24.9150, "FT8", 2},  {"VP8QXB", 14.0740, "FT8", 5},  {"VE3QRU", 3.7800, "LSB", 19}};
     int index = 0;
     for (const Heard& heard : kHeard) {
         spots.applySpotStatus(++index, {{"callsign", heard.call}, {"rx_freq", QString::number(heard.mhz, 'f', 6)},
@@ -12071,7 +12077,11 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                                nullptr, {60000, 0});
             if (panels) {
                 window.panels()->addKind(QStringLiteral("wsjtx"), LogbookLayouts::panelTitle(QStringLiteral("wsjtx")),
-                    [&wsjtx](QWidget* parent) { return new WsjtxPanel(&wsjtx, parent); });
+                    [&wsjtx, &live](QWidget* parent) {
+                        auto* panel = new WsjtxPanel(&wsjtx, parent);
+                        panel->setSpots(&live, [](int) { return QString(); });
+                        return panel;
+                    });
                 contact.setRadioReader([reader] { return RadioNow::from(reader()); });
                 const GoToSpot stay = [](int) { return QString(); };
                 live.lightLampOf(&contact);
@@ -12098,17 +12108,23 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 window.panels()->addKind(QStringLiteral("station"), LogbookLayouts::panelTitle(QStringLiteral("station")),
                     [&contact](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
                 window.panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
-                    [&log, &spots](QWidget* parent) { return new MapPanel(&log, &spots, parent, logbookNow); });
+                    [&log, &live, stay](QWidget* parent) {
+                        auto* panel = new MapPanel(&log, parent, logbookNow);
+                        panel->setSpots(&live, stay);
+                        return panel;
+                    });
                 window.panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
                     [&log](QWidget* parent) { return new LogTablePanel(&log, parent, logbookNow); });
                 window.panels()->addKind(QStringLiteral("checkLog"), LogbookLayouts::panelTitle(QStringLiteral("checkLog")),
                     [&log](QWidget* parent) { return new CheckLogPanel(&log, parent); });
                 window.panels()->addKind(QStringLiteral("confirmations"), LogbookLayouts::panelTitle(QStringLiteral("confirmations")),
                     [&log](QWidget* parent) { return new ConfirmationsPanel(&log, parent); });
-                // These three layouts are shown as an operator has them, without
+                // These layouts are shown as an operator has them, without
                 // the panels that are still to come.
                 static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
-                                              QStringLiteral("look-logbook-review"), QStringLiteral("look-logbook-chosen")};
+                                              QStringLiteral("look-logbook-review"), QStringLiteral("look-logbook-chosen"),
+                                              QStringLiteral("look-logbook-digital"), QStringLiteral("look-logbook-dx-chase"),
+                                              QStringLiteral("look-logbook-chosen-review")};
                 if (!asIs.contains(name)) { Test::addPlainPanels(window.panels()); }
                 enterInventedContact(contact);
             }
@@ -12160,13 +12176,26 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
     });
-    // Chosen in the Log panel, and so on the map.
-    add(QStringLiteral("look-logbook-chosen"), names.first(), true, true,
-        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
-        window.panels()->panel(QStringLiteral("log"))->findChild<QTableView*>(QStringLiteral("logTable"))->selectRow(2);
-        pump(kDialogSettleMs);
-        captureDialog(ctx, &window, image);
-    });
+    // Chosen in the Log panel, and so on the map and in the Station panel. Then
+    // several, and one that was just deleted there.
+    for (const auto& [scene, layout] : {std::pair{QStringLiteral("look-logbook-chosen"), names.first()},
+                                        {QStringLiteral("look-logbook-chosen-review"), QStringLiteral("Review")}}) {
+        add(scene, layout, true, true,
+            [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+            auto* const table = window.panels()->panel(QStringLiteral("log"))->findChild<QTableView*>(QStringLiteral("logTable"));
+            table->selectRow(2);
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+            table->selectAll();
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image + QStringLiteral("-several"));
+            table->selectRow(1);
+            pump(2 * kDialogSettleMs);
+            window.panels()->panel(QStringLiteral("station"))->findChild<QPushButton*>(QStringLiteral("chosenDelete"))->click();
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image + QStringLiteral("-deleted"));
+        });
+    }
     add(QStringLiteral("look-logbook-trouble"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
         log.setDocument({{"problem", ""}, {"waiting", 3},

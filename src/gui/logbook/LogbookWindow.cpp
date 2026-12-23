@@ -196,6 +196,7 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
     m_panels = new PanelArea(this);
     connect(m_panels, &PanelArea::panelMade, m_links, &LogbookLinks::join);
     connect(m_links, &LogbookLinks::logWanted, this, [this] { m_panels->show(QStringLiteral("log")); });
+    connect(m_links, &LogbookLinks::mapWanted, this, [this] { m_panels->show(QStringLiteral("map")); });
     column->addWidget(makeButtons());
     auto* around = new QVBoxLayout;
     around->setContentsMargins(8, 0, 8, 8);

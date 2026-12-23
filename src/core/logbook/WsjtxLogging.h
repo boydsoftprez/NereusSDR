@@ -42,6 +42,11 @@ public:
         LogEntry entry;
         QString why; // For the operator.
     };
+    struct Logged {
+        LogEntry entry;
+        QString country; // Empty when the callsign does not tell.
+        QString first;   // What it was the first of, as LogFilter::first names it.
+    };
     static constexpr int kMostHeld = 200;
     static constexpr int kSameMinutes = 10;
 
@@ -74,7 +79,7 @@ public:
     void skip(const QUuid& uid);
     void readHeld(); // Again, as another window may have changed it.
     // What went into the log since this was made, newest first.
-    const QList<LogEntry>& logged() const { return m_logged; }
+    const QList<Logged>& logged() const { return m_logged; }
 
 signals:
     void changed();
@@ -91,6 +96,7 @@ private:
     void decide(const Coming& contact);
     void finish(const QUuid& uid);
     void save(const QUuid& uid, const LogEntry& entry, std::function<void(QString problem)> done);
+    void addLogged(const Logged& contact);
     void hold(const QUuid& uid, const LogEntry& entry, const QString& why);
     void changeHeld(const std::function<void(QList<Held>&)>& change);
     void setHearing(Hearing hearing);
@@ -108,7 +114,7 @@ private:
     QList<QUuid> m_saving;
     QList<Held> m_held;
     bool m_unwritten{false}; // The file does not have what is held here.
-    QList<LogEntry> m_logged;
+    QList<Logged> m_logged;
 };
 
 } // namespace NereusSDR

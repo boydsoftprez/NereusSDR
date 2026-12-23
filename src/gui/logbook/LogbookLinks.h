@@ -27,6 +27,8 @@ public:
     void join(LogbookPanel* panel);
     // Opens the Log panel with these contacts.
     void showInLog(const LogFilter& filter);
+    // Opens the map with these contacts chosen on it.
+    void showOnMap(const QVector<QUuid>& contacts);
     // The one on screen, in the window of `beside` if there is one. Null for none.
     LogTablePanel* logPanel(const QWidget* beside) const;
     const QVector<QUuid>& chosen() const { return m_chosen; }
@@ -34,6 +36,7 @@ public:
 
 signals:
     void logWanted(); // The Log panel has to come up.
+    void mapWanted(); // And the map.
 
 private:
     void choose(const QVector<QUuid>& contacts, const LogbookPanel* from);

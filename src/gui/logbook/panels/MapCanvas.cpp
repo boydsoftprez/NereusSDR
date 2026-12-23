@@ -3,6 +3,7 @@
 #include "MapCanvas.h"
 
 #include "MapOutlines.h"
+#include "SpotLook.h"
 #include "core/QrzBeam.h"
 #include "core/logbook/MapGeometry.h"
 #include "gui/StyleConstants.h"
@@ -52,22 +53,18 @@ constexpr QColor kConfirmed{111, 207, 124};
 constexpr QColor kNotConfirmed{109, 159, 196};
 constexpr QColor kAround{7, 9, 13};
 
-struct NeedLook {
-    MapCanvas::Need need;
+// As the key and the pointer name them.
+struct NeedWords {
+    SpotNeed need;
     const char* words;
-    QColor colour;
 };
-constexpr NeedLook kNeeds[] = {
-    {MapCanvas::Need::Country, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "New country"), {255, 84, 84}},
-    {MapCanvas::Need::Band, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "New band"), {255, 152, 26}},
-    {MapCanvas::Need::Mode, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "New mode"), {255, 216, 26}},
-    {MapCanvas::Need::Confirmation, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "Not confirmed"), {190, 180, 110}},
-    {MapCanvas::Need::None, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "Worked before"), {150, 165, 178}},
+constexpr NeedWords kNeeds[] = {
+    {SpotNeed::NewCountry, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "New country")},
+    {SpotNeed::NewOnBand, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "New on band")},
+    {SpotNeed::NewForMode, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "New for mode")},
+    {SpotNeed::NotConfirmed, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "Country not confirmed")},
+    {SpotNeed::Worked, QT_TRANSLATE_NOOP("NereusSDR::MapCanvas", "Worked before")},
 };
-const NeedLook& lookOf(MapCanvas::Need need)
-{
-    return *std::find_if(std::begin(kNeeds), std::end(kNeeds), [need](const NeedLook& look) { return look.need == need; });
-}
 
 QFont sized(QFont font, int px, bool bold = false)
 {
@@ -213,17 +210,45 @@ QPointF MapCanvas::project(const GeoPosition& at) const
     return isBeam() ? MapGeometry::beam(*m_home, at) : MapGeometry::flat(at);
 }
 
-QPointF MapCanvas::screen(const GeoPosition& at) const
+QPointF MapCanvas::place(const GeoPosition& at) const
 {
     return (project(at) - m_middle) * scale() + area().center();
+}
+
+QPointF MapCanvas::screen(const GeoPosition& at) const
+{
+    const QPointF here = place(at);
+    if (isBeam()) { return here; }
+    const double middle = area().center().x();
+    return {middle + std::remainder(here.x() - middle, worldWidth()), here.y()};
+}
+
+QVector<double> MapCanvas::copies(double around) const
+{
+    if (isBeam()) { return {0}; }
+    const double wide = worldWidth();
+    const double left = area().center().x() - (180 + m_middle.x()) * scale(); // Of the copy the middle is in.
+    QVector<double> out;
+    for (int i = static_cast<int>(std::ceil((-around - wide - left) / wide)); left + i * wide < width() + around; ++i) {
+        // One that only touches the edge is not to be seen.
+        if (left + (i + 1) * wide > 0.5 - around && left + i * wide < width() + around - 0.5) { out.append(i * wide); }
+    }
+    return out;
+}
+
+double MapCanvas::distance(const GeoPosition& from, const QPointF& to) const
+{
+    QPointF off = place(from) - to;
+    if (!isBeam()) { off.setX(std::remainder(off.x(), worldWidth())); }
+    return std::hypot(off.x(), off.y());
 }
 
 std::optional<GeoPosition> MapCanvas::unproject(const QPointF& screen) const
 {
     const QPointF at = (screen - area().center()) / scale() + m_middle;
     if (isBeam()) { return MapGeometry::beamPosition(*m_home, at); }
-    if (std::abs(at.x()) > 180 || std::abs(at.y()) > 90) { return std::nullopt; }
-    return GeoPosition{-at.y(), at.x()};
+    // The sea beyond a pole is as dark as the pole.
+    return GeoPosition{std::clamp(-at.y(), -90.0, 90.0), std::remainder(at.x(), 360.0)};
 }
 
 void MapCanvas::keepInView()
@@ -234,11 +259,25 @@ void MapCanvas::keepInView()
         if (out > 1) { m_middle /= out; }
         return;
     }
-    const double halfWide = width() / scale() / 2;
     const double halfHigh = area().height() / scale() / 2;
     if (!m_moved) { m_middle = {0, -kUsualMiddle}; }
     const auto within = [](double at, double room) { return room <= 0 ? 0.0 : std::clamp(at, -room, room); };
-    m_middle = {within(m_middle.x(), 180 - halfWide), within(m_middle.y(), 90 - halfHigh)};
+    // There is always more of the world to the east and the west.
+    m_middle = {std::remainder(m_middle.x(), 360.0), within(m_middle.y(), 90 - halfHigh)};
+}
+
+void MapCanvas::bringIntoView(const QVector<GeoPosition>& points)
+{
+    constexpr double kFromEdge = 12;
+    const QRectF room = area().adjusted(kFromEdge, kFromEdge, -kFromEdge, -kFromEdge);
+    const auto seen = [&] {
+        return points.isEmpty() || std::any_of(points.cbegin(), points.cend(), [&](const GeoPosition& at) { return room.contains(screen(at)); });
+    };
+    if (seen()) { return; }
+    m_middle = project(points.first());
+    m_moved = true;
+    keepInView();
+    redraw();
 }
 
 void MapCanvas::resetView()
@@ -307,8 +346,8 @@ void MapCanvas::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.drawPixmap(0, 0, m_drawn);
+    drawKey(p); // Under the rings, which must all be seen.
     drawOver(p);
-    drawLegend(p);
     if (hasFocus()) {
         p.setBrush(Qt::NoBrush);
         p.setPen(faint(MapColours::kHome, 0.6));
@@ -320,21 +359,23 @@ void MapCanvas::drawMap(QPainter& p) const
 {
     const double k = scale();
     const QPointF zero = area().center() - m_middle * k; // Where the map's own 0, 0 is.
-    const QTransform place(k, 0, 0, k, zero.x(), zero.y());
     const MapOutlines& outlines = MapOutlines::shared();
-    const QRectF world(zero.x() - 180 * k, zero.y() - 90 * k, 360 * k, 180 * k);
-    QPainterPath edge;
-    if (isBeam()) {
-        edge.addEllipse(zero, k, k);
-    } else {
-        edge.addRect(world);
-    }
-    p.fillPath(edge, MapColours::kSea);
+    const QVector<double> worlds = copies(0);
     p.save();
-    p.setClipPath(edge);
-    p.fillPath(place.map(isBeam() ? m_beamLand : outlines.flatLand()), MapColours::kLand);
-    p.setPen(QPen(MapColours::kStates, 0.7));
-    p.drawPath(place.map(isBeam() ? m_beamStates : outlines.flatStates()));
+    if (isBeam()) {
+        QPainterPath edge;
+        edge.addEllipse(zero, k, k);
+        p.fillPath(edge, MapColours::kSea);
+        p.setClipPath(edge);
+    } else {
+        p.fillRect(rect(), MapColours::kSea);
+    }
+    for (const double right : worlds) {
+        const QTransform there(k, 0, 0, k, zero.x() + right, zero.y());
+        p.fillPath(there.map(isBeam() ? m_beamLand : outlines.flatLand()), MapColours::kLand);
+        p.setPen(QPen(MapColours::kStates, 0.7));
+        p.drawPath(there.map(isBeam() ? m_beamStates : outlines.flatStates()));
+    }
     if (m_options.night) { drawNight(p); }
     if (m_options.grids) { drawGrids(p); }
     p.restore();
@@ -365,15 +406,19 @@ void MapCanvas::drawMap(QPainter& p) const
         }
     }
     const QRectF seen = rect().toRectF().adjusted(-8, -8, 8, 8);
+    const QVector<double> around = copies(8);
     for (const LogPlace* const row : std::as_const(shown)) {
-        const QPointF at = screen(row->position);
-        if (!seen.contains(at)) { continue; }
+        const QPointF first = place(row->position);
         const QColor colour = colourOf(*row);
         // A place with more contacts is a little larger.
         const double radius = kDot + std::min(3.0, std::log10(row->contacts) * 1.3);
         p.setPen(row->isCountry() ? QPen(colour, 1.5) : QPen(Qt::NoPen));
         p.setBrush(row->isCountry() ? QBrush(Qt::NoBrush) : QBrush(colour));
-        p.drawEllipse(at, radius + (row->isCountry() ? 1 : 0), radius + (row->isCountry() ? 1 : 0));
+        const double size = radius + (row->isCountry() ? 1 : 0);
+        for (const double right : around) {
+            const QPointF at = first + QPointF(right, 0);
+            if (seen.contains(at)) { p.drawEllipse(at, size, size); }
+        }
     }
 }
 
@@ -404,7 +449,7 @@ void MapCanvas::drawGrids(QPainter& p) const
         QPolygonF out;
         const auto side = [&](double lon, double lat, double dLon, double dLat) {
             for (int i = 0; i < parts; ++i) {
-                out << screen({lat + dLat * i / parts, lon + dLon * i / parts});
+                out << place({lat + dLat * i / parts, lon + dLon * i / parts});
             }
         };
         side(square.west, square.south, 0, square.height);
@@ -412,6 +457,10 @@ void MapCanvas::drawGrids(QPainter& p) const
         side(square.west + square.width, square.south + square.height, 0, -square.height);
         side(square.west + square.width, square.south, -square.width, 0);
         return out;
+    };
+    const QVector<double> worlds = copies(0);
+    const auto draw = [&p, &worlds](const QPolygonF& shape) {
+        for (const double right : worlds) { p.drawPolygon(shape.translated(right, 0)); }
     };
     const auto readable = [this](const MapGeometry::GridSquare& square) {
         const QPointF at = project(square.middle());
@@ -425,18 +474,18 @@ void MapCanvas::drawGrids(QPainter& p) const
         square = square || row.confirmed;
         fields.insert(row.at.left(2), true);
     }
-    const auto label = [&p, this](const MapGeometry::GridSquare& square, const QString& name, int px, double strength) {
+    const auto label = [&p, &worlds, this](const MapGeometry::GridSquare& square, const QString& name, int px, double strength) {
         p.setFont(sized(font(), px));
         p.setPen(faint(Qt::white, strength));
-        const QPointF at = screen(square.middle());
-        p.drawText(QRectF(at.x() - 40, at.y() - 10, 80, 20), Qt::AlignCenter, name);
+        const QPointF at = place(square.middle());
+        for (const double right : worlds) { p.drawText(QRectF(at.x() + right - 40, at.y() - 10, 80, 20), Qt::AlignCenter, name); }
     };
     p.setPen(Qt::NoPen);
     for (auto it = worked.cbegin(); it != worked.cend(); ++it) {
         const auto square = MapGeometry::gridSquare(it.key());
         if (square) {
             p.setBrush(faint(it.value() ? kConfirmed : kNotConfirmed, 0.45));
-            p.drawPolygon(outline(*square, 1));
+            draw(outline(*square, 1));
         }
     }
     p.setBrush(Qt::NoBrush);
@@ -445,7 +494,7 @@ void MapCanvas::drawGrids(QPainter& p) const
             const auto field = MapGeometry::gridSquare(QString(QChar(across)) + QChar(up));
             if (!field || !readable(*field)) { continue; }
             p.setPen(QPen(faint(Qt::white, 0.12), 0.8));
-            p.drawPolygon(outline(*field, isBeam() ? 6 : 1));
+            draw(outline(*field, isBeam() ? 6 : 1));
         }
     }
     // Names only where there is room for them.
@@ -466,35 +515,39 @@ void MapCanvas::drawGrids(QPainter& p) const
 void MapCanvas::drawPath(QPainter& p, const GeoPosition& to, int steps) const
 {
     if (isBeam()) {
-        p.drawLine(screen(*m_home), screen(to));
+        p.drawLine(place(*m_home), place(to));
         return;
     }
+    const QVector<double> worlds = copies(0);
     for (const QVector<GeoPosition>& piece : MapGeometry::path(*m_home, to, steps)) {
         QPolygonF line;
-        for (const GeoPosition& at : piece) { line << screen(at); }
-        p.drawPolyline(line);
+        for (const GeoPosition& at : piece) { line << place(at); }
+        for (const double right : worlds) { p.drawPolyline(line.translated(right, 0)); }
     }
 }
 
 void MapCanvas::drawOver(QPainter& p) const
 {
+    const QVector<double> around = copies(kSpotRing + 2);
     if (m_options.spots && !m_until) {
         p.setBrush(Qt::NoBrush);
         for (const Spot& spot : m_spots) {
-            p.setPen(QPen(lookOf(spot.need).colour, 2));
-            p.drawEllipse(screen(spot.position), kSpotRing, kSpotRing);
+            p.setPen(QPen(needColour(spot.need), 2));
+            for (const double right : around) { p.drawEllipse(place(spot.position) + QPointF(right, 0), kSpotRing, kSpotRing); }
         }
     }
     for (const Chosen& contact : m_chosen) {
-        const QPointF at = screen(contact.position);
         p.setPen(QPen(faint(MapColours::kChosen, 0.95), 2.2));
         p.setBrush(Qt::NoBrush);
         if (m_home) { drawPath(p, contact.position, 64); }
         p.setBrush(contact.fromGrid ? QBrush(MapColours::kChosen) : QBrush(kAround));
-        p.drawEllipse(at, 5, 5);
-        if (m_chosen.size() < 9) {
-            p.setFont(sized(font(), 13, true));
-            const QRectF words = p.fontMetrics().boundingRect(contact.callsign).toRectF();
+        const QPointF first = place(contact.position);
+        for (const double right : around) { p.drawEllipse(first + QPointF(right, 0), 5, 5); }
+        if (m_chosen.size() >= 9) { continue; }
+        p.setFont(sized(font(), 13, true));
+        const QRectF words = p.fontMetrics().boundingRect(contact.callsign).toRectF();
+        for (const double right : around) {
+            const QPointF at = first + QPointF(right, 0);
             const bool left = at.x() + 12 + words.width() > width();
             const QPointF from(left ? at.x() - 10 - words.width() : at.x() + 10, at.y() + 5);
             p.setPen(kAround);
@@ -506,7 +559,7 @@ void MapCanvas::drawOver(QPainter& p) const
     if (m_home) {
         p.setPen(QPen(MapColours::kHome, 2));
         p.setBrush(MapColours::kChosen);
-        p.drawEllipse(screen(*m_home), 4, 4);
+        for (const double right : around) { p.drawEllipse(place(*m_home) + QPointF(right, 0), 4, 4); }
     }
     if (isBeam()) {
         p.setPen(MapColours::kWords);
@@ -533,7 +586,7 @@ void MapCanvas::drawOver(QPainter& p) const
     }
 }
 
-void MapCanvas::drawLegend(QPainter& p) const
+void MapCanvas::drawKey(QPainter& p) const
 {
     struct Part {
         QString words;
@@ -543,9 +596,9 @@ void MapCanvas::drawLegend(QPainter& p) const
     QVector<Part> parts;
     if (isSmall() && isBeam()) { return; } // It would cover the map. Pointing at a dot says the same.
     if (m_options.spots && !m_until && !isSmall()) {
-        for (const NeedLook& look : kNeeds) {
-            if (std::any_of(m_spots.cbegin(), m_spots.cend(), [&](const Spot& spot) { return spot.need == look.need; })) {
-                parts.append({tr(look.words), look.colour, true});
+        for (const NeedWords& row : kNeeds) {
+            if (std::any_of(m_spots.cbegin(), m_spots.cend(), [&](const Spot& spot) { return spot.need == row.need; })) {
+                parts.append({tr(row.words), needColour(row.need), true});
             }
         }
     }
@@ -585,11 +638,28 @@ void MapCanvas::drawLegend(QPainter& p) const
         lines.last().append(parts.at(i));
         used += needs;
     }
-    double y = height() - 5 - static_cast<double>(high * lines.size());
-    for (const QVector<Part>& line : std::as_const(lines)) {
+    const double top = height() - 5 - static_cast<double>(high * lines.size());
+    const auto lengthOf = [&wide](const QVector<Part>& line) {
         int total = -kGap;
         for (const Part& part : line) { total += wide(part) + kGap; }
-        double x = width() - 8 - total;
+        return total;
+    };
+    // On the right, or on the left where that leaves the spots free.
+    int widest = 0;
+    for (const QVector<Part>& line : std::as_const(lines)) { widest = std::max(widest, lengthOf(line)); }
+    const auto covers = [&](double left) {
+        const QRectF box = QRectF(left, top, widest + 16, height() - top).adjusted(-kSpotRing, -kSpotRing, kSpotRing, kSpotRing);
+        const QVector<double> around = copies(kSpotRing);
+        return m_options.spots && !m_until && std::any_of(m_spots.cbegin(), m_spots.cend(), [&](const Spot& spot) {
+            return std::any_of(around.cbegin(), around.cend(),
+                               [&](double right) { return box.contains(place(spot.position) + QPointF(right, 0)); });
+        });
+    };
+    const bool onLeft = covers(width() - 16 - widest) && !covers(0);
+    double y = top;
+    for (const QVector<Part>& line : std::as_const(lines)) {
+        const int total = lengthOf(line);
+        double x = onLeft ? 8 : width() - 8 - total;
         p.fillRect(QRectF(x - 4, y, total + 8, high), faint(kAround, 0.72));
         for (const Part& part : line) {
             if (part.ring) {
@@ -612,7 +682,7 @@ std::optional<int> MapCanvas::spotAt(const QPointF& at) const
     if (!m_options.spots || m_until) { return std::nullopt; }
     // The last drawn is on top.
     for (auto it = m_spots.crbegin(); it != m_spots.crend(); ++it) {
-        if (QLineF(screen(it->position), at).length() <= kSpotRing + 1) { return it->index; }
+        if (distance(it->position, at) <= kSpotRing + 1) { return it->index; }
     }
     return std::nullopt;
 }
@@ -623,7 +693,7 @@ QStringList MapCanvas::placesAt(const QPointF& at) const
     double best = kReach;
     for (const LogPlace& row : m_places.rows) {
         if (!isShown(row)) { continue; }
-        const double away = QLineF(screen(row.position), at).length();
+        const double away = distance(row.position, at);
         if (away <= best) {
             best = away;
             nearest = &row;
@@ -633,7 +703,7 @@ QStringList MapCanvas::placesAt(const QPointF& at) const
     if (!nearest) { return out; }
     const QPointF middle = screen(nearest->position);
     for (const LogPlace& row : m_places.rows) {
-        if (isShown(row) && !out.contains(row.at) && QLineF(screen(row.position), middle).length() <= kSameSpot) {
+        if (isShown(row) && !out.contains(row.at) && distance(row.position, middle) <= kSameSpot) {
             out.append(row.at);
         }
     }
@@ -644,7 +714,7 @@ QString MapCanvas::wordsAt(const QPointF& at) const
 {
     if (const std::optional<int> index = spotAt(at)) {
         const auto spot = std::find_if(m_spots.cbegin(), m_spots.cend(), [&](const Spot& s) { return s.index == *index; });
-        return tr("%1\n%2. On the air now. Click to tune.").arg(spot->words, tr(lookOf(spot->need).words));
+        return tr("%1. On the air now. Click to tune.").arg(spot->words);
     }
     const QStringList places = placesAt(at);
     QStringList out;

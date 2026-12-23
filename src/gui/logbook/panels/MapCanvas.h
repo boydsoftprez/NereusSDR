@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/logbook/LogTypes.h"
+#include "core/logbook/SpotRanking.h"
 #include "gui/NereusGuiExport.h"
 
 #include <QPainterPath>
@@ -18,6 +19,9 @@ namespace NereusSDR {
 // The map itself: draws what MapPanel gives it, and says what was clicked. It
 // is moved by dragging or the arrow keys, and made larger with the wheel, its
 // two buttons or + and -. What is in the middle stays there when it is resized.
+//
+// The world goes on at the sides: a map wider than the world has it more than
+// once, and every copy can be clicked. Beyond the poles there is only sea.
 class NEREUS_GUI_EXPORT MapCanvas final : public QWidget {
     Q_OBJECT
 public:
@@ -30,13 +34,16 @@ public:
         bool byConfirmed{false}; // Otherwise by band.
         bool operator==(const Options&) const = default;
     };
-    // What working a spot would be, the best first.
-    enum class Need { Country, Band, Mode, Confirmation, None };
     struct Spot {
         int index{-1};
         GeoPosition position;
-        QString words; // Callsign, frequency and mode.
-        Need need{Need::None};
+        QString words; // Callsign, frequency and mode, and what it would be.
+        SpotNeed need{SpotNeed::Worked};
+        bool operator==(const Spot& other) const
+        {
+            return index == other.index && need == other.need && words == other.words
+                && position.latitudeDeg == other.position.latitudeDeg && position.longitudeDeg == other.position.longitudeDeg;
+        }
     };
     struct Chosen {
         QString callsign;
@@ -52,6 +59,7 @@ public:
     void setHome(const std::optional<GeoPosition>& home);
     void setPlaces(const LogPlaces& places);
     void setSpots(const QVector<Spot>& spots);
+    const QVector<Spot>& spots() const { return m_spots; }
     void setChosen(const QVector<Chosen>& contacts);
     const QVector<Chosen>& chosen() const { return m_chosen; }
     // For day and night. One chosen contact shows its own time instead.
@@ -62,7 +70,10 @@ public:
     void resetView();
     void zoomBy(double factor) { zoomAt(area().center(), factor); }
     double zoom() const { return m_zoom; }
-    // Where a point is in this widget now, and what there is at one.
+    // Moves the map when none of these can be seen.
+    void bringIntoView(const QVector<GeoPosition>& points);
+    // Where a point is in this widget now, in the copy of the world nearest to
+    // the middle, and what there is at one.
     QPointF screen(const GeoPosition& at) const;
     QStringList placesAt(const QPointF& at) const; // Named as in LogPlace::at.
     std::optional<int> spotAt(const QPointF& at) const;
@@ -91,6 +102,14 @@ private:
     // Pixels for one unit of MapGeometry's beam or flat map.
     double scale() const;
     QPointF project(const GeoPosition& at) const;
+    // In the copy of the world that the middle is in.
+    QPointF place(const GeoPosition& at) const;
+    double worldWidth() const { return 360 * scale(); } // Not of the beam map.
+    // How far to the right each copy that can be seen is, with `around` pixels
+    // to spare. The beam map is there once.
+    QVector<double> copies(double around) const;
+    // From a point in this widget to the nearest copy of a place.
+    double distance(const GeoPosition& from, const QPointF& to) const;
     std::optional<GeoPosition> unproject(const QPointF& screen) const;
     void keepInView();
     void zoomAt(const QPointF& at, double factor);
@@ -105,7 +124,7 @@ private:
     void drawGrids(QPainter& p) const;
     void drawPath(QPainter& p, const GeoPosition& to, int steps) const;
     void drawOver(QPainter& p) const;
-    void drawLegend(QPainter& p) const;
+    void drawKey(QPainter& p) const;
     QString wordsAt(const QPointF& at) const;
 
     Options m_options;

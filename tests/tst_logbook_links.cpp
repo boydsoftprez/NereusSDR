@@ -53,7 +53,7 @@ struct Desk {
         };
         add("new", [this](QWidget* parent) { return new NewContactPanel(&contact, nullptr, parent); });
         add("station", [this](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
-        add("map", [this](QWidget* parent) { return new MapPanel(&log, nullptr, parent); });
+        add("map", [this](QWidget* parent) { return new MapPanel(&log, parent); });
         add("log", [this](QWidget* parent) { return new LogTablePanel(&log, parent); });
         window->resize(1512, 869);
         window->showLayout("Operate");
@@ -151,6 +151,90 @@ private slots:
         QVERIFY(desk.table()->isVisible());
         QCOMPARE(desk.table()->filter().text, "DL9QXC");
         QTRY_COMPARE(desk.table()->shownCount(), 1);
+    }
+
+    void theStationPanelShowsWhatIsChosenUntilTheOperatorGoesOn()
+    {
+        Desk desk;
+        QTRY_VERIFY(desk.table()->model()->contactAt(1));
+        auto* const station = desk.panel<StationPanel>("station");
+        const auto words = [station](const char* name) {
+            const auto* const label = station->findChild<QLabel*>(QLatin1String(name));
+            return label && label->isVisibleTo(station) ? label->text() : QString();
+        };
+        const auto button = [station](const char* name) { return station->findChild<QPushButton*>(QLatin1String(name)); };
+        QVERIFY(!station->isShowingChosen() && !button("stationShowChosen")->isEnabled());
+        desk.contact.setCall("LU4QSB");
+        QCOMPARE(words("stationCall"), "LU4QSB");
+
+        desk.rows()->selectRow(1);
+        QTRY_COMPARE(words("chosenCall"), "DL9QXC");
+        QVERIFY(station->isShowingChosen() && button("stationShowChosen")->isChecked());
+        QCOMPARE(words("stationCall"), "");
+        QCOMPARE(words("chosen_time"), "2026-01-01 12:00:00");
+        QCOMPARE(words("chosen_mode"), "40m CW");
+        QCOMPARE(words("chosen_confirmed"), "Not yet");
+        QVERIFY(words("chosenVerdict").startsWith("Your first contact with"));
+        QCOMPARE(desk.contact.call(), "LU4QSB"); // The entry is as it was.
+        // Back and forth by hand.
+        button("stationShowEntry")->click();
+        QCOMPARE(words("stationCall"), "LU4QSB");
+        button("stationShowChosen")->click();
+        QCOMPARE(words("chosenCall"), "DL9QXC");
+        desk.contact.type("NAME", "Someone"); // Not another station.
+        QVERIFY(station->isShowingChosen());
+        desk.contact.setCall("LU4QSBX");
+        QVERIFY(!station->isShowingChosen());
+        QCOMPARE(words("stationCall"), "LU4QSBX");
+        button("stationShowChosen")->click();
+        desk.contact.clear();
+        QVERIFY(!station->isShowingChosen());
+        button("stationShowChosen")->click();
+        desk.contact.clear(); // Clear, with nothing typed.
+        QVERIFY(!station->isShowingChosen());
+
+        desk.rows()->selectAll();
+        QTRY_COMPARE(words("chosenCall"), "2 contacts");
+        QCOMPARE(words("chosen_confirmed"), "0 of 2");
+        QCOMPARE(button("chosenEdit")->text(), "Edit all…");
+        desk.rows()->clearSelection();
+        QTRY_VERIFY(!station->isShowingChosen());
+    }
+
+    void theStationPanelDeletesAndTakesItBack()
+    {
+        Desk desk;
+        desk.window->showLayout("Map"); // Without a Log panel.
+        QTRY_COMPARE(desk.map()->canvas()->dots(), 2);
+        MapCanvas* const canvas = desk.map()->canvas();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->screen(*GreatCircle::fromMaidenhead("PM95")).toPoint());
+        auto* const station = desk.panel<StationPanel>("station");
+        QTRY_VERIFY(station->isShowingChosen());
+        auto* const remove = station->findChild<QPushButton*>("chosenDelete");
+        QTRY_VERIFY(remove->isEnabled());
+        remove->click();
+        QTRY_COMPARE(desk.map()->canvas()->dots(), 1);
+        auto* const said = station->findChild<QLabel*>("stationSaid");
+        auto* const undo = station->findChild<QPushButton*>("stationUndo");
+        QTRY_COMPARE(said->text(), "Moved 1 contact to Deleted.");
+        QVERIFY(said->isVisible() && undo->isVisible());
+        undo->click();
+        QTRY_COMPARE(desk.map()->canvas()->dots(), 2);
+        QTRY_COMPARE(said->text(), "Undone.");
+        QVERIFY(!undo->isVisible());
+    }
+
+    void showOnMapOpensTheMap()
+    {
+        Desk desk;
+        desk.window->showLayout("Review");
+        QTRY_VERIFY(desk.table()->model()->contactAt(1));
+        QVERIFY(!desk.map() || !desk.map()->isVisible());
+        desk.rows()->selectRow(1);
+        QCOMPARE(desk.table()->selected().size(), 1);
+        desk.table()->showSelectedOnMap();
+        QVERIFY(desk.map() && desk.map()->isVisible());
+        QTRY_COMPARE(desk.marked(), QStringList("DL9QXC"));
     }
 
     void aPanelMadeLaterIsGivenWhatTheOthersShow()

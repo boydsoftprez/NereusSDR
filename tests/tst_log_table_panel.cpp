@@ -256,6 +256,24 @@ private slots:
         filter.bands = {"40m"};
         panel->showFilter(filter); // As another panel does it.
         QTRY_COMPARE(panel->shownCount(), 10);
+
+        // Contact 39 is the oldest, on 20 m, and so the first with the country.
+        // The first on 40 m is 36, where the country is not new any more.
+        panel->showFilter({});
+        click("logChip_first_country");
+        QTRY_COMPARE(panel->shownCount(), 1);
+        QTRY_VERIFY(panel->model()->contactAt(0));
+        QCOMPARE(panel->model()->contactAt(0)->entry.name, "Name 39");
+        click("logChip_first_band"); // Instead of the other.
+        QCOMPARE(panel->filter().first, "band");
+        QVERIFY(!child<QAbstractButton>(*panel, "logChip_first_country")->isChecked());
+        QTRY_VERIFY(panel->shownCount() == 1 && panel->model()->isCurrent() && panel->model()->contactAt(0));
+        QCOMPARE(panel->model()->contactAt(0)->entry.name, "Name 36");
+        click("logChip_first_state");
+        QTRY_COMPARE(panel->shownCount(), 0); // None of them has a state.
+        click("logChip_first_state");
+        QTRY_COMPARE(panel->shownCount(), 40);
+        QVERIFY(panel->isWholeLog());
     }
 
     void deletedAndRestore()
@@ -523,6 +541,8 @@ private slots:
         QVERIFY(action("logbookViewsMenu", "viewSave")->isEnabled());
         window.logMenus()->saveView("Forty");
         QTRY_COMPARE(message(*panel), "Saved the view Forty.");
+        action("logbookViewsMenu", "viewFirst_country")->trigger();
+        QTRY_COMPARE(panel->shownCount(), 1);
         action("logbookViewsMenu", "viewWholeLog")->trigger();
         panel->sortBy("utc", true);
         QTRY_COMPARE(panel->shownCount(), 40);

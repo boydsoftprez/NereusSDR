@@ -227,6 +227,47 @@ private slots:
         QCOMPARE(found(*m_store, withText("zone")), QStringList("W1QRA"));
     }
 
+    void theFirstOfItsCountryBandAndState()
+    {
+        // Added newest first, so that the time decides and not the order.
+        int minutes = 60;
+        const auto add = [&](const char* call, const char* band, const QMap<QString, QString>& more = {}) {
+            return addContact(*m_store, call, kNow.addSecs(60 * --minutes), band, "SSB", more);
+        };
+        add("W1QRH", "20m", {{"STATE", "MA"}});
+        add("G4QRG", "40m");
+        const QUuid band = add("G4QRF", "40m");
+        add("W1QRE", "40m", {{"STATE", "MA"}});
+        const QUuid state = add("K4QRD", "40m", {{"STATE", "GA"}});
+        const QUuid country = add("G4QRC", "20m");
+        add("K1QRB", "20m", {{"STATE", "CT"}});
+        const QUuid oldest = add("W1QRA", "20m", {{"STATE", "MA"}});
+        const auto first = [&](const char* of) {
+            LogFilter filter;
+            filter.first = of;
+            QStringList out = found(*m_store, filter);
+            out.sort();
+            return out.join(u' ');
+        };
+        QCOMPARE(first("country"), "G4QRC W1QRA");
+        QCOMPARE(first("band"), "G4QRF K4QRD");
+        QCOMPARE(first("state"), "K1QRB K4QRD"); // W1QRA is told of as a country.
+        QCOMPARE(m_store->error(), QString());
+        QCOMPARE(m_store->firstOf(country), "country");
+        QCOMPARE(m_store->firstOf(band), "band");
+        QCOMPARE(m_store->firstOf(state), "state");
+        // Together with other filters it is still the first of the whole log.
+        LogFilter both;
+        both.first = "country";
+        both.states = {"GA"};
+        QCOMPARE(m_store->page(both, {}, 0, 10).total, 0);
+        // The next one takes the place of a deleted one.
+        QVERIFY(remove(*m_store, oldest));
+        QCOMPARE(first("country"), "G4QRC K1QRB");
+        QCOMPARE(first("state"), "K4QRD W1QRE");
+        QCOMPARE(m_store->firstOf(oldest), QString());
+    }
+
     void sorting()
     {
         QVERIFY(!addContact(*m_store, "W1QRA", kNow, "20m", "SSB", {{"STATE", "MA"}}).isNull());
@@ -269,14 +310,16 @@ private slots:
         filter.confirmed = 0;
         filter.deleted = true;
         filter.needsYou = true;
+        filter.first = "band";
         filter.check = "no-grid";
         const QJsonObject json = filter.toJson();
-        QCOMPARE(json.size(), 17);
+        QCOMPARE(json.size(), 18);
         const LogFilter back = LogFilter::fromJson(json);
         QCOMPARE(back.toJson(), json);
         QCOMPARE(back.from, filter.from);
         QCOMPARE(back.bands, filter.bands);
         QCOMPARE(back.confirmed, 0);
+        QCOMPARE(back.first, filter.first);
         QCOMPARE(back.check, filter.check);
         filter.confirmed = 1;
         QCOMPARE(LogFilter::fromJson(filter.toJson()).confirmed, 1);
@@ -632,6 +675,11 @@ private slots:
         timed("one band", page(band));
         timed("bands, mode and confirmed", page(several));
         timed("grid", page(grid));
+        for (const char* const first : {"country", "band", "state"}) {
+            LogFilter filter;
+            filter.first = first;
+            timed(first, page(filter));
+        }
         timed("words", page(withText("celia mock")));
         timed("one contact by a word", page(withText("number77777")));
         timed("sorted by country", page({}, {"country", false}));

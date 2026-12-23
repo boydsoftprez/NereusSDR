@@ -11,7 +11,7 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "gui/styles/WorkspacePreview.h"
-#include "models/SpotModel.h"
+#include "models/logbook/LiveSpots.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QGuiApplication>
@@ -27,6 +27,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -36,11 +37,10 @@ namespace {
 
 constexpr auto kSettings = "Logbook/Map/";
 constexpr int kSettleMs = 250;
-constexpr int kSpotsMs = 1000;
 constexpr int kNightMs = 60 * 1000;
 constexpr int kPlayMs = 110;
 constexpr int kPlaySteps = 240; // A long log goes by several months at a time.
-constexpr int kMostSpots = 400;
+constexpr int kMostSpots = 400; // The best of them.
 constexpr int kShortWords = 480; // Narrower than this the note says less.
 
 bool isOn(const char* key, bool usual)
@@ -52,13 +52,6 @@ void keep(const char* key, bool on)
 {
     AppSettings::instance().setValue(QLatin1String(kSettings) + QLatin1String(key),
                                      on ? QStringLiteral("True") : QStringLiteral("False"));
-}
-
-QString stationKey(const SpotData& spot, QString& band, QString& group)
-{
-    band = ContactFields::bandOf(spot.rxFreqMhz);
-    group = ContactFields::modeGroup(spot.mode, {});
-    return spot.callsign.trimmed().toUpper() + u'|' + band + u'|' + group;
 }
 
 QString words(const LogContact& contact)
@@ -149,10 +142,9 @@ private:
     qsizetype m_fit{0};
 };
 
-MapPanel::MapPanel(LogbookAccess* logbook, SpotModel* spots, QWidget* parent, std::function<QDateTime()> now)
+MapPanel::MapPanel(LogbookAccess* logbook, QWidget* parent, std::function<QDateTime()> now)
     : LogbookPanel(parent)
     , m_logbook(logbook)
-    , m_spotModel(spots)
     , m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); })
 {
     setObjectName(QStringLiteral("logbookMap"));
@@ -204,7 +196,7 @@ MapPanel::MapPanel(LogbookAccess* logbook, SpotModel* spots, QWidget* parent, st
     connect(m_play, &QPushButton::clicked, this, &MapPanel::togglePlay);
     connect(reset, &QPushButton::clicked, m_canvas, &MapCanvas::resetView);
     connect(m_canvas, &MapCanvas::placesClicked, this, &MapPanel::openPlaces);
-    connect(m_canvas, &MapCanvas::spotClicked, this, &MapPanel::spotChosen);
+    connect(m_canvas, &MapCanvas::spotClicked, this, &MapPanel::goTo);
     connect(m_canvas, &MapCanvas::emptyClicked, this, [this] {
         if (!m_chosen.isEmpty()) { choose({}); }
     });
@@ -215,7 +207,6 @@ MapPanel::MapPanel(LogbookAccess* logbook, SpotModel* spots, QWidget* parent, st
         connect(&timer, &QTimer::timeout, this, then);
     };
     once(m_loadTimer, kSettleMs, &MapPanel::load);
-    once(m_spotTimer, kSpotsMs, &MapPanel::refreshSpots);
     m_nightTimer.setInterval(kNightMs);
     connect(&m_nightTimer, &QTimer::timeout, this, [this] { m_canvas->setNow(m_now()); });
     m_playTimer.setInterval(kPlayMs);
@@ -223,24 +214,10 @@ MapPanel::MapPanel(LogbookAccess* logbook, SpotModel* spots, QWidget* parent, st
 
     if (logbook) {
         const auto changed = [this] {
-            ++m_logState;
-            m_stations.clear();
-            if (!isVisible()) { return; }
-            if (!m_loadTimer.isActive()) { m_loadTimer.start(); }
-            if (m_options.spots && !m_spotTimer.isActive()) { m_spotTimer.start(); }
+            if (isVisible() && !m_loadTimer.isActive()) { m_loadTimer.start(); }
         };
         connect(logbook, &LogbookAccess::changed, this, changed);
         connect(logbook, &LogbookAccess::stateChanged, this, changed);
-    }
-    if (spots) {
-        const auto changed = [this] {
-            if (isVisible() && m_options.spots && !m_spotTimer.isActive()) { m_spotTimer.start(); }
-        };
-        connect(spots, &SpotModel::spotAdded, this, changed);
-        connect(spots, &SpotModel::spotUpdated, this, changed);
-        connect(spots, &SpotModel::spotRemoved, this, changed);
-        connect(spots, &SpotModel::spotsCleared, this, changed);
-        connect(spots, &SpotModel::spotsRefreshed, this, changed);
     }
     showNote();
 }
@@ -265,13 +242,14 @@ void MapPanel::showEvent(QShowEvent* event)
     m_canvas->setNow(m_now());
     m_nightTimer.start();
     load();
-    refreshSpots();
+    placeSpots();
 }
 
 void MapPanel::hideEvent(QHideEvent* event)
 {
     stopPlay();
-    for (QTimer* const timer : {&m_nightTimer, &m_loadTimer, &m_spotTimer}) { timer->stop(); }
+    m_refused.clear();
+    for (QTimer* const timer : {&m_nightTimer, &m_loadTimer}) { timer->stop(); }
     LogbookPanel::hideEvent(event);
 }
 
@@ -294,7 +272,7 @@ void MapPanel::change(const std::function<void(MapCanvas::Options&)>& how)
     keep("Spots", m_options.spots);
     keep("ColorByConfirmed", m_options.byConfirmed);
     showOptions();
-    if (m_options.spots && !hadSpots) { refreshSpots(); }
+    if (m_options.spots && !hadSpots) { placeSpots(); }
 }
 
 void MapPanel::showOptions()
@@ -332,6 +310,7 @@ void MapPanel::showNote()
 {
     QStringList lines;
     const auto count = [](qint64 many) { return QLocale().toString(many); };
+    if (!m_refused.isEmpty()) { lines << m_refused; }
     if (!m_problem.isEmpty()) {
         lines << m_problem;
     } else if (m_known && m_places.total == 0) {
@@ -419,6 +398,12 @@ void MapPanel::select(const QVector<QUuid>& contacts)
     readChosen();
 }
 
+void MapPanel::revealChosen()
+{
+    m_reveal = !m_chosen.isEmpty();
+    readChosen();
+}
+
 void MapPanel::readChosen()
 {
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
@@ -438,7 +423,13 @@ void MapPanel::readChosen()
         }
         return out;
     }, [this, choice = m_choice](const Marks& marks) {
-        if (choice == m_choice) { m_canvas->setChosen(marks); }
+        if (choice != m_choice) { return; }
+        m_canvas->setChosen(marks);
+        if (std::exchange(m_reveal, false)) {
+            QVector<GeoPosition> points;
+            for (const MapCanvas::Chosen& mark : marks) { points.append(mark.position); }
+            m_canvas->bringIntoView(points);
+        }
     });
 }
 
@@ -527,76 +518,56 @@ void MapPanel::listContacts(const QVector<LogContact>& contacts, qint64 total, c
 
 // ---- spots -----------------------------------------------------------------
 
-void MapPanel::refreshSpots()
+void MapPanel::setSpots(LiveSpots* spots, GoToSpot go)
 {
-    LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
-    if (!m_spotModel || !m_options.spots || m_askedSpots) { return; }
-    struct Question {
-        QString key, call, band, group;
-    };
-    QVector<Question> questions;
-    QHash<QString, Station> kept;
-    const QList<SpotData> spots = m_spotModel->spots().values();
-    for (auto it = spots.crbegin(); it != spots.crend(); ++it) { // The newest first.
-        const SpotData& spot = *it;
-        Question question;
-        question.key = stationKey(spot, question.band, question.group);
-        question.call = spot.callsign.trimmed().toUpper();
-        if (kept.contains(question.key)) { continue; }
-        const auto known = m_stations.constFind(question.key);
-        if (known == m_stations.cend()) { questions.append(question); }
-        kept.insert(question.key, known == m_stations.cend() ? Station{} : *known);
-        if (kept.size() >= kMostSpots) { break; }
+    if (m_live) { disconnect(m_live, nullptr, this, nullptr); }
+    m_live = spots;
+    m_go = std::move(go);
+    if (spots) {
+        connect(spots, &LiveSpots::changed, this, [this] {
+            if (isVisible() && m_options.spots) { placeSpots(); }
+        });
     }
-    if (questions.isEmpty() || !log) {
-        m_stations = kept;
-        placeSpots();
-        return;
-    }
-    m_askedSpots = true;
-    using Answers = QHash<QString, Station>;
-    log->ask<Answers>(this, [questions](LogbookStore& store) {
-        Answers out;
-        for (const Question& question : questions) {
-            LogEntry entry;
-            entry.call = question.call;
-            Station station;
-            if (const auto place = ContactFields::placeOf(entry)) { station.position = place->position; }
-            const WorkedStatus status = store.worked(question.call, question.band, question.group, {}, {});
-            station.need = status.newCountry ? MapCanvas::Need::Country
-                : status.newBand             ? MapCanvas::Need::Band
-                : status.newMode             ? MapCanvas::Need::Mode
-                : status.needQsl             ? MapCanvas::Need::Confirmation
-                                             : MapCanvas::Need::None;
-            out.insert(question.key, station);
-        }
-        return out;
-    }, [this, kept, state = m_logState](const Answers& answers) {
-        m_askedSpots = false;
-        m_stations = kept;
-        m_stations.insert(answers);
-        placeSpots();
-        if (state != m_logState) { // The log has changed since. Ask again.
-            m_stations.clear();
-            if (isVisible() && !m_spotTimer.isActive()) { m_spotTimer.start(); }
-        }
-    });
+    placeSpots();
 }
 
 void MapPanel::placeSpots()
 {
     QVector<MapCanvas::Spot> out;
-    if (m_spotModel) {
-        for (const SpotData& spot : m_spotModel->spots()) {
-            QString band, group;
-            const auto station = m_stations.constFind(stationKey(spot, band, group));
-            if (station == m_stations.cend() || !station->position) { continue; }
-            out.append({spot.index, *station->position,
-                        QStringLiteral("%1  %2 %3").arg(spot.callsign, QString::number(spot.rxFreqMhz, 'f', 3), spot.mode).trimmed(),
-                        station->need});
+    QHash<QString, std::optional<GeoPosition>> places;
+    if (m_live) {
+        const QVector<RankedSpot>& spots = m_live->spots(); // The best first.
+        for (const RankedSpot& spot : spots) {
+            if (places.size() >= kMostSpots) { break; }
+            auto at = places.constFind(spot.call);
+            if (at == places.cend()) {
+                const auto known = m_spotPlaces.constFind(spot.call);
+                std::optional<GeoPosition> position;
+                if (known != m_spotPlaces.cend()) {
+                    position = *known;
+                } else {
+                    LogEntry entry;
+                    entry.call = spot.call;
+                    if (const auto place = ContactFields::placeOf(entry)) { position = place->position; }
+                }
+                at = places.insert(spot.call, position);
+            }
+            if (!*at) { continue; }
+            out.append({spot.index, **at,
+                        QStringLiteral("%1  %2 %3\n%4").arg(spot.call, spotMhz(spot.hz), spot.mode, SpotRanking::words(spot)),
+                        spot.need});
         }
     }
+    m_spotPlaces = places;
+    std::reverse(out.begin(), out.end()); // The last is on top.
     m_canvas->setSpots(out);
+}
+
+void MapPanel::goTo(int spot)
+{
+    if (!m_go) { return; }
+    m_refused = m_go(spot);
+    showNote();
 }
 
 // ---- replay ----------------------------------------------------------------

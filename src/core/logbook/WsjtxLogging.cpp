@@ -349,17 +349,32 @@ void WsjtxLogging::save(const QUuid& uid, const LogEntry& entry, std::function<v
     set.source = LogSource::Wsjtx;
     set.madeAt = QDateTime::currentDateTimeUtc();
     set.changes = {{uid, LogAction::Add, 0, fieldsOf(entry)}};
-    logbook->apply(set, [self = QPointer<WsjtxLogging>(this), entry, done = std::move(done)](const ApplyResult& result) {
+    logbook->apply(set, [self = QPointer<WsjtxLogging>(this), uid, entry, done = std::move(done)](const ApplyResult& result) {
         if (!self) { return; }
         if (result.status == ApplyResult::Status::Refused || result.status == ApplyResult::Status::Failed) {
             done(result.reason.isEmpty() ? tr("It could not be saved.") : result.reason);
             return;
         }
-        self->m_logged.prepend(entry);
-        if (self->m_logged.size() > kMostShown) { self->m_logged.removeLast(); }
         done({});
-        emit self->changed();
+        LogbookAccess* const saved = self->m_logbook ? self->m_logbook() : nullptr;
+        LogbookWorker* const log = saved ? saved->log() : nullptr;
+        if (!log) {
+            self->addLogged({entry, {}, {}});
+            return;
+        }
+        log->ask<Logged>(self, [uid, entry](LogbookStore& store) {
+            return Logged{entry, ContactFields::derive(entry).country, store.firstOf(uid)};
+        }, [self](const Logged& contact) {
+            if (self) { self->addLogged(contact); }
+        });
     });
+}
+
+void WsjtxLogging::addLogged(const Logged& contact)
+{
+    m_logged.prepend(contact);
+    if (m_logged.size() > kMostShown) { m_logged.removeLast(); }
+    emit changed();
 }
 
 // ---- waiting for the operator ---------------------------------------------

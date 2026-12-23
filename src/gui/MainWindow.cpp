@@ -21920,17 +21920,18 @@ void MainWindow::setupLogbookPanels()
 {
     m_sentPanels = new SentPanels(this);
     m_logbookLinks = new LogbookLinks(this);
-    connect(m_logbookLinks, &LogbookLinks::logWanted, this, [this] {
-        const QString log = QStringLiteral("log");
-        if (m_sentPanels->isAway(log)) {
-            m_appletVis->setVisible(visibilityIdOf(log), true);
+    const auto bringUp = [this](const QString& id) {
+        if (m_sentPanels->isAway(id)) {
+            m_appletVis->setVisible(visibilityIdOf(id), true);
             raise();
             activateWindow();
             return;
         }
         showLogbook();
-        findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))->panels()->show(log);
-    });
+        findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))->panels()->show(id);
+    };
+    connect(m_logbookLinks, &LogbookLinks::logWanted, this, [bringUp] { bringUp(QStringLiteral("log")); });
+    connect(m_logbookLinks, &LogbookLinks::mapWanted, this, [bringUp] { bringUp(QStringLiteral("map")); });
     ContactInProgress* const contact = m_radioModel->contactInProgress();
     const GoToSpot toSpot = [this](int index) { return goToSpot(index); };
     setupLiveSpots(toSpot);
@@ -21947,26 +21948,19 @@ void MainWindow::setupLogbookPanels()
                     [this](QWidget* parent) { return new CheckLogPanel(m_radioModel->logbook(), parent); });
     addLogbookPanel(QStringLiteral("confirmations"),
                     [this](QWidget* parent) { return new ConfirmationsPanel(m_radioModel->logbook(), parent); });
-    // A click on a spot tunes the active slice, as in the Spot List.
-    addLogbookPanel(QStringLiteral("map"), [this](QWidget* parent) {
-        auto* map = new MapPanel(m_radioModel->logbook(), m_radioModel->spotModel(), parent);
-        connect(map, &MapPanel::spotChosen, this, [this](int index) {
-            SpotModel* const spots = m_radioModel->spotModel();
-            const auto spot = spots->spots().constFind(index);
-            SliceModel* const slice = activeSliceForWindow();
-            if (spot == spots->spots().cend() || !slice || slice->locked() || m_radioModel->isTransmitting()) { return; }
-            const double hz = spot->rxFreqMhz * 1.0e6;
-            const QString call = spot->callsign;
-            slice->setFrequency(hz);
-            spots->reportClick(slice->sliceIndex(), index, call, hz);
-            applySpotModeToSlice(m_radioModel, slice, index);
-        });
+    addLogbookPanel(QStringLiteral("map"), [this, toSpot](QWidget* parent) {
+        auto* map = new MapPanel(m_radioModel->logbook(), parent);
+        map->setSpots(m_liveSpots, toSpot);
         return map;
     });
     // Contacts from WSJT-X. This is made without the panel too, as it logs them.
     auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
                                          WsjtxLogging::heldPath(), m_radioModel);
-    addLogbookPanel(QStringLiteral("wsjtx"), [wsjtx](QWidget* parent) { return new WsjtxPanel(wsjtx, parent); });
+    addLogbookPanel(QStringLiteral("wsjtx"), [this, wsjtx, toSpot](QWidget* parent) {
+        auto* panel = new WsjtxPanel(wsjtx, parent);
+        panel->setSpots(m_liveSpots, toSpot);
+        return panel;
+    });
     for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
         if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
             column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));

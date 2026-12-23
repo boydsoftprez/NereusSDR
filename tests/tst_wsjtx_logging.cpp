@@ -6,6 +6,8 @@
 #include "fakes/FakeLogbookAccess.h"
 #include "fakes/WsjtxPackets.h"
 #include "gui/logbook/panels/WsjtxPanel.h"
+#include "models/SpotModel.h"
+#include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
 
 #include <QLabel>
@@ -343,6 +345,81 @@ private slots:
         QCOMPARE(logging.hearing(), Hearing::Off);
         QCOMPARE(AppSettings::instance().value("WsjtxAutoStart").toString(), "False");
         QCOMPARE(WsjtxTimes().silentMs, 60000);
+    }
+
+    void saysWhatWasNew()
+    {
+        Desk desk;
+        Window window(&desk.log, desk.list());
+        WsjtxPanel panel(&window.logging, nullptr);
+        panel.resize(420, 500);
+        panel.show();
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        QCOMPARE(window.logging.logged().first().country, "United States");
+        QCOMPARE(window.logging.logged().first().first, "country");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(text(panel, "loggedCountry"), "United States");
+        QCOMPARE(text(panel, "loggedTag"), "New country");
+        WsjtxContact second;
+        second.call = "K2ABCD";
+        window.hear(wsjtxLogged(second));
+        QTRY_COMPARE(window.logging.logged().size(), 2);
+        QCOMPARE(window.logging.logged().first().first, QString());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(panel.findChildren<QLabel*>("loggedTag").size(), 1);
+    }
+
+    void listsTheFt8StationsThatAreNeeded()
+    {
+        Desk desk;
+        Window window(&desk.log, desk.list());
+        window.hear(wsjtxLogged({})); // K1ABCD on 20 m with FT8.
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        SpotModel spots;
+        LiveSpots live(&spots, &desk.log);
+        const auto spot = [&spots](int index, const char* call, const char* mhz, const char* mode) {
+            spots.applySpotStatus(index, {{"callsign", call}, {"rx_freq", mhz}, {"mode", mode}});
+        };
+        spot(1, "W4QRA", "14.074", "FT8"); // Its country is worked there but not confirmed.
+        spot(2, "ZL2QRB", "21.074", "FT8");
+        spot(3, "JA9QXD", "14.205", "USB");
+        QVector<int> asked;
+        QString refusal = "Receiver A is locked.";
+        WsjtxPanel panel(&window.logging, nullptr);
+        panel.setSpots(&live, [&](int index) {
+            asked.append(index);
+            return refusal;
+        });
+        panel.show();
+        const auto rows = [&panel] {
+            QVector<QPushButton*> out;
+            for (QPushButton* const row : panel.findChildren<QPushButton*>("neededStation")) {
+                if (row->isVisibleTo(&panel)) { out.append(row); }
+            }
+            return out;
+        };
+        QTRY_COMPARE(rows().size(), 2);
+        QCOMPARE(rows().first()->accessibleName(), "ZL2QRB, 15m, New Zealand, New country");
+        QVERIFY(rows().last()->accessibleName().endsWith("Country not confirmed"));
+        QVERIFY(!panel.findChild<QLabel*>("neededNone")->isVisibleTo(&panel));
+        for (const QSize size : {panel.usableMinimum(), QSize(450, 700)}) {
+            panel.resize(size);
+            QCoreApplication::processEvents();
+            const auto* const area = panel.findChild<QScrollArea*>();
+            QTRY_VERIFY(area->widget()->width() <= area->viewport()->width());
+        }
+        QVERIFY(asked.isEmpty()); // Nothing is tuned without a press.
+        rows().first()->click();
+        QCOMPARE(asked, QVector<int>{2});
+        QCOMPARE(text(panel, "neededRefused"), refusal);
+        refusal.clear();
+        rows().first()->click();
+        QVERIFY(!panel.findChild<QLabel*>("neededRefused")->isVisibleTo(&panel));
+        spots.removeSpot(1);
+        spots.removeSpot(2);
+        QTRY_COMPARE(rows().size(), 0);
+        QCOMPARE(text(panel, "neededNone"), "None right now.");
     }
 
     void showsItInThePanel()

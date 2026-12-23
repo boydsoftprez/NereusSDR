@@ -2,7 +2,6 @@
 // no-port-check: NereusSDR-original Log panel of the station logbook.
 #include "LogTablePanel.h"
 
-#include "ContactEditor.h"
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
 #include "core/logbook/LogChecks.h"
@@ -10,6 +9,7 @@
 #include "core/logbook/LogFiles.h"
 #include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/BandColours.h"
+#include "gui/logbook/ContactActions.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogDateBar.h"
@@ -37,6 +37,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace NereusSDR {
@@ -236,8 +237,9 @@ LogTablePanel::LogTablePanel(LogbookAccess* logbook, QWidget* parent, std::funct
     , m_logbook(logbook)
     , m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); })
     , m_model(new LogTableModel(logbook, this))
-    , m_changer(new LogChanger(logbook, this))
+    , m_actions(new ContactActions(logbook, this, m_now))
 {
+    connect(m_actions, &ContactActions::said, this, &LogTablePanel::say);
     setObjectName(QStringLiteral("logTablePanel"));
     m_across = new QHBoxLayout(this);
     m_across->setContentsMargins(0, 0, 0, 0);
@@ -516,6 +518,20 @@ QWidget* LogTablePanel::makeFilters()
     QWidget* const status = chips(QStringLiteral("logStatusChips"));
     m_confirmed = chip(status, QStringLiteral("confirmed"), tr("Confirmed"));
     m_notConfirmed = chip(status, QStringLiteral("notConfirmed"), tr("Not confirmed"));
+    for (const auto& [first, words, tip] : {
+             std::tuple{"country", tr("New country"), tr("Your first contact with each country")},
+             std::tuple{"band", tr("New on band"), tr("The first contact with a country on each further band")},
+             std::tuple{"state", tr("New state"), tr("The first contact with each further one of the United States")}}) {
+        const QString name = QString::fromLatin1(first);
+        Chip* const button = chip(status, QStringLiteral("first_") + name, words);
+        button->setToolTip(tip);
+        connect(button, &QAbstractButton::clicked, this, [this, name](bool on) {
+            LogFilter filter = m_filter;
+            filter.first = on ? name : QString();
+            setFilter(filter);
+        });
+        m_firsts.insert(name, button);
+    }
     m_deleted = chip(status, QStringLiteral("deleted"), tr("Deleted"));
     m_confirmed->setToolTip(tr("Confirmed for awards, by LoTW or a card"));
     const auto confirmed = [this](int value) {
@@ -555,16 +571,8 @@ QWidget* LogTablePanel::makeMessage()
     row->addWidget(m_messageWords, 1);
     m_undo = makeButton(QStringLiteral("logUndo"), tr("Undo"), m_message);
     connect(m_undo, &QPushButton::clicked, this, [this] {
-        if (!m_logbook) { return; }
-        const QUuid group = m_undoGroup;
         m_undo->setEnabled(false);
-        m_logbook->undo(group, [self = QPointer<LogTablePanel>(this), group](const ApplyResult& result) {
-            if (!self) { return; }
-            using Status = ApplyResult::Status;
-            const bool done = result.status == Status::Applied || result.status == Status::AlreadyApplied;
-            self->say(done ? tr("Undone.") : result.reason,
-                      result.status == Status::Failed ? group : QUuid()); // Only that may be tried again.
-        });
+        m_actions->undo(m_undoGroup);
     });
     row->addWidget(m_undo);
     QPushButton* const close = makeButton(QStringLiteral("logMessageClose"), tr("Close"), m_message);
@@ -814,6 +822,10 @@ void LogTablePanel::showChoices()
     m_notConfirmed->setChecked(m_filter.confirmed == 0);
     m_confirmed->setEnabled(m_choicesKnown);
     m_notConfirmed->setEnabled(m_choicesKnown);
+    for (auto it = m_firsts.cbegin(); it != m_firsts.cend(); ++it) {
+        it.value()->setChecked(m_filter.first == it.key());
+        it.value()->setEnabled(m_choicesKnown);
+    }
     const bool none = m_choicesKnown && m_choices.deleted == 0;
     m_deleted->setChecked(m_filter.deleted);
     m_deleted->setCount(m_choicesKnown ? m_choices.deleted : -1);
@@ -858,6 +870,10 @@ void LogTablePanel::showCrumbs()
     if (!f.summit.isEmpty()) { crumbs.append({f.summit, [](LogFilter& filter) { filter.summit.clear(); }}); }
     if (f.confirmed >= 0) {
         crumbs.append({f.confirmed ? tr("Confirmed") : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
+    }
+    if (!f.first.isEmpty()) {
+        const Chip* const chip = m_firsts.value(f.first);
+        crumbs.append({chip ? chip->text() : f.first, [](LogFilter& filter) { filter.first.clear(); }});
     }
     if (f.deleted) { crumbs.append({tr("Deleted"), [](LogFilter& filter) { filter.deleted = false; }}); }
     if (f.needsYou) { crumbs.append({tr("Needs you"), [](LogFilter& filter) { filter.needsYou = false; }}); }
@@ -1192,6 +1208,8 @@ QMenu* LogTablePanel::menuForSelected(QWidget* parent)
         connect(add(QStringLiteral("logDelete"), count > 1 ? tr("Delete %1").arg(many) : tr("Delete"), any), &QAction::triggered,
                 this, &LogTablePanel::deleteSelected);
     }
+    connect(add(QStringLiteral("logShowOnMap"), m_filter.deleted ? tr("Show on map (restore it first)") : tr("Show on map"),
+                any && !m_filter.deleted), &QAction::triggered, this, &LogTablePanel::showSelectedOnMap);
     menu->addSeparator();
     const LogContact* one = m_model->contactAt(m_table->currentIndex().row());
     if (one && !m_selected.contains(one->uid)) { one = nullptr; }
@@ -1255,14 +1273,7 @@ QMenu* LogTablePanel::menuForSelected(QWidget* parent)
 
 // ---- what is done with them -----------------------------------------------
 
-ContactEditor* LogTablePanel::editor()
-{
-    if (!m_editor) {
-        m_editor = new ContactEditor(m_logbook, this, m_now);
-        connect(m_editor, &ContactEditor::saved, this, &LogTablePanel::say);
-    }
-    return m_editor;
-}
+ContactEditor* LogTablePanel::editor() { return m_actions->editor(); }
 
 void LogTablePanel::editSelected()
 {
@@ -1270,28 +1281,23 @@ void LogTablePanel::editSelected()
         say(tr("Restore a contact before you edit it."));
         return;
     }
-    whenSelected([this] {
-        if (!m_selected.isEmpty()) { editor()->open(m_selected); }
-    });
+    whenSelected([this] { m_actions->edit(m_selected); });
 }
 
-void LogTablePanel::deleteSelected() { change(LogAction::Delete, tr("Deleted %1"), tr("Moved %1 to Deleted.")); }
-void LogTablePanel::restoreSelected() { change(LogAction::Restore, tr("Restored %1"), tr("Restored %1.")); }
-
-void LogTablePanel::change(LogAction action, const QString& title, const QString& did)
+void LogTablePanel::deleteSelected()
 {
-    whenSelected([this, action, title, did] {
-        if (m_selected.isEmpty()) { return; }
-        LogChanger::Job job;
-        job.title = title.arg(contactsInWords(m_selected.size()));
-        job.contacts = m_selected;
-        job.action = action;
-        m_changer->run(job, [this, did](const LogChanger::Outcome& outcome) {
-            QStringList words;
-            if (outcome.done > 0) { words << did.arg(contactsInWords(outcome.done)); }
-            if (!outcome.problem.isEmpty()) { words << outcome.problem; }
-            say(words.join(u' '), outcome.group);
-        });
+    whenSelected([this] { m_actions->remove(m_selected); });
+}
+
+void LogTablePanel::restoreSelected()
+{
+    whenSelected([this] { m_actions->restore(m_selected); });
+}
+
+void LogTablePanel::showSelectedOnMap()
+{
+    whenSelected([this] {
+        if (!m_selected.isEmpty()) { emit mapWanted(m_selected); }
     });
 }
 
