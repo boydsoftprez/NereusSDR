@@ -1,0 +1,454 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original tests of the logbook's map panel.
+#include "core/AppSettings.h"
+#include "core/LogbookStore.h"
+#include "core/logbook/ContactFields.h"
+#include "core/logbook/LogbookSchema.h"
+#include "fakes/FakeLogbookAccess.h"
+#include "fakes/PlainLogbookPanels.h"
+#include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/PanelArea.h"
+#include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/MapPanel.h"
+#include "models/SpotModel.h"
+
+#include <QElapsedTimer>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenu>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTimeZone>
+#include <QtTest>
+
+#include <algorithm>
+#include <memory>
+
+using namespace NereusSDR;
+using Test::FakeLogbookAccess;
+
+namespace {
+
+struct Worked {
+    const char* call;
+    const char* day;
+    const char* band;
+    const char* grid;
+    bool confirmed{false};
+};
+
+QVector<QUuid> fill(FakeLogbookAccess& log, const QVector<Worked>& contacts)
+{
+    ChangeSet set;
+    QVector<QUuid> uids;
+    for (const Worked& worked : contacts) {
+        ContactChange change;
+        change.uid = QUuid::createUuid();
+        change.action = LogAction::Add;
+        change.fields = {{"CALL", worked.call}, {"QSO_DATE", worked.day}, {"TIME_ON", "120000"}, {"BAND", worked.band},
+                         {"MODE", "SSB"}};
+        if (*worked.grid) { change.fields.insert("GRIDSQUARE", worked.grid); }
+        if (worked.confirmed) { change.fields.insert("LOTW_QSL_RCVD", "Y"); }
+        uids.append(change.uid);
+        set.changes.append(change);
+    }
+    set.opId = QUuid::createUuid();
+    bool done = false;
+    log.worker->ask<bool>(&log, [set](LogbookStore& store) {
+        return store.apply(set).status == ApplyResult::Status::Applied;
+    }, [&done](bool ok) { done = ok; });
+    return QTest::qWaitFor([&done] { return done; }) ? uids : QVector<QUuid>();
+}
+
+const QVector<Worked> kFew{
+    {"DL1QRE", "20240105", "20m", "JN58td", true}, {"DL2QRE", "20240310", "40m", "JN58td"},
+    {"JA1QTW", "20240602", "15m", "PM95"},         {"F5QUZ", "20250101", "20m", ""},
+    {"F6QUZ", "20250102", "20m", ""},              {"W1QRA/MM", "20250103", "20m", ""},
+};
+
+bool shows(const MapPanel& panel, int dots)
+{
+    return QTest::qWaitFor([&] { return panel.canvas()->dots() == dots; });
+}
+
+void click(MapCanvas* canvas, const QPointF& at) { QTest::mouseClick(canvas, Qt::LeftButton, {}, at.toPoint()); }
+
+QString note(const MapPanel& panel)
+{
+    const auto* const label = panel.findChild<QLabel*>("mapNote");
+    return label->isVisible() ? label->text() : QString();
+}
+
+QPushButton* button(const MapPanel& panel, const char* name) { return panel.findChild<QPushButton*>(QLatin1String(name)); }
+
+} // namespace
+
+class TestMapPanel : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_folder;
+    int m_logs{0};
+
+    std::unique_ptr<FakeLogbookAccess> newLog()
+    {
+        auto log = std::make_unique<FakeLogbookAccess>();
+        log->openLog(m_folder.filePath(QStringLiteral("log%1.sqlite").arg(++m_logs)));
+        return log;
+    }
+    std::unique_ptr<MapPanel> open(LogbookAccess& log, SpotModel* spots = nullptr, QSize size = {900, 500})
+    {
+        auto panel = std::make_unique<MapPanel>(&log, spots, nullptr, [] {
+            return QDateTime(QDate(2026, 3, 20), QTime(12, 0), QTimeZone::utc());
+        });
+        panel->resize(size);
+        panel->show();
+        return panel;
+    }
+
+private slots:
+    void init()
+    {
+        AppSettings::instance().clear();
+        AppSettings::instance().setValue("User/GridSquare", "FN31");
+    }
+
+    void placesAreAddedUp()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        LogPlaces all, twenty, coarse;
+        QVector<LogContact> german, french;
+        bool done = false;
+        log->worker->ask<bool>(log.get(), [&](LogbookStore& store) {
+            all = store.places({});
+            LogFilter filter;
+            filter.bands = QStringList{"20m"};
+            twenty = store.places(filter);
+            coarse = store.places({}, 2);
+            german = store.contactsAt({}, {"JN58"}, 4, 10);
+            french = store.contactsAt({}, {"=F"}, 6, 1);
+            return true;
+        }, [&done](bool ok) { done = ok; });
+        QTRY_VERIFY(done);
+        QCOMPARE(all.total, 6);
+        QCOMPARE(all.atCountry, 2);
+        QCOMPARE(all.nowhere, 1); // At sea.
+        QCOMPARE(all.rows.size(), 4);
+        QCOMPARE(all.gridLength, 6);
+        const LogPlace& newest = all.rows.last();
+        QCOMPARE(newest.at, QString("=F"));
+        QCOMPARE(newest.contacts, 2);
+        QCOMPARE(newest.country, QString("France"));
+        QVERIFY(std::abs(newest.position.latitudeDeg - 46) < 1 && std::abs(newest.position.longitudeDeg - 2) < 1);
+        QCOMPARE(all.rows.first().at, QString("JN58td"));
+        QCOMPARE(all.rows.first().callsign, QString("DL1QRE"));
+        QVERIFY(all.rows.first().confirmed && !all.rows.at(1).confirmed);
+        QCOMPARE(all.months.size(), 4);
+        QCOMPARE(all.months.last(), qMakePair(QDate(2025, 1, 1), 3));
+        QCOMPARE(all.newCountries.size(), 3);
+        QCOMPARE(twenty.total, 4);
+        QCOMPARE(coarse.gridLength, 4);
+        QCOMPARE(coarse.rows.first().at, QString("JN58"));
+        QCOMPARE(german.size(), 2);
+        QCOMPARE(german.first().entry.call, QString("DL2QRE"));
+        QCOMPARE(french.size(), 1);
+        QCOMPARE(french.first().entry.call, QString("F6QUZ"));
+    }
+
+    void aDotChoosesItsContact()
+    {
+        const auto log = newLog();
+        const QVector<QUuid> uids = fill(*log, kFew);
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        const QSignalSpy chosen(panel.get(), &MapPanel::contactSelected);
+        for (const char* const view : {"mapWorld", "mapBeam"}) {
+            button(*panel, view)->click();
+            click(panel->canvas(), panel->canvas()->screen(*GreatCircle::fromMaidenhead("PM95")));
+            QTRY_VERIFY(!chosen.isEmpty() && chosen.last().first().toUuid() == uids.at(2));
+            click(panel->canvas(), {4, panel->canvas()->height() / 2.0});
+            QTRY_VERIFY(chosen.last().first().toUuid().isNull());
+        }
+        QCOMPARE(chosen.size(), 4);
+    }
+
+    void twoContactsOnOneSpotAreListed()
+    {
+        const auto log = newLog();
+        const QVector<QUuid> uids = fill(*log, kFew);
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        const QSignalSpy chosen(panel.get(), &MapPanel::contactSelected);
+        const auto list = [&] { return panel->findChild<QListWidget*>("mapChoiceList"); };
+        const auto openList = [&] {
+            click(panel->canvas(), panel->canvas()->screen(*GreatCircle::fromMaidenhead("JN58td")));
+            return QTest::qWaitFor([&] { return list() && list()->isVisible(); });
+        };
+        QVERIFY(openList());
+        QCOMPARE(list()->count(), 2);
+        QVERIFY(list()->item(0)->text().startsWith("DL2QRE  40m"));
+        QVERIFY(chosen.isEmpty());
+        QTest::mouseClick(list()->viewport(), Qt::LeftButton, {}, list()->visualItemRect(list()->item(1)).center());
+        QTRY_COMPARE(chosen.size(), 1);
+        QCOMPARE(chosen.first().first().toUuid(), uids.at(0));
+        QTRY_VERIFY(!list());
+        // And by keyboard.
+        QVERIFY(openList());
+        QTest::keyClick(list(), Qt::Key_Return);
+        QTRY_COMPARE(chosen.size(), 2);
+        QCOMPARE(chosen.last().first().toUuid(), uids.at(1));
+    }
+
+    void contactsWithoutAGridAreCounted()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        QCOMPARE(note(*panel), QString("2 contacts have no grid square. They are drawn hollow, at their country. "
+                                       "1 contact has no place to show."));
+        // Hollow: the sea or land shows in the middle, and the band's color around it.
+        for (const char* const name : {"mapPaths", "mapNight"}) { button(*panel, name)->click(); }
+        MapCanvas* const canvas = panel->canvas();
+        const QImage picture = canvas->grab().toImage();
+        const double k = picture.devicePixelRatio();
+        const auto at = [&](const QPointF& point) { return picture.pixelColor((point * k).toPoint()); };
+        const auto away = [](const QColor& a, const QColor& b) {
+            return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+        };
+        const QColor band = MapCanvas::bandColour("15m");
+        QVERIFY(away(at(canvas->screen(*GreatCircle::fromMaidenhead("PM95"))), band) < 20);
+        const QPointF france = canvas->screen(*ContactFields::countryPosition("F"));
+        QVERIFY(away(at(france), MapCanvas::bandColour("20m")) > 200);
+        LogFilter grids;
+        grids.grids = QStringList{"JN58"};
+        panel->showContacts(grids);
+        QVERIFY(shows(*panel, 2));
+        QCOMPARE(note(*panel), QString());
+    }
+
+    void everythingSwitchesOnAndOff()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        SpotModel spots;
+        spots.applySpotStatus(1, {{"callsign", "ZL2QRK"}, {"rx_freq", "14.205"}, {"mode", "USB"}});
+        auto panel = open(*log, &spots);
+        QVERIFY(shows(*panel, 4));
+        QTRY_VERIFY(panel->canvas()->spotAt(panel->canvas()->screen(*ContactFields::countryPosition("ZL"))));
+        for (const char* const name : {"mapBeam", "mapWorld", "mapPaths", "mapGrids", "mapNight", "mapSpots", "mapColors",
+                                       "mapPaths", "mapGrids", "mapNight", "mapSpots", "mapColors"}) {
+            const QImage before = panel->canvas()->grab().toImage();
+            button(*panel, name)->click();
+            QVERIFY2(panel->canvas()->grab().toImage() != before, name);
+        }
+        const MapCanvas::Options usual;
+        QVERIFY(panel->canvas()->options() == usual);
+        // What the operator chose is there the next time.
+        button(*panel, "mapBeam")->click();
+        button(*panel, "mapNight")->click();
+        panel = open(*log, &spots);
+        QVERIFY(panel->canvas()->options().beam && !panel->canvas()->options().night && panel->canvas()->options().paths);
+    }
+
+    void spotsSayWhatTheyWouldBe()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        SpotModel spots;
+        const auto panel = open(*log, &spots);
+        QVERIFY(shows(*panel, 4));
+        spots.applySpotStatus(7, {{"callsign", "ZL2QRK"}, {"rx_freq", "14.205"}, {"mode", "USB"}});
+        const QPointF at = panel->canvas()->screen(*ContactFields::countryPosition("ZL"));
+        QTRY_VERIFY(panel->canvas()->spotAt(at));
+        const QSignalSpy wanted(panel.get(), &MapPanel::spotChosen);
+        click(panel->canvas(), at);
+        QCOMPARE(wanted.size(), 1);
+        QCOMPARE(wanted.first().first().toInt(), 7);
+        spots.removeSpot(7);
+        QTRY_VERIFY(!panel->canvas()->spotAt(at));
+    }
+
+    void replayGrowsTheLog()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        QPushButton* const play = button(*panel, "mapPlay");
+        play->click();
+        QCOMPARE(play->text(), QString("Stop"));
+        QCOMPARE(panel->canvas()->dots(), 1); // January 2024.
+        QTRY_COMPARE(panel->canvas()->dots(), 3);
+        QTRY_COMPARE(play->text(), QString("▶ Play my log")); // It ends by itself.
+        QCOMPARE(panel->canvas()->dots(), 4);
+        play->click();
+        QCOMPARE(panel->canvas()->dots(), 1);
+        panel->hide(); // Nothing runs while it is hidden.
+        QCOMPARE(panel->canvas()->dots(), 4);
+        for (const QTimer* const timer : panel->findChildren<QTimer*>()) { QVERIFY(!timer->isActive()); }
+    }
+
+    // JJ, of an earlier picture: the map was too narrow and could not be made wider.
+    void keepsItsPlaceAtEverySize()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        for (const bool beam : {false, true}) {
+            const auto panel = open(*log);
+            QVERIFY(shows(*panel, 4));
+            button(*panel, beam ? "mapBeam" : "mapWorld")->click();
+            MapCanvas* const canvas = panel->canvas();
+            const auto middle = [canvas] { return canvas->rect().toRectF().center(); }; // The colors key moves it 20 at most.
+            const GeoPosition europe = *GreatCircle::fromMaidenhead("JN58");
+            // Larger, and moved until Europe is in the middle.
+            canvas->zoomBy(6);
+            for (int i = 0; i < 40; ++i) {
+                const QPointF off = canvas->screen(europe) - middle();
+                if (std::abs(off.x()) > 30) { QTest::keyClick(canvas, off.x() > 0 ? Qt::Key_Right : Qt::Key_Left); }
+                if (std::abs(off.y()) > 30) { QTest::keyClick(canvas, off.y() > 0 ? Qt::Key_Down : Qt::Key_Up); }
+            }
+            const double zoom = canvas->zoom();
+            for (const QSize size : {panel->usableMinimum(), QSize(750, 760), QSize(1512, 700), QSize(1512, 260), QSize(900, 500)}) {
+                panel->resize(size);
+                QCoreApplication::processEvents();
+                QCOMPARE(panel->size(), size);
+                QCOMPARE(canvas->zoom(), zoom);
+                const QPointF off = canvas->screen(europe) - middle();
+                QVERIFY2(QLineF({}, off).length() < 60 * 3, qPrintable(QStringLiteral("%1 by %2 off").arg(off.x()).arg(off.y())));
+                QVERIFY(canvas->height() > 100);
+                // Every button is in the row or in the menu at its end.
+                int seen = 0;
+                for (const char* const name : {"mapWorld", "mapBeam", "mapPaths", "mapGrids", "mapNight", "mapSpots",
+                                               "mapColors", "mapPlay", "mapReset"}) {
+                    const QPushButton* const one = button(*panel, name);
+                    if (!one->isVisible()) { continue; }
+                    ++seen;
+                    QVERIFY(one->geometry().right() < panel->width());
+                }
+                QPushButton* const more = button(*panel, "mapMore");
+                QCOMPARE(more->isVisible(), seen < 9);
+                if (more->isVisible()) {
+                    QVERIFY(more->geometry().right() < panel->width());
+                    auto* const menu = panel->findChild<QMenu*>("mapMoreMenu");
+                    more->click();
+                    QCOMPARE(menu->actions().size(), 9 - seen);
+                    menu->close();
+                }
+            }
+            button(*panel, "mapReset")->click();
+            QCOMPARE(canvas->zoom(), 1.0);
+            // At once, the whole width of the world, or all of the beam map.
+            QVERIFY(canvas->screen({0, -180}).x() > -1 || beam);
+        }
+    }
+
+    void saysWhatIsMissing()
+    {
+        AppSettings::instance().clear();
+        const auto log = newLog();
+        const auto panel = open(*log);
+        QTRY_VERIFY(note(*panel).startsWith("No contacts to show."));
+        QVERIFY(note(*panel).contains("Beam headings and paths need your grid square."));
+        QVERIFY(!button(*panel, "mapBeam")->isEnabled() && !button(*panel, "mapPaths")->isEnabled());
+        QVERIFY(!button(*panel, "mapPlay")->isEnabled());
+        FakeLogbookAccess none;
+        const auto empty = open(none);
+        QVERIFY(note(*empty).startsWith("There is no logbook to show."));
+    }
+
+    void followsTheLogAndTheChoice()
+    {
+        const auto log = newLog();
+        const QVector<QUuid> uids = fill(*log, kFew);
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        const QImage before = panel->canvas()->grab().toImage();
+        panel->select({uids.at(2)}); // As another panel does. It is not told back.
+        QTRY_VERIFY(panel->canvas()->grab().toImage() != before);
+        QVERIFY(!fill(*log, {{"PY2QSR", "20250201", "10m", "GG66"}}).isEmpty());
+        QVERIFY(shows(*panel, 5));
+    }
+
+    void aLargeLog()
+    {
+        constexpr int kContacts = 100000;
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        const QString path = m_folder.filePath(QStringLiteral("log%1.sqlite").arg(m_logs));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "large");
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY2(query.exec(QStringLiteral(
+                "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<%1) "
+                "INSERT INTO contacts(uid,rev,callsign,utc,band,mode,mode_group,country,entity_prefix,grid,confirmed,adif) "
+                "SELECT 'made-'||i,1,'N'||(i%10)||'QQ',1262304000+i*5000,CASE i%3 WHEN 0 THEN '20m' WHEN 1 THEN '40m' ELSE '15m' END,"
+                "'SSB','PHONE','United States','K',"
+                "char(65+i%18,65+(i/18)%18,48+(i/7)%10,48+(i/11)%10,97+(i/13)%24,97+(i/17)%24),i%2,'' FROM n").arg(kContacts - 1)),
+                qPrintable(query.lastError().text()));
+        }
+        QSqlDatabase::removeDatabase("large");
+        QElapsedTimer timer;
+        timer.start();
+        const auto panel = open(*log);
+        // Opening does not wait for the log.
+        const qint64 opened = timer.elapsed();
+        QTRY_VERIFY_WITH_TIMEOUT(panel->canvas()->dots() > 100, 20000);
+        const qint64 read = timer.elapsed();
+        panel->canvas()->setNow(QDateTime(QDate(2026, 3, 20), QTime(12, 1), QTimeZone::utc())); // Draws it again.
+        timer.restart();
+        panel->canvas()->grab();
+        qInfo().noquote() << QStringLiteral("%1 contacts: opened in %2 ms, read in %3 ms, %4 dots drawn in %5 ms")
+                                 .arg(kContacts).arg(opened).arg(read).arg(panel->canvas()->dots()).arg(timer.elapsed());
+        // By squares, since there are more places than are drawn one by one.
+        QVERIFY(panel->canvas()->dots() < kContacts);
+        QVERIFY(panel->canvas()->placesAt(panel->canvas()->screen(*GreatCircle::fromMaidenhead("JN58"))).first().size() == 4);
+    }
+
+    void theSmallMap()
+    {
+        BeamMap map;
+        map.resize(172, 172);
+        const QImage none = map.grab().toImage();
+        map.setHome(GreatCircle::fromMaidenhead("FN31"));
+        const QImage home = map.grab().toImage();
+        QVERIFY(home != none);
+        map.setStation(GreatCircle::fromMaidenhead("JN58"), std::nullopt);
+        const QImage station = map.grab().toImage();
+        QVERIFY(station != home);
+        // The beam points east: the right of the map changes and the left does not.
+        map.setStation(GreatCircle::fromMaidenhead("JN58"), 90.0);
+        const QImage beam = map.grab().toImage();
+        const int half = beam.width() / 2 - 8;
+        QCOMPARE(beam.copy(0, 0, half, beam.height()), station.copy(0, 0, half, beam.height()));
+        QVERIFY(beam != station);
+    }
+
+    void inTheWindow()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        LogbookWindow window(log.get(), {});
+        window.panels()->addKind("map", "Map", [&log](QWidget* parent) { return new MapPanel(log.get(), nullptr, parent); });
+        Test::addPlainPanels(window.panels());
+        window.resize(900, 600);
+        window.showLayout("Operate");
+        window.show();
+        auto* const map = dynamic_cast<MapPanel*>(window.panels()->panel("map"));
+        QVERIFY(map && shows(*map, 4));
+        QVERIFY(map->width() >= map->usableMinimum().width() && map->height() >= map->usableMinimum().height());
+        const int narrow = map->width();
+        QVERIFY(window.panels()->resizePanel("map", Qt::Horizontal, 60));
+        QVERIFY(map->width() > narrow);
+        window.panels()->fill("map");
+        QVERIFY(map->width() > 850);
+    }
+};
+
+QTEST_MAIN(TestMapPanel)
+#include "tst_map_panel.moc"

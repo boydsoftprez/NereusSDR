@@ -72,20 +72,6 @@ private:
     QTimer m_timer;    // A rotor comes and goes by itself.
 };
 
-// This station in the middle, north up, and the way to theirs: the short path
-// in full, the long path dashed.
-class NEREUS_GUI_EXPORT BeamMap final : public QWidget {
-public:
-    BeamMap(ContactInProgress* contact, QWidget* parent);
-    QSize sizeHint() const override { return {170, 170}; }
-
-protected:
-    void paintEvent(QPaintEvent* event) override;
-
-private:
-    ContactInProgress* const m_contact;
-};
-
 // Bands down, phone, CW and data across, for the station's country.
 class NEREUS_GUI_EXPORT WorkedTable final : public QWidget {
 public:

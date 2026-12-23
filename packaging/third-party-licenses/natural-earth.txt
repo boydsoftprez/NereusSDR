@@ -1,0 +1,21 @@
+Natural Earth, the outlines of land and of the United States on the maps of
+the station logbook
+
+Website: https://www.naturalearthdata.com
+Shipped as: resources/maps/land.json and resources/maps/states.json, made by
+scripts/make-map-outlines.py. Positions are rounded to 2 decimals.
+
+Made from these two archives of https://naciscdn.org/naturalearth/110m/:
+
+  physical/ne_110m_land.zip, version 4.1.0
+  SHA-256 1926c621afd6ac67c3f36639bb1236134a48d82226dc675d3e3df53d02d2a3de
+
+  cultural/ne_110m_admin_1_states_provinces.zip, version 5.1.1
+  SHA-256 82f8e4db91152e98884c00704de31be618d8bd8c84dade2123e72e948d74e195
+
+Natural Earth's terms of use place all versions of its raster and vector map
+data in the public domain. No permission is needed to use it, and crediting
+the authors is not required. NereusSDR credits them here all the same:
+
+Made with Natural Earth. Free vector and raster map data at
+naturalearthdata.com.

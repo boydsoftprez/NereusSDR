@@ -2,10 +2,13 @@
 // no-port-check: NereusSDR-original station logbook panels.
 #include "StationPanel.h"
 
+#include "BeamMap.h"
 #include "StationViews.h"
+#include "core/SpotSourceHost.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
+#include "models/RotorModel.h"
 #include "models/logbook/ContactInProgress.h"
 
 #include <QDesktopServices>
@@ -20,8 +23,9 @@ namespace NereusSDR {
 using namespace LogbookLook;
 using Lookup = ContactInProgress::Lookup;
 
-StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent)
-    : LogbookPanel(parent), m_contact(contact)
+StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent,
+                           const RotorLink::RotorModel* beam)
+    : LogbookPanel(parent), m_contact(contact), m_rotor(beam)
 {
     auto* scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
@@ -92,16 +96,36 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
     column->addLayout(grid);
     column->addWidget(new WorkedTable(contact, m_body));
     column->addWidget(new EarlierContacts(contact, m_body));
-    column->addWidget(new BeamMap(contact, m_body));
+    m_map = new BeamMap(m_body);
+    column->addWidget(m_map);
     scroll->setWidget(inside);
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);
     all->addWidget(scroll);
     connect(contact, &ContactInProgress::changed, this, &StationPanel::refresh);
+    if (beam) {
+        connect(beam, &RotorLink::RotorModel::positionChanged, this, &StationPanel::refreshMap);
+        connect(beam, &RotorLink::RotorModel::stateChanged, this, &StationPanel::refreshMap);
+    }
     refresh();
 }
 
 QString StationPanel::title() const { return LogbookLayouts::panelTitle(id()); }
+
+void StationPanel::showEvent(QShowEvent* event)
+{
+    LogbookPanel::showEvent(event);
+    refreshMap(); // The operator's grid square may be another one by now.
+}
+
+void StationPanel::refreshMap()
+{
+    if (m_contact->call().isEmpty()) { return; }
+    m_map->setHome(GreatCircle::fromMaidenhead(SpotSourceHost::freedvGridSquare()));
+    const double heading = m_rotor ? m_rotor->azimuthDeg() : -1;
+    // As the Turn beam button has it, so that the two agree.
+    m_map->setStation(m_contact->position(), heading >= 0 ? std::optional(heading) : std::nullopt);
+}
 
 void StationPanel::refresh()
 {
@@ -110,6 +134,7 @@ void StationPanel::refresh()
     m_empty->setVisible(!on);
     m_body->setVisible(on);
     if (!on) { return; }
+    refreshMap();
     const QJsonObject record = contact.record();
     const auto text = [&record](const char* key) { return record.value(QLatin1StringView(key)).toString().trimmed(); };
     const auto put = [](QLabel* label, const QString& words) {

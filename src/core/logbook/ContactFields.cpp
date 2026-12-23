@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original facts worked out from a logged contact.
 #include "ContactFields.h"
 #include "core/CtyDatParser.h"
+#include "core/logbook/MapGeometry.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -232,6 +233,20 @@ QString modeGroup(const QString& mode, const QString& submode)
         QStringLiteral("FREEDV"), QStringLiteral("RADE"), QStringLiteral("C4FM"), QStringLiteral("DMR"),
         QStringLiteral("DSTAR"), QStringLiteral("D-STAR"), QStringLiteral("FUSION"), QStringLiteral("M17")};
     return kPhone.contains(name) ? QStringLiteral("PHONE") : QStringLiteral("DATA");
+}
+
+std::optional<GeoPosition> countryPosition(const QString& entityPrefix)
+{
+    const DxccEntity* const entity = countries().entityByPrefix(entityPrefix);
+    return entity ? std::optional(GeoPosition{entity->latitude, entity->longitude}) : std::nullopt;
+}
+
+std::optional<Place> placeOf(const LogEntry& entry)
+{
+    const Derived derived = derive(entry);
+    if (const auto square = MapGeometry::gridSquare(derived.grid.left(6))) { return Place{square->middle(), true}; }
+    const std::optional<GeoPosition> country = countryPosition(derived.entityPrefix);
+    return country ? std::optional(Place{*country, false}) : std::nullopt;
 }
 
 QString bandOf(double freqMHz)

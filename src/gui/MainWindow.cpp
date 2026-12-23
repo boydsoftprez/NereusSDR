@@ -1897,6 +1897,7 @@ warren@wpratt.com
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
 #include "logbook/SentPanels.h"
+#include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
 #include "models/logbook/ContactInProgress.h"
@@ -21891,7 +21892,23 @@ void MainWindow::setupLogbookPanels()
     addLogbookPanel(QStringLiteral("new"),
                     [this, contact](QWidget* parent) { return new NewContactPanel(contact, m_radioModel, parent); });
     addLogbookPanel(QStringLiteral("station"),
-                    [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent); });
+                    [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent, m_radioModel->rotorModel()); });
+    // A click on a spot tunes the active slice, as in the Spot List.
+    addLogbookPanel(QStringLiteral("map"), [this](QWidget* parent) {
+        auto* map = new MapPanel(m_radioModel->logbook(), m_radioModel->spotModel(), parent);
+        connect(map, &MapPanel::spotChosen, this, [this](int index) {
+            SpotModel* const spots = m_radioModel->spotModel();
+            const auto spot = spots->spots().constFind(index);
+            SliceModel* const slice = activeSliceForWindow();
+            if (spot == spots->spots().cend() || !slice || slice->locked() || m_radioModel->isTransmitting()) { return; }
+            const double hz = spot->rxFreqMhz * 1.0e6;
+            const QString call = spot->callsign;
+            slice->setFrequency(hz);
+            spots->reportClick(slice->sliceIndex(), index, call, hz);
+            applySpotModeToSlice(m_radioModel, slice, index);
+        });
+        return map;
+    });
     for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
         if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
             column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));

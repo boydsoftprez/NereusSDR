@@ -17,7 +17,6 @@
 #include <QVBoxLayout>
 
 #include <cmath>
-#include <numbers>
 #include <utility>
 
 namespace NereusSDR {
@@ -273,55 +272,6 @@ void BeamButton::turn()
     // The rotor's Core works out the way around its end stop.
     if (!m_rotor->requestRotorTarget(aim->shortPathDeg, -1.0, &why)) { m_refused = why; }
     refresh();
-}
-
-BeamMap::BeamMap(ContactInProgress* contact, QWidget* parent) : QWidget(parent), m_contact(contact)
-{
-    setObjectName(QStringLiteral("beamMap"));
-    setFixedHeight(170);
-    connect(contact, &ContactInProgress::changed, this, [this] { update(); });
-}
-
-void BeamMap::paintEvent(QPaintEvent*)
-{
-    constexpr double kHalfWay = 20015.0; // Kilometers to the other side of the world.
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QPointF middle = QRectF(rect()).center();
-    const double radius = std::min(width(), height()) / 2.0 - 13;
-    p.setPen(colour(Style::kBorder, "border"));
-    p.setBrush(WorkspacePreview::dataBackground(QColor(QLatin1String(Style::kInsetBg)), "inset", this));
-    p.drawEllipse(middle, radius, radius);
-    p.setBrush(Qt::NoBrush);
-    p.setPen(colour(Style::kBorderSubtle, "border"));
-    for (const double ring : {0.25, 0.5, 0.75}) { p.drawEllipse(middle, radius * ring, radius * ring); }
-    QFont small = font();
-    small.setPixelSize(11);
-    p.setFont(small);
-    p.setPen(colour(Style::kTextSecondary, "text-secondary"));
-    const auto at = [&](double degrees, double part) {
-        const double angle = degrees * std::numbers::pi / 180;
-        return middle + QPointF(std::sin(angle), -std::cos(angle)) * radius * part;
-    };
-    const QString names[] = {tr("N"), tr("E"), tr("S"), tr("W")};
-    for (int i = 0; i < 4; ++i) {
-        const QPointF where = at(i * 90, 1 + 7 / radius);
-        p.drawText(QRectF(where - QPointF(8, 8), QSizeF(16, 16)), Qt::AlignCenter, names[i]);
-    }
-    const std::optional<QrzBeam::Aim> aim = BeamButton::aimAt(*m_contact);
-    if (aim) {
-        p.setPen(QPen(amber(), 1.2, Qt::DashLine));
-        p.drawLine(middle, at(aim->longPathDeg, 1));
-        p.setPen(QPen(amber(), 2));
-        const QPointF there = at(aim->shortPathDeg, std::min(1.0, aim->distanceKm / kHalfWay));
-        p.drawLine(middle, there);
-        p.setPen(Qt::NoPen);
-        p.setBrush(amber());
-        p.drawEllipse(there, 4, 4);
-    }
-    p.setPen(Qt::NoPen);
-    p.setBrush(colour(Style::kTextPrimary, "text-primary"));
-    p.drawEllipse(middle, 3, 3);
 }
 
 // ---- bands and modes ------------------------------------------------------
