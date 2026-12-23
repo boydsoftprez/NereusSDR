@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-23: The Wi-Fi stall rows judge each skip by the delay it took
+//               away, not by when it came. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-12-14: Check a second stall while the native device is playing
 //               on demand. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Check playback when only one delayed packet has arrived.
@@ -3276,7 +3279,8 @@ private slots:
     // stall's late packets. A jittered steady stretch after it lets the
     // hold ease back at 20 ms a second, and (review I2) the delay the
     // operator hears comes back down with it, to near where it was before
-    // the first stall, after which nothing more is skipped. A
+    // the first stall. Audio is skipped only to take a standing delay
+    // away, never once the delay is back. A
     // restart here is answered as the window would, with a fresh context
     // on the next packet, so the count is the count.
     // Each row also runs on virtual time: the receiver in its test-only
@@ -3290,16 +3294,23 @@ private slots:
         QTest::addColumn<qint64>("heldMs");
         QTest::addColumn<int>("burst");
         QTest::addColumn<bool>("virtualTime");
-        QTest::newRow("390 ms gaps") << qint64(350) << 9 << false;
-        QTest::newRow("460 ms gaps") << qint64(420) << 11 << false;
-        QTest::newRow("390 ms gaps, virtual time") << qint64(350) << 9 << true;
-        QTest::newRow("460 ms gaps, virtual time") << qint64(420) << 11 << true;
+        QTest::addColumn<quint32>("seed");
+        constexpr quint32 kSeed = 20260926;
+        QTest::newRow("390 ms gaps") << qint64(350) << 9 << false << kSeed;
+        QTest::newRow("460 ms gaps") << qint64(420) << 11 << false << kSeed;
+        QTest::newRow("390 ms gaps, virtual time") << qint64(350) << 9 << true << kSeed;
+        QTest::newRow("460 ms gaps, virtual time") << qint64(420) << 11 << true << kSeed;
+        // A pattern whose last standing delay is shed about 1.4 s before the
+        // run ends, on every machine.
+        QTest::newRow("460 ms gaps, late skip, virtual time")
+            << qint64(420) << 11 << true << quint32(1021);
     }
     void wifiStallBurstConcealsWithoutRestart()
     {
         QFETCH(qint64, heldMs);
         QFETCH(int, burst);
         QFETCH(bool, virtualTime);
+        QFETCH(quint32, seed);
         constexpr quint32 kSsrc = 761;
         constexpr int kStallPackets = 200;
         constexpr int kSteadyPackets = 650; // 26 s of steady link after
@@ -3317,7 +3328,7 @@ private slots:
             packets.append(encoded.packet);
         }
         // When each packet arrives (ms from the start), or -1 if never.
-        QRandomGenerator random(20260926);
+        QRandomGenerator random(seed);
         QVector<qint64> arrivalMs(kTotal);
         int dropped = 0;
         int largestBurst = 0;
@@ -3391,9 +3402,11 @@ private slots:
 
         double peakHoldMs = 0.0;
         const qint64 endMs = kLeadMs + qint64(kTotal) * 40;
-        // Skipped intervals as of 3 s before the end, to show nothing more
-        // is skipped once the delay is back.
-        quint64 skippedBeforeLast3s = 0;
+        // When audio was skipped in the steady stretch (ms from the start),
+        // to show each skip took a standing delay away.
+        constexpr qint64 kSteadyFromMs = kLeadMs + qint64(kStallPackets) * 40;
+        quint64 skippedSoFar = 0;
+        QList<qint64> steadySkipsMs;
         // The heard delay (ms, up to a constant) sampled over the run, by
         // when it was sampled (ms from the start).
         QList<std::pair<qint64, double>> heardDelay;
@@ -3405,8 +3418,10 @@ private slots:
             if (telemetry.jitterHoldMs) {
                 peakHoldMs = std::max(peakHoldMs, *telemetry.jitterHoldMs);
             }
-            if (elapsedNs() / 1'000'000 < endMs - 3000) {
-                skippedBeforeLast3s = telemetry.skippedIntervals;
+            if (telemetry.skippedIntervals != skippedSoFar) {
+                skippedSoFar = telemetry.skippedIntervals;
+                const qint64 atMs = elapsedNs() / 1'000'000;
+                if (atMs >= kSteadyFromMs) { steadySkipsMs.append(atMs); }
             }
             if (telemetry.playout) {
                 const RemoteAudioPlayoutPoint& point = *telemetry.playout;
@@ -3528,6 +3543,12 @@ private slots:
             }
             qInfo().noquote() << QStringLiteral("heard delay/reorder/matcher ms by second: %1")
                                      .arg(series.join(QLatin1Char(' ')));
+            QStringList skips;
+            for (const qint64 atMs : steadySkipsMs) {
+                skips << QStringLiteral("%1/%2").arg(atMs).arg(meanDelay(atMs - 1000, atMs), 0, 'f', 0);
+            }
+            qInfo().noquote() << QStringLiteral("skips in the steady stretch, at ms/delay before: %1")
+                                     .arg(skips.join(QLatin1Char(' ')));
         }
         QVERIFY2(restartReasons.isEmpty(), qPrintable(evidence));
         QVERIFY2(errors.isEmpty(), qPrintable(evidence));
@@ -3546,13 +3567,25 @@ private slots:
                      >= quint64(kTotal - dropped - largestBurst),
                  qPrintable(evidence));
         // Once the delay is back, on-time audio is not skipped: the jitter
-        // of the steady stretch is no standing excess. Load findings 2: a
+        // of the steady stretch is no standing excess. A skip is right only
+        // when the delay stood above the reserve shedding leaves alone for
+        // the whole second before it. When the last one comes is not fixed:
+        // a dip in the queue restarts that second, so a few ms of thread
+        // timing can move it by seconds, into the end of the run. Load
+        // findings 2: a
         // receive-worker stall (a wake gap over AudioJitterBuffer::kStallNs)
         // now arms shedding, and the backlog it leaves is shed, rightly,
         // whenever it comes; so this holds for a run without one (a 49 ms
         // gap in the last 3 s at load 149 shed one interval there).
         if (telemetry.maxWorkerWakeGapMs * 1e6 <= double(AudioJitterBuffer::kStallNs)) {
-            QVERIFY2(telemetry.skippedIntervals == skippedBeforeLast3s, qPrintable(evidence));
+            for (const qint64 atMs : steadySkipsMs) {
+                const double beforeMs =
+                    meanDelay(atMs - AudioJitterBuffer::kShrinkIntervalNs / 1'000'000, atMs);
+                QVERIFY2(beforeMs > baselineDelayMs
+                                        + double(AudioJitterBuffer::kShedReserveNs) / 1e6,
+                         qPrintable(QStringLiteral("audio skipped at %1 ms with the delay at %2 ms; %3")
+                                        .arg(atMs).arg(beforeMs, 0, 'f', 1).arg(evidence)));
+            }
         }
         // The first stall's packets came in late and deepened the hold.
         QVERIFY2(telemetry.latePackets > 0 && telemetry.linkInterruptions > 0, qPrintable(evidence));
