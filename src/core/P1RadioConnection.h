@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - wireTxDrive: no drive on 2 m off a transverter. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent waits
 //                until every bank has gone out, and the radio's keyer goes
 //                off ahead of a transverter's banks. J.J. Boyd (KG4VCF),
@@ -1656,6 +1658,9 @@ private:
     // The frequency the radio is sent for a tuned one: corrected by the
     // calibration factor as Thetis's VFOfreq does.
     quint64 wireFrequencyHz(quint64 tunedHz) const;
+    // The drive bank 10 C1 carries: m_txDrive, or 0 while the radio itself
+    // would transmit on 2 m.
+    int wireTxDrive() const;
 
     // Non-owning pointer to RadioModel's IoBoardHl2.  Set via setIoBoard()
     // at connect time; null on non-HL2 boards and in tests that don't wire

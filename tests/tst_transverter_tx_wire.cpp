@@ -21,6 +21,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: No drive on 2 m off a transverter on P1, as on P2. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13), the route report and the CW
 //               enable going off first on P1. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -448,6 +450,50 @@ private slots:
     }
 
     // ── Protocol 2: only the PA, relay and T/R bits move ─────────────────
+    // 2 m itself is not a band the radio transmits on: no drive goes out,
+    // whatever the model asks for. P2's own gate is in tst_p2_drive_level_wire.
+    void p1_noDriveOnTwoMeters_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::newRow("angelia") << int(HPSDRHW::Angelia);
+        QTest::newRow("hermes lite 2") << int(HPSDRHW::HermesLite);
+    }
+    void p1_noDriveOnTwoMeters()
+    {
+        QFETCH(int, board);
+        P1RadioConnection conn;
+        setUpP1(conn, HPSDRHW(board));
+        QCOMPARE(int(p1Bank(conn, 10)[1]), 77);
+        conn.setTxFrequency(146500000ULL);
+        QCOMPARE(int(p1Bank(conn, 10)[1]), 0);
+        conn.setTxDrive(255);
+        QCOMPARE(int(p1Bank(conn, 10)[1]), 0);
+
+        // A transverter with a 2 m IF has its drive, and loses it in the
+        // same frame as the relay when it is left while keyed.
+        conn.setTxFrequency(144100000ULL);
+        conn.setTxDrive(77);
+        conn.setTransverterTx(TransverterTx{true, false, false});
+        conn.setMox(true);
+        QCOMPARE(int(p1Bank(conn, 10)[1]), 77);
+        Ep2Seam wire(conn);
+        conn.setTransverterTx({});
+        const Ep2Frame left = wire.next();
+        QCOMPARE(int(left.first[0]), 0x13);   // bank 10, MOX
+        QCOMPARE(int(left.first[1]), 0);
+        conn.setTxFrequency(kIfHz);
+        QCOMPARE(int(p1Bank(conn, 10)[1]), 77);
+
+        // Tuned onto 2 m, the drive goes off in the next frame.
+        for (int i = 0; i < 20; ++i) { wire.next(); }
+        conn.setTxFrequency(146500000ULL);
+        const Ep2Frame moved = wire.next();
+        const bool first = (moved.first[0] & 0xFE) == 0x12;
+        const bool second = (moved.second[0] & 0xFE) == 0x12;
+        QVERIFY(first || second);
+        QCOMPARE(int((first ? moved.first : moved.second)[1]), 0);
+    }
+
     void p2_onlyThePaAndRelayBitsMove_data()
     {
         QTest::addColumn<int>("board");

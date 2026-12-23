@@ -3,6 +3,8 @@
 // Modification history (NereusSDR):
 //   2026-12-22 - Transverters (VHF0-VHF13): transmit inside a transverter's
 //                range only. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - 2 m itself is refused with extended transmit too. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest>
 #include <limits>
 #include "core/safety/BandPlanGuard.h"
@@ -70,6 +72,7 @@ private slots:
     void transverterRangeIsTheLimit_data();
     void transverterRangeIsTheLimit();
     void aTransverterKeepsTheOtherChecks();
+    void twoMetersIsNeverTransmittedOn();
 };
 
 void TestBandPlanGuard::us60m_validChannelCenter_returnsTrue()
@@ -392,6 +395,26 @@ void TestBandPlanGuard::aTransverterKeepsTheOtherChecks()
                                   Band::Band20m, true, false, 100, 2900)
                 .reason.contains(QStringLiteral("on 20 m while another slice you have open is on a "
                                                 "transverter,")));
+}
+
+// Extended transmit opens everything else outside the bands, never 2 m.
+void TestBandPlanGuard::twoMetersIsNeverTransmittedOn()
+{
+    BandPlanGuard guard;
+    const QString words = QStringLiteral("On 2 m this radio transmits only through a transverter.");
+    for (const bool extended : {false, true}) {
+        for (const bool tune : {false, true}) {
+            for (const DSPMode mode : {DSPMode::USB, DSPMode::CWU}) {
+                const auto r = guard.checkMoxAllowed(Region::UnitedStates, 146'500'000, mode,
+                                                     Band::Band2m, Band::Band2m, false, extended,
+                                                     100, 2900, tune);
+                QVERIFY(!r.ok);
+                QCOMPARE(r.reason, words);
+            }
+        }
+    }
+    QVERIFY(guard.checkMoxAllowed(Region::UnitedStates, 14'500'000, DSPMode::USB, Band::Band20m,
+                                  Band::Band20m, false, true, 100, 2900).ok);
 }
 
 QTEST_GUILESS_MAIN(TestBandPlanGuard)

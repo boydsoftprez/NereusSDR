@@ -25,6 +25,8 @@
 // (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: a transverter's range refusal. J.J. Boyd (KG4VCF), AI-assisted
 // via Claude Code.
+// 2026-12-22: the 2 m transmit refusal. J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
 // 2026-10-26: CW transmit, the CWX applet and the CWX refusal words read in
 // user words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the CW page, the DSP > CW transmit groups and the
@@ -1243,7 +1245,8 @@ private slots:
               "DRM transmit is not available on this Core",
               "Transmit would be on %1 while another slice you have open is on %2, and Setup "
               "is set to prevent transmitting on a different band.",
-              "Outside %1's range"}},
+              "Outside %1's range",
+              "On 2 m this radio transmits only through a transverter."}},
             {"src/gui/applets/TxApplet.cpp", true,
              {"coming in Phase"},
              {"FM transmit is not available on this Core",

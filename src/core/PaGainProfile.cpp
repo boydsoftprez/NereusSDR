@@ -42,6 +42,8 @@
 //   2026-12-22 - Transverters (VHF0-VHF13): each takes the model's own VHF
 //                gain from Thetis and mi0bot-Thetis, kept beside the HF
 //                table. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - lookupHfBand comment: what the 2 m 100 means on the HL2.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From clsHardwareSpecific.cs (Thetis v2.10.3.13) ---
@@ -372,8 +374,11 @@ constexpr float lookupHfBand(const HfRow& row, Band band) noexcept {
         case Band::Band13m:
         case Band::Band11m:
         // 2 m: no row in the HF table. Thetis leaves B2M at its 100
-        // ("no output") fill (clsHardwareSpecific.cs:477-479 [v2.10.3.15]),
-        // and its IsOKToTX refuses 2 m (a VHF row), so no 2 m gain is used.
+        // ("no output") fill (clsHardwareSpecific.cs:477-479 [v2.10.3.15]).
+        // This value does not keep 2 m off the air: on the HL2 100 is full
+        // output (TransmitModel::computeAudioVolume). BandPlanGuard::
+        // checkMoxAllowed refuses the key, extended transmit or not, and
+        // both connections send no drive on 2 m off a transverter.
         case Band::Band2m:
         // The transverters' bands: transverterGain() answers for these.
         case Band::VHF0:

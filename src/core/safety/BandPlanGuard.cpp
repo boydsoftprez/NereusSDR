@@ -30,6 +30,9 @@
 //   2026-12-22: Transverters (VHF0-VHF13): a transmitter on a transverter is
 //                held to that transverter's range (checkMoxAllowed). J.J.
 //                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: 2 m itself is never transmitted on, extended transmit or
+//                not (checkMoxAllowed). J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -1002,6 +1005,15 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
             return {false, QStringLiteral("Outside %1's range").arg(transverterName)};
         }
         return {true, QString()};
+    }
+
+    // No radio transmits on 2 m itself, so extended transmit does not open
+    // it either. NereusSDR differs from Thetis here on purpose: there
+    // `extended` skips IsOKToTX, whose HF rows leave 2 m out, and only the
+    // 100 dB PA gain keeps the drive down. On the HL2 that same 100 is full
+    // output (TransmitModel::computeAudioVolume).
+    if (txBand == Band::Band2m) {
+        return {false, QStringLiteral("On 2 m this radio transmits only through a transverter.")};
     }
 
     // Addendum G-42 item 4: each refusal below says what is wrong, after
