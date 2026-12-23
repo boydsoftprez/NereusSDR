@@ -819,7 +819,7 @@ private slots:
         const auto tables = Raw(path).column("SELECT name FROM sqlite_master WHERE type='table'");
         for (const char* name : {"contacts", "changes", "locations", "service_state", "service_queue", "wavelog_links",
                                  "questions", "views", "alerts", "activations", "contest_sessions", "outbox",
-                                 "applied_ops", "meta"}) {
+                                 "applied_ops", "meta", "service_places", "service_sent", "unmatched_confirmations"}) {
             QVERIFY2(tables.contains(QString(name)), name);
         }
         QCOMPARE(Raw(path).one("SELECT length(value) FROM meta WHERE key='book'").toInt(), 32);

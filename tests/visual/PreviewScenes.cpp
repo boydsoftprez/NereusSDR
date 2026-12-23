@@ -12092,6 +12092,31 @@ void appendCheckScenes(const Add& add)
             pump(2 * kDialogSettleMs);
             captureDialog(ctx, panel, image + QStringLiteral("-asked"));
         }
+        const auto unmatched = [](int id, const char* service, const char* call, const char* at, const char* band, const char* mode,
+                                  bool several, int withStation) {
+            return QJsonObject{{"id", id}, {"service", service}, {"call", call}, {"at", at}, {"band", band}, {"mode", mode},
+                               {"several", several}, {"withStation", withStation}};
+        };
+        QJsonArray rows{
+            unmatched(1, "eqsl", "JA9QXD", "2026-12-20T10:15:00Z", "20m", "FT8", false, 3),
+            unmatched(2, "lotw", "DL9QXC", "2026-12-18T21:40:00Z", "160m", "OLIVIA", true, 12),
+            unmatched(3, "eqsl", "VP9QXA/MM", "2026-12-11T03:05:00Z", "40m", "CW", false, 0),
+            unmatched(4, "qrzLogbook", "G9QXA", "", "15m", "SSB", false, 1)};
+        log.answer = {{"ok", true}, {"total", rows.size()}, {"confirmations", rows}};
+        press("confirmationsUnmatched");
+        captureDialog(ctx, &window, image + QStringLiteral("-not-in-log"));
+        captureDialog(ctx, panel, image + QStringLiteral("-not-in-log-panel"));
+        rows.removeFirst();
+        log.answer = {{"ok", true}, {"total", rows.size()}, {"confirmations", rows}};
+        for (QPushButton* const hide : panel->findChildren<QPushButton*>(QStringLiteral("unmatchedHide"))) {
+            if (hide->accessibleName().endsWith(QLatin1String("JA9QXD"))) { hide->click(); }
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, panel, image + QStringLiteral("-not-mine"));
+        log.answer = {{"ok", true}, {"total", 0}, {"confirmations", QJsonArray()}};
+        press("confirmationsUnmatched");
+        captureDialog(ctx, panel, image + QStringLiteral("-none-left"));
+        log.answer = {{"ok", true}};
         AppSettings::instance().remove(QStringLiteral("User/Callsign"));
     });
 }

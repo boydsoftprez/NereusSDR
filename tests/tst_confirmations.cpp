@@ -13,8 +13,11 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QtTest>
@@ -184,6 +187,103 @@ private slots:
         QTRY_VERIFY(undone);
         QCOMPARE(undone->status, ApplyResult::Status::Applied);
         QCOMPARE(confirmed(), 0);
+    }
+
+    void whatFitsNoContactIsKeptOnce()
+    {
+        Core core({contact("JA9QXD", "120000"), contact("JA9QXD", "121500"), contact("DL9QXC", "120000")});
+        const QByteArray two = "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <EOR>";
+        const QByteArray none = "<CALL:6>DL9QXC <QSO_DATE:8>20260107 <TIME_ON:6>120000 <BAND:3>40M <MODE:3>FT8 <EOR>";
+        const QByteArray fits = "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <EOR>";
+        const QByteArray stranger = "<CALL:5>G9QXA <QSO_DATE:8>20260106 <TIME_ON:6>120000 <BAND:3>20M <MODE:2>CW <EOR>";
+        const qint64 before = core.head();
+        const auto ask = [&core](QJsonObject request) {
+            request.insert("v", 2);
+            request.insert("type", "confirmations");
+            std::optional<QString> out;
+            core.service->exchange(QString::fromUtf8(QJsonDocument(request).toJson()), LogDevice("Phone", "phone"), {}, &core.here,
+                                   [&out](const QString& reply, bool) { out = reply; });
+            return QTest::qWaitFor([&out] { return out.has_value(); }, 10000) ? QJsonDocument::fromJson(out->toUtf8()).object()
+                                                                             : QJsonObject();
+        };
+        const auto rows = [&ask] { return ask({{"action", "list"}}).value("confirmations").toArray(); };
+        for (int time = 0; time < 2; ++time) {
+            const ConfirmationReport report = core.confirm(LogSource::Eqsl, records(two + none + stranger + fits));
+            QVERIFY2(report.problem.isEmpty(), qPrintable(report.problem));
+            QCOMPARE(rows().size(), 3);
+        }
+        QCOMPARE(core.head(), before + 1); // Only the one that fits.
+        QCOMPARE(core.confirm(LogSource::Lotw, records(none)).noMatch.size(), 1); // Another service says it too.
+        const QJsonArray list = rows();
+        QCOMPARE(list.size(), 4);
+        const QJsonObject lotw = list.at(0).toObject();
+        QCOMPARE(lotw.value("service").toString(), "lotw");
+        QCOMPARE(lotw.value("call").toString(), "DL9QXC");
+        QCOMPARE(lotw.value("at").toString(), "2026-01-07T12:00:00Z");
+        QCOMPARE(lotw.value("band").toString(), "40m");
+        QCOMPARE(lotw.value("mode").toString(), "FT8");
+        QCOMPARE(lotw.value("withStation").toInt(), 1);
+        QVERIFY(!lotw.value("several").toBool(true));
+        QCOMPARE(list.at(2).toObject().value("withStation").toInt(-1), 0); // The stranger.
+        QVERIFY(list.at(3).toObject().value("several").toBool());
+
+        // Hidden stays hidden when it comes again, and can be brought back.
+        const QJsonValue id = list.at(2).toObject().value("id");
+        QVERIFY(ask({{"action", "hide"}, {"id", id}}).value("ok").toBool());
+        core.confirm(LogSource::Eqsl, records(stranger));
+        QCOMPARE(rows().size(), 3);
+        QVERIFY(ask({{"action", "hide"}, {"id", id}, {"hidden", false}}).value("ok").toBool());
+        QCOMPARE(rows().size(), 4);
+
+        // Once the contact is in the log it is no longer listed.
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        set.changes = {contact("G9QXA", "120000", {{"QSO_DATE", "20260106"}, {"MODE", "CW"}})};
+        core.ask<ApplyResult>([set](LogbookStore& store) { return store.apply(set, kHere); });
+        QCOMPARE(core.confirm(LogSource::Eqsl, records(stranger)).confirmed, 1);
+        QCOMPARE(rows().size(), 3);
+    }
+
+    void thePanelListsWhatIsNotInTheLog()
+    {
+        Test::FakeLogbookAccess log;
+        const auto one = [](int id, const char* call, bool several, int with) {
+            return QJsonObject{{"id", id}, {"service", "eqsl"}, {"call", call}, {"at", "2026-01-05T12:00:00Z"}, {"band", "20m"},
+                               {"mode", "FT8"}, {"several", several}, {"withStation", with}};
+        };
+        log.answer = {{"ok", true}, {"total", 2}, {"confirmations", QJsonArray{one(7, "DL9QXC", false, 1), one(8, "G9QXA", false, 0)}}};
+        ConfirmationsPanel panel(&log);
+        panel.resize(330, 400);
+        panel.show();
+        QVERIFY(log.asked.isEmpty());
+        panel.findChild<QPushButton*>("confirmationsUnmatched")->click();
+        QCOMPARE(log.asked.size(), 1);
+        QCOMPARE(panel.unmatched().size(), 2);
+        QCOMPARE(panel.unmatched().first().from, "eQSL");
+        QCOMPARE(panel.unmatched().first().details, "2026-01-05 12:00 20m FT8");
+        QTRY_COMPARE(panel.findChildren<QPushButton*>("unmatchedShow").size(), 2);
+        QPushButton* near = nullptr;
+        for (QPushButton* const show : panel.findChildren<QPushButton*>("unmatchedShow")) {
+            if (show->accessibleName().endsWith("DL9QXC")) { near = show; }
+            QCOMPARE(show->isEnabled(), show->accessibleName().endsWith("DL9QXC"));
+            QVERIFY(!show->toolTip().isEmpty());
+        }
+        QVERIFY(near);
+        QSignalSpy wanted(&panel, &ConfirmationsPanel::contactsWanted);
+        near->click();
+        QTRY_COMPARE(wanted.size(), 1);
+        QCOMPARE(wanted.first().first().value<LogFilter>().text, "DL9QXC");
+        for (QPushButton* const hide : panel.findChildren<QPushButton*>("unmatchedHide")) {
+            if (hide->accessibleName().endsWith("G9QXA")) { hide->click(); }
+        }
+        QTRY_COMPARE(log.asked.size(), 3); // To hide it, and the list again.
+        QCOMPARE(log.asked.at(1), (QJsonObject{{"type", "confirmations"}, {"action", "hide"}, {"id", 8}, {"hidden", true}}));
+        QVERIFY(log.applied.isEmpty()); // The log does not change.
+        // A Core that cannot say.
+        log.answer = {{"ok", false}, {"reason", "This logbook does not know that request."}};
+        panel.findChild<QPushButton*>("confirmationsAsk")->click();
+        panel.findChild<QPushButton*>("confirmationsUnmatched")->click();
+        QCOMPARE(log.asked.size(), 4);
     }
 
     void onlyTheThreeServicesConfirm()

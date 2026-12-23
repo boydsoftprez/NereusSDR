@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original station logbook service.
 #include "LogbookService.h"
+#include "Confirmations.h"
+#include "ContactFields.h"
 #include "LogbookBackups.h"
 #include "LogbookWire.h"
 #include "LogbookWorker.h"
@@ -22,6 +24,26 @@ QJsonObject jsonOf(const BackupEntry& entry)
 {
     return {{"id", entry.id}, {"at", entry.at.toUTC().toString(Qt::ISODate)}, {"why", entry.why},
             {"bytes", entry.bytes}, {"contacts", entry.contacts}};
+}
+
+constexpr int kMostUnmatched = 200; // In one answer.
+
+QJsonObject unmatchedIn(LogbookStore& store)
+{
+    const UnmatchedConfirmations found = Confirmations::unmatched(store, kMostUnmatched);
+    if (!store.error().isEmpty()) { return refused(store.error()); }
+    QJsonArray rows;
+    for (const UnmatchedConfirmation& one : found.rows) {
+        const LogEntry& record = one.record;
+        const auto text = [](const QString& value) { return value.simplified().left(40); };
+        QString band = ContactFields::normalized(QStringLiteral("BAND"), record.band);
+        if (band.isEmpty()) { band = ContactFields::bandOf(record.freqMHz); }
+        rows.append(QJsonObject{{"id", one.id}, {"service", one.service}, {"call", text(record.call.toUpper())},
+                                {"at", record.timeOn.isValid() ? record.timeOn.toUTC().toString(Qt::ISODate) : QString()},
+                                {"band", text(band)}, {"mode", text(ContactFields::modeName(record.mode, record.submode))},
+                                {"several", one.several}, {"withStation", one.withStation}});
+    }
+    return {{"ok", true}, {"total", found.total}, {"confirmations", rows}};
 }
 
 } // namespace
@@ -165,6 +187,14 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
     } else if (request.value("request").toString() == "lookup" && request.value("call").isString()) {
         askService({{"service", "qrz"}, {"do", "lookup"}, {"call", request.value("call")}, {"photo", request.value("photo")}},
                    device, context, std::move(answer));
+    } else if (request.value("request").toString() == "confirmations" && (action == "list" || action == "hide")) {
+        const qint64 which = request.value("id").toInteger();
+        const bool hidden = request.value("hidden").toBool(true);
+        m_worker->ask<QJsonObject>(context, [action, which, hidden, device](LogbookStore& store) {
+            if (action == "list") { return unmatchedIn(store); }
+            if (device.isRemoved()) { return refused(QStringLiteral("This device is no longer paired with the Core.")); }
+            return Confirmations::hideUnmatched(store, which, hidden) ? QJsonObject{{"ok", true}} : refused(store.error());
+        }, std::move(answer));
     } else if (request.value("request").toString() == "service"
                && !serviceName(request.value("service").toString()).isEmpty()
                && !request.value("do").toString().isEmpty()) {

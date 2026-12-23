@@ -23,8 +23,9 @@ class LogChanger;
 class PanelTable;
 class UndoBar;
 
-// Whom to ask for a card, and a picture of the operator's own. Nothing is sent
-// from here: asking marks the card as requested in the log.
+// Whom to ask for a card, a picture of the operator's own, and the
+// confirmations that fit no contact. Nothing is sent from here: asking marks
+// the card as requested in the log.
 class NEREUS_GUI_EXPORT ConfirmationsPanel final : public LogbookPanel {
     Q_OBJECT
 public:
@@ -38,6 +39,14 @@ public:
 
     const QVector<CardToAsk>& cards() const { return m_cards; }
     const QImage& picture() const { return m_picture; }
+    // One that LoTW, eQSL or QRZ gave and that fits no contact, or several.
+    struct Unmatched {
+        qint64 id{0};
+        QString from, call, details;
+        bool several{false};
+        int withStation{0}; // Contacts in the log with that callsign.
+    };
+    const QVector<Unmatched>& unmatched() const { return m_unmatched; }
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -46,8 +55,13 @@ private:
     class Rows;
     class RowPainter;
     class Preview;
+    class UnmatchedRows;
     QWidget* makeAskPage();
     QWidget* makeCardPage();
+    QWidget* makeUnmatchedPage();
+    void readUnmatched();
+    void showUnmatched();
+    void hideUnmatched(const Unmatched& one, bool hidden);
     void showPage(int page);
     void read();
     void showCards();
@@ -70,8 +84,19 @@ private:
     CardPicture::Design m_design{CardPicture::Design::NightSky};
     QImage m_picture;
 
+    // The list is the Core's, so it is asked for and not read from a copy.
+    QVector<Unmatched> m_unmatched;
+    int m_unmatchedTotal{0};
+    bool m_unmatchedKnown{false};
+    QString m_unmatchedProblem;
+    quint64 m_unmatchedAsked{0};
+    UnmatchedRows* m_unmatchedRows{nullptr};
+    PanelTable* m_unmatchedTable{nullptr};
+    QLabel* m_unmatchedWords{nullptr};
+
     QPushButton* m_askTab;
     QPushButton* m_cardTab;
+    QPushButton* m_unmatchedTab;
     QPushButton* m_askAll;
     QStackedWidget* m_pages;
     QLabel* m_words{nullptr};

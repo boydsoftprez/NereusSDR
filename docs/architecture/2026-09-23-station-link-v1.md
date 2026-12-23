@@ -7656,7 +7656,7 @@ These command groups need a sentence beyond the table:
   changes are still on their way. One in Deleted is left out. With no service
   set up `ok` is false. Asked again, it adds nothing twice.
 
-  `lookup`, `answer`, `service`, `backup` and `spot` ask the Core for
+  `lookup`, `answer`, `service`, `confirmations`, `backup` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
   that is false. `answer` has `question`, its `id`, and `choice`. For
   `same-contact` that is `keepOne`, which fills only what is blank in the
@@ -7691,6 +7691,29 @@ These command groups need a sentence beyond the table:
   For `qrz`, `state` answers `state` (`off`, `ok`, `waiting` or `broken`),
   `problem`, `signedIn` and `canSignIn`. `signIn` and `test` take `user` and
   `password`; `retry` and `signOut` are as above. No answer has the user.
+
+  For `eqsl`, `state` answers `state` (`off` too while nothing is sent),
+  `problem`, `waiting`, `refused`, `lastOk`, `nextTry`, `signedIn`,
+  `canSignIn` and `enabled` as for `wavelog`, and `locations` (each
+  `location`, empty for contacts that name none, its `nickname` at eQSL,
+  `waiting`, and `unknown` when eQSL has no such nickname), `older` (contacts
+  from before today, UTC, that eQSL has not had), `inboxAt` (when the inbox was
+  last read), `confirmed` and `notInLog` (what came of that since the Core
+  started). `signIn` and `test` take `user` and `password`; `signOut` also
+  turns sending off. `set` takes `location` and `nickname`, an empty one to
+  send nothing from there, or `enabled`. To turn it on it also needs `older`,
+  true to send the contacts from before today too. Without that nothing
+  changes, `ok` is false, and the answer has `needsStart` and the count as
+  `older`. `retry` tries everything again, and `checkInbox` reads the inbox
+  now, with `all` true from the beginning. Both answer before that is done. No
+  answer has the user.
+
+  `confirmations` has an `action`. `list` answers `total` and `confirmations`,
+  up to 200 of those that fit no contact in the log, or more than one: `id`,
+  `service` (`lotw`, `eqsl` or `qrzLogbook`), `call`, `at` (or empty), `band`,
+  `mode`, `several` (true when it is more than one) and `withStation`, how many
+  contacts the log has with that callsign. `hide` takes an `id` off that list,
+  or puts it back with `hidden` false. Neither changes a contact.
 
   `lookup` has a `call`, and asks QRZ with the Core's own sign-in. The answer
   has `found`, `source` (`qrz` or `cache`), `problem`, `signedIn` and

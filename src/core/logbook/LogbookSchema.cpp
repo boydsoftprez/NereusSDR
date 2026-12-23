@@ -306,6 +306,17 @@ bool createOtherTables(QSqlDatabase& db)
         // What the operator called right in Check log. It counts while the
         // contact has that revision, and stays with this copy of the log.
         "CREATE TABLE checks_fine (uid TEXT NOT NULL, rule TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY(uid,rule))",
+        // A service's own name for a station location, which contacts name in
+        // plain text. An empty place is a contact that names none.
+        "CREATE TABLE service_places (service TEXT NOT NULL, place TEXT NOT NULL, name TEXT NOT NULL,"
+        "PRIMARY KEY(service,place))",
+        // The contacts that a service took, or had already.
+        "CREATE TABLE service_sent (service TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(service,uid))",
+        // Confirmations that fit no contact, or `several`. `key` is what the
+        // service says of the contact, so none is listed twice.
+        "CREATE TABLE unmatched_confirmations (id INTEGER PRIMARY KEY, service TEXT NOT NULL, key TEXT NOT NULL,"
+        "callsign TEXT NOT NULL, utc INTEGER, several INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, adif BLOB NOT NULL,"
+        "UNIQUE(service,key))",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE alerts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE activations (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",

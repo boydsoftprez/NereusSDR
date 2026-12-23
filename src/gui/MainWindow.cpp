@@ -1914,6 +1914,7 @@ warren@wpratt.com
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
 #include "core/LogbookSync.h"
+#include "core/logbook/EqslService.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/qrz/QrzLookupService.h"
@@ -2349,6 +2350,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             // For this window and the devices paired with it.
             QrzLookupService::setPhotoMaker(smallPhoto);
             new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new EqslService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
         }
     } else if (m_station.identityFingerprint.size() == 32) {
         auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),

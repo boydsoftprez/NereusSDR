@@ -496,7 +496,8 @@ window and as a wide strip, its grid squares, and the small beam map of the Stat
 The Log panel has scenes of its own: `-log-filtered` (and `-first`, the first contacts on each band), `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
 at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
-and `-cards` who to ask for a card (`-ask`) and the three designs of the card.
+and `-cards` who to ask for a card (`-ask`), the three designs of the card, and
+the confirmations that fit no contact (`-not-in-log`, `-not-mine`, `-none-left`).
 WSJT-X, in `-digital`, is the real panel too, with invented contacts logged and
 waiting, and the invented FT8 spots that the log needs.
 `-stats` is the Statistics panel in the window, `-stats-opened` after one of its

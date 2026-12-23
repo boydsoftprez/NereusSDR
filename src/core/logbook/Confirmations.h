@@ -44,7 +44,8 @@ using ApplyChanges = std::function<void(const ChangeSet& set, std::function<void
 NEREUS_CORE_EXPORT void applyConfirmations(LogbookWorker* log, const ApplyChanges& apply, LogSource source,
                                            const QVector<LogEntry>& records, QObject* context,
                                            std::function<void(ConfirmationReport)> done);
-// On the program that owns the log.
+// On the program that owns the log. What fits no contact, or more than one, is
+// kept there for the operator to see, before `done` is called.
 NEREUS_CORE_EXPORT void applyConfirmations(LogbookService* service, LogSource source, const QVector<LogEntry>& records,
                                            QObject* context, std::function<void(ConfirmationReport)> done);
 
@@ -56,6 +57,19 @@ struct CardToAsk {
     LogContact contact; // The one that was asked already, or the latest.
     int contacts{0};    // How many there are of that country, state or zone.
     bool asked{false};
+};
+
+// A confirmation that fits no contact, or several.
+struct UnmatchedConfirmation {
+    qint64 id{0};
+    QString service; // An id that serviceName() takes.
+    LogEntry record;
+    bool several{false};
+    int withStation{0}; // Contacts in the log with the same callsign.
+};
+struct UnmatchedConfirmations {
+    QVector<UnmatchedConfirmation> rows; // The latest contact first.
+    int total{0};
 };
 
 // On the log's thread.
@@ -75,6 +89,16 @@ public:
         ConfirmationReport report;
     };
     static bool match(LogbookStore& store, Matching& matching);
+
+    // Keeps those of `records` that `report` says fit no contact or several,
+    // from `next` on and up to LogbookStore::kBatch at a time, and drops the
+    // others in case they were kept before. One that is there, hidden or not,
+    // stays as it is. False when it is done or, with error(), when it failed.
+    static bool keepUnmatched(LogbookStore& store, LogSource source, const QVector<LogEntry>& records,
+                              const ConfirmationReport& report, qsizetype& next);
+    // Those that the operator has not hidden, up to `most`.
+    static UnmatchedConfirmations unmatched(LogbookStore& store, int most);
+    static bool hideUnmatched(LogbookStore& store, qint64 id, bool hidden);
 
     // Every country, US state and CQ zone that was worked and is not confirmed
     // by LoTW or a card. A state or zone that comes with a contact for another
