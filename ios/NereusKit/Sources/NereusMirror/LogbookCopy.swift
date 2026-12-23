@@ -850,6 +850,13 @@ public actor LogbookCopy {
             notices.append("This Core has a different logbook now. The copy of the earlier one is kept on this phone.")
         }
         try file.atOnce {
+            // What waits here is made again in the order it was logged in.
+            var order: [UUID: Int64] = [:]
+            try file.run("SELECT uid,id FROM contacts WHERE uid IN (SELECT uid FROM outbox_contacts)") { row in
+                if let uid = row.uid(0) {
+                    order[uid] = row.int(1)
+                }
+            }
             try file.run("DROP TABLE contacts")
             try file.run("ALTER TABLE incoming RENAME TO contacts")
             try file.run("DELETE FROM history")
@@ -863,7 +870,7 @@ public actor LogbookCopy {
             try setMeta("countries", countries.version)
             var waiting: [UUID] = []
             try file.run("SELECT DISTINCT uid FROM outbox_contacts") { row in waiting += [row.uid(0)].compactMap { $0 } }
-            for uid in waiting {
+            for uid in waiting.sorted(by: { order[$0] ?? .max < order[$1] ?? .max }) {
                 try rebuild(uid, from: stored(uid))
             }
         }
@@ -939,11 +946,13 @@ public actor LogbookCopy {
         return out
     }
 
-    /// The changes made since this copy was, saved as one shown as one, newest first.
+    /// The changes made since this copy was, newest first. What was saved as
+    /// one is shown as one, in however many parts the Core has it.
     public func groups(offset: Int, limit: Int) throws -> [LogChangeGroup] {
         var out: [LogChangeGroup] = []
         // With one min(), SQLite takes the other columns from that same row.
-        try file.run("SELECT group_id,min(seq),count(DISTINCT CASE WHEN NOT \(Self.isNote) THEN uid END),title,device,source,made_at,uid "
+        try file.run("SELECT group_id,min(seq),count(DISTINCT CASE WHEN NOT \(Self.isNote) THEN uid END),title,device,source,made_at,uid,"
+                         + "action,sum(seq>\(Self.ownSeq)),(SELECT callsign FROM contacts c WHERE c.uid=history.uid) "
                          + "FROM history GROUP BY group_id ORDER BY min(seq) DESC LIMIT ? OFFSET ?",
                      [.int(limit), .int(max(0, offset))]) { row in
             guard let id = row.uid(0) else {
@@ -951,16 +960,17 @@ public actor LogbookCopy {
             }
             out.append(LogChangeGroup(id: id, title: row.text(3) ?? "", madeAt: row.date(6) ?? .distantPast,
                                       device: row.text(4) ?? "", source: LogSource(rawValue: row.text(5) ?? "") ?? .operator,
-                                      contacts: Int(row.int(2) ?? 0), contact: row.uid(7), isUndone: false,
-                                      isWaiting: (row.int(1) ?? 0) > Self.ownSeq))
+                                      contacts: Int(row.int(2) ?? 0), contact: row.uid(7), call: row.text(10),
+                                      action: LogAction(rawValue: row.text(8) ?? "") ?? .edit, isUndone: false,
+                                      isWaiting: (row.int(9) ?? 0) > 0))
         }
         return try out.map { group in
             guard try isUndone(group.id) else {
                 return group
             }
             return LogChangeGroup(id: group.id, title: group.title, madeAt: group.madeAt, device: group.device,
-                                  source: group.source, contacts: group.contacts, contact: group.contact, isUndone: true,
-                                  isWaiting: group.isWaiting)
+                                  source: group.source, contacts: group.contacts, contact: group.contact, call: group.call,
+                                  action: group.action, isUndone: true, isWaiting: group.isWaiting)
         }
     }
 

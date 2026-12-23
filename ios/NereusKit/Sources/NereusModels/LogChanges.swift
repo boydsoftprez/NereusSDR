@@ -137,14 +137,18 @@ public struct LogChangeGroup: Identifiable, Equatable, Sendable {
     public let source: LogSource
     /// How many contacts it changed.
     public let contacts: Int
-    /// One of them.
+    /// The first of them.
     public let contact: UUID?
+    /// Its callsign, also when it was deleted since; nil when this phone does not have the contact any more.
+    public let call: String?
+    /// What was done to it.
+    public let action: LogAction
     public let isUndone: Bool
     /// The Core does not have it yet.
     public let isWaiting: Bool
 
     public init(id: UUID, title: String, madeAt: Date, device: String, source: LogSource, contacts: Int, contact: UUID?,
-                isUndone: Bool, isWaiting: Bool) {
+                call: String?, action: LogAction, isUndone: Bool, isWaiting: Bool) {
         self.id = id
         self.title = title
         self.madeAt = madeAt
@@ -152,6 +156,8 @@ public struct LogChangeGroup: Identifiable, Equatable, Sendable {
         self.source = source
         self.contacts = contacts
         self.contact = contact
+        self.call = call
+        self.action = action
         self.isUndone = isUndone
         self.isWaiting = isWaiting
     }

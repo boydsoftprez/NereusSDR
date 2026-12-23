@@ -372,6 +372,36 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
 
     // MARK: Losing the link
 
+    @Test("An import that reached the Core in parts is one group: its true count, one Undo, waiting while any part does")
+    func importInParts() async throws {
+        let copy = try folder.open()
+        try await putInStep(copy, core, phone)
+        let group = UUID(), uids = (0..<200).map { _ in UUID() }
+        for part in stride(from: 0, to: 200, by: 50) {
+            let contacts = (part..<part + 50).map { index -> [String: Any] in
+                ["uid": uids[index].uuidString.lowercased(), "action": "add", "base": 0,
+                 "fields": Invented.fields("K1ABC", time: String(format: "12%02d%02d", index / 60, index % 60))]
+            }
+            let change: [String: Any] = ["op": UUID().uuidString.lowercased(), "group": group.uuidString.lowercased(), "undoes": "",
+                                         "title": "Imported contacts", "at": "", "source": "import", "contacts": contacts]
+            let request: [String: Any] = ["v": 2, "type": "exchange", "book": core.book, "after": 0, "changes": [change]]
+            _ = core.answer(String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self), from: other)
+        }
+        try await putInStep(copy, core, phone)
+        var groups = try await copy.groups(offset: 0, limit: 10)
+        #expect(groups.map(\.contacts) == [200] && groups.first?.call == "K1ABC" && groups.first?.action == .add)
+        #expect(groups.first?.isWaiting == false)
+        #expect(try await copy.apply(ChangeSet(undoes: group, source: .operator)).status == .applied)
+        #expect(try await copy.page(LogFilter(), offset: 0, limit: 0).total == 0)
+        groups = try await copy.groups(offset: 0, limit: 10)
+        #expect(groups.map(\.contacts) == [200, 200] && groups.map(\.isUndone) == [false, true])
+        #expect(groups.first?.isWaiting == true && groups.first?.call == "K1ABC", "a deleted contact still has its callsign")
+        try await putInStep(copy, core, phone)
+        #expect(uids.allSatisfy { core.contact($0)?.deleted == true })
+        #expect(try await copy.groups(offset: 0, limit: 10).map(\.contacts) == [200, 200])
+        #expect(try await copy.groups(offset: 0, limit: 10).first?.isWaiting == false)
+    }
+
     @Test("A lost answer does not log a contact twice, and a page of the answer at a time is enough")
     func lostAnswer() async throws {
         var copy = try folder.open()

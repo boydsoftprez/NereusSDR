@@ -21,6 +21,27 @@ public final class FakeCoreLog: @unchecked Sendable {
         }
     }
 
+    /// How a service of the Core stands, for the settings that read it.
+    public struct Service: Sendable {
+        public var state: String
+        public var problem: String
+        public var signedIn: Bool
+        public var canSignIn: Bool
+        public var enabled: Bool
+        /// Why everything but `state` is refused; nil when it is not.
+        public var refusal: String?
+
+        public init(state: String = "ok", problem: String = "", signedIn: Bool = true, canSignIn: Bool = true,
+                    enabled: Bool = true, refusal: String? = nil) {
+            self.state = state
+            self.problem = problem
+            self.signedIn = signedIn
+            self.canSignIn = canSignIn
+            self.enabled = enabled
+            self.refusal = refusal
+        }
+    }
+
     private struct Contact {
         let number: Int
         var revision: Int64
@@ -90,6 +111,9 @@ public final class FakeCoreLog: @unchecked Sendable {
     private var photos: [String: Data] = [:]
     private var asked: [String] = []
     private var lookupRefusal: String?
+    private var services: [String: Service] = [:]
+    private var servicesNotRun: Set<String> = []
+    private var serviceAsks: [String] = []
 
     public init() {}
 
@@ -125,6 +149,18 @@ public final class FakeCoreLog: @unchecked Sendable {
         lock.withLock { lookupRefusal = reason }
     }
 
+    /// How a service stands; nil when this Core does not run it.
+    public func setService(_ id: String, _ service: Service?) {
+        lock.withLock {
+            services[id] = service
+            if service == nil {
+                servicesNotRun.insert(id)
+            } else {
+                servicesNotRun.remove(id)
+            }
+        }
+    }
+
     /// Raises a question about a contact that the real Core raises from Wavelog; it takes no answer here.
     public func ask(_ kind: LogQuestion.Kind, about contact: UUID) {
         lock.withLock {
@@ -141,6 +177,12 @@ public final class FakeCoreLog: @unchecked Sendable {
     public var openQuestions: Int { lock.withLock { log.questions.filter(log.isOpen).count } }
     /// The types of the requests so far, oldest first.
     public var requests: [String] { lock.withLock { asked } }
+
+    /// What was asked of the services but their state, oldest first, as "wavelog set enabled=false"; never a sign-in's values.
+    public var serviceRequests: [String] { lock.withLock { serviceAsks } }
+
+    /// How a service stands now.
+    public func service(_ id: String) -> Service? { lock.withLock { services[id] } }
 
     /// A contact's details and whether it is in Deleted.
     public func contact(_ uid: UUID) -> (fields: [String: String], deleted: Bool)? {
@@ -523,7 +565,35 @@ public final class FakeCoreLog: @unchecked Sendable {
 
     private func service(_ request: [String: Any]) -> [String: Any] {
         let service = request["service"] as? String ?? ""
-        switch request["do"] as? String {
+        let what = request["do"] as? String ?? ""
+        if what != "state" {
+            let options = request.keys.filter { !["v", "type", "service", "do"].contains($0) }.sorted().map { key in
+                (request[key] as? Bool).map { "\(key)=\($0)" } ?? key
+            }
+            serviceAsks.append(([service, what] + options).joined(separator: " "))
+        }
+        if servicesNotRun.contains(service) {
+            return what == "state" ? ["ok": true, "service": service, "state": "off", "problem": "", "waiting": 0]
+                : ["ok": false, "reason": "This Core does not run this service."]
+        }
+        if var one = services[service] {
+            if what == "state" {
+                return ["ok": true, "service": service, "state": one.state, "problem": one.problem, "waiting": 0,
+                        "signedIn": one.signedIn, "canSignIn": one.canSignIn, "enabled": one.enabled]
+            }
+            if let refusal = one.refusal {
+                return ["ok": false, "reason": refusal]
+            }
+            switch what {
+            case "signIn": (one.signedIn, one.state) = (true, "ok")
+            case "signOut": (one.signedIn, one.state) = (false, "off")
+            case "set": one.enabled = request["enabled"] as? Bool ?? one.enabled
+            default: break
+            }
+            services[service] = one
+            return ["ok": true]
+        }
+        switch what {
         case "state":
             return ["ok": true, "service": service, "state": "ok", "problem": "", "waiting": 0, "refused": [], "lastOk": "",
                     "nextTry": "", "signedIn": true, "canSignIn": true, "enabled": true, "station": 3]

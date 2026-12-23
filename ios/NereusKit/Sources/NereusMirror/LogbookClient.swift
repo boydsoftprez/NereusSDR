@@ -197,6 +197,11 @@ public final class LogbookClient {
     /// The copy of the chosen Core's log; nil before one is chosen, or when it cannot be opened.
     public private(set) var copy: LogbookCopy?
 
+    /// Whether a Core's log is on this phone, to be read without the Core.
+    nonisolated public static func hasLog(in folder: URL, core identity: String) -> Bool {
+        FileManager.default.fileExists(atPath: file(in: folder, core: identity).path)
+    }
+
     /// Why something that needs the Core is disabled; nil when it is not.
     public var unavailableReason: String? {
         switch state {
