@@ -199,8 +199,8 @@ Wavelog is kept in step both ways.
 1. In Wavelog, open your account menu and choose **API Keys**. Under **API
    Tokens (API v2)**, make a token and tick these five: **Read QSOs**,
    **Create and update QSOs**, **Delete QSOs**, **Read your station
-   locations**, and **Create and update radios**. Wavelog shows the key only
-   once.
+   locations**, and **Create and update radios**. Wavelog itself calls the
+   fourth one **Read station locations**. Wavelog shows the key only once.
 2. On the **Wavelog** page, enter your **Address** and the **Key**, and click
    **Test and save**. A missing permission is marked. The key is still saved,
    and new contacts still go if it allows that.
