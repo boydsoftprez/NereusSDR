@@ -486,9 +486,10 @@ the invented contacts of `tests/data/logbook/invented.adi`, never a real log.
 Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 (`<scene>--small`), whatever the profile, so one profile is enough. There is a
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
-`-trouble` (a service that needs the operator), `-filled` (the map fills the
-window) and `-menus`. New contact, Station, Map, Log, Check log and
-Confirmations are the real panels, with an invented callsign entered. `-map-beam` shows beam headings with a contact
+`-dx-chase-quiet` (its alerts dismissed), `-trouble` (a service that needs the operator), `-filled` (the map fills the
+window) and `-menus`. New contact, Station, Map, Log, Check log,
+Confirmations, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
+invented spots and three alerts. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` a contact chosen in the Log panel, and `-map-sizes` the map panel by itself at its smallest and at half the
 window, its grid squares, and the small beam map of the Station panel.
 The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its

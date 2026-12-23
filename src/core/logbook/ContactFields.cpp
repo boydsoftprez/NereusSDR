@@ -257,6 +257,13 @@ QString bandOf(double freqMHz)
     return {};
 }
 
+QString countryNamed(const QString& name)
+{
+    const DxccEntity* const entity = name.trimmed().isEmpty() ? nullptr : countries().entityByName(name);
+    const DxccEntity* const dxcc = entity ? countries().entityByPrefix(dxccPrefix(entity->primaryPrefix)) : nullptr;
+    return dxcc ? dxcc->name : QString();
+}
+
 std::optional<GeoPosition> positionOf(const QString& call)
 {
     return countries().positionForCallsign(call.trimmed().toUpper());

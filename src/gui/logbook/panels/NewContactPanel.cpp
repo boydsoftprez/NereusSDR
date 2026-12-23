@@ -7,6 +7,7 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LiveSpots.h"
 
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -17,7 +18,7 @@ namespace NereusSDR {
 
 using namespace LogbookLook;
 
-NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent) : LogbookPanel(parent)
+NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent) : LogbookPanel(parent), m_contact(contact)
 {
     // Words that wrap may need more than the smallest size.
     auto* scroll = new QScrollArea(this);
@@ -48,15 +49,46 @@ NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* r
     m_second->addStretch();
     column->addLayout(m_second);
     column->addWidget(new BeamButton(contact, rotor, inside));
-    QLabel* const later = makeLabel(QStringLiteral("notYet"), 11, Style::kTextSecondary, inside);
-    later->setText(tr("Next needed and Spot… are not in this version yet."));
-    later->setWordWrap(true);
-    column->addWidget(later);
+    m_notes = makeLabel(QStringLiteral("buttonNotes"), 11, Style::kTextSecondary, inside);
+    m_notes->setWordWrap(true);
+    column->addWidget(m_notes);
     column->addStretch();
     scroll->setWidget(inside);
     auto* all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);
     all->addWidget(scroll);
+    connect(m_next, &QPushButton::clicked, this, [this] {
+        const RankedSpot* const best = m_spots ? m_spots->nextNeeded(m_contact->value("BAND"), m_contact->call()) : nullptr;
+        if (!best || !m_go) { return; }
+        const QString refused = m_go(best->index);
+        if (!refused.isEmpty()) { m_entry->say(refused); }
+    });
+    connect(contact, &ContactInProgress::changed, this, &NewContactPanel::refreshNext);
+    refreshNext();
+}
+
+void NewContactPanel::setSpots(LiveSpots* spots, GoToSpot go)
+{
+    if (m_spots) { disconnect(m_spots, nullptr, this, nullptr); }
+    m_spots = spots;
+    m_go = std::move(go);
+    if (spots) { connect(spots, &LiveSpots::changed, this, &NewContactPanel::refreshNext); }
+    refreshNext();
+}
+
+void NewContactPanel::refreshNext()
+{
+    const QString band = m_contact->value("BAND");
+    const RankedSpot* const best = m_spots ? m_spots->nextNeeded(band, m_contact->call()) : nullptr;
+    const QString why = best            ? QString()
+        : !m_spots                      ? tr("Next needed needs the live spots.")
+        : !m_spots->problem().isEmpty() ? m_spots->problem()
+        : band.isEmpty()                ? tr("Next needed needs a band.")
+                                        : tr("Next needed: nothing else on %1 right now that you need.").arg(band);
+    m_next->setEnabled(best);
+    m_next->setToolTip(best ? tr("Tunes to %1, the best spot on %2: %3").arg(best->call, band, SpotRanking::words(*best)) : why);
+    const QString notes = (why.isEmpty() ? QString() : why + u' ') + tr("Spot… is not in this version yet.");
+    setWords(m_notes, notes);
 }
 
 void NewContactPanel::resizeEvent(QResizeEvent* event)

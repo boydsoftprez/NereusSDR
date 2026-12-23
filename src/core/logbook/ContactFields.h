@@ -44,6 +44,9 @@ NEREUS_CORE_EXPORT std::optional<GeoPosition> countryPosition(const QString& ent
 // The band of a frequency as ADIF names it ("20m"), or empty.
 NEREUS_CORE_EXPORT QString bandOf(double freqMHz);
 
+// The DXCC entity with this name, as the log spells it, or empty.
+NEREUS_CORE_EXPORT QString countryNamed(const QString& name);
+
 // Where cty.dat has a callsign: its country, or a part of it. None when it
 // cannot tell.
 NEREUS_CORE_EXPORT std::optional<GeoPosition> positionOf(const QString& call);

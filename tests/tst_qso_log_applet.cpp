@@ -157,7 +157,9 @@ private slots:
         QsoLogApplet applet(nullptr, &desk.contact);
         applet.startHistory(dxcc);
         QTRY_COMPARE(dxcc->qsoCount(), 71);
-        QVERIFY(!dxcc->isEnabled());
+        QVERIFY(dxcc->isEnabled()); // Once there are contacts, until it is turned off.
+        settings.setValue(DxccColorProvider::kLocalColorsKey, "False");
+        dxcc->setEnabled(false);
         QCOMPARE(dxcc->statusForSpot("K1XYZ", 7.025, "CW"), DxccStatus::Worked);
         QCOMPARE(dxcc->statusForSpot("K1XYZ", 7.195, "USB"), DxccStatus::NewMode);
         QCOMPARE(dxcc->statusForSpot("K1XYZ", 14.205, "USB"), DxccStatus::NewBand);

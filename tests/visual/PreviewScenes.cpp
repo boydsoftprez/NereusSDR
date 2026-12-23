@@ -508,9 +508,14 @@
 #include "gui/logbook/panels/ImportPreview.h"
 #include "gui/logbook/panels/LogTablePanel.h"
 #include "gui/logbook/panels/MapPanel.h"
+#include "gui/logbook/panels/AlertsPanel.h"
+#include "gui/logbook/panels/BandMapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
+#include "gui/logbook/panels/OnAirPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
+#include "models/SpotModel.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LiveSpots.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -12009,6 +12014,26 @@ void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
     AppSettings::instance().remove(QStringLiteral("WsjtxLogAutomatically"));
 }
 
+// Invented spots around the radio's frequency and on other bands.
+void hearInventedSpots(SpotModel& spots, const QDateTime& now)
+{
+    struct Heard { const char* call; double mhz; const char* mode; int minutes; };
+    constexpr Heard kHeard[] = {
+        {"SM5QRA", 14.2050, "USB", 2},  {"OH2QRB", 14.2150, "USB", 7},  {"JA1QRC", 14.2240, "USB", 4},
+        {"LU4QRD", 14.2310, "USB", 1},  {"G4QRE", 14.2360, "RADE", 3},  {"DL3QRF", 14.2415, "USB", 11},
+        {"ZL2QRI", 14.2503, "USB", 0},  {"F5QRG", 14.2510, "USB", 5},   {"EA8QRH", 14.2610, "USB", 8},
+        {"VK3QRJ", 14.2700, "USB", 14}, {"PY2QRK", 14.2850, "USB", 6},  {"W6QRL", 14.2920, "USB", 9},
+        {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3},
+        {"I2QRP", 7.1550, "LSB", 16},   {"HB9QRQ", 21.0250, "CW", 5},   {"K4QRR", 21.2950, "USB", 1},
+        {"CE3QRS", 28.4500, "USB", 9},  {"GM4QRT", 28.0740, "FT8", 4},  {"VE3QRU", 3.7800, "LSB", 19}};
+    int index = 0;
+    for (const Heard& heard : kHeard) {
+        spots.applySpotStatus(++index, {{"callsign", heard.call}, {"rx_freq", QString::number(heard.mhz, 'f', 6)},
+            {"mode", heard.mode}, {"source", "Cluster"},
+            {"timestamp", QString::number(now.addSecs(-60 * heard.minutes).toSecsSinceEpoch())}});
+    }
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -12039,7 +12064,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             ContactInProgress contact(nullptr, logbookNow);
             contact.setLogbook(&log);
             SpotModel spots;
-            addInventedSpots(spots);
+            LiveSpots live(&spots, &log, nullptr, logbookNow);
             // Contacts from WSJT-X, from invented packets.
             WsjtxClient wsjtxClient;
             WsjtxLogging wsjtx(&wsjtxClient, [&log] { return &log; }, folder.filePath(QStringLiteral("waiting.json")),
@@ -12048,8 +12073,28 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 window.panels()->addKind(QStringLiteral("wsjtx"), LogbookLayouts::panelTitle(QStringLiteral("wsjtx")),
                     [&wsjtx](QWidget* parent) { return new WsjtxPanel(&wsjtx, parent); });
                 contact.setRadioReader([reader] { return RadioNow::from(reader()); });
+                const GoToSpot stay = [](int) { return QString(); };
+                live.lightLampOf(&contact);
+                const auto put = [&window](const char* id, const std::function<LogbookPanel*(QWidget*)>& make) {
+                    window.panels()->addKind(QLatin1String(id), LogbookLayouts::panelTitle(QLatin1String(id)), make);
+                };
+                put("onAir", [&live, &contact, stay](QWidget* parent) { return new OnAirPanel(&live, &contact, stay, parent); });
+                put("bandMap", [&live, &contact, stay](QWidget* parent) {
+                    return new BandMapPanel(&live, &contact, stay, [](double) { return QString(); }, parent);
+                });
+                put("alerts", [&live](QWidget* parent) { return new AlertsPanel(&live, parent); });
+                window.addStrip(new AlertStrip(&live, stay, &window));
+                AlertRule country{{}, "Any new country", {}, {}, {}, {}, {SpotNeed::NewCountry}, true, true};
+                AlertRule pacific{{}, "Callsigns that begin with VK on 20m", {"VK"}, {}, {"20m"}, {}, {}, false, true};
+                AlertRule off{{}, "Japan, anything new", {}, {"Japan"}, {}, {}, {SpotNeed::NewCountry, SpotNeed::NewOnBand, SpotNeed::NewForMode}, false, false};
+                for (const AlertRule& rule : {country, pacific, off}) { live.saveRule(rule); }
+                hearInventedSpots(spots, logbookNow());
                 window.panels()->addKind(QStringLiteral("new"), LogbookLayouts::panelTitle(QStringLiteral("new")),
-                    [&contact](QWidget* parent) { return new NewContactPanel(&contact, nullptr, parent); });
+                    [&contact, &live, stay](QWidget* parent) {
+                        auto* panel = new NewContactPanel(&contact, nullptr, parent);
+                        panel->setSpots(&live, stay);
+                        return panel;
+                    });
                 window.panels()->addKind(QStringLiteral("station"), LogbookLayouts::panelTitle(QStringLiteral("station")),
                     [&contact](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
                 window.panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
@@ -12093,6 +12138,14 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     for (const QString& layout : names) {
         add(QStringLiteral("look-logbook-") + layout.toLower().replace(QLatin1Char(' '), QLatin1Char('-')), layout, true, true);
     }
+    add(QStringLiteral("look-logbook-dx-chase-quiet"), QStringLiteral("DX chase"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        if (auto* const strip = window.findChild<QPushButton*>(QStringLiteral("alertStripDismiss")); strip->isVisible()) {
+            strip->click();
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
     scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
     add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,

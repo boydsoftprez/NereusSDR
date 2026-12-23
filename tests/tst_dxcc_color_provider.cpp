@@ -58,6 +58,7 @@ private slots:
     void resolvesNewBandColor();
     void resolvesNewModeColor();
     void resolvesWorkedColor();
+    void theStationLogGoesFirst();
 };
 
 void TestDxccColorProvider::initialStateReturnsDefaultColor()
@@ -156,6 +157,28 @@ void TestDxccColorProvider::resolvesWorkedColor()
     // 14.250 MHz USB -> 20m PHONE -> Worked -> dim-grey.
     const QColor c = provider.colorForSpot("W1AW", 14.250, "USB");
     QCOMPARE(c, provider.colorWorked);
+}
+
+// NereusSDR-original: what the station log needs decides, and the contacts read
+// so far only for a spot that it has not said anything about.
+void TestDxccColorProvider::theStationLogGoesFirst()
+{
+    DxccColorProvider provider;
+    QVERIFY(provider.loadCtyDat(resolveCtyDatPath()));
+    provider.setEnabled(true);
+    QSignalSpy changed(&provider, &DxccColorProvider::colorsChanged);
+    const QHash<QString, SpotNeed> needs{{SpotRanking::keyOf("W1AW", 14.250, "USB"), SpotNeed::NotConfirmed}};
+    provider.setNeeds(needs);
+    QCOMPARE(changed.size(), 1);
+    provider.setNeeds(needs);
+    QCOMPARE(changed.size(), 1);
+    QCOMPARE(provider.colorForSpot("w1aw", 14.260, "SSB"), provider.colorNotConfirmed);
+    QCOMPARE(provider.colorForSpot("W1AW", 14.050, "CW"), provider.colorNewDxcc);
+    QCOMPARE(provider.colorFor(SpotNeed::NewCountry), provider.colorNewDxcc);
+    QCOMPARE(provider.colorFor(SpotNeed::NewOnBand), provider.colorNewBand);
+    QCOMPARE(provider.colorFor(SpotNeed::NewForMode), provider.colorNewMode);
+    QCOMPARE(provider.colorFor(SpotNeed::Worked), provider.colorWorked);
+    QCOMPARE(DxccColorProvider::modeGroupAt(14.250), "PHONE");
 }
 
 QTEST_GUILESS_MAIN(TestDxccColorProvider)

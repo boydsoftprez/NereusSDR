@@ -61,6 +61,9 @@ public:
     // Where the station logs from. Empty shows a dash.
     void setLocation(const QString& words);
 
+    // Shows this across the top in every layout, for as long as it is visible.
+    void addStrip(QWidget* strip);
+
     // Lets panels go to the main window, which shows those in `sent`.
     void setSentPanels(SentPanels* sent);
     // To the layout it left, which is shown.

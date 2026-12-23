@@ -246,7 +246,7 @@ void QsoLogApplet::refreshHistory()
         if (m_dxcc) {
             m_dxcc->appendLocalContacts(std::move(read->records));
             m_dxcc->setEnabled(AppSettings::instance().value(
-                DxccColorProvider::kLocalColorsKey, "False").toString() == "True");
+                DxccColorProvider::kLocalColorsKey, m_dxcc->qsoCount() > 0 ? "True" : "False").toString() == "True");
         }
         if (std::exchange(m_pendingRefresh, false)) { refreshHistory(); }
     });

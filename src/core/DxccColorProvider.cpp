@@ -74,6 +74,12 @@
 //                                    loads :/cty.dat once.
 //                                    AI tooling: Anthropic Claude
 //                                    Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook: colors by what the
+//                                    station log needs (setNeeds,
+//                                    colorFor, modeGroupAt), with one
+//                                    for a country not confirmed.
+//                                    AI-assisted via Anthropic Claude
+//                                    Code.
 
 #include "DxccColorProvider.h"
 #include "AdifParser.h"
@@ -355,6 +361,11 @@ QColor DxccColorProvider::colorForSpot(const QString& callsign,
                                        double freqMhz,
                                        const QString& mode) const
 {
+    // NereusSDR addition: the station log, where it has said.
+    if (!m_needs.isEmpty()) {
+        const auto need = m_needs.constFind(SpotRanking::keyOf(callsign, freqMhz, mode));
+        if (need != m_needs.cend()) { return colorFor(*need); }
+    }
     switch (statusForSpot(callsign, freqMhz, mode)) {
         case DxccStatus::NewDxcc:  return colorNewDxcc;
         case DxccStatus::NewBand:  return colorNewBand;
@@ -363,5 +374,28 @@ QColor DxccColorProvider::colorForSpot(const QString& callsign,
         default:                   return {};  // Unknown - use default spot colour
     }
 }
+
+// ---- NereusSDR additions: colors by the station log ----
+
+void DxccColorProvider::setNeeds(const QHash<QString, SpotNeed>& needs)
+{
+    if (needs == m_needs) { return; }
+    m_needs = needs;
+    if (m_enabled) { emit colorsChanged(); }
+}
+
+QColor DxccColorProvider::colorFor(SpotNeed need) const
+{
+    switch (need) {
+        case SpotNeed::NewCountry:   return colorNewDxcc;
+        case SpotNeed::NewOnBand:    return colorNewBand;
+        case SpotNeed::NewForMode:   return colorNewMode;
+        case SpotNeed::NotConfirmed: return colorNotConfirmed;
+        case SpotNeed::Worked:       break;
+    }
+    return colorWorked;
+}
+
+QString DxccColorProvider::modeGroupAt(double mhz) { return inferModeFromFreq(mhz); }
 
 } // namespace NereusSDR
