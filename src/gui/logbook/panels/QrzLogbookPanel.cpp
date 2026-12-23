@@ -121,8 +121,8 @@ public:
         const Row& row = static_cast<const Rows*>(index.model())->at(index.row());
         const bool heading = row.kind == Row::Kind::Heading;
         p->save();
-        p->fillRect(option.rect, heading ? colour(Style::kButtonBg, "surface") : option.state.testFlag(QStyle::State_Selected)
-                                             ? colour(Style::kButtonAltHover, "selected") : QColor(Qt::transparent));
+        p->fillRect(option.rect, heading ? colour(Style::kButtonBg, "button") : option.state.testFlag(QStyle::State_Selected)
+                                             ? colour(Style::kButtonAltHover, "button-alt-hover") : QColor(Qt::transparent));
         p->setPen(colour(Style::kOverlayBorder, "border"));
         p->drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
         if (index.column() != 0) {
@@ -179,7 +179,7 @@ private:
     {
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
-        p->setPen(on ? colour(Style::kBlueBorder, "accent") : colour(Style::kTextInactive, "border-strong"));
+        p->setPen(on ? colour(Style::kBlueBorder, "accent") : colour(Style::kTextInactive, "text-inactive"));
         p->setBrush(on ? colour(Style::kBlueBg, "accent") : QColor(Qt::transparent));
         p->drawRoundedRect(QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
         if (on) {

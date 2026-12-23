@@ -25,9 +25,9 @@ struct ConfirmationReport {
     int others{0};    // Records that say that the contact is not confirmed.
     // Nothing was changed for these: no contact is like it, or more than one.
     QVector<LogEntry> noMatch, twoMatches;
-    qint64 seq{0};   // The newest change of the log when they were compared.
     QUuid group;     // For Undo. Null when nothing was changed.
     QString problem; // Why it was not finished, for the operator.
+    qint64 seq{0};   // The newest change of the log when they were compared.
 };
 
 // How a set of changes gets into the log: LogbookService::apply, or

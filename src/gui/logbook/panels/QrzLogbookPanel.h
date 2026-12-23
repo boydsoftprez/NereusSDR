@@ -33,7 +33,7 @@ public:
 
     QString id() const override { return QStringLiteral("qrzLogbook"); }
     QString title() const override;
-    QSize usableMinimum() const override { return {330, 240}; }
+    QSize usableMinimum() const override { return {330, 300}; } // All its words and buttons.
 
     // A line of the list.
     struct Row {
