@@ -311,7 +311,7 @@ private slots:
             contact("W3QSD", "120000", {{"STATE", "DC"}, {"CQZ", "5"}}),
             contact("W6QSH", "120000", {{"STATE", "ZZ"}, {"CQZ", "3"}}),
             // On 60m, which counts for neither a country nor a state.
-            contact("OY1QXC", "120000", {{"BAND", "60m"}}), contact("K7QSH", "120000", {{"BAND", "60m"}, {"STATE", "UT"}, {"CQZ", "3"}})};
+            contact("OY1QXC", "120000", {{"BAND", "60m"}}), contact("K7QSH", "110000", {{"BAND", "60m"}, {"STATE", "UT"}, {"CQZ", "3"}})};
         QCOMPARE(store.apply(set).status, ApplyResult::Status::Applied);
 
         const auto words = [&store] {
