@@ -228,7 +228,7 @@ private slots:
         grids.grids = QStringList{"JN58"};
         panel->showContacts(grids);
         QVERIFY(shows(*panel, 2));
-        QCOMPARE(note(*panel), QString());
+        QCOMPARE(note(*panel), QString("Only the 2 contacts found by the filters of the Log panel."));
     }
 
     void everythingSwitchesOnAndOff()

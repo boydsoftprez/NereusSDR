@@ -4,6 +4,7 @@
 #include "core/LogbookStore.h"
 #include "core/wavelog/WavelogSync.h"
 #include "fakes/FakeLogbookAccess.h"
+#include "gui/logbook/LogTableModel.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLinks.h"
 #include "gui/logbook/LogbookWindow.h"
