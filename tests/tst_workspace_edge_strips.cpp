@@ -51,6 +51,7 @@
 #include <QLabel>
 #include <QMainWindow>
 #include <QMouseEvent>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSplitter>
@@ -222,6 +223,40 @@ class TstWorkspaceEdgeStrips : public QObject {
 private slots:
     void initTestCase() { WorkspacePreview::setEnabledForTest(true); }
     void cleanupTestCase() { WorkspacePreview::setEnabledForTest(false); }
+
+    void unrelatedCommitKeepsStripGeometry()
+    {
+        // Record intermediate sizes too. A splitter can undo a bad resize
+        // before the next paint, after a native child has already moved.
+        struct Resizes final : QObject {
+            QList<QSize> sizes;
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() == QEvent::Resize) {
+                    sizes.append(static_cast<QResizeEvent*>(event)->size());
+                }
+                return false;
+            }
+        } resizes;
+
+        EdgeFixture f;
+        auto top = f.container("top", DockEdge::Top);
+        top.geometry = QRect(40, 50, 471, 251);
+        auto side = f.container("side", DockEdge::Right);
+        QVERIFY(f.commit({top, side}));
+        f.show();
+        f.window.resize(1400, 900);
+        settle();
+        auto* panel = f.manager->container(top.id);
+        QVERIFY(panel && panel->isVisible());
+        const QRect placed = panel->geometry();
+        QVERIFY(placed.size() != top.geometry.size());
+        panel->installEventFilter(&resizes);
+        side.name = QStringLiteral("Renamed");
+        QVERIFY(f.commit({top, side}));
+        QVERIFY(!resizes.sizes.contains(top.geometry.size()));
+        QCOMPARE(panel->geometry(), placed);
+    }
 
     void twoLeftContainersKeepOrderAndExtentsAcrossResize()
     {

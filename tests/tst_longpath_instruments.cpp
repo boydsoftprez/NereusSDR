@@ -692,6 +692,65 @@ private slots:
         QCOMPARE(pane.sizeHint(), QSize(360, 140));
     }
 
+    // R-CW-24: a CW receiver sits one pitch off its dial, so the pane draws
+    // the passband around the VFO line, where a carrier on the dial is, and
+    // a drag still reports baseband filter numbers.
+    void filterPaneDrawsACwPassbandAroundTheDial()
+    {
+        QLoggingCategory::setFilterRules(QStringLiteral("nereus.connection.warning=false"));
+        const auto restoreRules = qScopeGuard([] { QLoggingCategory::setFilterRules(QString()); });
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.slices().at(0);
+        const int savedPitch = model.cwPitchHz();
+        const auto restorePitch = qScopeGuard([&] { model.setCwPitchHz(savedPitch); });
+        model.setCwPitchHz(600);
+        slice->setFrequency(10108000.0);
+        slice->setDspMode(DSPMode::CWU);
+        slice->setFilter(400, 800);
+
+        LongpathContent::Sources sources;
+        sources.radio = &model;
+        sources.sliceForContext = [slice](const QJsonObject&) { return slice; };
+        ContainerContentRegistry registry;
+        LongpathContent::registerAll(registry, sources);
+        const ContentEntry entry = registry.makeEntry(QString::fromLatin1(LongpathContent::kFilterType));
+        QWidget parent;
+        std::unique_ptr<QWidget> widget(registry.createWidget(entry, &parent));
+        auto* pane = qobject_cast<BandwidthFilterPane*>(widget.get());
+        QVERIFY(pane);
+        QCOMPARE(pane->vfoFrequency(), 10108000.0);
+        QCOMPARE(pane->passbandOffset(), -600);
+
+        // 10 kHz across: the middle of the pane is the dial. Before the
+        // shift was drawn the passband sat at 540..580 of 1000 pixels.
+        pane->resize(1000, 140);
+        const int mid = pane->width() / 2;
+        const auto press = [&](QEvent::Type type, int x, Qt::MouseButtons buttons) {
+            const QPointF pos(x, 60);
+            QMouseEvent event(type, pos, pos, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              buttons, Qt::NoModifier);
+            QApplication::sendEvent(pane, &event);
+        };
+        QSignalSpy centre(pane, &BandwidthFilterPane::filterCentreChanged);
+        QSignalSpy edges(pane, &BandwidthFilterPane::filterChanged);
+        press(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+        press(QEvent::MouseMove, mid, Qt::LeftButton);
+        press(QEvent::MouseButtonRelease, mid, Qt::NoButton);
+        QCOMPARE(centre.count(), 1);
+        QCOMPARE(centre.at(0).at(0).toInt(), 600);
+        QCOMPARE(edges.count(), 0);
+        QCOMPARE(slice->filterLow(), 400);
+        QCOMPARE(slice->filterHigh(), 800);
+
+        model.setCwPitchHz(700);
+        QCOMPARE(pane->passbandOffset(), -700);
+        slice->setDspMode(DSPMode::CWL);
+        QCOMPARE(pane->passbandOffset(), 700);
+        slice->setDspMode(DSPMode::USB);
+        QCOMPARE(pane->passbandOffset(), 0);
+    }
+
     // The pane's centre drag moves the whole passband through
     // SliceModel::shiftFilter: at the 10 kHz cap the width is kept, as
     // Thetis's whole-filter drag does (console.cs:50630-50636 [v2.10.3.15]).

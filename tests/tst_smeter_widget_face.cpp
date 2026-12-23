@@ -43,6 +43,29 @@ private slots:
     void menuHasMeterFaceSubmenu();
     void everyFaceRenders();
     void pointerMovesWithLevel();
+    void roundingAtS9_data()
+    {
+        QTest::addColumn<float>("level");
+        QTest::addColumn<QString>("label");
+        QTest::newRow("exact") << -73.0f << QStringLiteral("S9");
+        QTest::newRow("tenth") << -72.9f << QStringLiteral("S9");
+        QTest::newRow("below half") << -72.51f << QStringLiteral("S9");
+        QTest::newRow("half") << -72.5f << QStringLiteral("S9+1");
+    }
+
+    void roundingAtS9()
+    {
+        QFETCH(float, level);
+        QFETCH(QString, label);
+        SMeterWidget w;
+        w.setLevel(level);
+        QCOMPARE(w.sUnitsText(), label);
+        QCOMPARE(w.testSUnitsReadout(), label);
+        w.setRxMode(QStringLiteral("Signal Peak"));
+        w.setLevel(-100.0f);
+        QCOMPARE(w.testSUnitsReadout(), label);
+    }
+
     void noReadingShowsDashes_data();
     void noReadingShowsDashes();
     void realLevelAfterNoReadingDisplaysAsBefore();

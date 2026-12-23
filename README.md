@@ -448,6 +448,8 @@ if you want to host the remote-access service yourself.
 The panadapter **B** button toggles band zoom and the band-plan tuning limit.
 The local receiver selects a sample rate to cover the band and follows tuning
 when the band exceeds the widest available rate. B mode is remembered per band and restored when the receiver reconnects, including after a restart or model change.
+On a local receiver, **B** fits the new band without briefly requesting Alex
+filter bypass when the sample rate drops. You can leave **Extended View** enabled.
 With B off, manual zoom-out selects the highest supported receive sample rate.
 With **Limit Tuning to Band Plan Edges** enabled, CTUN also keeps VFO
 tuning inside the current receiver window. See [the receive guide](docs/manual/03-receive.md).

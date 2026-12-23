@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
+//                Joe Torrey's (WD5Y) edge strip fix (#915, ac1b6b927).
 //   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
 //                 is centred, then fitted clear of the others. Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
@@ -1621,7 +1623,11 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                     if (windowSized) {
                         form->resize(form->fittedSize(d.geometry.size()));
                     }
-                } else if (!placedBelow) {
+                } else if (!placedBelow && (d.dockMode != DockMode::PanelDocked || !edgeMode())) {
+                    // In the workspace look a strip owns a panel-docked
+                    // container's geometry. Re-applying the saved pre-dock
+                    // rect here made every commit fight the strip and resize
+                    // the group (and scramble its meters).
                     c->setGeometry(d.geometry);
                 }
             }

@@ -99,8 +99,14 @@ select a different slice on the same pan, the limit follows your selection.
 Other pans keep their own settings.
 
 On a directly connected desktop, fitting a band can change the receiver
-rate. Check the brief rate notice at the bottom of the window. In a remote
-window, **B** limits your tuning without changing the Core's sample rate.
+rate. Check the brief rate notice at the bottom of the window. When **B**
+switches to a narrower band, the previous display width no longer triggers
+a brief Alex filter bypass. Leave **Extended View** enabled if you want to
+zoom beyond the receiver bandwidth manually. On supported radios that
+wider view can still bypass the filter for all receivers sharing the input.
+
+In a remote window, **B** limits your tuning without changing the Core's
+sample rate.
 Restoring the view follows the frequency sent by the Core.
 
 For ordinary zooming with **B** off, the current
