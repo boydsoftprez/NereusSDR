@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: and when the transmit slice is closed under a key. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the antenna stays with a listening device when transmit is
 //               handed to a slice on another jack, and goes to that slice once
 //               the device stops listening. J.J. Boyd (KG4VCF), AI-assisted
@@ -52,6 +54,7 @@
 
 #include <QSignalSpy>
 
+#include "core/MoxController.h"
 #include "core/DdcAssignment.h"
 #include "core/DeviceLayoutStore.h"
 #include "core/RadioConnection.h"
@@ -751,6 +754,37 @@ private slots:
             QCOMPARE(kept.size(), 0);
             QCOMPARE(bench.rxAntOnRelays(), 3);
         }
+    }
+
+    // Closed under a key, the next slice transmits only once the radio is in
+    // receive, and the antenna stays all the same.
+    void closingItUnderAKeyKeepsTheListeningDevicesAntenna()
+    {
+        HandoffBench bench;
+        bench.model.sliceOwnership()->setTransmitHolder(kA);
+        QList<QByteArray> told;
+        connect(&bench.model, &RadioModel::receiveAntennaKept, &bench.model,
+                [&](int id, const QString&, const QList<QByteArray>& listeners) {
+                    QCOMPARE(listeners, QList<QByteArray>{kB});
+                    told.append(bench.model.sliceOwnership()->mark(id).subject());
+                });
+        MoxController* const mox = bench.model.moxController();
+        mox->setTimerIntervals(0, 0, 0, 50, 50, 0);
+        mox->setMox(true);
+        QTRY_COMPARE(mox->state(), MoxState::Tx);
+        QCoreApplication::processEvents();
+        bench.connection->calls.clear();
+        bench.model.removeSlice(0);
+        QVERIFY(!mox->isMox());
+        QCOMPARE(bench.connection->calls.size(), 0);
+        QTRY_COMPARE(bench.model.txBoundSlice(), bench.c());
+        QCOMPARE(mox->state(), MoxState::Rx);
+        for (const AntennaRouting& r : std::as_const(bench.connection->calls)) {
+            QCOMPARE(r.trxAnt, 1);
+        }
+        QCOMPARE(told, QList<QByteArray>{kA});
+        QCOMPARE(bench.connection->calls.last().txAnt, 2);
+        QVERIFY(bench.c()->receiveConflict().blocked);
     }
 
     // A receive pick reaches another slice only by taking the relays from it.

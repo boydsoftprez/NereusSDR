@@ -255,6 +255,12 @@ public:
                                    std::optional<std::pair<double, double>> transverterRangeMhz
                                        = std::nullopt,
                                    const QString& transverterName = {}) const noexcept;
+
+    /// checkMoxAllowed's transverter range alone, for a change on the air.
+    MoxCheckResult checkTransverterRange(std::int64_t freqHz, DSPMode mode, int filterLowHz,
+                                         int filterHighHz, bool ignoreFilter,
+                                         std::pair<double, double> rangeMhz,
+                                         const QString& transverterName) const noexcept;
 };
 
 } // namespace NereusSDR::safety

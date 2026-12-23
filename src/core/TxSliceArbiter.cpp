@@ -6,6 +6,9 @@
 // notes and design reference.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 The transmit slice closed under a key: the next is bound once
+//              the radio is in receive, as a handoff is (syncToSliceList).
+//              J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-14 Preserve saved TX intent until roster restoration completes.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25 iPhone app plan Task 34 (R-IOS-03): the handoff while keyed
@@ -44,6 +47,7 @@
 // =================================================================
 #include "core/TxSliceArbiter.h"
 #include <QPointer>
+#include <algorithm>
 #include "models/SliceModel.h"
 #include "core/MoxController.h"
 #include "core/AppSettings.h"
@@ -225,6 +229,33 @@ void TxSliceArbiter::syncToSliceList()
         return;
     }
 
+    if (m_bindPending) { return; }   // bound at the unkey, below
+
+    // The transmit slice was closed under a key, or while one is being
+    // released: the next slice's relay, drive and frequency would go out on
+    // the air. Bound once the radio is in receive (or the gate stopped
+    // transmit at once). A handoff asked for first settles first: the flag it
+    // placed is adopted then, and one it was refused is bound here.
+    const bool keyed = m_mox && (m_mox->isMox() || m_mox->state() != MoxState::Rx);
+    if (keyed && m_unkeyGate) {
+        m_bindPending = true;
+        m_unkeyGate->unkey(QStringLiteral("The transmit slice closed."), this,
+                           [this, self](UnkeyOutcome) {
+            if (!self || !m_bindPending) { return; }
+            m_bindPending = false;
+            const bool flagged = m_slices
+                && std::any_of(m_slices->cbegin(), m_slices->cend(),
+                               [](const SliceModel* s) { return s && s->isTxSlice(); });
+            if (m_slices && !m_slices->isEmpty() && !flagged) { bindFirst(); }
+        });
+        return;
+    }
+    bindFirst();
+}
+
+void TxSliceArbiter::bindFirst()
+{
+    const QPointer<TxSliceArbiter> self(this);
     // ── Initial bind ────────────────────────────────────────────────────
     // Nothing is flagged and slices exist, so the transmitter has no home.
     // Give it one. Honour the current ID (which load() may have restored
@@ -263,9 +294,9 @@ void TxSliceArbiter::syncToSliceList()
     }
     if (!self || !slice || sliceWithId(slice->sliceIndex()) != slice.data()) { return; }
 
-    // RF-safe, same guard requestHandoff uses. Unreachable on the true first
-    // bind (nothing to key from before a slice exists); present for the
-    // degenerate keyed-but-unbound case.
+    // RF-safe without an unkey gate, same guard requestHandoff uses.
+    // Unreachable on the true first bind (nothing to key from before a slice
+    // exists); present for the degenerate keyed-but-unbound case.
     if (m_mox && m_mox->isMox()) {
         m_mox->setMox(false);
         if (!self) { return; }
@@ -496,6 +527,7 @@ void TxSliceArbiter::flipTo(SliceModel* target)
 
     if (!victim || sliceWithId(sliceId) != victim.data()) { return; }
     m_txBoundSliceId = sliceId;
+    m_bindPending = false;
     emit txBoundSliceChanged(oldId, sliceId);
 }
 

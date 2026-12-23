@@ -804,6 +804,62 @@ private slots:
         QVERIFY(s.unkey());
     }
 
+    // The transmit slice is closed under the key: nothing of the next one
+    // goes to the radio before receive.
+    void closingTheTransmitSliceOnTheAirWaitsForReceive_data()
+    {
+        QTest::addColumn<double>("nextHz");
+        QTest::addColumn<QString>("nextFreq");
+        QTest::addColumn<QString>("nextRoute");
+        QTest::newRow("next on 144H") << k144HHz << QStringLiteral("freq 28050000")
+                                      << QStringLiteral("xvtr 111");
+        QTest::newRow("next on 40 m") << 7100000.0 << QStringLiteral("freq 7100000")
+                                      << QStringLiteral("xvtr 000");
+    }
+    void closingTheTransmitSliceOnTheAirWaitsForReceive()
+    {
+        QFETCH(double, nextHz);
+        QFETCH(QString, nextFreq);
+        QFETCH(QString, nextRoute);
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        s.model.configureStreamPoolForTest(4, 4, 192000);
+        SliceModel* const next = s.model.sliceById(s.model.addSlice(QStringLiteral("pan-1")));
+        QVERIFY(next);
+        next->setFrequency(nextHz);
+        pump();
+        QCOMPARE(s.model.txBoundSlice(), s.slice);
+        QVERIFY(s.key());
+        s.connection.log.clear();
+        s.connection.drives.clear();
+        s.model.moxController()->setTimerIntervals(0, 0, 0, kReleaseMs, kReleaseMs, 0);
+        s.model.removeSlice(s.slice->sliceIndex());
+        QVERIFY(!s.model.moxController()->isMox());
+        const auto quiet = [&s] {
+            return s.connection.log.filter(QRegularExpression(
+                QStringLiteral("^(xvtr|freq|drive)"))).isEmpty();
+        };
+        pump();
+        QVERIFY2(quiet(), qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        QCOMPARE(s.at(QStringLiteral("mox 0")), -1);
+        // No key before there is a slice to transmit on.
+        s.model.setMoxFromButton(true);
+        QVERIFY(!s.model.moxController()->isMox());
+        QTRY_VERIFY(s.at(QStringLiteral("mox 0")) >= 0);
+        QCOMPARE(s.model.moxController()->state(), MoxState::TxToRxFlush);
+        QVERIFY2(quiet(), qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        QVERIFY(s.settled());
+        QTRY_COMPARE(s.model.txBoundSlice(), next);
+        QVERIFY(next->isTxSlice());
+        pump();
+        QVERIFY(s.at(nextFreq) > s.at(QStringLiteral("mox 0")));
+        s.model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        QVERIFY(s.key());
+        QCOMPARE(through(s.connection.transverterTx()), nextRoute);
+        QVERIFY(s.unkey());
+    }
+
     // Leaving one in the same moment is allowed, but nothing keys until the
     // new band's drive has been read.
     void leavingATransverterDuringTheReleaseWaitsForTheNewDrive()
@@ -982,6 +1038,84 @@ private slots:
         s.model.setMoxFromButton(true);
         pump();
         QVERIFY(!s.model.moxController()->isMox());
+    }
+
+    // Out of range with RF still up: the relay, the frequency and the SWR
+    // protection stay as they are until receive.
+    void theRelayAndTheFrequencyWaitForTheUnkey_data()
+    {
+        QTest::addColumn<bool>("tune");
+        QTest::newRow("mox") << false;
+        QTest::newRow("TUNE") << true;
+    }
+    void theRelayAndTheFrequencyWaitForTheUnkey()
+    {
+        QFETCH(bool, tune);
+        Station s;
+        QVERIFY(s.slice);
+        s.go(Band::VHF0, 145900000.0);
+        if (tune) {
+            s.model.setTune(true);
+            QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+            QTRY_COMPARE(s.model.moxController()->state(), MoxState::Tx);
+        } else {
+            QVERIFY(s.key());
+        }
+        pump();
+        s.model.moxController()->setTimerIntervals(0, 0, 0, kReleaseMs, kReleaseMs, 0);
+        s.connection.log.clear();
+        s.slice->setFrequency(147000000.0);
+        QVERIFY(!s.model.moxController()->isMox());
+        bool pressed = false;
+        while (s.model.isTransmitting()) {
+            QVERIFY2(s.connection.log.filter(QRegularExpression(QStringLiteral("^(xvtr|freq)")))
+                         .isEmpty(),
+                     qPrintable(s.connection.log.join(QStringLiteral(", "))));
+            QVERIFY(s.connection.transverterTx().relay);
+            QVERIFY(s.model.swrProt().transverterXvtrOutput());
+            if (tune && !pressed && s.at(QStringLiteral("mox 0")) >= 0) {
+                pressed = true;
+                s.model.setTune(true);
+                continue;
+            }
+            QTest::qWait(5);
+        }
+        QCOMPARE(pressed, tune);
+        pump();
+        QTRY_VERIFY(!s.model.isTune());
+        QTRY_VERIFY(s.at(QStringLiteral("freq 147000000")) >= 0);
+        QCOMPARE(s.connection.transverterTx(), TransverterTx{});
+        QVERIFY(!s.model.swrProt().transverterXvtrOutput());
+        QCOMPARE(s.connection.log.filter(QStringLiteral("freq ")).last(),
+                 QStringLiteral("freq 147000000"));
+        s.model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+    }
+
+    // The setting that refuses a key on another band than the one listened to
+    // does not end a key already on.
+    void theDifferentBandSettingDoesNotEndAKey()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.model.configureStreamPoolForTest(4, 4, 192000);
+        SliceModel* const other = s.model.sliceById(s.model.addSlice(QStringLiteral("pan-1")));
+        QVERIFY(other);
+        other->setFrequency(7100000.0);
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        AppSettings::instance().setValue(
+            QString::fromLatin1(RadioModel::kPreventTxOnDifferentBandKey), QStringLiteral("True"));
+        s.model.setActiveSlice(other->sliceIndex());
+        QVERIFY(!s.model.bandPlanCheckForTxSlice(false).ok);
+        s.slice->setXitHz(500);
+        s.slice->setXitEnabled(true);
+        s.model.transmitModel().setFilterHigh(3100);
+        pump();
+        QVERIFY(s.model.moxController()->isMox());
+        // Its range still does.
+        s.slice->setFrequency(147000000.0);
+        QVERIFY(!s.model.moxController()->isMox());
+        QVERIFY(s.settled());
     }
 
     // An ordinary band is left as it was.

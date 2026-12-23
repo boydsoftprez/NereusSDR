@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The transmit slice closed under a key: nothing of the next
+//                 one is sent before receive (txBoundSlice). A transverter
+//                 left out of range on the air keeps its relay until the
+//                 unkey, and TUNE's frequency waits for it too. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter that
 //                 leaves its range on the air stops transmitting before the
 //                 change is sent (holdTransmitInsideRange), and no slice
@@ -3165,12 +3170,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         }
         if (held) {
             // What holdTransmitInsideRange kept from the transmitter.
-            pushTxFrequencyFromTxSlice();
+            pushTransverterTx();
+            if (txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
             pushTxModeAndBandpass();
         }
         // A transverter left or changed on the air: its drive was held for
         // the unkey (applyTransmitBand), and the keyer waits for the rest.
-        refreshTransmitTuneBand();
+        // With the transmit slice just closed, the next one brings its own.
+        if (txBoundSlice()) { refreshTransmitTuneBand(); }
         QMetaObject::invokeMethod(this, &RadioModel::requestTransmitRouteReport,
                                   Qt::QueuedConnection);
     });
@@ -16973,6 +16980,9 @@ std::optional<QString> RadioModel::transmitRefusalReason() const
 
 void RadioModel::pushTransverterTx()
 {
+    if (transmitHeldForUnkey()) {
+        return;   // the relay moves at the unkey, not with RF through it
+    }
     // From Thetis console.cs:31585-31616 [v2.10.3.15]: the relay and the PA
     // follow the transmit transverter. XVTR output takes both; ANT1 to ANT3
     // keep the radio's PA. Receive only, or a slot being removed, never
@@ -16995,7 +17005,8 @@ void RadioModel::pushTransverterTx()
 
 void RadioModel::syncTransmitRoute()
 {
-    if (m_role != Role::Local) {
+    // No transmit slice until the unkey: the relay stays as it is.
+    if (m_role != Role::Local || (m_txSliceArbiter && m_txSliceArbiter->isBindPending())) {
         return;
     }
     const TransmitRoute now = transmitRouteNow();
@@ -17004,6 +17015,11 @@ void RadioModel::syncTransmitRoute()
     if (now != before) {
         if (now.slot >= 0 || m_connectionState == ConnectionState::Connected) {
             holdKeyerForTransmitRoute();
+            if (!self) { return; }
+        }
+        if (before.slot >= 0 && now.slot != before.slot) {
+            // Left: when the new frequency ends the key, the relay waits.
+            holdTransmitInsideRange(/*leaving=*/true);
             if (!self) { return; }
         }
         pushTransverterTx();
@@ -17031,8 +17047,8 @@ void RadioModel::holdTransmitInsideRange(bool leaving)
     //           chkMOX.Checked = false;
     //           return;
     // Thetis's check passes everything on a transverter; here its range is
-    // the limit (BandPlanGuard::checkMoxAllowed), so XIT, the filter and the
-    // mode are checked too. An ordinary band is not checked here.
+    // the limit (BandPlanGuard::checkTransverterRange), so XIT, the filter and
+    // the mode are checked too. An ordinary band is not checked here.
     const SliceModel* const slice = txBoundSlice();
     if (m_role != Role::Local || m_moxController == nullptr || slice == nullptr
         || !isTransmitting() || m_transmitHeldForUnkey
@@ -17040,7 +17056,7 @@ void RadioModel::holdTransmitInsideRange(bool leaving)
         return;
     }
     const safety::BandPlanGuard::MoxCheckResult check =
-        bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning);
+        bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning, /*onAir=*/true);
     if (check.ok) {
         return;
     }
@@ -27455,7 +27471,9 @@ void RadioModel::connectMicCodecSignals()
 // ---------------------------------------------------------------------------
 SliceModel* RadioModel::txBoundSlice() const
 {
-    if (!m_txSliceArbiter) {
+    // None while the last one, closed under a key, is still on its way off
+    // the air: a new slice may already have its id.
+    if (!m_txSliceArbiter || m_txSliceArbiter->isBindPending()) {
         return nullptr;
     }
     return sliceById(m_txSliceArbiter->txBoundSliceId());
@@ -27541,6 +27559,18 @@ void RadioModel::installBandPlanMoxCheck()
         // Slice control plan Task 7: a Core with no slice has nothing to
         // transmit on; every key is refused, the radio's own PTT included,
         // before any other check.
+        const auto stillBeingSet = [] {
+            safety::BandPlanGuard::MoxCheckResult refused{
+                false,
+                QStringLiteral("The radio is still being set for this band. Try again.")};
+            refused.refusalCode = TxRefusals::kNotReady;
+            return refused;
+        };
+        // The transmit slice was closed under the last key, and the next one
+        // is bound once that ends.
+        if (m_txSliceArbiter && m_txSliceArbiter->isBindPending()) {
+            return stillBeingSet();
+        }
         if (!hasTransmitSlice()) {
             safety::BandPlanGuard::MoxCheckResult refused{
                 false, TxRefusals::noTransmitSlice().text};
@@ -27562,11 +27592,7 @@ void RadioModel::installBandPlanMoxCheck()
         // is tried again.
         if (isTransmitting() && !m_moxController->isMox()
             && (m_transmitRoutePending || m_transmitHeldForUnkey)) {
-            safety::BandPlanGuard::MoxCheckResult refused{
-                false,
-                QStringLiteral("The radio is still being set for this band. Try again.")};
-            refused.refusalCode = TxRefusals::kNotReady;
-            return refused;
+            return stillBeingSet();
         }
 
         // R-R3-36: PC-microphone keying waits for a ready microphone.
@@ -27598,7 +27624,8 @@ void RadioModel::installBandPlanMoxCheck()
 // is Thetis's bIgnoreFilter (TUNE); CW checks the carrier alone whatever it
 // is (BandPlanGuard::isValidTxPassband).
 // ---------------------------------------------------------------------------
-safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool ignoreFilter) const
+safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool ignoreFilter,
+                                                                          bool onAir) const
 {
     bool regionOk = false;
     const int regionInt = AppSettings::instance()
@@ -27657,6 +27684,10 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // keying checks the same signed passband used by the TX chain.
     const auto [filterLow, filterHigh] = TxChannel::filterEdgesForMode(
         m_transmitModel.filterLow(), m_transmitModel.filterHigh(), mode);
+    if (onAir && transverterRangeMhz) {
+        return m_bandPlan.checkTransverterRange(freqHz, mode, filterLow, filterHigh, ignoreFilter,
+                                                *transverterRangeMhz, transverterName);
+    }
     // From Thetis console.cs:6780-6781 [v2.10.3.15] (CheckValidTXFreq):
     //   if (extended || tx_xvtr_index > -1)
     //       return true;
@@ -27681,7 +27712,7 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // hold do not count. A slice's device is its mark's subject
     // (SliceOwnership::Mark::subject): a slice held for an absent
     // device is that device's, not the station device's.
-    const bool preventDifferentBand = preventTxOnDifferentBandSetting();
+    const bool preventDifferentBand = !onAir && preventTxOnDifferentBandSetting();
     Band rxBand = txBand;
     if (preventDifferentBand) {
         // An ownerless slice (a desktop with no devices, or slices the
@@ -35998,7 +36029,7 @@ void RadioModel::setTune(bool on)
         // actually bound to. Reading the active slice here would put the
         // tune carrier on whichever slice the operator was looking at.
         SliceModel* const tuneSlice = txBoundSlice();
-        if (tuneSlice && m_connection) {
+        if (tuneSlice && m_connection && !transmitHeldForUnkey()) {
             // Dial plus XIT, not the raw dial: Thetis applies the TUNE offset
             // to tx_freq, which already carries XIT
             // (console.cs:31782-31783 then 31845-31860 [v2.10.3.15]).
@@ -37244,7 +37275,9 @@ void RadioModel::completeTuneOff()
     // the offset so the carrier returns to dial freq.
     // Same TX-bound source as the setTune arm above — the carrier returns to
     // the transmitter's own dial, not to whichever slice is on screen.
-    if (SliceModel* const tuneSlice = txBoundSlice(); tuneSlice && m_connection) {
+    // Held for the unkey, it is sent then (transmittingChanged).
+    if (SliceModel* const tuneSlice = txBoundSlice();
+        tuneSlice && m_connection && !transmitHeldForUnkey()) {
         // Same source as the setTune arm above: dial plus XIT, matching the
         // tx_freq that Thetis drops the TUNE offset from on unkey.
         const quint64 dialHz = static_cast<quint64>(std::max(0LL, std::llround(ifHzForSlice(

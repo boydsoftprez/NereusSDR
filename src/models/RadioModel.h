@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - bandPlanCheckForTxSlice takes onAir: a key already on is
+//                 checked against the transverter's range alone. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter that
 //                 leaves its range on the air stops transmitting first
 //                 (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
@@ -3421,7 +3424,10 @@ public:
     /// a different band and the band edges, or its transverter's receive-only
     /// setting and range), shared by the MOX pre-check
     /// and the CW keyer gate. `ignoreFilter` is Thetis's bIgnoreFilter.
-    safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter) const;
+    /// `onAir` asks for a key already on: on a transverter its range alone,
+    /// and never the check for transmit on a different band.
+    safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter,
+                                                                  bool onAir = false) const;
     /// CW transmit: the keyer's connection wiring (key status in, the wire
     /// state out) for a test that injects a connection.
     void wireCwKeyerConnectionForTest() { wireCwKeyerConnection(); }
@@ -9234,6 +9240,7 @@ private:
     // between ordinary bands.
     void syncTransmitRoute();
     // The relay and PA to the radio, and the relay to the SWR protection.
+    // Neither moves while a change is held for the unkey.
     void pushTransverterTx();
     void holdKeyerForTransmitRoute();
     // Asks the connection to answer once it has sent everything queued up

@@ -32,7 +32,7 @@
 //                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: nothing above 61.44 MHz, 2 m included, is transmitted on
 //                off a transverter, extended transmit or not
-//                (checkMoxAllowed). J.J. Boyd (KG4VCF), AI-assisted via
+//                (checkMoxAllowed), and checkTransverterRange. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
 // =================================================================
 
@@ -943,6 +943,23 @@ bool BandPlanGuard::isModeAllowedForTx(DSPMode mode) const noexcept
 }
 
 BandPlanGuard::MoxCheckResult
+BandPlanGuard::checkTransverterRange(std::int64_t freqHz, DSPMode mode, int filterLowHz,
+                                     int filterHighHz, bool ignoreFilter,
+                                     std::pair<double, double> rangeMhz,
+                                     const QString& transverterName) const noexcept
+{
+    // Compared in MHz, as the operator typed them (TransverterTable).
+    const auto inside = [&](std::int64_t hz) {
+        const double mhz = static_cast<double>(hz) / 1.0e6;
+        return mhz >= rangeMhz.first && mhz <= rangeMhz.second;
+    };
+    if (!passbandAllowed(freqHz, mode, filterLowHz, filterHighHz, ignoreFilter, inside)) {
+        return {false, QStringLiteral("Outside %1's range").arg(transverterName)};
+    }
+    return {true, QString()};
+}
+
+BandPlanGuard::MoxCheckResult
 BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
                                 DSPMode mode, Band rxBand, Band txBand,
                                 bool preventDifferentBand,
@@ -998,15 +1015,8 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
     //       return true;
     // Upstream tags preserved: //MW0LGE_21d (from cited console.cs:6785) //MW0LGE_21f (from cited console.cs:6823) [v2.10.3.15]
     if (transverterRangeMhz) {
-        // Compared in MHz, as the operator typed them (TransverterTable).
-        const auto inside = [&](std::int64_t hz) {
-            const double mhz = static_cast<double>(hz) / 1.0e6;
-            return mhz >= transverterRangeMhz->first && mhz <= transverterRangeMhz->second;
-        };
-        if (!passbandAllowed(freqHz, mode, filterLowHz, filterHighHz, ignoreFilter, inside)) {
-            return {false, QStringLiteral("Outside %1's range").arg(transverterName)};
-        }
-        return {true, QString()};
+        return checkTransverterRange(freqHz, mode, filterLowHz, filterHighHz, ignoreFilter,
+                                     *transverterRangeMhz, transverterName);
     }
 
     // No radio transmits above its own 61.44 MHz (Thetis's max_freq), so
