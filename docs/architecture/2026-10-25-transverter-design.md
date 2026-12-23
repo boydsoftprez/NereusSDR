@@ -275,6 +275,8 @@ save.
   (`DeviceLayoutStore.cpp:54`, `ReceiveLayoutStore.cpp:169`) have no `SliceModel` and take the
   limit from the saved transverter slot. A saved layout records each slice's transverter slot.
   Restoring one whose transverter is gone or disabled follows section 6.
+- **Typed frequencies.** A plain number is tried in MHz, kHz and Hz, as before. Above 61.44 MHz it
+  counts in any of the three when an enabled transverter covers it: 144200 on 144H is 144.200 MHz.
 - **Band from frequency.** `SliceModel` owns its band. While on a transverter, `band()` is that
   transverter's band, never `bandFromFrequency()`. `applyFrequency(freq, memory)`
   (`SliceModel.cpp:557-593`) already takes an explicit band and keeps it in `m_receiverBand`; on a
@@ -522,6 +524,11 @@ as a TCI client and sees the sky frequency like any TCI program; what it does wi
 bands is hardware check 5. The HL2 I/O board gets the sky frequency, as mi0bot sends its VFO
 frequency (mi0bot `console.cs:25893`).
 
+The Tuner Genius does not tune on a transverter, whichever way the transverter transmits: the TUNE
+on its panel, a remote window's, the phone's and the button on the tuner itself are refused with
+"The tuner is not used on a transverter." before anything is keyed and before the amplifier is
+switched. The panels show their TUNE disabled with those words.
+
 **Drive gain and adjust.** Each transverter band has a PA gain and nine drive-adjust steps (10% to
 90%) in the active PA profile, the same model as an HF band (`Console/setup.cs:24020-24065`). The
 transverter editor and PA Gain by Band edit the same values. Board defaults for VHF0 to VHF13:
@@ -582,9 +589,12 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   and WWV), 1 is VHF0 to VHF13, 2 is the SWL bands (`Console/HPSDR/Penny.cs:71`, `getGroup`
   `:202-257`). `OcMatrix::pinAction` and `setPinAction` take an `OcGroup { Hf, Transverter, Swl }`.
   Today's single set becomes the Hf group's. The others default to MOX, TUNE and 2-Tone, Thetis's
-  initial value (`Penny.cs:59`). The Hf group keeps today's key, `.../oc/actions/pin<n>/action`, so
+  initial value (`Penny.cs:59`), except that the Swl group reads the Hf group's until it is changed:
+  the shortwave broadcast bands followed that set before it was split. The Hf group keeps today's key, `.../oc/actions/pin<n>/action`, so
   nothing moves and an older version still reads it; the others are
   `.../oc/actions/{transverter,swl}/pin<n>/action`.
+- The Hermes Lite 2's I/O board preset, applied at every connect, clears and fills the radio's own
+  bands only. It leaves a transverter's pins as they were set up.
 - **maskFor applies the actions.** Done on main since 2026-10-26 (`OcMatrix.cpp:157-240`), with one
   action per pin. What is left is to look the action up in the band's group. The rule it ports, for
   reference:
@@ -700,6 +710,14 @@ piece as a real capture, a moved real part, or new, and the build it was capture
   wider than 92% of the highest rate (1.413 MHz at 1536 kHz) shows that much, clamped inside the range
   and following the slice, as for a wide band today. 144H's 2 MHz is such a range. The saved zoom is kept under the
   transverter's band.
+- **Extended view** shows what the radio's own inputs carry, which a transverter's frequencies are
+  not among. While the pan's slice is on one it is off, asks for no receive filter bypass, and its
+  menu entry is disabled with "Extended view is not available on 144H. It shows only what the radio
+  receives directly." The operator's choice comes back with the slice. The same in a remote window
+  and on the phone.
+- **Other receive antenna controls:** the RX applet's button, the ANT flyout's RX list, the flag
+  menu's antenna list and the container antenna buttons show the jack in use and are disabled with
+  "Set by <name> in Setup", as the flag's button is.
 - **Slice flag:** an amber tag with the transverter's name in the header, after the TX badge, in
   the SPLIT badge's place and geometry (36 x 18, header spacing 2) and the workspace amber colours
   (`kBadgeWarnBg`, `kAmberBorder`, `kAmberText`); outlined when receive only. While on a
@@ -753,6 +771,22 @@ menu row, the Setup tab and the OC subtab. Band button 13 and antenna button 5 o
 belong to the retired `Band::XVTR` and stay hidden after the gate lifts (5.2). Transverter buttons
 on the meter's band button item are not in the mockup and are out of scope.
 
+### 5.13 Going back to a version without transverters
+
+A version without transverters must read everything it knows. Three stored values hold bands or
+frequencies it refuses, so each keeps its old form under its old key, and the transverter part goes
+beside it:
+
+| Old key (`hardware/<mac>/...`) | Holds | Beside it |
+|---|---|---|
+| `pa/profile/<name>` | The 171 fields of the 14 rows, byte for byte as before | `pa/transverterProfile/<name>`: 168 fields, written once a row differs from the radio's default |
+| `receiveLayout` | A slice on a transverter at its IF | `Transverters/ReceiveLayout`: its transverter, frequency and IF. Not used once the slice has been left at another frequency |
+| `bandstack/Document` | Every band but the transverters' | `Transverters/BandStack` |
+
+A development version wrote all three joined. Those still load and are rewritten split. Every other
+key this work writes is per transverter band or under `Transverters/`, and an older version ignores
+it. A radio's older remote peers get no transverter keys (5.11).
+
 ## 6. Error handling
 
 | Situation | What happens |
@@ -762,6 +796,7 @@ on the meter's band button item are not in the mockup and are out of scope.
 | A slice's remembered jack is not on this board | It uses the band default, silently. |
 | A slice needs a free DDC for its jack and none is free | Placement is Rejected through the allocator's existing path, with its reason shown. |
 | Transmit slice on a receive-only transverter | MOX, TUNE, 2-Tone, VOX and PTT refused with the reason. |
+| The keyer's pins or enable are not answered within half a second (5.7) | The key ends in the normal order and what was waiting is dropped. The reason goes to the log. |
 | Transmit outside the transverter's range | Refused: "Outside <name>'s range". |
 | A transverter is disabled or removed while a slice is on it | The slice leaves the transverter: it moves to the IF frequency on the IF band, with the band's antenna. NereusSDR's own call: the slice stays audible rather than jumping elsewhere. |
 | A saved layout or band stack entry names a transverter that is gone or disabled | The slice opens at the IF frequency on the IF band, as in the row above. |

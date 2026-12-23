@@ -15,6 +15,10 @@
 //               dialog-remote-transverters: a remote window with its Core's
 //               transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2026-12-23: transverter-antennas (the RX panel, the ANT flyout and the
+//               pan's menu on 144H), dialog-tuner-transverter and
+//               dialog-remote-transverters--no-transmit. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-23: setup-oc-transverters--hl2, setup-transverters--hl2-pins,
 //               setup-cw--transverter-pins and transverter-cw-pins: CW where
 //               the output pins switch. J.J. Boyd (KG4VCF), AI-assisted via
@@ -14016,7 +14020,7 @@ void captureRemoteTransverter(SceneContext& ctx, const QString& name, const PanP
     RadioDiscovery::clearHoldOffForTest();
 }
 
-void captureRemoteTransvertersTab(SceneContext& ctx, const QString& name)
+void captureRemoteTransvertersTab(SceneContext& ctx, const QString& name, bool transmitPermitted = true)
 {
     const PosedTransverters set(ctx.model, true);
     std::unique_ptr<PosedCoreLink> link;
@@ -14045,14 +14049,26 @@ void captureRemoteTransvertersTab(SceneContext& ctx, const QString& name)
         PosedTransverters::posePins(model);
         // The Core takes this window's changes, transmit included.
         model->alexAntennaFacade()->setWindowAvailability(true, {});
-        setup->setTransmitPermitted(true);
+        setup->setTransmitPermitted(transmitPermitted, transmitPermitted ? QString() : QStringLiteral(
+            "This device cannot transmit through this Core."));
         poseSetupTree(setup, page);
         pump(kDialogSettleMs);
         if (!selectSetupTabs(c, setup, {QStringLiteral("Transverters")})) {
             return nullptr;
         }
-        setup->findChild<TransvertersTab*>()->selectSlot(0);
+        auto* const tab = setup->findChild<TransvertersTab*>();
+        tab->selectSlot(0);
         pump(kFinalSettleMs);
+        if (!transmitPermitted) {
+            for (const QCheckBox* const box : tab->findChildren<QCheckBox*>()) {
+                if (box->isVisible()) {
+                    c.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                       .arg(box->accessibleName(), box->isEnabled() ? QStringLiteral("enabled")
+                                                                                    : QStringLiteral("disabled"),
+                                            box->toolTip()));
+                }
+            }
+        }
         return setup;
     });
     link.reset();
@@ -14078,12 +14094,89 @@ void addTransverterScenes(QVector<Scene>& scenes)
                    [](SceneContext& ctx) {
         captureRemoteTransvertersTab(ctx, QStringLiteral("dialog-remote-transverters"));
     }, true});
+    scenes.append({QStringLiteral("dialog-remote-transverters--no-transmit"), QStringLiteral("2v"), true,
+                   [](SceneContext& ctx) {
+        captureRemoteTransvertersTab(ctx, QStringLiteral("dialog-remote-transverters--no-transmit"), false);
+    }, true});
     constexpr double kGainDb = 40.0;   // PosedTransverters' 2 m transverters
     const PanPose h = transverterPose(0, 144120000.0, 144, kGainDb);
     const PanPose v = transverterPose(1, 144300000.0, 145, kGainDb);
     scenes.append({QStringLiteral("flag-transverter"), QStringLiteral("2v"), false,
                    [h, v](SceneContext& ctx) {
         captureOnTransverters(ctx, QStringLiteral("flag-transverter"), {h, v}, {0, 1});
+    }, true});
+    // The receive antenna controls away from the flag, and the pan's menu with
+    // its Extended view entry.
+    scenes.append({QStringLiteral("transverter-antennas"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        const QString name = QStringLiteral("transverter-antennas");
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        runWindowScene(ctx, {h}, 0, [&h](SceneContext& c) { putOnTransverter(c, h, 0); });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        auto* const rx = ctx.window->findChild<RxApplet*>();
+        PanadapterApplet* const pan = appletFor(ctx.window, panIdAt(0));
+        if (rx == nullptr || pan == nullptr) {
+            ctx.failure = QStringLiteral("no RX panel or pan 1");
+            return;
+        }
+        // The board's antenna buttons, as the window shows them on connect.
+        rx->setBoardCapabilities(ctx.model->boardCapabilities());
+        pump(kFinalSettleMs);
+        scrollIntoView(rx);
+        captureWindow(ctx, name);
+        addDetail(ctx, name + QStringLiteral("--rx"), rx);
+        for (const QPushButton* const button : rx->findChildren<QPushButton*>()) {
+            if (button->isVisible() && button->toolTip().startsWith(QStringLiteral("Set by"))) {
+                ctx.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                     .arg(button->text(), button->isEnabled() ? QStringLiteral("enabled")
+                                                                              : QStringLiteral("disabled"),
+                                          button->toolTip()));
+            }
+        }
+        const QPoint at(pan->width() / 2, pan->height() / 3);
+        shootPopup(ctx, name + QStringLiteral("--menu"), [pan, at] { sendContextMenu(pan, at); },
+                   {.anchor = globalAt(pan, at)});
+        if (ctx.failure.isEmpty()) {
+            shootPanFlyout(ctx, name + QStringLiteral("--flyout"), QStringLiteral("ANT"));
+        }
+    }, true});
+    scenes.append({QStringLiteral("dialog-tuner-transverter"), QStringLiteral("1"), true,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        const PanPose pose = transverterPose(0, 144120000.0, 144, kGainDb);
+        runWindowScene(ctx, {pose}, 0, [&pose](SceneContext& c) { putOnTransverter(c, pose, 0); });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        // The models outlive the host, which owns the panel.
+        TgxlConnection tgxl;
+        TunerModel tuner;
+        tuner.bindConnection(&tgxl);
+        QWidget host(ctx.window, Qt::Tool);
+        host.setWindowTitle(QStringLiteral("Tuner Genius on 144H"));
+        auto* const row = new QHBoxLayout(&host);
+        auto* const applet = new TunerApplet(ctx.model, &tuner, &host);
+        applet->setMinimumWidth(260);
+        row->addWidget(applet);
+        host.adjustSize();
+        host.show();
+        pump(kDialogSettleMs);
+        TunerModel::StationConnectionState station;
+        station.phase = TunerModel::ConnectionPhase::Connected;
+        tuner.setStationConnectionState(station);
+        tgxl.injectLineForTesting(QStringLiteral("V1.2.17"));
+        tgxl.injectLineForTesting(QStringLiteral("S0|state state=1 bypass=0 antA=1 3way=1"));
+        pump(kFinalSettleMs);
+        const QPushButton* const tune = applet->tuneButtonForTesting();
+        ctx.notes.append(QStringLiteral("TUNE is %1; its tooltip: %2")
+                             .arg(tune->isEnabled() ? QStringLiteral("enabled") : QStringLiteral("disabled"),
+                                  tune->toolTip()));
+        captureDialog(ctx, &host, QStringLiteral("dialog-tuner-transverter"));
+        host.close();
     }, true});
     scenes.append({QStringLiteral("level-scale-hf"), QStringLiteral("1"), false,
                    [](SceneContext& ctx) {
