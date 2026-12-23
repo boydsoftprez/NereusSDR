@@ -95,6 +95,15 @@ final class IPadLogbookUITests: XCTestCase {
     private func keys(_ app: XCUIApplication, before: Standing, name: String) throws {
         // The keys that key a radio or tune it elsewhere are only letters here.
         let call = app.textFields["entry.call"]
+        // The choice of radio opens and closes with the typing where it was.
+        app.buttons["entry.radio"].tap()
+        let other = app.buttons["entry.otherRadio"]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        waitUntil("the choice of radio is out of sight") { other.isHittable }
+        XCTAssertTrue(types(app, "entry.call"), "the choice of radio took the typing")
+        try save("\(name)-radio")
+        app.buttons["entry.radio"].tap()
+        XCTAssertTrue(other.waitForNonExistence(timeout: 10))
         app.typeText("n0qrd t")
         XCTAssertEqual((call.value as? String)?.uppercased(), "N0QRD T")
         app.typeKey(XCUIKeyboardKey.upArrow.rawValue, modifierFlags: [])
@@ -118,6 +127,7 @@ final class IPadLogbookUITests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
         let logged = element(app, "entry.logged")
         XCTAssertTrue(logged.waitForExistence(timeout: 10), "Return did not log")
+        XCTAssertTrue(logged.isHittable, "what was logged is out of sight")
         XCTAssertTrue(logged.label.hasPrefix("Logged T8XX, 40m"), logged.label)
         XCTAssertFalse(element(app, "entry.problem").exists, "Return logged twice")
         XCTAssertTrue((call.value as? String ?? "").isEmpty)

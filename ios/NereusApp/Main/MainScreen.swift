@@ -144,6 +144,7 @@ struct MainScreen: View {
     @State private var soundPanelOpen = false
     /// VOICE's M1 to M8 over the pan.
     @State private var voicePanelOpen = false
+    @Environment(\.uprightBandWidth) private var uprightBandWidth
     /// LOG's entry sheet, or on an iPad the entry card over the band.
     @State private var logOpen = false
     /// This phone shows LOG (Logbook settings).
@@ -434,8 +435,16 @@ struct MainScreen: View {
         let stacked = column && panStack.open.count > 1
         let blockHeight = stacked
             ? (bandSize.height - CGFloat(panStack.open.count - 1)) / CGFloat(panStack.open.count) : bandSize.height
+        // Zoom may stand at the left of a low pan's foot: the block is then wider with LOG, not longer.
+        let logWide = stacked && BandColumnLayout.logMeets(
+            DialLayer.controlFrames(kind: app.phoneSettings.dialKind,
+                                    waterfall: BandLayout(size: CGSize(width: bandSize.width, height: blockHeight), scale: 1,
+                                                          showsStrip: main.band.settings.bandPlanStrip,
+                                                          spectrumShare: main.band.shownSpectrumShare).waterfall,
+                                    sideways: sideways, trailingInset: sideways ? trailingInset : 0, uprightWidth: uprightBandWidth),
+            bandHeight: blockHeight, leadingInset: sideways ? leadingInset : 0)
         let logRow = column && logShown
-            && !BandColumnLayout.logWaits(bandHeight: blockHeight, menuOpen: columnMenu != nil && (!stacked || columnPan == .first))
+            && !BandColumnLayout.logWaits(bandHeight: blockHeight, menuOpen: columnMenu != nil && (!stacked || columnPan == .first), wide: logWide)
         let rxDrag = panelDrag(.rxPanel)
         let txDrag = panelDrag(.txPanel)
         let rxSide = rxDrag.map { Self.side($0.origin) } ?? rxPanelSide
@@ -445,7 +454,7 @@ struct MainScreen: View {
         // LOG never moves PTT: it keeps the place it has without LOG.
         let pttBoxes = logRow ? BandColumnLayout.withoutLog(boxes, bandHeight: blockHeight) : boxes
         let logBlock = logRow ? BandColumnLayout.frame(bandHeight: blockHeight, leadingInset: leadingInset,
-                                                       folded: columnFolded, log: true) : .null
+                                                       folded: columnFolded, log: true, wide: logWide) : .null
         let pttAt = BandColumnLayout.pttFrame(home: pttHome, avoid: pttBoxes)
         let pttMoved = pttAt != pttHome
         // With the column, the PTT also keeps off a flag's words (R-IOS-58):
@@ -468,7 +477,7 @@ struct MainScreen: View {
         // A drop sheet is open over the band (with the column, Display is the pill instead).
         let sheetOver = sheet.map { !(column && $0 == .display) } ?? false
         let columnWidth = BandColumnLayout.columnWidth(
-            columns: columnFolded || (stacked && !logRow) ? 1 : BandColumnLayout.columns(bandHeight: blockHeight, log: logRow))
+            columns: columnFolded || (stacked && !logRow) ? 1 : BandColumnLayout.columns(bandHeight: blockHeight, log: logRow, wide: logWide))
         return ZStack(alignment: .topLeading) {
             // The swipes act on every layout; on an iPad both edges start Off (spec 11.4, S2).
             if stacked {
@@ -782,6 +791,7 @@ struct MainScreen: View {
         }
         .coordinateSpace(name: BandColumnLayout.space)
         .environment(\.logInColumn, logRow)
+        .environment(\.logIsWide, logWide)
         // Sheets and panels over the band end above PTT (JJ, PR 808).
         .environment(\.pttClearance, PttButton.sheetClearance)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { bandSize = $0 }

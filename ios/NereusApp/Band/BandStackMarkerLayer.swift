@@ -35,9 +35,9 @@ enum BandStackMarkerLayout {
     /// column, which reaches down over the waterfall's top on an iPad and a
     /// phone on its side.
     @MainActor
-    static func noteLeft(bandHeight: CGFloat, leadingInset: CGFloat, log: Bool = false) -> CGFloat {
+    static func noteLeft(bandHeight: CGFloat, leadingInset: CGFloat, log: Bool = false, wide: Bool = false) -> CGFloat {
         leadingInset + BandColumnLayout.origin
-            + BandColumnLayout.columnWidth(columns: BandColumnLayout.columns(bandHeight: bandHeight, log: log))
+            + BandColumnLayout.columnWidth(columns: BandColumnLayout.columns(bandHeight: bandHeight, log: log, wide: wide))
             + BandColumnLayout.clearance
     }
     static let chipGap: CGFloat = 2
@@ -106,6 +106,7 @@ struct BandStackMarkerLayer: View {
     let layout: BandLayout
     var leadingInset: CGFloat = 0
     @Environment(\.logInColumn) private var logInColumn
+    @Environment(\.logIsWide) private var logIsWide
 
     /// As the board's `.mk` and `.mk.act`.
     fileprivate static let face = Color(red: 12 / 255, green: 12 / 255, blue: 14 / 255).opacity(0.86)
@@ -186,7 +187,7 @@ struct BandStackMarkerLayer: View {
 
     private func noteView(_ note: String) -> some View {
         let left = BandStackMarkerLayout.noteLeft(bandHeight: layout.size.height, leadingInset: leadingInset,
-                                                  log: logInColumn)
+                                                  log: logInColumn, wide: logIsWide)
         return HStack(alignment: .top, spacing: 6) {
             Text(note)
                 .font(.system(size: 11))
@@ -261,11 +262,12 @@ struct BandStackExpiryNoteLayer: View {
     let layout: BandLayout
     var leadingInset: CGFloat = 0
     @Environment(\.logInColumn) private var logInColumn
+    @Environment(\.logIsWide) private var logIsWide
 
     var body: some View {
         if model.expiryNote != nil {
             let left = BandStackMarkerLayout.noteLeft(bandHeight: layout.size.height, leadingInset: leadingInset,
-                                                  log: logInColumn)
+                                                  log: logInColumn, wide: logIsWide)
             BandStackExpiryNoteRow(model: model, identifier: "bandStackBand")
                 .padding(.horizontal, 8)
                 .background(BandStackMarkerLayer.face, in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))

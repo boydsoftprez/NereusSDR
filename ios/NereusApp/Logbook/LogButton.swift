@@ -54,4 +54,6 @@ struct LogButtonLayer: View {
 extension EnvironmentValues {
     /// The button block at the band's top-left has its LOG row (``BandColumnLayout``).
     @Entry var logInColumn = false
+    /// And is two columns wide for it, whatever its height (``BandColumnLayout/logMeets(_:bandHeight:leadingInset:)``).
+    @Entry var logIsWide = false
 }

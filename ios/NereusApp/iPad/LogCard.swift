@@ -27,20 +27,21 @@ struct LogCardPlace: Equatable {
     /// Lower than this it shows too little of the form, which scrolls between its top line and its foot.
     static let leastHeight: CGFloat = 200
 
-    /// The card's frame. Whole where there is room for it, off everything
-    /// it can keep off; else most of it, with the form scrolling; else what
-    /// there is. On a small iPad with the column beside the band and the
+    /// The card's frame. Whole, or most of it with the form scrolling, off
+    /// everything it can keep off; else off less; else what there is. On a small iPad with the column beside the band and the
     /// keyboard up there may be no room beside the frequency: the card then
     /// covers as little of that flag as it can, and has the frequency on its
     /// own top line. It never covers PTT or the button column, and is null
     /// where only that is possible.
     var frame: CGRect {
         let tiers = [never + [frequency] + flags + rather, never + [frequency] + flags, never + [frequency]]
-        for share in [1, 0.7, 0] {
+        for least in [0.7, 0] {
             for tier in tiers {
-                let found = Self.sizes.flatMap { places(size: $0, clear: tier, share: share) }
-                if let best = Self.best(found) {
-                    return best
+                for share in [1, least] {
+                    let found = Self.sizes.flatMap { places(size: $0, clear: tier, share: share) }
+                    if let best = Self.best(found) {
+                        return best
+                    }
                 }
             }
         }

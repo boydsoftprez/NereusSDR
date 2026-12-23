@@ -61,8 +61,10 @@ enum BandColumnLayout {
     /// while all eight fit down the band, else two columns of four side by
     /// side, all in view (spec DC14, JJ 2026-10-24). `log` says the block
     /// has its LOG row too, a ninth.
-    static func columns(bandHeight: CGFloat, log: Bool = false) -> Int {
-        columnHeight(rows: buttonCount + (log ? 1 : 0)) <= menuMaxHeight(bandHeight: bandHeight) ? 1 : 2
+    /// `wide` says a control of the pan's foot stands where LOG's row would
+    /// come down to in one column (``logMeets``).
+    static func columns(bandHeight: CGFloat, log: Bool = false, wide: Bool = false) -> Int {
+        log && wide ? 2 : columnHeight(rows: buttonCount + (log ? 1 : 0)) <= menuMaxHeight(bandHeight: bandHeight) ? 1 : 2
     }
 
     /// The rows down the block: LOG's is as wide as the block, under the others.
@@ -77,11 +79,19 @@ enum BandColumnLayout {
                       width: block.width - 2 * padding, height: buttonHeight)
     }
 
+    /// Whether the block in one column would come down on `controls` with LOG
+    /// (zoom at the foot of one of the iPad's stacked pans).
+    static func logMeets(_ controls: [CGRect], bandHeight: CGFloat, leadingInset: CGFloat) -> Bool {
+        let block = frame(bandHeight: bandHeight, leadingInset: leadingInset, folded: false, log: true)
+            .insetBy(dx: -clearance, dy: -clearance)
+        return columns(bandHeight: bandHeight, log: true) == 1 && controls.contains { $0.intersects(block) }
+    }
+
     /// Whether LOG gives way to an open menu of the column: on a band where
     /// LOG makes the column two wide, the menu would stand further right and
     /// take PTT with it. Without LOG both are where they always were.
-    static func logWaits(bandHeight: CGFloat, menuOpen: Bool) -> Bool {
-        menuOpen && columns(bandHeight: bandHeight, log: true) != columns(bandHeight: bandHeight)
+    static func logWaits(bandHeight: CGFloat, menuOpen: Bool, wide: Bool = false) -> Bool {
+        menuOpen && columns(bandHeight: bandHeight, log: true, wide: wide) != columns(bandHeight: bandHeight)
     }
 
     /// The column's reported frames as they are without LOG, which PTT keeps
@@ -97,8 +107,8 @@ enum BandColumnLayout {
     }
 
     /// Where the column stands on the band, which the Roundtable card and tags keep off.
-    static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool, log: Bool = false) -> CGRect {
-        let columns = folded ? 1 : columns(bandHeight: bandHeight, log: log)
+    static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool, log: Bool = false, wide: Bool = false) -> CGRect {
+        let columns = folded ? 1 : columns(bandHeight: bandHeight, log: log, wide: wide)
         let rows = folded ? 1 : rows(columns: columns, log: log)
         return CGRect(x: leadingInset + origin, y: origin, width: columnWidth(columns: columns),
                       height: min(columnHeight(rows: rows), menuMaxHeight(bandHeight: bandHeight)))
@@ -453,6 +463,7 @@ struct BandButtonColumn: View {
     var pttHold: PttLatchHold?
     /// LOG's action, where the block has its row; nil without it.
     var openLog: (() -> Void)?
+    @Environment(\.logIsWide) private var logIsWide
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -504,7 +515,7 @@ struct BandButtonColumn: View {
             let x = leadingInset + BandColumnLayout.origin
             let y = BandColumnLayout.origin
             let maxHeight = BandColumnLayout.menuMaxHeight(bandHeight: proxy.size.height)
-            let columns = folded ? 1 : BandColumnLayout.columns(bandHeight: proxy.size.height, log: openLog != nil)
+            let columns = folded ? 1 : BandColumnLayout.columns(bandHeight: proxy.size.height, log: openLog != nil, wide: logIsWide)
             let columnWidth = BandColumnLayout.columnWidth(columns: columns)
             ZStack(alignment: .topLeading) {
                 if open != nil {

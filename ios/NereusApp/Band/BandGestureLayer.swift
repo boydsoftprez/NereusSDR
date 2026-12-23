@@ -137,6 +137,7 @@ struct BandGestureLayer: View {
     /// The button column over this band, and whether it is folded; nil when there is none.
     var buttonColumnFolded: Bool?
     @Environment(\.logInColumn) private var logInColumn
+    @Environment(\.logIsWide) private var logIsWide
     /// A phone held sideways: zoom sits left of the recorder's time strip
     /// (``DialLayer/zoomOrigin(kind:waterfall:sideways:trailingInset:uprightWidth:besideStrip:)``).
     var zoomBesideStrip = false
@@ -467,7 +468,7 @@ struct BandGestureLayer: View {
                                 avoid: flagAndTagRects + markerRects + edgeRects
                                     + (buttonColumnFolded.map { [BandColumnLayout.frame(bandHeight: layout.size.height,
                                                                                          leadingInset: leadingInset,
-                                                                                         folded: $0, log: logInColumn)] } ?? []))
+                                                                                         folded: $0, log: logInColumn, wide: logIsWide)] } ?? []))
             }
             if let txFilterHz {
                 txFilter(txFilterHz, layout: layout, geometry: geometry)
@@ -508,7 +509,7 @@ struct BandGestureLayer: View {
                                    panKeepOut: [arrows] + markerRects
                                     + others.compactMap { BandMenuHit.stationRect($0.slice, geometry: geometry, layout: layout) }
                                     + (buttonColumnFolded.map { [BandColumnLayout.frame(bandHeight: layout.size.height,
-                                                                                         leadingInset: leadingInset, folded: $0, log: logInColumn)] } ?? []),
+                                                                                         leadingInset: leadingInset, folded: $0, log: logInColumn, wide: logIsWide)] } ?? []),
                                    usableWidth: arrows.minX,
                                    panelEdge: roundtableEdge,
                                    otherFlagHz: Set(flags.filter { !$0.1.isFolded && $0.0.id != slices.activeSliceId }

@@ -21,6 +21,7 @@ struct PanDisplayRefusalNotice: View {
     var trailingInset: CGFloat = 0
 
     @Environment(\.logInColumn) private var logInColumn
+    @Environment(\.logIsWide) private var logIsWide
 
     var body: some View {
         if let words = stack.displayRefusals[pan] {
@@ -42,7 +43,7 @@ struct PanDisplayRefusalNotice: View {
                     .frame(maxWidth: sideways ? 546 : .infinity)
                     // Clear of the band's button column, which sits over the band's leading edge.
                     .padding(.leading, leadingInset + BandColumnLayout.origin
-                             + BandColumnLayout.columnWidth(columns: BandColumnLayout.columns(bandHeight: proxy.size.height, log: logInColumn))
+                             + BandColumnLayout.columnWidth(columns: BandColumnLayout.columns(bandHeight: proxy.size.height, log: logInColumn, wide: logIsWide))
                              + BandColumnLayout.clearance)
                     .padding(.trailing, trailingInset + 10)
                     .offset(y: top)

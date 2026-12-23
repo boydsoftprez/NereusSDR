@@ -456,6 +456,7 @@ struct EntrySheet: View {
     }
 
     static let pttDiameter: CGFloat = 62
+    private static let radioChoiceID = "entry.radioChoice"
     /// A card this wide has its fields on two lines.
     static let wideCard: CGFloat = 520
 
@@ -476,6 +477,15 @@ struct EntrySheet: View {
                 }
             case .panel:
                 panel
+            }
+        }
+        .background {
+            // A text field keeps Escape to itself, so it is a key command, there only while a field has the typing.
+            if place != .sheet, focus != nil {
+                Button("Clear", action: escape)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .opacity(0)
+                    .accessibilityHidden(true)
             }
         }
         .onChange(of: model.usesOther, initial: true) { _, other in
@@ -534,8 +544,6 @@ struct EntrySheet: View {
         switch press.key {
         case .return:
             submit()
-        case .escape:
-            escape()
         case .tab, Self.backTab:
             focus = Self.next(after: field, in: tabOrder, back: press.key == Self.backTab || press.modifiers.contains(.shift))
         default:
@@ -572,6 +580,18 @@ struct EntrySheet: View {
         case .card: close?()
         case .panel: focus = nil
         }
+    }
+
+    /// Opens or closes the choice of radio. The phone's sheet puts its
+    /// keyboard away for it; the panel and the card leave the typing where it
+    /// is, and give it back to the callsign when the choice's own field goes.
+    private func chooseRadio(_ open: Bool) {
+        if place == .sheet {
+            focus = nil
+        } else if !open, focus == .megahertz {
+            focus = .call
+        }
+        choosesRadio = open
     }
 
     private func submit() {
@@ -628,12 +648,20 @@ struct EntrySheet: View {
             .padding(.horizontal, 14)
             .padding(.top, place == .card ? 8 : 14)
             .padding(.bottom, 8)
-            ScrollView {
-                form
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
+            ScrollViewReader { reader in
+                ScrollView {
+                    form
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: choosesRadio) { _, chooses in
+                    // The typing keeps the callsign in sight; a low card shows the choice first.
+                    if chooses, place == .card {
+                        withAnimation { reader.scrollTo(Self.radioChoiceID, anchor: .top) }
+                    }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
             Rectangle().fill(ChromeColours.panelEdge).frame(height: 1)
             HStack(spacing: 14) {
                 ptt(Self.pttDiameter)
@@ -681,7 +709,7 @@ struct EntrySheet: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
             if choosesRadio {
-                radioChoice
+                radioChoice.id(Self.radioChoiceID)
             } else if model.asksDataMode {
                 chips("Mode", EntryModel.dataModes, chosen: model.dataMode, id: "entry.dataMode") { model.dataMode = $0 }
             }
@@ -691,13 +719,15 @@ struct EntrySheet: View {
                 ViewThatFits(in: .horizontal) {
                     VStack(alignment: .leading, spacing: 10) {
                         wide
-                        said
+                        if place != .card {
+                            said()
+                        }
                     }
                     .frame(minWidth: 500)
                     VStack(alignment: .leading, spacing: 10) {
                         narrow
                         if place == .sheet {
-                            said
+                            said()
                         }
                     }
                 }
@@ -715,6 +745,11 @@ struct EntrySheet: View {
                 nameField
                 gridField.frame(width: 92)
             }
+            if place == .card {
+                // In sight over the keyboard; its room is kept, so nothing jumps as the answer comes.
+                VStack(alignment: .leading, spacing: 4) { said(beside: true) }
+                    .frame(minHeight: 24, alignment: .top)
+            }
             HStack(alignment: .top, spacing: 8) {
                 referenceField.frame(width: 170)
                 noteField
@@ -730,7 +765,7 @@ struct EntrySheet: View {
             callField
             if place != .sheet {
                 // Its room is kept, so the fields under it stay put as the answer comes.
-                VStack(alignment: .leading, spacing: 4) { said }
+                VStack(alignment: .leading, spacing: 4) { said() }
                     .frame(minHeight: 46, alignment: .top)
             }
             LogbookChrome.Side(spacing: 8, alignment: .top) {
@@ -761,8 +796,7 @@ struct EntrySheet: View {
         // Read from the slices, so the button follows the radio as it is tuned.
         let text = model.tunedText
         return Button {
-            focus = nil
-            choosesRadio.toggle()
+            chooseRadio(!choosesRadio)
         } label: {
             HStack(spacing: 5) {
                 Text(verbatim: text)
@@ -831,7 +865,11 @@ struct EntrySheet: View {
             LogbookChrome.Side {
                 choice("The Core's radio", chosen: !model.usesOther, enabled: model.radio() != nil, id: "entry.coreRadio") {
                     model.choose(other: false)
-                    choosesRadio = false
+                    if place == .sheet {
+                        choosesRadio = false
+                    } else {
+                        chooseRadio(false)
+                    }
                 }
                 choice("Another radio", chosen: model.usesOther, enabled: true, id: "entry.otherRadio") { model.choose(other: true) }
             }
@@ -843,8 +881,7 @@ struct EntrySheet: View {
                 field("MHz", $model.otherMegahertz, .megahertz, id: "entry.megahertz", prompt: "14.250", keys: .decimalPad)
                 chips("Mode", EntryModel.otherModes, chosen: model.otherMode, id: "entry.mode") { model.otherMode = $0 }
                 Button {
-                    focus = nil
-                    choosesRadio = false
+                    chooseRadio(false)
                 } label: {
                     Text("Done")
                         .logbookFont(14, .semibold)
@@ -957,7 +994,7 @@ struct EntrySheet: View {
                 .keyboardType(which == .name || which == .note ? .default : keys)
                 .submitLabel(.done)
                 .focused($focus, equals: which)
-                .onKeyPress(keys: [.return, .escape, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
+                .onKeyPress(keys: [.return, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
                 .onSubmit {
                     // The screen's own keyboard. The field keeps the typing until the contact is saved.
                     if place != .sheet {
@@ -981,19 +1018,28 @@ struct EntrySheet: View {
     // MARK: What is known, and what was done
 
     @ViewBuilder
-    private var said: some View {
+    private func said(beside: Bool = false) -> some View {
         if let problem = model.problem {
             line(problem, ConnectChrome.warn, id: "entry.problem")
         } else if let logged = model.logged {
             line(logged, WorkspacePalette.litGreenText, id: "entry.logged")
         }
         if model.typedCall != nil, let station = model.station {
-            tags(station)
             let town = model.placeText
-            if !town.isEmpty {
+            if beside {
+                // The low card says who and which way in one line, in sight over its foot.
+                let way = model.path.map { "\($0.degrees)\u{00B0}, \($0.distanceText)" } ?? ""
+                LogbookChrome.Side(spacing: 8) {
+                    tags(station).fixedSize(horizontal: !type.isAccessibilitySize, vertical: false)
+                    line([town, way].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), ChromeColours.text, id: "entry.place")
+                }
+            } else {
+                tags(station)
+            }
+            if !beside, !town.isEmpty {
                 line(town, ChromeColours.text, id: "entry.place")
             }
-            if let path = model.path {
+            if !beside, let path = model.path {
                 line("\(path.degrees)\u{00B0}, \(path.distanceText)", ChromeColours.textDim, id: "entry.path")
             }
             if let note = model.lookupNote {

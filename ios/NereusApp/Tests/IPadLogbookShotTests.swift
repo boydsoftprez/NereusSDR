@@ -213,15 +213,24 @@ struct IPadLogbookShotTests {
             let was = try #require(before[name]).mapValues { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
             #expect(frames["ptt"] != nil && frames["ptt"] == was["ptt"], "\(name): PTT moved")
             // The band's own controls stay but for the block's; only the panels in the column make room.
-            for id in ["bandSurface", "voiceKeyer.voice", "tuningKnob", "thumbwheel", "flagA", "flagB", "Zoom in", "keyedGauges"] {
+            for id in ["bandSurface", "voiceKeyer.voice", "tuningKnob", "thumbwheel", "flagA", "flagB", "Zoom in"] {
                 #expect(frames[id] == was[id], "\(name): \(id) moved")
+            }
+            // Where LOG makes the block wider, the transmit meters keep clear of it as of any block that wide.
+            if let row = frames["bandColumn.log"], let block = was["bandColumn"], row.width > block.width,
+               let meters = frames["keyedGauges"], let before = was["keyedGauges"] {
+                #expect(meters.size == before.size && meters.minY == before.minY && meters.minX >= before.minX, "\(name): meters")
+                let ptt = try #require(frames["ptt"])
+                #expect(!ptt.intersects(meters), "\(name): the meters are on PTT")
+            } else {
+                #expect(frames["keyedGauges"] == was["keyedGauges"], "\(name): keyedGauges moved")
             }
             // A narrow window is as wide as a small phone, whose transmit meters reach LOG's row over the wheel.
             if way == .shared, name.contains("thumbwheel"), name.hasSuffix("keyed"), frames["logButton"] == nil {
                 return
             }
             let log = try #require(frames[way == .shared ? "logButton" : "bandColumn.log"], "\(name): no LOG")
-            for (id, frame) in frames where Self.others.contains(id) {
+            for (id, frame) in frames where Self.others.contains(id) && !id.hasPrefix("pan.") {
                 // A slice's flag under the button block was under it before LOG too.
                 #expect(!log.intersects(frame) || id.contains("lag") && was["bandColumn"]?.intersects(frame) == true,
                         "\(name): LOG \(log) on \(id) \(frame)")
@@ -236,8 +245,10 @@ struct IPadLogbookShotTests {
             await ShotWait.laidOut(window)
             let card = try #require(LogRadioScreen.frames(in: window, kept: ["logCard"])["logCard"], "\(name)")
             let ptt = try #require(was["ptt"]), flag = try #require(was["flagA"] ?? was["foldedFlagA"], "\(name)")
-            let block = try #require(was["bandColumn"] ?? was["bandColumn.att"] ?? was["bandColumn.fold"], "\(name)")
-            let surface = try #require(was["bandSurface"], "\(name)")
+            let block = try #require(was["bandColumn"] ?? was["bandColumn.attenuator"] ?? was["bandColumn.fold"], "\(name)")
+            // Over both of two stacked pans.
+            let first = try #require(was["bandSurface"], "\(name)")
+            let surface = [was["pan.1"], was["pan.2"]].compactMap { $0 }.reduce(first) { $0.union($1) }
             #expect(!card.intersects(ptt) && !card.intersects(flag) && !card.intersects(block) && surface.contains(card),
                     "\(name): card \(card), PTT \(ptt), flag \(flag), block \(block), band \(surface)")
             #expect(button.accessibilityActivate())
@@ -335,8 +346,10 @@ struct IPadLogbookShotTests {
                 LogButtonShotTests.write(window, "\(way.rawValue)-keyed")
                 try await screen.key(false)
                 app.logEntry.call = "not a call"
+                _ = await screen.settled(window)
                 _ = await app.logEntry.log()
                 _ = await screen.settled(window)
+                #expect(app.logEntry.problem != nil)
                 LogButtonShotTests.write(window, "\(way.rawValue)-refused")
                 app.logEntry.clear()
             }
