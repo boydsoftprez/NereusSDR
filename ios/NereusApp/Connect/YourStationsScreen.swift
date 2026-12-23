@@ -1,5 +1,8 @@
 // NereusSDR for iOS: Your Cores: the paired Cores, each with Connect or Pair, and the ways to add one
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-22: Station logbook plan Task 32, Open its logbook under each Core this phone has a log of.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusLink
 import SwiftUI
@@ -71,6 +74,9 @@ struct YourStationsScreen: View {
                         }
                         ForEach(Array(flow.cores.enumerated()), id: \.element.id) { index, row in
                             CoreRowView(flow: flow, row: row, first: index == 0)
+                            if flow.hasLogbook(row) {
+                                CoreLogbookRow(flow: flow, row: row)
+                            }
                         }
                         if let problem = flow.nearbyProblem,
                            flow.cores.contains(where: { $0.found?.identityPrefix == problem.id }) {
@@ -142,6 +148,10 @@ struct YourStationsScreen: View {
             Button("Cancel", role: .cancel) { flow.cancelRemove() }
         } message: {
             Text(ConnectionFlow.removeConfirmationText)
+        }
+        .fullScreenCover(item: Binding(get: { flow.readingLogbook }, set: { if $0 == nil { flow.closeLogbook() } })) { row in
+            SavedLogbook(app: flow.app, core: row.label) { flow.closeLogbook() }
+                .onDisappear { flow.closeLogbook() }
         }
         .sheet(isPresented: $showingAbout) {
             NavigationStack { AboutAppPage(showsDone: true) }

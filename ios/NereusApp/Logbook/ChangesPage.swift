@@ -56,13 +56,13 @@ struct ChangesPage: View {
     }
 
     private func row(_ group: LogChangeGroup) -> some View {
-        ChangeRow(title: group.title.isEmpty ? "Changed" : group.title,
-                  detail: group.contacts > 1 ? LogbookText.contacts(group.contacts) : "", madeAt: group.madeAt,
-                  by: LogbookText.by(device: group.device, source: group.source), isWaiting: group.isWaiting,
-                  isUndone: group.isUndone,
-                  refusal: model.undoRefusal?.group == group.id ? model.undoRefusal?.reason : nil,
-                  // A note changed nothing, so there is nothing to undo.
-                  undo: group.contacts == 0 ? nil : { Task { await model.undo(group.id) } })
+        let words = LogbookText.change(group)
+        return ChangeRow(title: words.title, detail: words.detail, madeAt: group.madeAt,
+                         by: LogbookText.by(device: group.device, source: group.source), isWaiting: group.isWaiting,
+                         isUndone: group.isUndone,
+                         refusal: model.undoRefusal?.group == group.id ? model.undoRefusal?.reason : nil,
+                         // A note changed nothing, so there is nothing to undo.
+                         undo: group.contacts == 0 ? nil : { Task { await model.undo(group.id) } })
     }
 }
 

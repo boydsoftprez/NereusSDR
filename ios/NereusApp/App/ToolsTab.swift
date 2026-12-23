@@ -14,6 +14,8 @@
 //             (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Voice Keyer is given this device's settings for its VOICE
 //             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 32, the Logbook's settings behind its gear, and Log a contact.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 31, the Logbook and its pages, "1 question" on its
 //   row, and Edit beside a contact.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -92,6 +94,8 @@ struct ToolsTab: View {
     /// The pages open over the tab: Spot Hub, then one under it.
     @State private var route: [Page]
     @State private var askingToClear = false
+    /// The entry sheet, from the Logbook.
+    @State private var logsContact = false
     /// CAT Control's model, shared by its pages while one is open.
     @StateObject private var cat: CatControlHolder
 
@@ -119,6 +123,7 @@ struct ToolsTab: View {
         /// A station of the Logbook, with one contact when it was opened from the list.
         case logbookStation(call: String, contact: UUID?)
         case logbookChanges
+        case logbookSettings
 
         var title: String {
             switch self {
@@ -143,6 +148,7 @@ struct ToolsTab: View {
             case .logbook: return "Logbook"
             case .logbookStation(let call, _): return call
             case .logbookChanges: return "Changes"
+            case .logbookSettings: return LogbookSettingsPage.title
             }
         }
 
@@ -171,7 +177,7 @@ struct ToolsTab: View {
         /// The Logbook or a page under it.
         var isLogbook: Bool {
             switch self {
-            case .logbook, .logbookStation, .logbookChanges: return true
+            case .logbook, .logbookStation, .logbookChanges, .logbookSettings: return true
             default: return false
             }
         }
@@ -270,8 +276,10 @@ struct ToolsTab: View {
             } else if route.last == .freedvReporter {
                 // The list scrolls under its filters, with your status below it.
                 FreeDVReporterPage(freedv: freedv)
+            } else if route.last == .logbookSettings {
+                LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
             } else if let page = route.last, page.isLogbook {
-                LogbookScreen(model: app.logbook, rotor: rotor, page: page, open: { open($0) }) {
+                LogbookScreen(model: app.logbook, rotor: rotor, page: page, open: { open($0) }, logContact: { logsContact = true }) {
                     if route.last == page {
                         route.removeLast()
                     }
@@ -328,6 +336,7 @@ struct ToolsTab: View {
         // The place kept from last time, once the Core's list says it exists.
         .onChange(of: router.pendingRestore, initial: true) { _, _ in restorePlace() }
         .onChange(of: list.entries) { _, _ in restorePlace() }
+        .sheet(isPresented: $logsContact) { LogEntryHost(app: app) }
         .confirmationDialog("Clear all spots?", isPresented: $askingToClear, titleVisibility: .visible) {
             Button("Clear all spots", role: .destructive) {
                 spots.clearAll()
@@ -388,7 +397,7 @@ struct ToolsTab: View {
             SpotIdentityPage(spots: spots)
         case .performance?, .freedvReporter?, .txEqualizer?, .pureSignal?, .diversity?, .cwx, .catControl?,
              .catControlPage?, .tciServer?, .vaxAudio?, .supportBundle?, .rotor?, .roundtableRoom?, .recordings?,
-             .voiceKeyer?, .logbook?, .logbookStation?, .logbookChanges?:
+             .voiceKeyer?, .logbook?, .logbookStation?, .logbookChanges?, .logbookSettings?:
             EmptyView()
         }
     }
@@ -511,7 +520,12 @@ struct ToolsTab: View {
             SetupTagBadge(tag: .core)
         case .logbookStation(_, let contact?):
             LogbookScreen.Edit(model: app.logbook, contact: contact)
-        case .logbook, .logbookStation, .logbookChanges:
+        case .logbook:
+            HStack(spacing: 6) {
+                LogbookScreen.Gear { open($0) }
+                LinkChip(link: link, core: core)
+            }
+        case .logbookStation, .logbookChanges, .logbookSettings:
             LinkChip(link: link, core: core)
         case .spotHub, .spotHubPage(.display), .performance, .txEqualizer, .pureSignal, .diversity, .cwx, .catControl,
              .catControlPage, .tciServer, .vaxAudio, .supportBundle, .rotor, .roundtable, .roundtableRoom:

@@ -1,6 +1,8 @@
 // NereusSDR for iOS: what sits over the band: the flags and tags, the touches that pan, tune and zoom, the zoom buttons
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-22: Station logbook plan Task 32, tags and the recorder keep off the button block with its LOG row.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-19: iPhone Roundtable ruler and listener reports. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, each flag's Roundtable line and the
 // dial's strip under the Roundtable sheet. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -132,6 +134,7 @@ struct BandGestureLayer: View {
     var leadingInset: CGFloat = 0
     /// The button column over this band, and whether it is folded; nil when there is none.
     var buttonColumnFolded: Bool?
+    @Environment(\.logInColumn) private var logInColumn
     /// A phone held sideways: zoom sits left of the recorder's time strip
     /// (``DialLayer/zoomOrigin(kind:waterfall:sideways:trailingInset:uprightWidth:besideStrip:)``).
     var zoomBesideStrip = false
@@ -462,7 +465,7 @@ struct BandGestureLayer: View {
                                 avoid: flagAndTagRects + markerRects + edgeRects
                                     + (buttonColumnFolded.map { [BandColumnLayout.frame(bandHeight: layout.size.height,
                                                                                          leadingInset: leadingInset,
-                                                                                         folded: $0)] } ?? []))
+                                                                                         folded: $0, log: logInColumn)] } ?? []))
             }
             if let txFilterHz {
                 txFilter(txFilterHz, layout: layout, geometry: geometry)
@@ -503,7 +506,7 @@ struct BandGestureLayer: View {
                                    panKeepOut: [arrows] + markerRects
                                     + others.compactMap { BandMenuHit.stationRect($0.slice, geometry: geometry, layout: layout) }
                                     + (buttonColumnFolded.map { [BandColumnLayout.frame(bandHeight: layout.size.height,
-                                                                                         leadingInset: leadingInset, folded: $0)] } ?? []),
+                                                                                         leadingInset: leadingInset, folded: $0, log: logInColumn)] } ?? []),
                                    usableWidth: arrows.minX,
                                    panelEdge: roundtableEdge,
                                    otherFlagHz: Set(flags.filter { !$0.1.isFolded && $0.0.id != slices.activeSliceId }

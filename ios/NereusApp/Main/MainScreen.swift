@@ -55,6 +55,8 @@
 // smallest height, and opens again there. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: The sheet's top edge goes to the band, which hides whole what the edge
 // would cut. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Station logbook plan Task 32, LOG beside VOICE, or in the button block sideways, and the entry sheet it opens.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -140,6 +142,10 @@ struct MainScreen: View {
     @State private var soundPanelOpen = false
     /// VOICE's M1 to M8 over the pan.
     @State private var voicePanelOpen = false
+    /// LOG's entry sheet.
+    @State private var logOpen = false
+    /// This phone shows LOG (Logbook settings).
+    @State private var logShown: Bool
     @State private var sheet: OpenSheet?
     /// The Display pill's open tab, kept while the sheet closes and opens.
     @State private var displayTab: DisplayPillTab = .spectrum
@@ -243,6 +249,7 @@ struct MainScreen: View {
         // The layout comes back as it was left; a test's picture may name its own.
         let kept = app.phoneSettings
         _displayTab = State(initialValue: displayTab ?? kept.displayPillTab)
+        _logShown = State(initialValue: kept.logButtonShown)
         _columnShown = State(initialValue: columnShown ?? kept.appletColumnShown)
         _columnFolded = State(initialValue: kept.buttonColumnFolded)
         _foldedPans = State(initialValue: Set(kept.foldedPanColumns.map(PanIdentity.init(number:))))
@@ -260,7 +267,7 @@ struct MainScreen: View {
                         toolbar(sideways: sideways, layout: layout)
                         ConnectionSummaryRow(app: app)
                         band(sideways: sideways, leadingInset: proxy.safeAreaInsets.leading,
-                             trailingInset: proxy.safeAreaInsets.trailing, column: sideways)
+                             trailingInset: proxy.safeAreaInsets.trailing, column: sideways, phone: true)
                     }
                 case .column:
                     // The iPad on its side (D30): the band on the left, the applet column on the right.
@@ -323,6 +330,13 @@ struct MainScreen: View {
             .background(RoundtableColours.ground)
         }
         .background(ChromeColours.bar.ignoresSafeArea())
+        .background {
+            // On a view of its own: one view holds one sheet.
+            Color.clear.sheet(isPresented: $logOpen) { LogEntryHost(app: app, holdObserver: holdObserver) }
+        }
+        .onReceive(app.phoneSettings.objectWillChange.receive(on: RunLoop.main)) { _ in
+            logShown = app.phoneSettings.logButtonShown
+        }
         // Diversity..., from a flag's more menu.
         .modifier(FlagDiversitySheet(controls: main.flagControls, app: app))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: rxPanelOpen)
@@ -390,7 +404,11 @@ struct MainScreen: View {
     /// The band and everything over it. `column` puts the desktop's button
     /// column at its top-left (the iPad, and the phone held sideways); the
     /// PTT and the keyed meters then keep just right of what it has out.
-    private func band(sideways: Bool, leadingInset: CGFloat, trailingInset: CGFloat, column: Bool) -> some View {
+    /// `phone` says the phone's own arrangement, which has LOG.
+    private func band(sideways: Bool, leadingInset: CGFloat, trailingInset: CGFloat, column: Bool,
+                      phone: Bool = false) -> some View {
+        // Sideways LOG is a row of the button block.
+        let logRow = phone && sideways && logShown
         let rxDrag = panelDrag(.rxPanel)
         let txDrag = panelDrag(.txPanel)
         let rxSide = rxDrag.map { Self.side($0.origin) } ?? rxPanelSide
@@ -420,7 +438,7 @@ struct MainScreen: View {
         // A drop sheet is open over the band (with the column, Display is the pill instead).
         let sheetOver = sheet.map { !(column && $0 == .display) } ?? false
         let columnWidth = BandColumnLayout.columnWidth(
-            columns: columnFolded || stacked ? 1 : BandColumnLayout.columns(bandHeight: bandSize.height))
+            columns: columnFolded || stacked ? 1 : BandColumnLayout.columns(bandHeight: bandSize.height, log: logRow))
         return ZStack(alignment: .topLeading) {
             // The swipes act on every layout; on an iPad both edges start Off (spec 11.4, S2).
             if stacked {
@@ -482,7 +500,7 @@ struct MainScreen: View {
                                      openDescribedPage(pageId)
                                  }, onOpen: { pan in
                                      app.phoneNavigation?.followDisplayPan(pan)
-                                 }, pttHold: pttHold)
+                                 }, pttHold: pttHold, openLog: logRow ? { openLog() } : nil)
                     .environment(\.displayPeek, $displayPeek)
                 }
             }
@@ -558,6 +576,14 @@ struct MainScreen: View {
                             }
                         }
                     }
+                }
+            }
+            if phone && !sideways {
+                // LOG just past VOICE, or in the row above the thumbwheel (logbook design
+                // 9.2). As VOICE, it gives way to what the band has open.
+                let controls = main.controls(for: .first)
+                BandOpenGate(flags: controls.flagControls, tuning: controls.tuning, dsr: app.dsr, covered: sheetOver) {
+                    LogButtonLayer(settings: app.phoneSettings, inputs: logInputs(ptt: pttHome), action: openLog)
                 }
             }
             if !stacked {
@@ -712,6 +738,7 @@ struct MainScreen: View {
             }
         }
         .coordinateSpace(name: BandColumnLayout.space)
+        .environment(\.logInColumn, logRow)
         // Sheets and panels over the band end above PTT (JJ, PR 808).
         .environment(\.pttClearance, PttButton.sheetClearance)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { bandSize = $0 }
@@ -812,6 +839,28 @@ struct MainScreen: View {
                 roundtablePanelOwn = false
             }
         }
+    }
+
+    /// How the screen stands for LOG upright, with PTT at `ptt`.
+    private func logInputs(ptt: CGRect) -> LogButtonInputs {
+        // PTT sits in the middle of the strip under the Roundtable sheet.
+        let drop = dialStrip ? PttButton.bottomInset - (DialLayer.stripHeight - PttButton.diameter) / 2 : 0
+        return LogButtonInputs(band: bandSize,
+                               waterfall: BandLayout(size: bandSize, scale: 1, showsStrip: main.band.settings.bandPlanStrip,
+                                                     spectrumShare: main.band.shownSpectrumShare).waterfall,
+                               ptt: ptt.offsetBy(dx: 0, dy: drop),
+                               roundtable: roundtableSheet == nil ? .closed : dialStrip ? .strip : .open,
+                               meters: reportObstacles)
+    }
+
+    /// LOG was pressed. What is open over the band closes, and the entry sheet opens.
+    private func openLog() {
+        bandMenu = nil
+        columnMenu = nil
+        if roundtableSheet != nil {
+            closeRoundtable()
+        }
+        logOpen = true
     }
 
     /// The pill beside the column in place of the drop sheet: on the iPad

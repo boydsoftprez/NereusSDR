@@ -1,5 +1,8 @@
 // NereusSDR for iOS: a pan whose display the Core refused says so in the Core's words
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-22: Station logbook plan Task 32, the notice keeps off the button block with its LOG row.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -16,6 +19,8 @@ struct PanDisplayRefusalNotice: View {
     /// The band's edges the column and the dB scale cover.
     var leadingInset: CGFloat = 0
     var trailingInset: CGFloat = 0
+
+    @Environment(\.logInColumn) private var logInColumn
 
     var body: some View {
         if let words = stack.displayRefusals[pan] {
@@ -37,7 +42,7 @@ struct PanDisplayRefusalNotice: View {
                     .frame(maxWidth: sideways ? 546 : .infinity)
                     // Clear of the band's button column, which sits over the band's leading edge.
                     .padding(.leading, leadingInset + BandColumnLayout.origin
-                             + BandColumnLayout.columnWidth(columns: BandColumnLayout.columns(bandHeight: proxy.size.height))
+                             + BandColumnLayout.columnWidth(columns: BandColumnLayout.columns(bandHeight: proxy.size.height, log: logInColumn))
                              + BandColumnLayout.clearance)
                     .padding(.trailing, trailingInset + 10)
                     .offset(y: top)

@@ -1,0 +1,864 @@
+// NereusSDR for iOS: the entry sheet: a contact as it is typed, what QRZ and the log add to it, and PTT in reach
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+
+import NereusMirror
+import NereusModels
+import Observation
+import SwiftUI
+
+/// The contact being typed (design section 9.2). Kept by the app, so what
+/// was typed is still there when the sheet is closed and opened again. It
+/// saves through ``LogbookModel/save(_:detailsLater:)`` and has no way to the transmitter.
+@MainActor
+@Observable
+final class EntryModel {
+    /// What the radio says a contact made now is on.
+    struct Radio: Equatable {
+        var hertz: Int64
+        /// The Core's name for the mode, `LSB`.
+        var mode: String
+    }
+
+    /// What a contact is saved with.
+    struct Tuned: Equatable {
+        var hertz: Int64?
+        var band: String
+        /// As it is written on the sheet, `LSB` or `FT8`.
+        var mode: String
+    }
+
+    struct Problem: Error, Equatable {
+        let text: String
+    }
+
+    static let otherModes = ["USB", "LSB", "CW", "FM", "AM", "FT8", "FT4", "RTTY"]
+    static let dataModes = ["FT8", "FT4", "RTTY", "PSK31"]
+    static let noRadioReason = "There is no radio to read now."
+
+    let logbook: LogbookModel
+    let settings: PhoneSettings
+    let place: PhonePlace
+    @ObservationIgnored let radio: () -> Radio?
+    @ObservationIgnored private let now: () -> Date
+    /// How long the typing rests before QRZ is asked.
+    @ObservationIgnored private let rest: Duration
+
+    var call = ""
+    /// Nil leaves the usual report for the mode.
+    private var typedSent: String?
+    private var typedReceived: String?
+    /// Nil leaves what QRZ has.
+    private var typedName: String?
+    private var typedGrid: String?
+    var reference = ""
+    var note = ""
+
+    /// The contact was made on a radio the Core does not run.
+    private(set) var usesOther = false
+    /// It is another radio only because there was none to read, not by choice.
+    @ObservationIgnored private var hadNoRadio = false
+    var otherBand = ""
+    var otherMegahertz = "" {
+        didSet {
+            if let hertz = Self.hertz(otherMegahertz) {
+                let band = LogText.band(hertz: hertz)
+                if !band.isEmpty {
+                    otherBand = band
+                }
+            }
+        }
+    }
+    var otherMode = "USB"
+    /// Which data mode a contact is in, for a radio that only says DIGU.
+    var dataMode = ""
+    /// Logged from this phone's own grid; nil follows the setting.
+    var chosenFromPhone: Bool?
+
+    private(set) var station: LogbookModel.Station?
+    private(set) var problem: String?
+    /// The contact just logged, for a line under the form.
+    private(set) var logged: String?
+    private(set) var isSaving = false
+
+    init(logbook: LogbookModel, settings: PhoneSettings, place: PhonePlace, rest: Duration = .milliseconds(450),
+         now: @escaping () -> Date = { Date() }, radio: @escaping () -> Radio?) {
+        self.logbook = logbook
+        self.settings = settings
+        self.place = place
+        self.rest = rest
+        self.now = now
+        self.radio = radio
+    }
+
+    // MARK: On what
+
+    /// The radio's mode as a contact has it; nil where the radio does not say, as in DIGU.
+    nonisolated static func contactMode(_ radio: String) -> String? {
+        switch radio.uppercased() {
+        case "USB", "LSB": radio.uppercased()
+        case "CW", "CWL", "CWU": "CW"
+        case "FM", "NFM", "WFM": "FM"
+        case "AM", "SAM": "AM"
+        case "DSB": "SSB"
+        case "RADE-U", "RADE-L", "RADE2-U", "RADE2-L": "FREEDV"
+        default: nil
+        }
+    }
+
+    private static func hertz(_ megahertz: String) -> Int64? {
+        let text = megahertz.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        return text.isEmpty ? nil : LogText.hertz(of: AdifRecord(fields: ["FREQ": text]))
+    }
+
+    /// The contact's frequency, band and mode as they stand; a mode or band not known yet is empty.
+    var tuned: Tuned {
+        if usesOther {
+            return Tuned(hertz: Self.hertz(otherMegahertz), band: otherBand, mode: otherMode)
+        }
+        guard let radio = radio() else {
+            return Tuned(hertz: nil, band: "", mode: "")
+        }
+        return Tuned(hertz: radio.hertz, band: LogText.band(hertz: radio.hertz), mode: Self.contactMode(radio.mode) ?? dataMode)
+    }
+
+    /// The radio is in a data mode it cannot name.
+    var asksDataMode: Bool {
+        !usesOther && radio().map { Self.contactMode($0.mode) == nil } ?? false
+    }
+
+    /// "7.236.400 LSB", for the button that changes it.
+    var tunedText: String {
+        if usesOther {
+            let place = Self.hertz(otherMegahertz).map { LogbookText.megahertz($0) } ?? otherBand
+            return place.isEmpty ? "Set the band" : "\(place) \(otherMode)"
+        }
+        guard let radio = radio() else {
+            return "Set the band"
+        }
+        let digits = String(1_000_000_000 + radio.hertz % 1_000_000_000).suffix(6)
+        return "\(radio.hertz / 1_000_000).\(digits.prefix(3)).\(digits.suffix(3)) \(radio.mode)"
+    }
+
+    func choose(other: Bool) {
+        usesOther = other
+        hadNoRadio = false
+    }
+
+    /// Sets the band by hand; a frequency in another one goes.
+    func chooseBand(_ band: String) {
+        otherBand = band
+        if let hertz = Self.hertz(otherMegahertz), LogText.band(hertz: hertz) != band {
+            otherMegahertz = ""
+        }
+    }
+
+    // MARK: From where
+
+    var fromPhone: Bool { settings.logFromHere && (chosenFromPhone ?? true) }
+
+    /// "From Home · FN31".
+    var fromText: String {
+        guard fromPhone else {
+            let home = LogText.grid(logbook.stationGrid())
+            return home.isEmpty ? "From Home" : "From Home \u{00B7} \(home)"
+        }
+        return "From this phone \u{00B7} \(place.grid ?? (place.isFinding ? "finding the grid" : "no grid yet"))"
+    }
+
+    // MARK: Who
+
+    var typedCall: String? { LogbookModel.callsign(in: call) }
+    private var record: StationRecord? { typedCall.flatMap(logbook.record) }
+    private func known(_ text: String?) -> String { text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+
+    var name: String {
+        get { typedName ?? known(record?.name) }
+        set { typedName = newValue }
+    }
+
+    var grid: String {
+        get { typedGrid ?? LogText.grid(known(record?.grid)) }
+        set { typedGrid = newValue }
+    }
+
+    /// What is shown came from QRZ and was not typed.
+    var nameIsFromQrz: Bool { typedName == nil && !name.isEmpty }
+    var gridIsFromQrz: Bool { typedGrid == nil && !grid.isEmpty }
+
+    var usualReport: String {
+        switch LogText.modeGroup(tuned.mode) {
+        case "CW": "599"
+        case "PHONE": "59"
+        default: ""
+        }
+    }
+
+    var sent: String {
+        get { typedSent ?? usualReport }
+        set { typedSent = newValue }
+    }
+
+    var received: String {
+        get { typedReceived ?? usualReport }
+        set { typedReceived = newValue }
+    }
+
+    /// Moves when what is known of the callsign must be read again.
+    var lookKey: String {
+        let tuned = tuned
+        return "\(typedCall ?? "")|\(tuned.band)|\(LogText.modeGroup(tuned.mode))|\(logbook.client.revision)|\(logbook.reason ?? "")"
+    }
+
+    /// Reads what the log says of the callsign at once, and asks QRZ when the typing rests.
+    func look() async {
+        guard let call = typedCall else {
+            station = nil
+            return
+        }
+        let tuned = tuned
+        let read = await logbook.station(call, contact: nil, band: tuned.band, modeGroup: LogText.modeGroup(tuned.mode))
+        guard !Task.isCancelled else {
+            return
+        }
+        station = read
+        if logbook.reason == nil, logbook.record(call) == nil {
+            try? await Task.sleep(for: rest)
+            guard !Task.isCancelled else {
+                return
+            }
+            // In a task of its own: the next letter must not cut the answer off.
+            await Task { await logbook.lookUp(call) }.value
+        }
+    }
+
+    /// Town, state and country, as far as they are known.
+    var placeText: String {
+        let earlier = station?.earlier.first?.record
+        let country = known(station?.status.place.country).isEmpty ? known(record?.country) : known(station?.status.place.country)
+        let town = known(record?.city).isEmpty ? known(earlier?["QTH"]) : known(record?.city)
+        return [town, known(record?.state), country].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    var path: LogPath? {
+        guard let call = typedCall, let station else {
+            return nil
+        }
+        return logbook.path(to: call, station)
+    }
+
+    /// Why nothing comes from QRZ; nil when it does or nothing is typed yet.
+    var lookupNote: String? {
+        guard let call = typedCall else {
+            return nil
+        }
+        if let reason = logbook.reason {
+            return "\(reason). The contact is saved on this phone, and QRZ fills in the rest later."
+        }
+        return switch logbook.lookups[call] {
+        case .asking: "Asking QRZ\u{2026}"
+        case .unknown: "QRZ does not have \(call)."
+        case .failed(let reason): reason
+        case .found, nil: nil
+        }
+    }
+
+    // MARK: Logging
+
+    /// The contact as it would be saved now.
+    func fields() throws(Problem) -> [String: String] {
+        guard let call = typedCall else {
+            throw Problem(text: "Enter a callsign.")
+        }
+        let tuned = tuned
+        if usesOther, !otherMegahertz.trimmingCharacters(in: .whitespaces).isEmpty, tuned.hertz == nil {
+            throw Problem(text: "Enter the frequency in MHz, such as 14.250.")
+        }
+        if let hertz = tuned.hertz, LogText.band(hertz: hertz).isEmpty {
+            throw Problem(text: "\(LogbookText.megahertz(hertz)) MHz is not in an amateur band.")
+        }
+        guard !tuned.band.isEmpty else {
+            throw Problem(text: "Set the band and mode first.")
+        }
+        guard !tuned.mode.isEmpty else {
+            throw Problem(text: "Choose the mode of this contact.")
+        }
+        let grid = LogText.grid(grid)
+        guard grid.isEmpty || LogPath.Point(grid: grid) != nil else {
+            throw Problem(text: "Enter their grid as FN31 or FN31pr.")
+        }
+        let here = fromPhone ? place.grid ?? "" : LogText.grid(logbook.stationGrid())
+        if fromPhone, here.isEmpty {
+            throw Problem(text: "This phone's grid is not known yet. Choose Home, or try again.")
+        }
+        let stamp = LogTime.text(now()), clock = stamp.dropFirst(11).prefix(8)
+        let (mode, submode) = ContactDraft.adif(mode: tuned.mode)
+        var out = ["CALL": call, "QSO_DATE": stamp.prefix(10).replacingOccurrences(of: "-", with: ""),
+                   "TIME_ON": clock.replacingOccurrences(of: ":", with: ""), "BAND": tuned.band, "MODE": mode,
+                   "SUBMODE": submode, "FREQ": tuned.hertz.map(LogbookText.megahertz) ?? "", "RST_SENT": sent,
+                   "RST_RCVD": received, "NAME": name, "GRIDSQUARE": grid, "QTH": known(record?.city),
+                   "STATE": known(record?.state), "COMMENT": note, "MY_GRIDSQUARE": here]
+        out.merge(try Self.reference(reference)) { _, new in new }
+        return out.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+    }
+
+    /// Their park or summit, by its ADIF name.
+    nonisolated static func reference(_ text: String) throws(Problem) -> [String: String] {
+        let code = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if code.isEmpty {
+            return [:]
+        }
+        if code.wholeMatch(of: /[A-Z0-9]{1,4}-[0-9]{4,5}/) != nil {
+            return ["POTA_REF": code]
+        }
+        if code.wholeMatch(of: /[A-Z0-9]{1,3}\/[A-Z]{2}-[0-9]{3}/) != nil {
+            return ["SOTA_REF": code]
+        }
+        throw Problem(text: "Enter a park such as US-1234, or a summit such as W4C/EM-001.")
+    }
+
+    /// Saves the contact; true when it was saved.
+    func log() async -> Bool {
+        guard !isSaving else {
+            return false
+        }
+        logged = nil
+        do {
+            let fields = try fields()
+            let call = fields["CALL"] ?? ""
+            problem = nil
+            isSaving = true
+            defer { isSaving = false }
+            // QRZ may still be answering: what it knows then follows.
+            try await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields: fields)),
+                                   detailsLater: logbook.reason == nil && record == nil && logbook.lookups[call] != .unknown)
+            let band = fields["BAND"] ?? "", time = (fields["TIME_ON"] ?? "").prefix(4)
+            clear()
+            logged = "Logged \(call), \(band), \(time.prefix(2)):\(time.suffix(2)) UTC."
+            return true
+        } catch let failure as Problem {
+            problem = failure.text
+        } catch {
+            problem = LogbookModel.words(error)
+        }
+        return false
+    }
+
+    /// Ready for the next contact: the radio, and where it is logged from, stay.
+    func clear() {
+        call = ""
+        (typedSent, typedReceived, typedName, typedGrid) = (nil, nil, nil, nil)
+        reference = ""
+        note = ""
+        station = nil
+        problem = nil
+        logged = nil
+    }
+
+    /// The callsign was typed: what was said about the last contact goes.
+    func typed() {
+        if !call.isEmpty {
+            logged = nil
+            problem = nil
+        }
+    }
+
+    /// The sheet opened. It reads where the phone is only when that is on.
+    func opened() async {
+        logged = nil
+        if radio() == nil, !usesOther {
+            (usesOther, hadNoRadio) = (true, true)
+        } else if radio() != nil, hadNoRadio {
+            choose(other: false)
+        }
+        if settings.logFromHere {
+            await place.find()
+        }
+    }
+}
+
+/// The entry sheet with what it needs from the app.
+struct LogEntryHost: View {
+    @ObservedObject var app: AppModel
+    var holdObserver: ((PttHold.Action) -> Void)?
+
+    var body: some View {
+        EntrySheet(model: app.logEntry, transmit: app.main.transmit, slices: app.main.slices, settings: app.phoneSettings,
+                   linkUp: app.connection == .connected || holdObserver != nil, holdObserver: holdObserver)
+            .background(ConnectChrome.sheetFill.ignoresSafeArea())
+            .environment(\.colorScheme, .dark)
+            .workspacePresentationRoot()
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+    }
+}
+
+/// New contact. PTT is the radio's own, press and hold as in the Roundtable
+/// sheet, beside Log contact at the foot, or at the side sideways, where the
+/// keyboard does not cover it.
+struct EntrySheet: View {
+    @Bindable var model: EntryModel
+    let transmit: TransmitModel
+    @ObservedObject var slices: BandSlicesModel
+    @ObservedObject var settings: PhoneSettings
+    let linkUp: Bool
+    var holdObserver: ((PttHold.Action) -> Void)?
+    /// Pictures and tests leave the keyboard down.
+    var opensKeyboard = true
+    @State private var choosesRadio = false
+    @FocusState private var focus: Field?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
+
+    enum Field: Hashable {
+        case call, sent, received, name, grid, reference, note, megahertz
+    }
+
+    static let pttDiameter: CGFloat = 62
+
+    var body: some View {
+        GeometryReader { proxy in
+            if proxy.size.width > max(500, proxy.size.height) {
+                sideways
+            } else {
+                upright
+            }
+        }
+        .onChange(of: model.usesOther, initial: true) { _, other in
+            // A radio still to be described is asked for at once.
+            choosesRadio = choosesRadio || (other && model.tuned.band.isEmpty)
+        }
+        .task {
+            if opensKeyboard {
+                focus = .call
+            }
+            await model.opened()
+        }
+        .task(id: model.lookKey) { await model.look() }
+        .onChange(of: model.call) { _, _ in model.typed() }
+    }
+
+    // MARK: The two arrangements
+
+    private var upright: some View {
+        VStack(spacing: 0) {
+            // The top line stays put, so the radio and Close are always there.
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    title
+                    Spacer(minLength: 4)
+                    if !type.isAccessibilitySize {
+                        radioButton
+                    }
+                    closeButton
+                }
+                if type.isAccessibilitySize {
+                    radioButton
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+            ScrollView {
+                form
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Rectangle().fill(ChromeColours.panelEdge).frame(height: 1)
+            HStack(spacing: 14) {
+                ptt(Self.pttDiameter)
+                logButton
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var sideways: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    title
+                    radioButton
+                    fromMenu
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 10)
+                ScrollView {
+                    form
+                        .padding(.bottom, 10)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 10)
+            Rectangle().fill(ChromeColours.panelEdge).frame(width: 1)
+            VStack(spacing: 6) {
+                HStack {
+                    Spacer(minLength: 0)
+                    closeButton
+                }
+                Spacer(minLength: 0)
+                logButton
+                ptt(PttButton.holdDiameter)
+            }
+            .frame(width: 124)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if choosesRadio {
+                radioChoice
+            } else if model.asksDataMode {
+                chips("Mode", EntryModel.dataModes, chosen: model.dataMode, id: "entry.dataMode") { model.dataMode = $0 }
+            }
+            ViewThatFits(in: .horizontal) {
+                wide.frame(minWidth: 500)
+                narrow
+            }
+            said
+        }
+    }
+
+    /// Everything on one line, on a phone held sideways.
+    private var wide: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                callField.frame(minWidth: 130)
+                sentField.frame(width: 62)
+                receivedField.frame(width: 62)
+                nameField
+                gridField.frame(width: 92)
+            }
+            HStack(alignment: .top, spacing: 8) {
+                referenceField.frame(width: 170)
+                noteField
+            }
+        }
+    }
+
+    private var narrow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            fromMenu
+            callField
+            LogbookChrome.Side(spacing: 8, alignment: .top) {
+                sentField.frame(maxWidth: type.isAccessibilitySize ? .infinity : 74)
+                receivedField.frame(maxWidth: type.isAccessibilitySize ? .infinity : 74)
+                nameField
+            }
+            LogbookChrome.Side(spacing: 8, alignment: .top) {
+                gridField.frame(maxWidth: type.isAccessibilitySize ? .infinity : 130)
+                referenceField
+            }
+            noteField
+        }
+    }
+
+    // MARK: The parts
+
+    private var title: some View {
+        Text("New contact")
+            .logbookFont(18, .bold)
+            .foregroundStyle(ChromeColours.textBright)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var radioButton: some View {
+        // Read from the slices, so the button follows the radio as it is tuned.
+        let text = model.tunedText
+        return Button {
+            focus = nil
+            choosesRadio.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: text)
+                    .logbookFont(13, .semibold, .monospaced)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Image(systemName: choosesRadio ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 40)
+        }
+        .buttonStyle(WorkspaceButtonStyle(model.usesOther ? .glass : .raised))
+        .accessibilityLabel("Radio: \(text)")
+        .accessibilityHint("Chooses the Core's radio or another one")
+        .accessibilityIdentifier("entry.radio")
+    }
+
+    private var closeButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 14, weight: .bold))
+                .frame(width: 40, height: 40)
+        }
+        .buttonStyle(WorkspaceButtonStyle(.raised))
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("entry.close")
+    }
+
+    private var fromMenu: some View {
+        Menu {
+            Button {
+                model.chosenFromPhone = false
+            } label: {
+                Label("Home", systemImage: model.fromPhone ? "house" : "checkmark")
+            }
+            Button {
+                model.chosenFromPhone = true
+                Task { await model.place.find() }
+            } label: {
+                Text("Where this phone is")
+                if !settings.logFromHere {
+                    Text("Turn it on in Logbook settings.")
+                }
+                Image(systemName: model.fromPhone ? "checkmark" : "location")
+            }
+            .disabled(!settings.logFromHere)
+        } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: model.fromText)
+                    .logbookFont(13)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(ChromeColours.accentText)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Logged \(model.fromText)")
+        .accessibilityIdentifier("entry.from")
+    }
+
+    /// Which radio, in the sheet itself, so PTT stays in reach.
+    private var radioChoice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LogbookChrome.Side {
+                choice("The Core's radio", chosen: !model.usesOther, enabled: model.radio() != nil, id: "entry.coreRadio") {
+                    model.choose(other: false)
+                    choosesRadio = false
+                }
+                choice("Another radio", chosen: model.usesOther, enabled: true, id: "entry.otherRadio") { model.choose(other: true) }
+            }
+            if model.radio() == nil {
+                LogbookChrome.Reason(text: EntryModel.noRadioReason)
+            }
+            if model.usesOther {
+                chips("Band", LogbookModel.bands, chosen: model.otherBand, id: "entry.band") { model.chooseBand($0) }
+                field("MHz", $model.otherMegahertz, .megahertz, id: "entry.megahertz", prompt: "14.250", keys: .decimalPad)
+                chips("Mode", EntryModel.otherModes, chosen: model.otherMode, id: "entry.mode") { model.otherMode = $0 }
+                Button {
+                    focus = nil
+                    choosesRadio = false
+                } label: {
+                    Text("Done")
+                        .logbookFont(14, .semibold)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(WorkspaceButtonStyle(.raised))
+                .disabled(model.tuned.band.isEmpty)
+                .accessibilityIdentifier("entry.radioDone")
+            } else {
+                LogbookChrome.Reason(text: "Frequency and mode follow the radio by themselves.")
+            }
+        }
+        .padding(10)
+        .workspacePanel()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func choice(_ text: String, chosen: Bool, enabled: Bool, id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .logbookFont(14, .semibold)
+                .frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .buttonStyle(WorkspaceButtonStyle(chosen ? .glass : .raised))
+        .disabled(!enabled)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
+    private func chips(_ name: String, _ options: [String], chosen: String, id: String,
+                       _ choose: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            caption(name)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(options, id: \.self) { option in
+                        Button { choose(option) } label: {
+                            Text(option)
+                                .logbookFont(14, .semibold)
+                                .padding(.horizontal, 10)
+                                .frame(minWidth: 40, minHeight: 36)
+                        }
+                        .buttonStyle(WorkspaceButtonStyle(option == chosen ? .glass : .raised))
+                        .accessibilityLabel("\(name) \(option)")
+                        .accessibilityAddTraits(option == chosen ? .isSelected : [])
+                        .accessibilityIdentifier("\(id).\(option)")
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: The fields
+
+    private var callField: some View {
+        field("Callsign", $model.call, .call, id: "entry.call", size: 24, caps: .characters)
+    }
+
+    private var sentField: some View {
+        field("Sent", $model.sent, .sent, id: "entry.sent", keys: .numbersAndPunctuation)
+    }
+
+    private var receivedField: some View {
+        field("Rcvd", $model.received, .received, id: "entry.received", keys: .numbersAndPunctuation)
+    }
+
+    private var nameField: some View {
+        field("Name", $model.name, .name, id: "entry.name", mark: model.nameIsFromQrz ? "QRZ" : nil, caps: .words)
+    }
+
+    private var gridField: some View {
+        field("Grid", $model.grid, .grid, id: "entry.grid", mark: model.gridIsFromQrz ? "QRZ" : nil)
+    }
+
+    private var referenceField: some View {
+        field("Their park or summit", $model.reference, .reference, id: "entry.reference", caps: .characters)
+    }
+
+    private var noteField: some View {
+        field("Note", $model.note, .note, id: "entry.note", caps: .sentences)
+    }
+
+    private func caption(_ name: String, mark: String? = nil) -> some View {
+        HStack(spacing: 5) {
+            Text(name)
+                .logbookFont(12)
+                .foregroundStyle(ChromeColours.textDim)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if let mark {
+                Text(mark)
+                    .logbookFont(10, .bold)
+                    .foregroundStyle(ChromeColours.accentText)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func field(_ name: String, _ text: Binding<String>, _ which: Field, id: String, prompt: String = "",
+                       mark: String? = nil, size: CGFloat = 16, caps: TextInputAutocapitalization = .never,
+                       keys: UIKeyboardType = .asciiCapable) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            caption(name, mark: mark)
+            TextField(prompt, text: text)
+                .logbookFont(size, which == .call ? .bold : .regular, which == .call ? .monospaced : .default)
+                .foregroundStyle(which == .call ? ConnectChrome.codeText : ChromeColours.text)
+                .textInputAutocapitalization(caps)
+                .autocorrectionDisabled()
+                // A name or a note may have any letter.
+                .keyboardType(which == .name || which == .note ? .default : keys)
+                .submitLabel(.done)
+                .focused($focus, equals: which)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .workspaceInset()
+                .accessibilityLabel(mark == nil ? name : "\(name), from QRZ")
+                .accessibilityIdentifier(id)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: What is known, and what was done
+
+    @ViewBuilder
+    private var said: some View {
+        if let problem = model.problem {
+            line(problem, ConnectChrome.warn, id: "entry.problem")
+        } else if let logged = model.logged {
+            line(logged, WorkspacePalette.litGreenText, id: "entry.logged")
+        }
+        if model.typedCall != nil, let station = model.station {
+            tags(station)
+            let place = model.placeText
+            if !place.isEmpty {
+                line(place, ChromeColours.text, id: "entry.place")
+            }
+            if let path = model.path {
+                line("\(path.degrees)\u{00B0}, \(path.distanceText)", ChromeColours.textDim, id: "entry.path")
+            }
+            if let note = model.lookupNote {
+                line(note, ChromeColours.textDim, id: "entry.lookup")
+            }
+        } else if model.logged == nil, model.problem == nil {
+            line("QRZ and your log fill in the rest.", ChromeColours.textDim, id: "entry.hint")
+        }
+    }
+
+    private func tags(_ station: LogbookModel.Station) -> some View {
+        LogbookChrome.Side(spacing: 6) {
+            let status = station.status, count = station.all.count { $0.deletedAt == nil }
+            if let at = status.duplicateAt {
+                LogbookChrome.Tag(text: "Logged at \(LogbookText.when(at).suffix(5)) on this band and mode", tone: .amber)
+            }
+            if status.newCountry {
+                LogbookChrome.Tag(text: "New country", tone: .new)
+            } else if status.newBand {
+                LogbookChrome.Tag(text: "New on this band", tone: .new)
+            } else if status.newMode {
+                LogbookChrome.Tag(text: "New in this mode", tone: .new)
+            }
+            LogbookChrome.Tag(text: count == 0 ? "First contact" : LogbookText.worked(count))
+        }
+    }
+
+    private func line(_ text: String, _ color: Color, id: String) -> some View {
+        Text(verbatim: text)
+            .logbookFont(14)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(id)
+    }
+
+    // MARK: The foot
+
+    /// The radio's own PTT, press and hold: a tap beside the keys must not key it.
+    private func ptt(_ diameter: CGFloat) -> some View {
+        PttButton(transmit: transmit, linkUp: linkUp, mode: .hold(diameter: diameter), holdObserver: holdObserver)
+    }
+
+    private var logButton: some View {
+        Button {
+            Task {
+                guard await model.log() else {
+                    choosesRadio = choosesRadio || model.tuned.band.isEmpty
+                    return
+                }
+                if settings.logStaysOpen {
+                    focus = opensKeyboard ? .call : nil
+                } else {
+                    dismiss()
+                }
+            }
+        } label: {
+            Text("Log contact")
+                .logbookFont(16, .bold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(WorkspaceButtonStyle(.litGreen))
+        .disabled(model.isSaving)
+        .accessibilityIdentifier("entry.log")
+    }
+}

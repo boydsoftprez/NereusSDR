@@ -130,6 +130,7 @@ struct ContactDraft: Equatable {
         switch mode {
         case "USB", "LSB": ("SSB", mode)
         case "FT4": ("MFSK", mode)
+        case "FREEDV": ("DIGITALVOICE", mode)
         default: (mode, "")
         }
     }

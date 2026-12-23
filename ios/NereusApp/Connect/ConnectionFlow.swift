@@ -304,6 +304,48 @@ final class ConnectionFlow: ObservableObject {
     /// The connected Core's label when it is one major behind this app.
     @Published private(set) var olderCore: String?
 
+    // Reading a Core's logbook from Your Cores, also with no signal.
+    /// The Core whose logbook is open over Your Cores.
+    @Published private(set) var readingLogbook: CoreRow?
+
+    /// This phone has a copy of the Core's log.
+    func hasLogbook(_ row: CoreRow) -> Bool {
+        app.logbook.hasLog(core: Base64URL.encode(row.id))
+    }
+
+    /// Why a Core's logbook cannot be opened now, or nil. The log in use is
+    /// always the one of the Core this phone is signing in to.
+    func logbookDisabledReason(_ row: CoreRow) -> String? {
+        connectingTo.map { $0 != row.id } ?? false ? "This phone is connecting to another Core." : nil
+    }
+
+    func openLogbook(of row: CoreRow) {
+        guard logbookDisabledReason(row) == nil else { return }
+        readingLogbook = row
+        useLogbook(of: row.id)
+    }
+
+    /// Back to Your Cores, and to the log of the Core this phone was last on.
+    func closeLogbook() {
+        guard let row = readingLogbook else { return }
+        readingLogbook = nil
+        if let current, current.identityKey != row.id {
+            useLogbook(of: current.identityKey)
+        }
+    }
+
+    private func useLogbook(of identityKey: Data?) {
+        let core = identityKey.map(Base64URL.encode)
+        // One after the other, so the last one asked for is the one in use.
+        let before = choosingLogbook
+        choosingLogbook = Task { [logbook = app.logbook] in
+            await before?.value
+            await logbook.use(core: core)
+        }
+    }
+
+    private var choosingLogbook: Task<Void, Never>?
+
     // Renaming a Core (D76).
     /// The Core Rename's sheet is up for, by its identity key.
     @Published private(set) var renaming: Data?
@@ -525,9 +567,13 @@ final class ConnectionFlow: ObservableObject {
     private var current: PairedStation? {
         didSet {
             // The logbook of the Core this phone goes to; it stays after a disconnect.
-            guard current?.identityKey != oldValue?.identityKey else { return }
-            let core = current.map { Base64URL.encode($0.identityKey) }
-            Task { [logbook = app.logbook] in await logbook.use(core: core) }
+            let readsAnother = readingLogbook.map { $0.id != current?.identityKey } ?? false
+            guard readsAnother || current?.identityKey != oldValue?.identityKey else { return }
+            if readsAnother {
+                // A session never writes to another Core's log.
+                readingLogbook = nil
+            }
+            useLogbook(of: current?.identityKey)
         }
     }
     /// The selected Core while a fresh dial is still retiring its old session.

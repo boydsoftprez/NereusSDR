@@ -50,18 +50,21 @@ struct LogbookShack {
 
     /// Another device's contacts arrive at the Core. The first new identity is returned.
     @discardableResult
-    func log(_ contacts: [[String: String]], offline: Bool = false, title: String = "Logged") throws -> [UUID] {
+    func log(_ contacts: [[String: String]], offline: Bool = false, title: String? = nil) throws -> [UUID] {
+        // As the other devices do: one press is one group, however many parts it is sent in.
+        let title = title ?? "Logged \(contacts.count == 1 ? contacts[0]["CALL"] ?? "" : LogbookText.contacts(contacts.count))"
+        let group = UUID().wireText
         let uids = contacts.map { _ in UUID() }
         for start in stride(from: 0, to: contacts.count, by: 50) {
             let part = start..<min(start + 50, contacts.count)
             try change(part.map { ["uid": uids[$0].wireText, "action": "add", "base": 0, "fields": contacts[$0]] },
-                       title: title, offline: offline)
+                       title: title, group: group, offline: offline)
         }
         return uids
     }
 
-    func change(_ contacts: [[String: Any]], title: String, offline: Bool = false) throws {
-        var change: [String: Any] = ["op": UUID().wireText, "group": "", "undoes": "", "title": title, "at": "",
+    func change(_ contacts: [[String: Any]], title: String, group: String = "", offline: Bool = false) throws {
+        var change: [String: Any] = ["op": UUID().wireText, "group": group, "undoes": "", "title": title, "at": "",
                                      "source": "operator", "contacts": contacts]
         if offline {
             change["offline"] = true
@@ -342,6 +345,41 @@ struct LogbookPagesTests {
         #expect(logbook.reason == "Core offline")
         await logbook.refresh()
         #expect(logbook.total == 1, "the copy stays")
+    }
+
+    // MARK: Changes
+
+    @Test("a row of Changes names who it was about, and one press made in parts is one row with one Undo")
+    func changes() async throws {
+        func words(_ title: String, _ call: String?, _ action: LogAction = .add, contacts: Int = 1) -> [String] {
+            let words = LogbookText.change(LogChangeGroup(id: UUID(), title: title, madeAt: Date(), device: "", source: .operator,
+                                                          contacts: contacts, contact: UUID(), call: call, action: action,
+                                                          isUndone: false, isWaiting: false))
+            return [words.title, words.detail]
+        }
+        #expect(words("Logged W1QRA", "W1QRA") == ["Logged W1QRA", ""])
+        #expect(words("Logged", "W1QRA") == ["Logged W1QRA", ""])
+        #expect(words("", "W1QRA", .delete) == ["Deleted W1QRA", ""])
+        #expect(words("", "", .edit) == ["Changed a contact without a callsign", ""])
+        #expect(words("Logged", nil) == ["Logged a contact this phone no longer has", ""])
+        #expect(words("Grid corrected", "W1QRA", .edit) == ["Grid corrected", "W1QRA"])
+        #expect(words("Grid corrected", nil, .edit) == ["Grid corrected", "A contact this phone no longer has"])
+        #expect(words("Logged", "W1QRA", contacts: 50) == ["Logged 50 contacts", "W1QRA and 49 more"])
+        #expect(words("Imported 1,200 contacts", "W1QRA", contacts: 1200) == ["Imported 1,200 contacts", "W1QRA and 1,199 more"])
+        #expect(words("Moved to 40m", "W1QRA", .edit, contacts: 3) == ["Moved to 40m", "3 contacts"])
+        #expect(words("Cleared", nil, contacts: 0) == ["Cleared", ""])
+
+        let shack = try await LogbookShack(), logbook = shack.logbook
+        await shack.connect()
+        try shack.log(try LogbookShack.invented(), title: "Imported 200 contacts")
+        await shack.tell()
+        let groups = try #require(try await logbook.client.copy?.groups(offset: 0, limit: 100))
+        let count = try LogbookShack.invented().count
+        #expect(groups.count == 1 && groups.first?.contacts == count)
+        await logbook.undo(try #require(groups.first).id)
+        #expect(logbook.undoRefusal == nil)
+        await logbook.refresh()
+        #expect(logbook.total == 0, "one Undo takes back all of it")
     }
 
     // MARK: Questions

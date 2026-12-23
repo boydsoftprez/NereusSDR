@@ -21,6 +21,8 @@ struct LogbookPage: View {
 
     let model: LogbookModel
     let open: (ToolsTab.Page) -> Void
+    /// Opens the entry sheet.
+    var logContact: (() -> Void)?
     @State private var segment = Segment.contacts
     @State private var asked: LogQuestion?
 
@@ -28,6 +30,11 @@ struct LogbookPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 notices
+                if let logContact {
+                    LogbookChrome.Wide(title: "Log a contact", look: .litGreen,
+                                       reason: model.client.copy == nil ? "There is no log on this phone yet." : nil,
+                                       identifier: "logbook.logContact", action: logContact)
+                }
                 if Segment.allCases.count > 1 {
                     ToolPageParts.Choices(options: Segment.allCases.map { (id: $0.rawValue, label: $0.title) },
                                           selected: segment.rawValue, enabled: true, identifier: "logbook.segment") {
@@ -94,6 +101,7 @@ struct LogbookScreen: View {
     let rotor: RotorModel
     let page: ToolsTab.Page
     let open: (ToolsTab.Page) -> Void
+    var logContact: (() -> Void)?
     let close: () -> Void
 
     var body: some View {
@@ -104,7 +112,25 @@ struct LogbookScreen: View {
         case .logbookChanges:
             ChangesPage(model: model, open: open)
         default:
-            LogbookPage(model: model, open: open)
+            LogbookPage(model: model, open: open, logContact: logContact)
+        }
+    }
+
+    /// The nav bar's gear over the Logbook.
+    struct Gear: View {
+        let open: (ToolsTab.Page) -> Void
+
+        var body: some View {
+            Button { open(.logbookSettings) } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(ChromeColours.accentText)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(LogbookSettingsPage.title)
+            .accessibilityIdentifier("logbook.gear")
         }
     }
 

@@ -30,6 +30,8 @@
 //   the past (BandModel.viewHeld). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-18: The Roundtable sheet's dragged height, kept until the app quits.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Station logbook plan Task 32, the contact being typed, Logbook settings and this phone's grid.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 31, the station logbook, fed the session's events.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
@@ -113,6 +115,18 @@ final class AppModel: ObservableObject {
     let recordings: RecordingsClient
     /// The station logbook on this phone, one for the app, showing the log of the Core it is on.
     let logbook: LogbookModel
+    /// This phone's grid square, found only when the operator turned that on.
+    lazy var phonePlace = PhonePlace()
+    /// The contact being typed; kept here, so closing the sheet loses nothing.
+    lazy var logEntry = EntryModel(logbook: logbook, settings: phoneSettings, place: phonePlace) { [weak self] in
+        guard let self, mirror.isSnapshotComplete, !mirror.isStale,
+              let entry = main.slices.entries.first(where: { $0.slice.txSlice }) ?? main.slices.active else {
+            return nil
+        }
+        return EntryModel.Radio(hertz: Int64(entry.slice.frequencyHz.rounded()), mode: entry.modeLabel)
+    }
+    /// Logbook settings, in Setup and behind the Logbook's gear.
+    lazy var logbookSettings = LogbookSettingsModel(logbook: logbook, settings: phoneSettings, place: phonePlace)
     /// Each flag's Record and Play, the playing bar and the Kept notice.
     lazy var recordingFlag: RecordingFlagModel = {
         let model = RecordingFlagModel(client: recordings)

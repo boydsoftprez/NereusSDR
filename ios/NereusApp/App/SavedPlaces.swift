@@ -7,6 +7,8 @@
 // Recording settings kept. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-16: Recording plan Task 18, Tools > Voice Keyer kept. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 32, Logbook settings kept as the Logbook.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The Setup, Tools and Radio pages as ``PhoneSettings`` keeps them: one
 /// plain string for each page, the same on every build. Reading stops at the
@@ -100,7 +102,7 @@ enum SavedPlaces {
         case .recordings: return "recordings"
         case .voiceKeyer: return "voiceKeyer"
         // A contact may be gone when the app opens again; its list is not.
-        case .logbook, .logbookStation, .logbookChanges: return "logbook"
+        case .logbook, .logbookStation, .logbookChanges, .logbookSettings: return "logbook"
         }
     }
 

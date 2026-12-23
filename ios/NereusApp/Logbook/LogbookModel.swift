@@ -121,6 +121,11 @@ final class LogbookModel {
         URL.applicationSupportDirectory.appendingPathComponent("Logbook", isDirectory: true)
     }
 
+    /// This phone has a copy of a Core's log, which can be read and added to without the Core.
+    func hasLog(core identity: String) -> Bool {
+        LogbookClient.hasLog(in: folder, core: identity)
+    }
+
     // MARK: Feeding
 
     /// Shows the log of a Core, by the identity it is paired by; nil when it was removed.
@@ -228,8 +233,9 @@ final class LogbookModel {
         return call
     }
 
-    /// What this phone's log says of a callsign, and of one contact with it.
-    func station(_ call: String, contact uid: UUID?) async -> Station {
+    /// What this phone's log says of a callsign, and of one contact with it;
+    /// `band` and `modeGroup` are what a new contact would be on.
+    func station(_ call: String, contact uid: UUID?, band: String = "", modeGroup: String = "") async -> Station {
         var out = Station()
         guard let copy = client.copy else {
             return out
@@ -241,7 +247,7 @@ final class LogbookModel {
             }
             let found = try await copy.page(LogFilter(text: call), offset: 0, limit: -1).rows
             out.earlier = found.filter { $0.call == call && $0.uid != uid }
-            out.status = try await copy.worked(call: call, band: "", modeGroup: "", now: Date())
+            out.status = try await copy.worked(call: call, band: band, modeGroup: modeGroup, now: Date())
             out.homeGrid = stationGrid()
             if out.homeGrid.isEmpty {
                 // The square the newest contact was logged from.
@@ -308,9 +314,11 @@ final class LogbookModel {
     // MARK: Changing the log
 
     /// Saves changes here and sends them when there is a Core. It throws
-    /// when nothing was saved, also when the log refused it.
-    func save(_ set: ChangeSet) async throws {
-        let away = client.state != .ready
+    /// when nothing was saved, also when the log refused it. New contacts
+    /// saved without the Core get their QRZ details later; `detailsLater`
+    /// asks that too for one saved before QRZ answered.
+    func save(_ set: ChangeSet, detailsLater: Bool = false) async throws {
+        let away = client.state != .ready || detailsLater
         let result = try await client.save(set)
         guard result.status != .refused else {
             throw LogbookError.refused(result.reason)
@@ -319,6 +327,7 @@ final class LogbookModel {
         if away, let core, !added.isEmpty, set.source == .operator {
             wanted[core, default: []] += added
             keepWanted()
+            fillWanted()
         }
     }
 
@@ -458,7 +467,7 @@ final class LogbookModel {
         await filling?.value
     }
 
-    private static func words(_ error: any Error) -> String {
+    static func words(_ error: any Error) -> String {
         (error as? any LocalizedError)?.errorDescription ?? "The logbook on this phone could not be changed."
     }
 }
@@ -584,6 +593,39 @@ enum LogbookText {
         case .wsjtx: return "WSJT-X"
         case .backup: return "Backup"
         }
+    }
+
+    /// What a row of Changes says: what was done, and to whom. A title that
+    /// names no station gets the callsign, and a contact this phone no
+    /// longer has is said to be gone.
+    static func change(_ group: LogChangeGroup) -> (title: String, detail: String) {
+        let verb = switch group.action {
+        case .add: "Logged"
+        case .edit: "Changed"
+        case .delete: "Deleted"
+        case .restore: "Brought back"
+        }
+        let title = group.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A title that is only a word says nothing of what it was done to.
+        let isBare = title.isEmpty || ["logged", "changed", "edited", "deleted", "brought back"].contains(title.lowercased())
+        guard group.contacts > 0 else {
+            return (title.isEmpty ? "Changed" : title, "")
+        }
+        let who = switch group.call?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case nil: "a contact this phone no longer has"
+        case ""?: "a contact without a callsign"
+        case let call?: call
+        }
+        if group.contacts > 1 {
+            let others = "\(who) and \((group.contacts - 1).formatted(.number.locale(Locale(identifier: "en_US")))) more"
+            return (isBare ? "\(title.isEmpty ? verb : title) \(contacts(group.contacts))" : title,
+                    // Not the count twice.
+                    isBare || title.contains(contacts(group.contacts)) ? others : contacts(group.contacts))
+        }
+        if isBare {
+            return ("\(title.isEmpty ? verb : title) \(who)", "")
+        }
+        return (title, title.localizedCaseInsensitiveContains(who) ? "" : who.prefix(1).uppercased() + who.dropFirst())
     }
 
     /// What a question asks, for the line at the top of the Logbook.

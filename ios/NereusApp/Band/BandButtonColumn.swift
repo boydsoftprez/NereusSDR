@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the desktop's button column at the band's top-left, on the iPad and the phone held sideways, and the menus it opens
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-22: Station logbook plan Task 32, a LOG row on a phone held sideways.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -56,14 +59,28 @@ enum BandColumnLayout {
 
     /// How many columns the buttons take on a band `bandHeight` tall: one
     /// while all eight fit down the band, else two columns of four side by
-    /// side, all in view (spec DC14, JJ 2026-10-24).
-    static func columns(bandHeight: CGFloat) -> Int {
-        columnHeight(rows: buttonCount) <= menuMaxHeight(bandHeight: bandHeight) ? 1 : 2
+    /// side, all in view (spec DC14, JJ 2026-10-24). `log` says the block
+    /// has its LOG row too, a ninth.
+    static func columns(bandHeight: CGFloat, log: Bool = false) -> Int {
+        columnHeight(rows: buttonCount + (log ? 1 : 0)) <= menuMaxHeight(bandHeight: bandHeight) ? 1 : 2
     }
+
+    /// The rows down the block: LOG's is as wide as the block, under the others.
+    static func rows(columns: Int, log: Bool = false) -> Int {
+        buttonCount / columns + (log ? 1 : 0)
+    }
+
+    /// LOG's row, the block's last.
+    static func logFrame(bandHeight: CGFloat, leadingInset: CGFloat) -> CGRect {
+        let block = frame(bandHeight: bandHeight, leadingInset: leadingInset, folded: false, log: true)
+        return CGRect(x: block.minX + padding, y: block.maxY - padding - buttonHeight,
+                      width: block.width - 2 * padding, height: buttonHeight)
+    }
+
     /// Where the column stands on the band, which the Roundtable card and tags keep off.
-    static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool) -> CGRect {
-        let columns = folded ? 1 : columns(bandHeight: bandHeight)
-        let rows = folded ? 1 : buttonCount / columns
+    static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool, log: Bool = false) -> CGRect {
+        let columns = folded ? 1 : columns(bandHeight: bandHeight, log: log)
+        let rows = folded ? 1 : rows(columns: columns, log: log)
         return CGRect(x: leadingInset + origin, y: origin, width: columnWidth(columns: columns),
                       height: min(columnHeight(rows: rows), menuMaxHeight(bandHeight: bandHeight)))
     }
@@ -415,6 +432,8 @@ struct BandButtonColumn: View {
     let onOpen: (PanIdentity) -> Void
     /// Where the PTT is held while keyed (``PttLatch``), for the note to keep clear of.
     var pttHold: PttLatchHold?
+    /// Opens the entry sheet, on a phone whose block has LOG; nil without it.
+    var openLog: (() -> Void)?
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -440,7 +459,7 @@ struct BandButtonColumn: View {
          openSetup: @escaping () -> Void,
          onSetupDefaults: @escaping (DisplayPillTab, PanIdentity) -> Void,
          onOpenPage: @escaping (String) -> Void, onOpen: @escaping (PanIdentity) -> Void,
-         pttHold: PttLatchHold? = nil) {
+         pttHold: PttLatchHold? = nil, openLog: (() -> Void)? = nil) {
         self.pan = pan
         _open = open
         _folded = folded
@@ -458,6 +477,7 @@ struct BandButtonColumn: View {
         self.onOpenPage = onOpenPage
         self.onOpen = onOpen
         self.pttHold = pttHold
+        self.openLog = openLog
     }
 
     var body: some View {
@@ -465,7 +485,7 @@ struct BandButtonColumn: View {
             let x = leadingInset + BandColumnLayout.origin
             let y = BandColumnLayout.origin
             let maxHeight = BandColumnLayout.menuMaxHeight(bandHeight: proxy.size.height)
-            let columns = folded ? 1 : BandColumnLayout.columns(bandHeight: proxy.size.height)
+            let columns = folded ? 1 : BandColumnLayout.columns(bandHeight: proxy.size.height, log: openLog != nil)
             let columnWidth = BandColumnLayout.columnWidth(columns: columns)
             ZStack(alignment: .topLeading) {
                 if open != nil {
@@ -570,7 +590,7 @@ struct BandButtonColumn: View {
     /// flags and where the PTT goes.
     private func notePlace(bandSize: CGSize, x: CGFloat, y: CGFloat, columnWidth: CGFloat, columns: Int,
                            maxHeight: CGFloat) -> CGRect {
-        let rows = folded ? 1 : BandColumnLayout.buttonCount / columns
+        let rows = folded ? 1 : BandColumnLayout.rows(columns: columns, log: openLog != nil)
         let column = CGRect(x: x, y: y, width: columnWidth,
                             height: min(BandColumnLayout.columnHeight(rows: rows), maxHeight))
         var avoid = [column]
@@ -641,6 +661,7 @@ struct BandButtonColumn: View {
             if folded {
                 foldButton
             } else if columns > 1 {
+                VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                 HStack(alignment: .top, spacing: BandColumnLayout.gap) {
                     VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                         foldButton
@@ -656,6 +677,8 @@ struct BandButtonColumn: View {
                         menuButton("ATT", .attenuator, id: "attenuator")
                     }
                 }
+                logRow(columns: columns)
+                }
             } else {
                 VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                     foldButton
@@ -667,6 +690,7 @@ struct BandButtonColumn: View {
                     menuButton("Display", .display, id: "display")
                     menuButton("VAX", .vax, id: "vax")
                     menuButton("ATT", .attenuator, id: "attenuator")
+                    logRow(columns: columns)
                 }
             }
         }
@@ -674,6 +698,22 @@ struct BandButtonColumn: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pan.title)
         .accessibilityIdentifier("bandColumn")
+    }
+
+    /// LOG, as wide as the block, where a phone held sideways has it (design section 9.2).
+    @ViewBuilder
+    private func logRow(columns: Int) -> some View {
+        if let openLog {
+            Button(action: openLog) {
+                Text("LOG")
+                    .font(.system(size: 13, weight: .heavy))
+                    .frame(width: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding,
+                           height: BandColumnLayout.buttonHeight)
+            }
+            .buttonStyle(WorkspaceButtonStyle(.glass))
+            .accessibilityLabel("Log a contact")
+            .accessibilityIdentifier("bandColumn.log")
+        }
     }
 
     private var foldButton: some View {
