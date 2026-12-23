@@ -431,7 +431,7 @@ private slots:
         const QUuid uid = uidOf(callOf(0));
         m_server->busy = 1; // The deletion does not get there at first.
         run.apply(LogAction::Delete, uid);
-        run.idle();
+        QTRY_VERIFY(run.uploads->problem().contains("does not answer"));
         const int number = m_server->contacts.firstKey();
         m_server->contacts[number]["name"] = "Corrected";
         run.retry();
@@ -693,8 +693,11 @@ private slots:
 
         const QJsonObject known = run.ask({{"do", "locations"}});
         QVERIFY2(known["ok"].toBool(), qPrintable(known["reason"].toString()));
-        QCOMPARE(known["locations"].toArray().size(), 2);
-        QCOMPARE(known["locations"][0]["wavelog"].toInt(-1), 0);
+        QMap<QString, int> goes;
+        for (const QJsonValue& location : known["locations"].toArray()) {
+            goes.insert(location["name"].toString(), location["wavelog"].toInt(-1));
+        }
+        QCOMPARE(goes, (QMap<QString, int>{{"Place 3", 3}, {"The hill", 0}, {"The home", 0}})); // fill() brought the first.
         QCOMPARE(known["stations"].toArray().size(), 2);
         // Only what both sides have.
         QVERIFY(!run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", 9}}}})["ok"].toBool());
@@ -712,7 +715,7 @@ private slots:
         m_server->put(there("N1NEW"), 7);
         QVERIFY(run.ask(kCheckNow)["ok"].toBool());
         QCOMPARE(contact(run, uidOf("N1NEW")).field("APP_NEREUS_LOCATION"), "home");
-        QCOMPARE(count("locations"), 3); // And the one that fill() brought.
+        QCOMPARE(count("locations"), 3);
     }
 
     void anUnknownWavelogLocationIsAddedHere()
