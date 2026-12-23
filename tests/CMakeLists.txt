@@ -838,6 +838,9 @@ nereus_add_test(tst_qrz_lookup_service CORE_ONLY fakes/FakeHttpService.cpp
     ${CMAKE_SOURCE_DIR}/src/photo/SmallPhoto.cpp)
 nereus_add_test(tst_wavelog_sync fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
 nereus_add_test(tst_wavelog_v2 fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_add_test(tst_wavelog_mirror fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_add_test(tst_wavelog_compare)
+target_compile_definitions(tst_wavelog_compare PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_store)
 # Station logbook: schema 2, permanent identities and the upgrade of an
 # operator's log, with a forced failure after each step.

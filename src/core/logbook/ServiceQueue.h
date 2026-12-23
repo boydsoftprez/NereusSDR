@@ -63,6 +63,7 @@ public:
 // error() says why.
 class NEREUS_CORE_EXPORT ServiceQueue {
     friend class WavelogLinks; // Writes what it knows of a contact together with the queue.
+    friend class WavelogReceive;
 public:
     // What the service is told to know who asks. A refusal is about this, so it
     // is kept with a salted fingerprint of the secret, too short to find the

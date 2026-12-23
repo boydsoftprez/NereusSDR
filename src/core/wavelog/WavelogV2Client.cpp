@@ -359,7 +359,7 @@ void WavelogV2Client::list(qint64 sinceId, int page, Done done)
 {
     ask("GET", urlOf(QStringLiteral("v2/qso"), {{QStringLiteral("since_id"), QString::number(sinceId)},
                                                 {QStringLiteral("page"), QString::number(page)},
-                                                {QStringLiteral("per_page"), QString::number(kMostPerPage)}}),
+                                                {QStringLiteral("per_page"), QString::number(kPerReading)}}),
         {}, std::move(done));
 }
 

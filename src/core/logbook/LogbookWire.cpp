@@ -303,7 +303,8 @@ std::optional<LogChange> changeFrom(const QJsonObject& json)
 QJsonObject toJson(const LogQuestion& question)
 {
     QJsonArray contacts;
-    for (const QUuid& uid : question.contacts) { contacts.append(textOf(uid)); }
+    // One question can be about thousands, and `details` has their count.
+    for (const QUuid& uid : question.contacts.mid(0, kMaxQuestionContacts)) { contacts.append(textOf(uid)); }
     return {{"id", textOf(question.id)}, {"kind", LogbookStore::nameOf(question.kind)}, {"contacts", contacts},
             {"details", question.details}, {"at", textOf(question.askedAt)}};
 }

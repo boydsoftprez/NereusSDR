@@ -51,6 +51,7 @@ public:
     static constexpr auto kReadStations = "station:read";
     static constexpr auto kWriteRadio = "radio:write";
     static constexpr int kMostPerPage = 5000; // Qso_resource.php, index().
+    static constexpr int kPerReading = 1000;  // Smaller, so that no page holds anything up here.
     static QStringList neededPermissions();
     // A permission as Wavelog shows it when a key is made.
     static QString permissionName(const QString& scope);

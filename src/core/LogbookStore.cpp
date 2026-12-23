@@ -3319,6 +3319,20 @@ QVector<LogContact> LogbookStore::earlierWith(const QString& call, int limit)
     return readContacts("callsign=? AND +deleted_at IS NULL ORDER BY utc DESC,id DESC LIMIT ?", {wanted, limit});
 }
 
+ApplyResult LogbookStore::note(const ChangeSet& set)
+{
+    assertThread();
+    return write(set, {}, [this](Writing& writing, ApplyResult&) {
+        if (m_schema == 1) { return fail(m_notice); } // This layout has no history.
+        for (const ContactChange& change : writing.set.changes) {
+            std::optional<Stored> stored;
+            if (!load(change.uid, stored)) { return false; }
+            if (stored && !addHistory(writing, change.uid, stored->rev, LogAction::Edit, {}, writing.set.title)) { return false; }
+        }
+        return true;
+    });
+}
+
 QVector<LogQuestion> LogbookStore::openQuestions()
 {
     m_error.clear();

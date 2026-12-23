@@ -8,6 +8,8 @@
 #include <QMap>
 #include <QStringList>
 
+#include <functional>
+
 namespace NereusSDR::Test {
 
 // A Wavelog on this computer that keeps contacts and answers by the rules of
@@ -31,10 +33,12 @@ public:
     // cannot change or delete contacts.
     bool version2{true};
     bool corrections{true};
-    // How near the same station counts as a duplicate. Wavelog 3.2.6 compares
-    // the minute in Logbook_model.php, import(), and 15 minutes in
-    // import_check(), which its other importers use.
-    int duplicateSec{15 * 60};
+    // More of what GET reports of a station location, by its number.
+    QMap<int, QJsonObject> places;
+    int mostPerPage{5000};
+    // Spoils one page of a reading of the log, or changes something while it is
+    // read. Returns false when that page is to fail.
+    std::function<bool(int page, QJsonArray& rows, QJsonObject& meta)> spoil;
     // Does as many of the next requests with this verb as it is told to,
     // without a word about it.
     QByteArray loseVerb;
@@ -48,7 +52,7 @@ public:
     // has it before the number.
     QList<QJsonObject> bodies(const QByteArray& verb, const QByteArray& path) const;
     int count(const QByteArray& verb, const QByteArray& path) const { return int(bodies(verb, path).size()); }
-    // As somebody at Wavelog's own screen.
+    // As somebody at Wavelog's own screen. Fields that are not given are empty.
     int put(const QJsonObject& contact, int station = 3);
     // Anything that no client of ours may ever do.
     QStringList wrongs;

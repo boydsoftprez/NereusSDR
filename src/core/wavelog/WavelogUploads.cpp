@@ -155,6 +155,7 @@ void WavelogUploads::report(const QString& status, Trouble trouble)
 {
     m_status = status;
     m_trouble = trouble;
+    if (trouble != Trouble::None) { m_mirror->refuseJobs(status); }
     emit changed();
 }
 
@@ -174,6 +175,7 @@ void WavelogUploads::cancel()
 void WavelogUploads::reset()
 {
     cancel();
+    m_mirror->refuseJobs(tr("The Wavelog settings changed meanwhile. Try again."));
     m_mirror->forgetKey();
     m_lastSuccess = {};
     m_stations.clear();
@@ -311,6 +313,7 @@ void WavelogUploads::enableServiceStation(int stationId, bool enabled)
 void WavelogUploads::select(int id, bool enabled)
 {
     cancel();
+    m_mirror->refuseJobs(tr("The Wavelog settings changed meanwhile. Try again."));
     m_station = m_stations.contains(id) ? id : 0;
     m_enabled = enabled && m_station > 0 && m_sync->validServer() && !m_sync->key().isEmpty();
     m_waiting = 0;
@@ -911,6 +914,7 @@ void WavelogUploads::tellState(std::function<void(QJsonObject)> answer)
         std::optional<ServiceQueue::Look> look;
         std::optional<QVector<ServiceQueue::Refusal>> refusals;
         std::optional<int> elsewhere;
+        QJsonObject known; // As WavelogLinks::state().
     };
     const auto tell = [this, known, answer](const Found& read) {
         QJsonObject out = known;
@@ -927,17 +931,20 @@ void WavelogUploads::tellState(std::function<void(QJsonObject)> answer)
         out.insert("waiting", status.waiting);
         out.insert("refused", refused);
         if (read.elsewhere) { out.insert("waitingElsewhere", *read.elsewhere); }
+        if (m_mirror->inUse()) { out.insert("check", m_mirror->checkState(read.known)); }
         out.insert("lastOk", time(status.lastSuccess));
         out.insert("nextTry", time(status.nextAttempt));
         answer(out);
     };
-    const bool asked = inLog<Found>([target = destination(), service = id(), key = keyInUse(), now = m_now()](LogbookStore& store) {
+    const bool asked = inLog<Found>([target = destination(), service = id(), key = keyInUse(), now = m_now(),
+                                    place = m_mirror->inUse() ? m_mirror->place() : QString()](LogbookStore& store) {
         ServiceQueue queue(store, service, target, key);
         Found read;
         read.elsewhere = queue.waitingElsewhere();
         if (target.isEmpty()) { return read; }
         read.look = queue.look(now);
         read.refusals = queue.refusals();
+        if (!place.isEmpty()) { read.known = WavelogLinks(queue, place).state().value_or(QJsonObject()); }
         return read;
     }, tell);
     if (!asked) { tell({}); }

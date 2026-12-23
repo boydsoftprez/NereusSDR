@@ -9,7 +9,6 @@
 #include <QUrlQuery>
 
 #include <algorithm>
-#include <cstdlib>
 #include <utility>
 
 namespace NereusSDR::Test {
@@ -57,6 +56,9 @@ const QStringList kEditable{"call", "band", "band_rx", "rst_sent", "rst_rcvd", "
 const QStringList kCapitals{"call", "gridsquare", "sat_name", "sat_mode", "sota_ref", "pota_ref", "wwff_ref", "iota",
     "sig", "sig_info", "darc_dok", "qsl_sent", "qsl_sent_via", "qsl_rcvd", "qsl_rcvd_via", "srx_string", "stx_string"};
 const QStringList kNumbers{"cqz", "ituz", "srx", "stx"};
+const QStringList kReported{"mode", "submode", "freq", "freq_rx", "qso_date", "qso_date_off", "qslsdate", "qslrdate", "operator",
+    "owner_callsign", "tx_pwr", "contest_id", "station_callsign", "my_sota_ref", "my_pota_ref", "my_wwff_ref", "my_sig",
+    "my_sig_info", "my_gridsquare", "my_vucc_grids"};
 // Submodes and the mode each belongs to.
 const QMap<QString, QString> kSubmodes{{"USB", "SSB"}, {"LSB", "SSB"}, {"FT4", "MFSK"}, {"PSK31", "PSK"}};
 
@@ -105,7 +107,11 @@ QList<QJsonObject> FakeWavelogServer::bodies(const QByteArray& verb, const QByte
 
 int FakeWavelogServer::put(const QJsonObject& given, int station)
 {
+    // Qso_resource.php, format_qso(): every field is always reported.
     QJsonObject contact = given;
+    for (const QString& field : kEditable + kReported) {
+        if (!contact.contains(field)) { contact[field] = QJsonValue(); }
+    }
     contact["id"] = ++m_last;
     contact["station_id"] = station;
     contacts.insert(m_last, contact);
@@ -152,7 +158,10 @@ QByteArray FakeWavelogServer::answer(const Request& request)
         QJsonArray out;
         for (auto it = stations.cbegin(); it != stations.cend(); ++it) {
             if (it.value() == key.user) {
-                out.append(QJsonObject{{"id", it.key()}, {"name", QString("Place %1").arg(it.key())}, {"callsign", "K1ABC"}});
+                QJsonObject place{{"id", it.key()}, {"name", QString("Place %1").arg(it.key())}, {"callsign", "K1ABC"}};
+                const QJsonObject more = places.value(it.key());
+                for (auto one = more.begin(); one != more.end(); ++one) { place[one.key()] = one.value(); }
+                out.append(place);
             }
         }
         return data(out);
@@ -189,7 +198,7 @@ QByteArray FakeWavelogServer::list(const Request& request, const Key& key)
 {
     const QUrlQuery query(QUrl(QString::fromLatin1(request.path)).query());
     const auto value = [&query](const QString& name) { return query.queryItemValue(name, QUrl::FullyDecoded); };
-    const int per = std::clamp(value("per_page").isEmpty() ? 50 : value("per_page").toInt(), 1, 5000);
+    const int per = std::clamp(value("per_page").isEmpty() ? 50 : value("per_page").toInt(), 1, mostPerPage);
     const int page = std::max(1, value("page").toInt());
     static const QRegularExpression allowed("^[A-Z0-9/\\-]{1,30}$");
     if (!value("callsign").isEmpty() && !allowed.match(value("callsign")).hasMatch()) {
@@ -208,12 +217,18 @@ QByteArray FakeWavelogServer::list(const Request& request, const Key& key)
             || (!value("qso_until").isEmpty() && day > value("qso_until"))) { continue; }
         found.append(one);
     }
-    std::sort(found.begin(), found.end(), [](const QJsonObject& a, const QJsonObject& b) { return timeOf(a) > timeOf(b); });
+    std::sort(found.begin(), found.end(), [](const QJsonObject& a, const QJsonObject& b) {
+        return timeOf(a) != timeOf(b) ? timeOf(a) > timeOf(b) : a["id"].toInt() > b["id"].toInt();
+    });
     QJsonArray rows;
     for (const QJsonObject& one : found.mid((page - 1) * per, per)) { rows.append(one); }
     const int pages = int((found.size() + per - 1) / per);
-    return data(rows, 200, {{"page", page}, {"per_page", per}, {"count", rows.size()}, {"total", found.size()},
-                            {"total_pages", pages}, {"has_more", page < pages}});
+    QJsonObject meta{{"page", page}, {"per_page", per}, {"count", rows.size()}, {"total", found.size()},
+                     {"total_pages", pages}, {"has_more", page < pages}};
+    if (spoil && value("callsign").isEmpty() && !spoil(page, rows, meta)) {
+        return FakeHttpService::whole(500, "<html>A Database Error Occurred</html>");
+    }
+    return data(rows, 200, meta);
 }
 
 QByteArray FakeWavelogServer::add(const Key& key, const QJsonObject& body)
@@ -254,7 +269,9 @@ QByteArray FakeWavelogServer::add(const Key& key, const QJsonObject& body)
     }
     for (const QJsonObject& has : std::as_const(contacts)) {
         if (has["station_id"] == made["station_id"] && has["call"] == made["call"] && has["band"] == made["band"]
-            && has["mode"] == made["mode"] && std::abs(timeOf(has).secsTo(timeOf(made))) < duplicateSec) {
+            && has["mode"] == made["mode"] && has["qso_date"].toString().left(16) == made["qso_date"].toString().left(16)) {
+            // Logbook_model.php, import(): the same minute. The 15 minutes of
+            // import_check() are for what LoTW, eQSL and QRZ send to Wavelog.
             // In the language of the server, which the client may not go by.
             return error(400, "validation_error", "Doppelt vorhanden",
                          {{"critical", QJsonArray()}, {"validation", QJsonArray()}, {"duplicate", QJsonArray{"Doppelt"}}});

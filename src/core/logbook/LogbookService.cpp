@@ -153,6 +153,14 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
     } else if (request.value("request").toString() == "answer") {
         const QUuid question(request.value("question").toString());
         const QString choice = request.value("choice").toString();
+        if (choice == "merge" || choice == "putBack" || choice == "deleteHere") {
+            // Only with what Wavelog has at this moment.
+            QJsonObject asked = request;
+            asked.insert("service", "wavelog");
+            asked.insert("do", "answer");
+            askService(asked, device, context, std::move(answer));
+            return;
+        }
         m_worker->ask<ApplyResult>(context, [question, choice, device](LogbookStore& store) {
             if (question.isNull() || device.isRemoved()) {
                 return ApplyResult{ApplyResult::Status::Refused, 0, QStringLiteral("The Core could not read this answer."), {}};

@@ -1398,8 +1398,11 @@ set(CORE_SOURCES
     src/core/wavelog/WavelogUploads.cpp
     src/core/wavelog/WavelogCredentials.cpp
     # Wavelog version 2: corrections and deletions too
+    src/core/wavelog/WavelogCompare.cpp
     src/core/wavelog/WavelogLinks.cpp
     src/core/wavelog/WavelogMirror.cpp
+    src/core/wavelog/WavelogReceive.cpp
+    src/core/wavelog/WavelogReceiveMirror.cpp
     src/core/wavelog/WavelogV2Client.cpp
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp

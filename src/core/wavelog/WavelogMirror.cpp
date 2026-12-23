@@ -15,25 +15,53 @@ using Values = WavelogFields::Values;
 
 constexpr int kKeyKnownMs = 60 * 60 * 1000;
 constexpr int kMostSleepMs = 60 * 1000; // The clock may be set meanwhile.
-// Wavelog says that it refuses the same station within 15 minutes. 3.2.6 does
-// so for the same minute only, so the nearest contact is the one it means.
-constexpr int kDuplicateSec = 15 * 60;
-// What was sent is kept with the time it was sent with.
-constexpr int kSameMinuteSec = 59;
+constexpr int kTickMs = 30 * 1000;
+
+// Whether Wavelog has all that was sent, and not only the same station in the
+// same minute.
+bool isWhatWasSent(const Values& sent, const Values& there)
+{
+    return std::all_of(sent.keyValueBegin(), sent.keyValueEnd(), [&there](const auto& one) {
+        return WavelogFields::same(one.first, one.second, there.value(one.first));
+    });
+}
 
 } // namespace
 
 WavelogMirror::WavelogMirror(WavelogUploads* uploads)
     : m_uploads(*uploads), m_client(this), m_age(this)
 {
+    connect(&m_tick, &QTimer::timeout, this, &WavelogMirror::checkTime);
+    m_tick.start(kTickMs);
 }
 
 void WavelogMirror::work() { m_uploads.wake(); }
 
 void WavelogMirror::request(const QJsonObject& request, const LogDevice& device, std::function<void(QJsonObject)> answer)
 {
-    if (request.value(QStringLiteral("do")).toString() == u"state") { learnAge(); }
-    m_uploads.request(request, device, std::move(answer));
+    const QString what = request.value(QStringLiteral("do")).toString();
+    if (what == u"state") { learnAge(); }
+    static const QStringList own{QStringLiteral("checkNow"), QStringLiteral("firstLook"), QStringLiteral("match"),
+                                 QStringLiteral("locations"), QStringLiteral("mapLocations"), QStringLiteral("answer")};
+    if (!own.contains(what)) {
+        m_uploads.request(request, device, std::move(answer));
+        return;
+    }
+    const auto refused = [&answer](const QString& reason) {
+        answer({{QStringLiteral("ok"), false}, {QStringLiteral("reason"), reason}});
+    };
+    if (m_uploads.m_sync->key().isEmpty()) {
+        refused(tr("Wavelog is not set up on this Core."));
+    } else if (!inUse()) {
+        refused(tr("This key can only add contacts. Make a newer key in Wavelog and enter it in Setup."));
+    } else if (!m_uploads.m_enabled || !m_uploads.m_logbook) {
+        refused(tr("Wavelog is turned off on this Core."));
+    } else if (m_uploads.m_sync->keyIsRefused()) {
+        refused(m_uploads.words(ServiceProblem::KeyRefused));
+    } else {
+        m_jobs.append({request, device, std::move(answer)});
+        if (!m_uploads.busy()) { m_uploads.m_timer.start(0); }
+    }
 }
 
 bool WavelogMirror::inUse() const { return WavelogV2Client::isVersion2Key(m_uploads.m_sync->key()); }
@@ -70,6 +98,18 @@ void WavelogMirror::forgetKey()
     m_age.cancel();
     m_ageAsked = false;
     m_hasNoVersion2 = false;
+    m_nextLook = {};
+    m_lookAgainAt = {};
+    m_failedLooks = 0;
+    m_lookProblem.clear();
+    m_readNow = false;
+    m_shown.clear();
+}
+
+void WavelogMirror::cancel()
+{
+    m_client.cancel();
+    if (const auto stop = std::exchange(m_stopWork, {})) { stop(); }
 }
 
 std::optional<WavelogMirror::View> WavelogMirror::view(ServiceQueue& queue, const QString& place,
@@ -81,6 +121,9 @@ std::optional<WavelogMirror::View> WavelogMirror::view(ServiceQueue& queue, cons
         const std::optional<bool> compared = links.logsCompared();
         if (!compared || !links.begin()) { return std::nullopt; }
         out.compared = *compared;
+        const auto known = links.state();
+        if (!known) { return std::nullopt; }
+        out.known = *known;
     }
     const std::optional<ServiceQueue::Look> look = queue.look(now, takes);
     if (!look) { return std::nullopt; }
@@ -89,6 +132,11 @@ std::optional<WavelogMirror::View> WavelogMirror::view(ServiceQueue& queue, cons
         const auto link = links.linkOf(look->next->uid);
         if (!link) { return std::nullopt; }
         out.link = *link;
+        if (look->next->action == u"add" && (!*link || (*link)->gone)) {
+            const auto station = WavelogReceive(queue, {place, now, nullptr, {}, {}}).stationFor(look->next->adif);
+            if (!station) { return std::nullopt; }
+            out.station = *station;
+        }
     }
     return out;
 }
@@ -140,11 +188,16 @@ void WavelogMirror::step(const QString& target, const View& view)
         askToken(target);
         return;
     }
+    if (!m_jobs.isEmpty()) {
+        startJob(target, view);
+        return;
+    }
     const QStringList missing = lacking();
     if (!view.compared && can(WavelogV2Client::kReadContacts)) {
         m_uploads.lookAgain(kKeyKnownMs, m_uploads.words(ServiceProblem::LogsNotCompared), Trouble::Stopped);
         return;
     }
+    if (lookIfDue(target, view)) { return; }
     if (view.compared && view.look.next) {
         const Contact& contact = *view.look.next;
         m_uploads.report(tr("%1 waiting · Uploading…").arg(status.waiting));
@@ -152,8 +205,14 @@ void WavelogMirror::step(const QString& target, const View& view)
             compare(target, contact, *view.link);
         } else if (!contact.tried.isEmpty()) {
             find(target, contact, WavelogLinks::triedIn(contact), std::nullopt);
+        } else if (contact.action == u"add" && !contact.deleted && !view.station.id) {
+            refuse(target, contact, view.station.name.isEmpty()
+                ? tr("Choose in Setup where contacts from this station location go in Wavelog. This one waits until then.")
+                : tr("Choose in Setup where contacts from %1 go in Wavelog. This one waits until then.").arg(view.station.name), true);
+        } else if (contact.action == u"add" && !contact.deleted && *view.station.id < 0) {
+            note(target, [contact](WavelogLinks& links, ServiceQueue&) { return links.drop(contact); }); // Do not send.
         } else if (contact.action == u"add" && !contact.deleted) {
-            add(target, contact);
+            add(target, contact, *view.station.id > 0 ? *view.station.id : m_uploads.m_station);
         } else {
             note(target, [contact](WavelogLinks& links, ServiceQueue&) { return links.untried(contact); });
         }
@@ -239,10 +298,10 @@ void WavelogMirror::fail(const QString& target, const Contact& contact, const An
     }, {}, {}});
 }
 
-void WavelogMirror::trying(const QString& target, const Contact& contact, std::function<void()> send)
+void WavelogMirror::trying(const QString& target, const Contact& contact, int station, std::function<void()> send)
 {
     m_uploads.m_reading = true;
-    m_uploads.inLog<bool>([service = id(), target, place = m_place, contact, station = m_uploads.m_station](LogbookStore& store) {
+    m_uploads.inLog<bool>([service = id(), target, place = m_place, contact, station](LogbookStore& store) {
         ServiceQueue queue(store, service, target);
         return WavelogLinks(queue, place).trying(contact, station);
     }, [this, send = std::move(send), turn = m_uploads.m_turn](bool saved) {
@@ -257,17 +316,17 @@ void WavelogMirror::trying(const QString& target, const Contact& contact, std::f
     });
 }
 
-void WavelogMirror::add(const QString& target, const Contact& contact)
+void WavelogMirror::add(const QString& target, const Contact& contact, int station)
 {
-    trying(target, contact, [this, target, contact] {
-        m_client.add(contact.adif, m_uploads.m_station, [this, target, contact](const Answer& answer) {
+    trying(target, contact, station, [this, target, contact, station] {
+        m_client.add(contact.adif, station, [this, target, contact, station](const Answer& answer) {
             m_uploads.m_sending = false;
-            added(target, contact, answer);
+            added(target, contact, station, answer);
         });
     });
 }
 
-void WavelogMirror::added(const QString& target, const Contact& contact, const Answer& answer)
+void WavelogMirror::added(const QString& target, const Contact& contact, int station, const Answer& answer)
 {
     const Values sent = WavelogFields::ofRecord(contact.adif);
     const QJsonObject reported = answer.data.toObject();
@@ -286,12 +345,17 @@ void WavelogMirror::added(const QString& target, const Contact& contact, const A
     }
     if (answer.duplicate && can(WavelogV2Client::kReadContacts)) {
         ready();
-        find(target, contact, {m_uploads.m_station, sent}, answer.words);
+        find(target, contact, {station, sent}, answer.words);
         return;
     }
     if (answer.duplicate) {
         // It cannot be looked for with this key. It waits, as one that may be there.
         note(target, [](WavelogLinks&, ServiceQueue&) { return true; });
+        return;
+    }
+    if (answer.problem == ServiceProblem::StationRefused && station != m_uploads.m_station) {
+        refuse(target, contact, tr("The Wavelog key may not use the station location that this contact goes to. "
+                                   "Choose another one in Setup."), true);
         return;
     }
     fail(target, contact, answer, true);
@@ -322,18 +386,26 @@ void WavelogMirror::find(const QString& target, const Contact& contact, const Wa
             return;
         }
         const auto linked = std::make_shared<bool>(false);
-        note(target, [contact, tried, refusedAs, linked, found = answer.data.toArray(), now = m_uploads.m_now()]
+        note(target, [contact, tried, refusedAs, linked, found = answer.data.toArray(), with = setup()]
                      (WavelogLinks& links, ServiceQueue& queue) {
             using Match = WavelogLinks::Match;
-            const auto match = links.match(contact, tried.sent, found, refusedAs ? kDuplicateSec : kSameMinuteSec);
+            const auto match = links.match(contact, tried.sent, found);
             if (!match) { return false; }
             if (match->match == Match::Linked) {
-                *linked = links.linked(contact, tried.sent, match->contact, now);
+                if (!refusedAs && isWhatWasSent(tried.sent, WavelogFields::ofWavelog(match->contact))) {
+                    *linked = links.linked(contact, tried.sent, match->contact, with.now);
+                    return *linked;
+                }
+                // It was there before, or somebody else sent it, so what is
+                // different is settled like anywhere else.
+                const auto settled = WavelogReceive(queue, with).settle(contact, match->contact);
+                if (settled && !settled->refused.isEmpty()) { return queue.refused(contact, settled->refused, true); }
+                *linked = settled.has_value();
                 return *linked;
             }
             if (!refusedAs) { return links.untried(contact); } // It never arrived.
             return queue.refused(contact, match->match == Match::Taken
-                ? tr("Wavelog already has this station within 15 minutes and will not take another.") : *refusedAs, true);
+                ? tr("Wavelog already has this station in the same minute and will not take another.") : *refusedAs, true);
         }, [this, contact, call, linked] {
             if (*linked) { emit m_uploads.confirmed(contact.id, call); }
         });
@@ -347,6 +419,8 @@ void WavelogMirror::noLongerThere(const QString& target, const Contact& contact)
             return links.removed(contact, now);
         });
     } else {
+        // The whole log is read next, which asks the operator about it.
+        m_readNow = true;
         refuse(target, contact, tr("This contact is no longer in Wavelog, so the correction was not sent."), false);
     }
 }
@@ -368,49 +442,42 @@ void WavelogMirror::compare(const QString& target, const Contact& contact, const
             fail(target, contact, why, false);
             return;
         }
-        const Values there = WavelogFields::ofWavelog(reported);
-        const Values here = WavelogFields::ofRecord(contact.adif);
-        const Values sent = WavelogLinks::triedIn(contact).sent; // The answer to it was lost.
-        const Values changedThere = WavelogFields::differences(link.wavelog, there);
-        for (auto it = changedThere.cbegin(); it != changedThere.cend(); ++it) {
-            const bool byUs = !sent.isEmpty() && WavelogFields::same(it.key(), it.value(), sent.value(it.key()));
-            const bool asHere = !contact.deleted && WavelogFields::same(it.key(), it.value(), here.value(it.key()));
-            if (byUs || asHere) { continue; }
-            refuse(target, contact, contact.deleted
-                ? tr("This contact was changed in Wavelog, so it was not deleted there.")
-                : tr("This contact was changed in Wavelog too, so the correction was not sent."), false);
-            return;
-        }
-        if (contact.deleted) {
-            remove(target, contact, link.number);
-            return;
-        }
-        Values fields = WavelogLinks::changedHere(link, here);
-        fields.removeIf([&there](const std::pair<const QString&, QString&>& one) {
-            return WavelogFields::same(one.first, one.second, there.value(one.first));
+        using Settled = std::optional<WavelogReceive::Settled>;
+        onLog<Settled>(target, setup(), [contact, reported](WavelogReceive& receive) { return receive.settle(contact, reported); },
+                       [this, target, contact, number = link.number](const Settled& settled) {
+            if (!settled) {
+                logFailed();
+            } else if (settled->isAnother) {
+                noLongerThere(target, contact);
+            } else if (!settled->refused.isEmpty()) {
+                refuse(target, contact, settled->refused, false);
+            } else if (settled->contact.deleted) {
+                remove(target, settled->contact, number);
+            } else if (settled->toSend.isEmpty()) {
+                m_uploads.m_timer.start(0);
+            } else {
+                change(target, settled->contact, number, settled->toSend, settled->callBefore);
+            }
         });
-        if (fields.isEmpty()) {
-            note(target, [contact, here, reported, now = m_uploads.m_now()](WavelogLinks& links, ServiceQueue&) {
-                return links.linked(contact, here, reported, now);
-            });
-            return;
-        }
-        change(target, contact, link.number, fields);
     });
 }
 
-void WavelogMirror::change(const QString& target, const Contact& contact, qint64 number, const Values& fields)
+void WavelogMirror::change(const QString& target, const Contact& contact, qint64 number, const Values& fields,
+                           const QString& callBefore)
 {
     const Values here = WavelogFields::ofRecord(contact.adif);
-    trying(target, contact, [this, target, contact, number, here, body = WavelogFields::toChange(fields, here)] {
-        m_client.change(number, body, [this, target, contact, number, here](const Answer& answer) {
+    trying(target, contact, m_uploads.m_station, [this, target, contact, number, fields, callBefore,
+                                                  body = WavelogFields::toChange(fields, here)] {
+        m_client.change(number, body, [this, target, contact, number, fields, callBefore](const Answer& answer) {
             m_uploads.m_sending = false;
             const QJsonObject reported = answer.data.toObject();
             if (answer.notThere) {
                 noLongerThere(target, contact);
             } else if (answer.ok && reported.value(QStringLiteral("id")).toInteger() == number) {
-                note(target, [contact, here, reported, now = m_uploads.m_now()](WavelogLinks& links, ServiceQueue&) {
-                    return links.linked(contact, here, reported, now);
+                note(target, [contact, fields, callBefore, reported, with = setup()](WavelogLinks& links, ServiceQueue& queue) {
+                    const QString call = fields.value(QStringLiteral("call"));
+                    return links.changed(contact, fields, reported, with.now)
+                        && (call.isEmpty() || WavelogReceive(queue, with).noteCountry(contact.uid, callBefore, call));
                 });
             } else {
                 Answer why = answer;

@@ -207,6 +207,9 @@ public:
     // leaves them. Either is a group named by `opId`. Undoing it opens the
     // question again.
     ApplyResult answerQuestion(const QUuid& id, const QString& choice, const QUuid& opId, const LogDevice& device);
+    // Puts the title of `set` in the history of its contacts and changes
+    // nothing. The same `opId` writes it once.
+    ApplyResult note(const ChangeSet& set);
 
     // Station locations hold id, rev, name, callsign, grid, watts, antenna,
     // park and summit. Views and alerts hold id, rev and whatever else they

@@ -4,10 +4,7 @@
 
 #include <QDateTime>
 #include <QJsonDocument>
-#include <QTimeZone>
 
-#include <algorithm>
-#include <tuple>
 #include <utility>
 
 namespace NereusSDR {
@@ -33,14 +30,6 @@ Values valuesIn(const QJsonValue& json)
 QString textOf(const QJsonObject& json) { return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)); }
 QJsonObject objectIn(const QString& text) { return QJsonDocument::fromJson(text.toUtf8()).object(); }
 
-QDateTime timeIn(const QString& text)
-{
-    QDateTime out = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    if (!out.isValid()) { out = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm")); }
-    out.setTimeZone(QTimeZone::utc());
-    return out;
-}
-
 QString text(const QUuid& uid) { return uid.toString(QUuid::WithoutBraces); }
 
 } // namespace
@@ -49,7 +38,9 @@ Values WavelogLinks::changedHere(const Link& link, const Values& now)
 {
     Values before = link.wavelog;
     for (auto it = link.ours.cbegin(); it != link.ours.cend(); ++it) { before.insert(it.key(), it.value()); }
-    return WavelogFields::differences(before, now);
+    Values out = WavelogFields::differences(before, now);
+    out.removeIf([&link](const auto& field) { return link.asked.contains(field.key()); });
+    return out;
 }
 
 std::optional<QJsonObject> WavelogLinks::state()
@@ -83,6 +74,14 @@ bool WavelogLinks::setLogsCompared(bool compared)
     return m_queue.write([&] { return save(*known); });
 }
 
+bool WavelogLinks::remember(const QJsonObject& news)
+{
+    std::optional<QJsonObject> known = state();
+    if (!known) { return false; }
+    for (auto it = news.begin(); it != news.end(); ++it) { known->insert(it.key(), it.value()); }
+    return m_queue.write([&] { return save(*known); });
+}
+
 bool WavelogLinks::begin()
 {
     std::optional<QJsonObject> known = state();
@@ -112,6 +111,7 @@ std::optional<std::optional<WavelogLinks::Link>> WavelogLinks::linkOf(const QUui
     out.number = rows->first().at(0).toLongLong();
     out.wavelog = valuesIn(json.value(QStringLiteral("wavelog")));
     out.ours = valuesIn(json.value(QStringLiteral("ours")));
+    out.asked = json.value(QStringLiteral("asked")).toObject();
     out.gone = reported.isEmpty();
     return std::optional<Link>(out);
 }
@@ -157,6 +157,25 @@ bool WavelogLinks::drop(const ServiceQueue::Contact& contact)
     });
 }
 
+bool WavelogLinks::put(const QUuid& uid, const Link& link)
+{
+    QJsonObject json{{QStringLiteral("wavelog"), jsonOf(link.wavelog)}, {QStringLiteral("ours"), jsonOf(link.ours)}};
+    if (!link.asked.isEmpty()) { json.insert(QStringLiteral("asked"), link.asked); }
+    // Only a number that is of no more use can be in the way here.
+    return m_queue.run(QStringLiteral("DELETE FROM wavelog_links WHERE destination=? AND (uid=? OR (contact_number=? AND reported=''))"),
+                       {m_place, text(uid), link.number})
+        && m_queue.run(QStringLiteral("INSERT INTO wavelog_links(destination,contact_number,uid,reported) VALUES(?,?,?,?)"),
+                       {m_place, link.number, text(uid), textOf(json)});
+}
+
+bool WavelogLinks::settleRow(const ServiceQueue::Contact& contact, bool deleted, bool changed)
+{
+    return deleted || changed
+        ? m_queue.run(QStringLiteral("UPDATE service_queue SET action=?,tried=NULL,last_refusal=NULL WHERE id=?"),
+                      {deleted ? QStringLiteral("remove") : QStringLiteral("change"), contact.row})
+        : m_queue.run(QStringLiteral("DELETE FROM service_queue WHERE id=?"), {contact.row});
+}
+
 bool WavelogLinks::linked(const ServiceQueue::Contact& contact, const Values& sent, const QJsonObject& reported,
                           const QDateTime& now)
 {
@@ -170,18 +189,36 @@ bool WavelogLinks::linked(const ServiceQueue::Contact& contact, const Values& se
     link.ours = WavelogFields::differences(link.wavelog, sent);
     const bool deleted = rows->first().at(1).toBool();
     const bool changed = !changedHere(link, WavelogFields::ofRecord(rows->first().at(0).toByteArray())).isEmpty();
-    const QJsonObject json{{QStringLiteral("wavelog"), jsonOf(link.wavelog)}, {QStringLiteral("ours"), jsonOf(link.ours)}};
     return m_queue.write([&] {
-        // Only a number that is of no more use can be in the way here.
-        return m_queue.run(QStringLiteral("DELETE FROM wavelog_links WHERE destination=? AND (uid=? OR (contact_number=? AND reported=''))"),
-                           {m_place, text(contact.uid), number})
-            && m_queue.run(QStringLiteral("INSERT INTO wavelog_links(destination,contact_number,uid,reported) VALUES(?,?,?,?)"),
-                           {m_place, number, text(contact.uid), textOf(json)})
-            && (deleted || changed
-                    ? m_queue.run(QStringLiteral("UPDATE service_queue SET action=?,tried=NULL,last_refusal=NULL WHERE id=?"),
-                                  {deleted ? QStringLiteral("remove") : QStringLiteral("change"), contact.row})
-                    : m_queue.run(QStringLiteral("DELETE FROM service_queue WHERE id=?"), {contact.row}))
-            && m_queue.noteSuccess(now);
+        return put(contact.uid, link) && settleRow(contact, deleted, changed) && m_queue.noteSuccess(now);
+    });
+}
+
+bool WavelogLinks::changed(const ServiceQueue::Contact& contact, const Values& fields, const QJsonObject& reported,
+                           const QDateTime& now)
+{
+    const auto rows = m_queue.rows(QStringLiteral("SELECT adif,deleted_at IS NOT NULL FROM contacts WHERE uid=?"), {text(contact.uid)});
+    const auto known = linkOf(contact.uid);
+    if (!rows || !known) { return false; }
+    if (rows->isEmpty() || !*known) { return drop(contact); }
+    Link link = **known;
+    const Values there = WavelogFields::ofWavelog(reported);
+    const Values here = WavelogFields::ofRecord(contact.adif);
+    QStringList names = fields.keys();
+    // They go together, and Wavelog fills in an end that is not there.
+    if (names.contains(QStringLiteral("time_on")) || names.contains(QStringLiteral("time_off"))) {
+        names << QStringLiteral("time_on") << QStringLiteral("time_off");
+    }
+    for (const QString& field : std::as_const(names)) {
+        const QString value = there.value(field);
+        value.isEmpty() ? void(link.wavelog.remove(field)) : void(link.wavelog.insert(field, value));
+        WavelogFields::same(field, here.value(field), value) ? void(link.ours.remove(field))
+                                                             : void(link.ours.insert(field, here.value(field)));
+    }
+    const bool deleted = rows->first().at(1).toBool();
+    const bool changed = !changedHere(link, WavelogFields::ofRecord(rows->first().at(0).toByteArray())).isEmpty();
+    return m_queue.write([&] {
+        return put(contact.uid, link) && settleRow(contact, deleted, changed) && m_queue.noteSuccess(now);
     });
 }
 
@@ -201,12 +238,11 @@ bool WavelogLinks::removed(const ServiceQueue::Contact& contact, const QDateTime
 }
 
 std::optional<WavelogLinks::Found> WavelogLinks::match(const ServiceQueue::Contact& contact, const Values& sent,
-                                                       const QJsonArray& found, int withinSec)
+                                                       const QJsonArray& found)
 {
-    const QDateTime at = timeIn(sent.value(QStringLiteral("time_on")));
+    constexpr int kToTheMinute = 16; // "2026-01-31 14:05"
+    const QString at = sent.value(QStringLiteral("time_on")).left(kToTheMinute);
     Found out;
-    // Two in the same minute: a free one comes first.
-    std::optional<std::tuple<qint64, bool>> best;
     for (const QJsonValue& value : found) {
         const QJsonObject one = value.toObject();
         const Values has = WavelogFields::ofWavelog(one);
@@ -217,17 +253,14 @@ std::optional<WavelogLinks::Found> WavelogLinks::match(const ServiceQueue::Conta
         // Wavelog may keep the mode as FT8 or as MFSK with FT8 below it.
         const bool mode = equal("mode")
             || sent.value(QStringLiteral("mode")).compare(one.value(QStringLiteral("mode")).toString(), Qt::CaseInsensitive) == 0;
-        const QDateTime then = timeIn(has.value(QStringLiteral("time_on")));
-        if (!equal("call") || !equal("band") || !mode || !at.isValid() || !then.isValid()) { continue; }
-        const qint64 apart = std::abs(at.secsTo(then));
-        if (apart > withinSec) { continue; }
+        const QString then = has.value(QStringLiteral("time_on")).left(kToTheMinute);
+        if (!equal("call") || !equal("band") || !mode || at.size() != kToTheMinute || then != at) { continue; }
         const std::optional<bool> taken = isTaken(one.value(QStringLiteral("id")).toInteger(), contact.uid);
         if (!taken) { return std::nullopt; }
-        const std::tuple<qint64, bool> here{apart / 60, *taken};
-        if (best && *best <= here) { continue; }
-        best = here;
+        if (*taken && out.match != Match::None) { continue; }
         out.match = *taken ? Match::Taken : Match::Linked;
         out.contact = one;
+        if (!*taken) { break; }
     }
     return out;
 }

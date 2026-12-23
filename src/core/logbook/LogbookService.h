@@ -48,6 +48,8 @@ public:
 
     // {"request":"answer","question":"<uuid>","choice":"keepOne"} answers an
     // open question. LogbookStore::answerQuestion says what each choice does.
+    // "merge", "putBack" and "deleteHere" are about Wavelog, and the mirror
+    // answers them with what Wavelog has at that moment.
     //
     // {"request":"backup","action":"list"}, "make", or "preview" or "restore"
     // with an "id". A restore may carry an "opId", a UUID of its own. Sent

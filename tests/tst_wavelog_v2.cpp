@@ -2,137 +2,28 @@
 // no-port-check: NereusSDR-original tests for Wavelog's version 2 interface.
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookService.h"
-#include "core/logbook/LogbookWorker.h"
-#include "core/logbook/ServiceQueue.h"
 #include "core/wavelog/WavelogLinks.h"
-#include "core/wavelog/WavelogMirror.h"
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
 #include "fakes/FakeWavelogServer.h"
+#include "fakes/WavelogTestLog.h"
 
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QSignalSpy>
-#include <QSqlDatabase>
-#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QtTest>
 
 using namespace NereusSDR;
 using NereusSDR::Test::FakeWavelogServer;
+using NereusSDR::Test::kKey;
+using NereusSDR::Test::one;
+using NereusSDR::Test::Run;
 
 namespace {
 
-const QString kKey = QStringLiteral("wl2_walrus-lantern");
 const QString kOldKey = QStringLiteral("pickle-orbit");
-const QString kDuplicate = QStringLiteral("Wavelog already has this station within 15 minutes and will not take another.");
-
-QVariant one(const QString& path, const QString& sql)
-{
-    const QString name = QUuid::createUuid().toString();
-    QVariant out;
-    {
-        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", name);
-        db.setDatabaseName(path);
-        QSqlQuery query(db);
-        if (!db.open() || !query.exec(sql)) { qFatal("%s", qPrintable(sql)); }
-        if (query.next()) { out = query.value(0); }
-    }
-    QSqlDatabase::removeDatabase(name);
-    return out;
-}
-
-// One run of a program that owns a log and keeps it in step with Wavelog.
-struct Run {
-    LogbookService logbook;
-    WavelogSync sync;
-    WavelogUploads* const uploads;
-    Run(const QString& path, const QDateTime& now, WavelogSync::Reader radio = [] { return std::optional<WavelogRadio>(); })
-        : logbook({path, path + ".backups", QFileInfo(path).path()}, [now] { return now; }), sync(std::move(radio)),
-          uploads(sync.uploads())
-    {
-        inLog<bool>([](LogbookStore&) { return true; });
-        uploads->setLogbook(&logbook);
-        uploads->setClock([now] { return now; });
-    }
-    template <class R> R inLog(std::function<R(LogbookStore&)> work)
-    {
-        std::optional<R> out;
-        logbook.worker()->ask<R>(&logbook, std::move(work), [&](R result) { out = std::move(result); });
-        if (!QTest::qWaitFor([&] { return out.has_value(); }, 20000)) { qFatal("no log"); }
-        return *out;
-    }
-    void use(const FakeWavelogServer& server, const QString& key = kKey, int station = 3)
-    {
-        sync.configure(server.address(), "Desk", key, false);
-        uploads->enableServiceStation(station);
-    }
-    // The operator has seen both logs, which Task 15 asks about.
-    void compared()
-    {
-        if (!QTest::qWaitFor([&] { return !uploads->mirror()->place().isEmpty() && !uploads->busy(); }, 10000)) { qFatal("no account"); }
-        const bool saved = inLog<bool>([target = uploads->destination(), place = uploads->mirror()->place()](LogbookStore& store) {
-            ServiceQueue queue(store, "wavelog", target);
-            return WavelogLinks(queue, place).setLogsCompared(true);
-        });
-        if (!saved) { qFatal("not saved"); }
-        uploads->wake();
-    }
-    void start(const FakeWavelogServer& server)
-    {
-        use(server);
-        compared();
-    }
-    ApplyResult apply(LogAction action, const QUuid& uid, const QMap<QString, QString>& fields = {},
-                      LogSource source = LogSource::Operator)
-    {
-        ChangeSet set;
-        set.opId = QUuid::createUuid();
-        set.source = source;
-        const qint64 rev = inLog<qint64>([uid](LogbookStore& store) {
-            const auto contact = store.contact(uid);
-            return contact ? contact->rev : 0;
-        });
-        set.changes.append({uid, action, rev, fields});
-        m_last = set.opId;
-        std::optional<ApplyResult> out;
-        logbook.apply(set, uploads->destination(), &logbook, [&](const ApplyResult& result) { out = result; });
-        if (!QTest::qWaitFor([&] { return out.has_value(); }, 20000)) { qFatal("no log"); }
-        return *out;
-    }
-    QUuid add(const QString& call, const QMap<QString, QString>& more = {}, const QString& time = "140509")
-    {
-        QMap<QString, QString> fields{{"CALL", call}, {"QSO_DATE", "20260131"}, {"TIME_ON", time}, {"BAND", "20m"},
-                                      {"MODE", "SSB"}, {"FREQ", "14.205500"}, {"RST_SENT", "59"}, {"RST_RCVD", "57"}};
-        for (auto it = more.cbegin(); it != more.cend(); ++it) { fields[it.key()] = it.value(); }
-        const QUuid uid = QUuid::createUuid();
-        if (apply(LogAction::Add, uid, fields).status != ApplyResult::Status::Applied) { qFatal("not added"); }
-        return uid;
-    }
-    void undo()
-    {
-        bool done = false;
-        logbook.undo(m_last, QUuid::createUuid(), {}, &logbook, [&](const ApplyResult&) { done = true; });
-        if (!QTest::qWaitFor([&] { return done; }, 20000)) { qFatal("no log"); }
-    }
-    // Now, whatever was being done.
-    void retry()
-    {
-        if (!QTest::qWaitFor([&] { return !uploads->busy(); }, 10000)) { qFatal("still busy"); }
-        uploads->retry();
-    }
-    QJsonObject ask(QJsonObject request)
-    {
-        request.insert("request", "service");
-        request.insert("service", "wavelog");
-        std::optional<QJsonObject> out;
-        logbook.request(request, {}, &logbook, [&](const QJsonObject& answer) { out = answer; });
-        if (!QTest::qWaitFor([&] { return out.has_value(); }, 20000)) { qFatal("no answer"); }
-        return *out;
-    }
-    QUuid m_last;
-};
+const QString kDuplicate = QStringLiteral("Wavelog already has this station in the same minute and will not take another.");
 
 } // namespace
 
@@ -314,16 +205,20 @@ private slots:
     {
         Run run(m_path, m_now);
         run.start(*m_server);
-        const int there = m_server->put({{"call", "K1ABC"}, {"band", "20m"}, {"mode", "SSB"}, {"qso_date", "2026-01-31 14:11:00"},
-                                         {"name", "Somebody"}});
-        const QUuid first = run.add("K1ABC", {{"NAME", "Ann"}});
+        const int there = m_server->put({{"call", "K1ABC"}, {"band", "20m"}, {"mode", "SSB"}, {"qso_date", "2026-01-31 14:05:00"},
+                                         {"name", "Somebody"}, {"cqz", 5}});
+        const QUuid first = run.add("K1ABC", {{"NAME", "Ann"}, {"TIME_ON", "1405"}});
         QTRY_COMPARE(links(), 1);
         QCOMPARE(one(m_path, "SELECT contact_number FROM wavelog_links").toInt(), there);
-        QCOMPARE(reported(first)["name"].toString(), "Somebody");
+        // What only we have goes there, and what is different is asked about.
+        QTRY_COMPARE(m_server->contacts[there]["freq"].toString(), "14205500");
         QTRY_COMPARE(queued(), "");
         QCOMPARE(m_server->contacts[there]["name"].toString(), "Somebody"); // Nothing of theirs is overwritten.
+        QCOMPARE(reported(first)["name"].toString(), "");
+        QCOMPARE(one(m_path, "SELECT group_concat(kind||':'||contacts) FROM questions WHERE answer IS NULL OR answer=''").toString(),
+                 "both-changed:[\"" + first.toString(QUuid::WithoutBraces) + "\"]");
 
-        run.add("K1ABC", {}, "140700"); // The same station again, two minutes later.
+        run.add("K1ABC", {}, "140559"); // The same station again, in the same minute.
         run.add("K2ABC");
         QTRY_COMPARE(links(), 2); // The next one goes.
         QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
@@ -371,16 +266,21 @@ private slots:
         }
         run.apply(remove ? LogAction::Delete : LogAction::Edit, uid,
                   remove ? QMap<QString, QString>() : QMap<QString, QString>{{"QTH", "Boston"}});
-        const bool held = !(remove && gone);
-        if (held) {
-            QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
-            QCOMPARE(queued(), remove ? "remove" : "change");
-            const QString reason = run.ask({{"do", "state"}})["refused"][0]["reason"].toString();
-            QVERIFY2(reason.contains(gone ? "no longer in Wavelog" : "changed in Wavelog"), qPrintable(reason));
+        const auto contact = [&run, uid] {
+            return run.inLog<std::optional<LogContact>>([uid](LogbookStore& store) { return store.contact(uid); }).value();
+        };
+        QTRY_COMPARE(queued(), "");
+        if (gone) {
+            // Of the correction the operator is asked whether it stays here.
+            QTRY_COMPARE(one(m_path, "SELECT count(*) FROM questions WHERE kind='gone-from-wavelog'").toInt(), remove ? 0 : 1);
+            QCOMPARE(contact().deletedAt.isValid(), remove);
         } else {
-            QTRY_COMPARE(queued(), "");
+            QVERIFY(!contact().deletedAt.isValid());
+            QCOMPARE(contact().field("NAME"), "Changed there");
+            QCOMPARE(m_server->contacts[number]["name"].toString(), "Changed there");
+            QTRY_COMPARE(m_server->contacts[number]["qth"].toString(), remove ? "" : "Boston");
         }
-        QCOMPARE(m_server->count("PATCH", "/qso"), 0);
+        QCOMPARE(m_server->count("PATCH", "/qso"), remove || gone ? 0 : 1);
         QCOMPARE(m_server->count("DELETE", "/qso"), 0);
         QCOMPARE(m_server->contacts.size(), gone ? 0 : 1);
         run.add("K2ABC"); // It holds up nobody.
