@@ -107,7 +107,7 @@ void LogChanger::apply(QVector<ContactChange> changes)
 void LogChanger::finish(const QString& problem)
 {
     if (!problem.isEmpty()) { m_outcome.problem = problem; }
-    if (m_outcome.done == 0) { m_outcome.group = {}; }
+    if (m_outcome.done == 0) { m_outcome.group = QUuid(); }
     m_job = {};
     m_busy = false;
     const auto done = std::exchange(m_done, {});

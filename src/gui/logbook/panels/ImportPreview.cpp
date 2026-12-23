@@ -88,7 +88,7 @@ ImportPreview::ImportPreview(LogbookAccess* logbook, QWidget* parent)
             if (!self) { return; }
             using Status = ApplyResult::Status;
             if (result.status == Status::Applied || result.status == Status::AlreadyApplied) {
-                self->m_group = {};
+                self->m_group = QUuid();
                 self->m_added.clear();
                 self->m_told = tr("The import was undone.");
                 self->m_words->setText(self->m_told);
