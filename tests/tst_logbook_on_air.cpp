@@ -13,7 +13,6 @@
 #include "gui/logbook/panels/BandMapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/OnAirPanel.h"
-#include "gui/logbook/panels/StationPanel.h"
 #include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -100,8 +99,10 @@ private:
     {
         auto window = std::make_unique<MainWindow>(RemoteStationOptions{}, nullptr, MainWindow::ConnectionStartup::Deferred);
         window->radioModel()->setBoardForTest(HPSDRHW::Saturn);
+        window->radioModel()->configureStreamPool(/*userDdcCount=*/5, /*maxSlices=*/5, /*defaultRateHz=*/192000);
         window->resize(1500, 950);
         window->show();
+        window->radioModel()->setConnectionStateForTest(ConnectionState::Connected);
         for (int i = 0; i < 8; ++i) { QCoreApplication::processEvents(); }
         return window;
     }
@@ -126,7 +127,7 @@ private slots:
         QCOMPARE(desk.row("ZL1QRA")->need, SpotNeed::NewCountry);
         QCOMPARE(colors.colorForSpot("ZL1QRA", 14.250, "USB"), colors.colorNewDxcc);
         // As it arrives from the phone: only the log says that it changed.
-        addTo(desk.log, "ZL9QRB", "40m", "SSB");
+        addTo(desk.log, "ZL4QRB", "40m", "SSB");
         QTRY_COMPARE(desk.row("ZL1QRA")->need, SpotNeed::NewOnBand);
         QCOMPARE(colors.colorForSpot("ZL1QRA", 14.250, "USB"), colors.colorNewBand);
         addTo(desk.log, "ZL1QRA", "20m", "SSB");
@@ -237,8 +238,8 @@ private slots:
         rule.countries = {"New Zealand"};
         desk.live->saveRule(rule);
         QTRY_COMPARE(desk.live->rules().size(), 1);
-        StationPanel station(&desk.contact, nullptr, nullptr);
-        const auto lit = [&station] { return station.findChild<QWidget*>("lampAlert")->property("lit").toBool(); };
+        NewContactPanel entry(&desk.contact, nullptr, nullptr);
+        const auto lit = [&entry] { return entry.findChild<QWidget*>("lampAlert")->property("lit").toBool(); };
         QVERIFY(!lit());
         AlertStrip strip(desk.live.get(), desk.go(), nullptr);
         QVERIFY(strip.isHidden());
