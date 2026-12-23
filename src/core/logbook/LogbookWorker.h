@@ -19,7 +19,10 @@ namespace NereusSDR {
 class NEREUS_CORE_EXPORT LogbookWorker final : public QObject {
     Q_OBJECT
 public:
-    explicit LogbookWorker(const QString& path, QObject* parent = nullptr);
+    // `newLog` is asked on the log's thread before a log is made because its file
+    // is missing or empty. What it answers is why none may be made, for the
+    // operator: then nothing is, and opened() says so.
+    explicit LogbookWorker(const QString& path, QObject* parent = nullptr, std::function<QString()> newLog = {});
     ~LogbookWorker() override;
 
     // Runs `work` on the log's thread, then `done` with the result on the
@@ -42,6 +45,12 @@ public:
     // batches stop and `done` is not run.
     void inBatches(QObject* context, std::function<bool(LogbookStore&)> nextBatch, std::function<void()> done);
 
+    // Closes a log that is missing or damaged, runs `put`, which may put another
+    // file at path(), and opens what is there. `done` has the reason when that
+    // was not done, which `put` answers too. A log that works is left alone.
+    void replace(QObject* context, std::function<QString()> put, std::function<void(QString)> done);
+    QString path() const { return m_path; }
+
     const QThread* logThread() const { return &m_thread; }
 
 signals:
@@ -49,7 +58,7 @@ signals:
     //   ok, not readOnly   everything works.
     //   ok, readOnly       it could not be upgraded: read and add only.
     //   not ok, readOnly   it is damaged: what can be read can be exported.
-    //   not ok otherwise   it cannot be used at all.
+    //   not ok otherwise   it cannot be used at all, or is not there.
     // `reason` says why in words for the operator. Until all is well the worker
     // looks again every half minute.
     void opened(bool ok, bool readOnly, const QString& reason);

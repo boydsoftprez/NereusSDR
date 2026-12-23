@@ -8,6 +8,7 @@
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/ContestInProgress.h"
 #include "models/logbook/LogbookAccess.h"
+#include "models/logbook/StationPlaces.h"
 #include "models/logbook/PlaceNames.h"
 
 #include <QComboBox>
@@ -115,6 +116,24 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     m_sends = makeLabel(QStringLiteral("contestSends"), 13, Style::kTextPrimary, this);
     m_sends->setWordWrap(true);
     column->addWidget(m_sends);
+
+    m_from = new QWidget(this);
+    auto* from = new QHBoxLayout(m_from);
+    from->setContentsMargins(0, 0, 0, 0);
+    from->setSpacing(6);
+    QLabel* const fromWords = makeLabel(QStringLiteral("locationTitle"), 12, Style::kTextSecondary, m_from);
+    fromWords->setText(tr("From"));
+    from->addWidget(fromWords);
+    m_place = new QComboBox(m_from);
+    m_place->setObjectName(QStringLiteral("locationPicker"));
+    m_place->setAccessibleName(tr("Your station location"));
+    m_place->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), m_place));
+    m_place->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    connect(m_place, &QComboBox::activated, this, [this] {
+        if (StationPlaces* const places = m_contact->stationPlaces()) { places->use(m_place->currentData().toString()); }
+    });
+    from->addWidget(m_place, 1);
+    column->addWidget(m_from);
 
     m_buttons = new QHBoxLayout;
     m_buttons->setSpacing(5);
@@ -226,6 +245,30 @@ bool ContactEntry::eventFilter(QObject* watched, QEvent* event)
     return QWidget::eventFilter(watched, event);
 }
 
+void ContactEntry::showPlaces()
+{
+    const StationPlaces* const places = m_contact->stationPlaces();
+    m_from->setVisible(places);
+    if (!places) { return; }
+    const QSignalBlocker quiet(m_place);
+    const QVector<QJsonObject>& all = places->all();
+    bool same = m_place->count() == all.size();
+    for (int i = 0; same && i < all.size(); ++i) {
+        same = m_place->itemData(i).toString() == all.at(i).value("id").toString()
+            && m_place->itemText(i) == StationPlaces::inWords(all.at(i), QStringLiteral(" · "));
+    }
+    if (!same) {
+        m_place->clear();
+        for (const QJsonObject& place : all) {
+            m_place->addItem(StationPlaces::inWords(place, QStringLiteral(" · ")), place.value("id").toString());
+        }
+    }
+    m_place->setPlaceholderText(all.isEmpty() ? tr("No locations saved") : tr("Choose your location"));
+    m_place->setEnabled(!all.isEmpty());
+    m_place->setToolTip(all.isEmpty() ? tr("Add one under Your station locations in the logbook.") : QString());
+    m_place->setCurrentIndex(m_place->findData(places->inUse()));
+}
+
 void ContactEntry::refreshContest()
 {
     const ContestInProgress& contest = *m_contact->contest();
@@ -253,6 +296,7 @@ void ContactEntry::refreshContest()
 
 void ContactEntry::refresh()
 {
+    showPlaces();
     const ContactInProgress& contact = *m_contact;
     refreshContest();
     // Not while it says the same, so that the cursor stays where it is.

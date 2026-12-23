@@ -25,6 +25,11 @@ warren@pratt.one
 */
 
 // Modification history (NereusSDR):
+//   2026-12-22 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Pack recurrent and decoder weights at model load for Linux ARM64.
+//   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//   Specialize five-tap NNR convolutions on Linux ARM64. Retain TAPR
+//   accumulation order and the general path for other geometries.
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
 
@@ -42,6 +47,11 @@ warren@pratt.one
 #include "nnet_profile.h"
 #include "nnet.h"
 #include "nnio.h"
+
+#if defined(NEREUS_NNR_ARM64_CONV)
+#include <arm_neon.h>
+#include <stdint.h>
+#endif
 
 #define NNET_NSTAGE		10
 #define NNET_KT			2
@@ -196,42 +206,76 @@ static void flush_gru (GRU g)
 	memset (g->h, 0, g->nhidden * sizeof (double));
 }
 
-static const double* run_gru_dbg
-	(
-	GRU g,
-	const double* x,
-	double* rout,
-	double* zout,
-	double* nout
-	)
+// Packed copies belong to the DPRNN layer. All time bins use the same
+// weights, but each bin retains its own recurrent state.
+typedef struct _packed_gru
 {
-	int i, j;
-	const int I = g->nin;
+	double* input;
+	double* hidden;
+} packed_gru;
+
+#if defined(NEREUS_NNR_ARM64_CONV)
+// Interleave independent outputs so the inner loop can vectorize without
+// reducing across inputs. Each accumulator visits columns in TAPR order.
+enum { kProjectionRows = 16 };
+
+static double* pack_projection (const double* w, int nin, int nout)
+{
+	if (nin <= 0 || nout <= 0 || nout % kProjectionRows != 0
+		|| (size_t)nout > SIZE_MAX / sizeof (double) / nin)
+	{
+		return NULL;
+	}
+	double* packed = malloc ((size_t)nin * nout * sizeof (double));
+	if (!packed) { return NULL; }
+	double* dst = packed;
+	for (int i = 0; i < nout; i += kProjectionRows)
+	{
+		for (int j = 0; j < nin; j++)
+		{
+			for (int k = 0; k < kProjectionRows; k++)
+			{
+				*dst++ = w[(size_t)(i + k) * nin + j];
+			}
+		}
+	}
+	return packed;
+}
+
+// A second independent bin, when supplied, shares each weight load.
+static inline void project_bins (double* restrict y, double* restrict y2,
+	const double* w, const double* bias, const double* x, const double* x2,
+	int nin, int nout)
+{
+	for (int i = 0; i < nout; i += kProjectionRows)
+	{
+		double a[kProjectionRows], b[kProjectionRows];
+		memcpy (a, bias + i, sizeof a);
+		if (y2) { memcpy (b, bias + i, sizeof b); }
+		for (int j = 0; j < nin; j++)
+		{
+			for (int k = 0; k < kProjectionRows; k++)
+			{
+				a[k] += w[k] * x[j];
+				if (y2) { b[k] += w[k] * x2[j]; }
+			}
+			w += kProjectionRows;
+		}
+		memcpy (y + i, a, sizeof a);
+		if (y2) { memcpy (y2 + i, b, sizeof b); }
+	}
+}
+#endif
+
+static const double* finish_gru (GRU g, double* rout, double* zout, double* nout)
+{
+	int i;
 	const int H = g->nhidden;
 	const int H2 = 2 * H;
-	const int H3 = 3 * H;
-	const double* W = g->w_ih;
-	const double* U = g->w_hh;
 	double* gi = g->gi;
 	double* gh = g->gh;
 	double* h = g->h;
-	double acc, r, z, n;
-
-	for (i = 0; i < H3; i++)
-	{
-		const double* row = W + (size_t)i * I;
-		acc = g->b_ih[i];
-		for (j = 0; j < I; j++) acc += row[j] * x[j];
-		gi[i] = acc;
-	}
-
-	for (i = 0; i < H3; i++)
-	{
-		const double* row = U + (size_t)i * H;
-		acc = g->b_hh[i];
-		for (j = 0; j < H; j++) acc += row[j] * h[j];
-		gh[i] = acc;
-	}
+	double r, z, n;
 
 	for (i = 0; i < H; i++)
 	{
@@ -249,8 +293,58 @@ static const double* run_gru_dbg
 	return h;
 }
 
-static const double* run_gru (GRU g, const double* x)
+static const double* run_gru_dbg
+	(
+	GRU g,
+	const double* x,
+	double* rout,
+	double* zout,
+	double* nout
+	)
 {
+	int i, j;
+	const int I = g->nin;
+	const int H = g->nhidden;
+	const int H3 = 3 * H;
+	const double* W = g->w_ih;
+	const double* U = g->w_hh;
+	double* gi = g->gi;
+	double* gh = g->gh;
+	double* h = g->h;
+	double acc;
+
+	for (i = 0; i < H3; i++)
+	{
+		const double* row = W + (size_t)i * I;
+		acc = g->b_ih[i];
+		for (j = 0; j < I; j++) acc += row[j] * x[j];
+		gi[i] = acc;
+	}
+
+	for (i = 0; i < H3; i++)
+	{
+		const double* row = U + (size_t)i * H;
+		acc = g->b_hh[i];
+		for (j = 0; j < H; j++) acc += row[j] * h[j];
+		gh[i] = acc;
+	}
+
+	return finish_gru (g, rout, zout, nout);
+}
+
+static const double* run_gru (GRU g, const double* x, const packed_gru* p)
+{
+#if defined(NEREUS_NNR_ARM64_CONV)
+	if (p->input && p->hidden)
+	{
+		const int H = g->nhidden;
+		project_bins (g->gi, NULL, p->input, g->b_ih, x, NULL, g->nin, 3 * H);
+		project_bins (g->gh, NULL, p->hidden, g->b_hh, g->h, NULL, H, 3 * H);
+		return finish_gru (g, 0, 0, 0);
+	}
+#else
+	(void)p;
+#endif
 	return run_gru_dbg (g, x, 0, 0, 0);
 }
 
@@ -333,6 +427,12 @@ static void flush_conv2d (CONV2D c)
 	c->head = 0;
 }
 
+#if defined(NEREUS_NNR_ARM64_CONV)
+// Geometry specialized below, independent of any future change to the
+// network defaults. From TAPR nnet.c:36-38,1240,1280 [@92e842f].
+enum { kConvTaps = 5, kConvStride = 2, kConvPadding = 2 };
+#endif
+
 static const double* run_conv2d (CONV2D c, const double* x)
 {
 	const int Cin = c->cin, Cout = c->cout;
@@ -363,6 +463,23 @@ static const double* run_conv2d (CONV2D c, const double* x)
 			{
 				const double* wk = wco + ((size_t)ci * kt + i) * kf;
 				const double* xr = c->ring + ((size_t)s * Cin + ci) * W;
+#if defined(NEREUS_NNR_ARM64_CONV)
+				// TAPR nnet.c:353-358,1232-1240 [@92e842f]. Fixed loop bounds
+				// let the compiler vectorize across independent frequency bins.
+				if (kf == kConvTaps && sf == kConvStride)
+				{
+					for (f = 0; f < Fout; f++)
+					{
+						acc = 0.0;
+						for (j = 0; j < kConvTaps; j++)
+						{
+							acc += wk[j] * xr[kConvStride * f + j];
+						}
+						yco[f] += acc;
+					}
+					continue;
+				}
+#endif
 				for (f = 0; f < Fout; f++)
 				{
 					const double* xp = xr + (size_t)f * sf;
@@ -420,7 +537,46 @@ typedef struct _convt2d
 	double* ring;
 	int head;
 	double* y;
+#if defined(NEREUS_NNR_ARM64_CONV)
+	double* packed;
+#endif
 } convt2d;
+
+#if defined(NEREUS_NNR_ARM64_CONV)
+// Each tile accumulates 16 input channels into 16 even/odd output pairs.
+// Match weight layout to that traversal once, outside the audio loop.
+enum { kDecoderChannels = 16, kDecoderBins = 16, kDecoderVectors = kDecoderBins / 2 };
+
+static double* pack_decoder (CONVT2D c)
+{
+	if (c->kf != kConvTaps || c->stride_f != kConvStride || c->pad_f != kConvPadding
+		|| c->opad_f != 0 || c->kt != NNET_KT || c->fin <= 1 || (c->fin - 1) % kDecoderBins
+		|| c->cin <= 0 || c->cin % kDecoderChannels || c->cout <= 0
+		|| (size_t)c->cout > SIZE_MAX / sizeof (double) / NNET_KT / kConvTaps / c->cin)
+	{
+		return NULL;
+	}
+	double* packed = malloc ((size_t)c->cin * c->cout * c->kt * kConvTaps * sizeof (double));
+	if (!packed) { return NULL; }
+	double* dst = packed;
+	for (int i = 0; i < c->kt; i++)
+	{
+		for (int cb = 0; cb < c->cin; cb += kDecoderChannels)
+		{
+			for (int co = 0; co < c->cout; co++)
+			{
+				for (int j = 0; j < kDecoderChannels; j++)
+				{
+					size_t row = ((size_t)(cb + j) * c->cout + co) * c->kt + i;
+					memcpy (dst, c->w + row * kConvTaps, kConvTaps * sizeof (double));
+					dst += kConvTaps;
+				}
+			}
+		}
+	}
+	return packed;
+}
+#endif
 
 static CONVT2D create_convt2d
 	(
@@ -492,12 +648,18 @@ static CONVT2D create_convt2d
 	c->ring = (double*) malloc0 ((size_t)kt * cin * fin * sizeof (double));
 	c->y    = (double*) malloc0 ((size_t)cout * c->fout  * sizeof (double));
 	c->head = 0;
+#if defined(NEREUS_NNR_ARM64_CONV)
+	c->packed = pack_decoder (c);
+#endif
 	return c;
 }
 
 static void destroy_convt2d (CONVT2D c)
 {
 	if (c == 0) return;
+#if defined(NEREUS_NNR_ARM64_CONV)
+	free (c->packed);
+#endif
 	_aligned_free (c->y);
 	_aligned_free (c->ring);
 	_aligned_free (c->tap_i);
@@ -514,6 +676,115 @@ static void flush_convt2d (CONVT2D c)
 	c->head = 0;
 }
 
+#if defined(NEREUS_NNR_ARM64_CONV)
+// Same tap order and boundaries as accumulate_decoder_pairs below.
+// Keep the partial sums in NEON registers across the channel tile.
+static void run_packed_decoder (CONVT2D c)
+{
+	const int n = c->fin - 1;
+	const double* weights = c->packed;
+	for (int i = 0; i < c->kt; i++)
+	{
+		int s = (c->head - i + c->kt) % c->kt;
+		for (int cb = 0; cb < c->cin; cb += kDecoderChannels)
+		{
+			const double* input = c->ring + ((size_t)s * c->cin + cb) * c->fin;
+			const int first = i == 0 && cb == 0;
+			for (int co = 0; co < c->cout; co++, weights += kDecoderChannels * kConvTaps)
+			{
+				double* y = c->y + (size_t)co * c->fout;
+				for (int base = 0; base < n; base += kDecoderBins)
+				{
+					float64x2_t even[kDecoderVectors], odd[kDecoderVectors];
+					for (int k = 0; k < kDecoderVectors; k++)
+					{
+						if (first)
+						{
+							even[k] = odd[k] = vdupq_n_f64 (c->b[co]);
+						}
+						else
+						{
+							float64x2x2_t pair = vld2q_f64 (y + 2 * base + 4 * k);
+							even[k] = pair.val[0];
+							odd[k] = pair.val[1];
+						}
+					}
+					for (int j = 0; j < kDecoderChannels; j++)
+					{
+						const double* x = input + (size_t)j * c->fin + base;
+						const double* w = weights + j * kConvTaps;
+						float64x2_t lo = vld1q_f64 (w), hi = vld1q_f64 (w + 2);
+#pragma GCC unroll 8
+						for (int k = 0; k < kDecoderVectors; k++)
+						{
+							float64x2_t next = vld1q_f64 (x + 2 * k + 1);
+							float64x2_t mid = vld1q_f64 (x + 2 * k);
+							even[k] = vfmaq_laneq_f64 (even[k], next, lo, 0);
+							odd[k]  = vfmaq_laneq_f64 (odd[k],  next, lo, 1);
+							even[k] = vfmaq_laneq_f64 (even[k], mid, hi, 0);
+							odd[k]  = vfmaq_laneq_f64 (odd[k],  mid, hi, 1);
+							if (base != 0 || k != 0)
+							{
+								even[k] = vfmaq_n_f64 (even[k], vld1q_f64 (x + 2 * k - 1), w[4]);
+							}
+							else
+							{
+								// Bin zero has no left neighbor. Only update lane one.
+								double second = fma (w[4], x[0], vgetq_lane_f64 (even[k], 1));
+								even[k] = vsetq_lane_f64 (second, even[k], 1);
+							}
+						}
+					}
+					for (int k = 0; k < kDecoderVectors; k++)
+					{
+						float64x2x2_t pair = {{even[k], odd[k]}};
+						vst2q_f64 (y + 2 * base + 4 * k, pair);
+					}
+				}
+				// The unpaired last bin has no right neighbor.
+				double tail = first ? c->b[co] : y[2 * n];
+				for (int j = 0; j < kDecoderChannels; j++)
+				{
+					const double* x = input + (size_t)j * c->fin;
+					const double* w = weights + j * kConvTaps;
+					tail += w[2] * x[n];
+					tail += w[4] * x[n - 1];
+				}
+				y[2 * n] = tail;
+			}
+		}
+	}
+}
+
+// The five taps alternate even and odd bins. Update each pair once in
+// ascending tap order. The first pair has no left neighbor, and the final
+// bin is even and has no right neighbor. The caller checks n >= 2.
+// From TAPR nnet.c:440,521-537,1280 [@92e842f]. The input ring, model
+// weights and decoder output have separate storage.
+static void accumulate_decoder_pairs (double* restrict y, const double* x, const double* w, int n)
+{
+	int k;
+	y[0] += w[0] * x[1];
+	y[1] += w[1] * x[1];
+	y[0] += w[2] * x[0];
+	y[1] += w[3] * x[0];
+	for (k = 1; k < n - 1; k++)
+	{
+		double even = y[2 * k];
+		double odd = y[2 * k + 1];
+		even += w[0] * x[k + 1];
+		odd += w[1] * x[k + 1];
+		even += w[2] * x[k];
+		odd += w[3] * x[k];
+		even += w[4] * x[k - 1];
+		y[2 * k] = even;
+		y[2 * k + 1] = odd;
+	}
+	y[2 * k] += w[2] * x[k];
+	y[2 * k] += w[4] * x[k - 1];
+}
+#endif
+
 static const double* run_convt2d (CONVT2D c, const double* x)
 {
 	const int Cin = c->cin, Cout = c->cout;
@@ -525,6 +796,14 @@ static const double* run_convt2d (CONVT2D c, const double* x)
 	c->head = (c->head + 1) % kt;
 	memcpy (c->ring + (size_t)c->head * Cin * Fin, x,
 		(size_t)Cin * Fin * sizeof (double));
+
+#if defined(NEREUS_NNR_ARM64_CONV)
+	if (c->packed)
+	{
+		run_packed_decoder (c);
+		return c->y;
+	}
+#endif
 
 	for (co = 0; co < Cout; co++)
 	{
@@ -542,6 +821,14 @@ static const double* run_convt2d (CONVT2D c, const double* x)
 			{
 				const double* wk = c->w + (((size_t)ci * Cout + co) * kt + i) * kf;
 				double* yco = c->y + (size_t)co * Fout;
+#if defined(NEREUS_NNR_ARM64_CONV)
+				if (kf == kConvTaps && sf == kConvStride && pf == kConvPadding
+					&& Fin >= 2 && c->opad_f == 0)
+				{
+					accumulate_decoder_pairs (yco, xr, wk, Fin);
+					continue;
+				}
+#endif
 				for (j = 0; j < kf; j++)
 				{
 					const double wv = wk[j];
@@ -906,11 +1193,16 @@ typedef struct _dprnn
 	double* cat;
 	double* lin;
 	double* y;
+
+	packed_gru forward, backward, temporal;
+	double* packed_ilin;
+	double* packed_tlin;
 } dprnn;
 
 static void dprnn_linear
 	(
 	double* y,
+	const double* packed,
 	const double* w,
 	const double* b,
 	const double* x,
@@ -920,6 +1212,15 @@ static void dprnn_linear
 {
 	int i, j;
 	double acc;
+#if defined(NEREUS_NNR_ARM64_CONV)
+	if (packed)
+	{
+		project_bins (y, NULL, packed, b, x, NULL, nin, nout);
+		return;
+	}
+#else
+	(void)packed;
+#endif
 	for (i = 0; i < nout; i++)
 	{
 		const double* row = w + (size_t)i * nin;
@@ -979,6 +1280,17 @@ static DPRNN create_dprnn (NNIO f, const char* prefix, int nch, int nfreq, int h
 		return d;
 	}
 
+#if defined(NEREUS_NNR_ARM64_CONV)
+	d->forward.input   = pack_projection (fw, nch, 3 * hid);
+	d->forward.hidden  = pack_projection (fu, hid, 3 * hid);
+	d->backward.input  = pack_projection (bw, nch, 3 * hid);
+	d->backward.hidden = pack_projection (bu, hid, 3 * hid);
+	d->temporal.input  = pack_projection (tw, nch, 3 * nch);
+	d->temporal.hidden = pack_projection (tu, nch, 3 * nch);
+	d->packed_ilin = pack_projection (d->ilin_w, 2 * hid, nch);
+	d->packed_tlin = pack_projection (d->tlin_w, nch, nch);
+#endif
+
 	d->ifwd = create_gru (nch, hid, fw, fu, fbi, fbh);
 	d->ibwd = create_gru (nch, hid, bw, bu, bbi, bbh);
 
@@ -997,6 +1309,16 @@ static void destroy_dprnn (DPRNN d)
 {
 	int i;
 	if (d == 0) return;
+#if defined(NEREUS_NNR_ARM64_CONV)
+	free (d->forward.input);
+	free (d->forward.hidden);
+	free (d->backward.input);
+	free (d->backward.hidden);
+	free (d->temporal.input);
+	free (d->temporal.hidden);
+	free (d->packed_ilin);
+	free (d->packed_tlin);
+#endif
 	if (d->tgru)
 		for (i = 0; i < d->nfreq; i++)
 			if (d->tgru[i]) destroy_gru (d->tgru[i]);
@@ -1038,28 +1360,48 @@ static const double* run_dprnn (DPRNN d, const double* x)
 
 	for (f = 0; f < F; f++)
 	{
-		h = run_gru (d->ifwd, d->u + (size_t)f * C);
+		h = run_gru (d->ifwd, d->u + (size_t)f * C, &d->forward);
 		memcpy (d->cat + (size_t)f * 2 * H, h, H * sizeof (double));
 	}
 	for (f = F - 1; f >= 0; f--)
 	{
-		h = run_gru (d->ibwd, d->u + (size_t)f * C);
+		h = run_gru (d->ibwd, d->u + (size_t)f * C, &d->backward);
 		memcpy (d->cat + (size_t)f * 2 * H + H, h, H * sizeof (double));
 	}
 
 	for (f = 0; f < F; f++)
 	{
 		double* ur = d->u + (size_t)f * C;
-		dprnn_linear (d->lin, d->ilin_w, d->ilin_b,
+		dprnn_linear (d->lin, d->packed_ilin, d->ilin_w, d->ilin_b,
 			d->cat + (size_t)f * 2 * H, 2 * H, C);
 		for (c = 0; c < C; c++) ur[c] += d->lin[c];
 	}
 
-	for (f = 0; f < F; f++)
+	f = 0;
+#if defined(NEREUS_NNR_ARM64_CONV)
+	// Only the temporal GRUs are independent across adjacent frequencies.
+	if (d->temporal.input && d->temporal.hidden)
+	{
+		for (; f + 1 < F; f += 2)
+		{
+			double* ur = d->u + (size_t)f * C;
+			GRU a = d->tgru[f], b = d->tgru[f + 1];
+			project_bins (a->gi, b->gi, d->temporal.input, a->b_ih, ur, ur + C, C, 3 * C);
+			project_bins (a->gh, b->gh, d->temporal.hidden, a->b_hh, a->h, b->h, C, 3 * C);
+			for (int k = 0; k < 2; k++)
+			{
+				h = finish_gru (d->tgru[f + k], 0, 0, 0);
+				dprnn_linear (d->lin, d->packed_tlin, d->tlin_w, d->tlin_b, h, C, C);
+				for (c = 0; c < C; c++) { ur[k * C + c] += d->lin[c]; }
+			}
+		}
+	}
+#endif
+	for (; f < F; f++)
 	{
 		double* ur = d->u + (size_t)f * C;
-		h = run_gru (d->tgru[f], ur);
-		dprnn_linear (d->lin, d->tlin_w, d->tlin_b, h, C, C);
+		h = run_gru (d->tgru[f], ur, &d->temporal);
+		dprnn_linear (d->lin, d->packed_tlin, d->tlin_w, d->tlin_b, h, C, C);
 		for (c = 0; c < C; c++) ur[c] += d->lin[c];
 	}
 

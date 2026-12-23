@@ -223,7 +223,7 @@ private slots:
         QCOMPARE(area->panel("map")->width(), area->panel("map")->usableMinimum().width());
         const std::unique_ptr<QMenu> menu(area->menuFor("map", nullptr));
         QCOMPARE(menu->findChild<QAction*>("narrower")->text(), "Make narrower (as small as it goes)");
-        QCOMPARE(menu->findChild<QAction*>("mainWindow")->text(), "Show in the main window (not in this version yet)");
+        QCOMPARE(menu->findChild<QAction*>("mainWindow")->text(), "Show in the main window (not in this version)");
         QVERIFY(!menu->findChild<QAction*>("mainWindow")->isEnabled());
 
         QVERIFY(choose("map", "fill"));
@@ -343,10 +343,10 @@ private slots:
         FakeLogbookAccess log;
         const auto window = open(log, {900, 600}, false);
         QCOMPARE(text(*window, "panelWords"),
-                 "This layout will hold New contact, Station and QRZ, Map, Log, On the air and Band map. "
-                 "They are not in this version yet.");
+                 "This layout will hold New contact, Callsign and QRZ, Map, Log, On the air and Band map. "
+                 "They are not in this version.");
         window->showLayout("Stats");
-        QCOMPARE(text(*window, "panelWords"), "This layout will hold Statistics. It is not in this version yet.");
+        QCOMPARE(text(*window, "panelWords"), "This layout will hold Statistics. It is not in this version.");
         window->showLayout("Operate");
         addPlainPanels(window->panels(), {"map", "log"});
         QVERIFY(!window->findChild<QLabel*>("panelWords")->isVisible());
@@ -447,21 +447,23 @@ private slots:
         const auto press = [&window](const char* name) { window->findChild<QAbstractButton*>(QLatin1String(name))->click(); };
         log.setDocument(services("broken", "Wavelog does not take this key."));
         QVERIFY(strip->isVisible());
-        QCOMPARE(text(*window, "logbookTroubleWords"), "Wavelog does not take this key.");
+        QCOMPARE(text(*window, "logbookTroubleTitle"), "Wavelog does not take this key.");
         press("logbookFix");
         QCOMPARE(fix.takeFirst().first().toString(), "wavelog");
         press("logbookLater");
         QVERIFY(!strip->isVisible());
         log.setDocument(services("broken", "Wavelog does not take this key."));
         QVERIFY(!strip->isVisible());
-        // It worked in between, so it is news.
+        // Later is for the day, also when it worked in between.
         log.setDocument(services("ok", ""));
         log.setDocument(services("broken", "Wavelog does not take this key."));
-        QVERIFY(strip->isVisible());
-        press("logbookLater");
-        log.answer = {{"ok", true}, {"state", "broken"}, {"problem", "QRZ does not take this password."}};
+        QVERIFY(!strip->isVisible());
+        log.answers = [](const QJsonObject& asked) {
+            const bool qrz = asked.value("service") == "qrz";
+            return QJsonObject{{"ok", true}, {"state", qrz ? "broken" : "off"}, {"problem", qrz ? "QRZ does not take this password." : ""}};
+        };
         log.setState(LogbookAccess::State::Ready, {});
-        QCOMPARE(text(*window, "logbookTroubleWords"), "QRZ does not take this password.");
+        QCOMPARE(text(*window, "logbookTroubleTitle"), "QRZ does not take this password.");
         press("logbookFix");
         QCOMPARE(fix.takeFirst().first().toString(), "qrz");
         log.setState(LogbookAccess::State::NotConnected, "Connect to the Core to do this.");
@@ -490,7 +492,7 @@ private slots:
         log.answer = QJsonDocument::fromJson(R"({"ok":true,"state":null,"problem":null})").object();
         const auto window = open(log, {900, 600}, true, [] { return WavelogRadio{{0, {}, {}}, std::nullopt}; });
         window->setLocation({});
-        QCOMPARE(text(*window, "logbookLocation"), "–");
+        QCOMPARE(window->findChild<QAbstractButton*>("logbookLocation")->text(), "–");
         for (const QWidget* const widget : window->findChildren<QWidget*>()) {
             QStringList words{widget->toolTip(), widget->accessibleName()};
             if (const auto* label = qobject_cast<const QLabel*>(widget)) { words.append(label->text()); }

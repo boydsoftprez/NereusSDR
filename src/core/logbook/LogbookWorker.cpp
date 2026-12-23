@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original station logbook thread.
 #include "LogbookWorker.h"
+#include "core/LogCategories.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMutex>
 #include <QTimer>
@@ -49,19 +51,22 @@ void tell(const std::shared_ptr<Listener>& listener, const std::function<void()>
 
 class LogbookWorker::Inside final : public QObject {
 public:
-    Inside(LogbookWorker* worker, const QString& path)
-        : m_worker(worker), m_path(path), m_store(std::make_unique<LogbookStore>())
+    Inside(LogbookWorker* worker, const QString& path, std::function<QString()> newLog)
+        : m_worker(worker), m_path(path), m_newLog(std::move(newLog)), m_store(std::make_unique<LogbookStore>())
     {
     }
 
     void open()
     {
         m_store = std::make_unique<LogbookStore>();
-        m_usable = m_store->open(m_path);
+        // A file of nothing is a log that is gone too.
+        m_missing = m_newLog && QFileInfo(m_path).size() == 0 ? m_newLog() : QString();
+        m_usable = m_missing.isEmpty() && m_store->open(m_path);
         LogbookStore::keeperHasOpened(m_path, QThread::currentThread());
         // From here the rest of the program can open it too. This look through
         // the whole file can take seconds.
         if (m_usable && !m_store->readAndAddOnly()) { m_store->checkForDamage(); }
+        if (m_usable && !m_store->damaged()) { noticeOlderFile(); }
         afterWork();
         const auto [ok, readOnly, reason] = *m_said;
         if (ok && !readOnly) {
@@ -94,6 +99,21 @@ public:
         }
     }
 
+    void replace(const std::shared_ptr<Listener>& listener, const std::function<QString()>& put,
+                 const std::function<void(QString)>& done)
+    {
+        QString reason = QStringLiteral("The log works, so it was left as it is.");
+        if (!m_missing.isEmpty() || m_store->damaged()) {
+            m_store = std::make_unique<LogbookStore>(); // Lets go of the file.
+            reason = put();
+            LogbookStore::forgetTrouble(m_path);
+            open();
+        }
+        tell(listener, [done, reason] {
+            if (done) { done(reason); }
+        });
+    }
+
     void close()
     {
         m_lookAgain.reset();
@@ -110,7 +130,7 @@ private:
     void afterWork()
     {
         const bool damaged = m_store->damaged();
-        const Said now{m_usable && !damaged, m_usable && (damaged || m_store->readAndAddOnly()), m_store->upgradeNotice()};
+        const Said now{m_usable && !damaged, m_usable && (damaged || m_store->readAndAddOnly()), m_missing.isEmpty() ? m_store->upgradeNotice() : m_missing};
         if (m_said != now) {
             m_said = now;
             QMetaObject::invokeMethod(m_worker, [worker = m_worker, now] {
@@ -121,6 +141,7 @@ private:
         const qint64 head = m_store->headSeq();
         if (m_head != head) {
             m_head = head;
+            rememberHead(head);
             QMetaObject::invokeMethod(m_worker, [worker = m_worker, head] { emit worker->changed(head); },
                                       Qt::QueuedConnection);
         }
@@ -132,8 +153,41 @@ private:
         }
     }
 
+    // Beside the log, how far it was. A file that is not as far is an older one
+    // that was put in its place, and devices would miss what it lacks.
+    QString besidePath() const { return m_path + QStringLiteral(".last"); }
+
+    void noticeOlderFile()
+    {
+        if (LogbookStore::isReplica(m_path) || m_store->readAndAddOnly()) { return; }
+        QFile beside(besidePath());
+        const QList<QByteArray> was = beside.open(QIODevice::ReadOnly) ? beside.readAll().trimmed().split(' ') : QList<QByteArray>();
+        const QString book = m_store->book();
+        if (was.size() != 2 || book.isEmpty() || QString::fromLatin1(was.first()) != book || was.last().toLongLong() <= m_store->headSeq()) {
+            return;
+        }
+        if (m_store->startNewBook()) {
+            qCInfo(lcLogbook) << "the log is an older file than the one before, so devices copy it again";
+            m_head.reset();
+        } else {
+            qCWarning(lcLogbook) << "an older log could not be given its own identity:" << m_store->error();
+        }
+    }
+
+    void rememberHead(qint64 head)
+    {
+        if (LogbookStore::isReplica(m_path) || m_store->readAndAddOnly()) { return; }
+        QFile beside(besidePath());
+        const QByteArray now = m_store->book().toLatin1() + ' ' + QByteArray::number(head) + '\n';
+        if (!beside.open(QIODevice::WriteOnly | QIODevice::Truncate) || beside.write(now) != now.size()) {
+            qCWarning(lcLogbook) << "how far the log is could not be noted beside it";
+        }
+    }
+
     LogbookWorker* m_worker;
     QString m_path;
+    std::function<QString()> m_newLog;
+    QString m_missing; // Why there is no log, when its file is gone.
     std::unique_ptr<LogbookStore> m_store;
     std::unique_ptr<QTimer> m_lookAgain;
     bool m_usable{false};
@@ -142,8 +196,8 @@ private:
     int m_questions{0};
 };
 
-LogbookWorker::LogbookWorker(const QString& path, QObject* parent)
-    : QObject(parent), m_path(path), m_inside(std::make_unique<Inside>(this, path))
+LogbookWorker::LogbookWorker(const QString& path, QObject* parent, std::function<QString()> newLog)
+    : QObject(parent), m_path(path), m_inside(std::make_unique<Inside>(this, path, std::move(newLog)))
 {
     m_thread.setObjectName(QStringLiteral("Logbook"));
     // The log is known by its folder, so that has to be there.
@@ -168,6 +222,14 @@ void LogbookWorker::post(QObject* context, std::function<Answer(LogbookStore&)> 
     QMetaObject::invokeMethod(inside, [inside, listener = listenerFor(context ? context : this), work = std::move(work)] {
         inside->run(listener, work);
     }, Qt::QueuedConnection);
+}
+
+void LogbookWorker::replace(QObject* context, std::function<QString()> put, std::function<void(QString)> done)
+{
+    Inside* inside = m_inside.get();
+    QMetaObject::invokeMethod(inside, [inside, listener = listenerFor(context ? context : this), put = std::move(put),
+                                       done = std::move(done)] { inside->replace(listener, put, done); },
+                              Qt::QueuedConnection);
 }
 
 void LogbookWorker::inBatches(QObject* context, std::function<bool(LogbookStore&)> nextBatch, std::function<void()> done)

@@ -67,7 +67,9 @@ public:
             held.append(std::move(done));
             return;
         }
-        if (done) { done(m_state == State::Ready ? (answers ? answers(request) : answer) : QJsonObject{{"ok", false}, {"reason", m_reason}}); }
+        // An empty answer is no answer yet.
+        const QJsonObject said = answers ? answers(request) : answer;
+        if (done && !said.isEmpty()) { done(m_state == State::Ready ? said : QJsonObject{{"ok", false}, {"reason", m_reason}}); }
     }
     void wake() override { ++wakes; }
 

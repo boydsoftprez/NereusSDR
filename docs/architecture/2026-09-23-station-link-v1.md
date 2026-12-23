@@ -3982,10 +3982,13 @@ Notes on the keys:
   `logbook` 2. `json` is the document: `version` 2, `book` (the log's
   identity, a UUID), `head` (the number of the last change), `contacts` (how
   many, without those in Deleted), `questions` (how many wait for an answer),
-  `services`, each `id` (`wavelog`), `state` (`ok`, `off`, `waiting` or
+  `services` (`wavelog` first, and `qrz` once the Core knows how it is), each
+  `id`, `state` (`ok`, `off`, `waiting` or
   `broken`, which only the operator can put right), `problem` (words for the
   operator, or empty), `waiting` (contacts still to be sent) and `lastOk`,
-  and `backup` (`last` and `problem`). Times are ISO 8601 or empty.
+  and `backup` (`last` and `problem`). Times are ISO 8601 or empty. `logProblem`
+  is there only while the Core's own log is missing, damaged or older than it
+  can use, in words for the operator.
   A device never asks on a timer: it asks for changes when `head` is not the
   last number it holds. `book` is empty while the Core's log cannot be
   shared. The document holds no contact, address, name of an account or key.
@@ -7688,7 +7691,7 @@ These command groups need a sentence beyond the table:
   contest are those with its CONTEST_ID since `started`. The mirrored document
   has the newest as `contest`, and none before the first.
 
-  `lookup`, `answer`, `service`, `confirmations`, `backup` and `spot` ask the Core for
+  `lookup`, `answer`, `service`, `confirmations`, `backup`, `locations` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
   that is false. `answer` has `question`, its `id`, and `choice`. For
   `same-contact` that is `keepOne`, which fills only what is blank in the
@@ -7713,7 +7716,21 @@ These command groups need a sentence beyond the table:
   the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
   made once. Sent again with it after a lost answer, it restores nothing more
   and is answered as it was the first time, with `headSeq` and `groupId`, the
-  group that Undo takes back.
+  group that Undo takes back. A `preview` has `sampleWords`, one text for each
+  of its `samples`. When the Core's log is missing or damaged, `list` has
+  `replace`, and `missing` when there is none. `useInstead`, with an `id`, then
+  puts that backup in its place, and `startNew` starts an empty log where one is
+  missing. Both are refused while the log works. `contacts`, with an `id` and
+  `after`, reads a backup for a file and changes nothing: `records` has the next
+  contacts outside Deleted as ADIF, within the limits of a `snapshot`,
+  `unreadable` counts those that are no contact any more, and `next` is the
+  `after` of the next request, or 0 when there are no more. A damaged backup is
+  refused with the `reason`. An older Core does not know `contacts` and says so.
+
+  `locations` has `action` `list`, `save` with a `location`, or `remove` with
+  its `id`. Each answers `locations`, all of them, with how many `contacts` were
+  logged from each. One that has contacts is not removed. The one in use is
+  each device's own choice and is not sent.
 
   `service` has `service`, the id of one (`wavelog`, `qrz`, `qrzLogbook`,
   `eqsl`, `lotw`, `wsjtx`, `cluster`, `pota` or `sota`), and `do`. One this
@@ -7725,7 +7742,12 @@ These command groups need a sentence beyond the table:
   `canSignIn`, `address` (the name of the computer only), `station` and
   `enabled`. With an older key, which can only add contacts, a `note` says so.
   `test` tries `server` and `key`, or without them the ones in use,
-  and answers `stations` (`id` and `name`). `signIn` also has `station` and
+  and answers `stations` (`id` and `name`). With a key of version 2 the answer
+  has the key's `permissions` too, by Wavelog's own names, also when it is
+  refused for one that is missing. A refusal of `test` or `signIn` with `busy`
+  true, here and at the other services, only says that something else is being
+  done with that service, so the same can be asked again in a
+  moment. `signIn` also has `station` and
   may have `enabled`. It tries the sign-in first, and until that works the
   one before stays in use. `set` changes `station`, `enabled` or both,
   `retry` tries everything again now, or with a `note` once what is being done

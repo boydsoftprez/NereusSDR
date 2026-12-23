@@ -165,7 +165,7 @@ public:
     static QString whyOf(const Unmatched& one)
     {
         if (one.several) { return ConfirmationsPanel::tr("Fits more than one contact"); }
-        return one.withStation == 0 ? ConfirmationsPanel::tr("Station not in your log")
+        return one.withStation == 0 ? ConfirmationsPanel::tr("Callsign not in your log")
             : one.withStation == 1  ? ConfirmationsPanel::tr("1 other contact in your log")
                                     : ConfirmationsPanel::tr("%1 other contacts in your log").arg(QLocale().toString(one.withStation));
     }

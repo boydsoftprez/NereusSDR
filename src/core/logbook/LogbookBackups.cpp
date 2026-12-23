@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original station logbook backups.
 #include "LogbookBackups.h"
+#include "ContactFields.h"
+#include "LogFiles.h"
 #include "LogbookSchema.h"
+#include "LogbookWire.h"
 #include "LogbookWorker.h"
+#include "core/AdifLog.h"
 #include "core/LogCategories.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QStorageInfo>
 #include <QTimeZone>
@@ -109,6 +114,7 @@ void LogbookBackups::makeNightly(bool onlyIfOld)
 {
     const QDateTime now = m_now();
     m_worker.ask<QString>(this, [this, now, onlyIfOld](LogbookStore& store) {
+        if (QFileInfo(m_worker.path()).size() == 0) { return QString(); } // There is no log to back up.
         if (onlyIfOld) {
             // Left by a crash. Nothing else is making a copy now.
             QDir folder(m_folder);
@@ -166,9 +172,59 @@ void LogbookBackups::preview(const QString& id, QObject* context,
             }
         }
         preview.samples = back + away + different;
+        for (const QUuid& uid : std::as_const(preview.samples)) {
+            const auto change = std::find_if(changes.cbegin(), changes.cend(), [&uid](const ContactChange& one) { return one.uid == uid; });
+            QMap<QString, QString> fields = change->fields;
+            if (const std::optional<LogContact> here = store.contact(uid)) {
+                fields = LogbookStore::fieldsIn(here->adif.isEmpty() ? here->entry.toAdifRecord().toUtf8() : here->adif);
+            }
+            const QDate day = QDate::fromString(fields.value("QSO_DATE"), QStringLiteral("yyyyMMdd"));
+            const QString mode = ContactFields::modeName(fields.value("MODE"), fields.value("SUBMODE"));
+            QStringList words{fields.value("CALL").toUpper(), day.toString(Qt::ISODate), (fields.value("BAND").toLower() + u' ' + mode).trimmed()};
+            words.removeAll(QString());
+            preview.words.append(words.join(QStringLiteral(", ")));
+        }
         return {preview, QString()};
     }, [done = std::move(done)](const Seen& seen) {
         if (done) { done(seen.first, seen.second); }
+    });
+}
+
+void LogbookBackups::contacts(const QString& id, qint64 after, QObject* context,
+                              std::function<void(std::optional<BackupPart>, QString)> done)
+{
+    using Read = std::pair<std::optional<BackupPart>, QString>;
+    m_worker.ask<Read>(context, [this, id, after](LogbookStore&) -> Read {
+        const QString path = pathOf(id);
+        if (path.isEmpty()) { return {std::nullopt, QString::fromLatin1(kNotThere)}; }
+        QString reason;
+        const auto rows = LogbookSchema::partOfCopy(path, after, LogbookWire::kMaxContacts + 1, &reason);
+        if (!rows) { return {std::nullopt, reason}; }
+        BackupPart part;
+        qsizetype bytes = 0;
+        qint64 last = after;
+        for (const auto& [number, adif] : *rows) {
+            const QVector<LogEntry> read = AdifLog::parse(adif);
+            const QString record = read.size() == 1
+                ? QString::fromUtf8(LogFiles::adifRecord({number, {}, 0, {}, read.first(), adif})) : QString();
+            const qsizetype size = QJsonDocument(QJsonArray{record}).toJson(QJsonDocument::Compact).size();
+            const bool full = part.records.size() + part.unreadable >= LogbookWire::kMaxContacts
+                || (!part.records.isEmpty() && bytes + size > LogbookWire::kMaxBatchBytes);
+            if (full) {
+                part.next = last;
+                break;
+            }
+            last = number;
+            bytes += size;
+            if (record.isEmpty()) {
+                ++part.unreadable;
+            } else {
+                part.records.append(record);
+            }
+        }
+        return {part, QString()};
+    }, [done = std::move(done)](const Read& read) {
+        if (done) { done(read.first, read.second); }
     });
 }
 
@@ -212,6 +268,46 @@ void LogbookBackups::restore(const QString& id, const QUuid& opId, const LogDevi
         set.title = QStringLiteral("Restored the backup of %1")
                         .arg(file->entry.at.toTimeZone(now.timeZone()).toString(QStringLiteral("yyyy-MM-dd HH:mm")));
         return store.apply(set);
+    }, std::move(done));
+}
+
+std::optional<BackupEntry> LogbookBackups::newestIn(const QString& folder)
+{
+    const QVector<File> all = filesIn(folder);
+    return all.isEmpty() ? std::nullopt : std::optional(all.first().entry);
+}
+
+void LogbookBackups::useInstead(const QString& id, const LogDevice& device, QObject* context,
+                                std::function<void(QString)> done)
+{
+    m_worker.replace(context, [this, id, device, log = m_worker.path(), stamp = m_now().toString(QStringLiteral("yyyyMMdd-HHmmss"))] {
+        const QString notDone = QStringLiteral("The backup could not be put in place. Nothing was changed.");
+        const QString from = pathOf(id);
+        if (device.isRemoved()) { return QStringLiteral("This device is no longer paired with the Core."); }
+        if (from.isEmpty()) { return QString::fromLatin1(kNotThere); }
+        if (!LogbookSchema::soundCopy(from)) { return QStringLiteral("This backup is damaged, so it cannot be used."); }
+        const QString fresh = log + QStringLiteral(".fresh");
+        QFile::remove(fresh);
+        if (!QFile::copy(from, fresh)) { return notDone; }
+        QFile::setPermissions(fresh, QFile::ReadOwner | QFile::WriteOwner);
+        // The log and what SQLite keeps beside it belong together.
+        const QString aside = log + QStringLiteral(".damaged-") + stamp;
+        QStringList moved;
+        for (const char* const end : {"", "-wal", "-shm"}) {
+            const QString part = QLatin1StringView(end);
+            if (!QFileInfo::exists(log + part)) { continue; }
+            if (!QFile::rename(log + part, aside + part)) {
+                for (const QString& one : std::as_const(moved)) { QFile::rename(aside + one, log + one); }
+                QFile::remove(fresh);
+                return notDone;
+            }
+            moved.append(part);
+        }
+        if (!QFile::rename(fresh, log)) {
+            for (const QString& one : std::as_const(moved)) { QFile::rename(aside + one, log + one); }
+            return notDone;
+        }
+        return QString();
     }, std::move(done));
 }
 
@@ -261,10 +357,10 @@ void LogbookBackups::setFreeBytesForTest(qint64 bytes)
     }, {});
 }
 
-QVector<LogbookBackups::File> LogbookBackups::files() const
+QVector<LogbookBackups::File> LogbookBackups::filesIn(const QString& path)
 {
     QVector<File> out;
-    const QDir folder(m_folder);
+    const QDir folder(path);
     for (const QString& name : folder.entryList({"logbook-*.sqlite"}, QDir::Files | QDir::NoSymLinks)) {
         if (const std::optional<File> file = fileOf(folder.filePath(name))) { out.append(*file); }
     }

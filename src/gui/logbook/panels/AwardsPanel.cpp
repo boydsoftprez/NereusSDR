@@ -887,7 +887,7 @@ void AwardsPanel::showResult()
     const QString words = !known   ? m_result.problem
         : !m_result.bandCounts     ? tr("%1 does not count for this award.").arg(m_filter.band)
         : !nothing                 ? QString()
-        : m_result.rows.isEmpty()  ? tr("Nothing worked%1 yet.").arg(where)
+        : m_result.rows.isEmpty()  ? tr("Nothing worked%1 so far.").arg(where)
                                    : tr("Everything here is confirmed%1.").arg(where);
     setWords(m_message, words);
     m_message->setVisible(!words.isEmpty());

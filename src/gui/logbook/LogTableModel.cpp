@@ -221,7 +221,7 @@ QVariant LogTableModel::data(const QModelIndex& index, int role) const
     if (role == Qt::ToolTipRole) {
         if (column == u"confirmed") {
             const QString by = LogFiles::cell(row->contact, column);
-            return by.isEmpty() ? tr("Not confirmed yet") : tr("Confirmed by %1").arg(by);
+            return by.isEmpty() ? tr("Not confirmed") : tr("Confirmed by %1").arg(by);
         }
         // A tip would read what another station sent as formatted text.
         return LogFiles::cell(row->contact, column).toHtmlEscaped();

@@ -85,6 +85,8 @@ public:
     // `wanted` is asked right before. When it says no, nothing is done.
     void write(const QString& service, const SignIn& signIn, std::function<bool()> wanted, Done done);
     void forget(const QString& service, std::function<bool()> wanted, Done done);
+    // Nothing when there is none, and also when it cannot be read.
+    void read(const QString& service, std::function<void(const std::optional<SignIn>&)> done);
     // Reads the sign-in, and writes what `edit` makes of it. Nothing else is
     // done in between.
     void change(const QString& service, std::function<std::optional<SignIn>(const std::optional<SignIn>&)> edit, Done done);

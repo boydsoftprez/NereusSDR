@@ -38,6 +38,8 @@ public:
     static QString defaultPath();
     static QString corePath(const QString& settingsPath);
     static QString replicaPath(const QByteArray& identity);
+    // After another file was put at `path`: what was wrong with the one before.
+    static void forgetTrouble(const QString& path);
     static bool isReplica(const QString& path);
     // A log with a worker is kept on that worker's thread. The worker says so
     // before it opens the log and until it has closed it. Elsewhere the log is
@@ -127,6 +129,9 @@ public:
     QVector<LogGroup> groups(int offset, int limit);
     std::optional<LogContact> contact(const QUuid& uid);
     qint64 headSeq();
+    // Whether undoing this group, which came from Wavelog, changes Wavelog too:
+    // taking back a correction does, taking back what was brought in does not.
+    bool undoReachesWavelog(const QUuid& groupId);
     // Whether the set with this name is already in the log.
     bool hasApplied(const QUuid& opId);
     // Every contact a group has changed.
@@ -135,6 +140,9 @@ public:
     // For sharing this log with a device. The book identity stays with the log
     // for its life. Empty, with error(), when it cannot be read.
     QString book();
+    // For a log that is not what the devices copied from, as an older file put in
+    // its place: they see another log and copy it again.
+    bool startNewBook();
     // Contacts outside Deleted, and those waiting to be sent to `destination`.
     struct Counts {
         qint64 contacts = 0;
@@ -280,6 +288,8 @@ public:
     QVector<QJsonObject> locations();
     bool saveLocation(const QJsonObject& location);
     bool removeLocation(const QString& id);
+    // How many contacts outside Deleted were logged from each, by its id.
+    QHash<QString, qint64> contactsByLocation();
     QVector<QJsonObject> views();
     bool saveView(const QJsonObject& view);
     bool removeView(const QString& id);

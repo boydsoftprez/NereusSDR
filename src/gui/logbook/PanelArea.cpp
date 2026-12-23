@@ -149,7 +149,7 @@ public:
         say(m_fill, filling ? tr("Back to normal size") : tr("Fill the window"));
         m_send->setEnabled(m_area->m_mainWindowTakes);
         say(m_send, m_area->m_mainWindowTakes ? tr("Show in the main window")
-                                              : tr("Show in the main window (not in this version yet)"));
+                                              : tr("Show in the main window (not in this version)"));
     }
 
 protected:
@@ -782,10 +782,10 @@ QString PanelArea::words() const
     }
     if (coming.isEmpty()) { return tr("Add a panel from the Panels menu."); }
     if (coming.size() == 1) {
-        return tr("This layout will hold %1. It is not in this version yet.").arg(coming.first());
+        return tr("This layout will hold %1. It is not in this version.").arg(coming.first());
     }
     const QString last = coming.takeLast();
-    return tr("This layout will hold %1 and %2. They are not in this version yet.").arg(coming.join(tr(", ")), last);
+    return tr("This layout will hold %1 and %2. They are not in this version.").arg(coming.join(tr(", ")), last);
 }
 
 void PanelArea::changedByOperator()
@@ -913,7 +913,7 @@ QMenu* PanelArea::menuFor(const QString& id, QWidget* parent)
             [this, id, direction = size.direction, by = size.by] { resizePanel(id, direction, by); });
     }
     menu->addSeparator();
-    add(QStringLiteral("mainWindow"), tr("Show in the main window"), m_mainWindowTakes ? QString() : tr("not in this version yet"),
+    add(QStringLiteral("mainWindow"), tr("Show in the main window"), m_mainWindowTakes ? QString() : tr("not in this version"),
         [this, id] { emit sendToMainWindow(id); });
     add(QStringLiteral("close"), tr("Close panel"), {}, [this, id] { close(id); });
     return menu;

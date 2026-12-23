@@ -215,7 +215,7 @@ void WavelogMirror::step(const QString& target, const View& view)
             find(target, contact, WavelogLinks::triedIn(contact), std::nullopt);
         } else if (contact.action == u"add" && !contact.deleted && !view.station.id) {
             refuse(target, contact, view.station.name.isEmpty()
-                ? tr("Choose in Setup where contacts from this station location go in Wavelog. This one waits until then.")
+                ? tr("Choose in Setup where contacts from this location go in Wavelog. This one waits until then.")
                 : tr("Choose in Setup where contacts from %1 go in Wavelog. This one waits until then.").arg(view.station.name), true);
         } else if (contact.action == u"add" && !contact.deleted && *view.station.id < 0) {
             note(target, [contact](WavelogLinks& links, ServiceQueue&) { return links.drop(contact); }); // Do not send.
@@ -368,7 +368,7 @@ void WavelogMirror::added(const QString& target, const Contact& contact, int sta
         return;
     }
     if (answer.problem == ServiceProblem::StationRefused && station != m_uploads.m_station) {
-        refuse(target, contact, tr("The Wavelog key may not use the station location that this contact goes to. "
+        refuse(target, contact, tr("The Wavelog key may not use the Wavelog location that this contact goes to. "
                                    "Choose another one in Setup."), true);
         return;
     }
@@ -419,7 +419,7 @@ void WavelogMirror::find(const QString& target, const Contact& contact, const Wa
             }
             if (!refusedAs) { return links.untried(contact); } // It never arrived.
             return queue.refused(contact, match->match == Match::Taken
-                ? tr("Wavelog already has this station in the same minute and will not take another.") : *refusedAs, true);
+                ? tr("Wavelog already has this callsign in the same minute and will not take another.") : *refusedAs, true);
         }, [this, contact, call, linked] {
             if (*linked) { emit m_uploads.confirmed(contact.id, call); }
         });

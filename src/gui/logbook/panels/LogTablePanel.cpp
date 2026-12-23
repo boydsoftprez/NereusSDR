@@ -349,7 +349,7 @@ LogTablePanel::LogTablePanel(LogbookAccess* logbook, QWidget* parent, std::funct
         }
     });
     connect(m_model, &LogTableModel::replaced, this, [this] {
-        m_table->setWords(isWholeLog() ? tr("There are no contacts in the log yet.") : tr("No contacts match these filters."));
+        m_table->setWords(isWholeLog() ? tr("There are no contacts in the log.") : tr("No contacts match these filters."));
         restoreSelection();
         const int first = m_table->verticalScrollBar()->value();
         m_model->look(first, first + m_table->viewport()->height() / kRow + 1);

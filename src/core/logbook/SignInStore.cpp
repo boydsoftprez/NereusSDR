@@ -450,6 +450,15 @@ template <class R> void SignInWorker::run(const SignInStore::Parts<R>& parts, st
     });
 }
 
+void SignInWorker::read(const QString& service, std::function<void(const std::optional<SignIn>&)> done)
+{
+    add([this, service, done = std::move(done)] {
+        run<std::optional<SignIn>>(m_store->startRead(service), [this, done](const std::optional<SignIn>& found) {
+            finish([done, &found](bool) { done(found); }, found.has_value());
+        });
+    });
+}
+
 void SignInWorker::write(const QString& service, const SignIn& signIn, std::function<bool()> wanted, Done done)
 {
     add([this, service, signIn, wanted = std::move(wanted), done = std::move(done)] {

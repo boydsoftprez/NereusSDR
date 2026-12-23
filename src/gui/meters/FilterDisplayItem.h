@@ -211,6 +211,8 @@ public:
     struct SliceFilterState {
         int     sliceIndex{-1};
         DSPMode mode{DSPMode::USB};
+        // The RF frequency of filter offset 0: the dial, or in CWU and CWL
+        // SliceModel::passbandOriginHz() while receiving (R-CW-24).
         double  vfoHz{0.0};
         int     rxLowHz{0};
         int     rxHighHz{0};

@@ -723,6 +723,13 @@ bool LogbookStore::isReplica(const QString& path)
         && QFileInfo(path).dir().dirName() == "logbook-replicas";
 }
 
+void LogbookStore::forgetTrouble(const QString& path)
+{
+    UpgradeFailures& failures = upgradeFailures();
+    const QMutexLocker lock(&failures.mutex);
+    failures.byPath.remove(QFileInfo(path).canonicalFilePath());
+}
+
 void LogbookStore::keepOn(const QString& path, const QThread* thread)
 {
     Keepers& all = keepers();
@@ -1975,6 +1982,16 @@ qint64 LogbookStore::headSeq()
     return query.value(0).toLongLong();
 }
 
+bool LogbookStore::undoReachesWavelog(const QUuid& groupId)
+{
+    if (!hasHistory()) { return false; }
+    QSqlQuery query(m_db);
+    return ask(query, QStringLiteral("SELECT 1 FROM changes WHERE group_id=? AND source=? AND kind<>'add' AND NOT %1 "
+                                     "AND title NOT IN(?,?) LIMIT 1").arg(QLatin1StringView(kIsNote)),
+               {text(groupId), NereusSDR::nameOf(LogSource::Wavelog), QString::fromLatin1(kFilledFromWavelog),
+                QString::fromLatin1(kBroughtFromWavelog)}) && query.next();
+}
+
 bool LogbookStore::hasApplied(const QUuid& opId)
 {
     if (!hasHistory()) { return false; }
@@ -2020,6 +2037,16 @@ QString LogbookStore::book()
     if (!hasHistory()) { return {}; }
     if (!ask(query, "SELECT value FROM meta WHERE key='book'") || !query.next()) { return {}; }
     return query.value(0).toString();
+}
+
+bool LogbookStore::startNewBook()
+{
+    if (!beginRows()) { return false; }
+    if (!setMeta("book", QUuid::createUuid().toString(QUuid::Id128))) {
+        m_db.rollback();
+        return false;
+    }
+    return commit(false);
 }
 
 LogbookStore::Counts LogbookStore::counts(const QString& destination)
@@ -4091,7 +4118,7 @@ bool LogbookStore::saveRow(const QString& table, const QJsonObject& row)
     QStringList columns{"body"};
     QVariantList values{id};
     if (table == "locations") {
-        if (row.value("name").toString().trimmed().isEmpty()) { return fail("A station location needs a name."); }
+        if (row.value("name").toString().trimmed().isEmpty()) { return fail("A location needs a name."); }
         columns = locationColumns();
         for (const QString& column : columns) {
             const QJsonValue value = row.value(column);
@@ -4132,6 +4159,17 @@ bool LogbookStore::removeRow(const QString& table, const QString& id)
 QVector<QJsonObject> LogbookStore::locations() { return readRows("locations"); }
 bool LogbookStore::saveLocation(const QJsonObject& location) { return saveRow("locations", location); }
 bool LogbookStore::removeLocation(const QString& id) { return removeRow("locations", id); }
+QHash<QString, qint64> LogbookStore::contactsByLocation()
+{
+    m_error.clear();
+    QHash<QString, qint64> out;
+    if (!hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT location_id,count(*) FROM contacts WHERE deleted_at IS NULL AND location_id<>'' "
+                    "GROUP BY location_id")) { return out; }
+    while (query.next()) { out.insert(query.value(0).toString(), query.value(1).toLongLong()); }
+    return out;
+}
 QVector<QJsonObject> LogbookStore::views() { return readRows("views"); }
 bool LogbookStore::saveView(const QJsonObject& view) { return saveRow("views", view); }
 bool LogbookStore::removeView(const QString& id) { return removeRow("views", id); }

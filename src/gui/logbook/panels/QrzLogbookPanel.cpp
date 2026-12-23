@@ -50,17 +50,6 @@ QString detailsIn(const QJsonObject& row)
     return words.join(u' ');
 }
 
-QString fieldInWords(const QString& name)
-{
-    return name == u"NAME"         ? QrzLogbookPanel::tr("Name")
-        : name == u"RST_SENT"      ? QrzLogbookPanel::tr("Report sent")
-        : name == u"RST_RCVD"      ? QrzLogbookPanel::tr("Report received")
-        : name == u"QTH"           ? QrzLogbookPanel::tr("Town")
-        : name == u"STATE"         ? QrzLogbookPanel::tr("State")
-        : name == u"GRIDSQUARE"    ? QrzLogbookPanel::tr("Grid")
-                                   : name;
-}
-
 // What the two buttons of a difference say, in full. Side by side where both
 // fit, and otherwise one above the other, in as many lines as it takes.
 struct Sides {

@@ -5,6 +5,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Signing in leads to Setup when the Core can keep the
+//                 sign-in, and what the Core's log says of QRZ shows at once.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-22 - When the Core is signed in to QRZ, lookups and photos come
 //                 from it, and this computer's own sign-in is used when it
 //                 has no answer. A line with two buttons offers a saved
@@ -88,6 +91,7 @@
 #include "models/logbook/LogbookAccess.h"
 
 #include <QCheckBox>
+#include <QJsonArray>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
@@ -324,6 +328,13 @@ void QrzApplet::setLogbook(LogbookAccess* logbook)
     m_logbook = logbook;
     if (logbook != nullptr) {
         connect(logbook, &LogbookAccess::stateChanged, this, &QrzApplet::refreshCore);
+        connect(logbook, &LogbookAccess::documentChanged, this, [this] {
+            QJsonObject told;
+            for (const QJsonValue& one : m_logbook->document().value("services").toArray()) {
+                if (one.toObject().value("id").toString() == QLatin1String("qrz")) { told = one.toObject(); }
+            }
+            if (told != std::exchange(m_coreTold, told)) { refreshCore(); }
+        });
     }
     refreshCore();
 }
@@ -443,6 +454,9 @@ void QrzApplet::refreshCore()
 
 void QrzApplet::showCore()
 {
+    m_ownSignIn->setVisible(!m_coreCanSignIn);
+    m_setUp->setVisible(m_coreCanSignIn);
+    m_change->setVisible(m_coreCanSignIn);
     if (m_coreSignedIn) {
         m_showsCore = true;
         // This computer needs no session of its own.
@@ -549,6 +563,13 @@ void QrzApplet::buildUi()
     signOutButton->setObjectName(QStringLiteral("qrzSignOut"));
     signOutButton->setStyleSheet(QString::fromLatin1(kButtonStyle));
     signedInLayout->addWidget(signOutButton);
+    m_change = new QPushButton(tr("Setup…"), m_signedInRow);
+    m_change->setObjectName(QStringLiteral("qrzSetupChange"));
+    m_change->setToolTip(tr("Change or remove the Core's QRZ sign-in"));
+    m_change->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    m_change->setVisible(false);
+    connect(m_change, &QPushButton::clicked, this, &QrzApplet::setupWanted);
+    signedInLayout->addWidget(m_change);
     m_signedInRow->setVisible(false);
     lookupFormLayout->addWidget(m_signedInRow);
 
@@ -697,8 +718,22 @@ void QrzApplet::buildUi()
     m_accountForm = new QFrame(body);
     m_accountForm->setObjectName(QStringLiteral("qrzAccountForm"));
     m_accountForm->setStyleSheet(QString::fromLatin1(kPanelStyle));
-    auto* accountLayout = new QVBoxLayout(m_accountForm);
-    accountLayout->setContentsMargins(12, 12, 12, 12);
+    auto* formLayout = new QVBoxLayout(m_accountForm);
+    formLayout->setContentsMargins(12, 12, 12, 12);
+    formLayout->setSpacing(8);
+    m_setUp = new QPushButton(tr("Sign in to QRZ…"), m_accountForm);
+    m_setUp->setObjectName(QStringLiteral("qrzSetUp"));
+    m_setUp->setToolTip(tr("Opens Setup. One sign-in then works for every device."));
+    m_setUp->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    m_setUp->setVisible(false);
+    connect(m_setUp, &QPushButton::clicked, this, &QrzApplet::setupWanted);
+    formLayout->addWidget(m_setUp);
+    m_ownSignIn = new QWidget(m_accountForm);
+    m_ownSignIn->setObjectName(QStringLiteral("qrzOwnSignIn"));
+    m_ownSignIn->setStyleSheet(QStringLiteral("QWidget#qrzOwnSignIn { background: transparent; }"));
+    formLayout->addWidget(m_ownSignIn);
+    auto* accountLayout = new QVBoxLayout(m_ownSignIn);
+    accountLayout->setContentsMargins(0, 0, 0, 0);
     accountLayout->setSpacing(8);
     m_username = new QLineEdit(m_accountForm);
     m_username->setObjectName(QStringLiteral("qrzUsername"));
@@ -759,7 +794,7 @@ void QrzApplet::buildUi()
     m_loginStatus->setWordWrap(true);
     m_loginStatus->setTextFormat(Qt::PlainText);
     m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
-    accountLayout->addWidget(m_loginStatus);
+    formLayout->addWidget(m_loginStatus);
     // No QRZ login: the call's page still opens in the browser.
     auto* browserRow = new QHBoxLayout;
     browserRow->setSpacing(4);
@@ -774,7 +809,7 @@ void QrzApplet::buildUi()
     browserOpen->setStyleSheet(QString::fromLatin1(kButtonStyle));
     browserOpen->setEnabled(false);
     browserRow->addWidget(browserOpen);
-    accountLayout->addLayout(browserRow);
+    formLayout->addLayout(browserRow);
     vbox->insertWidget(0, m_accountForm);
     m_inLog = new QLabel(body);
     m_inLog->setObjectName(QStringLiteral("qrzInLog"));

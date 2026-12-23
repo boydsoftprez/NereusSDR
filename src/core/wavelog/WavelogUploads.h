@@ -9,6 +9,7 @@
 #include "core/logbook/ServiceQueue.h"
 #include "core/logbook/SignInStore.h"
 #include <QDateTime>
+#include <QJsonArray>
 #include <QList>
 #include <QMap>
 #include <QPointer>
@@ -33,7 +34,8 @@ public:
     ~WavelogUploads() override;
 
     // LogService::request, by way of the mirror. "test" and "signIn" take "server" and "key", and "signIn"
-    // also "station" and "enabled". Either tries them first, and what is in use
+    // also "station" and "enabled". With a key of version 2 the answer has its
+    // "permissions", also when one is missing. Either tries them first, and what is in use
     // stays so unless "signIn" gets through. "test" without them tries the ones
     // in use, and answers the "stations" of the key. "set" takes "station",
     // "enabled" or both.
@@ -56,6 +58,12 @@ public:
     void setSignIns(std::unique_ptr<SignInStore> store, bool managed);
     SignInStore* signIns() const { return m_signIns.get(); }
     bool serviceManaged() const { return m_managed; }
+    // The sign-in that is kept, without holding this thread up. A request that
+    // comes meanwhile is answered after it.
+    void readSignIn(std::function<void(const std::optional<SignIn>&)> done);
+    // The same for keeping one and for removing it.
+    void writeSignIn(const SignIn& signIn, std::function<void(bool)> done);
+    void forgetSignIn(std::function<void(bool)> done);
     // The operator entered a key, which may be the same one again.
     void signInReplaced();
     // Asks the log whether the key in use was refused before, unless that is
@@ -129,7 +137,9 @@ private:
     struct Trial;
     void tryKey(const QJsonObject& request, bool keep, const LogDevice& device, std::function<void(QJsonObject)> answer);
     void tryNow(const Trial& trial);
-    void keepSignIn(const Trial& trial, const Stations& found);
+    void answerTrial(const Trial& trial, ServiceProblem problem, const QString& missing, const Stations& found,
+                     const std::optional<QJsonArray>& permissions);
+    void keepSignIn(const Trial& trial, const Stations& found, const QJsonObject& more);
     void tellState(std::function<void(QJsonObject)> answer);
     void changeSettings(const QJsonObject& request, const LogDevice& device, std::function<void(QJsonObject)> answer);
     void signOut(const LogDevice& device, std::function<void(QJsonObject)> answer);
@@ -155,6 +165,8 @@ private:
     std::unique_ptr<SignInWorker> m_signInWork;
     int m_storing = 0;        // Asked of the store and not done.
     bool m_managed = false;
+    bool m_restoring = false; // The kept sign-in is being read.
+    QList<std::function<void()>> m_afterRestore;
     bool m_replaced = false;  // A key was entered and the queue does not know yet.
     std::function<QDateTime()> m_now;
     QPointer<LogbookService> m_logbook;

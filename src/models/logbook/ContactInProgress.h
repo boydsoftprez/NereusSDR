@@ -21,6 +21,7 @@
 namespace NereusSDR {
 
 class ActivationInProgress;
+class StationPlaces;
 class PlaceNames;
 struct WavelogRadio;
 class ContestInProgress;
@@ -83,6 +84,9 @@ public:
     // An id in the log's station locations. Written on every contact.
     void setLocation(const QString& id);
     QJsonObject location() const { return m_location; } // As the log has it. Empty for none.
+    // The places to choose from, for whoever shows this contact. Not owned.
+    void setStationPlaces(StationPlaces* places);
+    StationPlaces* stationPlaces() const;
     // With `from`, only its contacts since then make a dupe.
     void setContest(const QString& id, const QDateTime& from = {});
     // While one runs, a contact needs the exchange, as SRX_STRING, and is
@@ -169,6 +173,7 @@ private:
 
     const std::function<QDateTime()> m_now;
     QPointer<LogbookAccess> m_logbook;
+    QPointer<StationPlaces> m_stationPlaces;
     std::function<RadioNow()> m_reader;
     Fallback m_fallback;
     PlaceNames* const m_places;

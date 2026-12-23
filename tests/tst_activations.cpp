@@ -226,7 +226,7 @@ private slots:
         // Park to park, typed here. Half a reference is not logged.
         QTest::keyClicks(desk.field("theirPlace"), "us-901");
         QCOMPARE(desk.contact.value("POTA_REF"), "");
-        QVERIFY(desk.words("theirPlaceWords").contains("Not a park yet"));
+        QVERIFY(desk.words("theirPlaceWords").contains("Not a park reference"));
         QTest::keyClicks(desk.field("theirPlace"), "0");
         QCOMPARE(desk.contact.value("POTA_REF"), "US-9010");
         desk.work("K4QSH");

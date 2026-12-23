@@ -4,6 +4,7 @@
 #include "core/NereusCoreExport.h"
 #include "core/logbook/LogTypes.h"
 
+#include <QJsonArray>
 #include <QObject>
 #include <QSet>
 #include <QTimer>
@@ -30,8 +31,16 @@ struct BackupPreview {
     int movesToDeleted{0};
     int changes{0};
     QVector<QUuid> samples; // A few of each, in that order.
+    QStringList words;      // Of each of them: "K1ABC, 2026-03-14, 20m SSB".
     // Contacts in the backup without a callsign or a time. They stay behind.
     int leftOut{0};
+};
+
+// Some contacts of a backup, for a file.
+struct BackupPart {
+    QJsonArray records; // As ADIF, each as an export writes it.
+    int unreadable{0};  // Those that are no contact any more, and are not in it.
+    qint64 next{0};     // Where to go on. 0 when these are the last.
 };
 
 // Whole copies of the log in one folder. Copies are made and read on the log's
@@ -67,10 +76,21 @@ public:
     // Nothing, with the reason, when the backup cannot be restored.
     void preview(const QString& id, QObject* context,
                  std::function<void(std::optional<BackupPreview>, QString reason)> done);
+    // The contacts of a backup outside Deleted, in as many parts as it takes.
+    // `after` is 0 and then the `next` of the part before. Each is as large as
+    // a reply to a device may be. Only reads.
+    void contacts(const QString& id, qint64 after, QObject* context,
+                  std::function<void(std::optional<BackupPart>, QString reason)> done);
     // One change group, which Undo reverses. A second request with the same
     // `opId` changes nothing.
     void restore(const QString& id, const QUuid& opId, const LogDevice& device, QObject* context,
                  std::function<void(ApplyResult)> done);
+    // The newest in a folder, without looking into it. On any thread.
+    static std::optional<BackupEntry> newestIn(const QString& folder);
+    // For a log that is missing or damaged: puts a copy of this backup in its
+    // place. A damaged file stays beside it under another name. The reason when
+    // that was not done.
+    void useInstead(const QString& id, const LogDevice& device, QObject* context, std::function<void(QString reason)> done);
     // For a log that is damaged: the newest backup that is whole.
     void findNewestGood(QObject* context, std::function<void(std::optional<BackupEntry>)> done);
 
@@ -100,7 +120,8 @@ private:
     void makeNightly(bool onlyIfOld);
 
     // The rest runs on the log's thread.
-    QVector<File> files() const;
+    static QVector<File> filesIn(const QString& path);
+    QVector<File> files() const { return filesIn(m_folder); }
     QVector<BackupEntry> allEntries() const;
     QString pathOf(const QString& id) const; // Empty when there is none.
     // The reason it was not made, or empty. `keep` is never removed.

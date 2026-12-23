@@ -11,6 +11,7 @@
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/LogbookAccess.h"
+#include "models/logbook/StationPlaces.h"
 
 #include <QComboBox>
 #include <QGridLayout>
@@ -31,6 +32,7 @@ using namespace LogbookLook;
 namespace {
 
 const QString kTime = QStringLiteral("TIME");
+const QString kPlace = QString::fromLatin1(ContactFields::kLocation);
 const QStringList kModes{QStringLiteral("USB"),    QStringLiteral("LSB"),   QStringLiteral("SSB"),   QStringLiteral("CW"),
                          QStringLiteral("FT8"),    QStringLiteral("FT4"),   QStringLiteral("AM"),    QStringLiteral("FM"),
                          QStringLiteral("RTTY"),   QStringLiteral("PSK31"), QStringLiteral("PSK63"), QStringLiteral("FREEDV"),
@@ -48,29 +50,6 @@ QDateTime timeIn(const QString& text)
 
 QString megahertz(QString text) { return text.trimmed().replace(u',', u'.'); }
 
-// The names an operator knows, for the history.
-QString nameFor(const QString& field)
-{
-    static const QHash<QString, const char*> names{
-        {QStringLiteral("CALL"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Callsign")},
-        {QStringLiteral("QSO_DATE"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Date")},
-        {QStringLiteral("TIME_ON"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Time")},
-        {QStringLiteral("FREQ"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "MHz")},
-        {QStringLiteral("BAND"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Band")},
-        {QStringLiteral("MODE"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Mode")},
-        {QStringLiteral("RST_SENT"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Sent")},
-        {QStringLiteral("RST_RCVD"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Received")},
-        {QStringLiteral("NAME"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Name")},
-        {QStringLiteral("GRIDSQUARE"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Grid")},
-        {QStringLiteral("QTH"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "QTH")},
-        {QStringLiteral("STATE"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "State")},
-        {QStringLiteral("COUNTRY"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Country")},
-        {QStringLiteral("TX_PWR"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Power")},
-        {QStringLiteral("COMMENT"), QT_TRANSLATE_NOOP("NereusSDR::ContactEditor", "Comment")}};
-    const auto name = names.constFind(field);
-    return name == names.cend() ? field : ContactEditor::tr(*name);
-}
-
 QString inWords(const LogChange& change)
 {
     const QString at = change.madeAt.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm"));
@@ -86,7 +65,7 @@ QString inWords(const LogChange& change)
         for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) {
             if (it.key().startsWith(u"APP_NEREUS")) { continue; }
             const auto shown = [](const QString& value) { return value.isEmpty() ? ContactEditor::tr("nothing") : value.simplified(); };
-            fields << ContactEditor::tr("%1 from %2 to %3").arg(nameFor(it.key()), shown(it->first), shown(it->second));
+            fields << ContactEditor::tr("%1 from %2 to %3").arg(fieldInWords(it.key()), shown(it->first), shown(it->second));
         }
     }
     return ContactEditor::tr("%1 UTC  %2").arg(at, what) + (fields.isEmpty() ? QString() : QStringLiteral(": ") + fields.join(u"; "));
@@ -131,6 +110,7 @@ ContactEditor::ContactEditor(LogbookAccess* logbook, QWidget* parent, std::funct
     addField(grid, 4, 3, QStringLiteral("COUNTRY"), tr("Country"), ContactFields::countryNames());
     addField(grid, 5, 3, QStringLiteral("TX_PWR"), tr("Power (W)"));
     addField(grid, 6, 3, QStringLiteral("COMMENT"), tr("Comment"));
+    addField(grid, 7, 0, kPlace, tr("Logged from"), {QString()}); // Its choices are the log's.
     column->addLayout(grid);
 
     m_historyBox = new QWidget(this);
@@ -264,9 +244,11 @@ void ContactEditor::open(QVector<QUuid> contacts)
         QVector<LogContact> found;
         qsizetype next{0};
         QString problem;
+        QVector<QJsonObject> places;
     };
-    const auto reading = std::make_shared<Reading>(Reading{std::move(contacts), {}, 0, {}});
+    const auto reading = std::make_shared<Reading>(Reading{std::move(contacts), {}, 0, {}, {}});
     log->inBatches(this, [reading](LogbookStore& store) {
+        if (reading->next == 0) { reading->places = store.locations(); }
         const qsizetype to = std::min<qsizetype>(reading->contacts.size(), reading->next + LogbookStore::kBatch);
         for (; reading->next < to; ++reading->next) {
             const std::optional<LogContact> contact = store.contact(reading->contacts.at(reading->next));
@@ -286,6 +268,8 @@ void ContactEditor::open(QVector<QUuid> contacts)
             return;
         }
         m_contacts = reading->found;
+        m_places = reading->places;
+        fillPlaces();
         fill();
         setBusy(false);
         if (m_contacts.size() == 1) { askHistory(m_contacts.first().uid); }
@@ -302,6 +286,17 @@ QString ContactEditor::valueOf(const LogContact& contact, const QString& name)
     if (name == u"BAND") { return entry.band.trimmed().toLower(); }
     if (name == u"COUNTRY") { return ContactFields::derive(entry).country; }
     return contact.field(name).trimmed();
+}
+
+void ContactEditor::fillPlaces()
+{
+    QComboBox* const list = m_fields[kPlace].list;
+    list->clear();
+    for (const QJsonObject& place : std::as_const(m_places)) { list->addItem(StationPlaces::inWords(place), place.value("id").toString()); }
+    for (const LogContact& contact : std::as_const(m_contacts)) {
+        const QString id = valueOf(contact, kPlace);
+        if (!id.isEmpty() && list->findData(id) < 0) { list->addItem(tr("A location that is not in the list any more"), id); }
+    }
 }
 
 void ContactEditor::fill()
@@ -403,6 +398,12 @@ bool ContactEditor::readFields(QMap<QString, QString>& out)
                 continue;
             }
             out.insert(it.key(), megahertz(value));
+        } else if (it.key() == kPlace) {
+            // The callsign and the grid were those of the place.
+            const auto place = std::find_if(m_places.cbegin(), m_places.cend(), [&value](const QJsonObject& one) {
+                return one.value("id").toString() == value;
+            });
+            out.insert(place == m_places.cend() ? QMap<QString, QString>{{kPlace, value}} : StationPlaces::fieldsOf(*place));
         } else {
             out.insert(it.key(), it.key() == u"CALL" ? value.toUpper() : value);
         }

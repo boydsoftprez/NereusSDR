@@ -154,7 +154,7 @@ private slots:
     {
         const auto files = entriesOf(SupportBundle::buildCoreBundle(SupportBundle::gatherInputs(nullptr)));
         QCOMPARE(QJsonDocument::fromJson(files.value("logbook.json")).object().value("note").toString(),
-                 "There was no station log here.");
+                 "There was no logbook here.");
     }
 
     void countsAndKindsAndNoneOfTheWords()

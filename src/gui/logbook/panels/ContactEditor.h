@@ -59,6 +59,7 @@ private:
     };
     void addField(QGridLayout* grid, int row, int column, const QString& name, const QString& title, const QStringList& choices = {});
     void fill();
+    void fillPlaces();
     void put(Field& field, const QString& value, bool changed);
     void edited(const QString& name);
     QString valueIn(const QString& name) const; // As the operator has it now.
@@ -75,6 +76,7 @@ private:
     const std::function<QDateTime()> m_now;
     LogChanger* m_changer;
     QMap<QString, Field> m_fields;
+    QVector<QJsonObject> m_places;
     QVector<LogContact> m_contacts;
     int m_opened{0}; // Which opening an answer is for.
     bool m_loading{false};

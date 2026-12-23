@@ -160,7 +160,7 @@ private slots:
         QCOMPARE(fieldDay("2A DX"), "2A DX");
         for (const char* wrong : {"", "CT", "3A", "3G CT", "0A CT", "3A XX", "3A ON"}) { QCOMPARE(fieldDay(wrong), ""); }
         QCOMPARE(Contests::exchangeProblem(Contests::kFieldDay, "3A XX"),
-                 "XX is not an ARRL or RAC section. Stations elsewhere send DX.");
+                 "XX is not an ARRL or RAC section. Outside the US and Canada it is DX.");
         QCOMPARE(Contests::exchange(Contests::kCqWwCw, "5"), "05");
         QCOMPARE(Contests::exchange(Contests::kCqWwCw, "40"), "40");
         for (const char* wrong : {"0", "41", "5A", "-5", ""}) { QCOMPARE(Contests::exchange(Contests::kCqWwCw, wrong), ""); }
@@ -238,7 +238,7 @@ private slots:
         };
         QCOMPARE(why(session(Contests::kCqWwSsb, "", "05")), "Enter the callsign you use in the contest.");
         QCOMPARE(why(session(Contests::kCqWwSsb, "W4QRA", "41")), "A CQ zone is a number from 1 to 40.");
-        QCOMPARE(why(session(Contests::kFieldDay, "W4QRA", "3A ZZ")), "ZZ is not an ARRL or RAC section. Stations elsewhere send DX.");
+        QCOMPARE(why(session(Contests::kFieldDay, "W4QRA", "3A ZZ")), "ZZ is not an ARRL or RAC section. Outside the US and Canada it is DX.");
         ContestSession power = session(Contests::kFieldDay, "W4QRA", "3A CT");
         power.power = 3;
         QCOMPARE(why(power), "The power multiplier is 1, 2 or 5.");

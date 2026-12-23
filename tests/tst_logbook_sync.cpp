@@ -135,41 +135,41 @@ private slots:
         QCOMPARE(master.saveContact(entry), LogbookStore::SaveResult::Saved);
         entry.call = "JA1ABC";
         QCOMPARE(replica.saveContact(entry), LogbookStore::SaveResult::Saved);
-        LogbookSync sync(&client, identity, nullptr);
         RemoteLogbookAccess copy(LogbookStore::replicaPath(identity), identity);
         copy.setClient(&client);
         copy.wake();
         QTRY_VERIFY_WITH_TIMEOUT(copy.status().contains("Synced") && copy.waiting() == 0, 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(sync.uploadStatus().contains("off on the Core"), 10000);
-        QVERIFY(sync.uploadStatus().contains("off on the Core"));
         QVector<LogbookStore::Contact> rows;
         int count = 0;
         QTRY_VERIFY_WITH_TIMEOUT(master.page({}, 0, 10, rows, count) && count == 2, 10000);
         QVERIFY(replica.page({}, 0, 10, rows, count));
         QCOMPARE(count, 2);
-        LogbookSync mismatch(&client, QByteArray(32, 'x'), nullptr);
         RemoteLogbookAccess other(dir.filePath("logbook-replicas/other.sqlite"), QByteArray(32, 'x'));
         other.setClient(&client);
         QTRY_VERIFY(other.status().contains("Pair"));
-        QVERIFY(sync.canConfigureUploads());
-        QSignalSpy finished(&sync, &LogbookSync::configurationFinished);
+        // As an app of version 1 sets the uploads up.
+        const auto configure = [&client](const QJsonObject& request) {
+            QSignalSpy answers(&client, &StationClient::commandResponse);
+            const quint32 id = client.invokeCommand("wavelog.configure.v1", {{0, "batch", MirrorWireKind::Utf8,
+                QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))}});
+            std::optional<bool> accepted;
+            const bool answered = QTest::qWaitFor([&] {
+                for (const auto& answer : answers) {
+                    const auto message = answer.first().value<SessionMessage>();
+                    if (message.commandId == id) { accepted = message.accepted; }
+                }
+                return accepted.has_value();
+            }, 10000);
+            return answered && *accepted;
+        };
         const QJsonObject config{{"action", "set"}, {"server", "https://log.example"},
                                  {"key", "fixture-secret"}, {"station", 9}};
-        QVERIFY(!mismatch.configureUploads(config));
-        QVERIFY(sync.configureUploads(config));
-        QTRY_COMPARE(finished.count(), 1);
-        QVERIFY(finished.takeFirst().first().toBool());
-        QTRY_VERIFY(sync.uploadStatus().contains("#9"));
-        QVERIFY(!sync.uploadStatus().contains("fixture-secret"));
+        QVERIFY(configure(config));
+        QCOMPARE(service.uploads()->station(), 9);
         QVERIFY(service.uploads()->enabled());
-        QVERIFY(sync.configureUploads({{"action", "enabled"}, {"enabled", false}}));
-        QTRY_COMPARE(finished.count(), 1);
-        QVERIFY(finished.takeFirst().first().toBool());
+        QVERIFY(configure({{"action", "enabled"}, {"enabled", false}}));
         QVERIFY(!service.uploads()->enabled());
-        QVERIFY(sync.configureUploads({{"action", "set"}, {"server", "https://other.example"},
-                                       {"station", 1}}));
-        QTRY_COMPARE(finished.count(), 1);
-        QVERIFY(!finished.takeFirst().first().toBool());
+        QVERIFY(!configure({{"action", "set"}, {"server", "https://other.example"}, {"station", 1}}));
         WavelogSync restored(reader);
         QVERIFY(WavelogCredentials::restoreService(restored, dir.path(), dir.path()));
         QCOMPARE(restored.uploads()->station(), 9);

@@ -15,7 +15,7 @@ struct Panel {
 };
 constexpr Panel kPanels[] = {
     {"new", QT_TRANSLATE_NOOP("Logbook", "New contact")},
-    {"station", QT_TRANSLATE_NOOP("Logbook", "Station and QRZ")},
+    {"station", QT_TRANSLATE_NOOP("Logbook", "Callsign and QRZ")},
     {"log", QT_TRANSLATE_NOOP("Logbook", "Log")},
     {"map", QT_TRANSLATE_NOOP("Logbook", "Map")},
     {"onAir", QT_TRANSLATE_NOOP("Logbook", "On the air")},
@@ -29,7 +29,7 @@ constexpr Panel kPanels[] = {
     {"sync", QT_TRANSLATE_NOOP("Logbook", "Sync and history")},
     {"alerts", QT_TRANSLATE_NOOP("Logbook", "Alerts")},
     {"wsjtx", QT_TRANSLATE_NOOP("Logbook", "WSJT-X")},
-    {"locations", QT_TRANSLATE_NOOP("Logbook", "Station locations")},
+    {"locations", QT_TRANSLATE_NOOP("Logbook", "Your station locations")},
     {"backups", QT_TRANSLATE_NOOP("Logbook", "Backups")},
     {"qrzLogbook", QT_TRANSLATE_NOOP("Logbook", "Your QRZ logbook")},
 };

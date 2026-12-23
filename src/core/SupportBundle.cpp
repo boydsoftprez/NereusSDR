@@ -447,9 +447,9 @@ QByteArray SupportBundle::logbookJson(const Inputs& inputs)
 {
     QJsonObject obj;
     if (!inputs.logbook.valid()) {
-        obj[QStringLiteral("note")] = QStringLiteral("There was no station log here.");
+        obj[QStringLiteral("note")] = QStringLiteral("There was no logbook here.");
     } else if (inputs.logbook.wait_for(kLogbookWait) != std::future_status::ready) {
-        obj[QStringLiteral("note")] = QStringLiteral("The station log was busy and did not answer in time.");
+        obj[QStringLiteral("note")] = QStringLiteral("The logbook was busy and did not answer in time.");
     } else {
         obj = inputs.logbook.get();
     }

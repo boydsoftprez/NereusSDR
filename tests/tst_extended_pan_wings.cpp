@@ -32,6 +32,7 @@
 #include <cmath>
 
 #include "gui/SpectrumWidget.h"
+#include "models/BandPlanManager.h"
 #include "core/WidebandFftEngine.h"
 #include "core/spectrum/ExtendedSpectrumReducer.h"
 
@@ -171,6 +172,58 @@ private slots:
 
         sw.setExtendedViewAllowed(false);   // operator override wins
         QVERIFY(!sw.extendedMode());
+    }
+
+    void band_fit_does_not_pulse_wideband_on_rate_drop_data()
+    {
+        QTest::addColumn<int>("oldRate");
+        QTest::addColumn<int>("oldSpan");
+        QTest::addColumn<int>("newRate");
+        QTest::addColumn<int>("newSpan");
+        QTest::addColumn<int>("centre");
+        QTest::newRow("80-60") << 384000 << 300000 << 48000 << 15000 << 5359000;
+        QTest::newRow("40-60") << 384000 << 200000 << 48000 << 15000 << 5359000;
+        QTest::newRow("40-30") << 384000 << 200000 << 96000 << 50000 << 10125000;
+        QTest::newRow("20-30") << 384000 << 350000 << 96000 << 50000 << 10125000;
+        QTest::newRow("20-17") << 384000 << 350000 << 192000 << 100000 << 18118000;
+        QTest::newRow("15-17") << 768000 << 450000 << 192000 << 100000 << 18118000;
+        QTest::newRow("15-12") << 768000 << 450000 << 192000 << 100000 << 24940000;
+        QTest::newRow("10-12") << 1536000 << 1413120 << 192000 << 100000 << 24940000;
+    }
+
+    void band_fit_does_not_pulse_wideband_on_rate_drop()
+    {
+        QFETCH(int, oldRate);
+        QFETCH(int, oldSpan);
+        QFETCH(int, newRate);
+        QFETCH(int, newSpan);
+        QFETCH(int, centre);
+        BandPlanManager plans;
+        plans.loadPlans();
+        SpectrumWidget sw;
+        sw.setBandPlanManager(&plans);
+        sw.setExtendedViewAllowed(true);
+        sw.setLocalWidebandAvailable(true);
+        sw.setSampleRate(oldRate);
+        sw.restoreBandZoom(7100000);
+        QVERIFY(sw.zoomPreset() == SpectrumWidget::ZoomPreset::Band);
+        sw.setDisplayWindowClamped(sw.centerFrequency(), oldSpan);
+        QVERIFY(sw.bandwidth() > newRate);
+        QVERIFY(!sw.extendedMode());
+        QSignalSpy demand(&sw, &SpectrumWidget::widebandExtensionStateChanged);
+        // streamCentreChanged delivers the new DDC rate before updateBandZoom
+        // finishes fitting the target band. A true/false pair drives relays.
+        sw.setSampleRate(newRate);
+        sw.setDisplayWindowClamped(centre, newSpan);
+        QCOMPARE(demand.size(), 0);
+        QVERIFY(!sw.extendedMode());
+        sw.zoomBy(4.0);
+        QVERIFY(sw.extendedMode());
+        QCOMPARE(demand.size(), 1);
+        QVERIFY(demand.first().first().toBool());
+        sw.zoomBy(0.25);
+        QVERIFY(!sw.extendedMode());
+        QCOMPARE(demand.size(), 2);
     }
 
     // Defect 1. Outside extended mode the island must be the whole panel, or

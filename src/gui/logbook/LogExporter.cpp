@@ -10,6 +10,10 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QPointer>
 #include <QSaveFile>
 
 #include <algorithm>
@@ -102,7 +106,117 @@ struct Run {
     }
 };
 
+// A log or a backup of one, wherever it is.
+bool isLogbook(const QString& path)
+{
+    QFile file(path);
+    return LogbookStore::isKeptElsewhere(path) || (file.open(QIODevice::ReadOnly) && file.read(15) == "SQLite format 3");
+}
+
+struct BackupRun : std::enable_shared_from_this<BackupRun> {
+    QPointer<LogbookAccess> logbook;
+    QPointer<QObject> context;
+    QString id;
+    std::function<QString()> choose;
+    std::function<void(Saved, QString)> done;
+    std::unique_ptr<QSaveFile> file;
+    qint64 written{0};
+    qint64 unreadable{0};
+
+    void ask(qint64 after)
+    {
+        if (!context || !logbook) { return; }
+        logbook->ask({{"type", "backup"}, {"action", "contacts"}, {"id", id}, {"after", after}},
+                     [self = shared_from_this(), after](const QJsonObject& answer) {
+            if (!self->context) { return; }
+            // Later, as choosing a file waits for the operator.
+            QMetaObject::invokeMethod(self->context, [self, answer, after] { self->take(answer, after); }, Qt::QueuedConnection);
+        });
+    }
+
+    void fail(const QString& why)
+    {
+        file.reset(); // Drops what was not committed.
+        done(Saved::No, tr("Nothing was saved. %1").arg(why));
+    }
+
+    bool open()
+    {
+        const QString path = choose();
+        if (!context) { return false; }
+        if (path.isEmpty()) {
+            done(Saved::NotChosen, {});
+            return false;
+        }
+        if (isLogbook(path)) {
+            fail(tr("That is a logbook or a backup of one. Choose another file."));
+            return false;
+        }
+        file = std::make_unique<QSaveFile>(path);
+        const QByteArray header = LogFiles::adifHeader();
+        if (file->open(QIODevice::WriteOnly) && file->write(header) == header.size()) { return true; }
+        fail(file->errorString());
+        return false;
+    }
+
+    void take(const QJsonObject& answer, qint64 after)
+    {
+        if (!answer.value("ok").toBool()) {
+            if (answer.value("unknown").toBool()) {
+                done(Saved::CoreTooOld, tr("This Core needs an update to save a backup as ADIF."));
+            } else {
+                fail(answer.value("reason").toString());
+            }
+            return;
+        }
+        const QJsonArray records = answer.value("records").toArray();
+        const qint64 next = answer.value("next").toInteger();
+        unreadable += answer.value("unreadable").toInteger();
+        if (next != 0 && next <= after) {
+            fail(tr("The Core sent an answer that cannot be used."));
+            return;
+        }
+        if (records.isEmpty() && next == 0 && written == 0) {
+            fail(tr("There is no contact in this backup."));
+            return;
+        }
+        if (!file && !open()) { return; }
+        for (const QJsonValue& record : records) {
+            const QByteArray line = record.toString().toUtf8();
+            if (file->write(line) != line.size()) {
+                fail(file->errorString());
+                return;
+            }
+            ++written;
+        }
+        if (next != 0) {
+            ask(next);
+            return;
+        }
+        const QString path = QDir::toNativeSeparators(file->fileName());
+        if (!file->commit()) {
+            fail(file->errorString());
+            return;
+        }
+        const QString words = tr("Saved %1 to %2.").arg(contactsInWords(written), path);
+        done(Saved::Yes, unreadable == 0 ? words
+                                         : words + u' ' + tr("%1 could not be read and are not in the file.").arg(contactsInWords(unreadable)));
+    }
+};
+
 } // namespace
+
+void saveBackup(LogbookAccess* logbook, QObject* context, const QString& id, std::function<QString()> choose,
+                std::function<void(Saved, QString)> done)
+{
+    const auto running = std::make_shared<BackupRun>();
+    running->logbook = logbook;
+    running->context = context;
+    running->id = id;
+    running->choose = std::move(choose);
+    running->done = std::move(done);
+    running->ask(0);
+}
 
 void run(LogbookAccess* logbook, QObject* context, const Job& job, std::function<void(bool, QString)> done)
 {

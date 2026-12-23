@@ -127,7 +127,7 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
                 .arg(name, missing);
         }
         return QStringLiteral("The %1 key lacks a permission. It needs to read contacts, create and update contacts, "
-                              "delete contacts, read station locations, and create and update radios. "
+                              "delete contacts, read your station locations, and create and update radios. "
                               "New contacts still go if the key allows it.").arg(name);
     case ServiceProblem::TooOld:
         if (wavelog && !missing.isEmpty()) {
@@ -141,7 +141,7 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
         return QStringLiteral("This version of %1 is too old. Update it.").arg(name);
     case ServiceProblem::PasswordRefused:
         if (service == u"qrz") {
-            return QStringLiteral("QRZ refused the password. Sign in again. Logging continues, and stations you have "
+            return QStringLiteral("QRZ refused the password. Sign in again. Logging continues, and callsigns you have "
                                   "worked before are still filled in.");
         }
         return QStringLiteral("%1 refused the password. Enter it again.").arg(name);
@@ -165,7 +165,7 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
     case ServiceProblem::StorageFull:
         return QStringLiteral("There is no room to save. The contact is not logged.");
     case ServiceProblem::StationRefused:
-        return QStringLiteral("The %1 key may not use this station location. Choose another station location in Setup, "
+        return QStringLiteral("The %1 key may not use this location. Choose another Wavelog location in Setup, "
                               "or enter a key of the account that owns it.").arg(name);
     case ServiceProblem::LogsNotCompared:
         return QStringLiteral("Look at both logs first. Until then nothing is sent to %1 and nothing is changed "
@@ -204,6 +204,19 @@ QString problemText(const QString& service, ServiceProblem problem, qint64 waiti
     // WSJT-X holds its own contacts, and one that was not saved is not held.
     const bool held = waiting > 0 && service != u"wsjtx" && problem != ServiceProblem::StorageFull;
     return wordsFor(service, problem, missing) + u' ' + count + (held ? QStringLiteral(" Nothing is lost.") : QString());
+}
+
+ServiceProblem problemIn(const QString& service, const QString& text)
+{
+    // Up to where a permission, or what an old version cannot do, is named.
+    const auto start = [&service](ServiceProblem problem) {
+        const QString words = wordsFor(service, problem, {}).section(QStringLiteral(". "), 0, 0);
+        return words.endsWith(u'.') ? words.chopped(1) : words;
+    };
+    for (const ProblemName& known : kProblems) {
+        if (text.startsWith(start(known.problem))) { return known.problem; }
+    }
+    return text.startsWith(start(ServiceProblem::LogsNotCompared)) ? ServiceProblem::LogsNotCompared : ServiceProblem::None;
 }
 
 ServiceQueue::ServiceQueue(LogbookStore& store, const QString& service, const QString& destination, const Key& key)
@@ -488,9 +501,9 @@ bool ServiceQueue::signInReplaced()
     return write([&] {
         return run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL "
                    "WHERE service=? AND destination IN(?,?) AND (last_problem LIKE 'key-refused%' "
-                   "OR last_problem LIKE 'password-refused%' OR last_problem LIKE 'station-refused%' "
+                   "OR last_problem LIKE 'password-refused%' OR last_problem LIKE ? "
                    "OR last_problem='too-old')", // Too old for the key from before.
-                   {m_service, m_key.account, m_destination});
+                   {m_service, m_key.account, m_destination, nameOf(ServiceProblem::StationRefused).toString() + u'%'});
     });
 }
 

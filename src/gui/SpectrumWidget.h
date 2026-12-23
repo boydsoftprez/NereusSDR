@@ -1,4 +1,7 @@
 // Modification history (NereusSDR):
+//   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
+//                Joe Torrey's (WD5Y) per-row waterfall palette from
+//                a977d5341 (#915) to live and recalled rows.
 //   2026-12-13 - roundtableInspectorSpot takes the inspector's width, which
 //                its grip zooms. Brian Sutton (W4KZO), AI-assisted via Claude
 //                Code / Opus 5.5.
@@ -4321,6 +4324,22 @@ private:
     // One row's step of Clarity's drawn floor toward its target
     // (setClarityFloorTargetDbm).
     void   slewClarityFloor();
+    // Per-row inputs for the waterfall colour map. The row loop colours every
+    // display pixel, so the effective levels, palette stops and custom LUT
+    // are resolved once per row instead of once per pixel. dbmToRgb() builds
+    // one of these and delegates, so its output is unchanged.
+    struct WfRowColorMap {
+        bool isTx{false};
+        WfColorScheme scheme{WfColorScheme::Default};
+        float low{0.0f};
+        float high{1.0f};
+        const WfGradientStop* stops{nullptr};
+        int stopCount{0};
+        const QRgb* customLut{nullptr};  // 101 entries; null when not valid
+        QRgb txLowColor{0};
+    };
+    WfRowColorMap wfRowColorMap() const;
+    QRgb   dbmToRgbWithMap(float dbm, const WfRowColorMap& map) const;
     QRgb   dbmToRgb(float dbm) const;
     void traceWaterfallState(const QVector<float>& calibratedPixelsDbm,
                              const QRgb* scanline, int width, qint64 rowTimeMs);

@@ -249,6 +249,7 @@ void QrzLookupService::findOut()
         return;
     }
     if (!known()) { m_refused = false; }
+    tellIfChanged();
     for (const auto& then : std::exchange(m_whenKnown, {})) { then(); }
     next();
 }
@@ -266,6 +267,7 @@ void QrzLookupService::refused()
 {
     m_refused = true;
     m_problem = ServiceProblem::PasswordRefused;
+    tellIfChanged();
     if (!m_logbook) { return; }
     m_logbook->worker()->ask<bool>(this, [service = id(), key = key()](LogbookStore& store) {
         return ServiceQueue(store, service, key.account, key)
@@ -323,6 +325,7 @@ void QrzLookupService::lookedUp(bool found)
         result.problem = m_line->problem();
     }
     m_problem = result.problem;
+    if (m_problem != ServiceProblem::PasswordRefused) { tellIfChanged(); }
     if (found || result.problem == ServiceProblem::None) {
         if (m_kept.size() >= kMostKept) { m_kept.clear(); }
         Result kept = result;
@@ -418,14 +421,32 @@ void QrzLookupService::answerLookup(const QJsonObject& request, std::function<vo
     });
 }
 
-void QrzLookupService::answerState(const std::function<void(QJsonObject)>& answer)
+QString QrzLookupService::stateNow() const
 {
-    const QString state = !m_signIn         ? QStringLiteral("off")
+    return !m_signIn                        ? QStringLiteral("off")
         : m_refused.value_or(false)         ? QStringLiteral("broken")
         : m_problem != ServiceProblem::None ? QStringLiteral("waiting")
                                             : QStringLiteral("ok");
+}
+
+QJsonObject QrzLookupService::told() const
+{
+    if (!known()) { return {}; }
+    return {{"id", id()}, {"state", stateNow()}, {"problem", problemText(id(), m_problem, 0)}, {"waiting", 0}, {"lastOk", QString()}};
+}
+
+void QrzLookupService::tellIfChanged()
+{
+    const QJsonObject now = told();
+    if (now.isEmpty() || now == m_told) { return; }
+    m_told = now;
+    if (m_logbook) { m_logbook->serviceChanged(); }
+}
+
+void QrzLookupService::answerState(const std::function<void(QJsonObject)>& answer)
+{
     answer({{"ok", true}, {"service", id()}, {"signedIn", m_signIn.has_value()},
-            {"canSignIn", m_signIns && m_signIns->canWrite()}, {"state", state},
+            {"canSignIn", m_signIns && m_signIns->canWrite()}, {"state", stateNow()},
             {"problem", problemText(id(), m_problem, 0)}, {"waiting", 0}});
 }
 

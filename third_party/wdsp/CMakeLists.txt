@@ -177,6 +177,12 @@ target_compile_definitions(wdsp_static PRIVATE
     $<$<BOOL:${NEREUS_BUILD_TESTS}>:NEREUS_BUILD_TESTS>
 )
 
+# Only the Linux ARM64 receiver has been profiled for this specialization.
+# No changes to floating-point flags, other targets or the WDSP ABI.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    target_compile_definitions(wdsp_static PRIVATE NEREUS_NNR_ARM64_CONV)
+endif()
+
 # Platform-specific configuration
 if(WIN32)
     target_link_libraries(wdsp_static PRIVATE avrt)
@@ -265,3 +271,12 @@ set_source_files_properties(${WDSP_EDITED_SOURCES}
     PROPERTIES COMPILE_OPTIONS
         "$<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-parentheses>"
 )
+
+# Schedule the specialized NNR kernels for the Pi 4. GCC also improved on
+# Pi 5 with these settings. Keep the target ISA and floating-point rules
+# unchanged. See docs/architecture/wdsp220-verification/pi4-cw-premium.md.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$"
+   AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    set_property(SOURCE src/nnet.c TARGET_DIRECTORY wdsp_static APPEND PROPERTY COMPILE_OPTIONS
+        "$<$<CONFIG:Release,RelWithDebInfo>:-fno-schedule-insns;-mtune=cortex-a72;-frename-registers>")
+endif()

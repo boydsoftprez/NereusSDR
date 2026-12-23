@@ -104,6 +104,26 @@ private slots:
         }
     }
 
+    // WSJT-X does not know the station locations of the log. What it does say
+    // about the station is believed.
+    void stampsWhereTheStationIs()
+    {
+        Desk desk;
+        Window window(&desk.log, desk.list());
+        window.logging.setPlace([] {
+            return QMap<QString, QString>{{"APP_NEREUS_LOCATION", "cabin"}, {"MY_RIG", "Bench"}, {"BAND", "160m"}};
+        });
+        const WsjtxContact sent;
+        window.hear(wsjtxLogged(sent));
+        window.hear(wsjtxAdif(sent));
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        const QVector<LogContact> all = desk.contacts();
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().field("APP_NEREUS_LOCATION"), "cabin");
+        QCOMPARE(all.first().field("MY_RIG"), "Bench");
+        QVERIFY(all.first().field("BAND").compare("160m", Qt::CaseInsensitive) != 0);
+    }
+
     void leavesTheContactBeingTypedAlone()
     {
         Desk desk;
@@ -377,7 +397,7 @@ private slots:
         QTest::qWait(120);
         QCOMPARE(logging.hearing(), Hearing::NotHeardYet);
         QCOMPARE(logging.problem(), ServiceProblem::None);
-        QCOMPARE(logging.statusText(), "Not heard yet.");
+        QCOMPARE(logging.statusText(), "Nothing heard so far.");
         QCOMPARE(logging.helpText(), QString("In WSJT-X, open Settings, then Reporting. Set UDP Server to 127.0.0.1 "
                                              "and its port number to %1.").arg(port));
         window.hear("not from WSJT-X");

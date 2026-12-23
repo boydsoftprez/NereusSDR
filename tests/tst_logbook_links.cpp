@@ -173,7 +173,7 @@ private slots:
         QCOMPARE(words("stationCall"), "");
         QCOMPARE(words("chosen_time"), "2026-01-01 12:00:00");
         QCOMPARE(words("chosen_mode"), "40m CW");
-        QCOMPARE(words("chosen_confirmed"), "Not yet");
+        QCOMPARE(words("chosen_confirmed"), "No");
         QVERIFY(words("chosenVerdict").startsWith("Your first contact with"));
         QCOMPARE(desk.contact.call(), "LU4QSB"); // The entry is as it was.
         // Back and forth by hand.

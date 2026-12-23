@@ -92,6 +92,9 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-23 - setPassbandOffset(): the CW receive shift (R-CW-24).
+//                 Simo (IU3QEZ), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-10-12 - Track the approved workspace text minimum in paint caches.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - A GPU surface (a QRhiWidget child) on GPU builds: kept
@@ -151,6 +154,12 @@ public:
     // Wo der Empfaenger steht. Die Achse wird darum herum gezeichnet.
     void setVfoFrequency(double hz);
     double vfoFrequency() const { return m_vfoHz; }
+    // NereusSDR (R-CW-24): where filter offset 0 lies from the VFO, in Hz:
+    // SliceModel::cwShiftHz(), minus the pitch in CWU, plus it in CWL, 0 in
+    // every other mode. The axis and VFO line stay on the dial, and the
+    // filter numbers in and out of the pane stay baseband.
+    void setPassbandOffset(int hz);
+    int  passbandOffset() const { return m_passbandOffsetHz; }
     int    spanHz() const { return m_spanHz; }
     /// Die geglaettete Kurve. Nur fuer Pruefungen: die Glaettung ist
     /// das, was der Bediener als "ruhig" oder "verzoegert" erlebt, und
@@ -269,11 +278,14 @@ private:
 
     int    hzToX(int hz) const;
     int    xToHz(int x) const;
+    // NereusSDR: the x of a baseband filter frequency (setPassbandOffset).
+    int    passbandToX(int hz) const { return hzToX(hz + m_passbandOffsetHz); }
     QRect  plotRect() const;
 
     QString m_label{QStringLiteral("RX1")};
     QColor  m_accent;
     double  m_vfoHz{0.0};
+    int     m_passbandOffsetHz{0};
     bool m_hasMiniTrace{false};
     bool m_miniTransmit{false};
     QString traceLabel() const;
@@ -370,6 +382,7 @@ private:
         int scale{0};
         QImage::Format format{QImage::Format_Invalid};
         double vfoHz{0.0};
+        int passbandOffsetHz{0};
         int spanHz{0};
         int low{0};
         int high{0};
@@ -448,6 +461,7 @@ private:
         qreal dpr{0.0};
         quint64 colors{0};
         double vfoHz{0.0};
+        int passbandOffsetHz{0};
         int spanHz{0};
         int low{0};
         int high{0};
@@ -462,6 +476,7 @@ private:
         qreal dpr{0.0};
         quint64 colors{0};
         double vfoHz{0.0};
+        int passbandOffsetHz{0};
         int spanHz{0};
         int low{0};
         int high{0};

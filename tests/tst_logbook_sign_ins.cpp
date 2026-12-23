@@ -474,13 +474,62 @@ private slots:
         m_keys->locked = true;
         QVERIFY(!store->write("wavelog", {{}, kKey, {{"server", "https://three.example"}}}));
         QVERIFY(!store->read("wavelog"));
-        QVERIFY(!WavelogCredentials::forget());
+        WavelogSync owner(kNoRadio);
+        owner.uploads()->setSignIns(SignInStore::forDesktop(), false);
+        const auto forgotten = [&owner] {
+            std::optional<bool> done;
+            WavelogCredentials::forget(owner, [&done](bool ok) { done = ok; });
+            return QTest::qWaitFor([&done] { return done.has_value(); }, 10000) && *done;
+        };
+        QVERIFY(!forgotten());
         m_keys->locked = false;
         QCOMPARE(store->read("wavelog")->secret, kOther);
-        QVERIFY(WavelogCredentials::forget());
+        QVERIFY(forgotten());
         QVERIFY(!WavelogCredentials::remembered());
         QVERIFY(!store->read("wavelog"));
         QVERIFY(store->read("qrz"));
+    }
+
+    // The system may ask the operator first, so the window reads, keeps and
+    // forgets the key without waiting for it.
+    void desktopKeyWithoutHoldingTheWindow()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QUuid id = QUuid::createUuid();
+        settings.setValue("Wavelog/CredentialId", id.toString(QUuid::WithoutBraces));
+        settings.setValue("Wavelog/Server", "https://log.example");
+        m_keys->held.insert({"Wavelog", id}, json({{"server", "https://log.example"}, {"key", kKey}}));
+        m_keys->slowMs = 50;
+        m_keys->onMain = 0;
+        const auto fast = qScopeGuard([this] { m_keys->slowMs = 0; });
+        QTemporaryDir dir;
+        LogbookService logbook({dir.filePath("station-logbook.sqlite"), dir.filePath("backups"), dir.path()},
+                               [] { return QDateTime::currentDateTime(); });
+        WavelogSync sync(kNoRadio);
+        sync.uploads()->setLogbook(&logbook);
+        sync.uploads()->setSignIns(SignInStore::forDesktop(), false);
+        bool restored = false;
+        WavelogCredentials::restoreSoon(sync, [&restored] { restored = true; });
+        QVERIFY(!restored && sync.key().isEmpty());
+        // One who asks meanwhile hears how it is afterwards.
+        std::optional<QJsonObject> state;
+        sync.uploads()->request({{"do", "state"}}, {}, [&state](const QJsonObject& answer) { state = answer; });
+        QVERIFY(!state);
+        QTRY_VERIFY(restored && state);
+        QCOMPARE(sync.key(), kKey);
+        QVERIFY(state->value("signedIn").toBool());
+        sync.configure("https://log.example", "Desk", kOther, true);
+        std::optional<bool> done;
+        WavelogCredentials::save(sync, [&done](bool ok) { done = ok; });
+        QTRY_VERIFY(done.has_value());
+        QVERIFY(*done);
+        QCOMPARE(settings.value("Wavelog/Enabled").toString(), "True");
+        QCOMPARE(QJsonDocument::fromJson(m_keys->held.value({"Wavelog", id})).object().value("key").toString(), kOther);
+        done.reset();
+        WavelogCredentials::forget(sync, [&done](bool ok) { done = ok; });
+        QTRY_VERIFY(done.has_value());
+        QVERIFY(*done && !WavelogCredentials::remembered() && m_keys->held.isEmpty());
+        QCOMPARE(m_keys->onMain.load(), 0);
     }
 
     // A new credential file is a new key, whatever became of the one before.

@@ -54,8 +54,6 @@ signals:
     // The Core did not do something that was asked here, and why.
     void notice(const QString& words);
     void statusChanged(const QString& status);
-    // What a version 1 answer says about the Core's Wavelog uploads.
-    void uploadsReported(const QJsonObject& answer);
 
 private:
     struct Prepared;

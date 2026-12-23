@@ -19,6 +19,10 @@
 //   2026-09-23: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code (R-R3-40).
+//   2026-12-21: J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+//               Record thread CPU time and block deadlines independently
+//               of elapsed processing time. Allow rest between calls.
+//               Share FFTW plans between exact-output comparison runs.
 // =================================================================
 
 #if defined(__linux__) && !defined(_GNU_SOURCE)
@@ -83,6 +87,7 @@ typedef struct
     int cpu;             // -1 => not pinned
     const char* dump;
     int flushToZero;
+    int restMs;
 } Options;
 
 static const char* slotName(int slot)
@@ -95,6 +100,15 @@ static double nowUs(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1.0e6 + (double)ts.tv_nsec * 1.0e-3;
+}
+
+static double threadUs(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) {
+        return NAN;
+    }
     return (double)ts.tv_sec * 1.0e6 + (double)ts.tv_nsec * 1.0e-3;
 }
 
@@ -325,14 +339,26 @@ static int runSlot(int slot, const Options* opt, const char* dumpPath)
 
     SignalState sig = {0, 0.0, UINT64_C(0x9E3779B97F4A7C15), 0, 0.0};
     int64_t fed = 0;
+    double cpuUs = 0.0;
+    const struct timespec rest = {opt->restMs / 1000, (opt->restMs % 1000) * 1000000L};
     for (int b = 0; b < blocks; ++b) {
         for (int i = 0; i < kBufferSize; ++i) {
             buffer[2 * i + 0] = nextSample(&sig);
             buffer[2 * i + 1] = 0.0;
         }
+        if (opt->restMs > 0) {
+            struct timespec remaining = rest;
+            while (nanosleep(&remaining, &remaining) != 0 && errno == EINTR) {
+                // Finish the requested pause before either clock starts.
+            }
+        }
+        const double cpuStart = threadUs();
         const double t0 = nowUs();
         xnnr(a, kPosition);
         blockUs[b] = nowUs() - t0;
+        if (b >= warmupBlocks) {
+            cpuUs += threadUs() - cpuStart;
+        }
         const int64_t before = fed / samplesPerFrame;
         fed += kBufferSize;
         blockFrames[b] = (int)(fed / samplesPerFrame - before);
@@ -349,8 +375,13 @@ static int runSlot(int slot, const Options* opt, const char* dumpPath)
     double totalUs = 0.0;
     int64_t frames = 0;
     int measured = 0;
+    int missed = 0;
+    const double blockDurationUs = 1.0e6 * kBufferSize / kDspRate;
     for (int b = warmupBlocks; b < blocks; ++b) {
         totalUs += blockUs[b];
+        if (blockUs[b] > blockDurationUs) {
+            ++missed;
+        }
         frames += blockFrames[b];
         frameUs[measured] = blockFrames[b] > 0 ? blockUs[b] / blockFrames[b] : 0.0;
         blockUs[measured] = blockUs[b];
@@ -376,7 +407,15 @@ static int runSlot(int slot, const Options* opt, const char* dumpPath)
                kBufferSize, framesPerBlock, 1000.0 * kBufferSize / kDspRate,
                totalUs / (double)measured, percentile(blockUs, measured, 0.99),
                maxOf(blockUs, measured));
+        // The original frame-based share remains for historical comparisons.
+        // Use exact block duration below, including partial network frames.
         printf("  share of one core: %.2f%%\n", 100.0 * mean / frameDurationUs);
+        printf("  elapsed budget: %.2f%%  late blocks: %d/%d  rest: %d ms\n",
+               100.0 * totalUs / (measured * blockDurationUs), missed, measured, opt->restMs);
+        if (isfinite(cpuUs)) {
+            printf("  thread CPU budget: %.2f%%  mean: %.1f us/block\n",
+                   100.0 * cpuUs / (measured * blockDurationUs), cpuUs / measured);
+        }
     }
     if (dumpPath) {
         printf("  output written to %s (%lld native doubles)\n", dumpPath,
@@ -464,14 +503,17 @@ static int compareDumps(const char* pathA, const char* pathB)
 static void usage(const char* argv0)
 {
     fprintf(stderr,
-            "usage: %s [--seconds N] [--slot 0|1|2|3] [--cpu N] [--dump FILE] [--flush-to-zero]\n"
+            "usage: %s [--seconds N] [--slot 0|1|2|3] [--cpu N] [--rest-ms N] [--dump FILE] [--flush-to-zero]\n"
             "       %s --compare A B\n"
             "\n"
             "  --seconds N      audio to process per model (default 60)\n"
-            "  --slot 0|1|2|3       0 = Standard, 1 = Premium, 2/3 = new models (default: all)\n"
+            "  --slot 0|1|2|3       0/1 = Voice Standard/Premium, 2/3 = CW Standard/Premium (default: all)\n"
             "  --cpu N          pin the benchmark thread to CPU N (Linux)\n"
-            "  --dump FILE      write the output samples as native doubles; with both\n"
-            "                   models the slot is appended (FILE.slot0, FILE.slot1)\n"
+            "  --rest-ms N      pause between blocks outside timing (default 0 ms)\n"
+            "  --dump FILE      write the output samples as native doubles; with all\n"
+            "                   models the slot is appended (FILE.slot0 through FILE.slot3)\n"
+            "  --wisdom-in FILE   import FFTW plans from a reference run\n"
+            "  --wisdom-out FILE  save FFTW plans for comparison with another build\n"
             "  --flush-to-zero  set flush-to-zero for the benchmark thread\n"
             "  --compare A B    print the max absolute difference and SNR of B against A\n",
             argv0, argv0);
@@ -479,7 +521,9 @@ static void usage(const char* argv0)
 
 int main(int argc, char** argv)
 {
-    Options opt = {60.0, -1, -1, NULL, 0};
+    Options opt = {60.0, -1, -1, NULL, 0, 0};
+    const char* wisdomIn = NULL;
+    const char* wisdomOut = NULL;
     setvbuf(stdout, NULL, _IOLBF, 0);  // keep results in order with WDSP's stderr notes
     for (int i = 1; i < argc; ++i) {
         const char* arg = argv[i];
@@ -491,6 +535,18 @@ int main(int argc, char** argv)
             opt.slot = atoi(argv[++i]);
         } else if (strcmp(arg, "--cpu") == 0 && i + 1 < argc) {
             opt.cpu = atoi(argv[++i]);
+        } else if (strcmp(arg, "--rest-ms") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            const long ms = strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end != '\0' || ms < 0 || ms > 1000) {
+                fprintf(stderr, "error: --rest-ms requires an integer from 0 to 1000\n");
+                return 2;
+            }
+            opt.restMs = (int)ms;
+        } else if (strcmp(arg, "--wisdom-in") == 0 && i + 1 < argc) {
+            wisdomIn = argv[++i];
+        } else if (strcmp(arg, "--wisdom-out") == 0 && i + 1 < argc) {
+            wisdomOut = argv[++i];
         } else if (strcmp(arg, "--dump") == 0 && i + 1 < argc) {
             opt.dump = argv[++i];
         } else if (strcmp(arg, "--flush-to-zero") == 0) {
@@ -529,6 +585,13 @@ int main(int argc, char** argv)
     describeCpu();
     printLoad("start");
 
+    // FFTW_PATIENT can choose different plans across processes even on
+    // one machine. Compare both networks under the reference run's plans.
+    if (wisdomIn && !wdsp_import_wisdom_from_filename(wisdomIn)) {
+        fprintf(stderr, "error: cannot import FFTW wisdom from %s\n", wisdomIn);
+        return 1;
+    }
+
     // Plan the block's two FFTs here first so the FFTW planning time is
     // measured on its own; create_nnr then reuses the plans from FFTW's
     // in-process wisdom.
@@ -566,6 +629,10 @@ int main(int argc, char** argv)
     }
 
     printf("\n");
+    if (ok && wisdomOut && !wdsp_export_wisdom_to_filename(wisdomOut)) {
+        fprintf(stderr, "error: cannot save FFTW wisdom to %s\n", wisdomOut);
+        return 1;
+    }
     printLoad("end");
     return ok ? 0 : 1;
 }

@@ -40,8 +40,8 @@ public:
     Scale(BandMapPanel* panel, GoToSpot go, Tune tune) : QWidget(panel), m_go(std::move(go)), m_tune(std::move(tune))
     {
         setObjectName(QStringLiteral("bandMapScale"));
-        setAccessibleName(BandMapPanel::tr("Stations around the radio's frequency"));
-        setAccessibleDescription(BandMapPanel::tr("Up and Down choose a station, Enter tunes to it"));
+        setAccessibleName(BandMapPanel::tr("Callsigns around the radio's frequency"));
+        setAccessibleDescription(BandMapPanel::tr("Up and Down choose a callsign, Enter tunes to it"));
         setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);
     }
@@ -334,7 +334,7 @@ void BandMapPanel::refresh()
 void BandMapPanel::sayCount()
 {
     const auto many = m_scale->rows().size();
-    QString words = many == 1 ? tr("1 station") : tr("%1 stations").arg(many);
+    QString words = many == 1 ? tr("1 callsign") : tr("%1 callsigns").arg(many);
     if (m_scale->leftOut() > 0) { words = tr("%1, %2 more in On the air").arg(words).arg(m_scale->leftOut()); }
     const QString problem = m_spots->problem();
     setWords(m_words, !m_contact->radio().known ? tr("Connect a radio to see the band around it.") : problem.isEmpty() ? words : problem);

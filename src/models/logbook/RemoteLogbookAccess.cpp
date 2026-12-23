@@ -378,10 +378,7 @@ void RemoteLogbookAccess::takeContacts(const SessionMessage& message)
         int added = 0;
         const bool ok = store.acknowledge(request, reply, added);
         return Taken{ok, more, false, false, store.waitingForCore(), store.error(), {}};
-    }, [this, reply](const Taken& result) {
-        if (result.ok) { emit uploadsReported(reply); }
-        taken(result);
-    });
+    }, [this](const Taken& result) { taken(result); });
 }
 
 void RemoteLogbookAccess::takeChanges(const QJsonObject& reply)

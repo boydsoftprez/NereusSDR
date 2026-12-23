@@ -42,7 +42,7 @@ SendSpotDialog::SendSpotDialog(const Ways& ways, const Station& station, QWidget
     : QDialog(parent), m_logbook(ways.logbook), m_sources(ways.sources), m_places(ways.places), m_ways(ways)
 {
     setObjectName(QStringLiteral("sendSpot"));
-    setWindowTitle(station.call.trimmed().isEmpty() ? tr("Spot a station") : tr("Spot %1").arg(station.call.trimmed().toUpper()));
+    setWindowTitle(station.call.trimmed().isEmpty() ? tr("Send a spot") : tr("Spot %1").arg(station.call.trimmed().toUpper()));
     setAttribute(Qt::WA_StyledBackground);
     setStyleSheet(WorkspacePreview::lookQss(
         QStringLiteral("QDialog#sendSpot { background: %1; }").arg(Style::kAppBg), this));
@@ -199,7 +199,7 @@ QString SendSpotDialog::problem() const
 void SendSpotDialog::refresh()
 {
     const QString said = SpotSender::problem(m_call->text(), hz(), m_comment->text());
-    setWords(m_line, said.isEmpty() ? line() : tr("Nothing yet. %1").arg(said));
+    setWords(m_line, said.isEmpty() ? line() : tr("Nothing so far. %1").arg(said));
     setWords(m_count, tr("%1 of %2 characters").arg(m_comment->text().trimmed().size()).arg(SpotSender::kMostComment));
     for (QLineEdit* const field : {m_call, m_mhz, m_mode, m_reference, m_comment}) { field->setEnabled(!m_sending); }
 

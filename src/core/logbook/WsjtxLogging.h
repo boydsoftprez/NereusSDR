@@ -57,6 +57,8 @@ public:
                  QObject* parent = nullptr, const WsjtxTimes& times = {});
     ~WsjtxLogging() override; // What is not in the log yet is held.
 
+    // Where the operator logs from now, by ADIF name, for what WSJT-X does not say.
+    void setPlace(std::function<QMap<QString, QString>()> place) { m_place = std::move(place); }
     // Adds to a contact, as it comes in, what is so of every contact made here
     // now: the park or summit that the operator is at.
     using Portable = std::function<void(QMap<QString, QString>& fields)>;
@@ -110,6 +112,7 @@ private:
 
     const QPointer<WsjtxClient> m_client;
     const std::function<LogbookAccess*()> m_logbook;
+    std::function<QMap<QString, QString>()> m_place;
     Portable m_portable;
     const QString m_path;
     const WsjtxTimes m_times;

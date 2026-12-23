@@ -46,6 +46,7 @@ public:
     // without them tries the ones in use. No answer holds a user or a password.
     QString id() const override { return QStringLiteral("qrz"); }
     void work() override { next(); }
+    QJsonObject told() const override;
     void request(const QJsonObject& request, const LogDevice& device,
                  std::function<void(QJsonObject)> answer) override;
 
@@ -93,6 +94,9 @@ private:
     void tellFirst(const Result& result);
     void tellAll(const Result& result);
     void refused();
+    QString stateNow() const;
+    // To every device, when it is another than before.
+    void tellIfChanged();
     ServiceQueue::Key key() const;
 
     void answerLookup(const QJsonObject& request, std::function<void(QJsonObject)> answer);
@@ -120,6 +124,7 @@ private:
     int m_turn{0};                 // Moves on with every other sign-in.
     QList<std::function<void()>> m_whenKnown;
     ServiceProblem m_problem{ServiceProblem::None};
+    QJsonObject m_told;
     QDeadlineTimer m_rest{0}; // No new session before this.
 
     bool m_busy{false}; // The first of m_wanted is being looked up.

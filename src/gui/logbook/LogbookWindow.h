@@ -2,11 +2,13 @@
 // no-port-check: NereusSDR-original station logbook window.
 #pragma once
 
+#include "ProblemStrip.h"
 #include "core/logbook/LogTypes.h"
 #include "core/wavelog/WavelogSync.h"
 #include "gui/NereusGuiExport.h"
 
 #include <QHash>
+#include <QMap>
 #include <QPointer>
 #include <QString>
 #include <QTimer>
@@ -29,6 +31,8 @@ class LogbookLinks;
 class LogbookWorker;
 class PanelArea;
 class SentPanels;
+class ServiceStates;
+class StationPlaces;
 
 // The logbook in a window of its own: the radio, the state of the log and its
 // services, and what is confirmed along the top, and panels in ten layouts
@@ -58,8 +62,13 @@ public:
     void showInLog(const LogFilter& filter);
     LogbookLinks* links() const { return m_links; }
     LogMenus* logMenus() const { return m_logMenus; }
+    // The station locations to choose from.
+    void setPlaces(StationPlaces* places);
     // Where the station logs from. Empty shows a dash.
     void setLocation(const QString& words);
+    // Something on this computer that the Core does not know of. Without words
+    // it is right again.
+    void setLocalProblem(const LogbookProblem& problem);
 
     // Shows this across the top in every layout, for as long as it is visible.
     void addStrip(QWidget* strip);
@@ -70,8 +79,10 @@ public:
     void bringBack(const QString& id);
 
 signals:
-    // The operator wants to put this service right: "wavelog" or "qrz".
+    // The operator wants to put this right: a service as serviceName() has it,
+    // or "core".
     void fixRequested(const QString& service);
+    void setupWanted();
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -96,7 +107,6 @@ private:
     };
 
     QWidget* makeHeader();
-    QWidget* makeTrouble();
     QWidget* makeButtons();
     Total makeTotal(QHBoxLayout* row, const QString& name, const QString& title, int goal);
     void fillPanelsMenu();
@@ -105,7 +115,10 @@ private:
     void showRadio();
     void readTotals();
     void showTotals(const std::optional<LogTotals>& totals);
-    void askQrz();
+    void fix(const QString& service);
+    void showPlace();
+    void fitPlace();
+    void fillPlaces();
     void showTrail();
 
     const QPointer<LogbookAccess> m_logbook;
@@ -124,14 +137,18 @@ private:
     QTimer m_geometryTimer;
     QPointer<LogbookWorker> m_asked; // While it counts.
     bool m_countAgain{false};
-    Service m_qrz;
+    ServiceStates* m_services{nullptr};
+    QMap<QString, LogbookProblem> m_local;
+    QPointer<StationPlaces> m_places;
 
     QLabel* m_frequency;
     QLabel* m_band;
     QLabel* m_mode;
     QLabel* m_slice;
     QLabel* m_clock;
-    QLabel* m_location;
+    QPushButton* m_location;
+    QString m_place; // What it says, in full.
+    QMenu* m_placesMenu;
     QLabel* m_contacts;
     Mark* m_here;
     Mark* m_core;
@@ -141,11 +158,7 @@ private:
     Total m_states;
     Total m_zones;
 
-    QWidget* m_trouble;
-    QLabel* m_troubleWords;
-    QPushButton* m_fix;
-    QString m_troubleOf;             // The service in the strip.
-    QHash<QString, QString> m_later; // The trouble the operator has put off, by service.
+    ProblemStrip* m_trouble;
 };
 
 } // namespace NereusSDR

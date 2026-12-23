@@ -351,7 +351,7 @@ private slots:
         QVERIFY(isEmpty(bench.does("take")));
         const QJsonObject state = bench.does("state");
         QCOMPARE(state.value("waiting").toInt(), 1); // The other one has no choice yet.
-        QVERIFY(state.value("problem").toString().startsWith("Contacts without a station location have no TQSL location"));
+        QVERIFY(state.value("problem").toString().startsWith("Contacts without a location have no TQSL location"));
         const QJsonObject home = state.value("locations").toArray().at(1).toObject();
         QCOMPARE(home.value("location").toString(), "home");
         QVERIFY(home.value("chosen").toBool() && !home.value("send").toBool(true));
@@ -368,7 +368,7 @@ private slots:
         Bench bench;
         bench.apply({contact("JA9QXD")});
         QVERIFY(bench.sending());
-        const QString noComputer = "Contacts for LoTW wait for a computer that runs NereusSDR and has TQSL with the station "
+        const QString noComputer = "Contacts for LoTW wait for a computer that runs NereusSDR and has TQSL with the "
                                    "location Home. 1 contact is waiting. Nothing is lost.";
         QCOMPARE(bench.problem(), noComputer);
         QVERIFY(isEmpty(bench.does("take", {{"tqsl", false}})));
@@ -538,7 +538,7 @@ private slots:
         const QJsonObject seen = QJsonDocument::fromJson(run.readAll()).object();
         QCOMPARE(callsIn(seen), QStringList{"JA9QXD"});
         QCOMPARE(seen.value("arguments").toArray().at(6).toString(), "Home");
-        QVERIFY(bench.problem().contains("station location Club"));
+        QVERIFY(bench.problem().contains("TQSL with the location Club"));
 
         // Without TQSL the Core hears why.
         QVERIFY(!signer.choose(bench.dir.path()));

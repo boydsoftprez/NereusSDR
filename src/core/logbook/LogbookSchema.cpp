@@ -532,6 +532,35 @@ bool readCopy(const QString& copyPath, const std::function<bool(const QUuid& uid
     return !query.lastError().isValid() || refuse(damagedCopy);
 }
 
+std::optional<QVector<std::pair<qint64, QByteArray>>> partOfCopy(const QString& copyPath, qint64 after, int most,
+                                                                 QString* reason)
+{
+    const auto refuse = [reason](const QString& why) {
+        if (reason) { *reason = why; }
+        return std::nullopt;
+    };
+    const QString damagedCopy = QStringLiteral("This backup is damaged, so its contacts cannot be read.");
+    if (!QFileInfo::exists(copyPath)) { return refuse(QStringLiteral("This backup is no longer there.")); }
+    Connection copy(copyPath, true);
+    const int found = version(copy.db);
+    if (found > kVersion) { return refuse(QStringLiteral("This backup was made by a newer version.")); }
+    if (found < 1 || (after <= 0 && isSound(copy.db) != Answer::Yes)) { return refuse(damagedCopy); }
+    QSqlQuery query(copy.db);
+    query.setForwardOnly(true);
+    query.prepare("SELECT id,adif FROM (SELECT id,adif FROM " + contactsOf(found) + ") WHERE id>? ORDER BY id LIMIT ?");
+    query.addBindValue(after);
+    query.addBindValue(most);
+    QVector<std::pair<qint64, QByteArray>> out;
+    if (query.exec()) {
+        while (query.next()) { out.append({query.value(0).toLongLong(), query.value(1).toByteArray()}); }
+    }
+    if (query.lastError().isValid()) {
+        qCWarning(lcLogbook) << "logbook backup:" << query.lastError().text();
+        return refuse(damagedCopy);
+    }
+    return out;
+}
+
 QUuid identityFor(const QByteArray& storedAdif)
 {
     return QUuid::createUuidV5(kIdentityNamespace, storedAdif);

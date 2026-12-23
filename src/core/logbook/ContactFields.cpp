@@ -461,6 +461,20 @@ QVector<Problem> findProblems(const LogEntry& entry, const QDateTime& now)
     return out;
 }
 
+std::optional<Problem> findLocationProblem(const QJsonObject& location)
+{
+    const auto text = [&location](const char* name) { return location.value(QLatin1StringView(name)).toString().trimmed(); };
+    if (text("name").isEmpty()) { return Problem{QStringLiteral("name"), QStringLiteral("Give it a name.")}; }
+    LogEntry entry;
+    entry.call = text("callsign");
+    const QVector<Problem> found = findProblems(entry);
+    if (!found.isEmpty() && found.first().field == u"CALL") {
+        return Problem{QStringLiteral("callsign"), entry.call.isEmpty() ? QStringLiteral("Enter your callsign.") : found.first().words};
+    }
+    if (!isGrid(text("grid"))) { return Problem{QStringLiteral("grid"), QStringLiteral("Enter a grid like EM85 or EM85RV.")}; }
+    return std::nullopt;
+}
+
 QStringList problems(const LogEntry& entry)
 {
     QStringList out;

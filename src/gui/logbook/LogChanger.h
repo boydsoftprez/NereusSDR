@@ -18,6 +18,8 @@ class LogbookAccess;
 
 // "1 contact" or "1,234 contacts".
 QString contactsInWords(qint64 count);
+// The name an operator knows a detail by, from its ADIF name.
+QString fieldInWords(const QString& adifName);
 // "Under 500 mi", "500 to 1,000 mi", "10,000 mi and more".
 QString distanceInWords(const LogDistance& distance);
 

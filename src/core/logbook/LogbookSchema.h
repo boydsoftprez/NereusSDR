@@ -83,6 +83,11 @@ NEREUS_CORE_EXPORT std::optional<qint64> soundCopy(const QString& copyPath);
 NEREUS_CORE_EXPORT bool readCopy(const QString& copyPath,
                                  const std::function<bool(const QUuid& uid, const QByteArray& adif)>& contact,
                                  QString* reason);
+// The next contacts of the same, up to `most` after the one numbered `after`,
+// each with its number. The copy is checked as a whole with the first, which
+// takes seconds for a large one. Nothing, with the reason, when it cannot be read.
+NEREUS_CORE_EXPORT std::optional<QVector<std::pair<qint64, QByteArray>>> partOfCopy(const QString& copyPath, qint64 after,
+                                                                                    int most, QString* reason);
 
 constexpr int kUnreadable = -1;
 constexpr int kBusy = -2;

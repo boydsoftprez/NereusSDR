@@ -23,7 +23,7 @@ using NereusSDR::Test::Run;
 namespace {
 
 const QString kOldKey = QStringLiteral("pickle-orbit");
-const QString kDuplicate = QStringLiteral("Wavelog already has this station in the same minute and will not take another.");
+const QString kDuplicate = QStringLiteral("Wavelog already has this callsign in the same minute and will not take another.");
 
 } // namespace
 

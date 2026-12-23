@@ -1035,7 +1035,7 @@ QString QrzLogbook::problemIn(const Look& look) const
     const int waiting = look.status.waiting;
     if (m_refused || isSignInRefused(look.status.problem)) { return problemText(id(), ServiceProblem::KeyRefused, waiting); }
     if (isOtherCallsign()) {
-        return tr("This QRZ logbook key is for %1, and this station is %2. Nothing is sent or read until you confirm that this is right.")
+        return tr("This QRZ logbook key is for %1, and your callsign is %2. Nothing is sent or read until you confirm that this is right.")
             .arg(option("callsign"), m_stationCall().trimmed().toUpper());
     }
     if (!m_notSaved.isEmpty()) { return m_notSaved; }
@@ -1222,7 +1222,8 @@ void QrzLogbook::trySignIn(const QJsonObject& request, bool keep, const LogDevic
         return;
     }
     if (m_busy) {
-        answer(refusal(tr("Something else is being done with your QRZ logbook. Try again in a moment.")));
+        // "busy" tells a page to ask again by itself.
+        answer({{"ok", false}, {"busy", true}, {"reason", tr("Something else is being done with your QRZ logbook. Try again in a moment.")}});
         return;
     }
     m_timer.stop();

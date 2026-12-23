@@ -841,7 +841,7 @@ void StatisticsPanel::take(const StatisticsResult& result)
     const bool any = result.problem.isEmpty() && result.all.contacts > 0;
     setWords(m_empty, !result.problem.isEmpty() ? result.problem
                       : filtered               ? tr("No contacts match the filters of the Log panel.")
-                                               : tr("No contacts yet"));
+                                               : tr("No contacts"));
     m_empty->setVisible(!any);
     m_scroll->setVisible(any);
     m_strip->setVisible(filtered);
@@ -880,7 +880,7 @@ void StatisticsPanel::take(const StatisticsResult& result)
         return count == 1 ? one : several.arg(number(count));
     };
     setWords(m_countsWords, tr("With %1 in %2 and %3.")
-        .arg(many(result.stations, tr("1 station"), tr("%1 stations")),
+        .arg(many(result.stations, tr("1 callsign"), tr("%1 callsigns")),
              many(result.countriesWorked, tr("1 country"), tr("%1 countries")),
              many(result.gridSquares, tr("1 grid square"), tr("%1 grid squares"))));
     m_countsWords->show();

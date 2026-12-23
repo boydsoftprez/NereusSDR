@@ -120,7 +120,7 @@ private slots:
         row("DX cluster does not answer", "cluster", P::NoAnswer, {"DX cluster does not answer", "try another", "Logging is not affected"});
         row("the Core is unreachable", "core", P::NoAnswer, {"Core offline", "on this device"});
         row("storage is full", "wavelog", P::StorageFull, {"no room to save", "not logged"}, false);
-        row("the station belongs to somebody else", "wavelog", P::StationRefused, {"may not use this station location", "another station location"});
+        row("the station belongs to somebody else", "wavelog", P::StationRefused, {"may not use this location", "another Wavelog location"});
         row("an answer of another kind", "wavelog", P::BadAnswer, {"Wavelog sent an answer", "Check the address"});
         row("QRZ logbook key refused", "qrzLogbook", P::KeyRefused, {"QRZ logbook refused the key"});
     }
@@ -417,7 +417,7 @@ private slots:
             Run run(m_path, now);
             run.use(service.address(), "walrus-lantern");
             QTRY_VERIFY(run.uploads->stopped());
-            QVERIFY2(run.uploads->problem().contains("another station location"), qPrintable(run.uploads->problem()));
+            QVERIFY2(run.uploads->problem().contains("another Wavelog location"), qPrintable(run.uploads->problem()));
             QVERIFY(run.uploads->problem().endsWith("1 contact is waiting. Nothing is lost."));
             QVERIFY(!run.uploads->problem().contains("still go"));
             m_now = m_now.addDays(1);
@@ -516,7 +516,7 @@ private slots:
         log({"K2ABC"}, uploads->destination());
         service.answer(401, kStationRefused);
         uploads->wake();
-        QTRY_VERIFY(uploads->problem().contains("may not use this station location"));
+        QTRY_VERIFY(uploads->problem().contains("may not use this location"));
         QVERIFY(!sync.keyIsRefused());
         QTRY_VERIFY(!uploads->busy());
         uploads->retry();

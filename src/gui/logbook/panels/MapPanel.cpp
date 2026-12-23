@@ -174,7 +174,7 @@ MapPanel::MapPanel(LogbookAccess* logbook, QWidget* parent, std::function<QDateT
                         tr("Grid squares you have worked: green when confirmed, blue when not"));
     m_night = addButton(QStringLiteral("mapNight"), tr("Day and night"),
                         tr("Where it is dark now or, with one contact chosen, where it was dark then"));
-    m_spots = addButton(QStringLiteral("mapSpots"), tr("Spots"), tr("Stations that are on the air now"));
+    m_spots = addButton(QStringLiteral("mapSpots"), tr("Spots"), tr("Who is on the air now"));
     m_colours = addButton(QStringLiteral("mapColors"), {}, {}, false);
     m_play = addButton(QStringLiteral("mapPlay"), {}, tr("Watch your log grow, month by month"), false);
     QPushButton* const reset = addButton(QStringLiteral("mapReset"), tr("Reset view"), tr("Back to the whole map"), false);
@@ -286,7 +286,7 @@ void MapPanel::showOptions()
     m_paths->setEnabled(m_hasHome);
     const QString missing = tr("Needs your grid square");
     m_beam->setToolTip(m_hasHome ? tr("Your station in the middle, and every other one where the beam points") : missing);
-    m_paths->setToolTip(m_hasHome ? tr("The shortest way to each station") : missing);
+    m_paths->setToolTip(m_hasHome ? tr("The shortest way to each callsign") : missing);
     m_grids->setChecked(m_options.grids);
     m_night->setChecked(m_options.night);
     m_spots->setChecked(m_options.spots);

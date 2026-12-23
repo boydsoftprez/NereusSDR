@@ -171,7 +171,7 @@ ActivationFiles activationFiles(const Activation& activation, const QVector<LogC
             }
         }
     }
-    if (out.files.isEmpty()) { out.problem = QStringLiteral("There are no contacts for a file yet."); }
+    if (out.files.isEmpty()) { out.problem = QStringLiteral("There are no contacts for a file."); }
     return out;
 }
 
@@ -195,7 +195,7 @@ ActivationFiles chaserFile(const QVector<LogContact>& contacts, const QString& c
     buffer.close();
     out.leftOut = static_cast<int>(contacts.size()) - file.contacts;
     if (file.contacts == 0) {
-        out.problem = QStringLiteral("There are no contacts for a file yet.");
+        out.problem = QStringLiteral("There are no contacts for a file.");
     } else {
         out.files.append(file);
     }

@@ -229,7 +229,7 @@ QString WsjtxLogging::statusText() const
     }
     switch (m_hearing) {
     case Hearing::Off: return tr("Not listening for WSJT-X.");
-    case Hearing::NotHeardYet: return tr("Not heard yet.");
+    case Hearing::NotHeardYet: return tr("Nothing heard so far.");
     case Hearing::Heard: return tr("Hearing WSJT-X now.");
     case Hearing::Silent: return problemText(QStringLiteral("wsjtx"), ServiceProblem::NotHeard, m_held.size());
     }
@@ -360,7 +360,12 @@ void WsjtxLogging::save(const QUuid& uid, const LogEntry& entry, std::function<v
     set.title = tr("Logged %1 from WSJT-X").arg(entry.call);
     set.source = LogSource::Wsjtx;
     set.madeAt = QDateTime::currentDateTimeUtc();
-    set.changes = {{uid, LogAction::Add, 0, fieldsOf(entry)}};
+    QMap<QString, QString> fields = fieldsOf(entry);
+    const QMap<QString, QString> place = m_place ? m_place() : QMap<QString, QString>();
+    for (auto it = place.cbegin(); it != place.cend(); ++it) {
+        if (fields.value(it.key()).trimmed().isEmpty()) { fields.insert(it.key(), it.value()); }
+    }
+    set.changes = {{uid, LogAction::Add, 0, fields}};
     logbook->apply(set, [self = QPointer<WsjtxLogging>(this), uid, entry, done = std::move(done)](const ApplyResult& result) {
         if (!self) { return; }
         if (result.status == ApplyResult::Status::Refused || result.status == ApplyResult::Status::Failed) {

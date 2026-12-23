@@ -39,6 +39,9 @@ NEREUS_CORE_EXPORT bool isSignInRefused(ServiceProblem problem);
 // use the key at all.
 NEREUS_CORE_EXPORT QString problemText(const QString& service, ServiceProblem problem, qint64 waiting,
                                        const QString& missing = {});
+// Which problem such words are about, as a device has only the words. None when
+// they are other words.
+NEREUS_CORE_EXPORT ServiceProblem problemIn(const QString& service, const QString& text);
 
 // One logging service on the program that owns the log. It lives on that
 // program's main thread and waits for nothing there.
@@ -48,6 +51,10 @@ public:
     virtual QString id() const = 0;
     // Does what is due, one request at a time. Called when there may be work.
     virtual void work() = 0;
+    // How it is, for the document that every device has: "id", "state",
+    // "problem" and "waiting". Empty for a service that is only asked. One that
+    // is told calls LogbookService::serviceChanged() when it is different.
+    virtual QJsonObject told() const { return {}; }
     // {"service":"<id>","do":"state|set|test|signIn|signOut|retry"} and what
     // each of them needs. The answer has "ok" and, when that is false, a
     // "reason" for the operator. It never holds a key or a password.

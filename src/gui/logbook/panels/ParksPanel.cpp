@@ -499,7 +499,7 @@ void ParksPanel::showActivation()
         } else if (why.isEmpty()) {
             words = parks ? tr("%1 contacts in one UTC day activate a park. With several parks at once, put commas between them.")
                                 .arg(Activations::kParkContacts)
-                          : tr("Contacts with %1 different stations earn the points for a summit.").arg(Activations::kSummitStations);
+                          : tr("Contacts with %1 different callsigns earn the points for a summit.").arg(Activations::kSummitStations);
         }
         setWords(m_last, words);
         m_exportLast->setVisible(activation.isKnown());
@@ -531,8 +531,8 @@ void ParksPanel::showActivation()
                               : tr("%1 more contacts today, by 00:00 UTC, activate it.").arg(left));
     } else {
         words << (complete ? tr("The points for this summit are earned.")
-                  : left == 1 ? tr("1 more station today, by 00:00 UTC, earns the points.")
-                              : tr("%1 more stations today, by 00:00 UTC, earn the points.").arg(left));
+                  : left == 1 ? tr("1 more callsign today, by 00:00 UTC, earns the points.")
+                              : tr("%1 more callsigns today, by 00:00 UTC, earn the points.").arg(left));
     }
     if (today.duplicates > 0) {
         words << (today.duplicates == 1 ? tr("1 duplicate does not count.")
@@ -545,7 +545,7 @@ void ParksPanel::showActivation()
     for (const ActivationProgress::Day& day : progress.days) {
         if (day.date >= today.date) { continue; }
         const QString count = parks ? contactsInWords(day.counted)
-            : day.counted == 1 ? tr("1 station") : tr("%1 stations").arg(number(day.counted));
+            : day.counted == 1 ? tr("1 callsign") : tr("%1 callsigns").arg(number(day.counted));
         earlier << (day.counted >= needed ? tr("%1: %2, complete.") : tr("%1: %2, not complete.")).arg(dayWords(day.date), count);
     }
     const int minutes = m_activation->minutesLeftToday();
@@ -592,7 +592,7 @@ void ParksPanel::showTheirs()
     if (!known.isEmpty()) {
         words = m_contact->places()->words(parks ? known : QString(), parks ? QString() : known);
     } else if (!m_theirs->text().trimmed().isEmpty()) {
-        words = parks ? tr("Not a park yet. It looks like US-0001.") : tr("Not a summit yet. It looks like W1/AM-001.");
+        words = parks ? tr("Not a park reference. One looks like US-0001.") : tr("Not a summit reference. One looks like W1/AM-001.");
     }
     setWords(m_theirsWords, words);
     m_theirsWords->setVisible(!words.isEmpty());
@@ -686,7 +686,7 @@ void ParksPanel::showHunted()
         placeChips();
     }
     for (QPushButton* const chip : std::as_const(m_chipButtons)) { chip->setEnabled(listening); }
-    const QString none = parks ? tr("No parks hunted yet.") : tr("No summits worked yet.");
+    const QString none = parks ? tr("No parks hunted so far.") : tr("No summits worked so far.");
     setWords(m_mostWords, !m_activation->isCounted() ? m_activation->unavailableReason() : most.isEmpty() ? none : listening ? QString() : tr("There is no Log panel here to show these contacts."));
     m_mostWords->setVisible(!m_mostWords->text().isEmpty());
 

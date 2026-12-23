@@ -667,27 +667,38 @@ if(WIN32)
         set(FFTW3_FOUND TRUE)
         set(FFTW3_INCLUDE_DIRS "${FFTW3_ROOT}/include")
         set(FFTW3_DLL "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-        # Prefer a proper .lib import library when available. MSVC link.exe
-        # refuses to link against a DLL directly (LNK1107 "invalid or
-        # corrupt file"), while MinGW's ld is happy either way. release.yml
-        # generates third_party/fftw3/lib/fftw3.lib from the .def file;
-        # ci.yml (MinGW) skips that and links the DLL directly.
-        if(EXISTS "${FFTW3_ROOT}/lib/fftw3.lib")
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/fftw3.lib")
-            message(STATUS "FFTW3: using import library ${FFTW3_ROOT}/lib/fftw3.lib")
+        set(FFTW3F_DLL "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
+        # Joe Torrey (WD5Y), #915, adapted by J.J. Boyd with OpenAI Codex.
+        # Build the link list once. On a fresh MSVC configure generating
+        # fftw3.lib used to discard the float library needed by FFTEngine.
+        if(MSVC)
+            set(FFTW3_LIBRARIES "")
+            foreach(_fftw_name IN ITEMS fftw3 fftw3f)
+                set(_fftw_lib "${FFTW3_ROOT}/lib/${_fftw_name}.lib")
+                if(NOT EXISTS "${_fftw_lib}")
+                    set(_fftw_def "${FFTW3_ROOT}/lib/lib${_fftw_name}-3.def")
+                    if(NOT EXISTS "${_fftw_def}")
+                        message(FATAL_ERROR "Cannot generate ${_fftw_lib} without ${_fftw_def}")
+                    endif()
+                    find_program(MSVC_LIB lib.exe REQUIRED)
+                    execute_process(
+                        COMMAND "${MSVC_LIB}" "/def:${_fftw_def}" /machine:x64 "/out:${_fftw_lib}"
+                        WORKING_DIRECTORY "${FFTW3_ROOT}/lib"
+                        COMMAND_ERROR_IS_FATAL ANY)
+                    message(STATUS "Generated FFTW3 import library ${_fftw_lib}")
+                endif()
+                list(APPEND FFTW3_LIBRARIES "${_fftw_lib}")
+            endforeach()
+            unset(_fftw_def)
+            unset(_fftw_lib)
         else()
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-            message(STATUS "FFTW3: linking directly against DLL (no fftw3.lib)")
-        endif()
-        # Float precision FFTW3 for FFTEngine display FFT
-        if(EXISTS "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-            set(FFTW3F_DLL "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            message(STATUS "FFTW3F (float) found — FFTEngine enabled")
-        elseif(EXISTS "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            set(FFTW3F_DLL "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            message(STATUS "FFTW3F (float) found — FFTEngine enabled (DLL direct)")
+            # MinGW accepts a DLL directly and ships a float import archive.
+            set(FFTW3_LIBRARIES "${FFTW3_DLL}")
+            if(EXISTS "${FFTW3_ROOT}/lib/libfftw3f-3.a")
+                list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
+            else()
+                list(APPEND FFTW3_LIBRARIES "${FFTW3F_DLL}")
+            endif()
         endif()
     else()
         message(STATUS "FFTW3 not found at ${FFTW3_ROOT}. Client-side FFT disabled.")
@@ -932,33 +943,6 @@ if(ENABLE_WDSP)
     else()
         set(WDSP_FOUND FALSE)
         message(STATUS "WDSP not found at ${WDSP_DIR} — DSP engine disabled (stub mode)")
-    endif()
-endif()
-
-# On Windows, generate FFTW3 import library from .def if .lib is missing
-if(WIN32 AND FFTW3_FOUND AND NOT EXISTS "${FFTW3_ROOT}/lib/fftw3.lib")
-    find_program(MSVC_LIB lib.exe)
-    if(MSVC_LIB)
-        execute_process(
-            COMMAND ${MSVC_LIB} /def:${FFTW3_ROOT}/lib/libfftw3-3.def
-                    /machine:x64 /out:${FFTW3_ROOT}/lib/fftw3.lib
-            WORKING_DIRECTORY ${FFTW3_ROOT}/lib
-            RESULT_VARIABLE LIB_RESULT
-        )
-        if(LIB_RESULT EQUAL 0)
-            set(FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/fftw3.lib")
-            message(STATUS "Generated FFTW3 import library")
-        endif()
-    else()
-        # Fallback: link directly against DLL (MinGW compatible)
-        set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-        # Re-append float import library if available
-        if(EXISTS "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/lib/libfftw3f-3.a")
-        elseif(EXISTS "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-            list(APPEND FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3f-3.dll")
-        endif()
-        message(STATUS "FFTW3: linking directly against DLL (lib.exe not found)")
     endif()
 endif()
 
@@ -1815,6 +1799,8 @@ list(APPEND CORE_SOURCES
     src/models/logbook/LotwSigner.cpp
     src/models/logbook/PlaceNames.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
+    src/models/logbook/SecondCopy.cpp
+    src/models/logbook/StationPlaces.cpp
     src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
@@ -2514,7 +2500,14 @@ set(GUI_SOURCES
     src/gui/setup/CatLogWindow.cpp
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
-    src/gui/setup/WavelogPage.cpp
+    src/gui/setup/logbook/EqslPage.cpp
+    src/gui/setup/logbook/LogbookOverviewPage.cpp
+    src/gui/setup/logbook/LotwPage.cpp
+    src/gui/setup/logbook/QrzPage.cpp
+    src/gui/setup/logbook/ServicePage.cpp
+    src/gui/setup/logbook/SpotsPage.cpp
+    src/gui/setup/logbook/WavelogLogPage.cpp
+    src/gui/setup/logbook/WsjtxPage.cpp
     # The station logbook's window and its panels.
     src/gui/logbook/CardPicture.cpp
     src/gui/logbook/ContactActions.cpp
@@ -2537,6 +2530,8 @@ set(GUI_SOURCES
     src/gui/logbook/LogbookPanel.h
     src/gui/logbook/LogbookWindow.cpp
     src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/ProblemStrip.cpp
+    src/gui/logbook/ServiceStates.cpp
     src/gui/logbook/SendSpotDialog.cpp
     src/gui/logbook/SentPanels.cpp
     src/gui/logbook/panels/ContactEntry.cpp
@@ -2557,6 +2552,10 @@ set(GUI_SOURCES
     src/gui/logbook/panels/OnAirPanel.cpp
     src/gui/logbook/panels/StatisticsPanel.cpp
     src/gui/logbook/panels/ParksPanel.cpp
+    src/gui/logbook/panels/SyncPanel.cpp
+    src/gui/logbook/panels/QuestionView.cpp
+    src/gui/logbook/panels/LocationsPanel.cpp
+    src/gui/logbook/panels/BackupsPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp
@@ -3668,10 +3667,28 @@ if(TARGET wdsp_static AND NOT WIN32)
         tools/nereus-nnr-bench.c $<TARGET_OBJECTS:wdsp_nnet_relaxed>)
     target_compile_definitions(nereus-nnr-bench-relaxed PRIVATE
         NEREUS_NNR_BENCH_RELAXED=1)
+    set(_nnr_benches nereus-nnr-bench nereus-nnr-bench-relaxed)
+    # The Linux ARM64 control uses the original general loops without
+    # the source-specific GCC tuning for the specialized kernels. Like
+    # the relaxed experiment, this object precedes the static archive.
+    get_target_property(_nnr_definitions wdsp_static COMPILE_DEFINITIONS)
+    if("NEREUS_NNR_ARM64_CONV" IN_LIST _nnr_definitions)
+        list(REMOVE_ITEM _nnr_definitions NEREUS_NNR_ARM64_CONV)
+        add_library(wdsp_nnet_reference OBJECT EXCLUDE_FROM_ALL third_party/wdsp/src/nnet.c)
+        target_include_directories(wdsp_nnet_reference PRIVATE
+            $<TARGET_PROPERTY:wdsp_static,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(wdsp_nnet_reference PRIVATE ${_nnr_definitions})
+        target_compile_options(wdsp_nnet_reference PRIVATE
+            $<TARGET_PROPERTY:wdsp_static,COMPILE_OPTIONS>)
+        set_target_properties(wdsp_nnet_reference PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+        add_executable(nereus-nnr-bench-reference EXCLUDE_FROM_ALL
+            tools/nereus-nnr-bench.c $<TARGET_OBJECTS:wdsp_nnet_reference>)
+        list(APPEND _nnr_benches nereus-nnr-bench-reference)
+    endif()
     # Plain C: keep the project-wide Qt code generators off these targets.
-    set_target_properties(wdsp_nnet_relaxed nereus-nnr-bench nereus-nnr-bench-relaxed
+    set_target_properties(wdsp_nnet_relaxed ${_nnr_benches}
         PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    foreach(_nnr_bench nereus-nnr-bench nereus-nnr-bench-relaxed)
+    foreach(_nnr_bench IN LISTS _nnr_benches)
         target_compile_definitions(${_nnr_bench} PRIVATE WDSP_STATIC_BUILD NNET_NSLOTS=4)
         target_include_directories(${_nnr_bench} PRIVATE ${FFTW3_INCLUDE_DIRS})
         target_link_libraries(${_nnr_bench} PRIVATE wdsp_static)

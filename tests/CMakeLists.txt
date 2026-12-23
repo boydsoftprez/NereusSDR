@@ -931,6 +931,11 @@ target_compile_definitions(tst_contests PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SO
 nereus_add_test(tst_cabrillo)
 target_compile_definitions(tst_cabrillo PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_qso_log_applet)
+# Station logbook: Sync and history with its questions, locations and backups,
+# and the strip that says what is wrong.
+nereus_add_test(tst_logbook_sync_panel)
+nereus_add_test(tst_logbook_problem_strip)
+nereus_add_test(tst_logbook_backup_file fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)
@@ -4670,6 +4675,8 @@ target_compile_definitions(tst_setup_pages_start_at_top PRIVATE NEREUS_BUILD_TES
 # check box, radio button, push button or group title is cut short or
 # clipped by a parent. At 1440 x 900 the rows that stacked at 900 x 650 are
 # side by side again.
+# Setup's logbook pages, with every service played by a stand-in.
+nereus_add_test(tst_setup_logbook_pages fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
 nereus_add_test(tst_setup_pages_fit_window)
 target_compile_definitions(tst_setup_pages_fit_window PRIVATE NEREUS_BUILD_TESTS)
 # The matrix is four rows (today and workspace look, 900 x 650 and 820 x 600)
