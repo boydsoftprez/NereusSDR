@@ -11266,6 +11266,7 @@
         ],
         "operatorLocalPrefixes": [
             "Tci",
+            "RxPluginState/",
             "radios/",
             "ConnectionTargets/",
             "RemoteVax/",

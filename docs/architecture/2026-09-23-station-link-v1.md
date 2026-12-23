@@ -6421,6 +6421,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `DisplayGridMax_` | station |
 | 2. prefix | `DisplayGridMin_` | station |
 | 2. prefix | `Tci` | operatorLocal |
+| 2. prefix | `RxPluginState/` | operatorLocal |
 | 2. prefix | `radios/` | operatorLocal |
 | 2. prefix | `ConnectionTargets/` | operatorLocal |
 | 2. prefix | `RemoteVax/` | operatorLocal |

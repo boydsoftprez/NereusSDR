@@ -13,6 +13,8 @@
 //   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 // 2026-12-18: Roundtable/ChatReadMarks (how far the desktop chat is read and cleared)
 //   is each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+// 2026-12-23: the RxPluginState/ prefix (a receive plugin's saved state) stays on the
+//   Core, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.6.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
 /// the app) or by each app itself (operator-local, never sent), by the
@@ -81,6 +83,8 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "hardware/", scope: .station),
         Rule(text: "Tci", scope: .operatorLocal),
         Rule(text: "Slice", scope: .station),
+        // A receive plugin's saved state: only the computer running it reads it.
+        Rule(text: "RxPluginState/", scope: .operatorLocal),
         Rule(text: "Vfo", scope: .station),
         Rule(text: "radios/", scope: .operatorLocal),
         Rule(text: "ConnectionTargets/", scope: .operatorLocal),
