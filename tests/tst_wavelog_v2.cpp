@@ -234,11 +234,122 @@ private slots:
     {
         Run run(m_path, m_now);
         run.start(*m_server);
-        run.add("K1");
+        run.add("K1.ABC");
+        run.add("K1"); // This one is a callsign to Wavelog.
         run.add("K2ABC");
-        QTRY_COMPARE(links(), 1);
+        QTRY_COMPARE(links(), 2);
         QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
-        QCOMPARE(run.ask({{"do", "state"}})["refused"][0]["reason"].toString(), "The call is wrong");
+        QCOMPARE(run.ask({{"do", "state"}})["refused"][0]["reason"].toString(), "The call 'K1.ABC' is wrong");
+    }
+
+    // What Wavelog's database does not take makes the whole request fail.
+    void whatDoesNotFitHoldsUpNobody_data()
+    {
+        QTest::addColumn<bool>("strict");
+        QTest::newRow("the database refuses it") << true;
+        QTest::newRow("the database cuts it") << false;
+    }
+    void whatDoesNotFitHoldsUpNobody()
+    {
+        QFETCH(bool, strict);
+        m_server->strict = strict;
+        Run run(m_path, m_now);
+        run.start(*m_server);
+        const QUuid uid = run.add("K1ABC", {{"STATE", QString(80, 'X')}, {"SRX", "99999999999"}, {"MY_RIG", QString(300, 'r')}, {"CQZ", "5"}});
+        QTRY_COMPARE(links(), 1);
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(m_server->count("POST", "/qso"), 1);
+        QCOMPARE(m_server->contacts.first()["state"].toString(), QString(64, 'X'));
+        const auto titles = [&run, uid] {
+            QStringList out;
+            for (const LogChange& one : run.inLog<QVector<LogChange>>([uid](LogbookStore& store) { return store.historyOf(uid); })) { out << one.title; }
+            return out;
+        };
+        QVERIFY(titles().contains("Wavelog did not keep this as it was sent: SRX, STATE"));
+        run.apply(LogAction::Edit, uid, {{"QTH", QString(200, 'q')}, {"CQZ", ""}, {"STX", "abc"}});
+        QTRY_COMPARE(m_server->contacts.first()["qth"].toString().size(), 128);
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(m_server->count("PATCH", "/qso"), 1);
+        QVERIFY(m_server->bodies("PATCH", "/qso").first()["cqz"].isNull());
+        QVERIFY(m_server->contacts.first()["cqz"].isNull());
+        const auto contact = run.inLog<std::optional<LogContact>>([uid](LogbookStore& store) { return store.contact(uid); });
+        QCOMPARE(contact->field("QTH").size(), 200);
+        QCOMPARE(contact->field("STATE").size(), 80);
+        QCOMPARE(contact->field("SRX"), "99999999999");
+        // Nothing else goes with it, and what Wavelog cannot have at all is listed.
+        run.apply(LogAction::Edit, uid, {{"STX", "abcd"}});
+        QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
+        QCOMPARE(run.ask({{"do", "state"}})["refused"][0]["reason"].toString(), "Wavelog cannot take this change: STX.");
+        QCOMPARE(m_server->count("PATCH", "/qso"), 1);
+    }
+
+    void aFaultOfWavelogWithOneContactIsListedInTheEnd()
+    {
+        Run run(m_path, m_now);
+        run.start(*m_server);
+        m_server->faultyCall = "K1ABC";
+        run.add("K1ABC");
+        QTRY_VERIFY(run.uploads->problem().contains("does not answer"));
+        run.add("K2ABC");
+        run.retry();
+        QTRY_COMPARE(links(), 1); // The other one goes.
+        for (int i = 0; i < 3 && !run.uploads->status().contains("1 rejected"); ++i) {
+            QTRY_VERIFY(run.uploads->problem().contains("does not answer") || run.uploads->status().contains("1 rejected"));
+            run.retry();
+            run.idle();
+        }
+        QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
+        QVERIFY(run.ask({{"do", "state"}})["refused"][0]["reason"].toString().contains("fault each time"));
+        QCOMPARE(m_server->contacts.size(), 1);
+        // When that is over, asking again is enough.
+        m_server->faultyCall.clear();
+        run.retry();
+        QTRY_COMPARE(links(), 2);
+        QCOMPARE(m_server->contacts.size(), 2);
+    }
+
+    // A correction carries no date for the end.
+    void anEndOnTheNextDayIsNotMoved_data()
+    {
+        QTest::addColumn<QString>("off");
+        QTest::addColumn<bool>("taken");
+        QTest::newRow("in the first hour") << "000300" << true;
+        QTest::newRow("after one o'clock") << "010300" << false;
+    }
+    void anEndOnTheNextDayIsNotMoved()
+    {
+        QFETCH(QString, off);
+        QFETCH(bool, taken);
+        Run run(m_path, m_now);
+        run.start(*m_server);
+        const QUuid uid = run.add("K1ABC", {{"TIME_OFF", off}, {"QSO_DATE_OFF", "20260201"}}, "235800");
+        QTRY_COMPARE(links(), 1);
+        const QString end = "2026-02-01 " + off.left(2) + ":03:00";
+        QCOMPARE(m_server->contacts.first()["qso_date_off"].toString(), end);
+        run.apply(LogAction::Edit, uid, {{"TIME_ON", "235700"}, {"NAME", "Ann"}});
+        QTRY_COMPARE(m_server->contacts.first()["name"].toString(), "Ann"); // The rest goes in any case.
+        QTRY_VERIFY(taken ? queued().isEmpty() : run.uploads->status().contains("1 rejected"));
+        QCOMPARE(m_server->contacts.first()["qso_date_off"].toString(), end);
+        QCOMPARE(m_server->contacts.first()["qso_date"].toString(), taken ? "2026-01-31 23:57:00" : "2026-01-31 23:58:00");
+        if (taken) { return; }
+        QVERIFY(run.ask({{"do", "state"}})["refused"][0]["reason"].toString().contains("Correct the times in Wavelog"));
+        // Done there, it is over.
+        const int number = m_server->contacts.firstKey();
+        m_server->contacts[number]["qso_date"] = "2026-01-31 23:57:00";
+        QVERIFY(run.ask({{"do", "checkNow"}})["ok"].toBool());
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(m_server->count("PATCH", "/qso"), 1);
+    }
+
+    void aFieldThatIsTakenAwayDoesNotBreakTheRest()
+    {
+        using namespace WavelogFields;
+        // Wavelog would make the mode AM, and has no contact without the others.
+        QCOMPARE(toChange({{"mode", ""}, {"band", ""}, {"call", ""}, {"srx", ""}, {"name", ""}}, {}),
+                 (QJsonObject{{"srx", QJsonValue()}, {"name", ""}}));
+        const QByteArray record = LogbookStore::recordFrom({{"CALL", "K1ABC"}, {"QSO_DATE", "20260131"}, {"TIME_ON", "1405"}, {"BAND", "20m"}, {"MODE", "SSB"}});
+        QCOMPARE(fitted(record), record);
+        QCOMPARE(toAdd(LogbookStore::recordFrom({{"NAME", QString(127, 'x') + QString::fromUcs4(U"\U0001F600")}}))["name"].toString(), QString(127, 'x'));
     }
 
     void whatWavelogChangedIsNotOverwritten_data()

@@ -115,10 +115,9 @@ bool accepted(int code, const QJsonObject& body)
 // Wavelog's own words about one contact, as plain text and never with the key.
 QString reasonIn(const QJsonObject& body, const QString& key)
 {
-    static const QRegularExpression tag(QStringLiteral("<[^>]*>"));
     QStringList words;
     for (const QJsonValue& value : body.value("messages").toArray()) {
-        const QString text = value.toString().replace(tag, QStringLiteral(" ")).simplified();
+        const QString text = wavelogWords(value.toString());
         if (!text.isEmpty()) { words << text; }
     }
     return words.join(QStringLiteral(". ")).replace(key, QStringLiteral("(key)")).left(kLongestReason);
@@ -634,7 +633,7 @@ void WavelogUploads::writeOutcome()
 
 void WavelogUploads::send(const QString& target, const ServiceQueue::Contact& contact)
 {
-    const QString adif = QString::fromUtf8(contact.adif);
+    const QString adif = QString::fromUtf8(WavelogFields::fitted(contact.adif));
     const QJsonObject body{{"key", m_sync->key()}, {"station_profile_id", QString::number(m_station)},
                            {"type", "adif"}, {"string", adif}};
     QNetworkRequest request = requestFor(api("qso"));

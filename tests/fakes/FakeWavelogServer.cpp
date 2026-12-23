@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace NereusSDR::Test {
@@ -54,7 +55,7 @@ const QStringList kEditable{"call", "band", "band_rx", "rst_sent", "rst_rcvd", "
     "qth", "prop_mode", "sat_name", "sat_mode", "sota_ref", "pota_ref", "wwff_ref", "iota", "sig", "sig_info", "darc_dok",
     "state", "cnty", "cqz", "ituz", "qsl_via", "qsl_sent", "qsl_sent_via", "qsl_rcvd", "qsl_rcvd_via", "email", "srx",
     "stx", "srx_string", "stx_string"};
-const QStringList kCapitals{"call", "gridsquare", "sat_name", "sat_mode", "sota_ref", "pota_ref", "wwff_ref", "iota",
+const QStringList kCapitals{"call", "gridsquare", "sat_name", "sat_mode", "prop_mode", "sota_ref", "pota_ref", "wwff_ref", "iota",
     "sig", "sig_info", "darc_dok", "qsl_sent", "qsl_sent_via", "qsl_rcvd", "qsl_rcvd_via", "srx_string", "stx_string"};
 const QStringList kNumbers{"cqz", "ituz", "srx", "stx"};
 const QStringList kReported{"mode", "submode", "freq", "freq_rx", "qso_date", "qso_date_off", "qslsdate", "qslrdate", "operator",
@@ -87,8 +88,25 @@ const QMap<QString, std::array<qint64, 3>> kBands{
     {"40m", {7100000, 7040000, 7020000}}, {"30m", {10120000, 10145000, 10120000}}, {"20m", {14200000, 14080000, 14020000}},
     {"17m", {18130000, 18105000, 18080000}}, {"15m", {21300000, 21080000, 21020000}}, {"12m", {24950000, 24925000, 24900000}},
     {"10m", {28300000, 28120000, 28050000}}, {"6m", {50150000, 50230000, 50090000}}, {"4m", {70200000, 70200000, 70200000}},
-    {"2m", {144300000, 144370000, 144050000}}, {"70cm", {432200000, 432088000, 432050000}},
-    {"23cm", {1296000000, 1296138000, 129600000}}};
+    {"2m", {144300000, 144370000, 144050000}}, {"1.25m", {222100000, 222100000, 222100000}},
+    {"70cm", {432200000, 432088000, 432050000}}, {"33cm", {902100000, 902100000, 902100000}},
+    {"23cm", {1296000000, 1296138000, 129600000}}, {"13cm", {2320800000, 2320800000, 2320800000}},
+    {"9cm", {3410000000, 3410000000, 3400000000}}, {"6cm", {5670000000, 5670000000, 5670000000}},
+    {"3cm", {10225000000, 10225000000, 10225000000}}, {"1.25cm", {24000000000, 24000000000, 240000000000}}};
+
+// config/adif_propmodes.php.
+const QStringList kPropagation{"AS", "AUR", "AUE", "BS", "ECH", "EME", "ES", "FAI", "F2", "GWAVE", "INTERNET", "ION", "IRL", "LOS",
+    "MS", "RPT", "RS", "SAT", "TEP", "TR"};
+
+// Logbook_model.php, is_valid_callsign(), and input_validation_helper.php.
+bool fits(const char* pattern, const QString& value)
+{
+    return QRegularExpression(QString::fromLatin1(pattern)).match(value.trimmed().toUpper()).hasMatch();
+}
+bool isCall(const QString& value) { return fits("^[A-Z0-9/\\-]{1,30}$", value); }
+bool isSatMode(const QString& value) { return fits("^[A-Z](/?[A-Z])?$", value); }
+bool isGrid(const QString& value) { return fits("^[A-R]{2}([0-9]{2}([A-X]{2}([0-9]{2}([A-X]{2})?)?)?)?$", value); }
+double watts(double value) { return std::round(value * 1000) / 1000; }
 
 // Frequency.php, convert_band().
 qint64 defaultFrequency(const QString& band, const QString& mode)
@@ -98,12 +116,12 @@ qint64 defaultFrequency(const QString& band, const QString& mode)
     return kBands[band.toLower()][main == "SSB" || main == "USB" || main == "LSB" ? 0 : main == "CW" ? 2 : 1];
 }
 
-// The columns of TABLE_HRD_CONTACTS_V01. Strict mode is off in the settings
-// Wavelog comes with, so what is longer is cut without a word.
-const QMap<QString, int> kLengths{{"call", 64}, {"band", 10}, {"band_rx", 10}, {"name", 128}, {"qth", 64}, {"rst_sent", 64},
+// The columns of TABLE_HRD_CONTACTS_V01.
+const QMap<QString, int> kLengths{{"call", 64}, {"band", 10}, {"band_rx", 10}, {"name", 128}, {"qth", 128}, {"rst_sent", 64},
     {"rst_rcvd", 64}, {"gridsquare", 12}, {"iota", 10}, {"mode", 12}, {"prop_mode", 8}, {"sat_name", 64}, {"sat_mode", 64},
-    {"sig", 64}, {"sig_info", 64}, {"srx_string", 64}, {"stx_string", 64}, {"state", 64}, {"cnty", 64}, {"email", 255},
-    {"qsl_via", 255}, {"qsl_sent", 2}, {"qsl_rcvd", 2}, {"qsl_sent_via", 2}, {"qsl_rcvd_via", 2}, {"darc_dok", 10}};
+    {"sig", 64}, {"sig_info", 128}, {"srx_string", 64}, {"stx_string", 64}, {"state", 64}, {"cnty", 64}, {"email", 255},
+    {"qsl_via", 255}, {"qsl_sent", 2}, {"qsl_rcvd", 2}, {"qsl_sent_via", 2}, {"qsl_rcvd_via", 2}, {"darc_dok", 20}, {"sota_ref", 64},
+    {"wwff_ref", 64}, {"pota_ref", 128}, {"contest_id", 64}, {"operator", 64}};
 
 QJsonValue stored(const QString& field, const QJsonValue& value)
 {
@@ -116,8 +134,28 @@ QJsonValue stored(const QString& field, const QJsonValue& value)
     return kCapitals.contains(field) ? QJsonValue(text.trimmed().toUpper()) : QJsonValue(text);
 }
 
+// Whether the database takes all of it as it is.
+bool isTaken(const QJsonObject& body, bool isChange)
+{
+    for (auto it = body.begin(); it != body.end(); ++it) {
+        const QString value = it.value().toVariant().toString();
+        bool ok = false;
+        value.toInt(&ok);
+        if (kNumbers.contains(it.key()) ? !ok && !it.value().isNull() && (isChange || !value.isEmpty())
+                                        : value.size() > kLengths.value(it.key(), int(value.size()))) { return false; }
+    }
+    return true;
+}
+
+QByteArray fault() { return error(500, "internal_error", "Internal server error"); }
+
 void setMode(QJsonObject& contact, const QString& mode)
 {
+    if (mode.isEmpty()) { // The first main mode of its list, whatever it was before.
+        contact["mode"] = "AM";
+        contact["submode"] = "";
+        return;
+    }
     const QString main = mainMode(mode);
     contact["mode"] = main;
     contact["submode"] = main == mode ? QJsonValue() : QJsonValue(mode);
@@ -157,6 +195,11 @@ int FakeWavelogServer::put(const QJsonObject& given, int station)
     for (const QString& field : kEditable + kReported) {
         if (!contact.contains(field)) { contact[field] = QJsonValue(); }
     }
+    // Of the station location. Only the first two are not empty here.
+    for (const auto& [field, value] : {std::pair{"station_callsign", "K1ABC"}, {"my_gridsquare", "FN42AB"}, {"my_vucc_grids", ""},
+                                       {"my_sota_ref", ""}, {"my_pota_ref", ""}, {"my_wwff_ref", ""}, {"my_sig", ""}, {"my_sig_info", ""}}) {
+        if (contact[QLatin1StringView(field)].isNull()) { contact[QLatin1StringView(field)] = QLatin1StringView(value); }
+    }
     contact["id"] = ++m_last;
     contact["station_id"] = station;
     contacts.insert(m_last, contact);
@@ -191,7 +234,7 @@ QByteArray FakeWavelogServer::answer(const Request& request)
 
     static const QRegularExpression bearer("\r\nauthorization: bearer ([^\r]+)", QRegularExpression::CaseInsensitiveOption);
     const QString token = bearer.match(QString::fromLatin1(request.head)).captured(1);
-    if (token.isEmpty()) { return error(401, "unauthorized", "Missing API key"); }
+    if (token.isEmpty()) { return error(401, "unauthorized", "Missing API token"); }
     if (!keys.contains(token)) { return error(401, "invalid_token", "Invalid API key"); }
     const Key key = keys.value(token);
     if (busy > 0) {
@@ -304,34 +347,54 @@ QByteArray FakeWavelogServer::add(const Key& key, const QJsonObject& body)
             return error(400, "validation_error", QString("Missing required field(s): %1").arg(needed));
         }
     }
-    QJsonObject made{{"station_id", station}, {"operator", body["operator"]}, {"contest_id", body["contest_id"]},
-                     {"tx_pwr", body.contains("tx_pwr") ? body["tx_pwr"].toVariant().toDouble() : 100.0},
-                     {"freq", QString::number(body["freq"].toInteger())}, {"freq_rx", QString::number(body["freq_rx"].toInteger())}};
-    for (const QString& field : kEditable) { made[field] = stored(field, body[field]); }
+    const QString band = body["band"].toString().toLower();
+    const qint64 hz = body["freq"].toInteger() > 0 ? body["freq"].toInteger() : defaultFrequency(band, body["mode"].toString());
+    const auto wrong = [](const char* words) {
+        return error(400, "validation_error", QString::fromLatin1(words),
+                     {{"critical", QJsonArray()}, {"validation", QJsonArray{QString::fromLatin1(words)}}, {"duplicate", QJsonArray()}});
+    };
+    // Logbook_model.php, import(), in its order.
+    if (!isCall(body["call"].toString())) { return wrong("The call &#039;K1.ABC&#039; is <b>wrong</b>"); }
+    if (const QString mode = body["prop_mode"].toString(); !mode.isEmpty() && !kPropagation.contains(mode.trimmed().toUpper())) {
+        return wrong("The propagation mode is wrong");
+    }
+    if (const QString mode = body["sat_mode"].toString(); !mode.isEmpty() && !isSatMode(mode)) { return wrong("The satellite mode is wrong"); }
+    if (hz == 0) { return wrong("Unknown band"); }
+
+    // What is not given is empty, but for numbers and dates. Only these are put
+    // in capital letters, and the others stay as they were sent.
+    QJsonObject made{{"station_id", station}, {"operator", body["operator"].toString()}, {"contest_id", body["contest_id"].toString()},
+                     {"owner_callsign", body["owner_callsign"].toString()}, {"freq", QString::number(hz)},
+                     {"tx_pwr", watts(body.contains("tx_pwr") ? body["tx_pwr"].toVariant().toDouble() : 100.0)}};
+    for (const QString& field : kEditable) {
+        const QString value = body[field].toVariant().toString().left(kLengths.value(field, -1));
+        made[field] = kNumbers.contains(field) ? stored(field, body[field])
+            : QJsonValue(field == "call" ? value.trimmed().toUpper() : field == "darc_dok" || field == "state" ? value.toUpper() : value);
+    }
+    made["band"] = band;
+    if (body["freq_rx"].toInteger() > 0) { made["freq_rx"] = QString::number(body["freq_rx"].toInteger()); }
+    if (made["qsl_rcvd"].toString().toUpper() == "V") { made["qsl_rcvd"] = "Y"; }
+    if (!body.contains("gridsquare")) {
+        made["gridsquare"] = QJsonValue();
+    } else if (const QString grid = body["gridsquare"].toString(); grid.size() < 4 || !isGrid(grid)) {
+        made["gridsquare"] = "";
+    }
+    for (const char* card : {"qslsdate", "qslrdate"}) {
+        const QDate day = QDate::fromString(body[QLatin1StringView(card)].toString().remove('-'), "yyyyMMdd");
+        if (day.isValid()) { made[QLatin1StringView(card)] = day.toString(Qt::ISODate) + " 00:00:00"; }
+    }
     const QString submode = body["submode"].toString();
     setMode(made, submode.isEmpty() ? body["mode"].toString() : submode);
     if (!submode.isEmpty()) {
         made["mode"] = body["mode"];
         made["submode"] = submode;
     }
-    // A frequency that is missing is made up from the band.
-    if (body["freq"].toInteger() == 0) {
-        const qint64 hz = defaultFrequency(body["band"].toString(), body["mode"].toString());
-        if (hz == 0) {
-            return error(400, "validation_error", "Unknown band",
-                         {{"critical", QJsonArray{"Unknown band"}}, {"validation", QJsonArray()}, {"duplicate", QJsonArray()}});
-        }
-        made["freq"] = QString::number(hz);
-    }
-    if (body["freq_rx"].toInteger() == 0 && !body["band_rx"].toString().isEmpty()) {
-        made["freq_rx"] = QString::number(defaultFrequency(body["band_rx"].toString(), body["mode"].toString()));
-    }
     // What Wavelog fills in by itself.
     for (const char* status : {"qsl_sent", "qsl_rcvd"}) {
         if (made[QLatin1StringView(status)].toString().isEmpty()) { made[QLatin1StringView(status)] = "N"; }
     }
-    if (made["cqz"].isNull()) { made["cqz"] = 5; }
-    if (made["sig"].toString().isEmpty()) { made["sig_info"] = QJsonValue(); }
+    if (made["cqz"].isNull()) { made["cqz"] = made["call"].toString().startsWith("DL") ? 14 : 5; }
+    if (made["sig"].toString().isEmpty()) { made["sig_info"] = ""; }
     const QString off = body["time_off"].toString();
     const QString date = body["qso_date"].toString();
     if (!QDate::fromString(date, Qt::ISODate).isValid()) { return error(400, "validation_error", "Invalid date"); }
@@ -339,10 +402,6 @@ QByteArray FakeWavelogServer::add(const Key& key, const QJsonObject& body)
     const QString last = colons(off.isEmpty() ? body["time_on"].toString() : off);
     const bool isNextDay = last < colons(body["time_on"].toString()); // import() goes by nothing else.
     made["qso_date_off"] = QDate::fromString(date, Qt::ISODate).addDays(isNextDay ? 1 : 0).toString(Qt::ISODate) + ' ' + last;
-    if (made["call"].toString().size() < 3) {
-        return error(400, "validation_error", "The call is <b>wrong</b>",
-                     {{"critical", QJsonArray{"The call is wrong"}}, {"validation", QJsonArray()}, {"duplicate", QJsonArray()}});
-    }
     for (const QJsonObject& has : std::as_const(contacts)) {
         if (has["station_id"] == made["station_id"] && has["call"] == made["call"] && has["band"] == made["band"]
             && has["mode"] == made["mode"] && has["qso_date"].toString().left(16) == made["qso_date"].toString().left(16)) {
@@ -353,6 +412,7 @@ QByteArray FakeWavelogServer::add(const Key& key, const QJsonObject& body)
                          {{"critical", QJsonArray()}, {"validation", QJsonArray()}, {"duplicate", QJsonArray{"Doppelt"}}});
         }
     }
+    if ((strict && !isTaken(body, false)) || (!faultyCall.isEmpty() && made["call"] == faultyCall)) { return fault(); }
     return data(contacts.value(put(made, station)), 201);
 }
 
@@ -372,16 +432,22 @@ QByteArray FakeWavelogServer::change(int id, const QJsonObject& body)
         const QString value = body[field].toString();
         if (!value.isEmpty() && !QDate::fromString(value, Qt::ISODate).isValid()) { return invalid(field); }
     }
-    static const QRegularExpression grid("^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2}([A-X]{2})?)?)?$", QRegularExpression::CaseInsensitiveOption);
-    if (const QString value = body["gridsquare"].toString(); !value.isEmpty() && !grid.match(value).hasMatch()) { return invalid("gridsquare"); }
+    if (const QString value = body["gridsquare"].toString(); !value.isEmpty() && !isGrid(value)) { return invalid("gridsquare"); }
+    if (const QString value = body["sat_mode"].toString(); !value.isEmpty() && !isSatMode(value)) { return invalid("sat_mode"); }
+    if (const QString value = body["prop_mode"].toString(); !value.isEmpty() && !kPropagation.contains(value.trimmed().toUpper())) {
+        return invalid("prop_mode");
+    }
     if (const QString value = body["email"].toString(); !value.isEmpty() && !value.contains('@')) { return invalid("email"); }
-    if (body.contains("call") && body["call"].toString().trimmed().size() < 3) { return invalid("call"); }
+    if (body.contains("call") && !isCall(body["call"].toString())) { return invalid("call"); }
     if (body.contains("tx_pwr") && !body["tx_pwr"].isDouble() && !body["tx_pwr"].isNull()) { return invalid("tx_pwr"); }
     if (body.contains("qso_date") != body.contains("time_on")) {
         return error(400, "validation_error", "qso_date and time_on must be supplied together");
     }
     if (body.contains("qso_date")) {
-        const QDate day = QDate::fromString(body["qso_date"].toString(), Qt::ISODate);
+        const QStringList date = body["qso_date"].toString().split('-');
+        // A day that the month does not have is one of the next month.
+        const int days = date.value(2).toInt();
+        const QDate day = days < 1 || days > 31 ? QDate() : QDate(date.value(0).toInt(), date.value(1).toInt(), 1).addDays(days - 1);
         if (!day.isValid()) { return invalid("qso_date"); }
         const QString on = colons(body["time_on"].toString());
         const QString given = body["time_off"].toString();
@@ -407,9 +473,9 @@ QByteArray FakeWavelogServer::change(int id, const QJsonObject& body)
             setMode(next, it.value().toString());
         } else if (it.key() == "freq" || it.key() == "freq_rx") {
             if (it.value().isDouble() && it.value().toDouble() != double(it.value().toInteger())) { wrongs << "a frequency that is not whole"; }
-            next[it.key()] = it.value().toVariant().toString();
+            next[it.key()] = QString::number(it.value().toVariant().toLongLong()); // Taken away, it is 0.
         } else if (it.key() == "tx_pwr") {
-            next["tx_pwr"] = it.value();
+            next["tx_pwr"] = it.value().isNull() ? it.value() : QJsonValue(watts(it.value().toDouble()));
         } else if (it.key() == "qslsdate" || it.key() == "qslrdate") {
             next[it.key()] = it.value().toString().isEmpty() ? QJsonValue() : QJsonValue(it.value().toString() + " 00:00:00");
         } else if (it.key() != "qso_date" && it.key() != "time_on" && it.key() != "time_off") {
@@ -419,6 +485,7 @@ QByteArray FakeWavelogServer::change(int id, const QJsonObject& body)
         any = true;
     }
     if (!any) { return error(400, "validation_error", "No editable fields in request body"); }
+    if ((strict && !isTaken(body, true)) || (!faultyCall.isEmpty() && next["call"] == faultyCall)) { return fault(); }
     contacts[id] = next;
     return data(next);
 }
