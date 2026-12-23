@@ -35,6 +35,7 @@ private:
     class Scale;
     void setSpan(int khz);
     void refresh();
+    void sayCount();
 
     LiveSpots* const m_spots;
     ContactInProgress* const m_contact;

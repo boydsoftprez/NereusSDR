@@ -7,6 +7,7 @@
 
 #include <QTimer>
 
+class QBoxLayout;
 class QComboBox;
 class QLabel;
 class QListView;
@@ -29,6 +30,7 @@ public:
 
 protected:
     void showEvent(QShowEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -40,6 +42,7 @@ private:
 
     LiveSpots* const m_spots;
     const GoToSpot m_go;
+    QBoxLayout* m_picks;
     QComboBox* m_show;
     QComboBox* m_band;
     QListView* m_list;

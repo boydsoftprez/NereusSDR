@@ -21,6 +21,7 @@ using namespace LogbookLook;
 namespace {
 
 constexpr const char* kBands[] = {"160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m", "70cm"};
+constexpr int kSideBySide = 300; // Below this the buttons go under the words.
 
 } // namespace
 
@@ -99,8 +100,8 @@ AlertsPanel::AlertsPanel(LiveSpots* spots, QWidget* parent) : LogbookPanel(paren
     first->addWidget(m_who, 1);
     first->addWidget(m_add);
     m_column->addLayout(first);
-    auto* second = new QHBoxLayout;
-    second->setSpacing(4);
+    m_choices = new QHBoxLayout;
+    m_choices->setSpacing(4);
     const auto picker = [&](const QString& name, const QString& title, int share) {
         auto* box = new QComboBox(inside);
         box->setObjectName(name);
@@ -108,14 +109,14 @@ AlertsPanel::AlertsPanel(LiveSpots* spots, QWidget* parent) : LogbookPanel(paren
         box->setToolTip(title);
         box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), box));
         box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        second->addWidget(box, share);
+        m_choices->addWidget(box, share);
         connect(box, &QComboBox::currentIndexChanged, this, [this] { showAdd(); });
         return box;
     };
     m_need = picker(QStringLiteral("alertNeed"), tr("What it has to be"), 5);
     m_band = picker(QStringLiteral("alertBand"), tr("On which band"), 4);
     m_mode = picker(QStringLiteral("alertMode"), tr("In which mode"), 4);
-    m_column->addLayout(second);
+    m_column->addLayout(m_choices);
     m_status = makeLabel(QStringLiteral("alertStatus"), 12, Style::kAmberText, inside);
     m_status->setWordWrap(true);
     m_column->addWidget(m_status);
@@ -142,6 +143,19 @@ AlertsPanel::AlertsPanel(LiveSpots* spots, QWidget* parent) : LogbookPanel(paren
 }
 
 QString AlertsPanel::title() const { return LogbookLayouts::panelTitle(id()); }
+
+void AlertsPanel::resizeEvent(QResizeEvent* event)
+{
+    fitWidth();
+    LogbookPanel::resizeEvent(event);
+}
+
+void AlertsPanel::fitWidth()
+{
+    const auto way = width() < kSideBySide ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+    for (QBoxLayout* const line : std::as_const(m_lines)) { line->setDirection(way); }
+    m_choices->setDirection(way);
+}
 
 AlertRule AlertsPanel::choice(QString* problem) const
 {
@@ -188,6 +202,7 @@ void AlertsPanel::showRules()
     }
     m_rows.clear();
     m_counts.clear();
+    m_lines.clear();
     QWidget* const inside = m_who->parentWidget();
     for (const AlertRule& rule : m_spots->rules()) {
         auto* row = new QWidget(inside);
@@ -208,11 +223,16 @@ void AlertsPanel::showRules()
         words->addWidget(name);
         words->addWidget(count);
         line->addLayout(words, 1);
+        auto* buttons = new QHBoxLayout;
+        buttons->setSpacing(4);
+        buttons->addStretch();
+        line->addLayout(buttons);
+        m_lines.append(line);
         const auto button = [&](const QString& id, const QString& text, const QString& tip) {
             QPushButton* const out = makeButton(id, text, row);
             out->setToolTip(tip);
             out->setAccessibleName(tr("%1: %2").arg(rule.name, tip));
-            line->addWidget(out);
+            buttons->addWidget(out);
             return out;
         };
         const auto failed = [self = QPointer<AlertsPanel>(this)](const QString& reason) {
@@ -246,6 +266,7 @@ void AlertsPanel::showRules()
         m_counts.append(count);
     }
     m_empty->setVisible(m_rows.isEmpty());
+    fitWidth();
     showCounts();
 }
 

@@ -33,6 +33,7 @@ constexpr auto kShowKey = "Logbook/OnAir/Show";
 constexpr auto kBandKey = "Logbook/OnAir/Band";
 constexpr int kAgeMs = 15 * 1000;
 constexpr int kRowHeight = 66;
+constexpr int kSideBySide = 250; // Wide enough for both pickers in one line.
 constexpr const char* kBands[] = {"160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m", "70cm"};
 
 } // namespace
@@ -145,16 +146,16 @@ OnAirPanel::OnAirPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpot go
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(8, 8, 8, 6);
     column->setSpacing(6);
-    auto* picks = new QHBoxLayout;
-    picks->setSpacing(6);
-    const auto picker = [this, picks](const QString& name, const QString& title, int share) {
+    m_picks = new QHBoxLayout;
+    m_picks->setSpacing(6);
+    const auto picker = [this](const QString& name, const QString& title, int share) {
         auto* box = new QComboBox(this);
         box->setObjectName(name);
         box->setAccessibleName(title);
         box->setToolTip(title);
         box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), box));
         box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        picks->addWidget(box, share);
+        m_picks->addWidget(box, share);
         return box;
     };
     AppSettings& settings = AppSettings::instance();
@@ -171,7 +172,7 @@ OnAirPanel::OnAirPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpot go
     m_band->addItem(tr("All bands"), QString());
     for (const char* band : kBands) { m_band->addItem(QString::fromLatin1(band), QString::fromLatin1(band)); }
     m_band->setCurrentIndex(std::max(0, m_band->findData(settings.value(QLatin1String(kBandKey)).toString())));
-    column->addLayout(picks);
+    column->addLayout(m_picks);
 
     m_words = makeLabel(QStringLiteral("onAirWords"), 12, Style::kTextSecondary, this);
     m_words->setWordWrap(true);
@@ -221,6 +222,12 @@ void OnAirPanel::showEvent(QShowEvent* event)
     LogbookPanel::showEvent(event);
     m_ageTimer.start();
     refresh();
+}
+
+void OnAirPanel::resizeEvent(QResizeEvent* event)
+{
+    m_picks->setDirection(width() < kSideBySide ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    LogbookPanel::resizeEvent(event);
 }
 
 void OnAirPanel::hideEvent(QHideEvent* event)

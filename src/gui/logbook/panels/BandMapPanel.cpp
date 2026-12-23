@@ -57,12 +57,17 @@ public:
         place();
     }
     void wheel(std::function<void(int)> turned) { m_turned = std::move(turned); }
+    void resized(std::function<void()> then) { m_resized = std::move(then); }
     void answers(std::function<void(QString)> said) { m_said = std::move(said); }
     int leftOut() const { return m_leftOut; }
     const QVector<Row>& rows() const { return m_rows; }
 
 protected:
-    void resizeEvent(QResizeEvent*) override { place(); }
+    void resizeEvent(QResizeEvent*) override
+    {
+        place();
+        if (m_resized) { m_resized(); }
+    }
     void focusInEvent(QFocusEvent*) override { update(); }
     void focusOutEvent(QFocusEvent*) override { update(); }
     void paintEvent(QPaintEvent*) override
@@ -250,6 +255,7 @@ private:
     const Tune m_tune;
     std::function<void(int)> m_turned;
     std::function<void(QString)> m_said;
+    std::function<void()> m_resized;
     QVector<RankedSpot> m_all;
     QVector<Row> m_rows;
     qint64 m_hz{0};
@@ -296,6 +302,7 @@ BandMapPanel::BandMapPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpo
     connect(m_closer, &QPushButton::clicked, this, [step] { step(-1); });
     connect(m_wider, &QPushButton::clicked, this, [step] { step(1); });
     m_scale->wheel(step);
+    m_scale->resized([this] { sayCount(); });
     m_scale->answers([this](const QString& refused) {
         refresh();
         if (!refused.isEmpty()) { setWords(m_words, refused); }
@@ -321,11 +328,16 @@ void BandMapPanel::refresh()
     m_scale->put(m_spots->spots(), radio.known ? radio.hz : 0, span);
     m_closer->setEnabled(span > kSpans[0]);
     m_wider->setEnabled(span < kSpans[std::size(kSpans) - 1]);
+    sayCount();
+}
+
+void BandMapPanel::sayCount()
+{
     const auto many = m_scale->rows().size();
     QString words = many == 1 ? tr("1 station") : tr("%1 stations").arg(many);
     if (m_scale->leftOut() > 0) { words = tr("%1, %2 more in On the air").arg(words).arg(m_scale->leftOut()); }
     const QString problem = m_spots->problem();
-    setWords(m_words, !radio.known ? tr("Connect a radio to see the band around it.") : problem.isEmpty() ? words : problem);
+    setWords(m_words, !m_contact->radio().known ? tr("Connect a radio to see the band around it.") : problem.isEmpty() ? words : problem);
 }
 
 std::optional<QPoint> BandMapPanel::placeOf(const QString& call) const

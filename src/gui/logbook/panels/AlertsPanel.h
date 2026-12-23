@@ -5,6 +5,7 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/logbook/LogbookPanel.h"
 
+class QBoxLayout;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -27,7 +28,11 @@ public:
     // when it cannot be one, for which `problem` says why.
     static AlertRule ruleFor(const QString& who, int need, const QString& band, const QString& mode, QString* problem);
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
+    void fitWidth();
     void showRules();
     void showCounts();
     void showAdd();
@@ -38,6 +43,8 @@ private:
     QVBoxLayout* m_column;
     QLabel* m_empty;
     QVector<QWidget*> m_rows; // One for each rule, in their order.
+    QVector<QBoxLayout*> m_lines; // In each of those, and the choices for a new one.
+    QBoxLayout* m_choices;
     QVector<QLabel*> m_counts;
     QLineEdit* m_who;
     QComboBox* m_need;

@@ -308,6 +308,14 @@ private slots:
         QTRY_VERIFY(who->text().isEmpty());
         QTRY_COMPARE(text(panel, "alertCount"), "None on the air now");
 
+        // Everything can be reached at the smallest size.
+        panel.resize(panel.usableMinimum());
+        QCoreApplication::processEvents();
+        for (const char* name : {"alertSound", "alertOn", "alertRemove", "alertAdd"}) {
+            const QWidget* const each = button(name);
+            QVERIFY2(each->mapTo(&panel, each->rect().bottomRight()).x() < panel.width() - 12, name);
+        }
+
         button("alertSound")->click();
         QTRY_VERIFY(desk.live->rules().first().sound);
         desk.hear(1, "ZL1QRA", 14.250, "USB");
