@@ -1,6 +1,10 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a peer without them is sent the
+//                older lists and PA strings, its short ones keep the Core's
+//                transverter values, and it may not change a transverter
+//                slice. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): saved slices keep their
 //                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
@@ -1255,6 +1259,7 @@
 #include "core/session/RxOnlyLinkFit.h"
 
 #include "core/TxSliceArbiter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/CwxSender.h"
 #include "core/Hl2OptionsModel.h"
 #include "core/session/DataChannelTransport.h"
@@ -1375,7 +1380,9 @@
 #include "models/RoundtableModel.h"
 #include "core/roundtable/RoundtableClient.h"
 #include "core/roundtable/RoundtableState.h"
+#include "models/TransverterTable.h"
 #include "models/TunerModel.h"
+#include "models/bandstack/BandStackController.h"
 #include "core/setup/SetupDescriptionService.h"
 #include "core/PaCalProfile.h"
 #include "core/codec/AlexFilterMap.h"
@@ -5493,10 +5500,109 @@ bool StationServer::peerKnows2m(SessionTransport* peer) const
         && peerDeclares(peer, QByteArray(BandLinkFit::kFeature), 1);
 }
 
+bool StationServer::peerKnowsTransverters(SessionTransport* peer) const
+{
+    if (!UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)) {
+        return false;
+    }
+    if (isStationTransport(peer)) {
+        return true;
+    }
+    const auto it = m_peers.constFind(peerKey(peer));
+    return it != m_peers.constEnd() && it->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Local
+        && peerDeclares(peer, QByteArray(BandLinkFit::kTransvertersFeature), 1);
+}
+
+QString StationServer::transverterRefusalFor(SessionTransport* peer,
+                                             const SessionMessage& message) const
+{
+    if (m_radioModel.isNull() || m_radioModel->role() != RadioModel::Role::Local
+        || peerKnowsTransverters(peer)) {
+        return {};
+    }
+    const QString refusal = QStringLiteral("Update NereusSDR to control transverter slices");
+    const auto onTransverter = [this](int sliceId) {
+        const SliceModel* slice = m_radioModel->sliceById(sliceId);
+        return slice != nullptr && isTransverterBand(slice->band());
+    };
+    if (message.kind == SessionMessageKind::PropertyWrite) {
+        bool ok = false;
+        const int sliceId = message.objectKey.startsWith("slice:")
+            ? message.objectKey.mid(6).toInt(&ok) : -1;
+        const SliceModel* slice = ok ? m_radioModel->sliceById(sliceId) : nullptr;
+        if (slice == nullptr) {
+            return {};
+        }
+        if (isTransverterBand(slice->band())) {
+            return refusal;
+        }
+        for (const MirrorUpdate& update : message.updates) {
+            if (update.name == "frequency"
+                && isTransverterBand(m_radioModel->bandAfterTuning(*slice,
+                                                                   update.value.toDouble()))) {
+                return refusal;
+            }
+        }
+        return {};
+    }
+    if (message.kind != SessionMessageKind::CommandInvoke) {
+        return {};
+    }
+    // Closing, choosing, sharing or keying a slice changes nothing about its
+    // band; these do, or act on the slice's own receive.
+    static const QSet<QByteArray> kSliceVerbs{
+        QByteArrayLiteral("requestSliceSampleRate"), QByteArrayLiteral("requestStreamCentre"),
+        QByteArrayLiteral("requestStreamCtunPinned"), QByteArrayLiteral("slice.selectBand"),
+        QByteArrayLiteral("notch.add"), QByteArrayLiteral("notch.addAtSlice"),
+        QByteArrayLiteral("nnr.setDiagnostics"), QByteArrayLiteral("nnr.resetTuning"),
+        QByteArrayLiteral("nnr.tryAgain"), QByteArrayLiteral("startLevelCalibration"),
+        QByteArrayLiteral("zeroBeat"), QByteArrayLiteral("bandStack.press"),
+        QByteArrayLiteral("bandStack.step"), QByteArrayLiteral("bandStack.goTo"),
+        QByteArrayLiteral("bandStack.add"), QByteArrayLiteral("bandStack.saveHere")};
+    const QByteArray& verb = message.commandVerb;
+    const bool bandStack = verb.startsWith("bandStack.");
+    const BandStackController* stack = bandStack ? m_radioModel->bandStackController() : nullptr;
+    for (const MirrorUpdate& argument : message.arguments) {
+        if (argument.name == "sliceId" && kSliceVerbs.contains(verb)
+            && onTransverter(argument.value.toInt())) {
+            return refusal;
+        }
+        if (argument.name == "band") {
+            const std::optional<Band> named = bandStack
+                ? BandStackStore::bandFromKey(argument.value.toString()) : std::nullopt;
+            const bool byNumber = verb == "slice.selectBand" || verb.startsWith("setAlex");
+            const int number = byNumber ? argument.value.toInt() : -1;
+            if ((named && isTransverterBand(*named))
+                || (number >= 0 && number < static_cast<int>(Band::Count)
+                    && isTransverterBand(static_cast<Band>(number)))) {
+                return refusal;
+            }
+        }
+        if (argument.name == "entryId" && stack != nullptr) {
+            const BandStackEntry* entry = stack->store().entry(argument.value.toString());
+            if (entry != nullptr && isTransverterBand(entry->band)) {
+                return refusal;
+            }
+        }
+    }
+    return {};
+}
+
 QByteArray StationServer::encodeFor(SessionTransport* transport,
                                     const SessionMessage& message) const
 {
-    const QByteArray wire = SessionMessages::encode(message);
+    QByteArray wire = SessionMessages::encode(message);
+    if (!peerKnowsTransverters(transport)) {
+        BandLinkFit::StandInBands standIns{};
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const double beginMhz = m_radioModel.isNull()
+                ? 0.0 : m_radioModel->transverterTable().slot(slot).beginMhz;
+            standIns[static_cast<size_t>(slot)] =
+                static_cast<int>(bandFromFrequency(beginMhz * 1e6));
+        }
+        wire = BandLinkFit::forPeerWithoutTransverters(wire, standIns);
+    }
     const QByteArray fitted = peerKnows2m(transport) ? wire : BandLinkFit::forPeerWithout2m(wire);
     return peerReadsRxOnlyPairs(transport) ? fitted : RxOnlyLinkFit::forPeerWithoutPairs(fitted);
 }
@@ -6703,6 +6809,12 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             && cache.value(message.commandId).first != SessionMessages::encode(message)) {
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 false, QStringLiteral("The Core could not read this request."), {}));
+            break;
+        }
+        if (const QString refusal = transverterRefusalFor(transport, message);
+            !refusal.isEmpty()) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false, refusal, {}));
             break;
         }
         if (message.commandVerb == "hfAuto.read") {
@@ -9198,6 +9310,10 @@ void StationServer::handlePropertyWrite(SessionTransport* transport,
                     // values kept, so the window shows them again.
                     withValues = !refusal.isEmpty();
                 }
+                if (refusal.isEmpty()) {
+                    refusal = transverterRefusalFor(transport, message);
+                    withValues = !refusal.isEmpty();
+                }
             }
         } else if (message.objectKey.startsWith("marker:")) {
             const int sliceId = SliceMarkerSet::sliceIdOf(message.objectKey);
@@ -9786,6 +9902,19 @@ void StationServer::handleSettingsWrite(SessionTransport* transport,
         return;
     }
     const QString key = QString::fromUtf8(message.objectKey);
+    // A PA profile from an app without the transverters' rows (171 fields)
+    // keeps the ones this Core stores.
+    if (key.contains(QLatin1String("/pa/profile/"))) {
+        const QString written = message.updates.first().value.toString();
+        const QString kept = BandLinkFit::paProfileKeepingTransverters(
+            m_settings.value(key).toString(), written);
+        if (kept != written) {
+            SessionMessage whole = message;
+            whole.updates.first().value = kept;
+            handleSettingsWrite(transport, whole);
+            return;
+        }
+    }
     // A receive-only Core refuses DSP > Options TX writes exactly as it
     // refuses direct TransmitModel writes (handlePropertyWrite above), and
     // hands back its own value so the remote combo settles on it. R-R3-46:
@@ -10154,6 +10283,7 @@ void StationServer::handleSettingsRemove(SessionTransport* transport, const Sess
         const bool plainReason = nr3Path || isModelOwnedNotchSettingsKey(key)
             || isModelOwnedStepAttenuatorSettingsKey(key)
             || isModelOwnedAlexAntennaSettingsKey(key)
+            || isModelOwnedTransverterSettingsKey(key)
             || isCoreOwnedIdentitySettingsKey(key) || isCoreOwnedRoundtableSettingsKey(key);
         // iPhone app Task 71: to the session that asked (the only one
         // before).
@@ -10842,6 +10972,11 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
     if (message.kind == SessionMessageKind::SettingsValue
         && isRoundtableSettingsKey(QString::fromUtf8(message.objectKey))
         && !peerGetsRoundtable(transport)) {
+        return;
+    }
+    // Nor one transverter's own settings to a peer without them.
+    if (message.kind == SessionMessageKind::SettingsValue && !peerKnowsTransverters(transport)
+        && BandLinkFit::isTransverterSettingsKey(QString::fromUtf8(message.objectKey))) {
         return;
     }
     switch (message.kind) {
@@ -15814,6 +15949,7 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // R-IOS-26 / R-R3-49: 2 m as its own band, for a peer that
             // declared band2m (any other is sent none, and sees 2 m as GEN).
             caps.band2mVersion = peerKnows2m(transport) ? 1 : 0;
+            caps.transvertersVersion = peerKnowsTransverters(transport) ? 1 : 0;
             // iPhone app plan Task 23 (R-IOS-09): the device's own Opus
             // bitrate, for a peer that declared audioQuality 1.
             caps.audioQualityVersion = media

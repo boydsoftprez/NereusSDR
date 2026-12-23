@@ -81,6 +81,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the table's
+//                                    keys are the Core's own. AI-assisted
+//                                    via Claude Code.
 //   2026-11-05  J.J. Boyd / KG4VCF  DisplayPaintFps: each window's own paint
 //                                    rate; the DisplaySpectrumFps straddle
 //                                    ends. AI-assisted via Anthropic Claude
@@ -814,6 +817,15 @@ bool isModelOwnedAlexAntennaSettingsKey(QStringView rawKey)
         && parts[3] == QStringLiteral("antenna");
 }
 
+bool isModelOwnedTransverterSettingsKey(QStringView rawKey)
+{
+    // hardware/<mac>/Transverters/..., every key TransverterTable::save
+    // writes.
+    const QStringList parts = rawKey.toString().toLower().split(QLatin1Char('/'));
+    return parts.size() >= 4 && parts[0] == QStringLiteral("hardware")
+        && parts[2] == QStringLiteral("transverters");
+}
+
 bool isCoreOwnedIdentitySettingsKey(QStringView rawKey)
 {
     // StationLabel (StationLabel::kSettingsKey) changes only through
@@ -870,6 +882,11 @@ bool isModelOwnedDspSettingsKey(QStringView rawKey)
     if (isModelOwnedAlexAntennaSettingsKey(rawKey)) {
         return true;
     }
+    // The Core owns its transverter table: the transverter.* verbs check an
+    // edit as the Transverters tab does.
+    if (isModelOwnedTransverterSettingsKey(rawKey)) {
+        return true;
+    }
     // R-R3-21: the Core picks its NR3 model from its own asset store. An
     // older app's raw path would name a file on the app's computer.
     if (key == QStringLiteral("nr3modelpath")) {
@@ -917,6 +934,10 @@ QString modelOwnedSettingsRefusal(QStringView rawKey)
     }
     if (isModelOwnedAlexAntennaSettingsKey(rawKey)) {
         return QStringLiteral("This Core keeps its own antenna settings. "
+                              "Update this app to change them.");
+    }
+    if (isModelOwnedTransverterSettingsKey(rawKey)) {
+        return QStringLiteral("This Core keeps its own transverters. "
                               "Update this app to change them.");
     }
     if (rawKey.compare(QLatin1String("StationLabel"), Qt::CaseInsensitive) == 0) {

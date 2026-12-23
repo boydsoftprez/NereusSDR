@@ -182,6 +182,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): peerKnowsTransverters and what a
+//               peer without them is sent and refused. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: listeningDeviceName. J.J. Boyd (KG4VCF), AI-assisted via
 //               Claude Code.
 //   2026-12-22: closeSliceFor names whose change closes the slice.
@@ -933,13 +936,22 @@ public:
     /// its hello, at minor 11), so it is sent Band 27 and the per-band
     /// lists with 2 m. Any other peer sees 2 m as GEN (BandLinkFit.h).
     bool peerKnows2m(SessionTransport* peer) const;
+    /// The peer knows the transverters' bands (transverters 1 in its hello,
+    /// at minor 11) and this Core offers them. Any other peer, and every
+    /// peer while they are not offered, reads the per-band lists, the PA
+    /// profile strings and the band numbers as they were before them
+    /// (BandLinkFit.h).
+    bool peerKnowsTransverters(SessionTransport* peer) const;
+    /// Why `message` from a peer without the transverters may not act: it
+    /// changes a slice on one, or names one. Empty when it may.
+    QString transverterRefusalFor(SessionTransport* peer, const SessionMessage& message) const;
     /// The peer reads and writes RX-only antenna values 0..5, Thetis's
     /// checkbox sum (radioAntennaRows 2 in its hello, at minor 11). Any
     /// other peer is sent 4 and 5 as 3 and may not write them
     /// (RxOnlyLinkFit.h).
     bool peerReadsRxOnlyPairs(SessionTransport* peer) const;
     /// The encoded `message` for `transport`: fitted by BandLinkFit for a
-    /// peer that does not know 2 m, and by RxOnlyLinkFit for one that
+    /// peer that does not know the transverters or 2 m, and by RxOnlyLinkFit for one that
     /// reads RX-only values 0..3 only.
     QByteArray encodeFor(SessionTransport* transport, const SessionMessage& message) const;
 

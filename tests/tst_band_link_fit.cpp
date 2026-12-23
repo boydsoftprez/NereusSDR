@@ -8,7 +8,8 @@
 // window's per-band lists and maps without their 2 m entry.
 //
 // 2026-12-22: Transverters (VHF0-VHF13): the lists and maps with their
-// entries lose them with 2 m's.
+// entries lose them with 2 m's, and an app that knows 2 m but not the
+// transverters loses only theirs.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
@@ -17,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include "core/PaProfile.h"
 #include "core/session/BandLinkFit.h"
 #include "models/Band.h"
 
@@ -156,6 +158,103 @@ private slots:
                          .value("value").toString(),
                      QStringLiteral("1,1,1,1,1,1,1,1,1,1,1,1,1,1"));
         }
+    }
+
+    // One message with every per-band form a transverter is in.
+    void a_peer_without_transverters_reads_the_older_forms()
+    {
+        BandLinkFit::StandInBands standIns;
+        standIns.fill(BandLinkFit::kGenNumber);
+        standIns[0] = BandLinkFit::k2mNumber;
+        QStringList list;
+        for (int i = 0; i < 29; ++i) { list.append(QString::number(1 + i % 3)); }
+        QJsonObject watts;
+        for (const Band b : kPerBandStateBands) { watts.insert(bandKeyName(b), 50); }
+        const auto text = [](const QJsonObject& o) { return QString::fromUtf8(compact(o)); };
+        const QJsonObject stack{
+            {"bands", QJsonObject{{"20m", QJsonObject{}}, {"VHF3", QJsonObject{}}}},
+            {"entries", QJsonArray{QJsonObject{{"id", "a"}, {"band", "20m"}},
+                                   QJsonObject{{"id", "b"}, {"band", "VHF3"}}}},
+            {"places", QJsonObject{{"A", QJsonObject{{"20m", "a"}, {"VHF3", "b"}}}}}};
+        const QJsonObject catalog{
+            {"bands", QJsonArray{QJsonObject{{"id", 27}}, QJsonObject{{"id", 28}}}},
+            {"radioItems", QJsonArray{QJsonObject{{"id", "transverters"}, {"offered", true}}}}};
+        const PaProfile profile(QStringLiteral("Mine"), HPSDRModel::ANAN8000D, false);
+        const QByteArray wire = compact(QJsonObject{
+            {"type", "delta"}, {"key", "x"},
+            {"properties", QJsonArray{
+                entry("txAntennas", list.join(','), "utf8"),
+                entry("powerByBandJson", text(watts), "utf8"),
+                entry("band", 28, "enum"), entry("rxFilter1Band", 30, "i64"),
+                entry("paTransmitBand", 14, "i64"),
+                entry("hardware/m/pa/profile/Mine", profile.dataToString(), "utf8"),
+                entry("hardware/m/powerByBand/VHF2", "10", "utf8"),
+                entry("DisplayGridMax_VHF13_1", "10", "utf8"),
+                entry("hardware/m/Transverters/Slot0/Name", "144H", "utf8"),
+                entry("json", text(stack), "utf8"), entry("json", text(catalog), "utf8")}}});
+        const QJsonArray p = parse(BandLinkFit::forPeerWithoutTransverters(wire, standIns))
+                                 .value("properties").toArray();
+        const auto at = [&p](int i) { return p.at(i).toObject().value("value"); };
+        QCOMPARE(p.size(), 8);
+        QCOMPARE(at(0).toString(), QStringList(list.first(15)).join(','));
+        const QJsonObject map = QJsonDocument::fromJson(at(1).toString().toUtf8()).object();
+        QCOMPARE(map.size(), 15);
+        QVERIFY(map.contains("2m"));
+        QCOMPARE(at(2).toInt(), 27);
+        QCOMPARE(at(3).toInt(), 11);
+        QCOMPARE(at(4).toInt(), -1);
+        QCOMPARE(at(5).toString().split('|').size(), 171);
+        PaProfile read;
+        QVERIFY(read.dataFromString(at(5).toString()));
+        for (const Band b : {Band::Band160m, Band::Band6m, Band::XVTR}) {
+            QCOMPARE(read.getGainForBand(b), profile.getGainForBand(b));
+        }
+        const QJsonObject fittedStack = QJsonDocument::fromJson(at(6).toString().toUtf8()).object();
+        QCOMPARE(fittedStack.value("bands").toObject().keys(), QStringList{"20m"});
+        QCOMPARE(fittedStack.value("entries").toArray().size(), 1);
+        QCOMPARE(fittedStack.value("places").toObject().value("A").toObject().keys(),
+                 QStringList{"20m"});
+        const QJsonObject fittedCatalog = QJsonDocument::fromJson(at(7).toString().toUtf8()).object();
+        QCOMPARE(fittedCatalog.value("bands").toArray().size(), 1);
+        QVERIFY(!fittedCatalog.value("radioItems").toArray().at(0).toObject()
+                     .value("offered").toBool());
+    }
+
+    void a_message_without_a_transverter_is_unchanged()
+    {
+        const QByteArray wire = compact(QJsonObject{
+            {"type", "delta"}, {"key", "slice:0"},
+            {"properties", QJsonArray{entry("band", 27, "enum"), entry("volume", 28.5, "f64"),
+                                      entry("frequency", 280000000.0, "f64")}}});
+        QCOMPARE(BandLinkFit::forPeerWithoutTransverters(wire, {}), wire);
+        QCOMPARE(BandLinkFit::forStationWithoutTransverters(wire), wire);
+    }
+
+    // A window's own lists and PA strings to a Core from before them, and an
+    // older window's PA string merged into the Core's.
+    void pa_profiles_both_ways()
+    {
+        PaProfile stored(QStringLiteral("Mine"), HPSDRModel::ANAN8000D, false);
+        stored.setGainForBand(Band::VHF5, 33.3f);
+        stored.setMaxPowerUse(Band::VHF13, true);
+        const QByteArray out = BandLinkFit::forStationWithoutTransverters(compact(QJsonObject{
+            {"type", "settings.write"}, {"key", "hardware/m/pa/profile/Mine"},
+            {"value", QJsonObject(entry("hardware/m/pa/profile/Mine", stored.dataToString(),
+                                        "utf8"))}}));
+        const QString sent = parse(out).value("value").toObject().value("value").toString();
+        QCOMPARE(sent.split('|').size(), 171);
+        PaProfile older;
+        QVERIFY(older.dataFromString(sent));
+        older.setGainForBand(Band::Band6m, 21.0f);
+        older.setMaxPowerUse(Band::XVTR, true);
+        PaProfile merged;
+        QVERIFY(merged.dataFromString(BandLinkFit::paProfileKeepingTransverters(
+            stored.dataToString(),
+            BandLinkFit::paProfileWithoutTransverters(older.dataToString()))));
+        QCOMPARE(merged.getGainForBand(Band::Band6m), 21.0f);
+        QVERIFY(merged.getMaxPowerUse(Band::XVTR));
+        QCOMPARE(merged.getGainForBand(Band::VHF5), 33.3f);
+        QVERIFY(merged.getMaxPowerUse(Band::VHF13));
     }
 
     void a_window_to_an_older_core_keeps_band_numbers()

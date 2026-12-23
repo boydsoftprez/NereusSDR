@@ -35,6 +35,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  isModelOwnedTransverterSettingsKey.
+//                                    AI-assisted via Claude Code.
 //   2026-08-06  J.J. Boyd / KG4VCF  Remote daemon R2 Task 14:
 //                                    classifySettingsKey and its
 //                                    completeness gate. AI-assisted
@@ -115,6 +117,9 @@ bool isModelOwnedStepAttenuatorSettingsKey(QStringView key);
 // again at teardown), so a raw write would be overwritten; a window changes
 // the receive ones through the mirrored `alexAntennas` object.
 bool isModelOwnedAlexAntennaSettingsKey(QStringView key);
+// The Core's transverter table, hardware/<mac>/Transverters/... A window
+// changes it through the transverter.* verbs, which check each edit.
+bool isModelOwnedTransverterSettingsKey(QStringView key);
 // iPhone app Task 13 (R-IOS-08): the Core's name (StationLabel) and its
 // identity key backup acknowledgement (StationKeyBackupAcknowledged), which
 // change only through station.rename and station.acknowledgeKeyBackup.

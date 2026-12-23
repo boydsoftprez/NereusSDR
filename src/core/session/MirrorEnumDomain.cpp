@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): their bands declared for the
+//                 mirror. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-14 - RxLevelerMode (Off, Auto, Custom) declared for the mirror.
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-08-09  J.J. Boyd / KG4VCF  Whole-branch review, Important 3:
@@ -241,7 +243,12 @@ const DomainTable& table()
                             Band::Band14m, Band::Band13m, Band::Band11m,
                             // 2 m (R-IOS-26, R-R3-49): the Core sends it only
                             // to a peer that declares band2m (BandLinkFit.h).
-                            Band::Band2m });
+                            Band::Band2m,
+                            // The transverters' bands: only to a peer that
+                            // declares transverters (BandLinkFit.h).
+                            Band::VHF0, Band::VHF1, Band::VHF2, Band::VHF3, Band::VHF4,
+                            Band::VHF5, Band::VHF6, Band::VHF7, Band::VHF8, Band::VHF9,
+                            Band::VHF10, Band::VHF11, Band::VHF12, Band::VHF13 });
 
         return t;
     }();

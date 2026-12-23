@@ -674,6 +674,7 @@
 #include "core/session/SystemProxy.h"
 #include "core/session/StationClient.h"
 #include "core/session/RemoteStationOptions.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/session/BandLinkFit.h"
 #include "core/session/ModMonitorRecord.h"
 #include "core/session/SsbModMonitorRecord.h"
@@ -741,6 +742,7 @@
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 #include "models/TunerModel.h"
 
 #include <QCryptographicHash>
@@ -1095,6 +1097,11 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     m_declaredFeatures.insert(QByteArrayLiteral("radioAntennaRows"), kRadioAntennaRowsVersion);
     // R-IOS-26 / R-R3-49: this window knows 2 m as its own band (Band 27).
     m_declaredFeatures.insert(QByteArray(BandLinkFit::kFeature), 1);
+    // This window knows the transverters' bands (Band 28..41;
+    // transvertersVersion 1).
+    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)) {
+        m_declaredFeatures.insert(QByteArray(BandLinkFit::kTransvertersFeature), 1);
+    }
     // Manage Radios offers the models the Core accepts for each radio's
     // board, from the Core's own list (stationRadios' models, radioModels 1),
     // never a guess from the model alone.
@@ -2462,6 +2469,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.remoteDisplayBudgetVersion = 0;
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
+    m_capabilities.transvertersVersion = 0;
     m_capabilities.coreBuildInfo.reset();
     m_capabilities.displayBudget.reset();
     m_capabilities.displayBudgetReason.reset();
@@ -2706,6 +2714,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     }
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
+    m_capabilities.transvertersVersion = 0;
     m_enrolledDeviceKey = false;
     m_hygieneValidateId = 0;
     m_hygieneValidateMac.clear();
@@ -9607,8 +9616,18 @@ void StationClient::send(const SessionMessage& message)
     }
     // R-IOS-26 / R-R3-49: a Core without 2 m reads the per-band lists and
     // maps without their 2 m entry.
-    const QByteArray wire = SessionMessages::encode(message);
+    // One without the transverters reads them as they were before those.
+    QByteArray wire = SessionMessages::encode(message);
+    if (!stationTransvertersAvailable()) {
+        wire = BandLinkFit::forStationWithoutTransverters(wire);
+    }
     m_transport->sendText(station2mAvailable() ? wire : BandLinkFit::forStationWithout2m(wire));
+}
+
+bool StationClient::stationTransvertersAvailable() const
+{
+    return m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.transvertersVersion >= 1;
 }
 
 bool StationClient::station2mAvailable() const
