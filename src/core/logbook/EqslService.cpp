@@ -112,7 +112,7 @@ struct EqslService::Trial {
 };
 
 EqslService::EqslService(LogbookService* logbook, std::unique_ptr<SignInStore> signIns, QObject* parent)
-    : QObject(parent), m_logbook(logbook), m_signIns(std::move(signIns)), m_now(&QDateTime::currentDateTime),
+    : QObject(parent), m_logbook(logbook), m_signIns(std::move(signIns)), m_now([] { return QDateTime::currentDateTime(); }),
       m_endpoint(QStringLiteral("https://www.eqsl.cc/qslcard/"))
 {
     m_timer.setSingleShot(true);

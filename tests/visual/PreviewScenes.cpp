@@ -11997,7 +11997,10 @@ void appendCheckScenes(const Add& add)
         captureDialog(ctx, panel, image + QStringLiteral("-not-in-log-panel"));
         rows.removeFirst();
         log.answer = {{"ok", true}, {"total", rows.size()}, {"confirmations", rows}};
-        press("unmatchedHide");
+        for (QPushButton* const hide : panel->findChildren<QPushButton*>(QStringLiteral("unmatchedHide"))) {
+            if (hide->accessibleName().endsWith(QLatin1String("JA9QXD"))) { hide->click(); }
+        }
+        pump(kDialogSettleMs);
         captureDialog(ctx, panel, image + QStringLiteral("-not-mine"));
         log.answer = {{"ok", true}, {"total", 0}, {"confirmations", QJsonArray()}};
         press("confirmationsUnmatched");

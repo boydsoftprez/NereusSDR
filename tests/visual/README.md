@@ -494,7 +494,8 @@ window, its grid squares, and the small beam map of the Station panel.
 The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
 at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
-and `-cards` who to ask for a card (`-ask`) and the three designs of the card.
+and `-cards` who to ask for a card (`-ask`), the three designs of the card, and
+the confirmations that fit no contact (`-not-in-log`, `-not-mine`, `-none-left`).
 A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
 except in Operate, Map and Review, which leave those out.
