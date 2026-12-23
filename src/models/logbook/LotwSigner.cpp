@@ -127,7 +127,7 @@ void LotwSigner::report()
             return;
         }
         m_reports = 0;
-        m_lease = {};
+        m_lease = QUuid();
         work();
     });
 }
