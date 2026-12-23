@@ -90,7 +90,10 @@ struct SavedLogbook: View {
                               logAgain: { call in
                                   app.logEntry.start(with: call)
                                   logsContact = true
-                              }) {
+                              },
+                              form: LogPanelConfig(model: app.logEntry, transmit: app.main.transmit, slices: app.main.slices,
+                                                   settings: app.phoneSettings, linkUp: app.connection == .connected,
+                                                   study: app.logStudy)) {
                     if route.last == page, route.count > 1 {
                         route.removeLast()
                     }
@@ -100,10 +103,3 @@ struct SavedLogbook: View {
     }
 }
 
-extension EntryModel {
-    /// A new contact with a station that is known.
-    func start(with callsign: String) {
-        clear()
-        call = callsign
-    }
-}

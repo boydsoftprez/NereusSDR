@@ -24,6 +24,8 @@ final class LogbookDesk {
     private(set) var isSelecting = false
     private(set) var ticked: Set<UUID> = []
     var shared: Shared?
+    /// The spot being looked over, before anything is sent.
+    var spot: SpotModel?
     /// Why the last delete or share did nothing.
     private(set) var problem: String?
 
@@ -203,8 +205,8 @@ enum LogbookColumn: CaseIterable {
     /// It takes what the others leave.
     var isWide: Bool { self == .name || self == .country }
 
-    /// What the log can be put in order by; nil where the log has no order for it.
-    var sort: LogSort.Column? {
+    /// What its heading puts the list in order by.
+    var sort: LogSort.Column {
         switch self {
         case .date, .time: .time
         case .call: .call
@@ -213,13 +215,15 @@ enum LogbookColumn: CaseIterable {
         case .mode: .mode
         case .country: .country
         case .confirmed: .confirmed
-        case .sent, .received, .name: nil
+        case .sent: .sent
+        case .received: .received
+        case .name: .name
         }
     }
 
     /// The order after a press of the heading: turned round when it is already by this column.
-    func next(after now: LogSort) -> LogSort? {
-        sort.map { LogSort(column: $0, descending: now.column == $0 ? !now.descending : [.date, .time, .frequency, .confirmed].contains(self)) }
+    func next(after now: LogSort) -> LogSort {
+        LogSort(column: sort, descending: now.column == sort ? !now.descending : [.date, .time, .frequency, .confirmed].contains(self))
     }
 
     /// The columns of a list so wide, in the order they stand.
@@ -255,6 +259,8 @@ struct LogbookSplit<Notices: View>: View {
     let open: (ToolsTab.Page) -> Void
     var logContact: (() -> Void)?
     var logAgain: ((String) -> Void)?
+    /// What the entry form beside an activation needs.
+    var form: LogPanelConfig?
     @ViewBuilder let notices: () -> Notices
 
     @FocusState private var typing: Bool
@@ -300,6 +306,10 @@ struct LogbookSplit<Notices: View>: View {
         .sheet(item: Bindable(desk).shared) { shared in
             ShareSheet(urls: [shared.url]).presentationDetents([.medium, .large])
         }
+        .background {
+            // On a view of its own: one view holds one sheet.
+            Color.clear.sheet(item: Bindable(desk).spot) { SpotSheet(model: $0, spots: study.spots) }
+        }
     }
 
     private var line: some View { Rectangle().fill(ChromeColours.barBorder).frame(height: 1) }
@@ -329,7 +339,7 @@ struct LogbookSplit<Notices: View>: View {
                     beside = next
                 }
             }
-        case .activate: activate
+        case .activate: activate(width)
         case .awards:
             AwardsSplit(study: study, listWidth: sideways ? min(340, width * 0.3) : min(292, width * 0.36))
         case .map:
@@ -561,7 +571,15 @@ struct LogbookSplit<Notices: View>: View {
     private func details(_ call: String, _ contact: UUID?, show: @escaping (ToolsTab.Page) -> Void,
                          close: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            StationSpotRow(study: study, identifier: "logbook.spot") {
+                Task {
+                    var found: LogContact?
+                    if let contact {
+                        found = try? await model.client.copy?.contact(contact)
+                    }
+                    desk.spot = study.spot(call, found)
+                }
+            } buttons: {
                 if let contact {
                     LogbookScreen.EditWide(model: model, contact: contact)
                 }
@@ -575,24 +593,35 @@ struct LogbookSplit<Notices: View>: View {
 
     // MARK: Activate
 
-    /// The activation, with its contacts beside it once there are some to watch.
+    /// While an activation runs, the entry form is open beside its count and its contacts.
     @ViewBuilder
-    private var activate: some View {
+    private func activate(_ width: CGFloat) -> some View {
         let model = study.activations, latest = model.latest(model.program)
         if let latest, latest.end == nil {
             let contacts = model.shown[model.program].flatMap { $0.activation.id == latest.id ? $0.contacts : nil } ?? []
             HStack(spacing: 0) {
-                ScrollView {
-                    ActivatePage(study: study, open: study.show, logContact: logContact, listsContacts: false)
-                        .padding(12)
+                if let form {
+                    ScrollView {
+                        ActivationForm(form: form, open: study.show)
+                            .padding(12)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .logbookSharpTop()
+                    .frame(width: Self.formWidth(width, sideways: sideways))
+                    upright
                 }
-                .logbookSharpTop()
-                .frame(maxWidth: 480)
-                upright
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        LogbookChrome.Heading(text: "In this activation, \(LogbookText.contacts(contacts.count))")
-                            .accessibilityIdentifier("activate.contacts")
+                    VStack(alignment: .leading, spacing: 12) {
+                        ActivatePage(study: study, open: study.show, logContact: form == nil ? logContact : nil, listsContacts: false)
+                        HStack(spacing: 8) {
+                            LogbookChrome.Heading(text: "In this activation")
+                            Text(verbatim: LogbookText.contacts(contacts.count))
+                                .logbookFont(13)
+                                .foregroundStyle(ChromeColours.textDim)
+                                .fixedSize()
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("activate.contacts")
                         if contacts.isEmpty {
                             Text("Contacts show here as you log them.")
                                 .logbookFont(14)
@@ -620,6 +649,9 @@ struct LogbookSplit<Notices: View>: View {
         }
     }
 
+    /// How much of the page the entry form takes beside an activation.
+    static func formWidth(_ width: CGFloat, sideways: Bool) -> CGFloat { min(sideways ? 480 : 410, (width / 2).rounded()) }
+
     // MARK: The keyboard
 
     /// Command-F searches, the arrows go through the list, Return opens the
@@ -636,7 +668,8 @@ struct LogbookSplit<Notices: View>: View {
                     Task { typing = true }
                 }
             }
-            if !typing {
+            // Activate has nowhere to go back to, and Escape clears its form.
+            if !typing, study.segment != .activate {
                 LogbookKey("Back", .escape) { act(escape) }
             }
         }
@@ -678,6 +711,31 @@ struct LogbookSplit<Notices: View>: View {
         case .activate: break
         case .awards: desk.entry = nil
         case .map: desk.place = nil
+        }
+    }
+}
+
+/// The entry form beside a running activation, with the last contacts with
+/// the station that is typed. It is the same contact the panel and the sheet
+/// have. The radio's PTT stays on the Panadapter.
+private struct ActivationForm: View {
+    let form: LogPanelConfig
+    let open: (ToolsTab.Page) -> Void
+    @Environment(\.logOpensKeyboard) private var opensKeyboard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            EntrySheet(model: form.model, transmit: form.transmit, slices: form.slices, settings: form.settings, linkUp: form.linkUp,
+                       opensKeyboard: opensKeyboard, place: .panel, holdsScreen: false, study: form.study)
+                .padding(12)
+                .workspacePanel()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("activate.form")
+            let earlier = Array((form.model.station?.earlier ?? []).filter { $0.deletedAt == nil }.prefix(3))
+            if form.model.typedCall != nil, !earlier.isEmpty {
+                LogbookChrome.Heading(text: "Worked before")
+                ContactCard(contacts: earlier) { open(LogbookDesk.page($0)) }
+            }
         }
     }
 }
@@ -838,9 +896,7 @@ private struct LogbookTable: View {
             ForEach(columns, id: \.self) { column in
                 let chosen = column.sort == model.sort.column
                 Button {
-                    if let next = column.next(after: model.sort) {
-                        model.sort = next
-                    }
+                    model.sort = column.next(after: model.sort)
                 } label: {
                     HStack(spacing: 2) {
                         Text(column.title)
@@ -858,11 +914,9 @@ private struct LogbookTable: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .allowsHitTesting(column.sort != nil)
                 .accessibilityLabel(column == .confirmed ? "Confirmed" : column.title)
                 .accessibilityValue(chosen ? (model.sort.descending ? "Last first" : "First first") : "")
-                .accessibilityHint(column.sort == nil ? "" : chosen ? "Turns the order round" : "Puts the list in this order")
-                .accessibilityRemoveTraits(column.sort == nil ? .isButton : [])
+                .accessibilityHint(chosen ? "Turns the order round" : "Puts the list in this order")
                 .accessibilityIdentifier("logbook.sort.\(column)")
             }
         }

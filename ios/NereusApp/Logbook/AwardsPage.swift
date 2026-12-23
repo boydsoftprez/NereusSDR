@@ -115,19 +115,45 @@ final class LogStudyModel {
         await nearby.refresh()
     }
 
+    // MARK: Spots
+
     /// A spot of this station, on the radio's frequency or else the last contact's. Nothing is sent by it.
     func spotMyself(_ activation: LogActivation, _ last: LogContact?) -> SpotModel {
         let radio = radio()
         let mode = radio.flatMap { EntryModel.contactMode($0.mode) } ?? last.map(LogbookText.mode) ?? ""
-        let draft = SpotDraft(call: activations.call, hertz: radio?.hertz ?? last.flatMap { LogText.hertz(of: $0.record) },
-                              mode: LogText.modeGroup(mode) == "PHONE" && ["USB", "LSB"].contains(mode) ? "SSB" : mode,
-                              program: activation.program, reference: activation.reference)
-        return SpotModel(draft, logbook: logbook) { [weak spots] in
-            guard let spots, spots.available, spots.status(.dxCluster).state != .connected else {
-                return nil
-            }
-            return "The DX cluster is not connected."
+        return spot(SpotDraft(call: activations.call, hertz: radio?.hertz ?? last.flatMap { LogText.hertz(of: $0.record) },
+                              mode: SpotDraft.mode(mode), program: activation.program, reference: activation.reference))
+    }
+
+    /// A spot of a station: on the frequency of a contact with it, or on the radio's without one. Nothing is sent by it.
+    func spot(_ call: String, _ contact: LogContact?) -> SpotModel {
+        guard let contact else {
+            let radio = radio()
+            return spot(SpotDraft(call: call, hertz: radio?.hertz,
+                                  mode: SpotDraft.mode(radio.flatMap { EntryModel.contactMode($0.mode) } ?? ""), program: nil, reference: ""))
         }
+        let place = [contact.record["POTA_REF"], contact.record["SOTA_REF"]].first { !$0.isEmpty } ?? ""
+        return spot(SpotDraft(call: contact.call, hertz: LogText.hertz(of: contact.record),
+                              mode: SpotDraft.mode(LogbookText.mode(contact)), program: nil, reference: place))
+    }
+
+    /// A spot of the station being typed. Nothing is sent by it, and the contact stays as it is.
+    func spot(_ entry: EntryModel) -> SpotModel {
+        let tuned = entry.tuned
+        return spot(SpotDraft(call: entry.typedCall ?? entry.call, hertz: tuned.hertz, mode: SpotDraft.mode(tuned.mode), program: nil,
+                              reference: entry.reference.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
+    }
+
+    private func spot(_ draft: SpotDraft) -> SpotModel {
+        SpotModel(draft, logbook: logbook) { [weak self] in self?.clusterReason }
+    }
+
+    /// Why no station can be spotted now, or nil.
+    var spotReason: String? { logbook.reason ?? clusterReason }
+
+    /// Why the Core's DX cluster takes nothing now, or nil.
+    private var clusterReason: String? {
+        spots.available && spots.status(.dxCluster).state != .connected ? "The DX cluster is not connected." : nil
     }
 }
 

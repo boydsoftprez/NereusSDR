@@ -100,6 +100,44 @@ final class IPadLogbookPageUITests: XCTestCase {
         XCTAssertFalse(element(app, "logbook.edit.save").exists)
     }
 
+    /// The form beside a running activation: Escape clears it, Return logs it, and no key goes further.
+    @MainActor
+    func testTheFormBesideAnActivationKeepsItsKeys() throws {
+        let app = try launch()
+        let frequency = element(app, "flagA").label
+        app.buttons["tab.tools"].tap()
+        let row = element(app, "tools.logbook")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the Logbook is not under Tools")
+        row.tap()
+        element(app, "logbook.segment.1").tap()
+        let reference = app.textFields["activate.reference"]
+        XCTAssertTrue(reference.waitForExistence(timeout: 10))
+        reference.tap()
+        app.typeText("US-9007")
+        app.buttons["activate.start"].tap()
+        let call = app.textFields["entry.call"]
+        XCTAssertTrue(call.waitForExistence(timeout: 10), "no form beside the activation")
+        XCTAssertFalse(element(app, "activate.log").exists)
+        call.tap()
+        waitUntil("the callsign is not in typing") { self.types(app, "entry.call") }
+        app.typeText("w1qt")
+        try save("activate")
+        key(app, .escape)
+        waitUntil("Escape did not clear the form") { !((call.value as? String) ?? "").uppercased().contains("W1QT") }
+        XCTAssertTrue(types(app, "entry.call"))
+        app.typeText("k4qsh")
+        key(app, .return)
+        waitUntil("Return did not log, or say why not") {
+            self.element(app, "entry.logged").exists || self.element(app, "entry.problem").exists
+        }
+        // Whether it was logged or not, the keys stay in the form.
+        app.typeText(" tpm")
+        assertSilent(app, frequency)
+        app.buttons["tab.panadapter"].tap()
+        XCTAssertTrue(element(app, "flagA").waitForExistence(timeout: 10))
+        assertSilent(app, frequency)
+    }
+
     // MARK: Helpers
 
     /// Nothing asked to key, and the radio is where it was.

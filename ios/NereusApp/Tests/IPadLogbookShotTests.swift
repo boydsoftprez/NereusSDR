@@ -251,6 +251,16 @@ struct IPadLogbookShotTests {
             let surface = [was["pan.1"], was["pan.2"]].compactMap { $0 }.reduce(first) { $0.union($1) }
             #expect(!card.intersects(ptt) && !card.intersects(flag) && !card.intersects(block) && surface.contains(card),
                     "\(name): card \(card), PTT \(ptt), flag \(flag), block \(block), band \(surface)")
+            // The transmit meters make way for it, or it for them, and PTT stays.
+            let beside = await Self.settled(window)
+            #expect(beside["ptt"] == ptt, "\(name): PTT moved")
+            if let meters = beside["keyedGauges"] {
+                #expect(!meters.intersects(card) && !meters.intersects(ptt) && surface.contains(meters),
+                        "\(name): meters \(meters), card \(card), PTT \(ptt), band \(surface)")
+            }
+            if let voice = beside["voiceKeyer.voice"] {
+                #expect(!voice.intersects(card), "\(name): VOICE \(voice), card \(card)")
+            }
             #expect(button.accessibilityActivate())
             #expect(await ShotWait.until { IPadShotTests.element("logCard", in: window) == nil }, "\(name): the card stayed")
         }

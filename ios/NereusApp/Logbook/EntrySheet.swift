@@ -98,6 +98,33 @@ final class EntryModel {
         self.radio = radio
     }
 
+    // MARK: Log again
+
+    /// The station Log again was pressed for while another contact was half typed, which stayed.
+    private(set) var passedOver: String?
+    /// The callsign Log again put in; alone it is nothing typed.
+    @ObservationIgnored private var started: String?
+
+    /// A new contact with a station that is known. What is half typed stays, as it does when the form closes and opens.
+    func start(with callsign: String) {
+        let station = Self.plain(callsign)
+        if Self.plain(call) == station, !station.isEmpty {
+            passedOver = nil
+        } else if hasDetails || (!call.isEmpty && call != started) {
+            passedOver = station
+        } else {
+            use(station)
+        }
+    }
+
+    /// Clears what is typed for a station.
+    func use(_ callsign: String) {
+        clear()
+        (call, started) = (callsign, callsign)
+    }
+
+    private static func plain(_ call: String) -> String { call.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+
     // MARK: On what
 
     /// The radio's mode as a contact has it; nil where the radio does not say, as in DIGU.
@@ -311,7 +338,7 @@ final class EntryModel {
         }
         let here = fromPhone ? place.grid ?? "" : LogText.grid(logbook.stationGrid())
         if fromPhone, here.isEmpty {
-            throw Problem(text: "This \(here)'s grid is not known yet. Choose Home, or try again.")
+            throw Problem(text: "This \(self.here)'s grid is not known yet. Choose Home, or try again.")
         }
         let stamp = LogTime.text(now()), clock = stamp.dropFirst(11).prefix(8)
         let (mode, submode) = ContactDraft.adif(mode: tuned.mode)
@@ -376,11 +403,15 @@ final class EntryModel {
         station = nil
         problem = nil
         logged = nil
+        (passedOver, started) = (nil, nil)
     }
 
     /// Something is typed that Escape would clear.
-    var hasTyped: Bool {
-        ![call, reference, note, typedSent ?? "", typedReceived ?? "", typedName ?? "", typedGrid ?? ""].allSatisfy(\.isEmpty)
+    var hasTyped: Bool { !call.isEmpty || hasDetails }
+
+    /// Something is typed beside the callsign.
+    private var hasDetails: Bool {
+        ![reference, note, typedSent ?? "", typedReceived ?? "", typedName ?? "", typedGrid ?? ""].allSatisfy(\.isEmpty)
     }
 
     func typing(_ on: Bool) {
@@ -444,6 +475,8 @@ struct EntrySheet: View {
         var callsign = 0
         /// Log contact, from the foot the column keeps over the keyboard.
         var log = 0
+        /// Spot, from the same foot.
+        var spot = 0
     }
 
     @Bindable var model: EntryModel
@@ -456,13 +489,18 @@ struct EntrySheet: View {
     var opensKeyboard = true
     var place = Place.sheet
     var asks = Asks()
+    /// The radio screen stays where it is under the keyboard while a field has the typing.
+    var holdsScreen = true
     /// The column shows PTT and Log contact over the keyboard, so the panel does not.
     var footIsApart = false
+    /// Has Spot beside Log contact, on the iPad.
+    var study: LogStudyModel?
     /// Closes the card.
     var close: (() -> Void)?
     /// The panel's field that takes the typing, by its identifier.
     var typingIn: ((String?) -> Void)?
     @State private var choosesRadio = false
+    @State private var spot: SpotModel?
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
@@ -519,8 +557,14 @@ struct EntrySheet: View {
         .onChange(of: focus) { before, now in moved(from: before, to: now) }
         .onChange(of: asks.callsign) { focus = .call }
         .onChange(of: asks.log) { submit() }
+        .onChange(of: asks.spot) { spotStation() }
+        .background {
+            if let study {
+                Color.clear.sheet(item: $spot) { SpotSheet(model: $0, spots: study.spots) }
+            }
+        }
         .onDisappear {
-            if place != .sheet {
+            if place != .sheet, holdsScreen {
                 model.typing(false)
             }
         }
@@ -573,7 +617,9 @@ struct EntrySheet: View {
         guard place != .sheet else {
             return
         }
-        model.typing(now != nil)
+        if holdsScreen {
+            model.typing(now != nil)
+        }
         typingIn?(now.map(Self.identifier))
         if place == .panel, before == nil, now != nil {
             // The panel is always open: where the iPad is, is read as a contact is begun.
@@ -599,6 +645,12 @@ struct EntrySheet: View {
             focus = .call
         }
         choosesRadio = open
+    }
+
+    /// Opens the spot of the station that is typed. The keys then belong to that sheet, so Return there logs nothing.
+    private func spotStation() {
+        focus = nil
+        spot = study?.spot(model)
     }
 
     private func submit() {
@@ -627,7 +679,7 @@ struct EntrySheet: View {
             }
             form
             if !footIsApart {
-                logButton
+                logRow
             }
         }
     }
@@ -672,7 +724,7 @@ struct EntrySheet: View {
             Rectangle().fill(ChromeColours.panelEdge).frame(height: 1)
             HStack(spacing: 14) {
                 ptt(Self.pttDiameter)
-                logButton
+                logRow
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -718,6 +770,10 @@ struct EntrySheet: View {
     /// `wide` is the card's: its fields on two lines.
     private func form(wide twoLines: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let station = model.passedOver {
+                LogbookChrome.Notice(title: nil, text: "This contact is not logged yet, so it was kept.",
+                                     button: "Clear it and log \(station)", identifier: "entry.kept") { model.use(station) }
+            }
             if !model.activating.isEmpty {
                 LogbookChrome.Tag(text: "Activating \(model.activating.joined(separator: ", "))", tone: .amber)
                     .accessibilityIdentifier("entry.activating")
@@ -1119,6 +1175,15 @@ struct EntrySheet: View {
     /// The radio's own PTT, press and hold: a tap beside the keys must not key it.
     private func ptt(_ diameter: CGFloat) -> some View {
         PttButton(transmit: transmit, linkUp: linkUp, mode: .hold(diameter: diameter), holdObserver: holdObserver)
+    }
+
+    @ViewBuilder
+    private var logRow: some View {
+        if let study {
+            StationSpotRow(study: study, identifier: "entry.spot", press: spotStation) { logButton }
+        } else {
+            logButton
+        }
     }
 
     private var logButton: some View {

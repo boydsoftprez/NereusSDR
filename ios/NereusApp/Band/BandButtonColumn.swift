@@ -3,6 +3,8 @@
 // Modification history (NereusSDR):
 // 2026-12-22: Station logbook plan Tasks 32 and 34, a LOG row on a phone held sideways and on the iPad.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the column's clearance read by the logging card's meters.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -117,7 +119,7 @@ enum BandColumnLayout {
     /// Between the column and a menu beside it.
     static let menuGap: CGFloat = 2
     /// The space the PTT and the keyed meters keep from what is open.
-    static let clearance: CGFloat = 8
+    nonisolated static let clearance: CGFloat = 8
     /// The menus' widths: the band grid four across (as the board's
     /// `.dp-bandgrid`), the flag's antenna menu, the VAX channels, the step
     /// attenuator, and the pill (the board's `.dp-pill`, 340).

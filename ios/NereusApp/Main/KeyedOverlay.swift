@@ -7,6 +7,8 @@
 // 2026-11-17: PR 808 design calls, the keyed gauges know zoom sits left of
 //   the time strip on a sideways phone. J.J. Boyd (KG4VCF), AI-assisted
 //   via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the gauges go beside the logging card on an iPad.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusBand
@@ -52,6 +54,9 @@ struct KeyedOverlay: View {
     var dialKind: DialKind = .off
     /// A phone held sideways with the recorder's strip: zoom sits left of it.
     var zoomBesideStrip = false
+    /// The iPad's entry card on the band, or null: the gauges go right of it
+    /// where it is in their place, narrowed to fit if they must.
+    var card = CGRect.null
     /// Told where the keyed gauges end on the band while keyed, and nil
     /// once unkeyed: the Roundtable sheet drops below them (spec 11.3, U3).
     var gaugesFoot: ((CGFloat?) -> Void)?
@@ -61,13 +66,32 @@ struct KeyedOverlay: View {
     /// The narrowest the gauges go beside a held PTT: four tabs of 44 points
     /// 4 apart, inside the panel's 8 point sides, so every target keeps 44
     /// points (the manager's ruling, 2026-10-25, for JJ's veto).
-    static let gaugesNarrowest: CGFloat = 4 * 44 + 3 * 4 + 2 * 8
+    nonisolated static let gaugesNarrowest: CGFloat = 4 * 44 + 3 * 4 + 2 * 8
     /// The reasons under the gauges, which scroll: their usual height, and
     /// the least they keep (about a line) when the gauges are cut to fit
     /// over a PTT. Only the reasons give way, so every tab and gauge keeps
     /// its 44 point target (the controller's ruling for JJ's veto).
     static func reasonsHeight(sideways: Bool) -> CGFloat { sideways ? 40 : 64 }
     static let reasonsLeast: CGFloat = 18
+
+    /// The keyed gauges' height with the reasons under them, which most stations have.
+    static func usualHeight(sideways: Bool) -> CGFloat { (sideways ? 104 : 154) + 4 + reasonsHeight(sideways: sideways) }
+
+    /// The gauges' top: under the spectrum, or higher where the band is low.
+    private static func top(usual: CGFloat, height: CGFloat, bandSize: CGSize, sideways: Bool) -> CGFloat {
+        let bottom = sideways ? bandSize.height : PttButton.frame(bandSize: bandSize, leadingInset: 0).minY - 8
+        return min(usual, max(0, bottom - height))
+    }
+
+    /// Where the gauges come while keyed with nothing of the logbook open, for the entry card to leave them room.
+    static func usualFrame(bandSize: CGSize, waterfallTop: CGFloat, sideways: Bool, avoid: [CGRect], movedPtt: CGRect?) -> CGRect {
+        let height = usualHeight(sideways: sideways)
+        let place = BandColumnLayout.keyedPlace(top: top(usual: waterfallTop + (sideways ? 14 : 8), height: height, bandSize: bandSize,
+                                                         sideways: sideways),
+                                                height: height, bandWidth: bandSize.width, needed: gaugesWidth, avoid: avoid, ptt: movedPtt)
+        let region = bandSize.width - place.leading - place.trailing, width = min(gaugesWidth, max(0, region - 20))
+        return CGRect(x: place.leading + (place.alignLeading ? 10 : (region - width) / 2), y: place.top, width: width, height: height)
+    }
 
     @State private var editingSlot: Int?
     @State private var panelHeight: CGFloat = 0
@@ -86,11 +110,16 @@ struct KeyedOverlay: View {
             let usualTop = layout.waterfall.minY + (sideways ? 14 : 8)
             let height = panelHeight > 0 ? panelHeight : sideways ? 104 : 154
             let bottom = sideways ? proxy.size.height : PttButton.frame(bandSize: proxy.size, leadingInset: 0).minY - 8
-            let keyedTop = transmit.ptt.transmitting ? min(usualTop, max(0, bottom - height)) : usualTop
+            let keyedTop = transmit.ptt.transmitting
+                ? Self.top(usual: usualTop, height: height, bandSize: proxy.size, sideways: sideways) : usualTop
+            let usual = Self.usualFrame(bandSize: proxy.size, waterfallTop: layout.waterfall.minY, sideways: sideways, avoid: avoid,
+                                        movedPtt: movedPtt)
+            let besideCard = transmit.ptt.transmitting && LogCardPlace.metersMoved(usual, by: card, width: proxy.size.width) != nil
             // What the reasons can give up for the gauges to fit over a PTT.
             let reasonsFull = transmit.ptt.transmitting && !reasons.isEmpty ? Self.reasonsHeight(sideways: sideways) : 0
-            let place = BandColumnLayout.keyedPlace(top: keyedTop, height: height, bandWidth: proxy.size.width,
-                                                    needed: Self.gaugesWidth, avoid: avoid, ptt: movedPtt,
+            let beside = BandColumnLayout.keyedPlace(top: keyedTop, height: height, bandWidth: proxy.size.width,
+                                                    needed: besideCard ? Self.gaugesNarrowest : Self.gaugesWidth,
+                                                    avoid: avoid + (besideCard ? [card] : []), ptt: movedPtt,
                                                     held: heldPtt, narrowest: Self.gaugesNarrowest,
                                                     leadingInset: leadingInset, trailingInset: trailingInset,
                                                     bandControls: DialLayer.controlFrames(
@@ -98,6 +127,10 @@ struct KeyedOverlay: View {
                                                         sideways: sideways, trailingInset: trailingInset,
                                                         uprightWidth: uprightWidth, besideStrip: zoomBesideStrip),
                                                     minHeight: height - max(0, reasonsFull - Self.reasonsLeast))
+            // Beside the card they start at it, and end short of the recorder's strip.
+            let place = !besideCard || beside.alignLeading || heldPtt && movedPtt != nil ? beside
+                : BandColumnLayout.KeyedPlace(top: beside.top, leading: beside.leading, alignLeading: true,
+                                              trailing: DsrStripPlace.stripWidth - 10)
             // How much shorter the panel is drawn than its own height. The
             // height measured below is put back to the panel's own, so the
             // cut never feeds the place it came from.

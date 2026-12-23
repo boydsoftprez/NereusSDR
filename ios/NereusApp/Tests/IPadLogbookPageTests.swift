@@ -107,9 +107,12 @@ struct IPadLogbookPageTests {
         #expect(LogbookColumn.time.next(after: first) == LogSort(column: .time, descending: false))
         let call = LogbookColumn.call.next(after: first)
         #expect(call == LogSort(column: .call, descending: false))
-        #expect(call.flatMap(LogbookColumn.call.next) == LogSort(column: .call, descending: true))
+        #expect(LogbookColumn.call.next(after: call) == LogSort(column: .call, descending: true))
         #expect(LogbookColumn.confirmed.next(after: first) == LogSort(column: .confirmed, descending: true))
-        #expect([LogbookColumn.sent, .received, .name].allSatisfy { $0.next(after: first) == nil })
+        for (column, sort) in [(LogbookColumn.sent, LogSort.Column.sent), (.received, .received), (.name, .name)] {
+            let once = column.next(after: first)
+            #expect(once == LogSort(column: sort, descending: false) && column.next(after: once) == LogSort(column: sort, descending: true))
+        }
     }
 
     @Test("the list sorts, leaves out what is confirmed, and the arrows go through it with the station beside it")
@@ -244,6 +247,37 @@ struct IPadLogbookPageTests {
             page.window.rootViewController?.dismiss(animated: false)
             #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController == nil })
             app.logEntry.clear()
+
+            // Spot shows what would go out, and sends nothing.
+            try await page.press("logbook.spot")
+            #expect(await ShotWait.until { study.desk.spot != nil })
+            let spot = try #require(study.desk.spot)
+            #expect(spot.draft.station == first.call && spot.draft.hertz == LogText.hertz(of: first.record))
+            #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController != nil })
+            #expect(shack.station.coreLog.spots.isEmpty && !shack.station.coreLog.requests.contains("spot"))
+            page.window.rootViewController?.dismiss(animated: false)
+            #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController == nil })
+
+            // While an activation runs, the form is open beside its count, with what is typed in it.
+            study.segment = .activate
+            await page.settle()
+            #expect(page.element("activate.form") == nil && page.element("activate.count") == nil)
+            app.logEntry.call = "K4QSH"
+            study.activations.typed = "US-9007"
+            await study.activations.start()
+            await page.settle()
+            let form = try #require(page.element("entry.call")).accessibilityFrame
+            let count = try #require(page.element("activate.count")).accessibilityFrame
+            #expect(form.maxX <= count.minX && page.element("activate.log") == nil && app.logEntry.call == "K4QSH")
+            app.logEntry.choose(other: true)
+            app.logEntry.chooseBand("20m")
+            try await page.press("entry.log")
+            #expect(await ShotWait.until { app.logEntry.logged?.hasPrefix("Logged K4QSH, 20m") == true }, "\(app.logEntry.problem ?? "")")
+            await page.settle()
+            #expect(page.element("activate.count")?.accessibilityLabel == "1 of 10")
+            await study.activations.finish(.pota)
+            study.activations.shared = nil
+            app.logEntry.choose(other: false)
 
             study.segment = .awards
             await page.settle()

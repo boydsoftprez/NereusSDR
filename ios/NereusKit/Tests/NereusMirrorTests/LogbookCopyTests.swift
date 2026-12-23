@@ -503,7 +503,7 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
             after = page.next
         } while after != 0
         let notices = try await again.finishCopy()
-        #expect(notices == ["This Core has a different logbook now. The copy of the earlier one is kept on this phone."])
+        #expect(notices == ["This Core has a different logbook now. The copy of the earlier one is kept on this device."])
         #expect(try await again.page(LogFilter(), offset: 0, limit: 0).total == 26)
         try await putInStep(again, core, phone)
         #expect(core.contact(uid) != nil)
@@ -531,9 +531,12 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
     func lists() async throws {
         let copy = try folder.open()
         let contacts = [
-            Invented.fields("W1QRA", time: "100000", ["NAME": "Alma", "GRIDSQUARE": "FN42AM", "LOTW_QSL_RCVD": "Y", "STATE": "MA"]),
-            Invented.fields("G4QSZ", time: "110000", band: "160M", mode: "CW", ["QTH": "Sampletown", "POTA_REF": "GB-0001"]),
-            Invented.fields("DL1QSA", time: "120000", band: "70cm", mode: "FT8", ["COMMENT": "ＦＵＬＬ width", "CONTEST_ID": "CQ-WW-CW"]),
+            Invented.fields("W1QRA", time: "100000", ["NAME": "Alma", "GRIDSQUARE": "FN42AM", "LOTW_QSL_RCVD": "Y", "STATE": "MA",
+                                                      "RST_SENT": "59", "RST_RCVD": "57"]),
+            Invented.fields("G4QSZ", time: "110000", band: "160M", mode: "CW", ["QTH": "Sampletown", "POTA_REF": "GB-0001",
+                                                                              "RST_SENT": "599", "RST_RCVD": "559"]),
+            Invented.fields("DL1QSA", time: "120000", band: "70cm", mode: "FT8", ["COMMENT": "ＦＵＬＬ width", "CONTEST_ID": "CQ-WW-CW",
+                                                                                "RST_SENT": "-10", "RST_RCVD": "-05"]),
             Invented.fields("IT9QSL", date: "20250101", time: "0900", band: "80m", ["GRIDSQUARE": "JM68FR", "NAME": "さくら"]),
         ]
         for fields in contacts {
@@ -548,6 +551,11 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
         #expect(try await calls(LogFilter(text: "italy さくら")) == ["IT9QSL"])
         #expect(try await calls(LogFilter(), LogSort(column: .band, descending: false)) == ["G4QSZ", "IT9QSL", "W1QRA", "DL1QSA"])
         #expect(try await calls(LogFilter(), LogSort(column: .grid, descending: false)).prefix(2) == ["W1QRA", "IT9QSL"])
+        // A name in any letters, and a report by its number; without one last, whichever way round.
+        #expect(try await calls(LogFilter(), LogSort(column: .name, descending: false)) == ["W1QRA", "IT9QSL", "DL1QSA", "G4QSZ"])
+        #expect(try await calls(LogFilter(), LogSort(column: .name, descending: true)) == ["IT9QSL", "W1QRA", "DL1QSA", "G4QSZ"])
+        #expect(try await calls(LogFilter(), LogSort(column: .sent, descending: false)) == ["DL1QSA", "W1QRA", "G4QSZ", "IT9QSL"])
+        #expect(try await calls(LogFilter(), LogSort(column: .received, descending: true)) == ["G4QSZ", "W1QRA", "DL1QSA", "IT9QSL"])
         func filtered(_ change: (inout LogFilter) -> Void) async throws -> [String] {
             var filter = LogFilter()
             change(&filter)

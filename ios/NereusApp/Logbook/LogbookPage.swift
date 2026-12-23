@@ -27,6 +27,8 @@ struct LogbookPage: View {
     var logContact: (() -> Void)?
     /// Opens it with a callsign in it.
     var logAgain: ((String) -> Void)?
+    /// What the entry form beside an activation needs, on an iPad.
+    var form: LogPanelConfig?
     /// For the station beside the list on an iPad.
     var rotor: RotorModel?
     @State private var asked: LogQuestion?
@@ -43,7 +45,7 @@ struct LogbookPage: View {
         Group {
             if isSplit, let rotor {
                 LogbookSplit(model: model, study: study, rotor: rotor, layout: layout, open: open, logContact: logContact,
-                             logAgain: logAgain) { notices }
+                             logAgain: logAgain, form: form) { notices }
             } else if segment == .map {
                 // Fills the page and does not scroll: a drag moves the map.
                 VStack(alignment: .leading, spacing: 10) {
@@ -157,6 +159,7 @@ struct LogbookScreen: View {
     let open: (ToolsTab.Page) -> Void
     var logContact: (() -> Void)?
     var logAgain: ((String) -> Void)?
+    var form: LogPanelConfig?
     let close: () -> Void
 
     var body: some View {
@@ -167,7 +170,7 @@ struct LogbookScreen: View {
         case .logbookChanges:
             ChangesPage(model: model, open: open)
         default:
-            LogbookPage(model: model, study: study, open: open, logContact: logContact, logAgain: logAgain, rotor: rotor)
+            LogbookPage(model: model, study: study, open: open, logContact: logContact, logAgain: logAgain, form: form, rotor: rotor)
         }
     }
 

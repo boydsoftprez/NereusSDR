@@ -1,4 +1,4 @@
-// NereusSDR for iOS: Spot myself: what goes to the DX cluster and what is copied for POTA or SOTA, each only on its own press
+// NereusSDR for iOS: Spot myself, or a station: what goes to the DX cluster and what is copied for POTA or SOTA, each only on its own press
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import NereusMirror
@@ -12,11 +12,12 @@ struct SpotDraft: Equatable {
     var call: String
     var megahertz: String
     let mode: String
-    let program: LogActivation.Program
+    /// The program this station is on the air for; nil when another station is spotted.
+    let program: LogActivation.Program?
     let reference: String
     var comment: String
 
-    init(call: String, hertz: Int64?, mode: String, program: LogActivation.Program, reference: String) {
+    init(call: String, hertz: Int64?, mode: String, program: LogActivation.Program?, reference: String) {
         self.call = call
         megahertz = hertz.map(LogbookText.megahertz) ?? ""
         self.mode = mode
@@ -43,6 +44,9 @@ struct SpotDraft: Equatable {
         if station.count > 20 || station.wholeMatch(of: /(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]+(\/[A-Z0-9]+)*/) == nil {
             return "Check the callsign."
         }
+        if megahertz.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Enter the frequency in MHz, such as 14.250."
+        }
         guard let hertz, !LogText.band(hertz: hertz).isEmpty else {
             return "This frequency is outside the amateur bands."
         }
@@ -60,7 +64,12 @@ struct SpotDraft: Equatable {
     }
 
     /// `DX 14250.0 W1QRA SSB US-9004`.
-    var line: String { "DX \(Self.fixed(Double(hertz ?? 0) / 1e3, 1)) \(station) \(said)".trimmingCharacters(in: .whitespaces) }
+    var line: String {
+        ["DX", hertz.map { Self.fixed(Double($0) / 1e3, 1) } ?? "", station, said].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// `SSB` for either sideband, as a spot says it.
+    static func mode(_ mode: String) -> String { ["USB", "LSB"].contains(mode) ? "SSB" : mode }
 
     /// The program's page, and what it is called.
     var page: (title: String, address: URL?) {
@@ -105,6 +114,8 @@ final class SpotModel: Identifiable {
         self.cluster = cluster
     }
 
+    var title: String { draft.program != nil ? "Spot myself" : draft.station.isEmpty ? "Spot a station" : "Spot \(draft.station)" }
+
     var reason: String? {
         logbook.reason ?? cluster() ?? draft.problem ?? (sent == draft ? Self.sentReason : nil)
     }
@@ -138,7 +149,52 @@ final class SpotModel: Identifiable {
     }
 }
 
-/// The sheet over Activate. Opening it sends nothing.
+/// Buttons with Spot after them, and under them why no station can be spotted now.
+struct StationSpotRow<Buttons: View>: View {
+    let study: LogStudyModel
+    let identifier: String
+    let press: () -> Void
+    let buttons: () -> Buttons
+    /// Read again when the Core's DX cluster connects.
+    @ObservedObject private var spots: SpotsModel
+    @Environment(\.dynamicTypeSize) private var type
+
+    init(study: LogStudyModel, identifier: String, press: @escaping () -> Void, @ViewBuilder buttons: @escaping () -> Buttons) {
+        self.study = study
+        self.identifier = identifier
+        self.press = press
+        self.buttons = buttons
+        spots = study.spots
+    }
+
+    var body: some View {
+        let reason = study.spotReason
+        VStack(alignment: .leading, spacing: 4) {
+            LogbookChrome.Side(spacing: 8) {
+                buttons()
+                Button(action: press) {
+                    Text("Spot")
+                        .logbookFont(15, .semibold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 48, maxWidth: type.isAccessibilitySize ? .infinity : 76, minHeight: 44)
+                }
+                .buttonStyle(WorkspaceButtonStyle(.raised))
+                .disabled(reason != nil)
+                .accessibilityLabel("Spot this station")
+                .accessibilityHint(reason ?? "Shows what would go to the DX cluster. Nothing is sent yet.")
+                .accessibilityIdentifier(identifier)
+            }
+            if let reason {
+                LogbookChrome.Reason(text: "Spot: \(reason)")
+                    .accessibilityIdentifier("\(identifier).reason")
+            }
+        }
+    }
+}
+
+/// The sheet over Activate, a station or the entry form. Opening it sends nothing.
 struct SpotSheet: View {
     @Bindable var model: SpotModel
     /// Read again when the Core's DX cluster connects.
@@ -150,7 +206,7 @@ struct SpotSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                LogbookChrome.SheetTitle(title: "Spot myself") { dismiss() }
+                LogbookChrome.SheetTitle(title: model.title) { dismiss() }
                 LogbookChrome.Side(alignment: .top) {
                     field("Callsign", $model.draft.call, id: "spot.call", caps: .characters)
                     field("MHz", $model.draft.megahertz, id: "spot.megahertz", keys: .decimalPad)
@@ -175,14 +231,9 @@ struct SpotSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("spot.words")
                 }
-                SpotHubPage.Line()
-                let title = model.draft.page.title
-                LogbookChrome.Wide(title: "Copy and open \(title)", reason: model.pageReason, identifier: "spot.page") {
-                    model.copy(clipboard) { openURL($0) }
+                if model.draft.program != nil {
+                    page
                 }
-                LogbookChrome.Reason(text: model.copied
-                    ?? "Copies the details and opens the \(title) page. You enter them there.")
-                    .accessibilityIdentifier("spot.copied")
             }
             .padding(16)
         }
@@ -192,6 +243,19 @@ struct SpotSheet: View {
         .environment(\.colorScheme, .dark)
         .workspacePresentationRoot()
         .presentationDragIndicator(.visible)
+    }
+
+    /// The program's own page, for this station's activation.
+    @ViewBuilder
+    private var page: some View {
+        SpotHubPage.Line()
+        let title = model.draft.page.title
+        LogbookChrome.Wide(title: "Copy and open \(title)", reason: model.pageReason, identifier: "spot.page") {
+            model.copy(clipboard) { openURL($0) }
+        }
+        LogbookChrome.Reason(text: model.copied
+            ?? "Copies the details and opens the \(title) page. You enter them there.")
+            .accessibilityIdentifier("spot.copied")
     }
 
     private func field(_ name: String, _ text: Binding<String>, id: String, note: String? = nil,

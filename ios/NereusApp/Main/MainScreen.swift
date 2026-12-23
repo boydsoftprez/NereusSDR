@@ -59,6 +59,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, LOG and logging on an iPad: the Log panel, or the entry card over the band.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the transmit gauges beside the logging card, and its Spot.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -147,6 +149,8 @@ struct MainScreen: View {
     @Environment(\.uprightBandWidth) private var uprightBandWidth
     /// LOG's entry sheet, or on an iPad the entry card over the band.
     @State private var logOpen = false
+    /// Where the iPad's entry card is on the band.
+    @State private var logCard = CGRect.null
     /// This phone shows LOG (Logbook settings).
     @State private var logShown: Bool
     /// This iPad shows the Log panel (Logbook settings).
@@ -414,7 +418,7 @@ struct MainScreen: View {
                                    spectrumShare: main.band.shownSpectrumShare, sideways: sideways,
                                    avoid: avoid, movedPtt: movedPtt, heldPtt: heldPtt,
                                    leadingInset: leadingInset, trailingInset: trailingInset, dialKind: dialKind,
-                                   zoomBesideStrip: sideways && !layoutNow.isIPad,
+                                   zoomBesideStrip: sideways && !layoutNow.isIPad, card: logCard,
                                    gaugesFoot: { foot in gaugesFoot = foot },
                                    reportObstacles: layoutNow.isIPad ? nil : { frames in reportObstacles = frames })
         if let flow {
@@ -700,8 +704,10 @@ struct MainScreen: View {
                          maxX: pttMaxX, hold: pttHold) { placed, _ in
                     LogCardLayer(app: app, pans: logPans, band: bandSize, ptt: placed, boxes: boxes,
                                  rather: logRather(ptt: placed, sideways: sideways),
-                                 meters: logMeters(column: boxes, sideways: sideways), keyed: keyed,
-                                 linkUp: pttLinkUp, holdObserver: holdObserver) { logOpen = false }
+                                 meters: logMeters(boxes, movedPtt: placed != pttHome ? placed : nil, sideways: sideways),
+                                 keyed: keyed, linkUp: pttLinkUp, holdObserver: holdObserver, placed: { logCard = $0 }) {
+                        logOpen = false
+                    }
                 }
             }
             if voicePanelOpen {
@@ -953,7 +959,7 @@ struct MainScreen: View {
 
     private var logConfig: LogPanelConfig {
         LogPanelConfig(model: app.logEntry, transmit: transmit, slices: main.slices, settings: app.phoneSettings,
-                       linkUp: pttLinkUp, holdObserver: holdObserver, request: logRequest,
+                       linkUp: pttLinkUp, study: app.logStudy, holdObserver: holdObserver, request: logRequest,
                        openCard: { openLog() },
                        openLogbook: { app.phoneNavigation?.openLogbook(nil) },
                        openContact: { contact in
@@ -984,11 +990,10 @@ struct MainScreen: View {
                                       uprightWidth: uprightBandWidth)
     }
 
-    /// Where the transmit meters come.
-    private func logMeters(column boxes: [CGRect], sideways: Bool) -> CGRect {
-        let from = (boxes.map(\.maxX).max() ?? 0) + BandColumnLayout.clearance
-        return CGRect(x: (from + bandSize.width - KeyedOverlay.gaugesWidth) / 2, y: logWaterfall.minY + (sideways ? 14 : 8),
-                      width: KeyedOverlay.gaugesWidth, height: sideways ? 104 : 154)
+    /// Where the transmit meters come with no card open.
+    private func logMeters(_ boxes: [CGRect], movedPtt: CGRect?, sideways: Bool) -> CGRect {
+        KeyedOverlay.usualFrame(bandSize: bandSize, waterfallTop: logWaterfall.minY, sideways: sideways,
+                                avoid: boxes + (movedPtt.map { [$0] } ?? []), movedPtt: movedPtt)
     }
 
     /// The pill beside the column in place of the drop sheet: on the iPad

@@ -24,6 +24,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, the iPad's Log panel opens the Logbook or a page of it.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the iPad's Activate page is given the logging form.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusMirror
@@ -298,7 +300,10 @@ struct ToolsTab: View {
                               logAgain: { call in
                                   app.logEntry.start(with: call)
                                   logsContact = true
-                              }) {
+                              },
+                              form: LogPanelConfig(model: app.logEntry, transmit: app.main.transmit, slices: app.main.slices,
+                                                   settings: app.phoneSettings, linkUp: app.connection == .connected,
+                                                   study: app.logStudy)) {
                     if route.last == page {
                         route.removeLast()
                     }

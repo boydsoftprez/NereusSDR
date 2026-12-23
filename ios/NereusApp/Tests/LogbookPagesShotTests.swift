@@ -117,17 +117,23 @@ struct LogbookPagesShotTests {
         let app = shack.app
         let flow = Self.flow(app, shack.station)
         flow.show(.band)
+        // The two contacts the questions are about are in the log from the
+        // start: the iPad's Log panel lists the last contacts, and a new one changes it.
+        let pair = try await shack.ask()
+        await shack.logbook.refresh()
+        #expect(await shack.logbook.answer(try #require(shack.logbook.openQuestions.first), .keepBoth) == nil)
+        #expect(await shack.settle { shack.logbook.questions == 0 })
         PresentationCount.start()
         defer { PresentationCount.stop() }
-        for (index, arrangement) in arrangements(app, flow).enumerated() {
+        for arrangement in arrangements(app, flow) {
             let window = try window(arrangement.size, insets: arrangement.insets) { arrangement.root }
             defer { Self.close(window) }
             await ShotWait.laidOut(window)
             let before = try await still(window)
             let shown = PresentationCount.presented
             #expect(shack.logbook.questions == 0)
-            let hour = 10 + index
-            try await shack.ask("W\(index % 10)QRA", at: "\(hour)3200")
+            shack.station.coreLog.ask(.sameContact, about: pair)
+            await shack.tell()
             #expect(shack.logbook.questions == 1)
             await ShotWait.laidOut(window)
             let after = try await still(window)

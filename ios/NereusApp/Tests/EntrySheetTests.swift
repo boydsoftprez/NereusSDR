@@ -94,6 +94,32 @@ struct EntrySheetTests {
         #expect(entry.usesOther, "another radio by choice stays")
     }
 
+    @Test("Log again never throws away a half-typed contact, and says that it was kept")
+    func logAgain() async throws {
+        let shack = try await LogbookShack(), entry = entry(shack, Dial())
+        entry.start(with: "W1QRA")
+        #expect(entry.call == "W1QRA" && entry.passedOver == nil)
+        // Nothing was typed since, so the next one takes its place.
+        entry.start(with: "K4QSH")
+        #expect(entry.call == "K4QSH" && entry.passedOver == nil)
+        entry.note = "Porch"
+        entry.start(with: "K7QRC")
+        #expect(entry.call == "K4QSH" && entry.note == "Porch" && entry.passedOver == "K7QRC")
+        // The same station goes on with what is typed.
+        entry.start(with: "K4QSH")
+        #expect(entry.note == "Porch" && entry.passedOver == nil)
+        entry.start(with: "K7QRC")
+        entry.use("K7QRC")
+        #expect(entry.call == "K7QRC" && entry.note.isEmpty && entry.passedOver == nil)
+        entry.clear()
+        entry.call = "W1"
+        entry.start(with: "K7QRC")
+        #expect(entry.call == "W1" && entry.passedOver == "K7QRC")
+        entry.clear()
+        entry.start(with: "K7QRC")
+        #expect(entry.call == "K7QRC" && entry.passedOver == nil)
+    }
+
     @Test("a park or a summit is saved by its own name, and anything else is asked again")
     func references() throws {
         #expect(try EntryModel.reference(" us-1234 ") == ["POTA_REF": "US-1234"])
@@ -134,7 +160,7 @@ struct EntrySheetTests {
         shack.station.coreLog.setStation("W1QRA", ["call": "W1QRA", "name": "Alma Example"])
         entry.call = "K7QRC"
         await entry.look()
-        #expect(entry.lookupNote?.contains("saved on this phone") == true)
+        #expect(entry.lookupNote?.contains("saved on this \(entry.here)") == true)
         #expect(await entry.log())
         await shack.connect()
         func name(_ call: String) async -> String? {
@@ -180,7 +206,8 @@ struct EntrySheetTests {
 
     // MARK: Pictures
 
-    @Test("pictures of the sheet: empty, filled, another radio, logged, without a Core, sideways and at the largest text")
+    @Test("pictures of the sheet: empty, filled, another radio, logged, without a Core, sideways and at the largest text",
+          .enabled("The sheet is drawn on an iPhone simulator") { await MainActor.run { UIDevice.current.userInterfaceIdiom == .phone } })
     func pictures() async throws {
         let phone = try LogButtonShotTests.thisPhone()
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)

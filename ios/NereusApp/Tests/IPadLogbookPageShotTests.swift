@@ -81,11 +81,27 @@ struct IPadLogbookPageShotTests {
             entry.call = call
             #expect(await entry.log())
         }
+        entry.otherMegahertz = "14.285"
         study.segment = .activate
         for (way, size) in [("side", CGSize(width: screen.height, height: screen.width)), ("up", screen)] {
             try await LogbookWindow.open(shack, size) { page in
                 check(page.window, "\(way)-activate-running")
                 LogButtonShotTests.write(page.window, "\(way)-activate-running")
+                entry.call = "K4QSH"
+                await page.settle()
+                try await Task.sleep(for: .milliseconds(600))
+                check(page.window, "\(way)-activate-typed")
+                LogButtonShotTests.write(page.window, "\(way)-activate-typed")
+                try await page.press("entry.spot")
+                #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController?.isBeingPresented == false })
+                LogButtonShotTests.write(page.window, "\(way)-spot")
+                page.window.rootViewController?.dismiss(animated: false)
+                #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController == nil })
+                // Log again for another station keeps it.
+                entry.start(with: "K7QRC")
+                await page.settle()
+                LogButtonShotTests.write(page.window, "\(way)-activate-kept")
+                entry.clear()
             }
         }
         study.segment = .contacts
@@ -93,7 +109,21 @@ struct IPadLogbookPageShotTests {
             check(page.window, "side-contacts-large-text")
             LogButtonShotTests.write(page.window, "side-contacts-large-text")
         }
+        // Without a Core nothing can be spotted: the button stays, with why under it.
         await app.disconnect()
+        entry.call = "K4QSH"
+        for (way, size) in [("side", CGSize(width: screen.height, height: screen.width)), ("up", screen)] {
+            for segment in [LogbookPage.Segment.contacts, .activate] {
+                study.segment = segment
+                try await LogbookWindow.open(shack, size) { page in
+                    let id = segment == .contacts ? "logbook.spot" : "entry.spot"
+                    #expect(page.element(id)?.accessibilityTraits.contains(.notEnabled) == true)
+                    #expect(page.element("\(id).reason")?.accessibilityLabel == "Spot: Core offline")
+                    check(page.window, "\(way)-offline-\(segment)")
+                    LogButtonShotTests.write(page.window, "\(way)-offline-\(segment)")
+                }
+            }
+        }
     }
 
     /// The pages whose top the system's scroll edge blurred, under the app's
@@ -171,9 +201,9 @@ struct IPadLogbookPageShotTests {
     private func check(_ window: UIWindow, _ name: String) {
         for id in ["logbook.segment.0", "logbook.segment.3", "logbook.search", "logbook.logContact", "logbook.unconfirmed", "logbook.select",
                    "logbook.sort.call", "logbook.count", "logbook.changes", "logbook.select.count", "logbook.select.all",
-                   "logbook.select.share", "logbook.select.delete", "logbook.edit", "logbook.logAgain", "logbook.station.call",
+                   "logbook.select.share", "logbook.select.delete", "logbook.edit", "logbook.logAgain", "logbook.spot", "logbook.station.call",
                    "awards.states", "awards.needed", "awards.states.CA", "awards.entry", "awards.entry.close", "logMap.in",
-                   "logMap.reset", "logMap.next", "logMap.here", "activate.contacts"] {
+                   "logMap.reset", "logMap.next", "logMap.here", "activate.contacts", "entry.call", "entry.log", "entry.spot", "activate.spot", "activate.finish"] {
             guard let element = IPadShotTests.element(id, in: window) else {
                 continue
             }

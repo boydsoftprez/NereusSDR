@@ -114,7 +114,7 @@ struct LogbookSettingsTests {
         // One this phone may not change says so.
         core.setService("qrz", .init(signedIn: false, canSignIn: false))
         await page.read()
-        #expect(page.qrzReason == "This phone may not change the Core's sign-ins.")
+        #expect(page.qrzReason == "This \(page.here) may not change the Core's sign-ins.")
     }
 
     @Test("the phone's place is asked for only when a setting that needs it is turned on, and only the grid is kept")

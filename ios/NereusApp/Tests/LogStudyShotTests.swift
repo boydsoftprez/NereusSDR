@@ -72,7 +72,8 @@ struct LogStudyShotTests {
         try await shoot("awards-whole", shack, height: 1500) { page(.awards) }
         for award in [LogAward.states, .cqZones, .dxcc] {
             try await shoot("awards-\(award.rawValue)", shack) {
-                ScrollView { AwardsPage(study: study, opened: award) { _, _ in }.padding(12) }
+                // As the app's own page scrolls it.
+                ScrollView { AwardsPage(study: study, opened: award) { _, _ in }.padding(12) }.logbookSharpTop()
             }
         }
         logbook.state = LogAwards.entries(.states).first { $0.key == "TX" }
