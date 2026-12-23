@@ -9,6 +9,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 
 class QLabel;
@@ -26,9 +27,19 @@ class RotorCommandSink;
 class NEREUS_GUI_EXPORT StationLamps final : public QWidget {
 public:
     StationLamps(ContactInProgress* contact, QWidget* parent);
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override;
+    QSize sizeHint() const override { return {240, heightForWidth(240)}; }
+    QSize minimumSizeHint() const override { return {80, 0}; }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     class Lamp;
+    struct Fit;
+    static constexpr int kGap = 3;
+    Fit fitTo(int width) const;
     void refresh();
     ContactInProgress* const m_contact;
     QVector<Lamp*> m_lamps;
@@ -90,12 +101,14 @@ private:
 class NEREUS_GUI_EXPORT EarlierContacts final : public QWidget {
 public:
     static constexpr int kMostRows = 20;
-    EarlierContacts(ContactInProgress* contact, QWidget* parent);
+    // `showAll` opens them in the Log panel.
+    EarlierContacts(ContactInProgress* contact, std::function<void()> showAll, QWidget* parent);
 
 private:
     void refresh();
     ContactInProgress* const m_contact;
     QLabel* m_title;
+    QPushButton* m_all;
     QLabel* m_status;
     QPushButton* m_undo;
     QWidget* m_rows{nullptr};

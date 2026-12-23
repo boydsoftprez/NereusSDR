@@ -339,6 +339,42 @@ std::optional<QVector<ServiceQueue::Refusal>> ServiceQueue::refusals()
     return out;
 }
 
+std::optional<ServiceQueue::Added> ServiceQueue::add(const QVector<QUuid>& contacts)
+{
+    Added out;
+    const bool ok = write([&] {
+        for (const QUuid& contact : contacts) {
+            const QString uid = contact.toString(QUuid::WithoutBraces);
+            QSqlQuery query(m_store.m_db);
+            if (!m_store.ask(query, "SELECT c.deleted_at IS NOT NULL,l.uid IS NOT NULL FROM contacts c LEFT JOIN wavelog_links l "
+                                    "ON l.uid=c.uid AND l.destination=? AND ?='wavelog' WHERE c.uid=?",
+                             {m_destination, m_service, uid})) {
+                return false;
+            }
+            if (!query.next()) {
+                ++out.missing;
+                continue;
+            }
+            const bool deleted = query.value(0).toBool();
+            const bool there = query.value(1).toBool();
+            query.finish();
+            if (deleted) { continue; }
+            if (there) {
+                ++out.there;
+                continue;
+            }
+            if (!run("INSERT INTO service_queue(service,destination,uid,action) VALUES(?,?,?,'add') "
+                     "ON CONFLICT(service,destination,uid) DO UPDATE SET last_refusal=NULL",
+                     {m_service, m_destination, uid})) {
+                return false;
+            }
+            ++out.waiting;
+        }
+        return true;
+    });
+    return ok ? std::optional(out) : std::nullopt;
+}
+
 bool ServiceQueue::sent(const Contact& contact, const QDateTime& now)
 {
     return write([&] {

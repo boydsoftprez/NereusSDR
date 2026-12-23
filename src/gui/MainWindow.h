@@ -2682,6 +2682,7 @@ private:
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
     class QsoLogApplet* m_qsoLog{nullptr};
     class SentPanels* m_sentPanels{nullptr};
+    class LogbookLinks* m_logbookLinks{nullptr};
     QMap<QString, std::function<class LogbookPanel*(QWidget*)>> m_logbookPanels; // By LogbookLayouts id.
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);

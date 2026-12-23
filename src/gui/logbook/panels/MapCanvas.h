@@ -53,6 +53,7 @@ public:
     void setPlaces(const LogPlaces& places);
     void setSpots(const QVector<Spot>& spots);
     void setChosen(const QVector<Chosen>& contacts);
+    const QVector<Chosen>& chosen() const { return m_chosen; }
     // For day and night. One chosen contact shows its own time instead.
     void setNow(const QDateTime& utc);
     // Only what was worked until then, with words in the corner. Nothing for all.
@@ -67,8 +68,6 @@ public:
     std::optional<int> spotAt(const QPointF& at) const;
     // How many dots are drawn now.
     int dots() const;
-
-    static QColor bandColour(const QString& band);
 
 signals:
     void placesClicked(const QStringList& places, const QPoint& globalAt);

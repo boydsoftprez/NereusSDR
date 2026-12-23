@@ -55,9 +55,8 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     m_call->setAccessibleName(tr("Callsign"));
     m_call->setPlaceholderText(tr("Callsign"));
     m_call->setMaxLength(24);
-    m_call->setStyleSheet(WorkspacePreview::lookQss(
-        QStringLiteral("QLineEdit { background: %1; border: 1px solid %2; border-radius: 3px; color: %3; padding: 2px 6px; }")
-            .arg(Style::kInsetBg, Style::kAccent, QLatin1String(kCallColour)), m_call));
+    dressField(m_call, QStringLiteral("QLineEdit { background: %1; border: 1px solid %2; border-radius: 3px; color: %3; padding: 2px 6px; }")
+                           .arg(Style::kInsetBg, Style::kAccent, QLatin1String(kCallColour)), colour(Style::kAccent, "accent"));
     QFont big = Workspace::monoFont(m_call->font(), 22, QFont::Bold);
     big.setCapitalization(QFont::AllUppercase);
     m_call->setFont(big);
@@ -105,10 +104,7 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
 
     m_buttons = new QHBoxLayout;
     m_buttons->setSpacing(5);
-    m_log = makeButton(QStringLiteral("save"), logWords, this);
-    m_log->setStyleSheet(m_log->styleSheet() + WorkspacePreview::lookQss(
-        QStringLiteral("QPushButton:enabled { background: %1; color: %2; border: 1px solid %3; }")
-            .arg(Style::kGreenBg, Style::kTextPrimary, Style::kGreenBorder), m_log));
+    m_log = makeButton(QStringLiteral("save"), logWords, this, true);
     QPushButton* const clear = makeButton(QStringLiteral("clear"), tr("Clear"), this);
     m_buttons->addWidget(m_log);
     m_buttons->addWidget(clear);
@@ -166,7 +162,7 @@ QWidget* ContactEntry::makeField(const QString& name, const QString& title, cons
     auto* edit = new QLineEdit(box);
     edit->setObjectName(name);
     edit->setAccessibleName(title);
-    edit->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kLineEditStyle), edit));
+    dressField(edit);
     edit->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     caption->setBuddy(edit);
     edit->installEventFilter(this);

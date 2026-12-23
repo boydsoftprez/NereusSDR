@@ -496,11 +496,14 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/ContactEditor.h"
+#include "gui/logbook/panels/ImportPreview.h"
+#include "gui/logbook/panels/LogTablePanel.h"
+#include "gui/logbook/panels/MapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
 #include "models/logbook/ContactInProgress.h"
-#include "gui/logbook/panels/BeamMap.h"
-#include "gui/logbook/panels/MapPanel.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -11783,6 +11786,120 @@ void sceneLogbookMapSizes(SceneContext& ctx)
     take(QStringLiteral("small"), {200, 200});
 }
 
+// The Log panel at work, in the Review layout: what is selected, the filters,
+// the menus, the editor and an import.
+using LogbookPose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
+void appendLogPanelScenes(const std::function<void(const QString&, const QString&, bool, bool, const LogbookPose&)>& add)
+{
+    const QString review = QStringLiteral("Review");
+    const auto panelIn = [](LogbookWindow& window) {
+        return dynamic_cast<LogTablePanel*>(window.panels()->panel(QStringLiteral("log")));
+    };
+    const auto select = [panelIn](LogbookWindow& window, int first, int count) {
+        auto* const table = panelIn(window)->findChild<QTableView*>(QStringLiteral("logTable"));
+        table->clearSelection();
+        for (int row = first; row < first + count; ++row) {
+            table->selectionModel()->setCurrentIndex(table->model()->index(row, 0),
+                                                     QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+    };
+    const auto popup = [](SceneContext& ctx, LogbookWindow& window, QMenu* menu, const QString& image) {
+        menu->popup(window.mapToGlobal(QPoint(40, 40)));
+        captureDialog(ctx, menu, image);
+        menu->close();
+    };
+    add(QStringLiteral("look-logbook-log-filtered"), review, true, true,
+        [panelIn, select](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        LogFilter filter;
+        filter.bands = {QStringLiteral("20m"), QStringLiteral("15m")};
+        filter.confirmed = 0;
+        filter.from = QDateTime(QDate(2023, 1, 1), QTime(0, 0), QTimeZone::utc());
+        window.showInLog(filter);
+        pump(kDialogSettleMs);
+        select(window, 1, 3);
+        panelIn(window)->say(QStringLiteral("Changed 5 contacts."), QUuid::createUuid());
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-log-choosing"), QStringLiteral("Operate"), true, true,
+        [panelIn](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        auto* const filters = panelIn(window)->findChild<QAbstractButton*>(QStringLiteral("logFilters"));
+        if (!filters->isChecked()) { filters->click(); }
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-log-menus"), review, true, true,
+        [panelIn, select, popup](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        select(window, 1, 1);
+        const std::unique_ptr<QMenu> menu(panelIn(window)->menuForSelected(&window));
+        popup(ctx, window, menu.get(), image + QStringLiteral("-row"));
+        popup(ctx, window, menu->findChild<QMenu*>(QStringLiteral("logColumnsMenu")), image + QStringLiteral("-columns"));
+        popup(ctx, window, window.findChild<QMenu*>(QStringLiteral("logbookViewsMenu")), image + QStringLiteral("-views"));
+        popup(ctx, window, window.findChild<QMenu*>(QStringLiteral("logbookExportMenu")), image + QStringLiteral("-export"));
+    });
+    for (const int count : {1, 5, 24}) {
+        add(QStringLiteral("look-logbook-log-edit-%1").arg(count), review, true, true,
+            [panelIn, select, count](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            select(window, 1, count);
+            log.answer = {{"ok", true}, {"changes", QJsonArray{QJsonObject{
+                {"seq", 9}, {"uid", panelIn(window)->selected().first().toString(QUuid::WithoutBraces)}, {"rev", 2}, {"action", "edit"},
+                {"fields", QJsonObject{{"NAME", QJsonArray{"Al", "Alma"}}}}, {"at", "2026-12-02T10:00:00Z"},
+                {"received", "2026-12-02T10:00:00Z"}, {"device", "Bench phone"}, {"source", "operator"}}}}};
+            panelIn(window)->editSelected();
+            ContactEditor* const editor = panelIn(window)->editor();
+            pump(kDialogSettleMs);
+            captureDialog(ctx, editor, image);
+            if (count == 1) {
+                const auto type = [editor](const QString& name, const QString& text) {
+                    auto* const edit = qobject_cast<QLineEdit*>(editor->field(name));
+                    edit->setText(text);
+                    emit edit->textEdited(text);
+                };
+                type(QStringLiteral("CALL"), {});
+                type(QStringLiteral("TIME"), QStringLiteral("2031-01-01 12:00"));
+                type(QStringLiteral("FREQ"), QStringLiteral("13.9"));
+                type(QStringLiteral("GRIDSQUARE"), QStringLiteral("ZZ99"));
+                editor->save();
+                pump(kDialogSettleMs);
+                captureDialog(ctx, editor, image + QStringLiteral("-refused"));
+            }
+            editor->reject();
+        });
+    }
+    add(QStringLiteral("look-logbook-log-import"), review, true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        // Two of the log, one close to one of them, one that is no contact and
+        // some new ones.
+        QTemporaryDir folder;
+        const QString path = folder.filePath(QStringLiteral("field-day.adi"));
+        QFile source(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/invented.adi"));
+        QFile file(path);
+        if (!source.open(QIODevice::ReadOnly) || !file.open(QIODevice::WriteOnly)) {
+            ctx.failure = QStringLiteral("%1: the file could not be made").arg(image);
+            return;
+        }
+        QByteArrayList records;
+        while (records.size() < 5 && !source.atEnd()) {
+            const QByteArray line = source.readLine();
+            if (line.startsWith("<CALL")) { records << line; }
+        }
+        file.write(records.at(0) + records.at(1) + QByteArray(records.at(2)).replace("151746", "151830") + "<BAND:3>20m <EOR>\n");
+        const bool small = image.endsWith(QStringLiteral("--small"));
+        for (int i = 0; i < 12; ++i) {
+            // Others the second time, as the first are in the log by then.
+            file.write("<CALL:6>K8QS" + QByteArray(1, static_cast<char>('A' + i)) + (small ? "S" : "L")
+                       + " <QSO_DATE:8>20260627 <TIME_ON:6>1812" + QByteArray::number(10 + i) + " <BAND:3>40m <MODE:2>CW <EOR>\n");
+        }
+        file.close();
+        ImportPreview preview(&log, &window);
+        preview.start(path);
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &preview, image);
+        preview.add();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &preview, image + QStringLiteral("-done"));
+        preview.reject();
+    });
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -11822,7 +11939,13 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&contact](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
                 window.panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
                     [&log, &spots](QWidget* parent) { return new MapPanel(&log, &spots, parent, logbookNow); });
-                Test::addPlainPanels(window.panels());
+                window.panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
+                    [&log](QWidget* parent) { return new LogTablePanel(&log, parent, logbookNow); });
+                // These three layouts are shown as an operator has them, without
+                // the panels that are still to come.
+                static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
+                                              QStringLiteral("look-logbook-review"), QStringLiteral("look-logbook-chosen")};
+                if (!asIs.contains(name)) { Test::addPlainPanels(window.panels()); }
                 enterInventedContact(contact);
             }
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
@@ -11861,6 +11984,13 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         }, [map](const QVector<LogContact>& found) {
             if (!found.isEmpty()) { map->select({found.first().uid}); }
         });
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    // Chosen in the Log panel, and so on the map.
+    add(QStringLiteral("look-logbook-chosen"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        window.panels()->panel(QStringLiteral("log"))->findChild<QTableView*>(QStringLiteral("logTable"))->selectRow(2);
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
     });
@@ -11917,6 +12047,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         captureDialog(ctx, panel.get(), image + QStringLiteral("-panel"));
         panel->close();
     });
+    appendLogPanelScenes(add);
 }
 
 } // namespace

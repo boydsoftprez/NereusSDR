@@ -6,6 +6,7 @@
 #include "core/QrzBeam.h"
 #include "core/logbook/MapGeometry.h"
 #include "gui/StyleConstants.h"
+#include "gui/logbook/BandColours.h"
 #include "gui/styles/WorkspacePreview.h"
 
 #include <QApplication>
@@ -47,16 +48,6 @@ constexpr double kTwilight = 0.208; // The sine of 12 degrees.
 // Past this part of the way around the Earth a field is too stretched to read.
 constexpr double kFarFields = 0.88;
 
-struct BandColour {
-    const char* band;
-    QColor colour;
-};
-constexpr BandColour kBands[] = {
-    {"160m", {180, 140, 255}}, {"80m", {140, 155, 255}}, {"60m", {111, 179, 255}}, {"40m", {79, 195, 247}},
-    {"30m", {77, 208, 192}}, {"20m", {125, 220, 122}}, {"17m", {194, 221, 91}}, {"15m", {242, 207, 74}},
-    {"12m", {247, 171, 69}}, {"10m", {247, 129, 84}}, {"6m", {242, 112, 143}}, {"2m", {229, 138, 208}},
-};
-constexpr QColor kOtherBand{185, 184, 192};
 constexpr QColor kConfirmed{111, 207, 124};
 constexpr QColor kNotConfirmed{109, 159, 196};
 constexpr QColor kAround{7, 9, 13};
@@ -189,13 +180,6 @@ void MapCanvas::redraw()
 {
     m_drawn = {};
     update();
-}
-
-QColor MapCanvas::bandColour(const QString& band)
-{
-    const auto* const found = std::find_if(std::begin(kBands), std::end(kBands),
-                                           [&band](const BandColour& row) { return band == QLatin1StringView(row.band); });
-    return found == std::end(kBands) ? kOtherBand : found->colour;
 }
 
 QColor MapCanvas::colourOf(const LogPlace& place) const
@@ -576,12 +560,12 @@ void MapCanvas::drawLegend(QPainter& p) const
             parts.append({tr("Not confirmed"), kNotConfirmed, false});
         }
     } else {
-        for (const BandColour& band : kBands) {
+        for (const BandColour& band : kBandColours) {
             const QString name = QString::fromLatin1(band.band);
             if (drawn([&name](const LogPlace& row) { return row.band == name; })) { parts.append({name, band.colour, false}); }
         }
-        if (drawn([](const LogPlace& row) { return bandColour(row.band) == kOtherBand; })) {
-            parts.append({tr("Other"), kOtherBand, false});
+        if (drawn([](const LogPlace& row) { return bandColour(row.band) == kOtherBandColour; })) {
+            parts.append({tr("Other"), kOtherBandColour, false});
         }
     }
     p.setFont(sized(font(), 12));

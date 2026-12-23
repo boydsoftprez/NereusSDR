@@ -54,6 +54,21 @@ NEREUS_CORE_EXPORT QString normalized(const QString& adifName, const QString& va
 // Compares normalized values, and times to the minute when either has no seconds.
 NEREUS_CORE_EXPORT bool sameValue(const QString& adifName, const QString& a, const QString& b);
 
+// The mode as an operator names it, which is the submode where there is one,
+// and MODE and SUBMODE for such a name: "LSB" is SSB and LSB, "FT4" is MFSK
+// and FT4.
+NEREUS_CORE_EXPORT QString modeName(const QString& mode, const QString& submode);
+NEREUS_CORE_EXPORT QPair<QString, QString> modeNamed(const QString& name);
+// The bands, longest wave first, and the DXCC entities by name.
+NEREUS_CORE_EXPORT QStringList bandNames();
+NEREUS_CORE_EXPORT QStringList countryNames();
+
+// What is wrong with a contact, in plain words, each with the ADIF name of the
+// detail it is about. With `now`, a time that is still to come is wrong too.
+struct Problem {
+    QString field, words;
+};
+NEREUS_CORE_EXPORT QVector<Problem> findProblems(const LogEntry& entry, const QDateTime& now = {});
 // What is wrong with a contact the operator is about to save, in plain words.
 NEREUS_CORE_EXPORT QStringList problems(const LogEntry& entry);
 

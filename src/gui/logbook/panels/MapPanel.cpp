@@ -9,6 +9,7 @@
 #include "core/logbook/LogbookWorker.h"
 #include "gui/StyleConstants.h"
 #include "gui/logbook/LogbookLayouts.h"
+#include "gui/logbook/LogbookLook.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/SpotModel.h"
 #include "models/logbook/LogbookAccess.h"
@@ -28,6 +29,9 @@
 #include <algorithm>
 
 namespace NereusSDR {
+
+using namespace LogbookLook;
+
 namespace {
 
 constexpr auto kSettings = "Logbook/Map/";
@@ -48,12 +52,6 @@ void keep(const char* key, bool on)
 {
     AppSettings::instance().setValue(QLatin1String(kSettings) + QLatin1String(key),
                                      on ? QStringLiteral("True") : QStringLiteral("False"));
-}
-
-QString lookOfButtons(QWidget* owner)
-{
-    return WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle) + Style::darkPageDisabledRules(), owner)
-        + Style::blueCheckedStyle();
 }
 
 QString stationKey(const SpotData& spot, QString& band, QString& group)
@@ -77,10 +75,8 @@ QString words(const LogContact& contact)
 // the panel can be narrow and nothing is out of reach.
 class MapPanel::Strip final : public QWidget {
 public:
-    explicit Strip(QWidget* parent) : QWidget(parent), m_more(new QPushButton(MapPanel::tr("More ▾"), this))
+    explicit Strip(QWidget* parent) : QWidget(parent), m_more(makeButton(QStringLiteral("mapMore"), MapPanel::tr("More ▾"), this))
     {
-        m_more->setObjectName(QStringLiteral("mapMore"));
-        m_more->setStyleSheet(lookOfButtons(m_more));
         m_menu = new QMenu(this);
         m_menu->setObjectName(QStringLiteral("mapMoreMenu"));
         m_menu->setToolTipsVisible(true);
@@ -174,16 +170,9 @@ MapPanel::MapPanel(LogbookAccess* logbook, SpotModel* spots, QWidget* parent, st
     column->addWidget(m_strip);
     m_canvas = new MapCanvas(this);
     column->addWidget(m_canvas, 1);
-    m_note = new QLabel(this);
-    m_note->setObjectName(QStringLiteral("mapNote"));
-    m_note->setTextFormat(Qt::PlainText);
+    m_note = makeLabel(QStringLiteral("mapNote"), 12, Style::kTextSecondary, this);
     m_note->setWordWrap(true);
     m_note->setContentsMargins(8, 3, 8, 4);
-    QFont small = m_note->font();
-    small.setPixelSize(12);
-    m_note->setFont(small);
-    m_note->setStyleSheet(WorkspacePreview::lookQss(
-        QStringLiteral("QLabel { color: %1; background: transparent; }").arg(QLatin1String(Style::kTextSecondary)), m_note));
     column->addWidget(m_note);
 
     m_world = addButton(QStringLiteral("mapWorld"), tr("World"), tr("The whole world, with north at the top"));
@@ -263,11 +252,9 @@ QString MapPanel::title() const { return LogbookLayouts::panelTitle(id()); }
 
 QPushButton* MapPanel::addButton(const QString& name, const QString& words, const QString& tip, bool checkable)
 {
-    auto* button = new QPushButton(words, m_strip);
-    button->setObjectName(name);
+    QPushButton* const button = makeButton(name, words, m_strip);
     button->setCheckable(checkable);
     button->setToolTip(tip);
-    button->setStyleSheet(lookOfButtons(button));
     return button;
 }
 
@@ -349,6 +336,9 @@ void MapPanel::showNote()
         lines << m_problem;
     } else if (m_known && m_places.total == 0) {
         lines << tr("No contacts to show.");
+    } else if (m_known && m_filter.toJson() != LogFilter().toJson()) {
+        lines << (m_places.total == 1 ? tr("Only the 1 contact found by the filters of the Log panel.")
+                                      : tr("Only the %1 contacts found by the filters of the Log panel.").arg(count(m_places.total)));
     }
     if (m_places.atCountry > 0) {
         lines << (m_places.atCountry == 1 ? tr("1 contact has no grid square. It is drawn hollow, at its country.")
@@ -456,6 +446,7 @@ void MapPanel::choose(const QUuid& uid)
 {
     select(uid.isNull() ? QVector<QUuid>() : QVector<QUuid>{uid});
     emit contactSelected(uid);
+    emit contactsChosen(m_chosen);
 }
 
 void MapPanel::openPlaces(const QStringList& places, const QPoint& globalAt)

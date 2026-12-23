@@ -531,6 +531,9 @@ void QrzApplet::buildUi()
 
     m_signedInRow = new QWidget(lookupForm);
     m_signedInRow->setObjectName(QStringLiteral("qrzSignedInRow"));
+    // A plain widget is given the panel's own dark background here, which shows
+    // as a strip across the card.
+    m_signedInRow->setStyleSheet(QStringLiteral("QWidget#qrzSignedInRow { background: transparent; }"));
     auto* signedInLayout = new QHBoxLayout(m_signedInRow);
     signedInLayout->setContentsMargins(0, 0, 0, 0);
     signedInLayout->setSpacing(4);
@@ -551,6 +554,7 @@ void QrzApplet::buildUi()
 
     m_offer = new QWidget(lookupForm);
     m_offer->setObjectName(QStringLiteral("qrzCoreOffer"));
+    m_offer->setStyleSheet(QStringLiteral("QWidget#qrzCoreOffer { background: transparent; }"));
     auto* offerLayout = new QVBoxLayout(m_offer);
     offerLayout->setContentsMargins(0, 0, 0, 0);
     offerLayout->setSpacing(4);

@@ -48,12 +48,13 @@ QString fieldName(const QString& adifName)
 
 class StationLamps::Lamp final : public QWidget {
 public:
-    Lamp(const QString& name, const QString& words, const QString& shortWords, const QColor& light, QWidget* parent)
-        : QWidget(parent), m_words(words), m_short(shortWords), m_light(light)
+    static constexpr int kHeight = 19;
+    static constexpr int kAround = 3; // Clear of the words, at each side.
+
+    Lamp(const QString& name, const QString& words, const QColor& light, QWidget* parent)
+        : QWidget(parent), m_words(words), m_light(light)
     {
         setObjectName(name);
-        setFixedHeight(19);
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         show(false, {});
     }
     using QWidget::show;
@@ -63,6 +64,13 @@ public:
         setProperty("lit", lit);
         setToolTip(why);
         setAccessibleName(lit ? tr("%1: yes").arg(m_words) : tr("%1: no").arg(m_words));
+        update();
+    }
+    int needs(int px) const { return QFontMetrics(fontOf(px)).horizontalAdvance(m_words) + 1 + 2 * kAround; }
+    void setTextSize(int px)
+    {
+        m_px = px;
+        setProperty("needs", needs(px));
         update();
     }
 
@@ -75,50 +83,96 @@ protected:
         p.setPen(m_lit ? m_light : colour(Style::kBorderSubtle, "border"));
         p.setBrush(m_lit ? QBrush(m_light) : QBrush(Qt::NoBrush));
         p.drawRoundedRect(box, 2, 2);
-        QFont font = this->font();
-        font.setWeight(QFont::Bold);
-        QString words = m_words;
-        for (int px = 10; px >= 8; --px) {
-            font.setPixelSize(px);
-            if (QFontMetrics(font).horizontalAdvance(words) <= width() - 4) { break; }
-            if (px == 8) {
-                words = m_short;
-                font.setPixelSize(10);
-            }
-        }
-        p.setFont(font);
+        p.setFont(fontOf(m_px));
         p.setPen(m_lit ? QColor(QStringLiteral("#06101a")) : colour(Style::kDisabledText, "text-tertiary"));
-        p.drawText(rect(), Qt::AlignCenter, words);
+        p.drawText(rect(), Qt::AlignCenter, m_words);
     }
 
 private:
-    const QString m_words, m_short;
+    QFont fontOf(int px) const
+    {
+        QFont font = this->font();
+        font.setWeight(QFont::Bold);
+        font.setPixelSize(px);
+        return font;
+    }
+    const QString m_words;
     const QColor m_light;
+    int m_px{10};
     bool m_lit{false};
+};
+
+// How many stand beside each other, how wide each column is and how large the
+// words are. Each column gets what its own words need, and an equal part of
+// what is left, so that every lamp can be read whole.
+struct StationLamps::Fit {
+    int px{10};
+    QVector<int> columns;
 };
 
 StationLamps::StationLamps(ContactInProgress* contact, QWidget* parent) : QWidget(parent), m_contact(contact)
 {
     setObjectName(QStringLiteral("stationLamps"));
-    auto* grid = new QGridLayout(this);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setSpacing(3);
+    QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    policy.setHeightForWidth(true);
+    setSizePolicy(policy);
     const QColor orange(QStringLiteral("#ff8c2e"));
     const QColor blue = colour(Style::kAccent, "accent");
-    m_lamps = {new Lamp("lampNewCountry", tr("NEW COUNTRY"), tr("COUNTRY"), red(), this),
-               new Lamp("lampNewBand", tr("NEW BAND"), tr("BAND"), orange, this),
-               new Lamp("lampNewMode", tr("NEW MODE"), tr("MODE"), amber(), this),
-               new Lamp("lampDupe", tr("DUPE"), tr("DUPE"), red(), this),
-               new Lamp("lampNeedQsl", tr("NEED QSL"), tr("QSL"), amber(), this),
-               new Lamp("lampAlert", tr("ALERT"), tr("ALERT"), orange, this),
-               new Lamp("lampLotw", tr("LoTW"), tr("LoTW"), green(), this),
-               new Lamp("lampQrz", tr("QRZ"), tr("QRZ"), blue, this)};
-    for (int i = 0; i < m_lamps.size(); ++i) {
-        grid->addWidget(m_lamps[i], i / 4, i % 4);
-        grid->setColumnStretch(i % 4, 1);
-    }
+    m_lamps = {new Lamp("lampNewCountry", tr("NEW COUNTRY"), red(), this),
+               new Lamp("lampNewBand", tr("NEW BAND"), orange, this),
+               new Lamp("lampNewMode", tr("NEW MODE"), amber(), this),
+               new Lamp("lampDupe", tr("DUPE"), red(), this),
+               new Lamp("lampNeedQsl", tr("NEED QSL"), amber(), this),
+               new Lamp("lampAlert", tr("ALERT"), orange, this),
+               new Lamp("lampLotw", tr("LoTW"), green(), this),
+               new Lamp("lampQrz", tr("QRZ"), blue, this)};
     connect(contact, &ContactInProgress::changed, this, &StationLamps::refresh);
     refresh();
+}
+
+StationLamps::Fit StationLamps::fitTo(int width) const
+{
+    constexpr int kLargest = 10;
+    constexpr int kSmallest = 9;
+    Fit fit;
+    for (const int across : {4, 2, 1}) {
+        for (fit.px = kLargest; fit.px >= kSmallest; --fit.px) {
+            fit.columns = QVector<int>(across, 0);
+            for (int i = 0; i < m_lamps.size(); ++i) {
+                fit.columns[i % across] = std::max(fit.columns.at(i % across), m_lamps.at(i)->needs(fit.px));
+            }
+            int spare = width - (across - 1) * kGap;
+            for (const int column : std::as_const(fit.columns)) { spare -= column; }
+            if (spare < 0) { continue; }
+            for (int i = 0; i < across; ++i) { fit.columns[i] += spare * (i + 1) / across - spare * i / across; }
+            return fit;
+        }
+    }
+    fit.px = kSmallest;
+    fit.columns = {width};
+    return fit;
+}
+
+int StationLamps::heightForWidth(int width) const
+{
+    const int across = static_cast<int>(fitTo(width).columns.size());
+    const int lines = (static_cast<int>(m_lamps.size()) + across - 1) / across;
+    return lines * Lamp::kHeight + (lines - 1) * kGap;
+}
+
+void StationLamps::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    const Fit fit = fitTo(width());
+    const int across = static_cast<int>(fit.columns.size());
+    int x = 0;
+    for (int i = 0; i < m_lamps.size(); ++i) {
+        if (i % across == 0) { x = 0; }
+        const int wide = fit.columns.at(i % across);
+        m_lamps.at(i)->setTextSize(fit.px);
+        m_lamps.at(i)->setGeometry(x, i / across * (Lamp::kHeight + kGap), wide, Lamp::kHeight);
+        x += wide + kGap;
+    }
 }
 
 void StationLamps::refresh()
@@ -357,14 +411,19 @@ void WorkedTable::refresh()
 
 // ---- earlier contacts -----------------------------------------------------
 
-EarlierContacts::EarlierContacts(ContactInProgress* contact, QWidget* parent) : QWidget(parent), m_contact(contact)
+EarlierContacts::EarlierContacts(ContactInProgress* contact, std::function<void()> showAll, QWidget* parent) : QWidget(parent), m_contact(contact)
 {
     setObjectName(QStringLiteral("earlierContacts"));
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(4);
     m_title = makeLabel(QStringLiteral("earlierTitle"), 12, Style::kTextSecondary, this);
-    column->addWidget(m_title);
+    m_all = makeButton(QStringLiteral("earlierShowAll"), tr("Show in the log"), this);
+    connect(m_all, &QPushButton::clicked, this, [showAll = std::move(showAll)] { showAll(); });
+    auto* head = new QHBoxLayout;
+    head->addWidget(m_title, 1);
+    head->addWidget(m_all);
+    column->addLayout(head);
     auto* row = new QHBoxLayout;
     m_status = makeLabel(QStringLiteral("earlierStatus"), 12, Style::kTextPrimary, this);
     m_status->setWordWrap(true);
@@ -397,6 +456,7 @@ void EarlierContacts::refresh()
     // A button in it may be the one that was pressed.
     if (m_rows) { m_rows->hide(); std::exchange(m_rows, nullptr)->deleteLater(); }
     m_title->setVisible(!all.isEmpty());
+    m_all->setVisible(!all.isEmpty());
     setWords(m_title, all.size() > kMostRows ? tr("Earlier contacts, the latest %1 of %2").arg(kMostRows).arg(all.size())
                                              : tr("Earlier contacts"));
     if (all.isEmpty()) { return; }

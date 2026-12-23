@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original export of logged contacts.
+#pragma once
+
+#include "core/logbook/LogTypes.h"
+#include "gui/NereusGuiExport.h"
+
+#include <QStringList>
+#include <QUuid>
+#include <QVector>
+
+#include <functional>
+
+class QObject;
+
+namespace NereusSDR {
+
+class LogbookAccess;
+
+// Writes contacts to a file on the log's thread, a few at a time.
+namespace LogExporter {
+
+struct Job {
+    QString path;
+    // Every contact the filter finds, or with `picked` only these.
+    LogFilter filter;
+    LogSort sort{QStringLiteral("utc"), false};
+    bool picked{false};
+    QVector<QUuid> contacts;
+    QStringList csvColumns; // Empty for ADIF.
+};
+// Answers with what was written, in words. The file is there complete or not
+// at all, and one that was there before is replaced only by a complete one.
+NEREUS_GUI_EXPORT void run(LogbookAccess* logbook, QObject* context, const Job& job,
+                           std::function<void(bool ok, QString words)> done);
+
+} // namespace LogExporter
+} // namespace NereusSDR

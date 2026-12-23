@@ -703,7 +703,10 @@ void PanelArea::measure(const QSize& room, QSize& needed)
 PanelArea::Frame* PanelArea::frameOf(const QString& id)
 {
     Kind& kind = m_kinds[id];
-    if (!kind.frame) { kind.frame = new Frame(this, id, kind, m_board); }
+    if (!kind.frame) {
+        kind.frame = new Frame(this, id, kind, m_board);
+        emit panelMade(kind.frame->panel);
+    }
     return kind.frame;
 }
 

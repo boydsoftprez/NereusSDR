@@ -6,6 +6,7 @@
 #include "core/logbook/LogbookSchema.h"
 #include "fakes/FakeLogbookAccess.h"
 #include "fakes/PlainLogbookPanels.h"
+#include "gui/logbook/BandColours.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/PanelArea.h"
 #include "gui/logbook/panels/BeamMap.h"
@@ -219,10 +220,10 @@ private slots:
         const auto away = [](const QColor& a, const QColor& b) {
             return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
         };
-        const QColor band = MapCanvas::bandColour("15m");
+        const QColor band = bandColour("15m");
         QVERIFY(away(at(canvas->screen(*GreatCircle::fromMaidenhead("PM95"))), band) < 20);
         const QPointF france = canvas->screen(*ContactFields::countryPosition("F"));
-        QVERIFY(away(at(france), MapCanvas::bandColour("20m")) > 200);
+        QVERIFY(away(at(france), bandColour("20m")) > 200);
         LogFilter grids;
         grids.grids = QStringList{"JN58"};
         panel->showContacts(grids);

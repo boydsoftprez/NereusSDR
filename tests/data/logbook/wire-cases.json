@@ -105,6 +105,13 @@
          "request": {"v": 2, "type": "exchange", "book": "$book", "after": 6, "changes": []},
          "reply": {"v": 2, "type": "exchange", "book": "$book", "head": 6, "more": false, "questions": [], "results": [], "changes": []}},
         {"name": "no place to start", "request": {"v": 2, "type": "exchange", "book": "$book", "changes": []}, "reply": {"v": 2, "error": "$text"}},
+        {"name": "the history of a contact that is not there",
+         "request": {"v": 2, "type": "history", "uid": "00000000-0000-4000-8000-0000000000ff"},
+         "reply": {"v": 2, "type": "history", "ok": true, "changes": [], "more": false}},
+        {"name": "the history of nothing", "request": {"v": 2, "type": "history"}, "reply": {"v": 2, "error": "$text"}},
+        {"name": "to the services, when there are none",
+         "request": {"v": 2, "type": "send", "uids": ["00000000-0000-4000-8000-0000000000a1"]},
+         "reply": {"v": 2, "type": "send", "ok": false, "reason": "$text"}},
         {"name": "another version", "request": {"v": 3, "type": "snapshot", "after": 0}, "reply": {"v": 2, "error": "$text"}},
         {"name": "no type", "request": {"v": 2}, "reply": {"v": 2, "error": "$text"}}
     ]

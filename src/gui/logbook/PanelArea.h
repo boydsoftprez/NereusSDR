@@ -77,6 +77,7 @@ public:
     void setMainWindowTakesPanels(bool takes);
 
 signals:
+    void panelMade(NereusSDR::LogbookPanel* panel);
     void sendToMainWindow(const QString& id);
     void arrangementChanged(); // By the operator, once each time.
 

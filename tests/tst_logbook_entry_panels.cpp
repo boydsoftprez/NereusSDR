@@ -12,8 +12,10 @@
 #include "gui/applets/AppletVisibilityController.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/applets/QsoLogApplet.h"
+#include "gui/logbook/LogbookLinks.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/SentPanels.h"
+#include "gui/logbook/panels/LogTablePanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
 #include "models/RadioModel.h"
@@ -434,25 +436,100 @@ private slots:
     void takesAnyPanel()
     {
         const auto window = makeWindow();
-        window->addLogbookPanel("map", [](QWidget* parent) { return new Test::PlainLogbookPanel("map", parent); });
+        window->addLogbookPanel("onAir", [](QWidget* parent) { return new Test::PlainLogbookPanel("onAir", parent); });
         LogbookWindow* const book = openLogbook(*window);
         const QJsonObject before = book->panels()->arrangement();
-        QVERIFY(book->panels()->isInUse("map"));
+        QVERIFY(book->panels()->isInUse("onAir"));
         const auto here = [&window, book]() -> QWidget* {
-            for (auto* bar : window->findChildren<QWidget*>("putBack_map")) {
+            for (auto* bar : window->findChildren<QWidget*>("putBack_onAir")) {
                 if (bar->isVisible() && !book->isAncestorOf(bar)) { return bar; }
             }
             return nullptr;
         };
         QVERIFY(!here());
-        emit book->panels()->sendToMainWindow("map");
+        emit book->panels()->sendToMainWindow("onAir");
         QTRY_VERIFY(here());
         QVERIFY(here()->parentWidget()->findChild<QLabel*>()->isVisible());
-        QVERIFY(!book->panels()->isInUse("map"));
+        QVERIFY(!book->panels()->isInUse("onAir"));
         here()->findChild<QPushButton*>("putBack")->click();
         QTRY_VERIFY(!here());
-        QVERIFY(book->panels()->isInUse("map"));
+        QVERIFY(book->panels()->isInUse("onAir"));
         QCOMPARE(book->panels()->arrangement(), before);
+    }
+
+    void theMapAndTheLogWorkInTheMainWindow()
+    {
+        const auto window = makeWindow();
+        LogbookWindow* const book = openLogbook(*window);
+        const QJsonObject before = book->panels()->arrangement();
+        const auto outside = [&window, book](const char* id) -> LogbookPanel* {
+            for (auto* panel : window->findChildren<LogbookPanel*>()) {
+                if (panel->id() == QLatin1String(id) && panel->isVisible() && !book->isAncestorOf(panel)) { return panel; }
+            }
+            return nullptr;
+        };
+        for (const char* id : {"map", "log"}) {
+            QVERIFY(book->panels()->isInUse(id));
+            emit book->panels()->sendToMainWindow(id);
+            QTRY_VERIFY(outside(id));
+            QVERIFY(!book->panels()->isInUse(id));
+            QVERIFY(outside(id)->width() >= outside(id)->usableMinimum().width());
+        }
+        // What opens contacts opens them there, also from the logbook window.
+        LogFilter filter;
+        filter.bands = {"20m"};
+        book->showInLog(filter);
+        QCOMPARE(dynamic_cast<LogTablePanel*>(outside("log"))->filter().bands, QStringList("20m"));
+        QVERIFY(!book->panels()->isInUse("log"));
+        QCOMPARE(book->links()->logPanel(book), outside("log"));
+        for (const char* id : {"map", "log"}) {
+            window->findChild<QWidget*>(QStringLiteral("putBack_") + id)->findChild<QPushButton*>("putBack")->click();
+            QTRY_VERIFY(!outside(id));
+            QVERIFY(book->panels()->isInUse(id));
+        }
+        QCOMPARE(book->panels()->arrangement(), before);
+        // With the logbook closed, a count opens it.
+        delete book;
+        window->findChild<LogbookLinks*>()->showInLog(filter);
+        auto* const again = window->findChild<LogbookWindow*>("logbookWindow");
+        QVERIFY(again && again->panels()->isInUse("log"));
+        QCOMPARE(dynamic_cast<LogTablePanel*>(again->panels()->panel("log"))->filter().bands, QStringList("20m"));
+    }
+
+    void everyLampIsReadWhole()
+    {
+        Desk desk;
+        NewContactPanel panel(&desk.contact, nullptr, nullptr);
+        for (const int width : {240, 262, 299, 400, 700}) {
+            panel.resize(width, 500);
+            panel.show();
+            QCoreApplication::processEvents();
+            auto* const lamps = panel.findChild<QWidget*>("stationLamps");
+            const auto all = lamps->findChildren<QWidget*>(Qt::FindDirectChildrenOnly);
+            QCOMPARE(all.size(), 8);
+            for (const QWidget* const lamp : all) {
+                QVERIFY2(lamp->width() >= lamp->property("needs").toInt(), qPrintable(lamp->objectName()));
+                QVERIFY(lamps->rect().contains(lamp->geometry()));
+            }
+        }
+    }
+
+    void aFieldHasItsLineAllAround()
+    {
+        Desk desk;
+        NewContactPanel panel(&desk.contact, nullptr, nullptr);
+        panel.resize(400, 500);
+        panel.show();
+        QCoreApplication::processEvents();
+        for (const char* name : {"call", "sent", "grid", "comment"}) {
+            const QImage seen = panel.findChild<QLineEdit*>(QLatin1String(name))->grab().toImage();
+            const QPoint middle = seen.rect().center();
+            const QColor left = seen.pixelColor(0, middle.y());
+            QVERIFY(left != seen.pixelColor(middle.x() * 3 / 2, 3)); // Not the field itself.
+            QCOMPARE(seen.pixelColor(middle.x(), 0), left);
+            QCOMPARE(seen.pixelColor(middle.x(), seen.height() - 1), left);
+            QCOMPARE(seen.pixelColor(seen.width() - 1, middle.y()), left);
+        }
     }
 
     void remembersWhatWasSent()

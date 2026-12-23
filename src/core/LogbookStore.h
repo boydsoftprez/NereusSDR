@@ -51,6 +51,7 @@ public:
                   const LogDevice& device = {});
     bool acknowledge(const QJsonObject& packet, const QJsonObject& reply, int& added);
     static constexpr int kBatch = 64;
+    static constexpr qsizetype kLargestContact = 144 * 1024; // Bytes of its record.
     bool open(const QString& path);
     QString error() const { return m_error; }
     // The log could not be upgraded and is still in use as it was. Contacts
@@ -196,6 +197,17 @@ public:
     LogPlaces places(const LogFilter& filter, int mostPlaces = kMostPlaces);
     // The newest contacts of these places, named as in LogPlace::at.
     QVector<LogContact> contactsAt(const LogFilter& filter, const QStringList& places, int gridLength, int limit);
+    // Only who is on that page, in its order.
+    QVector<QUuid> identities(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit);
+    // Fills in one part of the counts, from part 0 up, so that other work can
+    // be done in between. False after the last one, or when it could not be
+    // read. There are none in a log that could not be upgraded.
+    bool choices(const LogFilter& filter, int part, LogChoices& out);
+    // Whether a contact from a file is in the log or in Deleted already, or
+    // looks like one in the log. `uid` is LogbookSchema::identityFor() of its
+    // LogEntry::toAdifRecord().
+    enum class Known { New, Identical, Similar, CannotTell };
+    Known isKnown(const QUuid& uid, const QByteArray& record, const LogEntry& entry);
     // `now` is when the contact would be made. A dupe is the same callsign,
     // band and mode group in the 24 hours before it or in the named contest.
     // With a `state` of the United States, needQsl also says that no contact

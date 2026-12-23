@@ -266,6 +266,23 @@ private slots:
         QCOMPARE(m_store->counts("somewhere").waiting, 0);
         LogbookWire::answer(*m_store, written(exchange(m_book, 0, {change({newContact(2)})})), asker);
         QCOMPARE(m_store->counts("somewhere").waiting, 1);
+
+        // Until the operator chooses to send it.
+        const QString uid = imported["contacts"][0]["uid"].toString();
+        const QString unknown = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        for (int again = 0; again < 2; ++again) {
+            const LogbookWire::Answer sent = LogbookWire::answer(
+                *m_store, written({{"v", 2}, {"type", "send"}, {"uids", QJsonArray{uid, unknown}}}), asker);
+            QVERIFY(sent.changed);
+            const QJsonObject reply = parsed(sent.text);
+            QVERIFY(reply.value("ok").toBool());
+            QCOMPARE(reply.value("waiting").toInt(), 1);
+            QCOMPARE(reply.value("missing").toInt(), 1);
+            QCOMPARE(m_store->counts("somewhere").waiting, 2);
+        }
+        const QJsonObject history = ask(*m_store, {{"v", 2}, {"type", "history"}, {"uid", uid}});
+        QCOMPARE(history.value("changes").toArray().size(), 1);
+        QCOMPARE(history.value("changes")[0]["source"].toString(), "import");
     }
 
     void aChangeThatWasNotSavedStopsTheOnesAfterIt()

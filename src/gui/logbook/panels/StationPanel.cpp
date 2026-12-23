@@ -95,7 +95,11 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
     }
     column->addLayout(grid);
     column->addWidget(new WorkedTable(contact, m_body));
-    column->addWidget(new EarlierContacts(contact, m_body));
+    column->addWidget(new EarlierContacts(contact, [this] {
+        LogFilter filter;
+        filter.text = m_contact->call();
+        emit contactsWanted(filter);
+    }, m_body));
     m_map = new BeamMap(m_body);
     column->addWidget(m_map);
     scroll->setWidget(inside);

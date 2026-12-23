@@ -1893,10 +1893,12 @@ warren@wpratt.com
 #include "core/wavelog/WavelogUploads.h"
 #include "core/wavelog/WavelogCredentials.h"
 #include "logbook/LogbookLayouts.h"
+#include "logbook/LogbookLinks.h"
 #include "logbook/LogbookPanel.h"
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
 #include "logbook/SentPanels.h"
+#include "logbook/panels/LogTablePanel.h"
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
@@ -21878,6 +21880,7 @@ void MainWindow::addLogbookPanel(const QString& id, std::function<LogbookPanel*(
             column->setSpacing(0);
             column->addWidget(new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, box));
             LogbookPanel* const panel = make(box);
+            m_logbookLinks->join(panel);
             panel->setMinimumSize(panel->usableMinimum());
             column->addWidget(panel, 1);
             return box;
@@ -21888,11 +21891,25 @@ void MainWindow::addLogbookPanel(const QString& id, std::function<LogbookPanel*(
 void MainWindow::setupLogbookPanels()
 {
     m_sentPanels = new SentPanels(this);
+    m_logbookLinks = new LogbookLinks(this);
+    connect(m_logbookLinks, &LogbookLinks::logWanted, this, [this] {
+        const QString log = QStringLiteral("log");
+        if (m_sentPanels->isAway(log)) {
+            m_appletVis->setVisible(visibilityIdOf(log), true);
+            raise();
+            activateWindow();
+            return;
+        }
+        showLogbook();
+        findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))->panels()->show(log);
+    });
     ContactInProgress* const contact = m_radioModel->contactInProgress();
     addLogbookPanel(QStringLiteral("new"),
                     [this, contact](QWidget* parent) { return new NewContactPanel(contact, m_radioModel, parent); });
     addLogbookPanel(QStringLiteral("station"),
                     [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent, m_radioModel->rotorModel()); });
+    addLogbookPanel(QStringLiteral("log"),
+                    [this](QWidget* parent) { return new LogTablePanel(m_radioModel->logbook(), parent); });
     // A click on a spot tunes the active slice, as in the Spot List.
     addLogbookPanel(QStringLiteral("map"), [this](QWidget* parent) {
         auto* map = new MapPanel(m_radioModel->logbook(), m_radioModel->spotModel(), parent);
@@ -21949,7 +21966,7 @@ void MainWindow::showLogbook()
 {
     auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
     if (!window) {
-        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logRadioSnapshot(); }, this);
+        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logRadioSnapshot(); }, this, {}, m_logbookLinks);
         window->setAttribute(Qt::WA_DeleteOnClose);
         for (auto it = m_logbookPanels.cbegin(); it != m_logbookPanels.cend(); ++it) {
             window->panels()->addKind(it.key(), LogbookLayouts::panelTitle(it.key()), it.value());

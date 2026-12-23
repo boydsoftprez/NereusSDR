@@ -42,7 +42,8 @@ public:
     QSize usableMinimum() const override { return {300, 220}; }
 
     // Only these contacts. All of them until this is called.
-    void showContacts(const LogFilter& filter);
+    void showContacts(const LogFilter& filter) override;
+    void showChosen(const QVector<QUuid>& contacts) override { select(contacts); }
     // Marks contacts, as when they are chosen in another panel. Not more than
     // kMostChosen are marked.
     void select(const QVector<QUuid>& contacts);

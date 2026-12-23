@@ -2,7 +2,10 @@
 // no-port-check: NereusSDR-original station logbook window.
 #include "LogbookWindow.h"
 
+#include "FlowLayout.h"
+#include "LogMenus.h"
 #include "LogbookLayouts.h"
+#include "LogbookLinks.h"
 #include "LogbookLook.h"
 #include "PanelArea.h"
 #include "SentPanels.h"
@@ -173,11 +176,12 @@ private:
 };
 
 LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, QWidget* parent,
-                             std::function<QDateTime()> now)
+                             std::function<QDateTime()> now, LogbookLinks* links)
     : QWidget(parent, Qt::Window)
     , m_logbook(logbook)
     , m_radio(std::move(radio))
     , m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); })
+    , m_links(links ? links : new LogbookLinks(this))
 {
     setObjectName(QStringLiteral("logbookWindow"));
     setWindowTitle(tr("Logbook"));
@@ -189,8 +193,10 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
     column->setSpacing(0);
     column->addWidget(makeHeader());
     column->addWidget(makeTrouble());
-    column->addWidget(makeButtons());
     m_panels = new PanelArea(this);
+    connect(m_panels, &PanelArea::panelMade, m_links, &LogbookLinks::join);
+    connect(m_links, &LogbookLinks::logWanted, this, [this] { m_panels->show(QStringLiteral("log")); });
+    column->addWidget(makeButtons());
     auto* around = new QVBoxLayout;
     around->setContentsMargins(8, 0, 8, 8);
     around->addWidget(m_panels);
@@ -348,9 +354,8 @@ QWidget* LogbookWindow::makeTrouble()
 QWidget* LogbookWindow::makeButtons()
 {
     auto* bar = new QWidget(this);
-    auto* row = new QHBoxLayout(bar);
+    auto* row = new FlowLayout(bar, 4);
     row->setContentsMargins(8, 7, 8, 7);
-    row->setSpacing(4);
     auto* group = new QButtonGroup(this);
     const QStringList names = LogbookLayouts::names();
     for (const QString& name : names) {
@@ -361,13 +366,14 @@ QWidget* LogbookWindow::makeButtons()
         m_layoutButtons.insert(name, button);
         row->addWidget(button);
     }
-    row->addStretch();
+    row->setRightFrom(row->count());
     QPushButton* const panels = makeButton(QStringLiteral("logbookPanels"), tr("Panels"), bar);
     m_panelsMenu = new QMenu(panels);
     m_panelsMenu->setObjectName(QStringLiteral("logbookPanelsMenu"));
     connect(m_panelsMenu, &QMenu::aboutToShow, this, &LogbookWindow::fillPanelsMenu);
     panels->setMenu(m_panelsMenu);
     row->addWidget(panels);
+    m_logMenus = new LogMenus(m_logbook, m_panels, m_links, bar);
     return bar;
 }
 
@@ -453,6 +459,8 @@ void LogbookWindow::saveArrangement()
         QLatin1String(kLayoutsKey) + m_layout,
         QString::fromUtf8(QJsonDocument(m_panels->arrangement()).toJson(QJsonDocument::Compact)));
 }
+
+void LogbookWindow::showInLog(const LogFilter& filter) { m_links->showInLog(filter); }
 
 // ---- the window -----------------------------------------------------------
 
