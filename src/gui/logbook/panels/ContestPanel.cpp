@@ -454,7 +454,7 @@ ContestSetup::ContestSetup(ContestInProgress* contest, const ContestSession& ses
     column->addLayout(rows);
     QLabel* const words = makeLabel(QStringLiteral("contestHelp"), 12, Style::kTextSecondary, this);
     words->setText(m_fieldDay
-        ? tr("5 watts from the mains or a generator is times 2. Bonus points are added after the multiplier. You can "
+        ? tr("5 watts from commercial power or a generator is times 2. Bonus points are added after the multiplier. You can "
              "change all of this while the contest runs.")
         : tr("The report is added by itself. Your band, frequency and transmitter are left as they are."));
     words->setWordWrap(true);

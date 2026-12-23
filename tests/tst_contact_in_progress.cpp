@@ -399,6 +399,16 @@ private slots:
         QCOMPARE(entry.position()->latitudeDeg, 35.5);
         entry.type("GRIDSQUARE", "FN42");
         QVERIFY(entry.position()->longitudeDeg < -70);
+        // At sea it is not where QRZ has its home.
+        entry.clear();
+        entry.setCall("JA1QRA/MM");
+        QVERIFY(!entry.position());
+        entry.answerLookup("JA1QRA/MM", true, {{"call", "JA1QRA/MM"}, {"name", "Taro"}, {"grid", "PM95"}, {"lat", "35.5"}, {"lon", "139.5"}}, {});
+        QVERIFY(!entry.position());
+        QCOMPARE(entry.value("NAME"), "Taro");
+        QCOMPARE(entry.value("GRIDSQUARE"), "");
+        entry.type("GRIDSQUARE", "PM51");
+        QVERIFY(entry.position());
     }
 };
 

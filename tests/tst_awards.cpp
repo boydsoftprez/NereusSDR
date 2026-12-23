@@ -2,6 +2,9 @@
 // no-port-check: NereusSDR-original test of the station log's awards.
 #include "core/LogbookStore.h"
 #include "core/logbook/Awards.h"
+#include "core/logbook/Confirmations.h"
+#include "core/logbook/ContactFields.h"
+#include "core/logbook/LogStatistics.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -102,6 +105,61 @@ private slots:
             QCOMPARE(isConfirmedByCardsOnly(award), by[awardId(award)].toArray() == (QJsonArray{"lotw", "card"}));
             QCOMPARE(awardWithId(awardId(award)), std::optional(award));
         }
+    }
+
+    // LoTW, cards and eQSL: https://www.wia.org.au/members/wiadxawards/wac/
+    void qrzDoesNotConfirmAContinent()
+    {
+        for (const Award award : kAwards) {
+            QCOMPARE(isConfirmedByQrz(award), m_expected["confirmedBy"].toObject()[awardId(award)].toArray().contains("qrz"));
+        }
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        const auto add = [&store](const char* call, const char* field, const char* value) {
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.changes.append({QUuid::createUuid(), LogAction::Add, 0,
+                                {{"CALL", call}, {"QSO_DATE", "20260101"}, {"TIME_ON", "120000"}, {"BAND", "20m"}, {"MODE", "CW"}, {field, value}}});
+            return store.apply(set).status == ApplyResult::Status::Applied;
+        };
+        QVERIFY(add("ZS6QRA", "APP_QRZLOG_STATUS", "C") && add("JA1QRA", "EQSL_QSL_RCVD", "Y") && add("PY2QRA", "LOTW_QSL_RCVD", "Y"));
+        QCOMPARE(needed(store, Award::Continents), (QStringList{"NA", "EU", "AF", "OC"}));
+        QCOMPARE(awards(store, Award::Wpx).confirmed, 3);
+        QCOMPARE(awards(store, Award::Dxcc).confirmed, 1);
+    }
+
+    void atSeaCountsForNoPlace()
+    {
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        const auto add = [&store](const QString& call, const QMap<QString, QString>& more) {
+            QMap<QString, QString> fields{{"CALL", call}, {"QSO_DATE", "20260101"}, {"TIME_ON", "120000"}, {"BAND", "20m"}, {"MODE", "CW"},
+                                          {"STATE", "MA"}, {"CNTY", "MA,Essex"}, {"CQZ", "5"}, {"COUNTRY", "Bermuda"}};
+            fields.insert(more);
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.changes.append({QUuid::createUuid(), LogAction::Add, 0, fields});
+            return store.apply(set).status == ApplyResult::Status::Applied;
+        };
+        QVERIFY(add("VP9QXA/MM", {}) && add("W1QRA/AM", {{"LOTW_QSL_RCVD", "Y"}}));
+        constexpr Award places[] = {Award::Dxcc, Award::States, Award::CqZones, Award::Continents, Award::Counties};
+        for (const Award award : places) { QCOMPARE(awards(store, award).worked, 0); }
+        QCOMPARE(awards(store, Award::Wpx).worked, 2);
+        const LogTotals totals = store.totals();
+        QCOMPARE(totals.contacts, 2);
+        QVERIFY(totals.countries == 0 && totals.states == 0 && totals.zones == 0);
+        QCOMPARE(statistics(store, {}).countriesWorked, 0);
+        QVERIFY(Confirmations::whoToAsk(store).isEmpty());
+        // The country that the operator set stays.
+        QVERIFY(add("VP9QXB/MM", {{ContactFields::kCountryCorrected, "Y"}, {"STATE", ""}, {"CNTY", ""}}));
+        QCOMPARE(awards(store, Award::Dxcc).rows.value(0).key, "VP9");
+        QCOMPARE(store.totals().countries, 1);
+        QCOMPARE(statistics(store, {}).countriesWorked, 1);
+        const QVector<CardToAsk> ask = Confirmations::whoToAsk(store);
+        QVERIFY(!ask.isEmpty());
+        for (const CardToAsk& one : ask) { QCOMPARE(one.contact.entry.call, "VP9QXB/MM"); }
     }
 
     // The same numbers as at the top of the window.

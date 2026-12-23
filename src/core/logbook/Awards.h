@@ -23,9 +23,11 @@ inline constexpr Award kAwards[] = {Award::Dxcc, Award::States, Award::CqZones, 
 NEREUS_CORE_EXPORT QString awardId(Award award);
 NEREUS_CORE_EXPORT std::optional<Award> awardWithId(const QString& id);
 NEREUS_CORE_EXPORT QString awardTitle(Award award);
-// Only LoTW and paper cards confirm for DXCC, States and CQ zones. For the
-// others eQSL and QRZ do too.
+// Only LoTW and paper cards confirm for DXCC, States and CQ zones. For Worked
+// All Continents eQSL does too, but not QRZ:
+// https://www.wia.org.au/members/wiadxawards/wac/. For the others both do.
 NEREUS_CORE_EXPORT bool isConfirmedByCardsOnly(Award award);
+NEREUS_CORE_EXPORT bool isConfirmedByQrz(Award award);
 // Contacts on 60m count for neither DXCC nor Worked All States: section I, rule
 // 6 of the ARRL's DXCC rules, and rules 3 and 9 of its WAS rules. In the log
 // they are contacts like any other.

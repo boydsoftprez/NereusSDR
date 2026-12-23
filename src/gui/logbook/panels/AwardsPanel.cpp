@@ -796,7 +796,8 @@ void AwardsPanel::showResult()
     m_neededButton->setChecked(m_onlyNeeded);
     setWords(m_note, !countsOnBand(award, QStringLiteral("60m")) ? tr("Only LoTW and paper cards count here. eQSL and QRZ do not, nor do contacts on 60m.")
                      : isConfirmedByCardsOnly(award) ? tr("Only LoTW and paper cards count here. eQSL and QRZ do not.")
-                                                     : tr("Confirmed by LoTW, a card, eQSL or QRZ."));
+                     : isConfirmedByQrz(award) ? tr("LoTW, paper cards, eQSL and QRZ count here.")
+                                               : tr("LoTW, paper cards and eQSL count here. QRZ does not."));
     int most = 1;
     for (const AwardCount& count : std::as_const(m_result.byBand)) { most = std::max(most, count.worked); }
     const int full = awardEntries(award).isEmpty() ? most : sizeOf(award);

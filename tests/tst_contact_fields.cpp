@@ -83,6 +83,34 @@ private slots:
         QCOMPARE(got.cqZone, 5);
     }
 
+    void atSeaOrInTheAirIsNowhere()
+    {
+        for (const char* call : {"VP9QXA/MM", "vp9qxa/mm", "W1QRA/AM", "W1QRA/P/MM", "EA8/W1QRA/MM"}) {
+            QVERIFY2(ContactFields::isAtSeaOrInTheAir(call), call);
+            QVERIFY2(!ContactFields::positionOf(call), call);
+            QVERIFY2(!ContactFields::contestPlaceOf(call), call);
+            LogEntry entry;
+            entry.call = call;
+            entry.country = "Bermuda"; // As a service or another program wrote it.
+            entry.extras = {{"STATE", "MA"}, {"CQZ", "5"}, {"ITUZ", "8"}};
+            const auto got = ContactFields::derive(entry);
+            QVERIFY2(got.country.isEmpty() && got.entityPrefix.isEmpty() && got.continent.isEmpty() && got.state.isEmpty(), call);
+            QVERIFY2(got.cqZone == 0 && got.ituZone == 0 && !ContactFields::placeOf(entry), call);
+            // Where it was is still known.
+            entry.gridSquare = "FM72";
+            QCOMPARE(ContactFields::derive(entry).grid, "FM72");
+            QVERIFY(ContactFields::placeOf(entry) && ContactFields::placeOf(entry)->fromGrid);
+            // The operator knows better.
+            entry.extras.append({QString::fromLatin1(ContactFields::kCountryCorrected), "Y"});
+            QCOMPARE(ContactFields::derive(entry).country, "Bermuda");
+            QCOMPARE(ContactFields::derive(entry).cqZone, 5);
+        }
+        // In front they are a country, and other endings are on land.
+        for (const char* call : {"MM/W1QRA", "MM0QRA", "W1QRA/M", "W1QRA/P", "AM1QRA", "W1QRA"}) {
+            QVERIFY2(!ContactFields::isAtSeaOrInTheAir(call) && ContactFields::positionOf(call), call);
+        }
+    }
+
     void modeGroups()
     {
         using ContactFields::modeGroup;

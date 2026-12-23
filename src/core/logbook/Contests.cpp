@@ -4,6 +4,7 @@
 
 #include "core/LogbookStore.h"
 #include "core/logbook/ContactFields.h"
+#include "core/logbook/LogbookSchema.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -231,10 +232,13 @@ ContestScore ContestBook::score(LogbookStore& store, const ContestSession& sessi
                                 "WHEN continent='NA' THEN 2 ELSE 1 END");
         values << (own ? own->prefix : QString()) << (own ? own->continent : QString());
     }
+    // At sea the log has no zone, but the one that was received counts here.
+    const QString zone = "coalesce(nullif(cq_zone,0),(SELECT z FROM (SELECT CAST(" + LogbookSchema::recordField("CQZ")
+        + " AS INTEGER) AS z) WHERE z BETWEEN 1 AND 40))";
     const qint64 at = now.toSecsSinceEpoch();
     values << at - 10 * 60 << at - 60 * 60;
     const QString sql =
-        "WITH entries AS (SELECT c.id AS id,callsign,coalesce(band,'') AS band,mode_group,utc,nullif(cq_zone,0) AS zone,"
+        "WITH entries AS (SELECT c.id AS id,callsign,coalesce(band,'') AS band,mode_group,utc," + zone + " AS zone,"
         "continent,coalesce(w.value,entity_prefix) AS country,instr(upper(CAST(adif AS TEXT)),'<STX:')>0 AS numbered,"
         "coalesce(" + fits + ",0) AS fits FROM contacts c LEFT JOIN json_each(?) w ON w.key=c.callsign "
         "WHERE contest_id=? AND deleted_at IS NULL AND utc>=?),"

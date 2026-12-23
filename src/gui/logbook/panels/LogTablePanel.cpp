@@ -879,9 +879,10 @@ void LogTablePanel::showCrumbs()
         crumbs.append({words, [](LogFilter& filter) { filter.award.clear(); filter.awardEntries.clear(); }});
     }
     if (f.confirmed >= 0) {
-        // For these awards eQSL and QRZ confirm as well.
-        const bool more = award && !isConfirmedByCardsOnly(*award);
-        crumbs.append({f.confirmed ? (more ? tr("Confirmed, also by eQSL or QRZ") : tr("Confirmed")) : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
+        // For some awards eQSL and QRZ confirm as well.
+        const QString yes = !award || isConfirmedByCardsOnly(*award) ? tr("Confirmed")
+            : isConfirmedByQrz(*award) ? tr("Confirmed, also by eQSL or QRZ") : tr("Confirmed, also by eQSL");
+        crumbs.append({f.confirmed ? yes : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
     }
     if (!f.first.isEmpty()) {
         const Chip* const chip = m_firsts.value(f.first);

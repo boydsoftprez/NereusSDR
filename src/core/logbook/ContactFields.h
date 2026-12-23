@@ -23,10 +23,15 @@ NEREUS_CORE_EXPORT QStringList modeGroups();
 // "PHONE", "CW" or "DATA". Empty when the contact has no mode at all.
 NEREUS_CORE_EXPORT QString modeGroup(const QString& mode, const QString& submode);
 
+// A station at sea or in the air ("/MM", "/AM") is in no country, state or
+// zone, for awards, spots, the map and everything else. Only a country that
+// the operator set on the contact (kCountryCorrected) says otherwise.
+NEREUS_CORE_EXPORT bool isAtSeaOrInTheAir(const QString& call);
+
 struct Derived {
     // The DXCC entity that awards count. An entity cty.dat marks for WAE only
-    // is reported as its DXCC parent. A station at sea or in the air (/MM,
-    // /AM) has none.
+    // is reported as its DXCC parent. isAtSeaOrInTheAir() has none of these
+    // but a grid square.
     QString country, entityPrefix, continent, state, grid;
     int cqZone{0}, ituZone{0}; // 0 when not known.
 };
@@ -58,7 +63,7 @@ NEREUS_CORE_EXPORT QString bandOf(double freqMHz);
 NEREUS_CORE_EXPORT QString countryNamed(const QString& name);
 
 // Where cty.dat has a callsign: its country, or a part of it. None when it
-// cannot tell.
+// cannot tell, and for isAtSeaOrInTheAir().
 NEREUS_CORE_EXPORT std::optional<GeoPosition> positionOf(const QString& call);
 
 // One spelling for values that mean the same: capital letters for coded

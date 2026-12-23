@@ -44,7 +44,7 @@ QHash<QString, QString> detailsIn(const QJsonObject& record, const QString& call
     QHash<QString, QString> out{{"NAME", text("name")}};
     // The address is the home one. A portable station is somewhere else.
     const QString of = text("call").toUpper();
-    if (!of.isEmpty() && of != call) { return out; }
+    if ((!of.isEmpty() && of != call) || ContactFields::isAtSeaOrInTheAir(call)) { return out; }
     const QString grid = text("grid");
     LogEntry entry;
     entry.call = call;
@@ -647,6 +647,8 @@ std::optional<GeoPosition> ContactInProgress::position() const
     if (origin(grid) == Origin::Typed) {
         if (const auto at = GreatCircle::fromMaidenhead(value(grid).trimmed())) { return at; }
     }
+    // QRZ has where the station lives.
+    if (ContactFields::isAtSeaOrInTheAir(m_call)) { return std::nullopt; }
     const auto text = [this](const char* key) { return m_record.value(QLatin1StringView(key)).toString(); };
     if (const auto at = QrzBeam::position({text("lat"), text("lon"), text("grid")})) { return at; }
     if (const auto at = GreatCircle::fromMaidenhead(value(grid).trimmed())) { return at; }

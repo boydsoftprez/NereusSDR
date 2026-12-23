@@ -102,6 +102,8 @@ bool isConfirmedByCardsOnly(Award award)
     return award == Award::Dxcc || award == Award::States || award == Award::CqZones;
 }
 
+bool isConfirmedByQrz(Award award) { return !isConfirmedByCardsOnly(award) && award != Award::Continents; }
+
 bool countsOnBand(Award award, const QString& band)
 {
     return band != QLatin1StringView(k60m) || (award != Award::Dxcc && award != Award::States);
@@ -205,9 +207,9 @@ Source source(Award award)
 
 QString confirmed(Award award)
 {
-    return isConfirmedByCardsOnly(award)
-        ? QStringLiteral("confirmed")
-        : QStringLiteral("(confirmed=1 OR coalesce(eqsl_rcvd,'') IN ('Y','V') OR coalesce(qrz_rcvd,'')='Y')");
+    if (isConfirmedByCardsOnly(award)) { return QStringLiteral("confirmed"); }
+    return QStringLiteral("(confirmed=1 OR coalesce(eqsl_rcvd,'') IN ('Y','V')")
+        + (isConfirmedByQrz(award) ? QStringLiteral(" OR coalesce(qrz_rcvd,'')='Y')") : QStringLiteral(")"));
 }
 
 } // namespace AwardSql

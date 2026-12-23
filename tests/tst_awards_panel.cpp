@@ -81,8 +81,10 @@ private slots:
             panel.showAward(award);
             QTRY_COMPARE(panel.result().award, award);
             QTRY_VERIFY(panel.result().worked > 0);
-            QCOMPARE(panel.findChild<QLabel*>("awardNote")->text().contains("eQSL and QRZ do not"),
-                     award == Award::Dxcc || award == Award::States || award == Award::CqZones);
+            const QString note = panel.findChild<QLabel*>("awardNote")->text();
+            QCOMPARE(note.contains("eQSL and QRZ do not"), award == Award::Dxcc || award == Award::States || award == Award::CqZones);
+            QCOMPARE(note, award == Award::Continents ? "LoTW, paper cards and eQSL count here. QRZ does not."
+                         : isConfirmedByQrz(award) ? "LoTW, paper cards, eQSL and QRZ count here." : note);
             QCOMPARE(panel.findChild<QLabel*>("awardNote")->text().contains("60m"), award == Award::Dxcc || award == Award::States);
         }
         // 60m by itself, for an award that does not take it.

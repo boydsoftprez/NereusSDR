@@ -12158,7 +12158,7 @@ void appendCheckScenes(const Add& add)
         const QHash<QString, QJsonArray> lists{
             {"onlyThere", {row(0, "JA9QXD", "2026-12-20T10:15:00Z", "FT8", "Japan", 14.074, true),
                            row(1, "DL9QXC", "2026-12-18T21:40:00Z", "CW", "Fed. Rep. of Germany", 7.012, false),
-                           row(2, "VP9QXA/MM", "2026-12-11T03:05:00Z", "USB", "Bermuda", 21.285, false),
+                           row(2, "VP9QXA/MM", "2026-12-11T03:05:00Z", "USB", "", 21.285, false),
                            row(3, "G9QXA", "2026-11-30T17:22:00Z", "USB", "England", 14.255, false)}},
             {"different", {QJsonObject{{"row", 0}, {"uid", QUuid::createUuid().toString()}, {"call", "F9QXB"}, {"at", "2026-12-01T10:00:00Z"},
                                        {"fields", QJsonArray{differs("NAME", "Marcel", "Marcel Exemple"), differs("RST_RCVD", "59", "57")}}},

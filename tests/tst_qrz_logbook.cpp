@@ -499,6 +499,19 @@ private slots:
         QVERIFY(!bench.does("compared", {{"compare", compared.value("id")}, {"list", "onlyThere"}}).value("ok").toBool(true));
     }
 
+    void aStationAtSeaIsListedInNoCountry()
+    {
+        Bench bench;
+        QVERIFY(bench.settled());
+        bench.qrz.answer(200, page(theirs("VP9QXA/MM", "20200101", 1, {{"COUNTRY", "Bermuda"}}) + theirs("VP9QXB", "20200101", 2, {{"COUNTRY", "Bermuda"}})));
+        const QJsonArray there = bench.rows(bench.compare(), "onlyThere");
+        QCOMPARE(there.size(), 2);
+        for (const auto& value : there) {
+            const QJsonObject row = value.toObject();
+            QCOMPARE(row["country"].toString(), row["call"].toString() == "VP9QXB" ? QString("Bermuda") : QString());
+        }
+    }
+
     void aComparisonNeedsTheWholeLogbook_data()
     {
         QTest::addColumn<int>("status");

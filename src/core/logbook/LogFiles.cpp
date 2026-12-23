@@ -137,7 +137,7 @@ QString cell(const LogContact& contact, const QString& column)
     if (column == u"name") { return entry.name; }
     if (column == u"qth") { return entry.qth; }
     if (column == u"country") { return ContactFields::derive(entry).country; }
-    if (column == u"state") { return contact.field(QStringLiteral("STATE")).trimmed().toUpper(); }
+    if (column == u"state") { return ContactFields::derive(entry).state; }
     if (column == u"grid") { return ContactFields::normalized(QStringLiteral("GRIDSQUARE"), entry.gridSquare); }
     if (column == u"miles") {
         return entry.distanceKm > 0 ? QString::number(qRound64(entry.distanceKm * kMilesPerKm)) : QString();
