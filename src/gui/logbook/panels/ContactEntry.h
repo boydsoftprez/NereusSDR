@@ -42,6 +42,7 @@ private:
     QLabel* m_notice;
     QLineEdit* m_call;
     QLabel* m_who;
+    QLabel* m_where;
     QWidget* m_pickers;
     QComboBox* m_band;
     QComboBox* m_mode;

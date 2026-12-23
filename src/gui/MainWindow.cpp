@@ -1896,16 +1896,20 @@ warren@wpratt.com
 #include "logbook/LogbookPanel.h"
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
+#include "logbook/SendSpotDialog.h"
 #include "logbook/SentPanels.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
 #include "logbook/panels/AlertsPanel.h"
 #include "logbook/panels/BandMapPanel.h"
 #include "logbook/panels/OnAirPanel.h"
+#include "models/logbook/PlaceNames.h"
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
+#include "core/logbook/ParkNames.h"
+#include "core/logbook/SummitList.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/qrz/QrzLookupService.h"
 #include "models/logbook/RemoteLogbookAccess.h"
@@ -2340,6 +2344,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             // For this window and the devices paired with it.
             QrzLookupService::setPhotoMaker(smallPhoto);
             new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new ParkNames(m_radioModel->logbookService(), [] { return QDateTime::currentDateTimeUtc(); }, m_radioModel);
+            new SummitList(m_radioModel->logbookService(), m_radioModel);
         }
     } else if (m_station.identityFingerprint.size() == 32) {
         auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
@@ -15282,6 +15288,7 @@ void MainWindow::populateDefaultMeter()
     m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
     if (m_wavelog && !m_station.isRemote()) { m_qsoLog->setUploads(m_wavelog->uploads()); }
     connect(m_qsoLog, &QsoLogApplet::openLogbook, this, &MainWindow::showLogbook);
+    connect(m_qsoLog, &QsoLogApplet::openSpot, this, &MainWindow::openSendSpot);
 
     // ── Applet visibility controller (Containers > Applets + ☰ menus) ──
     // NereusSDR-original. Backs the show/hide menu surfaces.
@@ -21917,6 +21924,7 @@ void MainWindow::setupLogbookPanels()
     addLogbookPanel(QStringLiteral("new"), [this, contact, toSpot](QWidget* parent) {
         auto* panel = new NewContactPanel(contact, m_radioModel, parent);
         panel->setSpots(m_liveSpots, toSpot);
+        panel->setSpotting([this] { openSendSpot(); });
         return panel;
     });
     addLogbookPanel(QStringLiteral("station"),
@@ -22013,6 +22021,15 @@ QString MainWindow::goToSpot(int spotIndex)
         if (!slice->locked()) { applySpotModeToSlice(m_radioModel, slice, spotIndex); }
     }
     fillContact(spot.callsign);
+    // Another spot of the station may be the one that says where it is.
+    QString park = spot.park;
+    QString summit = spot.summit;
+    for (const RankedSpot& ranked : m_liveSpots->spots()) {
+        if (ranked.index != spotIndex) { continue; }
+        park = ranked.park;
+        summit = ranked.summit;
+    }
+    m_radioModel->contactInProgress()->setSpotted(park, summit);
     return {};
 }
 
@@ -22024,6 +22041,34 @@ void MainWindow::fillContact(const QString& call)
         contact->setCall(call);
     }
     contact->readRadio();
+}
+
+void MainWindow::openSendSpot()
+{
+    if (auto* const open = findChild<SendSpotDialog*>()) {
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    contact->readRadio();
+    const QString park = contact->value(QStringLiteral("POTA_REF"));
+    const QString submode = contact->value(QStringLiteral("SUBMODE"));
+    const SendSpotDialog::Station station{contact->call(), contact->radio().hz,
+                                          submode.isEmpty() ? contact->value(QStringLiteral("MODE")) : submode,
+                                          park.isEmpty() ? contact->value(QStringLiteral("SOTA_REF")) : park};
+    SendSpotDialog::Ways ways;
+    ways.logbook = m_radioModel->logbook();
+    ways.sources = m_radioModel->spotSourceHost();
+    ways.places = contact->places();
+    ways.openSpotHub = [this] { openSpotHub(); };
+    ways.tell = [self = QPointer<MainWindow>(this)](const QString& words, bool sent) {
+        constexpr int kSpotMs = 8000;
+        if (self) { self->showToast(words, sent ? ToastSeverity::Info : ToastSeverity::Warning, kSpotMs); }
+    };
+    auto* const dialog = new SendSpotDialog(ways, station, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
 }
 
 void MainWindow::putLogbookPanelBack(const QString& id)

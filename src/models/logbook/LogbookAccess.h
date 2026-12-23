@@ -42,6 +42,8 @@ public:
     virtual void undo(const QUuid& groupId, std::function<void(ApplyResult)> done) = 0;
     // A request that only the Core can answer: a logbook.exchange.v2 request
     // without "v". The answer has "ok" and, when that is false, a "reason".
+    // "unknown" says that the Core does not know the request, and "unanswered"
+    // that it was sent and the Core may have done it.
     virtual void ask(const QJsonObject& request, std::function<void(QJsonObject)> done) = 0;
     // Something wrote to the log's file without this.
     virtual void wake() = 0;

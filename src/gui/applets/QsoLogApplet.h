@@ -32,6 +32,7 @@ public:
 
 signals:
     void openLogbook();
+    void openSpot(); // The dialog that sends one.
     void contactSaved();
 
 protected:

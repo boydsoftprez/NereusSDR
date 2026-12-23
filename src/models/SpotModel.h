@@ -12,6 +12,9 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook Task 20: SpotData's park
+//                                    and summit, read from the comment. AI
+//                                    tooling: Anthropic Claude Code.
 //   2026-10-08  J.J. Boyd / KG4VCF  Rotor control plan Task 4a: SpotData's
 //                                    bearingDeg and the bearing_deg key, the
 //                                    Core's short-path bearing to a spot
@@ -84,6 +87,10 @@ struct SpotData {
     // when not known (no grid square, a call cty.dat cannot place, or a
     // spot from a local source). Never 0 for "not known".
     double bearingDeg{-1.0};
+    // NereusSDR addition (station logbook): the parks ("US-0001,US-0002") and
+    // the summit ("W1/AM-001") that a comment on this station has named. They
+    // stay when it is heard again by someone who does not name them.
+    QString park, summit;
 };
 
 // From AetherSDR src/models/SpotModel.h:27-49 [@0cd4559]

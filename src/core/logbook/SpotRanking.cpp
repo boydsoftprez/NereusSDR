@@ -80,6 +80,8 @@ Ranking rank(LogbookStore& store, const QVector<SpotData>& spots)
         heard.said = !spot.mode.isEmpty();
         spot.hz = std::llround(mhz * 1.0e6);
         spot.at = from.timestamp.isValid() ? from.timestamp : QDateTime::fromMSecsSinceEpoch(from.lastSeenMs);
+        spot.park = from.park;
+        spot.summit = from.summit;
         all.append(heard);
     }
     std::sort(all.begin(), all.end(), [](const Heard& a, const Heard& b) {
@@ -115,6 +117,11 @@ Ranking rank(LogbookStore& store, const QVector<SpotData>& spots)
         rowOf.insert(heard.key, *known);
         RankedSpot& row = out.spots[*known];
         if (row.mode.isEmpty()) { row.mode = spot.mode; }
+        // Not every spot of a station says where it is.
+        if (row.park.isEmpty() && row.summit.isEmpty()) {
+            row.park = spot.park;
+            row.summit = spot.summit;
+        }
     }
 
     // What is needed is the same for a whole country on a band in a mode group.

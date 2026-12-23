@@ -6245,7 +6245,7 @@ the Core keeps:
 
 | Stream | Capacity | Record |
 | --- | --- | --- |
-| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
+| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); `park` (string, the POTA parks a comment on the station names, `US-0001` or several with commas) and `summit` (string, a SOTA summit, `W1/AM-001`), each absent when no comment names one; with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
 | `spotConsole:<source>` | 200 | One console line of a station source (`dxCluster`, `rbn`, `pota`, `pskReporter`, and with `stationFreedvVersion` 1 `freedvReporter`), `id` a rising number: `line` (string). A command typed from any device shows as `> <command>` |
 | `freedvQsy` | 0 | With `stationFreedvVersion` 3, each live upsert has id `invitation` and fields `callsign`, `frequencyHz`, `message` and `sideband`. No retained rows or replay. The recipient chooses whether to tune. |
 | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
@@ -7691,6 +7691,37 @@ These command groups need a sentence beyond the table:
   not be asked or gave no answer. With `photo` true the answer has `photo`
   instead: a JPEG in base64 of at most 480 px a side and 96 KiB, or nothing. A
   device never loads `photoUrl` itself.
+
+  `spot` sends a spot to the DX cluster that the Core runs: `call`, `hz` (a
+  whole number), `comment` and `to`, a list with `cluster`. The Core refuses it,
+  with `ok` false and the `reason`, when the callsign is not one, the frequency
+  is outside the amateur bands, or the comment has more than 30 characters, a
+  semicolon, a control character or anything but plain English letters, numbers
+  and signs. Otherwise `ok` is true and `results` has `to`, `ok` and `text` for
+  each place. `text` says why the spot was not sent there, or that this is not
+  known because the connection ended with it. A spot is public and carries the
+  station's callsign. The Core sends it once or not at all, and never later; a
+  device sends the request only when the operator presses Send, does not send it
+  again by itself, and says that the spot may have been sent when no answer
+  comes. A Core that does not know `spot` answers with the error for an unknown
+  request, and the device says that this Core does not offer sending spots.
+
+  For `pota` and `sota`, `do` `places` names parks and summits. With `country`,
+  a callsign prefix such as `K`, and `after`, a reference or nothing, the answer
+  has `places`, rows of reference, name, latitude and longitude for the whole
+  country in the order of the references, and `next`, the `after` of the next
+  page or empty on the last. A device asks for its operator's whole country and
+  so never says where it is. With `references`, a list of at most 100, the
+  answer has the rows that are known, with null for a place that is not.
+  `ok` is false while the Core has no list; `soon` is then true when it is
+  fetching one. `state` answers `on` or `off`, `problem` and `count`. The Core
+  fetches the list of parks itself, at most once in 30 days. The list of summits
+  is a file that the operator downloads. `sota` takes it with `do` `put`, in
+  parts: `id`, a UUID for all of them, `part` from 0, `parts`, and `data`, in
+  base64. Together they are a list with the columns `SummitCode`, `SummitName`,
+  `Latitude` and `Longitude`, compressed with zlib behind its own size as a
+  big-endian 32-bit number. The last part answers `count`. The list before it
+  stays in use until then, and when the new one is damaged.
 
   A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
   more is answered with an error and `"tooLarge": true`, and the device sends

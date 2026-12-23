@@ -491,6 +491,8 @@ window) and `-menus`. New contact, Station, On the air, Band map
 and Alerts are the real panels, with an invented callsign entered, invented
 spots and three alerts. A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`).
+`look-logbook-send-spot` is the dialog that sends a spot, an image for each of
+its states; nothing connects or sends.
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels
 and the same station.
 

@@ -1406,10 +1406,14 @@ set(CORE_SOURCES
     src/core/logbook/LogbookService.cpp
     src/core/logbook/LogbookWire.cpp
     src/core/logbook/LogbookWorker.cpp
+    src/core/logbook/ParkNames.cpp
+    src/core/logbook/PlaceList.cpp
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
     src/core/logbook/SpotRanking.cpp
+    src/core/logbook/SpotSender.cpp
+    src/core/logbook/SummitList.cpp
     src/core/qrz/QrzClient.cpp
     src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
@@ -1778,6 +1782,7 @@ list(APPEND CORE_SOURCES
     src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LiveSpots.cpp
     src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/PlaceNames.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
@@ -2483,6 +2488,7 @@ set(GUI_SOURCES
     src/gui/logbook/LogbookLayouts.cpp
     src/gui/logbook/LogbookWindow.cpp
     src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/SendSpotDialog.cpp
     src/gui/logbook/SentPanels.cpp
     src/gui/logbook/panels/ContactEntry.cpp
     src/gui/logbook/panels/NewContactPanel.cpp

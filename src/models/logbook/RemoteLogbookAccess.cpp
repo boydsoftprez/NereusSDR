@@ -28,6 +28,8 @@ constexpr int kMostAsked = 3;
 
 QString textOf(const QJsonObject& json) { return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)); }
 QJsonObject refused(const QString& reason) { return {{"ok", false}, {"reason", reason}}; }
+// It went to the Core, which may have done it.
+QJsonObject unanswered(const QString& reason) { return {{"ok", false}, {"reason", reason}, {"unanswered", true}}; }
 
 } // namespace
 
@@ -167,11 +169,12 @@ void RemoteLogbookAccess::sessionOver()
         m_copyAgain = true;
         m_log->ask<bool>(this, [](LogbookStore& store) { store.dropCopy(); return true; }, {});
     }
-    const QList<Question> asked = m_asked.values() + std::exchange(m_toAsk, {});
+    const QList<Question> asked = m_asked.values();
+    const QList<Question> unsent = std::exchange(m_toAsk, {});
     m_asked.clear();
-    for (const Question& question : asked) {
-        finish(question, refused(QStringLiteral("The connection to the Core was lost before it answered.")));
-    }
+    const QString lost = QStringLiteral("The connection to the Core was lost before it answered.");
+    for (const Question& question : asked) { finish(question, unanswered(lost)); }
+    for (const Question& question : unsent) { finish(question, refused(lost)); }
 }
 
 void RemoteLogbookAccess::documentArrived()
@@ -465,7 +468,7 @@ void RemoteLogbookAccess::checkTime()
         }
         const Question question = *it;
         it = m_asked.erase(it);
-        finish(question, refused(QStringLiteral("The Core did not answer.")));
+        finish(question, unanswered(QStringLiteral("The Core did not answer.")));
     }
     sendQuestions();
     if (m_answerBy && time >= *m_answerBy) {

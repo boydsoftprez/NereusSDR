@@ -118,16 +118,12 @@ QsoLogApplet::QsoLogApplet(RadioModel* model, ContactInProgress* contact, QWidge
     m_entry = new ContactEntry(contact, tr("Log QSO"), inside);
     column->addWidget(m_entry);
     QPushButton* const spot = makeButton(QStringLiteral("spot"), tr("Spot…"), m_entry);
-    spot->setEnabled(false);
-    spot->setToolTip(tr("Not in this version yet"));
+    spot->setToolTip(tr("Tell others about this station"));
+    connect(spot, &QPushButton::clicked, this, &QsoLogApplet::openSpot);
     m_entry->buttons()->addWidget(spot);
     QPushButton* const book = makeButton(QStringLiteral("openLogbook"), tr("Logbook"), m_entry);
     m_entry->buttons()->addWidget(book);
     connect(book, &QPushButton::clicked, this, &QsoLogApplet::openLogbook);
-    QLabel* const later = makeLabel(QStringLiteral("notYet"), 11, Style::kTextSecondary, inside);
-    later->setText(tr("Spot… is not in this version yet."));
-    later->setWordWrap(true);
-    column->addWidget(later);
     m_lastTitle = makeLabel(QStringLiteral("lastTitle"), 12, Style::kTextSecondary, inside);
     m_lastTitle->setText(tr("Last logged"));
     column->addWidget(m_lastTitle);

@@ -214,7 +214,9 @@ private slots:
         auto* const next = panel.findChild<QPushButton*>("nextNeeded");
         panel.setSpots(desk.live.get(), desk.go());
         QVERIFY(!next->isEnabled());
-        QCOMPARE(text(panel, "buttonNotes"), "Next needed: nothing else on 20m right now that you need. Spot… is not in this version yet.");
+        QCOMPARE(text(panel, "buttonNotes"), "Next needed: nothing else on 20m right now that you need. Spot… needs the main window.");
+        int opened = 0;
+        panel.setSpotting([&opened] { ++opened; });
         addTo(desk.log, "DL1QRA", "40m", "SSB");
         desk.hear(1, "DL2QRB", 14.210, "USB"); // New on 20m.
         desk.hear(2, "ZL1QRA", 14.250, "USB"); // A new country.
@@ -226,7 +228,8 @@ private slots:
         QTRY_COMPARE(desk.live->nextNeeded("20m", "ZL1QRA")->call, "DL2QRB");
         next->click();
         QCOMPARE(desk.gone, QVector<int>({2, 1}));
-        QVERIFY(!panel.findChild<QPushButton*>("spot")->isEnabled());
+        panel.findChild<QPushButton*>("spot")->click();
+        QCOMPARE(opened, 1);
     }
 
     void alertsOnceInThirtyMinutes()

@@ -29,6 +29,7 @@ struct NEREUS_CORE_EXPORT RankedSpot {
     qint64 hz{0};
     QDateTime at;
     SpotNeed need{SpotNeed::Worked};
+    QString park, summit; // As in SpotData.
     bool operator==(const RankedSpot&) const = default;
 };
 

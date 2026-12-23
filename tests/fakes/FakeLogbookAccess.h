@@ -63,7 +63,11 @@ public:
     void ask(const QJsonObject& request, std::function<void(QJsonObject)> done) override
     {
         asked.append(request);
-        if (done) { done(m_state == State::Ready ? answer : QJsonObject{{"ok", false}, {"reason", m_reason}}); }
+        if (holds) {
+            held.append(std::move(done));
+            return;
+        }
+        if (done) { done(m_state == State::Ready ? (answers ? answers(request) : answer) : QJsonObject{{"ok", false}, {"reason", m_reason}}); }
     }
     void wake() override { ++wakes; }
 
@@ -74,6 +78,10 @@ public:
     // What it says without a log, and to every request.
     ApplyResult result{ApplyResult::Status::Applied, 1, {}, {}};
     QJsonObject answer{{"ok", true}};
+    std::function<QJsonObject(const QJsonObject&)> answers; // Instead, where it depends on the request.
+    // Answers nothing by itself. The test calls what is kept.
+    bool holds{false};
+    QList<std::function<void(QJsonObject)>> held;
     std::unique_ptr<LogbookWorker> worker;
 
 private:
