@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: the status bar names the transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): first version. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -322,9 +324,16 @@ private slots:
         buttonNamed(pan, QStringLiteral("144H"))->click();
         QCOMPARE(slice->transverterSlot(), 0);
         QCOMPARE(slice->frequency(), 145000000.0);   // the middle of the range
+        // The status bar names the transverter, not the band it converts.
+        const auto* bar = window->findChild<QLabel*>(QStringLiteral("statusBandStackNumber"));
+        QVERIFY(bar != nullptr);
+        QVERIFY2(bar->accessibleName().startsWith(QStringLiteral("144H")),
+                 qPrintable(bar->accessibleName()));
         slice->setFrequency(144300000.0);
         actionNamed(submenu->menu(), QStringLiteral("144V"))->trigger();
         QCOMPARE(slice->transverterSlot(), 1);
+        QVERIFY2(bar->accessibleName().startsWith(QStringLiteral("144V")),
+                 qPrintable(bar->accessibleName()));
         actionNamed(submenu->menu(), QStringLiteral("144H"))->trigger();
         QCOMPARE(slice->frequency(), 144300000.0);   // as it was left
 
@@ -339,6 +348,13 @@ private slots:
             named = named || label->text().contains(QStringLiteral("2MTR"));
         }
         QVERIFY(named);
+        QVERIFY2(bar->accessibleName().startsWith(QStringLiteral("2MTR")),
+                 qPrintable(bar->accessibleName()));
+        // Off the transverter it names the band again.
+        window->radioModel()->onBandButtonClicked(slice, Band::Band20m);
+        QCOMPARE(slice->transverterSlot(), -1);
+        QVERIFY2(bar->accessibleName().startsWith(QStringLiteral("20m")),
+                 qPrintable(bar->accessibleName()));
     }
 
     void aRemoteWindowSaysItCannotShowThem()

@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the status bar names the
+//                transverter the slice is on. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the container transmit buttons
 //                follow a receive-only transverter. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -3568,6 +3571,9 @@ void MainWindow::watchBandStackSlice(SliceModel* slice)
             refreshBandStackNumber();
         }
     });
+    connect(slice, &SliceModel::transverterSlotChanged, this, [this, slice]() {
+        if (slice == activeSliceForWindow()) { refreshBandStackNumber(); }
+    });
 }
 
 void MainWindow::refreshBandStackAvailability()
@@ -3833,6 +3839,13 @@ void MainWindow::refreshBandStackNumber()
         m_bandStackNumberBand = band;
         const QString key = bandKeyName(band);
         shown = key;
+        // On a transverter the bar names the transverter; the number and its
+        // tooltip stay those of the band's own list.
+        const int slot = slice->transverterSlot();
+        if (slot >= 0) {
+            const QString name = m_radioModel->transverterTable().slot(slot).name;
+            shown = name.isEmpty() ? QStringLiteral("XVTR") : name;
+        }
         if (reason.isEmpty()) {
             const QJsonObject document = m_bandStackAccess->document();
             const QStringList ids = bandStackIdsOn(document, key);
@@ -3854,7 +3867,7 @@ void MainWindow::refreshBandStackNumber()
     }
     const bool usable = slice != nullptr && reason.isEmpty();
     m_bandStackNumber->setEnabled(usable);
-    m_bandStackNumber->setText(bandStackNumberMarkup(shown, number));
+    m_bandStackNumber->setText(bandStackNumberMarkup(shown.toHtmlEscaped(), number));
     m_bandStackNumber->setToolTip(tip);
     m_bandStackNumber->setAccessibleName(number.isEmpty() ? shown : shown + u' ' + number);
     // A very long list can outgrow the width kept for it.
@@ -10109,6 +10122,7 @@ void MainWindow::refreshTransverterSurfaces()
         if (it.value()) { it.value()->setTransverterButtons(buttons); }
         refreshDisplayPillBandGrid(it.key());
     }
+    refreshBandStackNumber();   // a renamed transverter
 }
 
 // Display pill plan Task 13: the size, decimation and rate of the engine
