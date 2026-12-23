@@ -14,6 +14,8 @@
 //   2026-12-22: Transverters (VHF0-VHF13): the typed receive jack and the
 //               jack table. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2026-12-22: The Hermes Lite 2 I/O board's Alt RX input. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QList>
@@ -49,9 +51,10 @@ struct JackRoute {
 };
 
 /// The jack table. `bandTrxAnt` is the band's own ANT (1 to 3), which the
-/// receive-only and XVTR IN jacks keep.
+/// receive-only and XVTR IN jacks keep. `ioBoardFound` is whether a Hermes
+/// Lite 2 reported its I/O board, which Alt RX is on.
 JackRoute jackRoute(const BoardCapabilities& caps, const SkuUiProfile& sku,
-                    RxJack jack, int bandTrxAnt);
+                    RxJack jack, int bandTrxAnt, bool ioBoardFound = false);
 
 /// The name on the radio's back panel, for example "EXT1", "XVTR IN", "RX2".
 QString jackLabel(const SkuUiProfile& sku, RxJack jack);
@@ -61,7 +64,8 @@ QString jackKey(RxJack jack);
 std::optional<RxJack> jackFromKey(const QString& key);
 
 /// Every jack the radio has, in back-panel order.
-QList<RxJack> offeredJacks(const BoardCapabilities& caps, const SkuUiProfile& sku);
+QList<RxJack> offeredJacks(const BoardCapabilities& caps, const SkuUiProfile& sku,
+                           bool ioBoardFound = false);
 
 /// The jack a band's Antenna Control row stands for: AlexController's
 /// rxAnt (1 to 3) and rxOnlyAnt (0 to 5) for that band.

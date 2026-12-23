@@ -16,6 +16,13 @@
 //   IOBoardAerialPorts = (rx_ant & 0x0f) | (tx_ant << 4)
 // and the poll writes them (console.cs:25844-25903): REG_RF_INPUTS (11) on
 // steps 3 and 6, REG_ANTENNA (31) on steps 5 and 9, each when it changed.
+// In NereusSDR a transverter's own input decides Alt RX, and the mode stays
+// put while the radio transmits.
+//
+// Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): Alt RX as a transverter's input:
+//                whose slice switches it, and that it holds on the air.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -24,9 +31,14 @@
 #include "core/AppSettings.h"
 #include "core/IoBoardHl2.h"
 #include "core/P1RadioConnection.h"
+#include "core/RxJack.h"
+#include "core/UnbuiltFeatureList.h"
+#include "core/SliceOwnership.h"
 #include "core/accessories/AlexController.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 using Aerials = AlexController::IoBoardAerials;
@@ -55,6 +67,68 @@ QString show(const Aerials& a)
     return QStringLiteral("mode %1 ports 0x%2").arg(a.mode).arg(a.ports, 2, 16, QLatin1Char('0'));
 }
 
+constexpr int kRfInputs = 11;
+constexpr int kAntenna = 31;
+constexpr int k144A = 0;     // on Alt RX
+constexpr int k144B = 1;     // on the antenna input
+constexpr double k20mHz = 14050000.0;
+constexpr double k40mHz = 7050000.0;
+constexpr double k144Hz = 144050000.0;
+const QByteArray kA("device-a");
+const QByteArray kB("device-b");
+
+Transverter transverter(const QString& name, RxJack input)
+{
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = name;
+    t.beginMhz = 144.0;
+    t.endMhz = 146.0;
+    t.loMhz = 116.0;
+    t.input = input;
+    return t;
+}
+
+// A Hermes Lite 2 with one slice on 20 m, 144A on Alt RX and 144B on the
+// antenna input.
+struct Hl2Station {
+    ConnectedP1 conn;
+    RadioModel model;
+    SliceModel* slice{nullptr};
+    bool ready{false};
+
+    explicit Hl2Station(bool ioBoard = true)
+    {
+        conn.setBoardForTest(HPSDRHW::HermesLite);
+        conn.setIoBoard(&io());
+        io().setDetected(ioBoard);
+        model.setHpsdrModelForTest(HPSDRModel::HERMESLITE);
+        model.injectConnectionForTest(&conn);
+        model.configureStreamPool(2, 5, 192000);
+        ready = model.transverterTable().setSlot(k144A,
+                                                 transverter(QStringLiteral("144A"), RxJack::Hl2AltRx))
+            && model.transverterTable().setSlot(k144B,
+                                                transverter(QStringLiteral("144B"), RxJack::Ant1));
+        slice = add(k20mHz);
+    }
+    ~Hl2Station() { model.injectConnectionForTest(nullptr); }
+
+    IoBoardHl2& io() { return model.ioBoardMutable(); }
+    SliceModel* add(double hz)
+    {
+        SliceModel* const added =
+            model.sliceById(model.addSlice(QStringLiteral("pan-%1").arg(model.slices().size())));
+        if (added != nullptr) { added->setFrequency(hz); }
+        return added;
+    }
+    void go(SliceModel* which, int slot)
+    {
+        model.onBandButtonClicked(which, bandForTransverterSlot(slot));
+        which->setFrequency(k144Hz);
+    }
+};
+
 } // namespace
 
 #define COMPARE_AERIALS(got, wantMode, wantPorts)                                        \
@@ -70,6 +144,16 @@ class TestHl2IoBoardAerials : public QObject {
 private:
     // Twelve poll steps (one full UpdateIOBoard cycle) and the I2C writes
     // among the frames they sent, as (register, data).
+    // The receive input written in one cycle, or -1 for none.
+    static int inputWritten(Hl2Station& station)
+    {
+        int mode = -1;
+        for (const auto& w : cycleWrites(station.conn, station.io())) {
+            if (w.first == kRfInputs) { mode = w.second; }
+        }
+        return mode;
+    }
+
     static QList<QPair<int, int>> cycleWrites(P1RadioConnection& conn, IoBoardHl2& io)
     {
         QList<QPair<int, int>> writes;
@@ -87,8 +171,16 @@ private:
     }
 
 private slots:
-    void init() { AppSettings::instance().clear(); }
-    void cleanup() { AppSettings::instance().clear(); }
+    void init()
+    {
+        AppSettings::instance().clear();
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    }
+    void cleanup()
+    {
+        UnbuiltFeatures::resetForTest();
+        AppSettings::instance().clear();
+    }
 
     // console.cs:25616-25637: the mode is 2 only for rx_only_ant 1; the
     // ports byte is the RX aerial in the low nibble, TX in the high.
@@ -216,6 +308,138 @@ private slots:
         QVERIFY2(next.contains(qMakePair(31, 0x12)), "REG_ANTENNA = 0x12");
 
         model.injectConnectionForTest(nullptr);
+    }
+
+    // Alex.cs:364-372 [v2.10.3.13-beta2]: on a transverter with Alt RX,
+    // rx_only_ant is 1 whatever TRxAnt says. The antenna input is 0.
+    void aTransvertersInputDecidesAltRx()
+    {
+        AlexController alex;
+        const auto mode = [&alex](RxJack input) {
+            return int(alex.hl2IoBoardAerials(Band::Band10m, Band::Band10m, /*isTx=*/false,
+                                              alex.rxPorts(Band::Band10m, input), input).mode);
+        };
+        QCOMPARE(mode(RxJack::Hl2AltRx), 2);
+        QCOMPARE(mode(RxJack::Ant1), 0);
+        alex.setUseTxAntForRx(true);
+        QCOMPARE(mode(RxJack::Hl2AltRx), 2);
+        QCOMPARE(mode(RxJack::Ant1), 0);
+    }
+
+    void aSliceOnAltRxSwitchesTheBoard()
+    {
+        Hl2Station station;
+        QVERIFY(station.ready && station.slice != nullptr);
+        QCOMPARE(inputWritten(station), -1);
+
+        station.go(station.slice, k144A);
+        QCOMPARE(station.slice->transverterSlot(), k144A);
+        QCOMPARE(station.slice->rxJack(), RxJack::Hl2AltRx);
+        QCOMPARE(station.slice->rxAntenna(), QStringLiteral("Alt RX"));
+        QCOMPARE(inputWritten(station), 2);
+
+        station.go(station.slice, k144B);
+        QCOMPARE(station.slice->transverterSlot(), k144B);
+        QCOMPARE(station.slice->rxJack(), RxJack::Ant1);
+        QCOMPARE(inputWritten(station), 0);
+
+        // An ordinary band never gets Alt RX.
+        station.model.onBandButtonClicked(station.slice, Band::Band20m);
+        station.slice->setRxAntenna(QStringLiteral("Alt RX"));
+        QCOMPARE(station.slice->rxJack(), RxJack::Ant1);
+        QCOMPARE(inputWritten(station), -1);
+    }
+
+    // The board answers a moment after connect.
+    void altRxWaitsForTheBoardToBeFound()
+    {
+        Hl2Station station(/*ioBoard=*/false);
+        QVERIFY(station.ready && station.slice != nullptr);
+        station.go(station.slice, k144A);
+        QCOMPARE(station.slice->rxJack(), RxJack::Ant1);
+        station.io().setDetected(true);
+        QCOMPARE(station.slice->rxJack(), RxJack::Hl2AltRx);
+        QCOMPARE(inputWritten(station), 2);
+    }
+
+    // One input for every slice: the transmit slice has it, and the other
+    // says it is not receiving.
+    void theTransmitSliceHasTheInput()
+    {
+        Hl2Station station;
+        QVERIFY(station.ready && station.slice != nullptr);
+        SliceModel* const other = station.add(k40mHz);
+        QVERIFY(other != nullptr && other->streamIndex() >= 0);
+        QCOMPARE(station.model.txBoundSlice(), station.slice);
+
+        station.go(other, k144A);
+        QCOMPARE(other->transverterSlot(), k144A);
+        QCOMPARE(inputWritten(station), -1);
+        QVERIFY(other->receiveConflict().blocked);
+        QCOMPARE(other->receiveConflict().wanted, RxJack::Hl2AltRx);
+        QCOMPARE(other->receiveConflict().held, RxJack::Ant1);
+        QVERIFY(!station.slice->receiveConflict().blocked);
+
+        station.model.onBandButtonClicked(other, Band::Band40m);
+        QVERIFY(!other->receiveConflict().blocked);
+        station.go(station.slice, k144A);
+        QCOMPARE(inputWritten(station), 2);
+        QVERIFY(other->receiveConflict().blocked);
+        QCOMPARE(other->receiveConflict().held, RxJack::Hl2AltRx);
+    }
+
+    // Ruling 5.11a: the input stays with another device that listens.
+    void aListeningDeviceKeepsTheInput()
+    {
+        Hl2Station station;
+        QVERIFY(station.ready && station.slice != nullptr);
+        SliceModel* const other = station.add(k40mHz);
+        QVERIFY(other != nullptr && other->streamIndex() >= 0);
+        station.model.sliceOwnership()->setOwner(station.slice->sliceIndex(), kA);
+        station.model.sliceOwnership()->setOwner(other->sliceIndex(), kB);
+        QSignalSpy kept(&station.model, &RadioModel::receiveAntennaKept);
+
+        station.go(station.slice, k144A);
+        QCOMPARE(station.slice->transverterSlot(), k144A);
+        QVERIFY(!kept.isEmpty());
+        QCOMPARE(kept.first().at(1).toString(), QStringLiteral("ANT1"));
+        QCOMPARE(inputWritten(station), -1);
+        QVERIFY(!other->receiveConflict().blocked);
+    }
+
+    void theInputStaysPutOnTheAir()
+    {
+        Hl2Station station;
+        QVERIFY(station.ready && station.slice != nullptr);
+        station.go(station.slice, k144A);
+        QCOMPARE(inputWritten(station), 2);
+
+        station.model.onMoxHardwareFlipped(true);
+        QCoreApplication::processEvents();
+        QVERIFY(station.conn.moxForTest());
+        QCOMPARE(inputWritten(station), -1);
+        // Another input picked in Setup waits for the unkey.
+        QVERIFY(station.model.transverterTable().setSlot(
+            k144A, transverter(QStringLiteral("144A"), RxJack::Ant1)));
+        QCoreApplication::processEvents();
+        QCOMPARE(inputWritten(station), -1);
+
+        station.model.onMoxHardwareFlipped(false);
+        QCoreApplication::processEvents();
+        QVERIFY(!station.conn.moxForTest());
+        QCOMPARE(inputWritten(station), 0);
+    }
+
+    // A change still waiting for its step when the key goes down.
+    void aChangeJustBeforeAKeyWaits()
+    {
+        Hl2Station station;
+        QVERIFY(station.ready && station.slice != nullptr);
+        station.go(station.slice, k144A);
+        station.conn.setMox(true);
+        QCOMPARE(inputWritten(station), -1);
+        station.conn.setMox(false);
+        QCOMPARE(inputWritten(station), 2);
     }
 
     // Other radios have no I/O board: the antenna pump leaves the values.

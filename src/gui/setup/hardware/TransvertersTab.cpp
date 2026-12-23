@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Alt RX with the Hermes Lite 2 I/O board, and no mention of
+//                Antenna Control on a radio without it. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - The input the IF band's row gives is the one a slice on the
 //                transverter uses. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
@@ -20,6 +23,7 @@
 
 #include "core/BoardCapabilities.h"
 #include "core/HardwareProfile.h"
+#include "core/IoBoardHl2.h"
 #include "core/OcMatrix.h"
 #include "core/PaProfile.h"
 #include "core/PaProfileManager.h"
@@ -522,6 +526,7 @@ void TransvertersTab::followModel()
     connect(&m_model->transmitModel(), &TransmitModel::powerByBandChanged, this, refreshNow);
     connect(&m_model->ocMatrixMutable(), &OcMatrix::changed, this, refreshNow);
     connect(&m_model->alexControllerMutable(), &AlexController::antennaChanged, this, refreshNow);
+    connect(&m_model->ioBoardMutable(), &IoBoardHl2::detectedChanged, this, refreshNow);
     if (PaProfileManager* const profiles = m_model->paProfileManager()) {
         connect(profiles, &PaProfileManager::activeProfileChanged, this, refreshNow);
         connect(profiles, &PaProfileManager::profileSaved, this, refreshNow);
@@ -655,6 +660,9 @@ QString TransvertersTab::landingText(const Transverter& transverter) const
     const SkuUiProfile sku = skuUiProfileFor(m_model->hardwareProfile().model);
     RxJack jack = transverter.input;
     QString row;
+    if (jack == RxJack::SameAsIfBand && !sku.hasAntennaTab) {
+        jack = RxJack::Ant1;    // one antenna input, and no Antenna Control
+    }
     if (jack == RxJack::SameAsIfBand) {
         const Band band = TransverterTable::ifBand(transverter);
         const bool known = transverter.beginMhz < transverter.endMhz
@@ -667,7 +675,7 @@ QString TransvertersTab::landingText(const Transverter& transverter) const
             : alex.rxOnlyAnt(band);
         jack = known ? jackFromAlexBand(alex.rxAnt(band), rxOnlyAnt) : RxJack::Ant1;
     }
-    const bool second = jackRoute(caps, sku, jack, 1).adc == 1;
+    const bool second = jackRoute(caps, sku, jack, 1, m_model->ioBoard().isDetected()).adc == 1;
     return row + (second ? tr("Lands on the second receiver (%1 jack).").arg(jackLabel(sku, jack))
                          : tr("Lands on the first receiver."));
 }
@@ -822,8 +830,14 @@ void TransvertersTab::refreshReceive(const Transverter& transverter)
 {
     const SkuUiProfile sku = skuUiProfileFor(m_model->hardwareProfile().model);
     QList<RxJack> jacks{RxJack::SameAsIfBand};
-    jacks.append(offeredJacks(m_model->boardCapabilities(), sku));
+    jacks.append(offeredJacks(m_model->boardCapabilities(), sku,
+                              m_model->ioBoard().isDetected()));
     const bool offered = jacks.contains(transverter.input);
+    const bool needsIoBoard = transverter.input == RxJack::Hl2AltRx
+        && m_model->boardCapabilities().hasIoBoardHl2;
+    const QString notOffered = needsIoBoard
+        ? tr("Alt RX needs the I/O board, which was not found.")
+        : tr("This radio has no such jack.");
     if (!offered) {
         jacks.append(transverter.input);
     }
@@ -839,11 +853,11 @@ void TransvertersTab::refreshReceive(const Transverter& transverter)
             m_input->addItem(jackLabel(sku, jack), int(jack));
         }
         if (!offered) {
-            HotKeySetup::disableComboItem(m_input, m_input->count() - 1, tr("This radio has no such jack."));
+            HotKeySetup::disableComboItem(m_input, m_input->count() - 1, notOffered);
         }
     }
     m_input->setCurrentIndex(m_input->findData(int(transverter.input)));
-    m_landing->setText(offered ? landingText(transverter) : tr("This radio has no such jack."));
+    m_landing->setText(offered ? landingText(transverter) : notOffered);
 
     showValue(m_rxGain, transverter.rxGainDb);
     const QString gain = QString::number(std::abs(transverter.rxGainDb), 'f', 1);

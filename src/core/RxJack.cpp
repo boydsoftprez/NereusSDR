@@ -77,7 +77,7 @@ JackRoute rxOnlyRoute(const BoardCapabilities& caps, const QString& label,
 } // namespace
 
 JackRoute jackRoute(const BoardCapabilities& caps, const SkuUiProfile& sku,
-                    RxJack jack, int bandTrxAnt)
+                    RxJack jack, int bandTrxAnt, bool ioBoardFound)
 {
     switch (jack) {
     case RxJack::Ant1:
@@ -102,8 +102,17 @@ JackRoute jackRoute(const BoardCapabilities& caps, const SkuUiProfile& sku,
             return {};
         }
         return {kSecondAdc, 0, kRxOnlyNone, true};
+    case RxJack::Hl2AltRx:
+        // Switched by the I/O board, on the first of its receive-only inputs:
+        // From mi0bot HPSDR/Alex.cs:366-370 [v2.10.3.13-beta2] rx_only_ant = 1
+        // Offered with the board alone (xvtr.cs:6054-6056).
+        // MI0BOT: Make Alt rx option available only for the HL2 with I/O Board
+        // MI0BOT: Alt RX has been requested or TX and Rx are not the same
+        if (!caps.hasIoBoardHl2 || !ioBoardFound) {
+            return {};
+        }
+        return {kFirstAdc, bandTrxAnt, kRxOnly1, true};
     case RxJack::SameAsIfBand:  // resolved to the IF band's jack first
-    case RxJack::Hl2AltRx:      // needs the I/O board, which is not wired yet
         return {};
     }
     return {};
@@ -145,12 +154,13 @@ std::optional<RxJack> jackFromKey(const QString& key)
     return std::nullopt;
 }
 
-QList<RxJack> offeredJacks(const BoardCapabilities& caps, const SkuUiProfile& sku)
+QList<RxJack> offeredJacks(const BoardCapabilities& caps, const SkuUiProfile& sku,
+                           bool ioBoardFound)
 {
     QList<RxJack> out;
     for (const JackName& entry : kJacks) {
         // Whether a jack is offered does not depend on the band's ANT.
-        if (jackRoute(caps, sku, entry.jack, 1).offered) {
+        if (jackRoute(caps, sku, entry.jack, 1, ioBoardFound).offered) {
             out.append(entry.jack);
         }
     }

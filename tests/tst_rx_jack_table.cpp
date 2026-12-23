@@ -10,6 +10,8 @@
 //   2026-12-22: Transverters (VHF0-VHF13): which jacks each radio offers
 //               and how each is reached. J.J. Boyd (KG4VCF), AI-assisted
 //               via Claude Code.
+//   2026-12-22: Alt RX with the Hermes Lite 2 I/O board. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -54,6 +56,7 @@ private slots:
     void pendingHardwareCheck1_rxOnlyInputsKeepTodaysAdc_data();
     void pendingHardwareCheck1_rxOnlyInputsKeepTodaysAdc();
     void jackNotOfferedHasNoRoute();
+    void altRxNeedsTheHl2IoBoard();
     void labels();
     void keysRoundTrip();
     void jackFromBandDefault();
@@ -137,6 +140,25 @@ void TestRxJackTable::jackNotOfferedHasNoRoute()
     compareRoute(routeOn(HPSDRModel::ANAN7000D, RxJack::SameAsIfBand), 0, 0, 0, false);
     // The one jack a radio without antenna relays has.
     compareRoute(routeOn(HPSDRModel::HERMESLITE, RxJack::Ant1), 0, 1, 0, true);
+}
+
+// mi0bot xvtr.cs:6054-6073 [v2.10.3.13-beta2]: Alt Rx is in the lists only
+// with the I/O board; Alex.cs:366-370: it is rx_only_ant 1.
+void TestRxJackTable::altRxNeedsTheHl2IoBoard()
+{
+    const auto offered = [](HPSDRModel model, bool ioBoard) {
+        return offeredJacks(BoardCapsTable::forModel(model), skuUiProfileFor(model), ioBoard);
+    };
+    const QList<RxJack> withBoard{RxJack::Ant1, RxJack::Hl2AltRx};
+    QCOMPARE(offered(HPSDRModel::HERMESLITE, true), withBoard);
+    QCOMPARE(offered(HPSDRModel::HERMESLITE, false), QList<RxJack>{RxJack::Ant1});
+    // Another radio has no such board, whatever was found before.
+    QCOMPARE(offered(HPSDRModel::HERMES, true), kAlexJacks);
+
+    const SkuUiProfile hl2 = skuUiProfileFor(HPSDRModel::HERMESLITE);
+    compareRoute(jackRoute(BoardCapsTable::forModel(HPSDRModel::HERMESLITE), hl2,
+                           RxJack::Hl2AltRx, 1, /*ioBoardFound=*/true), 0, 1, 1, true);
+    QCOMPARE(jackLabel(hl2, RxJack::Hl2AltRx), QStringLiteral("Alt RX"));
 }
 
 void TestRxJackTable::labels()

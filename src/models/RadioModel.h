@@ -18,6 +18,9 @@
 //   2026-12-22: transmitDriveWaits: a band changed to on the air or during
 //               the release is not keyed on the old band's drive. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the Hermes Lite 2 I/O board's
+//               Alt RX input, for a transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the band outputs for receive and
 //               transmit are computed here and sent to the connection
 //               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
@@ -2542,7 +2545,8 @@ public:
     /// The jack `band`'s Antenna Control row gives a slice on `band`.
     RxJack bandRxJack(Band band) const;
     /// `jack` as a slice on `band` can have it: XVTR IN on a band with no
-    /// transverter is the band's ANT, which is what the relays connect.
+    /// transverter is the band's ANT, which is what the relays connect, and
+    /// Alt RX (Hermes Lite 2) is offered only as a transverter's input.
     RxJack rxJackOnBand(RxJack jack, Band band) const;
     /// The key of a slice at `frequencyHz` on `jack`. With "Use TX antenna for
     /// RX" that is the antenna the band transmits on, whichever ANT it names.
@@ -8082,6 +8086,9 @@ private:
     /// `slice` is now on `band`: it takes its jack there, or the kept one.
     void takeRxJackOnBand(SliceModel* slice, Band band);
     bool receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAntenna& b) const;
+    /// Whether two jacks a slice hears are different inputs of this radio.
+    /// Without an Alex only the HL2 I/O board's Alt RX is another input.
+    bool heardJacksDiffer(RxJack a, RxJack b) const;
     QString receiveAntennaLabel(const RxRelayAntenna& antenna) const;
     /// The devices listening on the relays' antenna, leaving out the tuner's
     /// own.

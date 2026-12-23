@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice can be on the Hermes
+//                Lite 2 I/O board's Alt RX input. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): XVTR is a slice's antenna only
 //                on a transverter; on a band without one it is the band's
 //                ANT, which the radio receives on. J.J. Boyd (KG4VCF),
@@ -1559,7 +1562,7 @@ namespace {
 // Every jack a slice can be on, in back-panel order.
 constexpr std::array kSliceRxJacks{
     RxJack::Ant1, RxJack::Ant2, RxJack::Ant3, RxJack::RxOnly1,
-    RxJack::RxOnly2, RxJack::XvtrIn, RxJack::Rx2,
+    RxJack::RxOnly2, RxJack::XvtrIn, RxJack::Rx2, RxJack::Hl2AltRx,
 };
 // AntennaPopupBuilder lists this with the receive jacks, but it is a relay
 // switch and not a jack.

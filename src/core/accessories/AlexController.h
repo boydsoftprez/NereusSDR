@@ -81,6 +81,9 @@
 //                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): hl2IoBoardAerials takes the
+//                transverter's own input, Alt RX or the antenna. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -416,8 +419,11 @@ public:
     // // MI0BOT: Transmit antenna is being used for reception in split aerial operation
     // // MI0BOT: Sets the aerial controls on the I/O board
     // `rxPorts`, when given, stands in for rxBand's row on receive.
-    IoBoardAerials hl2IoBoardAerials(Band band, Band rxBand, bool isTx,
-                                     std::optional<RxPorts> rxPorts = std::nullopt) const;
+    // `transverterInput` is the input of the transverter being received on;
+    // none when the receive side is on no transverter.
+    IoBoardAerials hl2IoBoardAerials(
+        Band band, Band rxBand, bool isTx, std::optional<RxPorts> rxPorts = std::nullopt,
+        std::optional<RxJack> transverterInput = std::nullopt) const;
 
 public slots:
     void setRxOutOnTx(bool on);

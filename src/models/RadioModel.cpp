@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the Hermes Lite 2 I/O board's
+//               Alt RX input follows the slice that has the receive relays,
+//               and stays put on the air. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the band outputs for receive and
 //               transmit are computed here and sent to the connection
 //               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
@@ -3455,6 +3459,18 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 return;
             }
             m_txInhibit.notifyIoBoardFault(c2);
+        });
+        // The board answers after connect, and its Alt RX input is there only
+        // from then on.
+        connect(&m_ioBoard, &IoBoardHl2::detectedChanged, this, [this] {
+            changeRxJacksTogether([this] {
+                for (SliceModel* slice : std::as_const(m_slices)) {
+                    if (slice != nullptr && slice->transverterSlot() >= 0
+                        && !m_slicesOnKeptRxAntenna.contains(slice->sliceIndex())) {
+                        slice->followRxJack(slice->rxJackForBand(slice->band()));
+                    }
+                }
+            });
         });
     }
 
@@ -28779,7 +28795,8 @@ QList<RxJack> RadioModel::sliceRxJacks() const
         return {RxJack::Ant1, RxJack::Ant2, RxJack::Ant3};
     }
     QList<RxJack> jacks = offeredJacks(*m_hardwareProfile.caps,
-                                       skuUiProfileFor(m_hardwareProfile.model));
+                                       skuUiProfileFor(m_hardwareProfile.model),
+                                       m_ioBoard.isDetected());
     // The RX2 jack is reached by pointing a receiver at the second ADC. On
     // Protocol 1 a stored routing word is sent unchanged, so a pick there
     // would do nothing.
@@ -28817,7 +28834,7 @@ JackRoute RadioModel::rxJackRoute(RxJack jack) const
     // The callers ask only for the ADC and whether the relays are used, so
     // any ANT does for the band's own.
     return jackRoute(boardCapabilities(), skuUiProfileFor(m_hardwareProfile.model), jack,
-                     /*bandTrxAnt=*/1);
+                     /*bandTrxAnt=*/1, m_ioBoard.isDetected());
 }
 
 bool RadioModel::rxJackUsesRelays(RxJack jack) const
@@ -28871,6 +28888,12 @@ RxJack RadioModel::bandRxJack(Band band) const
 
 RxJack RadioModel::rxJackOnBand(RxJack jack, Band band) const
 {
+    // From mi0bot xvtr.cs:6054-6073 [v2.10.3.13-beta2]: Alt Rx is in the
+    // transverter form's lists alone.
+    // MI0BOT: Make Alt rx option available only for the HL2 with I/O Board
+    if (jack == RxJack::Hl2AltRx && m_role == Role::Local && !isTransverterBand(band)) {
+        return bandRxJack(band);
+    }
     if (jack != RxJack::XvtrIn || m_role != Role::Local || !boardCapabilities().hasAlex
         || usesXvtrInput(band, isTransverterBand(band)) || bandRxJack(band) == jack) {
         return jack;
@@ -29487,7 +29510,8 @@ void RadioModel::publishReceiveConflicts()
     if (m_role != Role::Local) {
         return;
     }
-    const bool live = m_connection && m_connection->isConnected() && boardCapabilities().hasAlex;
+    const bool live = m_connection && m_connection->isConnected()
+        && (boardCapabilities().hasAlex || boardCapabilities().hasIoBoardHl2);
     const RxRelayChoice choice = rxRelayChoice();
     const RxJack held = heardRxJack(choice.antenna);
     const QPointer<RadioModel> self(this);
@@ -29502,7 +29526,7 @@ void RadioModel::publishReceiveConflicts()
         const RxJack wanted = heardRxJack(rxAntennaOf(*slice));
         const bool bound = m_streamAllocator.streamCount() <= 0 || slice->streamIndex() >= 0;
         ReceiveConflict conflict;
-        if (live && bound && rxJackUsesRelays(wanted) && wanted != held) {
+        if (live && bound && rxJackUsesRelays(wanted) && heardJacksDiffer(wanted, held)) {
             conflict = {true, wanted, held, choice.ownerId, choice.ownerIsTx,
                         /*keptForListeners=*/false, /*listenerNames=*/{}};
             const QList<QByteArray> listeners =
@@ -29552,17 +29576,28 @@ bool RadioModel::receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAnt
 {
     // iPhone app Task 75: whether the relay's receive side would move from
     // antenna a to antenna b (the inputs applyAlexAntennaForBand's receive
-    // branch reads). No Alex, no relay to move.
+    // branch reads). No Alex, no relay to move but the HL2 I/O board's.
     if (!boardCapabilities().hasAlex) {
-        return false;
+        return heardJacksDiffer(heardRxJack(a), heardRxJack(b));
     }
     const AlexController::RxPorts aPorts = rxRelayPorts(a);
     const AlexController::RxPorts bPorts = rxRelayPorts(b);
     return aPorts != bPorts;
 }
 
+bool RadioModel::heardJacksDiffer(RxJack a, RxJack b) const
+{
+    if (boardCapabilities().hasAlex) {
+        return a != b;
+    }
+    return (a == RxJack::Hl2AltRx) != (b == RxJack::Hl2AltRx);
+}
+
 QString RadioModel::receiveAntennaLabel(const RxRelayAntenna& antenna) const
 {
+    if (antenna.jack == RxJack::Hl2AltRx) {
+        return jackLabel(skuUiProfileFor(m_hardwareProfile.model), antenna.jack);
+    }
     // iPhone app Task 75: the receive antenna's name as a slice shows it
     // (SliceModel::refreshAntennasFromAlex): the SKU's RX-only label when
     // the bypass input is chosen, otherwise ANT1..ANT3.
@@ -29584,7 +29619,7 @@ bool RadioModel::hearsRelays(const SliceModel& slice, const RxRelayAntenna& onRe
 {
     if (slice.streamIndex() < 0 || !rxJackUsesRelays(slice.rxJack())
         || !rxJackUsesRelays(onRelays.jack)
-        || heardRxJack(rxAntennaOf(slice)) != heardRxJack(onRelays)) {
+        || heardJacksDiffer(heardRxJack(rxAntennaOf(slice)), heardRxJack(onRelays))) {
         return false;
     }
     // On a 2-ADC board a receiver can be pointed at the second ADC whatever
@@ -31003,8 +31038,18 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
     if (caps.hasIoBoardHl2 && m_role == Role::Local) {
         if (auto* p1 = qobject_cast<P1RadioConnection*>(m_connection)) {
             const Band rxBand = isTx ? band : receive.band;
-            const AlexController::IoBoardAerials a =
-                m_alexController.hl2IoBoardAerials(band, rxBand, isTx, rxPorts);
+            const std::optional<RxJack> transverterInput =
+                receive.transverter ? std::optional(receive.jack) : std::nullopt;
+            AlexController::IoBoardAerials a = m_alexController.hl2IoBoardAerials(
+                band, rxBand, isTx, rxPorts, transverterInput);
+            if (isTx && receive.jack == RxJack::Hl2AltRx) {
+                // NereusSDR divergence: mi0bot selects mode 0 for transmit
+                // (rx_only_ant 0, Alex.cs:348-354 [v2.10.3.13-beta2]), and its
+                // poll writes that with the RF already up. The receive input
+                // stays as it is through a transmission, as the relays do.
+                a.mode = m_alexController.hl2IoBoardAerials(band, receive.band, /*isTx=*/false,
+                                                            rxPorts, transverterInput).mode;
+            }
             QMetaObject::invokeMethod(p1, [p1, a]() { p1->setIoBoardAerials(a.mode, a.ports); });
         }
     }

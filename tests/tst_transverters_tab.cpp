@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The Hermes Lite 2's receive inputs. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the row's XVTR box wins on a
 //                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -31,6 +33,7 @@
 
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
+#include "core/IoBoardHl2.h"
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
 #include "core/PaProfile.h"
@@ -327,6 +330,29 @@ private slots:
         Bench g2(HPSDRModel::ANAN_G2);
         QCOMPARE(g2.find<QRadioButton>("transverterThrough0")->text(),
                  QStringLiteral("XVTR output, radio PA off"));
+    }
+
+    void hermes_lite_offers_alt_rx_with_its_io_board()
+    {
+        Bench b(HPSDRModel::HERMESLITE);
+        QVERIFY(b.table().setSlot(0, transverter(QStringLiteral("144H"), 144, 146, 116)));
+        auto* const input = b.find<QComboBox>("transverterInput");
+        // No Antenna Control on this radio, so the page does not name it.
+        QCOMPARE(b.text("transverterLanding"), QStringLiteral("Lands on the first receiver."));
+        QCOMPARE(input->findText(QStringLiteral("Alt RX")), -1);
+        QCOMPARE(input->count(), 2);
+
+        b.model.ioBoardMutable().setDetected(true);
+        const int altRx = input->findText(QStringLiteral("Alt RX"));
+        QCOMPARE(altRx, 2);
+        input->setCurrentIndex(altRx);
+        emit input->activated(altRx);
+        QCOMPARE(b.table().slot(0).input, RxJack::Hl2AltRx);
+        QCOMPARE(b.text("transverterLanding"), QStringLiteral("Lands on the first receiver."));
+
+        b.model.ioBoardMutable().setDetected(false);
+        QCOMPARE(b.text("transverterLanding"),
+                 QStringLiteral("Alt RX needs the I/O board, which was not found."));
     }
 
     void tune_setting_follows_the_table()

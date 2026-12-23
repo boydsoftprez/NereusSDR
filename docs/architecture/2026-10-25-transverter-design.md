@@ -615,6 +615,15 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   (mi0bot `console.cs:32712-32717, 25624-25636`; written to `REG_RF_INPUTS`, `:25848-25851`), and
   on a transverter with it, `rx_only_ant` is 1 (mi0bot `Alex.cs:359-372`). NereusSDR feeds
   `hl2IoBoardAerials` from the first receiver's owner (5.4).
+  - The transverter's input decides alone. mi0bot also takes Alt RX on every transverter while its
+    "TX antenna for RX" (`TRxAnt`) is off, the default (`Alex.cs:366-367`); that would leave ANT
+    without effect.
+  - Alt RX is a transverter's input only, as in mi0bot, whose transverter form alone lists it. An
+    ordinary band stays on the antenna.
+  - The aerial mode never changes on the air. mi0bot selects mode 0 for transmit and its poll writes
+    that after the key; here the mode stays, and a change made meanwhile goes out after the unkey.
+    In mode 2 the I/O board itself passes its PureSignal input in place of Alt RX on transmit
+    (the HL2IOBoard README, `REG_RF_INPUTS`).
 - **Band outputs** use the same rule as other boards. mi0bot's HL2-only "higher band wins" receive
   rule (`Penny.cs:174-198`) belongs with Split Pins and is out of scope.
 - **Ext-ctrl band index.** `OcMatrix::extCtrlBandIndex` maps VHF0 to VHF13 to 13 to 26, as mi0bot

@@ -21,6 +21,9 @@
 //                bytes, one for receive and one for transmit
 //                (setBandOutputs); no band is read from a frequency here.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - The HL2 I/O board's receive input is not switched while the
+//                radio transmits (ioBoardPollTick). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - No drive goes out above 61.44 MHz off a transverter
 //                (wireTxDrive), as on Protocol 2. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -5889,7 +5892,11 @@ void P1RadioConnection::ioBoardPollTick()
     switch (m_ioBoard->currentStep()) {
         case 3:
         case 6: // Secondary receive selection
-            if (m_ioAerialMode != m_ioWrittenAerialMode) {
+            // NereusSDR divergence: mi0bot writes it whenever it changed. This
+            // step comes up to nine polls after the change, so a key could have
+            // begun; the write then waits, like the receive relays.
+            if (m_ioAerialMode != m_ioWrittenAerialMode && !m_mox
+                && !(m_statusPttKnown && m_statusPttLevel)) {
                 if (write(Reg::REG_RF_INPUTS, m_ioAerialMode)) {
                     m_ioWrittenAerialMode = m_ioAerialMode;
                 }

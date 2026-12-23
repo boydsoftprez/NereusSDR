@@ -68,6 +68,9 @@
 //                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): hl2IoBoardAerials takes the
+//                transverter's own input, Alt RX or the antenna. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -459,9 +462,10 @@ AlexController::RxPorts AlexController::rxPorts(Band band, RxJack jack) const
     case RxJack::RxOnly1: return {1, row.rxAnt};
     case RxJack::RxOnly2: return {2, row.rxAnt};
     case RxJack::XvtrIn:  return {3, row.rxAnt};
+    // The HL2 I/O board's receive input (hl2IoBoardAerials).
+    case RxJack::Hl2AltRx: return {1, row.rxAnt};
     // Not reached through these relays.
     case RxJack::Rx2:
-    case RxJack::Hl2AltRx:
     case RxJack::SameAsIfBand:
         break;
     }
@@ -699,7 +703,8 @@ AlexController::IoBoardAerials AlexController::ioBoardAerialPorts(int rxOnlyAnt,
 // mi0bot's two HERMESLITE branches added. Receive aerials are read at
 // rxBand (NereusSDR's kept band, D61; with nothing kept it is `band`).
 AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(
-    Band band, Band rxBand, bool isTx, std::optional<RxPorts> rxPorts) const
+    Band band, Band rxBand, bool isTx, std::optional<RxPorts> rxPorts,
+    std::optional<RxJack> transverterInput) const
 {
     const RxPorts receive = rxPorts.value_or(RxPorts{rxOnlyAnt(rxBand), rxAnt(rxBand)});
     // tx_ant = TxAnt[idx];
@@ -720,8 +725,16 @@ AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(
         xvtr = (band == Band::XVTR) || m_xvtrActive;
     } else {
         rxOnly = receive.rxOnlyAnt;
-        xvtr = (rxBand == Band::XVTR) || m_xvtrActive;
-        if (xvtr) {
+        xvtr = (rxBand == Band::XVTR) || m_xvtrActive || transverterInput.has_value();
+        if (transverterInput) {
+            // From mi0bot HPSDR/Alex.cs:366-372 [v2.10.3.13-beta2]
+            // if (xvtrAnt == 4 ||		// MI0BOT: Alt RX has been requested or TX and Rx are not the same
+            //    TRxAnt == false)
+            // NereusSDR divergence: the transverter's input decides alone.
+            // mi0bot takes Alt RX with TRxAnt off too, its default, which
+            // would leave the antenna input unusable for a transverter.
+            rxOnly = (*transverterInput == RxJack::Hl2AltRx) ? 1 : 0;
+        } else if (xvtr) {
             // From mi0bot HPSDR/Alex.cs:362-372 [@c26a8a4]
             // if (xvtrAnt == 4 ||		// MI0BOT: Alt RX has been requested or TX and Rx are not the same
             //    TRxAnt == false)

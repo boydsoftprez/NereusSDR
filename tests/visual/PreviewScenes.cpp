@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: setup-transverters--hl2, and --hl2-no-io-board: the page on
+//               a Hermes Lite 2. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: level-scale-hf and level-scale-transverter, each in 2D and
 //               3D: the level scale beside a trace with a receive offset.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -13678,25 +13681,36 @@ void posePaGainTransverters(SceneContext& ctx, SetupDialog* d)
 // as they were.
 class PosedTransverters {
 public:
-    PosedTransverters(RadioModel* model, bool receives2m)
+    // On a Hermes Lite 2 the inputs are that radio's: Alt RX, on its I/O board,
+    // and the antenna.
+    PosedTransverters(RadioModel* model, bool receives2m, HPSDRHW board = HPSDRHW::Saturn,
+                      bool ioBoardFound = false)
         : m_model(model)
         , m_radio(model->currentRadioInfo())
     {
+        const bool hl2 = board == HPSDRHW::HermesLite;
+        if (hl2) {
+            model->setBoardForTest(board);
+        }
+        m_ioBoardWas = model->ioBoard().isDetected();
+        model->ioBoardMutable().setDetected(ioBoardFound);
         UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
         BoardCapabilities caps = model->boardCapabilities();
         caps.receives2m = receives2m;
         model->setBoardRowForTest(caps);
-        const RadioInfo radio = posedRadio(HPSDRHW::Saturn);
+        const RadioInfo radio = posedRadio(board);
         model->setLastRadioInfoForTest(radio);
         PaProfileManager* const profiles = model->paProfileManager();
         m_profilesMac = profiles->macAddress();
         profiles->setMacAddress(radio.macAddress);
-        profiles->load(HPSDRModel::ANAN_G2);
+        profiles->load(hl2 ? HPSDRModel::HERMESLITE : HPSDRModel::ANAN_G2);
         model->loadTransverterTable(radio.macAddress);
 
         TransverterTable& table = model->transverterTable();
-        table.setSlot(0, transverter(QStringLiteral("144H"), 144.0, 116.0, 40.0, RxJack::XvtrIn, true));
-        Transverter vertical = transverter(QStringLiteral("144V"), 144.0, 116.0, 40.0, RxJack::Rx2, true);
+        table.setSlot(0, transverter(QStringLiteral("144H"), 144.0, 116.0, 40.0,
+                                     hl2 ? RxJack::Hl2AltRx : RxJack::XvtrIn, true));
+        Transverter vertical = transverter(QStringLiteral("144V"), 144.0, 116.0, 40.0,
+                                           hl2 ? RxJack::Ant1 : RxJack::Rx2, true);
         vertical.txThrough = TransmitThrough::ReceiveOnly;
         table.setSlot(1, vertical);
         table.setSlot(2, transverter(QStringLiteral("1296"), 1296.0, 1152.0, 0.0, RxJack::SameAsIfBand,
@@ -13722,6 +13736,7 @@ public:
         for (int slot = 0; slot < 3; ++slot) {
             m_model->transverterTable().removeSlot(slot);
         }
+        m_model->ioBoardMutable().setDetected(m_ioBoardWas);
         m_model->clearBoardRowForTest();
         m_model->setLastRadioInfoForTest(m_radio);
         m_model->paProfileManager()->setMacAddress(m_profilesMac);
@@ -13748,6 +13763,7 @@ private:
     RadioModel* m_model;
     RadioInfo m_radio;
     QString m_profilesMac;
+    bool m_ioBoardWas{false};
 };
 
 namespace {
@@ -14093,6 +14109,8 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             int slot;
             bool receives2m;
             bool scrolled;
+            HPSDRHW board{HPSDRHW::Saturn};
+            bool ioBoardFound{false};
         };
         const QStringList transverters{QStringLiteral("Transverters")};
         const QList<TransverterScene> posed{
@@ -14100,6 +14118,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             {QStringLiteral("transverters--scrolled"), transverters, 0, true, true},
             {QStringLiteral("transverters--receive-only"), transverters, 1, true, false},
             {QStringLiteral("transverters--no-2m"), transverters, 2, false, false},
+            {QStringLiteral("transverters--hl2"), transverters, 0, true, false, HPSDRHW::HermesLite, true},
+            {QStringLiteral("transverters--hl2-no-io-board"), transverters, 0, true, false,
+             HPSDRHW::HermesLite, false},
             {QStringLiteral("antenna-control"), {QStringLiteral("Antenna / ALEX")}, 0, true, false},
             {QStringLiteral("oc-transverters"),
              {QStringLiteral("OC Outputs"), QStringLiteral("Transverters")}, 0, true, false},
@@ -14109,8 +14130,8 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             const QString name = QStringLiteral("dialog-setup-") + spec.name;
             const QString title = where(leaf, spec.path);
             scenes.append({name, QStringLiteral("2v"), true, [name, leaf, spec, title](SceneContext& ctx) {
-                const PosedTransverters set(ctx.model, spec.receives2m);
-                SetupDialog* d = openSetupTabScene(ctx, leaf.index, leaf.label, spec.path, HPSDRHW::Saturn);
+                const PosedTransverters set(ctx.model, spec.receives2m, spec.board, spec.ioBoardFound);
+                SetupDialog* d = openSetupTabScene(ctx, leaf.index, leaf.label, spec.path, spec.board);
                 if (d == nullptr) {
                     return;
                 }
