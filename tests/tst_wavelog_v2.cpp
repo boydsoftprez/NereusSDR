@@ -406,7 +406,7 @@ private slots:
         QTest::newRow("read") << "qso:read" << "Read QSOs" << "change,remove";
         QTest::newRow("write") << "qso:write" << "Create and update QSOs" << "change,add";
         QTest::newRow("delete") << "qso:delete" << "Delete QSOs" << "remove";
-        QTest::newRow("stations") << "station:read" << "Read your station locations" << "";
+        QTest::newRow("stations") << "station:read" << "Read station locations" << "";
         QTest::newRow("radio") << "radio:write" << "Create and update radios" << "";
     }
     void aMissingPermissionStopsOnlyWhatNeedsIt()
@@ -580,7 +580,7 @@ private slots:
         QCOMPARE(tried["stations"][0]["name"].toString(), "Place 3 · K1ABC (#3)");
         m_server->keys[kKey].scopes.removeAll("station:read");
         const QJsonObject refused = run.ask({{"do", "test"}, {"server", m_server->address()}, {"key", kKey}});
-        QVERIFY(refused["reason"].toString().contains("lacks a permission: Read your station locations."));
+        QVERIFY(refused["reason"].toString().contains("lacks a permission: Read station locations."));
         QVERIFY(!QJsonDocument(refused).toJson().contains("walrus"));
     }
 

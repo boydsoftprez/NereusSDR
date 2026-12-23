@@ -304,6 +304,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogSaid").contains("the key lacks: Delete QSOs"), 30000);
         QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogPermission").contains("Delete QSOs (missing)"), 30000);
         QVERIFY(words(page, "wavelogPermission").contains("✓  Read QSOs"));
+        // Each name as Wavelog's own tick box has it.
+        QVERIFY(words(page, "wavelogPermission").contains("✓  Read station locations"));
         QCOMPARE(desk.kept->value("wavelog").secret, kOtherKey);
         // And one that is good takes its place, at the same location.
         enter(kWavelogKey);

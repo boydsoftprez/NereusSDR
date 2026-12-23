@@ -339,7 +339,7 @@ QString WavelogV2Client::permissionName(const QString& scope)
         {QStringLiteral("qso:read"), QStringLiteral("Read QSOs")},
         {QStringLiteral("qso:write"), QStringLiteral("Create and update QSOs")},
         {QStringLiteral("qso:delete"), QStringLiteral("Delete QSOs")},
-        {QStringLiteral("station:read"), QStringLiteral("Read your station locations")},
+        {QStringLiteral("station:read"), QStringLiteral("Read station locations")},
         {QStringLiteral("radio:write"), QStringLiteral("Create and update radios")}};
     return names.value(scope, scope);
 }

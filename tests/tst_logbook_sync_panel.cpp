@@ -211,7 +211,7 @@ private slots:
         }
         // Neither of these keeps Wavelog from being asked.
         for (const QString& words : {QString("2 rejected by Wavelog. Saved locally."),
-                                     problemText("wavelog", ServiceProblem::KeyLacksPermission, 0, "Read your station locations")}) {
+                                     problemText("wavelog", ServiceProblem::KeyLacksPermission, 0, "Read station locations")}) {
             bench.wavelog("broken", words);
             QVERIFY(enabled("putBack"));
         }
