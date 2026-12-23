@@ -1400,6 +1400,7 @@ set(CORE_SOURCES
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
+    src/core/logbook/Awards.cpp
     src/core/logbook/ContactFields.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
@@ -2499,6 +2500,7 @@ set(GUI_SOURCES
     src/gui/logbook/panels/StationPanel.cpp
     src/gui/logbook/panels/StationViews.cpp
     src/gui/logbook/panels/BeamMap.cpp
+    src/gui/logbook/panels/AwardsPanel.cpp
     src/gui/logbook/panels/MapCanvas.cpp
     src/gui/logbook/panels/MapOutlines.cpp
     src/gui/logbook/panels/MapPanel.cpp

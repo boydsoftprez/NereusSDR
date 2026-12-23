@@ -5,6 +5,7 @@
 #include "ContactEditor.h"
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
+#include "core/logbook/Awards.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogFiles.h"
 #include "core/logbook/LogbookWorker.h"
@@ -855,8 +856,19 @@ void LogTablePanel::showCrumbs()
     if (!f.contestId.isEmpty()) { crumbs.append({f.contestId, [](LogFilter& filter) { filter.contestId.clear(); }}); }
     if (!f.park.isEmpty()) { crumbs.append({f.park, [](LogFilter& filter) { filter.park.clear(); }}); }
     if (!f.summit.isEmpty()) { crumbs.append({f.summit, [](LogFilter& filter) { filter.summit.clear(); }}); }
+    const std::optional<Award> award = awardWithId(f.award);
+    if (award) {
+        QStringList names;
+        for (const QString& key : f.awardEntries) { names << awardEntryName(*award, key); }
+        constexpr qsizetype kFew = 3;
+        const QString words = names.isEmpty() ? awardTitle(*award)
+            : tr("%1: %2").arg(awardTitle(*award), names.size() > kFew ? tr("%1 of them").arg(names.size()) : names.join(QStringLiteral("; ")));
+        crumbs.append({words, [](LogFilter& filter) { filter.award.clear(); filter.awardEntries.clear(); }});
+    }
     if (f.confirmed >= 0) {
-        crumbs.append({f.confirmed ? tr("Confirmed") : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
+        // For these awards eQSL and QRZ confirm as well.
+        const bool more = award && !isConfirmedByCardsOnly(*award);
+        crumbs.append({f.confirmed ? (more ? tr("Confirmed, also by eQSL or QRZ") : tr("Confirmed")) : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
     }
     if (f.deleted) { crumbs.append({tr("Deleted"), [](LogFilter& filter) { filter.deleted = false; }}); }
     if (f.needsYou) { crumbs.append({tr("Needs you"), [](LogFilter& filter) { filter.needsYou = false; }}); }

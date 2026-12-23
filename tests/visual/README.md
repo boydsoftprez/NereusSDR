@@ -493,7 +493,9 @@ chosen, `-chosen` a contact chosen in the Log panel, and `-map-sizes` the map pa
 window, its grid squares, and the small beam map of the Station panel.
 The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
-at once) and `-log-import`. A panel that the window does not have yet is a plain one
+at once) and `-log-import`. `-awards` has the real Awards panel, and `-awards-sizes` shows it by itself at
+its smallest, in half and in a whole window, and with each award.
+A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
 except in Operate, Map and Review, which leave those out.
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels
