@@ -1409,10 +1409,15 @@ set(CORE_SOURCES
     src/core/LogbookStore.cpp
     src/core/logbook/Awards.cpp
     src/core/logbook/Confirmations.cpp
+    src/core/logbook/Cabrillo.cpp
     src/core/logbook/ContactFields.cpp
     src/core/logbook/EqslLog.cpp
     src/core/logbook/EqslService.cpp
+    src/core/logbook/ServiceLog.cpp
+    src/core/logbook/QrzComparison.cpp
+    src/core/logbook/QrzLogbook.cpp
     src/core/logbook/LogChecks.cpp
+    src/core/logbook/Contests.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp
@@ -1421,12 +1426,19 @@ set(CORE_SOURCES
     src/core/logbook/LogbookWorker.cpp
     src/core/logbook/LogStatistics.cpp
     src/core/logbook/MapGeometry.cpp
+    src/core/logbook/ParkNames.cpp
+    src/core/logbook/PlaceList.cpp
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
     # The station logbook: contacts from WSJT-X.
     src/core/logbook/WsjtxLogging.cpp
     src/core/logbook/SpotRanking.cpp
+    src/core/logbook/LotwLog.cpp
+    src/core/logbook/LotwService.cpp
+    src/core/logbook/TqslRunner.cpp
+    src/core/logbook/SpotSender.cpp
+    src/core/logbook/SummitList.cpp
     src/core/qrz/QrzClient.cpp
     src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
@@ -1794,7 +1806,10 @@ list(APPEND CORE_SOURCES
     src/core/session/LogbookFacade.cpp
     src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LiveSpots.cpp
+    src/models/logbook/ContestInProgress.cpp
     src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/LotwSigner.cpp
+    src/models/logbook/PlaceNames.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/SecondCopy.cpp
     src/models/logbook/StationPlaces.cpp
@@ -2507,10 +2522,13 @@ set(GUI_SOURCES
     src/gui/logbook/LogExporter.cpp
     src/gui/logbook/LogMenus.cpp
     src/gui/logbook/LogTableModel.cpp
+    src/gui/logbook/panels/CabrilloDialog.cpp
     src/gui/logbook/panels/ContactEditor.cpp
+    src/gui/logbook/panels/ContestPanel.cpp
     src/gui/logbook/panels/ImportPreview.cpp
     src/gui/logbook/panels/CheckLogPanel.cpp
     src/gui/logbook/panels/ConfirmationsPanel.cpp
+    src/gui/logbook/panels/QrzLogbookPanel.cpp
     src/gui/logbook/panels/LogTablePanel.cpp
     src/gui/logbook/LogbookLayouts.cpp
     src/gui/logbook/LogbookLinks.cpp
@@ -2519,6 +2537,7 @@ set(GUI_SOURCES
     src/gui/logbook/PanelArea.cpp
     src/gui/logbook/ProblemStrip.cpp
     src/gui/logbook/ServiceStates.cpp
+    src/gui/logbook/SendSpotDialog.cpp
     src/gui/logbook/SentPanels.cpp
     src/gui/logbook/panels/ContactEntry.cpp
     src/gui/logbook/panels/NewContactPanel.cpp
@@ -2726,6 +2745,8 @@ qt_add_resources(RESOURCES resources/maps.qrc)
 # reads the same one copy through NereusCore.
 qt_add_resources(CORE_RESOURCES resources/bandplans.qrc resources/pairing.qrc resources/setup.qrc
     resources/cat.qrc resources/cty.qrc)
+# The contest sections, which the Core and the app both check exchanges with.
+qt_add_resources(CORE_RESOURCES resources/contest.qrc)
 
 # --------------------------------------------------------------------------
 # App icon (per-platform) — from main (PR #11)

@@ -28,11 +28,12 @@ struct Run {
     qsizetype next{0};
     qint64 written{0};
     bool damaged{false};
+    CabrilloNotes notes;
     QString problem;
 
     bool put(const LogContact& contact)
     {
-        const QByteArray line = job.csvColumns.isEmpty() ? LogFiles::adifRecord(contact)
+        const QByteArray line = job.cabrillo ? Cabrillo::line(*job.cabrillo, contact, notes) : job.csvColumns.isEmpty() ? LogFiles::adifRecord(contact)
                                                          : LogFiles::csvRow(contact, job.csvColumns);
         if (file->write(line) != line.size()) {
             problem = file->errorString();
@@ -45,8 +46,11 @@ struct Run {
     bool begin(LogbookStore& store)
     {
         file = std::make_unique<QSaveFile>(job.path);
-        const QByteArray header = job.csvColumns.isEmpty() ? LogFiles::adifHeader() : LogFiles::csvHeader(job.csvColumns);
-        if (!file->open(QIODevice::WriteOnly) || file->write(header) != header.size()) {
+        const QByteArray header = job.cabrillo ? Cabrillo::start(*job.cabrillo, notes)
+            : job.csvColumns.isEmpty() ? LogFiles::adifHeader() : LogFiles::csvHeader(job.csvColumns);
+        // Cabrillo has the line ends that this system's own text files have.
+        const QIODevice::OpenMode how = job.cabrillo ? QIODevice::WriteOnly | QIODevice::Text : QIODevice::WriteOnly;
+        if (!file->open(how) || file->write(header) != header.size()) {
             problem = file->errorString();
             return false;
         }
@@ -73,6 +77,8 @@ struct Run {
     {
         if (written == 0) {
             problem = damaged ? tr("No contact could be read. The logbook file is damaged.") : tr("There is nothing to export.");
+        } else if (job.cabrillo && file->write(Cabrillo::end()) < 0) {
+            problem = file->errorString();
         } else if (!file->commit()) {
             problem = file->errorString();
         }
@@ -121,6 +127,11 @@ void run(LogbookAccess* logbook, QObject* context, const Job& job, std::function
             return;
         }
         const QString file = QDir::toNativeSeparators(running->job.path);
+        if (running->job.cabrillo && !running->damaged) {
+            const QString said = running->notes.inWords();
+            done(true, tr("Exported %1 to %2.").arg(contactsInWords(running->written), file) + (said.isEmpty() ? QString() : u' ' + said));
+            return;
+        }
         done(true, running->damaged
                        ? tr("Exported the %1 that could be read to %2. The logbook file is damaged, so others may be missing.")
                              .arg(contactsInWords(running->written), file)

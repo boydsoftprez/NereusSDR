@@ -104,6 +104,8 @@ void TestDxccColorProvider::resolvesNewDxccColor()
     // never worked -> NewDxcc -> bright-red.
     const QColor c = provider.colorForSpot("CT1ABC", 14.250, "USB");
     QCOMPARE(c, provider.colorNewDxcc);
+    // At sea it is in no country, so not a new one.
+    QVERIFY(provider.colorForSpot("CT1ABC/MM", 14.250, "USB") != provider.colorNewDxcc);
 }
 
 void TestDxccColorProvider::resolvesNewBandColor()

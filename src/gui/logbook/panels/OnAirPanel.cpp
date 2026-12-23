@@ -8,6 +8,7 @@
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LiveSpots.h"
+#include "models/logbook/PlaceNames.h"
 
 #include <QAbstractListModel>
 #include <QComboBox>
@@ -40,18 +41,26 @@ constexpr const char* kBands[] = {"160m", "80m", "60m", "40m", "30m", "20m", "17
 
 class OnAirPanel::Rows final : public QAbstractListModel {
 public:
-    using QAbstractListModel::QAbstractListModel;
+    Rows(PlaceNames* places, QObject* parent) : QAbstractListModel(parent), m_places(places) {}
     int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : static_cast<int>(m_spots.size()); }
     QVariant data(const QModelIndex& at, int role) const override
     {
         if (!at.isValid() || at.row() >= m_spots.size()) { return {}; }
         const RankedSpot& spot = m_spots.at(at.row());
         if (role == Qt::DisplayRole || role == Qt::AccessibleTextRole) {
-            return OnAirPanel::tr("%1 on %2, %3 %4, %5. %6. Heard %7 minutes ago.")
+            const QString said = OnAirPanel::tr("%1 on %2, %3 %4, %5. %6. Heard %7 minutes ago.")
                 .arg(spot.call, spot.band, spotMhz(spot.hz), spot.mode, spot.country, SpotRanking::words(spot))
                 .arg(minutes(spot));
+            const QString where = m_places->words(spot.park, spot.summit);
+            return where.isEmpty() ? said : said + u' ' + where + u'.';
         }
-        if (role == Qt::ToolTipRole) { return OnAirPanel::tr("Tunes to %1 and fills in the callsign").arg(spot.call); }
+        if (role == Qt::ToolTipRole) {
+            const QString where = m_places->words(spot.park, spot.summit);
+            const QString does = OnAirPanel::tr("Tunes to %1 and fills in the callsign").arg(spot.call);
+            if (where.isEmpty()) { return does; }
+            // The names are not from here, so nothing in them counts as HTML.
+            return QStringLiteral("<qt>%1<br>%2</qt>").arg(where.toHtmlEscaped(), does.toHtmlEscaped());
+        }
         return {};
     }
     void put(const QVector<RankedSpot>& spots, const QDateTime& now)
@@ -67,6 +76,7 @@ public:
     qint64 minutes(const RankedSpot& spot) const { return std::max<qint64>(0, spot.at.secsTo(m_now) / 60); }
 
 private:
+    PlaceNames* const m_places;
     QVector<RankedSpot> m_spots;
     QDateTime m_now;
 };
@@ -131,7 +141,17 @@ public:
         middle.setRight(middle.right() - 8
             - put(middle, spotMhz(spot.hz) + u' ' + spot.mode, Workspace::monoFont(option.font, 11), quiet, Qt::AlignRight));
         put(middle, spot.country, font(13, false), plain, Qt::AlignLeft);
-        put(lineAt(2), SpotRanking::words(spot), font(12, false), quiet, Qt::AlignLeft);
+        QRect last = lineAt(2);
+        QString where = m_contact->places()->words(spot.park, spot.summit);
+        last.setLeft(last.left() + put(last, SpotRanking::words(spot), font(12, false), quiet, Qt::AlignLeft) + 8);
+        // In a narrow row the reference counts for more than what kind it is.
+        const QString first = (spot.park.isEmpty() ? spot.summit : spot.park).section(u',', 0, 0);
+        if (!first.isEmpty() && QFontMetrics(font(12, false)).horizontalAdvance(where) > last.width()) {
+            where = where.mid(std::max<qsizetype>(0, where.indexOf(first)));
+        }
+        if (!where.isEmpty() && last.width() > 0) {
+            put(last, where, font(12, false), WorkspacePreview::statusColour(QColor(QLatin1String(Style::kGreenText)), "ok"), Qt::AlignLeft);
+        }
         p->restore();
     }
 
@@ -177,7 +197,7 @@ OnAirPanel::OnAirPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpot go
     m_words = makeLabel(QStringLiteral("onAirWords"), 12, Style::kTextSecondary, this);
     m_words->setWordWrap(true);
     column->addWidget(m_words);
-    m_rows = new Rows(this);
+    m_rows = new Rows(contact->places(), this);
     m_list = new QListView(this);
     m_list->setObjectName(QStringLiteral("onAirList"));
     m_list->setAccessibleName(tr("Stations on the air"));
@@ -207,6 +227,7 @@ OnAirPanel::OnAirPanel(LiveSpots* spots, ContactInProgress* contact, GoToSpot go
         if (isVisible()) { refresh(); }
     });
     connect(contact, &ContactInProgress::changed, m_list->viewport(), qOverload<>(&QWidget::update));
+    connect(contact->places(), &PlaceNames::changed, m_list->viewport(), qOverload<>(&QWidget::update));
     m_ageTimer.setInterval(kAgeMs);
     connect(&m_ageTimer, &QTimer::timeout, this, [this] {
         m_rows->setNow(m_spots->now());

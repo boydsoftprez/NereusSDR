@@ -124,6 +124,7 @@ bool Confirmations::match(LogbookStore& store, Matching& matching)
     const Service* const service = serviceOf(matching.source);
     if (!service) { return store.fail(QStringLiteral("Confirmations do not come from there.")); }
     if (!store.hasHistory()) { return store.fail(QStringLiteral("This cannot be saved until the logbook is upgraded.")); }
+    if (matching.next == 0) { matching.report.seq = store.headSeq(); }
     const qsizetype to = std::min<qsizetype>(matching.records.size(), matching.next + LogbookStore::kBatch);
     for (; matching.next < to; ++matching.next) {
         const LogEntry& record = matching.records.at(matching.next);
@@ -246,16 +247,21 @@ bool Confirmations::keepUnmatched(LogbookStore& store, LogSource source, const Q
     for (qsizetype at = next; at < to; ++at) {
         const LogEntry& record = records.at(at);
         const QString key = keyOf(record);
+        const QString adif = record.toAdifRecord();
+        // Named as it is kept, so that it has the same name when it is read
+        // from there and compared again.
+        const QString kept = keyOf(AdifLog::parse(adif).value(0, record));
         const QString call = record.call.trimmed().toUpper();
         if (call.isEmpty()) { continue; }
         const bool fits = !none.contains(key) && !several.contains(key);
         const QVariant utc = record.timeOn.isValid() ? QVariant(record.timeOn.toSecsSinceEpoch()) : QVariant();
         QSqlQuery query(store.m_db);
         const bool ok = fits
-            ? store.ask(query, "DELETE FROM unmatched_confirmations WHERE service=? AND key=?", {name, key})
-            : store.ask(query, "INSERT INTO unmatched_confirmations(service,key,callsign,utc,several,adif) VALUES(?,?,?,?,?,?) "
-                               "ON CONFLICT(service,key) DO UPDATE SET several=excluded.several",
-                        {name, key, call, utc, several.contains(key) ? 1 : 0, record.toAdifRecord().toUtf8()});
+            ? store.ask(query, "DELETE FROM unmatched_confirmations WHERE service=? AND key=?", {name, kept})
+            : store.ask(query, "INSERT INTO unmatched_confirmations(service,key,callsign,utc,several,adif,seq) "
+                               "VALUES(?,?,?,?,?,?,?) ON CONFLICT(service,key) DO UPDATE SET several=excluded.several,"
+                               "seq=max(seq,excluded.seq)",
+                        {name, kept, call, utc, several.contains(key) ? 1 : 0, adif.toUtf8(), report.seq});
         if (!ok) {
             store.m_db.rollback();
             return false;
@@ -287,6 +293,38 @@ UnmatchedConfirmations Confirmations::unmatched(LogbookStore& store, int most)
                          query.value(2).toBool(), query.value(4).toInt()});
     }
     if (query.lastError().isValid()) { store.failDatabase(query.lastError(), false); }
+    return out;
+}
+
+Confirmations::Again Confirmations::compareAgain(LogbookStore& store, qint64 after)
+{
+    Again out;
+    store.m_error.clear();
+    if (!store.hasHistory()) { return out; }
+    const qint64 head = store.headSeq();
+    QSqlQuery query(store.m_db);
+    // One that fits several may fit one when another callsign was corrected.
+    if (!store.ask(query, "SELECT id,service,adif,(several=1 AND seq<?) OR EXISTS(SELECT 1 FROM contacts c JOIN changes h "
+                          "ON h.uid=c.uid WHERE c.callsign=u.callsign AND h.seq>u.seq) FROM unmatched_confirmations u "
+                          "WHERE id>? ORDER BY id LIMIT ?", {head, after, LogbookStore::kBatch})) { return out; }
+    while (query.next()) {
+        if (query.value(3).toBool()) {
+            const Service* service = nullptr;
+            for (const Service& known : kServices) {
+                if (query.value(1).toString() == QLatin1StringView(known.name)) { service = &known; }
+            }
+            if (service && !out.records.isEmpty() && service->source != out.source) { return out; }
+            if (service) {
+                out.source = service->source;
+                out.records += AdifLog::parse(query.value(2).toByteArray());
+            }
+        }
+        out.last = query.value(0).toLongLong();
+    }
+    if (query.lastError().isValid()) {
+        store.failDatabase(query.lastError(), false);
+        return {};
+    }
     return out;
 }
 

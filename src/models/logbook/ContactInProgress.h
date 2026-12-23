@@ -21,7 +21,9 @@
 namespace NereusSDR {
 
 class StationPlaces;
+class PlaceNames;
 struct WavelogRadio;
+class ContestInProgress;
 
 // What the transmit slice is on, with the mode as ADIF names it.
 struct NEREUS_CORE_EXPORT RadioNow {
@@ -42,7 +44,7 @@ struct NEREUS_CORE_EXPORT RadioNow {
 class NEREUS_CORE_EXPORT ContactInProgress : public QObject {
     Q_OBJECT
 public:
-    enum class Origin { Empty, Typed, Log, Qrz, Radio };
+    enum class Origin { Empty, Typed, Log, Qrz, Radio, Spot };
     // How long the callsign has to rest before QRZ is asked about it.
     static constexpr int kLookupMs = 500;
     static constexpr int kRadioMs = 250;
@@ -62,6 +64,12 @@ public:
 
     void setRadio(const RadioNow& radio);
     RadioNow radio() const { return m_radio; }
+    // Where a spot says that this station is: POTA_REF, with commas between
+    // several parks, and SOTA_REF. It goes with the callsign.
+    void setSpotted(const QString& park, const QString& summit);
+    // What the parks and summits are called, for everything that shows them.
+    PlaceNames* places() const { return m_places; }
+
     // Read now and then, and once more at the moment of logging.
     void setRadioReader(std::function<RadioNow()> reader);
     void readRadio(); // Now.
@@ -73,9 +81,13 @@ public:
     void setLocation(const QString& id);
     QString location() const { return m_locationId; }
     // The places to choose from, for whoever shows this contact. Not owned.
-    void setPlaces(StationPlaces* places);
-    StationPlaces* places() const;
-    void setContest(const QString& id);
+    void setStationPlaces(StationPlaces* places);
+    StationPlaces* stationPlaces() const;
+    // With `from`, only its contacts since then make a dupe.
+    void setContest(const QString& id, const QDateTime& from = {});
+    // While one runs, a contact needs the exchange, as SRX_STRING, and is
+    // logged with it, with what was sent and with its number.
+    ContestInProgress* contest() const { return m_contestRun; }
 
     WorkedStatus worked() const { return m_worked; }
     // Why the contact cannot be logged now. Empty when it can.
@@ -136,6 +148,7 @@ signals:
 private:
     struct Question {
         QString call, band, group, contest, state;
+        QDateTime from;
         bool operator==(const Question&) const = default;
     };
     struct Answer {
@@ -148,6 +161,7 @@ private:
     QString mode() const;
     QString group() const;
     LogEntry entryNow() const;
+    void save(const ChangeSet& set);
     void askLog();
     void forgetStation();
     void ask(const QString& call, bool byHand);
@@ -155,17 +169,21 @@ private:
 
     const std::function<QDateTime()> m_now;
     QPointer<LogbookAccess> m_logbook;
-    QPointer<StationPlaces> m_places;
+    QPointer<StationPlaces> m_stationPlaces;
     std::function<RadioNow()> m_reader;
     Fallback m_fallback;
+    PlaceNames* const m_places;
     QTimer m_radioTimer;
     QTimer m_lookupTimer;
 
     QString m_call;
     QHash<QString, QString> m_typed;
+    QHash<QString, QString> m_fromSpot;
     QString m_band, m_mode; // As picked.
     RadioNow m_radio;
     QString m_locationId, m_contest;
+    QDateTime m_contestFrom;
+    ContestInProgress* const m_contestRun;
     QJsonObject m_location;
 
     WorkedStatus m_worked;

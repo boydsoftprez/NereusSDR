@@ -458,7 +458,7 @@ private slots:
         log.setDocument(services("ok", ""));
         log.setDocument(services("broken", "Wavelog does not take this key."));
         QVERIFY(!strip->isVisible());
-        log.replies = [](const QJsonObject& asked) {
+        log.answers = [](const QJsonObject& asked) {
             const bool qrz = asked.value("service") == "qrz";
             return QJsonObject{{"ok", true}, {"state", qrz ? "broken" : "off"}, {"problem", qrz ? "QRZ does not take this password." : ""}};
         };

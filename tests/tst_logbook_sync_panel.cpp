@@ -70,7 +70,7 @@ public:
     Bench()
     {
         log.openLog(folder.filePath("log.sqlite"));
-        log.replies = [this](const QJsonObject& asked) {
+        log.answers = [this](const QJsonObject& asked) {
             if (asked.value("type") == "service" && asked.value("do") == "state") {
                 return services.value(asked.value("service").toString()).toObject({{"ok", true}, {"state", "off"}});
             }
@@ -415,7 +415,7 @@ private slots:
         StationPlaces places(&bench.log);
         ContactInProgress contact(nullptr);
         contact.setLogbook(&bench.log);
-        contact.setPlaces(&places);
+        contact.setStationPlaces(&places);
         ContactEntry form(&contact, "Log contact", nullptr);
         form.show();
         auto* const list = form.findChild<QComboBox*>("locationPicker");

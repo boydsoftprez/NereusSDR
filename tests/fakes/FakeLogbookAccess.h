@@ -63,7 +63,12 @@ public:
     void ask(const QJsonObject& request, std::function<void(QJsonObject)> done) override
     {
         asked.append(request);
-        const QJsonObject said = replies ? replies(request) : answer;
+        if (holds) {
+            held.append(std::move(done));
+            return;
+        }
+        // An empty answer is no answer yet.
+        const QJsonObject said = answers ? answers(request) : answer;
         if (done && !said.isEmpty()) { done(m_state == State::Ready ? said : QJsonObject{{"ok", false}, {"reason", m_reason}}); }
     }
     void wake() override { ++wakes; }
@@ -75,8 +80,10 @@ public:
     // What it says without a log, and to every request.
     ApplyResult result{ApplyResult::Status::Applied, 1, {}, {}};
     QJsonObject answer{{"ok", true}};
-    // Instead of `answer`, by the request. An empty one is no answer yet.
-    std::function<QJsonObject(const QJsonObject&)> replies;
+    std::function<QJsonObject(const QJsonObject&)> answers; // Instead, where it depends on the request.
+    // Answers nothing by itself. The test calls what is kept.
+    bool holds{false};
+    QList<std::function<void(QJsonObject)>> held;
     std::unique_ptr<LogbookWorker> worker;
 
 private:

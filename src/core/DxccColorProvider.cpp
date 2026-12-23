@@ -83,6 +83,7 @@
 
 #include "DxccColorProvider.h"
 #include "AdifParser.h"
+#include "core/logbook/ContactFields.h"
 
 #include <QFileInfo>
 #include <QMetaObject>
@@ -221,10 +222,21 @@ void DxccColorProvider::setEnabled(bool on)
     emit colorsChanged();
 }
 
+// NereusSDR addition: a station at sea or in the air is in no country.
+QString DxccColorProvider::prefixOf(const QString& callsign) const
+{
+    return ContactFields::isAtSeaOrInTheAir(callsign) ? QString() : m_ctyParser.resolvePrimaryPrefix(callsign);
+}
+
+std::optional<GeoPosition> DxccColorProvider::positionForCallsign(const QString& callsign) const
+{
+    return ContactFields::isAtSeaOrInTheAir(callsign) ? std::nullopt : m_ctyParser.positionForCallsign(callsign);
+}
+
 void DxccColorProvider::appendLocalContacts(QVector<QsoRecord> records)
 {
     for (auto& record : records) {
-        record.dxccPrefix = m_ctyParser.resolvePrimaryPrefix(record.callsign);
+        record.dxccPrefix = prefixOf(record.callsign);
     }
     m_workedStatus.append(records);
     emit importFinished(qsoCount(), entityCount());
@@ -236,7 +248,7 @@ void DxccColorProvider::onParseFinished(QVector<QsoRecord> records)
 {
     // Resolve DXCC prefix for every record (runs on GUI thread after queued signal)
     for (auto& r : records)
-        r.dxccPrefix = m_ctyParser.resolvePrimaryPrefix(r.callsign);
+        r.dxccPrefix = prefixOf(r.callsign);
 
     m_workedStatus.load(records);
     emit colorsChanged();
@@ -344,7 +356,7 @@ DxccStatus DxccColorProvider::statusForSpot(const QString& callsign,
                                             double freqMhz,
                                             const QString& mode) const
 {
-    const QString prefix = m_ctyParser.resolvePrimaryPrefix(callsign);
+    const QString prefix = prefixOf(callsign);
     if (prefix.isEmpty()) return DxccStatus::Unknown;
 
     const QString band = freqToBand(freqMhz);

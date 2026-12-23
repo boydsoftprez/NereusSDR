@@ -7,6 +7,7 @@
 #include "LogbookWire.h"
 #include "LogbookWorker.h"
 #include "ServiceQueue.h"
+#include "SpotSender.h"
 #include "core/LogbookStore.h"
 
 #include <QDir>
@@ -16,6 +17,7 @@
 #include <QPointer>
 
 #include <atomic>
+#include <limits>
 
 namespace NereusSDR {
 namespace {
@@ -107,6 +109,7 @@ LogbookService::LogbookService(const LogbookPlaces& places, std::function<QDateT
         for (LogService* service : std::as_const(m_services)) { service->work(); }
         emit documentChanged();
     });
+    connect(m_worker.get(), &LogbookWorker::changed, this, &LogbookService::compareConfirmations);
     connect(m_worker.get(), &LogbookWorker::questionsChanged, this, [this](int open) {
         m_questions = open;
         emit documentChanged();
@@ -133,7 +136,10 @@ void LogbookService::logOpened(bool ok, bool readOnly, const QString& reason)
     m_readable = ok || readOnly;
     m_problem = reason;
     emit documentChanged();
-    if (ok) { return; }
+    if (ok) {
+        if (!readOnly) { compareConfirmations(); } // It may have been closed before that was done.
+        return;
+    }
     m_backups->findNewestGood(this, [this, reason](const std::optional<BackupEntry>& newest) {
         if (!newest || m_usable || m_problem != reason) { return; }
         const QString at = QLocale::c().toString(newest->at.toTimeZone(m_now().timeZone()), QStringLiteral("d MMM yyyy HH:mm"));
@@ -141,6 +147,36 @@ void LogbookService::logOpened(bool ok, bool readOnly, const QString& reason)
                          .arg(at, QLocale::c().toString(newest->contacts),
                               newest->contacts == 1 ? QStringLiteral("contact") : QStringLiteral("contacts"));
         emit documentChanged();
+    });
+}
+
+void LogbookService::compareConfirmations()
+{
+    if (m_comparing) {
+        m_compareAgain = true;
+        return;
+    }
+    m_comparing = true;
+    m_compareAgain = false;
+    compareConfirmationsAfter(0);
+}
+
+void LogbookService::compareConfirmationsAfter(qint64 id)
+{
+    using Again = Confirmations::Again;
+    m_worker->ask<Again>(this, [id](LogbookStore& store) { return Confirmations::compareAgain(store, id); },
+                         [this](const Again& again) {
+        if (again.last == 0) {
+            m_comparing = false;
+            if (m_compareAgain) { compareConfirmations(); }
+        } else if (again.records.isEmpty()) {
+            compareConfirmationsAfter(again.last);
+        } else {
+            applyConfirmations(this, again.source, again.records, this, [this, last = again.last](const ConfirmationReport& report) {
+                // What could not be saved is compared at the next change.
+                compareConfirmationsAfter(report.problem.isEmpty() ? last : std::numeric_limits<qint64>::max());
+            });
+        }
     });
 }
 
@@ -276,12 +312,29 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
                && !serviceName(request.value("service").toString()).isEmpty()
                && !request.value("do").toString().isEmpty()) {
         askService(request, device, context, std::move(answer));
+    } else if (request.value("request").toString() == "spot") {
+        sendSpot(request, device, context, std::move(answer));
     } else {
         m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
-            QJsonObject unknown = refused(QStringLiteral("This logbook does not know that request."));
+            QJsonObject unknown = refused(QString::fromLatin1(LogbookWire::kUnknownRequest));
             unknown.insert("unknown", true);
             answer(unknown);
         });
+    }
+}
+
+void LogbookService::setSpotSender(SpotSender* sender) { m_spotSender = sender; }
+
+void LogbookService::sendSpot(const QJsonObject& request, const LogDevice& device, QObject* context,
+                              std::function<void(QJsonObject)> answer)
+{
+    const auto reply = [to = QPointer<QObject>(context), answer = std::move(answer)](const QJsonObject& out) {
+        if (to) { QMetaObject::invokeMethod(to.data(), [answer, out] { answer(out); }, Qt::QueuedConnection); }
+    };
+    if (m_spotSender) {
+        m_spotSender->send(request, device, reply);
+    } else {
+        reply(refused(QStringLiteral("This Core does not offer sending spots.")));
     }
 }
 
@@ -315,6 +368,7 @@ void LogbookService::exchange(const QString& request, const LogDevice& device, c
         if (asker.device.isRemoved()) { return LogbookWire::Answer{LogbookWire::refusal({}), false, {}}; }
         return LogbookWire::answer(store, request, asker);
     }, [service = QPointer<LogbookService>(this), device, context, done = std::move(done)](const LogbookWire::Answer& answer) {
+        if (answer.document && service) { emit service->documentChanged(); } // For every device.
         if (!answer.text.isEmpty() || !service || device.isRemoved()) {
             done(answer.text.isEmpty() ? LogbookWire::refusal({}) : answer.text, answer.changed);
             return;

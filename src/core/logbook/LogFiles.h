@@ -55,6 +55,10 @@ struct Column {
 NEREUS_CORE_EXPORT const QVector<Column>& columns();
 NEREUS_CORE_EXPORT QString titleOf(const QString& column);
 NEREUS_CORE_EXPORT QString cell(const LogContact& contact, const QString& column);
+// By LoTW or a paper card, which is what "confirmed" means where a number of
+// contacts is said and in the log's filter. The confirmed column names each one
+// that has confirmed the contact, eQSL and QRZ too.
+NEREUS_CORE_EXPORT bool isConfirmed(const LogContact& contact);
 
 // A table for a spreadsheet: UTF-8, with a line of titles. What a spreadsheet
 // would run as a formula has an apostrophe in front.

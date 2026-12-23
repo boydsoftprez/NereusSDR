@@ -192,7 +192,7 @@ void ChosenContact::read()
             if (!contact) { continue; }
             ++many->found;
             if (contact->deletedAt.isValid()) { ++many->deleted; }
-            if (!LogFiles::cell(*contact, QStringLiteral("confirmed")).isEmpty()) { ++many->confirmed; }
+            if (LogFiles::isConfirmed(*contact)) { ++many->confirmed; }
             many->calls.insert(contact->entry.call.trimmed().toUpper());
             const QString country = ContactFields::derive(contact->entry).country;
             if (!country.isEmpty()) { many->countries.insert(country); }

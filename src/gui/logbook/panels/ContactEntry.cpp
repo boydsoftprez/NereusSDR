@@ -3,10 +3,13 @@
 #include "ContactEntry.h"
 
 #include "StationViews.h"
+#include "core/logbook/ContactFields.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/ContestInProgress.h"
 #include "models/logbook/LogbookAccess.h"
 #include "models/logbook/StationPlaces.h"
+#include "models/logbook/PlaceNames.h"
 
 #include <QComboBox>
 #include <QGridLayout>
@@ -68,6 +71,10 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     top->addLayout(names, 1);
     top->addWidget(new StationPhoto(contact, {58, 58}, this), 0, Qt::AlignTop);
     column->addLayout(top);
+    m_where = makeLabel(QStringLiteral("where"), 13, Style::kGreenText, this);
+    m_where->setWordWrap(true);
+    column->addWidget(m_where);
+    connect(contact->places(), &PlaceNames::changed, this, &ContactEntry::refresh);
     column->addWidget(new StationLamps(contact, this));
 
     m_pickers = new QWidget(this);
@@ -95,13 +102,20 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     reports->setSpacing(6);
     reports->addWidget(makeField(QStringLiteral("sent"), tr("Sent"), QStringLiteral("RST_SENT")), 2);
     reports->addWidget(makeField(QStringLiteral("received"), tr("Rcvd"), QStringLiteral("RST_RCVD")), 2);
-    reports->addWidget(makeField(QStringLiteral("grid"), tr("Grid"), QStringLiteral("GRIDSQUARE")), 4);
+    m_grid = makeField(QStringLiteral("grid"), tr("Grid"), QStringLiteral("GRIDSQUARE"));
+    reports->addWidget(m_grid, 4);
+    m_exchange = makeField(QStringLiteral("exchange"), tr("Zone"), QStringLiteral("SRX_STRING"));
+    reports->addWidget(m_exchange, 4);
     column->addLayout(reports);
     auto* words = new QHBoxLayout;
     words->setSpacing(6);
-    words->addWidget(makeField(QStringLiteral("name"), tr("Name"), QStringLiteral("NAME")), 1);
-    words->addWidget(makeField(QStringLiteral("comment"), tr("Comment"), QStringLiteral("COMMENT")), 1);
+    m_words = {makeField(QStringLiteral("name"), tr("Name"), QStringLiteral("NAME")),
+               makeField(QStringLiteral("comment"), tr("Comment"), QStringLiteral("COMMENT"))};
+    for (QWidget* const field : std::as_const(m_words)) { words->addWidget(field, 1); }
     column->addLayout(words);
+    m_sends = makeLabel(QStringLiteral("contestSends"), 13, Style::kTextPrimary, this);
+    m_sends->setWordWrap(true);
+    column->addWidget(m_sends);
 
     m_from = new QWidget(this);
     auto* from = new QHBoxLayout(m_from);
@@ -116,7 +130,7 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     m_place->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), m_place));
     m_place->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     connect(m_place, &QComboBox::activated, this, [this] {
-        if (StationPlaces* const places = m_contact->places()) { places->use(m_place->currentData().toString()); }
+        if (StationPlaces* const places = m_contact->stationPlaces()) { places->use(m_place->currentData().toString()); }
     });
     from->addWidget(m_place, 1);
     column->addWidget(m_from);
@@ -233,7 +247,7 @@ bool ContactEntry::eventFilter(QObject* watched, QEvent* event)
 
 void ContactEntry::showPlaces()
 {
-    const StationPlaces* const places = m_contact->places();
+    const StationPlaces* const places = m_contact->stationPlaces();
     m_from->setVisible(places);
     if (!places) { return; }
     const QSignalBlocker quiet(m_place);
@@ -255,10 +269,36 @@ void ContactEntry::showPlaces()
     m_place->setCurrentIndex(m_place->findData(places->inUse()));
 }
 
+void ContactEntry::refreshContest()
+{
+    const ContestInProgress& contest = *m_contact->contest();
+    const bool runs = contest.isRunning();
+    m_grid->setVisible(!runs);
+    m_exchange->setVisible(runs);
+    for (QWidget* const field : std::as_const(m_words)) { field->setVisible(!runs); }
+    m_sends->setVisible(runs);
+    if (!runs) { return; }
+    const ContestSession& session = contest.session();
+    const bool fieldDay = Contests::isFieldDay(session.contest);
+    setWords(findChild<QLabel*>(QStringLiteral("exchangeTitle")), fieldDay ? tr("Class, section") : tr("Zone"));
+    m_fields.value(QStringLiteral("SRX_STRING"))->setAccessibleName(fieldDay ? tr("Class and section") : tr("Zone"));
+    QStringList words{tr("You send %1.").arg(fieldDay ? session.sent
+        : m_contact->value(QStringLiteral("RST_SENT")).trimmed() + u' ' + session.sent)};
+    if (contest.number() > 0) {
+        words << tr("Contact %1.").arg(contest.number());
+    } else if (!contest.unavailableReason().isEmpty()) {
+        words << tr("The Core cannot be reached, so contacts are saved without a number.");
+    }
+    const QString mode = ContactFields::modeGroup(m_contact->value(QStringLiteral("MODE")), m_contact->value(QStringLiteral("SUBMODE")));
+    if (const QString why = contest.outside(m_contact->value(QStringLiteral("BAND")), mode); !why.isEmpty()) { words << why; }
+    setWords(m_sends, words.join(u' '));
+}
+
 void ContactEntry::refresh()
 {
     showPlaces();
     const ContactInProgress& contact = *m_contact;
+    refreshContest();
     // Not while it says the same, so that the cursor stays where it is.
     const auto put = [](QLineEdit* edit, const QString& text, bool same) {
         if (same) { return; }
@@ -282,6 +322,9 @@ void ContactEntry::refresh()
         if (!part.trimmed().isEmpty()) { who << part.trimmed(); }
     }
     setWords(m_who, who.join(QStringLiteral(", ")));
+    const QString where = contact.places()->words(contact.value("POTA_REF"), contact.value("SOTA_REF"));
+    setWords(m_where, where);
+    m_where->setVisible(!where.isEmpty());
 
     const auto pick = [&contact](QComboBox* box, const QString& name) {
         const QSignalBlocker quiet(box);

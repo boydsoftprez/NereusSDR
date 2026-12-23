@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original station logbook database layout.
 #include "LogbookSchema.h"
 #include "ContactFields.h"
+#include "LogFiles.h"
 #include "core/AdifLog.h"
 #include "core/LogCategories.h"
 
@@ -317,13 +318,24 @@ bool createOtherTables(QSqlDatabase& db)
         // plain text. An empty place is a contact that names none.
         "CREATE TABLE service_places (service TEXT NOT NULL, place TEXT NOT NULL, name TEXT NOT NULL,"
         "PRIMARY KEY(service,place))",
-        // The contacts that a service took, or had already.
-        "CREATE TABLE service_sent (service TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(service,uid))",
+        // The contacts that a service took, or had already, with the revision
+        // that was sent and the service's own number where they are known.
+        "CREATE TABLE service_sent (service TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, rev INTEGER, number TEXT,"
+        "PRIMARY KEY(service,uid))",
+        // Contacts lent to a computer that sends them to a service, all of them
+        // with one of the service's own names, and until when. One that is lent
+        // again belongs to the newer lease.
+        "CREATE TABLE service_leases (id TEXT PRIMARY KEY, service TEXT NOT NULL, name TEXT NOT NULL, until INTEGER NOT NULL,"
+        "contacts INTEGER NOT NULL, settled INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE service_lent (service TEXT NOT NULL, uid TEXT NOT NULL, lease TEXT NOT NULL, rev INTEGER NOT NULL,"
+        "PRIMARY KEY(service,uid))",
+        "CREATE INDEX service_lent_lease ON service_lent(lease)",
         // Confirmations that fit no contact, or `several`. `key` is what the
-        // service says of the contact, so none is listed twice.
+        // service says of the contact, so none is listed twice. `seq` is the
+        // newest change of the log that it was compared with.
         "CREATE TABLE unmatched_confirmations (id INTEGER PRIMARY KEY, service TEXT NOT NULL, key TEXT NOT NULL,"
         "callsign TEXT NOT NULL, utc INTEGER, several INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, adif BLOB NOT NULL,"
-        "UNIQUE(service,key))",
+        "seq INTEGER NOT NULL DEFAULT 0, UNIQUE(service,key))",
         // There can be thousands of these, each about one contact.
         "CREATE INDEX questions_contact ON questions(contacts) WHERE kind='both-changed'",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
@@ -580,10 +592,6 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
                                                                : entry.myPotaRef.trimmed().toUpper();
     // QRZ's own export marks a contact both stations have logged with C.
     const bool qrz = coded("APP_QRZLOG_STATUS") == "C";
-    const auto counts = [&](const char* name) {
-        const QString received = coded(name);
-        return received == "Y" || received == "V";
-    };
     // No word holds a line break, so none is found across two details.
     const QString searchText = searchable(QStringList{entry.call, entry.name, entry.qth, derived.country, entry.country,
                                                       derived.grid, entry.comment}.join(u'\n'));
@@ -612,7 +620,7 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
         {"eqsl_rcvd", text(coded("EQSL_QSL_RCVD"))},
         {"qrz_rcvd", qrz ? QVariant("Y") : QVariant()},
         // For awards, which QRZ and eQSL do not count toward.
-        {"confirmed", counts("LOTW_QSL_RCVD") || counts("QSL_RCVD") ? 1 : 0},
+        {"confirmed", LogFiles::isConfirmed(contact) ? 1 : 0},
         {"search_text", searchText},
     };
 }

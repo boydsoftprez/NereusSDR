@@ -816,12 +816,47 @@ private slots:
             return out;
         };
         QCOMPARE(plain(upgraded), plain(path));
-        const auto tables = Raw(path).column("SELECT name FROM sqlite_master WHERE type='table'");
-        for (const char* name : {"contacts", "changes", "locations", "service_state", "service_queue", "wavelog_links",
-                                 "questions", "views", "alerts", "activations", "contest_sessions", "outbox",
-                                 "applied_ops", "meta", "service_places", "service_sent", "unmatched_confirmations"}) {
-            QVERIFY2(tables.contains(QString(name)), name);
+        // Every table with its columns, and every index.
+        QStringList tables;
+        for (const auto& line : Raw(path).column("SELECT m.name||': '||(SELECT group_concat(name,' ') FROM pragma_table_info(m.name)) "
+                                                 "FROM sqlite_master m WHERE type='table' ORDER BY m.name")) { tables << line.toString(); }
+        QCOMPARE(tables, (QStringList{
+            "activations: id rev body",
+            "alerts: id rev body",
+            "applied_ops: op_id seq",
+            "changes: seq uid rev kind fields at device source group_id op_id undoes title device_id made_at offline",
+            "checks_fine: uid rule rev",
+            "contacts: id uid rev deleted_at callsign utc band freq_hz mode mode_group country entity_prefix continent state cq_zone "
+                "itu_zone grid location_id my_park park my_summit summit contest_id qsl_rcvd lotw_rcvd eqsl_rcvd qrz_rcvd confirmed "
+                "search_text adif",
+            "contest_sessions: id rev body",
+            "locations: id rev name callsign grid watts antenna park summit",
+            "meta: key value",
+            "outbox: id op_id group_id change_set queued_at offline confirmed",
+            "outbox_base: uid rev deleted_at adif",
+            "outbox_contacts: id outbox_id uid live adif",
+            "questions: id kind contacts details asked_at answer answered_at answer_group undone_answer",
+            "service_leases: id service name until contacts settled",
+            "service_lent: service uid lease rev",
+            "service_places: service place name",
+            "service_queue: id service destination uid action attempts last_refusal tried",
+            "service_sent: service uid at rev number",
+            "service_state: service destination last_success next_attempt attempts last_problem resume",
+            "unmatched_confirmations: id service key callsign utc several hidden adif seq",
+            "views: id rev body",
+            "wavelog_links: destination contact_number uid reported was"}));
+        QStringList indexes;
+        for (const auto& line : Raw(path).column("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name")) {
+            indexes << line.toString();
         }
+        QCOMPARE(indexes, (QStringList{
+            "changes_group", "changes_op", "changes_uid", "changes_undoes", "contacts_adif", "contacts_band", "contacts_call",
+            "contacts_confirmed", "contacts_contest_id", "contacts_continent", "contacts_country", "contacts_cq_zone",
+            "contacts_deleted_at", "contacts_eqsl_rcvd", "contacts_grid", "contacts_itu_zone", "contacts_location_id",
+            "contacts_lotw_rcvd", "contacts_mode_group", "contacts_my_park", "contacts_my_summit", "contacts_park",
+            "contacts_qrz_rcvd", "contacts_qsl_rcvd", "contacts_state", "contacts_summit", "contacts_time", "contacts_worked",
+            "outbox_contacts_uid", "questions_contact", "service_lent_lease", "service_queue_uid", "wavelog_links_uid"}));
+        QCOMPARE(Raw(path).one("PRAGMA user_version").toInt(), 2);
         QCOMPARE(Raw(path).one("SELECT length(value) FROM meta WHERE key='book'").toInt(), 32);
         QCOMPARE(copies(dir.path()), QStringList());
     }

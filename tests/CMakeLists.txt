@@ -860,6 +860,17 @@ nereus_add_test(tst_logbook_sign_ins fakes/FakeHttpService.cpp)
 target_link_libraries(tst_logbook_sign_ins PRIVATE nereus_sodium) # Reads the first version's file on its own.
 nereus_add_test(tst_logbook_service_queue fakes/FakeHttpService.cpp)
 nereus_add_test(tst_eqsl_service CORE_ONLY fakes/FakeHttpService.cpp)
+nereus_add_test(tst_qrz_logbook fakes/FakeHttpService.cpp)
+# Station logbook: LoTW, with a stand-in for the ARRL's program and one for its
+# website. The real ones are never used.
+add_executable(fake_tqsl EXCLUDE_FROM_ALL fakes/fake_tqsl.cpp)
+target_link_libraries(fake_tqsl PRIVATE Qt6::Core)
+nereus_add_test(tst_tqsl_runner)
+nereus_add_test(tst_lotw_service fakes/FakeHttpService.cpp)
+foreach(_lotw_test tst_tqsl_runner tst_lotw_service)
+    add_dependencies(${_lotw_test} fake_tqsl)
+    target_compile_definitions(${_lotw_test} PRIVATE NEREUS_FAKE_TQSL="$<TARGET_FILE:fake_tqsl>")
+endforeach()
 nereus_add_test(tst_contact_fields)
 target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: the messages a device and the Core exchange, and who may.
@@ -901,9 +912,18 @@ nereus_add_test(tst_logbook_on_air fakes/RemoteWindowHarness.cpp)
 # Station logbook: statistics against a file worked out by hand, and their panel.
 nereus_add_test(tst_log_statistics)
 target_compile_definitions(tst_log_statistics PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: spots that the operator sends, and names of parks and summits.
+nereus_add_test(tst_spot_sender)
+nereus_add_test(tst_park_summit_names fakes/FakeHttpService.cpp)
+target_compile_definitions(tst_park_summit_names PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # Station logbook: its window, the ten layouts and the panels in them.
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: contests, their score, and their Cabrillo files.
+nereus_add_test(tst_contests fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_contests PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_cabrillo)
+target_compile_definitions(tst_cabrillo PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_qso_log_applet)
 # Station logbook: Sync and history with its questions, locations and backups,
 # and the strip that says what is wrong.

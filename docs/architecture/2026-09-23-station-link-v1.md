@@ -6247,7 +6247,7 @@ the Core keeps:
 
 | Stream | Capacity | Record |
 | --- | --- | --- |
-| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
+| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); `park` (string, the POTA parks a comment on the station names, `US-0001` or several with commas) and `summit` (string, a SOTA summit, `W1/AM-001`), each absent when no comment names one; with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
 | `spotConsole:<source>` | 200 | One console line of a station source (`dxCluster`, `rbn`, `pota`, `pskReporter`, and with `stationFreedvVersion` 1 `freedvReporter`), `id` a rising number: `line` (string). A command typed from any device shows as `> <command>` |
 | `freedvQsy` | 0 | With `stationFreedvVersion` 3, each live upsert has id `invitation` and fields `callsign`, `frequencyHz`, `message` and `sideband`. No retained rows or replay. The recipient chooses whether to tune. |
 | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
@@ -7677,6 +7677,19 @@ These command groups need a sentence beyond the table:
   changes are still on their way. One in Deleted is left out. With no service
   set up `ok` is false. Asked again, it adds nothing twice.
 
+  `contest` is about the contest the station is in, which every device
+  shares. `do` is `state`, `start`, `change`, `end`, `resume` or `number`. The
+  answer has `ok` and always the newest `contest`: its `id`, `rev`, `contest`
+  (as ADIF's CONTEST_ID), `started`, `ended` (empty while it runs), `call`,
+  `sent` (what is sent, without the report), `power` and `bonus` (both for
+  ARRL Field Day). `start` and `change` have such a `contest`. The device makes
+  its `id`, so that asking again starts nothing twice; the Core sets the
+  start, and refuses while another one runs. The rest have its `id`. `number`
+  answers a `number` for one contact, which the Core gives to nobody else,
+  also after a restart; one that is not used is a gap. The contacts of a
+  contest are those with its CONTEST_ID since `started`. The mirrored document
+  has the newest as `contest`, and none before the first.
+
   `lookup`, `answer`, `service`, `confirmations`, `backup`, `locations` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
   that is false. `answer` has `question`, its `id`, and `choice`. For
@@ -7791,12 +7804,94 @@ These command groups need a sentence beyond the table:
   now, with `all` true from the beginning. Both answer before that is done. No
   answer has the user.
 
+  For `qrzLogbook`, the operator's own logbook at QRZ, `state` answers `state`
+  (`off` too while nothing is sent), `problem`, `waiting`, `refused`, `lastOk`,
+  `nextTry`, `signedIn`, `canSignIn`, `enabled`, `older`, `confirmed` and
+  `notInLog` as for `eqsl`, and `keyRefused`, `callsign` (whose logbook the key
+  is for, when QRZ says so), `otherCallsign` (true while that is not the
+  station's: nothing is sent or read then), `nightly`, `confirmationsAt` and
+  `changedSinceSent`, how many contacts were corrected or deleted after they
+  were sent, which QRZ is not told. `signIn` and `test` take the logbook's own
+  `key`, and answer `callsign`; `signIn` also `otherCallsign`. `signOut` turns
+  sending off too. `set` takes `enabled`, with `older` as for `eqsl`, or
+  `confirmations` (whether they come every night), or `acceptCallsign` true to
+  use a key of another callsign for this station. `retry` tries everything again,
+  and `checkConfirmations` asks for them now, with `all` true from the beginning.
+
+  `compare` begins to read the whole logbook at QRZ and answers its id as
+  `compare` before that is done. While there is one, `state` has `compare`:
+  `id`, `phase` (`reading`, `comparing`, `done` or `failed`), `read` (contacts so
+  far), `problem`, and when it is done `at`, `onlyThere`, `onlyHere`,
+  `different`, `confirmations` (new ones), `confirmedCalls` (some of those),
+  `same`, `deletedHere` and `unreadable`, all counts but the first and the
+  calls. It changes nothing. `compared` has that id as `compare`, a `list` and
+  `after`, and answers `total`, up to 64 `rows` and `next`, where to go on, when
+  there are more. In `onlyThere` a row has `row`, `call`, `at`, `band`, `mhz`,
+  `mode`, `country` and `confirmed`; in `onlyHere` `row`, `uid`, `call`, `at`,
+  `band` and `mode`; in `different` `row`, `uid`, `call`, `at` and `fields`,
+  each with the ADIF `name` and what `here` and `there` say. The lists `added`
+  (each `uid` of the last bringing in) and `changed` (those of
+  `changedSinceSent`, with `deleted`) need no `compare`. `stop` forgets the
+  comparison.
+
+  `bringIn` has `compare`, `contacts` (`all` true with the rows of `onlyThere`
+  that are left out as `except`, or `all` false with those wanted as `only`),
+  `confirmations`, whether to take the new ones, and `use`, each a `row` of
+  `different` and the `fields` for which QRZ is right. It answers before it is
+  done, and the comparison is over. `state` then has `bringIn`: `phase`
+  (`running`, `done` or `failed`), `asked`, `added`, `confirmed`, `changed`,
+  `left` (that the log had already, or that changed meanwhile), `problem` and
+  `group`, which Undo takes back as one. From 20 contacts on the log is backed
+  up first, and nothing is changed when it cannot be. Contacts that come this way
+  never go back to QRZ, and to another service only with `send`. No answer ever
+  holds the key.
+
   `confirmations` has an `action`. `list` answers `total` and `confirmations`,
   up to 200 of those that fit no contact in the log, or more than one: `id`,
   `service` (`lotw`, `eqsl` or `qrzLogbook`), `call`, `at` (or empty), `band`,
   `mode`, `several` (true when it is more than one) and `withStation`, how many
   contacts the log has with that callsign. `hide` takes an `id` off that list,
   or puts it back with `hidden` false. Neither changes a contact.
+
+  For `lotw`, contacts are signed by the ARRL's TQSL on a computer that has the
+  operator's certificate, so the Core lends them to a NereusSDR there. `state`
+  answers `state`, `problem`, `waiting` (without those never to be sent),
+  `refused`, `lastOk`, `nextTry`, `signedIn`, `canSignIn` and `enabled` as for
+  `wavelog`, `older` (contacts from before today, UTC, that were not sent), and
+  `locations`: each `location`, empty for contacts that name none, `tqsl`, the
+  station location in TQSL, `chosen`, `send`, `waiting`, and once it was tried
+  `result`, `lastOk` and `nextTry`. It also has `since` (the last date LoTW
+  gave), `confirmationsAt` (when they were last read), `confirmed` and
+  `notInLog` (what came of that since the Core started). `set` takes `location`
+  and `tqsl`, or `send` false for "Do not send", or neither to choose later; or
+  `enabled`. To turn it on it also needs `older`, true to send the contacts
+  from before today too. Without that nothing changes, `ok` is false, and the
+  answer has `needsStart` and the count as `older`. Sending needs no sign-in.
+  Contacts of a location that is not chosen, or not to be sent, are never lent.
+
+  `take` has `locations`, the names of the station locations in that computer's
+  TQSL, or `tqsl` false when it has no TQSL. Without either any location will
+  do. The answer has `lease`, `location`, `contacts` (up to 500, all of that
+  location), `adif`, `until` (15 minutes on) and `waitSec` 0, or an empty
+  `lease` and `waitSec`, when to ask again. No contact is lent twice at a time,
+  and what is there at 3 in the morning, the Core's time, goes that day.
+  `report` has the `lease` and `outcome`: `sent`, `all-duplicates` and
+  `some-duplicates` mean that LoTW has the contacts, and `cancelled`,
+  `rejected`, `unexpected-answer`, `program-error`, `library-error`,
+  `input-file`, `output-file`, `syntax`, `no-connection`,
+  `certificate-expired`, `program-missing`, `not-started`, `crashed`,
+  `too-long`, `no-final-line`, `disagrees` and `unknown-code` that they still
+  wait. A report after `until` counts while none of the contacts was lent again;
+  otherwise `counted` is false and nothing is marked. A contact that changed
+  meanwhile is sent again. The same report sent again changes nothing more.
+  `retry` lets everything go now, contacts that were refused too, and reads the
+  confirmations.
+
+  `signIn` and `test` take the `user` and `password` of LoTW's website, which
+  only the confirmations need, and `signOut` forgets them. `since` reads the
+  confirmations now, from `date` (`2026-12-22`) on when there is one, or all of
+  them when it is empty. It answers before that is done. No answer has the user
+  or an address of LoTW, because LoTW takes the password in the address.
 
   `lookup` has a `call`, and asks QRZ with the Core's own sign-in. The answer
   has `found`, `source` (`qrz` or `cache`), `problem`, `signedIn` and
@@ -7808,6 +7903,37 @@ These command groups need a sentence beyond the table:
   not be asked or gave no answer. With `photo` true the answer has `photo`
   instead: a JPEG in base64 of at most 480 px a side and 96 KiB, or nothing. A
   device never loads `photoUrl` itself.
+
+  `spot` sends a spot to the DX cluster that the Core runs: `call`, `hz` (a
+  whole number), `comment` and `to`, a list with `cluster`. The Core refuses it,
+  with `ok` false and the `reason`, when the callsign is not one, the frequency
+  is outside the amateur bands, or the comment has more than 30 characters, a
+  semicolon, a control character or anything but plain English letters, numbers
+  and signs. Otherwise `ok` is true and `results` has `to`, `ok` and `text` for
+  each place. `text` says why the spot was not sent there, or that this is not
+  known because the connection ended with it. A spot is public and carries the
+  station's callsign. The Core sends it once or not at all, and never later; a
+  device sends the request only when the operator presses Send, does not send it
+  again by itself, and says that the spot may have been sent when no answer
+  comes. A Core that does not know `spot` answers with the error for an unknown
+  request, and the device says that this Core does not offer sending spots.
+
+  For `pota` and `sota`, `do` `places` names parks and summits. With `country`,
+  a callsign prefix such as `K`, and `after`, a reference or nothing, the answer
+  has `places`, rows of reference, name, latitude and longitude for the whole
+  country in the order of the references, and `next`, the `after` of the next
+  page or empty on the last. A device asks for its operator's whole country and
+  so never says where it is. With `references`, a list of at most 100, the
+  answer has the rows that are known, with null for a place that is not.
+  `ok` is false while the Core has no list; `soon` is then true when it is
+  fetching one. `state` answers `on` or `off`, `problem` and `count`. The Core
+  fetches the list of parks itself, at most once in 30 days. The list of summits
+  is a file that the operator downloads. `sota` takes it with `do` `put`, in
+  parts: `id`, a UUID for all of them, `part` from 0, `parts`, and `data`, in
+  base64. Together they are a list with the columns `SummitCode`, `SummitName`,
+  `Latitude` and `Longitude`, compressed with zlib behind its own size as a
+  big-endian 32-bit number. The last part answers `count`. The list before it
+  stays in use until then, and when the new one is damaged.
 
   A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
   more is answered with an error and `"tooLarge": true`, and the device sends

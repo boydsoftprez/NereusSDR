@@ -32,7 +32,11 @@ class DaemonMediaHub;
 class DaemonTelemetryController;
 class LogbookService;
 class EqslService;
+class QrzLogbook;
+class LotwService;
+class ParkNames;
 class QrzLookupService;
+class SummitList;
 class RadioModel;
 class SharedHostSampler;
 class StationRadios;
@@ -157,6 +161,10 @@ private:
     std::unique_ptr<LogbookService> m_logbook; // Null when the model came with one.
     std::unique_ptr<QrzLookupService> m_qrz;   // With m_logbook.
     std::unique_ptr<EqslService> m_eqsl;       // The same.
+    std::unique_ptr<QrzLogbook> m_qrzLogbook;  // The same.
+    std::unique_ptr<LotwService> m_lotw;       // The same.
+    std::unique_ptr<ParkNames> m_parks;
+    std::unique_ptr<SummitList> m_summits;
     bool m_started {false};
     bool m_quiescing {false};
     bool m_quiescingInProgress {false};

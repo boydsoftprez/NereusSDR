@@ -38,11 +38,13 @@ private:
     QWidget* makeField(const QString& name, const QString& title, const QString& adifName);
     void refresh();
     void showPlaces();
+    void refreshContest();
 
     ContactInProgress* const m_contact;
     QLabel* m_notice;
     QLineEdit* m_call;
     QLabel* m_who;
+    QLabel* m_where;
     QWidget* m_pickers;
     QComboBox* m_band;
     QComboBox* m_mode;
@@ -50,6 +52,12 @@ private:
     QComboBox* m_place;
     QHash<QString, QLineEdit*> m_fields; // By ADIF name.
     QHash<QString, QLabel*> m_marks;
+    // In a contest the exchange takes the place of the grid, and what is sent
+    // that of the name and the comment.
+    QWidget* m_grid;
+    QWidget* m_exchange;
+    QList<QWidget*> m_words;
+    QLabel* m_sends;
     QPushButton* m_log;
     QHBoxLayout* m_buttons;
     QLabel* m_status;

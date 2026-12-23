@@ -33,14 +33,8 @@ NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* r
     column->setSpacing(4);
     m_entry = new ContactEntry(contact, tr("Log contact"), inside);
     m_entry->layout()->setSpacing(4); // Room for all of it in Operate, below an alert too.
-    const auto comingButton = [this](const QString& name, const QString& words) {
-        QPushButton* const button = makeButton(name, words, m_entry);
-        button->setEnabled(false);
-        button->setToolTip(tr("Not in this version yet"));
-        return button;
-    };
-    m_next = comingButton(QStringLiteral("nextNeeded"), tr("Next needed"));
-    m_spot = comingButton(QStringLiteral("spot"), tr("Spot…"));
+    m_next = makeButton(QStringLiteral("nextNeeded"), tr("Next needed"), m_entry);
+    m_spot = makeButton(QStringLiteral("spot"), tr("Spot…"), m_entry);
     m_entry->buttons()->addStretch();
     column->addWidget(m_entry);
     m_second = new QHBoxLayout;
@@ -64,6 +58,9 @@ NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* r
         const QString refused = m_go(best->index);
         if (!refused.isEmpty()) { m_entry->say(refused); }
     });
+    connect(m_spot, &QPushButton::clicked, this, [this] {
+        if (m_openSpot) { m_openSpot(); }
+    });
     connect(contact, &ContactInProgress::changed, this, &NewContactPanel::refreshNext);
     refreshNext();
 }
@@ -74,6 +71,12 @@ void NewContactPanel::setSpots(LiveSpots* spots, GoToSpot go)
     m_spots = spots;
     m_go = std::move(go);
     if (spots) { connect(spots, &LiveSpots::changed, this, &NewContactPanel::refreshNext); }
+    refreshNext();
+}
+
+void NewContactPanel::setSpotting(std::function<void()> open)
+{
+    m_openSpot = std::move(open);
     refreshNext();
 }
 
@@ -88,8 +91,12 @@ void NewContactPanel::refreshNext()
                                         : tr("Next needed: nothing else on %1 right now that you need.").arg(band);
     m_next->setEnabled(best);
     m_next->setToolTip(best ? tr("Tunes to %1, the best spot on %2: %3").arg(best->call, band, SpotRanking::words(*best)) : why);
-    const QString notes = (why.isEmpty() ? QString() : why + u' ') + tr("Spot… is not in this version yet.");
+    const QString noSpot = m_openSpot ? QString() : tr("Spot… needs the main window.");
+    m_spot->setEnabled(noSpot.isEmpty());
+    m_spot->setToolTip(noSpot.isEmpty() ? tr("Tell others about this station") : noSpot);
+    const QString notes = QString(why + u' ' + noSpot).trimmed();
     setWords(m_notes, notes);
+    m_notes->setVisible(!notes.isEmpty());
 }
 
 void NewContactPanel::resizeEvent(QResizeEvent* event)

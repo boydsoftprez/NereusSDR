@@ -1283,6 +1283,7 @@ class LocalLogbookAccess;
 class ContactInProgress;
 class LogbookAccess;
 class LogbookService;
+class SpotSender;
 class StationCatModel;
 class CatControl;
 class SliceOwnership;
@@ -9592,6 +9593,7 @@ private:
     // Task 3.1 view hook — non-owning, set by MainWindow.
     class MeterPoller*      m_meterPoller{nullptr};
     QPointer<LogbookService> m_logbookService; // Not owned.
+    SpotSender* m_spotSender{nullptr};
     std::unique_ptr<LocalLogbookAccess> m_ownLogbook;
     QPointer<LogbookAccess> m_logbook; // Not owned.
     std::unique_ptr<ContactInProgress> m_contact; // Uses the two above.

@@ -1457,8 +1457,8 @@ bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, Ap
         const QString name = it.key().toUpper();
         // A backup may hold a name that was stored before names were checked,
         // and a file that is imported one from another program.
-        const bool stored = (writing.set.source == LogSource::Backup || writing.set.source == LogSource::Import)
-            && isStoredName(name);
+        const bool stored = (writing.set.source == LogSource::Backup || writing.set.source == LogSource::Import
+                             || writing.set.source == LogSource::QrzLogbook) && isStoredName(name);
         if (!stored && !isFieldName(name)) { return refuse(QStringLiteral("A detail of this contact has a name ADIF does not allow.")); }
         fields.insert(name, it.value());
     }
@@ -1559,10 +1559,16 @@ bool LogbookStore::laterChanges(const QString& group, QVector<QUuid>& blocking, 
     QVector<Later> later;
     {
         QSqlQuery query(m_db);
+        // A contact that was added can go to Deleted again although a service
+        // has confirmed it since, which happens by itself.
         query.prepare(QStringLiteral(
             "SELECT DISTINCT c.uid,c.group_id,c.undoes,g.first FROM "
-            "(SELECT uid,min(seq) AS first FROM changes WHERE group_id=? AND NOT %1 GROUP BY uid) g "
-            "JOIN changes c ON c.uid=g.uid AND c.seq>g.first WHERE c.group_id<>? AND NOT %1 ORDER BY g.first")
+            "(SELECT uid,min(seq) AS first,kind AS began FROM changes WHERE group_id=? AND NOT %1 GROUP BY uid) g "
+            "JOIN changes c ON c.uid=g.uid AND c.seq>g.first WHERE c.group_id<>? AND NOT %1 "
+            "AND NOT (g.began='add' AND c.kind='edit' AND c.source IN ('lotw','eqsl','qrz') "
+            "AND NOT EXISTS(SELECT 1 FROM json_each(c.fields) j WHERE j.key NOT IN "
+            "('LOTW_QSL_RCVD','LOTW_QSLRDATE','EQSL_QSL_RCVD','EQSL_QSLRDATE','APP_QRZLOG_STATUS','APP_QRZLOG_QSLDATE'))) "
+            "ORDER BY g.first")
                           .arg(QLatin1StringView(kIsNote)));
         query.addBindValue(group);
         query.addBindValue(group);
@@ -3760,7 +3766,8 @@ QVector<LogContact> LogbookStore::contactsAt(const LogFilter& filter, const QStr
 }
 
 WorkedStatus LogbookStore::worked(const QString& call, const QString& band, const QString& modeGroup,
-                                  const QDateTime& now, const QString& contestId, const QString& state)
+                                  const QDateTime& now, const QString& contestId, const QString& state,
+                                  const QDateTime& contestFrom)
 {
     m_error.clear();
     WorkedStatus out;
@@ -3802,7 +3809,11 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
     // The "+" leaves the callsign as the only thing to search by.
     QString sql = "SELECT max(utc) FROM contacts WHERE callsign=? AND +band=? AND +mode_group=? AND +deleted_at IS NULL AND (";
     QVariantList values{station.call, onBand, inGroup};
-    if (now.isValid()) {
+    const bool inContest = !contest.isEmpty() && contestFrom.isValid();
+    if (inContest) {
+        sql += "contest_id=? AND utc>=?";
+        values << contest << contestFrom.toSecsSinceEpoch();
+    } else if (now.isValid()) {
         constexpr qint64 kDaySeconds = 24 * 60 * 60;
         // Another device's clock may be a little ahead.
         constexpr qint64 kAheadSeconds = AdifLog::kDuplicateToleranceMinutes * 60;
@@ -3810,7 +3821,7 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
         sql += "utc BETWEEN ? AND ?";
         values << at - kDaySeconds << at + kAheadSeconds;
     }
-    if (!contest.isEmpty()) {
+    if (!contest.isEmpty() && !inContest) {
         sql += now.isValid() ? " OR contest_id=?" : "contest_id=?";
         values << contest;
     }

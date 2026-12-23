@@ -69,7 +69,7 @@ private slots:
         QFETCH(QString, title);
         const QString said = problemText(service, Problem(problem), waiting, missing);
         FakeLogbookAccess log;
-        log.replies = [&](const QJsonObject& asked) {
+        log.answers = [&](const QJsonObject& asked) {
             QJsonObject out{{"ok", true}, {"state", "off"}, {"problem", ""}};
             if (asked.value("service").toString() == service) {
                 out.insert("state", "broken");
@@ -123,7 +123,7 @@ private slots:
     {
         FakeLogbookAccess log;
         const QString qrz = problemText("qrz", Problem::PasswordRefused, 0);
-        log.replies = [&](const QJsonObject& asked) {
+        log.answers = [&](const QJsonObject& asked) {
             const bool is = asked.value("service") == "qrz";
             return QJsonObject{{"ok", true}, {"state", is ? "broken" : "off"}, {"problem", is ? qrz : QString()}};
         };

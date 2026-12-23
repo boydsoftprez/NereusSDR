@@ -41,6 +41,7 @@ struct Answer {
     bool changed{false}; // The log was changed.
     // Set, with no text, for a request that LogbookService::request answers.
     QJsonObject forService{};
+    bool document{false}; // What LogbookFacade says is different, and the contacts are not.
 };
 
 // On the log's thread. A request that is too long is not parsed.
@@ -52,6 +53,9 @@ NEREUS_CORE_EXPORT QString tooLarge();
 // {"v":2,"error":words}, for a request that was not answered. It names no
 // change, so a device keeps everything it was sending.
 NEREUS_CORE_EXPORT QString refusal(const QString& words);
+// To a request that this version does not know. readReply() marks it with
+// "unknown", so a window can say what the Core lacks.
+constexpr char kUnknownRequest[] = "This logbook does not know that request.";
 // What LogbookService::request answered, as the reply to `request`.
 NEREUS_CORE_EXPORT QString serviceReply(const QJsonObject& request, const QJsonObject& answer);
 

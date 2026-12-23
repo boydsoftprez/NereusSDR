@@ -4,7 +4,7 @@
   "dxcc": "Entities of the DXCC list. LoTW and cards confirm. 60 meters does not count (section I, rule 6). https://www.arrl.org/dxcc",
   "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. 60 meters does not count (rules 3 and 9). https://www.arrl.org/was",
   "cqZones": "The 40 CQ zones. LoTW and cards confirm.",
-  "continents": "The six continents of Worked All Continents.",
+  "continents": "The six continents of Worked All Continents. LoTW, cards and eQSL confirm. https://www.wia.org.au/members/wiadxawards/wac/",
   "grids": "Squares of four characters. A contact on a line or corner counts for each square in VUCC_GRIDS. https://www.arrl.org/vucc",
   "wpx": "Prefixes as in section V.C of https://cqwpx.com/rules.htm and in https://cqwpx.com/rules_faq.htm",
   "iota": "Island groups, as two letters, a dash and three digits.",
@@ -28,8 +28,7 @@
   "continents": [
    "lotw",
    "card",
-   "eqsl",
-   "qrz"
+   "eqsl"
   ],
   "grids": [
    "lotw",
@@ -203,7 +202,7 @@
      "TX,DALLAS"
     ]
    },
-   "why": "QRZ only: Texas and zone 4 are not confirmed by it, the others are."
+   "why": "QRZ only: Texas, zone 4 and the continent are not confirmed by it, the others are."
   },
   {
    "line": 5,
@@ -1211,7 +1210,7 @@
      "ZS6"
     ]
    },
-   "why": "South Africa by QRZ only: the continent is confirmed, the country and the zone are not."
+   "why": "South Africa by QRZ only: the grid and the prefix are confirmed, the continent, country and zone are not."
   },
   {
    "line": 40,
@@ -3347,7 +3346,7 @@
     },
     "15m": {
      "worked": 5,
-     "confirmed": 5
+     "confirmed": 4
     },
     "10m": {
      "worked": 3,
@@ -3385,13 +3384,13 @@
     },
     "DATA": {
      "worked": 3,
-     "confirmed": 3
+     "confirmed": 2
     }
    },
    "entries": {
     "NA": {
      "contacts": 27,
-     "confirmed": 19,
+     "confirmed": 18,
      "byBand": {
       "20m": {
        "contacts": 11,
@@ -3403,7 +3402,7 @@
       },
       "15m": {
        "contacts": 1,
-       "confirmed": 1
+       "confirmed": 0
       },
       "10m": {
        "contacts": 2,
@@ -3433,7 +3432,7 @@
       },
       "CW": {
        "contacts": 9,
-       "confirmed": 5
+       "confirmed": 4
       },
       "DATA": {
        "contacts": 6,
@@ -3475,11 +3474,11 @@
     },
     "EU": {
      "contacts": 17,
-     "confirmed": 11,
+     "confirmed": 10,
      "byBand": {
       "20m": {
        "contacts": 9,
-       "confirmed": 7
+       "confirmed": 6
       },
       "40m": {
        "contacts": 5,
@@ -3509,13 +3508,13 @@
       },
       "DATA": {
        "contacts": 3,
-       "confirmed": 1
+       "confirmed": 0
       }
      }
     },
     "AF": {
      "contacts": 5,
-     "confirmed": 5,
+     "confirmed": 4,
      "byBand": {
       "15m": {
        "contacts": 2,
@@ -3523,7 +3522,7 @@
       },
       "20m": {
        "contacts": 2,
-       "confirmed": 2
+       "confirmed": 1
       },
       "40m": {
        "contacts": 1,
@@ -3533,7 +3532,7 @@
      "byModeGroup": {
       "PHONE": {
        "contacts": 4,
-       "confirmed": 4
+       "confirmed": 3
       },
       "CW": {
        "contacts": 1,
@@ -6170,6 +6169,7 @@
    "band": "15m",
    "modeGroup": "",
    "entries": [
+    "NA",
     "EU"
    ]
   },

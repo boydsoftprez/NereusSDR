@@ -135,11 +135,9 @@ public:
 
     // NereusSDR addition (rotor control plan Task 3c): a callsign's
     // position from the loaded cty.dat (CtyDatParser::positionForCallsign);
-    // std::nullopt when it resolves to nothing or no table is loaded.
-    std::optional<GeoPosition> positionForCallsign(const QString& callsign) const
-    {
-        return m_ctyParser.positionForCallsign(callsign);
-    }
+    // std::nullopt when it resolves to nothing or no table is loaded, and for
+    // a station at sea or in the air (ContactFields::isAtSeaOrInTheAir).
+    std::optional<GeoPosition> positionForCallsign(const QString& callsign) const;
 
     int  qsoCount()    const { return m_workedStatus.totalQsos(); }
     int  entityCount() const { return m_workedStatus.entityCount(); }
@@ -163,6 +161,7 @@ private slots:
 
 private:
     // Band/mode helpers (same logic as AdifParser, but for live spot data)
+    QString prefixOf(const QString& callsign) const;
     static QString freqToBand(double mhz);
     static QString normaliseMode(const QString& mode);
 

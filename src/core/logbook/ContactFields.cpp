@@ -105,13 +105,6 @@ QString dxccPrefix(const QString& primaryPrefix)
     return kParents.value(primaryPrefix, primaryPrefix);
 }
 
-bool isAtSeaOrInTheAir(const QString& call)
-{
-    const QStringList parts = call.split(u'/', Qt::SkipEmptyParts);
-    // In front, MM is a Scottish prefix.
-    return parts.indexOf(QStringLiteral("MM"), 1) > 0 || parts.indexOf(QStringLiteral("AM"), 1) > 0;
-}
-
 bool looksLikeWholeCall(const QString& part)
 {
     static const QRegularExpression whole(QStringLiteral("^([A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z]{1,2})[0-9]+[A-Z]+$"));
@@ -237,6 +230,13 @@ QString modeGroup(const QString& mode, const QString& submode)
     return kPhone.contains(name) ? QStringLiteral("PHONE") : QStringLiteral("DATA");
 }
 
+bool isAtSeaOrInTheAir(const QString& call)
+{
+    const QStringList parts = call.trimmed().toUpper().split(u'/', Qt::SkipEmptyParts);
+    // In front, MM is a Scottish prefix.
+    return parts.indexOf(QStringLiteral("MM"), 1) > 0 || parts.indexOf(QStringLiteral("AM"), 1) > 0;
+}
+
 std::optional<GeoPosition> countryPosition(const QString& entityPrefix)
 {
     const DxccEntity* const entity = countries().entityByPrefix(entityPrefix);
@@ -268,13 +268,21 @@ QString countryNamed(const QString& name)
 
 std::optional<GeoPosition> positionOf(const QString& call)
 {
-    return countries().positionForCallsign(call.trimmed().toUpper());
+    return isAtSeaOrInTheAir(call) ? std::nullopt : countries().positionForCallsign(call.trimmed().toUpper());
+}
+
+std::optional<ContestPlace> contestPlaceOf(const QString& call)
+{
+    const QString station = call.trimmed().toUpper();
+    if (isAtSeaOrInTheAir(station)) { return std::nullopt; }
+    const std::optional<DxccEntity> at = place(station);
+    if (!at) { return std::nullopt; }
+    return ContestPlace{at->primaryPrefix, dxccPrefix(at->primaryPrefix), at->continent};
 }
 
 Derived derive(const LogEntry& entry)
 {
     Derived out;
-    out.state = normalized(QStringLiteral("STATE"), extra(entry, u"STATE"));
     out.grid = normalized(QStringLiteral("GRIDSQUARE"), entry.gridSquare);
 
     const QString call = entry.call.trimmed().toUpper();
@@ -286,11 +294,14 @@ Derived derive(const LogEntry& entry)
         return entity ? std::optional<DxccEntity>(*entity) : std::nullopt;
     };
 
+    if (!corrected && isAtSeaOrInTheAir(call)) { return out; }
+    out.state = normalized(QStringLiteral("STATE"), extra(entry, u"STATE"));
+
     std::optional<DxccEntity> where;
     if (corrected) {
         where = named();
         if (!where) { out.country = recorded; }
-    } else if (!isAtSeaOrInTheAir(call)) {
+    } else {
         where = place(call);
         if (!where && !recorded.isEmpty()) {
             where = named();

@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original. See LogbookFacade.h.
 #include "core/session/LogbookFacade.h"
 
+#include "core/logbook/Contests.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/wavelog/WavelogUploads.h"
@@ -44,6 +45,7 @@ void LogbookFacade::refresh()
         QString book;
         qint64 head{0};
         LogbookStore::Counts counts;
+        QJsonObject contest;
     };
     const QString destination = uploads ? uploads->destination() : QString();
     m_service->worker()->ask<Read>(this, [destination](LogbookStore& store) {
@@ -51,10 +53,11 @@ void LogbookFacade::refresh()
         read.book = store.book();
         read.head = store.headSeq();
         read.counts = store.counts(destination);
+        if (const auto contest = ContestBook::latest(store)) { read.contest = contest->toJson(); }
         return read;
     }, [this](const Read& read) {
         m_asking = false;
-        publish(read.book, read.head, read.counts.contacts, read.counts.waiting);
+        publish(read.book, read.head, read.counts.contacts, read.counts.waiting, read.contest);
         if (m_askAgain) {
             m_askAgain = false;
             refresh();
@@ -62,7 +65,7 @@ void LogbookFacade::refresh()
     });
 }
 
-void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, int waiting)
+void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, int waiting, const QJsonObject& contest)
 {
     if (!m_service) { return; }
     const QJsonObject document = m_service->document();
@@ -79,6 +82,7 @@ void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, i
                                                   {"problem", backup.value("problem")}}}};
     // A device's own copy still works then, so it has to be told.
     if (const QString lost = document.value("problem").toString(); !lost.isEmpty()) { json.insert("logProblem", lost); }
+    if (!contest.isEmpty()) { json.insert("contest", contest); }
     const QString next = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
     if (next == m_json) { return; }
     m_json = next;

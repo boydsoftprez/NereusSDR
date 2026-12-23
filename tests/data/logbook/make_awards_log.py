@@ -21,6 +21,8 @@ AWARDS = ["dxcc", "states", "cqZones", "continents", "grids", "wpx", "iota", "co
 STRICT = {"dxcc", "states", "cqZones"}  # Only LoTW and cards confirm these.
 CONFIRMED_BY = {"L": ("LOTW_QSL_RCVD", "Y"), "C": ("QSL_RCVD", "Y"), "E": ("EQSL_QSL_RCVD", "Y"),
                 "Q": ("APP_QRZLOG_STATUS", "C")}
+ALSO = {award: "LCEQ" for award in AWARDS if award not in STRICT}
+ALSO["continents"] = "LCE"  # eQSL confirms it, QRZ does not.
 NAMES = {"L": "lotw", "C": "card", "E": "eqsl", "Q": "qrz"}
 MODES = {"SSB": "PHONE", "FM": "PHONE", "CW": "CW", "FT8": "DATA", "RTTY": "DATA"}
 
@@ -45,7 +47,7 @@ ROWS = [
      "eQSL only: Georgia is worked and not confirmed, while the grid, prefix, county and continent are."),
     ("N5QRD", "15m", "CW", "Q", {"GRIDSQUARE": "EM12", "STATE": "TX", "CQZ": "4", "CNTY": "TX,Dallas"},
      usa("TX", 4, grids="EM12", wpx="N5", counties="TX,DALLAS"),
-     "QRZ only: Texas and zone 4 are not confirmed by it, the others are."),
+     "QRZ only: Texas, zone 4 and the continent are not confirmed by it, the others are."),
     ("W6QRE", "10m", "SSB", "C", {"GRIDSQUARE": "DM04", "STATE": "CA", "CQZ": "3", "CNTY": "CA,Los Angeles"},
      usa("CA", 3, grids="DM04", wpx="W6", counties="CA,LOS ANGELES"), "Paper only: confirmed for every award."),
     ("K7QRF", "20m", "SSB", "", {"GRIDSQUARE": "CN87", "STATE": "WA", "CQZ": "3"},
@@ -111,7 +113,7 @@ ROWS = [
     ("PY2QST", "15m", "SSB", "L", {"GRIDSQUARE": "GG66"}, dx("PY", 11, "SA", grids="GG66", wpx="PY2"), "Brazil."),
     ("LU4QSU", "10m", "CW", "", {"GRIDSQUARE": "GF05"}, dx("LU", 13, "SA", grids="GF05", wpx="LU4"), "Argentina."),
     ("ZS6QSV", "20m", "SSB", "Q", {"GRIDSQUARE": "KG33"}, dx("ZS", 38, "AF", grids="KG33", wpx="ZS6"),
-     "South Africa by QRZ only: the continent is confirmed, the country and the zone are not."),
+     "South Africa by QRZ only: the grid and the prefix are confirmed, the continent, country and zone are not."),
     ("EA8QSW", "15m", "CW", "L", {"GRIDSQUARE": "IL18", "IOTA": "AF-004"},
      dx("EA8", 33, "AF", grids="IL18", wpx="EA8", iota="AF-004"), "The Canary Islands, which are in Africa."),
     ("EA1QSX/8", "20m", "SSB", "C", {}, dx("EA8", 33, "AF", wpx="EA8"),
@@ -184,7 +186,7 @@ RULES = {
     "dxcc": "Entities of the DXCC list. LoTW and cards confirm. 60 meters does not count (section I, rule 6). https://www.arrl.org/dxcc",
     "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. 60 meters does not count (rules 3 and 9). https://www.arrl.org/was",
     "cqZones": "The 40 CQ zones. LoTW and cards confirm.",
-    "continents": "The six continents of Worked All Continents.",
+    "continents": "The six continents of Worked All Continents. LoTW, cards and eQSL confirm. https://www.wia.org.au/members/wiadxawards/wac/",
     "grids": "Squares of four characters. A contact on a line or corner counts for each square in VUCC_GRIDS. https://www.arrl.org/vucc",
     "wpx": "Prefixes as in section V.C of https://cqwpx.com/rules.htm and in https://cqwpx.com/rules_faq.htm",
     "iota": "Island groups, as two letters, a dash and three digits.",
@@ -203,7 +205,7 @@ def listed(value):
 
 
 def confirms(award, by):
-    return any(one in by for one in ("LC" if award in STRICT else "LCEQ"))
+    return any(one in by for one in ALSO.get(award, "LC"))
 
 
 def record(number, row):
@@ -272,7 +274,7 @@ def files():
         "about": "What the contacts of awards.adi count for, worked out by hand. `line` is the contact's place in that file, "
                  "from 1. Contacts marked deleted are deleted before counting. Written by make_awards_log.py.",
         "rules": RULES,
-        "confirmedBy": {award: ["lotw", "card"] if award in STRICT else ["lotw", "card", "eqsl", "qrz"] for award in AWARDS},
+        "confirmedBy": {award: [NAMES[one] for one in ALSO.get(award, "LC")] for award in AWARDS},
         "lines": lines,
         "awards": result,
         "needed": [needed(result, "states"), needed(result, "states", "20m"), needed(result, "states", "40m", "CW"),

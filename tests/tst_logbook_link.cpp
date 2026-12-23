@@ -698,11 +698,16 @@ private slots:
         QCOMPARE(backups.value("v").toInt(), 2);
         QCOMPARE(backups.value("type").toString(), "backup");
         QVERIFY(backups.value("ok").toBool());
-        for (const char* const type : {"lookup", "service", "spot", "invented"}) {
+        for (const char* const type : {"lookup", "service", "invented"}) {
             const QJsonObject reply = bench.ask(app, {{"v", 2}, {"type", type}, {"request", "backup"}, {"action", "make"}});
             QCOMPARE(reply.keys(), QStringList({"error", "v"}));
             QVERIFY(!reply.value("error").toString().isEmpty());
         }
+        // Nothing goes out without a whole request.
+        const QJsonObject spot = bench.ask(app, {{"v", 2}, {"type", "spot"}, {"hz", 14250000}, {"to", QJsonArray{"cluster"}}});
+        QCOMPARE(spot.value("type").toString(), "spot");
+        QVERIFY(!spot.value("ok").toBool(true));
+        QVERIFY(!spot.value("reason").toString().isEmpty());
         const QJsonObject unasked = bench.ask(app, {{"v", 2}, {"type", "answer"}, {"choice", "keepOne"},
                                                     {"question", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
         QCOMPARE(unasked.value("type").toString(), "answer");

@@ -879,9 +879,10 @@ void LogTablePanel::showCrumbs()
         crumbs.append({words, [](LogFilter& filter) { filter.award.clear(); filter.awardEntries.clear(); }});
     }
     if (f.confirmed >= 0) {
-        // For these awards eQSL and QRZ confirm as well.
-        const bool more = award && !isConfirmedByCardsOnly(*award);
-        crumbs.append({f.confirmed ? (more ? tr("Confirmed, also by eQSL or QRZ") : tr("Confirmed")) : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
+        // For some awards eQSL and QRZ confirm as well.
+        const QString yes = !award || isConfirmedByCardsOnly(*award) ? tr("Confirmed")
+            : isConfirmedByQrz(*award) ? tr("Confirmed, also by eQSL or QRZ") : tr("Confirmed, also by eQSL");
+        crumbs.append({f.confirmed ? yes : tr("Not confirmed"), [](LogFilter& filter) { filter.confirmed = -1; }});
     }
     if (!f.first.isEmpty()) {
         const Chip* const chip = m_firsts.value(f.first);
@@ -999,10 +1000,10 @@ void LogTablePanel::fitColumns()
         {QStringLiteral("utc"), QStringLiteral("0000-00-00 00:00")}, {QStringLiteral("call"), QStringLiteral("WW0WWW/P")},
         {QStringLiteral("freq"), QStringLiteral("0000.0000")}, {QStringLiteral("band"), QStringLiteral("2190m000")},
         {QStringLiteral("mode"), QStringLiteral("VARA HF")}, {QStringLiteral("sent"), QStringLiteral("+000")},
-        {QStringLiteral("rcvd"), QStringLiteral("+000")}, {QStringLiteral("name"), QStringLiteral("Christopher Ex")},
+        {QStringLiteral("rcvd"), QStringLiteral("+000")}, {QStringLiteral("name"), QStringLiteral("Christopher")},
         {QStringLiteral("qth"), QStringLiteral("Mechanicsburg")}, {QStringLiteral("country"), QStringLiteral("United States of")},
         {QStringLiteral("state"), QStringLiteral("WW")}, {QStringLiteral("grid"), QStringLiteral("WW00ww")},
-        {QStringLiteral("miles"), QStringLiteral("00,000")}, {QStringLiteral("confirmed"), QStringLiteral("LCE")},
+        {QStringLiteral("miles"), QStringLiteral("00,000")}, {QStringLiteral("confirmed"), QStringLiteral("LCEQ")},
         {QStringLiteral("comment"), QStringLiteral("A few words about it")}, {QStringLiteral("watts"), QStringLiteral("0000")},
         {QStringLiteral("myGrid"), QStringLiteral("WW00ww")}, {QStringLiteral("park"), QStringLiteral("US-00000")},
         {QStringLiteral("summit"), QStringLiteral("W0W/WW-000")}, {QStringLiteral("contest"), QStringLiteral("CQ-WW-SSB-0")}};

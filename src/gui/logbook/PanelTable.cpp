@@ -84,7 +84,9 @@ void PanelTable::placeRowWidgets()
     for (int row = std::max(first, 0); row <= last; ++row) {
         const QModelIndex index = model()->index(row, column);
         if (indexWidget(index)) { continue; }
-        setIndexWidget(index, m_make(row, viewport()));
+        QWidget* const widget = m_make(row, viewport());
+        if (!widget) { continue; } // This row has none.
+        setIndexWidget(index, widget);
         m_placed.append(index);
     }
 }

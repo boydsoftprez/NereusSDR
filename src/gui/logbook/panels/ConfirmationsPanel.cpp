@@ -589,15 +589,18 @@ void ConfirmationsPanel::showCards()
     QString words;
     if (!m_cards.isEmpty()) {
         QStringList parts;
-        const auto part = [&parts](int count, const QString& one, const QString& many) {
-            if (count > 0) { parts << (count == 1 ? one : many.arg(count)); }
+        const auto part = [&parts](int count, const QString& many) {
+            if (count > 0) { parts << many.arg(count); }
         };
-        part(countries, tr("1 country"), tr("%1 countries"));
-        part(states, tr("1 state"), tr("%1 states"));
-        part(zones, tr("1 zone"), tr("%1 zones"));
+        // Cards, not what is unconfirmed: one card for a country can bring a
+        // state and a zone too, so the Awards panel counts more of those.
+        part(countries, tr("%1 for a country"));
+        part(states, tr("%1 for a state"));
+        part(zones, tr("%1 for a zone"));
         QString list = parts.takeLast();
         if (!parts.isEmpty()) { list = tr("%1 and %2").arg(parts.join(QStringLiteral(", ")), list); }
-        words = tr("You worked %1 with no confirmation.").arg(list);
+        words = m_cards.size() == 1 ? tr("1 card would count: %1.").arg(list)
+                                    : tr("%1 cards would count: %2.").arg(QString::number(m_cards.size()), list);
         if (m_needed > 0) {
             words += u' ' + (m_needed == 1 ? tr("You need 1 more country for DXCC.") : tr("You need %1 more countries for DXCC.").arg(m_needed));
         }
