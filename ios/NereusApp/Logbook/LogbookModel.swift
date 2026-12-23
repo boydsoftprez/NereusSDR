@@ -118,7 +118,12 @@ final class LogbookModel {
 
     /// Where the app keeps its copies of the Cores' logs.
     static var appFolder: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Logbook", isDirectory: true)
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(UITestBand.logArgument) {
+            return FileManager.default.temporaryDirectory.appendingPathComponent("logbook-\(UUID().uuidString)", isDirectory: true)
+        }
+        #endif
+        return URL.applicationSupportDirectory.appendingPathComponent("Logbook", isDirectory: true)
     }
 
     /// The Cores whose log was found on this phone; a copy stays.

@@ -190,7 +190,7 @@ final class LogRadioScreen {
     ]
 
     /// Each kept control's frame in the window, to half a point.
-    static func frames(in window: UIWindow) -> [String: CGRect] {
+    static func frames(in window: UIWindow, kept: Set<String> = LogRadioScreen.kept) -> [String: CGRect] {
         var found: [String: CGRect] = [:]
         var queue: [NSObject] = [window]
         var next = 0

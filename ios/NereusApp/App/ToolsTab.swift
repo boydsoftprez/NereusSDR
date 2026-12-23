@@ -19,6 +19,8 @@
 // 2026-12-22: Station logbook plan Task 31, the Logbook and its pages, "1 question" on its
 //   row, and Edit beside a contact.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the iPad's Log panel opens the Logbook or a page of it.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusMirror
@@ -43,6 +45,14 @@ final class ToolsRouter: ObservableObject {
     @Published private(set) var voiceKeyerRequest: UInt64 = 0
     /// Opens Voice Keyer (VOICE's All settings ›, an empty message over the pan).
     func openVoiceKeyer() { voiceKeyerRequest &+= 1 }
+    @Published private(set) var logbookRequest: UInt64 = 0
+    /// The page the Logbook opens on; nil opens its list.
+    private(set) var logbookPage: ToolsTab.Page?
+    /// Opens the Logbook, or a page of it (the iPad's Log panel).
+    func openLogbook(_ page: ToolsTab.Page? = nil) {
+        logbookPage = page
+        logbookRequest &+= 1
+    }
     @Published private(set) var listRequest: UInt64 = 0
     /// Shows the Tools list itself, every page closed (a swipe mapped to Tools).
     func openList() { listRequest &+= 1 }
@@ -311,6 +321,9 @@ struct ToolsTab: View {
         }
         .onChange(of: router.voiceKeyerRequest) { _, _ in
             route = [.voiceKeyer]
+        }
+        .onChange(of: router.logbookRequest) { _, _ in
+            route = [.logbook] + (router.logbookPage.map { [$0] } ?? [])
         }
         .onChange(of: router.listRequest) { _, _ in
             route = []

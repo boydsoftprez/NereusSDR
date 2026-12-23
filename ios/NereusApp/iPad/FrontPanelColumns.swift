@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the iPad upright: the S-meter and Band Stack, RX and TX in three columns below the band, like a radio's front panel
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-22: Station logbook plan Task 34, the Log panel between the S-Meter and Band Stack.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import SwiftUI
 
@@ -16,6 +19,8 @@ struct FrontPanelColumns: View {
     var openSettings: () -> Void = {}
     /// Opens Setup's Band Stack page.
     var openBandStackSetup: () -> Void = {}
+    /// The Log panel under the S-Meter, which scrolls with Band Stack; nil leaves it out.
+    var log: LogPanelConfig?
 
     /// The three columns, in the board's order.
     enum Column: CaseIterable {
@@ -36,9 +41,20 @@ struct FrontPanelColumns: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     AnalogSMeter(model: main.sMeter)
-                    BandStackApplet(model: main.controls(for: main.toolbarPan).bandStack, width: column,
-                                    openSetup: openBandStackSetup)
-                        .frame(maxHeight: .infinity, alignment: .top)
+                    if let log {
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                LogPanel(log, hasForm: false)
+                                BandStackApplet(model: main.controls(for: main.toolbarPan).bandStack, width: column,
+                                                scrolls: false, openSetup: openBandStackSetup)
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                    } else {
+                        BandStackApplet(model: main.controls(for: main.toolbarPan).bandStack, width: column,
+                                        openSetup: openBandStackSetup)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
                 }
                 .frame(width: column)
                 .frame(maxHeight: .infinity, alignment: .top)

@@ -17,6 +17,8 @@
 // 2026-11-22: the live RXL gain is a meter reading: a new one refreshes
 // rxlLifts from the readings and no longer builds the slices again. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, where every flag is, for the iPad's entry card to keep off.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -357,6 +359,15 @@ final class BandSlicesModel: ObservableObject {
     /// round buttons, in the band's points: the band's notices keep clear
     /// of the flags' buttons and of Take control on a listened slice's flag.
     @Published var flagRects: [CGRect] = []
+    /// Every flag on the band with whose it is, a folded one too, in the
+    /// band's points: the iPad's entry card keeps off them. Not published:
+    /// it moves with each tuning step, and only the card follows it.
+    let flagPlaces = CurrentValueSubject<[FlagPlace], Never>([])
+
+    struct FlagPlace: Equatable {
+        let id: Int
+        let rect: CGRect
+    }
     /// For each slice in `takenHere`, the control revision the take made:
     /// until the mirror reaches it the slice may still read as listened.
     private var takenAtRevision: [Int: Int64] = [:]

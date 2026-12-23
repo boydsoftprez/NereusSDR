@@ -1,7 +1,7 @@
 // NereusSDR for iOS: the desktop's button column at the band's top-left, on the iPad and the phone held sideways, and the menus it opens
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
-// 2026-12-22: Station logbook plan Task 32, a LOG row on a phone held sideways.
+// 2026-12-22: Station logbook plan Tasks 32 and 34, a LOG row on a phone held sideways and on the iPad.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
@@ -451,7 +451,7 @@ struct BandButtonColumn: View {
     let onOpen: (PanIdentity) -> Void
     /// Where the PTT is held while keyed (``PttLatch``), for the note to keep clear of.
     var pttHold: PttLatchHold?
-    /// Opens the entry sheet, on a phone whose block has LOG; nil without it.
+    /// LOG's action, where the block has its row; nil without it.
     var openLog: (() -> Void)?
 
     /// The Core's words for the column's last refused request, shown for a moment.

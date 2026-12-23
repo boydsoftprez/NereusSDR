@@ -1,4 +1,4 @@
-// NereusSDR for iOS: the entry sheet: a contact as it is typed, what QRZ and the log add to it, and PTT in reach
+// NereusSDR for iOS: the entry form, in a sheet or on the iPad's radio screen: a contact as it is typed, what QRZ and the log add to it, and PTT in reach
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import NereusMirror
@@ -79,6 +79,9 @@ final class EntryModel {
     /// The contact just logged, for a line under the form.
     private(set) var logged: String?
     private(set) var isSaving = false
+    /// A field of the iPad's Log panel or card has the typing: the radio
+    /// screen then stays where it is under the keyboard.
+    private(set) var isTyping = false
 
     init(logbook: LogbookModel, settings: PhoneSettings, place: PhonePlace, rest: Duration = .milliseconds(450),
          now: @escaping () -> Date = { Date() }, radio: @escaping () -> Radio?) {
@@ -154,6 +157,9 @@ final class EntryModel {
 
     // MARK: From where
 
+    /// What this device is called.
+    var here: String { settings.isPad ? "iPad" : "phone" }
+
     var fromPhone: Bool { settings.logFromHere && (chosenFromPhone ?? true) }
 
     /// "From Home · FN31".
@@ -162,7 +168,7 @@ final class EntryModel {
             let home = LogText.grid(logbook.stationGrid())
             return home.isEmpty ? "From Home" : "From Home \u{00B7} \(home)"
         }
-        return "From this phone \u{00B7} \(place.grid ?? (place.isFinding ? "finding the grid" : "no grid yet"))"
+        return "From this \(here) \u{00B7} \(place.grid ?? (place.isFinding ? "finding the grid" : "no grid yet"))"
     }
 
     // MARK: Who
@@ -252,7 +258,7 @@ final class EntryModel {
             return nil
         }
         if let reason = logbook.reason {
-            return "\(reason). The contact is saved on this phone, and QRZ fills in the rest later."
+            return "\(reason). The contact is saved on this \(here), and QRZ fills in the rest later."
         }
         return switch logbook.lookups[call] {
         case .asking: "Asking QRZ\u{2026}"
@@ -288,7 +294,7 @@ final class EntryModel {
         }
         let here = fromPhone ? place.grid ?? "" : LogText.grid(logbook.stationGrid())
         if fromPhone, here.isEmpty {
-            throw Problem(text: "This phone's grid is not known yet. Choose Home, or try again.")
+            throw Problem(text: "This \(here)'s grid is not known yet. Choose Home, or try again.")
         }
         let stamp = LogTime.text(now()), clock = stamp.dropFirst(11).prefix(8)
         let (mode, submode) = ContactDraft.adif(mode: tuned.mode)
@@ -354,6 +360,17 @@ final class EntryModel {
         logged = nil
     }
 
+    /// Something is typed that Escape would clear.
+    var hasTyped: Bool {
+        ![call, reference, note, typedSent ?? "", typedReceived ?? "", typedName ?? "", typedGrid ?? ""].allSatisfy(\.isEmpty)
+    }
+
+    func typing(_ on: Bool) {
+        if on != isTyping {
+            isTyping = on
+        }
+    }
+
     /// The callsign was typed: what was said about the last contact goes.
     func typed() {
         if !call.isEmpty {
@@ -392,10 +409,27 @@ struct LogEntryHost: View {
     }
 }
 
-/// New contact. PTT is the radio's own, press and hold as in the Roundtable
-/// sheet, beside Log contact at the foot, or at the side sideways, where the
-/// keyboard does not cover it.
+/// New contact, the app's one entry form: the phone's sheet, the iPad's Log
+/// panel and its card over the band. PTT is the radio's own, press and hold as
+/// in the Roundtable sheet, beside Log contact at the foot, or at the side
+/// sideways, where the keyboard does not cover it.
+///
+/// In the panel and the card a keyboard's Return logs, Escape clears and Tab
+/// goes through the fields, round to the first. Those keys end here, so none
+/// of them reaches the radio's controls beside the form.
 struct EntrySheet: View {
+    enum Place {
+        case sheet, panel, card
+    }
+
+    /// What the radio screen asks of the panel's form; each press adds one.
+    struct Asks: Equatable {
+        /// LOG: the callsign takes the typing.
+        var callsign = 0
+        /// Log contact, from the foot the column keeps over the keyboard.
+        var log = 0
+    }
+
     @Bindable var model: EntryModel
     let transmit: TransmitModel
     @ObservedObject var slices: BandSlicesModel
@@ -404,6 +438,14 @@ struct EntrySheet: View {
     var holdObserver: ((PttHold.Action) -> Void)?
     /// Pictures and tests leave the keyboard down.
     var opensKeyboard = true
+    var place = Place.sheet
+    var asks = Asks()
+    /// The column shows PTT and Log contact over the keyboard, so the panel does not.
+    var footIsApart = false
+    /// Closes the card.
+    var close: (() -> Void)?
+    /// The panel's field that takes the typing, by its identifier.
+    var typingIn: ((String?) -> Void)?
     @State private var choosesRadio = false
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
@@ -414,37 +456,165 @@ struct EntrySheet: View {
     }
 
     static let pttDiameter: CGFloat = 62
+    /// A card this wide has its fields on two lines.
+    static let wideCard: CGFloat = 520
 
     var body: some View {
-        GeometryReader { proxy in
-            if proxy.size.width > max(500, proxy.size.height) {
-                sideways
-            } else {
-                upright
+        Group {
+            switch place {
+            case .sheet:
+                GeometryReader { proxy in
+                    if proxy.size.width > max(500, proxy.size.height) {
+                        sideways
+                    } else {
+                        upright()
+                    }
+                }
+            case .card:
+                GeometryReader { proxy in
+                    upright(from: proxy.size.width >= Self.wideCard)
+                }
+            case .panel:
+                panel
             }
         }
         .onChange(of: model.usesOther, initial: true) { _, other in
-            // A radio still to be described is asked for at once.
-            choosesRadio = choosesRadio || (other && model.tuned.band.isEmpty)
+            // A radio still to be described is asked for at once. The panel is always there, and asks when it logs.
+            choosesRadio = choosesRadio || (place != .panel && other && model.tuned.band.isEmpty)
         }
         .task {
+            guard place != .panel else {
+                return
+            }
             if opensKeyboard {
                 focus = .call
             }
             await model.opened()
         }
+        // The panel opens with the screen, and again whenever there is a radio to read, or none any more.
+        .onChange(of: model.radio() == nil, initial: true) {
+            if place == .panel {
+                Task { await model.opened() }
+            }
+        }
         .task(id: model.lookKey) { await model.look() }
         .onChange(of: model.call) { _, _ in model.typed() }
+        .onChange(of: focus) { before, now in moved(from: before, to: now) }
+        .onChange(of: asks.callsign) { focus = .call }
+        .onChange(of: asks.log) { submit() }
+        .onDisappear {
+            if place != .sheet {
+                model.typing(false)
+            }
+        }
+    }
+
+    // MARK: A keyboard's keys, in the panel and the card
+
+    /// The fields in the order Tab takes them.
+    private var tabOrder: [Field] {
+        (choosesRadio && model.usesOther ? [.megahertz] : []) + [.call, .sent, .received, .name, .grid, .reference, .note]
+    }
+
+    /// The field Tab goes to from `field`; it stays in the form, last to first.
+    static func next(after field: Field, in order: [Field], back: Bool) -> Field {
+        guard let at = order.firstIndex(of: field) else {
+            return .call
+        }
+        return order[(at + (back ? order.count - 1 : 1)) % order.count]
+    }
+
+    /// What Shift and Tab send on some keyboards.
+    private static let backTab = KeyEquivalent("\u{19}")
+
+    private func pressed(_ press: KeyPress, in field: Field) -> KeyPress.Result {
+        guard place != .sheet else {
+            return .ignored
+        }
+        switch press.key {
+        case .return:
+            submit()
+        case .escape:
+            escape()
+        case .tab, Self.backTab:
+            focus = Self.next(after: field, in: tabOrder, back: press.key == Self.backTab || press.modifiers.contains(.shift))
+        default:
+            return .ignored
+        }
+        return .handled
+    }
+
+    /// Escape clears what is typed; with nothing typed it closes the card, or puts the panel's keyboard away.
+    private func escape() {
+        if model.hasTyped {
+            model.clear()
+            focus = .call
+        } else {
+            shut()
+        }
+    }
+
+    private func moved(from before: Field?, to now: Field?) {
+        guard place != .sheet else {
+            return
+        }
+        model.typing(now != nil)
+        typingIn?(now.map(Self.identifier))
+        if place == .panel, before == nil, now != nil, settings.logFromHere {
+            // The panel is always open: where the iPad is, is read as a contact is begun.
+            Task { await model.place.find() }
+        }
+    }
+
+    private func shut() {
+        switch place {
+        case .sheet: dismiss()
+        case .card: close?()
+        case .panel: focus = nil
+        }
+    }
+
+    private func submit() {
+        Task {
+            guard await model.log() else {
+                choosesRadio = choosesRadio || model.tuned.band.isEmpty
+                return
+            }
+            if settings.logStaysOpen {
+                focus = opensKeyboard ? .call : nil
+            } else {
+                shut()
+            }
+        }
     }
 
     // MARK: The two arrangements
 
-    private var upright: some View {
+    /// The form as it stands in the iPad's column.
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LogbookChrome.Side(spacing: 8) {
+                radioButton
+                Spacer(minLength: 0)
+                fromMenu
+            }
+            form
+            if !footIsApart {
+                logButton
+            }
+        }
+    }
+
+    /// `from` puts where the contact is logged from in the top line.
+    private func upright(from: Bool = false) -> some View {
         VStack(spacing: 0) {
             // The top line stays put, so the radio and Close are always there.
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 8) {
                     title
+                    if from {
+                        fromMenu
+                    }
                     Spacer(minLength: 4)
                     if !type.isAccessibilitySize {
                         radioButton
@@ -456,7 +626,7 @@ struct EntrySheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 14)
+            .padding(.top, place == .card ? 8 : 14)
             .padding(.bottom, 8)
             ScrollView {
                 form
@@ -515,11 +685,23 @@ struct EntrySheet: View {
             } else if model.asksDataMode {
                 chips("Mode", EntryModel.dataModes, chosen: model.dataMode, id: "entry.dataMode") { model.dataMode = $0 }
             }
-            ViewThatFits(in: .horizontal) {
-                wide.frame(minWidth: 500)
+            if place == .panel {
                 narrow
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        wide
+                        said
+                    }
+                    .frame(minWidth: 500)
+                    VStack(alignment: .leading, spacing: 10) {
+                        narrow
+                        if place == .sheet {
+                            said
+                        }
+                    }
+                }
             }
-            said
         }
     }
 
@@ -541,9 +723,16 @@ struct EntrySheet: View {
     }
 
     private var narrow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            fromMenu
+        VStack(alignment: .leading, spacing: place == .sheet ? 10 : 8) {
+            if place != .panel {
+                fromMenu
+            }
             callField
+            if place != .sheet {
+                // Its room is kept, so the fields under it stay put as the answer comes.
+                VStack(alignment: .leading, spacing: 4) { said }
+                    .frame(minHeight: 46, alignment: .top)
+            }
             LogbookChrome.Side(spacing: 8, alignment: .top) {
                 sentField.frame(maxWidth: type.isAccessibilitySize ? .infinity : 74)
                 receivedField.frame(maxWidth: type.isAccessibilitySize ? .infinity : 74)
@@ -593,7 +782,7 @@ struct EntrySheet: View {
     }
 
     private var closeButton: some View {
-        Button { dismiss() } label: {
+        Button { shut() } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 14, weight: .bold))
                 .frame(width: 40, height: 40)
@@ -614,7 +803,7 @@ struct EntrySheet: View {
                 model.chosenFromPhone = true
                 Task { await model.place.find() }
             } label: {
-                Text("Where this phone is")
+                Text("Where this \(model.here) is")
                 if !settings.logFromHere {
                     Text("Turn it on in Logbook settings.")
                 }
@@ -768,6 +957,14 @@ struct EntrySheet: View {
                 .keyboardType(which == .name || which == .note ? .default : keys)
                 .submitLabel(.done)
                 .focused($focus, equals: which)
+                .onKeyPress(keys: [.return, .escape, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
+                .onSubmit {
+                    // The screen's own keyboard. The field keeps the typing until the contact is saved.
+                    if place != .sheet {
+                        focus = which
+                        submit()
+                    }
+                }
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .workspaceInset()
@@ -775,7 +972,11 @@ struct EntrySheet: View {
                 .accessibilityIdentifier(id)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .id(id)
     }
+
+    /// A field's identifier, which the column scrolls to.
+    static func identifier(_ field: Field) -> String { "entry.\(field)" }
 
     // MARK: What is known, and what was done
 
@@ -788,9 +989,9 @@ struct EntrySheet: View {
         }
         if model.typedCall != nil, let station = model.station {
             tags(station)
-            let place = model.placeText
-            if !place.isEmpty {
-                line(place, ChromeColours.text, id: "entry.place")
+            let town = model.placeText
+            if !town.isEmpty {
+                line(town, ChromeColours.text, id: "entry.place")
             }
             if let path = model.path {
                 line("\(path.degrees)\u{00B0}, \(path.distanceText)", ChromeColours.textDim, id: "entry.path")
@@ -837,19 +1038,16 @@ struct EntrySheet: View {
     }
 
     private var logButton: some View {
-        Button {
-            Task {
-                guard await model.log() else {
-                    choosesRadio = choosesRadio || model.tuned.band.isEmpty
-                    return
-                }
-                if settings.logStaysOpen {
-                    focus = opensKeyboard ? .call : nil
-                } else {
-                    dismiss()
-                }
-            }
-        } label: {
+        EntryLogButton(isSaving: model.isSaving, action: submit)
+    }
+}
+
+struct EntryLogButton: View {
+    let isSaving: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Text("Log contact")
                 .logbookFont(16, .bold)
                 .lineLimit(1)
@@ -858,7 +1056,7 @@ struct EntrySheet: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
         }
         .buttonStyle(WorkspaceButtonStyle(.litGreen))
-        .disabled(model.isSaving)
+        .disabled(isSaving)
         .accessibilityIdentifier("entry.log")
     }
 }

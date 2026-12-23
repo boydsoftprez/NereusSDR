@@ -273,7 +273,6 @@ struct LogbookSettingsPage: View {
     static let title = "Logbook settings"
     static let computerNote =
         "These change it for every device. The Wavelog, QRZ logbook, eQSL and LoTW sign-ins are set up on a computer."
-    private static let iPadReason = "The iPad's radio screen does not have this yet."
 
     @Bindable var model: LogbookSettingsModel
     @ObservedObject var settings: PhoneSettings
@@ -296,10 +295,10 @@ struct LogbookSettingsPage: View {
 
     private var radioScreen: some View {
         SetupPanelSection("Radio screen", tag: .thisPhone) {
-            row("Show the LOG button", "Upright, beside VOICE. Sideways, under BAND and ATT.", isOn: $settings.logButtonShown,
-                reason: settings.isPad ? Self.iPadReason : nil, id: "logSettings.button")
-            row("Show the Log panel", "In the iPad's column of panels", isOn: $settings.logPanelShown,
-                reason: settings.isPad ? Self.iPadReason : "Only an iPad has it.", id: "logSettings.panel")
+            row("Show the LOG button", settings.isPad ? "Under ATT. In a narrow window, beside VOICE."
+                    : "Upright, beside VOICE. Sideways, under BAND and ATT.", isOn: $settings.logButtonShown, id: "logSettings.button")
+            row("Show the Log panel", settings.isPad ? "Under the S-Meter" : "In the iPad's column of panels",
+                isOn: $settings.logPanelShown, reason: settings.isPad ? nil : "Only an iPad has it.", id: "logSettings.panel")
         }
     }
 
