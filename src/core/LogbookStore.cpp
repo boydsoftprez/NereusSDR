@@ -331,7 +331,10 @@ Condition conditionOf(const LogFilter& filter)
     if (filter.needsYou) {
         out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE " + QString::fromLatin1(kIsOpen) + ")");
     }
-    if (!filter.check.isEmpty()) { out.require("0"); }
+    // What LogChecks found in the contact as it is now.
+    if (!filter.check.isEmpty()) {
+        out.require("(uid,rev) IN (SELECT uid,rev FROM temp.check_findings WHERE rule=?)", {filter.check});
+    }
     // Last, so that it is asked only of what the rest leaves.
     for (const QString& word : LogbookSchema::searchable(filter.text).simplified().split(u' ', Qt::SkipEmptyParts)) {
         out.require("instr(search_text,?)>0", {word});
@@ -643,7 +646,15 @@ bool LogbookStore::commit(bool adding)
 bool LogbookStore::open(const QString& path)
 {
     if (path.isEmpty() || m_db.isValid()) { return fail("Invalid logbook path or already open."); }
-    if (openFile(path)) { return true; }
+    if (openFile(path)) {
+        // Of this connection only. LogChecks fills it. Without it nothing else
+        // is lost, so this does not say that the log could not be opened.
+        const QString error = m_error;
+        runs("CREATE TEMP TABLE IF NOT EXISTS check_findings(rule TEXT NOT NULL,uid TEXT NOT NULL,rev INTEGER NOT NULL,"
+             "PRIMARY KEY(rule,uid)) WITHOUT ROWID");
+        m_error = error;
+        return true;
+    }
     // Nothing can be asked of a log that did not open, and each answer says why.
     m_db.close();
     m_notice = m_error;

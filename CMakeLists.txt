@@ -1400,7 +1400,9 @@ set(CORE_SOURCES
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
+    src/core/logbook/Confirmations.cpp
     src/core/logbook/ContactFields.cpp
+    src/core/logbook/LogChecks.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp

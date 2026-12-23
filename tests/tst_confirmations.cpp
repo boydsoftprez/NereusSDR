@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original tests of the logbook's confirmations.
+#include "core/AdifLog.h"
+#include "core/LogbookStore.h"
+#include "core/logbook/Confirmations.h"
+#include "core/logbook/LogbookBackups.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWorker.h"
+#include "core/logbook/ServiceQueue.h"
+
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <memory>
+
+using namespace NereusSDR;
+
+namespace {
+
+using Fields = QMap<QString, QString>;
+const QString kHere = QStringLiteral("somewhere");
+
+ContactChange contact(const char* call, const char* time, const Fields& more = {})
+{
+    Fields fields{{"CALL", call}, {"QSO_DATE", "20260105"}, {"TIME_ON", time}, {"BAND", "20m"}, {"MODE", "FT8"}};
+    for (auto it = more.cbegin(); it != more.cend(); ++it) { fields.insert(it.key(), it.value()); }
+    return {QUuid::createUuid(), LogAction::Add, 0, fields};
+}
+
+QVector<LogEntry> records(const QByteArray& adif) { return AdifLog::parse(adif); }
+
+// The log of a Core, with no window.
+struct Core {
+    QTemporaryDir dir;
+    std::unique_ptr<LogbookService> service;
+    QObject here;
+
+    explicit Core(const QVector<ContactChange>& contacts)
+    {
+        service = std::make_unique<LogbookService>(LogbookPlaces{dir.filePath("log.sqlite"), dir.filePath("backups"), dir.path()},
+                                                   [] { return QDateTime(QDate(2026, 12, 22), QTime(12, 0)); });
+        for (qsizetype at = 0; at < contacts.size(); at += LogbookStore::kBatch) {
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.source = LogSource::Import; // So that none waits for a service.
+            set.changes = contacts.mid(at, LogbookStore::kBatch);
+            ask<ApplyResult>([set](LogbookStore& store) { return store.apply(set, kHere); });
+        }
+    }
+    template <typename T>
+    T ask(std::function<T(LogbookStore&)> work)
+    {
+        std::optional<T> out;
+        service->worker()->ask<T>(&here, std::move(work), [&out](T answer) { out = std::move(answer); });
+        return QTest::qWaitFor([&out] { return out.has_value(); }, 10000) ? *out : T();
+    }
+    ConfirmationReport confirm(LogSource source, const QVector<LogEntry>& from)
+    {
+        std::optional<ConfirmationReport> out;
+        applyConfirmations(service.get(), source, from, &here, [&out](const ConfirmationReport& report) { out = report; });
+        if (!QTest::qWaitFor([&out] { return out.has_value(); }, 10000)) { return {0, 0, 0, {}, {}, {}, "no answer"}; }
+        return *out;
+    }
+    QString field(const QUuid& uid, const QString& name)
+    {
+        return ask<QString>([uid, name](LogbookStore& store) { return store.contact(uid).value_or(LogContact()).field(name); });
+    }
+    qint64 head()
+    {
+        return ask<qint64>([](LogbookStore& store) { return store.headSeq(); });
+    }
+};
+
+} // namespace
+
+class TestConfirmations : public QObject {
+    Q_OBJECT
+private slots:
+    void eachServiceSetsItsOwnFields_data()
+    {
+        QTest::addColumn<int>("source");
+        QTest::addColumn<QByteArray>("says");
+        QTest::addColumn<QStringList>("fields");
+        QTest::addColumn<int>("forAwards");
+        QTest::newRow("LoTW") << int(LogSource::Lotw) << QByteArray("<QSL_RCVD:1>Y <QSLRDATE:8>20260110 <GRIDSQUARE:4>PM95 <NAME:4>Alma ")
+                              << QStringList{"LOTW_QSLRDATE", "LOTW_QSL_RCVD"} << 1;
+        QTest::newRow("eQSL") << int(LogSource::Eqsl) << QByteArray("<QSL_SENT:1>Y <RST_SENT:3>-05 ")
+                              << QStringList{"EQSL_QSL_RCVD"} << 0;
+        QTest::newRow("QRZ") << int(LogSource::QrzLogbook) << QByteArray("<APP_QRZLOG_STATUS:1>C <APP_QRZLOG_QSLDATE:8>20260110 ")
+                             << QStringList{"APP_QRZLOG_QSLDATE", "APP_QRZLOG_STATUS"} << 0;
+    }
+
+    void eachServiceSetsItsOwnFields()
+    {
+        QFETCH(int, source);
+        QFETCH(QByteArray, says);
+        QFETCH(QStringList, fields);
+        QFETCH(int, forAwards);
+        const ContactChange logged = contact("JA9QXD", "120000", {{"NAME", "Bruno"}});
+        Core core({logged});
+        // Another mode of the same group, and 30 minutes off.
+        const QVector<LogEntry> file = records("<CALL:6>ja9qxd <QSO_DATE:8>20260105 <TIME_ON:6>123000 <BAND:3>20M <MODE:4>DATA "
+                                               + says + "<EOR>");
+        QCOMPARE(file.size(), 1);
+        const ConfirmationReport report = core.confirm(LogSource(source), file);
+        QVERIFY2(report.problem.isEmpty(), qPrintable(report.problem));
+        QCOMPARE(report.confirmed, 1);
+        QVERIFY(!report.group.isNull());
+        const auto history = core.ask<QVector<LogChange>>([uid = logged.uid](LogbookStore& store) { return store.historyOf(uid); });
+        QCOMPARE(history.size(), 2);
+        QCOMPARE(QStringList(history.last().fields.keys()), fields);
+        QCOMPARE(history.last().source, LogSource(source));
+        QCOMPARE(history.last().groupId, report.group);
+        QCOMPARE(core.field(logged.uid, "NAME"), "Bruno");
+        LogFilter confirmed;
+        confirmed.confirmed = 1;
+        QCOMPARE(core.ask<qint64>([confirmed](LogbookStore& store) { return store.page(confirmed, {}, 0, 0).total; }), forAwards);
+        // Nothing goes to a service because of it.
+        QCOMPARE(core.ask<int>([](LogbookStore& store) { return store.counts(kHere).waiting; }), 0);
+
+        // The same file again.
+        const qint64 before = core.head();
+        const ConfirmationReport again = core.confirm(LogSource(source), file);
+        QCOMPARE(again.confirmed, 0);
+        QCOMPARE(again.already, 1);
+        QVERIFY(again.group.isNull() && again.problem.isEmpty());
+        QCOMPARE(core.head(), before);
+    }
+
+    void noMatchAndTwoMatchesChangeNothing()
+    {
+        Core core({contact("JA9QXD", "120000"), contact("JA9QXD", "121500"), contact("DL9QXC", "120000")});
+        const qint64 before = core.head();
+        const ConfirmationReport report = core.confirm(LogSource::Lotw, records(
+            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // Two.
+            "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>123001 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // Too late.
+            "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>40M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // The band.
+            "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:2>CW <QSL_RCVD:1>Y <EOR>"     // The mode.
+            "<CALL:8>DL9QXC/P <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"  // The callsign.
+            "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>N <EOR>")); // Not confirmed.
+        QVERIFY2(report.problem.isEmpty(), qPrintable(report.problem));
+        QCOMPARE(report.confirmed, 0);
+        QCOMPARE(report.twoMatches.size(), 1);
+        QCOMPARE(report.twoMatches.first().call, "JA9QXD");
+        QCOMPARE(report.noMatch.size(), 4);
+        QCOMPARE(report.others, 1);
+        QCOMPARE(core.head(), before);
+    }
+
+    void manyAreOneStepToUndo()
+    {
+        QVector<ContactChange> contacts;
+        QByteArray file;
+        for (int i = 0; i < 150; ++i) {
+            const QByteArray call = QStringLiteral("DL%1Q%2").arg(i % 10).arg(QChar('A' + i / 10)).toLatin1() + "X";
+            contacts.append(contact(call.constData(), "120000"));
+            file += "<CALL:" + QByteArray::number(call.size()) + ">" + call
+                + " <QSO_DATE:8>20260105 <TIME_ON:4>1201 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>\n";
+        }
+        Core core(contacts);
+        const ConfirmationReport report = core.confirm(LogSource::Lotw, records(file + file)); // Each twice.
+        QVERIFY2(report.problem.isEmpty(), qPrintable(report.problem));
+        QCOMPARE(report.confirmed, 150);
+        QCOMPARE(report.already, 150);
+        const auto confirmed = [&core] {
+            return core.ask<int>([](LogbookStore& store) {
+                LogFilter filter;
+                filter.confirmed = 1;
+                return int(store.page(filter, {}, 0, 0).total);
+            });
+        };
+        QCOMPARE(confirmed(), 150);
+        QTRY_VERIFY(!core.service->backups()->entries().isEmpty()); // It changed more than 20.
+        std::optional<ApplyResult> undone;
+        core.service->undo(report.group, QUuid::createUuid(), {}, &core.here, [&undone](const ApplyResult& result) { undone = result; });
+        QTRY_VERIFY(undone);
+        QCOMPARE(undone->status, ApplyResult::Status::Applied);
+        QCOMPARE(confirmed(), 0);
+    }
+
+    void onlyTheThreeServicesConfirm()
+    {
+        Core core({contact("JA9QXD", "120000")});
+        const ConfirmationReport report = core.confirm(LogSource::Wavelog, records(
+            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <EOR>"));
+        QVERIFY(!report.problem.isEmpty());
+        QCOMPARE(report.confirmed, 0);
+    }
+
+    void whoToAskIsWhatWouldCount()
+    {
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        set.changes = {
+            contact("JA9QXD", "120000", {{"LOTW_QSL_RCVD", "Y"}}), contact("JA8QXE", "130000"), // Japan and zone 25 are done.
+            contact("DL9QXC", "120000", {{"EQSL_QSL_RCVD", "Y"}, {"APP_QRZLOG_STATUS", "C"}}),  // These two do not count.
+            contact("DL8QXC", "130000", {{"ADDRESS", "Alma\nBeispielweg 1\n12345 Musterstadt"}, {"NAME", "Alma"}, {"QSL_VIA", "bureau"}}),
+            contact("K4QSH", "120000", {{"STATE", "GA"}, {"QSL_RCVD", "Y"}, {"CQZ", "5"}}),
+            contact("K8QSH", "120000", {{"STATE", "OH"}, {"CQZ", "4"}}),
+            contact("W3QSD", "120000", {{"STATE", "DC"}, {"CQZ", "5"}}),
+            contact("W6QSH", "120000", {{"STATE", "ZZ"}, {"CQZ", "3"}})};
+        QCOMPARE(store.apply(set).status, ApplyResult::Status::Applied);
+
+        const auto words = [&store] {
+            QStringList out;
+            for (const CardToAsk& card : Confirmations::whoToAsk(store)) {
+                out << QStringLiteral("%1 %2 %3%4").arg(card.name, card.contact.entry.call).arg(card.contacts).arg(card.asked ? " asked" : "");
+            }
+            return out;
+        };
+        // Germany brings zone 14 and Ohio brings zone 4. DC counts as Maryland.
+        QCOMPARE(words(), (QStringList{"Fed. Rep. of Germany DL8QXC 2", "Maryland W3QSD 1", "Ohio K8QSH 1", "3 W6QSH 1"}));
+
+        const LogContact alma = Confirmations::whoToAsk(store).first().contact;
+        QVERIFY(Confirmations::hasAddress(alma));
+        QCOMPARE(Confirmations::address(alma), "Alma\nDL8QXC\nBeispielweg 1\n12345 Musterstadt\nQSL by way of bureau");
+        const LogContact ohio = Confirmations::whoToAsk(store).at(2).contact;
+        QVERIFY(!Confirmations::hasAddress(ohio));
+        QCOMPARE(Confirmations::address(ohio), "K8QSH\nUnited States\n(No street address in the log)");
+
+        // Asked, and still not confirmed. A later contact does not take its place.
+        ChangeSet asking;
+        asking.opId = QUuid::createUuid();
+        asking.changes = {Confirmations::asking(alma), contact("DL7QXC", "150000")};
+        QCOMPARE(store.apply(asking).status, ApplyResult::Status::Applied);
+        QCOMPARE(words().first(), "Fed. Rep. of Germany DL8QXC 3 asked");
+        ChangeSet came;
+        came.opId = QUuid::createUuid();
+        came.changes = {{alma.uid, LogAction::Edit, 2, {{"QSL_RCVD", "Y"}}}};
+        QCOMPARE(store.apply(came).status, ApplyResult::Status::Applied);
+        QCOMPARE(words().first(), "Maryland W3QSD 1");
+    }
+};
+
+QTEST_GUILESS_MAIN(TestConfirmations)
+#include "tst_confirmations.moc"

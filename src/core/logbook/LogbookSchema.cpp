@@ -303,6 +303,9 @@ bool createOtherTables(QSqlDatabase& db)
         "reported TEXT NOT NULL, PRIMARY KEY(destination,contact_number), UNIQUE(destination,uid))",
         "CREATE TABLE questions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, contacts TEXT NOT NULL,"
         "details TEXT NOT NULL, asked_at INTEGER NOT NULL, answer TEXT, answered_at INTEGER, answer_group TEXT, undone_answer TEXT)",
+        // What the operator called right in Check log. It counts while the
+        // contact has that revision, and stays with this copy of the log.
+        "CREATE TABLE checks_fine (uid TEXT NOT NULL, rule TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY(uid,rule))",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE alerts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE activations (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
