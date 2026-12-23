@@ -53,6 +53,7 @@
 #include "models/BandDefaults.h"
 #include "models/NewSliceDefaults.h"
 #include "models/AudioTools.h"
+#include "core/TxSliceArbiter.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "core/SliceOwnership.h"
@@ -417,6 +418,32 @@ private slots:
         QVERIFY(!reloaded.filterBeforeRade().has_value());
     }
 
+    void theTransmitFilterFollowsTheRadeVersion()
+    {
+        const QString mac = QStringLiteral("aa:bb:cc:dd:ee:06");
+        RadioModel radio;
+        TransmitModel& tx = radio.transmitModel();
+        tx.loadFromSettings(mac);
+        tx.setFilterLow(200);
+        tx.setFilterHigh(2800);
+        const auto edges = [&tx] { return std::pair{tx.filterLow(), tx.filterHigh()}; };
+
+        // V1 to V2 and back, on either sideband, then to voice: each version
+        // gets its own passband and the voice filter is never replaced.
+        radio.snapTransmitFilterForModeForTest(DSPMode::RADE_U);
+        QCOMPARE(edges(), (std::pair{650, 2350}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::RADE2_U);
+        QCOMPARE(edges(), (std::pair{1000, 2000}));
+        QCOMPARE(tx.filterBeforeRade(), (std::optional{std::pair{200, 2800}}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::RADE_L);
+        QCOMPARE(edges(), (std::pair{650, 2350}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::RADE2_L);
+        QCOMPARE(edges(), (std::pair{1000, 2000}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::USB);
+        QCOMPARE(edges(), (std::pair{200, 2800}));
+        QVERIFY(!tx.filterBeforeRade().has_value());
+    }
+
     void theFilterBeforeRadeSurvivesARestartInRade()
     {
         const QString mac = QStringLiteral("aa:bb:cc:dd:ee:02");
@@ -498,10 +525,62 @@ private slots:
         tx.setFilterLow(650);
         tx.setFilterHigh(2350);
         radio.snapTransmitFilterForModeForTest(DSPMode::RADE_U);
-        QVERIFY(!tx.filterBeforeRade().has_value());
         radio.snapTransmitFilterForModeForTest(DSPMode::USB);
         QCOMPARE(tx.filterLow(), 100);
         QCOMPARE(tx.filterHigh(), 3900);
+        QVERIFY(!tx.filterBeforeRade().has_value());
+    }
+
+    // 1000 to 2000 Hz is V2's passband and also an ordinary digital filter
+    // (the "Digi 1K@1500" TX profile). The operator's own is left alone.
+    void anOperatorsOwnOneKilohertzFilterIsNotTakenForRades()
+    {
+        RadioModel radio;
+        TransmitModel& tx = radio.transmitModel();
+        tx.loadFromSettings(QStringLiteral("aa:bb:cc:dd:ee:07"));
+        tx.setFilterHigh(2000);
+        tx.setFilterLow(1000);
+        const auto edges = [&tx] { return std::pair{tx.filterLow(), tx.filterHigh()}; };
+
+        radio.snapTransmitFilterForModeForTest(DSPMode::USB);
+        radio.snapTransmitFilterForModeForTest(DSPMode::DIGU);
+        QCOMPARE(edges(), (std::pair{1000, 2000}));
+        for (const DSPMode rade : {DSPMode::RADE_U, DSPMode::RADE2_U}) {
+            radio.snapTransmitFilterForModeForTest(rade);
+            QCOMPARE(edges(), radeAudioPassband(rade));
+            radio.snapTransmitFilterForModeForTest(DSPMode::DIGU);
+            QCOMPARE(edges(), (std::pair{1000, 2000}));
+        }
+    }
+
+    // Moving transmit between slices is not a mode change, but the filter must
+    // still be the one the newly transmitting slice's RADE version needs.
+    void theTransmitFilterFollowsTheTransmitSlice()
+    {
+        RadioModel radio;
+        TransmitModel& tx = radio.transmitModel();
+        tx.loadFromSettings(QStringLiteral("aa:bb:cc:dd:ee:08"));
+        const int v1 = radio.addSlice();
+        const int v2 = radio.addSlice();
+        const int voice = radio.addSlice();
+        QVERIFY(v1 >= 0 && v2 >= 0 && voice >= 0);
+        QVERIFY(radio.txSliceArbiter()->requestHandoff(voice)
+                || radio.txSliceArbiter()->txBoundSliceId() == voice);
+        radio.sliceById(v1)->setDspMode(DSPMode::RADE_U);
+        radio.sliceById(v2)->setDspMode(DSPMode::RADE2_U);
+        radio.sliceById(voice)->setDspMode(DSPMode::USB);
+        tx.setFilterLow(200);
+        tx.setFilterHigh(2800);
+        const auto edges = [&tx] { return std::pair{tx.filterLow(), tx.filterHigh()}; };
+
+        QVERIFY(radio.txSliceArbiter()->requestHandoff(v2));
+        QCOMPARE(edges(), (std::pair{1000, 2000}));
+        QVERIFY(radio.txSliceArbiter()->requestHandoff(v1));
+        QCOMPARE(edges(), (std::pair{650, 2350}));
+        QVERIFY(radio.txSliceArbiter()->requestHandoff(v2));
+        QCOMPARE(edges(), (std::pair{1000, 2000}));
+        QVERIFY(radio.txSliceArbiter()->requestHandoff(voice));
+        QCOMPARE(edges(), (std::pair{200, 2800}));
     }
 
     // ── A restored slice runs on what it shows ──────────────────────────

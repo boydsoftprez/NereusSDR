@@ -3604,6 +3604,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         if (newId >= 0) {
             pushTxFrequencyFromTxSlice();
         }
+        // The two RADE versions have different passbands, so the transmit
+        // filter follows the slice that now transmits, into and out of RADE.
+        if (const SliceModel* const bound = txBoundSlice();
+            bound && (isRadeDspMode(bound->dspMode()) || m_transmitModel.filterBeforeRade())) {
+            snapTransmitFilterForMode(bound->dspMode());
+        }
         pushTxModeAndBandpass();
         // From Thetis setup.cs:11096-11100 [v2.10.3.15] — two-tone
         // inversion reads the transmitter's current DSP mode. The slice
@@ -27534,25 +27540,30 @@ void RadioModel::snapTransmitFilterForMode(DSPMode mode)
             m_transmitModel.setFilterHigh(high);
         }
     };
-    const bool atRadePassband = m_transmitModel.filterLow() == 650
-        && m_transmitModel.filterHigh() == 2350;
+    // A kept filter is what says the transmitter is in RADE. The width alone
+    // cannot: 1000..2000 Hz is also an ordinary digital filter.
+    const std::pair<int, int> current{m_transmitModel.filterLow(), m_transmitModel.filterHigh()};
+    const std::optional<std::pair<int, int>> kept = m_transmitModel.filterBeforeRade();
+    constexpr std::pair<int, int> kUnkeptFilter{100, 3900};
     if (isRadeDspMode(mode)) {
-        // Keep the operator's filter to put back on leaving. One already at
-        // the passband is RADE's own: this snap repeated, or a slice restored
-        // in RADE, whose kept filter (if any) came back from the store.
-        if (!atRadePassband && !m_transmitModel.filterBeforeRade()) {
+        // Keep the operator's filter to put back on leaving. V1's passband
+        // with nothing kept was saved before the filter was kept.
+        if (!kept) {
             m_transmitModel.setFilterBeforeRade(
-                std::make_pair(m_transmitModel.filterLow(), m_transmitModel.filterHigh()));
+                current == kRadeV1AudioPassband ? kUnkeptFilter : current);
         }
-        applyFilter(650, 2350);
-    } else if (atRadePassband) {
-        // Leaving RADE: preserve custom voice bandwidths.
-        const auto before = m_transmitModel.filterBeforeRade();
-        m_transmitModel.setFilterBeforeRade(std::nullopt);
-        applyFilter(before ? before->first : 100, before ? before->second : 3900);
-    } else {
-        // A filter edited while in RADE stays, and nothing is left to put back.
-        m_transmitModel.setFilterBeforeRade(std::nullopt);
+        const auto [low, high] = radeAudioPassband(mode);
+        applyFilter(low, high);
+        return;
+    }
+    // Leaving RADE, or a change between other modes with nothing kept. A
+    // filter edited while in RADE stays, and nothing is left to put back.
+    m_transmitModel.setFilterBeforeRade(std::nullopt);
+    const bool atRadePassband = current == kRadeV1AudioPassband || current == kRadeV2AudioPassband;
+    if (kept && atRadePassband) {
+        applyFilter(kept->first, kept->second);
+    } else if (!kept && current == kRadeV1AudioPassband) {
+        applyFilter(kUnkeptFilter.first, kUnkeptFilter.second);
     }
 }
 

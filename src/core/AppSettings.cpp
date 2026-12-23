@@ -129,6 +129,7 @@
 #include "core/LogCategories.h"
 #include "core/settings/ISettingsBackend.h"
 #include "core/SettingsFileWriter.h"
+#include "core/WdspTypes.h"
 #include "core/spectrum/ClarityLevels.h"
 
 #include <QCoreApplication>
@@ -2536,6 +2537,54 @@ void AppSettings::ensureSettingsAtVersion(int currentVersion)
             qDebug() << "Settings v10:" << key << "from" << saved << "to" << 0.0;
         }
         qDebug() << "Settings migration to schema v10 complete";
+    }
+
+    // v10 -> v11 migration: RADE V2 has its own 1000 Hz passband. Until now it
+    // shared V1's 1700 Hz, and every band used in RADE2 saved that width,
+    // which would win over the new default. Once, a saved RADE2 filter that is
+    // exactly the old default becomes the new one; any other width the
+    // operator set stays. Both places SliceModel::captureBandSettings writes:
+    //   - Slice<N>/Band<key>/Mode<RADE2-U|RADE2-L>/FilterLow, FilterHigh;
+    //   - Slice<N>/Band<key>/FilterLow, FilterHigh where DspMode is RADE2.
+    if (storedVersion < 11 && currentVersion >= 11) {
+        qDebug() << "Migrating settings to schema v11 (RADE V2 passband)";
+        static const QRegularExpression filterLowKey(
+            QStringLiteral("^(Slice\\d+/Band[^/]+/)(?:Mode(RADE2-[UL])/)?FilterLow$"));
+        for (const QString& lowKey : allKeys()) {
+            const QRegularExpressionMatch match = filterLowKey.match(lowKey);
+            if (!match.hasMatch()) {
+                continue;
+            }
+            DSPMode mode = DSPMode::RADE2_U;
+            if (!match.captured(2).isEmpty()) {
+                mode = match.captured(2) == QLatin1String("RADE2-L") ? DSPMode::RADE2_L
+                                                                      : DSPMode::RADE2_U;
+            } else {
+                bool modeOk = false;
+                const int saved = value(match.captured(1) + QStringLiteral("DspMode"))
+                                      .toString().toInt(&modeOk);
+                if (!modeOk || !isRade2DspMode(static_cast<DSPMode>(saved))) {
+                    continue;
+                }
+                mode = static_cast<DSPMode>(saved);
+            }
+            const QString highKey = lowKey.chopped(3) + QStringLiteral("High");
+            const std::pair<int, int> oldFilter = radeSlicePassband(
+                isRadeLowerDspMode(mode) ? DSPMode::RADE_L : DSPMode::RADE_U);
+            bool lowOk = false;
+            bool highOk = false;
+            const int low = value(lowKey).toString().toInt(&lowOk);
+            const int high = value(highKey).toString().toInt(&highOk);
+            if (!lowOk || !highOk || std::pair<int, int>{low, high} != oldFilter) {
+                continue;
+            }
+            const auto [newLow, newHigh] = radeSlicePassband(mode);
+            setValue(lowKey, newLow);
+            setValue(highKey, newHigh);
+            qDebug() << "Settings v11:" << lowKey << "from" << low << high
+                     << "to" << newLow << newHigh;
+        }
+        qDebug() << "Settings migration to schema v11 complete";
     }
 
     setValue(versionKey, QString::number(currentVersion));

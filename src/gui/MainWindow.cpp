@@ -16575,7 +16575,7 @@ void MainWindow::buildMenuBar()
     // RADE-U / RADE-L are NereusSDR-native entries (DSPMode::RADE_U = 12,
     // DSPMode::RADE_L = 13; not WDSP modes; routes the slice through
     // RadeChannel).  Like USB/LSB, RADE has upper/lower sideband
-    // variants with mirrored 1700 Hz passbands.
+    // variants with mirrored passbands (radeSlicePassband).
     const struct { const char* label; DSPMode mode; } modes[] = {
         { "LSB",    DSPMode::LSB    },
         { "USB",    DSPMode::USB    },
