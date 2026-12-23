@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Its bottom and top edges set its height (HeightEdge,
+//               heightMoved, withChosenHeight), saved in
+//               Roundtable/InspectorHeight, under the workspace's id when there
+//               is one. Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.6.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13: Fit without overwriting preferred zoom, keep the resize
@@ -115,6 +120,11 @@ const QString kPositionKey = QStringLiteral("Roundtable/InspectorPos");
 const QString kCanvasPositionKey = QStringLiteral("Roundtable/InspectorCanvasPos");
 constexpr int kGripSize = 14;        // the corner grip, at 1x
 const QColor kGripColor(0x6c, 0x6c, 0x72);
+const QColor kGripHoverColor(0xa6, 0xa6, 0xac);
+constexpr int kHeightEdge = 6;       // the top and bottom edges that set the height, at 1x
+constexpr int kHeightBarWidth = 26;  // the short bar that marks the edge
+constexpr int kHeightBarThick = 2;
+constexpr int kReadableBody = 36;    // the section label and one person above the fade
 
 // The buttons' look at a scale: their words and padding zoom, borders stay 1 px.
 QString pushStyle(double scale, int fontPx, int padPx)
@@ -195,6 +205,89 @@ protected:
     }
 
 private:
+    std::function<void(QPoint)> m_pressed;
+    std::function<void(QPoint)> m_moved;
+    std::function<void()> m_released;
+    std::function<void()> m_reset;
+};
+
+// The top or bottom edge: a pull here changes only the view's height. The
+// bottom one always shows its bar, the top one while the mouse is on it.
+class HeightEdge final : public QWidget {
+public:
+    HeightEdge(QWidget* parent, bool top, std::function<void(QPoint)> pressed, std::function<void(QPoint)> moved,
+               std::function<void()> released, std::function<void()> reset)
+        : QWidget(parent)
+        , m_top(top)
+        , m_pressed(std::move(pressed))
+        , m_moved(std::move(moved))
+        , m_released(std::move(released))
+        , m_reset(std::move(reset))
+    {
+        setObjectName(top ? QStringLiteral("roundtablePeekTopEdge") : QStringLiteral("roundtablePeekBottomEdge"));
+        setFocusPolicy(Qt::NoFocus);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+        setCursor(Qt::SizeVerCursor);
+        setToolTip(QStringLiteral("Drag to change the height, double-click to fit the list"));
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        if (m_top && !m_hover) {
+            return;
+        }
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(m_hover ? kGripHoverColor : kGripColor);
+        const double zoom = height() / static_cast<double>(kHeightEdge);
+        const double w = std::min<double>(width(), kHeightBarWidth * zoom);
+        const double h = kHeightBarThick * zoom;
+        painter.drawRoundedRect(QRectF((width() - w) / 2.0, (height() - h) / 2.0, w, h), h / 2.0, h / 2.0);
+    }
+    void enterEvent(QEnterEvent*) override
+    {
+        m_hover = true;
+        update();
+    }
+    void leaveEvent(QEvent*) override
+    {
+        m_hover = false;
+        update();
+    }
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton) {
+            m_pressed(event->globalPosition().toPoint());
+        }
+    }
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (event->buttons() & Qt::LeftButton) {
+            m_moved(event->globalPosition().toPoint());
+        }
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton) {
+            m_released();
+        }
+    }
+    void mouseDoubleClickEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton) {
+            m_reset();
+        }
+    }
+
+private:
+    bool m_top;
+    bool m_hover{false};
     std::function<void(QPoint)> m_pressed;
     std::function<void(QPoint)> m_moved;
     std::function<void()> m_released;
@@ -363,6 +456,14 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* anchor, QWidget* surfa
     m_grip = new ResizeGrip(
         this, [this](QPoint global) { gripPressed(global); }, [this](QPoint global) { gripMoved(global); },
         [this]() { gripReleased(); }, [this]() { setScale(1.0); });
+    const auto heightEdge = [this](bool top) {
+        return new HeightEdge(
+            this, top, [this, top](QPoint global) { heightPressed(global, top); },
+            [this](QPoint global) { heightMoved(global); }, [this]() { heightReleased(); },
+            [this]() { setChosenHeight(std::nullopt); });
+    };
+    m_bottomEdge = heightEdge(false);
+    m_topEdge = heightEdge(true);
 
     // Escape needs no focus: only while this is visible, in its own window. A
     // shortcut's context checks the widget's visibility, so it costs nothing
@@ -398,6 +499,7 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* anchor, QWidget* surfa
     }
     m_scale = savedScale();
     m_preferredScale = m_scale;
+    m_height = savedHeight();
     applyScaleToChildren();
 }
 
@@ -422,8 +524,180 @@ void RoundtableFrequencyPeek::setScaleWorkspace(const QString& workspaceId)
     }
     // A resize under way belongs to the workspace it began in.
     m_gripPressGlobal.reset();
+    m_heightPull.reset();
     m_scaleWorkspace = workspaceId;
-    showScale(savedScale());
+    const std::optional<int> height = savedHeight();
+    const bool heightChanged = height != m_height;
+    m_height = height;
+    const double scale = savedScale();
+    if (std::abs(scale - m_preferredScale) > 1e-6) {
+        showScale(scale);
+    } else if (heightChanged) {
+        showHeight();
+    }
+}
+
+std::optional<int> RoundtableFrequencyPeek::savedHeight() const
+{
+    bool ok = false;
+    const int saved = AppSettings::instance()
+                          .value(RoundtableInspectorScale::heightKey(m_scaleWorkspace)).toString().toInt(&ok);
+    if (!ok || saved < RoundtableInspectorScale::kMinimumHeight || saved > RoundtableInspectorScale::kMaximumHeight) {
+        return std::nullopt;
+    }
+    return saved;
+}
+
+void RoundtableFrequencyPeek::saveHeight() const
+{
+    const QString key = RoundtableInspectorScale::heightKey(m_scaleWorkspace);
+    if (m_height) {
+        AppSettings::instance().setValue(key, QString::number(*m_height));
+    } else {
+        AppSettings::instance().remove(key);
+    }
+}
+
+void RoundtableFrequencyPeek::showHeight()
+{
+    if (m_open) {
+        refit();
+        update();
+    }
+    emit resized();
+    emit moved();
+}
+
+void RoundtableFrequencyPeek::setChosenHeight(std::optional<int> logicalHeight)
+{
+    if (logicalHeight) {
+        logicalHeight = std::clamp(*logicalHeight, RoundtableInspectorScale::kMinimumHeight,
+                                   RoundtableInspectorScale::kMaximumHeight);
+    }
+    m_heightPull.reset();
+    if (logicalHeight == m_height) {
+        return;
+    }
+    m_height = logicalHeight;
+    saveHeight();
+    showHeight();
+}
+
+int RoundtableFrequencyPeek::minimumHeight() const
+{
+    return m_layout.head + actionsHeight() + kReadableBody;
+}
+
+QRect RoundtableFrequencyPeek::withChosenHeight(const RoundtableDetailsPlacement& placed) const
+{
+    const QWidget* host = parentWidget();
+    // Under its own strip on a pan, or standing on the divider, its spot is all
+    // the room there is.
+    if (!m_height || host == nullptr || (!m_dragTopLeft && (!isFree() || placed.upward))) {
+        return placed.rect;
+    }
+    QRect rect = placed.rect;
+    // dragged() moves a view that is too low up the host, so all of it is room.
+    const int room = m_dragTopLeft ? host->height() : host->height() - rect.top();
+    rect.setHeight(std::max(rect.height(), std::min(scaled(std::max(*m_height, minimumHeight())), room)));
+    return rect;
+}
+
+void RoundtableFrequencyPeek::placeHeightEdges()
+{
+    m_bottomEdge->setVisible(!m_listing);
+    m_topEdge->setVisible(!m_listing);
+    if (m_listing) {
+        return;
+    }
+    const int tall = std::max(1, scaled(kHeightEdge));
+    // Clear of the grip, and as far from the other side, so the bar is centered.
+    const int side = m_grip->width();
+    const int wide = std::max(0, width() - 2 * side);
+    m_bottomEdge->setGeometry(side, height() - tall, wide, tall);
+    m_topEdge->setGeometry(side, 0, wide, tall);
+    m_bottomEdge->raise();
+    m_topEdge->raise();
+}
+
+void RoundtableFrequencyPeek::heightPressed(const QPoint& global, bool top)
+{
+    m_heightPull = HeightPull{global, top, geometry(), m_height, m_dragTopLeft};
+}
+
+void RoundtableFrequencyPeek::heightMoved(const QPoint& global)
+{
+    const QWidget* host = parentWidget();
+    if (!m_heightPull || !m_open || m_listing || host == nullptr) {
+        return;
+    }
+    // From the view as it was pressed, as the grip does: a view that changes
+    // under a still pointer never changes the next step.
+    const HeightPull& from = *m_heightPull;
+    const int by = global.y() - from.global.y();
+    const std::optional<int> oldHeight = m_height;
+    const std::optional<QPoint> oldTopLeft = m_dragTopLeft;
+    if (by == 0) {
+        m_height = from.height;
+        m_dragTopLeft = from.dragTopLeft;
+    } else {
+        // Standing on the divider it is held by its bottom, anywhere else by its
+        // top. A pull on the held edge leaves it where the pull puts it.
+        const bool heldByBottom = m_upward && !from.dragTopLeft;
+        const QPoint offset = anchorOffset();
+        int room = 0;
+        if (from.top) {
+            const int highest = heldByBottom && !m_spotAbove.isEmpty() ? m_spotAbove.top() + offset.y() : 0;
+            room = from.rect.bottom() + 1 - highest;
+        } else {
+            const bool ownSpot = !from.dragTopLeft && !isFree() && !heldByBottom && !m_spotBelow.isEmpty();
+            const int lowest = ownSpot ? m_spotBelow.bottom() + 1 - kRoundtableDetailsGap : host->height();
+            room = lowest - from.rect.top();
+        }
+        const int least = scaled(minimumHeight());
+        const int wanted = std::clamp(from.rect.height() + (from.top ? -by : by), least, std::max(least, room));
+        m_height = std::clamp(static_cast<int>(std::lround(wanted / m_scale)),
+                              RoundtableInspectorScale::kMinimumHeight, RoundtableInspectorScale::kMaximumHeight);
+        m_dragTopLeft = from.dragTopLeft;
+        if (from.top != heldByBottom) {
+            const int top = from.top ? from.rect.bottom() + 1 - scaled(*m_height) : from.rect.top();
+            m_dragTopLeft = QPoint(from.rect.left(), std::max(0, top)) - offset;
+        }
+    }
+    if (m_height == oldHeight && m_dragTopLeft == oldTopLeft) {
+        return;
+    }
+    refit();
+    update();
+    emit resized();
+}
+
+void RoundtableFrequencyPeek::heightReleased()
+{
+    if (!m_heightPull) {
+        return;
+    }
+    const HeightPull from = *m_heightPull;
+    m_heightPull.reset();
+    const bool heightChanged = m_height != from.height;
+    const bool positionChanged = m_dragTopLeft != from.dragTopLeft;
+    if (heightChanged) {
+        saveHeight();
+    }
+    if (positionChanged) {
+        savePosition();
+    }
+    if (heightChanged || positionChanged) {
+        emit moved();
+    }
+}
+
+void RoundtableFrequencyPeek::savePosition() const
+{
+    if (m_dragTopLeft) {
+        AppSettings::instance().setValue(
+            positionKey(), QStringLiteral("%1,%2").arg(m_dragTopLeft->x()).arg(m_dragTopLeft->y()));
+    }
 }
 
 void RoundtableFrequencyPeek::showScale(double scale)
@@ -838,6 +1112,8 @@ void RoundtableFrequencyPeek::closePeek()
     m_pressOffset.reset();
     m_dragging = false;
     endDragGhost();
+    // So is a pull on an edge: what it reached is kept.
+    heightReleased();
     hide();
     emit closed();
 }
@@ -963,6 +1239,7 @@ void RoundtableFrequencyPeek::fitList()
     }
     placeHeadButtons(logical.width());
     placeGrip();
+    placeHeightEdges();
 }
 
 QRect RoundtableFrequencyPeek::toPixels(const QRect& logical) const
@@ -995,13 +1272,19 @@ void RoundtableFrequencyPeek::fitToContents()
     m_fold = false;
     m_layout = roundtableViewLayout(m_view, measureWidth, false, this);
     // At 1x reserve the section label and one person above the fade.
-    constexpr int kReadableBody = 36;
-    const int minimum = m_layout.head + actionsHeight() + kReadableBody;
-    RoundtableDetailsPlacement placed = placeFor(m_layout.total + actionsHeight(), minimum);
+    const int minimum = minimumHeight();
+    // As tall as what it lists, or as the user made it.
+    const auto place = [this, minimum]() {
+        RoundtableDetailsPlacement placed
+            = placeFor(m_height ? std::max(*m_height, minimum) : m_layout.total + actionsHeight(), minimum);
+        placed.rect = withChosenHeight(placed);
+        return placed;
+    };
+    RoundtableDetailsPlacement placed = place();
     if (placed.rect.height() < scaled(m_layout.total + actionsHeight())) {
         m_fold = true;
         m_layout = roundtableViewLayout(m_view, measureWidth, true, this);
-        placed = placeFor(m_layout.total + actionsHeight(), minimum);
+        placed = place();
     }
     const QRect wanted = dragged(placed.rect);
     m_upward = placed.upward;
@@ -1016,6 +1299,7 @@ void RoundtableFrequencyPeek::fitToContents()
 
     // Tune and Messages stand at the bottom whatever the body does, side by side.
     placeGrip();
+    placeHeightEdges();
     const int inset = scaled(kBodySide);
     const int first = m_grip->x() == 0 ? m_grip->width() + 1 : inset;
     const int end = m_grip->x() == 0 ? width() - inset : m_grip->x() - 1;
@@ -1127,8 +1411,7 @@ void RoundtableFrequencyPeek::endDrag()
         if (m_open && m_grip->x() == 0) {
             refit();
         }
-        AppSettings::instance().setValue(
-            positionKey(), QStringLiteral("%1,%2").arg(m_dragTopLeft->x()).arg(m_dragTopLeft->y()));
+        savePosition();
         emit moved();
     }
 }

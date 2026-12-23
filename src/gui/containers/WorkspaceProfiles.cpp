@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The Roundtable inspector's height goes with its zoom in
+//                 copies, exports and imports (InspectorSize). Brian Sutton
+//                 (W4KZO), AI-assisted via Claude Code / Opus 5.6.
 //   2026-12-10 - copyContainerTo: a container, whole, into another profile at
 //                 the same place. Brian Sutton (W4KZO), AI-assisted via
 //                 Claude Code / Opus 5.5.
@@ -459,13 +462,21 @@ WorkspaceDocument WorkspaceProfiles::emptyFrom(const WorkspaceDocument& current)
 
 WorkspaceProfiles::Result WorkspaceProfiles::commit(WorkspaceProfilesState next, quint64 expectedRevision)
 {
-    return commitWithScale(std::move(next), expectedRevision, {}, {});
+    return commitWithInspectorSize(std::move(next), expectedRevision, {}, {});
 }
 
-// Change the companion preference in the same save as the profile. An
-// empty id leaves it alone. An empty scale removes a deleted profile's key.
-WorkspaceProfiles::Result WorkspaceProfiles::commitWithScale(WorkspaceProfilesState next, quint64 expectedRevision,
-                                                              const QString& workspaceId, const QString& scale)
+WorkspaceProfiles::InspectorSize WorkspaceProfiles::inspectorSize(const QString& workspaceId) const
+{
+    return {m_settings.value(RoundtableInspectorScale::key(workspaceId)).toString(),
+            m_settings.value(RoundtableInspectorScale::heightKey(workspaceId)).toString()};
+}
+
+// Change the companion preferences in the same save as the profile. An
+// empty id leaves them alone. An empty value removes a deleted profile's key.
+WorkspaceProfiles::Result WorkspaceProfiles::commitWithInspectorSize(WorkspaceProfilesState next,
+                                                                      quint64 expectedRevision,
+                                                                      const QString& workspaceId,
+                                                                      const InspectorSize& size)
 {
     if (!m_loadError.isEmpty()) {
         return fail(Status::Invalid, m_loadError);
@@ -499,21 +510,24 @@ WorkspaceProfiles::Result WorkspaceProfiles::commitWithScale(WorkspaceProfilesSt
     next.revision = m_state.revision + 1;
     const QByteArray encoded = encode(next);
     const QVariant old = m_settings.value(key);
-    const QString scaleKey = RoundtableInspectorScale::key(workspaceId);
-    const QVariant oldScale = m_settings.value(scaleKey);
-    const auto writeScale = [&](const QVariant& value) {
+    const InspectorSize oldSize = inspectorSize(workspaceId);
+    const auto writeSize = [&](const InspectorSize& wanted) {
         if (workspaceId.isEmpty()) { return; }
-        if (value.isValid() && !value.toString().isEmpty()) {
-            m_settings.setValue(scaleKey, value);
-        } else {
-            m_settings.remove(scaleKey);
-        }
+        const auto write = [&](const QString& sizeKey, const QString& value) {
+            if (value.isEmpty()) {
+                m_settings.remove(sizeKey);
+            } else {
+                m_settings.setValue(sizeKey, value);
+            }
+        };
+        write(RoundtableInspectorScale::key(workspaceId), wanted.scale);
+        write(RoundtableInspectorScale::heightKey(workspaceId), wanted.height);
     };
-    writeScale(scale);
+    writeSize(size);
     m_settings.setValue(key, QString::fromUtf8(encoded));
     QString error;
     if (!m_settings.save(&error)) {
-        writeScale(oldScale);
+        writeSize(oldSize);
         if (present) {
             m_settings.setValue(key, old);
         } else {
@@ -678,8 +692,8 @@ WorkspaceProfiles::Result WorkspaceProfiles::createFromCurrent(const QString& na
     WorkspaceProfilesState next = m_state;
     next.profiles.append(created);
     next.activeId = created.id;
-    Result result = commitWithScale(next, m_state.revision, created.id,
-                                    m_settings.value(RoundtableInspectorScale::key(m_state.activeId)).toString());
+    Result result = commitWithInspectorSize(next, m_state.revision, created.id,
+                                    inspectorSize(m_state.activeId));
     if (result.ok()) {
         result.id = created.id;
         emit profilesChanged();
@@ -710,8 +724,8 @@ WorkspaceProfiles::Result WorkspaceProfiles::duplicate(const QString& id, const 
     copy.savedAt = now();
     WorkspaceProfilesState next = m_state;
     next.profiles.insert(source + 1, copy);
-    Result result = commitWithScale(next, m_state.revision, copy.id,
-                                    m_settings.value(RoundtableInspectorScale::key(id)).toString());
+    Result result = commitWithInspectorSize(next, m_state.revision, copy.id,
+                                    inspectorSize(id));
     if (result.ok()) {
         result.id = copy.id;
         emit profilesChanged();
@@ -858,7 +872,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::remove(const QString& id)
         next.activeId = next.profiles.at(neighbour).id;
     }
     next.profiles.removeAt(index);
-    Result result = commitWithScale(next, m_state.revision, id, {});
+    Result result = commitWithInspectorSize(next, m_state.revision, id, {});
     if (!result.ok()) {
         if (wasActive) {
             restoreLive(removed);
@@ -894,6 +908,10 @@ QByteArray WorkspaceProfiles::exportProfile(const QString& id) const
     if (scale >= RoundtableInspectorScale::kMinimum && scale <= RoundtableInspectorScale::kMaximum) {
         root.insert(QStringLiteral("roundtableInspectorScale"), scale);
     }
+    const int height = m_settings.value(RoundtableInspectorScale::heightKey(id)).toInt();
+    if (height >= RoundtableInspectorScale::kMinimumHeight && height <= RoundtableInspectorScale::kMaximumHeight) {
+        root.insert(QStringLiteral("roundtableInspectorHeight"), height);
+    }
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
@@ -924,14 +942,22 @@ WorkspaceProfiles::Result WorkspaceProfiles::importProfile(const QByteArray& byt
         || !root.value(QStringLiteral("profile")).isObject()) {
         return fail(Status::Invalid, QStringLiteral("Unknown workspace profile format or version"));
     }
-    QString importedScale;
+    InspectorSize importedSize;
     const QJsonValue scale = root.value(QStringLiteral("roundtableInspectorScale"));
     if (!scale.isUndefined()) {
         if (!scale.isDouble() || scale.toDouble() < RoundtableInspectorScale::kMinimum
             || scale.toDouble() > RoundtableInspectorScale::kMaximum) {
             return fail(Status::Invalid, QStringLiteral("Invalid Roundtable inspector zoom"));
         }
-        importedScale = QString::number(scale.toDouble(), 'f', 3);
+        importedSize.scale = QString::number(scale.toDouble(), 'f', 3);
+    }
+    const QJsonValue height = root.value(QStringLiteral("roundtableInspectorHeight"));
+    if (!height.isUndefined()) {
+        const int tall = height.toInt(-1);
+        if (tall < RoundtableInspectorScale::kMinimumHeight || tall > RoundtableInspectorScale::kMaximumHeight) {
+            return fail(Status::Invalid, QStringLiteral("Invalid Roundtable inspector height"));
+        }
+        importedSize.height = QString::number(tall);
     }
     WorkspaceProfile imported;
     QString error;
@@ -960,7 +986,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::importProfile(const QByteArray& byt
     }
     WorkspaceProfilesState next = m_state;
     next.profiles.append(imported);
-    Result result = commitWithScale(next, m_state.revision, imported.id, importedScale);
+    Result result = commitWithInspectorSize(next, m_state.revision, imported.id, importedSize);
     if (result.ok()) {
         result.id = imported.id;
         emit profilesChanged();

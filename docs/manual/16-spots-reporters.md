@@ -151,7 +151,9 @@ Drag the top row to move the box. In a regular workspace the box stays inside th
 
 Drag the striped grip in the bottom corner to resize the text, rows and buttons together. When the box opens to the left of the dial with its right edge fixed, look for the grip on the left. Double-click the grip to return to 100%.
 
-Each workspace on this computer remembers your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes that preference. Other desktops connected to the same Core keep their own sizes.
+Drag the bottom or top edge to change only the height, so more stations show without scrolling. The short bar marks the bottom edge. When the box already reaches the bottom of the panadapter, drag its top edge up instead. The box then stays where you left it until you double-click the top row. In a Blank Canvas workspace the box can grow past the panadapter. Double-click either edge to fit the height to the stations again.
+
+Each workspace on this computer remembers your height and your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes both. Other desktops connected to the same Core keep their own sizes.
 
 **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens a [separate chat window](#read-and-clear-roundtable-messages) for that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
 

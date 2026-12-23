@@ -222,6 +222,9 @@
 //   2026-12-18 - Roundtable/ChatReadMarks (how far the chat is read and
 //                cleared) stays each computer's. Brian Sutton (W4KZO),
 //                AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-22 - Roundtable/InspectorHeight (how tall the inspector is) stays
+//                each computer's. Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.6.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -347,6 +350,7 @@ const Rule kExceptions[] = {
     // Roundtable window sits and how big it is.
     { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
     { "Roundtable/InspectorScale", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorHeight", SettingsScope::OperatorLocal },
     // Likewise the chat window (RoundtableChatWindow).
     { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
     // The color the inspector's Messages lights up in, an Appearance choice.
@@ -498,8 +502,9 @@ const Rule kPrefixes[] = {
     // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,
     // MuteList, MentionsSeenMs), so every device on the station sees the
     // same (U5, U6).
-    // Zoom belongs to this desktop, including the per-workspace keys.
+    // Zoom and height belong to this desktop, including the per-workspace keys.
     { "Roundtable/InspectorScale/", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorHeight/", SettingsScope::OperatorLocal },
     { "Roundtable", SettingsScope::Station },
     // Parity Task 19 (R-IOS-25; remote design section 6.4): WSJT-X and
     // SpotCollector listen for programs on the computer they run on, so

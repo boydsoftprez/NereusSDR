@@ -6329,6 +6329,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/InspectorScale` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/InspectorHeight` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
@@ -6363,6 +6364,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `RemoteVax/` | operatorLocal |
 | 2. prefix | `RemoteRigctld/` | operatorLocal |
 | 2. prefix | `Roundtable/InspectorScale/` | operatorLocal |
+| 2. prefix | `Roundtable/InspectorHeight/` | operatorLocal |
 | 2. prefix | `SpotCollector` | operatorLocal |
 | 2. prefix | `Wsjtx` | operatorLocal |
 | 3. whole key | `DisplayFftSize` | station |
