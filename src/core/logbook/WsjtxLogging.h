@@ -6,11 +6,13 @@
 #include "core/logbook/ServiceQueue.h"
 
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
 
 #include <functional>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -54,6 +56,11 @@ public:
     WsjtxLogging(WsjtxClient* client, std::function<LogbookAccess*()> logbook, const QString& heldPath,
                  QObject* parent = nullptr, const WsjtxTimes& times = {});
     ~WsjtxLogging() override; // What is not in the log yet is held.
+
+    // Adds to a contact, as it comes in, what is so of every contact made here
+    // now: the park or summit that the operator is at.
+    using Portable = std::function<void(QMap<QString, QString>& fields)>;
+    void setPortable(Portable portable) { m_portable = std::move(portable); }
 
     // Beside the settings. Contacts are not settings, which go into support
     // bundles.
@@ -103,6 +110,7 @@ private:
 
     const QPointer<WsjtxClient> m_client;
     const std::function<LogbookAccess*()> m_logbook;
+    Portable m_portable;
     const QString m_path;
     const WsjtxTimes m_times;
     QTimer m_silence;

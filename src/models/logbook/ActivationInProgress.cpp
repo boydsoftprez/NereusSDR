@@ -196,6 +196,17 @@ QMap<QString, QString> ActivationInProgress::fields() const
     return out;
 }
 
+void ActivationInProgress::addTo(QMap<QString, QString>& contact) const
+{
+    const QMap<QString, QString> portable = fields();
+    if (portable.isEmpty()) { return; }
+    contact.insert(portable);
+    const QString own = ownCall();
+    if (!own.isEmpty() && !contact.contains(QStringLiteral("STATION_CALLSIGN"))) {
+        contact.insert(QStringLiteral("STATION_CALLSIGN"), own);
+    }
+}
+
 QString ActivationInProgress::ownCall()
 {
     return AppSettings::instance().value(QStringLiteral("User/Callsign")).toString().trimmed().toUpper();

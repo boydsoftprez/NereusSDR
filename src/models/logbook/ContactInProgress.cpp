@@ -403,11 +403,7 @@ void ContactInProgress::log()
     const double watts = m_radio.watts > 0 ? m_radio.watts : m_location.value("watts").toDouble();
     if (watts > 0) { put("TX_PWR", QString::number(watts)); }
     // From a park or a summit. Its grid is nearer than the location's.
-    const QMap<QString, QString> portable = m_activation->fields();
-    for (auto it = portable.cbegin(); it != portable.cend(); ++it) { put(it.key(), it.value()); }
-    if (!portable.isEmpty() && !contact.fields.contains("STATION_CALLSIGN")) {
-        put("STATION_CALLSIGN", ActivationInProgress::ownCall());
-    }
+    m_activation->addTo(contact.fields);
 
     ChangeSet set;
     set.opId = QUuid::createUuid();

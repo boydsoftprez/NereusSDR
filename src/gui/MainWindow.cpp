@@ -1915,6 +1915,7 @@ warren@wpratt.com
 #include "logbook/panels/BandMapPanel.h"
 #include "logbook/panels/OnAirPanel.h"
 #include "logbook/panels/ParksPanel.h"
+#include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/PlaceNames.h"
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
@@ -21989,6 +21990,9 @@ void MainWindow::setupLogbookPanels()
     // Contacts from WSJT-X. This is made without the panel too, as it logs them.
     auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
                                          WsjtxLogging::heldPath(), m_radioModel);
+    wsjtx->setPortable([activation = QPointer<ActivationInProgress>(contact->activation())](QMap<QString, QString>& fields) {
+        if (activation) { activation->addTo(fields); }
+    });
     addLogbookPanel(QStringLiteral("wsjtx"), [this, wsjtx, toSpot](QWidget* parent) {
         auto* panel = new WsjtxPanel(wsjtx, parent);
         panel->setSpots(m_liveSpots, toSpot);

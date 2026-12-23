@@ -52,6 +52,8 @@ public:
 
     // What contacts made now are logged with, by ADIF name.
     QMap<QString, QString> fields() const;
+    // Puts them in a contact, and the operator's callsign where it has none.
+    void addTo(QMap<QString, QString>& contact) const;
     // The operator's own callsign as it is in the settings.
     static QString ownCall();
     // The files to upload. For the program itself, or with `chaser` those of
