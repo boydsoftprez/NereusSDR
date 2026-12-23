@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Works in a remote window (TransverterFacade), and names the
 //                pins tab as the radio's tab is named. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -38,6 +40,7 @@
 #include "gui/setup/HotKeySetupCommon.h"
 #include "gui/setup/SetupFit.h"
 #include "gui/setup/hardware/HardwareTransmitGate.h"
+#include "gui/setup/hardware/Hl2KeyJackWarning.h"
 #include "gui/setup/hardware/IndicatorColumn.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
@@ -506,6 +509,11 @@ QGroupBox* TransvertersTab::buildPins()
     m_pinsHelp = helpLabel(m_pinsGroup);
     m_pinsHelp->setObjectName(QStringLiteral("transverterPinsHelp"));
     layout->addWidget(m_pinsHelp);
+    m_keyWarning = helpLabel(m_pinsGroup);
+    m_keyWarning->setObjectName(QStringLiteral("transverterKeyWarning"));
+    m_keyWarning->setStyleSheet(
+        QStringLiteral("QLabel { color: %1; }").arg(QLatin1String(Style::kAmberText)));
+    layout->addWidget(m_keyWarning);
     m_openOcOutputs = new QPushButton(m_pinsGroup);
     m_openOcOutputs->setObjectName(QStringLiteral("transverterOpenOcOutputs"));
     layout->addLayout(rowOf({m_openOcOutputs}));
@@ -931,6 +939,9 @@ void TransvertersTab::refreshPins()
     m_pinsHelp->setText(tr("The same pins as %1 > Transverters. TX pin actions for all "
                            "transverters are set there.").arg(pinsTabName()));
     m_openOcOutputs->setText(tr("Open %1").arg(pinsTabName()));
+    const bool warn = Hl2KeyJackWarning::applies(*m_model, m_slot);
+    m_keyWarning->setText(warn ? Hl2KeyJackWarning::text({m_table->slot(m_slot).name}) : QString());
+    m_keyWarning->setVisible(warn);
 }
 
 void TransvertersTab::refreshAvailability(const Transverter& transverter)

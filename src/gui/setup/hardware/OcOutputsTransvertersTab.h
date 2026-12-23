@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): new. J.J. Boyd (KG4VCF), AI-
 //                assisted via Claude Code.
 // =================================================================
@@ -108,6 +110,7 @@ private:
     // The rows: the transverters the radio has, their names, off ones dimmed.
     void syncRows();
     void syncPins();
+    void syncKeyWarning();
 
     RadioModel* m_model{nullptr};
     OcMatrix* m_ocMatrix{nullptr};
@@ -115,6 +118,7 @@ private:
     Rows m_txRows;
     QGroupBox* m_txGroup{nullptr};
     QPushButton* m_resetButton{nullptr};
+    QLabel* m_keyWarning{nullptr};
     OcPinActionBox* m_actions{nullptr};
     bool m_syncing{false};
 };

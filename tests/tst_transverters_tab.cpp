@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The pins tab's name on a Hermes Lite 2, and transmit settings
 //                a Core does not take. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
@@ -317,6 +319,26 @@ private slots:
                  QStringLiteral("Open Hermes Lite Control"));
         QVERIFY(hl2.text("transverterPinsHelp")
                     .contains(QStringLiteral("Hermes Lite Control > Transverters")));
+    }
+
+    // The one shown, and only on a Hermes Lite 2.
+    void theHermesLitesKeyJackIsWarnedAbout()
+    {
+        for (const HPSDRModel radio : {HPSDRModel::HERMESLITE, HPSDRModel::ANAN_G2}) {
+            Bench b(radio);
+            QVERIFY(b.table().setSlot(0, transverter(QStringLiteral("144H"), 144, 146, 116)));
+            QVERIFY(b.table().setSlot(1, transverter(QStringLiteral("144V"), 144, 146, 116)));
+            b.tab->selectSlot(0);
+            QLabel* const warning = b.find<QLabel>("transverterKeyWarning");
+            QVERIFY(warning->isHidden());
+            b.find<QCheckBox>("transverterTxPin2")->click();
+            QCOMPARE(warning->isHidden(), radio != HPSDRModel::HERMESLITE);
+            QCOMPARE(warning->text().contains(QStringLiteral("key jack can transmit before the pins "
+                                                             "switch for 144H.")),
+                     radio == HPSDRModel::HERMESLITE);
+            b.tab->selectSlot(1);
+            QVERIFY(warning->isHidden());
+        }
     }
 
     // A Core that takes no transmit settings from this window: what transmits

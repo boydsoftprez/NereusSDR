@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Works in a remote window (TransverterFacade). J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original implementation, in
@@ -153,6 +155,7 @@ private:
     std::array<QCheckBox*, kPinCount> m_txPins{};
     QLabel* m_txPinsLabel{nullptr};
     QLabel* m_pinsHelp{nullptr};
+    QLabel* m_keyWarning{nullptr};
     QPushButton* m_openOcOutputs{nullptr};
 };
 

@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): new. J.J. Boyd (KG4VCF), AI-
 //                assisted via Claude Code.
 // =================================================================
@@ -60,8 +62,10 @@
 
 #include "OcOutputsTransvertersTab.h"
 #include "HardwareTransmitGate.h"
+#include "Hl2KeyJackWarning.h"
 #include "IndicatorColumn.h"
 #include "OcPinActionBox.h"
+#include "gui/StyleConstants.h"
 #include "gui/setup/SetupFit.h"
 
 #include "core/OcMatrix.h"
@@ -99,6 +103,13 @@ OcOutputsTransvertersTab::OcOutputsTransvertersTab(RadioModel* model, OcMatrix* 
     matrixRow->addWidget(m_txGroup, /*stretch=*/1);
     outer->addLayout(matrixRow);
 
+    m_keyWarning = new QLabel(this);
+    m_keyWarning->setObjectName(QStringLiteral("transverterKeyWarning"));
+    m_keyWarning->setWordWrap(true);
+    m_keyWarning->setStyleSheet(
+        QStringLiteral("QLabel { color: %1; }").arg(QLatin1String(Style::kAmberText)));
+    outer->addWidget(m_keyWarning);
+
     auto* btnRow = new QHBoxLayout();
     btnRow->addStretch();
     m_resetButton = new QPushButton(tr("Reset transverter OC pins"), this);
@@ -127,6 +138,8 @@ OcOutputsTransvertersTab::OcOutputsTransvertersTab(RadioModel* model, OcMatrix* 
         const TransverterTable& table = m_model->transverterTable();
         connect(&table, &TransverterTable::slotChanged, this, &OcOutputsTransvertersTab::syncRows);
         connect(&table, &TransverterTable::slotRemoved, this, &OcOutputsTransvertersTab::syncRows);
+        connect(m_model, &RadioModel::currentRadioChanged, this,
+                &OcOutputsTransvertersTab::syncKeyWarning);
     }
     syncRows();
 }
@@ -190,6 +203,19 @@ void OcOutputsTransvertersTab::syncRows()
             }
         }
     }
+    syncKeyWarning();
+}
+
+void OcOutputsTransvertersTab::syncKeyWarning()
+{
+    QStringList names;
+    for (int slot = 0; m_model && slot < kTransverterCount; ++slot) {
+        if (Hl2KeyJackWarning::applies(*m_model, slot)) {
+            names << m_model->transverterTable().slot(slot).name;
+        }
+    }
+    m_keyWarning->setText(Hl2KeyJackWarning::text(names));
+    m_keyWarning->setVisible(!names.isEmpty());
 }
 
 void OcOutputsTransvertersTab::syncPins()
@@ -203,6 +229,7 @@ void OcOutputsTransvertersTab::syncPins()
         }
     }
     m_syncing = false;
+    syncKeyWarning();
 }
 
 void OcOutputsTransvertersTab::setTransmitPinsPermitted(bool permitted, const QString& reason)

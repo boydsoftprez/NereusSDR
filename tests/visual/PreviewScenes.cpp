@@ -15,6 +15,10 @@
 //               dialog-remote-transverters: a remote window with its Core's
 //               transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2026-12-23: setup-oc-transverters--hl2, setup-transverters--hl2-pins,
+//               setup-cw--transverter-pins and transverter-cw-pins: CW where
+//               the output pins switch. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-12-22: setup-transverters--hl2, and --hl2-no-io-board: the page on
 //               a Hermes Lite 2. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
@@ -13845,6 +13849,20 @@ void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector
     }
 }
 
+// 144H in CW with an output pin that a key switches.
+void poseCwOnPins(SceneContext& c, const PanPose& pose)
+{
+    PosedTransverters::posePins(c.model);
+    sliceOnPan(c.window, pose.panId)->setDspMode(DSPMode::CWU);
+    pump(kFinalSettleMs);
+    c.model->answerTransmitRouteForTest();
+    pump(kFinalSettleMs);
+    CwKeyerController* const keyer = c.model->cwKeyerController();
+    if (keyer->jackUnavailableReason().isEmpty()) {
+        c.failure = QStringLiteral("no reason on the radio's key jack: ") + keyer->refusal().text;
+    }
+}
+
 // The level scale beside a trace whose receive offset is not zero, with the
 // noise floor line and the peak markers and their numbers on.
 void poseLevelScale(SceneContext& c, const QString& panId, SpectrumRenderMode mode)
@@ -14049,6 +14067,17 @@ void addTransverterScenes(QVector<Scene>& scenes)
         captureOnTransverters(ctx, QStringLiteral("flag-transverter-receive-only"),
                               {transverterPose(0, 144300000.0, 145, kGainDb)}, {1});
     }, true});
+    // The CW page of Phone / CW where a key switches 144H's output pins.
+    scenes.append({QStringLiteral("transverter-cw-pins"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("transverter-cw-pins"), {h}, {0}, [&h](SceneContext& c) {
+            poseCwOnPins(c, h);
+            if (auto* const phcw = c.window->findChild<PhoneCwApplet*>()) {
+                phcw->showPage(1);
+                scrollIntoView(phcw);
+            }
+        });
+    }, true});
     // The TX panel: as it is on 144H, and locked on 144V, which only receives.
     scenes.append({QStringLiteral("tx-transverter"), QStringLiteral("1"), false,
                    [h](SceneContext& ctx) {
@@ -14240,6 +14269,36 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             }
         }});
     }
+    // DSP > CW where a key switches 144H's output pins.
+    if (leafByStem.contains(QStringLiteral("cw"))) {
+        const SetupLeaf leaf = leafByStem.value(QStringLiteral("cw"));
+        const QString name = QStringLiteral("dialog-setup-cw--transverter-pins");
+        const QString title = where(leaf, {});
+        scenes.append({name, QStringLiteral("2v"), true, [name, leaf, title](SceneContext& ctx) {
+            const PosedTransverters set(ctx.model, true);
+            ctx.model->enableBandTrackingForTest();
+            const PanPose h = transverterPose(0, 144120000.0, 144);
+            SetupDialog* const d = openSetupPageScene(ctx, leaf.index);
+            if (d == nullptr) {
+                return;
+            }
+            // After the dialog, whose opening puts the slices back.
+            putOnTransverter(ctx, h, 0);
+            if (ctx.failure.isEmpty()) {
+                poseCwOnPins(ctx, h);
+            }
+            if (!ctx.failure.isEmpty()) {
+                return;
+            }
+            if (auto* const note = d->findChild<QLabel*>(QStringLiteral("cwKeyJackNote"))) {
+                scrollIntoView(note);
+            }
+            pump(kFinalSettleMs);
+            clearScrollBarHover(d);
+            ctx.notes.append(QStringLiteral("%1, the transmit slice on 144H in CW").arg(title));
+            captureDialog(ctx, d, name);
+        }});
+    }
     // Hardware Config with the mockup's transverters: the Transverters tab on
     // 144H, on 1296 with a radio that cannot receive 2 m, and Antenna Control.
     if (leafByStem.contains(QStringLiteral("hardware-config"))) {
@@ -14260,11 +14319,15 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             {QStringLiteral("transverters--receive-only"), transverters, 1, true, false},
             {QStringLiteral("transverters--no-2m"), transverters, 2, false, false},
             {QStringLiteral("transverters--hl2"), transverters, 0, true, false, HPSDRHW::HermesLite, true},
+            {QStringLiteral("transverters--hl2-pins"), transverters, 0, true, false, HPSDRHW::HermesLite, true},
             {QStringLiteral("transverters--hl2-no-io-board"), transverters, 0, true, false,
              HPSDRHW::HermesLite, false},
             {QStringLiteral("antenna-control"), {QStringLiteral("Antenna / ALEX")}, 0, true, false},
             {QStringLiteral("oc-transverters"),
              {QStringLiteral("OC Outputs"), QStringLiteral("Transverters")}, 0, true, false},
+            {QStringLiteral("oc-transverters--hl2"),
+             {QStringLiteral("Hermes Lite Control"), QStringLiteral("Transverters")}, 0, true, false,
+             HPSDRHW::HermesLite, true},
             {QStringLiteral("oc-hf-with-transverters"), {QStringLiteral("OC Outputs")}, 0, true, false},
         };
         for (const TransverterScene& spec : posed) {
@@ -14281,6 +14344,14 @@ QVector<Scene> setupPageScenes(MainWindow* window)
                     tab->selectSlot(spec.slot);
                 }
                 pump(kFinalSettleMs);
+                if (spec.name == QLatin1String("transverters--hl2-pins")) {
+                    // The warning is below the fold.
+                    if (auto* const tab = d->findChild<TransvertersTab*>()) {
+                        scrollIntoView(tab->findChild<QLabel*>(QStringLiteral("transverterKeyWarning")));
+                        pump(kFinalSettleMs);
+                        clearScrollBarHover(d);
+                    }
+                }
                 ctx.notes.append(QStringLiteral("%1 (registry index %2), three transverters posed: 144H, 144V "
                                                 "(receive only), 1296; the radio %3 receive 2 m")
                                      .arg(title).arg(leaf.index)

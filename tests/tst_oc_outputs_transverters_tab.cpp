@@ -8,6 +8,8 @@
 // bands.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
 // =================================================================
@@ -143,6 +145,47 @@ private slots:
         QVERIFY(!pins.pinEnabled(Band::VHF0, 1, true));
         QCOMPARE(pins.pinAction(OcGroup::Transverter, 2), Action::MoxTuneTwoTone);
         QVERIFY(pins.pinEnabled(Band::Band20m, 1, true));
+    }
+
+    // Only on a Hermes Lite 2, and only for one that transmits with a pin
+    // that a plain key moves.
+    void theHermesLitesKeyJackIsWarnedAbout()
+    {
+        RadioModel model;
+        TransverterTable& table = model.transverterTable();
+        OcMatrix& pins = model.ocMatrixMutable();
+        model.setBoardForTest(HPSDRHW::HermesLite);
+        QVERIFY(table.setSlot(0, transverter(QStringLiteral("144H"))));
+        Transverter listens = transverter(QStringLiteral("144V"));
+        listens.txThrough = TransmitThrough::ReceiveOnly;
+        QVERIFY(table.setSlot(1, listens));
+        QVERIFY(table.setSlot(2, transverter(QStringLiteral("1296"))));
+        OcOutputsTransvertersTab tab(&model, &pins);
+        auto* const warning = tab.findChild<QLabel*>(QStringLiteral("transverterKeyWarning"));
+        QVERIFY(warning);
+        QVERIFY(warning->isHidden());
+        pins.setPin(Band::VHF0, 0, /*tx=*/false, true);
+        pins.setPin(Band::VHF0, 0, /*tx=*/true, true);
+        pins.setPin(Band::VHF1, 1, /*tx=*/false, true);
+        QVERIFY(warning->isHidden());
+        pins.setPin(Band::VHF0, 1, /*tx=*/true, true);
+        QVERIFY(!warning->isHidden());
+        QCOMPARE(warning->text(),
+                 QStringLiteral("The Hermes Lite 2's key jack can transmit before the pins switch for "
+                                "144H. Unplug the key, or use a sequencer."));
+        pins.setPin(Band::VHF2, 2, /*tx=*/true, true);
+        QVERIFY(warning->text().contains(QStringLiteral("for 144H, 1296. ")));
+        pins.setPinAction(OcGroup::Transverter, 2, Action::Tune);
+        QVERIFY(warning->text().contains(QStringLiteral("for 144H. ")));
+        table.removeSlot(0);
+        QVERIFY(warning->isHidden());
+
+        RadioModel anan;
+        anan.setBoardForTest(HPSDRHW::Saturn);
+        QVERIFY(anan.transverterTable().setSlot(0, transverter(QStringLiteral("144H"))));
+        anan.ocMatrixMutable().setPin(Band::VHF0, 1, /*tx=*/true, true);
+        OcOutputsTransvertersTab other(&anan, &anan.ocMatrixMutable());
+        QVERIFY(other.findChild<QLabel*>(QStringLiteral("transverterKeyWarning"))->isHidden());
     }
 
     void theGatesCloseWithTheirReason()
