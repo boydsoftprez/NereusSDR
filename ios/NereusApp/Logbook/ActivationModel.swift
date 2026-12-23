@@ -96,7 +96,7 @@ final class ActivationModel {
     // MARK: Starting and finishing
 
     /// Why nothing can be started now, or nil.
-    var startReason: String? { logbook.client.copy == nil ? "There is no log on this phone yet." : nil }
+    var startReason: String? { logbook.client.copy == nil ? "There is no log on this \(LogbookText.here) yet." : nil }
 
     /// Whether what is typed can be a reference.
     var canStart: Bool { !LogActivations.reference(program, typed: typed).isEmpty }
@@ -154,7 +154,7 @@ final class ActivationModel {
             shared = Shared(urls: try made.files.map { try LogActivations.file($0) },
                             note: notes.isEmpty ? nil : notes.joined(separator: " "))
         } catch {
-            problem = "The file could not be saved on this phone."
+            problem = "The file could not be saved on this \(LogbookText.here)."
         }
     }
 

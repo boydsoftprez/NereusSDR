@@ -77,7 +77,9 @@ struct LogMapPage: View {
     let open: (ToolsTab.Page) -> Void
     @State private var view = LogMapView()
     @State private var from: LogMapView?
-    @State private var chosen: LogMapGeometry.Point?
+    @State private var own: LogMapGeometry.Point?
+    /// Where the chosen dot is kept while its contact is shown beside the map; nil keeps it here, with a card on the map.
+    private let beside: Binding<LogMapGeometry.Point?>?
     @State private var isPlaced = false
     /// How far the fingers were apart at the last step of a pinch.
     @State private var pinched = 1.0
@@ -85,25 +87,38 @@ struct LogMapPage: View {
     private var places: LogMapGeometry.Places { study.places }
 
     /// At the start: a contact to show, and the zoom.
-    init(study: LogStudyModel, open: @escaping (ToolsTab.Page) -> Void, chosen: LogMapGeometry.Point? = nil, zoom: Double = 1.6) {
+    init(study: LogStudyModel, open: @escaping (ToolsTab.Page) -> Void, chosen: LogMapGeometry.Point? = nil, zoom: Double = 1.6,
+         beside: Binding<LogMapGeometry.Point?>? = nil) {
         self.study = study
         self.open = open
-        _chosen = State(initialValue: chosen)
+        self.beside = beside
+        _own = State(initialValue: chosen)
         _view = State(initialValue: LogMapView(zoom: zoom))
+    }
+
+    private var chosen: LogMapGeometry.Point? {
+        get { beside.map(\.wrappedValue) ?? own }
+        nonmutating set {
+            if let beside {
+                beside.wrappedValue = newValue
+            } else {
+                own = newValue
+            }
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Self.notes(places), id: \.self) { LogbookChrome.Reason(text: $0) }
+            ForEach(Self.notes(places), id: \.self) { LogbookChrome.Reason(text: $0).padding(.horizontal, beside == nil ? 0 : 12) }
             GeometryReader { area in
                 map(area.size)
                     .overlay(alignment: .topTrailing) { zoomButtons(area.size) }
                     .overlay(alignment: .bottom) { foot(area.size) }
                     .onAppear { place(area.size) }
                     .onChange(of: study.home) { place(area.size) }
-                    .onChange(of: area.size) { _, size in view = view.over(view.middle, size) }
+                    .onChange(of: area.size) { _, size in fit(size) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
+            .clipShape(RoundedRectangle(cornerRadius: beside == nil ? WorkspacePalette.panelRadius : 0))
         }
         .task(id: study.readKey) { await study.read() }
     }
@@ -115,6 +130,17 @@ struct LogMapPage: View {
         }
         isPlaced = true
         view = view.over(middle, size)
+    }
+
+    /// The contact beside the map took some of its room: its dot stays in sight.
+    private func fit(_ size: CGSize) {
+        view = view.over(view.middle, size)
+        if beside != nil, let shown {
+            let at = view.point(shown.point, size)
+            if !CGRect(origin: .zero, size: size).insetBy(dx: 30, dy: 30).contains(at) {
+                view = view.over(shown.point, size)
+            }
+        }
     }
 
     static func notes(_ places: LogMapGeometry.Places) -> [String] {
@@ -221,6 +247,19 @@ struct LogMapPage: View {
         VStack(spacing: 7) {
             button("plus", "Zoom in", enabled: view.zoom < LogMapView.mostZoom, id: "logMap.in") { zoom(1.6, size) }
             button("minus", "Zoom out", enabled: view.zoom > 1, id: "logMap.out") { zoom(1 / 1.6, size) }
+            if beside != nil {
+                Button {
+                    chosen = nil
+                    view = LogMapView().over(study.home ?? LogMapView().middle, size)
+                } label: {
+                    Text("Reset")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(WorkspaceButtonStyle(.raised))
+                .accessibilityLabel("Show the whole map")
+                .accessibilityIdentifier("logMap.reset")
+            }
         }
         .padding(10)
     }
@@ -263,7 +302,7 @@ struct LogMapPage: View {
         let previous = button("chevron.left", "Newer place", enabled: !places.all.isEmpty, id: "logMap.previous") { step(-1, size) }
         let next = button("chevron.right", "Older place", enabled: !places.all.isEmpty, id: "logMap.next") { step(1, size) }
         return VStack(spacing: 8) {
-            if let shown, size.width < 560 {
+            if beside == nil, let shown, size.width < 560 {
                 card(shown)
                 HStack {
                     previous
@@ -274,16 +313,18 @@ struct LogMapPage: View {
                 HStack(spacing: 8) {
                     previous
                     Group {
-                        if let shown {
+                        if beside == nil, let shown {
                             card(shown)
-                        } else {
+                        } else if chosen == nil {
                             Text("Tap a dot to see the contact")
                                 .logbookFont(13)
                                 .foregroundStyle(ChromeColours.text)
                                 .multilineTextAlignment(.center)
+                        } else {
+                            Color.clear.frame(height: 1)
                         }
                     }
-                    .frame(maxWidth: 460)
+                    .frame(maxWidth: beside == nil ? 460 : .infinity)
                     next
                 }
             }

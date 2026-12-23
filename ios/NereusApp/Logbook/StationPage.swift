@@ -60,6 +60,7 @@ struct StationPage: View {
             }
             .padding(12)
         }
+        .logbookSharpTop()
         .task(id: model.client.revision) {
             await model.readQuestions()
             let read = await model.station(call, contact: contact)

@@ -20,11 +20,24 @@ final class LogStudyModel {
 
     /// Which of the Logbook's pages is open.
     var segment = LogbookPage.Segment.contacts
+    /// What the iPad's page has open beside the list, the awards and the map.
+    let desk = LogbookDesk()
+    /// The band the iPad's map is cut to; nil shows all.
+    var mapBand: String? {
+        didSet {
+            if mapBand != oldValue {
+                desk.place = nil
+                cutMap()
+            }
+        }
+    }
     private(set) var awards: [LogAward: LogAwards.Result] = [:]
     private(set) var places = LogMapGeometry.Places()
     /// The square of the station, or the one the newest contact was logged from.
     private(set) var home: LogMapGeometry.Point?
     @ObservationIgnored private var done = ""
+    /// The whole log as it was last counted, newest first.
+    private(set) var contacts: [LogContact] = []
 
     init(logbook: LogbookModel, activations: ActivationModel, nearby: NearbyPlaces, spots: SpotsModel,
          radio: @escaping () -> EntryModel.Radio?) {
@@ -53,10 +66,45 @@ final class LogStudyModel {
             return
         }
         done = key
+        self.contacts = contacts
         awards = counted.awards
         places = counted.places
+        if mapBand != nil {
+            cutMap()
+        }
         home = (LogMapGeometry.square(LogText.grid(grid))
             ?? contacts.lazy.compactMap { LogMapGeometry.square(LogText.grid($0.record["MY_GRIDSQUARE"])) }.first)?.middle
+    }
+
+    private func cutMap() {
+        places = LogMapGeometry.places(of: mapBand.map { band in contacts.filter { $0.band == band } } ?? contacts)
+    }
+
+    /// The contacts that count for an entry of an award.
+    func contacts(for award: LogAward, _ key: String) -> [LogContact] {
+        contacts.filter { $0.deletedAt == nil && award.counts(onBand: $0.band) && LogAwards.keys(award, of: $0).contains(key) }
+    }
+
+    /// Shows a contact beside the list, cut to its station so that it is in it.
+    func show(_ page: ToolsTab.Page?) {
+        guard case .logbookStation(let call, _)? = page else {
+            return
+        }
+        logbook.band = nil
+        logbook.state = nil
+        logbook.unconfirmed = false
+        logbook.search = call
+        desk.stopSelecting()
+        desk.pick(page, of: logbook)
+        segment = .contacts
+    }
+
+    /// The iPad's window became a phone's.
+    func leaveSplit() {
+        logbook.sort = LogSort()
+        logbook.unconfirmed = false
+        mapBand = nil
+        desk.stopSelecting()
     }
 
     /// Finds this phone's place and what is near it, only when that is turned on.
@@ -89,7 +137,7 @@ struct AwardsPage: View {
     let find: (String, LogAwards.Entry?) -> Void
     @State private var opened: LogAward?
 
-    private static let workedColor = WorkspacePalette.rgb(0x28587C), confirmedColor = WorkspacePalette.rgb(0x3C9258)
+    static let workedColor = WorkspacePalette.rgb(0x28587C), confirmedColor = WorkspacePalette.rgb(0x3C9258)
     private static let mostRows = 30
 
     init(study: LogStudyModel, opened: LogAward? = nil, find: @escaping (String, LogAwards.Entry?) -> Void) {

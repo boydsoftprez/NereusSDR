@@ -290,6 +290,7 @@ struct LogbookSettingsPage: View {
             services
             phoneCopy
         }
+        .logbookSharpTop()
         .environment(\.colorScheme, .dark)
         .task(id: model.readKey) { await model.read() }
         .task(id: model.logbook.client.revision) { await model.count() }

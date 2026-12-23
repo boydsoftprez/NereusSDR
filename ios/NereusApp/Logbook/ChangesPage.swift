@@ -20,7 +20,7 @@ struct ChangesPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 if groups.isEmpty, isRead {
-                    Text("No changes since this phone copied the log.")
+                    Text("No changes since this \(LogbookText.here) copied the log.")
                         .logbookFont(14)
                         .foregroundStyle(ChromeColours.textDim)
                         .frame(maxWidth: .infinity)
@@ -46,6 +46,7 @@ struct ChangesPage: View {
             }
             .padding(12)
         }
+        .logbookSharpTop()
         .task(id: "\(model.client.revision)|\(shown)") {
             let read = try? await model.client.copy?.groups(offset: 0, limit: shown)
             if !Task.isCancelled {

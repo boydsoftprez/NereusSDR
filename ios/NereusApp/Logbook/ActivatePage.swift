@@ -11,16 +11,20 @@ struct ActivatePage: View {
     @Bindable var model: ActivationModel
     let open: (ToolsTab.Page) -> Void
     var logContact: (() -> Void)?
+    /// Under the count; on an iPad they are beside it.
+    var listsContacts = true
     @State private var spot: SpotModel?
     @FocusState private var typing: Bool
 
     static let offlineText = "Spotting needs a signal. Logging does not."
 
-    init(study: LogStudyModel, open: @escaping (ToolsTab.Page) -> Void, logContact: (() -> Void)? = nil) {
+    init(study: LogStudyModel, open: @escaping (ToolsTab.Page) -> Void, logContact: (() -> Void)? = nil,
+         listsContacts: Bool = true) {
         self.study = study
         model = study.activations
         self.open = open
         self.logContact = logContact
+        self.listsContacts = listsContacts
     }
 
     var body: some View {
@@ -208,17 +212,8 @@ struct ActivatePage: View {
                     Task { await model.finish(activation.program) }
                 }
             }
-            if let contacts = shown?.contacts, !contacts.isEmpty {
-                SpotHubPage.Card {
-                    LazyVStack(spacing: 0) {
-                        ForEach(contacts) { contact in
-                            if contact.uid != contacts.first?.uid {
-                                SpotHubPage.Line()
-                            }
-                            ContactRow(contact: contact) { open(.logbookStation(call: contact.call, contact: contact.uid)) }
-                        }
-                    }
-                }
+            if listsContacts, let contacts = shown?.contacts, !contacts.isEmpty {
+                ContactCard(contacts: contacts) { open(.logbookStation(call: $0.call, contact: $0.uid)) }
             }
         }
     }

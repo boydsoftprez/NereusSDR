@@ -80,6 +80,12 @@ public struct LogActivations: Sendable {
         public let name: String
         public let bytes: Data
         public let contacts: Int
+
+        public init(name: String, bytes: Data, contacts: Int) {
+            self.name = name
+            self.bytes = bytes
+            self.contacts = contacts
+        }
     }
 
     public struct Files: Equatable, Sendable {
