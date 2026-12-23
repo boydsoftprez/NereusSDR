@@ -189,7 +189,7 @@ QJsonObject toChange(const Values& fields, const Values& whole)
     for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
         const QString& name = it.key();
         const QString& value = it.value();
-        if (isTime(name)) { continue; }
+        if (isTime(name) || name == u"qslsdate" || name == u"qslrdate") { continue; }
         if (isFrequency(name) && !value.isEmpty()) {
             out.insert(name, value.toLongLong());
         } else if (name == u"tx_pwr") {
@@ -199,7 +199,11 @@ QJsonObject toChange(const Values& fields, const Values& whole)
         }
     }
     // Qso_resource.php, build_update_data(): the date and the time go together,
-    // and without a time_off that is set to time_on too.
+    // and without a time_off that is set to time_on too. The date of a card that
+    // goes without one becomes today or is taken away, by its new status.
+    for (const auto& [status, date] : {std::pair{"qsl_sent", "qslsdate"}, std::pair{"qsl_rcvd", "qslrdate"}}) {
+        if (fields.contains(text(status)) || fields.contains(text(date))) { out.insert(text(date), whole.value(text(date))); }
+    }
     if (fields.contains(text("time_on")) || fields.contains(text("time_off"))) {
         const QString on = whole.value(text("time_on"));
         const QString off = whole.value(text("time_off"));

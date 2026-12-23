@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original record of which contact is which in Wavelog.
 #include "WavelogLinks.h"
+#include "WavelogCompare.h"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -41,6 +42,20 @@ Values WavelogLinks::changedHere(const Link& link, const Values& now)
     Values out = WavelogFields::differences(before, now);
     out.removeIf([&link](const auto& field) { return link.asked.contains(field.key()); });
     return out;
+}
+
+QString WavelogLinks::settled(const QString& reported, const QByteArray& adif)
+{
+    QJsonObject json = objectIn(reported);
+    const QJsonObject asked = json.value(QStringLiteral("asked")).toObject();
+    const Values before = valuesIn(json.value(QStringLiteral("ours")));
+    Values ours = WavelogFields::differences(valuesIn(json.value(QStringLiteral("wavelog"))), WavelogFields::ofRecord(adif));
+    ours.removeIf([&asked](const auto& field) { return asked.contains(field.key()); });
+    for (auto it = before.cbegin(); it != before.cend(); ++it) {
+        if (asked.contains(it.key())) { ours.insert(it.key(), it.value()); }
+    }
+    json.insert(QStringLiteral("ours"), jsonOf(ours));
+    return textOf(json);
 }
 
 std::optional<QJsonObject> WavelogLinks::state()
@@ -101,7 +116,8 @@ bool WavelogLinks::begin()
 
 std::optional<std::optional<WavelogLinks::Link>> WavelogLinks::linkOf(const QUuid& uid)
 {
-    const auto rows = m_queue.rows(QStringLiteral("SELECT contact_number,reported FROM wavelog_links WHERE destination=? AND uid=?"),
+    const auto rows = m_queue.rows(QStringLiteral("SELECT contact_number,reported,coalesce(json_extract(was,'$.left'),0) "
+                                                  "FROM wavelog_links WHERE destination=? AND uid=?"),
                                    {m_place, text(uid)});
     if (!rows) { return std::nullopt; }
     if (rows->isEmpty()) { return std::optional<Link>(); }
@@ -113,6 +129,7 @@ std::optional<std::optional<WavelogLinks::Link>> WavelogLinks::linkOf(const QUui
     out.ours = valuesIn(json.value(QStringLiteral("ours")));
     out.asked = json.value(QStringLiteral("asked")).toObject();
     out.gone = reported.isEmpty();
+    out.leftOut = out.gone && rows->first().at(2).toBool();
     return std::optional<Link>(out);
 }
 
@@ -157,15 +174,49 @@ bool WavelogLinks::drop(const ServiceQueue::Contact& contact)
     });
 }
 
-bool WavelogLinks::put(const QUuid& uid, const Link& link)
+// A number below 0 stands for none. The links of one account are few enough of
+// those to count down.
+bool WavelogLinks::freeNumber(qint64 number, const QUuid& except)
+{
+    return m_queue.run(QStringLiteral("DELETE FROM wavelog_links WHERE destination=? AND contact_number=? AND uid<>? AND reported='' "
+                                      "AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.uid=wavelog_links.uid)"),
+                       {m_place, number, text(except)})
+        && m_queue.run(QStringLiteral("UPDATE wavelog_links SET contact_number=(SELECT min(0,min(contact_number)) FROM wavelog_links "
+                                      "WHERE destination=?)-1 WHERE destination=? AND contact_number=? AND uid<>?"),
+                       {m_place, m_place, number, text(except)});
+}
+
+bool WavelogLinks::put(const QUuid& uid, const Link& link, bool leftOut)
 {
     QJsonObject json{{QStringLiteral("wavelog"), jsonOf(link.wavelog)}, {QStringLiteral("ours"), jsonOf(link.ours)}};
     if (!link.asked.isEmpty()) { json.insert(QStringLiteral("asked"), link.asked); }
-    // Only a number that is of no more use can be in the way here.
-    return m_queue.run(QStringLiteral("DELETE FROM wavelog_links WHERE destination=? AND (uid=? OR (contact_number=? AND reported=''))"),
-                       {m_place, text(uid), link.number})
-        && m_queue.run(QStringLiteral("INSERT INTO wavelog_links(destination,contact_number,uid,reported) VALUES(?,?,?,?)"),
-                       {m_place, link.number, text(uid), textOf(json)});
+    if (leftOut) { json.insert(QStringLiteral("left"), true); }
+    // Another contact of ours that had the number keeps what is known of it.
+    return freeNumber(link.number, uid)
+        && m_queue.run(QStringLiteral("DELETE FROM wavelog_links WHERE destination=? AND uid=?"), {m_place, text(uid)})
+        && m_queue.run(QStringLiteral("INSERT INTO wavelog_links(destination,contact_number,uid,reported,was) VALUES(?,?,?,?,?)"),
+                       {m_place, link.number, text(uid), leftOut ? QStringLiteral("") : textOf(json),
+                        leftOut ? QVariant(textOf(json)) : QVariant()});
+}
+
+bool WavelogLinks::forget(const QUuid& uid)
+{
+    return m_queue.run(QStringLiteral("UPDATE wavelog_links SET was=CASE WHEN reported='' THEN was ELSE reported END,reported='' "
+                                      "WHERE destination=? AND uid=?"), {m_place, text(uid)});
+}
+
+bool WavelogLinks::leaveOut(qint64 number, const Values& there, bool unsure)
+{
+    const QJsonObject json{{QStringLiteral("wavelog"), jsonOf(there)}, {QStringLiteral("left"), true}};
+    // One that is known keeps what it was when it was last in step.
+    return m_queue.run(QStringLiteral("INSERT INTO wavelog_links(destination,contact_number,uid,reported,was) VALUES(?,?,?,'',?) "
+                                      "ON CONFLICT(destination,contact_number) DO UPDATE SET was=coalesce(was,excluded.was) "
+                                      "WHERE reported=''"),
+                       {m_place, number, text(QUuid::createUuid()), textOf(json)})
+        && m_queue.run(QStringLiteral("UPDATE wavelog_links SET was=json_set(was,'$.left',json('true'),'$.unsure',json(?),'$.call',?,'$.at',?) "
+                                      "WHERE destination=? AND contact_number=? AND reported=''"),
+                       {unsure ? QStringLiteral("true") : QStringLiteral("false"), there.value(QStringLiteral("call")),
+                        there.value(QStringLiteral("time_on")), m_place, number});
 }
 
 bool WavelogLinks::settleRow(const ServiceQueue::Contact& contact, bool deleted, bool changed)
@@ -200,7 +251,8 @@ bool WavelogLinks::changed(const ServiceQueue::Contact& contact, const Values& f
     const auto rows = m_queue.rows(QStringLiteral("SELECT adif,deleted_at IS NOT NULL FROM contacts WHERE uid=?"), {text(contact.uid)});
     const auto known = linkOf(contact.uid);
     if (!rows || !known) { return false; }
-    if (rows->isEmpty() || !*known) { return drop(contact); }
+    // One that was taken out of this log meanwhile stays out.
+    if (rows->isEmpty() || !*known || (*known)->gone) { return drop(contact); }
     Link link = **known;
     const Values there = WavelogFields::ofWavelog(reported);
     const Values here = WavelogFields::ofRecord(contact.adif);
@@ -209,6 +261,7 @@ bool WavelogLinks::changed(const ServiceQueue::Contact& contact, const Values& f
     if (names.contains(QStringLiteral("time_on")) || names.contains(QStringLiteral("time_off"))) {
         names << QStringLiteral("time_on") << QStringLiteral("time_off");
     }
+    names.removeIf([&link](const QString& field) { return link.asked.contains(field); });
     for (const QString& field : std::as_const(names)) {
         const QString value = there.value(field);
         value.isEmpty() ? void(link.wavelog.remove(field)) : void(link.wavelog.insert(field, value));
@@ -229,7 +282,7 @@ bool WavelogLinks::removed(const ServiceQueue::Contact& contact, const QDateTime
     if (rows->isEmpty()) { return drop(contact); }
     const bool restored = !rows->first().first().toBool();
     return m_queue.write([&] {
-        return m_queue.run(QStringLiteral("UPDATE wavelog_links SET reported='' WHERE destination=? AND uid=?"), {m_place, text(contact.uid)})
+        return forget(contact.uid)
             && (restored ? m_queue.run(QStringLiteral("UPDATE service_queue SET action='add',tried=NULL,last_refusal=NULL WHERE id=?"),
                                        {contact.row})
                          : m_queue.run(QStringLiteral("DELETE FROM service_queue WHERE id=?"), {contact.row}))
@@ -250,9 +303,9 @@ std::optional<WavelogLinks::Found> WavelogLinks::match(const ServiceQueue::Conta
             const QString field = QString::fromLatin1(name);
             return WavelogFields::same(field, has.value(field), sent.value(field));
         };
-        // Wavelog may keep the mode as FT8 or as MFSK with FT8 below it.
-        const bool mode = equal("mode")
-            || sent.value(QStringLiteral("mode")).compare(one.value(QStringLiteral("mode")).toString(), Qt::CaseInsensitive) == 0;
+        // Wavelog goes by the main mode alone.
+        const bool mode = WavelogCompare::mainMode(sent.value(QStringLiteral("mode")))
+            == WavelogCompare::mainMode(one.value(QStringLiteral("mode")).toString());
         const QString then = has.value(QStringLiteral("time_on")).left(kToTheMinute);
         if (!equal("call") || !equal("band") || !mode || at.size() != kToTheMinute || then != at) { continue; }
         const std::optional<bool> taken = isTaken(one.value(QStringLiteral("id")).toInteger(), contact.uid);

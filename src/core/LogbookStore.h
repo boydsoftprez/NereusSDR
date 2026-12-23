@@ -51,6 +51,11 @@ public:
                   const LogDevice& device = {});
     bool acknowledge(const QJsonObject& packet, const QJsonObject& reply, int& added);
     static constexpr int kBatch = 64;
+    // The history titles of what came from Wavelog when a contact was first
+    // matched with one there, or brought back into the log. An undo of them
+    // leaves Wavelog as it is.
+    static constexpr auto kFilledFromWavelog = "Filled in from Wavelog";
+    static constexpr auto kBroughtFromWavelog = "Brought in from Wavelog again";
     bool open(const QString& path);
     QString error() const { return m_error; }
     // The log could not be upgraded and is still in use as it was. Contacts
@@ -197,6 +202,11 @@ public:
     QVector<LogContact> earlierWith(const QString& call, int limit);
     // Oldest first.
     QVector<LogQuestion> openQuestions();
+    // One open question, or those of one kind. There can be thousands about
+    // changes on both sides, so nobody reads all of them for one contact.
+    std::optional<LogQuestion> openQuestion(const QUuid& id);
+    std::optional<LogQuestion> changeQuestionAbout(const QUuid& contact); // The kind BothChanged.
+    QVector<LogQuestion> openQuestions(QuestionKind kind);
     int openQuestionCount();
     // Asks a question or, with an answer, closes it. One that is already open
     // for the same contacts is not asked twice: it keeps its id and takes these
@@ -225,6 +235,9 @@ public:
     bool saveAlert(const QJsonObject& alert);
     bool removeAlert(const QString& id);
     // How SQLite would find the total and the rows of a page.
+    // How much was read, to show that work does not grow faster than the log.
+    qint64 questionsReadForTest() const { return m_questionsRead; }
+    qint64 queriesForTest() const { return m_queries; }
     QStringList queryPlanForTest(const LogFilter& filter, const LogSort& sort = {});
 
 private:
@@ -251,6 +264,11 @@ private:
                        const QString& title, ApplyResult* checked);
     // Has a changed contact that Wavelog has, or may have, changed there too.
     bool queueForWavelog(const Writing& writing, const QUuid& uid, bool deleted);
+    // For an undo: which contacts were brought in from Wavelog, or had their
+    // blanks filled from there. Taking that back is no change of Wavelog's.
+    bool findBroughtIn(Writing& writing, const QString& group);
+    bool leaveAtWavelog(const QUuid& uid, bool deleted);
+    QVector<LogQuestion> readQuestions(const QString& rest, const QVariantList& values = {});
     bool addHistory(Writing& writing, const QUuid& uid, qint64 rev, LogAction action, const QJsonObject& fields,
                     const QString& title);
     bool load(const QUuid& uid, std::optional<Stored>& stored);
@@ -327,6 +345,8 @@ private:
     QSqlDatabase m_db;
     int m_schema = 0;
     QString m_error;
+    qint64 m_questionsRead{0};
+    qint64 m_queries{0};
     QString m_notice;
     QString m_key; // The file, as failed upgrades and damage are remembered.
     QString m_place; // The file, as the thread it is kept on is remembered.

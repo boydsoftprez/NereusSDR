@@ -226,10 +226,18 @@ void LogbookBackups::findNewestGood(QObject* context, std::function<void(std::op
     }, std::move(done));
 }
 
-void LogbookBackups::beforeChange(LogbookStore& store, const ChangeSet& set, const QDateTime& now)
+QString LogbookBackups::beforeChange(LogbookStore& store, const QUuid& group, qsizetype contacts, const QDateTime& now)
+{
+    if (contacts < kLargeChange || m_backedUp.contains(group)) { return {}; }
+    const QString reason = makeNow(store, Kind::Change, now);
+    if (reason.isEmpty()) { m_backedUp.insert(group); }
+    return reason;
+}
+
+QString LogbookBackups::beforeChange(LogbookStore& store, const ChangeSet& set, const QDateTime& now)
 {
     const QUuid group = set.groupId.isNull() ? set.opId : set.groupId;
-    if (m_backedUp.contains(group) || store.hasApplied(set.opId)) { return; }
+    if (m_backedUp.contains(group) || store.hasApplied(set.opId)) { return {}; }
     Kind kind = Kind::Change;
     if (set.source == LogSource::Import) {
         kind = Kind::Import;
@@ -238,11 +246,11 @@ void LogbookBackups::beforeChange(LogbookStore& store, const ChangeSet& set, con
         for (const ContactChange& change : set.changes) { touched.insert(change.uid); }
         if (!set.undoes.isNull()) { touched = store.contactsIn(set.undoes); }
         if (!set.groupId.isNull() && touched.size() < kLargeChange) { touched += store.contactsIn(group); }
-        if (touched.size() < kLargeChange) { return; }
+        if (touched.size() < kLargeChange) { return {}; }
     }
-    // Whether or not it can be made now. Undo works without it.
-    m_backedUp.insert(group);
-    makeNow(store, kind, now);
+    const QString reason = makeNow(store, kind, now);
+    if (reason.isEmpty()) { m_backedUp.insert(group); }
+    return reason;
 }
 
 void LogbookBackups::setFreeBytesForTest(qint64 bytes)

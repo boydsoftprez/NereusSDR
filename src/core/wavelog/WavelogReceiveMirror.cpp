@@ -25,6 +25,26 @@ constexpr qsizetype kBatch = 64;
 
 QJsonObject refusal(const QString& reason) { return {{QStringLiteral("ok"), false}, {QStringLiteral("reason"), reason}}; }
 
+constexpr qsizetype kNamed = 20;
+
+// Contacts that the log would not take are named, not passed over.
+QJsonObject withNotTaken(QJsonObject answer, const QVector<WavelogNotTaken>& notTaken)
+{
+    if (notTaken.isEmpty()) { return answer; }
+    QJsonArray list;
+    for (const WavelogNotTaken& one : notTaken.mid(0, kNamed)) {
+        list.append(QJsonObject{{"call", one.call}, {"at", one.at}, {"reason", one.reason}});
+    }
+    answer.insert(QStringLiteral("notTaken"), list);
+    answer.insert(QStringLiteral("notTakenCount"), notTaken.size());
+    const WavelogNotTaken& first = notTaken.first();
+    answer.insert(QStringLiteral("note"), notTaken.size() == 1
+        ? WavelogMirror::tr("The contact with %1 in Wavelog was not taken in. %2").arg(first.call, first.reason)
+        : WavelogMirror::tr("%1 contacts in Wavelog were not taken in. The first is with %2. %3")
+              .arg(notTaken.size()).arg(first.call, first.reason));
+    return answer;
+}
+
 QDateTime timeOf(const QJsonObject& known, const char* name)
 {
     const qint64 at = known.value(QLatin1StringView(name)).toInteger();
@@ -54,8 +74,11 @@ bool WavelogMirror::lookIfDue(const QString& target, const View& view)
         m_nextLook = m_lookAgainAt;
         return false;
     }
-    if (!isWhole && !isOver(looked, kLookSec)) {
-        m_nextLook = std::min(read.addSecs(kReadSec), looked.addSecs(kLookSec));
+    // Only a whole reading can show that a Wavelog which was filled again is as
+    // it was.
+    const bool isRefilled = view.known.value(QStringLiteral("refilled")).toBool();
+    if (!isWhole && (isRefilled || !isOver(looked, kLookSec))) {
+        m_nextLook = isRefilled ? read.addSecs(kReadSec) : std::min(read.addSecs(kReadSec), looked.addSecs(kLookSec));
         return false;
     }
     const auto run = std::make_shared<WavelogRun>();
@@ -135,8 +158,7 @@ void WavelogMirror::failJob(const QString& target, const Answer& answer)
 // nothing that was read is used.
 void WavelogMirror::failLook(const QString& target, const std::optional<Answer>& answer)
 {
-    ++m_failedLooks;
-    m_lookAgainAt = m_uploads.m_now().addSecs(std::max(kFailedLookSec, ServiceQueue::waitSec(m_failedLooks)));
+    lookLater();
     if (answer) {
         m_lookProblem = m_uploads.words(answer->problem == ServiceProblem::None ? ServiceProblem::BadAnswer : answer->problem,
                                         answer->missing.isEmpty() ? QString() : WavelogV2Client::permissionName(answer->missing));
@@ -146,6 +168,12 @@ void WavelogMirror::failLook(const QString& target, const std::optional<Answer>&
     m_lookProblem = tr("Wavelog did not give its whole log, or it changed while it was read. Nothing was changed because "
                        "of it. It is read again in a moment.");
     endJob(refusal(m_lookProblem));
+}
+
+void WavelogMirror::lookLater()
+{
+    ++m_failedLooks;
+    m_lookAgainAt = m_uploads.m_now().addSecs(std::max(kFailedLookSec, ServiceQueue::waitSec(m_failedLooks)));
 }
 
 void WavelogMirror::logFailed()
@@ -310,14 +338,20 @@ void WavelogMirror::takeIn(const QString& target, const std::shared_ptr<WavelogR
 void WavelogMirror::confirmMissing(const QString& target, const std::shared_ptr<WavelogRun>& run,
                                    const WavelogReceive::Setup& with, qsizetype next)
 {
-    const bool isMany = run->missing.size() >= WavelogReceive::kManyMissing;
-    while (!isMany && next < run->missing.size() && run->missing.at(next).isAnother) { ++next; }
-    if (isMany || next >= run->missing.size()) {
+    QVector<qint64> numbers;
+    if (run->missing.size() < WavelogReceive::kManyMissing) {
+        for (const WavelogRun::Missing& one : std::as_const(run->missing)) {
+            if (!one.isAnother) { numbers.append(one.number); }
+        }
+    }
+    // The old numbers of those that came back under another one.
+    if (run->moved.size() < WavelogReceive::kManyMissing) { numbers += run->moved; }
+    if (next >= numbers.size()) {
         finishTakingIn(target, run, with);
         return;
     }
     ready();
-    m_client.one(run->missing.at(next).number, [this, target, run, with, next](const Answer& answer) {
+    m_client.one(numbers.at(next), [this, target, run, with, next](const Answer& answer) {
         if (answer.notThere) {
             confirmMissing(target, run, with, next + 1);
         } else {
@@ -334,12 +368,18 @@ void WavelogMirror::finishTakingIn(const QString& target, const std::shared_ptr<
             logFailed();
             return;
         }
+        if (!run->refused.isEmpty()) {
+            lookLater();
+            m_lookProblem = run->refused;
+            endJob(refusal(run->refused));
+            return;
+        }
         m_failedLooks = 0;
         m_lookAgainAt = {};
         m_lookProblem.clear();
         m_readNow = m_readNow && !run->whole;
-        endJob({{"ok", true}, {"added", run->added}, {"corrected", run->corrected}, {"broughtBack", run->broughtBack},
-                {"questions", run->questions}, {"unsure", run->unsure}});
+        endJob(withNotTaken({{"ok", true}, {"added", run->added}, {"corrected", run->corrected}, {"broughtBack", run->broughtBack},
+                             {"questions", run->questions}, {"unsure", run->unsure}}, run->notTaken));
     });
 }
 
@@ -395,8 +435,13 @@ void WavelogMirror::match(const QString& target, const std::shared_ptr<WavelogLo
                 return;
             }
             m_shown.clear();
-            endJobWithHead(target, {{"ok", true}, {"linked", look->linked}, {"broughtIn", look->broughtIn}, {"queued", look->queued},
-                                    {"questions", look->questions}, {"unsure", look->said.value(QStringLiteral("unsure"))}});
+            if (!look->refused.isEmpty()) {
+                endJob(refusal(look->refused));
+                return;
+            }
+            endJobWithHead(target, withNotTaken({{"ok", true}, {"linked", look->linked}, {"broughtIn", look->broughtIn},
+                                                 {"queued", look->queued}, {"questions", look->questions},
+                                                 {"unsure", look->said.value(QStringLiteral("unsure"))}}, look->notTaken));
         });
     }, with.device);
 }
@@ -405,23 +450,45 @@ void WavelogMirror::match(const QString& target, const std::shared_ptr<WavelogLo
 
 void WavelogMirror::answerQuestion(const QString& target)
 {
-    using Asked = std::optional<WavelogReceive::Asked>;
     const QUuid question(m_job->request.value(QStringLiteral("question")).toString());
     const QString choice = m_job->request.value(QStringLiteral("choice")).toString();
-    onLog<Asked>(target, setup(), [question, choice](WavelogReceive& receive) { return receive.asked(question, choice); },
-                 [this, target, choice](const Asked& asked) {
-        if (!asked) {
+    const auto asked = std::make_shared<WavelogReceive::Asked>();
+    batches(target, setup(), [asked, question, choice](WavelogReceive& receive) { return receive.findAsked(*asked, question, choice); },
+            [this, target, choice, asked] {
+        if (asked->failed) {
             logFailed();
         } else if (asked->answered) {
             endJobWithHead(target, {{"ok", true}});
         } else if (!asked->reason.isEmpty()) {
             endJob(refusal(asked->reason));
+        } else if (asked->isRefilled) {
+            lookAgainAsFirst(target, *asked);
         } else if (asked->contacts.isEmpty()) {
             settleGone(target, *asked, {});
         } else if (choice == u"merge") {
             mergeAnswer(target, *asked);
         } else {
             goneAnswer(target, *asked);
+        }
+    });
+}
+
+// Wavelog was filled again. Everything stays, and the next thing is a first look.
+void WavelogMirror::lookAgainAsFirst(const QString& target, const WavelogReceive::Asked& asked)
+{
+    using Outcome = WavelogReceive::Outcome;
+    const QString choice = m_job->request.value(QStringLiteral("choice")).toString();
+    onLog<Outcome>(target, setup(), [asked, choice, device = m_job->device](WavelogReceive& receive) {
+        if (device.isRemoved()) { return Outcome{false, tr("This device is no longer paired with the Core.")}; }
+        return Outcome{receive.startAgain(asked.question, choice), {}};
+    }, [this, target](const Outcome& outcome) {
+        if (outcome.ok) {
+            m_shown.clear();
+            endJobWithHead(target, {{"ok", true}, {"note", tr("Every contact stays. Look at both logs again to match them.")}});
+        } else if (outcome.reason.isEmpty()) {
+            logFailed();
+        } else {
+            endJob(refusal(outcome.reason));
         }
     });
 }
@@ -439,11 +506,18 @@ void WavelogMirror::mergeAnswer(const QString& target, const WavelogReceive::Ask
                                        WavelogV2Client::permissionName(QString::fromLatin1(WavelogV2Client::kWriteContacts)))));
         return;
     }
+    const auto gone = [this] {
+        m_readNow = true;
+        endJob(refusal(tr("This contact is no longer in Wavelog. Nothing was changed.")));
+    };
+    if (asked.contacts.first().number <= 0) {
+        gone(); // Its number belongs to another contact now.
+        return;
+    }
     ready();
-    m_client.one(asked.contacts.first().number, [this, target, asked, picks](const Answer& answer) {
+    m_client.one(asked.contacts.first().number, [gone, this, target, asked, picks](const Answer& answer) {
         if (answer.notThere) {
-            m_readNow = true;
-            endJob(refusal(tr("This contact is no longer in Wavelog. Nothing was changed.")));
+            gone();
             return;
         }
         const QJsonObject reported = answer.data.toObject();
@@ -496,8 +570,13 @@ void WavelogMirror::goneAnswer(const QString& target, const WavelogReceive::Aske
             settleGone(target, asked, *still);
             return;
         }
-        ready();
         const WavelogRun::Missing one = asked.contacts.at(next);
+        if (one.number <= 0) {
+            still->append(one.uid); // Its number belongs to another contact now.
+            (*again.lock())(next + 1);
+            return;
+        }
+        ready();
         m_client.one(one.number, [this, target, still, isThere, one, next, more = again.lock()](const Answer& answer) {
             const QJsonObject reported = answer.data.toObject();
             if (!answer.notThere && (!answer.ok || reported.value(QStringLiteral("id")).toInteger() != one.number)) {
@@ -516,7 +595,7 @@ void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Aske
     struct Doing {
         qsizetype at{0};
         bool failed{false};
-        bool refused{false};
+        QString refused;
         std::atomic<bool> stopped{false};
     };
     const auto doing = std::make_shared<Doing>();
@@ -524,23 +603,28 @@ void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Aske
     const QString choice = m_job->request.value(QStringLiteral("choice")).toString();
     batches(target, setup(), [doing, asked, still, choice, device = m_job->device](WavelogReceive& receive) {
         if (doing->stopped) { return false; }
-        doing->refused = device.isRemoved();
-        if (doing->refused) { return false; }
+        if (device.isRemoved()) {
+            doing->refused = tr("This device is no longer paired with the Core.");
+            return false;
+        }
         if (doing->at >= still.size()) {
             doing->failed = !receive.close(asked.question, still.isEmpty() ? QStringLiteral("settled") : choice);
             return false;
         }
         const QVector<QUuid> some = still.mid(doing->at, kBatch);
-        doing->failed = !(choice == u"deleteHere" ? receive.deleteHere(some, int(still.size())) : receive.putBack(some));
+        const int all = int(still.size());
+        const WavelogReceive::Outcome outcome = choice == u"deleteHere" ? receive.deleteHere(some, all) : receive.putBack(some, all);
+        doing->refused = outcome.reason;
+        doing->failed = !outcome.ok && outcome.reason.isEmpty();
         doing->at += some.size();
-        return !doing->failed;
+        return outcome.ok;
     }, [this, target, doing, asked, still] {
         if (doing->failed) {
             logFailed(); // The question is still open.
             return;
         }
-        if (doing->refused) {
-            endJob(refusal(tr("This device is no longer paired with the Core.")));
+        if (!doing->refused.isEmpty()) {
+            endJob(refusal(doing->refused)); // The question is still open.
             return;
         }
         QJsonObject answer{{"ok", true}, {"contacts", still.size()}};

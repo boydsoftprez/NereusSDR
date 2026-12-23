@@ -7639,6 +7639,13 @@ These command groups need a sentence beyond the table:
   more went missing at once they are one question, whose `details` have
   `checkFirst` true, `words` for the operator that say to check Wavelog first,
   and `calls`, up to 20 of the callsigns. `contacts` has at most 20 of them.
+  One of these with `refilled` true in its `details` is another question: 20
+  or more contacts have another callsign or start time in Wavelog at once, so
+  Wavelog may have been replaced or filled again. It has `checkFirst`, `words`,
+  `count` and `calls` like the others, so a device that does not know
+  `refilled` shows it with its text and can answer it. Until it is answered,
+  or a whole reading finds Wavelog as it was, nothing is changed here because
+  of Wavelog and nothing is sent there.
   `account` in the `details` of both stands for the Wavelog account, and never
   is its address.
 
@@ -7668,7 +7675,12 @@ These command groups need a sentence beyond the table:
   `theirs` for the `field` of every line, and may have the `state` that was
   shown. For `gone-from-wavelog` it is `putBack`, which adds the contacts to
   Wavelog again, or `deleteHere`, which moves them to Deleted as one group.
-  These three ask Wavelog first, and are refused with the `reason` when it
+  When its `details` have `refilled`, it is `firstLook`: every contact stays,
+  nothing is sent, and the logs count as never matched, so the next step is a
+  new `firstLook` and `match`. `putBack`, which an older device sends, does the
+  same there, and `deleteHere` is refused. For 20 or more contacts, `putBack`
+  and `deleteHere` make a backup first and do nothing without one. `merge`,
+  `putBack` and `deleteHere` ask Wavelog first, and are refused with the `reason` when it
   cannot be reached, when its key lacks a permission, or when the contact was
   changed meanwhile, in which case the question has the new values. Contacts
   that Wavelog has again are left as they are, and a `note` says so. A right
@@ -7703,7 +7715,11 @@ These command groups need a sentence beyond the table:
   the last reading did not count. These need such a key and are done one after
   the other. `checkNow` reads and compares the whole log and answers how many
   were `added`, `corrected` and `broughtBack`, how many `questions` there are
-  now for the first time, and `unsure`. `firstLook` compares both logs and
+  now for the first time, and `unsure`. Contacts that the log would not take
+  are in `notTaken`, up to 20 with `call`, `at` and `reason`, with all of them
+  in `notTakenCount` and a `note` in words. When 20 or more contacts would
+  change and no backup can be made, nothing is changed and it is refused.
+  `firstLook` compares both logs and
   changes neither. It answers `compared`, `here` and `wavelog` (contacts in
   each log), `same`, `different`, `onlyHere`, `onlyWavelog`, `unsure` (`here`
   and `wavelog`), `doNotSend`, `unmapped` (locations nobody has mapped: `id`,
@@ -7713,10 +7729,14 @@ These command groups need a sentence beyond the table:
   `band`, `mode`, and `uid` or Wavelog's `number`. `match` does what was
   shown: `bringIn` adds what only Wavelog has and fills blanks here, `send`
   does the same there, and what differs becomes questions. It makes a backup
-  first and does nothing without one. It needs a `firstLook` before it, and
+  first and does nothing without one. When it is undone before it is finished
+  it stops and is refused. It needs a `firstLook` before it, and
   when Wavelog's log is another by now it is refused, with the new one in
-  `look`. It answers `linked`, `broughtIn`, `queued`, `questions` and
-  `unsure`, and what is unsure is left alone. Nothing goes either way before
+  `look`. It answers `linked`, `broughtIn`, `queued`, `questions`, `unsure`
+  and, like `checkNow`, `notTaken`, and what is unsure is left alone. Undoing
+  it sends nothing to Wavelog: what it brought in is taken out here only and
+  stays out, until a new `firstLook` lists it under `onlyWavelog` and `match`
+  brings it in again. Nothing goes either way before
   `match`. `locations` answers `locations` (`id`, `name`, `callsign`, `grid`,
   `park`, `summit` and `wavelog`, the number of a station location there,
   `doNotSend`, or 0 when nobody has said) and `stations`, Wavelog's own (`id`,

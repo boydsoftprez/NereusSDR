@@ -41,7 +41,8 @@ public:
     //   match         {"bringIn":true,"send":true} matches them as shown
     //   locations     station locations here and in Wavelog, and which is which
     //   mapLocations  {"map":{"<our id>":3,"<our id>":"doNotSend"}}
-    //   answer        {"question","choice":"merge|putBack|deleteHere","fields"}
+    //   answer        {"question","choice":"merge|putBack|deleteHere|firstLook",
+    //                 "fields"}
     // docs/architecture/2026-09-23-station-link-v1.md has the answers. They are
     // done one after the other, between two contacts that are sent.
     void request(const QJsonObject& request, const LogDevice& device,
@@ -97,8 +98,7 @@ private:
               const std::optional<QString>& refusedAs);
     void compare(const QString& target, const Contact& contact, const WavelogLinks::Link& link);
     void remove(const QString& target, const Contact& contact, qint64 number);
-    void change(const QString& target, const Contact& contact, qint64 number, const WavelogFields::Values& fields,
-                const QString& callBefore);
+    void change(const QString& target, qint64 number, const WavelogReceive::Settled& settled);
     void noLongerThere(const QString& target, const Contact& contact);
     // Writes that `contact` is about to be sent, and only then runs `send`.
     void trying(const QString& target, const Contact& contact, int station, std::function<void()> send);
@@ -123,6 +123,7 @@ private:
     void endJobWithHead(const QString& target, QJsonObject answer);
     void failJob(const QString& target, const Answer& answer);
     void failLook(const QString& target, const std::optional<Answer>& answer);
+    void lookLater();
     void logFailed();
     WavelogReceive::Setup setup() const;
     void readAll(const QString& target, std::shared_ptr<WavelogReading> reading, qint64 sinceId,
@@ -138,6 +139,7 @@ private:
     void mergeAnswer(const QString& target, const WavelogReceive::Asked& asked);
     void goneAnswer(const QString& target, const WavelogReceive::Asked& asked);
     void settleGone(const QString& target, const WavelogReceive::Asked& asked, const QVector<QUuid>& still);
+    void lookAgainAsFirst(const QString& target, const WavelogReceive::Asked& asked);
     // Work on the log's thread, while nothing is asked of Wavelog. When what is
     // being done was given up meanwhile, `then` does not run.
     void batches(const QString& target, const WavelogReceive::Setup& with, std::function<bool(WavelogReceive&)> next, Then then);

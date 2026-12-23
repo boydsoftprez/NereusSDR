@@ -1312,6 +1312,79 @@ private slots:
         QCOMPARE(contacts(run).size(), 2);
     }
 
+    // Counted, not timed: what is read of the log for each contact stays the
+    // same however long the log is and however many questions are open.
+    void theWorkGrowsNoFasterThanTheLog()
+    {
+        struct Cost {
+            qint64 queries{0}, questions{0}, mostQueries{0}, mostQuestions{0};
+        };
+        const auto measure = [this](int many) {
+            const QString path = m_dir->filePath(QString("log-%1.sqlite").arg(many));
+            Run run(path, m_now);
+            const int half = many / 2;
+            QMap<qint64, QJsonObject> contacts;
+            for (int start = 0; start < many; start += 100) {
+                ChangeSet set;
+                set.opId = QUuid::createUuid();
+                for (int i = start; i < start + 100; ++i) {
+                    contacts.insert(100 + i, there(callOf(i), {{"id", 100 + i}, {"station_id", 3}, {"name", "Ann"}}));
+                    set.changes.append({QUuid::createUuid(), LogAction::Add, 0,
+                                        {{"CALL", callOf(i)}, {"QSO_DATE", "20260131"}, {"TIME_ON", "140509"}, {"BAND", "20m"},
+                                         {"MODE", "SSB"}, {"FREQ", "14.205500"}, {"NAME", "Bob"}}});
+                }
+                if (run.apply(set).status != ApplyResult::Status::Applied) { qFatal("not added"); }
+            }
+            Cost cost;
+            const WavelogReceive::Setup with{"http://127.0.0.1/v2#1", m_now, nullptr, QUuid::createUuid(), {}};
+            // One turn of the log's thread after the other.
+            const auto turns = [&](const std::function<bool(WavelogReceive&)>& next) {
+                while (run.inLog<bool>([&](LogbookStore& store) {
+                    const qint64 queries = store.queriesForTest();
+                    const qint64 questions = store.questionsReadForTest();
+                    ServiceQueue queue(store, "wavelog", "http://127.0.0.1/#3");
+                    WavelogReceive receive(queue, with);
+                    const bool more = next(receive);
+                    cost.queries += store.queriesForTest() - queries;
+                    cost.questions += store.questionsReadForTest() - questions;
+                    cost.mostQueries = std::max(cost.mostQueries, store.queriesForTest() - queries);
+                    cost.mostQuestions = std::max(cost.mostQuestions, store.questionsReadForTest() - questions);
+                    return more;
+                })) {}
+            };
+            WavelogLook look;
+            look.contacts = contacts;
+            turns([&](WavelogReceive& receive) { return receive.look(look); });
+            look.bringIn = true;
+            look.send = true;
+            turns([&](WavelogReceive& receive) { return receive.match(look); });
+            if (look.failed || look.questions != many) { qFatal("not matched: %d", look.questions); }
+            // Everything is changed there once more, and then half of it is gone.
+            for (int time = 0; time < 2; ++time) {
+                WavelogRun reading;
+                reading.whole = true;
+                for (QJsonObject& contact : contacts) { contact["name"] = time == 0 ? "Eve" : "Kim"; }
+                if (time == 1) {
+                    for (int i = 0; i < half; ++i) { contacts.remove(100 + i); }
+                }
+                reading.contacts = contacts;
+                turns([&](WavelogReceive& receive) { return receive.plan(reading); });
+                turns([&](WavelogReceive& receive) { return receive.apply(reading); });
+                if (reading.failed || !reading.refused.isEmpty()) { qFatal("not taken in"); }
+            }
+            const int open = one(path, "SELECT count(*) FROM questions WHERE answer IS NULL").toInt();
+            if (open != many - half + 1) { qFatal("%d questions", open); }
+            return cost;
+        };
+        const Cost small = measure(400);
+        const Cost large = measure(1200);
+        QVERIFY2(large.queries < small.queries * 33 / 10, qPrintable(QString("%1, then %2").arg(small.queries).arg(large.queries)));
+        QVERIFY2(large.questions < small.questions * 33 / 10, qPrintable(QString("%1, then %2").arg(small.questions).arg(large.questions)));
+        QVERIFY2(large.mostQueries < small.mostQueries * 12 / 10,
+                 qPrintable(QString("%1, then %2").arg(small.mostQueries).arg(large.mostQueries)));
+        QVERIFY2(large.mostQuestions <= 3 * 64, qPrintable(QString::number(large.mostQuestions)));
+    }
+
     void aLocationThatIsNotToBeSentStaysSo()
     {
         m_server->places[7] = {{"name", "Cabin"}, {"gridsquare", "FN42ab"}};

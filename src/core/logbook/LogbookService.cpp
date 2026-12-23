@@ -82,7 +82,7 @@ void LogbookService::apply(const ChangeSet& set, const QString& destination, QOb
                            std::function<void(ApplyResult)> done)
 {
     m_worker->ask<ApplyResult>(context, [backups = m_backups.get(), set, destination, now = m_now()](LogbookStore& store) {
-        backups->beforeChange(store, set, now);
+        backups->beforeChange(store, set, now); // Undo works without it.
         return store.apply(set, destination);
     }, std::move(done));
 }
@@ -153,7 +153,7 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
     } else if (request.value("request").toString() == "answer") {
         const QUuid question(request.value("question").toString());
         const QString choice = request.value("choice").toString();
-        if (choice == "merge" || choice == "putBack" || choice == "deleteHere") {
+        if (choice == "merge" || choice == "putBack" || choice == "deleteHere" || choice == "firstLook") {
             // Only with what Wavelog has at this moment.
             QJsonObject asked = request;
             asked.insert("service", "wavelog");

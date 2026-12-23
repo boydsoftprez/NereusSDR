@@ -35,12 +35,17 @@ public:
         // It was deleted in Wavelog because it was deleted here. The number is
         // of no more use, and a restored contact is added again.
         bool gone{false};
+        // Gone, but Wavelog has it still: it was taken out of this log alone.
+        bool leftOut{false};
         // What both sides agreed on for a field, as the log spells it.
         QString agreed(const QString& field) const { return ours.contains(field) ? ours.value(field) : wavelog.value(field); }
     };
     // Fields that the log has changed since `link`, but for those that wait for
     // an answer.
     static Values changedHere(const Link& link, const Values& now);
+    // `reported` as the table has it, with every difference to `adif` settled
+    // but for those the operator is asked about. Nothing of it is sent.
+    static QString settled(const QString& reported, const QByteArray& adif);
 
     WavelogLinks(ServiceQueue& queue, const QString& place) : m_queue(queue), m_place(place) {}
 
@@ -92,8 +97,11 @@ public:
 
     // What else is known of the account, by name:
     //   compared   as logsCompared()
-    //   floor      the highest number the first look saw. Contacts up to there
-    //              that have no link were left alone by the operator.
+    //   floor      the highest number the first look saw
+    //   bringIn    whether the operator wanted what was only in Wavelog. If not,
+    //              one up to `floor` that nothing is known of is not taken in.
+    //   refilled   so many contacts have another callsign or start at once that
+    //              nothing is sent or changed until the operator has answered
     //   seen       the highest number a look for new contacts has seen
     //   lookedAt, readAt   when, in seconds: a look, and a reading of it all
     //   left       how many of its contacts could not be told apart from ours
@@ -106,8 +114,15 @@ public:
 private:
     friend class WavelogReceive;
     bool save(const QJsonObject& state);
-    // Within a write of the queue.
-    bool put(const QUuid& uid, const Link& link);
+    // Within a write of the queue. With `leftOut` it is noted as left out.
+    bool put(const QUuid& uid, const Link& link, bool leftOut = false);
+    // Its number is of no more use. What Wavelog had is kept, to know a contact
+    // that gets the same number by it.
+    bool forget(const QUuid& uid);
+    // A contact of Wavelog that is not in this log and is to stay out.
+    bool leaveOut(qint64 number, const Values& there, bool unsure);
+    // Whoever had the number is found by its contact from now on.
+    bool freeNumber(qint64 number, const QUuid& except);
     // Has the queue as the contact is by now.
     bool settleRow(const ServiceQueue::Contact& contact, bool deleted, bool changed);
     ServiceQueue& m_queue;

@@ -38,16 +38,27 @@ NEREUS_CORE_EXPORT bool reports(const QJsonObject& contact, const QString& field
 // Whether it has a callsign, a time, a band and a mode. Nothing is done about a
 // contact that has not.
 NEREUS_CORE_EXPORT bool isWhole(const Values& values);
-// Another contact than `last`, with another callsign at another time. Wavelog
-// was filled again, maybe, and gives its old numbers to other contacts.
+// Another contact than `last`, with another callsign and another start, however
+// near. Wavelog was filled again, maybe, and gives its old numbers to other
+// contacts.
 NEREUS_CORE_EXPORT bool isAnother(const Values& last, const Values& now);
 // Values that Wavelog works out by itself for a contact it is given: the zones,
-// the power of the station location, and an end that is the beginning.
+// the power of the station location, an end that is the beginning, and the
+// frequency it has for the band.
 NEREUS_CORE_EXPORT bool isWavelogsOwn(const QString& field, const Values& theirs);
+
+// As WavelogFields::same, for two contacts that were never compared before. Two
+// times less than a minute apart are no difference then, and neither is a
+// submode that only one side has.
+NEREUS_CORE_EXPORT bool isAlike(const QString& field, const QString& ours, const QString& theirs);
+// The mode that `mode` is a submode of, or `mode`. Wavelog goes by it when it
+// looks for duplicates.
+NEREUS_CORE_EXPORT QString mainMode(const QString& mode);
 
 // Both logs before they were ever matched, by their places in the lists. A
 // match has the callsign, band and mode group, is within 2 minutes, and is the
-// only candidate on either side. Whatever has more is `unsure`.
+// only candidate on either side. Whatever has more is `unsure`, and so is what
+// may be a contact of ours without a band or a mode.
 struct FirstLook {
     struct Pair {
         qsizetype ours{0};

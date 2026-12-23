@@ -303,10 +303,15 @@ bool createOtherTables(QSqlDatabase& db)
         "UNIQUE(service,destination,uid))",
         "CREATE INDEX service_queue_uid ON service_queue(uid)",
         "CREATE TABLE wavelog_links (destination TEXT NOT NULL, contact_number INTEGER NOT NULL, uid TEXT NOT NULL,"
-        "reported TEXT NOT NULL, PRIMARY KEY(destination,contact_number), UNIQUE(destination,uid))",
+        "reported TEXT NOT NULL,"
+        // What `reported` was before the number was of no more use.
+        "was TEXT,"
+        "PRIMARY KEY(destination,contact_number), UNIQUE(destination,uid))",
         "CREATE INDEX wavelog_links_uid ON wavelog_links(uid)",
         "CREATE TABLE questions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, contacts TEXT NOT NULL,"
         "details TEXT NOT NULL, asked_at INTEGER NOT NULL, answer TEXT, answered_at INTEGER, answer_group TEXT, undone_answer TEXT)",
+        // There can be thousands of these, each about one contact.
+        "CREATE INDEX questions_contact ON questions(contacts) WHERE kind='both-changed'",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE alerts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE activations (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",

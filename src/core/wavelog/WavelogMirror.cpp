@@ -198,10 +198,17 @@ void WavelogMirror::step(const QString& target, const View& view)
         return;
     }
     if (lookIfDue(target, view)) { return; }
+    if (view.known.value(QStringLiteral("refilled")).toBool()) {
+        m_uploads.lookAgain(kKeyKnownMs, tr("Wavelog may have been replaced or filled again. Answer the question about it. "
+                                            "Nothing is sent until then."), Trouble::Stopped);
+        return;
+    }
     if (view.compared && view.look.next) {
         const Contact& contact = *view.look.next;
         m_uploads.report(tr("%1 waiting · Uploading…").arg(status.waiting));
-        if (view.link && !view.link->gone) {
+        if (view.link && !view.link->gone && view.link->number <= 0) {
+            noLongerThere(target, contact); // Its number belongs to another contact now.
+        } else if (view.link && !view.link->gone) {
             compare(target, contact, *view.link);
         } else if (!contact.tried.isEmpty()) {
             find(target, contact, WavelogLinks::triedIn(contact), std::nullopt);
@@ -400,8 +407,8 @@ void WavelogMirror::find(const QString& target, const Contact& contact, const Wa
                 // different is settled like anywhere else.
                 const auto settled = WavelogReceive(queue, with).settle(contact, match->contact);
                 if (settled && !settled->refused.isEmpty()) { return queue.refused(contact, settled->refused, true); }
-                *linked = settled.has_value();
-                return *linked;
+                *linked = settled && !settled->isLeftOut;
+                return settled.has_value();
             }
             if (!refusedAs) { return links.untried(contact); } // It never arrived.
             return queue.refused(contact, match->match == Match::Taken
@@ -451,23 +458,25 @@ void WavelogMirror::compare(const QString& target, const Contact& contact, const
                 noLongerThere(target, contact);
             } else if (!settled->refused.isEmpty()) {
                 refuse(target, contact, settled->refused, false);
+            } else if (settled->isLeftOut) {
+                m_uploads.m_timer.start(0);
             } else if (settled->contact.deleted) {
                 remove(target, settled->contact, number);
             } else if (settled->toSend.isEmpty()) {
                 m_uploads.m_timer.start(0);
             } else {
-                change(target, settled->contact, number, settled->toSend, settled->callBefore);
+                change(target, number, *settled);
             }
         });
     });
 }
 
-void WavelogMirror::change(const QString& target, const Contact& contact, qint64 number, const Values& fields,
-                           const QString& callBefore)
+void WavelogMirror::change(const QString& target, qint64 number, const WavelogReceive::Settled& settled)
 {
-    const Values here = WavelogFields::ofRecord(contact.adif);
-    trying(target, contact, m_uploads.m_station, [this, target, contact, number, fields, callBefore,
-                                                  body = WavelogFields::toChange(fields, here)] {
+    const Contact& contact = settled.contact;
+    trying(target, contact, m_uploads.m_station, [this, target, contact, number, fields = settled.toSend,
+                                                  callBefore = settled.callBefore,
+                                                  body = WavelogFields::toChange(settled.toSend, settled.whole)] {
         m_client.change(number, body, [this, target, contact, number, fields, callBefore](const Answer& answer) {
             m_uploads.m_sending = false;
             const QJsonObject reported = answer.data.toObject();
@@ -476,8 +485,10 @@ void WavelogMirror::change(const QString& target, const Contact& contact, qint64
             } else if (answer.ok && reported.value(QStringLiteral("id")).toInteger() == number) {
                 note(target, [contact, fields, callBefore, reported, with = setup()](WavelogLinks& links, ServiceQueue& queue) {
                     const QString call = fields.value(QStringLiteral("call"));
+                    WavelogReceive receive(queue, with);
                     return links.changed(contact, fields, reported, with.now)
-                        && (call.isEmpty() || WavelogReceive(queue, with).noteCountry(contact.uid, callBefore, call));
+                        && (call.isEmpty() || receive.noteCountry(contact.uid, callBefore, call))
+                        && receive.noteNotKept(contact.uid, fields, reported);
                 });
             } else {
                 Answer why = answer;

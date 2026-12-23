@@ -34,8 +34,8 @@ NEREUS_CORE_EXPORT bool same(const QString& field, const QString& a, const QStri
 NEREUS_CORE_EXPORT Values differences(const Values& before, const Values& now);
 // A new contact with all its fields, as POST takes it.
 NEREUS_CORE_EXPORT QJsonObject toAdd(const QByteArray& adif);
-// `fields` as PATCH takes them. `whole` is the contact they are from, because
-// some can only be changed together.
+// `fields` as PATCH takes them. `whole` is the contact as Wavelog will have it
+// then, because some can only be changed together.
 NEREUS_CORE_EXPORT QJsonObject toChange(const Values& fields, const Values& whole);
 } // namespace WavelogFields
 
