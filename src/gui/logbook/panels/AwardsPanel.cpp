@@ -18,10 +18,12 @@
 #include <QComboBox>
 #include <QGridLayout>
 #include <QHash>
+#include <QIcon>
 #include <QKeyEvent>
 #include <QListView>
 #include <QLocale>
 #include <QPainter>
+#include <QPixmap>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -64,7 +66,7 @@ QString modeWords(const QString& group)
 int sizeOf(Award award) { return award == Award::Counties ? kUsCounties : static_cast<int>(awardEntries(award).size()); }
 
 // A number that opens its contacts.
-QPushButton* makeFigure(const QString& name, const char* classic, int px, QWidget* parent)
+QPushButton* makeFigure(const QString& name, const char* classic, int px, QWidget* parent, int least = 0)
 {
     auto* button = new QPushButton(parent);
     button->setObjectName(name);
@@ -72,11 +74,12 @@ QPushButton* makeFigure(const QString& name, const char* classic, int px, QWidge
     const QString tone = QLatin1String(classic) == QLatin1String(Style::kGreenText)
         ? confirmedTone().name() : colour(classic, "text").name();
     button->setStyleSheet(QStringLiteral(
-        "QPushButton#%1 { background: transparent; border: none; padding: 0px 1px; min-width: 0px; color: %2; font-size: %3px; "
-        "text-align: left; }"
+        "QPushButton#%1 { background: transparent; border: none; padding: 0px 1px; min-width: %5px; color: %2; font-size: %3px; "
+        "text-align: %6; }"
         "QPushButton#%1:hover, QPushButton#%1:focus { text-decoration: underline; }"
         "QPushButton#%1:disabled { color: %4; }")
-        .arg(name, tone, QString::number(px), colour(Style::kTextSecondary, "text-secondary").name()));
+        .arg(name, tone, QString::number(px), colour(Style::kTextSecondary, "text-secondary").name(),
+             QString::number(least), least > 0 ? QStringLiteral("right") : QStringLiteral("left")));
     return button;
 }
 
@@ -86,6 +89,25 @@ void setFigure(QPushButton* button, const QString& text, int count, const QStrin
     button->setEnabled(count > 0);
     button->setToolTip(count > 0 ? AwardsPanel::tr("Opens these contacts in the Log panel") : QString());
     button->setAccessibleName(means);
+}
+
+// A square in the color that the boxes have.
+QIcon keyTo(QColor tone, int alpha)
+{
+    constexpr int kSide = 10;
+    QPixmap square(kSide * 2, kSide * 2);
+    square.setDevicePixelRatio(2);
+    square.fill(Qt::transparent);
+    QPainter p(&square);
+    QColor fill = tone;
+    fill.setAlpha(alpha);
+    p.setPen(tone);
+    p.setBrush(fill);
+    p.drawRect(QRectF(0.5, 0.5, kSide - 1, kSide - 1));
+    p.end();
+    QIcon icon(square);
+    icon.addPixmap(square, QIcon::Disabled);
+    return icon;
 }
 
 // Worked, with confirmed in front of it.
@@ -207,7 +229,11 @@ public:
     }
     QSize sizeHint() const override { return layout()->sizeHint(); }
     bool hasHeightForWidth() const override { return true; }
-    int heightForWidth(int width) const override { return layout()->heightForWidth(width); }
+    int heightForWidth(int width) const override
+    {
+        // Without the line about the goal there is nothing in it that wraps.
+        return layout()->hasHeightForWidth() ? layout()->heightForWidth(width) : layout()->sizeHint().height();
+    }
 
 protected:
     void paintEvent(QPaintEvent*) override
@@ -250,17 +276,16 @@ public:
         m_choose->setObjectName(QStringLiteral("awardBandName"));
         m_choose->setCheckable(true);
         m_choose->setCursor(Qt::PointingHandCursor);
-        m_choose->setFixedWidth(46);
         m_choose->setStyleSheet(QStringLiteral(
             "QPushButton#awardBandName { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 1px 2px; "
-            "min-width: 0px; color: %1; font-size: 12px; text-align: left; }"
+            "min-width: 36px; color: %1; font-size: 12px; text-align: left; }"
             "QPushButton#awardBandName:hover, QPushButton#awardBandName:focus { border-color: %2; }"
             "QPushButton#awardBandName:checked { background: %1; color: #06101a; }")
             .arg(bandColour(band).name(), colour(Style::kBorder, "border").name()));
         row->addWidget(m_choose);
         row->addStretch(1);
-        m_worked = makeFigure(QStringLiteral("awardBandWorked"), Style::kTextPrimary, 12, this);
-        m_confirmed = makeFigure(QStringLiteral("awardBandConfirmed"), Style::kGreenText, 12, this);
+        m_worked = makeFigure(QStringLiteral("awardBandWorked"), Style::kTextPrimary, 12, this, 22);
+        m_confirmed = makeFigure(QStringLiteral("awardBandConfirmed"), Style::kGreenText, 12, this, 18);
         QLabel* const between = makeLabel(QStringLiteral("awardBandBetween"), 12, Style::kTextSecondary, this);
         between->setText(QStringLiteral("/"));
         row->addWidget(m_worked);
@@ -548,12 +573,20 @@ AwardsPanel::AwardsPanel(LogbookAccess* logbook, QWidget* parent) : LogbookPanel
     connect(m_neededButton, &QPushButton::clicked, this, &AwardsPanel::showOnlyNeeded);
     line->addWidget(m_neededButton);
     line->setRightFrom(line->count());
-    m_worked = makeFigure(QStringLiteral("awardWorked"), Style::kTextPrimary, 12, top);
-    m_confirmed = makeFigure(QStringLiteral("awardConfirmed"), Style::kGreenText, 12, top);
+    auto* figures = new QWidget(top);
+    auto* together = new QHBoxLayout(figures);
+    together->setContentsMargins(0, 0, 0, 0);
+    together->setSpacing(10);
+    m_worked = makeFigure(QStringLiteral("awardWorked"), Style::kTextPrimary, 12, figures);
+    m_worked->setIcon(keyTo(workedTone(), 90));
+    m_confirmed = makeFigure(QStringLiteral("awardConfirmed"), Style::kGreenText, 12, figures);
+    m_confirmed->setIcon(keyTo(confirmedTone(), 62));
     for (QPushButton* const figure : {m_worked, m_confirmed}) {
+        figure->setIconSize({10, 10});
         figure->setFixedHeight(24);
-        line->addWidget(figure);
+        together->addWidget(figure);
     }
+    line->addWidget(figures);
     connect(m_worked, &QPushButton::clicked, this, [this] { openContacts({}, false, m_filter); });
     connect(m_confirmed, &QPushButton::clicked, this, [this] { openContacts({}, true, m_filter); });
     down->addWidget(top);
@@ -608,6 +641,7 @@ void AwardsPanel::showAward(Award award)
     m_wall->verticalScrollBar()->setValue(0);
     read();
     showCards();
+    m_cardArea->ensureWidgetVisible(m_cards.at(m_awardChoice->currentIndex()), 0, 0);
 }
 
 void AwardsPanel::showFilter(const AwardFilter& filter)

@@ -201,6 +201,12 @@ private slots:
         AwardsPanel panel(&desk.log);
         panel.show();
         QTRY_VERIFY(panel.result().worked > 0);
+        panel.resize(985, 700);
+        QTest::qWait(20);
+        for (const Award award : kAwards) {
+            auto* const card = panel.findChild<QAbstractButton*>(QStringLiteral("award_") + awardId(award));
+            QVERIFY2(card->height() > 60 && card->height() < 140, qPrintable(awardId(award)));
+        }
         auto* const wall = panel.findChild<QListView*>("awardWall");
         for (const Award award : kAwards) {
             panel.showAward(award);
