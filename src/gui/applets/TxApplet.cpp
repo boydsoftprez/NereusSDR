@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - VOICE is locked with TUNE, MOX, 2TONE and VOX. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): MOX, TUNE, 2TONE and VOX are
 //                 locked on a receive-only transverter, and RF Power stays
 //                 live when TUNE uses the transverter's own power. J.J. Boyd
@@ -1783,6 +1785,7 @@ void TxApplet::removeReceiveOnlyLock()
 
 void TxApplet::applyReceiveOnlyLock()
 {
+    applyVoiceLock();
     // HL2 port part 2: receive only or a TX inhibit (transmitButtonsLocked).
     if (!m_model || !m_model->transmitButtonsLocked()) {
         return;
@@ -1814,6 +1817,22 @@ void TxApplet::applyReceiveOnlyLock()
     if (m_model->transmitLockCoversVox()) {
         for (TxVoxSection* s : allVoxSections()) {
             lock(s->button());
+        }
+    }
+}
+
+// VOICE redraws itself with the voice keyer, so it holds its own lock. It
+// keys as TUNE and MOX do, and locks whenever TUNE does.
+void TxApplet::applyVoiceLock()
+{
+    const bool locked = m_model && m_model->transmitButtonsLocked();
+    const QString reason = locked
+        ? m_model->transmitLockReasonAlongside(
+              m_transmitPermitted ? QString() : m_transmitPermissionReason)
+        : QString();
+    for (const QPointer<VoiceButton>& voice : std::as_const(m_voiceButtons)) {
+        if (voice) {
+            voice->setTransmitLocked(locked, reason);
         }
     }
 }
@@ -1868,6 +1887,7 @@ void TxApplet::addVoiceButton(TxKeyingSection* section)
     // (No destroyed() hook: the applet's own row goes after this list does.)
     m_voiceButtons.removeAll(QPointer<VoiceButton>());
     m_voiceButtons.append(voice);
+    applyVoiceLock();
 }
 
 QList<QPushButton*> TxApplet::transmitSliceButtons() const

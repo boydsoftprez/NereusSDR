@@ -27,6 +27,9 @@
 //   2026-10-26: CW transmit, isModeAllowedForTx allows CWL and CWU; the
 //                check uses the carrier alone for CW. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a transmitter on a transverter is
+//                held to that transverter's range (checkMoxAllowed). J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -734,6 +737,9 @@ QString bandWords(Band band)
     if (band == Band::GEN) {
         return QStringLiteral("general coverage");
     }
+    if (isTransverterBand(band)) {
+        return QStringLiteral("a transverter");
+    }
     const QString label = bandLabel(band);
     if (!label.isEmpty() && label.front().isDigit() && label.endsWith(QLatin1Char('m'))) {
         return label.left(label.size() - 1) + QStringLiteral(" m");
@@ -822,17 +828,20 @@ bool BandPlanGuard::isValidTxFreq(Region region, std::int64_t freqHz,
     return false;
 }
 
-bool BandPlanGuard::isValidTxPassband(Region region, std::int64_t freqHz, DSPMode mode,
-                                      int filterLowHz, int filterHighHz, bool extended,
-                                      bool ignoreFilter) const noexcept
+namespace {
+
+// Whether everything `mode` puts on the air at `freqHz` satisfies `allowed`,
+// which takes a frequency in Hz.
+template <typename Allowed>
+bool passbandAllowed(std::int64_t freqHz, DSPMode mode, int filterLowHz, int filterHighHz,
+                     bool ignoreFilter, const Allowed& allowed)
 {
     // From Thetis console.cs:6778-6814 [v2.10.3.15], CheckValidTXFreq.
-    if (extended) { return true; }
     //MW0LGE_21d filter outside band, ignore option
     const std::int64_t low = ignoreFilter ? 0 : filterLowHz;
     const std::int64_t high = ignoreFilter ? 0 : filterHighHz;
     if (mode == DSPMode::CWL || mode == DSPMode::CWU) {
-        return isValidTxFreq(region, freqHz, mode, false);
+        return allowed(freqHz);
     }
     // NereusSDR-native arithmetic guard: invalid wire/state values cannot wrap.
     const auto inRange = [&](std::int64_t offset) {
@@ -840,7 +849,7 @@ bool BandPlanGuard::isValidTxPassband(Region region, std::int64_t freqHz, DSPMod
             || (offset < 0 && freqHz < std::numeric_limits<std::int64_t>::min() - offset)) {
             return false;
         }
-        return isValidTxFreq(region, freqHz + offset, mode, false);
+        return allowed(freqHz + offset);
     };
     switch (mode) {
     case DSPMode::LSB:
@@ -863,6 +872,17 @@ bool BandPlanGuard::isValidTxPassband(Region region, std::int64_t freqHz, DSPMod
     default:
         return false;
     }
+}
+
+} // namespace
+
+bool BandPlanGuard::isValidTxPassband(Region region, std::int64_t freqHz, DSPMode mode,
+                                      int filterLowHz, int filterHighHz, bool extended,
+                                      bool ignoreFilter) const noexcept
+{
+    if (extended) { return true; }
+    return passbandAllowed(freqHz, mode, filterLowHz, filterHighHz, ignoreFilter,
+                           [&](std::int64_t hz) { return isValidTxFreq(region, hz, mode, false); });
 }
 
 bool BandPlanGuard::isValidTxBand(Band rxBand, Band txBand,
@@ -922,7 +942,9 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
                                 DSPMode mode, Band rxBand, Band txBand,
                                 bool preventDifferentBand,
                                 bool extended, int filterLowHz, int filterHighHz,
-                                bool ignoreFilter) const noexcept
+                                bool ignoreFilter,
+                                std::optional<std::pair<double, double>> transverterRangeMhz,
+                                const QString& transverterName) const noexcept
 {
     // Mode check first — cheaper and more directly user-facing.
     if (!isModeAllowedForTx(mode)) {
@@ -955,9 +977,31 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
     // transmitting slice is not it, else the TX band
     // (RadioModel::installBandPlanMoxCheck picks it). The sentence names both.
     if (!isValidTxBand(rxBand, txBand, preventDifferentBand)) {
+        const QString txWords = transverterRangeMhz ? transverterName : bandWords(txBand);
+        const QString rxWords = transverterRangeMhz && isTransverterBand(rxBand)
+            ? QStringLiteral("another transverter") : bandWords(rxBand);
         return {false, QStringLiteral("Transmit would be on %1 while another slice you have open is on %2, and Setup "
                                       "is set to prevent transmitting on a different band.")
-                           .arg(bandWords(txBand), bandWords(rxBand))};
+                           .arg(txWords, rxWords)};
+    }
+
+    // On a transverter its own range is the limit, and extended transmit does
+    // not widen it. NereusSDR differs from Thetis here on purpose: Thetis
+    // skips the check for every transverter.
+    // From Thetis console.cs:6780-6781, 6818 [v2.10.3.15]:
+    //   if (extended || tx_xvtr_index > -1)
+    //       return true;
+    // Upstream tags preserved: //MW0LGE_21d (from cited console.cs:6785) //MW0LGE_21f (from cited console.cs:6823) [v2.10.3.15]
+    if (transverterRangeMhz) {
+        // Compared in MHz, as the operator typed them (TransverterTable).
+        const auto inside = [&](std::int64_t hz) {
+            const double mhz = static_cast<double>(hz) / 1.0e6;
+            return mhz >= transverterRangeMhz->first && mhz <= transverterRangeMhz->second;
+        };
+        if (!passbandAllowed(freqHz, mode, filterLowHz, filterHighHz, ignoreFilter, inside)) {
+            return {false, QStringLiteral("Outside %1's range").arg(transverterName)};
+        }
+        return {true, QString()};
     }
 
     // Addendum G-42 item 4: each refusal below says what is wrong, after

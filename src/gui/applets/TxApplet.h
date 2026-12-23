@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - applyVoiceLock: VOICE is locked with TUNE and MOX. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                VoiceButton per row, gated as TUNE and MOX are, and
@@ -643,6 +645,7 @@ private:
     // back.
     void removeReceiveOnlyLock();
     void applyReceiveOnlyLock();
+    void applyVoiceLock();
     // CW transmit (R-CW-42): the CW layer. In CW the radio's keyer makes
     // the signal, so the microphone-chain controls (VOX, LEV, EQ, CFC and
     // TX BW) are disabled with cwNotUsedReason(). It sits between the

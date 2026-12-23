@@ -1,4 +1,8 @@
 // no-port-check: test fixture asserting SwrProtectionController state machine against Thetis PollPAPWR
+//
+// Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the transverter output bypass.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest>
 #include "core/safety/SwrProtectionController.h"
 
@@ -43,6 +47,9 @@ private slots:
     void alexFwdLimit_anan8000d_2xSlider_belowFloor_noTrip();
     void tuneBypass_sliderAt70_bypasses();
     void tuneBypass_sliderAt71_doesNotBypass();
+
+    void transverterOutput_bypassesOnlyWhileSet();
+    void transverterOutputAndHfPaOff_eitherBypasses();
 };
 
 void TestSwrProtectionController::init()
@@ -435,6 +442,45 @@ void TestSwrProtectionController::latched_cleanSample_resetsTripCount()
     m_ctrl->ingest(100.0f, 25.0f, false);
     QVERIFY(!m_ctrl->highSwr());
     QCOMPARE(m_ctrl->protectFactor(), 1.0f);
+}
+
+// Through the transverter output the SWR bridge sees nothing of the path.
+// NereusSDR differs from Thetis, which passes every transverter
+// (console.cs:26109-26110 [v2.10.3.15]): on an antenna output the flag is off
+// and the protection trips as on HF.
+void TestSwrProtectionController::transverterOutput_bypassesOnlyWhileSet()
+{
+    QVERIFY(!m_ctrl->transverterXvtrOutput());
+    m_ctrl->setTransverterXvtrOutput(true);
+    for (int i = 0; i < 8; ++i) {
+        m_ctrl->ingest(10.0f, 5.56f, false);
+    }
+    QVERIFY(!m_ctrl->highSwr());
+    QVERIFY(!m_ctrl->windBackLatched());
+    QCOMPARE(m_ctrl->protectFactor(), 1.0f);
+
+    // Off again, with no unkey between: four samples trip, as ever.
+    m_ctrl->setTransverterXvtrOutput(false);
+    for (int i = 0; i < 3; ++i) {
+        m_ctrl->ingest(10.0f, 5.56f, false);
+    }
+    QVERIFY(!m_ctrl->highSwr());
+    m_ctrl->ingest(10.0f, 5.56f, false);
+    QVERIFY(m_ctrl->highSwr());
+    QCOMPARE(m_ctrl->protectFactor(), 0.01f);
+}
+
+void TestSwrProtectionController::transverterOutputAndHfPaOff_eitherBypasses()
+{
+    m_ctrl->setHfPaDisabled(true);
+    for (const bool xvtr : {true, false}) {
+        m_ctrl->setTransverterXvtrOutput(xvtr);
+        for (int i = 0; i < 8; ++i) {
+            m_ctrl->ingest(10.0f, 5.56f, false);
+        }
+        QVERIFY(!m_ctrl->highSwr());
+        QCOMPARE(m_ctrl->protectFactor(), 1.0f);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestSwrProtectionController)

@@ -23,6 +23,9 @@
 //   2026-12-22: Transverters (VHF0-VHF13): txOnTransverterBand, and the
 //               keyer waits for the radio to be sent the transmit band.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the gate follows an edited
+//               transverter's range. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 // =================================================================
 
 #include "models/CwKeyerController.h"
@@ -39,6 +42,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 
 namespace NereusSDR {
 
@@ -62,6 +66,8 @@ CwKeyerController::CwKeyerController(RadioModel& radio, QObject* parent)
     connect(&m_radio, &RadioModel::rxOnlyChanged, this, again);
     // A transverter that became, or stopped being, receive only.
     connect(&m_radio, &RadioModel::transmitRefusalReasonChanged, this, again);
+    // Its range or name, which the refusal is about.
+    connect(&m_radio.transverterTable(), &TransverterTable::slotChanged, this, again);
     connect(&m_radio, &RadioModel::txInhibitedChanged, this, again);
     connect(&m_radio, &RadioModel::paTrippedChanged, this, again);
     connect(&m_radio, &RadioModel::radioLinkDownChanged, this, again);

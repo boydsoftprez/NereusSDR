@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter
+//                 transmits inside its range. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): what the transmit slice's
 //                 transverter needs from the radio is sent before anything
 //                 else of a band change and before each key, the radio's
@@ -2259,8 +2262,8 @@ public:
     int streamTransverterSlot(int stream) const;
     /// What the radio tunes for `skyHz` on this receiver.
     double streamIfHz(int stream, double skyHz) const;
-    /// Why the slice on the air may not go to `band`, or empty: a
-    /// transverter cannot transmit yet.
+    /// Why the slice on the air may not go to `band`, or empty: it moves
+    /// onto a transverter only while not transmitting.
     QString transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const;
     /// "144V is receive only": the transmit slice is on a transverter set to
     /// Receive only. Nothing transmits and the transmit controls are locked
@@ -3410,7 +3413,8 @@ public:
     void setCwxAppletShown(bool shown) { if (m_cwxAppletSetShown) { m_cwxAppletSetShown(shown); } }
     /// CW transmit: the band-plan half of the MOX pre-check for the
     /// transmit slice's carrier (region, extended, US 60 m, prevent TX on
-    /// a different band and the band edges), shared by the MOX pre-check
+    /// a different band and the band edges, or its transverter's receive-only
+    /// setting and range), shared by the MOX pre-check
     /// and the CW keyer gate. `ignoreFilter` is Thetis's bIgnoreFilter.
     safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter) const;
     /// CW transmit: the keyer's connection wiring (key status in, the wire
@@ -9224,6 +9228,7 @@ private:
     // keyer and sends the transverter relay and PA state. Does nothing
     // between ordinary bands.
     void syncTransmitRoute();
+    // The relay and PA to the radio, and the relay to the SWR protection.
     void pushTransverterTx();
     void holdKeyerForTransmitRoute();
     // Asks the connection to answer once it has sent everything queued up

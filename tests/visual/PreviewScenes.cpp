@@ -11,6 +11,8 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: the tx-transverter scenes note VOICE as well as MOX. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: tx-transverter and tx-transverter-receive-only: the TX panel
 //               on 144H, and locked on 144V. J.J. Boyd (KG4VCF), AI-assisted
 //               via Claude Code.
@@ -13795,10 +13797,13 @@ void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector
         scrollIntoView(tx);
         const auto keying = tx->findChildren<TxKeyingSection*>();
         if (!keying.isEmpty()) {
-            const QPushButton* const mox = keying.first()->moxButton();
-            ctx.notes.append(QStringLiteral("MOX is %1; its tooltip: %2")
-                                 .arg(mox->isEnabled() ? QStringLiteral("enabled") : QStringLiteral("disabled"),
-                                      mox->toolTip()));
+            for (const QPushButton* const button :
+                 {keying.first()->moxButton(), keying.first()->voiceButton()}) {
+                ctx.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                     .arg(button->text(), button->isEnabled() ? QStringLiteral("enabled")
+                                                                              : QStringLiteral("disabled"),
+                                          button->toolTip()));
+            }
         }
     }
     captureWindow(ctx, name);

@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - VOICE locked with TUNE and MOX. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-19 - Check the local recording control, meter and saved samples.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
@@ -49,6 +51,7 @@
 #include "core/AppSettings.h"
 #include "core/recordings/AudioFileReader.h"
 #include "fakes/FakeRecordingsAccess.h"
+#include "gui/StyleConstants.h"
 #include "gui/applets/TxKeyingSection.h"
 #include "gui/applets/VoiceKeyerApplet.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
@@ -407,6 +410,46 @@ private slots:
         QCOMPARE(r.access.verbs(), QStringList{QStringLiteral("sendVoice")});
         QCOMPARE(r.access.calls.last().sliceId, 2);
         QVERIFY(!r.voice->boxOpen());
+    }
+
+    // Receive only, a TX inhibit or no radio: disabled with the reason, as
+    // TUNE and MOX are. A message going out can still be stopped.
+    void lockedDisablesVoiceButNeverStopping()
+    {
+        const QString why = QStringLiteral("144V is receive only");
+        Row r;
+        QPushButton* const voice = r.section->voiceButton();
+        const QString tip = voice->toolTip();
+        const qint64 bars = voice->icon().cacheKey();
+        r.voice->openBox();
+        r.voice->setTransmitLocked(true, why);
+        QVERIFY(!r.voice->boxOpen());
+        QVERIFY(!voice->isEnabled());
+        QCOMPARE(voice->toolTip(), why);
+        QCOMPARE(voice->accessibleDescription(), why);
+        QVERIFY(voice->graphicsEffect() == nullptr);
+        QVERIFY(voice->styleSheet().contains(Style::buttonLockedStyle()));
+        QVERIFY(!voice->icon().isNull());
+        QVERIFY(voice->icon().cacheKey() != bars);
+        r.voice->openBox();
+        QVERIFY(!r.voice->boxOpen());
+        // The voice keyer's own updates do not unlock it.
+        r.access.setDocument(voiceDocument({1, 2}));
+        QVERIFY(!voice->isEnabled());
+        QCOMPARE(voice->toolTip(), why);
+
+        r.access.setDocument(voiceDocument({1, 2}, sending(2, 0, 4000)));   // waiting to repeat
+        QVERIFY(voice->isEnabled());
+        voice->click();
+        QCOMPARE(r.access.verbs(), QStringList{QStringLiteral("stopVoice")});
+        r.access.setDocument(voiceDocument({1, 2}));
+        QVERIFY(!voice->isEnabled());
+
+        r.voice->setTransmitLocked(false, QString());
+        QVERIFY(voice->isEnabled());
+        QCOMPARE(voice->toolTip(), tip);
+        QCOMPARE(voice->icon().cacheKey(), bars);
+        QVERIFY(!voice->styleSheet().contains(Style::buttonLockedStyle()));
     }
 
     void anEmptyMessageAsksForThePanel()

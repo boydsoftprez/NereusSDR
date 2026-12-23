@@ -30,6 +30,9 @@
 //                assistance via OpenAI Codex.
 //   2026-10-26: CW transmit, CWL and CWU allowed for TX. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): checkMoxAllowed takes the
+//                transmit slice's transverter range. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -130,6 +133,8 @@ mw0lge@grange-lane.co.uk
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <QByteArray>
 #include <QString>
 #include "models/Band.h"
@@ -218,6 +223,10 @@ public:
     /// Mode check runs first (cheaper and more user-facing), then the
     /// different-band check, then the US 60 m mode check and the band edges,
     /// in Thetis's order.
+    /// With \p transverterRangeMhz (its begin and end, both inside) the
+    /// frequency is the one on the air through a transverter: that range
+    /// replaces the region's bands, and \p extended does not widen it.
+    /// \p transverterName is the operator's name for it.
     struct MoxCheckResult {
         bool    ok;
         QString reason; ///< empty when ok==true
@@ -237,7 +246,10 @@ public:
                                    DSPMode mode, Band rxBand, Band txBand,
                                    bool preventDifferentBand,
                                    bool extended, int filterLowHz = 0,
-                                   int filterHighHz = 0, bool ignoreFilter = false) const noexcept;
+                                   int filterHighHz = 0, bool ignoreFilter = false,
+                                   std::optional<std::pair<double, double>> transverterRangeMhz
+                                       = std::nullopt,
+                                   const QString& transverterName = {}) const noexcept;
 };
 
 } // namespace NereusSDR::safety

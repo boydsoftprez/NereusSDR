@@ -23,6 +23,8 @@
 // 2026-10-26: CW transmit, CW keys now, so "CW transmit is not available on
 // this Core" is no longer shown by BandPlanGuard or TxApplet. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: a transverter's range refusal. J.J. Boyd (KG4VCF), AI-assisted
+// via Claude Code.
 // 2026-10-26: CW transmit, the CWX applet and the CWX refusal words read in
 // user words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the CW page, the DSP > CW transmit groups and the
@@ -1240,7 +1242,8 @@ private slots:
              {"FM transmit is not available on this Core",
               "DRM transmit is not available on this Core",
               "Transmit would be on %1 while another slice you have open is on %2, and Setup "
-              "is set to prevent transmitting on a different band."}},
+              "is set to prevent transmitting on a different band.",
+              "Outside %1's range"}},
             {"src/gui/applets/TxApplet.cpp", true,
              {"coming in Phase"},
              {"FM transmit is not available on this Core",

@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter
+//                 transmits inside that transverter's range
+//                 (bandPlanCheckForTxSlice), and the SWR protection follows
+//                 the transverter relay. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the transverter relay and PA
 //                 state follow the transmit slice and go out before each key
 //                 (syncTransmitRoute), TUNE on a transverter's own power,
@@ -16907,10 +16912,13 @@ double RadioModel::savedIfHz(const SliceModel& slice) const
 QString RadioModel::transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const
 {
     const bool keyed = m_alexRoutingTx || (m_moxController && m_moxController->isMox());
-    if (m_role != Role::Local || !keyed || !isTransverterBand(band) || &slice != txBoundSlice()) {
+    if (m_role != Role::Local || !keyed || !isTransverterBand(band) || band == slice.band()
+        || &slice != txBoundSlice()) {
         return {};
     }
-    return tr("Slice %1 stayed on %2\u00A0MHz. This version cannot transmit on a "
+    // The drive is held at the old band's until the unkey (applyTransmitBand),
+    // which can be far more than the transverter takes.
+    return tr("Slice %1 stayed on %2\u00A0MHz. Stop transmitting before moving it to a "
               "transverter.")
         .arg(slice.sliceLetter())
         .arg(slice.frequency() / 1.0e6, 0, 'f', 4);
@@ -16941,9 +16949,6 @@ std::optional<QString> RadioModel::transmitRefusalReason() const
 
 void RadioModel::pushTransverterTx()
 {
-    if (!m_connection) {
-        return;
-    }
     // From Thetis console.cs:31585-31616 [v2.10.3.15]: the relay and the PA
     // follow the transmit transverter. XVTR output takes both; ANT1 to ANT3
     // keep the radio's PA. Receive only, or a slot being removed, never
@@ -16954,6 +16959,12 @@ void RadioModel::pushTransverterTx()
     tx.relay = route.used && route.txThrough == TransmitThrough::XvtrOutput;
     tx.paOff = tx.onTransverter
         && !(route.used && route.txThrough == TransmitThrough::AntennaOutput);
+    // Here and nowhere else, so the SWR protection never disagrees with the
+    // relay: it is back in the same call that takes the relay away.
+    m_swrProt.setTransverterXvtrOutput(tx.relay);
+    if (!m_connection) {
+        return;
+    }
     RadioConnection* const conn = m_connection;
     QMetaObject::invokeMethod(conn, [conn, tx]() { conn->setTransverterTx(tx); });
 }
@@ -27521,13 +27532,6 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
         refused.refusalCode = TxRefusals::kStationReceiveOnly;
         return refused;
     }
-    // Its transmit path is not built yet, and the radio's own frequency
-    // would go out where the operator does not expect it.
-    if (slice->transverterSlot() >= 0) {
-        return {false, tr("Slice %1 is on a transverter. This version cannot transmit on "
-                          "a transverter.").arg(slice->sliceLetter())};
-    }
-
     // Thetis console.cs:29440-29450 [v2.10.3.15] adds XIT to the TX
     // carrier before CheckValidTXFreq at :29486. Use the same carrier
     // already sent to the TX chain, including XIT, for the safety gate.
@@ -27535,7 +27539,20 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // The TX channel's mode, as Thetis passes radio.GetDSPTX(0).CurrentDSPMode
     // (console.cs:29486 [v2.10.3.15]): LSB or USB for TUNE from CW (D6).
     const DSPMode mode = txChannelModeFor(slice);
-    const Band txBand = bandFromFrequency(static_cast<double>(freqHz));
+    // On a transverter the band is the slice's own and the limit is the
+    // transverter's range, on the frequency on the air. One that is off or
+    // gone, which the slice is about to leave, has no range to transmit in.
+    const int transverterSlot = slice->transverterSlot();
+    std::optional<std::pair<double, double>> transverterRangeMhz;
+    QString transverterName;
+    if (transverterSlot >= 0) {
+        const Transverter& transverter = m_transverterTable.slot(transverterSlot);
+        transverterRangeMhz = transverter.used && transverter.enabled
+            ? std::pair(transverter.beginMhz, transverter.endMhz) : std::pair(0.0, 0.0);
+        transverterName = transverter.name;
+    }
+    const Band txBand = transverterSlot >= 0
+        ? slice->band() : bandFromFrequency(static_cast<double>(freqHz));
 
     // From Thetis console.cs:29486 [v2.10.3.15]: chkTUN.Checked
     // ignores filter edges for the carrier-only tune check. Voice/digital
@@ -27547,7 +27564,8 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     //       return true;
     // `extended` is the Core's ExtendedTransmit (JJ's ruling
     // 2026-09-28), read at every key. A slice on a transverter
-    // (tx_xvtr_index > -1) was refused above.
+    // (tx_xvtr_index > -1) is held to the transverter's range instead,
+    // extended or not (BandPlanGuard::checkMoxAllowed says why).
     const bool extended = extendedTransmitSetting();
     // The filter edges below are skipped for TUNE (bIgnoreFilter):
     //MW0LGE_21d filter outside band, ignore option  [original inline comment from console.cs:6784]
@@ -27625,7 +27643,7 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
                                       rxBand, txBand,
                                       preventDifferentBand,
                                       extended, filterLow, filterHigh,
-                                      ignoreFilter);
+                                      ignoreFilter, transverterRangeMhz, transverterName);
 }
 
 // R-R3-36: pcCaptureRequired() narrowed to the keying at hand. It is kept

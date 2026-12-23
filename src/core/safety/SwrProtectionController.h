@@ -38,6 +38,8 @@
 //   2026-10-22 - PR 604 second pass: cite lines corrected (26030, 26039),
 //                by J.J. Boyd (KG4VCF), with AI-assisted transformation via
 //                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterXvtrOutput. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -165,6 +167,15 @@ public:
     ///   if (tx_xvtr_index >= 0 || hf_tr_relay) swr_pass = true;
     void setHfPaDisabled(bool on) noexcept;
 
+    /// The radio transmits through its transverter output: its SWR bridge is
+    /// not in that path, so a high reading does not trip the protection. Off
+    /// for a transverter on an antenna output, which the bridge does see. The
+    /// open-antenna check still runs. NereusSDR differs from Thetis, which
+    /// passes every transverter:
+    /// Cite: console.cs:26109-26110 [v2.10.3.15]
+    ///   if (tx_xvtr_index >= 0 || hf_tr_relay) swr_pass = true;
+    void setTransverterXvtrOutput(bool on) noexcept;
+
     /// Minimum forward power (watts) that can trigger a trip.
     /// Suppresses false trips during TX ramp-up. Default 5.0W.
     /// For ANAN-8000D set to 2.0 × ptbPWR.Value before each ingest call.
@@ -220,6 +231,7 @@ public:
     float tunePowerSwrIgnore() const noexcept { return m_tunePowerSwrIgnore; }
     bool  disableOnTune() const noexcept { return m_disableOnTune; }
     bool  hfPaDisabled() const noexcept { return m_hfPaDisabled; }
+    bool  transverterXvtrOutput() const noexcept { return m_transverterXvtrOutput; }
 
 signals:
     void protectFactorChanged(float factor);
@@ -271,6 +283,7 @@ private:
     float m_tunePowerSwrIgnore  = 0.0f;  // _tunePowerSwrIgnore
     bool  m_disableOnTune       = false; // disable_swr_on_tune
     bool  m_hfPaDisabled        = false; // hf_tr_relay (console.cs:10891 [v2.10.3.15])
+    bool  m_transverterXvtrOutput = false; // tx_xvtr_index, XVTR output only
     // console.cs:26067 [v2.10.3.13]: alex_fwd_limit (default 5W; 2×slider for ANAN-8000D)
     float m_alexFwdLimit        = 5.0f;
     // console.cs:26020-26057 [v2.10.3.13]: tunePowerSliderValue (bypass only when ≤ 70)

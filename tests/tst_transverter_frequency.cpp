@@ -6,6 +6,9 @@
 // frequency on the air; the receivers and the radio read the IF.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice transmits on one, and
+//                tunes within it on the air. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the receive input, transmit
 //                antenna and filters of the IF band. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -462,12 +465,12 @@ private slots:
         QCOMPARE(s.model.antennaBand(Band::VHF2), Band::Band2m);
     }
 
-    void a_slice_on_a_transverter_does_not_transmit()
+    void a_slice_transmits_on_a_transverter_inside_its_range()
     {
         Station s;
         QVERIFY(s.slice);
         QVERIFY(s.model.bandPlanCheckForTxSlice(false).ok);
-        // Moving to one while transmitting is refused, by tuning or by button.
+        // Moving to one while transmitting is refused.
         QSignalSpy refused(&s.model, &RadioModel::sliceRetuneRejected);
         s.model.moxController()->setMox(true);
         QVERIFY(s.model.moxController()->isMox());
@@ -478,12 +481,22 @@ private slots:
 
         s.slice->setFrequency(144120000.0);
         QCOMPARE(s.slice->transverterSlot(), k144H);
-        const auto check = s.model.bandPlanCheckForTxSlice(false);
-        QVERIFY(!check.ok);
-        QVERIFY(check.reason.contains(QStringLiteral("transverter")));
-        QVERIFY(!s.model.bandPlanCheckForTxSlice(true).ok);
-        // And whatever is sent to the radio is the IF.
+        QVERIFY(s.model.bandPlanCheckForTxSlice(false).ok);
+        QVERIFY(s.model.bandPlanCheckForTxSlice(true).ok);
+        // What is sent to the radio is the IF; the check is on the air.
         QCOMPARE(s.model.txNcoFrequencyForSlice(s.slice), quint64(28120000));
+
+        // On the air it tunes within the transverter, but not to another.
+        refused.clear();
+        s.model.moxController()->setMox(true);
+        QVERIFY(s.model.moxController()->isMox());
+        s.slice->setFrequency(144130000.0);
+        QCOMPARE(s.slice->frequency(), 144130000.0);
+        QCOMPARE(refused.size(), 0);
+        s.slice->setFrequency(1296100000.0);
+        QCOMPARE(s.slice->frequency(), 144130000.0);
+        QCOMPARE(refused.size(), 1);
+        s.model.moxController()->setMox(false);
     }
 
     void a_window_takes_the_cores_band_not_the_frequencys()

@@ -12,12 +12,16 @@
 // Modification history (NereusSDR):
 //   2026-12-22 - Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
+//   2026-12-22 - Keys go through the real transmit check; the range, the CW
+//                gate outside it, the SWR protection and VOICE. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
 
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <cmath>
@@ -32,10 +36,15 @@
 #include "core/TwoToneController.h"
 #include "core/TxChannel.h"
 #include "core/UnbuiltFeatureList.h"
+#include "core/recordings/AudioFileWriter.h"
+#include "core/recordings/RecordingService.h"
+#include "core/recordings/VoiceKeyer.h"
+#include "core/safety/SwrProtectionController.h"
 #include "gui/applets/TxApplet.h"
 #include "gui/applets/TxKeyingSection.h"
 #include "gui/applets/TxProcessingSection.h"
 #include "gui/applets/TxVoxSection.h"
+#include "gui/recordings/VoiceButton.h"
 #include "models/Band.h"
 #include "models/CwKeyerController.h"
 #include "models/RadioModel.h"
@@ -55,6 +64,11 @@ constexpr double k20mHz = 14050000.0;
 constexpr double k144HHz = 144050000.0;
 constexpr float k144HGainDb = 59.0f;   // OZ1CT's PA profile, VHF0
 const QString kReceiveOnly = QStringLiteral("144V is receive only");
+const QString kOutside144H = QStringLiteral("Outside 144H's range");
+// PA telemetry over the SWR limit, clear of the open-antenna check, as in
+// tst_radio_model_drive_path.
+constexpr quint16 kHighSwrFwdRaw = 3000;
+constexpr quint16 kHighSwrRevRaw = 1600;
 
 Transverter transverter(const QString& name, double begin, double lo, TransmitThrough through)
 {
@@ -197,6 +211,9 @@ struct Station {
             slice->setFrequency(k20mHz);
             slice->setDspMode(DSPMode::USB);
         }
+        // The radio's own microphone, so no key waits for this computer's.
+        model.transmitModel().setMicSource(MicSource::Radio);
+        model.installBandPlanMoxCheckForTest();
         model.wireCwKeyerConnectionForTest();
         pump();
         connection.log.clear();
@@ -220,9 +237,36 @@ struct Station {
         slice->setFrequency(hz);
         pump();
     }
-    // Task 16 lifts the refusal to transmit on a transverter. The routing of
-    // a key is tested past it, on this rig only.
-    void allowKeys() { model.moxController()->setMoxCheck({}); }
+    // MOX as the operator presses it, through the real transmit check.
+    bool key()
+    {
+        model.setMoxFromButton(true);
+        return QTest::qWaitFor([this] {
+            return model.moxController()->state() == MoxState::Tx && at(QStringLiteral("mox 1")) >= 0;
+        });
+    }
+    bool unkey()
+    {
+        model.setMoxFromButton(false);
+        return QTest::qWaitFor([this] {
+            return model.moxController()->state() == MoxState::Rx && at(QStringLiteral("mox 0")) >= 0;
+        });
+    }
+    // Enough samples to trip the SWR protection, were it on.
+    void highSwr()
+    {
+        for (int i = 0; i < 4; ++i) {
+            model.handlePaTelemetryForTest(kHighSwrFwdRaw, kHighSwrRevRaw, 0, 0, 0, 0);
+        }
+        pump();
+    }
+    void protectSwr()
+    {
+        model.swrProt().setEnabled(true);
+        model.swrProt().setLimit(2.0f);
+        model.swrProt().setWindBackEnabled(false);
+        model.swrProt().setDisableOnTune(false);
+    }
     int at(const QString& entry) const { return int(connection.log.indexOf(entry)); }
     int lastAt(const QString& entry) const { return int(connection.log.lastIndexOf(entry)); }
     bool keyerOn() const { return model.cwKeyerController()->wireState().enable; }
@@ -274,12 +318,184 @@ private slots:
         QVERIFY(s.slice);
         s.go(Band(band), hz);
         s.connection.log.clear();
-        s.model.onMoxHardwareFlipped(true);
-        pump();
+        QVERIFY2(s.key(), qPrintable(s.model.moxController()->lastRefusal().text));
         QVERIFY2(s.at(expected) >= 0, qPrintable(s.connection.log.join(QStringLiteral(", "))));
         QVERIFY(s.at(expected) < s.at(QStringLiteral("mox 1")));
-        s.model.onMoxHardwareFlipped(false);
+        QVERIFY(s.unkey());
+    }
+
+    // ── The transverter's range ──────────────────────────────────────────
+
+    void aKeyOutsideTheRangeIsRefused()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.go(Band::VHF0, 145999000.0);
+        s.slice->setDspMode(DSPMode::LSB);
+        s.connection.log.clear();
+        QVERIFY2(s.key(), qPrintable(s.model.moxController()->lastRefusal().text));
+        QVERIFY(s.unkey());
+
+        // XIT takes the carrier to 146.001 with the slice still on 144H, and
+        // extended transmit does not change that.
+        s.slice->setXitHz(2000);
+        s.slice->setXitEnabled(true);
+        QCOMPARE(s.slice->transverterSlot(), k144H);
+        for (const char* extended : {"False", "True"}) {
+            AppSettings::instance().setValue(QStringLiteral("ExtendedTransmit"), QString::fromLatin1(extended));
+            QSignalSpy rejected(s.model.moxController(), &MoxController::moxRejected);
+            s.connection.log.clear();
+            s.model.setMoxFromButton(true);
+            pump();
+            QVERIFY(!s.model.moxController()->isMox());
+            QCOMPARE(rejected.size(), 1);
+            QCOMPARE(rejected.last().at(0).toString(), kOutside144H);
+            QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        }
+        QVERIFY(OperatorWording::isPlain(kOutside144H));
+    }
+
+    void theKeyerClosesOutsideTheRange()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.go(Band::VHF0, 145999000.0);
+        s.slice->setDspMode(DSPMode::CWU);
+        s.connection.answer();
         pump();
+        QVERIFY2(s.keyerOn(), qPrintable(s.model.cwKeyerController()->refusal().text));
+
+        // The carrier past the end, with the slice still on 144H.
+        s.connection.log.clear();
+        s.slice->setXitHz(2000);
+        s.slice->setXitEnabled(true);
+        pump();
+        QVERIFY(!s.keyerOn());
+        QVERIFY(s.at(QStringLiteral("keyer 0")) >= 0);
+        QCOMPARE(s.model.cwKeyerController()->refusal().text, kOutside144H);
+        s.slice->setXitEnabled(false);
+        pump();
+        QVERIFY(s.keyerOn());
+
+        // Tuned past the end the slice is on 2 m itself, where the band plan
+        // does not allow it. Off first, and it stays off.
+        s.connection.log.clear();
+        s.slice->setFrequency(146001000.0);
+        pump();
+        QCOMPARE(s.slice->transverterSlot(), -1);
+        QCOMPARE(s.connection.log.value(0), QStringLiteral("keyer 0"));
+        s.connection.answer();
+        pump();
+        QVERIFY(!s.model.transmitRoutePending());
+        QVERIFY(!s.keyerOn());
+        QVERIFY(!s.model.bandPlanCheckForTxSlice(true).ok);
+        s.go(Band::VHF0, 145999000.0);
+        s.connection.answer();
+        pump();
+        QVERIFY(s.keyerOn());
+
+        // The range itself moved under a carrier still inside the band.
+        s.slice->setXitHz(-1000);
+        s.slice->setXitEnabled(true);
+        pump();
+        QVERIFY(s.keyerOn());
+        Transverter edited = s.model.transverterTable().slot(k144H);
+        edited.beginMhz = 145.9985;
+        QVERIFY(s.model.transverterTable().setSlot(k144H, edited));
+        pump();
+        QCOMPARE(s.slice->transverterSlot(), k144H);
+        QVERIFY(!s.keyerOn());
+        QCOMPARE(s.model.cwKeyerController()->refusal().text, kOutside144H);
+    }
+
+    // ── The SWR protection ───────────────────────────────────────────────
+
+    void swrProtectionIsOffOnlyThroughTheTransverterOutput_data()
+    {
+        QTest::addColumn<int>("band");
+        QTest::addColumn<double>("hz");
+        QTest::addColumn<bool>("trips");
+        QTest::newRow("144H, XVTR output") << int(Band::VHF0) << k144HHz << false;
+        QTest::newRow("1296, antenna output") << int(Band::VHF2) << 1296100000.0 << true;
+        QTest::newRow("20 m") << int(Band::Band20m) << k20mHz << true;
+    }
+    void swrProtectionIsOffOnlyThroughTheTransverterOutput()
+    {
+        QFETCH(int, band);
+        QFETCH(double, hz);
+        QFETCH(bool, trips);
+        Station s;
+        QVERIFY(s.slice);
+        s.protectSwr();
+        s.go(Band(band), hz);
+        QCOMPARE(s.model.swrProt().transverterXvtrOutput(), !trips);
+        QVERIFY(s.key());
+        QCOMPARE(s.model.swrProt().transverterXvtrOutput(), s.connection.transverterTx().relay);
+        s.highSwr();
+        QVERIFY(s.model.swrProt().measuredSwr() > 2.0f);
+        QCOMPARE(s.model.swrProt().highSwr(), trips);
+        QCOMPARE(s.model.transmitModel().swrProtectFactor() < 1.0f, trips);
+        QVERIFY(s.unkey());
+    }
+
+    // Leaving 144H on the air: protected before the relay or the frequency
+    // moves, and with no unkey between.
+    void leavingATransverterOnTheAirIsProtectedAtOnce()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.protectSwr();
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        s.highSwr();
+        QVERIFY(!s.model.swrProt().highSwr());
+
+        s.connection.log.clear();
+        s.slice->setFrequency(k20mHz);
+        QVERIFY(!s.model.swrProt().transverterXvtrOutput());
+        pump();
+        QVERIFY(s.model.moxController()->isMox());
+        QCOMPARE(s.connection.transverterTx(), TransverterTx{});
+        QVERIFY(s.at(QStringLiteral("xvtr 000")) >= 0);
+        QVERIFY(s.at(QStringLiteral("xvtr 000")) < s.at(QStringLiteral("freq 14050000")));
+        s.highSwr();
+        QVERIFY(s.model.swrProt().highSwr());
+
+        // And not back onto one until the unkey.
+        s.slice->setFrequency(k144HHz);
+        QCOMPARE(s.slice->frequency(), k20mHz);
+        QVERIFY(!s.model.swrProt().transverterXvtrOutput());
+        QVERIFY(s.unkey());
+    }
+
+    void swrProtectionFollowsTheTransverterAndTheSlice()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        const auto agree = [&s](bool xvtr) {
+            return s.model.swrProt().transverterXvtrOutput() == xvtr
+                && s.connection.transverterTx().relay == xvtr;
+        };
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(agree(true));
+        Transverter edited = s.model.transverterTable().slot(k144H);
+        edited.txThrough = TransmitThrough::AntennaOutput;
+        QVERIFY(s.model.transverterTable().setSlot(k144H, edited));
+        pump();
+        QVERIFY(agree(false));
+        edited.txThrough = TransmitThrough::XvtrOutput;
+        QVERIFY(s.model.transverterTable().setSlot(k144H, edited));
+        pump();
+        QVERIFY(agree(true));
+
+        SliceModel* const other = s.model.sliceById(s.model.addSlice(QStringLiteral("pan-1")));
+        QVERIFY(other);
+        other->setFrequency(k20mHz);
+        pump();
+        QVERIFY(agree(true));
+        QVERIFY(s.model.requestTxHandoffToSlice(other->sliceIndex()));
+        pump();
+        QVERIFY(agree(false));
     }
 
     // At the band change itself, ahead of the frequency and the drive.
@@ -359,16 +575,25 @@ private slots:
     {
         Station s;
         QVERIFY(s.slice);
-        s.slice->setDspMode(DSPMode::CWU);
         s.go(Band::VHF0, k144HHz);
+        s.slice->setDspMode(DSPMode::CWU);
         s.connection.answer();
         pump();
         QVERIFY(!s.model.transmitRoutePending());
+        QVERIFY(s.keyerOn());
         s.connection.log.clear();
         s.model.wireCwKeyerConnectionForTest();
         QVERIFY(s.model.transmitRoutePending());
         QVERIFY(s.at(QStringLiteral("xvtr 111")) >= 0);
-        QVERIFY(s.at(QStringLiteral("xvtr 111")) < s.at(QStringLiteral("keyer 0")));
+        // Nothing opens the new radio's keyer until it has been sent the rest.
+        QVERIFY(s.at(QStringLiteral("keyer 0")) >= 0);
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+        pump();
+        s.connection.answer();
+        pump();
+        QVERIFY2(s.at(QStringLiteral("xvtr 111")) < s.at(QStringLiteral("keyer 1")),
+                 qPrintable(s.connection.log.join(QStringLiteral(", ")) + QStringLiteral("; ")
+                            + s.model.cwKeyerController()->refusal().text));
     }
 
     // ── The radio's own keyer (AC24) ─────────────────────────────────────
@@ -389,11 +614,18 @@ private slots:
         QCOMPARE(s.connection.log.value(0), QStringLiteral("keyer 0"));
         QVERIFY2(s.at(QStringLiteral("xvtr 111")) > 0, qPrintable(log));
         QVERIFY(!s.keyerOn());
-        // Answered or not, a transverter cannot transmit in this version.
+        QVERIFY(s.model.transmitRoutePending());
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
         s.connection.answer();
         pump();
         QVERIFY(!s.model.transmitRoutePending());
-        QVERIFY(!s.keyerOn());
+        QVERIFY(s.keyerOn());
+        log = s.connection.log.join(QStringLiteral(", "));
+        for (const char* entry : {"xvtr 111", "freq 28050000", "drive", "report"}) {
+            const int sent = s.lastAt(QString::fromLatin1(entry));
+            QVERIFY2(sent >= 0 && sent < s.at(QStringLiteral("keyer 1")),
+                     qPrintable(QLatin1String(entry) + QStringLiteral(": ") + log));
+        }
 
         // Back to 20 m: on only once the radio has been sent all of it.
         s.connection.log.clear();
@@ -544,6 +776,49 @@ private slots:
         QVERIFY(!s.model.moxController()->isRxOnly());
     }
 
+    // A voice message, as VOICE and the hot keys send it.
+    void aVoiceMessageIsRefusedOnAReceiveOnlyTransverter()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Station s;
+        QVERIFY(s.slice);
+        VoiceKeyer* const voice = s.model.recordingService()->voiceKeyer();
+        voice->setFolder(dir.filePath(QStringLiteral("messages")));
+        const QString wav = dir.filePath(QStringLiteral("cq.wav"));
+        QString error;
+        {
+            const auto writer = AudioFileWriter::open(
+                wav, AudioFileSpec{AudioFileFormat::Wav, 48000, 1, 0}, &error);
+            QVERIFY2(writer, qPrintable(error));
+            const std::vector<float> second(48000, 0.25f);
+            QVERIFY(writer->write(second.data(), 48000));
+            QVERIFY(writer->finish());
+        }
+        bool imported = false;
+        voice->importFile(1, wav, QStringLiteral("CQ"),
+                          [&imported](bool ok, const QString&) { imported = ok; }, true);
+        QTRY_VERIFY(imported);
+        const VoiceKeyer::Requester station{KeyerIdentity::station(PttMode::None),
+                                            QString::fromLatin1(VoiceKeyer::kStationName),
+                                            QStringLiteral("station")};
+
+        s.go(Band::VHF1, 144300000.0);
+        s.connection.log.clear();
+        QString refusal;
+        QVERIFY(!voice->send(1, station, &refusal));
+        pump();
+        QCOMPARE(refusal, kReceiveOnly);
+        QVERIFY(!s.model.moxController()->isMox());
+        QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        // The same message keys on 144H.
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY2(voice->send(1, station, &refusal), qPrintable(refusal));
+        QVERIFY(s.model.moxController()->isMox());
+        voice->stop();
+        QTRY_VERIFY(!s.model.moxController()->isMox());
+    }
+
     void theTransmitButtonsAreLockedWithTheReason()
     {
         Station s;
@@ -555,7 +830,8 @@ private slots:
         const auto vox = applet.findChildren<TxVoxSection*>();
         QVERIFY(!keying.isEmpty() && !processing.isEmpty() && !vox.isEmpty());
         buttons << keying.first()->moxButton() << keying.first()->tuneButton()
-                << processing.first()->twoToneButton() << vox.first()->button();
+                << processing.first()->twoToneButton() << vox.first()->button()
+                << keying.first()->voiceButton();
         QList<bool> enabledBefore;
         QStringList tipsBefore;
         for (QPushButton* const button : std::as_const(buttons)) {
@@ -564,6 +840,7 @@ private slots:
             tipsBefore << button->toolTip();
         }
         QVERIFY(enabledBefore.contains(true));
+        QVERIFY(enabledBefore.last());
         s.go(Band::VHF1, 144300000.0);
         for (QPushButton* const button : std::as_const(buttons)) {
             QVERIFY(!button->isEnabled());
@@ -618,7 +895,6 @@ private slots:
         QFETCH(int, source);
         Station s;
         QVERIFY(s.slice);
-        s.allowKeys();
         TransmitModel& tx = s.model.transmitModel();
         tx.setTuneDrivePowerSource(DrivePowerSource(source));
         tx.setTunePower(5);
