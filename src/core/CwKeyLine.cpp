@@ -4,6 +4,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a key that lands as the line
+//                starts to hold is not lost. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-10-26: CW transmit, the host key line (R-CW-12, R-CW-15,
 //               R-CW-16). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Hot keys plan Task 5 (R-HK-13): the soft dot and dash. J.J.
@@ -150,12 +153,20 @@ void CwKeyLine::hold()
     bool pressed = false;
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
+        const Clock::time_point at = now();
         const Flow before = m_flow.exchange(Flow::Hold, std::memory_order_acq_rel);
+        // While passing, every key the line has seen is in one of these. One
+        // that is in neither landed just now, its writer waiting for the
+        // lock: it is new, and is held for its turn.
+        const quint8 seen = static_cast<quint8>(m_last | m_heldOff);
         if (before != Flow::Block) {
             dropLocked();
         }
+        if (before == Flow::Pass) {
+            m_heldOff &= seen;
+        }
         // A key pressed while the line was blocked, and still down.
-        noteLocked(m_bits.load(std::memory_order_acquire), now());
+        noteLocked(m_bits.load(std::memory_order_acquire), at);
         pressed = !m_waiting.empty();
     }
     if (m_onChange) {

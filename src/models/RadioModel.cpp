@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the tuner does not tune on one, no
+//                wideband view on one, the IF rounds to the nearest hertz, and
+//                a CW wait the radio never answers ends. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): removing one clears its band
 //               stack; no diversity for a slice already on the RX2 jack; the
 //               4O3A amplifier and tuner keep the last ordinary band while
@@ -17063,10 +17067,8 @@ RadioModel::TransmitRoute RadioModel::transmitRouteNow() const
             transverter.txThrough};
 }
 
-std::optional<QString> RadioModel::transmitRefusalReason() const
+const Transverter& RadioModel::transmitTransverterShown() const
 {
-    // From Thetis console.cs:31639-31652 [v2.10.3.15]: on a transverter
-    // RXOnly is XVTRForm.GetRXOnly(tx_xvtr_index), off it saved_rx_only.
     const SliceModel* slice = nullptr;
     if (m_role == Role::Local) {
         slice = txBoundSlice();
@@ -17081,8 +17083,20 @@ std::optional<QString> RadioModel::transmitRefusalReason() const
             }
         }
     }
-    const Transverter& transverter =
-        m_transverterTable.slot(slice != nullptr ? slice->transverterSlot() : -1);
+    return m_transverterTable.slot(slice != nullptr ? slice->transverterSlot() : -1);
+}
+
+QString RadioModel::tunerTransverterReason() const
+{
+    return transmitTransverterShown().used
+        ? tr("The tuner is not used on a transverter.") : QString();
+}
+
+std::optional<QString> RadioModel::transmitRefusalReason() const
+{
+    // From Thetis console.cs:31639-31652 [v2.10.3.15]: on a transverter
+    // RXOnly is XVTRForm.GetRXOnly(tx_xvtr_index), off it saved_rx_only.
+    const Transverter& transverter = transmitTransverterShown();
     if (!transverter.used || transverter.txThrough != TransmitThrough::ReceiveOnly) {
         return std::nullopt;
     }
@@ -17091,12 +17105,17 @@ std::optional<QString> RadioModel::transmitRefusalReason() const
 
 void RadioModel::updateTransmitLock()
 {
+    const QPointer<RadioModel> self(this);
+    if (const QString tuner = tunerTransverterReason(); tuner != m_tunerTransverterTold) {
+        m_tunerTransverterTold = tuner;
+        emit tunerTransverterReasonChanged();
+        if (!self) { return; }
+    }
     const QString refusal = transmitRefusalReason().value_or(QString());
     if (refusal == m_transmitRefusalTold) {
         return;
     }
     m_transmitRefusalTold = refusal;
-    const QPointer<RadioModel> self(this);
     applyTxKeyBlock();
     if (self) { emit transmitRefusalReasonChanged(); }
 }
@@ -38002,6 +38021,7 @@ void RadioModel::wireCwPinSequence()
     connect(m_moxController, &MoxController::cwKeyerReportWanted, this, [this](quint64 token) {
         requestCwKeyerStep(RadioConnection::CwKeyerWire::Keyer, token);
     });
+    connect(m_moxController, &MoxController::cwKeyerAnswerLate, this, &RadioModel::dropCwKeying);
     connect(m_cwKeyerController.get(), &CwKeyerController::keyerStateChanged,
             this, &RadioModel::syncCwPinKeying);
     m_cwAppHangTimer = new QTimer(this);
@@ -42006,6 +42026,8 @@ bool RadioModel::startTgxlAutotuneFor(const KeyerIdentity& keyer, QString* reaso
         refusal = tunerTuneEndedReason(TunerTuneEnd::CarrierNotStarted);
     } else if (m_tgxlAutotuneInProgress || m_isTuning) {
         refusal = QStringLiteral("The tuner is already tuning.");
+    } else if (const QString off = tunerTransverterReason(); !off.isEmpty()) {
+        refusal = off;
     } else if (tgxlRfFlowing()) {
         // Fix wave I3: the amplifier is never sent to standby under RF.
         refusal = TxRefusals::radioOnAir().text;
@@ -42384,6 +42406,15 @@ QString RadioModel::beginTgxlAutotune(bool fromHardware)
         emit tuneRefused(refusal);
         return refusal;
     }
+    // On a transverter the tuner is not in the way of what is transmitted:
+    // nothing for it is keyed, and the amplifier is left alone.
+    if (const QString off = tunerTransverterReason(); !off.isEmpty()) {
+        qCInfo(lcConnection) << "TGXL autotune refused:" << off;
+        if (m_tgxlAutotuneDeviceId.isEmpty()) {
+            emit tuneRefused(off);
+        }
+        return off;
+    }
 
     if (!m_tgxlConnection || !m_tgxlConnection->isConnected()) {
         qCWarning(lcConnection)
@@ -42577,6 +42608,16 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
     if (!m_tgxlAutotuneInProgress) {
         // Cycle was cancelled (e.g. operator hit TUN-off) before we got
         // here. Bail out -- don't engage TUN and don't send autotune.
+        return;
+    }
+    if (const QString off = tunerTransverterReason(); !off.isEmpty()) {
+        // The transmit slice went onto a transverter while the cycle waited.
+        qCInfo(lcConnection) << "TGXL autotune: ending the cycle without keying:" << off;
+        const bool local = m_tgxlAutotuneDeviceId.isEmpty();
+        finishTgxlAutotuneCycle(off);
+        if (local) {
+            emit tuneRefused(off);
+        }
         return;
     }
     if (tgxlRfFlowing()) {

@@ -7,6 +7,8 @@
 //            via Anthropic Claude Code.
 // 2026-12-23 Transverters: their names, meter, antennas and refused keys.
 //            J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the ends of ZZTU's range. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest>
 #include "CatFixtureHarness.h"
 #include <QSemaphore>
@@ -135,6 +137,21 @@ private slots:
   QTest::newRow("20m") << QByteArray("ZZFA00014200000;") << true << false;
   QTest::newRow("receive-only") << QByteArray("ZZBSV01;") << false << false;
   QTest::newRow("past-the-range") << QByteArray("ZZFA00145999000;") << false << true;
+ }
+ // ZZTU with the carrier past the end of 144H: refused as MOX is there.
+ void tunePastTheEndOfATransverterIsRefused() {
+  const TransverterFeature feature; DspCatMockConnection connection; RadioModel model; model.setHpsdrModelForTest(HPSDRModel::ANAN_G2); model.injectConnectionForTest(&connection);
+  model.configureStreamPool(2,3,192000); const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService(); QVERIFY(TransverterFeature::setUp(model));
+  service.session(id)->context().transmitAllowed=true; model.transmitModel().setMicSource(MicSource::Radio);
+  MoxController* const mox=model.moxController(); mox->setTimerIntervals(0,0,0,0,0,0); model.installBandPlanMoxCheckForTest();
+  SliceModel* const slice=model.sliceById(0); slice->setDspMode(DSPMode::USB);
+  model.onBandButtonClicked(slice,Band::VHF0); slice->setFrequency(145999000.0); slice->setXitHz(2000); slice->setXitEnabled(true);
+  QCOMPARE(slice->transverterSlot(),0);
+  QSignalSpy rejected(mox,&MoxController::moxRejected);
+  service.processFrame(id,"ZZTU1;"); QTRY_VERIFY(!rejected.isEmpty());
+  QCOMPARE(rejected.last().at(0).toString(),QStringLiteral("Outside 144H's range"));
+  QTRY_VERIFY(!model.isTune()); QVERIFY(!mox->isMox()); QCOMPARE(service.processFrame(id,"ZZTU;"),QByteArray("ZZTU0;"));
+  model.injectConnectionForTest(nullptr);
  }
  void keysAreRefusedAsTheAppsOwn() {
   QFETCH(QByteArray,tune); QFETCH(bool,allowed); QFETCH(bool,told);

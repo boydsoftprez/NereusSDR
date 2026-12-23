@@ -25,6 +25,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the waits for the pins and the
+//                keyer end after half a second without an answer. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): CwKeyerStep: on one that the
 //               output pins switch, a CW key waits for the pins before the
 //               radio's keyer goes on, and for the radio's last element before
@@ -1713,6 +1716,7 @@ void MoxController::beginCwKeyerSteps()
     const QPointer<MoxController> lifetime(this);
     setCwKeyerStep(CwKeyerStep::Pins);
     if (!lifetime || token != m_cwStepToken) { return; }
+    m_cwKeyerTimer.start(kCwKeyerOnAnswerMs);
     emit cwPinsReportWanted(token);
 }
 
@@ -1729,6 +1733,7 @@ void MoxController::onCwKeyerStepSent(quint64 token)
         }
         break;
     case CwKeyerStep::Enabling:
+        m_cwKeyerTimer.stop();
         setCwKeyerStep(CwKeyerStep::On);
         // A voice key's own walk ends on its own timer.
         if (token == m_cwStepToken && m_mox && m_cwKeying && m_state == MoxState::RxToTxRfDelay) {
@@ -1750,10 +1755,24 @@ void MoxController::onCwKeyerStepSent(quint64 token)
 void MoxController::onCwKeyerTimer()
 {
     switch (m_cwKeyerStep) {
+    case CwKeyerStep::Pins:
+    case CwKeyerStep::Enabling: {
+        qCWarning(lcDsp) << "MoxController: the key ends, because no answer came that the"
+                         << (m_cwKeyerStep == CwKeyerStep::Pins ? "output pins were"
+                                                                : "radio's keyer was")
+                         << "switched within" << kCwKeyerOnAnswerMs << "ms";
+        const QPointer<MoxController> lifetime(this);
+        // A key still held does not start it all again.
+        latchStopAllTx();
+        emit cwKeyerAnswerLate();
+        if (lifetime) { setMox(false); }
+        break;
+    }
     case CwKeyerStep::Settling: {
         const quint64 token = ++m_cwStepToken;
         setCwKeyerStep(CwKeyerStep::Enabling);   // the wire state goes out here
         if (token == m_cwStepToken && m_cwKeyerStep == CwKeyerStep::Enabling) {
+            m_cwKeyerTimer.start(kCwKeyerOnAnswerMs);
             emit cwKeyerReportWanted(token);
         }
         break;

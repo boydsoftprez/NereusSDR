@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): transverterReason. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-04-18  Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -251,6 +253,9 @@ private:
     // Task 16 fix wave (M2): receive only, TX inhibit or a PA trip holds
     // (MoxController::transmitBlockReason).
     bool transmitBlocked() const;
+    // Why the tuner does not tune on the transmit slice's transverter; empty
+    // off one.
+    QString transverterReason() const;
     void updateStationAvailability();
     // R-R3-49 / R-R3-47: a remote window on a Core that switches its
     // Tuner Genius for this app (remoteTgxlControlVersion 2). ANT and

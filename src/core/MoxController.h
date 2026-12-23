@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): cwKeyerAnswerLate, the end of a
+//                wait the radio never answers. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): CwKeyerStep, the wait for the
 //               output pins around a CW key, and onAppCwKey. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -444,6 +447,10 @@ public:
     // CwKeyerStep::Stopping: the longest wait for the keyer's off to go out.
     // Two EP2 frames in Protocol 1 (about 8 ms) or two packets 5 ms apart.
     static constexpr int kCwKeyerOffAnswerMs = 100;
+    // CwKeyerStep::Pins and Enabling: the same wait for the pins and for the
+    // keyer's enable. Longer, for a busy connection thread at a key: when it
+    // is over the key ends.
+    static constexpr int kCwKeyerOnAnswerMs = 500;
     // From Thetis console.cs:19690 — private int mox_delay = 10 [v2.10.3.15]
     static constexpr int kMoxDelayMs     = 10;
     // From Thetis console.cs:19700 — private int space_mox_delay = 0 [v2.10.3.15]
@@ -1538,6 +1545,9 @@ signals:
     // after hardwareFlipped(true): connect it queued, as that is.
     void cwPinsReportWanted(quint64 token);
     void cwKeyerReportWanted(quint64 token);
+    // Neither came within kCwKeyerOnAnswerMs, and MOX is about to go off:
+    // what the app still had to send is dropped.
+    void cwKeyerAnswerLate();
 
     void txAboutToBegin();          // RX→TX phase 1 of 3 — synchronous; safety-relevant prep
     void hardwareFlipped(bool isTx);// Both directions; synchronous; subscribers wire Alex/ATT/MOX-bit

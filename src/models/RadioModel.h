@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): tunerTransverterReason,
+//                receiveInputHeldReason, receiveInputLabel and
+//                widebandAdcRateForSlice. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): transverterSeed,
 //                diversityJackRefusal and dropDiversityOnRx2Jack. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -2315,6 +2319,11 @@ public:
     /// with these words; nullopt otherwise. In a remote window the transmit
     /// slice is the one the Core marks, or else the active one.
     std::optional<QString> transmitRefusalReason() const;
+    /// Why the Tuner Genius does not tune, or empty: the transmit slice, as
+    /// transmitRefusalReason finds it, is on a transverter. The tuner is
+    /// between the radio and an HF antenna, whichever way the transverter
+    /// transmits.
+    QString tunerTransverterReason() const;
     /// The transmit slice moved to, from or between transverters and the
     /// radio has not yet been sent all of it. The radio's own keyer stays
     /// off meanwhile (CwKeyerGate).
@@ -7592,6 +7601,7 @@ signals:
     void rxOnlyChanged(bool on);
     /// transmitRefusalReason() changed.
     void transmitRefusalReasonChanged();
+    void tunerTransverterReasonChanged();
     /// The key is about to be ended for this reason (holdTransmitInsideRange),
     /// told to the device that holds it.
     void transmitKeyDropping(const QString& reason);
@@ -9356,6 +9366,10 @@ private:
     bool m_transmitHeldForUnkey{false};
     quint64 m_transmitRouteToken{0};
     QString m_transmitRefusalTold;
+    QString m_tunerTransverterTold;
+    /// The transverter the transmit slice is on (transmitRefusalReason);
+    /// not used on none.
+    const Transverter& transmitTransverterShown() const;
     bool m_transverterTableDirty{false};
     bool m_loadingTransverterTable{false};
 

@@ -25,6 +25,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the tuner does not tune on one.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-30: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), TGXL tune lane, with AI-assisted implementation
 //               via Anthropic Claude Code.
@@ -103,16 +105,19 @@
 #include "core/TgxlConnection.h"
 #include "core/TuneMemoryStore.h"
 #include "core/TxChannel.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspEngine.h"
 #include "core/safety/RemoteTxWatchdog.h"
 #include "core/safety/TransmitHolder.h"
 #include "core/safety/TxRefusal.h"
 #include "core/session/TransmitStateFacade.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 #include <QApplication>
 #include <QHostAddress>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -457,6 +462,22 @@ void armVoxAsHolder(Core& core, LoopbackTransport* app, const Device& device, qu
     QVERIFY2(result.value(QStringLiteral("accepted")).toBool(),
              qPrintable(result.value(QStringLiteral("reason")).toString()));
     core.model->setRemoteMicVoxArmed(id, true);
+}
+
+// The transmit slice on 144H.
+void putOnTransverter(Core& core, SliceModel* slice, TransmitThrough through)
+{
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = QStringLiteral("144H");
+    t.beginMhz = 144.0;
+    t.endMhz = 146.0;
+    t.loMhz = 116.0;
+    t.txThrough = through;
+    QVERIFY(core.model->transverterTable().setSlot(0, t));
+    slice->setFrequency(144'200'000.0);
+    QCOMPARE(slice->transverterSlot(), 0);
 }
 
 // PR 670 fix wave: the tuner's own TUNE, with another device holding
@@ -2422,6 +2443,101 @@ private slots:
         QVERIFY(!core.model->isTune());
         QVERIFY(holder->isHeldBy(a.key.fingerprint()));
         QCOMPARE(tuner.count(QStringLiteral("autotune")), 1);
+    }
+
+    // Final review I6: the tuner sits between the radio and an HF antenna. On
+    // a transverter no TUNE for it keys, whoever presses it and either way
+    // the transverter transmits, and the amplifier is not touched.
+    void onATransverterNothingTunes_data()
+    {
+        QTest::addColumn<int>("through");
+        QTest::newRow("XVTR output") << int(TransmitThrough::XvtrOutput);
+        QTest::newRow("ANT1") << int(TransmitThrough::AntennaOutput);
+    }
+    void onATransverterNothingTunes()
+    {
+        QFETCH(int, through);
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        const QString kWhy = QStringLiteral("The tuner is not used on a transverter.");
+        TuningCore core;
+        allowTransmit(core);
+        Device a;
+        core.pair(a);
+        LoopbackTransport* app = core.signIn(a, kTransmitter);
+        QVERIFY(admitted(app));
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        ampOperating(core);
+        MoxController* const mox = core.model->moxController();
+        SliceModel* const slice = core.model->txBoundSlice();
+        QVERIFY(slice != nullptr);
+        putOnTransverter(core, slice, static_cast<TransmitThrough>(through));
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        QSignalSpy refused(core.model.get(), &RadioModel::tuneRefused);
+        QSignalSpy operate(core.model->pgxlConnection(), &PgxlConnection::operateCommanded);
+
+        // The Tuner panel's TUNE.
+        core.model->startTgxlAutotune(/*fromHardware=*/false);
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.last().at(0).toString(), kWhy);
+        QVERIFY(!core.model->isTgxlAutotuneInProgress());
+
+        // The tuner's own button, over the LAN and through its state.
+        tuner.push(QStringLiteral("S0|state tuning=1"));
+        tuner.lan.send(QStringLiteral("transmit tune on"));
+        QTRY_COMPARE(refused.count(), 2);
+        QCOMPARE(refused.last().at(0).toString(), kWhy);
+        tuner.lan.send(QStringLiteral("transmit tune off"));
+        tuner.push(QStringLiteral("S0|state tuning=0"));
+        QTRY_VERIFY(!core.model->tunerModel()->isTuning());
+
+        // A device's.
+        const QJsonObject answer = core.invoke(app, "tx.tunerTune", {kOn});
+        QVERIFY(!answer.value(QStringLiteral("accepted")).toBool());
+        QCOMPARE(answer.value(QStringLiteral("reason")).toString(), kWhy);
+        // Refused, it took nothing.
+        QVERIFY(!core.server->transmitHolder()->holder().has_value());
+
+        QTest::qWait(500);
+        QCOMPARE(keyed.count(), 0);
+        QVERIFY(!mox->isMox());
+        QVERIFY(!core.model->isTune());
+        QCOMPARE(tuner.count(QStringLiteral("autotune")), 0);
+        QCOMPARE(operate.count(), 0);
+
+        // Back on the radio's own bands it tunes again.
+        slice->setFrequency(14200000.0);
+        QCOMPARE(slice->transverterSlot(), -1);
+        core.model->startTgxlAutotune(/*fromHardware=*/false);
+        QVERIFY(core.model->isTgxlAutotuneInProgress());
+    }
+
+    // It went onto a transverter while the cycle waited for the amplifier.
+    void onATransverterBeforeTheCarrierTheCycleEnds()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        TuningCore core;
+        allowTransmit(core);
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        ampOperating(core);
+        MoxController* const mox = core.model->moxController();
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        QSignalSpy refused(core.model.get(), &RadioModel::tuneRefused);
+        core.model->startTgxlAutotune(/*fromHardware=*/false);
+        QVERIFY(core.model->isTgxlAutotuneInProgress());
+        QVERIFY(!mox->isMox());
+        putOnTransverter(core, core.model->txBoundSlice(), TransmitThrough::XvtrOutput);
+        core.model->pgxlConnection()->injectLineForTesting(
+            QStringLiteral("S0|status state=STANDBY"));
+        QTRY_VERIFY(!core.model->isTgxlAutotuneInProgress());
+        QCOMPARE(refused.last().at(0).toString(),
+                 QStringLiteral("The tuner is not used on a transverter."));
+        QTest::qWait(300);
+        QCOMPARE(keyed.count(), 0);
+        QCOMPARE(tuner.count(QStringLiteral("autotune")), 0);
     }
 
     // The tuner's front-panel TUNE with transmit unheld keys the station's

@@ -1,6 +1,8 @@
 // NereusSDR for iOS: transmit on the main screen: the PTT, the TX panel's controls and the keyed view's readings
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the tuner does not tune on one. J.J.
+//   Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-24: Roundtable plan Task 17, PTT press and hold while the
 // Roundtable sheet is open. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable plan Task 18, the UI tests' record of every ask to
@@ -143,6 +145,10 @@ final class TransmitModel: ObservableObject {
     /// TUNE, MOX, PTT, 2-Tone, VOX and the tuner's TUNE wait for it, as on
     /// the desktop; a key already on can still be let go.
     @Published private(set) var receiveOnlyReason: String?
+    /// Why the tuner does not tune: the transmit slice is on a transverter,
+    /// whichever way it transmits. The desktop's words.
+    // From src/models/RadioModel.cpp (tunerTransverterReason)
+    @Published private(set) var tunerTransverterReason: String?
     /// This phone transmits: its own key, or a VOX key of its own (the
     /// Core keyed and this phone holds transmit). The band's sound follows it.
     @Published private(set) var transmittingHere = false
@@ -440,6 +446,7 @@ final class TransmitModel: ObservableObject {
     /// `tx.tunerTune` comes with `remoteTxVersion` 2 at the agreed minor 11.
     static let tunerTuneVersion: Int64 = 2
     static let tunerTuneMinor: UInt16 = 11
+    static let tunerTransverterText = "The tuner is not used on a transverter."
     /// A control whose verb this Core does not take.
     static let ampOlderCoreText = "This Core can't switch the amplifier from a phone. Updating the Core may help."
     static let tunerOlderCoreText = "This Core can't switch the tuner from a phone. Updating the Core may help."
@@ -1034,7 +1041,7 @@ final class TransmitModel: ObservableObject {
         if !tunerTuneOffered {
             return Self.tunerTuneOlderCoreText
         }
-        if let reason = receiveOnlyReason ?? inhibitReason {
+        if let reason = receiveOnlyReason ?? inhibitReason ?? tunerTransverterReason {
             return reason
         }
         if coreOnAir || ptt.transmitting {
@@ -2259,6 +2266,7 @@ final class TransmitModel: ObservableObject {
         // Core's CW settings, sent at version 16 to a phone that declared them.
         let cwEntry = slices.entries.first(where: { $0.slice.txSlice }) ?? slices.active
         set(\.receiveOnlyReason, cwEntry?.transverter?.transmitReason)
+        set(\.tunerTransverterReason, cwEntry?.transverter == nil ? nil : Self.tunerTransverterText)
         set(\.inCw, cwEntry.map { BandSlice.isCw(modeLabel: $0.modeLabel) } ?? false)
         set(\.cwSpeedWpm, transmit?["cwKeyerSpeed"].number)
         set(\.cwBreakInMode, RxPanelModel.whole(transmit?["cwBreakInMode"]))

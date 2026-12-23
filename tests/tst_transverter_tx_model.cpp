@@ -10,6 +10,9 @@
 // here keys a radio.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a wait the radio never answers,
+//                and a CW key during TUNE. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-23 - CW where the output pins switch: the order around a key, each
 //                source of CW, and every stop. J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
@@ -1374,9 +1377,74 @@ private slots:
         QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
         QTest::qWait(60);
         QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+        // A CW key pressed and let go during TUNE goes nowhere, then or after.
+        s.line().setCwx(true);
+        QTest::qWait(20);
+        s.line().setCwx(false);
+        s.connection.press(true);
+        QTest::qWait(20);
+        s.connection.press(false);
+        QTest::qWait(60);
+        QCOMPARE(s.at(QStringLiteral("key 1")), -1);
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
         s.model.setTune(false);
         QVERIFY(s.settled());
+        QTest::qWait(200);
+        QCOMPARE(s.at(QStringLiteral("key 1")), -1);
+        QCOMPARE(s.connection.log.count(QStringLiteral("mox 1")), 1);
         QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // The connection never answers for the pins, or for the keyer: the key
+    // ends by itself, and one still held does not come back.
+    void aSilentConnectionEndsTheKey_data()
+    {
+        QTest::addColumn<bool>("pinsAnswered");
+        QTest::addColumn<bool>("app");
+        QTest::newRow("pins, MOX") << false << false;
+        QTest::newRow("keyer, MOX") << true << false;
+        QTest::newRow("pins, the app's CW") << false << true;
+        QTest::newRow("keyer, the app's CW") << true << true;
+    }
+    void aSilentConnectionEndsTheKey()
+    {
+        QFETCH(bool, pinsAnswered);
+        QFETCH(bool, app);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(app ? CwBreakInMode::Semi : CwBreakInMode::Off);
+        s.connection.answerSteps = false;
+        if (app) {
+            s.line().setCwx(true);
+        } else {
+            s.model.setMoxFromButton(true);
+        }
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::Pins));
+        QTRY_VERIFY(s.connection.stepAsked != 0);
+        if (pinsAnswered) {
+            emit s.connection.cwKeyerStepSent(s.connection.stepAsked);
+            QVERIFY(s.reaches(MoxController::CwKeyerStep::Enabling));
+        }
+        QVERIFY(s.model.moxController()->isMox());
+        QTRY_VERIFY_WITH_TIMEOUT(!s.model.moxController()->isMox(), 3000);
+        QCOMPARE(s.leftOff(), QString());
+        QTest::qWait(300);
+        QCOMPARE(s.connection.log.count(QStringLiteral("mox 1")), 1);
+        QCOMPARE(s.at(QStringLiteral("key 1")), -1);
+        QCOMPARE(s.rxPins(), 0x01);
+        // Let go and pressed again, answered this time, it works.
+        s.line().setCwx(false);
+        s.connection.answerSteps = true;
+        s.connection.log.clear();
+        if (app) {
+            s.line().setCwx(true);
+            QTRY_VERIFY(s.at(QStringLiteral("key 1")) >= 0);
+            s.line().setCwx(false);
+        } else {
+            QVERIFY(s.key());
+            s.model.setMoxFromButton(false);
+        }
         QCOMPARE(s.leftOff(), QString());
     }
 

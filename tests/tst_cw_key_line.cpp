@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a key that lands as the line
+//                starts to hold. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-10-26: CW transmit, the host key line tests. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): the key that waits for the output
@@ -20,7 +23,9 @@
 #include <QtTest/QtTest>
 
 #include <atomic>
+#include <chrono>
 #include <thread>
+#include <utility>
 
 #include "core/CwKeyLine.h"
 
@@ -205,6 +210,32 @@ private slots:
         QCOMPARE(int(line.p1Bits(false)), 2);
         line.setDash(false);
         QCOMPARE(int(line.p1Bits(false)), 0);
+    }
+
+    // A key that lands just as the line turns from passing keys on to
+    // holding them is held for its turn, not lost.
+    void aKeyLandingAsTheLineTurnsToHoldIsKept()
+    {
+        CwKeyLine line;
+        line.block();
+        line.hold();
+        line.pass();
+        std::thread presser;
+        bool first = true;
+        line.setClockForTest([&]() {
+            if (std::exchange(first, false)) {
+                // Its bit is in before the line looks; it waits for the lock.
+                presser = std::thread([&line]() { line.setCwx(true); });
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            return CwKeyLine::Clock::now();
+        });
+        line.hold();
+        presser.join();
+        QVERIFY(line.busy());
+        line.pass();
+        QVERIFY(line.cwx());
+        line.setCwx(false);
     }
 };
 

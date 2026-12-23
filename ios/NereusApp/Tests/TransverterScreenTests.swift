@@ -1,6 +1,8 @@
 // NereusSDR for iOS: transverters against a fake Core: the band row, the flag, band stacks, antennas, and transmit on a receive-only one
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the tuner's TUNE and the extended
+//   view on one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-23: Transverters (VHF0-VHF13): first version. J.J. Boyd (KG4VCF),
 //   AI-assisted via Claude Code.
 
@@ -236,6 +238,42 @@ struct TransverterScreenTests {
         transmit.tapPtt()
         #expect(await Eventually.holds { transmit.ptt.state == .idle })
         #expect(!rig.station.keyed)
+        await rig.close()
+    }
+
+    @Test("on a transverter the tuner's TUNE and the extended view are off and say why; back on a band of the radio's they are not",
+          .timeLimit(.minutes(1)))
+    func tunerAndExtendedView() async throws {
+        let rig = try await connected([.bands, .bandSelect, .notchAtSlice, .bandStack, .remoteTx, .transverters,
+                                       .tunerTune, .wideband])
+        let transmit = rig.main.transmit
+        let pan = rig.main.pan
+        #expect(await Eventually.holds { transmit.tunerTuneOffered && transmit.permitted && pan.extendedViewAvailable })
+        #expect(await Eventually.holds { transmit.tunerTuneReason == nil })
+        if !pan.extendedViewOn {
+            pan.toggleExtendedView()
+        }
+        #expect(await Eventually.holds { pan.extendedViewOn })
+
+        await rig.station.deliverSlice(0, onBand: 28)
+        #expect(await Eventually.holds {
+            transmit.tunerTuneReason == "The tuner is not used on a transverter."
+        })
+        #expect(transmit.receiveOnlyReason == nil)
+        #expect(await Eventually.holds { !pan.extendedViewAvailable && !pan.extendedViewOn })
+        #expect(pan.extendedViewNote ==
+            "Extended view is not available on 144H. It shows only what the radio receives directly.")
+        transmit.toggleTunerTune()
+        pan.toggleExtendedView()
+        await TransmitScreenTests.barrier(rig.model, rig.station)
+        #expect(invokes(rig, "tx.tunerTune").isEmpty)
+        #expect(!rig.station.keyed)
+
+        await rig.station.deliverSlice(0, onBand: 5, hz: 14_200_000)
+        #expect(await Eventually.holds { transmit.tunerTuneReason == nil })
+        // The operator's own choice was kept.
+        #expect(await Eventually.holds { pan.extendedViewAvailable && pan.extendedViewOn })
+        #expect(pan.extendedViewNote == nil)
         await rig.close()
     }
 
