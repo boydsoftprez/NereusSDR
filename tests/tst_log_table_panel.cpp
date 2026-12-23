@@ -143,6 +143,9 @@ private slots:
         QCOMPARE(panel->shownCount(), 1500);
         QCOMPARE(panel->model()->pagesForTest(), 1);
         QVERIFY(!panel->model()->contactAt(1400));
+        // The table lays its rows out a moment after it has them. Before that
+        // it cannot scroll there, and would stay at the top.
+        QTRY_VERIFY(table->verticalScrollBar()->maximum() >= 1400);
         table->verticalScrollBar()->setValue(1400);
         QTRY_VERIFY(panel->model()->contactAt(1400));
         QCOMPARE(panel->model()->contactAt(1400)->entry.name, "Name 1400");

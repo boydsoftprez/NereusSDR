@@ -16,6 +16,7 @@ using Values = WavelogFields::Values;
 constexpr int kKeyKnownMs = 60 * 60 * 1000;
 constexpr int kMostSleepMs = 60 * 1000; // The clock may be set meanwhile.
 constexpr int kTickMs = 30 * 1000;
+constexpr int kFaults = 2; // Of Wavelog with one contact, before that one is set aside.
 
 // Whether Wavelog has all that was sent, and not only the same station in the
 // same minute.
@@ -296,6 +297,11 @@ void WavelogMirror::fail(const QString& target, const Contact& contact, const An
         refuse(target, contact, answer.words, untouched); // Something about this contact alone.
         return;
     }
+    if (contact.row > 0 && answer.fault && contact.attempts >= kFaults) {
+        // It answers everybody else. This one is listed, and not tried for ever.
+        refuse(target, contact, tr("Wavelog has a fault each time with this contact. Its own error log may say why."), false);
+        return;
+    }
     const ServiceProblem problem = answer.problem == ServiceProblem::None ? ServiceProblem::BadAnswer : answer.problem;
     if (problem == ServiceProblem::KeyRefused) { m_uploads.m_sync->setKeyState(WavelogSync::KeyState::Refused); }
     m_uploads.note({target, m_uploads.keyInUse(), [clear, contact, problem, place = m_place, now = m_uploads.m_now(),
@@ -339,8 +345,9 @@ void WavelogMirror::added(const QString& target, const Contact& contact, int sta
     const QJsonObject reported = answer.data.toObject();
     if (answer.ok && reported.contains(QStringLiteral("call")) && reported.value(QStringLiteral("id")).toInteger() > 0) {
         const QString call = sent.value(QStringLiteral("call"));
-        note(target, [contact, sent, reported, now = m_uploads.m_now()](WavelogLinks& links, ServiceQueue&) {
-            return links.linked(contact, sent, reported, now);
+        note(target, [contact, sent, reported, with = setup()](WavelogLinks& links, ServiceQueue& queue) {
+            return links.linked(contact, sent, reported, with.now)
+                && WavelogReceive(queue, with).noteNotKept(contact.uid, sent, reported);
         }, [this, contact, call] { emit m_uploads.confirmed(contact.id, call); }, call);
         return;
     }
@@ -474,9 +481,20 @@ void WavelogMirror::compare(const QString& target, const Contact& contact, const
 void WavelogMirror::change(const QString& target, qint64 number, const WavelogReceive::Settled& settled)
 {
     const Contact& contact = settled.contact;
-    trying(target, contact, m_uploads.m_station, [this, target, contact, number, fields = settled.toSend,
-                                                  callBefore = settled.callBefore,
-                                                  body = WavelogFields::toChange(settled.toSend, settled.whole)] {
+    Values fields = settled.toSend;
+    const auto isTime = [](const QString& field) { return field == u"time_on" || field == u"time_off"; };
+    const bool holdsTimes = !WavelogFields::takesTimes(settled.whole)
+        && std::any_of(fields.keyBegin(), fields.keyEnd(), isTime);
+    if (holdsTimes) { fields.removeIf([&isTime](const std::pair<const QString&, QString&>& one) { return isTime(one.first); }); }
+    const QJsonObject body = WavelogFields::toChange(fields, settled.whole);
+    if (body.isEmpty()) {
+        refuse(target, contact, holdsTimes
+            ? tr("Wavelog cannot take a correction of the times when a contact ends on the next day after 1 o'clock. "
+                 "Correct the times in Wavelog.")
+            : tr("Wavelog cannot take this change: %1.").arg(QStringList(fields.keys()).join(QStringLiteral(", ")).toUpper()), false);
+        return;
+    }
+    trying(target, contact, m_uploads.m_station, [this, target, contact, number, fields, body, callBefore = settled.callBefore] {
         m_client.change(number, body, [this, target, contact, number, fields, callBefore](const Answer& answer) {
             m_uploads.m_sending = false;
             const QJsonObject reported = answer.data.toObject();

@@ -29,12 +29,45 @@ constexpr Field kPlain[] = {
     {"call", true}, {"band", false}, {"band_rx", false}, {"rst_sent", false}, {"rst_rcvd", false},
     {"gridsquare", true}, {"name", false}, {"comment", false}, {"notes", false}, {"qth", false},
     {"prop_mode", true}, {"sat_name", true}, {"sat_mode", true}, {"sota_ref", true}, {"pota_ref", true},
-    {"wwff_ref", true}, {"iota", true}, {"sig", true}, {"sig_info", true}, {"darc_dok", true}, {"state", false},
+    {"wwff_ref", true}, {"iota", true}, {"sig", true}, {"sig_info", true}, {"darc_dok", true}, {"state", true},
     {"cnty", false}, {"cqz", false}, {"ituz", false}, {"qsl_via", false}, {"qsl_sent", true}, {"qsl_sent_via", true},
     {"qsl_rcvd", true}, {"qsl_rcvd_via", true}, {"email", false}, {"srx", false}, {"stx", false},
     {"srx_string", true}, {"stx_string", true}};
 // numeric_fields() of the same file.
 constexpr const char* kNumbers[] = {"cqz", "ituz", "srx", "stx"};
+
+// The columns of Wavelog 3.2.6 that Logbook_model.php, import(), and PATCH fill
+// as they are: letters, and whole numbers. A longer or another value makes its
+// database fail the whole contact, with a 500 and no word about the reason.
+struct Length {
+    const char* name;
+    int most;
+};
+constexpr Length kLengths[] = {
+    {"address", 255}, {"ant_path", 2}, {"arrl_sect", 10}, {"band", 10}, {"band_rx", 10}, {"call", 64}, {"check", 8},
+    {"class", 8}, {"cnty", 64}, {"cnty_alt", 255}, {"cont", 6}, {"country", 64}, {"contacted_op", 64}, {"contest_id", 64}, {"email", 255},
+    {"eq_call", 64}, {"eqsl_qsl_rcvd", 2}, {"eqsl_qsl_sent", 2}, {"eqsl_status", 255}, {"eqsl_ag", 10}, {"force_init", 2},
+    {"gridsquare", 12}, {"iota", 10}, {"lat", 15}, {"lon", 15}, {"lotw_qsl_rcvd", 2}, {"lotw_qsl_sent", 2},
+    {"lotw_status", 255}, {"ms_shower", 64}, {"my_city", 64}, {"my_cnty", 64}, {"my_cnty_alt", 255}, {"my_country", 64},
+    {"my_gridsquare", 12}, {"my_iota", 10}, {"my_lat", 15}, {"my_lon", 15}, {"my_name", 64}, {"my_postal_code", 64},
+    {"my_rig", 255}, {"my_sig", 64}, {"my_sig_info", 128}, {"my_state", 64}, {"my_street", 64}, {"name", 128},
+    {"operator", 64}, {"owner_callsign", 64}, {"pfx", 64}, {"precedence", 64}, {"prop_mode", 8}, {"public_key", 255},
+    {"qslmsg", 255}, {"qslmsg_rcvd", 255}, {"qsl_rcvd", 2}, {"qsl_rcvd_via", 2}, {"qsl_sent", 2}, {"qsl_sent_via", 2},
+    {"qsl_via", 255}, {"qso_complete", 6}, {"qth", 128}, {"rig", 255}, {"rst_rcvd", 64}, {"rst_sent", 64}, {"sat_mode", 64},
+    {"sat_name", 64}, {"sig", 64}, {"sig_info", 128}, {"srx_string", 64}, {"state", 64}, {"stx_string", 64}, {"swl", 2},
+    {"web", 128}, {"credit_granted", 64}, {"credit_submitted", 64}, {"address_intl", 255}, {"award_granted", 255},
+    {"award_submitted", 255}, {"clublog_qso_upload_status", 20}, {"comment_intl", 255}, {"country_intl", 255},
+    {"silent_key", 2}, {"skcc", 255}, {"darc_dok", 20}, {"hrdlog_qso_upload_status", 10}, {"my_antenna", 255},
+    {"my_antenna_intl", 255}, {"my_city_intl", 255}, {"my_iota_island_id", 10}, {"my_name_intl", 255}, {"my_rig_intl", 255},
+    {"my_sig_intl", 255}, {"my_sig_info_intl", 255}, {"my_sota_ref", 64}, {"my_street_intl", 255},
+    {"my_usaca_counties", 255}, {"my_vucc_grids", 64}, {"name_intl", 255}, {"qrzcom_qso_upload_status", 10},
+    {"qth_intl", 255}, {"region", 64}, {"morse_key_info", 255}, {"morse_key_type", 10}, {"rig_intl", 255},
+    {"sig_intl", 255}, {"sig_info_intl", 255}, {"sota_ref", 64}, {"uksmg", 64}, {"usaca_counties", 255},
+    {"vucc_grids", 255}, {"wwff_ref", 64}, {"my_wwff_ref", 64}, {"pota_ref", 128}, {"my_pota_ref", 128},
+    {"my_darc_dok", 20}, {"qrzcom_qso_download_status", 10}, {"clublog_qso_download_status", 10}, {"dcl_qsl_rcvd", 10},
+    {"dcl_qsl_sent", 10}};
+constexpr const char* kWhole[] = {"cqz", "ituz", "srx", "stx", "fists", "fists_cc", "max_bursts", "nr_bursts", "nr_pings",
+    "my_itu_zone", "my_fists", "my_country_intl", "ten_ten"};
 
 QString text(const char* latin) { return QString::fromLatin1(latin); }
 
@@ -45,6 +78,21 @@ bool isNumber(const QString& field)
 
 bool isTime(const QString& field) { return field == u"time_on" || field == u"time_off"; }
 bool isFrequency(const QString& field) { return field == u"freq" || field == u"freq_rx"; }
+
+// As much of the value as Wavelog's database takes.
+QString fitting(const QString& field, const QString& value)
+{
+    if (std::any_of(std::begin(kWhole), std::end(kWhole), [&](const char* one) { return field == QLatin1StringView(one); })) {
+        bool ok = false;
+        value.toInt(&ok);
+        return ok ? value : QString();
+    }
+    const auto length = std::find_if(std::begin(kLengths), std::end(kLengths),
+                                     [&](const Length& one) { return field == QLatin1StringView(one.name); });
+    if (length == std::end(kLengths) || value.size() <= length->most) { return value; }
+    const QString out = value.left(length->most);
+    return out.back().isHighSurrogate() ? out.chopped(1) : out;
+}
 
 QString dashed(const QString& date)
 {
@@ -161,8 +209,25 @@ Values differences(const Values& before, const Values& now)
     return out;
 }
 
-QJsonObject toAdd(const QByteArray& adif)
+QByteArray fitted(const QByteArray& adif)
 {
+    QMap<QString, QString> has = LogbookStore::fieldsIn(adif);
+    bool isCut = false;
+    for (auto it = has.begin(); it != has.end();) {
+        const QString value = fitting(it.key().toLower(), it.value().trimmed());
+        isCut = isCut || value != it.value().trimmed();
+        if (value.isEmpty()) {
+            it = has.erase(it);
+        } else {
+            *it++ = value;
+        }
+    }
+    return isCut ? LogbookStore::recordFrom(has) : adif;
+}
+
+QJsonObject toAdd(const QByteArray& record)
+{
+    const QByteArray adif = fitted(record);
     const QMap<QString, QString> has = LogbookStore::fieldsIn(adif);
     QJsonObject out;
     for (auto it = has.cbegin(); it != has.cend(); ++it) {
@@ -194,8 +259,14 @@ QJsonObject toChange(const Values& fields, const Values& whole)
             out.insert(name, value.toLongLong());
         } else if (name == u"tx_pwr") {
             out.insert(name, value.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(value.toDouble()));
-        } else {
-            out.insert(name, value);
+        } else if (value.isEmpty()) {
+            // Without a mode Wavelog makes it AM, and a number that is not there
+            // is null: its database refuses an empty text.
+            if (name != u"mode" && name != u"band" && name != u"call") {
+                out.insert(name, isNumber(name) ? QJsonValue(QJsonValue::Null) : QJsonValue(value));
+            }
+        } else if (const QString some = fitting(name, value); !some.isEmpty()) {
+            out.insert(name, some);
         }
     }
     // Qso_resource.php, build_update_data(): the date and the time go together,
@@ -214,6 +285,18 @@ QJsonObject toChange(const Values& fields, const Values& whole)
     return out;
 }
 
+// Qso_resource.php, build_update_data(): PATCH has no date for the end. It is on
+// the day of the start, or on the next one when it is before the start and in the
+// first hour.
+bool takesTimes(const Values& whole)
+{
+    const QString on = whole.value(text("time_on"));
+    const QString off = whole.value(text("time_off"));
+    if (off.isEmpty()) { return true; }
+    const bool isNextDay = off.mid(11) < on.mid(11) && off.mid(11, 2) == u"00";
+    return off.left(10) == QDate::fromString(on.left(10), Qt::ISODate).addDays(isNextDay ? 1 : 0).toString(Qt::ISODate);
+}
+
 } // namespace WavelogFields
 
 namespace {
@@ -222,13 +305,23 @@ constexpr int kLongestWords = 200;
 
 QString plainText(const QString& words, const QString& key)
 {
-    static const QRegularExpression tag(QStringLiteral("<[^>]*>"));
-    QString out = words;
-    out = out.replace(tag, QStringLiteral(" ")).simplified();
+    QString out = wavelogWords(words);
     return key.isEmpty() ? out.left(kLongestWords) : out.replace(key, QStringLiteral("(key)")).left(kLongestWords);
 }
 
 } // namespace
+
+QString wavelogWords(const QString& html)
+{
+    static const QRegularExpression tag(QStringLiteral("<[^>]*>"));
+    QString out = html;
+    out.replace(tag, QStringLiteral(" "));
+    // What PHP's htmlentities() makes of these.
+    for (const auto& [name, letter] : {std::pair{"&#039;", '\''}, {"&quot;", '"'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}}) {
+        out.replace(QLatin1StringView(name), QString(QLatin1Char(letter)));
+    }
+    return out.simplified();
+}
 
 QStringList WavelogV2Client::neededPermissions()
 {
@@ -331,6 +424,7 @@ WavelogV2Client::Answer WavelogV2Client::read(const QByteArray& verb, const Serv
     out.untouched = !code.isEmpty() && reply.status >= 400 && reply.status < 500;
     if (reply.status == 408 || reply.status == 429 || reply.status >= 500) {
         out.problem = ServiceProblem::NoAnswer;
+        out.fault = code == u"internal_error";
     } else if (code == u"unauthorized" || code == u"invalid_token" || code == u"token_expired"
                || code == u"club_access_revoked") {
         out.problem = ServiceProblem::KeyRefused;

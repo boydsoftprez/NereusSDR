@@ -20,6 +20,7 @@
 
 namespace NereusSDR {
 
+class ActivationInProgress;
 class StationPlaces;
 class PlaceNames;
 struct WavelogRadio;
@@ -69,6 +70,9 @@ public:
     void setSpotted(const QString& park, const QString& summit);
     // What the parks and summits are called, for everything that shows them.
     PlaceNames* places() const { return m_places; }
+    // The park or summit this computer is at. While there is one, every contact
+    // is logged with it.
+    ActivationInProgress* activation() const { return m_activation; }
 
     // Read now and then, and once more at the moment of logging.
     void setRadioReader(std::function<RadioNow()> reader);
@@ -79,7 +83,7 @@ public:
 
     // An id in the log's station locations. Written on every contact.
     void setLocation(const QString& id);
-    QString location() const { return m_locationId; }
+    QJsonObject location() const { return m_location; } // As the log has it. Empty for none.
     // The places to choose from, for whoever shows this contact. Not owned.
     void setStationPlaces(StationPlaces* places);
     StationPlaces* stationPlaces() const;
@@ -173,6 +177,7 @@ private:
     std::function<RadioNow()> m_reader;
     Fallback m_fallback;
     PlaceNames* const m_places;
+    ActivationInProgress* const m_activation;
     QTimer m_radioTimer;
     QTimer m_lookupTimer;
 

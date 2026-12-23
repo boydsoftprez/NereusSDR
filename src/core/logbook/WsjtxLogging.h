@@ -6,11 +6,13 @@
 #include "core/logbook/ServiceQueue.h"
 
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
 
 #include <functional>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -57,6 +59,10 @@ public:
 
     // Where the operator logs from now, by ADIF name, for what WSJT-X does not say.
     void setPlace(std::function<QMap<QString, QString>()> place) { m_place = std::move(place); }
+    // Adds to a contact, as it comes in, what is so of every contact made here
+    // now: the park or summit that the operator is at.
+    using Portable = std::function<void(QMap<QString, QString>& fields)>;
+    void setPortable(Portable portable) { m_portable = std::move(portable); }
 
     // Beside the settings. Contacts are not settings, which go into support
     // bundles.
@@ -107,6 +113,7 @@ private:
     const QPointer<WsjtxClient> m_client;
     const std::function<LogbookAccess*()> m_logbook;
     std::function<QMap<QString, QString>()> m_place;
+    Portable m_portable;
     const QString m_path;
     const WsjtxTimes m_times;
     QTimer m_silence;

@@ -490,8 +490,8 @@ scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 window) and `-menus`. `-contest` has a contest running over the invented
 contacts of `cqww.adi`; `-contest-none`, `-contest-field-day` and
 `-contest-offline` have the rest of it, with its forms. New contact, Station, Map, Log, Check log,
-Confirmations, Your QRZ logbook, Contest, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
-invented spots and three alerts. `-map-beam` shows beam headings with a contact
+Confirmations, Your QRZ logbook, Contest, On the air, Band map, Alerts and
+Parks and summits are the real panels, with an invented callsign entered, invented spots and three alerts. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` and `-chosen-review` a contact chosen in the Log panel and shown in Station, then all of them
 (`-several`) and one just deleted there (`-deleted`), and `-map-sizes` the map panel by itself at its smallest, at half the
 window and as a wide strip, its grid squares, and the small beam map of the Station panel.
@@ -514,6 +514,8 @@ with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
 except in Operate, Map, Digital, DX chase and Review, which leave those out.
 `look-logbook-send-spot` is the dialog that sends a spot, an image for each of
 its states; nothing connects or sends.
+`look-logbook-parks` is the Parks and summits layout during an activation, and
+`look-logbook-parks-states` that panel by itself, an image for each state.
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels
 and the same station.
 

@@ -212,6 +212,33 @@ private slots:
         QCOMPARE(found(*m_store, filter), QStringList());
     }
 
+    // As the operator or a program wrote them, and not under a park whose name
+    // only begins or ends alike.
+    void aContactWithSeveralParksIsFoundUnderEach()
+    {
+        int minutes = 0;
+        const auto add = [&](const char* call, const QMap<QString, QString>& more) {
+            QVERIFY(!addContact(*m_store, call, kNow.addSecs(-60 * ++minutes), "20m", "SSB", more).isNull());
+        };
+        add("W1QRA", {{"MY_POTA_REF", "US-9004,US-9005"}});
+        add("W2QRB", {{"POTA_REF", "US-9005@US-WY, US-9006"}});
+        add("W3QRC", {{"POTA_REF", "US-9005"}, {"MY_POTA_REF", "US-9004"}});
+        add("W4QRD", {{"POTA_REF", "US-90051,AUS-9005"}});
+        add("W5QRE", {});
+        const auto at = [this](const QString& park) {
+            LogFilter filter;
+            filter.park = park;
+            QStringList calls = found(*m_store, filter);
+            calls.sort();
+            return calls;
+        };
+        QCOMPARE(at("US-9004"), QStringList({"W1QRA", "W3QRC"}));
+        QCOMPARE(at(" us-9005 "), QStringList({"W1QRA", "W2QRB", "W3QRC"}));
+        QCOMPARE(at("US-9006"), QStringList("W2QRB"));
+        QCOMPARE(at("US-9004,US-9005"), QStringList("W1QRA"));
+        QCOMPARE(at("US-900"), QStringList());
+    }
+
     void wordsInAComment()
     {
         QVERIFY(!addContact(*m_store, "W1QRA", kNow, "20m", "SSB", {{"COMMENT", "Zone 14, first DX"}}).isNull());

@@ -7,6 +7,8 @@
 // 2026-10-25: Roundtable fix wave: the widened list sorts its rooms once
 // per change, not each second; the TX line's clock is read in the room's
 // timeline. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the optional Log panel under the S-Meter.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 // 2026-10-30: Approved frequency-first people, reports and phone interactions.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -23,6 +25,8 @@ enum AppletKind: String, CaseIterable, Equatable {
     case sMeter
     /// The Recordings panel: only while this iPad turns it on (``AppletOrder/order(roundtableAt:recordings:)``).
     case recordings
+    /// The Log panel, the same way.
+    case log
     case roundtable
     case bandStack
     case rx
@@ -52,10 +56,12 @@ enum AppletOrder {
     /// `recordings`, the Recordings panel right under the S-Meter (the iPad
     /// mockup), pushing the rest down. Roundtable's position counts
     /// without it, so turning the panel on or off never moves Roundtable.
-    static func order(roundtableAt position: Int, recordings: Bool) -> [AppletKind] {
+    ///
+    /// `log` puts the Log panel there too, over the Recordings panel.
+    static func order(roundtableAt position: Int, recordings: Bool, log: Bool = false) -> [AppletKind] {
         var kinds = order(roundtableAt: position)
-        if recordings, let meter = kinds.firstIndex(of: .sMeter) {
-            kinds.insert(.recordings, at: meter + 1)
+        if let meter = kinds.firstIndex(of: .sMeter) {
+            kinds.insert(contentsOf: (log ? [.log] : []) + (recordings ? [.recordings] : []), at: meter + 1)
         }
         return kinds
     }

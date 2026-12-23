@@ -8,6 +8,7 @@
 #include "gui/logbook/panels/WsjtxPanel.h"
 #include "models/SpotModel.h"
 #include "models/logbook/LiveSpots.h"
+#include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
 
 #include <QLabel>
@@ -136,6 +137,54 @@ private slots:
         QCOMPARE(typed.call(), "W1QR");
         QCOMPARE(typed.value("NAME"), "Half typed");
         QCOMPARE(desk.contacts().size(), 1);
+    }
+
+    // At a park, as one logged by hand: its reference and grid, on one that
+    // waits too, also when it is logged after the activation.
+    void carriesTheParkOfAnActivation()
+    {
+        Desk desk;
+        ContactInProgress contact;
+        contact.setLogbook(&desk.log);
+        ActivationInProgress* const activation = contact.activation();
+        Window window(&desk.log, desk.list());
+        window.logging.setPortable([activation](QMap<QString, QString>& fields) { activation->addTo(fields); });
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        QString problem = QStringLiteral("not answered");
+        const auto done = [&problem](const QString& why) { problem = why; };
+        activation->start(Activation::Program::Pota, "US-9004,US-9005", "FN42ab", done);
+        QTRY_COMPARE(problem, QString());
+        for (const char* call : {"K2ABCD", "K3ABCD"}) {
+            if (call == QLatin1String("K3ABCD")) { automatic(false); }
+            WsjtxContact sent;
+            sent.call = call;
+            window.hear(wsjtxLogged(sent));
+            window.hear(wsjtxAdif(sent)); // Has a grid of its own for this station.
+            QTRY_COMPARE(window.logging.logged().size() + window.logging.held().size(), sent.call == "K2ABCD" ? 2 : 3);
+        }
+        problem = QStringLiteral("not answered");
+        activation->finish(Activation::Program::Pota, done);
+        QTRY_COMPARE(problem, QString());
+        QCOMPARE(window.logging.held().size(), 1);
+        window.logging.readHeld(); // From the file.
+        window.logging.logHeld(window.logging.held().first().uid);
+        QTRY_COMPARE(window.logging.logged().size(), 3);
+        automatic(true);
+        WsjtxContact after;
+        after.call = "K4ABCD";
+        window.hear(wsjtxLogged(after));
+        QTRY_COMPARE(window.logging.logged().size(), 4);
+
+        const QVector<LogContact> all = desk.contacts();
+        QCOMPARE(all.size(), 4);
+        for (const LogContact& one : all) {
+            const bool there = one.entry.call == "K2ABCD" || one.entry.call == "K3ABCD";
+            QCOMPARE(Activations::ownPlaces(one, Activation::Program::Pota),
+                     there ? QStringList({"US-9004", "US-9005"}) : QStringList());
+            QCOMPARE(one.field("MY_GRIDSQUARE").toUpper(), there ? "FN42AB" : "EM85");
+            QCOMPARE(one.field("STATION_CALLSIGN"), "N0TEST"); // What WSJT-X says stays.
+        }
     }
 
     void holdsEachOneWhenItIsOff()

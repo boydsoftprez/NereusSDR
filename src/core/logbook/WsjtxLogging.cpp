@@ -51,13 +51,18 @@ quint16 port()
 
 QMap<QString, QString> fieldsOf(const LogEntry& entry) { return LogbookStore::fieldsIn(entry.toAdifRecord().toUtf8()); }
 
+void setFields(LogEntry& entry, const QMap<QString, QString>& fields)
+{
+    const QVector<LogEntry> read = AdifLog::parse(LogbookStore::recordFrom(fields));
+    if (read.size() == 1) { entry = read.first(); }
+}
+
 // The first message counts where both say something.
 void fillFrom(LogEntry& entry, const LogEntry& other)
 {
     QMap<QString, QString> fields = fieldsOf(other);
     fields.insert(fieldsOf(entry));
-    const QVector<LogEntry> both = AdifLog::parse(LogbookStore::recordFrom(fields));
-    if (both.size() == 1) { entry = both.first(); }
+    setFields(entry, fields);
 }
 
 std::optional<QList<WsjtxLogging::Held>> readFile(const QString& path)
@@ -268,7 +273,14 @@ void WsjtxLogging::take(const WsjtxLogged& contact)
         qCWarning(lcLogbook) << "WSJT-X: too many contacts at once, so one was left out";
         return;
     }
-    m_coming.append({uid, contact.entry});
+    LogEntry entry = contact.entry;
+    if (m_portable) {
+        // Now, as it may wait for the operator until the activation is over.
+        QMap<QString, QString> fields = fieldsOf(entry);
+        m_portable(fields);
+        setFields(entry, fields);
+    }
+    m_coming.append({uid, entry});
     QTimer::singleShot(m_times.pairMs, this, [this, uid] {
         for (Coming& coming : m_coming) {
             if (coming.uid == uid) { coming.rested = true; }

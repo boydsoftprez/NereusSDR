@@ -489,6 +489,13 @@ bool ServiceQueue::retry()
     });
 }
 
+QString ServiceQueue::kindOf(const QString& stored)
+{
+    if (stored.isEmpty()) { return {}; }
+    const QString kind = nameOf(problemNamed(stored.section(u':', 0, 0))).toString();
+    return kind.isEmpty() ? QStringLiteral("other") : kind;
+}
+
 bool ServiceQueue::signInReplaced()
 {
     return write([&] {

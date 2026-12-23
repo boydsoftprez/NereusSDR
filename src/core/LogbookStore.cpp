@@ -443,7 +443,17 @@ Condition conditionOf(const LogFilter& filter, const QSqlDatabase& db)
         if (!wanted.isEmpty()) { out.require(term, QVariantList(times, wanted)); }
     };
     reference(filter.contestId, "contest_id=?", 1);
-    reference(filter.park, "(park=? OR my_park=?)", 2);
+    // A contact can have several parks, as "US-0001,US-0002@US-WY". It is found
+    // under each. The comparison with '' lets the index leave out the others.
+    if (const QString park = filter.park.toUpper().remove(u' '); !park.isEmpty()) {
+        QStringList either;
+        for (const char* const column : {"park", "my_park"}) {
+            either << QStringLiteral("(%1>'' AND (instr(','||replace(%1,' ','')||',',?)>0 "
+                                     "OR instr(','||replace(%1,' ',''),?)>0))").arg(QLatin1StringView(column));
+        }
+        const QString whole = u',' + park + u',', withState = u',' + park + u'@';
+        out.require("(" + either.join(" OR ") + ")", {whole, withState, whole, withState});
+    }
     reference(filter.summit, "(summit=? OR my_summit=?)", 2);
     if (filter.confirmed >= 0) { out.require(confirmedSql(filter) + "=?", {filter.confirmed > 0 ? 1 : 0}); }
     if (!filter.award.isEmpty()) { requireAward(out, filter, db); }

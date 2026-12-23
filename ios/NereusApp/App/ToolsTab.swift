@@ -14,7 +14,16 @@
 //             (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Voice Keyer is given this device's settings for its VOICE
 //             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 33, the Logbook's Activate, Awards and Map pages.
+// 2026-12-22: Station logbook plan Task 32, the Logbook's settings behind its gear, and Log a contact.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the Logbook and its pages, "1 question" on its
+//   row, and Edit beside a contact.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the iPad's Log panel opens the Logbook or a page of it.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
+import Foundation
 import NereusMirror
 import SwiftUI
 
@@ -37,6 +46,14 @@ final class ToolsRouter: ObservableObject {
     @Published private(set) var voiceKeyerRequest: UInt64 = 0
     /// Opens Voice Keyer (VOICE's All settings ›, an empty message over the pan).
     func openVoiceKeyer() { voiceKeyerRequest &+= 1 }
+    @Published private(set) var logbookRequest: UInt64 = 0
+    /// The page the Logbook opens on; nil opens its list.
+    private(set) var logbookPage: ToolsTab.Page?
+    /// Opens the Logbook, or a page of it (the iPad's Log panel).
+    func openLogbook(_ page: ToolsTab.Page? = nil) {
+        logbookPage = page
+        logbookRequest &+= 1
+    }
     @Published private(set) var listRequest: UInt64 = 0
     /// Shows the Tools list itself, every page closed (a swipe mapped to Tools).
     func openList() { listRequest &+= 1 }
@@ -88,6 +105,8 @@ struct ToolsTab: View {
     /// The pages open over the tab: Spot Hub, then one under it.
     @State private var route: [Page]
     @State private var askingToClear = false
+    /// The entry sheet, from the Logbook.
+    @State private var logsContact = false
     /// CAT Control's model, shared by its pages while one is open.
     @StateObject private var cat: CatControlHolder
 
@@ -111,6 +130,11 @@ struct ToolsTab: View {
         case roundtableRoom(id: String, title: String)
         case recordings
         case voiceKeyer
+        case logbook
+        /// A station of the Logbook, with one contact when it was opened from the list.
+        case logbookStation(call: String, contact: UUID?)
+        case logbookChanges
+        case logbookSettings
 
         var title: String {
             switch self {
@@ -132,6 +156,10 @@ struct ToolsTab: View {
             case .roundtableRoom(_, let title): return title
             case .recordings: return "Recordings"
             case .voiceKeyer: return "Voice Keyer"
+            case .logbook: return "Logbook"
+            case .logbookStation(let call, _): return call
+            case .logbookChanges: return "Changes"
+            case .logbookSettings: return LogbookSettingsPage.title
             }
         }
 
@@ -153,6 +181,15 @@ struct ToolsTab: View {
             case .roundtable: self = .roundtable
             case .recordings: self = .recordings
             case .voiceKeyer: self = .voiceKeyer
+            case .logbook: self = .logbook
+            }
+        }
+
+        /// The Logbook or a page under it.
+        var isLogbook: Bool {
+            switch self {
+            case .logbook, .logbookStation, .logbookChanges, .logbookSettings: return true
+            default: return false
             }
         }
 
@@ -250,6 +287,15 @@ struct ToolsTab: View {
             } else if route.last == .freedvReporter {
                 // The list scrolls under its filters, with your status below it.
                 FreeDVReporterPage(freedv: freedv)
+            } else if route.last == .logbookSettings {
+                LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
+            } else if let page = route.last, page.isLogbook {
+                LogbookScreen(model: app.logbook, study: app.logStudy, rotor: rotor, page: page, open: { open($0) },
+                              logContact: { logsContact = true }) {
+                    if route.last == page {
+                        route.removeLast()
+                    }
+                }
             } else if let page = route.last, Self.stationPages.contains(page) {
                 stationPage(page)
             } else if let page = route.last, page.isCat, let model = cat.model {
@@ -278,6 +324,9 @@ struct ToolsTab: View {
         .onChange(of: router.voiceKeyerRequest) { _, _ in
             route = [.voiceKeyer]
         }
+        .onChange(of: router.logbookRequest) { _, _ in
+            route = [.logbook] + (router.logbookPage.map { [$0] } ?? [])
+        }
         .onChange(of: router.listRequest) { _, _ in
             route = []
         }
@@ -302,6 +351,7 @@ struct ToolsTab: View {
         // The place kept from last time, once the Core's list says it exists.
         .onChange(of: router.pendingRestore, initial: true) { _, _ in restorePlace() }
         .onChange(of: list.entries) { _, _ in restorePlace() }
+        .sheet(isPresented: $logsContact) { LogEntryHost(app: app) }
         .confirmationDialog("Clear all spots?", isPresented: $askingToClear, titleVisibility: .visible) {
             Button("Clear all spots", role: .destructive) {
                 spots.clearAll()
@@ -362,7 +412,7 @@ struct ToolsTab: View {
             SpotIdentityPage(spots: spots)
         case .performance?, .freedvReporter?, .txEqualizer?, .pureSignal?, .diversity?, .cwx, .catControl?,
              .catControlPage?, .tciServer?, .vaxAudio?, .supportBundle?, .rotor?, .roundtableRoom?, .recordings?,
-             .voiceKeyer?:
+             .voiceKeyer?, .logbook?, .logbookStation?, .logbookChanges?, .logbookSettings?:
             EmptyView()
         }
     }
@@ -443,7 +493,8 @@ struct ToolsTab: View {
             enabled = false
         }
         let identifier = entry.page == .performance ? "tools.connectionPerformance" : "tools.\(entry.id)"
-        return SpotHubPage.Row(title: entry.title, detail: detail, tag: entry.tag, enabled: enabled,
+        let badge = entry.page == .logbook ? LogbookModel.questionsText(app.logbook.questions) : nil
+        return SpotHubPage.Row(title: entry.title, detail: detail, tag: entry.tag, badge: badge, enabled: enabled,
                                identifier: identifier) {
             if let page = entry.page {
                 open(Page(page))
@@ -482,6 +533,15 @@ struct ToolsTab: View {
             RecordingsListPage.Trailing(model: app.recordingsList)
         case .voiceKeyer:
             SetupTagBadge(tag: .core)
+        case .logbookStation(_, let contact?):
+            LogbookScreen.Edit(model: app.logbook, contact: contact)
+        case .logbook:
+            HStack(spacing: 6) {
+                LogbookScreen.Gear { open($0) }
+                LinkChip(link: link, core: core)
+            }
+        case .logbookStation, .logbookChanges, .logbookSettings:
+            LinkChip(link: link, core: core)
         case .spotHub, .spotHubPage(.display), .performance, .txEqualizer, .pureSignal, .diversity, .cwx, .catControl,
              .catControlPage, .tciServer, .vaxAudio, .supportBundle, .rotor, .roundtable, .roundtableRoom:
             LinkChip(link: link, core: core)

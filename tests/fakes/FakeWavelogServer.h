@@ -44,6 +44,10 @@ public:
     // without a word about it.
     QByteArray loseVerb;
     int lose{0};
+    // The database of Wavelog's own container refuses what does not fit, and the
+    // whole request ends with a fault. When false it cuts it without a word.
+    bool strict{true};
+    QString faultyCall; // Has a fault with this one whatever it is sent.
     int busy{0}; // Refuses as many of the next requests with a 429 of 1 second.
 
     QString address() const { return m_http.address(QStringLiteral("/log")); }

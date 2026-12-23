@@ -153,6 +153,9 @@ public:
     std::optional<int> waitingElsewhere();
 
     static int waitSec(int attempts); // After this many failures.
+    // The kind of a problem as it is stored, without what it is about.
+    // "other" for one that is not known, and empty for none.
+    static QString kindOf(const QString& stored);
 
 private:
     // The problem stored for `place`, if it is about this key.

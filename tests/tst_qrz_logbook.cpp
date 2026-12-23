@@ -754,7 +754,7 @@ private slots:
             if (list == "onlyThere") {
                 for (int row = 0; row < 3; ++row) { rows.append(QJsonObject{{"row", row}, {"call", "JA9QXD"}, {"at", "2026-12-20T10:00:00Z"}, {"mode", "FT8"}}); }
             } else if (list == "different") {
-                rows.append(QJsonObject{{"row", 0}, {"call", "F9QXB"}, {"fields", QJsonArray{QJsonObject{{"name", "NAME"}, {"here", "A"}, {"there", "B"}}}}});
+                rows.append(QJsonObject{{"row", 0}, {"call", "F9QXB"}, {"fields", QJsonArray{QJsonObject{{"name", "NAME"}, {"here", "Esempio"}, {"there", "Esempio Marittima detto Il Lungo"}}}}});
             }
             return {{"ok", true}, {"rows", rows}, {"total", rows.size()}};
         };
@@ -806,6 +806,23 @@ private slots:
         QCOMPARE(table->model()->rowCount(), 7); // Two headings.
         QVERIFY(table->model()->setData(table->model()->index(2, 0), Qt::Unchecked, Qt::CheckStateRole));
         QCOMPARE(panel.picked(), 4);
+        QTRY_VERIFY(panel.findChild<QPushButton*>("qrzUse"));
+        // Both values can be read in full, however small the panel is.
+        const auto inFull = [&panel, table](const char* name, const QString& words) {
+            for (const QPushButton* const one : panel.findChildren<QPushButton*>(QLatin1String(name))) {
+                if (one->toolTip() != words || QString(one->text()).replace(u'\n', u' ') != words) { continue; }
+                return one->isVisible() && one->width() >= one->sizeHint().width() && one->height() >= one->sizeHint().height()
+                    && one->parentWidget()->rect().contains(one->geometry())
+                    && one->parentWidget()->height() <= table->rowHeight(table->model()->rowCount() - 1);
+            }
+            return false;
+        };
+        for (const QSize& size : {QSize(700, 700), QSize(panel.usableMinimum().width(), 700)}) {
+            panel.resize(size);
+            QTRY_VERIFY(inFull("qrzKeep", "Keep Esempio"));
+            QTRY_VERIFY(inFull("qrzUse", "Use Esempio Marittima detto Il Lungo"));
+        }
+        panel.resize(330, 500);
         QTRY_VERIFY(panel.findChild<QPushButton*>("qrzUse"));
         panel.findChild<QPushButton*>("qrzUse")->click();
         QTRY_COMPARE(panel.picked(), 5);

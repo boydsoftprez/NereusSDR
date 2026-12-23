@@ -43,11 +43,16 @@ developer or a partner can keep beyond serving the request in real time.
    (same document, sections 9.4 and 12.6). Relayed audio and control are
    encrypted end to end between the phone and the Core, so the relay cannot
    read them (`export-compliance.md`, items 2 to 4).
-4. **Support files go only where the operator sends them.** The Support
+4. **Location stays on the phone.** It is asked for only when the operator
+   turns on "Log from where this phone is" or "Suggest parks and summits
+   nearby" in Logbook settings (`NereusApp/Logbook/PhonePlace.swift`). The app
+   turns it into a grid square and keeps nothing else; the grid is saved in
+   the contacts the operator logs, which go to the operator's own Core.
+5. **Support files go only where the operator sends them.** The Support
    Bundle page writes this phone's log and the Core's bundle as files and
    hands them to the share sheet; the app sends them nowhere itself
    (`NereusApp/Tools/SupportBundleModel.swift`).
-5. **Nothing leaves for the developer's website.** Links on the About screen
+6. **Nothing leaves for the developer's website.** Links on the About screen
    and elsewhere open in the browser only when the operator taps them.
 
 ## Points for JJ to weigh

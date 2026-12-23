@@ -30,14 +30,14 @@ struct ToolsPagesTests {
     /// Server, which a Core without its own TCI server does not offer and
     /// the phone shows greyed, and the Rotor last, greyed until a rotor is
     /// set up at the Core.
-    static let offeredIds = ["spotHub", "freedvReporter", "txEqualizer", "pureSignal", "diversity", "cwx",
+    static let offeredIds = ["logbook", "spotHub", "freedvReporter", "txEqualizer", "pureSignal", "diversity", "cwx",
                              "catControl", "tciServer", "vaxAudio", "voiceKeyer", "recordings", "networkDiagnostics", "supportBundle",
                              "rotor"]
 
     /// The phone's list from that catalogue: the same tools. CAT Control
     /// opens from a Core that lets this app set up its CAT, and is greyed
     /// with its reason from one that does not.
-    static let listedIds = ["spotHub", "freedvReporter", "txEqualizer", "pureSignal", "diversity", "cwx",
+    static let listedIds = ["logbook", "spotHub", "freedvReporter", "txEqualizer", "pureSignal", "diversity", "cwx",
                             "catControl", "tciServer", "vaxAudio", "voiceKeyer", "recordings", "networkDiagnostics", "supportBundle",
                             "rotor"]
 
@@ -57,11 +57,11 @@ struct ToolsPagesTests {
             model.main.catalogFeed.revision == 2 && list.entries.map(\.id) == Self.listedIds
                 && list.entries.first { $0.id == "tciServer" }?.reason == StationToolList.noTciServerReason
         })
-        #expect(list.entries.map(\.title) == ["Spot Hub", "FreeDV Reporter", "TX Equalizer", "PureSignal",
+        #expect(list.entries.map(\.title) == ["Logbook", "Spot Hub", "FreeDV Reporter", "TX Equalizer", "PureSignal",
                                               "Diversity", "CWX", "CAT Control", "TCI Server", "VAX Audio",
                                               "Voice Keyer", "Recordings", "Connection and performance", "Support Bundle",
                                               "Rotor"])
-        #expect(list.entries.map(\.tag) == [.both, .core, .core, .core, .core, .core, .core, .core, .core, .core,
+        #expect(list.entries.map(\.tag) == [.both, .both, .core, .core, .core, .core, .core, .core, .core, .core, .core,
                                             .core, .both, .both, .core])
         #expect(list.entries.allSatisfy { $0.page != nil })
         // This Core runs no TCI server of its own: TCI Server is greyed with the reason; the rest open.
@@ -116,7 +116,7 @@ struct ToolsPagesTests {
             }
         }
         #expect(await settle { list.entries.contains { $0.id == "memoryManager" } })
-        #expect(list.entries.map(\.id) == ["spotHub", "freedvReporter", "txEqualizer", "diversity", "cwx",
+        #expect(list.entries.map(\.id) == ["logbook", "spotHub", "freedvReporter", "txEqualizer", "diversity", "cwx",
                                            "memoryManager", "catControl", "tciServer", "vaxAudio", "voiceKeyer", "recordings",
                                            "networkDiagnostics", "supportBundle", "rotor"])
         let memories = try #require(list.entries.first { $0.id == "memoryManager" })
@@ -142,7 +142,7 @@ struct ToolsPagesTests {
         let list = ToolListModel(mirror: model.mirror, catalogFeed: model.main.catalogFeed)
         // The Hermes Lite 2's catalogue: no diversity receiver, no TCI server of the Core's own.
         try await deliverCatalogue(station, revision: 2, fixture: "catalog-hermes-lite-2")
-        #expect(await settle { list.entries.map(\.id) == ["spotHub", "freedvReporter", "txEqualizer", "pureSignal",
+        #expect(await settle { list.entries.map(\.id) == ["logbook", "spotHub", "freedvReporter", "txEqualizer", "pureSignal",
                                                           "cwx", "catControl", "tciServer", "vaxAudio", "voiceKeyer", "recordings",
                                                           "networkDiagnostics", "supportBundle", "rotor"] })
         #expect(list.entries.first { $0.id == "tciServer" }?.reason == StationToolList.noTciServerReason)
@@ -158,7 +158,7 @@ struct ToolsPagesTests {
                 return tool
             }
         }
-        #expect(await settle { list.entries.map(\.id) == ["spotHub", "freedvReporter", "txEqualizer", "diversity",
+        #expect(await settle { list.entries.map(\.id) == ["logbook", "spotHub", "freedvReporter", "txEqualizer", "diversity",
                                                           "cwx", "catControl", "tciServer", "vaxAudio", "voiceKeyer", "recordings",
                                                           "networkDiagnostics", "supportBundle", "rotor"] })
         let vax = try #require(list.entries.first { $0.id == "vaxAudio" })
@@ -177,9 +177,9 @@ struct ToolsPagesTests {
          {"id":"spotHub","label":"Spot Hub","where":"both","offered":false}]
         """.utf8))
         let entries = StationToolList.entries(tools: tools, connected: true, olderCore: false)
-        #expect(entries.map(\.id) == ["networkDiagnostics", "spotHub", "voiceKeyer", "recordings", "rotor"])
-        #expect(entries[0].enabled)
-        #expect(entries[1].reason == StationToolList.notOfferedReason)
+        #expect(entries.map(\.id) == ["logbook", "networkDiagnostics", "spotHub", "voiceKeyer", "recordings", "rotor"])
+        #expect(entries[0].enabled && entries[1].enabled)
+        #expect(entries[2].reason == StationToolList.notOfferedReason)
     }
 
     @Test("before a Core lists its tools, this app's tools are listed; the Core's are greyed with the reason")
@@ -198,7 +198,7 @@ struct ToolsPagesTests {
         [{"id":"spotHub","label":"Spot Hub","where":"both","offered":true}]
         """.utf8))
         let bare = StationToolList.entries(tools: tools, connected: true, olderCore: false)
-        #expect(bare.map(\.id) == ["spotHub", "networkDiagnostics", "voiceKeyer", "recordings", "rotor"])
+        #expect(bare.map(\.id) == ["logbook", "spotHub", "networkDiagnostics", "voiceKeyer", "recordings", "rotor"])
         // A Core that lists its tools without the rotor is older than it: the Rotor is greyed with that reason.
         #expect(bare.last?.reason == StationToolList.rotorOlderCoreReason && bare.last?.page == .rotor)
     }
@@ -1591,7 +1591,7 @@ struct ToolsPagesTests {
          {"id":"spotHub","label":"Spot Hub","where":"both","offered":true}]
         """.utf8))
         let entries = StationToolList.entries(tools: tools, connected: true, olderCore: false)
-        #expect(entries.map(\.id) == ["spotHub", "networkDiagnostics", "voiceKeyer", "recordings", "rotor"])
+        #expect(entries.map(\.id) == ["logbook", "spotHub", "networkDiagnostics", "voiceKeyer", "recordings", "rotor"])
     }
 
     @Test("CWX sends the text, a memory and Stop as the Core's CW verbs, three copies under one id, and keys nothing")

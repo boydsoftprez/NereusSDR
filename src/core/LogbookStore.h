@@ -304,6 +304,7 @@ public:
 private:
     // Their tables are in this file.
     friend class ServiceQueue;
+    friend struct LogbookCounts;
     friend class LogChecks;
     friend class Confirmations;
     friend class ServiceLog;
@@ -311,6 +312,7 @@ private:
     friend class QrzComparison;
     friend class LotwLog;
     friend class ContestBook;
+    friend class ActivationBook;
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.

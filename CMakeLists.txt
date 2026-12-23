@@ -1407,6 +1407,8 @@ set(CORE_SOURCES
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
+    src/core/logbook/ActivationFiles.cpp
+    src/core/logbook/Activations.cpp
     src/core/logbook/Awards.cpp
     src/core/logbook/Confirmations.cpp
     src/core/logbook/Cabrillo.cpp
@@ -1420,6 +1422,7 @@ set(CORE_SOURCES
     src/core/logbook/Contests.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
+    src/core/logbook/LogbookCounts.cpp
     src/core/logbook/LogbookSchema.cpp
     src/core/logbook/LogbookService.cpp
     src/core/logbook/LogbookWire.cpp
@@ -1804,6 +1807,7 @@ list(APPEND CORE_SOURCES
     src/core/session/BandStackFacade.cpp
     # logbookVersion 2: the state of the Core's station log.
     src/core/session/LogbookFacade.cpp
+    src/models/logbook/ActivationInProgress.cpp
     src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LiveSpots.cpp
     src/models/logbook/ContestInProgress.cpp
@@ -2563,6 +2567,7 @@ set(GUI_SOURCES
     src/gui/logbook/panels/BandMapPanel.cpp
     src/gui/logbook/panels/OnAirPanel.cpp
     src/gui/logbook/panels/StatisticsPanel.cpp
+    src/gui/logbook/panels/ParksPanel.cpp
     src/gui/logbook/panels/SyncPanel.cpp
     src/gui/logbook/panels/QuestionView.cpp
     src/gui/logbook/panels/LocationsPanel.cpp

@@ -867,7 +867,9 @@ add_executable(fake_tqsl EXCLUDE_FROM_ALL fakes/fake_tqsl.cpp)
 target_link_libraries(fake_tqsl PRIVATE Qt6::Core)
 nereus_add_test(tst_tqsl_runner)
 nereus_add_test(tst_lotw_service fakes/FakeHttpService.cpp)
-foreach(_lotw_test tst_tqsl_runner tst_lotw_service)
+# Station logbook: what a support bundle says of it, and what it must not.
+nereus_add_test(tst_logbook_support_bundle fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+foreach(_lotw_test tst_tqsl_runner tst_lotw_service tst_logbook_support_bundle)
     add_dependencies(${_lotw_test} fake_tqsl)
     target_compile_definitions(${_lotw_test} PRIVATE NEREUS_FAKE_TQSL="$<TARGET_FILE:fake_tqsl>")
 endforeach()
@@ -916,6 +918,10 @@ target_compile_definitions(tst_log_statistics PRIVATE NEREUS_TEST_DATA_DIR="${CM
 nereus_add_test(tst_spot_sender)
 nereus_add_test(tst_park_summit_names fakes/FakeHttpService.cpp)
 target_compile_definitions(tst_park_summit_names PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Station logbook: operating from parks and summits, and their files.
+nereus_add_test(tst_activations)
+nereus_add_test(tst_activation_files)
+target_compile_definitions(tst_activation_files PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: its window, the ten layouts and the panels in them.
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
@@ -12604,6 +12610,18 @@ foreach(_entry IN LISTS _nereus_dir_tests)
         endif()
     endif()
 endforeach()
+
+# Not a test: run.sh in tests/live/wavelog runs it against a real Wavelog in a
+# container. Nothing builds or runs it unasked.
+add_executable(wavelog_live_check EXCLUDE_FROM_ALL
+    live/wavelog/wavelog_live_check.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+target_include_directories(wavelog_live_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wavelog_live_check PRIVATE NereusSDRLib Qt6::Test)
 
 # Workspace visual preview tool (not a test): tests/visual/.
 add_subdirectory(visual)
