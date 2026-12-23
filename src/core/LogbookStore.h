@@ -246,6 +246,8 @@ private:
                     qint64& id);
     bool changeContact(Writing& writing, const Stored& before, bool deleted, const QMap<QString, QString>& fields,
                        const QString& title, ApplyResult* checked);
+    // Has a changed contact that Wavelog has, or may have, changed there too.
+    bool queueForWavelog(const Writing& writing, const QUuid& uid, bool deleted);
     bool addHistory(Writing& writing, const QUuid& uid, qint64 rev, LogAction action, const QJsonObject& fields,
                     const QString& title);
     bool load(const QUuid& uid, std::optional<Stored>& stored);

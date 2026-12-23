@@ -49,6 +49,7 @@ void WavelogSync::report(const QString& status)
 void WavelogSync::cancel()
 {
     m_http.cancel();
+    m_client.cancel();
     m_pending = false;
     m_sent.reset();
     m_retry = QDeadlineTimer();
@@ -144,7 +145,9 @@ void WavelogSync::poll()
         stop(tr("Check the API key and write permission."));
         return;
     }
-    const std::optional<WavelogRadio> radio = m_read();
+    std::optional<WavelogRadio> radio = m_read();
+    const bool version2 = WavelogV2Client::isVersion2Key(m_key);
+    if (radio && version2) { radio->rx.reset(); } // Only where the station transmits.
     if (!radio || radio->tx.hz <= 0 || radio->tx.mode.isEmpty()) {
         cancel();
         report(tr("Waiting for a connected radio with a TX slice"));
@@ -152,7 +155,76 @@ void WavelogSync::poll()
     }
     if (m_pending || !m_retry.hasExpired() || radio == m_sent) { return; }
     m_testAsked = false;
-    send(*radio);
+    if (version2) {
+        send2(*radio);
+    } else {
+        send(*radio);
+    }
+}
+
+void WavelogSync::send2(const WavelogRadio& radio)
+{
+    m_client.use(endpoint(), m_key, m_name);
+    m_pending = true;
+    m_client.sendRadio(radio.tx.hz, radio.tx.mode, [this, radio](const WavelogV2Client::Answer& answer) {
+        m_pending = false;
+        if (answer.ok) {
+            sent(radio);
+            return;
+        }
+        if (answer.problem == ServiceProblem::KeyLacksPermission) {
+            m_sent.reset();
+            stop(tr("The Wavelog key lacks a permission: %1.")
+                     .arg(WavelogV2Client::permissionName(QString::fromLatin1(WavelogV2Client::kWriteRadio))));
+        } else if (answer.problem == ServiceProblem::TooOld) {
+            m_sent.reset();
+            stop(tr("This Wavelog is older than 3.1.0 and cannot use this kind of key."));
+        } else if (answer.refused) {
+            m_sent.reset();
+            stop(tr("Wavelog refused the update: %1").arg(answer.words));
+        } else {
+            failed(answer.problem, 0, answer.retryAfterSec);
+        }
+    });
+    report(tr("Sending radio update…"));
+}
+
+void WavelogSync::sent(const WavelogRadio& radio)
+{
+    m_sent = radio;
+    m_backoff = 1;
+    const auto describe = [](const WavelogSlice& slice) {
+        return tr("Slice %1    %2 MHz    %3").arg(slice.letter)
+            .arg(slice.hz / 1e6, 0, 'f', 6).arg(slice.mode);
+    };
+    m_lastUpdate = QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'")
+        + "\nTX    " + describe(radio.tx);
+    if (radio.rx) { m_lastUpdate += "\nRX    " + describe(*radio.rx); }
+    report(tr("Accepted by Wavelog"));
+}
+
+void WavelogSync::failed(ServiceProblem problem, int status, int retryAfterSec)
+{
+    // A lost response may still have changed the server. Re-send the latest
+    // state even if the operator has tuned back to the previous frequency.
+    m_sent.reset();
+    const bool inBetween = status == 401 || status == 403; // By something that is not Wavelog.
+    if (problem == ServiceProblem::NoAnswer || (problem == ServiceProblem::BadAnswer && inBetween)) {
+        const int seconds = std::max(retryAfterSec, m_backoff);
+        m_retry = QDeadlineTimer(qint64(seconds) * 1000);
+        m_backoff = qMin(60, m_backoff * 2);
+        report(enabled() ? tr("Update failed. Retrying in %1 s.").arg(seconds)
+                         : tr("Update failed. Check the server connection."));
+        return;
+    }
+    if (problem == ServiceProblem::KeyRefused) {
+        m_uploads->keyRefused();
+        stop(tr("Check the API key and write permission."));
+    } else if (status > 0) {
+        stop(tr("Unexpected Wavelog response (HTTP %1). Check the server URL.").arg(status));
+    } else {
+        stop(tr("Unexpected Wavelog response. Check the server URL."));
+    }
 }
 
 void WavelogSync::send(const WavelogRadio& radio)
@@ -172,39 +244,10 @@ void WavelogSync::send(const WavelogRadio& radio)
         m_pending = false;
         if (reply.status == 200
             && QJsonDocument::fromJson(reply.body).object().value("status") == "success") {
-            m_sent = radio;
-            m_backoff = 1;
-            const auto describe = [](const WavelogSlice& slice) {
-                return tr("Slice %1    %2 MHz    %3").arg(slice.letter)
-                    .arg(slice.hz / 1e6, 0, 'f', 6).arg(slice.mode);
-            };
-            m_lastUpdate = QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'")
-                + "\nTX    " + describe(radio.tx);
-            if (radio.rx) { m_lastUpdate += "\nRX    " + describe(*radio.rx); }
-            report(tr("Accepted by Wavelog"));
+            sent(radio);
             return;
         }
-        // A lost response may still have changed the server. Re-send the latest
-        // state even if the operator has tuned back to the previous frequency.
-        m_sent.reset();
-        const ServiceProblem problem = WavelogUploads::problemIn(reply);
-        const bool inBetween = reply.status == 401 || reply.status == 403; // By something that is not Wavelog.
-        if (problem == ServiceProblem::NoAnswer || (problem == ServiceProblem::BadAnswer && inBetween)) {
-            const int seconds = std::max(reply.retryAfterSec, m_backoff);
-            m_retry = QDeadlineTimer(qint64(seconds) * 1000);
-            m_backoff = qMin(60, m_backoff * 2);
-            report(enabled() ? tr("Update failed. Retrying in %1 s.").arg(seconds)
-                             : tr("Update failed. Check the server connection."));
-            return;
-        }
-        if (problem == ServiceProblem::KeyRefused) {
-            m_uploads->keyRefused();
-            stop(tr("Check the API key and write permission."));
-        } else if (reply.status > 0) {
-            stop(tr("Unexpected Wavelog response (HTTP %1). Check the server URL.").arg(reply.status));
-        } else {
-            stop(tr("Unexpected Wavelog response. Check the server URL."));
-        }
+        failed(WavelogUploads::problemIn(reply), reply.status, reply.retryAfterSec);
     });
     report(tr("Sending radio update…"));
 }

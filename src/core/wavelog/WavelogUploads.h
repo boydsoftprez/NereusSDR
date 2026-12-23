@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// no-port-check: NereusSDR-original Wavelog v1 client interface.
+// no-port-check: NereusSDR-original sending of contacts to Wavelog.
 #pragma once
 #include "core/NereusCoreExport.h"
 
 #include "core/LogbookStore.h"
+#include "core/logbook/LogbookWorker.h"
 #include "core/logbook/ServiceHttp.h"
 #include "core/logbook/ServiceQueue.h"
 #include "core/logbook/SignInStore.h"
@@ -19,25 +20,27 @@
 
 namespace NereusSDR {
 class LogbookService;
-class LogbookWorker;
+class WavelogMirror;
 class WavelogSync;
 
-// Sends new contacts through Wavelog's version 1 interface.
-class NEREUS_CORE_EXPORT WavelogUploads final : public QObject, public LogService {
+// Sends contacts to Wavelog, one at a time, in the order of the log's queue. It
+// keeps the sign-in, the station and the timer. With a version 1 key it adds
+// new contacts itself. With one of version 2, WavelogMirror does the sending.
+class NEREUS_CORE_EXPORT WavelogUploads final : public QObject {
     Q_OBJECT
 public:
     explicit WavelogUploads(WavelogSync* sync, QString path = LogbookStore::defaultPath());
     ~WavelogUploads() override;
 
-    // LogService. "test" and "signIn" take "server" and "key", and "signIn"
+    // LogService::request, by way of the mirror. "test" and "signIn" take "server" and "key", and "signIn"
     // also "station" and "enabled". Either tries them first, and what is in use
     // stays so unless "signIn" gets through. "test" without them tries the ones
     // in use, and answers the "stations" of the key. "set" takes "station",
     // "enabled" or both.
-    QString id() const override { return QStringLiteral("wavelog"); }
-    void work() override { wake(); }
+    QString id() const { return QStringLiteral("wavelog"); }
     void request(const QJsonObject& request, const LogDevice& device,
-                 std::function<void(QJsonObject)> answer) override;
+                 std::function<void(QJsonObject)> answer);
+    WavelogMirror* mirror() const { return m_mirror.get(); }
     // The log that holds the queue, on its own thread, so nothing here waits
     // for it. Without one this opens the log at `path` itself. Once the one
     // that was given is gone, nothing is sent until there is another.
@@ -88,10 +91,14 @@ signals:
     void confirmed(qint64 id, const QString& call);
 
 private:
+    friend class WavelogMirror;
+    static constexpr int kLogRetryMs = 30 * 1000; // When the log could not be used.
     enum class Trouble { None, Waiting, Stopped };
     void cancel();
     void sendNext();
-    void show(const QString& target, const std::optional<ServiceQueue::Look>& look);
+    struct Read; // What a look at the log found.
+    void show(const QString& target, const Read& read);
+    void nothingToSend(const ServiceQueue::Status& status);
     void send(const QString& target, const ServiceQueue::Contact& contact);
     // How sending something went. Nothing else is sent before the log has it,
     // or the same contact would be sent again and again.
@@ -105,14 +112,18 @@ private:
     void note(Outcome outcome);
     void writeOutcome();
     void lookAgain(int ms, const QString& status, Trouble trouble = Trouble::Waiting);
-    QString words(ServiceProblem problem) const { return problemText(id(), problem, m_waiting); }
+    QString words(ServiceProblem problem, const QString& missing = {}) const
+    {
+        return problemText(id(), problem, m_waiting, missing);
+    }
     // The same with every contact that waits for Wavelog, wherever it is to go.
-    void tell(ServiceProblem problem, std::function<void(QString)> then);
+    void tell(ServiceProblem problem, const QString& missing, std::function<void(QString)> then);
     void countElsewhere(const QString& target, std::function<void(std::optional<int>)> then);
     ServiceQueue::Key keyInUse() const;
     void retryNow(std::function<void(bool)> done);
     using Stations = QMap<int, QString>;
-    void askStations(const QString& server, const QString& key, std::function<void(ServiceProblem, Stations)> done);
+    void askStations(const QString& server, const QString& key, std::function<void(ServiceProblem, QString missing, Stations)> done);
+    void askStations2(const QString& server, const QString& key, std::function<void(ServiceProblem, QString, Stations)> done);
     struct Trial;
     void tryKey(const QJsonObject& request, bool keep, const LogDevice& device, std::function<void(QJsonObject)> answer);
     void tryNow(const Trial& trial);
@@ -122,13 +133,20 @@ private:
     void signOut(const LogDevice& device, std::function<void(QJsonObject)> answer);
     // Runs `work` on the log's thread and then `done` on this one with what it
     // returned. False, and neither runs, when the log was closed.
-    template <class R> bool inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done);
+    template <class R> bool inLog(std::function<R(LogbookStore&)> work, std::function<void(R)> done)
+    {
+        LogbookWorker* const log = openLog();
+        if (log) { log->ask<R>(this, std::move(work), std::move(done)); }
+        return log != nullptr;
+    }
+    LogbookWorker* openLog();
     void report(const QString& status, Trouble trouble = Trouble::None);
     QUrl api(const QString& method) const;
     static QUrl apiOf(QUrl radio, const QString& method);
     WavelogSync* const m_sync;
     const QString m_path;
     ServiceHttp m_http;
+    std::unique_ptr<WavelogMirror> m_mirror;
     bool m_sending = false;   // Waiting for Wavelog.
     std::function<void()> m_givenUp; // Answers a request that is dropped.
     std::shared_ptr<SignInStore> m_signIns;

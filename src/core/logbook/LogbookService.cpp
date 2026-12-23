@@ -42,6 +42,7 @@ LogbookService::LogbookService(const LogbookPlaces& places, std::function<QDateT
     connect(m_worker.get(), &LogbookWorker::opened, this, &LogbookService::logOpened);
     connect(m_worker.get(), &LogbookWorker::changed, this, [this](qint64 headSeq) {
         m_headSeq = headSeq;
+        for (LogService* service : std::as_const(m_services)) { service->work(); }
         emit documentChanged();
     });
     connect(m_worker.get(), &LogbookWorker::questionsChanged, this, [this](int open) {

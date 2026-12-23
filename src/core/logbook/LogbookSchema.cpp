@@ -298,9 +298,13 @@ bool createOtherTables(QSqlDatabase& db)
         "PRIMARY KEY(service,destination))",
         "CREATE TABLE service_queue (id INTEGER PRIMARY KEY, service TEXT NOT NULL, destination TEXT NOT NULL,"
         "uid TEXT NOT NULL, action TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_refusal TEXT,"
+        // What was sent and may have arrived, while no answer to it is known.
+        "tried TEXT,"
         "UNIQUE(service,destination,uid))",
+        "CREATE INDEX service_queue_uid ON service_queue(uid)",
         "CREATE TABLE wavelog_links (destination TEXT NOT NULL, contact_number INTEGER NOT NULL, uid TEXT NOT NULL,"
         "reported TEXT NOT NULL, PRIMARY KEY(destination,contact_number), UNIQUE(destination,uid))",
+        "CREATE INDEX wavelog_links_uid ON wavelog_links(uid)",
         "CREATE TABLE questions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, contacts TEXT NOT NULL,"
         "details TEXT NOT NULL, asked_at INTEGER NOT NULL, answer TEXT, answered_at INTEGER, answer_group TEXT, undone_answer TEXT)",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",

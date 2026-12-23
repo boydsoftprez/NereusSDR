@@ -7666,7 +7666,8 @@ These command groups need a sentence beyond the table:
   `call`, `attempts` and `reason`), `waitingElsewhere` (how many
   wait for another address or station), `lastOk`, `nextTry`, `signedIn`,
   `canSignIn`, `address` (the name of the computer only), `station` and
-  `enabled`. `test` tries `server` and `key`, or without them the ones in use,
+  `enabled`. With an older key, which can only add contacts, a `note` says so.
+  `test` tries `server` and `key`, or without them the ones in use,
   and answers `stations` (`id` and `name`). `signIn` also has `station` and
   may have `enabled`. It tries the sign-in first, and until that works the
   one before stays in use. `set` changes `station`, `enabled` or both,

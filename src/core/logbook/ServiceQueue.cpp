@@ -6,6 +6,7 @@
 #include <QLocale>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QTimeZone>
 
 #include <sodium.h>
@@ -19,6 +20,9 @@ namespace {
 constexpr int kWaitsSec[] = {30, 60, 120, 300, 900, 3600};
 // No service may ask for more, so a later time means that the clock was wrong.
 constexpr qint64 kLongestWaitSec = 24 * 60 * 60;
+// A contact deleted before it was sent waits, in case it is restored. It is
+// not counted, unless it has to be deleted at the service too.
+constexpr auto kWaits = "(c.deleted_at IS NULL OR q.action='remove')";
 
 struct ServiceId {
     const char* id;
@@ -126,6 +130,10 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
                               "delete contacts, read station locations, and create and update radios. "
                               "New contacts still go if the key allows it.").arg(name);
     case ServiceProblem::TooOld:
+        if (wavelog && !missing.isEmpty()) {
+            return QStringLiteral("This Wavelog is older than 3.1.0 and cannot use this kind of key. Update it, or enter "
+                                  "the older kind of key, which can add contacts.");
+        }
         if (wavelog) {
             return QStringLiteral("This Wavelog is older than 3.1.0. Update it to send corrections and deletions. "
                                   "New contacts still go.");
@@ -155,6 +163,9 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
     case ServiceProblem::StationRefused:
         return QStringLiteral("The %1 key may not use this station location. Choose another station location in Setup, "
                               "or enter a key of the account that owns it.").arg(name);
+    case ServiceProblem::LogsNotCompared:
+        return QStringLiteral("Look at both logs first. Until then nothing is sent to %1 and nothing is changed "
+                              "there or here.").arg(name);
     }
     return {};
 }
@@ -214,6 +225,21 @@ bool ServiceQueue::run(const QString& sql, const QVariantList& values)
     return m_store.ask(query, sql, values);
 }
 
+std::optional<QVector<QVariantList>> ServiceQueue::rows(const QString& sql, const QVariantList& values)
+{
+    QSqlQuery query(m_store.m_db);
+    if (!m_store.ask(query, sql, values)) { return std::nullopt; }
+    QVector<QVariantList> out;
+    const int columns = query.record().count();
+    while (query.next()) {
+        QVariantList row;
+        for (int i = 0; i < columns; ++i) { row.append(query.value(i)); }
+        out.append(row);
+    }
+    if (query.lastError().isValid()) { return std::nullopt; }
+    return out;
+}
+
 // All of it or nothing.
 bool ServiceQueue::write(const std::function<bool()>& changes)
 {
@@ -263,14 +289,14 @@ std::optional<int> ServiceQueue::waitingElsewhere()
     if (!m_store.takeOlderQueue()) { return std::nullopt; }
     QSqlQuery query(m_store.m_db);
     if (!m_store.ask(query, "SELECT count(*) FROM service_queue q JOIN contacts c ON c.uid=q.uid "
-                            "WHERE q.service=? AND q.destination<>? AND c.deleted_at IS NULL",
+                            "WHERE q.service=? AND q.destination<>? AND " + QString::fromLatin1(kWaits),
                      {m_service, m_destination}) || !query.next()) {
         return std::nullopt;
     }
     return query.value(0).toInt();
 }
 
-std::optional<ServiceQueue::Look> ServiceQueue::look(const QDateTime& now)
+std::optional<ServiceQueue::Look> ServiceQueue::look(const QDateTime& now, const Takes& takes)
 {
     m_store.m_error.clear();
     if (!m_store.takeOlderQueue()) { return std::nullopt; }
@@ -279,9 +305,8 @@ std::optional<ServiceQueue::Look> ServiceQueue::look(const QDateTime& now)
     if (!here) { return std::nullopt; }
     Look out;
     QSqlQuery query(m_store.m_db);
-    // A contact deleted before it was sent waits, in case it is restored.
     const QString mine = QStringLiteral("FROM service_queue q JOIN contacts c ON c.uid=q.uid "
-                                        "WHERE q.service=? AND q.destination=? AND c.deleted_at IS NULL");
+                                        "WHERE q.service=? AND q.destination=? AND ") + QString::fromLatin1(kWaits);
     if (!m_store.ask(query, "SELECT count(*),count(q.last_refusal) " + mine, {m_service, m_destination})
         || !query.next()) {
         return std::nullopt;
@@ -308,14 +333,21 @@ std::optional<ServiceQueue::Look> ServiceQueue::look(const QDateTime& now)
     }
     // The one tried least goes first, so one that the service fails on every
     // time does not hold up the rest.
-    if (!m_store.ask(query, "SELECT q.id,c.id,q.uid,q.action,q.attempts,c.adif " + mine
-                                + " AND q.last_refusal IS NULL ORDER BY q.attempts,q.id LIMIT 1",
-                     {m_service, m_destination})) {
+    QVariantList values{m_service, m_destination};
+    QStringList marks;
+    for (const QString& action : takes.actions) {
+        values.append(action);
+        marks.append(QStringLiteral("?"));
+    }
+    if (!m_store.ask(query, "SELECT q.id,c.id,q.uid,q.action,q.attempts,c.adif,c.rev,c.deleted_at IS NOT NULL,q.tried " + mine
+                                + " AND q.last_refusal IS NULL AND q.action IN (" + marks.join(u',') + ")"
+                                + (takes.tried ? "" : " AND q.tried IS NULL") + " ORDER BY q.attempts,q.id LIMIT 1", values)) {
         return std::nullopt;
     }
     if (query.next()) {
         out.next = Contact{query.value(0).toLongLong(), query.value(1).toLongLong(), QUuid(query.value(2).toString()),
-                           query.value(3).toString(), query.value(4).toInt(), query.value(5).toByteArray()};
+                           query.value(3).toString(), query.value(4).toInt(), query.value(5).toByteArray(),
+                           query.value(6).toLongLong(), query.value(7).toBool(), query.value(8).toString().toUtf8()};
     }
     return out;
 }
@@ -327,7 +359,7 @@ std::optional<QVector<ServiceQueue::Refusal>> ServiceQueue::refusals()
     QSqlQuery query(m_store.m_db);
     if (!m_store.ask(query, "SELECT q.uid,c.callsign,q.attempts,q.last_refusal FROM service_queue q "
                             "JOIN contacts c ON c.uid=q.uid WHERE q.service=? AND q.destination=? "
-                            "AND c.deleted_at IS NULL AND q.last_refusal IS NOT NULL ORDER BY q.id",
+                            "AND q.last_refusal IS NOT NULL AND " + QString::fromLatin1(kWaits) + " ORDER BY q.id",
                      {m_service, m_destination})) {
         return std::nullopt;
     }
@@ -344,20 +376,25 @@ bool ServiceQueue::sent(const Contact& contact, const QDateTime& now)
     return write([&] {
         return run("DELETE FROM service_queue WHERE id=? AND service=? AND destination=?",
                    {contact.row, m_service, m_destination})
-            && run("INSERT INTO service_state(service,destination,last_success) VALUES(?,?,?) "
-                   "ON CONFLICT(service,destination) DO UPDATE SET last_success=excluded.last_success,"
-                   "next_attempt=NULL,attempts=0,last_problem=NULL",
-                   {m_service, m_destination, now.toSecsSinceEpoch()});
+            && noteSuccess(now);
     });
 }
 
-bool ServiceQueue::refused(const Contact& contact, const QString& reason)
+bool ServiceQueue::noteSuccess(const QDateTime& now)
+{
+    return run("INSERT INTO service_state(service,destination,last_success) VALUES(?,?,?) "
+               "ON CONFLICT(service,destination) DO UPDATE SET last_success=excluded.last_success,"
+               "next_attempt=NULL,attempts=0,last_problem=NULL",
+               {m_service, m_destination, now.toSecsSinceEpoch()});
+}
+
+bool ServiceQueue::refused(const Contact& contact, const QString& reason, bool notThere)
 {
     // An empty reason would read as none.
     const QString words = reason.trimmed().isEmpty() ? QStringLiteral("No reason was given.") : reason.trimmed();
     return write([&] {
-        return run("UPDATE service_queue SET attempts=attempts+1,last_refusal=? WHERE id=? AND service=? AND destination=?",
-                   {words, contact.row, m_service, m_destination})
+        return run("UPDATE service_queue SET attempts=attempts+1,last_refusal=?,tried=CASE WHEN ? THEN NULL ELSE tried END "
+                   "WHERE id=? AND service=? AND destination=?", {words, notThere, contact.row, m_service, m_destination})
             && run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL WHERE service=? AND destination=?",
                    {m_service, m_destination});
     });
@@ -404,7 +441,8 @@ bool ServiceQueue::signInReplaced()
     return write([&] {
         return run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL "
                    "WHERE service=? AND destination IN(?,?) AND (last_problem LIKE 'key-refused%' "
-                   "OR last_problem LIKE 'password-refused%' OR last_problem LIKE 'station-refused%')",
+                   "OR last_problem LIKE 'password-refused%' OR last_problem LIKE 'station-refused%' "
+                   "OR last_problem='too-old')", // Too old for the key from before.
                    {m_service, m_key.account, m_destination});
     });
 }

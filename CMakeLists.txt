@@ -1397,6 +1397,10 @@ set(CORE_SOURCES
     src/core/wavelog/WavelogSync.cpp
     src/core/wavelog/WavelogUploads.cpp
     src/core/wavelog/WavelogCredentials.cpp
+    # Wavelog version 2: corrections and deletions too
+    src/core/wavelog/WavelogLinks.cpp
+    src/core/wavelog/WavelogMirror.cpp
+    src/core/wavelog/WavelogV2Client.cpp
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp

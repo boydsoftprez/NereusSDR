@@ -1017,7 +1017,37 @@ bool LogbookStore::changeContact(Writing& writing, const Stored& before, bool de
     const LogAction action = deleted == before.deleted() ? LogAction::Edit
         : deleted                                        ? LogAction::Delete
                                                          : LogAction::Restore;
-    return addHistory(writing, before.uid, before.rev + 1, action, changed, title);
+    return addHistory(writing, before.uid, before.rev + 1, action, changed, title)
+        && queueForWavelog(writing, before.uid, deleted);
+}
+
+bool LogbookStore::queueForWavelog(const Writing& writing, const QUuid& uid, bool deleted)
+{
+    // What came from Wavelog does not go back.
+    if (m_replica || m_schema == 1 || writing.set.source == LogSource::Wavelog) { return true; }
+    QSqlQuery query(m_db);
+    // One that was sent and never answered may be there. Any other new contact
+    // just goes as it is by then.
+    if (!ask(query, "UPDATE service_queue SET action=?,last_refusal=NULL WHERE uid=? AND service='wavelog' "
+                    "AND tried IS NOT NULL", {deleted ? "remove" : "add", text(uid)})
+        || !ask(query, "SELECT l.destination,s.resume,l.reported='' FROM wavelog_links l LEFT JOIN service_state s "
+                       "ON s.service='wavelog' AND s.destination=l.destination WHERE l.uid=?", {text(uid)})) {
+        return false;
+    }
+    // Each account that has it, and whether it was deleted there already.
+    QVector<std::pair<QString, bool>> places;
+    while (query.next()) {
+        const QString place = QJsonDocument::fromJson(query.value(1).toString().toUtf8()).object().value("queue").toString();
+        places.append({place.isEmpty() ? query.value(0).toString() : place, query.value(2).toBool()});
+    }
+    query.finish();
+    for (const auto& [place, gone] : std::as_const(places)) {
+        if (gone && deleted) { continue; } // One that waits to be added again just waits.
+        if (!ask(query, "INSERT INTO service_queue(service,destination,uid,action) VALUES('wavelog',?,?,?) "
+                        "ON CONFLICT(service,destination,uid) DO UPDATE SET action=excluded.action,last_refusal=NULL",
+                 {place, text(uid), gone ? "add" : deleted ? "remove" : "change"})) { return false; }
+    }
+    return true;
 }
 
 bool LogbookStore::load(const QUuid& uid, std::optional<Stored>& stored)
@@ -1862,7 +1892,7 @@ bool LogbookStore::nextUpload(const QString& destination, PendingUpload& pending
     // A contact deleted before it was sent waits, in case it is restored.
     const QString waiting = history
         ? QStringLiteral("FROM service_queue q JOIN contacts c ON c.uid=q.uid "
-                         "WHERE q.service='wavelog' AND q.destination=? AND c.deleted_at IS NULL")
+                         "WHERE q.service='wavelog' AND q.destination=? AND (c.deleted_at IS NULL OR q.action='remove')")
         : QStringLiteral("FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id WHERE p.destination=?");
     if (!ask(query, "SELECT c.id,c.adif,(SELECT count(*) " + waiting + ") " + waiting + " AND c.id>? ORDER BY c.id LIMIT 1",
              {destination, destination, afterId})) { return false; }
