@@ -14,8 +14,10 @@ struct LogCardPlace: Equatable {
     var frequency = CGRect.null
     /// The other slices' flags, which it covers only where there is no other room.
     var flags: [CGRect] = []
-    /// What it keeps off where it can: VOICE, the dial, zoom, and where the transmit meters come.
+    /// What it keeps off where it can: VOICE, the dial and zoom.
     var rather: [CGRect] = []
+    /// Where the transmit meters come, which it leaves free where the whole card has other room.
+    var meters = CGRect.null
     /// The top of the screen's keyboard; the band's foot without one.
     var keyboard: CGFloat = .infinity
 
@@ -34,15 +36,15 @@ struct LogCardPlace: Equatable {
     /// own top line. It never covers PTT or the button column, and is null
     /// where only that is possible.
     var frame: CGRect {
-        let tiers = [never + [frequency] + flags + rather, never + [frequency] + flags, never + [frequency]]
-        for least in [0.7, 0] {
-            for tier in tiers {
-                for share in [1, least] {
-                    let found = Self.sizes.flatMap { places(size: $0, clear: tier, share: share) }
-                    if let best = Self.best(found) {
-                        return best
-                    }
-                }
+        let flagged = never + [frequency] + flags
+        let tiers: [(clear: [CGRect], share: CGFloat)] = [
+            (flagged + rather + [meters], 1), (flagged + rather, 1), (flagged + rather, 0.8), (flagged, 1), (flagged, 0.7),
+            (never + [frequency], 0.7), (flagged, 0), (never + [frequency], 0),
+        ]
+        for tier in tiers {
+            let found = Self.sizes.flatMap { places(size: $0, clear: tier.clear, share: tier.share) }
+            if let best = Self.best(found) {
+                return best
             }
         }
         let found = Self.sizes.flatMap { places(size: $0, clear: never, share: 0) }
@@ -112,6 +114,7 @@ struct LogCardLayer: View {
     let ptt: CGRect
     let boxes: [CGRect]
     let rather: [CGRect]
+    let meters: CGRect
     let keyed: Bool
     let linkUp: Bool
     var holdObserver: ((PttHold.Action) -> Void)?
@@ -178,7 +181,7 @@ struct LogCardLayer: View {
                 }
             }
         }
-        return LogCardPlace(band: band, never: never, frequency: own, flags: flags, rather: rather, keyboard: keyboardTop - bandTop)
+        return LogCardPlace(band: band, never: never, frequency: own, flags: flags, rather: rather, meters: meters, keyboard: keyboardTop - bandTop)
     }
 
     /// The slice a contact is logged on: the one that transmits, else the active one.

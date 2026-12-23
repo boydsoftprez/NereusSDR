@@ -699,7 +699,8 @@ struct MainScreen: View {
                 PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: pttBoxes, keyed: keyed,
                          maxX: pttMaxX, hold: pttHold) { placed, _ in
                     LogCardLayer(app: app, pans: logPans, band: bandSize, ptt: placed, boxes: boxes,
-                                 rather: logRather(ptt: placed, column: boxes, sideways: sideways), keyed: keyed,
+                                 rather: logRather(ptt: placed, sideways: sideways),
+                                 meters: logMeters(column: boxes, sideways: sideways), keyed: keyed,
                                  linkUp: pttLinkUp, holdObserver: holdObserver) { logOpen = false }
                 }
             }
@@ -969,15 +970,25 @@ struct MainScreen: View {
         }
     }
 
-    /// What the card keeps off where it can: VOICE, the dial and zoom, and where the transmit meters come.
-    private func logRather(ptt: CGRect, column boxes: [CGRect], sideways: Bool) -> [CGRect] {
-        let waterfall = BandLayout(size: bandSize, scale: 1, showsStrip: main.band.settings.bandPlanStrip,
-                                   spectrumShare: main.band.shownSpectrumShare).waterfall
+    private var logWaterfall: CGRect {
+        BandLayout(size: bandSize, scale: 1, showsStrip: main.band.settings.bandPlanStrip,
+                   spectrumShare: main.band.shownSpectrumShare).waterfall
+    }
+
+    /// What the card keeps off where it can: VOICE, the dial and zoom.
+    private func logRather(ptt: CGRect, sideways: Bool) -> [CGRect] {
+        let dial = app.phoneSettings.dialKind
+        let voice = dial == .thumbwheel ? VoiceButton.frame(abovePtt: ptt) : VoiceButton.frame(besidePtt: ptt)
+        return (app.phoneSettings.voiceButtonShown ? [voice] : [])
+            + DialLayer.controlFrames(kind: dial, waterfall: logWaterfall, sideways: sideways,
+                                      uprightWidth: uprightBandWidth)
+    }
+
+    /// Where the transmit meters come.
+    private func logMeters(column boxes: [CGRect], sideways: Bool) -> CGRect {
         let from = (boxes.map(\.maxX).max() ?? 0) + BandColumnLayout.clearance
-        let meters = CGRect(x: (from + bandSize.width - KeyedOverlay.gaugesWidth) / 2, y: waterfall.minY + (sideways ? 14 : 8),
-                            width: KeyedOverlay.gaugesWidth, height: sideways ? 104 : 154)
-        return [VoiceButton.frame(besidePtt: ptt), VoiceButton.frame(abovePtt: ptt), meters]
-            + DialLayer.controlFrames(kind: app.phoneSettings.dialKind, waterfall: waterfall, sideways: sideways)
+        return CGRect(x: (from + bandSize.width - KeyedOverlay.gaugesWidth) / 2, y: logWaterfall.minY + (sideways ? 14 : 8),
+                      width: KeyedOverlay.gaugesWidth, height: sideways ? 104 : 154)
     }
 
     /// The pill beside the column in place of the drop sheet: on the iPad

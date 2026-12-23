@@ -495,15 +495,6 @@ struct EntrySheet: View {
                 panel
             }
         }
-        .background {
-            // A text field keeps Escape to itself, so it is a key command, there only while a field has the typing.
-            if place != .sheet, focus != nil {
-                Button("Clear", action: escape)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .opacity(0)
-                    .accessibilityHidden(true)
-            }
-        }
         .onChange(of: model.usesOther, initial: true) { _, other in
             // A radio still to be described is asked for at once. The panel is always there, and asks when it logs.
             choosesRadio = choosesRadio || (place != .panel && other && model.tuned.band.isEmpty)
@@ -558,8 +549,8 @@ struct EntrySheet: View {
             return .ignored
         }
         switch press.key {
-        case .return:
-            submit()
+        case .escape:
+            escape()
         case .tab, Self.backTab:
             focus = Self.next(after: field, in: tabOrder, back: press.key == Self.backTab || press.modifiers.contains(.shift))
         default:
@@ -666,7 +657,7 @@ struct EntrySheet: View {
             .padding(.bottom, 8)
             ScrollViewReader { reader in
                 ScrollView {
-                    form
+                    form(wide: from)
                         .padding(.horizontal, 14)
                         .padding(.bottom, 10)
                 }
@@ -722,7 +713,10 @@ struct EntrySheet: View {
         }
     }
 
-    private var form: some View {
+    private var form: some View { form(wide: false) }
+
+    /// `wide` is the card's: its fields on two lines.
+    private func form(wide twoLines: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if !model.activating.isEmpty {
                 LogbookChrome.Tag(text: "Activating \(model.activating.joined(separator: ", "))", tone: .amber)
@@ -733,25 +727,45 @@ struct EntrySheet: View {
             } else if model.asksDataMode {
                 chips("Mode", EntryModel.dataModes, chosen: model.dataMode, id: "entry.dataMode") { model.dataMode = $0 }
             }
-            if place == .panel {
+            switch place {
+            case .panel:
                 narrow
-            } else {
+            case .card:
+                if !twoLines {
+                    fromMenu
+                }
+                cardFields(wide: twoLines)
+            case .sheet:
                 ViewThatFits(in: .horizontal) {
                     VStack(alignment: .leading, spacing: 10) {
                         wide
-                        if place != .card {
-                            said()
-                        }
+                        said()
                     }
                     .frame(minWidth: 500)
                     VStack(alignment: .leading, spacing: 10) {
                         narrow
-                        if place == .sheet {
-                            said()
-                        }
+                        said()
                     }
                 }
             }
+        }
+    }
+
+    /// The card's fields are the same ones in either arrangement: it changes
+    /// from one to the other as the screen's keyboard comes up, and a field
+    /// made anew would drop the typing and put the keyboard away again.
+    private func cardFields(wide: Bool) -> some View {
+        EntryRows(rows: wide ? EntryRows.wide : type.isAccessibilitySize ? EntryRows.single : EntryRows.narrow) {
+            callField
+            // Its room is kept, so nothing jumps as the answer comes. In two lines it is in sight over the keyboard.
+            VStack(alignment: .leading, spacing: 4) { said(beside: wide) }
+                .frame(maxWidth: .infinity, minHeight: wide ? 24 : 46, alignment: .topLeading)
+            sentField
+            receivedField
+            nameField
+            gridField
+            referenceField
+            noteField
         }
     }
 
@@ -764,11 +778,6 @@ struct EntrySheet: View {
                 receivedField.frame(width: 62)
                 nameField
                 gridField.frame(width: 92)
-            }
-            if place == .card {
-                // In sight over the keyboard; its room is kept, so nothing jumps as the answer comes.
-                VStack(alignment: .leading, spacing: 4) { said(beside: true) }
-                    .frame(minHeight: 24, alignment: .top)
             }
             HStack(alignment: .top, spacing: 8) {
                 referenceField.frame(width: 170)
@@ -1023,9 +1032,9 @@ struct EntrySheet: View {
                 .keyboardType(which == .name || which == .note ? .default : keys)
                 .submitLabel(.done)
                 .focused($focus, equals: which)
-                .onKeyPress(keys: [.return, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
+                .onKeyPress(keys: [.escape, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
                 .onSubmit {
-                    // The screen's own keyboard. The field keeps the typing until the contact is saved.
+                    // Return, on the screen's keyboard or one of its own. The field keeps the typing until the contact is saved.
                     if place != .sheet {
                         focus = which
                         submit()
@@ -1133,5 +1142,53 @@ struct EntryLogButton: View {
         .buttonStyle(WorkspaceButtonStyle(.litGreen))
         .disabled(isSaving)
         .accessibilityIdentifier("entry.log")
+    }
+}
+
+/// The card's fields in rows: which stand side by side, and how wide each
+/// is; one without a width shares what is left.
+private struct EntryRows: Layout {
+    typealias Cell = (field: Int, width: CGFloat?)
+
+    /// Callsign, what is known, Sent, Rcvd, Name, Grid, Their park or summit, Note.
+    static let wide: [[Cell]] = [[(0, nil), (2, 62), (3, 62), (4, nil), (5, 92)], [(1, nil)], [(6, 170), (7, nil)]]
+    static let narrow: [[Cell]] = [[(0, nil)], [(1, nil)], [(2, 74), (3, 74), (4, nil)], [(5, 130), (6, nil)], [(7, nil)]]
+    static let single: [[Cell]] = (0..<8).map { [($0, nil)] }
+
+    let rows: [[Cell]]
+    private let spacing: CGFloat = 8
+
+    init(rows: [[Cell]]) {
+        self.rows = rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 0)).width
+        let heights = rows.map { height(of: $0, in: width, subviews) }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows {
+            var x = bounds.minX
+            for (cell, width) in zip(row, widths(of: row, in: bounds.width)) {
+                subviews[cell.field].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: nil))
+                x += width + spacing
+            }
+            y += height(of: row, in: bounds.width, subviews) + spacing
+        }
+    }
+
+    private func widths(of row: [Cell], in width: CGFloat) -> [CGFloat] {
+        let fixed = row.compactMap(\.width).reduce(0, +) + spacing * CGFloat(row.count - 1)
+        let shared = max(0, width - fixed) / CGFloat(max(1, row.count { $0.width == nil }))
+        return row.map { $0.width ?? shared }
+    }
+
+    private func height(of row: [Cell], in width: CGFloat, _ subviews: Subviews) -> CGFloat {
+        zip(row, widths(of: row, in: width)).map { cell, width in
+            subviews[cell.field].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }.max() ?? 0
     }
 }
