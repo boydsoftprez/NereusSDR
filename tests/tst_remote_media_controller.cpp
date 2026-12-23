@@ -11814,6 +11814,25 @@ private slots:
                 Q_ARG(int, stream), Q_ARG(QVector<float>, iq));
             return framesSince(beforeNoPan, a) && framesSince(beforeNoPan, b);
         }(), 5'000);
+        // R-CW-24: in CW the window is asked for around filter offset 0.
+        const auto askedCentre = [&](int sliceId) {
+            double centre = 0.0;
+            for (const QJsonObject& request : controlsFor(outbound, QStringLiteral("subscribe"))) {
+                if (request.value(QStringLiteral("displayRole")).toString() == QLatin1String("mini")
+                    && request.value(QStringLiteral("sliceId")).toInt() == sliceId) {
+                    centre = request.value(QStringLiteral("centreHz")).toDouble();
+                }
+            }
+            return centre;
+        };
+        SliceModel* mirrored = remote.sliceById(a);
+        QVERIFY(mirrored);
+        first->setDspMode(DSPMode::CWU);
+        QTRY_COMPARE(mirrored->dspMode(), DSPMode::CWU);
+        QVERIFY(mirrored->cwShiftHz() < 0.0);
+        QTRY_COMPARE_WITH_TIMEOUT(askedCentre(a), mirrored->passbandOriginHz(), 5'000);
+        first->setDspMode(DSPMode::USB);
+        QTRY_COMPARE_WITH_TIMEOUT(askedCentre(a), mirrored->frequency(), 5'000);
         gui.setMiniDisplaySlices({a});
         QTRY_VERIFY(!unavailable.isEmpty());
         QTRY_COMPARE(daemon.activeEndpointCount(), 1);

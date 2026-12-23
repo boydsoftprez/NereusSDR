@@ -266,6 +266,75 @@ private slots:
         QVERIFY(!pane->hasMiniTrace());
         manager->destroyContainer(dock->id());
     }
+    // R-CW-24: a CW receiver sits one pitch off its dial, so the display's 0
+    // is that point and a carrier on the dial is drawn inside the passband.
+    void cwCarrierOnTheDialIsInsideThePassband()
+    {
+        RadioDiscovery::clearHoldOffForTest();
+        {
+            RadioDiscovery discovery;
+            discovery.holdOffScans(std::chrono::minutes{5});
+        }
+        const auto releaseHoldOff = qScopeGuard([] { RadioDiscovery::clearHoldOffForTest(); });
+        QVERIFY(RemoteWindowHarness::clearIsolatedProfile());
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        window.resize(1280, 800);
+        window.show();
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        if (model->slices().isEmpty()) { QVERIFY(model->addSlice() >= 0); }
+        SliceModel* slice = model->sliceById(0);
+        QVERIFY(slice);
+        const int stream = slice->streamIndex();
+        QVERIFY(stream >= 0);
+        const double sourceHz = model->streamCentreHz(stream);
+        model->setCwPitchHz(600);
+        slice->setFrequency(sourceHz - 12'000.0);
+        const double dialHz = slice->frequency();
+
+        auto* manager = window.findChild<ContainerManager*>();
+        QVERIFY(manager);
+        ContainerWidget* container = manager->createContainer(1, DockMode::Floating);
+        auto document = manager->workspaceStore()->snapshot();
+        for (auto& c : document.containers) {
+            if (c.id == container->id()) { c.contents = {manager->contentRegistry()->makeEntry("FILTERDISPLAY")}; }
+        }
+        QCOMPARE(manager->commitWorkspace(document, document.revision).status, CommitStatus::Saved);
+        auto* item = qobject_cast<FilterDisplayItem*>(
+            manager->contentHost(container->id())->meterSurfaces().first()->items().first());
+        QVERIFY(item);
+        QTRY_COMPARE(window.miniProducerCountForTest(), 1);
+
+        QVector<float> bins(4096, 1.0e-9f);
+        const double binHz = 192'000.0 / bins.size();
+        bins[int(std::lround((dialHz - (sourceHz - 96'000.0)) / binHz))] = 1.0f;
+        const auto feed = [&] { window.fftEnginePoolForTest()->fftFrameReady(stream, bins, 1.0, 0.0); };
+        struct Case { DSPMode mode; int low; int high; double originHz; };
+        for (const Case& c : {Case{DSPMode::CWU, 400, 800, dialHz - 600.0},
+                              Case{DSPMode::CWL, -800, -400, dialHz + 600.0},
+                              Case{DSPMode::USB, -200, 200, dialHz}}) {
+            slice->setLimitFiltersToSidebands(false);
+            slice->setDspMode(c.mode);
+            slice->setFilter(c.low, c.high);
+            QCOMPARE(slice->filterLow(), c.low);
+            QCOMPARE(slice->filterHigh(), c.high);
+            QTRY_VERIFY([&] {
+                feed();
+                return item->frameAvailable() && item->frameCentreHz() == c.originHz
+                    && item->sliceFilterState().rxLowHz == c.low;
+            }());
+            QCOMPARE(item->sliceFilterState().vfoHz, c.originHz);
+            const double pixelHz = 20'000.0 / item->framePixels();
+            const double peakOffsetHz = (item->tracePeakPixelForTest() + 0.5) * pixelHz - 10'000.0;
+            QVERIFY2(peakOffsetHz > c.low && peakOffsetHz < c.high,
+                     qPrintable(QString::number(peakOffsetHz)));
+        }
+        manager->destroyContainer(container->id());
+        QTRY_COMPARE(window.miniProducerCountForTest(), 0);
+    }
+
     // C2: MOX reaches a filter display only on the transmit slice (Thetis
     // m.MOX = rx == m.RX && newMox, MeterManager.cs:5264). Slice B is the
     // transmit slice; a display on Slice A keeps showing its RX filter and a

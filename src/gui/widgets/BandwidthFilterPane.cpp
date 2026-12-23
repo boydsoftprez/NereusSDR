@@ -119,6 +119,10 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-23 - The passband, its handles and its WDSP response are
+//                 drawn from the CW receive shift (R-CW-24).
+//                 Simo (IU3QEZ), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-10-12 - Floor cached painter fonts only in the workspace look.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - GPU builds draw the pane on a QRhiWidget surface: the parts under
@@ -431,6 +435,14 @@ void BandwidthFilterPane::setVfoFrequency(double hz)
     if (qFuzzyCompare(m_vfoHz, hz)) { return; }
     m_vfoHz = hz;
     if (m_hasMiniTrace) { setMiniTrace({}, 0, 0); }
+    update();
+}
+
+// NereusSDR-original (R-CW-24).
+void BandwidthFilterPane::setPassbandOffset(int hz)
+{
+    if (m_passbandOffsetHz == hz) { return; }
+    m_passbandOffsetHz = hz;
     update();
 }
 
@@ -753,8 +765,8 @@ int BandwidthFilterPane::xToHz(int x) const
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:227 [@551576e3]
 BandwidthFilterPane::Zone BandwidthFilterPane::zoneAt(int x) const
 {
-    const int xl = hzToX(m_low);
-    const int xh = hzToX(m_high);
+    const int xl = passbandToX(m_low);
+    const int xh = passbandToX(m_high);
 
     // Bei beiden in Reichweite gewinnt die naehere — sonst laesst sich
     // ein sehr schmaler Durchlass nur an einer Seite anfassen.
@@ -910,7 +922,7 @@ int BandwidthFilterPane::baseLayerScale(const QPainter& p, QImage::Format* forma
 void BandwidthFilterPane::stampBase(QPainter& p, int scale, QImage::Format format,
                                     const QRect& r, const QVector<int>& marks, int xl, int xh)
 {
-    const BaseKey key{size(), scale, format, m_vfoHz, m_spanHz, m_low, m_high};
+    const BaseKey key{size(), scale, format, m_vfoHz, m_passbandOffsetHz, m_spanHz, m_low, m_high};
     if (m_base.isNull() || !(key == m_baseKey)) {
         m_base = QImage(size() * scale, format);
         m_base.setDevicePixelRatio(scale);
@@ -994,8 +1006,8 @@ void BandwidthFilterPane::prepareFrame()
         }
     }
 
-    frame.xl = hzToX(m_low);
-    frame.xh = hzToX(m_high);
+    frame.xl = passbandToX(m_low);
+    frame.xh = passbandToX(m_high);
 
     // ── Das Signal ──────────────────────────────────────────────────
     //
@@ -1280,7 +1292,8 @@ void BandwidthFilterPane::paintResponse(QPainter& p, const QRect& r)
     };
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
-    drawResponse(QRectF(r.left(),m_frame.top,r.width(),m_frame.bot-m_frame.top),0,m_spanHz);
+    // The response is baseband; the pane's middle is the VFO.
+    drawResponse(QRectF(r.left(),m_frame.top,r.width(),m_frame.bot-m_frame.top),-m_passbandOffsetHz,m_spanHz);
     const Zone edge=m_drag==Zone::None ? m_hover : m_drag;
     const bool atEdge=edge==Zone::LowEdge || edge==Zone::HighEdge;
     const int roomLeft=m_frame.xl-r.left(), roomRight=r.right()-m_frame.xh;
@@ -1301,7 +1314,7 @@ void BandwidthFilterPane::paintResponse(QPainter& p, const QRect& r)
     // On hover, show the same samples at a finer scale clear of the handle.
     if (atEdge && r.width()>=330 && m_frame.bot-m_frame.top>=76) {
         const int cutoff=edge==Zone::LowEdge ? m_low : m_high;
-        const bool placeRight=hzToX(cutoff)<r.center().x();
+        const bool placeRight=passbandToX(cutoff)<r.center().x();
         const int width=qMin(212,r.width()/2-15);
         const QRectF panel(placeRight ? r.right()-width-3 : r.left()+3,m_frame.top-3,
                            width,m_frame.bot-m_frame.top+2);
@@ -1788,7 +1801,7 @@ void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
     }
 
     const QRect plot = plotRect();
-    const BaseLayerKey baseKey{px, dpr, m_colorsGeneration, m_vfoHz, m_spanHz, m_low, m_high,
+    const BaseLayerKey baseKey{px, dpr, m_colorsGeneration, m_vfoHz, m_passbandOffsetHz, m_spanHz, m_low, m_high,
                                m_frame.valid, m_frame.top, m_frame.bot, plot};
     if (!m_baseLayerKey.has_value() || !(*m_baseLayerKey == baseKey)) {
         QImage img(px, QImage::Format_RGBA8888_Premultiplied);
@@ -1805,7 +1818,7 @@ void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
         m_baseLayerKey = baseKey;
     }
 
-    OverlayLayerKey overlayKey{px, dpr, m_colorsGeneration, m_vfoHz, m_spanHz, m_low, m_high,
+    OverlayLayerKey overlayKey{px, dpr, m_colorsGeneration, m_vfoHz, m_passbandOffsetHz, m_spanHz, m_low, m_high,
                                int(m_hover), int(m_drag), traceLabel(), m_accent.rgba(), m_hasFrequency,
                                m_fontBase, m_readableFonts, isEnabled(), m_frame.valid,
                                m_frame.top, m_frame.bot, {0, 0, 0}};
