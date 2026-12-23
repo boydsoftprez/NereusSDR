@@ -1,4 +1,8 @@
 // Modification history (NereusSDR):
+//   2026-12-22 - rawToY() and rawToYf(): the offset goes on levels read from
+//                the pixels, and dbmToY() leaves the scale and the grid still.
+//                Grid lines stand at whole multiples of the step. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-13 - roundtableInspectorSpot takes the inspector's width, which
 //                its grip zooms. Brian Sutton (W4KZO), AI-assisted via Claude
 //                Code / Opus 5.5.
@@ -2096,6 +2100,8 @@ public:
     // them.
     void setRenderedPixelsForTest(const QVector<float>& dbm) { m_renderedPixels = dbm; }
     float fftTraceShiftDbForTest() const { return fftTraceShiftDb(); }
+    void  drawDbmScaleForTest(QPainter& p, const QRect& r) { drawDbmScale(p, r); }
+    void  drawGridForTest(QPainter& p, const QRect& r) { drawGrid(p, r); }
     void drawSpectrumForTest(QPainter& p, const QRect& r) { drawSpectrum(p, r); }
     bool drawsSpectrumBackgroundForTest() const { return drawsSpectrumBackground(); }
     void paintSpectrumBackgroundForTest(QPainter& p, const QRect& r) {
@@ -2134,8 +2140,8 @@ public:
         return v;
     }
 #endif
-    // Where the grid, the dBm scale and every overlay put this dBm value in
-    // the spectrum area (dbmToYf), in logical pixels.
+    // Where the grid and the dBm scale put this dBm value in the spectrum
+    // area (dbmToYf), in logical pixels.
     float gridYForTest(float dbm) const { return dbmToYf(dbm, spectrumLayout().spectrum); }
 
     // Configurable grid/text/zero-line/band-edge colours. Previously
@@ -3947,15 +3953,16 @@ private:
     // From Thetis display.cs:9653-9668 [v2.10.3.15]: a line every grid_step
     // dB (num = grid_max - i * grid_step), grid_step being Setup's dB Step.
     // MW0LGE [original inline comment from display.cs:9661]
-    // NereusSDR keeps its own origin: the lines count up from the bottom of
-    // the range (Thetis counts down from dB Max), left alone here so the
-    // picture at the default step of 10 is the one drawn before.
+    // NereusSDR: the lines stand at whole multiples of the step, where the
+    // scale's numbers stand (drawDbmScale), so the two line up at every range.
+    // Thetis counts lines and numbers alike down from dB Max.
     template <typename Fn>
     void forEachDbGridLine(Fn&& fn) const
     {
-        const float bottom = m_refLevel - m_dynamicRange;
+        const float bottom = levelScaleBottomDbm();
+        const float top = bottom + levelScaleRangeDb();
         const float step = static_cast<float>(m_dbGridStep);
-        for (float dbm = bottom + step; dbm < m_refLevel; dbm += step) {
+        for (float dbm = (std::floor(bottom / step) + 1.0f) * step; dbm < top; dbm += step) {
             fn(dbm);
         }
     }
@@ -4276,8 +4283,18 @@ private:
     // ---- Coordinate helpers ----
     int    hzToX(double hz, const QRect& r) const;
     double xToHz(int x, const QRect& r) const;
+    // The level scale's bottom and height in dB: the range on screen, or in 3D
+    // the 3D floor and span.
+    float  levelScaleBottomDbm() const;
+    float  levelScaleRangeDb() const;
+    // A level in dBm on the level scale, which stands still for a given
+    // range: the grid, the scale's numbers, the 0 dBm line.
     int    dbmToY(float dbm, const QRect& r) const;
-    float  dbmToYf(float dbm, const QRect& r) const; // sub-pixel variant for antialiased trace
+    float  dbmToYf(float dbm, const QRect& r) const; // sub-pixel variant
+    // A level read from the pan's pixels, which takes the trace's offset
+    // (fftTraceShiftDb): the trace, the peaks, the noise floor line.
+    int    rawToY(float raw, const QRect& r) const;
+    float  rawToYf(float raw, const QRect& r) const; // sub-pixel variant for antialiased trace
 
     // Band plan strip height — when the band plan is enabled, the bottom
     // m_bandPlanFontSize + 4 pixels of every spectrum-coordinate rect are
@@ -4292,9 +4309,9 @@ private:
     int bandPlanStripHeight(const QPaintDevice* device = nullptr) const;
 
     // 1-Hz-bandwidth normalisation shift — returns -10*log10(binWidthHz)
-    // when m_dispNormalize is on, 0 otherwise.  Applied inside dbmToY /
-    // dbmToYf so the entire spectrum (trace + every overlay derived from
-    // these helpers) renormalises in lockstep when the toggle flips.
+    // when m_dispNormalize is on, 0 otherwise.  Applied inside rawToY /
+    // rawToYf so the trace and every overlay read from its pixels
+    // renormalise in lockstep when the toggle flips.
     // Mirrors Thetis SetDisplayNormOneHz (specHPSDR.cs:325) at render time.
     float normalizeShiftDb() const;
 
@@ -5980,7 +5997,7 @@ private:
     QColor  m_rxFilterColor{0x00, 0xb4, 0xd8, 80};
 
     // The dB the trace adds to every value (calibration and 1 Hz
-    // normalization, as dbmToYf). Outside the GPU block because the
+    // normalization). Outside the GPU block because the
     // Roundtable pan level uses it on every build.
     // From Longpath src/gui/SpectrumWidget.cpp:11648-11665 [@383f058]
     float fftTraceShiftDb() const;
@@ -6135,7 +6152,7 @@ private:
                               QVector<float>& peakVerts) const;
     // The trace's dBm floor in the viewport's device coordinates (the top
     // of the band plan strip, as dbmToYf) and the dB added to every value
-    // (calibration and 1 Hz normalization, as dbmToYf).
+    // (calibration and 1 Hz normalization, as rawToYf).
     // From Longpath src/gui/SpectrumWidget.cpp:11648-11665 [@383f058]
     float fftTraceFloorNdc(const QRect& specRect) const;
 

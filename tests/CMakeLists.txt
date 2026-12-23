@@ -8750,9 +8750,13 @@ target_compile_definitions(tst_spectrum_widget_additions PRIVATE
 
 # -- The GPU spectrum trace and its peak hold sit on their grid line with
 #    the band plan shown and with the 1 Hz normalization on, and a new bin
-#    count redraws the normalized grid. Ported from Longpath PR 100
+#    count redraws the static overlay. Ported from Longpath PR 100
 #    (tests/tst_spectrum_trace_on_grid.cpp [@383f058]), 2026-10-22 --
 nereus_add_test(tst_spectrum_trace_on_grid)
+
+# The level scale and the grid stand still and the receive offset moves the
+# trace alone (NereusSDR-original, 2026-12-22).
+nereus_add_test(tst_spectrum_level_scale)
 
 # NB Blank's decision (WaterfallImpulseBlanker, NereusSDR-original, 2026-10-22):
 # a row's median against the median of accepted rows, at most two rows blanked

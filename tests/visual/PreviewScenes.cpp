@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: level-scale-hf and level-scale-transverter, each in 2D and
+//               3D: the level scale beside a trace with a receive offset.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the tx-transverter scenes note VOICE as well as MOX. J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: tx-transverter and tx-transverter-receive-only: the TX panel
@@ -13818,6 +13821,41 @@ void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector
     }
 }
 
+// The level scale beside a trace whose receive offset is not zero, with the
+// noise floor line and the peak markers and their numbers on.
+void poseLevelScale(SceneContext& c, const QString& panId, SpectrumRenderMode mode)
+{
+    SpectrumWidget* const pan = spectrumFor(c.window, panId);
+    if (pan == nullptr) {
+        c.failure = QStringLiteral("no spectrum on %1").arg(panId);
+        return;
+    }
+    pan->setShowNoiseFloor(true);
+    pan->setPeakBlobsEnabled(true);
+    pan->setSpectrumRenderMode(static_cast<int>(mode));
+}
+
+// 20 m with 20 dB of attenuation in: the frames arrive 20 dB down and the
+// station's receive offset puts them back.
+void captureLevelScaleHf(SceneContext& ctx, const QString& name, SpectrumRenderMode mode)
+{
+    constexpr double kAttenuationDb = 20.0;
+    PanPose pose = twoBandPoses().first();
+    pose.spectrum.noiseDbm -= kAttenuationDb;
+    for (auto& signal : pose.spectrum.signalList) {
+        signal.dbm -= kAttenuationDb;
+    }
+    runWindowScene(ctx, {pose}, 0, [&pose, mode](SceneContext& c) {
+        poseLevelScale(c, pose.panId, mode);
+        if (c.failure.isEmpty()) {
+            spectrumFor(c.window, pose.panId)->setStationCalOffsetDb(float(kAttenuationDb));
+        }
+    });
+    if (ctx.failure.isEmpty()) {
+        captureWindow(ctx, name);
+    }
+}
+
 void addTransverterScenes(QVector<Scene>& scenes)
 {
     constexpr double kGainDb = 40.0;   // PosedTransverters' 2 m transverters
@@ -13826,6 +13864,28 @@ void addTransverterScenes(QVector<Scene>& scenes)
     scenes.append({QStringLiteral("flag-transverter"), QStringLiteral("2v"), false,
                    [h, v](SceneContext& ctx) {
         captureOnTransverters(ctx, QStringLiteral("flag-transverter"), {h, v}, {0, 1});
+    }, true});
+    scenes.append({QStringLiteral("level-scale-hf"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureLevelScaleHf(ctx, QStringLiteral("level-scale-hf"), SpectrumRenderMode::Mode2D);
+    }, true});
+    scenes.append({QStringLiteral("level-scale-hf--3d"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureLevelScaleHf(ctx, QStringLiteral("level-scale-hf--3d"), SpectrumRenderMode::Mode3D);
+    }, true});
+    scenes.append({QStringLiteral("level-scale-transverter"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("level-scale-transverter"), {h}, {0},
+                              [&h](SceneContext& c) {
+            poseLevelScale(c, h.panId, SpectrumRenderMode::Mode2D);
+        });
+    }, true});
+    scenes.append({QStringLiteral("level-scale-transverter--3d"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("level-scale-transverter--3d"), {h}, {0},
+                              [&h](SceneContext& c) {
+            poseLevelScale(c, h.panId, SpectrumRenderMode::Mode3D);
+        });
     }, true});
     scenes.append({QStringLiteral("flag-transverter-receive-only"), QStringLiteral("1"), false,
                    [](SceneContext& ctx) {

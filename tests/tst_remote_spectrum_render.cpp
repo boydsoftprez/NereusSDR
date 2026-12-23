@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Remote display rendering contract.
 // Modification history (NereusSDR):
+//   2026-12-22: the offset is on rawToY(), not the scale. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-11  J.J. Boyd / KG4VCF. R-DISP-RETUNE (third wave): the Core's
 //                 word decides whether a picture carried on.
 //                 AI-assisted via Anthropic Claude Code.
@@ -412,12 +414,12 @@ private slots:
 
         const QRect plot(0, 0, 640, 240);
         constexpr float stationCalibratedDbm = -120.0f;
-        QCOMPARE(remote.dbmToY(stationCalibratedDbm, plot),
-                 uncalibrated.dbmToY(stationCalibratedDbm, plot));
-        QCOMPARE(remote.dbmToYf(stationCalibratedDbm, plot),
-                 uncalibrated.dbmToYf(stationCalibratedDbm, plot));
-        QVERIFY(local.dbmToY(stationCalibratedDbm, plot)
-                 < remote.dbmToY(stationCalibratedDbm, plot));
+        QCOMPARE(remote.rawToY(stationCalibratedDbm, plot),
+                 uncalibrated.rawToY(stationCalibratedDbm, plot));
+        QCOMPARE(remote.rawToYf(stationCalibratedDbm, plot),
+                 uncalibrated.rawToYf(stationCalibratedDbm, plot));
+        QVERIFY(local.rawToY(stationCalibratedDbm, plot)
+                 < remote.rawToY(stationCalibratedDbm, plot));
     }
 
     void receiveWaterfallCalibratesLocalRowsOnly()
