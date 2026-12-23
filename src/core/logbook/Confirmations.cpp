@@ -5,6 +5,7 @@
 #include "LogbookService.h"
 #include "LogbookWorker.h"
 #include "ServiceQueue.h"
+#include "core/AdifLog.h"
 #include "core/LogbookStore.h"
 
 #include <QPointer>
@@ -56,6 +57,16 @@ QString valueIn(const LogContact& record, const char* const (&names)[2])
         if (!value.isEmpty()) { return value; }
     }
     return {};
+}
+
+// What the service says of the contact itself, in one spelling.
+QString keyOf(const LogEntry& record)
+{
+    const LogContact fields{0, {}, 0, {}, record, {}};
+    return QStringList{record.call.trimmed().toUpper(), record.timeOn.toUTC().toString(QStringLiteral("yyyyMMddHHmmss")),
+                       ContactFields::normalized(QStringLiteral("BAND"), record.band), record.mode.trimmed().toUpper(),
+                       record.submode.trimmed().toUpper(), fields.field(QStringLiteral("STATION_CALLSIGN")).trimmed().toUpper()}
+        .join(u'|');
 }
 
 bool isDate(const QString& value) { return QDate::fromString(value, QStringLiteral("yyyyMMdd")).isValid(); }
@@ -198,7 +209,96 @@ void applyConfirmations(LogbookService* service, LogSource source, const QVector
         // An empty destination: these are no new contacts.
         if (service && context) { service->apply(set, {}, context, std::move(answer)); }
     };
-    applyConfirmations(service ? service->worker() : nullptr, apply, source, records, context, std::move(done));
+    const auto keep = [service = QPointer<LogbookService>(service), source, records, context, done = std::move(done)]
+        (const ConfirmationReport& report) {
+        if (!service || !report.problem.isEmpty()) {
+            if (done) { done(report); }
+            return;
+        }
+        struct Keeping {
+            ConfirmationReport report;
+            qsizetype next{0};
+        };
+        const auto keeping = std::make_shared<Keeping>(Keeping{report, 0});
+        service->worker()->inBatches(context, [keeping, source, records](LogbookStore& store) {
+            const bool more = Confirmations::keepUnmatched(store, source, records, keeping->report, keeping->next);
+            keeping->report.problem = store.error();
+            return more;
+        }, [keeping, done] {
+            if (done) { done(keeping->report); }
+        });
+    };
+    applyConfirmations(service ? service->worker() : nullptr, apply, source, records, context, keep);
+}
+
+bool Confirmations::keepUnmatched(LogbookStore& store, LogSource source, const QVector<LogEntry>& records,
+                                  const ConfirmationReport& report, qsizetype& next)
+{
+    const Service* const service = serviceOf(source);
+    if (!service) { return store.fail(QStringLiteral("Confirmations do not come from there.")); }
+    QSet<QString> none, several;
+    for (const LogEntry& record : report.noMatch) { none.insert(keyOf(record)); }
+    for (const LogEntry& record : report.twoMatches) { several.insert(keyOf(record)); }
+    const QString name = QString::fromLatin1(service->name);
+    if (!store.beginRows()) { return false; }
+    const qsizetype to = std::min<qsizetype>(records.size(), next + LogbookStore::kBatch);
+    for (qsizetype at = next; at < to; ++at) {
+        const LogEntry& record = records.at(at);
+        const QString key = keyOf(record);
+        const QString call = record.call.trimmed().toUpper();
+        if (call.isEmpty()) { continue; }
+        const bool fits = !none.contains(key) && !several.contains(key);
+        const QVariant utc = record.timeOn.isValid() ? QVariant(record.timeOn.toSecsSinceEpoch()) : QVariant();
+        QSqlQuery query(store.m_db);
+        const bool ok = fits
+            ? store.ask(query, "DELETE FROM unmatched_confirmations WHERE service=? AND key=?", {name, key})
+            : store.ask(query, "INSERT INTO unmatched_confirmations(service,key,callsign,utc,several,adif) VALUES(?,?,?,?,?,?) "
+                               "ON CONFLICT(service,key) DO UPDATE SET several=excluded.several",
+                        {name, key, call, utc, several.contains(key) ? 1 : 0, record.toAdifRecord().toUtf8()});
+        if (!ok) {
+            store.m_db.rollback();
+            return false;
+        }
+    }
+    if (!store.commit(false)) { return false; }
+    next = to;
+    return next < records.size();
+}
+
+UnmatchedConfirmations Confirmations::unmatched(LogbookStore& store, int most)
+{
+    UnmatchedConfirmations out;
+    store.m_error.clear();
+    if (!store.hasHistory()) {
+        store.fail(QStringLiteral("This logbook cannot say this until it is upgraded."));
+        return out;
+    }
+    QSqlQuery query(store.m_db);
+    if (!store.ask(query, "SELECT count(*) FROM unmatched_confirmations WHERE hidden=0") || !query.next()) { return out; }
+    out.total = query.value(0).toInt();
+    query.finish();
+    if (!store.ask(query, "SELECT id,service,several,adif,(SELECT count(*) FROM contacts c WHERE c.callsign=u.callsign "
+                          "AND c.deleted_at IS NULL) FROM unmatched_confirmations u WHERE hidden=0 "
+                          "ORDER BY utc DESC,id DESC LIMIT ?", {most})) { return {}; }
+    while (query.next()) {
+        const QVector<LogEntry> record = AdifLog::parse(query.value(3).toByteArray());
+        out.rows.append({query.value(0).toLongLong(), query.value(1).toString(), record.value(0),
+                         query.value(2).toBool(), query.value(4).toInt()});
+    }
+    if (query.lastError().isValid()) { store.failDatabase(query.lastError(), false); }
+    return out;
+}
+
+bool Confirmations::hideUnmatched(LogbookStore& store, qint64 id, bool hidden)
+{
+    if (!store.beginRows()) { return false; }
+    QSqlQuery query(store.m_db);
+    if (!store.ask(query, "UPDATE unmatched_confirmations SET hidden=? WHERE id=?", {hidden ? 1 : 0, id})) {
+        store.m_db.rollback();
+        return false;
+    }
+    query.finish();
+    return store.commit(false);
 }
 
 QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)

@@ -31,6 +31,7 @@ class AppSettings;
 class DaemonMediaHub;
 class DaemonTelemetryController;
 class LogbookService;
+class EqslService;
 class QrzLookupService;
 class RadioModel;
 class SharedHostSampler;
@@ -155,6 +156,7 @@ private:
     StationHostOptions m_options;
     std::unique_ptr<LogbookService> m_logbook; // Null when the model came with one.
     std::unique_ptr<QrzLookupService> m_qrz;   // With m_logbook.
+    std::unique_ptr<EqslService> m_eqsl;       // The same.
     bool m_started {false};
     bool m_quiescing {false};
     bool m_quiescingInProgress {false};

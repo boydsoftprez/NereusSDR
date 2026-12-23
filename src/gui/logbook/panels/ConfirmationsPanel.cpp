@@ -6,6 +6,8 @@
 #include "core/LogbookStore.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
+#include "core/logbook/ServiceQueue.h"
+#include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
@@ -19,6 +21,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QJsonArray>
 #include <QLocale>
 #include <QPainter>
 #include <QScrollBar>
@@ -37,6 +40,7 @@ namespace {
 
 constexpr int kSettleMs = 250;
 constexpr int kRowHigh = 46;
+constexpr int kUnmatchedHigh = 66;
 constexpr int kForDxcc = 100;
 
 QString setting(const char* key) { return AppSettings::instance().value(QString::fromLatin1(key)).toString().trimmed(); }
@@ -138,6 +142,75 @@ public:
     }
 };
 
+class ConfirmationsPanel::UnmatchedRows final : public QAbstractTableModel {
+public:
+    using QAbstractTableModel::QAbstractTableModel;
+    void set(const QVector<Unmatched>& rows)
+    {
+        beginResetModel();
+        m_rows = rows;
+        endResetModel();
+    }
+    const Unmatched& at(int row) const { return m_rows.at(row); }
+    int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : int(m_rows.size()); }
+    int columnCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : 2; }
+    QVariant data(const QModelIndex& index, int role) const override
+    {
+        // For a screen reader. The painter draws the same.
+        if (role != Qt::AccessibleTextRole || index.column() != 0) { return {}; }
+        const Unmatched& one = at(index.row());
+        return QStringLiteral("%1, %2, %3, %4").arg(one.call, one.from, one.details, whyOf(one));
+    }
+    static QString whyOf(const Unmatched& one)
+    {
+        if (one.several) { return ConfirmationsPanel::tr("Fits more than one contact"); }
+        return one.withStation == 0 ? ConfirmationsPanel::tr("Station not in your log")
+            : one.withStation == 1  ? ConfirmationsPanel::tr("1 other contact in your log")
+                                    : ConfirmationsPanel::tr("%1 other contacts in your log").arg(QLocale().toString(one.withStation));
+    }
+
+    // The callsign and who confirmed it, when it was, and why it is here.
+    class Painter final : public QStyledItemDelegate {
+    public:
+        using QStyledItemDelegate::QStyledItemDelegate;
+        void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+        {
+            QStyleOptionViewItem box(option);
+            initStyleOption(&box, index);
+            box.widget->style()->drawControl(QStyle::CE_ItemViewItem, &box, p, box.widget);
+            p->save();
+            p->setPen(colour(Style::kOverlayBorder, "border"));
+            p->drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
+            if (index.column() == 0) {
+                const Unmatched& one = static_cast<const UnmatchedRows*>(index.model())->at(index.row());
+                const QRect inside = option.rect.adjusted(8, 5, -4, -5);
+                const int high = inside.height() / 3;
+                const auto line = [&](int which, int left, const QFont& font, const QColor& ink, const QString& words) {
+                    const QRect room(inside.left() + left, inside.top() + which * high, inside.width() - left, high);
+                    const QString shown = QFontMetrics(font).elidedText(words, Qt::ElideRight, room.width());
+                    p->setFont(font);
+                    p->setPen(ink);
+                    p->drawText(room, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, shown);
+                    return QFontMetrics(font).horizontalAdvance(shown);
+                };
+                QFont large = option.font;
+                large.setPixelSize(13);
+                large.setWeight(QFont::DemiBold);
+                QFont small = option.font;
+                small.setPixelSize(12);
+                const int call = line(0, 0, large, QColor(QLatin1String(kCallColour)), one.call);
+                line(0, call + 8, small, colour(Style::kTextPrimary, "text"), one.from);
+                line(1, 0, small, colour(Style::kTextSecondary, "text-secondary"), one.details);
+                line(2, 0, small, colour(Style::kTextSecondary, "text-secondary"), whyOf(one));
+            }
+            p->restore();
+        }
+    };
+
+private:
+    QVector<Unmatched> m_rows;
+};
+
 // The card as large as there is room for.
 class ConfirmationsPanel::Preview final : public QWidget {
 public:
@@ -181,9 +254,8 @@ ConfirmationsPanel::ConfirmationsPanel(LogbookAccess* logbook, QWidget* parent)
     auto* down = new QVBoxLayout(this);
     down->setContentsMargins(0, 0, 0, 0);
     down->setSpacing(0);
-    auto* top = new QHBoxLayout;
-    top->setContentsMargins(8, 8, 8, 6);
-    top->setSpacing(5);
+    auto* tabs = new QWidget(this);
+    auto* top = new FlowLayout(tabs, 5);
     auto* pages = new QButtonGroup(this);
     const auto tab = [&](const char* name, const QString& words, int page) {
         QPushButton* const out = makeButton(QString::fromLatin1(name), words, this);
@@ -194,17 +266,22 @@ ConfirmationsPanel::ConfirmationsPanel(LogbookAccess* logbook, QWidget* parent)
     };
     m_askTab = tab("confirmationsAsk", tr("Who to ask"), 0);
     m_cardTab = tab("confirmationsCard", tr("My QSL card"), 1);
+    m_unmatchedTab = tab("confirmationsUnmatched", tr("Not in your log"), 2);
     m_askTab->setChecked(true);
-    top->addStretch(1);
+    top->setRightFrom(3);
     m_askAll = makeButton(QStringLiteral("confirmationsAskAll"), tr("Ask all"), this);
     m_askAll->setToolTip(tr("Marks these cards as requested in the log. Nothing is sent."));
     connect(m_askAll, &QPushButton::clicked, this, [this] { ask(m_cards); });
     top->addWidget(m_askAll);
-    down->addLayout(top);
+    auto* above = new QVBoxLayout;
+    above->setContentsMargins(8, 8, 8, 6);
+    above->addWidget(tabs);
+    down->addLayout(above);
 
     m_pages = new QStackedWidget(this);
     m_pages->addWidget(makeAskPage());
     m_pages->addWidget(makeCardPage());
+    m_pages->addWidget(makeUnmatchedPage());
     down->addWidget(m_pages, 1);
     connect(pages, &QButtonGroup::idClicked, this, &ConfirmationsPanel::showPage);
     m_message = new UndoBar(QStringLiteral("confirmationsMessage"), this);
@@ -223,6 +300,7 @@ ConfirmationsPanel::ConfirmationsPanel(LogbookAccess* logbook, QWidget* parent)
     }
     showCards();
     showPicture();
+    showUnmatched();
 }
 
 ConfirmationsPanel::~ConfirmationsPanel() = default;
@@ -315,10 +393,128 @@ QWidget* ConfirmationsPanel::makeCardPage()
     return page;
 }
 
+QWidget* ConfirmationsPanel::makeUnmatchedPage()
+{
+    auto* page = new QWidget(m_pages);
+    auto* down = new QVBoxLayout(page);
+    down->setContentsMargins(0, 0, 0, 0);
+    down->setSpacing(4);
+    auto* across = new QHBoxLayout;
+    across->setContentsMargins(8, 0, 8, 0);
+    m_unmatchedWords = makeLabel(QStringLiteral("unmatchedWords"), 12, Style::kTextSecondary, page);
+    m_unmatchedWords->setWordWrap(true);
+    across->addWidget(m_unmatchedWords);
+    down->addLayout(across);
+
+    m_unmatchedRows = new UnmatchedRows(this);
+    m_unmatchedTable = new PanelTable(QStringLiteral("unmatchedTable"), kUnmatchedHigh, page);
+    m_unmatchedTable->setAccessibleName(tr("Not in your log"));
+    m_unmatchedTable->horizontalHeader()->hide();
+    m_unmatchedTable->setModel(m_unmatchedRows);
+    m_unmatchedTable->setItemDelegate(new UnmatchedRows::Painter(m_unmatchedTable));
+    m_unmatchedTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_unmatchedTable->horizontalHeader()->resizeSection(1, 128);
+    m_unmatchedTable->setRowWidgets([this](int row, QWidget* parent) {
+        const Unmatched one = m_unmatchedRows->at(row);
+        auto* box = new QWidget(parent);
+        auto* lines = new QVBoxLayout(box);
+        lines->setContentsMargins(4, 4, 8, 5);
+        lines->setSpacing(4);
+        QPushButton* const show = makeButton(QStringLiteral("unmatchedShow"), tr("Show in the log"), box);
+        show->setAccessibleName(QStringLiteral("%1, %2").arg(show->text(), one.call));
+        show->setEnabled(one.withStation > 0);
+        show->setToolTip(show->isEnabled() ? tr("Shows every contact with %1, whenever it was").arg(one.call)
+                                           : tr("There is no contact with %1 in your log").arg(one.call));
+        connect(show, &QPushButton::clicked, this, [this, call = one.call] {
+            LogFilter filter;
+            filter.text = call;
+            emit contactsWanted(filter);
+        }, Qt::QueuedConnection);
+        lines->addWidget(show);
+        QPushButton* const hide = makeButton(QStringLiteral("unmatchedHide"), tr("Not mine"), box);
+        hide->setAccessibleName(QStringLiteral("%1, %2").arg(hide->text(), one.call));
+        hide->setToolTip(tr("Takes this off the list. Your log does not change."));
+        connect(hide, &QPushButton::clicked, this, [this, one] { hideUnmatched(one, true); }, Qt::QueuedConnection);
+        lines->addWidget(hide);
+        return box;
+    });
+    down->addWidget(m_unmatchedTable, 1);
+    return page;
+}
+
+void ConfirmationsPanel::readUnmatched()
+{
+    if (!m_logbook) { return; }
+    m_logbook->ask({{"type", "confirmations"}, {"action", "list"}},
+                   [self = QPointer<ConfirmationsPanel>(this), asked = ++m_unmatchedAsked](const QJsonObject& reply) {
+        if (!self || asked != self->m_unmatchedAsked) { return; }
+        self->m_unmatchedProblem = reply.value("ok").toBool() ? QString() : reply.value("reason").toString();
+        if (self->m_unmatchedProblem.isEmpty()) {
+            self->m_unmatchedKnown = true;
+            self->m_unmatchedTotal = reply.value("total").toInt();
+            self->m_unmatched.clear();
+            for (const QJsonValue& value : reply.value("confirmations").toArray()) {
+                const QDateTime at = QDateTime::fromString(value["at"].toString(), Qt::ISODate);
+                QStringList details{at.isValid() ? at.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm")) : tr("No date"),
+                                    value["band"].toString(), value["mode"].toString()};
+                details.removeAll(QString());
+                self->m_unmatched.append({value["id"].toInteger(), serviceName(value["service"].toString()),
+                                          value["call"].toString(), details.join(u' '), value["several"].toBool(),
+                                          value["withStation"].toInt()});
+            }
+        }
+        self->showUnmatched();
+    });
+}
+
+void ConfirmationsPanel::showUnmatched()
+{
+    QString words;
+    if (!m_unmatched.isEmpty()) {
+        words = m_unmatchedTotal == 1 ? tr("1 confirmation fits no contact in your log, or more than one.")
+                                      : tr("%1 confirmations fit no contact in your log, or more than one.")
+                                            .arg(QLocale().toString(m_unmatchedTotal));
+        words += u' ' + tr("Your log was not changed for them.");
+        if (m_unmatchedTotal > m_unmatched.size()) {
+            words += u' ' + tr("These are the latest %1.").arg(QLocale().toString(m_unmatched.size()));
+        }
+    }
+    setWords(m_unmatchedWords, words);
+    m_unmatchedWords->setVisible(!words.isEmpty());
+    m_unmatchedTable->setWords(!m_unmatchedProblem.isEmpty() ? m_unmatchedProblem
+                               : !m_unmatchedKnown           ? tr("Reading the log…")
+                                   : tr("Nothing is waiting here. A confirmation from LoTW, eQSL or QRZ that fits no contact in your log is listed here."));
+    const int at = m_unmatchedTable->verticalScrollBar()->value();
+    m_unmatchedRows->set(m_unmatched);
+    m_unmatchedTable->verticalScrollBar()->setValue(at);
+}
+
+void ConfirmationsPanel::hideUnmatched(const Unmatched& one, bool hidden)
+{
+    if (!m_logbook) { return; }
+    m_logbook->ask({{"type", "confirmations"}, {"action", "hide"}, {"id", one.id}, {"hidden", hidden}},
+                   [self = QPointer<ConfirmationsPanel>(this), one, hidden](const QJsonObject& reply) {
+        if (!self) { return; }
+        if (!reply.value("ok").toBool()) {
+            self->m_message->say(reply.value("reason").toString());
+            return;
+        }
+        if (hidden) {
+            self->m_message->say(tr("%1 is off the list.").arg(one.call), [self, one] {
+                if (self) { self->hideUnmatched(one, false); }
+            });
+        } else {
+            self->m_message->say(tr("Undone."));
+        }
+        self->readUnmatched();
+    });
+}
+
 void ConfirmationsPanel::showPage(int page)
 {
     m_pages->setCurrentIndex(page);
     m_askAll->setVisible(page == 0);
+    if (page == 2) { readUnmatched(); }
 }
 
 void ConfirmationsPanel::showChosen(const QVector<QUuid>& contacts)
@@ -335,6 +531,7 @@ void ConfirmationsPanel::read()
     m_timer.stop();
     if (!isVisible()) { return; }
     m_stale = false;
+    if (m_pages->currentIndex() == 2) { readUnmatched(); }
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     if (!log) {
         m_problem = tr("There is no logbook in this window.");

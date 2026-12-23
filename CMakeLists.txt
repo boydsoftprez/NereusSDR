@@ -1402,6 +1402,8 @@ set(CORE_SOURCES
     src/core/LogbookStore.cpp
     src/core/logbook/Confirmations.cpp
     src/core/logbook/ContactFields.cpp
+    src/core/logbook/EqslLog.cpp
+    src/core/logbook/EqslService.cpp
     src/core/logbook/LogChecks.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp

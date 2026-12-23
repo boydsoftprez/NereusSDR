@@ -58,6 +58,10 @@ public:
     // {"request":"service","service":"<id>","do":"..."} goes to that service,
     // as LogService::request takes it.
     //
+    // {"request":"confirmations","action":"list"} answers "total" and
+    // "confirmations", those that fit no contact or several, and "hide" with an
+    // "id" and "hidden" takes one off that list or puts it back.
+    //
     // {"request":"lookup","call":"K1ABCD","photo":false} asks QRZ about a
     // station. QrzLookupService says how it is answered.
     void request(const QJsonObject& request, const LogDevice& device, QObject* context,
