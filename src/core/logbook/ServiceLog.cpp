@@ -21,10 +21,12 @@ bool isTold(const QString& field) { return !field.startsWith(u"APP_") && !field.
 
 } // namespace
 
-ServiceLog::ServiceLog(LogbookStore& store, const QString& service, const QString& destination, const QStringList& marks)
+ServiceLog::ServiceLog(LogbookStore& store, const QString& service, const QString& destination, const QStringList& marks,
+                       const QString& lacks)
     : m_store(store), m_service(service), m_destination(destination), m_notSent(QStringLiteral("c.deleted_at IS NULL"))
 {
     for (const QString& mark : marks) { m_notSent += " AND CAST(c.adif AS TEXT) NOT LIKE '%" + mark + "%'"; }
+    if (!lacks.isEmpty()) { m_notSent += " AND " + lacks; }
     m_notSent += " AND NOT EXISTS(SELECT 1 FROM service_sent s WHERE s.service='" + service + "' AND s.uid=c.uid)";
 }
 

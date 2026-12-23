@@ -21,8 +21,11 @@ class LogbookStore;
 // nothing, the store's error() says why.
 class NEREUS_CORE_EXPORT ServiceLog {
 public:
-    // A record with one of `marks` in it was sent by another program.
-    ServiceLog(LogbookStore& store, const QString& service, const QString& destination, const QStringList& marks);
+    // A record with one of `marks` in it was sent by another program. A service
+    // that has a contact for some other reason says so in `lacks`, SQL about
+    // `c`, a contact.
+    ServiceLog(LogbookStore& store, const QString& service, const QString& destination, const QStringList& marks,
+               const QString& lacks = {});
 
     // Sending is off until it is turned on.
     std::optional<bool> isOn();

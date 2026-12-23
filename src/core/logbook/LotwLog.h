@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original record of what LoTW has and is to get.
 #pragma once
 #include "core/NereusCoreExport.h"
+#include "core/logbook/ServiceLog.h"
 #include "core/logbook/TqslRunner.h"
 
 #include <QByteArray>
@@ -15,14 +16,9 @@
 
 namespace NereusSDR {
 
-class LogbookStore;
-
-// What the log keeps for LoTW beside the queue: whether contacts are sent and
-// from which on, the TQSL station location of each location, what is lent to a
-// computer with TQSL, what LoTW has, and how far its confirmations were read.
-// For the log's thread: make one for each use. Where a function returns false
-// or nothing, the store's error() says why.
-class NEREUS_CORE_EXPORT LotwLog {
+// What the log keeps for LoTW: the same as for any service, the TQSL station
+// location of each location, and what is lent to a computer with TQSL.
+class NEREUS_CORE_EXPORT LotwLog : public ServiceLog {
 public:
     static constexpr auto kService = "lotw";
     static constexpr auto kDestination = "https://lotw.arrl.org";
@@ -31,20 +27,11 @@ public:
     static constexpr int kMostLent = 500;
     static constexpr int kLeaseSec = 15 * 60;
 
-    explicit LotwLog(LogbookStore& store) : m_store(store) {}
+    explicit LotwLog(LogbookStore& store);
 
-    // Sending is off until it is turned on.
-    std::optional<bool> isOn();
-    // How many contacts from before `today` were not sent to LoTW yet.
-    std::optional<int> older(const QDateTime& today);
-    // Sends the contacts from `today` on or, with `older`, all that are in the
-    // log now too.
+    // What is lent stays so, because it may be on its way to LoTW.
     bool turnOn(const QDateTime& today, bool older);
     bool turnOff();
-    // Puts what is new in the log in the queue, up to LogbookStore::kBatch
-    // contacts at a time. True when there is more. Contacts from a file or
-    // from another service are only sent when they were there as `older`.
-    std::optional<bool> takeNew();
 
     // A station location as contacts name it, or an empty name for those that
     // name none.
@@ -100,23 +87,17 @@ public:
     bool setSince(const QString& since);
 
 private:
-    struct Sending {
-        bool on{false};
-        qint64 from{0};    // Seconds. No contact from before this.
-        qint64 after{0};   // The last contact that was looked at.
-        qint64 olderTo{0}; // The last one that was in the log when it was turned on.
-        qint64 day{0};     // When the day began whose contacts may go.
-        qint64 upTo{0};    // The last of them.
+    // Contacts go once a day.
+    struct Day {
+        qint64 began{0}; // Seconds. 0 when all of them may go.
+        qint64 upTo{0};  // The last contact that may go.
     };
-    std::optional<Sending> sending();
-    bool save(const Sending& sending);
+    std::optional<Day> day();
+    bool saveDay(const Day& day); // Inside a write.
     bool run(const QString& sql, const QVariantList& values = {});
     // All of it or nothing.
     template <class F> bool write(F changes);
-    bool clearQueue();
-    std::optional<QString> resume(const QString& destination);
     bool storeResume(const QString& destination, const QString& resume);
-    LogbookStore& m_store;
 };
 
 } // namespace NereusSDR

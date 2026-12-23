@@ -29,6 +29,9 @@ const QString& destination()
 // Where ServiceQueue keeps how sending with one TQSL station location goes.
 QString courseOf(const QString& tqsl) { return QStringLiteral("tqsl#") + tqsl; }
 
+// Where the day is kept whose contacts may go.
+const QString kDay = QStringLiteral("day");
+
 // SQL would take a null string for NULL.
 QString text(const QString& value) { return value.isNull() ? QStringLiteral("") : value; }
 QString textOf(const QUuid& id) { return id.toString(QUuid::WithoutBraces); }
@@ -38,11 +41,6 @@ constexpr qsizetype kMostBytes = 180 * 1024;
 constexpr qsizetype kLongestField = 100;
 constexpr qint64 kKeepLeasesSec = 30LL * 24 * 60 * 60;
 
-// Of `c`, a contact. Another program may have sent it, and says so in ADIF. One
-// that LoTW has confirmed is there too.
-constexpr auto kNotSent = "c.deleted_at IS NULL AND CAST(c.adif AS TEXT) NOT LIKE '%<LOTW_QSL_SENT:1>Y%' "
-                          "AND coalesce(c.lotw_rcvd,'') NOT IN ('Y','V') "
-                          "AND NOT EXISTS(SELECT 1 FROM service_sent s WHERE s.service='lotw' AND s.uid=c.uid)";
 // A lease from far ahead means that the clock was wrong.
 constexpr auto kWaiting = "FROM service_queue q JOIN contacts c ON c.uid=q.uid "
                           "JOIN service_places p ON p.service=q.service AND p.place=coalesce(c.location_id,'') "
@@ -107,6 +105,13 @@ ServiceProblem problemOf(TqslOutcome::Kind kind)
 
 } // namespace
 
+// One that LoTW has confirmed is there too.
+LotwLog::LotwLog(LogbookStore& store)
+    : ServiceLog(store, service(), destination(), {QStringLiteral("<LOTW_QSL_SENT:1>Y")},
+                 QStringLiteral("coalesce(c.lotw_rcvd,'') NOT IN ('Y','V')"))
+{
+}
+
 bool LotwLog::run(const QString& sql, const QVariantList& values)
 {
     QSqlQuery query(m_store.m_db);
@@ -123,19 +128,6 @@ template <class F> bool LotwLog::write(F changes)
     return m_store.commit(false);
 }
 
-std::optional<QString> LotwLog::resume(const QString& where)
-{
-    m_store.m_error.clear();
-    if (!m_store.hasHistory()) {
-        m_store.fail(QStringLiteral("This cannot be used until the logbook is upgraded."));
-        return std::nullopt;
-    }
-    QSqlQuery query(m_store.m_db);
-    if (!m_store.ask(query, "SELECT coalesce(resume,'') FROM service_state WHERE service=? AND destination=?",
-                     {service(), where})) { return std::nullopt; }
-    return query.next() ? query.value(0).toString() : QString();
-}
-
 // Inside a write.
 bool LotwLog::storeResume(const QString& where, const QString& resume)
 {
@@ -144,106 +136,33 @@ bool LotwLog::storeResume(const QString& where, const QString& resume)
                {service(), where, text(resume)});
 }
 
-std::optional<LotwLog::Sending> LotwLog::sending()
+std::optional<LotwLog::Day> LotwLog::day()
 {
-    const std::optional<QString> stored = resume(destination());
+    const std::optional<QString> stored = resume(kDay);
     if (!stored) { return std::nullopt; }
     const QJsonObject json = QJsonDocument::fromJson(stored->toUtf8()).object();
-    return Sending{json.value("on").toBool(), json.value("from").toInteger(), json.value("after").toInteger(),
-                   json.value("olderTo").toInteger(), json.value("day").toInteger(), json.value("upTo").toInteger()};
+    return Day{json.value("began").toInteger(), json.value("upTo").toInteger()};
 }
 
-// Inside a write.
-bool LotwLog::save(const Sending& sending)
+bool LotwLog::saveDay(const Day& day)
 {
-    const QJsonObject json{{"on", sending.on}, {"from", sending.from}, {"after", sending.after},
-                           {"olderTo", sending.olderTo}, {"day", sending.day}, {"upTo", sending.upTo}};
-    return storeResume(destination(), QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)));
-}
-
-std::optional<bool> LotwLog::isOn()
-{
-    const std::optional<Sending> now = sending();
-    return now ? std::optional(now->on) : std::nullopt;
-}
-
-std::optional<int> LotwLog::older(const QDateTime& today)
-{
-    if (!sending()) { return std::nullopt; }
-    QSqlQuery query(m_store.m_db);
-    if (!m_store.ask(query, "SELECT count(*) FROM contacts c WHERE c.utc<? AND " + QString::fromLatin1(kNotSent),
-                     {today.toSecsSinceEpoch()}) || !query.next()) { return std::nullopt; }
-    return query.value(0).toInt();
+    const QJsonObject json{{"began", day.began}, {"upTo", day.upTo}};
+    return storeResume(kDay, QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)));
 }
 
 bool LotwLog::turnOn(const QDateTime& today, bool older)
 {
-    if (!sending()) { return false; }
-    Sending next;
-    next.on = true;
-    next.from = older ? 0 : today.toSecsSinceEpoch();
-    if (older) {
-        QSqlQuery query(m_store.m_db);
-        if (!m_store.ask(query, "SELECT coalesce(max(id),0) FROM contacts") || !query.next()) { return false; }
-        next.olderTo = query.value(0).toLongLong();
-    }
-    return write([&] { return clearQueue() && save(next); });
+    return write([&] { return saveDay({}); }) && ServiceLog::turnOn(today, older);
 }
 
 bool LotwLog::turnOff()
 {
-    return write([&] { return clearQueue() && save({}); });
-}
-
-// Inside a write. The log is gone through from the start when it is turned on.
-// What is lent stays so, because it may be on its way to LoTW.
-bool LotwLog::clearQueue()
-{
-    return run("DELETE FROM service_queue WHERE service=? AND destination=?", {service(), destination()});
-}
-
-std::optional<bool> LotwLog::takeNew()
-{
-    std::optional<Sending> now = sending();
-    if (!now) { return std::nullopt; }
-    if (!now->on) { return false; }
-    QSqlQuery query(m_store.m_db);
-    if (!m_store.ask(query, "SELECT coalesce(max(id),0) FROM contacts") || !query.next()) { return std::nullopt; }
-    const qint64 last = query.value(0).toLongLong();
-    query.finish();
-    if (last <= now->after) { return false; }
-    // A contact that is older than the history has no entry there.
-    if (!m_store.ask(query, "SELECT c.id,c.uid FROM contacts c WHERE c.id>? AND c.id<=? AND (?=0 OR c.utc>=?) AND "
-                                + QString::fromLatin1(kNotSent)
-                                + " AND (c.id<=? OR coalesce((SELECT source FROM changes h WHERE h.uid=c.uid AND h.kind='add' "
-                                  "ORDER BY h.seq LIMIT 1),'operator') IN ('operator','old-device','wsjtx')) "
-                                  "ORDER BY c.id LIMIT ?",
-                     {now->after, last, now->from, now->from, now->olderTo, LogbookStore::kBatch})) { return std::nullopt; }
-    QStringList found;
-    qint64 reached = last;
-    while (query.next()) {
-        found.append(query.value(1).toString());
-        if (found.size() == LogbookStore::kBatch) { reached = query.value(0).toLongLong(); }
-    }
-    if (query.lastError().isValid()) {
-        m_store.failDatabase(query.lastError(), false);
-        return std::nullopt;
-    }
-    query.finish();
-    now->after = reached;
-    const bool ok = write([&] {
-        for (const QString& uid : std::as_const(found)) {
-            if (!run("INSERT OR IGNORE INTO service_queue(service,destination,uid,action) VALUES(?,?,?,'add')",
-                     {service(), destination(), uid})) { return false; }
-        }
-        return save(*now);
-    });
-    return ok ? std::optional(reached < last) : std::nullopt;
+    return ServiceLog::turnOff() && write([&] { return saveDay({}); });
 }
 
 std::optional<QVector<LotwLog::Place>> LotwLog::places()
 {
-    if (!sending()) { return std::nullopt; }
+    if (!isOn()) { return std::nullopt; }
     QSqlQuery query(m_store.m_db);
     if (!m_store.ask(query, "SELECT n.place,p.name,(SELECT count(*) FROM service_queue q JOIN contacts c ON c.uid=q.uid "
                             "WHERE q.service=? AND q.destination=? AND c.deleted_at IS NULL AND q.last_refusal IS NULL "
@@ -272,12 +191,13 @@ bool LotwLog::setPlace(const QString& place, const std::optional<QString>& tqsl)
 
 std::optional<QVector<LotwLog::Course>> LotwLog::courses(const QDateTime& now, const QDateTime& night)
 {
-    const std::optional<Sending> sent = sending();
-    if (!sent) { return std::nullopt; }
+    const std::optional<bool> on = isOn();
+    const std::optional<Day> today = day();
+    if (!on || !today) { return std::nullopt; }
     QVector<Course> out;
-    if (!sent->on) { return out; }
+    if (!*on) { return out; }
     // Once the next day has begun, everything that is there by then may go.
-    const qint64 upTo = sent->day < night.toSecsSinceEpoch() ? std::numeric_limits<qint64>::max() : sent->upTo;
+    const qint64 upTo = today->began < night.toSecsSinceEpoch() ? std::numeric_limits<qint64>::max() : today->upTo;
     const qint64 at = now.toSecsSinceEpoch();
     QSqlQuery query(m_store.m_db);
     if (!m_store.ask(query, "SELECT p.name,sum(CASE WHEN " + QString::fromLatin1(kFree) + " THEN 1 ELSE 0 END),"
@@ -324,8 +244,9 @@ std::optional<QVector<LotwLog::Course>> LotwLog::courses(const QDateTime& now, c
 
 std::optional<LotwLog::Lot> LotwLog::lend(const QDateTime& now, const QDateTime& night, const std::optional<QStringList>& tqsl)
 {
-    std::optional<Sending> sent = sending();
-    if (!sent || !sent->on) { return std::nullopt; }
+    const std::optional<bool> on = isOn();
+    std::optional<Day> today = day();
+    if (!on || !*on || !today) { return std::nullopt; }
     const std::optional<QVector<Course>> all = courses(now, night);
     if (!all) { return std::nullopt; }
     const auto course = std::find_if(all->cbegin(), all->cend(), [&tqsl](const Course& one) {
@@ -342,13 +263,13 @@ std::optional<LotwLog::Lot> LotwLog::lend(const QDateTime& now, const QDateTime&
         const qint64 old = at - kKeepLeasesSec;
         if (!run("DELETE FROM service_lent WHERE lease IN (SELECT id FROM service_leases WHERE until<?)", {old})
             || !run("DELETE FROM service_leases WHERE until<?", {old})) { return false; }
-        if (sent->day < night.toSecsSinceEpoch()) {
+        if (today->began < night.toSecsSinceEpoch()) {
             QSqlQuery query(m_store.m_db);
             if (!m_store.ask(query, "SELECT coalesce(max(id),0) FROM contacts") || !query.next()) { return false; }
-            sent->day = night.toSecsSinceEpoch();
-            sent->upTo = query.value(0).toLongLong();
+            today->began = night.toSecsSinceEpoch();
+            today->upTo = query.value(0).toLongLong();
             query.finish();
-            if (!save(*sent)) { return false; }
+            if (!saveDay(*today)) { return false; }
         }
         struct Row {
             qint64 id{0};
@@ -362,7 +283,7 @@ std::optional<LotwLog::Lot> LotwLog::lend(const QDateTime& now, const QDateTime&
             QSqlQuery query(m_store.m_db);
             if (!m_store.ask(query, "SELECT q.id,q.uid,c.rev,c.adif " + QString::fromLatin1(kWaiting) + " AND p.name=? AND "
                                         + QString::fromLatin1(kFree) + " ORDER BY q.id LIMIT ?",
-                             {service(), destination(), sent->upTo, out.tqsl, at, at + 2 * kLeaseSec, kMostLent})) { return false; }
+                             {service(), destination(), today->upTo, out.tqsl, at, at + 2 * kLeaseSec, kMostLent})) { return false; }
             while (query.next()) {
                 rows.append({query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toLongLong(),
                              query.value(3).toByteArray()});
@@ -395,7 +316,7 @@ std::optional<LotwLog::Lot> LotwLog::lend(const QDateTime& now, const QDateTime&
 std::optional<LotwLog::Settled> LotwLog::settle(const QUuid& lease, TqslOutcome::Kind kind, const QDateTime& now,
                                                 const QDateTime& night)
 {
-    if (!sending()) { return std::nullopt; }
+    if (!isOn()) { return std::nullopt; }
     const QString id = textOf(lease);
     QString tqsl;
     bool whole = false;
@@ -412,7 +333,7 @@ std::optional<LotwLog::Settled> LotwLog::settle(const QUuid& lease, TqslOutcome:
     const bool ok = write([&] {
         if (whole && sent) {
             // As it was signed: the same record, with the same TQSL location.
-            if (!run("INSERT OR IGNORE INTO service_sent(service,uid,at) SELECT l.service,l.uid,? FROM service_lent l "
+            if (!run("INSERT OR IGNORE INTO service_sent(service,uid,at,rev) SELECT l.service,l.uid,?,l.rev FROM service_lent l "
                      "JOIN contacts c ON c.uid=l.uid AND c.rev=l.rev "
                      "JOIN service_places p ON p.service=l.service AND p.place=coalesce(c.location_id,'') AND p.name=? "
                      "WHERE l.lease=?", {now.toSecsSinceEpoch(), tqsl, id})
@@ -440,11 +361,11 @@ std::optional<LotwLog::Settled> LotwLog::settle(const QUuid& lease, TqslOutcome:
 
 bool LotwLog::sendNow()
 {
-    std::optional<Sending> now = sending();
-    if (!now) { return false; }
-    now->day = 0;
+    std::optional<Day> today = day();
+    if (!today) { return false; }
+    today->began = 0;
     return write([&] {
-        return (!now->on || save(*now))
+        return saveDay(*today)
             && run("UPDATE service_queue SET last_refusal=NULL WHERE service=? AND destination=?", {service(), destination()})
             && run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL WHERE service=? "
                    "AND destination LIKE 'tqsl#%'", {service()});
@@ -453,9 +374,6 @@ bool LotwLog::sendNow()
 
 std::optional<QString> LotwLog::since() { return resume(QString::fromLatin1(kConfirmations)); }
 
-bool LotwLog::setSince(const QString& since)
-{
-    return write([&] { return storeResume(QString::fromLatin1(kConfirmations), since); });
-}
+bool LotwLog::setSince(const QString& since) { return setResume(QString::fromLatin1(kConfirmations), since); }
 
 } // namespace NereusSDR
