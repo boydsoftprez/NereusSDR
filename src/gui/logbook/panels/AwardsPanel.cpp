@@ -66,7 +66,8 @@ QString modeWords(const QString& group)
 int sizeOf(Award award) { return award == Award::Counties ? kUsCounties : static_cast<int>(awardEntries(award).size()); }
 
 // A number that opens its contacts.
-QPushButton* makeFigure(const QString& name, const char* classic, int px, QWidget* parent, int least = 0)
+QPushButton* makeFigure(const QString& name, const char* classic, int px, QWidget* parent, int least = 0,
+                        const QString& side = QStringLiteral("left"))
 {
     auto* button = new QPushButton(parent);
     button->setObjectName(name);
@@ -79,7 +80,7 @@ QPushButton* makeFigure(const QString& name, const char* classic, int px, QWidge
         "QPushButton#%1:hover, QPushButton#%1:focus { text-decoration: underline; }"
         "QPushButton#%1:disabled { color: %4; }")
         .arg(name, tone, QString::number(px), colour(Style::kTextSecondary, "text-secondary").name(),
-             QString::number(least), least > 0 ? QStringLiteral("right") : QStringLiteral("left")));
+             QString::number(least), side));
     return button;
 }
 
@@ -227,13 +228,6 @@ public:
         setAccessibleName(QStringList{awardTitle(m_award), m_worked->accessibleName(), confirmed}.join(QStringLiteral(", ")));
         update();
     }
-    QSize sizeHint() const override { return layout()->sizeHint(); }
-    bool hasHeightForWidth() const override { return true; }
-    int heightForWidth(int width) const override
-    {
-        // Without the line about the goal there is nothing in it that wraps.
-        return layout()->hasHeightForWidth() ? layout()->heightForWidth(width) : layout()->sizeHint().height();
-    }
 
 protected:
     void paintEvent(QPaintEvent*) override
@@ -284,7 +278,7 @@ public:
             .arg(bandColour(band).name(), colour(Style::kBorder, "border").name()));
         row->addWidget(m_choose);
         row->addStretch(1);
-        m_worked = makeFigure(QStringLiteral("awardBandWorked"), Style::kTextPrimary, 12, this, 22);
+        m_worked = makeFigure(QStringLiteral("awardBandWorked"), Style::kTextPrimary, 12, this, 22, QStringLiteral("right"));
         m_confirmed = makeFigure(QStringLiteral("awardBandConfirmed"), Style::kGreenText, 12, this, 18);
         QLabel* const between = makeLabel(QStringLiteral("awardBandBetween"), 12, Style::kTextSecondary, this);
         between->setText(QStringLiteral("/"));
@@ -578,9 +572,7 @@ AwardsPanel::AwardsPanel(LogbookAccess* logbook, QWidget* parent) : LogbookPanel
     together->setContentsMargins(0, 0, 0, 0);
     together->setSpacing(10);
     m_worked = makeFigure(QStringLiteral("awardWorked"), Style::kTextPrimary, 12, figures);
-    m_worked->setIcon(keyTo(workedTone(), 90));
     m_confirmed = makeFigure(QStringLiteral("awardConfirmed"), Style::kGreenText, 12, figures);
-    m_confirmed->setIcon(keyTo(confirmedTone(), 62));
     for (QPushButton* const figure : {m_worked, m_confirmed}) {
         figure->setIconSize({10, 10});
         figure->setFixedHeight(24);
@@ -904,7 +896,12 @@ void AwardsPanel::arrange()
     m_cardArea->setVisible(!narrow);
     m_heading->setVisible(!narrow);
     m_awardChoice->setVisible(narrow);
-    m_bandBox->setVisible(height() >= kRoomForBands);
+    const bool low = height() < kRoomForBands;
+    m_bandBox->setVisible(!low);
+    if (m_worked->icon().isNull() != low) {
+        m_worked->setIcon(low ? QIcon() : keyTo(workedTone(), 90));
+        m_confirmed->setIcon(low ? QIcon() : keyTo(confirmedTone(), 62));
+    }
     const int room = width() - 12 - (narrow ? 0 : kCards + 8);
     const int columns = std::clamp((room + 16) / (kBandLine + 16), 1, 5);
     for (BandLine* const line : std::as_const(m_bandLines)) { m_bandGrid->removeWidget(line); }
