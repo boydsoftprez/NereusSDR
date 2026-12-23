@@ -320,13 +320,21 @@ std::optional<WavelogReceive::Prepared> WavelogReceive::newContact(qint64 number
                                                                    const QMap<int, QJsonObject>& stations, bool bringBack)
 {
     const Values there = WavelogFields::ofWavelog(reported);
-    const auto known = m_queue.rows(QStringLiteral("SELECT l.uid FROM wavelog_links l JOIN contacts c ON c.uid=l.uid "
+    const auto known = m_queue.rows(QStringLiteral("SELECT l.uid,coalesce(json_extract(l.was,'$.call'),json_extract(l.was,'$.wavelog.call')),"
+                                                   "coalesce(json_extract(l.was,'$.at'),json_extract(l.was,'$.wavelog.time_on')) "
+                                                   "FROM wavelog_links l JOIN contacts c ON c.uid=l.uid "
                                                    "WHERE l.destination=? AND l.contact_number=? AND l.reported=''"),
                                     {m_setup.place, number});
     if (!known) { return std::nullopt; }
     QVector<QUuid> names;
-    const QUuid before = known->isEmpty() ? QUuid() : QUuid(known->first().first().toString());
-    if (bringBack && !before.isNull()) { names.append(before); }
+    // The one that was left out under this number, if it is still that one there.
+    QUuid before;
+    if (bringBack && !known->isEmpty()) {
+        const QVariantList& row = known->first();
+        const Values was{{kCall, row.at(1).toString()}, {kTimeOn, row.at(2).toString()}};
+        if (!was.value(kCall).isEmpty() && !WavelogCompare::isAnother(was, there)) { before = QUuid(row.at(0).toString()); }
+    }
+    if (!before.isNull()) { names.append(before); }
     names << uidOf(QStringLiteral("contact"), number)
           << uidOf(QStringLiteral("contact/") + there.value(kCall) + u'/' + there.value(kTimeOn), number);
     Link link;

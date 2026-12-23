@@ -839,6 +839,7 @@ nereus_add_test(tst_qrz_lookup_service CORE_ONLY fakes/FakeHttpService.cpp
 nereus_add_test(tst_wavelog_sync fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
 nereus_add_test(tst_wavelog_v2 fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
 nereus_add_test(tst_wavelog_mirror fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_split_test(tst_wavelog_mirror ENV NEREUS_WAVELOG_MIRROR_GROUP GROUPS refilled matched)
 nereus_add_test(tst_wavelog_compare)
 target_compile_definitions(tst_wavelog_compare PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_store)

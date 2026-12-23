@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of what comes from Wavelog into the log.
+#include "TestFunctionGroups.h"
 #include "core/logbook/LogbookBackups.h"
 #include "fakes/FakeWavelogServer.h"
 #include "fakes/WavelogTestLog.h"
 
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QTimeZone>
@@ -961,6 +963,19 @@ private slots:
         run.apply(LogAction::Restore, QUuid(one(m_path, "SELECT uid FROM contacts WHERE callsign='" + callOf(0) + "'").toString()));
         QTRY_COMPARE(m_server->contacts.size(), 4);
         QCOMPARE(m_server->contacts[number]["call"].toString(), "K2OTHER");
+        QTRY_COMPARE(queued(), "");
+
+        // Neither does matching the logs again bring back the one before it.
+        const int second = m_server->contacts.keys().at(1);
+        run.apply(LogAction::Delete, uidOf(callOf(1)));
+        QTRY_COMPARE(m_server->contacts.size(), 3);
+        QTRY_COMPARE(queued(), "");
+        m_server->reuse(second, there("K3OTHER", {}, "17:00:00"));
+        QCOMPARE(run.ask(kFirstLook)["onlyWavelog"].toInt(), 1);
+        QCOMPARE(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["broughtIn"].toInt(), 1);
+        QVERIFY(contact(run, uidOf(callOf(1))).deletedAt.isValid());
+        QCOMPARE(contacts(run).size(), 4);
+        QCOMPARE(count("contacts WHERE callsign='K3OTHER' AND deleted_at IS NULL"), 1);
     }
 
     // ---- What is sent
@@ -1415,5 +1430,38 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestWavelogMirror)
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestWavelogMirror test;
+    // Together the cases come near ctest's limit of 120 s, so they run as three
+    // entries of this binary (tests/CMakeLists.txt). A new one is in the first.
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_WAVELOG_MIRROR_GROUP",
+        {{QStringLiteral("refilled"),
+          {QStringLiteral("newNumbersInWavelogDoubleNothing"),
+           QStringLiteral("aNewNumberThatFitsTwiceIsAskedAbout"),
+           QStringLiteral("reusedNumbersOverwriteNothing"),
+           QStringLiteral("manyOtherCallsOrTimesStopAndAskOnce"),
+           QStringLiteral("anotherContactUnderAnOldNumberIsNotOverwritten"),
+           QStringLiteral("aNumberThatIsUsedAgainIsSeen"),
+           QStringLiteral("aTimeThatIsAskedAboutIsNotSent"),
+           QStringLiteral("aStartAloneLeavesTheEndThere"),
+           QStringLiteral("aCardGoesWithItsDate"),
+           QStringLiteral("whatWavelogCutsIsSaid")}},
+         {QStringLiteral("matched"),
+          {QStringLiteral("undoingTheMatchSendsNothing"),
+           QStringLiteral("undoingWhatALookBroughtInDeletesNothingThere"),
+           QStringLiteral("nothingLargeHappensWithoutItsBackup"),
+           QStringLiteral("whatTheLogWillNotTakeIsNamed"),
+           QStringLiteral("aMatchThatIsUndoneMeanwhileStops"),
+           QStringLiteral("aMatchIsRefusedWhenSomethingWasDeletedThere"),
+           QStringLiteral("smallDifferencesOfANewPairAreNone"),
+           QStringLiteral("aDuplicateWithAnotherSidebandIsLinked"),
+           QStringLiteral("aContactWithoutABandIsNotTakenInTwice"),
+           QStringLiteral("theWorkGrowsNoFasterThanTheLog"),
+           QStringLiteral("aLocationThatIsNotToBeSentStaysSo")}}});
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_wavelog_mirror.moc"

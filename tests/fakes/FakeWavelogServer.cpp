@@ -173,8 +173,10 @@ int FakeWavelogServer::renumber(int id)
 
 void FakeWavelogServer::reuse(int id, QJsonObject contact)
 {
+    const int last = m_last;
+    contact = contacts.take(put(contact, contact["station_id"].toInt(3)));
     contact["id"] = id;
-    m_last = std::max(m_last, id);
+    m_last = std::max(last, id);
     contacts.insert(id, contact);
 }
 
