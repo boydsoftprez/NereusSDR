@@ -4,6 +4,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): where the output pins switch, the
+//               radio's keyer waits for them instead of staying off. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the keyer waits for the new band's drive after a band change
 //               under a key. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the keyer stays off where a key
@@ -215,6 +218,37 @@ bool CwKeyerController::txOnTransverterBand() const
     return tx != nullptr && tx->transverterSlot() >= 0;
 }
 
+// NereusSDR-original. The keyer can wait on a radio that makes no CW with its
+// enable off, whatever its key does. True of every ANAN and of the Hermes and
+// Orion families they come from, on both protocols.
+// From TAPR Hermes, Hermes10E, Angelia, Orion and Orion_MkII .v [@e7c6584]
+// (Protocol 1: CW_char = keyout & internal_CW & run) and n1gp-Anvelina_PROIII
+// Orion.v:1751,2062 [@8e86a61] and TAPR's Protocol 2 sources [@e7c6584] (CW RF
+// only with break-in or the host's PTT).
+// The Hermes Lite 2 sends from its key jack whatever the host says
+// (Hermes-Lite2 gateware/rtl/control.v, cw_keydown [@7472bd1]), Metis with the
+// HPSDR kit raises PTT from its keyer without break-in, and nothing is known
+// of the Red Pitaya's: CW stays off there.
+bool CwKeyerController::radioWaitsForPins() const
+{
+    if (m_radio.hardwareProfile().model == HPSDRModel::REDPITAYA) {
+        return false;
+    }
+    switch (m_radio.currentRadioInfo().boardType) {
+    case HPSDRHW::Hermes:
+    case HPSDRHW::HermesII:
+    case HPSDRHW::Angelia:
+    case HPSDRHW::Orion:
+    case HPSDRHW::OrionMKII:
+    case HPSDRHW::Saturn:
+    case HPSDRHW::SaturnMKII:
+    case HPSDRHW::HermesC10:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool CwKeyerController::interlockArmed() const
 {
     const SmartSdrApiListener* listener = m_radio.smartSdrListener();
@@ -244,7 +278,7 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
     in.radioLinkDown = m_radio.isRadioLinkDown();
     in.radioChangeUnderway = m_radio.stationRadioChangeUnderway();
     in.stopLatched = m_stopLatched;
-    in.transmitPinsSwitch = m_radio.transmitPinsSwitchOnCwKey();
+    in.transmitPinsSwitch = m_radio.cwPinsSwitch() && !radioWaitsForPins();
     in.bandChangePending = m_radio.transmitRoutePending() || m_radio.transmitDriveWaits();
     if (const MoxController* mox = m_radio.moxController()) {
         in.interlockRefusal = mox->interlockRefusal().text;
@@ -322,8 +356,11 @@ void CwKeyerController::evaluate()
     }
 
     CwWireState wire;
-    wire.enable = result.allowed;
-    wire.breakIn = result.allowed
+    wire.pinsFirst = m_radio.cwPinsSwitch() && radioWaitsForPins();
+    const MoxController* const mox = m_radio.moxController();
+    wire.enable = result.allowed
+        && (!wire.pinsFirst || (mox != nullptr && mox->cwKeyerMayRun()));
+    wire.breakIn = result.allowed && !wire.pinsFirst
         && (mode == CwBreakInMode::Semi || mode == CwBreakInMode::Qsk);
     wire.keyerMode = tm.cwKeyerMode();
     wire.speedWpm = tm.cwKeyerSpeed();
@@ -335,19 +372,26 @@ void CwKeyerController::evaluate()
                                               tm.monitorVolume());
     wire.sidetoneFreqHz = m_radio.cwPitchHz();
     wire.rfDelayMs = cwRfDelayMs(tm.cwKeyDownDelayMs(), tm.cwKeyerSpeed());
-    wire.hangMs = cwHangMs(mode, tm.cwBreakInDelayMs(), tm.cwKeyUpDelayMs());
+    // With pinsFirst the host keeps the hang (RadioModel), and the radio none.
+    wire.hangMs = wire.pinsFirst
+        ? 0 : cwHangMs(mode, tm.cwBreakInDelayMs(), tm.cwKeyUpDelayMs());
     wire.qskTxAttenuation = result.allowed && mode == CwBreakInMode::Qsk;
     applyCwWireClamps(wire);
 
+    const QString jackReason = result.allowed && wire.pinsFirst
+        ? QString::fromLatin1(kCwJackNeedsMoxReason) : QString();
+
     const bool stateChanged = result.allowed != m_result.allowed
         || !(result.refusal == m_result.refusal) || mode != m_effectiveMode
-        || qskReason != m_qskReason || semiReason != m_semiReason;
+        || qskReason != m_qskReason || semiReason != m_semiReason
+        || jackReason != m_jackReason;
     const bool wireChanged = !(wire == m_wire);
 
     m_result = result;
     m_effectiveMode = mode;
     m_qskReason = qskReason;
     m_semiReason = semiReason;
+    m_jackReason = jackReason;
     m_wire = wire;
 
     if (stateChanged) {

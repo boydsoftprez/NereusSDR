@@ -97,6 +97,9 @@
 // placed. Corrections for review findings. J.J. Boyd (KG4VCF), AI-assisted
 // via Anthropic Claude Code.
 //
+// 2026-12-23: Transverters (VHF0-VHF13): the keyer's jackUnavailableReason is
+// placed. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//
 //   2026-10-11  J.J. Boyd / KG4VCF  Band filters that combine: RadioModel's
 //                                    sharedLnaReason is scanned, and the
 //                                    note it gives the filter label
@@ -1245,8 +1248,12 @@ const QList<ReasonSource>& reasonSources()
         {"src/models/RadioModel.h", {QStringLiteral("setCwxHolderRefusal")}, {}, 0, {},
          {QStringLiteral("std::move(probe)")}},
         {"src/models/CwKeyerController.h",
-         {QStringLiteral("qskUnavailableReason"), QStringLiteral("semiUnavailableReason")}, {}, 0,
-         {}, {QStringLiteral("m_qskReason"), QStringLiteral("m_semiReason")}},
+         {QStringLiteral("qskUnavailableReason"), QStringLiteral("semiUnavailableReason"),
+          // Transverters: kCwJackNeedsMoxReason, plain by
+          // tst_transverter_tx_model.
+          QStringLiteral("jackUnavailableReason")}, {}, 0,
+         {}, {QStringLiteral("m_qskReason"), QStringLiteral("m_semiReason"),
+              QStringLiteral("m_jackReason")}},
         // CW transmit final fix wave F2: transmit's cwQskUnavailableReason
         // carries the keyer controller's reason (CwKeyerController.cpp,
         // scanned); its setter and getter have no words of their own.

@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): CW where the output pins switch
+//               (cwPinsSwitch, syncCwPinKeying). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: every band: a change on the air that passes a band edge ends
 //               the key first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -1203,6 +1206,7 @@ class QTimer;   // Core speaker's delay readout (native audio plan Task 21)
 #include <algorithm>  // std::clamp (used by computeWireDriveForTest)
 #include "core/session/RemoteMicSource.h"
 #include <atomic>     // AM Mod Monitor flags
+#include <chrono>
 #include <array>      // std::array (HL2 temp averaging ring)
 #include <functional> // R-R3-21 DSP > Options apply observer (test seam)
 #include <vector>
@@ -2310,8 +2314,12 @@ public:
     /// True while the transmit slice is on a transverter whose OC pins a CW
     /// key would change. The app switches the pins ahead of its own key; a
     /// key in the radio's jack sends before the app knows, so the radio's
-    /// keyer stays off (JJ's decision, 2026-12-22).
+    /// keyer stays off in receive (JJ's decision, 2026-12-22).
     bool transmitPinsSwitchOnCwKey() const;
+    /// The same, as it holds for the key now on: true from its first step to
+    /// its last (MoxController's CwKeyerStep), and unchanged by a pin edit
+    /// that waits for the unkey.
+    bool cwPinsSwitch() const;
     /// What drives TUNE on the band the radio transmits on.
     DrivePowerSource tuneDrivePowerSourceInUse() const
     {
@@ -6076,6 +6084,9 @@ public:
     /// iPhone app Task 75: band tracking (the per-band antenna switch) for
     /// every slice, on a model with no connection; see crossBandForSlice.
     void enableBandTrackingForTest();
+    /// The radio's answer that it has been sent the transverter's switching,
+    /// for a window with no connection (the visual previews).
+    void answerTransmitRouteForTest() { onTransmitRouteSent(m_transmitRouteToken); }
     /// The band whose receive antenna is kept on the relay, if any.
     std::optional<NereusSDR::Band> keptReceiveAntennaBandForTest() const {
         return m_keptRxAntenna ? std::optional(m_keptRxAntenna->band) : std::nullopt;
@@ -8302,6 +8313,9 @@ private:
     const RadioConnection* m_bandOutputsSentTo{nullptr};
     // transmitPinsSwitchOnCwKey as the keyer was last told it.
     bool m_transmitPinsSwitch{false};
+    // An edit would move the transmit pins under a CW key: it waits for the
+    // unkey.
+    bool m_cwPinsHeld{false};
     // Constructor wiring for the TX pin actions' TUNE and two-tone state and
     // for m_ocTuneHold.
     void wireOcTxModes();
@@ -11070,6 +11084,23 @@ private:
     // Sends `state` to the connection when it differs from the last one
     // sent to it (queued onto the connection's thread).
     void pushCwWireState(const CwWireState& state);
+    // CW on a transverter that the output pins switch. MoxController's
+    // CwKeyerStep owns the order; these are its inputs and what follows it:
+    // the connection's reports, the host key line's flow and the hang time of
+    // the CW the app itself sends.
+    void wireCwPinSequence();
+    void requestCwKeyerStep(RadioConnection::CwKeyerWire what, quint64 token);
+    void syncCwPinKeying();
+    void onCwKeyLineActivity();
+    void onCwAppHangTimer();
+    void dropCwKeying();
+    QTimer* m_cwAppHangTimer{nullptr};
+    MoxController::CwKeyerStep m_cwKeyerStepSeen{MoxController::CwKeyerStep::Off};
+    // The key line's posts to onCwKeyLineActivity: one at a time.
+    std::shared_ptr<std::atomic<bool>> m_cwActivityPosted{
+        std::make_shared<std::atomic<bool>>(false)};
+    // The radio's own key was last down.
+    std::chrono::steady_clock::time_point m_cwJackLastDown{};
     // The radio's key status (RadioConnection::radioKeyStatus).
     void onCwRadioKeyStatus(bool dot, bool dash, bool keyOut);
     // R-CW-10: in QSK the TX time-out counts while the radio reports

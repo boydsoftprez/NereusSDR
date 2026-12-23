@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): reportCwKeyerStep. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
 //                bytes, one for receive and one for transmit
 //                (setBandOutputs); no band is read from a frequency here.
@@ -448,6 +450,9 @@ public slots:
     // Answers once every bank of the rotation has gone out after the call,
     // whatever forced banks or HL2 I2C frames come between.
     void reportTransmitRouteSent(quint64 token) override;
+    // Bank 0 (the pins, with MOX in its C0) or bank 13 (the CW enable), in
+    // every other frame, kCwStepSends times.
+    void reportCwKeyerStep(CwKeyerWire what, quint64 token) override;
     // The Alex tab's receive filter rows: the high-pass is re-selected at
     // once (RadioConnection::setAlexHpfEdges).
     void setAlexHpfEdges(const codec::alex::AlexHpfEdges& edges) override;
@@ -1123,6 +1128,18 @@ private:
     quint64 m_routeToken{0};
     quint64 m_routeSentToken{0};
     void noteBankSent(int bank);
+
+    // reportCwKeyerStep: the bank it repeats, the frames left to do it in,
+    // how many must still go out before the answer, and the token to answer
+    // with. Frame lock. A frame is 2.6 ms, so five in every other frame end
+    // inside the 30 ms the pins are given to settle.
+    static constexpr int kCwStepSends = 5;
+    static constexpr int kCwStepSendsToAnswer = 2;
+    int     m_cwStepBank{0};
+    int     m_cwStepFrames{0};
+    int     m_cwStepToAnswer{0};
+    quint64 m_cwStepToken{0};
+    quint64 m_cwStepSentToken{0};
 
     // 3M-1b G.3: force the next sendCommandFrame() to jump to bank 11 so
     // the mic_trs bit (C1 bit 4) lands on the wire within ≤1 frame of

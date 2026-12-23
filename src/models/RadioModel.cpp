@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): CW where the output pins switch:
+//               the app's own CW raises MOX, and the pins do not move under a
+//               CW key. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): transverterFacade; a remote window
 //               has the Core's transverters, and locks transmit for a receive
 //               only one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -6165,6 +6168,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     });
     connect(m_cwKeyerController.get(), &CwKeyerController::keyerStateChanged,
             this, &RadioModel::syncCwKeying);
+    wireCwPinSequence();
     syncCwKeying();
     // Final fix wave F2 (R-CW-20): the Core publishes why QSK is not
     // offered, so every client greys it with these words and a write of QSK
@@ -17107,6 +17111,15 @@ void RadioModel::syncTransmitRoute()
     const TransmitRoute now = transmitRouteNow();
     const TransmitRoute before = std::exchange(m_transmitRoute, now);
     const QPointer<RadioModel> self(this);
+    if (now != before && m_moxController
+        && m_moxController->cwKeyerStep() != MoxController::CwKeyerStep::Off) {
+        // The slice leaves for other pins, or another relay, under a CW key
+        // that the pins were switched for. The key ends in its own order, and
+        // everything that moves waits for it.
+        m_transmitHeldForUnkey = true;
+        m_moxController->setMox(false);
+        if (!self) { return; }
+    }
     if (now != before) {
         if (now.slot >= 0 || m_connectionState == ConnectionState::Connected) {
             holdKeyerForTransmitRoute();
@@ -26477,6 +26490,9 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
         m_lastTransmitStopReason =
             TransmitStopReason{QByteArray(kOpenAntennaStopCode), QByteArray(), -1};
         m_moxController->latchStopAllTx();
+        // Transverters: at once, not after the CW keyer's last element.
+        m_moxController->cutCwKeyer();
+        dropCwKeying();
         m_moxController->setMox(false);
         emit transmitStopped(openAntennaStopText());
         emit transmitStopReasonRaised(m_lastTransmitStopReason.code, -1);
@@ -27562,6 +27578,16 @@ bool RadioModel::transmitPinsSwitchOnCwKey() const
         != m_ocMatrix.maskFor(band, /*tx=*/true, /*tune=*/false, /*twoTone=*/false);
 }
 
+bool RadioModel::cwPinsSwitch() const
+{
+    if (m_moxController != nullptr
+        && m_moxController->cwKeyerStep() != MoxController::CwKeyerStep::Off) {
+        return true;
+    }
+    // While an edit waits for the unkey, the radio has the pins of before it.
+    return m_cwPinsHeld ? m_transmitPinsSwitch : transmitPinsSwitchOnCwKey();
+}
+
 void RadioModel::pushBandOutputs(bool always)
 {
     // The transmit slice is changing under a key: the pins stay with the
@@ -27578,6 +27604,15 @@ void RadioModel::pushBandOutputs(bool always)
     }
     const BandOutputs outputs = bandOutputsNow();
     const bool pinsSwitch = transmitPinsSwitchOnCwKey();
+    // An edit under a CW key that would move the transmit pins, or that they
+    // were switched for, waits for the unkey (transmittingChanged pushes it).
+    m_cwPinsHeld = !always && isTransmitting() && m_moxController != nullptr
+        && (m_moxController->cwKeyerStep() != MoxController::CwKeyerStep::Off
+            || (m_moxController->isCwKeying() && pinsSwitch && !m_transmitPinsSwitch))
+        && (m_bandOutputsSentTo != m_connection || outputs != m_bandOutputsSent);
+    if (m_cwPinsHeld) {
+        return;
+    }
     if (std::exchange(m_transmitPinsSwitch, pinsSwitch) != pinsSwitch && m_cwKeyerController) {
         if (pinsSwitch || m_transmitRoute.slot < 0) {
             // The keyer goes off ahead of the pins that need it off. Off
@@ -33873,6 +33908,19 @@ void RadioModel::teardownConnection()
         m_cwxSender->stop();
         m_cwxSender->setKeyLine(nullptr);
     }
+    // Transverters: MOX and the pins' key end on this connection, the keyer
+    // ahead of them (setMox), whatever step a CW key is in.
+    if (m_moxController
+        && m_moxController->cwKeyerStep() != MoxController::CwKeyerStep::Off) {
+        m_moxController->cutCwKeyer();
+        RadioConnection* const conn = m_connection;
+        QMetaObject::invokeMethod(conn, [conn]() {
+            conn->setMox(false);
+            conn->setTrxRelay(false);
+        });
+    }
+    if (m_cwAppHangTimer) { m_cwAppHangTimer->stop(); }
+    m_connection->cwKeyLine()->direct();
     // CW transmit: no key status comes from a connection going away, and
     // the next one gets the wire state pushed again (wireCwKeyerConnection).
     m_lastPushedCwWire.reset();
@@ -35384,6 +35432,13 @@ void RadioModel::stopTransmitNow(const QString& reason)
     if (m_cwKeyerController) {
         m_cwKeyerController->latchStop(m_cwQskStretch);
     }
+    // Transverters: and ahead of MOX and the pins where the pins switch.
+    if (m_moxController) {
+        m_moxController->cutCwKeyer();
+    }
+    if (m_connection) {
+        m_connection->cwKeyLine()->drop();
+    }
     // CW transmit (R-CW-32): every stop aborts the CWX sender and releases
     // its key bits at once.
     if (m_cwxSender) {
@@ -35587,6 +35642,14 @@ void RadioModel::catchUpTransmitCut(const QString& stopText)
         || (m_cwSerialKey && m_cwSerialKey->isKeying())
         // Hot keys (R-HK-13): and comma and period.
         || (m_cwSoftPaddle && m_cwSoftPaddle->isKeying());
+    // Transverters: a release that waits for the CW keyer's last element
+    // waits no more.
+    if (m_moxController) {
+        m_moxController->cutCwKeyer();
+    }
+    if (m_connection) {
+        m_connection->cwKeyLine()->drop();
+    }
     if (stillKeyed || !transmitReleaseInProgress()) {
         stopAllTx(stopText);
     }
@@ -37793,6 +37856,13 @@ void RadioModel::wireCwKeyerConnection()
     if (!m_connection || !m_cwKeyerController) {
         return;
     }
+    // Before a writer has the line.
+    m_connection->cwKeyLine()->setOnActivity([this, posted = m_cwActivityPosted]() {
+        if (!posted->exchange(true, std::memory_order_acq_rel)) {
+            QMetaObject::invokeMethod(this, &RadioModel::onCwKeyLineActivity,
+                                      Qt::QueuedConnection);
+        }
+    });
     // CW transmit (R-CW-31): the CWX sender keys this connection's line.
     syncCwxKeyLine();
     // CW transmit (R-CW-36): and so does the serial key reader.
@@ -37803,6 +37873,15 @@ void RadioModel::wireCwKeyerConnection()
     connect(m_connection, &RadioConnection::transmitRouteSent,
             this, &RadioModel::onTransmitRouteSent,
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+    if (m_moxController) {
+        connect(m_connection, &RadioConnection::cwKeyerStepSent,
+                m_moxController, &MoxController::onCwKeyerStepSent,
+                static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+        const RadioInfo& info = currentRadioInfo();
+        m_moxController->setCwPttEchoes(info.protocol != ProtocolVersion::Protocol2
+                                        || info.boardType == HPSDRHW::Saturn
+                                        || info.boardType == HPSDRHW::SaturnMKII);
+    }
     // A new connection has been sent nothing: the keyer waits on a
     // transverter, and the relay and PA state goes ahead of the keyer's.
     if (m_transmitRoute.slot >= 0) {
@@ -37817,6 +37896,191 @@ void RadioModel::wireCwKeyerConnection()
     // against the break-in mode really in effect (R-CW-21).
     m_cwKeyerController->reevaluate();
     syncCwKeying();
+    syncCwPinKeying();
+}
+
+// ---------------------------------------------------------------------------
+// CW on a transverter that the output pins switch. NereusSDR-original.
+//
+// The radio's keyer is off in receive there, so it cannot raise PTT for the
+// CW the app sends, as it does on every other band. The app raises MOX itself:
+// the first key-down waits in the key line (CwKeyLine::Flow::Hold), its post
+// here keys PttMode::Cw, MoxController walks the steps, and at On the line
+// lets the keying out in its own time, all of it late by what the first
+// element waited. The hang time then runs here instead of in the radio.
+// ---------------------------------------------------------------------------
+namespace {
+constexpr int kCwAppHangPollMs = 10;
+// After a paddle is let go the radio's keyer may still owe the element it is
+// in, the space after it and the one it remembered: a dash at the heaviest
+// weight (4 dots), a space and a dot.
+constexpr int kCwOwedDots = 6;
+constexpr int kDotMsAtOneWpm = 1200;
+} // namespace
+
+void RadioModel::wireCwPinSequence()
+{
+    if (m_role != Role::Local) {
+        return;
+    }
+    MoxController::CwPinSequence sequence;
+    sequence.applies = [this]() {
+        return m_cwKeyerController && m_cwKeyerController->radioWaitsForPins() && cwPinsSwitch();
+    };
+    sequence.finishMs = [this]() {
+        return m_connection ? int(m_connection->cwKeyLine()->waiting().count()) : 0;
+    };
+    sequence.tailMs = [this]() {
+        return m_cwKeyerController ? cwKeyerTailMs(m_cwKeyerController->wireState()) : 0;
+    };
+    m_moxController->setCwPinSequence(std::move(sequence));
+    connect(m_moxController, &MoxController::cwKeyerStepChanged, this, [this]() {
+        const MoxController::CwKeyerStep before =
+            std::exchange(m_cwKeyerStepSeen, m_moxController->cwKeyerStep());
+        if (m_connection && m_cwKeyerStepSeen == MoxController::CwKeyerStep::Off
+            && before != MoxController::CwKeyerStep::Tail) {
+            // Cut short: what waited for its turn never goes out.
+            m_connection->cwKeyLine()->drop();
+        }
+        if (m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
+        syncCwPinKeying();
+    });
+    // Behind onMoxHardwareFlipped, which queues the pins and MOX.
+    connect(m_moxController, &MoxController::cwPinsReportWanted, this, [this](quint64 token) {
+        requestCwKeyerStep(RadioConnection::CwKeyerWire::Pins, token);
+    }, Qt::QueuedConnection);
+    connect(m_moxController, &MoxController::cwKeyerReportWanted, this, [this](quint64 token) {
+        requestCwKeyerStep(RadioConnection::CwKeyerWire::Keyer, token);
+    });
+    connect(m_cwKeyerController.get(), &CwKeyerController::keyerStateChanged,
+            this, &RadioModel::syncCwPinKeying);
+    m_cwAppHangTimer = new QTimer(this);
+    m_cwAppHangTimer->setSingleShot(true);
+    m_cwAppHangTimer->setTimerType(Qt::PreciseTimer);
+    connect(m_cwAppHangTimer, &QTimer::timeout, this, &RadioModel::onCwAppHangTimer);
+}
+
+void RadioModel::requestCwKeyerStep(RadioConnection::CwKeyerWire what, quint64 token)
+{
+    if (!m_connection) {
+        // Nothing to send it, and nothing to wait for.
+        QMetaObject::invokeMethod(m_moxController, [mox = m_moxController, token]() {
+            mox->onCwKeyerStepSent(token);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    RadioConnection* const conn = m_connection;
+    QMetaObject::invokeMethod(conn, [conn, what, token]() { conn->reportCwKeyerStep(what, token); });
+}
+
+void RadioModel::syncCwPinKeying()
+{
+    if (!m_connection || !m_cwKeyerController || !m_moxController || m_role != Role::Local) {
+        return;
+    }
+    CwKeyLine& line = *m_connection->cwKeyLine();
+    const MoxController::CwKeyerStep step = m_moxController->cwKeyerStep();
+    if (!m_cwKeyerController->pinsFirst()) {
+        if (step == MoxController::CwKeyerStep::Off) {
+            m_cwAppHangTimer->stop();
+            line.direct();
+        }
+        return;
+    }
+    if (!m_cwKeyerController->keyerAllowed()) {
+        line.block();
+        return;
+    }
+    // In Off only MOX sends, so a key before it waits for nothing.
+    const bool semi = m_cwKeyerController->effectiveBreakInMode() == CwBreakInMode::Semi;
+    switch (step) {
+    case MoxController::CwKeyerStep::Pins:
+    case MoxController::CwKeyerStep::Settling:
+    case MoxController::CwKeyerStep::Enabling:
+        line.hold();
+        break;
+    case MoxController::CwKeyerStep::On:
+        line.pass();
+        break;
+    case MoxController::CwKeyerStep::Finishing:
+        break;
+    case MoxController::CwKeyerStep::Off:
+    case MoxController::CwKeyerStep::Stopping:
+    case MoxController::CwKeyerStep::Tail:
+        semi ? line.hold() : line.block();
+        break;
+    }
+}
+
+void RadioModel::dropCwKeying()
+{
+    if (m_cwxSender) {
+        m_cwxSender->stop();
+    }
+    if (m_connection) {
+        m_connection->cwKeyLine()->drop();
+    }
+}
+
+void RadioModel::onCwKeyLineActivity()
+{
+    m_cwActivityPosted->store(false, std::memory_order_release);
+    if (!m_connection || !m_cwKeyerController || !m_moxController
+        || !m_cwKeyerController->pinsFirst() || !m_cwKeyerController->keyerAllowed()
+        || m_cwKeyerController->effectiveBreakInMode() != CwBreakInMode::Semi
+        || !m_connection->cwKeyLine()->busy()) {
+        return;
+    }
+    if (m_moxController->isAppCwKeyHeld() && m_moxController->isMox()) {
+        return;   // the hang timer runs
+    }
+    m_moxController->onAppCwKey(true);
+    if (!m_moxController->isMox()) {
+        // Refused, with its words. Nothing of it may go out later.
+        m_moxController->onAppCwKey(false);
+        dropCwKeying();
+        return;
+    }
+    m_cwJackLastDown = {};
+    m_cwAppHangTimer->start(kCwAppHangPollMs);
+}
+
+void RadioModel::onCwAppHangTimer()
+{
+    if (!m_moxController || !m_moxController->isAppCwKeyHeld()) {
+        return;
+    }
+    if (!m_connection || !m_cwKeyerController) {
+        m_moxController->onAppCwKey(false);
+        return;
+    }
+    const CwKeyLine& line = *m_connection->cwKeyLine();
+    const CwKeyLine::Clock::time_point now = CwKeyLine::Clock::now();
+    if (m_cwKeyerController->radioKeyDown()) {
+        m_cwJackLastDown = now;
+    }
+    if (line.busy() || m_cwJackLastDown == now) {
+        m_cwAppHangTimer->start(kCwAppHangPollMs);
+        return;
+    }
+    // From Thetis console.cs:18523-18533 [v2.10.3.15], as the radio counts it
+    // on every other band (cwHangMs): from the end of the last element, which
+    // the radio sends its RF delay and rise after the key.
+    const TransmitModel& tm = m_transmitModel;
+    const CwWireState wire = m_cwKeyerController->wireState();
+    const int owedMs = kCwOwedDots * kDotMsAtOneWpm / std::max(wire.speedWpm, 1);
+    const int hangMs = cwHangMs(CwBreakInMode::Semi, tm.cwBreakInDelayMs(), tm.cwKeyUpDelayMs())
+        + wire.rfDelayMs + wire.edgeLengthMs + (line.lastWasPaddle() ? owedMs : 0);
+    CwKeyLine::Clock::time_point due = line.lastOut() + std::chrono::milliseconds(hangMs);
+    if (m_cwJackLastDown != CwKeyLine::Clock::time_point{}) {
+        due = std::max(due, m_cwJackLastDown + std::chrono::milliseconds(hangMs + owedMs));
+    }
+    if (now < due) {
+        m_cwAppHangTimer->start(
+            int(std::chrono::ceil<std::chrono::milliseconds>(due - now).count()));
+        return;
+    }
+    m_moxController->onAppCwKey(false);
 }
 
 void RadioModel::pushCwWireState(const CwWireState& state)
@@ -37856,6 +38120,12 @@ void RadioModel::onCwRadioKeyStatus(bool dot, bool dash, bool keyOut)
     // hold (MoxController::onCwKeyStatus).
     if (m_moxController) {
         m_moxController->onCwKeyStatus(dot, dash);
+        // Transverters: allowed, but not from the radio's jack in receive.
+        const QString jackReason = m_cwKeyerController->jackUnavailableReason();
+        if ((dot || dash) && !jackReason.isEmpty() && !isTransmitting()) {
+            m_moxController->reportCwRefusal(
+                TxRefusal{QByteArray(TxRefusals::kNotReady), jackReason, QByteArray()});
+        }
     }
     // R-CW-37: a dot or dash, and the release of the last one, drive the
     // auto mode switch and restart its return.
@@ -38048,6 +38318,8 @@ TxRefusal RadioModel::requestRemoteCwxFor(const QByteArray& device, bool replace
             // R-HK-13: a remote paddle's intent is host intent too.
             m_connection->cwKeyLine()->setSoftDot(false);
             m_connection->cwKeyLine()->setSoftDash(false);
+            // Transverters: nor may what still waits of it go out.
+            m_connection->cwKeyLine()->drop();
             m_connection->finishRemoteCw(previous);
         }
         m_remoteCwActivity = {device, epoch};
@@ -38115,8 +38387,12 @@ void RadioModel::cancelRemoteCw(quint32 epoch)
 {
     if (epoch == 0 || m_remoteCwActivity.epoch != epoch) { return; }
     const auto safety = m_connection ? m_connection->remoteCwSafetyState() : nullptr;
+    // Ended by itself, its last elements may still wait for their time to go
+    // out (transverters); cancelled, they do not.
+    const bool cancelled = m_cwxSender && m_cwxSender->acceptedRemoteEpoch() == epoch;
     if (safety) { safety->invalidate(epoch); }
     if (m_cwxSender) { m_cwxSender->cancelRemoteActivity(epoch); }
+    if (cancelled && m_connection) { m_connection->cwKeyLine()->drop(); }
     if (safety) { m_connection->finishRemoteCw(epoch); }
     m_remoteCwActivity = {};
     if (!isTransmitting()) {

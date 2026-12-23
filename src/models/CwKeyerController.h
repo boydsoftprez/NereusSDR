@@ -33,6 +33,10 @@
 //               slice on one, and the keyer waits for the radio to be sent
 //               the transmit band. J.J. Boyd (KG4VCF), AI-assisted via
 //               Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): where the output pins switch, the
+//               radio's keyer is on only once they have (radioWaitsForPins,
+//               jackUnavailableReason). J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 // =================================================================
 
 #pragma once
@@ -64,6 +68,8 @@ inline constexpr char kCwQskFirmwareReason[] = "QSK needs radio firmware 1.7 or 
 inline constexpr char kCwQskAntennaReason[] =
     "QSK needs the same antenna for receive and transmit.";
 inline constexpr char kCwQskTransverterReason[] = "QSK is off on transverter bands.";
+inline constexpr char kCwJackNeedsMoxReason[] =
+    "On this transverter, turn MOX on before using the key in the radio.";
 inline constexpr char kCwQskHl2Reason[] = "The Hermes Lite 2 can't do QSK.";
 // R-CW-22 (D16): Semi and QSK while an amplifier interlock is armed.
 inline constexpr char kCwAmpInterlockBreakInReason[] =
@@ -89,6 +95,17 @@ public:
     bool semiAvailable() const { return m_semiReason.isEmpty(); }
     QString semiUnavailableReason() const { return m_semiReason; }   // D16
     CwWireState wireState() const { return m_wire; }
+    // The transmit slice is on a transverter that the output pins switch, on
+    // a radio that waits for them: the keyer is on only while the host holds
+    // MOX and the pins have settled (MoxController's CwKeyerStep). CW is
+    // allowed all the same, and keyerAllowed() says so.
+    bool pinsFirst() const { return m_wire.pinsFirst; }
+    // Why the key in the radio's jack does not send from receive; empty when
+    // it does, or when CW is refused for a reason of its own.
+    QString jackUnavailableReason() const { return m_jackReason; }
+    // Whether this radio's keyer can be kept off until the pins have
+    // switched, and off again before they switch back.
+    bool radioWaitsForPins() const;
 
     // Re-evaluates now: for an input with no change signal of its own
     // (RadioModel::setStationRadioChangeUnderway).
@@ -138,6 +155,7 @@ private:
     CwBreakInMode m_effectiveMode{CwBreakInMode::Off};
     QString m_qskReason;
     QString m_semiReason;
+    QString m_jackReason;
     CwWireState m_wire;
 
     bool m_dot{false};

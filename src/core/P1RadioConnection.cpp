@@ -17,6 +17,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): where the output pins switch for
+//                CW, the keyer goes off with and ahead of MOX, and
+//                reportCwKeyerStep. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
 //                bytes, one for receive and one for transmit
 //                (setBandOutputs); no band is read from a frequency here.
@@ -1254,6 +1258,9 @@ void P1RadioConnection::connectToRadio(const RadioInfo& info)
     m_routeBanksToSend = 0;
     m_routeToken = 0;
     m_routeSentToken = 0;
+    m_cwStepFrames = 0;
+    m_cwStepToAnswer = 0;
+    m_cwStepSentToken = 0;
 
     // TX safety: a new link starts unkeyed, whatever a setter delivered
     // before it (see dropTransmitForNewLink). The operator connecting is a
@@ -2753,6 +2760,15 @@ void P1RadioConnection::setMox(bool enabled)
         discardTxIqOnUnkey();
     }
     m_mox = enabled;
+    if (!enabled && m_cwWire.pinsFirst) {
+        // Bank 13 goes in the next frame, ahead of bank 0, which lets the
+        // pins go. The keyer stays off until it is asked for again.
+        m_cwWire.enable = false;
+        m_forceBank13Next = true;
+        m_keyerOffFirst = true;
+        m_cwStepFrames = 0;
+        m_cwStepToAnswer = 0;
+    }
     if (!enabled) {
         // A transverter left while keyed: the PA may come back on now. Bank
         // 0 goes first with MOX clear, then bank 10 (forced below).
@@ -2788,7 +2804,7 @@ void P1RadioConnection::setMox(bool enabled)
 // ---------------------------------------------------------------------------
 void P1RadioConnection::setCwWireState(const CwWireState& s)
 {
-    CwWireState next = s;
+    CwWireState next = cwWireUnderMox(s, m_mox);
     applyCwWireClamps(next);
     if (next.enable != m_cwWire.enable) {
         m_forceBank13Next = true;
@@ -3646,8 +3662,20 @@ void P1RadioConnection::reportTransmitRouteSent(quint64 token)
     m_routeSentToken = 0;
 }
 
+void P1RadioConnection::reportCwKeyerStep(CwKeyerWire what, quint64 token)
+{
+    m_cwStepBank = what == CwKeyerWire::Pins ? 0 : 13;
+    m_cwStepFrames = 2 * kCwStepSends;
+    m_cwStepToAnswer = kCwStepSendsToAnswer;
+    m_cwStepToken = token;
+    m_cwStepSentToken = 0;
+}
+
 void P1RadioConnection::noteBankSent(int bank)
 {
+    if (m_cwStepToAnswer > 0 && bank == m_cwStepBank && --m_cwStepToAnswer == 0) {
+        m_cwStepSentToken = std::exchange(m_cwStepToken, 0);
+    }
     if (m_routeBanksToSend == 0) {
         return;
     }
@@ -5214,6 +5242,7 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
         // (ComposeLog, 2026-10-15).
         ComposeLog composeLog;
         quint64 routeSentToken = 0;
+        quint64 cwStepSentToken = 0;
         {
             // One frame under the lock; the send below is outside it.
             std::unique_lock<std::timed_mutex> senderLock;
@@ -5233,6 +5262,7 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             ++m_ep2PacketsSent;
             takeComposeLog(composeLog);
             routeSentToken = std::exchange(m_routeSentToken, 0);
+            cwStepSentToken = std::exchange(m_cwStepSentToken, 0);
         }
 #ifdef NEREUS_BUILD_TESTS
         Ep2SendTrace* trace = onSenderThread ? m_ep2Trace.load(std::memory_order_acquire)
@@ -5242,6 +5272,9 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
         sink(ctx, frame, kEp2FrameBytes);
         if (routeSentToken != 0) {
             emit transmitRouteSent(routeSentToken);
+        }
+        if (cwStepSentToken != 0) {
+            emit cwKeyerStepSent(cwStepSentToken);
         }
 #ifdef NEREUS_BUILD_TESTS
         if (trace != nullptr) {
@@ -5993,6 +6026,9 @@ void P1RadioConnection::sendCommandFrame()
     if (const quint64 token = std::exchange(m_routeSentToken, 0); token != 0) {
         emit transmitRouteSent(token);
     }
+    if (const quint64 token = std::exchange(m_cwStepSentToken, 0); token != 0) {
+        emit cwKeyerStepSent(token);
+    }
 
     // Phase 3P-E Task 3: record ep2 egress bytes for bandwidth monitor.
     // Source: mi0bot bandwidth_monitor.c:80-84 bandwidth_monitor_out() [@c26a8a4]
@@ -6038,6 +6074,11 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     // fire on the following frame (same pattern as bank 0 vs bank 10).
     // Source: deskhpsdr/src/old_protocol.c:2909-2910 [@120188f].
     // Source: Thetis ChannelMaster/networkproto1.c:597 [v2.10.3.13].
+    // Transverters: a CW key's step repeats its bank in every other frame
+    // (reportCwKeyerStep).
+    if (m_cwStepFrames > 0 && (m_cwStepFrames-- & 1) == 0) {
+        (m_cwStepBank == 0 ? m_forceBank0Next : m_forceBank13Next) = true;
+    }
     // Transverters: banks 10 and 16 take this whole frame, ahead of all of
     // these (setTransverterTx). The flags wait one frame; the MOX bit does
     // not, as every bank's C0 carries it.

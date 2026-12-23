@@ -7,6 +7,9 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): reportCwKeyerStep and
+//               cwKeyerStepSent, for CW where the output pins switch. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the band outputs arrive as two
 //               bytes, one for receive and one for transmit
 //               (setBandOutputs); no band is read from a frequency here.
@@ -249,6 +252,9 @@ class NEREUS_CORE_EXPORT RadioConnection : public QObject {
     Q_OBJECT
 
 public:
+    /// What reportCwKeyerStep repeats and reports.
+    enum class CwKeyerWire { Pins, Keyer };
+
     explicit RadioConnection(QObject* parent = nullptr);
     ~RadioConnection() override;
 
@@ -775,6 +781,13 @@ public slots:
     /// bank to go out.
     virtual void reportTransmitRouteSent(quint64 token) { emit transmitRouteSent(token); }
 
+    /// CW on a transverter that the output pins switch (MoxController's
+    /// CwKeyerStep): sends the pins and MOX (Pins) or the keyer's enable
+    /// (Keyer), as they are now, more than once in case a packet is lost, and
+    /// answers with cwKeyerStepSent(token) once two have gone out. The wait
+    /// that follows is counted from the answer.
+    virtual void reportCwKeyerStep(CwKeyerWire, quint64 token) { emit cwKeyerStepSent(token); }
+
     /// The PA state both protocols put on the wire: "Disable HF PA", the
     /// transverter's paOff, or a paOff that is waiting for the unkey.
     bool radioPaDisabled() const noexcept
@@ -1178,6 +1191,8 @@ signals:
     /// The answer to reportTransmitRouteSent. Protocol 1 emits it from the
     /// thread that sends its frames: connect it queued.
     void transmitRouteSent(quint64 token);
+    /// The answer to reportCwKeyerStep, from the same threads.
+    void cwKeyerStepSent(quint64 token);
 
     // --- Telemetry ---
     // Emitted when a C&C round-trip completes. rttMs is the elapsed time

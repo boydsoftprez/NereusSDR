@@ -25,6 +25,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): CwKeyerStep: on one that the
+//               output pins switch, a CW key waits for the pins before the
+//               radio's keyer goes on, and for the radio's last element before
+//               they switch back. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: setBandDriveSettle: a key right after a band change has the
 //               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
@@ -257,6 +262,7 @@
 #include <algorithm>
 
 #include <cmath>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -320,6 +326,9 @@ MoxController::MoxController(QObject* parent)
     connect(&m_endOfOverTailTimer, &QTimer::timeout, this, &MoxController::onEndOfOverTailTimedOut);
     connect(&m_sendRingPollTimer, &QTimer::timeout, this, &MoxController::onSendRingPoll);
     connect(&m_sendRingCeilingTimer, &QTimer::timeout, this, &MoxController::onSendRingCeiling);
+    m_cwKeyerTimer.setSingleShot(true);
+    m_cwKeyerTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_cwKeyerTimer, &QTimer::timeout, this, &MoxController::onCwKeyerTimer);
 }
 
 MoxController::~MoxController() = default;
@@ -560,7 +569,8 @@ bool MoxController::isTxToRxPhaseTimed() const
     }
     return m_endOfOverTailTimer.isActive() || m_txDrainTimeoutTimer.isActive()
         || m_sendRingCeilingTimer.isActive() || m_keyUpDelayTimer.isActive()
-        || m_pttOutDelayTimer.isActive() || m_spaceDelayTimer.isActive();
+        || m_pttOutDelayTimer.isActive() || m_spaceDelayTimer.isActive()
+        || m_cwKeyerTimer.isActive();
 }
 
 void MoxController::stallTxToRxWalkForTest()
@@ -572,6 +582,7 @@ void MoxController::stallTxToRxWalkForTest()
     m_keyUpDelayTimer.stop();
     m_pttOutDelayTimer.stop();
     m_spaceDelayTimer.stop();
+    m_cwKeyerTimer.stop();
 }
 
 int MoxController::txToRxRemainingMaxMs() const
@@ -586,6 +597,15 @@ int MoxController::txToRxRemainingMaxMs() const
     int ms = phaseBoundMs(m_keyUpDelayTimer) + phaseBoundMs(m_pttOutDelayTimer);
     if (m_keyUpDelayTimer.isActive()) {
         return ms;
+    }
+    if (m_cwKeyerStep != CwKeyerStep::Off) {
+        ms += m_cwPins.tailMs ? std::max(0, m_cwPins.tailMs()) : 0;
+        if (m_cwKeyerStep != CwKeyerStep::Tail) {
+            ms += kCwKeyerOffAnswerMs;
+        }
+        if (m_cwKeyerStep == CwKeyerStep::Finishing) {
+            ms += phaseBoundMs(m_cwKeyerTimer);
+        }
     }
     if (m_waitingForSendRing) {
         return ms + phaseBoundMs(m_sendRingCeilingTimer);
@@ -635,6 +655,7 @@ void MoxController::onSendRingCeiling()
 
 void MoxController::abortSendRingWait()
 {
+    abortCwKeyerWait();
     if (!m_waitingForSendRing) {
         return;
     }
@@ -1554,6 +1575,12 @@ void MoxController::setMoxImpl(bool on)
     // Cancel any timers still running from a previous (rapid) transition.
     stopAllTimers();
 
+    const bool cwPins = on && m_cwKeying && cwPinsApply();
+    if (on && !cwPins && m_cwKeyerStep != CwKeyerStep::Off) {
+        setCwKeyerStep(CwKeyerStep::Off);
+        if (!lifetime || transition != m_transitionSerial || m_mox != on) { return; }
+    }
+
     if (on) {
         // RX→TX path:
         // From Thetis console.cs:29589-29598 [v2.10.3.13]:
@@ -1575,6 +1602,12 @@ void MoxController::setMoxImpl(bool on)
         if (!lifetime || transition != m_transitionSerial || m_mox != on) { return; }
         emit hardwareFlipped(true);  // RX→TX phase 2 of 3 — before rfDelay
         if (!lifetime || transition != m_transitionSerial || m_mox != on) { return; }
+        if (cwPins) {
+            advanceState(MoxState::RxToTxRfDelay);
+            if (!lifetime || transition != m_transitionSerial || m_mox != on) { return; }
+            beginCwKeyerSteps();
+            return;
+        }
         if (m_cwKeying) {
             finishCwKeyDown();
             return;
@@ -1620,26 +1653,219 @@ void MoxController::setMoxImpl(bool on)
         // end-of-over tail (at most kEndOfOverTailMaxMs), with the hardware
         // still keyed, and phase 1 follows it. Never under TX inhibit, the
         // PA trip or receive-only: those unkeys stop transmit at once.
-        if (m_cwKeying) {
-            // CW transmit (R-CW-18): no end-of-over tail (no TX channel).
-            beginCwTxToRxTeardown();
+        if (waitForCwKeyer()) {
             return;
         }
-        if (m_endOfOverTail && !transmitBlocked() && m_endOfOverTail()) {
-            // The tail is on before stateChanged, so a subscriber of the
-            // state change (RemoteKeying, the transmit state) already sees
-            // it.
-            m_waitingForEndOfOverTail = true;
-            m_endOfOverTailTimer.start();
-            advanceState(MoxState::TxToRxInFlight);
-            emit endOfOverTailChanged(true);
-            return;
-        }
-        beginTxToRxTeardown();
+        beginUnkey();
     }
     // NOTE: moxStateChanged is NOT emitted here.  It is emitted at the END
     // of the timer walk (in onRfDelayElapsed for TX, onPttOutElapsed for RX)
     // so subscribers see "MOX fully engaged" / "MOX fully released".
+}
+
+void MoxController::beginUnkey()
+{
+    if (m_cwKeying) {
+        // CW transmit (R-CW-18): no end-of-over tail (no TX channel).
+        beginCwTxToRxTeardown();
+        return;
+    }
+    if (m_endOfOverTail && !transmitBlocked() && m_endOfOverTail()) {
+        // The tail is on before stateChanged, so a subscriber of the
+        // state change (RemoteKeying, the transmit state) already sees
+        // it.
+        m_waitingForEndOfOverTail = true;
+        m_endOfOverTailTimer.start();
+        advanceState(MoxState::TxToRxInFlight);
+        emit endOfOverTailChanged(true);
+        return;
+    }
+    beginTxToRxTeardown();
+}
+
+// ---------------------------------------------------------------------------
+// CwKeyerStep (NereusSDR-original): CW on a transverter that the output pins
+// switch. See the header for the steps. Every wait starts at the connection's
+// answer that the thing waited for has gone out, so a busy connection thread
+// lengthens the wait and never shortens it.
+// ---------------------------------------------------------------------------
+void MoxController::setCwPinSequence(CwPinSequence sequence)
+{
+    m_cwPins = std::move(sequence);
+}
+
+void MoxController::setCwKeyerStep(CwKeyerStep step)
+{
+    if (m_cwKeyerStep == step) {
+        return;
+    }
+    m_cwKeyerStep = step;
+    if (cwKeyerMayRun() && m_cwPttEchoes) {
+        m_cwPttIsEcho = true;
+    }
+    emit cwKeyerStepChanged();
+}
+
+void MoxController::beginCwKeyerSteps()
+{
+    m_cwKeyerTimer.stop();
+    const quint64 token = ++m_cwStepToken;
+    const QPointer<MoxController> lifetime(this);
+    setCwKeyerStep(CwKeyerStep::Pins);
+    if (!lifetime || token != m_cwStepToken) { return; }
+    emit cwPinsReportWanted(token);
+}
+
+void MoxController::onCwKeyerStepSent(quint64 token)
+{
+    if (token != m_cwStepToken) {
+        return;
+    }
+    switch (m_cwKeyerStep) {
+    case CwKeyerStep::Pins:
+        setCwKeyerStep(CwKeyerStep::Settling);
+        if (token == m_cwStepToken && m_cwKeyerStep == CwKeyerStep::Settling) {
+            m_cwKeyerTimer.start(m_rfDelayTimer.interval());
+        }
+        break;
+    case CwKeyerStep::Enabling:
+        setCwKeyerStep(CwKeyerStep::On);
+        // A voice key's own walk ends on its own timer.
+        if (token == m_cwStepToken && m_mox && m_cwKeying && m_state == MoxState::RxToTxRfDelay) {
+            onRfDelayElapsed();
+        }
+        break;
+    case CwKeyerStep::Stopping: {
+        const int tailMs = m_cwPins.tailMs ? std::max(0, m_cwPins.tailMs()) : 0;
+        m_cwRadioSendsUntil = QDeadlineTimer(tailMs, Qt::PreciseTimer);
+        m_cwKeyerTimer.start(tailMs);
+        setCwKeyerStep(CwKeyerStep::Tail);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void MoxController::onCwKeyerTimer()
+{
+    switch (m_cwKeyerStep) {
+    case CwKeyerStep::Settling: {
+        const quint64 token = ++m_cwStepToken;
+        setCwKeyerStep(CwKeyerStep::Enabling);   // the wire state goes out here
+        if (token == m_cwStepToken && m_cwKeyerStep == CwKeyerStep::Enabling) {
+            emit cwKeyerReportWanted(token);
+        }
+        break;
+    }
+    case CwKeyerStep::Finishing:
+        stopCwKeyer();
+        break;
+    case CwKeyerStep::Stopping:
+        qCWarning(lcDsp) << "MoxController: the radio's keyer was turned off, and no answer came"
+                         << "that it was sent within" << kCwKeyerOffAnswerMs << "ms";
+        onCwKeyerStepSent(m_cwStepToken);
+        break;
+    case CwKeyerStep::Tail:
+        m_cwRadioSendsUntil = QDeadlineTimer();
+        setCwKeyerStep(CwKeyerStep::Off);
+        if (!m_mox && m_state == MoxState::TxToRxInFlight) {
+            beginUnkey();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+bool MoxController::waitForCwKeyer()
+{
+    if (transmitBlocked() || (m_sendRing.permitted && !m_sendRing.permitted())) {
+        // A stop: the keyer's off goes out ahead of MOX and the pins, and
+        // nothing waits for the radio's last element.
+        m_cwRadioSendsUntil = QDeadlineTimer();
+        setCwKeyerStep(CwKeyerStep::Off);
+        return false;
+    }
+    if (cwKeyerMayRun()) {
+        const int finishMs = m_cwKeyerStep == CwKeyerStep::On && m_cwPins.finishMs
+            ? m_cwPins.finishMs() : 0;
+        const quint64 transition = m_transitionSerial;
+        advanceState(MoxState::TxToRxInFlight);
+        if (transition != m_transitionSerial) { return true; }
+        if (finishMs > 0) {
+            m_cwKeyerTimer.start(finishMs);
+            setCwKeyerStep(CwKeyerStep::Finishing);
+        } else {
+            stopCwKeyer();
+        }
+        return true;
+    }
+    // The keyer is off now, but the last key's element may not have ended (a
+    // key let go again before the pins had settled, or a slice that left CW).
+    const int stillMs = static_cast<int>(m_cwRadioSendsUntil.remainingTime());
+    if (stillMs > 0) {
+        const quint64 transition = m_transitionSerial;
+        ++m_cwStepToken;
+        advanceState(MoxState::TxToRxInFlight);
+        if (transition != m_transitionSerial) { return true; }
+        m_cwKeyerTimer.start(stillMs);
+        setCwKeyerStep(CwKeyerStep::Tail);
+        return true;
+    }
+    setCwKeyerStep(CwKeyerStep::Off);
+    return false;
+}
+
+void MoxController::stopCwKeyer()
+{
+    const int tailMs = m_cwPins.tailMs ? std::max(0, m_cwPins.tailMs()) : 0;
+    m_cwRadioSendsUntil = QDeadlineTimer(kCwKeyerOffAnswerMs + tailMs, Qt::PreciseTimer);
+    m_cwKeyerTimer.start(kCwKeyerOffAnswerMs);
+    const quint64 token = ++m_cwStepToken;
+    setCwKeyerStep(CwKeyerStep::Stopping);   // the wire state goes out here
+    if (token == m_cwStepToken && m_cwKeyerStep == CwKeyerStep::Stopping) {
+        emit cwKeyerReportWanted(token);
+    }
+}
+
+void MoxController::abortCwKeyerWait()
+{
+    if (m_mox || m_cwKeyerStep == CwKeyerStep::Off) {
+        return;
+    }
+    m_cwKeyerTimer.stop();
+    ++m_cwStepToken;
+    m_cwRadioSendsUntil = QDeadlineTimer();
+    setCwKeyerStep(CwKeyerStep::Off);
+    if (!m_mox && m_state == MoxState::TxToRxInFlight) {
+        qCInfo(lcDsp) << "MoxController: transmit stopped; not waiting for the CW keyer";
+        beginUnkey();
+    }
+}
+
+void MoxController::cutCwKeyer()
+{
+    if (!m_mox) {
+        abortCwKeyerWait();
+        return;
+    }
+    m_cwKeyerTimer.stop();
+    ++m_cwStepToken;
+    m_cwRadioSendsUntil = QDeadlineTimer();
+    setCwKeyerStep(CwKeyerStep::Off);
+}
+
+void MoxController::onAppCwKey(bool sending)
+{
+    m_appCwKey = sending;
+    if (!sending) {
+        clearCwHoldIfReleased();
+    }
+    pollPtt();
+    if (!sending) {
+        reportIfSourcesReleased();
+    }
 }
 
 // The TX→RX walk from phase 1 on (Task 33's order; see setMox above).
@@ -1741,6 +1967,28 @@ void MoxController::setCwModeActive(bool txSliceInCw)
     m_cwModeActive = txSliceInCw;
     // The radio's PTT counts as the CW key only in CW.
     clearCwHoldIfReleased();
+    if (txSliceInCw) {
+        // MOX was already on (voice): the pins settle before the keyer goes
+        // on. Never under TUNE, whose end lets MOX go.
+        if (m_mox && !m_manualMox && m_cwKeyerStep == CwKeyerStep::Off && cwPinsApply()) {
+            beginCwKeyerSteps();
+        }
+        return;
+    }
+    if (m_mox && m_cwKeyerStep != CwKeyerStep::Off) {
+        // The keyer goes off now, and MOX stays. An unkey right after this
+        // waits for what the radio still sends (waitForCwKeyer).
+        if (cwKeyerMayRun()) {
+            const int tailMs = m_cwPins.tailMs ? std::max(0, m_cwPins.tailMs()) : 0;
+            m_cwRadioSendsUntil = QDeadlineTimer(kCwKeyerOffAnswerMs + tailMs, Qt::PreciseTimer);
+        }
+        m_cwKeyerTimer.stop();
+        ++m_cwStepToken;
+        setCwKeyerStep(CwKeyerStep::Off);
+        if (m_mox && m_cwKeying && m_state == MoxState::RxToTxRfDelay) {
+            finishCwKeyDown();
+        }
+    }
 }
 
 void MoxController::setCwBreakInMode(CwBreakInMode effective)
@@ -1829,6 +2077,7 @@ void MoxController::dropPttOnUnkey()
     m_catPtt = false;
     m_catRequester = KeyerIdentity::station(PttMode::Cat);
     m_tciPtt = false;
+    m_appCwKey = false;
     clearHeldBits(kRefusedCat | kRefusedTci);
     setPttMode(PttMode::None);
 }
@@ -2133,7 +2382,8 @@ void MoxController::pollPtt()
         // reported once per hold; while another key is on it is left alone.
         if (m_cwModeActive) {
             const bool cwPress = (cwSerialPttCounts() && (waiting & kRefusedCw) == 0)
-                || (m_micPtt && (waiting & kRefusedMic) == 0);
+                || (m_micPtt && !m_cwPttIsEcho && (waiting & kRefusedMic) == 0)
+                || m_appCwKey;
             if (cwPress && !isHeldOff(kRefusedCw)) {
                 const TxRefusal refused = cwMoxPressRefusal();
                 if (refused.isEmpty()) {
@@ -2162,6 +2412,16 @@ void MoxController::pollPtt()
     // Task 34 (ruling 8.5): the station's sources release only the station
     // device's own key; a remote keyer's key is its own to release.
     if (!m_currentKeyer.isStation()) {
+        return;
+    }
+
+    // Transverters: the source that keyed was let go while the app is still
+    // sending CW, which holds the key until its hang time has passed.
+    if (m_appCwKey
+        && ((m_pttMode == PttMode::Tci && !m_tciPtt) || (m_pttMode == PttMode::Cat && !m_catPtt)
+            || (m_pttMode == PttMode::Mic && !m_micPtt)
+            || (m_pttMode == PttMode::Vox && !m_voxPtt))) {
+        setPttMode(PttMode::Cw);
         return;
     }
 
@@ -2259,7 +2519,7 @@ void MoxController::pollPtt()
         //           vac_bypass_disable = true;
         //       }
         //       break;
-        if (!cwSerialPttCounts() && !m_micPtt) {
+        if (!cwSerialPttCounts() && !m_micPtt && !m_appCwKey) {
             setMox(false);
         }
         break;
@@ -2292,6 +2552,7 @@ void MoxController::clearPttSources()
     m_voxPtt = false;
     m_tciPtt = false;
     m_cwSerialPtt = false;   // CW transmit
+    m_appCwKey = false;
     m_cwPaddleDown = false;
     m_refusedHeld = 0;
     m_notQueuedHeld = 0;
@@ -2612,6 +2873,13 @@ void MoxController::onMoxButton(bool on)
     } else {
         // Task 34 (ruling 8.5): the station's MOX button releases only the
         // station device's own key.
+        if (m_mox && m_appCwKey && m_currentKeyer.isStation()) {
+            // Transverters: the app is still sending CW, as it goes on
+            // sending on any other band; its hang time ends the key.
+            m_manualKey = false;
+            setPttMode(PttMode::Cw);
+            return;
+        }
         if (m_currentKeyer.isStation()) {
             setMox(false);
         }
@@ -2666,6 +2934,7 @@ void MoxController::stopAllTimers()
     m_spaceDelayTimer.stop();
     m_keyUpDelayTimer.stop();
     m_pttOutDelayTimer.stop();
+    m_cwKeyerTimer.stop();
     m_txDrainTimeoutTimer.stop();
     m_waitingForTxDrain = false;
     // G-05: a new key during the send ring's wait ends the wait.
@@ -2827,6 +3096,10 @@ void MoxController::onPttOutElapsed()
     // the idempotent guard, so bOldMox=true, tx=false.
     emit moxChanged(activeRxForTx(), true, false);      // MW0LGE_21a — Post
     if (!lifetime || transition != m_transitionSerial) { return; }
+    if (std::exchange(m_cwPttIsEcho, false)) {
+        // The radio's PTT is the operator's again; one still held keys now.
+        pollPtt();
+    }
 }
 
 // onBreakInDelayElapsed — fires when m_breakInDelayTimer elapses.
@@ -3277,7 +3550,8 @@ void MoxController::onMicPttFromRadio(bool pressed)
     // status frame; for P1, each change and each status tick), and the
     // Core's hook rebuilds device names each time it is asked.
     // CW transmit (R-CW-20): in QSK the radio's PTT takes nothing either.
-    const bool otherDeviceHolds = pressEdge && !qskActive()
+    // Transverters: nor does the radio's own keyer, which it reports as PTT.
+    const bool otherDeviceHolds = pressEdge && !qskActive() && !m_cwPttIsEcho
         && (m_otherDeviceHolds ? m_otherDeviceHolds()
                                : (m_mox && !m_currentKeyer.isStation() && !m_manualKey));
     const bool onAir = m_mox || m_manualKey || m_state != MoxState::Rx;

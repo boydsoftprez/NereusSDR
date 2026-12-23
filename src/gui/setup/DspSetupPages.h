@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters: the key in the radio's jack needs MOX first
+//                 where the output pins switch. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-11-22 - The RX Leveler section's maximum cut in place of the pause
 //                 hold, and no timer: the live gain comes from the slice.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -295,6 +298,7 @@ private:
     QLabel*    m_keyDownNote = nullptr;
     QSpinBox*  m_keyUpDelay = nullptr;
     QLabel*    m_hangTime = nullptr;
+    QLabel*    m_keyJackNote = nullptr;
     // Sidetone
     QCheckBox* m_radioSidetone = nullptr;
     QCheckBox* m_computerSidetone = nullptr;

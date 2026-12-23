@@ -18,6 +18,9 @@
 //   2026-12-22: Transverters (VHF0-VHF13): bandChangePending and
 //               transmitPinsSwitch. J.J. Boyd (KG4VCF), AI-assisted via
 //               Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): transmitPinsSwitch refuses only a
+//               radio that cannot wait for the pins. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 #pragma once
@@ -42,7 +45,9 @@ struct CwKeyerGateInputs {
     bool radioLinkDown{false};
     bool radioChangeUnderway{false};
     bool stopLatched{false};          // emergency stop or TX time-out latch
-    bool transmitPinsSwitch{false};   // a key changes a transverter's OC pins
+    // A key changes a transverter's OC pins, and this radio cannot be made to
+    // wait for them (CwKeyerController::radioWaitsForPins).
+    bool transmitPinsSwitch{false};
     bool bandChangePending{false};    // the radio has not been sent the transmit band
     QString interlockRefusal;         // empty when TxInterlockPolicy passes
     bool interlockArmed{false};

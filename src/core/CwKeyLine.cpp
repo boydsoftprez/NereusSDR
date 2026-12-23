@@ -8,6 +8,8 @@
 //               R-CW-16). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Hot keys plan Task 5 (R-HK-13): the soft dot and dash. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): Flow, the key that waits for the
+//               output pins. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/CwKeyLine.h"
@@ -23,14 +25,14 @@ void CwKeyLine::setCwxPtt(bool on)  { setBit(kCwxPttBit, on); }
 void CwKeyLine::setSoftDot(bool down)  { setBit(kSoftDotBit, down); }
 void CwKeyLine::setSoftDash(bool down) { setBit(kSoftDashBit, down); }
 
-bool CwKeyLine::cwx() const    { return (m_bits.load(std::memory_order_acquire) & kCwxBit) != 0; }
-bool CwKeyLine::dot() const    { return (keyBits(m_bits.load(std::memory_order_acquire)) & kDotBit) != 0; }
-bool CwKeyLine::dash() const   { return (keyBits(m_bits.load(std::memory_order_acquire)) & kDashBit) != 0; }
-bool CwKeyLine::cwxPtt() const { return (m_bits.load(std::memory_order_acquire) & kCwxPttBit) != 0; }
+bool CwKeyLine::cwx() const    { return (outNow() & kCwxBit) != 0; }
+bool CwKeyLine::dot() const    { return (keyBits(outNow()) & kDotBit) != 0; }
+bool CwKeyLine::dash() const   { return (keyBits(outNow()) & kDashBit) != 0; }
+bool CwKeyLine::cwxPtt() const { return (outNow() & kCwxPttBit) != 0; }
 
 quint8 CwKeyLine::p1Bits(bool hl2) const
 {
-    return static_cast<quint8>(keyBits(m_bits.load(std::memory_order_acquire)) & (hl2 ? kHl2Mask : kP1Mask));
+    return static_cast<quint8>(keyBits(outNow()) & (hl2 ? kHl2Mask : kP1Mask));
 }
 
 void CwKeyLine::setOnChange(std::function<void()> fn)
@@ -47,9 +49,223 @@ void CwKeyLine::setBit(quint8 bit, bool on)
     const quint8 after = on ? static_cast<quint8>(before | bit) : static_cast<quint8>(before & ~bit);
     // Serial dot down with soft dot going down too changes nothing on the wire.
     const bool changed = keyBits(before) != keyBits(after);
+    if (flow() != Flow::Direct) {
+        if (before == after) {
+            return;
+        }
+        {
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            // The newest bits: another writer may have been here first.
+            noteLocked(m_bits.load(std::memory_order_acquire), now());
+        }
+        if (flow() != Flow::Block && m_onActivity) {
+            m_onActivity();
+        }
+    }
     if (changed && m_onChange) {
         m_onChange();
     }
+}
+
+CwKeyLine::Clock::time_point CwKeyLine::now() const
+{
+    return m_clock ? m_clock() : Clock::now();
+}
+
+void CwKeyLine::setClockForTest(std::function<Clock::time_point()> clock)
+{
+    m_clock = std::move(clock);
+}
+
+void CwKeyLine::setOnActivity(std::function<void()> fn)
+{
+    m_onActivity = std::move(fn);
+}
+
+void CwKeyLine::noteLocked(quint8 raw, Clock::time_point now)
+{
+    m_heldOff &= raw;
+    const Flow flow = m_flow.load(std::memory_order_relaxed);
+    if (flow != Flow::Hold && flow != Flow::Pass) {
+        return;
+    }
+    const quint8 bits = static_cast<quint8>(raw & ~m_heldOff);
+    if (bits == m_last) {
+        return;
+    }
+    if (bits != 0) {
+        m_lastPaddle = (keyBits(bits) & (kDotBit | kDashBit)) != 0;
+    }
+    m_last = bits;
+    m_lastAt = now;
+    m_waiting.push_back({now, bits});
+}
+
+void CwKeyLine::dropLocked()
+{
+    m_waiting.clear();
+    m_heldOff = m_bits.load(std::memory_order_acquire);
+    m_last = 0;
+    m_out = 0;
+}
+
+void CwKeyLine::direct()
+{
+    if (flow() == Flow::Direct) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_waiting.clear();
+        m_heldOff = 0;
+        m_last = 0;
+        m_out = 0;
+        m_flow.store(Flow::Direct, std::memory_order_release);
+    }
+    if (m_onChange) {
+        m_onChange();
+    }
+}
+
+void CwKeyLine::block()
+{
+    if (flow() == Flow::Block) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_flow.store(Flow::Block, std::memory_order_release);
+        dropLocked();
+    }
+    if (m_onChange) {
+        m_onChange();
+    }
+}
+
+void CwKeyLine::hold()
+{
+    if (flow() == Flow::Hold) {
+        return;
+    }
+    bool pressed = false;
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        const Flow before = m_flow.exchange(Flow::Hold, std::memory_order_acq_rel);
+        if (before != Flow::Block) {
+            dropLocked();
+        }
+        // A key pressed while the line was blocked, and still down.
+        noteLocked(m_bits.load(std::memory_order_acquire), now());
+        pressed = !m_waiting.empty();
+    }
+    if (m_onChange) {
+        m_onChange();
+    }
+    if (pressed && m_onActivity) {
+        m_onActivity();
+    }
+}
+
+void CwKeyLine::pass()
+{
+    if (flow() == Flow::Pass) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        const Clock::time_point at = now();
+        if (m_flow.exchange(Flow::Pass, std::memory_order_acq_rel) != Flow::Hold) {
+            noteLocked(m_bits.load(std::memory_order_acquire), at);
+        }
+        m_delay = m_waiting.empty() ? Clock::duration{0} : at - m_waiting.front().at;
+    }
+    if (m_onChange) {
+        m_onChange();
+    }
+}
+
+void CwKeyLine::drop()
+{
+    if (flow() == Flow::Direct) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        dropLocked();
+    }
+    if (m_onChange) {
+        m_onChange();
+    }
+}
+
+quint8 CwKeyLine::outLocked(Clock::time_point now) const
+{
+    if (m_flow.load(std::memory_order_relaxed) != Flow::Pass) {
+        return 0;
+    }
+    while (!m_waiting.empty() && m_waiting.front().at + m_delay <= now) {
+        m_out = m_waiting.front().bits;
+        m_waiting.pop_front();
+    }
+    return m_out;
+}
+
+quint8 CwKeyLine::outNow() const
+{
+    if (flow() == Flow::Direct) {
+        return m_bits.load(std::memory_order_acquire);
+    }
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    return outLocked(now());
+}
+
+bool CwKeyLine::busy() const
+{
+    if (flow() == Flow::Direct) {
+        return false;
+    }
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    return outLocked(now()) != 0 || !m_waiting.empty() || m_last != 0;
+}
+
+CwKeyLine::Clock::time_point CwKeyLine::lastOut() const
+{
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    return m_lastAt + m_delay;
+}
+
+bool CwKeyLine::lastWasPaddle() const
+{
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    return m_lastPaddle;
+}
+
+std::optional<std::chrono::nanoseconds> CwKeyLine::nextDue() const
+{
+    if (flow() != Flow::Pass) {
+        return std::nullopt;
+    }
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    const Clock::time_point at = now();
+    outLocked(at);
+    if (m_waiting.empty()) {
+        return std::nullopt;
+    }
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(m_waiting.front().at + m_delay - at);
+}
+
+std::chrono::milliseconds CwKeyLine::waiting() const
+{
+    if (flow() != Flow::Pass) {
+        return std::chrono::milliseconds{0};
+    }
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    const Clock::time_point at = now();
+    outLocked(at);
+    if (m_waiting.empty()) {
+        return std::chrono::milliseconds{0};
+    }
+    return std::chrono::ceil<std::chrono::milliseconds>(m_waiting.back().at + m_delay - at);
 }
 
 } // namespace NereusSDR

@@ -10,6 +10,9 @@
 // here keys a radio.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - CW where the output pins switch: the order around a key, each
+//                source of CW, and every stop. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
 //   2026-12-22 - Keys go through the real transmit check; the range, the CW
@@ -40,6 +43,8 @@
 #include "OperatorWording.h"
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
+#include "core/CwKeyLine.h"
+#include "core/CwxSender.h"
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
 #include "core/PaProfile.h"
@@ -117,8 +122,38 @@ public:
     quint64 asked{0};
     bool logPins{false};
 
-    LogConnection() { setState(ConnectionState::Connected); }
+    LogConnection()
+    {
+        setState(ConnectionState::Connected);
+        clock.start();
+    }
     void answer() { emit transmitRouteSent(asked); }
+    // CW where the pins switch: the steps are answered at once, or kept.
+    bool answerSteps{true};
+    quint64 stepAsked{0};
+    QElapsedTimer clock;
+    QHash<QString, qint64> lastMs;
+    void note(const QString& entry)
+    {
+        log << entry;
+        lastMs.insert(entry, clock.elapsed());
+    }
+    // The key bits as the radio would be sent them, looked at every
+    // millisecond.
+    void watchKey()
+    {
+        auto* const look = new QTimer(this);
+        look->setTimerType(Qt::PreciseTimer);
+        connect(look, &QTimer::timeout, this, [this]() {
+            const int bits = cwKeyLine()->p1Bits(false);
+            if (bits != m_keyBits) {
+                m_keyBits = bits;
+                note(QStringLiteral("key %1").arg(bits));
+            }
+        });
+        look->start(1);
+    }
+    void press(bool dot) { publishRadioKeyStatus(dot, false, false); }
 
     void init() override {}
     void connectToRadio(const RadioInfo&) override {}
@@ -133,7 +168,7 @@ public:
     void sendTxIq(const float*, int) override {}
     void setWatchdogEnabled(bool) override {}
     void setAntennaRouting(AntennaRouting) override { log << QStringLiteral("antenna"); }
-    void setMox(bool on) override { log << QStringLiteral("mox %1").arg(int(on)); }
+    void setMox(bool on) override { note(QStringLiteral("mox %1").arg(int(on))); }
     void setTrxRelay(bool) override {}
     void setMicBoost(bool) override {}
     void setLineIn(bool) override {}
@@ -159,7 +194,7 @@ public:
     }
     void setCwWireState(const CwWireState& s) override
     {
-        log << QStringLiteral("keyer %1").arg(int(s.enable));
+        note(QStringLiteral("keyer %1").arg(int(s.enable)));
         RadioConnection::setCwWireState(s);
     }
     void reportTransmitRouteSent(quint64 token) override
@@ -167,6 +202,15 @@ public:
         log << QStringLiteral("report");
         asked = token;
     }
+    void reportCwKeyerStep(CwKeyerWire what, quint64 token) override
+    {
+        note(what == CwKeyerWire::Pins ? QStringLiteral("step pins") : QStringLiteral("step keyer"));
+        stepAsked = token;
+        if (answerSteps) { emit cwKeyerStepSent(token); }
+    }
+
+private:
+    int m_keyBits{0};
 };
 
 // Two-tone needs a channel to start; this one touches no DSP.
@@ -362,6 +406,52 @@ struct Station {
     int at(const QString& entry) const { return int(connection.log.indexOf(entry)); }
     int lastAt(const QString& entry) const { return int(connection.log.lastIndexOf(entry)); }
     bool keyerOn() const { return model.cwKeyerController()->wireState().enable; }
+    QString logged() const { return connection.log.join(QStringLiteral(", ")); }
+    CwKeyLine& line() { return *connection.cwKeyLine(); }
+    MoxController::CwKeyerStep step() const { return model.moxController()->cwKeyerStep(); }
+    bool reaches(MoxController::CwKeyerStep wanted)
+    {
+        return QTest::qWaitFor([this, wanted] { return step() == wanted; });
+    }
+    // In CW on 144H, whose key switches pin 1 for pin 2, with break-in on or
+    // off, and everything the band needs sent.
+    void goCw(CwBreakInMode breakIn = CwBreakInMode::Semi)
+    {
+        slice->setDspMode(DSPMode::CWU);
+        model.transmitModel().setCwBreakInMode(int(breakIn));
+        model.transmitModel().setCwBreakInDelayMs(60);
+        model.transmitModel().setCwxSpeed(40);
+        setPins();
+        slice->setFrequency(k144HHz);
+        pump();
+        connection.answer();
+        pump();
+        connection.watchKey();
+        connection.log.clear();
+    }
+    // Nothing is on the air, nothing is on its way there, and the last thing
+    // the radio heard of each is off, the keyer first.
+    QString leftOff()
+    {
+        QTest::qWaitFor([this] { return step() == MoxController::CwKeyerStep::Off
+                                     && !model.isTransmitting(); }, 1000);
+        QTest::qWait(60);   // and nothing after it
+        if (keyerOn()) { return QStringLiteral("the keyer is on"); }
+        if (step() != MoxController::CwKeyerStep::Off) { return QStringLiteral("a step is left"); }
+        if (model.moxController()->isMox() || model.isTransmitting()) {
+            return QStringLiteral("MOX is on");
+        }
+        if (lastAt(QStringLiteral("mox 1")) > lastAt(QStringLiteral("mox 0"))) {
+            return QStringLiteral("the radio still has MOX");
+        }
+        const int on = lastAt(QStringLiteral("keyer 1"));
+        const int off = lastAt(QStringLiteral("keyer 0"));
+        if (on > off) { return QStringLiteral("the radio still has the keyer"); }
+        if (on >= 0 && int(connection.log.indexOf(QStringLiteral("mox 0"), on)) < off) {
+            return QStringLiteral("MOX went off ahead of the keyer");
+        }
+        return {};
+    }
 };
 
 } // namespace
@@ -911,21 +1001,24 @@ private slots:
     // ── CW with a transmit pin (JJ's decision, 2026-12-22) ───────────────
 
     // A key in the radio's jack sends before the app can switch the pins, so
-    // the radio's keyer stays off while a key would change them.
-    void theKeyerIsOffWhileAKeyWouldSwitchThePins()
+    // the radio's keyer stays off in receive while a key would change them.
+    void theKeyerIsOffInReceiveWhileAKeyWouldSwitchThePins()
     {
         Station s;
         QVERIFY(s.slice);
         s.slice->setDspMode(DSPMode::CWU);
         s.setPins();
+        CwKeyerController* const keyer = s.model.cwKeyerController();
         // An ordinary band with different pins keeps its keyer.
         s.connection.answer();
         pump();
         QVERIFY(s.keyerOn());
-        const auto refused = [&s] {
-            return !s.keyerOn()
-                && s.model.cwKeyerController()->refusal().text
-                       == QString::fromLatin1(safety::kCwGateTransmitPinsText);
+        QVERIFY(keyer->wireState().breakIn);
+        QCOMPARE(keyer->jackUnavailableReason(), QString());
+        const auto waits = [&] {
+            return !s.keyerOn() && !keyer->wireState().breakIn && keyer->keyerAllowed()
+                && keyer->wireState().pinsFirst
+                && keyer->jackUnavailableReason() == QString::fromLatin1(kCwJackNeedsMoxReason);
         };
         const auto answered = [&s] {
             s.connection.answer();
@@ -934,7 +1027,7 @@ private slots:
         s.slice->setFrequency(k144HHz);
         pump();
         answered();
-        QVERIFY2(refused(), qPrintable(s.model.cwKeyerController()->refusal().text));
+        QVERIFY2(waits(), qPrintable(keyer->refusal().text));
         QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
 
         // The same pins both ways: nothing to switch. On again only after the
@@ -947,18 +1040,19 @@ private slots:
         QVERIFY(!s.keyerOn());
         answered();
         QVERIFY(s.keyerOn());
+        QCOMPARE(keyer->jackUnavailableReason(), QString());
         QVERIFY2(s.lastAt(QStringLiteral("pins 02/02")) < s.at(QStringLiteral("report"))
                      && s.at(QStringLiteral("report")) < s.at(QStringLiteral("keyer 1")),
-                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+                 qPrintable(s.logged()));
 
         // A pin added: off ahead of it.
         s.connection.log.clear();
         pins.setPin(Band::VHF0, 3, /*tx=*/true, true);
         pump();
-        QVERIFY(refused());
+        QVERIFY(waits());
         QVERIFY2(s.at(QStringLiteral("keyer 0")) >= 0
                      && s.at(QStringLiteral("keyer 0")) < s.at(QStringLiteral("pins 02/0a")),
-                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+                 qPrintable(s.logged()));
         // On for TUNE alone, a CW key does not move it.
         pins.setPinAction(OcGroup::Transverter, 3, OcMatrix::TXPinAction::Tune);
         pump();
@@ -966,23 +1060,556 @@ private slots:
         QVERIFY(s.keyerOn());
         pins.setPinAction(OcGroup::Transverter, 3, OcMatrix::TXPinAction::Mox);
         pump();
-        QVERIFY(refused());
+        QVERIFY(waits());
 
         // The slice moved off the transverter.
         s.slice->setFrequency(k20mHz);
         pump();
         answered();
-        QVERIFY2(s.keyerOn(), qPrintable(s.model.cwKeyerController()->refusal().text));
+        QVERIFY2(s.keyerOn(), qPrintable(keyer->refusal().text));
         // The transverter taken away.
         s.slice->setFrequency(k144HHz);
         pump();
         answered();
-        QVERIFY(refused());
+        QVERIFY(waits());
         s.model.transverterTable().removeSlot(k144H);
         s.slice->setFrequency(k20mHz);
         pump();
         answered();
-        QVERIFY2(s.keyerOn(), qPrintable(s.model.cwKeyerController()->refusal().text));
+        QVERIFY2(s.keyerOn(), qPrintable(keyer->refusal().text));
+    }
+
+    // A radio that sends from its jack whatever the app says, or that nobody
+    // has checked, keeps CW off there.
+    void cwStaysOffOnARadioThatCannotWait_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::addColumn<int>("model");
+        QTest::addColumn<bool>("waits");
+        const auto row = [](const char* name, HPSDRHW board, HPSDRModel model, bool waits) {
+            QTest::newRow(name) << int(board) << int(model) << waits;
+        };
+        row("Hermes Lite 2", HPSDRHW::HermesLite, HPSDRModel::HERMESLITE, false);
+        row("HPSDR kit", HPSDRHW::Atlas, HPSDRModel::HPSDR, false);
+        row("Red Pitaya", HPSDRHW::OrionMKII, HPSDRModel::REDPITAYA, false);
+        row("ANAN-100", HPSDRHW::Hermes, HPSDRModel::ANAN100, true);
+        row("ANAN-7000DLE", HPSDRHW::OrionMKII, HPSDRModel::ANAN7000D, true);
+        row("ANAN-G2E", HPSDRHW::HermesC10, HPSDRModel::ANAN_G2E, true);
+    }
+    void cwStaysOffOnARadioThatCannotWait()
+    {
+        QFETCH(int, board);
+        QFETCH(int, model);
+        QFETCH(bool, waits);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.model.setHpsdrModelForTest(HPSDRModel(model));
+        RadioInfo info = s.model.currentRadioInfo();
+        info.boardType = HPSDRHW(board);
+        s.model.setLastRadioInfoForTest(info);
+        s.model.cwKeyerController()->reevaluate();
+        CwKeyerController* const keyer = s.model.cwKeyerController();
+        QCOMPARE(keyer->radioWaitsForPins(), waits);
+        QVERIFY(!s.keyerOn());
+        QCOMPARE(keyer->keyerAllowed(), waits);
+        if (!waits) {
+            QCOMPARE(keyer->refusal().text, QString::fromLatin1(safety::kCwGateTransmitPinsText));
+            QCOMPARE(keyer->jackUnavailableReason(), QString());
+            QVERIFY(!s.model.cwxSender()->sendText(QStringLiteral("E")));
+        }
+    }
+
+    // MOX by hand: the pins and MOX, 30 ms, the keyer; and back, the keyer,
+    // the radio's last element, MOX and the pins.
+    void thePinsSettleAroundTheKeyer()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        s.model.moxController()->setTimerIntervals(MoxController::kRfDelayMs, 0, 0, 0, 0, 0);
+        QVERIFY(s.key());
+        const auto order = [&s](std::initializer_list<const char*> entries) {
+            int last = -1;
+            for (const char* entry : entries) {
+                const int found = int(s.connection.log.indexOf(QLatin1String(entry), last + 1));
+                if (found <= last) { return false; }
+                last = found;
+            }
+            return true;
+        };
+        QVERIFY2(order({"pins 01/02", "mox 1", "step pins", "keyer 1", "step keyer"}),
+                 qPrintable(s.logged()));
+        const auto& ms = s.connection.lastMs;
+        const qint64 settled = ms.value(QStringLiteral("keyer 1")) - ms.value(QStringLiteral("step pins"));
+        QVERIFY2(settled >= MoxController::kRfDelayMs - 1, qPrintable(QString::number(settled)));
+        QVERIFY(!s.model.cwKeyerController()->wireState().breakIn);
+
+        s.connection.log.clear();
+        QVERIFY(s.unkey());
+        QVERIFY2(order({"keyer 0", "step keyer", "mox 0"}), qPrintable(s.logged()));
+        const qint64 tail = ms.value(QStringLiteral("mox 0")) - ms.value(QStringLiteral("step keyer"));
+        QVERIFY2(tail >= cwKeyerTailMs(s.model.cwKeyerController()->wireState()) - 1,
+                 qPrintable(QString::number(tail)));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // Without a pin to switch, a CW key keeps its own walk and packets.
+    void ordinaryBandsKeepTheirCwKey()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        for (const double hz : {k20mHz, 1296100000.0}) {
+            s.go(hz == k20mHz ? Band::Band20m : Band::VHF2, hz);
+            s.slice->setDspMode(DSPMode::CWU);
+            pump();
+            s.connection.answer();
+            pump();
+            QVERIFY2(s.keyerOn(), qPrintable(s.model.cwKeyerController()->refusal().text));
+            QVERIFY(!s.model.cwKeyerController()->wireState().pinsFirst);
+            s.connection.log.clear();
+            QVERIFY(s.key());
+            s.line().setCwx(true);
+            QVERIFY(s.line().cwx());
+            s.line().setCwx(false);
+            QVERIFY(s.unkey());
+            QCOMPARE(s.at(QStringLiteral("step pins")), -1);
+            QCOMPARE(s.at(QStringLiteral("step keyer")), -1);
+            QCOMPARE(s.connection.log.filter(QStringLiteral("keyer")).size(), 0);
+            QVERIFY(s.settled());
+            // Nor does the app raise MOX for its own CW.
+            QVERIFY(s.model.cwxSender()->sendText(QStringLiteral("E")));
+            QTRY_VERIFY(!s.model.cwxSender()->isSending());
+            QCOMPARE(s.connection.log.filter(QStringLiteral("mox 1")).size(), 1);
+        }
+    }
+
+    // Whatever the app sends by itself in receive raises MOX, waits, goes out
+    // whole and once, and goes back to receive by its hang time.
+    void theAppsOwnCwRaisesMoxFirst_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<QStringList>("keys");
+        const QStringList two{QStringLiteral("key 1"), QStringLiteral("key 0"),
+                              QStringLiteral("key 1"), QStringLiteral("key 0")};
+        const QStringList one = two.mid(0, 2);
+        QTest::newRow("typed text") << QStringLiteral("text") << two;
+        QTest::newRow("the Key button") << QStringLiteral("key") << one;
+        QTest::newRow("a serial straight key") << QStringLiteral("hand") << one;
+        QTest::newRow("serial paddles") << QStringLiteral("paddle")
+                                        << QStringList{QStringLiteral("key 4"), QStringLiteral("key 0")};
+        QTest::newRow("a hot key's paddle") << QStringLiteral("soft")
+                                        << QStringList{QStringLiteral("key 2"), QStringLiteral("key 0")};
+        QTest::newRow("the TCI key") << QStringLiteral("tci") << one;
+        QTest::newRow("another device's text") << QStringLiteral("remote") << two;
+    }
+    void theAppsOwnCwRaisesMoxFirst()
+    {
+        QFETCH(QString, source);
+        QFETCH(QStringList, keys);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.model.transmitModel().setCwKeyerSpeed(40);
+        CwxSender* const cwx = s.model.cwxSender();
+        const auto wait = [] { QTest::qWait(25); };
+        if (source == QLatin1String("text")) {
+            QVERIFY(cwx->sendText(QStringLiteral("I")));
+        } else if (source == QLatin1String("key")) {
+            cwx->setKeyHeld(true);
+            wait();
+            cwx->setKeyHeld(false);
+        } else if (source == QLatin1String("hand")) {
+            QVERIFY(cwx->setHandKey(true));
+            wait();
+            cwx->setHandKey(false);
+        } else if (source == QLatin1String("paddle")) {
+            s.line().setDot(true);
+            wait();
+            s.line().setDot(false);
+        } else if (source == QLatin1String("soft")) {
+            s.line().setSoftDash(true);
+            wait();
+            s.line().setSoftDash(false);
+        } else if (source == QLatin1String("tci")) {
+            // As TciProtocol's keyer command does: the key, then TCI's PTT,
+            // both let go together.
+            cwx->setKeyHeld(true);
+            s.model.setMox(true);
+            wait();
+            cwx->setKeyHeld(false);
+            s.model.setMox(false);
+        } else {
+            QVERIFY(s.model.requestRemoteCwxFor("phone", false,
+                [](CwxSender& sender, quint32 epoch, const std::function<bool()>& admit) {
+                    return sender.sendRemoteText(epoch, QStringLiteral("I"), admit);
+                }).isEmpty());
+        }
+        QVERIFY2(QTest::qWaitFor([&] { return s.lastAt(QStringLiteral("mox 0")) >= 0; }),
+                 qPrintable(s.logged()));
+        const QString log = s.logged();
+        QCOMPARE(s.connection.log.filter(QStringLiteral("mox 1")).size(), 1);
+        QCOMPARE(s.connection.log.filter(QRegularExpression(QStringLiteral("^key "))), keys);
+        const int first = s.at(keys.first());
+        QVERIFY2(s.at(QStringLiteral("step pins")) < s.at(QStringLiteral("keyer 1")), qPrintable(log));
+        QVERIFY2(first > s.at(QStringLiteral("step keyer")), qPrintable(log));
+        QVERIFY2(s.lastAt(QStringLiteral("key 0")) < s.lastAt(QStringLiteral("keyer 0")), qPrintable(log));
+        QVERIFY2(s.lastAt(QStringLiteral("keyer 0")) < s.at(QStringLiteral("mox 0")), qPrintable(log));
+        // Its hang time (the break-in delay set above) after the last element.
+        const auto& ms = s.connection.lastMs;
+        QVERIFY(ms.value(QStringLiteral("keyer 0")) - ms.value(QStringLiteral("key 0")) >= 55);
+        QCOMPARE(s.leftOff(), QString());
+        QCOMPARE(s.connection.log.filter(QStringLiteral("mox 1")).size(), 1);
+    }
+
+    // The station's own check of who may key refuses it: nothing goes out,
+    // then or later.
+    void aRefusedKeyLeavesNothingWaiting()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.model.moxController()->setKeyingGate([](PttMode, const KeyerIdentity&) {
+            return KeyingAnswer{KeyingVerdict::Refuse, TxRefusals::notReady()};
+        });
+        s.line().setDot(true);
+        pump();
+        QVERIFY(!s.model.moxController()->isMox());
+        QVERIFY(!s.line().busy());
+        s.model.moxController()->setKeyingGate({});
+        QTest::qWait(30);
+        QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        // Let go and pressed again, it keys.
+        s.line().setDot(false);
+        s.line().setDot(true);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        s.line().setDot(false);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::Off));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // The key in the radio's jack: told why in receive, once a press; with a
+    // footswitch or MOX first, the keyer is on for it.
+    void theRadiosOwnKeyWorksUnderMox()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        MoxController* const mox = s.model.moxController();
+        QSignalSpy told(mox, &MoxController::moxRejected);
+        s.connection.press(true);
+        pump();
+        QCOMPARE(told.size(), 1);
+        QCOMPARE(told.first().at(0).toString(), QString::fromLatin1(kCwJackNeedsMoxReason));
+        QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        s.connection.press(false);
+        pump();
+        QVERIFY(OperatorWording::isPlain(QString::fromLatin1(kCwJackNeedsMoxReason)));
+
+        mox->onMicPttFromRadio(true);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        QVERIFY(s.keyerOn());
+        s.connection.press(true);
+        pump();
+        QCOMPARE(told.size(), 1);
+        // A Saturn reports its own keyer as PTT. The footswitch let go with
+        // the key still down ends the key once the radio's PTT is up, and that
+        // PTT never starts another.
+        s.connection.press(false);
+        mox->onMicPttFromRadio(false);
+        pump();
+        QVERIFY(!mox->isMox());
+        mox->onMicPttFromRadio(true);
+        QVERIFY(!mox->isMox());
+        mox->onMicPttFromRadio(false);
+        QCOMPARE(s.leftOff(), QString());
+        QCOMPARE(s.connection.log.filter(QStringLiteral("mox 1")).size(), 1);
+        // Held on, it is the operator's.
+        mox->onMicPttFromRadio(true);
+        QVERIFY(mox->isMox());
+        mox->onMicPttFromRadio(false);
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // MOX is on for voice when the slice enters CW, and again out of it.
+    void enteringCwUnderMoxSettlesFirst()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        s.slice->setDspMode(DSPMode::USB);
+        pump();
+        s.model.moxController()->setTimerIntervals(MoxController::kRfDelayMs, 0, 0, 0, 0, 0);
+        QVERIFY(s.key());
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+        s.connection.log.clear();
+        s.slice->setDspMode(DSPMode::CWU);
+        QVERIFY(!s.keyerOn());
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        QVERIFY2(s.at(QStringLiteral("step pins")) < s.at(QStringLiteral("keyer 1")),
+                 qPrintable(s.logged()));
+        QVERIFY(s.connection.lastMs.value(QStringLiteral("keyer 1"))
+                    - s.connection.lastMs.value(QStringLiteral("step pins"))
+                >= MoxController::kRfDelayMs - 1);
+        // Out of CW the keyer goes off and MOX stays; an unkey right after it
+        // waits for the radio's last element.
+        s.slice->setDspMode(DSPMode::USB);
+        QVERIFY(!s.keyerOn());
+        QVERIFY(s.model.moxController()->isMox());
+        s.connection.log.clear();
+        s.model.setMoxFromButton(false);
+        pump();
+        QCOMPARE(s.step(), MoxController::CwKeyerStep::Tail);
+        QCOMPARE(s.at(QStringLiteral("mox 0")), -1);
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    void tuneNeverTurnsTheKeyerOn()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.model.setTune(true);
+        QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QTest::qWait(60);
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+        s.model.setTune(false);
+        QVERIFY(s.settled());
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // A key while the last one still ends goes through all of it again, with
+    // the pins still on.
+    void aKeyInTheTailWaitsAgain()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.line().setCwx(true);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        s.line().setCwx(false);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::Tail));
+        s.connection.log.clear();
+        s.line().setCwx(true);
+        QTest::qWait(20);
+        s.line().setCwx(false);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        QCOMPARE(s.at(QStringLiteral("mox 0")), -1);
+        QTRY_VERIFY(s.at(QStringLiteral("key 1")) >= 0);
+        QVERIFY2(s.at(QStringLiteral("step pins")) < s.at(QStringLiteral("keyer 1"))
+                     && s.at(QStringLiteral("keyer 1")) < s.at(QStringLiteral("key 1")),
+                 qPrintable(s.logged()));
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::Off));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // The MOX button let go while the app is still sending: its hang time
+    // ends the key, not the button.
+    void theAppKeepsItsKeyWhenMoxIsLetGo()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        QVERIFY(s.key());
+        s.line().setCwx(true);
+        QTRY_VERIFY(s.at(QStringLiteral("key 1")) >= 0);
+        s.model.setMoxFromButton(false);
+        QTest::qWait(80);
+        QVERIFY(s.model.moxController()->isMox());
+        QCOMPARE(s.at(QStringLiteral("mox 0")), -1);
+        s.line().setCwx(false);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::Off));
+        QCOMPARE(s.leftOff(), QString());
+        QCOMPARE(s.connection.log.filter(QStringLiteral("mox 1")).size(), 1);
+    }
+
+    // Break-in off: a key before MOX waits for nothing and raises nothing.
+    void breakInOffStillNeedsMox()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        s.line().setDot(true);
+        s.line().setDot(false);
+        QTest::qWait(60);
+        QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        QVERIFY(s.key());
+        QVERIFY(!s.line().busy());
+        QCOMPARE(s.at(QStringLiteral("key 4")), -1);
+        s.line().setDot(true);
+        QTRY_VERIFY(s.at(QStringLiteral("key 4")) >= 0);
+        s.line().setDot(false);
+        QVERIFY(s.unkey());
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // Under a CW key the transmit pins do not move: an edit waits for the
+    // unkey, and a slice that leaves ends the key in its own order.
+    void thePinsDoNotMoveUnderACwKey()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        QVERIFY(s.key());
+        s.connection.log.clear();
+        OcMatrix& pins = s.model.ocMatrixMutable();
+        pins.setPin(Band::VHF0, 1, /*tx=*/true, false);
+        pins.setPin(Band::VHF0, 0, /*tx=*/true, true);   // now the receive pins
+        pump();
+        QVERIFY(s.keyerOn());
+        QVERIFY2(s.connection.log.filter(QStringLiteral("pins")).isEmpty(), qPrintable(s.logged()));
+        QVERIFY(s.unkey());
+        QVERIFY(s.settled());
+        // After the radio's last element, and the keyer not on again before.
+        QVERIFY2(s.at(QStringLiteral("pins 01/01")) > s.at(QStringLiteral("step keyer"))
+                     && s.at(QStringLiteral("keyer 1")) < 0,
+                 qPrintable(s.logged()));
+        s.connection.answer();
+        pump();
+        QVERIFY(s.keyerOn());   // nothing left to switch
+
+        // Added under a key that needed none: the same wait.
+        QVERIFY(s.key());
+        s.connection.log.clear();
+        pins.setPin(Band::VHF0, 1, /*tx=*/true, true);
+        pump();
+        QVERIFY(s.keyerOn());
+        QVERIFY2(s.connection.log.isEmpty(), qPrintable(s.logged()));
+        s.model.setMoxFromButton(false);
+        QVERIFY(s.settled());
+        QVERIFY(!s.keyerOn());
+        QVERIFY2(s.at(QStringLiteral("keyer 0")) >= 0
+                     && s.at(QStringLiteral("keyer 0")) < s.at(QStringLiteral("pins 01/03")),
+                 qPrintable(s.logged()));
+
+        // The slice leaves for 20 m under the key.
+        s.connection.answer();
+        pump();
+        QVERIFY(s.key());
+        s.connection.log.clear();
+        s.slice->setFrequency(k20mHz);
+        QVERIFY(!s.model.moxController()->isMox());
+        QVERIFY(s.settled());
+        const QString log = s.logged();
+        const int off = s.at(QStringLiteral("mox 0"));
+        QVERIFY2(s.at(QStringLiteral("keyer 0")) >= 0 && s.at(QStringLiteral("keyer 0")) < off,
+                 qPrintable(log));
+        QVERIFY2(s.at(QStringLiteral("xvtr 000")) > off, qPrintable(log));
+        QVERIFY2(s.at(QStringLiteral("freq 14050000")) > off, qPrintable(log));
+        QCOMPARE(s.txPins(), 0x20);
+    }
+
+    // Every stop, in every step: the keyer off first, no pins without MOX, and
+    // nothing that comes later.
+    void everyStopTurnsTheKeyerOffFirst_data()
+    {
+        QTest::addColumn<int>("step");
+        QTest::addColumn<QString>("stop");
+        using Step = MoxController::CwKeyerStep;
+        const std::pair<const char*, Step> steps[] = {
+            {"pins", Step::Pins}, {"settling", Step::Settling}, {"enabling", Step::Enabling},
+            {"on", Step::On}, {"finishing", Step::Finishing}, {"stopping", Step::Stopping},
+            {"tail", Step::Tail}};
+        for (const auto& [name, step] : steps) {
+            for (const char* stop : {"stop all", "time-out", "inhibit", "PA trip", "SWR", "range",
+                                     "cut", "slice closed", "disconnect", "exit", "receive only"}) {
+                QTest::addRow("%s: %s", name, stop) << int(step) << QString::fromLatin1(stop);
+            }
+        }
+    }
+    void everyStopTurnsTheKeyerOffFirst()
+    {
+        QFETCH(int, step);
+        QFETCH(QString, stop);
+        using Step = MoxController::CwKeyerStep;
+        const Step wanted = Step(step);
+        auto held = std::make_unique<Station>();
+        Station& s = *held;
+        QVERIFY(s.slice);
+        if (stop == QLatin1String("slice closed")) {
+            // The last slice does not close.
+            QVERIFY(s.model.addSlice(QStringLiteral("pan-0")) >= 0);
+        }
+        s.goCw();
+        MoxController* const mox = s.model.moxController();
+        const bool late = wanted == Step::Settling || wanted == Step::Finishing;
+        mox->setTimerIntervals(late ? 60 : 5, 0, 0, 0, 0, 0);
+        const auto answerStep = [&s] {
+            emit s.connection.cwKeyerStepSent(s.connection.stepAsked);
+        };
+        // Up to the step, each answer given by hand.
+        s.connection.answerSteps = false;
+        s.line().setCwx(true);
+        QTRY_VERIFY(s.at(QStringLiteral("step pins")) >= 0);
+        if (wanted != Step::Pins) { answerStep(); }
+        if (wanted != Step::Pins && wanted != Step::Settling) {
+            QTRY_VERIFY(s.at(QStringLiteral("step keyer")) >= 0);
+        }
+        if (int(wanted) >= int(Step::On)) {
+            answerStep();
+            QVERIFY(s.reaches(Step::On));
+            QTRY_VERIFY(s.at(QStringLiteral("key 1")) >= 0);
+        }
+        if (int(wanted) >= int(Step::Finishing)) {
+            s.connection.stepAsked = 0;
+            s.line().setCwx(false);
+            pump();
+            if (wanted == Step::Finishing) {
+                // What still waits when MOX goes off goes out first.
+                mox->onAppCwKey(false);
+            }
+        }
+        if (wanted == Step::Stopping || wanted == Step::Tail) {
+            QVERIFY(s.reaches(Step::Stopping));
+            if (wanted == Step::Tail) {
+                QTRY_VERIFY(s.connection.stepAsked != 0);
+                answerStep();
+            }
+        }
+        QTRY_VERIFY2(s.step() == wanted, qPrintable(QString::number(int(s.step()))));
+        s.connection.answerSteps = true;
+        const QString before = s.logged();
+
+        if (stop == QLatin1String("stop all") || stop == QLatin1String("time-out")) {
+            s.model.stopAllTx(stop == QLatin1String("time-out") ? QStringLiteral("Time-out") : QString());
+        } else if (stop == QLatin1String("inhibit")) {
+            mox->setTxInhibited(true);
+        } else if (stop == QLatin1String("PA trip")) {
+            mox->setPaTripped(true);
+        } else if (stop == QLatin1String("SWR")) {
+            mox->latchStopAllTx();
+            mox->cutCwKeyer();
+            mox->setMox(false);
+        } else if (stop == QLatin1String("range")) {
+            s.slice->setFrequency(146000500.0);
+        } else if (stop == QLatin1String("cut")) {
+            s.connection.cutTransmit();
+            s.model.catchUpTransmitCut(QString());
+        } else if (stop == QLatin1String("slice closed")) {
+            s.model.removeSlice(s.slice->sliceIndex());
+        } else if (stop == QLatin1String("disconnect")) {
+            s.model.disconnectFromRadio();
+        } else if (stop == QLatin1String("exit")) {
+            s.line().setCwx(false);
+            held.reset();   // nothing left behind to fire
+            QTest::qWait(60);
+            return;
+        } else {
+            s.model.setCapsRxOnlyForTest(true);
+        }
+        pump();
+        const bool atOnce = stop != QLatin1String("slice closed") && stop != QLatin1String("range");
+        if (atOnce) {
+            // No wait for the radio's last element.
+            QVERIFY2(s.step() == Step::Off, qPrintable(before + QStringLiteral(" | ") + s.logged()));
+        }
+        const QString left = s.leftOff();
+        QVERIFY2(left.isEmpty(), qPrintable(left + QStringLiteral(": ") + before
+                                            + QStringLiteral(" | ") + s.logged()));
+        // Left for elsewhere the line is direct, and the key is still down.
+        QVERIFY(s.line().flow() == CwKeyLine::Flow::Direct || s.line().p1Bits(false) == 0);
     }
 
     // ── Moving while a key is on, coming or going ────────────────────────

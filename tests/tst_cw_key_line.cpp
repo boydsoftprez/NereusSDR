@@ -13,6 +13,8 @@
 // Modification history (NereusSDR):
 //   2026-10-26: CW transmit, the host key line tests. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): the key that waits for the output
+//               pins. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -132,6 +134,77 @@ private slots:
         QCOMPARE(lostA.load(), 0);
         QCOMPARE(lostB.load(), 0);
         QCOMPARE(int(line.p1Bits(true)), 0x07);
+    }
+
+    // ── Waiting for the output pins of a transverter ─────────────────────
+
+    // Everything pressed before the pins have settled goes out afterwards in
+    // its own lengths and spacing, all of it late by the same time.
+    void whatWaitedGoesOutInItsOwnTime()
+    {
+        CwKeyLine line;
+        CwKeyLine::Clock::time_point t{};
+        line.setClockForTest([&t] { return t; });
+        int posts = 0;
+        line.setOnActivity([&posts] { ++posts; });
+        line.hold();
+        const auto to = [&t](int ms) { t = CwKeyLine::Clock::time_point{} + std::chrono::milliseconds(ms); };
+        to(100); line.setCwx(true);
+        to(120); line.setCwx(false);
+        to(140); line.setCwx(true);
+        QCOMPARE(posts, 3);
+        QVERIFY(!line.cwx());
+        QVERIFY(line.busy());
+        QVERIFY(!line.nextDue());
+        to(150); line.pass();                 // 50 ms late from here on
+        QVERIFY(line.cwx());
+        QCOMPARE(line.waiting().count(), 40);
+        to(169); QVERIFY(line.cwx());
+        QCOMPARE(std::chrono::ceil<std::chrono::milliseconds>(*line.nextDue()).count(), 1);
+        to(170); QVERIFY(!line.cwx());
+        to(180); line.setCwx(false);          // the last one ends in Pass
+        to(189); QVERIFY(!line.cwx());
+        to(190); QVERIFY(line.cwx());
+        to(229); QVERIFY(line.cwx());
+        QVERIFY(line.busy());
+        to(230); QVERIFY(!line.cwx());
+        QVERIFY(!line.busy());
+        QVERIFY(line.lastOut() == t);
+        QCOMPARE(line.waiting().count(), 0);
+    }
+
+    // Dropped or blocked, a key still down stays up until it is pressed
+    // again, and nothing that waited goes out.
+    void aDroppedKeyStaysUpUntilPressedAgain()
+    {
+        CwKeyLine line;
+        line.hold();
+        line.setDot(true);
+        line.setCwx(true);
+        line.drop();
+        QVERIFY(!line.busy());
+        line.pass();
+        QCOMPARE(int(line.p1Bits(false)), 0);
+        line.setCwx(false);
+        QCOMPARE(int(line.p1Bits(false)), 0);
+        line.setCwx(true);
+        QCOMPARE(int(line.p1Bits(false)), 1);   // the dot is still held off
+        line.block();
+        QCOMPARE(int(line.p1Bits(false)), 0);
+        line.setCwx(false);
+        line.setDot(false);
+        line.setDash(true);                     // pressed while blocked
+        QVERIFY(!line.busy());
+        line.hold();
+        QVERIFY(line.busy());
+        QVERIFY(line.lastWasPaddle());
+        QCOMPARE(int(line.p1Bits(false)), 0);
+        line.pass();
+        QCOMPARE(int(line.p1Bits(false)), 2);
+        line.direct();
+        QCOMPARE(int(line.p1Bits(false)), 2);
+        line.setDash(false);
+        QCOMPARE(int(line.p1Bits(false)), 0);
     }
 };
 

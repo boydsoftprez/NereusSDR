@@ -472,21 +472,48 @@ decided: its rule and its words exist ("QSK is off on transverter bands."), wait
 `CwKeyerController::txOnTransverterBand()` (`CwKeyerController.h:129`), which returns false until
 this work fills it in.
 
-**CW and the transmit pins (JJ's decision, 2026-12-22).** On a transverter whose pins (5.8) a CW key
-would change, the radio's own keyer stays off. The app switches the pins ahead of its own MOX, but a
-key in the radio's jack sends before the app knows of it, so RF could reach a transverter still in
-receive. `CwKeyerGate` refuses with "CW is off on this transverter. Its transmit pin must switch
-before the radio sends." "Would change" compares the receive pins in force with
-`OcMatrix::maskFor(band, tx)` for a plain key, so a pin set to TUNE only, or the same pins on receive
-and transmit, change nothing and the keyer works as before. The keyer goes off ahead of the pins
-that need it off and comes back once the radio has been sent the pins that do not. Ordinary bands
-are not checked.
+**CW and the transmit pins (JJ's decision, 2026-12-22, refined 2026-12-23).** On a transverter whose
+pins (5.8) a CW key would change, the pins switch and settle before any RF, and the RF ends before
+they switch back. "Would change" compares the receive pins in force with `OcMatrix::maskFor(band, tx)`
+for a plain key (`RadioModel::transmitPinsSwitchOnCwKey`), so a pin set to TUNE only, or the same pins
+on receive and transmit, change nothing. Ordinary bands and every other transverter keep their CW.
 
-The radio shapes all CW, whatever the source, so with its keyer off there is no CW on such a
-transverter at all, from the jack, CWX, a serial key or a remote window. Sending it from the app
-needs a CW envelope of the app's own on the transmit samples, which NereusSDR does not have. A
-standard Hermes Lite 2 keys from its jack whatever the app says (Hermes-Lite2
-`gateware/rtl/control.v:785-818` [@7472bd1]), so there the pins cannot be put first.
+The radio shapes all CW, whatever the source, and an ANAN sends none while its keyer is not enabled on
+the wire. So "CW is allowed" and "the radio's keyer is on" are two things there. `CwKeyerController`
+still decides the first. The second also needs a step of `MoxController`'s own walk
+(`CwKeyerStep`), and the connection refuses the enable without MOX as a last guard
+(`cwWireUnderMox`):
+
+| Step | What happens | Ends when |
+|---|---|---|
+| Off | Receive. Keyer off and break-in off on the wire. | A key |
+| Pins | The pins and MOX go out together, more than once. | The connection says two have gone out |
+| Settling | 30 ms (`kRfDelayMs`). | The timer |
+| Enabling | The keyer's enable goes out, more than once. | As Pins |
+| On | The radio keys, from its jack too. | MOX off |
+| Finishing | The last elements that waited go out. | They have |
+| Stopping | The keyer's enable goes off. | The connection says so, 100 ms at most |
+| Tail | The radio finishes its last element: twice the RF delay and ramp, plus 3 ms (`cwKeyerTailMs`). | The timer, then MOX and the pins go off |
+
+- **The app's own CW** (typed text, a serial key, hot keys, TCI, remote devices) cannot rely on the
+  radio to raise PTT, so with break-in on its first key-down waits in `CwKeyLine`, and the app raises
+  MOX itself. Everything then goes out late by what the first element waited, with its lengths and
+  spacing kept. The break-in delay runs in the app instead of the radio. With break-in off only MOX
+  sends, and a key before it waits for nothing.
+- **The key in the radio's jack** works once MOX or a footswitch is on. In receive it does not send,
+  and the CW pages say "On this transverter, turn MOX on before using the key in the radio."
+- **A key already down when the keyer comes on** starts there with the radio's own shaped rise, so
+  what is left of it goes out without a click.
+- **A stop** (Stop, an SWR trip, a range left, inhibit, disconnect) waits for nothing: the keyer's off
+  goes out first, then MOX and the pins. On Protocol 1 the radio may still finish the shaped fall it
+  is in, which the app cannot shorten.
+- **Edits under a key** that would move the transmit pins wait for the unkey, and a slice that leaves
+  the transverter ends the key in its own order first.
+- **Radios that cannot wait.** A Hermes Lite 2 keys from its jack whatever the app says (Hermes-Lite2
+  `gateware/rtl/control.v:785-818` [@7472bd1]), Metis with the HPSDR kit raises PTT from its keyer
+  without break-in, and nothing is known of the Red Pitaya. CW stays off there, with "CW is off on
+  this transverter. Its transmit pin must switch before the radio sends." Setup's two pages with the
+  pins also warn on a Hermes Lite 2 that its key jack can transmit before the pins switch.
 
 **Amplifier and tuner (V5).** While the transmit slice is on a transverter,
 `RadioModel::publishAccessoryBand` (`RadioModel.cpp:7372`) and the 4O3A listener's
@@ -588,8 +615,9 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   pushes on any change to those inputs and before the MOX flip, right after the relay when the
   transverter changes, and holds a change of transmit slice until the unkey with the relay. The
   connections pick `rx` or `tx` by their MOX state and stop reading the band from a frequency (`ocBandFrequencyHz` goes).
-- **CW.** A key that would change a transverter's pins must come from the app, never from the radio's
-  own keyer (JJ's decision, 2026-12-22; 5.6).
+- **CW.** Where a key would change a transverter's pins, they switch 30 ms before the radio's keyer is
+  enabled and switch back after its last element (5.6). On a Hermes Lite 2 the pin page and the
+  transverter page warn about its key jack.
 - **USB band output cable.** It sends 0 on a transverter, because Thetis's table has no code for one
   (`UsbBcdOutput.cpp:349-360`). A test pins it, so growing the band list cannot change it.
 - **Anvelina DX outputs** 7 to 10 are plain switches with no band, so nothing changes.
@@ -761,6 +789,11 @@ Each needs a person at a radio. None is assumed.
 7. **Diversity on 144H:** the null and the peak move with phase and gain, with XVTR IN and RX2 as the
    two legs. **Pending hardware.**
 
+8. **CW where an output pin switches the transverter**, on an ANAN, both protocols: a scope on the pin
+   and the RF, with typed text, and with MOX and then the key. The RF starts at least 30 ms after the
+   pin and ends before it, also with the key held as MOX comes on, and nothing goes out with a key
+   pressed in receive. **Pending hardware.**
+
 Plus OZ1CT's own check: 144H and 144V received at one frequency at once, on XVTR IN and RX2.
 
 ## 8. Acceptance criteria and evidence
@@ -785,12 +818,12 @@ Plus OZ1CT's own check: 144H and 144V received at one frequency at once, on XVTR
 | AC16 | CAT `ZZUA`, `ZZBS V00`, `ZZBT V01`, `ZZBG` behave as 5.11. | Unit (CAT tests) |
 | AC17 | Remote: a current peer sees and drives transverters; an older peer gets 15-entry lists and a clear refusal. | Integration (link tests) |
 | AC18 | Screens: the four Setup pages, the band menu, and the slice flag in each state (on a transverter, receive only, not receiving) match the mockup in the workspace look. | UI captures (`tests/visual`, new scenes), JJ looks |
-| AC19 | Section 7 checks 1 to 7 and OZ1CT's dual-polarization receive. | Hardware, pending |
+| AC19 | Section 7 checks 1 to 8 and OZ1CT's dual-polarization receive. | Hardware, pending |
 | AC20 | A slice on 2 m directly, tuned from 144.100 to 144.200 stays on 2 m; the same frequency typed from 20 m picks 144H; the 2 m button and a 2 m stack entry go to 2 m. | Unit |
 | AC21 | A transverter's stack saves, cycles and recalls on its own band; an entry outside the range is skipped; a region change leaves the list alone; an older peer never receives it. | Unit (band stack tests) |
 | AC22 | Next band from the last grid band goes to the first enabled transverter, and from the last transverter wraps to the first band. | Unit (hot key targets) |
 | AC23 | A layout with a slice on 144H saves and restores it on 144H. `streamCentreHz()` for its stream reads 144 MHz, and a recording made there names 144 MHz. | Unit |
-| AC24 | The CW keyer gate stays closed until the transverter bits are sent, and closed on a receive-only transverter; QSK is refused with its existing reason on any transverter. | Unit (CW keyer tests) |
+| AC24 | The CW keyer gate stays closed until the transverter bits are sent, and closed on a receive-only transverter; QSK is refused with its existing reason on any transverter. Where a CW key switches pins, the keyer is on only in the steps Enabling, On and Finishing, and every stop in every step turns it off first. | Unit (CW keyer tests, `tst_transverter_tx_model`, `tst_p1_cw_key_overlay`, `tst_p2_cw_wire`) |
 | AC25 | With the transmit slice on a transverter, the amplifier and tuner get no band or frequency, and the USB band output sends 0. | Unit |
 | AC26 | Diversity is refused on a transverter whose input is RX2, and its first leg follows the slice's jack otherwise. | Unit |
 

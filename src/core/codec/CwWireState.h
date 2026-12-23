@@ -17,6 +17,8 @@
 //   2026-10-26: CW transmit, the CW wire state and its helpers (R-CW-11,
 //               R-CW-13, R-CW-16, R-CW-38). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): pinsFirst. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 #pragma once
@@ -42,6 +44,10 @@ struct CwWireState {
     int  hangMs{310};
     int  edgeLengthMs{9};        // P2 byte 17; From Thetis setup.cs:29327 [v2.10.3.15]
     bool qskTxAttenuation{false};// P2 CmdTx bytes 57-59 = 31 (R-CW-16)
+    // The transmit slice is on a transverter that the output pins switch: the
+    // keyer may be on only while the host holds MOX, so a connection turns it
+    // off with, and ahead of, MOX (cwWireUnderMox). Not a wire bit.
+    bool pinsFirst{false};
     bool operator==(const CwWireState&) const = default;
 };
 
@@ -60,6 +66,31 @@ inline constexpr int kCwWireHangMaxMs = 1023;
 
 // Speed 1..60, weight 33..66, level 0..127, rfDelay 0..255, hang 0..1023.
 NEREUS_CORE_EXPORT void applyCwWireClamps(CwWireState& s);
+
+// The state a connection may use with MOX as it is now: with pinsFirst and MOX
+// off, the keyer and break-in are off.
+inline CwWireState cwWireUnderMox(CwWireState s, bool mox)
+{
+    if (s.pinsFirst && !mox) {
+        s.enable = false;
+        s.breakIn = false;
+    }
+    return s;
+}
+
+// How long the radio can still be sending after its keyer was turned off. A
+// key that went down just before runs its RF delay and rise out first, then
+// the same delay and the fall.
+// From n1gp-Anvelina_PROIII profile.v [@8e86a61] and TAPR Hermes profile.v
+// [@e7c6584] (delay, 5 ms ramp, delay, 5 ms ramp); on Saturn the ramp is byte
+// 17's length, Saturn FPGA/sources/verilogmodules/cw_key_ramp.v [@4b0b76f].
+inline constexpr int kCwGatewareRampMs = 5;
+inline constexpr int kCwKeyerTailMarginMs = 3;
+constexpr int cwKeyerTailMs(const CwWireState& s)
+{
+    const int ramp = s.edgeLengthMs > kCwGatewareRampMs ? s.edgeLengthMs : kCwGatewareRampMs;
+    return 2 * (s.rfDelayMs + ramp) + kCwKeyerTailMarginMs;
+}
 
 // The radio's PTT hang (R-CW-13): Semi min(d + u, 1023); Qsk min(u, 1023)
 // (the break-in delay is 0 in QSK, R-CW-21); Off 0.

@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): CwKeyerStep, the wait for the
+//               output pins around a CW key, and onAppCwKey. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: setBandDriveSettle and retryHeldSources: a key right after a
 //                band change has the new band's drive. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -306,6 +309,7 @@
 #pragma once
 
 #include "core/NereusCoreExport.h"
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QTimer>
 #include <functional>
@@ -437,6 +441,9 @@ public:
     //
     // From Thetis console.cs:19718 — private int rf_delay = 30 [v2.10.3.15]
     static constexpr int kRfDelayMs      = 30;
+    // CwKeyerStep::Stopping: the longest wait for the keyer's off to go out.
+    // Two EP2 frames in Protocol 1 (about 8 ms) or two packets 5 ms apart.
+    static constexpr int kCwKeyerOffAnswerMs = 100;
     // From Thetis console.cs:19690 — private int mox_delay = 10 [v2.10.3.15]
     static constexpr int kMoxDelayMs     = 10;
     // From Thetis console.cs:19700 — private int space_mox_delay = 0 [v2.10.3.15]
@@ -528,7 +535,7 @@ public:
     // CW transmit: the serial PTT line (onCwPtt) is a PTT source too.
     bool     anyPttSourceHeld() const noexcept
     {
-        return m_micPtt || m_catPtt || m_voxPtt || m_tciPtt || m_cwSerialPtt;
+        return m_micPtt || m_catPtt || m_voxPtt || m_tciPtt || m_cwSerialPtt || m_appCwKey;
     }
 
     // ── CW transmit: MOX in CW, break-in and QSK (R-CW-18 to R-CW-20) ────────
@@ -554,6 +561,46 @@ public:
     // RadioModel does not start the TX channel for it (R-CW-18).
     bool isCwKeying() const noexcept { return m_cwKeying && (m_mox || m_state != MoxState::Rx); }
 
+    // ── CW on a transverter that the output pins switch (NereusSDR-original) ─
+    //
+    // There the pins must have switched before the radio's keyer can send,
+    // and must stay until it has stopped. The key's walk then has these steps
+    // inside it, while the state is RxToTxRfDelay, Tx or TxToRxInFlight:
+    //   Pins      MOX and the pins are on their way (hardwareFlipped(true)).
+    //   Settling  they have gone out: kRfDelayMs for the relays.
+    //   Enabling  the keyer's enable is on its way.
+    //   On        it has gone out: the radio may send. A key in CW is in Tx.
+    //   Finishing MOX was let go; what the app has keyed still goes out.
+    //   Stopping  the keyer goes off; the pins and MOX stay.
+    //   Tail      it has gone out: the radio's last element ends.
+    // Then Off, and the walk to receive goes on as for any key. With the
+    // keyer off in receive, no key in the radio's jack can send there. MOX
+    // already on when the slice enters CW takes the same steps from Pins.
+    //
+    // A stop does not wait: TX inhibit, the PA trip, receive only, whatever
+    // SendRingDrain::permitted refuses and abortSendRingWait go from any step
+    // to Off, the keyer off ahead of MOX and the pins. cutCwKeyer does the
+    // same ahead of a setMox(false) that is a stop of its own.
+    enum class CwKeyerStep { Off, Pins, Settling, Enabling, On, Finishing, Stopping, Tail };
+    struct CwPinSequence {
+        std::function<bool()> applies;    // a CW key would switch the pins
+        std::function<int()>  finishMs;   // the app's keying still to go out
+        std::function<int()>  tailMs;     // how long the radio sends after its keyer is off
+    };
+    void setCwPinSequence(CwPinSequence sequence);
+    CwKeyerStep cwKeyerStep() const noexcept { return m_cwKeyerStep; }
+    // The radio's keyer may be on (its wire state, CwKeyerController).
+    bool cwKeyerMayRun() const noexcept
+    {
+        return m_cwKeyerStep == CwKeyerStep::Enabling || m_cwKeyerStep == CwKeyerStep::On
+            || m_cwKeyerStep == CwKeyerStep::Finishing;
+    }
+    void cutCwKeyer();
+    bool isAppCwKeyHeld() const noexcept { return m_appCwKey; }
+    // The radio counts its own keyer in its PTT status (Protocol 1 and
+    // Saturn), so while the keyer is on that status is not a press.
+    void setCwPttEchoes(bool echoes) { m_cwPttEchoes = echoes; }
+
     // setCwKeyerGate: the keyer gate's refusal now (CwKeyerController),
     // empty when it allows. A radio PTT or serial PTT press in CW, and a dot
     // or dash in the radio's status, that it refuses keys nothing and is
@@ -570,7 +617,7 @@ public:
     void reportCwRefusal(const TxRefusal& r);
     bool isCwKeyHeld() const noexcept
     {
-        return m_cwPaddleDown || m_cwSerialPtt || (m_cwModeActive && m_micPtt);
+        return m_cwPaddleDown || m_cwSerialPtt || m_appCwKey || (m_cwModeActive && m_micPtt);
     }
 
     // ── K.2: MOX pre-check callback ──────────────────────────────────────────
@@ -1291,6 +1338,16 @@ public slots:
     // (console.cs:25596-25602). Outside Semi it keys nothing.
     void onCwPtt(bool pressed);
 
+    // onAppCwKey: the app itself is sending CW (CWX, TCI, the serial key, a
+    // remote device) on a transverter that the output pins switch, where the
+    // radio's keyer cannot raise PTT for it. Keys and holds PttMode::Cw as
+    // the radio's PTT does elsewhere; RadioModel ends it after the hang time.
+    // Never used on any other band.
+    void onAppCwKey(bool sending);
+    // The connection's answer to a report request (cwPinsReportWanted,
+    // cwKeyerReportWanted); one for an older step is ignored.
+    void onCwKeyerStepSent(quint64 token);
+
     // onCwKeyStatus: the radio's dot and dash (RadioConnection::
     // radioKeyStatus). Neither keys MOX (the radio's keyer keys the radio);
     // a press the keyer gate refuses is reported once per hold (R-CW-09).
@@ -1473,6 +1530,14 @@ signals:
     //   true  — RX→TX: assert Alex routing, ATT-on-TX, MOX wire bit.
     //   false — TX→RX: release Alex routing, ATT-on-TX, clear MOX wire bit.
     //   One subscriber slot handles both directions via the bool payload.
+
+    // CwKeyerStep changed: the keyer's wire state follows it.
+    void cwKeyerStepChanged();
+    // Wanted: the answer (onCwKeyerStepSent) once the radio has been sent the
+    // pins and MOX, or the keyer's enable as it now is. The first is emitted
+    // after hardwareFlipped(true): connect it queued, as that is.
+    void cwPinsReportWanted(quint64 token);
+    void cwKeyerReportWanted(quint64 token);
 
     void txAboutToBegin();          // RX→TX phase 1 of 3 — synchronous; safety-relevant prep
     void hardwareFlipped(bool isTx);// Both directions; synchronous; subscribers wire Alex/ATT/MOX-bit
@@ -1943,6 +2008,29 @@ private:
     // The key now on was made in CW (latched at the key, so its release
     // walks the same way however the mode moves meanwhile).
     bool m_cwKeying{false};
+    // CwKeyerStep's working state.
+    CwPinSequence m_cwPins;
+    CwKeyerStep m_cwKeyerStep{CwKeyerStep::Off};
+    quint64 m_cwStepToken{0};
+    // The settling, the finish, the answer's limit and the tail: one at a time.
+    QTimer m_cwKeyerTimer;
+    // Until then the radio may still be sending after its keyer went off.
+    QDeadlineTimer m_cwRadioSendsUntil;
+    bool m_appCwKey{false};
+    bool m_cwPttEchoes{false};
+    // The keyer was on for the key now on or being released, so the radio's
+    // PTT status may be its echo until the walk has ended.
+    bool m_cwPttIsEcho{false};
+    void setCwKeyerStep(CwKeyerStep step);
+    void beginCwKeyerSteps();
+    void onCwKeyerTimer();
+    // The first part of an unkey: true while the walk waits for the keyer.
+    bool waitForCwKeyer();
+    void stopCwKeyer();
+    void abortCwKeyerWait();
+    bool cwPinsApply() const { return m_cwPins.applies && m_cwPins.applies(); }
+    // The TX to RX walk from its first phase, once nothing holds it.
+    void beginUnkey();
     CwKeyerGateFn m_cwKeyerGate;
     // The CW key's last refusal (reportCwRefusal's quiet repeat).
     TxRefusal m_lastCwRefusal;

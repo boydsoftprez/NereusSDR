@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): what the pages say of the radio's
+//               key jack where the output pins switch. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, the desktop CW screens (Task 12). J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -30,6 +33,7 @@
 #include <QCoreApplication>
 #include <QLabel>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -39,7 +43,9 @@
 #include "core/BoardCapabilities.h"
 #include "core/CwTypes.h"
 #include "core/MoxController.h"
+#include "core/OcMatrix.h"
 #include "core/RadioConnection.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/codec/CwWireState.h"
 #include "gui/applets/PhoneCwApplet.h"
 #include "gui/applets/TxApplet.h"
@@ -53,6 +59,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 
@@ -394,6 +401,45 @@ private slots:
         for (const QString& text : {line->text(), words}) {
             QVERIFY2(OperatorWording::isPlain(text), qPrintable(text));
         }
+    }
+
+    // Transverters: where a key switches the output pins, both pages say how
+    // the key in the radio works, and stop saying it elsewhere.
+    void theRadiosKeyNeedsMoxOnATransverterThatPinsSwitch()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto built = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        Rig rig;
+        rig.model.loadTransverterTable(QStringLiteral("00:1c:c0:a2:22:5f"));
+        Transverter t;
+        t.used = true;
+        t.enabled = true;
+        t.name = QStringLiteral("144H");
+        t.beginMhz = 144.0;
+        t.endMhz = 146.0;
+        t.loMhz = 116.0;
+        QVERIFY(rig.model.transverterTable().setSlot(0, t));
+        PhoneCwApplet applet(&rig.model);
+        CwSetupPage page(&rig.model);
+        auto* line = child<QLabel>(applet, "cwStatusLine");
+        auto* note = child<QLabel>(page, "cwKeyJackNote");
+        rig.model.onBandButtonClicked(rig.slice, Band::VHF0);
+        rig.slice->setFrequency(144050000.0);
+        rig.slice->setDspMode(DSPMode::CWU);
+        pump();
+        QVERIFY(note->isHidden());
+        rig.model.ocMatrixMutable().setPin(Band::VHF0, 1, /*tx=*/true, true);
+        pump();
+        const QString why = QString::fromLatin1(kCwJackNeedsMoxReason);
+        QVERIFY2(rig.keyer()->keyerAllowed(), qPrintable(rig.keyer()->refusal().text));
+        QCOMPARE(line->text(), QStringLiteral("Keyer ready. ") + why);
+        QCOMPARE(note->text(), why);
+        QVERIFY(!note->isHidden());
+        QCOMPARE(child<QLabel>(applet, "cwKeyerLamp")->text(), QStringLiteral("RADIO KEYER"));
+        rig.model.ocMatrixMutable().setPin(Band::VHF0, 1, /*tx=*/true, false);
+        pump();
+        QVERIFY(note->isHidden());
+        QVERIFY(!line->text().contains(why));
     }
 
     void panIsShownDisabledWithItsReason()

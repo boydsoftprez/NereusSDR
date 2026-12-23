@@ -40,6 +40,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): reportCwKeyerStep, and a key that
+//                waits for the output pins. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
 //                bytes, one for receive and one for transmit
 //                (setBandOutputs); no band is read from a frequency here.
@@ -410,6 +413,8 @@ public slots:
     // CW transmit (R-CW-16): assigns m_cw from the clamped state and sends
     // CmdTx at once on a change (also on the first call).
     void setCwWireState(const NereusSDR::CwWireState& s) override;
+    // The packets that carry the step, twice kCwStepRepeatMs apart.
+    void reportCwKeyerStep(CwKeyerWire what, quint64 token) override;
     void setAntennaRouting(AntennaRouting routing) override;
     void setAlexRxBpf(AlexRxBpf bpf) override;
     // Level Cal: the Alex receive attenuator (Thetis SetAlexAtten).
@@ -801,6 +806,10 @@ private:
     // the pending flag, assigns m_tx[0].cwx/dot/dash from the latest bits
     // and sends high priority.
     void onCwKeyLineChanged();
+    // The key line's next waiting change (CwKeyLine::Flow::Pass). Made when
+    // the first one waits.
+    QTimer* m_cwKeyDueTimer{nullptr};
+    static constexpr int kCwStepRepeatMs = 5;
     // CW transmit (2026-10-26): m_cw and m_tx[0] key bits from m_cwWire
     // and the key line on the codec path; their pre-CW values on the
     // legacy path (legacy flag or no codec chosen), which sends no CW.

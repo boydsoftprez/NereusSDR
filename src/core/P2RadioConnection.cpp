@@ -40,6 +40,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): where the output pins switch for
+//                CW, the keyer goes off with and ahead of MOX;
+//                reportCwKeyerStep, and the key that waits for the pins. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
 //                bytes, one for receive and one for transmit
 //                (setBandOutputs); no band is read from a frequency here.
@@ -1725,6 +1729,15 @@ void P2RadioConnection::setMox(bool enabled)
         m_txMicSource->wakeWatch().end();
     }
     m_mox = enabled;
+    if (!enabled && m_cwWire.pinsFirst && m_cwWire.enable) {
+        // CmdTx turns the keyer off ahead of the packet that lets MOX and the
+        // pins go. It stays off until it is asked for again.
+        m_cwWire.enable = false;
+        syncCwComposeState();
+        if (m_running && m_socket) {
+            sendCmdTx();
+        }
+    }
     if (!enabled) {
         // 2026-07-27 (Codex review, PR #306): open a bounded grace window so
         // the heartbeat keeps re-emitting MOX-off for a short while after
@@ -1796,7 +1809,7 @@ void P2RadioConnection::setMox(bool enabled)
 // ---------------------------------------------------------------------------
 void P2RadioConnection::setCwWireState(const CwWireState& s)
 {
-    CwWireState next = s;
+    CwWireState next = cwWireUnderMox(s, m_mox);
     applyCwWireClamps(next);
     if (m_cwWireAssigned && next == m_cwWire) {
         return;
@@ -1866,6 +1879,46 @@ void P2RadioConnection::onCwKeyLineChanged()
     if (m_running && m_socket) {
         sendCmdHighPriority();
     }
+    if (const auto due = m_cwKeyLine->nextDue()) {
+        if (m_cwKeyDueTimer == nullptr) {
+            m_cwKeyDueTimer = new QTimer(this);
+            m_cwKeyDueTimer->setSingleShot(true);
+            m_cwKeyDueTimer->setTimerType(Qt::PreciseTimer);
+            connect(m_cwKeyDueTimer, &QTimer::timeout,
+                    this, &P2RadioConnection::onCwKeyLineChanged);
+        }
+        m_cwKeyDueTimer->start(int(std::max(std::chrono::ceil<std::chrono::milliseconds>(*due),
+                                            std::chrono::milliseconds{0}).count()));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// reportCwKeyerStep. NereusSDR-original. The pins, MOX and the key bits are
+// in the high-priority packet; the CW enable is in CmdTx. The high-priority
+// packet follows CmdTx because Saturn turns its keyer off on a CmdTx without
+// break-in and back on at the next packet with MOX.
+// From Saturn sw_projects/P2_app saturnregisters.c:418-440 and 1705-1719
+// [@4b0b76f].
+// ---------------------------------------------------------------------------
+void P2RadioConnection::reportCwKeyerStep(CwKeyerWire what, quint64 token)
+{
+    const auto send = [this, what]() {
+        if (!m_running || !m_socket) {
+            return;
+        }
+        if (what == CwKeyerWire::Keyer) {
+            sendCmdTx();   // with the high-priority packet when it turns on
+            if (m_cwWire.enable) {
+                return;
+            }
+        }
+        sendCmdHighPriority();
+    };
+    send();
+    QTimer::singleShot(kCwStepRepeatMs, Qt::PreciseTimer, this, [this, send, token]() {
+        send();
+        emit cwKeyerStepSent(token);
+    });
 }
 
 void P2RadioConnection::applyRemoteRfHold()
@@ -5145,6 +5198,11 @@ void P2RadioConnection::sendCmdTx()
     const QByteArray pkt = buildCmdTxPacket();
     // From Thetis network.c:1247
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort + 2);
+    if (m_cwWire.pinsFirst && m_cwWire.enable && m_mox) {
+        // Saturn turns its keyer off on a CmdTx without break-in, until the
+        // next packet with MOX (reportCwKeyerStep).
+        sendCmdHighPriority();
+    }
 }
 
 // --- Data Parsing ---
