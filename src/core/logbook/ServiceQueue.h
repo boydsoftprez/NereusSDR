@@ -7,7 +7,9 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 #include <QUuid>
+#include <QVariant>
 #include <QVector>
 
 #include <functional>
@@ -21,7 +23,8 @@ struct LogDevice;
 // What keeps a service from working. It is stored by name.
 enum class ServiceProblem { None, KeyRefused, NoAnswer, KeyLacksPermission, TooOld, PasswordRefused,
                             SubscriptionEnded, CertificateExpired, ProgramMissing, NotHeard, BadAnswer, StorageFull,
-                            StationRefused };
+                            StationRefused,
+                            LogsNotCompared }; // Nothing is sent before the operator has seen both logs.
 
 // The service as the operator knows it, or empty when there is no such id. The
 // ids are wavelog, qrz, qrzLogbook, eqsl, lotw, wsjtx, cluster, pota and sota.
@@ -32,7 +35,8 @@ NEREUS_CORE_EXPORT bool isSignInRefused(ServiceProblem problem);
 // with how many contacts wait, and says that nothing is lost only when they
 // are kept here. A count below 0 is one that is not known. The service "core"
 // is the Core as a device sees it. `missing` names a permission that a key
-// lacks, when that is known.
+// lacks, when that is known. For TooOld it is not empty when the service cannot
+// use the key at all.
 NEREUS_CORE_EXPORT QString problemText(const QString& service, ServiceProblem problem, qint64 waiting,
                                        const QString& missing = {});
 
@@ -58,6 +62,8 @@ public:
 // one for each use. Where a function returns false or nothing, the store's
 // error() says why.
 class NEREUS_CORE_EXPORT ServiceQueue {
+    friend class WavelogLinks; // Writes what it knows of a contact together with the queue.
+    friend class WavelogReceive;
 public:
     // What the service is told to know who asks. A refusal is about this, so it
     // is kept with a salted fingerprint of the secret, too short to find the
@@ -71,9 +77,17 @@ public:
         qint64 row{0};
         qint64 id{0}; // The log's own number.
         QUuid uid;
-        QString action; // "add"
+        QString action; // "add", "change" or "remove"
         int attempts{0};
         QByteArray adif;
+        qint64 rev{0};
+        bool deleted{false};
+        QByteArray tried; // Not empty when it was sent before and no answer came.
+    };
+    // What the service takes just now. Everything else still waits and counts.
+    struct Takes {
+        QStringList actions{QStringLiteral("add"), QStringLiteral("change"), QStringLiteral("remove")};
+        bool tried{true}; // Also those that may be there already.
     };
     struct Refusal {
         QUuid uid;
@@ -99,7 +113,8 @@ public:
     // Without a key, a refusal is about `destination` alone.
     ServiceQueue(LogbookStore& store, const QString& service, const QString& destination);
 
-    std::optional<Look> look(const QDateTime& now);
+    std::optional<Look> look(const QDateTime& now, const Takes& takes);
+    std::optional<Look> look(const QDateTime& now) { return look(now, Takes()); }
     // Contacts that the service will not take, in the order they were logged.
     std::optional<QVector<Refusal>> refusals();
     // The operator wants these to go to the service, whoever logged them. One
@@ -113,7 +128,8 @@ public:
     // The service has it.
     bool sent(const Contact& contact, const QDateTime& now);
     // The service will not take this one, for the reason it gave. Others go on.
-    bool refused(const Contact& contact, const QString& reason);
+    // `notThere` when that also says that nothing of it has arrived.
+    bool refused(const Contact& contact, const QString& reason, bool notThere = false);
     // Nothing got through. The next try is after a wait that grows, or after
     // `retryAfterSec` when the service named one. After a refused sign-in there
     // is no next try until signInReplaced() or another key, and after a refused
@@ -136,6 +152,9 @@ private:
     std::optional<ServiceProblem> stoppedAt(const QString& place);
     bool write(const std::function<bool()>& changes);
     bool run(const QString& sql, const QVariantList& values = {});
+    // Every row of the answer. Nothing when the log cannot say.
+    std::optional<QVector<QVariantList>> rows(const QString& sql, const QVariantList& values = {});
+    bool noteSuccess(const QDateTime& now);
     LogbookStore& m_store;
     const QString m_service;
     const QString m_destination;

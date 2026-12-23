@@ -110,6 +110,7 @@ private slots:
         row("the key lacks a permission", "wavelog", P::KeyLacksPermission,
             {"lacks a permission", "read contacts", "delete contacts", "station locations", "radios", "New contacts still go"});
         row("Wavelog is too old", "wavelog", P::TooOld, {"older than 3.1.0", "Update", "New contacts still go"});
+        row("both logs were not seen yet", "wavelog", P::LogsNotCompared, {"Look at both logs first", "nothing is sent to Wavelog"});
         row("QRZ password refused", "qrz", P::PasswordRefused, {"QRZ refused the password", "Sign in again", "Logging continues"});
         row("QRZ subscription ended", "qrz", P::SubscriptionEnded, {"subscription has ended", "photo", "Logging continues"});
         row("LoTW certificate expired", "lotw", P::CertificateExpired, {"LoTW certificate has expired", "Renew it in TQSL"});

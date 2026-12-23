@@ -76,8 +76,12 @@ public:
 
     // On the log's thread, before a set is applied: makes a backup before an
     // import and before one action reaches 20 contacts. An action is a group,
-    // however many sets it comes in, and has one backup.
-    void beforeChange(LogbookStore& store, const ChangeSet& set, const QDateTime& now);
+    // however many sets it comes in, and has one backup. Empty, or the reason
+    // when one was needed and could not be made. The next set of the action
+    // tries again.
+    QString beforeChange(LogbookStore& store, const ChangeSet& set, const QDateTime& now);
+    // The same for an action that will reach so many contacts, before its first.
+    QString beforeChange(LogbookStore& store, const QUuid& group, qsizetype contacts, const QDateTime& now);
 
     // The free space the next backups find.
     void setFreeBytesForTest(qint64 bytes);

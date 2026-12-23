@@ -836,14 +836,14 @@ captures `look-logbook-map` and `look-logbook-map-beam`.
   `wavelog`. Field names, limits, paging and error codes are read from `refs/wavelog/application/libraries/api_v2/`
   (`Qso_resource.php`, `Station_resource.php`, `Radio_resource.php`, `Token_resource.php`, `Api_v2_resource.php`) and
   cited in the code. Permissions: `qso:read`, `qso:write`, `qso:delete`, `station:read`, `radio:write`.
-  `FakeWavelogServer` answers from the same files' rules, including the 15 minute duplicate refusal.
+  `FakeWavelogServer` answers from the same files' rules, including the duplicate refusal in the same minute.
 
 **Acceptance:**
 - A new contact, a correction (only its changed fields, frequency in hertz) and a deletion are sent at once and recorded
   in `wavelog_links` with the values Wavelog reported back.
 - The reply to an add is lost after Wavelog stored it: the retry finds that contact and links it. One contact there.
 - A duplicate refusal links the existing contact when it is free. When it is linked to another of ours, ours is listed
-  with "Wavelog already has this station within 15 minutes and will not take another." and the next contact goes.
+  with "Wavelog already has this station in the same minute and will not take another." and the next contact goes.
 - Before a change or removal the contact is read again. If Wavelog changed it meanwhile nothing is sent and the compare
   in Task 15 decides.
 - Each permission missing in turn: `KeyLacksPermission` names it in Wavelog's words, and what the key still allows

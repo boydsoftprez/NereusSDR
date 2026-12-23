@@ -89,7 +89,7 @@ does not understand, so nothing is lost on export.
 | `locations` | Station locations: name, callsign, grid, watts, antenna, park or summit |
 | `service_state` | Per service and destination: last success, next attempt, last problem, resume position |
 | `service_queue` | Per service: contact, action, attempts, last refusal |
-| `wavelog_links` | Wavelog destination and contact number, matching `uid`, and the values Wavelog last reported |
+| `wavelog_links` | Wavelog destination and contact number, matching `uid`, the values Wavelog last reported, and for a number no longer in use what they were |
 | `questions` | Open and answered questions (section 5.4) |
 | `views`, `alerts`, `activations`, `contest_sessions` | Saved views, alert rules, activations and contests |
 | `outbox` | On a device: changes the Core has not confirmed |
@@ -118,6 +118,13 @@ twice has no second effect.
 Undo writes a new change that reverses a whole group. It is refused, naming the
 contact, when a later change touched any contact in the group. Undo itself can
 be undone.
+
+Undoing what a match with Wavelog, or a later look, brought in changes nothing
+in Wavelog. The contacts leave this log only and are remembered as left out, so
+neither a reading nor a correction in Wavelog brings them back. A new first look
+lists them again. Blanks that were filled from Wavelog are blank again here and
+count as settled differences. Undoing a single correction that came from Wavelog
+does send our value back.
 
 Deleting sets `deleted_at`. The contact leaves every count, award and map,
 stays under the Deleted filter, and can be restored. It is never purged
@@ -225,8 +232,9 @@ Read from the Wavelog 3.2.6 source, `application/libraries/api_v2/`:
 * There is no "changed since" request, no list of deleted contacts and no time
   of last change. Corrections and deletions can only be found by reading the
   log and comparing it with the last reading.
-* `POST` adds. It refuses a contact matching an existing one by station, own
-  callsign, band and mode within 15 minutes.
+* `POST` adds. It refuses a contact matching an existing one by station
+  location, callsign, band and mode in the same minute. Version 1 does the
+  same.
 * `PATCH` changes only the fields sent. `DELETE` removes one contact.
 * `PATCH` cannot change LoTW or eQSL status, contest name or operator, and does
   not recalculate the country. `GET` does not return the country or LoTW and
@@ -268,6 +276,14 @@ Values are normalized first: capital letters, frequency in hertz, time to the
 minute when one side has no seconds, and grid letters. A change that came from
 Wavelog is never sent back.
 
+For two contacts that were never linked before, a start or an end less than one
+minute apart is no difference, and neither is a submode only one side has. Each
+keeps its own. A frequency that Wavelog made up from the band is not taken.
+
+Wavelog takes the start and the end of a contact together or not at all. While
+the operator is asked about one of them, neither is sent. A card status is sent
+with its date, because Wavelog would put today's date there.
+
 Before a correction or deletion is sent, the Core reads that one contact again,
 so a change made in Wavelog minutes earlier is not overwritten. If we deleted a
 contact that Wavelog has since corrected, the contact comes back with the
@@ -277,13 +293,27 @@ A deletion in Wavelog raises the question "Keep, and put back in Wavelog" or
 "Delete here too". When 20 or more are missing at once they are grouped into
 one question that says to check Wavelog first.
 
+A contact that was entered or imported in Wavelog again has a new number. When a
+whole reading shows that the old number is gone, or stands for another contact,
+and exactly one of ours fits, the link moves to the new number. Nothing is added
+or asked. Anything less certain is counted as unsure and left alone.
+
+When 20 or more linked contacts have another callsign or start time in one
+reading, nothing is changed and nothing is sent. One question says that Wavelog
+may have been replaced or filled again, and its answer leads back to the first
+look (6.5).
+
+Any reading or answer that would change 20 or more contacts makes a backup
+first. Without one it changes nothing and says so. A contact the log cannot
+take is named with the reason.
+
 ### 6.4 Adding
 
 An added contact is matched with Wavelog before it is counted as sent, so a
 lost reply cannot create a second copy. If Wavelog refuses it as a duplicate,
 the Core finds that contact by station, band, mode and time and links the two.
 If that Wavelog contact is already linked to another of ours, ours is listed as
-"Wavelog already has this station within 15 minutes and will not take another."
+"Wavelog already has this station in the same minute and will not take another."
 It does not hold up later contacts.
 
 ### 6.5 First connection
