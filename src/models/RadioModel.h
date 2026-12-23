@@ -1294,6 +1294,7 @@ class PsccPump;
 // MicProfileManager); the active profile is passed by reference to
 // TransmitModel::setPowerUsingTargetDbm at every drive-slider /
 // TUNE / two-tone callsite.
+class PaProfile;
 class PaProfileManager;
 // 3M-1c TX pump architecture redesign — TxWorkerThread.
 class TxWorkerThread;
@@ -4349,6 +4350,10 @@ public:
     // reset. `band`: the PA row the edit changes. `requesterHoldsTransmit`:
     // the device asking holds transmit.
     QString paOnAirEditRefusal(bool profileAction, int band, bool requesterHoldsTransmit) const;
+    // `rest` is the key after hardware/<mac>/pa/. The active profile as a
+    // write of `value` there would leave it: its own string (whose
+    // transverter rows stay) or its transverter rows. Empty for any other.
+    std::optional<PaProfile> activePaProfileWith(const QString& rest, const QString& value) const;
     // The same rule for a window's raw PA profile keys
     // (hardware/<mac>/pa/profile/...): on the air only a change to the
     // active profile's transmitting band, from the device that holds

@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their rows have a key of their
+//                own; a profile saved with both in one is rewritten. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -110,6 +113,13 @@ QString profilePathPrefix(const QString& mac)
 QString profileBlobKeyFor(const QString& mac, const QString& name)
 {
     return profilePathPrefix(mac) + name;
+}
+
+// The transverters' rows. A key of their own: a version without them reads
+// the profile's only at its own field count.
+QString transverterRowsKeyFor(const QString& mac, const QString& name)
+{
+    return QStringLiteral("hardware/%1/pa/transverterProfile/%2").arg(mac, name);
 }
 
 QString manifestKey(const QString& mac)
@@ -278,6 +288,11 @@ void PaProfileManager::load(HPSDRModel connectedModel)
             PaProfile p;
             if (readProfileBlob(name, p)) {
                 m_profiles.insert(name, p);
+                // Written with every row in one string by a development
+                // version: into its two keys.
+                if (storedJoined(name)) {
+                    writeProfileBlob(name, p);
+                }
             }
         }
 
@@ -430,7 +445,7 @@ void PaProfileManager::reloadFromSettings(HPSDRModel connectedModel)
     for (auto it = profiles.constBegin(); it != profiles.constEnd(); ++it) {
         const auto old = m_profiles.constFind(it.key());
         if (old != m_profiles.constEnd()
-            && old.value().dataToString() != it.value().dataToString()) {
+            && !old.value().storesAs(it.value())) {
             dataChanged = true;
         }
     }
@@ -596,7 +611,7 @@ void PaProfileManager::resetBandToFactory(const QString& mac, Band band)
     for (auto it = m_profiles.begin(); it != m_profiles.end(); ++it) {
         PaProfile reset = it.value();
         reset.resetBandToFactory(band, m_connectedModel);
-        if (reset.dataToString() != it.value().dataToString()) {
+        if (!reset.storesAs(it.value())) {
             it.value() = reset;
             writeProfileBlob(it.key(), reset);
             changed = true;
@@ -741,8 +756,41 @@ void PaProfileManager::writeProfileBlob(const QString& name, const PaProfile& pr
     if (m_mac.isEmpty()) {
         return;
     }
-    AppSettings::instance().setValue(profileBlobKeyFor(m_mac, name),
-                                      profile.dataToString());
+    AppSettings& settings = AppSettings::instance();
+    settings.setValue(profileBlobKeyFor(m_mac, name), profile.dataToString());
+    // Rows a reader fills in by itself are not written; once stored, they
+    // are kept in step.
+    const QString rowsKey = transverterRowsKeyFor(m_mac, name);
+    PaProfile unstored;
+    const QString rows = profile.transverterRowsToString();
+    if (settings.contains(rowsKey)
+            ? settings.value(rowsKey).toString() != rows
+            : !readProfileText(profile.dataToString(), unstored)
+                  || unstored.transverterRowsToString() != rows) {
+        settings.setValue(rowsKey, rows);
+    }
+}
+
+bool PaProfileManager::storedJoined(const QString& name) const
+{
+    return AppSettings::instance().value(profileBlobKeyFor(m_mac, name)).toString()
+               .count(QLatin1Char('|')) + 1 == PaProfile::kJoinedFieldCount;
+}
+
+bool PaProfileManager::readProfileText(const QString& text, PaProfile& outProfile) const
+{
+    if (!outProfile.dataFromString(text, m_connectedModel)) {
+        return false;
+    }
+    // The bypass profile's rows are its own, not a radio's (seedFactoryProfile).
+    if (outProfile.isFactoryDefault() && outProfile.model() == HPSDRModel::FIRST
+        && text.count(QLatin1Char('|')) + 1 != PaProfile::kJoinedFieldCount) {
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const Band band = bandForTransverterSlot(slot);
+            outProfile.setGainForBand(band, bypassPaGainsForBand(band));
+        }
+    }
+    return true;
 }
 
 bool PaProfileManager::readProfileBlob(const QString& name, PaProfile& outProfile) const
@@ -750,12 +798,16 @@ bool PaProfileManager::readProfileBlob(const QString& name, PaProfile& outProfil
     if (m_mac.isEmpty()) {
         return false;
     }
-    const QString blob =
-        AppSettings::instance().value(profileBlobKeyFor(m_mac, name)).toString();
-    if (blob.isEmpty()) {
+    const AppSettings& settings = AppSettings::instance();
+    const QString blob = settings.value(profileBlobKeyFor(m_mac, name)).toString();
+    if (blob.isEmpty() || !readProfileText(blob, outProfile)) {
         return false;
     }
-    return outProfile.dataFromString(blob, m_connectedModel);
+    if (!storedJoined(name)) {
+        outProfile.transverterRowsFromString(
+            settings.value(transverterRowsKeyFor(m_mac, name)).toString());
+    }
+    return true;
 }
 
 void PaProfileManager::removeProfileBlob(const QString& name)
@@ -764,6 +816,7 @@ void PaProfileManager::removeProfileBlob(const QString& name)
         return;
     }
     AppSettings::instance().remove(profileBlobKeyFor(m_mac, name));
+    AppSettings::instance().remove(transverterRowsKeyFor(m_mac, name));
 }
 
 void PaProfileManager::seedFactoryProfile(const QString& name,

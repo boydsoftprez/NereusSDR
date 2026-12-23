@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their rows are a string of their
+//                own, so the 171 fields stay as they were. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -375,54 +378,46 @@ float PaProfile::lerp(float a, float b, float frac) noexcept {
 // ── dataToString ───────────────────────────────────────────────────────────
 //
 // From Thetis setup.cs:23884-23913 [v2.10.3.13] — DataToString. NereusSDR
-// uses its 28-row layout instead of Thetis's 42-band; total field count
-// 339 (vs Thetis 423/507).
+// writes rows 0..13 here instead of Thetis's 42 bands; total field count 171
+// (vs Thetis 423/507). The transverters' rows are a string of their own.
 QString PaProfile::dataToString() const {
-    QString out;
-    out.reserve(2048);
+    QStringList fields{base64Encode(m_name), QString::number(static_cast<int>(m_model)),
+                       m_isFactoryDefault ? QStringLiteral("True") : QStringLiteral("False")};
+    appendRows(0, kFirstTransverterRow, fields);
+    return fields.join(QLatin1Char('|'));
+}
 
-    out += base64Encode(m_name);
-    out += QLatin1Char('|');
-    out += QString::number(static_cast<int>(m_model));
-    out += QLatin1Char('|');
-    out += m_isFactoryDefault ? QStringLiteral("True") : QStringLiteral("False");
-    out += QLatin1Char('|');
+QString PaProfile::transverterRowsToString() const {
+    QStringList fields;
+    appendRows(kFirstTransverterRow, kBandCount, fields);
+    return fields.join(QLatin1Char('|'));
+}
 
+void PaProfile::appendRows(int first, int end, QStringList& fields) const {
     // gains
-    for (int n = 0; n < kBandCount; ++n) {
-        out += formatFloat(m_gainValues[n]);
-        out += QLatin1Char('|');
+    for (int n = first; n < end; ++n) {
+        fields += formatFloat(m_gainValues[n]);
     }
-
     // gain adjust (band-major: band 0 steps 0..8, band 1 steps 0..8, ...)
-    for (int n = 0; n < kBandCount; ++n) {
+    for (int n = first; n < end; ++n) {
         for (int i = 0; i < kDriveSteps; ++i) {
-            out += formatFloat(m_gainAdjust[n][i]);
-            out += QLatin1Char('|');
+            fields += formatFloat(m_gainAdjust[n][i]);
         }
     }
-
     // max power (band-major: useFlag, value, useFlag, value, ...)
-    for (int n = 0; n < kBandCount; ++n) {
-        out += m_useMaxPower[n] ? QStringLiteral("True") : QStringLiteral("False");
-        out += QLatin1Char('|');
-        out += formatFloat(m_maxPower[n]);
-        out += QLatin1Char('|');
+    for (int n = first; n < end; ++n) {
+        fields += m_useMaxPower[n] ? QStringLiteral("True") : QStringLiteral("False");
+        fields += formatFloat(m_maxPower[n]);
     }
-
-    // Thetis trims the trailing '|'. Match that.
-    if (out.endsWith(QLatin1Char('|'))) {
-        out.chop(1);
-    }
-    return out;
 }
 
 // ── dataFromString ─────────────────────────────────────────────────────────
 //
 // From Thetis setup.cs:23835-23883 [v2.10.3.13] — DataFromString. NereusSDR
 // Upstream tags preserved: //MW0LGE (from cited setup.cs:23838) [v2.10.3.15]
-// accepts its own two layouts: kSerializedFieldCount (339) fields, and the 171
-// from before the transverter rows, which take factory gains. Thetis tolerates 45 / 423 / 507-field inputs as legacy
+// accepts kSerializedFieldCount (171) fields, whose transverter rows take
+// factory gains, and the 339 a development version wrote with them in the
+// same string. Thetis tolerates 45 / 423 / 507-field inputs as legacy
 // versions; that backward-compat path is intentionally NOT ported (a fresh
 // 0.3.2 install regenerates factory profiles via PaProfileManager).
 bool PaProfile::dataFromString(const QString& data, HPSDRModel boardModel) {
@@ -433,9 +428,9 @@ bool PaProfile::dataFromString(const QString& data, HPSDRModel boardModel) {
     const QStringList parts = data.split(QLatin1Char('|'));
     int rows = 0;
     if (parts.size() == kSerializedFieldCount) {
-        rows = kBandCount;
-    } else if (parts.size() == kSerializedFieldCountNoTransverters) {
         rows = kFirstTransverterRow;
+    } else if (parts.size() == kJoinedFieldCount) {
+        rows = kBandCount;
     } else {
         return false;
     }
@@ -467,50 +462,71 @@ bool PaProfile::dataFromString(const QString& data, HPSDRModel boardModel) {
     m_isFactoryDefault = (parts[2].compare(QStringLiteral("True"),
                                            Qt::CaseInsensitive) == 0);
 
-    // From [3]: gain values.
-    for (int n = 0; n < rows; ++n) {
+    readRows(0, rows, parts, 3);
+
+    // No transverter rows in this string: factory gains for them.
+    for (int n = rows; n < kBandCount; ++n) {
+        resetRowForModel(n, factoryGainModel(boardModel));
+    }
+
+    return true;
+}
+
+void PaProfile::readRows(int first, int end, const QStringList& parts, int start) {
+    // Gain values.
+    int idx = start;
+    for (int n = first; n < end; ++n, ++idx) {
         bool ok = false;
-        const float v = parts[n + 3].toFloat(&ok);
+        const float v = parts[idx].toFloat(&ok);
         if (ok) {
             m_gainValues[n] = v;
         }
     }
 
     // Then the gain adjust matrix.
-    int idx = 0;
-    const int adjustStart = 3 + rows;
-    for (int n = 0; n < rows; ++n) {
-        for (int i = 0; i < kDriveSteps; ++i) {
+    for (int n = first; n < end; ++n) {
+        for (int i = 0; i < kDriveSteps; ++i, ++idx) {
             bool ok = false;
-            const float v = parts[idx + adjustStart].toFloat(&ok);
+            const float v = parts[idx].toFloat(&ok);
             if (ok) {
                 m_gainAdjust[n][i] = v;
             }
-            ++idx;
         }
     }
 
     // Then the max-power column (useFlag, value pairs).
-    idx = 0;
-    const int maxPowerStart = adjustStart + rows * kDriveSteps;
-    for (int n = 0; n < rows; ++n) {
-        m_useMaxPower[n] = (parts[idx + maxPowerStart]
-                                .compare(QStringLiteral("True"),
-                                         Qt::CaseInsensitive) == 0);
+    for (int n = first; n < end; ++n, idx += 2) {
+        m_useMaxPower[n] = (parts[idx].compare(QStringLiteral("True"),
+                                               Qt::CaseInsensitive) == 0);
         bool ok = false;
-        const float v = parts[idx + maxPowerStart + 1].toFloat(&ok);
+        const float v = parts[idx + 1].toFloat(&ok);
         if (ok) {
             m_maxPower[n] = v;
         }
-        idx += 2;
     }
+}
 
-    // A string from before the transverter rows: factory gains for them.
-    for (int n = rows; n < kBandCount; ++n) {
-        resetRowForModel(n, factoryGainModel(boardModel));
+bool PaProfile::transverterRowsFromString(const QString& rows) {
+    const QStringList parts = rows.split(QLatin1Char('|'));
+    if (parts.size() != kTransverterRowsFieldCount) {
+        return false;
     }
-
+    readRows(kFirstTransverterRow, kBandCount, parts, 0);
     return true;
+}
+
+void PaProfile::copyTransverterRows(const PaProfile& other) {
+    for (int n = kFirstTransverterRow; n < kBandCount; ++n) {
+        m_gainValues[n]  = other.m_gainValues[n];
+        m_gainAdjust[n]  = other.m_gainAdjust[n];
+        m_maxPower[n]    = other.m_maxPower[n];
+        m_useMaxPower[n] = other.m_useMaxPower[n];
+    }
+}
+
+bool PaProfile::storesAs(const PaProfile& other) const {
+    return dataToString() == other.dataToString()
+        && transverterRowsToString() == other.transverterRowsToString();
 }
 
 }  // namespace NereusSDR

@@ -19,13 +19,16 @@
 //   - GetGainForBand(driveValue >= 0) applies calcDriveAdjust subtraction.
 //   - Setters silently no-op on out-of-range Band / stepIndex.
 //   - copySettings deep-copies gainValues / gainAdjust / maxPower / useMaxPower.
-//   - DataToString -> DataFromString round-trip; field count is exactly 339,
-//     and the 171 fields from before the transverter rows still load.
+//   - DataToString -> DataFromString round-trip; field count is exactly 171,
+//     the transverters' rows are a string of their own, and the 339 fields
+//     of a development version, with both in one, still load.
 //   - Default-constructed PaProfile is in valid empty state.
 //   - DataFromString rejects malformed input (wrong field count) -> false.
 //
 // 2026-12-22: Transverters (VHF0-VHF13): a row for each. J.J. Boyd (KG4VCF),
 // AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): their rows are a string of their own.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -40,17 +43,16 @@ using namespace NereusSDR;
 
 namespace {
 
-// `p` as it was saved before the transverter rows: 14 gains, 14 x 9 adjusts
-// and 14 max-power pairs.
-QString savedBeforeTransverters(const PaProfile& p)
+// `p` as a development version saved it: 28 gains, 28 x 9 adjusts and 28
+// max-power pairs after the header.
+QString savedJoined(const PaProfile& p)
 {
-    const QStringList now = p.dataToString().split(QLatin1Char('|'));
-    constexpr int kRows = PaProfile::kBandCount;
-    constexpr int kOldRows = 14;
-    QStringList old = now.mid(0, 3 + kOldRows);
-    old += now.mid(3 + kRows, kOldRows * 9);
-    old += now.mid(3 + kRows + kRows * 9, kOldRows * 2);
-    return old.join(QLatin1Char('|'));
+    const QStringList head = p.dataToString().split(QLatin1Char('|'));
+    const QStringList rows = p.transverterRowsToString().split(QLatin1Char('|'));
+    constexpr int kRows = 14;
+    return (head.mid(0, 3 + kRows) + rows.mid(0, kRows)
+            + head.mid(3 + kRows, kRows * 9) + rows.mid(kRows, kRows * 9)
+            + head.mid(3 + kRows * 10) + rows.mid(kRows * 10)).join(QLatin1Char('|'));
 }
 
 } // namespace
@@ -251,17 +253,27 @@ private slots:
     }
 
     // ── 7. Round-trip serialization ──────────────────────────────────────
-    // NereusSDR-canonical 28-row layout: 1 (base64 name) + 1 (model int) +
-    // 1 (default bool) + 28 (gains) + 28*9 (adjusts) + 28*2 (max-power
-    // pairs) = 3 + 28 + 252 + 56 = 339 fields.
-    void data_to_string_field_count_is_339() {
+    // NereusSDR-canonical 14-row layout: 1 (base64 name) + 1 (model int) +
+    // 1 (default bool) + 14 (gains) + 14*9 (adjusts) + 14*2 (max-power
+    // pairs) = 3 + 14 + 126 + 28 = 171 fields, all a version without
+    // transverters reads.
+    void data_to_string_field_count_is_171() {
         PaProfile p(QStringLiteral("count-check"),
                     HPSDRModel::ANAN8000D, true);
         const QStringList parts = p.dataToString().split(QLatin1Char('|'));
-        QCOMPARE(parts.size(), 339);
+        QCOMPARE(parts.size(), 171);
+        QCOMPARE(p.transverterRowsToString().split(QLatin1Char('|')).size(), 168);
+        QCOMPARE(savedJoined(p).split(QLatin1Char('|')).size(), 339);
+    }
+
+    void round_trip_serialization_random_fill_data() {
+        QTest::addColumn<bool>("joined");
+        QTest::newRow("two strings") << false;
+        QTest::newRow("one, from a development version") << true;
     }
 
     void round_trip_serialization_random_fill() {
+        QFETCH(bool, joined);
         PaProfile src(QStringLiteral("Round Trip"),
                       HPSDRModel::ANAN_G2, false);
         // Fill every band slot with deterministic-but-varied values.
@@ -278,7 +290,15 @@ private slots:
         const QString blob = src.dataToString();
         PaProfile dst(QStringLiteral("placeholder"),
                       HPSDRModel::ANAN10, true);
-        QVERIFY(dst.dataFromString(blob));
+        if (joined) {
+            QVERIFY(dst.dataFromString(savedJoined(src)));
+        } else {
+            QVERIFY(dst.dataFromString(blob));
+            QVERIFY(!dst.transverterRowsFromString(blob));
+            QVERIFY(!dst.storesAs(src));
+            QVERIFY(dst.transverterRowsFromString(src.transverterRowsToString()));
+        }
+        QVERIFY(dst.storesAs(src));
 
         QCOMPARE(dst.name(), QStringLiteral("Round Trip"));
         QCOMPARE(dst.model(), HPSDRModel::ANAN_G2);
@@ -361,7 +381,7 @@ private slots:
         src.setAdjust(Band::XVTR, 8, 0.7f);
         src.setMaxPower(Band::XVTR, 12.0f);
         src.setMaxPowerUse(Band::XVTR, true);
-        const QString blob = savedBeforeTransverters(src);
+        const QString blob = src.dataToString();
         QCOMPARE(blob.split(QLatin1Char('|')).size(), 171);
 
         // Loaded over a profile whose transverter rows hold other values.
@@ -399,13 +419,13 @@ private slots:
     void copied_profile_saved_before_transverters_takes_the_radios_gains() {
         const PaProfile copy(QStringLiteral("Copy"), HPSDRModel::FIRST, false);
         PaProfile p;
-        QVERIFY(p.dataFromString(savedBeforeTransverters(copy), HPSDRModel::ANAN_G2));
+        QVERIFY(p.dataFromString(copy.dataToString(), HPSDRModel::ANAN_G2));
         QCOMPARE(p.getGainForBand(Band::VHF0), 63.1f);
         QCOMPARE(p.model(), HPSDRModel::FIRST);
 
         // Bypass has no model either, on purpose: it keeps its own row.
         const PaProfile bypass(QStringLiteral("Bypass"), HPSDRModel::FIRST, true);
-        QVERIFY(p.dataFromString(savedBeforeTransverters(bypass), HPSDRModel::ANAN_G2));
+        QVERIFY(p.dataFromString(bypass.dataToString(), HPSDRModel::ANAN_G2));
         QCOMPARE(p.getGainForBand(Band::VHF0), 56.2f);
     }
 };

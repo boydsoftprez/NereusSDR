@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): takeTransverters and
+//                withTransverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-11-05 - Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -280,6 +283,13 @@ public:
 
     /// An unknown schema or a bad shape returns false with no change.
     bool fromJson(const QJsonObject& document);
+
+    /// Takes the transverters' bands, entries and places out of a toJson
+    /// document and returns them; empty when it has none.
+    static QJsonObject takeTransverters(QJsonObject* document);
+
+    /// `document` with what takeTransverters took back in it.
+    static QJsonObject withTransverters(QJsonObject document, const QJsonObject& taken);
 
     /// The band `key` names as bandKeyName writes it, shortwave bands included.
     /// Nullopt for anything else.

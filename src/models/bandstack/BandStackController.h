@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): transvertersKey. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): forgetBand, for a removed one.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
@@ -177,6 +179,8 @@ private:
     void markChanged();
     void writeDocument();
     QString documentKey() const;
+    /// The transverters' part of the document, kept out of it.
+    QString transvertersKey() const;
 
     RadioModel* m_model{nullptr};
     BandStackStore m_store;

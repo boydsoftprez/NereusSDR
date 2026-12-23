@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the layout names IF frequencies
+//                only; the rest is in a key of its own. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): a slice's transverter and IF.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-22: Original implementation for R-R3-34 by J.J. Boyd
@@ -46,6 +49,10 @@ namespace {
 constexpr int kSchemaVersion = 1;
 constexpr qsizetype kMaximumRawJsonBytes = 16 * 1024;
 const QString kSettingsKey = QStringLiteral("receiveLayout");
+// Where a slice on a transverter belongs. A key of its own: a version
+// without transverters refuses the whole layout at a key or a frequency it
+// does not know, so there the slice is at the IF the radio is tuned to.
+const QString kTransvertersSettingsKey = QStringLiteral("Transverters/ReceiveLayout");
 const QString kTransverterSlotKey = QStringLiteral("transverterSlot");
 const QString kIfFrequencyKey = QStringLiteral("ifFrequencyHz");
 
@@ -211,6 +218,48 @@ bool validateAndResolveOwner(const QList<ReceiveSliceState>& slices,
     return false;
 }
 
+// The frequency a slice has in the layout itself.
+double layoutFrequencyHz(const ReceiveSliceState& slice)
+{
+    return slice.transverterSlot < 0
+        ? slice.frequencyHz
+        : std::clamp(slice.ifFrequencyHz, SliceModel::kMinReceiveFrequencyHz,
+                     SliceModel::kMaxReceiveFrequencyHz);
+}
+
+// Puts the slices back on their transverters. One the layout has at another
+// frequency has been tuned since, by a version without them: it stays there.
+void applyTransverters(const AppSettings& settings, const QString& mac,
+                       QList<ReceiveSliceState>* slices)
+{
+    const QJsonArray stored = QJsonDocument::fromJson(
+        settings.hardwareValue(mac, kTransvertersSettingsKey).toString().toUtf8()).array();
+    for (const QJsonValue& value : stored) {
+        const QJsonObject object = value.toObject();
+        ReceiveSliceState on;
+        if (!jsonInteger(object.value(QStringLiteral("id")), 0,
+                         WdspEngine::kMaxSliceChannels - 1, &on.id)
+            || !jsonInteger(object.value(kTransverterSlotKey), 0, kTransverterCount - 1,
+                            &on.transverterSlot)) {
+            continue;
+        }
+        on.frequencyHz = object.value(QStringLiteral("frequencyHz")).toDouble();
+        on.ifFrequencyHz = object.value(kIfFrequencyKey).toDouble();
+        if (!ReceiveLayoutStore::validTuning(on.frequencyHz, on.transverterSlot,
+                                             on.ifFrequencyHz)) {
+            continue;
+        }
+        for (ReceiveSliceState& slice : *slices) {
+            if (slice.id == on.id && slice.transverterSlot < 0
+                && slice.frequencyHz == layoutFrequencyHz(on)) {
+                slice.frequencyHz = on.frequencyHz;
+                slice.transverterSlot = on.transverterSlot;
+                slice.ifFrequencyHz = on.ifFrequencyHz;
+            }
+        }
+    }
+}
+
 ReceiveLayoutStore::LoadResult invalidData(const QString& error)
 {
     return {ReceiveLayoutStore::LoadState::InvalidData, {}, error};
@@ -268,11 +317,12 @@ bool ReceiveLayoutStore::stage(AppSettings& settings, const QString& mac,
     }
 
     QJsonArray jsonSlices;
+    QJsonArray onTransverters;
     for (const ReceiveSliceState& slice : normalizedSlices) {
         QJsonObject object;
         object.insert(QStringLiteral("id"), slice.id);
         object.insert(QStringLiteral("panKey"), slice.panKey);
-        object.insert(QStringLiteral("frequencyHz"), slice.frequencyHz);
+        object.insert(QStringLiteral("frequencyHz"), layoutFrequencyHz(slice));
         object.insert(QStringLiteral("dspMode"), static_cast<int>(slice.dspMode));
         // Task 73: written only when set, so a layout nobody owns is
         // written exactly as before owners existed.
@@ -285,8 +335,10 @@ bool ReceiveLayoutStore::stage(AppSettings& settings, const QString& mac,
             object.insert(QStringLiteral("owner"), storedOwner(slice.owner));
         }
         if (slice.transverterSlot >= 0) {
-            object.insert(kTransverterSlotKey, slice.transverterSlot);
-            object.insert(kIfFrequencyKey, slice.ifFrequencyHz);
+            onTransverters.append(QJsonObject{{QStringLiteral("id"), slice.id},
+                                              {kTransverterSlotKey, slice.transverterSlot},
+                                              {QStringLiteral("frequencyHz"), slice.frequencyHz},
+                                              {kIfFrequencyKey, slice.ifFrequencyHz}});
         }
         jsonSlices.append(object);
     }
@@ -314,6 +366,12 @@ bool ReceiveLayoutStore::stage(AppSettings& settings, const QString& mac,
     }
 
     settings.setHardwareValue(normalizedMac, kSettingsKey, raw);
+    if (onTransverters.isEmpty()) {
+        settings.remove(QStringLiteral("hardware/%1/%2").arg(normalizedMac, kTransvertersSettingsKey));
+    } else {
+        settings.setHardwareValue(normalizedMac, kTransvertersSettingsKey, QString::fromUtf8(
+            QJsonDocument(onTransverters).toJson(QJsonDocument::Compact)));
+    }
     return true;
 }
 
@@ -324,6 +382,7 @@ void ReceiveLayoutStore::forget(AppSettings& settings, const QString& mac)
         return;
     }
     settings.remove(QStringLiteral("hardware/%1/%2").arg(normalizedMac, kSettingsKey));
+    settings.remove(QStringLiteral("hardware/%1/%2").arg(normalizedMac, kTransvertersSettingsKey));
 }
 
 ReceiveLayoutStore::LoadResult ReceiveLayoutStore::load(const AppSettings& settings,
@@ -393,6 +452,7 @@ ReceiveLayoutStore::LoadResult ReceiveLayoutStore::load(const AppSettings& setti
         }
         QJsonObject object = value.toObject();
         ReceiveSliceState slice;
+        // As a development version wrote it, in the slice's own entry.
         if (object.contains(kTransverterSlotKey) || object.contains(kIfFrequencyKey)) {
             const QJsonValue ifHz = object.take(kIfFrequencyKey);
             if (!jsonInteger(object.take(kTransverterSlotKey), 0, kTransverterCount - 1,
@@ -439,6 +499,8 @@ ReceiveLayoutStore::LoadResult ReceiveLayoutStore::load(const AppSettings& setti
         }
         slices.append(slice);
     }
+
+    applyTransverters(settings, normalizedMac, &slices);
 
     QString error;
     std::optional<int> resolvedOwnerId;

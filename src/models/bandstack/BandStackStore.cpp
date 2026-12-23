@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): takeTransverters and
+//                withTransverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-11-05 - Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -788,6 +791,80 @@ QJsonObject BandStackStore::toJson() const
     document.insert(QStringLiteral("options"), options);
     document.insert(QStringLiteral("bands"), bands);
     document.insert(QStringLiteral("entries"), entries);
+    document.insert(QStringLiteral("places"), places);
+    return document;
+}
+
+QJsonObject BandStackStore::takeTransverters(QJsonObject* document)
+{
+    const auto isTransverterKey = [](const QJsonValue& key) {
+        const std::optional<Band> band = bandFromKey(key.toString());
+        return band.has_value() && isTransverterBand(*band);
+    };
+    // The members of `object` filed under a transverter's band.
+    const auto takeBands = [&isTransverterKey](QJsonObject* object) {
+        QJsonObject taken;
+        const QStringList keys = object->keys();
+        for (const QString& key : keys) {
+            if (isTransverterKey(key)) { taken.insert(key, object->take(key)); }
+        }
+        return taken;
+    };
+
+    QJsonObject bands = document->value(QStringLiteral("bands")).toObject();
+    const QJsonObject takenBands = takeBands(&bands);
+    QJsonArray entries;
+    QJsonArray takenEntries;
+    for (const QJsonValue& entry : document->value(QStringLiteral("entries")).toArray()) {
+        (isTransverterKey(entry.toObject().value(QStringLiteral("band"))) ? takenEntries : entries)
+            .append(entry);
+    }
+    QJsonObject places = document->value(QStringLiteral("places")).toObject();
+    QJsonObject takenPlaces;
+    for (auto slice = places.begin(); slice != places.end(); ++slice) {
+        QJsonObject object = slice.value().toObject();
+        const QJsonObject taken = takeBands(&object);
+        if (!taken.isEmpty()) {
+            takenPlaces.insert(slice.key(), taken);
+            slice.value() = object;
+        }
+    }
+    if (takenBands.isEmpty() && takenEntries.isEmpty() && takenPlaces.isEmpty()) {
+        return {};
+    }
+    document->insert(QStringLiteral("bands"), bands);
+    document->insert(QStringLiteral("entries"), entries);
+    document->insert(QStringLiteral("places"), places);
+    return {{QStringLiteral("bands"), takenBands},
+            {QStringLiteral("entries"), takenEntries},
+            {QStringLiteral("places"), takenPlaces}};
+}
+
+QJsonObject BandStackStore::withTransverters(QJsonObject document, const QJsonObject& taken)
+{
+    if (taken.isEmpty()) {
+        return document;
+    }
+    const auto addAll = [](QJsonObject object, const QJsonObject& more) {
+        for (auto it = more.constBegin(); it != more.constEnd(); ++it) {
+            object.insert(it.key(), it.value());
+        }
+        return object;
+    };
+    document.insert(QStringLiteral("bands"),
+                    addAll(document.value(QStringLiteral("bands")).toObject(),
+                           taken.value(QStringLiteral("bands")).toObject()));
+    QJsonArray entries = document.value(QStringLiteral("entries")).toArray();
+    for (const QJsonValue& entry : taken.value(QStringLiteral("entries")).toArray()) {
+        entries.append(entry);
+    }
+    document.insert(QStringLiteral("entries"), entries);
+    QJsonObject places = document.value(QStringLiteral("places")).toObject();
+    const QJsonObject more = taken.value(QStringLiteral("places")).toObject();
+    for (auto slice = more.constBegin(); slice != more.constEnd(); ++slice) {
+        places.insert(slice.key(), addAll(places.value(slice.key()).toObject(),
+                                          slice.value().toObject()));
+    }
     document.insert(QStringLiteral("places"), places);
     return document;
 }

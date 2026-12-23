@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their lists' own key. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - Check refused band buttons against both saved memories.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Verify the receiver memory when changing via both controls.
@@ -1417,6 +1419,51 @@ private slots:
         Bench again;
         QCOMPARE(again.controller->store().entry(id)->name, QStringLiteral("Net"));
         QCOMPARE(again.controller->store().place(QChar(u'A'), Band::Band40m), id);
+    }
+
+    // v2026.12.2 throws the whole stack away at a band it does not know, so
+    // a transverter's spots are kept beside the document, never in it.
+    void document_isReadableByTheReleasedVersion_withATransvertersSpots()
+    {
+        const Transverters built;
+        auto& settings = AppSettings::instance();
+        QByteArray before;
+        QString id;
+        QString net;
+        {
+            Bench bench;
+            QVERIFY(bench.radio.transverterTable().setSlot(
+                0, transverter(QStringLiteral("144H"), 144, 146)));
+            bench.fill40({7150000});
+            net = idAt(*bench.controller, Band::Band40m, 7150000);
+            QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+            bench.a->setFrequency(144200000.0);
+            QVERIFY(bench.controller->add(0, {}, nullptr));
+            id = idAt(*bench.controller, Band::VHF0, 144200000);
+            QVERIFY(bench.controller->setReturn(Band::VHF0, BandStackReturnMode::Specific, id, nullptr));
+            before = snapshot(*bench.controller);
+        }
+        const QString written = settings.value(documentKey(kMacOne)).toString();
+        QVERIFY(written.contains(net));
+        QVERIFY2(!written.contains(QStringLiteral("VHF")), qPrintable(written));
+        QVERIFY(!written.contains(id));
+        {
+            Bench again;
+            QCOMPARE(snapshot(*again.controller), before);
+            QCOMPARE(again.controller->store().entry(id)->band, Band::VHF0);
+            QCOMPARE(again.controller->store().place(QChar(u'A'), Band::VHF0), id);
+        }
+
+        // As this branch wrote it before: all in the one document.
+        settings.setValue(documentKey(kMacTwo), QString::fromUtf8(before));
+        {
+            Bench joined(kMacTwo);
+            QCOMPARE(snapshot(*joined.controller), before);
+        }
+        QVERIFY(!settings.value(documentKey(kMacTwo)).toString().contains(QStringLiteral("VHF")));
+        Bench again(kMacTwo);
+        QCOMPARE(snapshot(*again.controller), before);
+        QVERIFY(!settings.contains(documentKey(kMacTwo) + QStringLiteral(".bad")));
     }
 
     void document_corrupt_keptAsBad_warned_andReseeded()

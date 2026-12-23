@@ -8619,6 +8619,27 @@ bool paProfilesDifferOutsideBand(const PaProfile& a, const PaProfile& b, int ban
 
 } // namespace
 
+std::optional<PaProfile> RadioModel::activePaProfileWith(const QString& rest,
+                                                         const QString& value) const
+{
+    const PaProfileManager* const bank = m_paProfileManager;
+    const PaProfile* const active = bank != nullptr ? bank->activeProfile() : nullptr;
+    if (active == nullptr) { return std::nullopt; }
+    const QString& name = bank->activeProfileName();
+    if (rest == QStringLiteral("transverterProfile/") + name) {
+        PaProfile incoming = *active;
+        if (incoming.transverterRowsFromString(value)) { return incoming; }
+    } else if (rest == QStringLiteral("profile/") + name) {
+        PaProfile incoming;
+        if (incoming.dataFromString(value, m_hardwareProfile.model)) {
+            // The transverters' rows are not in this key.
+            incoming.copyTransverterRows(*active);
+            return incoming;
+        }
+    }
+    return std::nullopt;
+}
+
 QString RadioModel::paSettingOnAirRefusal(const QString& key, const QString* value,
                                           bool requesterHoldsTransmit) const
 {
@@ -8632,18 +8653,15 @@ QString RadioModel::paSettingOnAirRefusal(const QString& key, const QString* val
     // The list, the active name, another profile and a remove are the
     // profile controls Thetis greys; only the active profile's values stay.
     const PaProfileManager* const bank = m_paProfileManager;
-    const QString profilePrefix = QStringLiteral("profile/");
-    const QString name = rest.startsWith(profilePrefix) ? rest.mid(profilePrefix.size())
-                                                        : QString();
     const int txBand = paOnAirBandIndex();
-    if (value == nullptr || bank == nullptr || bank->activeProfile() == nullptr
-        || name.isEmpty() || name != bank->activeProfileName() || txBand < 0) {
+    if (value == nullptr || txBand < 0) {
         return paOnAirLockedReason();
     }
-    PaProfile incoming;
-    if (!incoming.dataFromString(*value, m_hardwareProfile.model)) {
+    const std::optional<PaProfile> written = activePaProfileWith(rest, *value);
+    if (!written) {
         return paOnAirLockedReason();
     }
+    const PaProfile& incoming = *written;
     // From Thetis setup.cs:24169-24192 [v2.10.3.15] enabledAllPAnuds:
     //   // ignore current band
     //   if (b != _adjustingBand) c.Enabled = false;
@@ -8664,16 +8682,15 @@ void RadioModel::applyPaSettingOnAir(const QString& key, const QString& value)
 {
     QString rest;
     PaProfileManager* const bank = m_paProfileManager;
-    if (!paKeyRest(key, currentRadioMac(), &rest) || !paOnAirNow()
-        || bank == nullptr || bank->activeProfile() == nullptr
-        || rest != QStringLiteral("profile/") + bank->activeProfileName()) {
+    if (!paKeyRest(key, currentRadioMac(), &rest) || !paOnAirNow()) {
         return;
     }
     const int txBand = paOnAirBandIndex();
-    PaProfile incoming;
-    if (txBand < 0 || !incoming.dataFromString(value, m_hardwareProfile.model)) {
+    const std::optional<PaProfile> written = activePaProfileWith(rest, value);
+    if (txBand < 0 || !written) {
         return;
     }
+    const PaProfile& incoming = *written;
     const PaProfile before = *bank->activeProfile();
     if (!bank->saveProfile(bank->activeProfileName(), incoming)) {
         return;

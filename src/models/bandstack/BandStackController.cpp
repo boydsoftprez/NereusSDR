@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their lists have a key of their
+//                own. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23: Transverters (VHF0-VHF13): each has a stack of its own, kept
 //               by the slice's band; entries outside its range are skipped, a
 //               region change leaves it alone, and removing the transverter
@@ -1024,6 +1026,11 @@ QString BandStackController::documentKey() const
     return QStringLiteral("hardware/%1/bandstack/Document").arg(m_mac);
 }
 
+QString BandStackController::transvertersKey() const
+{
+    return QStringLiteral("hardware/%1/Transverters/BandStack").arg(m_mac);
+}
+
 void BandStackController::loadDocument()
 {
     const QString mac = m_model->currentRadioInfo().macAddress;
@@ -1057,9 +1064,17 @@ void BandStackController::loadDocument()
         QJsonParseError error;
         const QJsonDocument document = QJsonDocument::fromJson(raw.toUtf8(), &error);
         BandStackStore loaded;
+        const QJsonObject own = document.object();
+        const QJsonObject transverters = QJsonDocument::fromJson(
+            settings.value(transvertersKey()).toString().toUtf8()).object();
         if (error.error == QJsonParseError::NoError && document.isObject()
-            && loaded.fromJson(document.object())) {
+            && (loaded.fromJson(BandStackStore::withTransverters(own, transverters))
+                || loaded.fromJson(own))) {
             m_store = std::move(loaded);
+            // The transverters' bands in the document itself, as a
+            // development version wrote it: into their own key.
+            QJsonObject rest = own;
+            m_dirty = !BandStackStore::takeTransverters(&rest).isEmpty();
         } else {
             qCWarning(lcApp) << "Band stack: the saved document for" << m_mac
                              << "could not be read. It was kept as Document.bad and the "
@@ -1172,9 +1187,20 @@ void BandStackController::writeDocument()
     if (!m_dirty || m_mac.isEmpty()) {
         return;
     }
-    AppSettings::instance().setValue(
-        documentKey(),
-        QString::fromUtf8(QJsonDocument(m_store.toJson()).toJson(QJsonDocument::Compact)));
+    AppSettings& settings = AppSettings::instance();
+    const auto text = [](const QJsonObject& object) {
+        return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    };
+    // A version without transverters throws the document away at a band it
+    // does not know, so their part has a key of its own.
+    QJsonObject document = m_store.toJson();
+    const QJsonObject transverters = BandStackStore::takeTransverters(&document);
+    settings.setValue(documentKey(), text(document));
+    if (transverters.isEmpty()) {
+        settings.remove(transvertersKey());
+    } else {
+        settings.setValue(transvertersKey(), text(transverters));
+    }
     m_dirty = false;
 }
 

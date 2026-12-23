@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the key of the transverter rows.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -285,7 +287,9 @@ private:
     void    writeActiveKey(const QString& name);
 
     /// Write a single profile blob under hardware/<mac>/pa/profile/<name>
-    /// using PaProfile::dataToString().
+    /// using PaProfile::dataToString(), and the transverters' rows under
+    /// hardware/<mac>/pa/transverterProfile/<name> once they are not the
+    /// ones readProfileText fills in.
     void writeProfileBlob(const QString& name, const PaProfile& profile);
 
     /// Read a single profile blob from AppSettings and deserialize via
@@ -293,7 +297,15 @@ private:
     /// malformed blob.
     bool readProfileBlob(const QString& name, PaProfile& outProfile) const;
 
-    /// Remove the hardware/<mac>/pa/profile/<name> entry.
+    /// A profile string as this radio reads it, before the transverters'
+    /// rows stored beside it (hardware/<mac>/pa/transverterProfile/<name>).
+    bool readProfileText(const QString& text, PaProfile& outProfile) const;
+
+    /// Whether `name` is stored with every row in one string.
+    bool storedJoined(const QString& name) const;
+
+    /// Remove the hardware/<mac>/pa/profile/<name> entry and its
+    /// transverter rows.
     void removeProfileBlob(const QString& name);
 
     /// Build a single factory profile (Default - <model> or Bypass) and

@@ -19,6 +19,11 @@
 //  11. Reconnect moves an untouched stored G2E default to the 53.0 dB row,
 //      band by band: edited bands (gain or adjust) are kept
 //
+//
+// Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their rows' own key, and going
+//                back a version. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -72,6 +77,43 @@ static void storeOverG2eDefault(const PaProfile& stored)
     seed.setMacAddress(kMacA);
     seed.load(HPSDRModel::ANAN_G2E);
     QVERIFY(seed.saveProfile(QStringLiteral("Default - ANAN_G2E"), stored));
+}
+
+// What v2026.12.2 writes for the same values, field for field, and what it
+// can read back: exactly 171 fields, the 14 rows 160 m to XVTR.
+static QString releasedText(const PaProfile& p)
+{
+    const auto number = [](float v) { return QString::number(static_cast<double>(v), 'f', 1); };
+    const auto flag = [](bool on) { return on ? QStringLiteral("True") : QStringLiteral("False"); };
+    QStringList out{QString::fromLatin1(p.name().toUtf8().toBase64()),
+                    QString::number(static_cast<int>(p.model())), flag(p.isFactoryDefault())};
+    for (int n = 0; n < 14; ++n) { out << number(p.getGainForBand(static_cast<Band>(n))); }
+    for (int n = 0; n < 14; ++n) {
+        for (int i = 0; i < 9; ++i) { out << number(p.getAdjust(static_cast<Band>(n), i)); }
+    }
+    for (int n = 0; n < 14; ++n) {
+        out << flag(p.getMaxPowerUse(static_cast<Band>(n)))
+            << number(p.getMaxPower(static_cast<Band>(n)));
+    }
+    return out.join(QLatin1Char('|'));
+}
+
+// The one string this branch wrote before the split: 28 rows, 339 fields.
+static QString joinedText(const PaProfile& p)
+{
+    const QStringList head = releasedText(p).split(QLatin1Char('|'));
+    const auto number = [](float v) { return QString::number(static_cast<double>(v), 'f', 1); };
+    QStringList gains = head.mid(3, 14);
+    QStringList adjusts = head.mid(17, 126);
+    QStringList maximums = head.mid(143, 28);
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        const Band band = bandForTransverterSlot(slot);
+        gains << number(p.getGainForBand(band));
+        for (int i = 0; i < 9; ++i) { adjusts << number(p.getAdjust(band, i)); }
+        maximums << (p.getMaxPowerUse(band) ? QStringLiteral("True") : QStringLiteral("False"))
+                 << number(p.getMaxPower(band));
+    }
+    return (head.mid(0, 3) + gains + adjusts + maximums).join(QLatin1Char('|'));
 }
 
 class TstPaProfileManager : public QObject {
@@ -856,6 +898,135 @@ private slots:
                                          QStringLiteral("Bypass"));
         QCOMPARE(visible.size(), 1);
         QCOMPARE(visible.first(), QStringLiteral("Bypass"));
+    }
+
+    // =========================================================================
+    // A profile stays readable by v2026.12.2, which accepts 171 fields only
+    // =========================================================================
+
+    void everyProfileIsWrittenAsTheReleasedVersionWritesIt()
+    {
+        PaProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load(HPSDRModel::ANAN8000D);
+        const QString active = mgr.activeProfileName();
+        PaProfile edited = *mgr.activeProfile();
+        edited.setGainForBand(Band::Band20m, 47.3f);
+        edited.setAdjust(Band::Band40m, 3, 1.7f);
+        edited.setMaxPower(Band::Band6m, 55.5f);
+        edited.setMaxPowerUse(Band::Band6m, true);
+        edited.setGainForBand(Band::VHF0, 38.5f);
+        edited.setAdjust(Band::VHF13, 8, 0.9f);
+        edited.setMaxPower(Band::VHF1, 12.0f);
+        edited.setMaxPowerUse(Band::VHF1, true);
+        QVERIFY(mgr.saveProfile(active, edited));
+        for (const QString& name : mgr.profileNames()) {
+            const QString stored =
+                AppSettings::instance().value(profileBlobKey(kMacA, name)).toString();
+            QCOMPARE(stored.split(QLatin1Char('|')).size(), 171);
+            QCOMPARE(stored, releasedText(*mgr.profileByName(name)));
+        }
+
+        // The transverter rows come back all the same.
+        PaProfileManager again;
+        again.setMacAddress(kMacA);
+        again.load(HPSDRModel::ANAN8000D);
+        const PaProfile* const read = again.activeProfile();
+        QVERIFY(read != nullptr);
+        QCOMPARE(read->getGainForBand(Band::Band20m), 47.3f);
+        QCOMPARE(read->getGainForBand(Band::VHF0), 38.5f);
+        QCOMPARE(read->getAdjust(Band::VHF13, 8), 0.9f);
+        QCOMPARE(read->getMaxPower(Band::VHF1), 12.0f);
+        QVERIFY(read->getMaxPowerUse(Band::VHF1));
+
+        // Deleted and made again under its name, it starts clean.
+        const QString copy = QStringLiteral("Mine");
+        QVERIFY(again.saveProfile(copy, *read));
+        QVERIFY(again.deleteProfile(copy));
+        for (const QString& key : AppSettings::instance().allKeys()) {
+            QVERIFY2(!key.endsWith(QStringLiteral("/Mine")), qPrintable(key));
+        }
+    }
+
+    // Nobody without a transverter gets a second key for each profile.
+    void untouchedProfilesWriteNoTransverterRows()
+    {
+        PaProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load(HPSDRModel::ANAN_G2);
+        PaProfile edited = *mgr.activeProfile();
+        edited.setGainForBand(Band::Band20m, 47.3f);
+        QVERIFY(mgr.saveProfile(mgr.activeProfileName(), edited));
+        for (const QString& key : AppSettings::instance().allKeys()) {
+            QVERIFY2(!key.contains(QStringLiteral("ransverter")), qPrintable(key));
+        }
+    }
+
+    // Set back to the factory rows, stored rows do not linger.
+    void transverterRowsSetBackToFactoryStayBack()
+    {
+        PaProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load(HPSDRModel::ANAN_G2);
+        const PaProfile factory = *mgr.activeProfile();
+        PaProfile edited = factory;
+        edited.setGainForBand(Band::VHF2, 30.0f);
+        QVERIFY(mgr.saveProfile(mgr.activeProfileName(), edited));
+        QVERIFY(mgr.saveProfile(mgr.activeProfileName(), factory));
+        PaProfileManager again;
+        again.setMacAddress(kMacA);
+        again.load(HPSDRModel::ANAN_G2);
+        QCOMPARE(again.activeProfile()->getGainForBand(Band::VHF2),
+                 factory.getGainForBand(Band::VHF2));
+    }
+
+    // A file this branch wrote before the split still loads, and is split.
+    void aJoinedProfileLoadsAndIsRewritten()
+    {
+        QString active;
+        {
+            PaProfileManager mgr;
+            mgr.setMacAddress(kMacA);
+            mgr.load(HPSDRModel::ANAN_G2);
+            active = mgr.activeProfileName();
+            PaProfile edited = *mgr.activeProfile();
+            edited.setGainForBand(Band::VHF0, 38.5f);
+            edited.setGainForBand(Band::Band10m, 44.4f);
+            const QString joined = joinedText(edited);
+            QCOMPARE(joined.split(QLatin1Char('|')).size(), 339);
+            AppSettings::instance().setValue(profileBlobKey(kMacA, active), joined);
+        }
+        PaProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load(HPSDRModel::ANAN_G2);
+        QCOMPARE(mgr.activeProfileName(), active);
+        QCOMPARE(mgr.activeProfile()->getGainForBand(Band::VHF0), 38.5f);
+        QCOMPARE(AppSettings::instance().value(profileBlobKey(kMacA, active)).toString(),
+                 releasedText(*mgr.activeProfile()));
+        PaProfileManager again;
+        again.setMacAddress(kMacA);
+        again.load(HPSDRModel::ANAN_G2);
+        QCOMPARE(again.activeProfile()->getGainForBand(Band::VHF0), 38.5f);
+        QCOMPARE(again.activeProfile()->getGainForBand(Band::Band10m), 44.4f);
+    }
+
+    // The released version edits its own rows; ours are still there after.
+    void anEditInTheReleasedVersionKeepsTheTransverterRows()
+    {
+        PaProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load(HPSDRModel::ANAN_G2);
+        PaProfile edited = *mgr.activeProfile();
+        edited.setGainForBand(Band::VHF0, 38.5f);
+        QVERIFY(mgr.saveProfile(mgr.activeProfileName(), edited));
+        edited.setGainForBand(Band::Band20m, 41.1f);
+        AppSettings::instance().setValue(profileBlobKey(kMacA, mgr.activeProfileName()),
+                                         releasedText(edited));
+        PaProfileManager again;
+        again.setMacAddress(kMacA);
+        again.load(HPSDRModel::ANAN_G2);
+        QCOMPARE(again.activeProfile()->getGainForBand(Band::Band20m), 41.1f);
+        QCOMPARE(again.activeProfile()->getGainForBand(Band::VHF0), 38.5f);
     }
 };
 

@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): no attenuator is saved for one
+//                that was never set. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): forgetBand, for a removed
 //                 one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -2629,9 +2632,13 @@ bool StepAttenuatorController::storeSettings(const QString& mac)
     // ("rx1Band/") — camelCase sub-path is the established per-controller style.
     for (int b = 0; b < kPerBandStateCount; ++b) {
         Band band = bandFromPerBandStateSlot(b);
-        QString key = bandKeyName(band);
-        s.setHardwareValue(mac,
-            QStringLiteral("options/stepAtt/txBand/") + key,
+        const QString key = QStringLiteral("options/stepAtt/txBand/") + bandKeyName(band);
+        // A transverter nobody has set stays out of the file.
+        if (isTransverterBand(band) && m_txAttByBand[static_cast<size_t>(b)] == 0
+            && !s.hardwareValue(mac, key).isValid()) {
+            continue;
+        }
+        s.setHardwareValue(mac, key,
             QString::number(m_txAttByBand[static_cast<size_t>(b)]));
     }
 

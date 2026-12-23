@@ -36,17 +36,19 @@
 //   forPeerWithoutTransverters    band numbers 28..41 read the band the
 //                       transverter covers (2 m for 144 MHz, else GEN);
 //                       their entries are left out of the antenna lists (15
-//                       entries), the watts maps, the PA profile strings
-//                       (171 fields), the catalogue's `bands`, the band
-//                       stack, the tune memories and the settings.
-//   forStationWithoutTransverters a window's lists, maps and PA profile
-//                       strings as a Core without transvertersVersion reads
-//                       them.
+//                       entries), the watts maps, the catalogue's
+//                       `bands`, the band stack, the tune memories and
+//                       the settings (the PA profiles' transverter rows
+//                       among them).
+//   forStationWithoutTransverters a window's lists and maps as a Core
+//                       without transvertersVersion reads them.
 //
 // All return the wire unchanged when nothing in it names such a band.
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the PA profile conversions are
+//                gone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-28: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), 2 m as its own band (R-IOS-26, R-R3-49), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -97,17 +99,8 @@ NEREUS_CORE_EXPORT QByteArray forPeerWithoutTransverters(const QByteArray& wire,
 /// A window's encoded message for a Core without transvertersVersion.
 NEREUS_CORE_EXPORT QByteArray forStationWithoutTransverters(const QByteArray& wire);
 
-/// A setting that belongs to one transverter: the table's own keys and any
-/// per-band key of VHF0..VHF13.
+/// A setting that belongs to one transverter: the table's own keys, the PA
+/// profiles' transverter rows and any per-band key of VHF0..VHF13.
 NEREUS_CORE_EXPORT bool isTransverterSettingsKey(const QString& key);
-
-/// A PA profile string as it was before the transverter rows (171 fields).
-/// Any other string comes back as it is.
-NEREUS_CORE_EXPORT QString paProfileWithoutTransverters(const QString& profile);
-
-/// An older peer's 171-field profile with the transverter rows of the one the
-/// Core stores. `written` comes back as it is when either is another form.
-NEREUS_CORE_EXPORT QString paProfileKeepingTransverters(const QString& stored,
-                                                        const QString& written);
 
 } // namespace NereusSDR::BandLinkFit

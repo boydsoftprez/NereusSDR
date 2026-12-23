@@ -1,4 +1,9 @@
 // no-port-check: NereusSDR-original. See PaProfilesFacade.h.
+//
+// Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the phone's table keeps the 14
+//                rows it knows. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 #include "core/session/PaProfilesFacade.h"
 
 #include "core/PaProfile.h"

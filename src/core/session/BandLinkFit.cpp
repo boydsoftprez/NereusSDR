@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the PA rows have a key of their
+//                own, so a profile is no longer fitted; a profile named VHF1
+//                is no band. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-28: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), 2 m as its own band (R-IOS-26, R-R3-49), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -101,13 +104,6 @@ bool isBandWattsProperty(const QString& name)
     return name == QLatin1String("powerByBandJson") || name == QLatin1String("tunePowerByBandJson");
 }
 
-// A PA profile's own setting: hardware/<mac>/pa/profile/<name>.
-bool isPaProfileKey(const QString& name)
-{
-    return name.startsWith(QLatin1String("hardware/"))
-        && name.contains(QLatin1String("/pa/profile/"));
-}
-
 QString compact(const QJsonValue& v)
 {
     const QJsonDocument doc = v.isArray() ? QJsonDocument(v.toArray()) : QJsonDocument(v.toObject());
@@ -186,10 +182,6 @@ bool fitPropertyEntry(QJsonObject& entry, const Fit& fit)
         changed = fitAntennaList(value, fit);
     } else if (isBandWattsProperty(name)) {
         changed = fitBandWatts(value, fit);
-    } else if (fit.transverters && isPaProfileKey(name)) {
-        const QString fitted = paProfileWithoutTransverters(value.toString());
-        changed = fitted != value.toString();
-        value = fitted;
     } else if (fit.direction == Direction::ToPeer && isBandNumberProperty(name)) {
         if (const int band = unknownBand(value, fit); band >= 0) {
             value = standInFor(band, fit);
@@ -374,7 +366,7 @@ QByteArray forPeerWithoutTransverters(const QByteArray& wire, const StandInBands
     // A trace is a list or map with the transverters' entries, their keys,
     // or one of their numbers: `:28` to `:41`, or a PA row from 14 up.
     bool named = wire.contains("VHF") || wire.contains("Antennas")
-        || wire.contains("/pa/profile/") || wire.contains("/Transverters/")
+        || wire.contains("/pa/transverterProfile/") || wire.contains("/Transverters/")
         || wire.contains("paTransmitBand") || wire.contains("\"transverters\\\"");
     for (qsizetype i = wire.indexOf(':'); !named && i >= 0; i = wire.indexOf(':', i + 1)) {
         if (i + 2 >= wire.size() || wire.at(i + 1) < '2' || wire.at(i + 1) > '4'
@@ -391,8 +383,7 @@ QByteArray forPeerWithoutTransverters(const QByteArray& wire, const StandInBands
 
 QByteArray forStationWithoutTransverters(const QByteArray& wire)
 {
-    if (!wire.contains("Antennas") && !wire.contains("ByBandJson")
-        && !wire.contains("/pa/profile/")) {
+    if (!wire.contains("Antennas") && !wire.contains("ByBandJson")) {
         return wire;
     }
     return fitWire(wire, Fit{Direction::ToStation, true});
@@ -400,7 +391,8 @@ QByteArray forStationWithoutTransverters(const QByteArray& wire)
 
 bool isTransverterSettingsKey(const QString& key)
 {
-    if (!key.contains(QLatin1String("VHF")) && !key.contains(QLatin1String("Transverters"))) {
+    if (!key.contains(QLatin1String("VHF"))
+        && !key.contains(QLatin1String("Transverter"), Qt::CaseInsensitive)) {
         return false;
     }
     const QStringList parts = key.split(QLatin1Char('/'));
@@ -408,11 +400,17 @@ bool isTransverterSettingsKey(const QString& key)
         && parts.at(2) == QLatin1String("Transverters")) {
         return true;
     }
+    const bool pa = parts.size() > 3 && parts.at(2) == QLatin1String("pa");
+    if (pa && parts.at(3) == QLatin1String("transverterProfile")) {
+        return true;
+    }
+    // The profiles' names are the operator's: one may be called VHF1.
+    const bool named = pa || (parts.size() > 3 && parts.at(2) == QLatin1String("tx")
+                              && parts.at(3) == QLatin1String("profile"));
     for (const QString& part : parts) {
         // A band's own key: `VHF3`, `BandVHF3` or `DisplayGridMax_VHF3`,
         // with a pan's suffix after it (`_1`). Not a profile's name.
-        if (part.contains(QLatin1String("VHF"))
-            && !(parts.size() > 3 && parts.at(2) == QLatin1String("pa"))) {
+        if (part.contains(QLatin1String("VHF")) && !named) {
             for (int slot = 0; slot < kTransverterCount; ++slot) {
                 const QString name = bandKeyName(bandForTransverterSlot(slot));
                 const qsizetype at = part.indexOf(name);
@@ -428,55 +426,6 @@ bool isTransverterSettingsKey(const QString& key)
         }
     }
     return false;
-}
-
-namespace {
-
-// Copies the older string's fields between a 339-field and a 171-field
-// profile: the header, then rows 0..13 of the gains, adjusts and maximums.
-void copyOlderFields(const QStringList& from, QStringList& to)
-{
-    const auto starts = [](qsizetype fields) {
-        const int rows = fields == PaProfile::kSerializedFieldCount
-            ? PaProfile::kBandCount : PaProfile::kFirstTransverterRow;
-        return std::array<int, 3>{3, 3 + rows, 3 + rows + rows * PaProfile::kDriveSteps};
-    };
-    const std::array<int, 3> source = starts(from.size());
-    const std::array<int, 3> target = starts(to.size());
-    constexpr std::array<int, 3> kPerRow{1, PaProfile::kDriveSteps, 2};
-    for (int i = 0; i < 3; ++i) {
-        to[i] = from.at(i);
-    }
-    for (size_t column = 0; column < kPerRow.size(); ++column) {
-        for (int i = 0; i < PaProfile::kFirstTransverterRow * kPerRow[column]; ++i) {
-            to[target[column] + i] = from.at(source[column] + i);
-        }
-    }
-}
-
-} // namespace
-
-QString paProfileWithoutTransverters(const QString& profile)
-{
-    const QStringList full = profile.split(QLatin1Char('|'));
-    if (full.size() != PaProfile::kSerializedFieldCount) {
-        return profile;
-    }
-    QStringList older(PaProfile::kSerializedFieldCountNoTransverters);
-    copyOlderFields(full, older);
-    return older.join(QLatin1Char('|'));
-}
-
-QString paProfileKeepingTransverters(const QString& stored, const QString& written)
-{
-    const QStringList older = written.split(QLatin1Char('|'));
-    QStringList full = stored.split(QLatin1Char('|'));
-    if (older.size() != PaProfile::kSerializedFieldCountNoTransverters
-        || full.size() != PaProfile::kSerializedFieldCount) {
-        return written;
-    }
-    copyOlderFields(older, full);
-    return full.join(QLatin1Char('|'));
 }
 
 } // namespace NereusSDR::BandLinkFit

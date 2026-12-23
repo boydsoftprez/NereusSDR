@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a PA profile is stored as it is
+//                sent. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a peer without them is sent the
 //                older lists and PA strings, its short ones keep the Core's
 //                transverter values, and it may not change a transverter
@@ -9945,19 +9947,6 @@ void StationServer::handleSettingsWrite(SessionTransport* transport,
         return;
     }
     const QString key = QString::fromUtf8(message.objectKey);
-    // A PA profile from an app without the transverters' rows (171 fields)
-    // keeps the ones this Core stores.
-    if (key.contains(QLatin1String("/pa/profile/"))) {
-        const QString written = message.updates.first().value.toString();
-        const QString kept = BandLinkFit::paProfileKeepingTransverters(
-            m_settings.value(key).toString(), written);
-        if (kept != written) {
-            SessionMessage whole = message;
-            whole.updates.first().value = kept;
-            handleSettingsWrite(transport, whole);
-            return;
-        }
-    }
     // A receive-only Core refuses DSP > Options TX writes exactly as it
     // refuses direct TransmitModel writes (handlePropertyWrite above), and
     // hands back its own value so the remote combo settles on it. R-R3-46:

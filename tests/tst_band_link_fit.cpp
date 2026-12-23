@@ -11,6 +11,8 @@
 // entries lose them with 2 m's, and an app that knows 2 m but not the
 // transverters loses only theirs.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the PA rows' own key, and profiles
+// named VHF1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -187,7 +189,11 @@ private slots:
                 entry("powerByBandJson", text(watts), "utf8"),
                 entry("band", 28, "enum"), entry("rxFilter1Band", 30, "i64"),
                 entry("paTransmitBand", 14, "i64"),
-                entry("hardware/m/pa/profile/Mine", profile.dataToString(), "utf8"),
+                entry("hardware/m/pa/profile/VHF1", profile.dataToString(), "utf8"),
+                entry("hardware/m/pa/transverterProfile/VHF1", profile.transverterRowsToString(),
+                      "utf8"),
+                // A TX profile the operator named so is no transverter's.
+                entry("hardware/m/tx/profile/VHF1/MicGain", "10", "utf8"),
                 entry("hardware/m/powerByBand/VHF2", "10", "utf8"),
                 entry("DisplayGridMax_VHF13_1", "10", "utf8"),
                 entry("hardware/m/Transverters/Slot0/Name", "144H", "utf8"),
@@ -195,7 +201,7 @@ private slots:
         const QJsonArray p = parse(BandLinkFit::forPeerWithoutTransverters(wire, standIns))
                                  .value("properties").toArray();
         const auto at = [&p](int i) { return p.at(i).toObject().value("value"); };
-        QCOMPARE(p.size(), 8);
+        QCOMPARE(p.size(), 9);
         QCOMPARE(at(0).toString(), QStringList(list.first(15)).join(','));
         const QJsonObject map = QJsonDocument::fromJson(at(1).toString().toUtf8()).object();
         QCOMPARE(map.size(), 15);
@@ -203,18 +209,14 @@ private slots:
         QCOMPARE(at(2).toInt(), 27);
         QCOMPARE(at(3).toInt(), 11);
         QCOMPARE(at(4).toInt(), -1);
-        QCOMPARE(at(5).toString().split('|').size(), 171);
-        PaProfile read;
-        QVERIFY(read.dataFromString(at(5).toString()));
-        for (const Band b : {Band::Band160m, Band::Band6m, Band::XVTR}) {
-            QCOMPARE(read.getGainForBand(b), profile.getGainForBand(b));
-        }
-        const QJsonObject fittedStack = QJsonDocument::fromJson(at(6).toString().toUtf8()).object();
+        QCOMPARE(at(5).toString(), profile.dataToString());
+        QCOMPARE(at(6).toString(), QStringLiteral("10"));
+        const QJsonObject fittedStack = QJsonDocument::fromJson(at(7).toString().toUtf8()).object();
         QCOMPARE(fittedStack.value("bands").toObject().keys(), QStringList{"20m"});
         QCOMPARE(fittedStack.value("entries").toArray().size(), 1);
         QCOMPARE(fittedStack.value("places").toObject().value("A").toObject().keys(),
                  QStringList{"20m"});
-        const QJsonObject fittedCatalog = QJsonDocument::fromJson(at(7).toString().toUtf8()).object();
+        const QJsonObject fittedCatalog = QJsonDocument::fromJson(at(8).toString().toUtf8()).object();
         QCOMPARE(fittedCatalog.value("bands").toArray().size(), 1);
         QVERIFY(!fittedCatalog.value("radioItems").toArray().at(0).toObject()
                      .value("offered").toBool());
@@ -228,33 +230,6 @@ private slots:
                                       entry("frequency", 280000000.0, "f64")}}});
         QCOMPARE(BandLinkFit::forPeerWithoutTransverters(wire, {}), wire);
         QCOMPARE(BandLinkFit::forStationWithoutTransverters(wire), wire);
-    }
-
-    // A window's own lists and PA strings to a Core from before them, and an
-    // older window's PA string merged into the Core's.
-    void pa_profiles_both_ways()
-    {
-        PaProfile stored(QStringLiteral("Mine"), HPSDRModel::ANAN8000D, false);
-        stored.setGainForBand(Band::VHF5, 33.3f);
-        stored.setMaxPowerUse(Band::VHF13, true);
-        const QByteArray out = BandLinkFit::forStationWithoutTransverters(compact(QJsonObject{
-            {"type", "settings.write"}, {"key", "hardware/m/pa/profile/Mine"},
-            {"value", QJsonObject(entry("hardware/m/pa/profile/Mine", stored.dataToString(),
-                                        "utf8"))}}));
-        const QString sent = parse(out).value("value").toObject().value("value").toString();
-        QCOMPARE(sent.split('|').size(), 171);
-        PaProfile older;
-        QVERIFY(older.dataFromString(sent));
-        older.setGainForBand(Band::Band6m, 21.0f);
-        older.setMaxPowerUse(Band::XVTR, true);
-        PaProfile merged;
-        QVERIFY(merged.dataFromString(BandLinkFit::paProfileKeepingTransverters(
-            stored.dataToString(),
-            BandLinkFit::paProfileWithoutTransverters(older.dataToString()))));
-        QCOMPARE(merged.getGainForBand(Band::Band6m), 21.0f);
-        QVERIFY(merged.getMaxPowerUse(Band::XVTR));
-        QCOMPARE(merged.getGainForBand(Band::VHF5), 33.3f);
-        QVERIFY(merged.getMaxPowerUse(Band::VHF13));
     }
 
     void a_window_to_an_older_core_keeps_band_numbers()

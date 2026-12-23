@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): transverterRowsToString,
+//                transverterRowsFromString and copyTransverterRows. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -85,6 +88,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 #include <array>
 
@@ -113,8 +117,11 @@ namespace NereusSDR {
 /// This mirrors Thetis's `(int)b > Band.FIRST && (int)b < Band.LAST`
 /// guard pattern at the boundary of its larger band enum.
 ///
-/// Serialization is NereusSDR-canonical 339-field pipe-delimited format;
-/// the 171-field one from before the transverter rows still loads
+/// Serialization is NereusSDR-canonical 171-field pipe-delimited format
+/// for rows 0..13, byte for byte what the versions without transverters
+/// write and the only form they read, and a second string for the
+/// transverters' rows. The 339-field one a development version wrote with
+/// both together still loads
 /// (NOT byte-compatible with Thetis 423/507-field format). One-way Thetis
 /// import is out of scope for this hotfix.
 class PaProfile {
@@ -154,20 +161,22 @@ public:
     /// short-circuit to 0 in `calcDriveAdjust`.
     static constexpr int kDriveSteps = 9;
 
+    /// Fields for one row: its gain, its adjusts and the max-power use +
+    /// value pair.
+    static constexpr int kFieldsPerRow = 1 + kDriveSteps + 2;
+
     /// Total field count emitted by `dataToString`:
     ///   1 (base64 name) + 1 (model int) + 1 (default bool)
-    ///   + kBandCount (gains)
-    ///   + kBandCount * kDriveSteps (adjusts)
-    ///   + kBandCount * 2 (max-power use + value pair)
-    /// = 3 + 28 + 252 + 56 = 339.
-    static constexpr int kSerializedFieldCount =
-        3 + kBandCount + kBandCount * kDriveSteps + kBandCount * 2;
+    ///   + 14 rows (14 + 126 + 28)
+    /// = 171.
+    static constexpr int kSerializedFieldCount = 3 + kFirstTransverterRow * kFieldsPerRow;
 
-    /// The field count from before the transverter rows:
-    /// 3 + 14 + 126 + 28 = 171. Read, never written.
-    static constexpr int kSerializedFieldCountNoTransverters =
-        3 + kFirstTransverterRow + kFirstTransverterRow * kDriveSteps
-        + kFirstTransverterRow * 2;
+    /// Field count of `transverterRowsToString`: 14 + 126 + 28 = 168.
+    static constexpr int kTransverterRowsFieldCount = kTransverterCount * kFieldsPerRow;
+
+    /// Both in one string (339 fields), as a development version wrote
+    /// them. Read, never written: no released version can.
+    static constexpr int kJoinedFieldCount = kSerializedFieldCount + kTransverterRowsFieldCount;
 
     /// Empty default constructor — name "", model HPSDRModel::FIRST,
     /// non-default flag, gain table all-100.0f sentinel, adjusts and
@@ -232,26 +241,40 @@ public:
     /// `ResetGainDefaultsForModel` (setup.cs:24027-24046 [v2.10.3.13]).
     void resetGainDefaultsForModel(HPSDRModel m);
 
-    /// Serialize to NereusSDR-canonical 339-field pipe-delimited string.
+    /// Serialize to NereusSDR-canonical 171-field pipe-delimited string:
+    /// everything but the transverters' rows (transverterRowsToString).
     /// Layout:
     ///   [0]      base64-encoded name
     ///   [1]      model int (HPSDRModel value)
     ///   [2]      isFactoryDefault bool ("True" / "False")
-    ///   [3..30]  gain values for rows 0..27
-    ///   [31..282] drive-step adjusts (row-major: row 0 steps 0..8,
-    ///            row 1 steps 0..8, ...)
-    ///   [283..338] max-power column (row-major: useFlag, value, useFlag,
+    ///   [3..16]  gain values for bands 0..13
+    ///   [17..142] drive-step adjusts (band-major: band 0 steps 0..8,
+    ///            band 1 steps 0..8, ...)
+    ///   [143..170] max-power column (band-major: useFlag, value, useFlag,
     ///              value, ...)
     /// Mirrors Thetis DataToString pattern (setup.cs:23884-23913
-    /// [v2.10.3.13]) but uses NereusSDR's 28-row layout.
+    /// [v2.10.3.13]) but uses NereusSDR's 14 rows.
     QString dataToString() const;
+
+    /// The transverters' rows 14..27 in the same order, with no header.
+    QString transverterRowsToString() const;
+
+    /// Reads transverterRowsToString back. False, and nothing changed, on
+    /// any other field count.
+    bool transverterRowsFromString(const QString& rows);
+
+    /// `other`'s transverter rows in place of these.
+    void copyTransverterRows(const PaProfile& other);
+
+    /// Whether both are stored as the same text, every row included.
+    bool storesAs(const PaProfile& other) const;
 
     /// Deserialize from a `dataToString` blob. Returns true on success.
     /// Returns false on:
     ///   - empty string
-    ///   - field count neither kSerializedFieldCount (339) nor
-    ///     kSerializedFieldCountNoTransverters (171)
-    /// The 171-field string has rows 0..13 only; its transverter rows take
+    ///   - field count neither kSerializedFieldCount (171) nor
+    ///     kJoinedFieldCount (339)
+    /// The 171-field string has rows 0..13 only; the transverter rows take
     /// the factory gain of the profile's model, with no adjusts and no max
     /// power. A copied profile is stored with no model (HPSDRModel::FIRST,
     /// see PaGainByBandPage::onCopyProfile), so it takes `boardModel`'s
@@ -278,6 +301,10 @@ private:
 
     /// True iff `b` has a row.
     static bool inRange(Band b) noexcept;
+
+    /// Rows `first` up to `end`: gains, adjusts, maximums.
+    void appendRows(int first, int end, QStringList& fields) const;
+    void readRows(int first, int end, const QStringList& parts, int start);
 
     /// Factory gain, no adjusts and no max power in row `row`.
     void resetRowForModel(int row, HPSDRModel m);
