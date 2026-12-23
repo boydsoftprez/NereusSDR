@@ -3,6 +3,8 @@
 // Modification history (NereusSDR):
 // 2026-10-24: reads description version 30 (General's Filters page).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): bandName knows their bands.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreFoundation
 import Foundation
@@ -290,12 +292,16 @@ public struct SetupDescription: Equatable, Sendable {
     // From src/models/Band.h:130 (Band120m follows XVTR, 13)
     static let firstSwlBand = 14
 
-    /// The desktop's name for the Core's band `number`: 160m to XVTR by
-    /// their numbers 0 to 13, 120m to 11m by 14 to 26, and 2m for 27;
-    /// nil for any other.
+    /// The Core's name for its band `number`: 160m to XVTR by their numbers
+    /// 0 to 13, 120m to 11m by 14 to 26, 2m for 27, and VHF0 to VHF13, which
+    /// its settings call the transverters' bands, for 28 to 41; nil for any
+    /// other. What the operator calls a transverter is its own `name`.
     public static func bandName(_ number: Int) -> String? {
         if number == twoMetreBand {
             return twoMetreName
+        }
+        if StationTransverters.isTransverter(band: number) {
+            return StationTransverters.key(slot: number - StationTransverters.bands.lowerBound)
         }
         if bandNames.indices.contains(number) {
             return bandNames[number]

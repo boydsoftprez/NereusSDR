@@ -12,6 +12,7 @@
 //   counted. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-22: txProfile.import (transmitSettingsVersion 17) pinned.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the five transverter.* verbs. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -138,12 +139,18 @@ import Testing
         // audio tools commands and USB BCD before generic command dispatch.
         // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
         // Diversity v2 adds automatic nulling and keeps the v1 target command.
-        #expect(commands.count == 246)
+        // Transverters add their five transverter.* verbs, which the phone does not send.
+        #expect(commands.count == 251)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision"],
              ["bool", "i64", "i64", "i64", "i64"]),
+            ("transverter.add", "transvertersVersion", 1, [], []),
+            ("transverter.set", "transvertersVersion", 1, ["slot", "fields"], ["i64", "utf8"]),
+            ("transverter.remove", "transvertersVersion", 1, ["slot"], ["i64"]),
+            ("transverter.setTunePower", "transvertersVersion", 1, ["enabled"], ["bool"]),
+            ("transverter.setPower", "transvertersVersion", 1, ["slot", "percent"], ["i64", "i64"]),
             ("diversity.setTarget", "diversityControlVersion", 1,
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision",
               "targetSliceId", "targetIncarnation", "targetControlRevision"],

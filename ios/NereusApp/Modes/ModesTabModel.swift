@@ -7,6 +7,8 @@
 //   phone's CPU). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-15: J.J. Boyd (KG4VCF), AI-assisted via Claude Code (Opus 5.5):
 //   set the preamp reason once per rebuild so an unchanged tab publishes nothing.
+// 2026-12-23: Transverters (VHF0-VHF13): the receive antenna is set in Setup, and the
+//   transmit antenna is written on the slice. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -316,6 +318,8 @@ final class ModesTabModel: ObservableObject {
     @Published private(set) var rxAntennas: [Antenna] = []
     @Published private(set) var rxOnlyInputs: [Antenna] = []
     @Published private(set) var rxAntennaReason: String?
+    /// The slice is on a transverter, whose antennas are its IF band's.
+    private var onTransverter = false
     @Published private(set) var txAntennas: [Antenna] = []
     @Published private(set) var txAntennaReason: String?
 
@@ -734,7 +738,9 @@ final class ModesTabModel: ObservableObject {
         guard txAntennaReason == nil, !antenna.lit, let object = slice else {
             return
         }
-        if txAntennaByBand, let band = Self.whole(object[Property.band]) {
+        // The slice's band is the transverter's, which has no transmit
+        // antenna: the slice's own write reaches its IF band's.
+        if !onTransverter, txAntennaByBand, let band = Self.whole(object[Property.band]) {
             let change = [CommandArgument(name: "band", value: .int(band)),
                           CommandArgument(name: "antenna", value: .int(Int64(antenna.number)))]
             // Lit at the touch, as the slice's `txAntenna` the Core sends back
@@ -1237,7 +1243,11 @@ final class ModesTabModel: ObservableObject {
         set(\.rxAntennas, Self.antennas(board?.rxAntennas ?? [], lit: rxAntenna))
         set(\.rxOnlyInputs, Self.antennas(board?.rxOnlyInputs ?? [], lit: rxAntenna, from: (board?.rxAntennas.count ?? 0) + 1))
         set(\.txAntennas, Self.antennas(board?.txAntennas ?? [], lit: txAntenna))
-        set(\.rxAntennaReason, Self.antennaReason(object: object, value: rxAntenna, list: board?.rxAntennas, catalog: catalog))
+        // A transverter's receive jack is Setup's, as on the desktop's flag.
+        let transverter = slices.entries.first { $0.id == slices.activeSliceId }?.transverter
+        onTransverter = transverter != nil
+        set(\.rxAntennaReason, transverter?.antennaReason
+            ?? Self.antennaReason(object: object, value: rxAntenna, list: board?.rxAntennas, catalog: catalog))
         set(\.txAntennaReason, Self.antennaReason(object: object, value: txAntenna, list: board?.txAntennas, catalog: catalog))
 
         // AGC-T and AUTO.

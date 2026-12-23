@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the fake Core's Setup descriptions, sent as the Core sends them, and a page added later
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the antenna lists' entries for them.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusLink
@@ -128,6 +131,14 @@ struct SetupPanelState {
         tx.append(1)
         rx.append(1)
         rxOnly.append(0)
+    }
+
+    /// The lists for a phone that knows the transverters: their entries follow.
+    mutating func withTransverters() {
+        let count = FakeStation.transverterBands.count
+        tx += Array(repeating: 1, count: count)
+        rx += Array(repeating: 1, count: count)
+        rxOnly += Array(repeating: 0, count: count)
     }
 }
 

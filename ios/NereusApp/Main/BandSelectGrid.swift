@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the Core's band grid, four across, as the Pan sheet and the band column's BAND menu draw it
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the Transverters row. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusMirror
 import SwiftUI
@@ -10,6 +12,9 @@ import SwiftUI
 /// shows one greyed row; one that cannot open a band for the phone greys
 /// the buttons, each with the reason under the grid. The Pan sheet draws
 /// it, and so does the band column's BAND menu (R-IOS-58).
+///
+/// The Core's transverters, where it offers any, have a row of their own
+/// under the grid, by the names set up for them, and work as the bands do.
 ///
 /// Where the Core keeps a band stack a tap goes through the stack, and a
 /// half-second hold shows that band's list and sends nothing; the visible way
@@ -36,16 +41,18 @@ struct BandSelectGrid: View {
             case .buttons(let buttons, let enabled):
                 SheetGrid(columns: 4) {
                     ForEach(buttons) { button in
-                        PanelButton(label: button.label, lit: button.lit, style: .blue, disabled: !enabled) {
-                            if liftIsHold {
-                                liftIsHold = false
-                            } else if !model.pressBand(button.id, stack: stack) {
-                                selected()
-                            }
+                        bandButton(button, enabled: enabled)
+                            .accessibilityIdentifier("bandGrid.\(button.label)")
+                    }
+                }
+                if !model.transverterButtons.isEmpty {
+                    SheetCaption("Transverters:")
+                        .accessibilityIdentifier("bandGrid.transverters")
+                    SheetGrid(columns: 4) {
+                        ForEach(model.transverterButtons) { button in
+                            bandButton(button, enabled: enabled)
+                                .accessibilityIdentifier("bandGrid.transverter.\(button.label)")
                         }
-                        .simultaneousGesture(hold(button), including: stack == nil ? .subviews : .all)
-                        .accessibilityHint(enabled ? "" : model.bandUnavailableReason)
-                        .accessibilityIdentifier("bandGrid.\(button.label)")
                     }
                 }
                 if !enabled {
@@ -53,6 +60,18 @@ struct BandSelectGrid: View {
                 }
             }
         }
+    }
+
+    private func bandButton(_ button: PanSheetModel.BandButton, enabled: Bool) -> some View {
+        PanelButton(label: button.label, lit: button.lit, style: .blue, disabled: !enabled) {
+            if liftIsHold {
+                liftIsHold = false
+            } else if !model.pressBand(button.id, stack: stack) {
+                selected()
+            }
+        }
+        .simultaneousGesture(hold(button), including: stack == nil ? .subviews : .all)
+        .accessibilityHint(enabled ? "" : model.bandUnavailableReason)
     }
 
     /// A new touch starts clean, whatever the last hold's finger did, so a
@@ -67,7 +86,7 @@ struct BandSelectGrid: View {
                     return
                 }
                 liftIsHold = true
-                stack.showBand(BandStackModel.bandKey(label: button.label))
+                stack.showBand(model.stackKey(button.id))
             }
     }
 }

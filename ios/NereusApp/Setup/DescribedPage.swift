@@ -1,5 +1,7 @@
 // NereusSDR for iOS: one Setup page the Core describes, drawn from its description with each control live
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the Band row names the transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -363,7 +365,7 @@ private struct DisplayV29BandHeader: View {
                     .font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
             } else {
                 LabeledContent("Band", value: main.displayEditingBand.flatMap(Int.init)
-                    .flatMap(SetupDescription.bandName) ?? "\u{2013}")
+                    .flatMap(main.catalogFeed.bandTitle) ?? "\u{2013}")
             }
         }
     }

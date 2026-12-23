@@ -1,5 +1,9 @@
 // NereusSDR for iOS: the closed Setup panels' reads and edits: the notch list, the settings check, the antenna rows, the PA readings
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): notches up to the highest
+//   transverter, the antenna lists with the transverters' entries, and the
+//   rows of the retired XVTR band left out. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusLink
@@ -116,7 +120,7 @@ public extension SetupControlDispatcher {
         var edited: [String: MirrorValue] = [:]
         switch edit {
         case .move(let centreHz, let widthHz):
-            guard let centre = table.columns.first(where: { $0.field == "centreHz" })?.range,
+            guard let centre = notchCentreRange(table),
                   let width = table.columns.first(where: { $0.field == "widthHz" })?.range,
                   SetupSpecializedWire.fits(centreHz, centre), SetupSpecializedWire.fits(widthHz, width) else {
                 return .notSent(Self.outOfRangeReason)
@@ -523,7 +527,8 @@ extension SetupControlDispatcher {
             return .failure(SetupRefusal(reason: Self.valueMissingReason))
         }
         switch SetupSpecializedWire.notches(json: object[table.valueProperty.name],
-                                            revision: object[table.revisionProperty.name], table: table) {
+                                            revision: object[table.revisionProperty.name], table: table,
+                                            centre: notchCentreRange(table)) {
         case .success(let list):
             return .success(list)
         case .failure(.tooLong):
@@ -537,12 +542,35 @@ extension SetupControlDispatcher {
         }
     }
 
+    /// The frequencies a notch may have: the Core's column, up to the end of
+    /// its highest transverter where that is higher.
+    private func notchCentreRange(_ table: SetupDescription.Table) -> SetupDescription.Range? {
+        watch(StationTransverters.objectKey)
+        return table.columns.first { $0.field == "centreHz" }?.range.map { range in
+            SetupDescription.Range(minimum: range.minimum, maximum: store.notchCeilingHz(radio: range.maximum),
+                                   step: range.step)
+        }
+    }
+
+    /// The Core's per-band antenna lists: every band the table has a row
+    /// for, and then the transverters' bands, which have none.
+    private func antennaListCount(_ rows: SetupDescription.AntennaRows) -> Int {
+        rows.rows.count + (store.transvertersOffered ? StationTransverters.bands.count : 0)
+    }
+
+    /// The bands whose rows Setup leaves out: the retired XVTR band once the
+    /// Core's transverters have bands of their own, as the desktop does. The
+    /// Core still describes it, so that its lists read the same everywhere.
+    public var retiredBands: Set<Int> {
+        store.transvertersOffered ? [StationTransverters.retiredBand] : []
+    }
+
     func antennaGrid(_ rows: SetupDescription.AntennaRows) -> Result<SetupAntennaGrid, SetupRefusal> {
         watch(rows.object)
         guard let object = store.object(rows.object) else {
             return .failure(SetupRefusal(reason: Self.valueMissingReason))
         }
-        let bands = rows.rows.count
+        let bands = antennaListCount(rows)
         let unreadable = SetupRefusal(reason: Self.antennaUnreadableReason)
         var lists: [String: [Int]] = [:]
         var blocked2 = false
@@ -692,7 +720,7 @@ extension SetupControlDispatcher {
             guard case .table(let table)? = admission.control.binding,
                   case .success(let list) = SetupSpecializedWire.notches(
                       json: values[table.valueProperty.name], revision: values[table.revisionProperty.name],
-                      table: table),
+                      table: table, centre: notchCentreRange(table)),
                   list.revision == admission.special?.notchRevision,
                   let row = admission.special?.notchRow, list.row(row) != nil else {
                 admission.revoke()

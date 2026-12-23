@@ -5,6 +5,8 @@
 // 2026-10-27: CW transmit final fix wave F2: the TX filter, LEV, EQ, CFC,
 //             VOX and its level and delay greyed in CW with the desktop's
 //             words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): VOX that is on can be turned off on a
+//   receive-only one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusModels
 import SwiftUI
@@ -114,7 +116,7 @@ struct TransmitSection: View {
                 ModesChrome.note("Mic gain, PROC, LEV, EQ, CFC, DEXP, VOX level and AM carrier: " + reason)
             }
             HStack(spacing: 6) {
-                PanelButton(label: "VOX", lit: transmit.vox, style: .dsp, disabled: !voxArmable) {
+                PanelButton(label: "VOX", lit: transmit.vox, style: .dsp, disabled: !voxArmable && !(transmit.vox && transmit.receiveOnlyReason != nil)) {
                     transmit.toggleVox()
                 }
                 .frame(width: 62)

@@ -1,5 +1,8 @@
 // NereusSDR for iOS: Setup, Hardware, Antenna: the Core's per-band TX or RX antenna table, one tap per band and port
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): no row for the retired XVTR band.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusMirror
 import SwiftUI
@@ -31,7 +34,8 @@ struct AntennaRowsPanel: View {
                 .font(.body.weight(.semibold))
             if case .antennaRows(let rows)? = control.binding, let grid = table.grid {
                 header(rows)
-                ForEach(Array(rows.rows.enumerated()), id: \.offset) { index, row in
+                ForEach(Array(rows.rows.enumerated()).filter { !dispatcher.retiredBands.contains($0.element.band) },
+                        id: \.offset) { index, row in
                     HStack(spacing: 0) {
                         Text(row.label)
                             .font(.subheadline.monospacedDigit())

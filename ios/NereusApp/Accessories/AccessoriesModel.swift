@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the Core's amplifiers and tuner as the accessory pages show them, and the verbs that switch them
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the amplifier's band line names no transverter.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -616,9 +619,10 @@ final class AccessoriesModel: ObservableObject {
         var label: String?
         if let entry = slices.entries.first(where: { $0.slice.txSlice }) ?? slices.active,
            let band = mirror.object("slice:\(entry.id)")?["band"].whole,
-           let found = catalogFeed.catalog?.bands?.first(where: { Int64($0.id) == band }) {
+           let found = catalogFeed.catalog?.bands?.first(where: { Int64($0.id) == band }), !found.isTransverter {
             // The catalogue names an amateur band by its metres alone ("40"); the amp's line says "40m".
-            label = found.label.allSatisfy(\.isNumber) ? found.label + "m" : found.label
+            // On a transverter the amplifier stays on the last regular band, which the radio does not name.
+            label = found.name
         }
         set(\.bandLabel, label)
     }

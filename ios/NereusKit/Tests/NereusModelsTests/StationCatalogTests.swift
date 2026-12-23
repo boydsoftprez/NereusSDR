@@ -1,5 +1,7 @@
 // NereusSDR for iOS: tests for the Core's catalogue, against the link's catalogue fixtures
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): a transverter's band name. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -11,6 +13,15 @@ import Testing
 /// written into the tests or the app.
 @Suite struct StationCatalogTests {
     static let fixtures = ["session-catalog-anan-g2", "session-catalog-hermes-lite-2"]
+
+    @Test func aTransvertersBandIsNamedByItsLabelAlone() {
+        func band(_ id: Int, _ label: String) -> StationCatalog.Band { .init(id: id, label: label) }
+        #expect(band(3, "40").name == "40m")
+        #expect(band(12, "WWV").name == "WWV")
+        #expect(band(28, "1296").name == "1296")
+        #expect(!band(28, "1296").isInMetres && band(28, "1296").isTransverter)
+        #expect(!band(27, "2").isTransverter && band(41, "10G").isTransverter && !band(42, "x").isTransverter)
+    }
 
     @Test("V2 choices require explicit Core opt-in even when an older Core lists their IDs")
     func radeV2ChoicesFailClosed() throws {

@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the Core's PA profile lifecycle and approved phone band list / iPad grid
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): no row for the retired XVTR band.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import NereusMirror
@@ -369,7 +372,7 @@ private struct PaBandTable: View {
             if let grid = panel.grid {
                 if tablet { fullGrid(grid, panel) }
                 else {
-                    ForEach(grid.rows, id: \.band) { row in
+                    ForEach(shownRows(grid), id: \.band) { row in
                         VStack(alignment: .leading, spacing: 6) {
                             Button {
                                 expandedBand = expandedBand == row.band ? nil : row.band
@@ -398,6 +401,10 @@ private struct PaBandTable: View {
         }.accessibilityElement(children: .contain).accessibilityIdentifier(control.id)
     }
 
+    private func shownRows(_ grid: SetupDescription.PaProfileGrid) -> [SetupDescription.PaRow] {
+        grid.rows.filter { !dispatcher.retiredBands.contains($0.band) }
+    }
+
     private func width(_ column: SetupDescription.PaColumn) -> CGFloat {
         columnWidth * (column.id == "gain" ? 1.35 : column.id == "maxPower" ? 1.2 : 1)
     }
@@ -412,7 +419,7 @@ private struct PaBandTable: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                ForEach(grid.rows, id: \.band) { row in
+                ForEach(shownRows(grid), id: \.band) { row in
                     GridRow {
                         Text(row.label).fontWeight(.semibold).frame(width: columnWidth, alignment: .leading).frame(minHeight: 44)
                             .accessibilityIdentifier("\(control.id).band\(row.band)")

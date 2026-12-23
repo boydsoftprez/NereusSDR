@@ -7,6 +7,8 @@
 //             reason; VOX, its level and delay, LEV, EQ and CFC greyed in CW
 //             with the desktop's words. J.J. Boyd (KG4VCF), AI-assisted via
 //             Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): TUNE, MOX, 2-Tone and VOX greyed on a
+//   receive-only one, with one line that says so. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusLink
@@ -86,7 +88,14 @@ struct TxPanel: View {
     private var pinnedControls: some View {
         VStack(alignment: .leading, spacing: 0) {
             title
-            keyControls.padding(10)
+            VStack(alignment: .leading, spacing: 9) {
+                keyControls
+                if let reason = transmit.receiveOnlyReason {
+                    note("TUNE, MOX, 2-Tone and VOX: " + reason)
+                        .accessibilityIdentifier("txReceiveOnlyReason")
+                }
+            }
+            .padding(10)
         }
         .background(ChromeColours.panel)
     }
@@ -138,7 +147,7 @@ struct TxPanel: View {
                 note("Tune Pwr: " + reason)
                     .accessibilityIdentifier("txTunePowerSourceReason")
             }
-            if let reason = transmit.twoToneReason {
+            if let reason = transmit.twoToneReason, reason != transmit.receiveOnlyReason {
                 note("2-Tone: " + reason)
                     .accessibilityIdentifier("twoToneReason")
             }
@@ -217,7 +226,7 @@ struct TxPanel: View {
             if let reason = transmit.cwNotUsedReason {
                 note("VOX, LEV, EQ and CFC: " + reason)
                     .accessibilityIdentifier("txCwNotUsedReason")
-            } else if let reason = Self.voxReason(transmit) {
+            } else if let reason = Self.voxReason(transmit), reason != transmit.receiveOnlyReason {
                 note("VOX: " + reason)
                     .accessibilityIdentifier("txVoxReason")
             }
@@ -264,16 +273,18 @@ struct TxPanel: View {
             PanelButton(label: "TUNE", lit: transmit.ptt.tuning, style: .red,
                         disabled: !keys || transmit.ptt.pttKeyed || transmit.ptt.twoTone
                             || transmit.ptt.tunerTuning
-                            || (transmit.inhibitReason != nil && !transmit.ptt.tuning)) {
+                            || (keyReason != nil && !transmit.ptt.tuning)) {
                 transmit.toggleTune()
             }
+            .accessibilityHint(keyReason ?? "")
             .accessibilityIdentifier("txTune")
             PanelButton(label: "MOX", lit: transmit.ptt.pttKeyed, style: .red,
                         disabled: !keys || transmit.ptt.tuning || transmit.ptt.twoTone
                             || transmit.ptt.tunerTuning
-                            || (transmit.inhibitReason != nil && !transmit.ptt.pttKeyed)) {
+                            || (keyReason != nil && !transmit.ptt.pttKeyed)) {
                 transmit.tapPtt()
             }
+            .accessibilityHint(keyReason ?? "")
             .accessibilityIdentifier("txMox")
             // 2-Tone keys the two-tone test, one key at a time as TUNE (M6).
             PanelButton(label: "2-Tone", lit: transmit.ptt.twoTone || transmit.twoToneOn, style: .red,
@@ -302,6 +313,12 @@ struct TxPanel: View {
             || (!transmit.permitted && transmit.permission?.fix == TxRefusalInfo.takeTransmit))
     }
 
+    /// Why TUNE and MOX may not start: a receive-only transverter, or the
+    /// radio's transmit inhibit.
+    private var keyReason: String? {
+        transmit.receiveOnlyReason ?? transmit.inhibitReason
+    }
+
     /// The version 2 settings (PROC, DEXP, VOX level and delay, AM carrier) may change.
     private var chainEditable: Bool {
         transmit.settingsEditable(2)
@@ -323,6 +340,9 @@ struct TxPanel: View {
         }
         if !transmit.permitted {
             return transmit.permission?.reason ?? TransmitModel.noRemoteTransmitText
+        }
+        if let reason = transmit.receiveOnlyReason {
+            return reason
         }
         return transmit.microphoneLine ? nil : TransmitModel.voxNeedsMicrophone
     }

@@ -1,5 +1,7 @@
 // NereusSDR for iOS: Setup's Devices page's state: who is on the Core, who is paired, the key backup and the pairing window
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): a transverter by its name. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -259,10 +261,10 @@ final class DevicesModel: ObservableObject {
     /// label when it is not in metres ("WWV"); "" when the Core's catalogue
     /// does not name it.
     static func bandText(_ band: Int, bands: [StationCatalog.Band]) -> String {
-        guard let label = bands.first(where: { $0.id == band })?.label, !label.isEmpty else {
+        guard let found = bands.first(where: { $0.id == band }) else {
             return ""
         }
-        return label.allSatisfy(\.isNumber) ? "\(label) m" : label
+        return found.isInMetres ? "\(found.label) m" : found.label
     }
 
     /// "Jun 30", with the year when it is not this one.

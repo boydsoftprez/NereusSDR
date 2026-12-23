@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the Display sheet's state: this pan's look on this phone, and what it asks the Core to compute
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): 3D Floor names the transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -723,7 +725,7 @@ final class DisplaySheetModel: ObservableObject {
     /// The band 3D Floor is kept for, as the Core names bands; nil before
     /// the Core names one.
     var floorBand: String? {
-        settings.scaleBand.flatMap(Int.init).flatMap(SetupDescription.bandName)
+        settings.scaleBand.flatMap(Int.init).flatMap(catalogFeed.bandTitle)
     }
 
     func setStackFloor(_ value: Double) {

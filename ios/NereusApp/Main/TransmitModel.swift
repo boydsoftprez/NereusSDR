@@ -21,6 +21,8 @@
 // 2026-11-16: Recording plan Task 18, PTT tapped while the Core's voice
 //   keyer sends this phone's message stops the message and keys nothing.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): nothing keys on a receive-only one, and why.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -136,6 +138,11 @@ final class TransmitModel: ObservableObject {
     /// Why the radio's transmit inhibit holds transmit off (`radio`'s
     /// `txInhibited`), in the Core's words; nil while transmit is allowed.
     @Published private(set) var inhibitReason: String?
+    /// Why nothing keys while the transmit slice is on a transverter set up
+    /// as receive only ("144V is receive only"); nil on every other band.
+    /// TUNE, MOX, PTT, 2-Tone, VOX and the tuner's TUNE wait for it, as on
+    /// the desktop; a key already on can still be let go.
+    @Published private(set) var receiveOnlyReason: String?
     /// This phone transmits: its own key, or a VOX key of its own (the
     /// Core keyed and this phone holds transmit). The band's sound follows it.
     @Published private(set) var transmittingHere = false
@@ -864,8 +871,21 @@ final class TransmitModel: ObservableObject {
         default:
             heldNote = nil
         }
+        guard !refusedReceiveOnly() else {
+            return
+        }
         let controller = controller
         Task { await controller.tap(trigger: TransmitVerb.screenTrigger) }
+    }
+
+    /// Says why instead of keying on a receive-only transverter. Never while
+    /// this phone's key is on: a press then lets it go.
+    private func refusedReceiveOnly() -> Bool {
+        guard let receiveOnlyReason, !ptt.transmitting else {
+            return false
+        }
+        heldNote = receiveOnlyReason
+        return true
     }
 
     // MARK: Press and hold (the Roundtable sheet's PTT)
@@ -897,7 +917,7 @@ final class TransmitModel: ObservableObject {
         default:
             heldNote = nil
         }
-        guard !holding else {
+        guard !holding, !refusedReceiveOnly() else {
             return
         }
         holding = true
@@ -964,6 +984,9 @@ final class TransmitModel: ObservableObject {
         #if DEBUG
         keyObserver?("tune")
         #endif
+        guard !refusedReceiveOnly() else {
+            return
+        }
         let controller = controller
         let operation = Task { await controller.toggleTune() }
         #if DEBUG
@@ -1006,8 +1029,8 @@ final class TransmitModel: ObservableObject {
         if !tunerTuneOffered {
             return Self.tunerTuneOlderCoreText
         }
-        if let inhibitReason {
-            return inhibitReason
+        if let reason = receiveOnlyReason ?? inhibitReason {
+            return reason
         }
         if coreOnAir || ptt.transmitting {
             return Self.onAirText
@@ -1195,7 +1218,7 @@ final class TransmitModel: ObservableObject {
         if ptt.twoTone {
             return nil
         }
-        return twoToneOn ? Self.onAirText : nil
+        return twoToneOn ? Self.onAirText : receiveOnlyReason
     }
 
     /// Why RF Power is greyed by the drive sources, or nil while it is live:
@@ -1336,6 +1359,10 @@ final class TransmitModel: ObservableObject {
             return
         }
         let on = !vox
+        if on, let receiveOnlyReason {
+            note = receiveOnlyReason
+            return
+        }
         if on, !report.heldHere, let askToTake {
             // VOX keys on sound, not on a person, so the Core arms it only
             // for the device that holds transmit (StationServer.cpp:7619-7627,
@@ -2226,6 +2253,7 @@ final class TransmitModel: ObservableObject {
         // The CW controls (R-CW-50): the transmit slice's mode, and the
         // Core's CW settings, sent at version 16 to a phone that declared them.
         let cwEntry = slices.entries.first(where: { $0.slice.txSlice }) ?? slices.active
+        set(\.receiveOnlyReason, cwEntry?.transverter?.transmitReason)
         set(\.inCw, cwEntry.map { BandSlice.isCw(modeLabel: $0.modeLabel) } ?? false)
         set(\.cwSpeedWpm, transmit?["cwKeyerSpeed"].number)
         set(\.cwBreakInMode, RxPanelModel.whole(transmit?["cwBreakInMode"]))

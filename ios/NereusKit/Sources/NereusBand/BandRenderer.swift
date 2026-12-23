@@ -10,6 +10,8 @@
 //   BandOverlays.liveSpectrumHidden (the recorder's past spectrum).
 // 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
 //   the past spectrum drawn through the live trace's path (PR 808).
+// 2026-12-23: Transverters (VHF0-VHF13): the frequency scale's labels at VHF do not
+//   run together. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreGraphics
 import Foundation
@@ -1293,7 +1295,15 @@ public final class BandRenderer {
                                    + textColour.indices.map { Double(textColour[$0]) })
             sets["b-scale"] = LabelSet(key: key) {
                 let ticks = geometry.frequencyTicks(minimumSpacing: Double(Self.frequencyLabelSpacingPoints * scale), forcedStepHz: Double(settings.frequencyGridSpacingHz))
+                let points = CGFloat(settings.frequencyScaleFontPoints)
+                let widest = ticks.ticks.last.map {
+                    self.labelWidth(of: BandGeometry.frequencyLabel(hz: $0, stepHz: ticks.stepHz), points: points, scale: scale)
+                } ?? 0
+                let every = geometry.labelEvery(stepHz: ticks.stepHz, labelWidth: Double(widest), gap: Double(6 * scale))
                 return ticks.ticks.compactMap { hz -> BandLabels.Item? in
+                    guard every == 1 || Int64((hz / ticks.stepHz).rounded()) % Int64(every) == 0 else {
+                        return nil
+                    }
                     let text = BandGeometry.frequencyLabel(hz: hz, stepHz: ticks.stepHz)
                     let x = CGFloat(geometry.x(forHz: hz))
                     let width = self.labelWidth(of: text, points: CGFloat(settings.frequencyScaleFontPoints), scale: scale)

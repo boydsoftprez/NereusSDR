@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the latest catalogue the Core sent, read from the mirror's catalog object
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): bandTitle, a transverter's name for its band.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import NereusModels
@@ -128,5 +131,13 @@ public final class CatalogFeed: ObservableObject {
         }
         watched = object
         watchedValues = object?.$values.sink { [weak self] _ in self?.queueRefresh() }
+    }
+}
+
+extension CatalogFeed {
+    /// The Core's band `number` as the operator reads it: a transverter by
+    /// its name, any other band by the Core's; nil for one it does not number.
+    public func bandTitle(_ number: Int) -> String? {
+        catalog?.bands?.first { $0.id == number && $0.isTransverter }?.label ?? SetupDescription.bandName(number)
     }
 }

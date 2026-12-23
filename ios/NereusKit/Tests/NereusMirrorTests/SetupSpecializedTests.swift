@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the closed Setup panels read their values whole, send exactly the described commands, and cancel when things move on
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): notches and antenna lists. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -122,7 +124,7 @@ import Testing
                      rxOnlyAntennas: String = "0,0,0,0,0,0,0,0,0,0,0,0,0,2,0", band2m: Bool = true,
                      telemetry: Int64 = 4, mac: String = SetupSpecializedTests.mac,
                      hygieneVersion: Int64 = 2, legacyHygiene: Bool = false,
-                     antennaRowsVersion: Int64 = 2) async throws {
+                     antennaRowsVersion: Int64 = 2, transverters: Bool = false) async throws {
             route.use(session)
             await event(.stateChanged(.receivingSnapshot))
             let categories = try SetupSpecializedTests.categories(band2m: band2m, legacyHygiene: legacyHygiene)
@@ -140,7 +142,8 @@ import Testing
                     .init(name: "settingsHygieneVersion", value: .i64(hygieneVersion)),
                     .init(name: "radioAntennaRowsVersion", value: .i64(antennaRowsVersion)),
                     .init(name: "stationTelemetryVersion", value: .i64(telemetry)),
-                ]) + (band2m ? [.init(name: "band2mVersion", value: .i64(1))] : []) + [
+                ]) + (band2m ? [.init(name: "band2mVersion", value: .i64(1))] : [])
+                    + (transverters ? [.init(name: "transvertersVersion", value: .i64(1))] : []) + [
                     .init(name: "macAddress", value: .utf8(mac)),
                     .init(name: "radioConnected", value: .bool(true)),
                     .init(name: "txPermitted", value: .bool(false)),
@@ -263,6 +266,47 @@ import Testing
         #expect(state.reason == SetupControlDispatcher.notchListDuplicateReason)
         if case .success = rig.dispatcher.admitNotch(table, in: "dsp", row: 3) { Issue.record("admitted") }
         #expect(rig.route.sent.isEmpty)
+    }
+
+    // MARK: A Core with transverters
+
+    @Test func aNotchOnATransverterIsListedAndMoved() async throws {
+        let onAir = #"[{"id":3,"centreHz":144120000,"widthHz":100,"active":true}]"#
+        let older = Rig()
+        try await older.connect(session: 1, notches: onAir)
+        #expect(older.dispatcher.notchTable(older.control("dsp", "dsp.tnf.list"), in: "dsp").list == nil)
+        #expect(older.dispatcher.retiredBands.isEmpty)
+
+        let rig = Rig()
+        try await rig.connect(session: 1, notches: onAir, transverters: true)
+        await rig.event(.message(.objectCreate(.init(key: "transverters", className: "TransverterFacade", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(StationTransvertersTests.json)),
+        ]))))
+        await rig.settleUp()
+        let table = rig.control("dsp", "dsp.tnf.list")
+        let dispatcher = rig.dispatcher
+        #expect(dispatcher.notchTable(table, in: "dsp").list?.rows.map(\.centreHz) == [144_120_000])
+        let move = try dispatcher.admitNotch(table, in: "dsp", row: 3).get()
+        let moving = Task { await dispatcher.performNotch(move, edit: .move(centreHz: 144_130_000, widthHz: 100)) }
+        #expect(await rig.route.waitForCount(1, unless: moving))
+        #expect(rig.invoke(0)?.args.first == .init(name: "centreHz", value: .f64(144_130_000)))
+        await rig.answer(0, accepted: true)
+        #expect(await moving.value == .applied)
+        let beyond = try dispatcher.admitNotch(table, in: "dsp", row: 3).get()
+        #expect(await dispatcher.performNotch(beyond, edit: .move(centreHz: 1_298_000_001, widthHz: 100))
+                == .notSent(SetupControlDispatcher.outOfRangeReason))
+    }
+
+    @Test func theAntennaListsHaveTheTransvertersEntriesAndXvtrIsRetired() async throws {
+        let ones = Array(repeating: "1", count: 29).joined(separator: ",")
+        let zeros = Array(repeating: "0", count: 29).joined(separator: ",")
+        let rig = Rig()
+        try await rig.connect(session: 1, txAntennas: ones, rxAntennas: ones, rxOnlyAntennas: zeros, transverters: true)
+        guard case .antennaRows(let rows)? = rig.control("hardware", "hardware.antenna.txRows").binding else {
+            Issue.record("no antenna rows"); return
+        }
+        #expect((try? rig.dispatcher.antennaGrid(rows).get()) != nil)
+        #expect(rig.dispatcher.retiredBands == [13])
     }
 
     // MARK: The notch table's row actions

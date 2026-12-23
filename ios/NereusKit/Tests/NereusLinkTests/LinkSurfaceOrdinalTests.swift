@@ -8,6 +8,7 @@
 //   one place. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-27: CW transmit final fix wave F2: cwQskUnavailableReason pinned
 //   after the CW settings. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the phone declares them. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 // 2026-10-31: Pin the additive NNR warning capability and read-only slice property.
 //   J.J. Boyd (KG4VCF), AI-assisted via Codex.
@@ -125,8 +126,8 @@ import Testing
             (124, "audioToolsVersion", "i64"),
             (125, "usbBcdVersion", "i64"),
             (126, "manualRadioModel", "bool"),
-            // Transverters (feature `transverters` 1, which the phone does
-            // not declare) go after them.
+            // Transverters (feature `transverters` 1, which the phone
+            // declares) go after them.
             (127, "transvertersVersion", "i64"),
             (128, "coreBuildInfo", "utf8"),
         ]

@@ -9,6 +9,7 @@
 // 2026-10-24: the hello declares roundtable 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the app's hello declares remoteCw 1 and cwSettings
 //   1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the app declares `transverters`. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkSessionTestSupport
@@ -283,7 +284,7 @@ import Testing
                                   "radioSpeaker": 1, "coreSpeaker": 1,
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                  "bandStack": 1, "recordings": 1]))
+                                  "bandStack": 1, "recordings": 1, "transverters": 1]))
         #expect(request.token == rig.token)
         #expect(await rig.session.state == .authenticating)
         #expect(await rig.session.agreedMajor == 1)
@@ -345,7 +346,7 @@ import Testing
                                   "radioSpeaker": 1, "coreSpeaker": 1,
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                  "bandStack": 1, "recordings": 1])
+                                  "bandStack": 1, "recordings": 1, "transverters": 1])
         #expect(LinkFeatures.app["pairing"] == nil)
     }
 
@@ -427,7 +428,7 @@ import Testing
                                   "radioSpeaker": 1, "coreSpeaker": 1,
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                  "bandStack": 1, "recordings": 1])
+                                  "bandStack": 1, "recordings": 1, "transverters": 1])
         #expect(request.token == "")
         let block = try #require(request.device)
         #expect(block.shortName == "iPhone")

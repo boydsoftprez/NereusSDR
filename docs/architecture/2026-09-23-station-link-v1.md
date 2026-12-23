@@ -975,7 +975,7 @@ on one the band its frequency falls in. What it writes in those forms is
 taken, and the Core keeps its transverter entries. A change to such a slice,
 or one naming a transverter, is refused with "Update NereusSDR to control
 transverter slices"; closing the slice is not. The desktop's remote window
-declares it. While the Core's build does not offer transverters, no peer is
+and the iPhone and iPad app declare it. While the Core's build does not offer transverters, no peer is
 sent any of it.
 
 **`recordings` 1** (design 2026-11-15-recording-voice-keyer-dsr-design.md,

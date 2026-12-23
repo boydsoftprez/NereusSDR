@@ -13,6 +13,8 @@
 //   (R-CW-50). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-28: CW v2 lease, heartbeat and retirement integration.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-23: Transverters (VHF0-VHF13): the app declares transverters 1.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
@@ -270,6 +272,14 @@
 /// `recordings.playback`; a Core that sends none leaves every recording
 /// control greyed with "This Core needs an update for recordings.".
 ///
+/// `transverters` 1: the app knows the Core's transverters, whose bands are
+/// 28 to 41 (`VHF0` to `VHF13`): its band picker lists them by name, a
+/// slice's flag says which it is on and why it does not hear its jack, and
+/// the per-band lists it reads have 29 entries. The Core then sends
+/// `transvertersVersion`, the `transverters` object and each slice's
+/// `transverterSlot` and `receiveConflictJson`; one whose build has no
+/// transverters sends none of it and the app is as it was.
+///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
 public enum LinkFeatures {
@@ -289,5 +299,6 @@ public enum LinkFeatures {
                                             "spectrumPicture": 1, "firmwareBeta": 1,
                                             "tuneDriveSource": 1, "displayCodec": 2,
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                            "bandStack": 1, "recordings": 1]
+                                            "bandStack": 1, "recordings": 1,
+                                            "transverters": 1]
 }

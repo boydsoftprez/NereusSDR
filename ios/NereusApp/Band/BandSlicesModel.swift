@@ -17,6 +17,8 @@
 // 2026-11-22: the live RXL gain is a meter reading: a new one refreshes
 // rxlLifts from the readings and no longer builds the slices again. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the transverter a slice is on, and why it
+//   does not hear its jack. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -97,6 +99,30 @@ final class BandSlicesModel: ObservableObject {
         /// line's tag and the flag's height changes only when RXL turns on
         /// or off.
         var rxlOn: Bool = false
+        /// The transverter the slice is on; nil on every other band, and on
+        /// a Core that offers none.
+        var transverter: Transverter? = nil
+        /// Why the slice does not hear its jack, in the desktop flag's
+        /// words: the flag's amber line; nil while it does.
+        var notReceiving: String? = nil
+
+        /// The flag's line under its header: the transverter's tag, RXL's, or both.
+        var hasHeaderLine: Bool { rxlOn || transverter != nil }
+
+        /// A transverter as a slice's controls show it.
+        struct Transverter: Equatable {
+            let name: String
+            let receiveOnly: Bool
+            /// The receive jack set up for it; nil where it uses the IF
+            /// band's antenna, which the slice's own `rxAntenna` names.
+            let jack: String?
+
+            /// Why this phone cannot pick the slice's receive antenna.
+            var antennaReason: String { "Set by \(name) in Setup" }
+            /// Why nothing transmits on it; nil when it can.
+            // From src/models/RadioModel.cpp (transmitRefusalReason)
+            var transmitReason: String? { receiveOnly ? "\(name) is receive only" : nil }
+        }
 
         /// The Core's full line for who controls it, for a tap on a dimmed control or the band.
         var ownerLine: String? {
@@ -212,6 +238,9 @@ final class BandSlicesModel: ObservableObject {
     static let chooseTransmitSliceCode = "chooseTransmitSlice"
 
     @Published private(set) var entries: [Entry] = []
+    /// The Core's transverters, for their names and ranges; nil on a Core
+    /// that offers none.
+    @Published private(set) var transverters: StationTransverters?
     /// The live RXL readings of the slices whose flag has the RXL line.
     let rxlLifts = RxlLiftReadings()
     /// The slices whose flag has the RXL line, as ``rebuild()`` last found
@@ -1365,6 +1394,7 @@ final class BandSlicesModel: ObservableObject {
         // Core (the holder's name in the owner line).
         var slices = store.objects(ofClass: Self.sliceClass) + store.objects(ofClass: SliceAccess.accessClass)
         if let radio = store.object("radio") { slices.append(radio) }
+        if let transverters = store.object(StationTransverters.objectKey) { slices.append(transverters) }
         if let devices = store.object(SeveralDevices.connectedDevicesKey) {
             slices.append(devices)
         }
@@ -1445,6 +1475,8 @@ final class BandSlicesModel: ObservableObject {
         let accessVersion = SliceAccess.version(in: store)
         let diversity = DiversityState.available(in: store)
             ? store.object("radio")?[DiversityState.propertyName]?.text.flatMap(DiversityState.init(json:)) : nil
+        let transverters = store.transverters
+        let rxOnlyInputs = catalog?.board.rxOnlyInputs ?? []
         var present = Set<Int>()
         for object in store.objects(ofClass: Self.sliceClass) {
             guard let id = Self.sliceId(object) else {
@@ -1495,7 +1527,15 @@ final class BandSlicesModel: ObservableObject {
                                 ? diversity?.live.map { $0.identity.sliceId == id
                                     && (access[id] == nil || access[id]?.incarnation == $0.identity.incarnation) } ?? false
                                 : id == 0 && object["diversityEnabled"]?.flag == true,
-                              rxlOn: Self.rxlLift(object, modeLabel: modeLabel) != nil))
+                              rxlOn: Self.rxlLift(object, modeLabel: modeLabel) != nil,
+                              transverter: transverters?
+                                .transverter(slot: object["transverterSlot"]?.number.map { Int($0) } ?? -1)
+                                .map { Entry.Transverter(name: $0.name, receiveOnly: $0.receiveOnly,
+                                                         jack: ReceiveConflict.jackLabel($0.input,
+                                                                                         rxOnlyInputs: rxOnlyInputs)) },
+                              notReceiving: store.transvertersOffered
+                                ? ReceiveConflict(json: object["receiveConflictJson"]?.text)?
+                                    .text(rxOnlyInputs: rxOnlyInputs) : nil))
             if Self.rxlLift(object, modeLabel: modeLabel) != nil {
                 nextRxlSlices.insert(id)
             }
@@ -1518,6 +1558,9 @@ final class BandSlicesModel: ObservableObject {
         // already in step.
         rxlSliceIds = nextRxlSlices
         refreshReadings()
+        if transverters != self.transverters {
+            self.transverters = transverters
+        }
         if next != entries {
             entries = next
         }

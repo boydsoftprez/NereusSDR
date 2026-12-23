@@ -1,5 +1,8 @@
 // NereusSDR for iOS: where a frequency, a dBm level and a trace sample sit on the band
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): labelEvery, frequency labels that do not
+//   run together at VHF. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreGraphics
 import Foundation
@@ -142,6 +145,19 @@ public struct BandGeometry: Equatable, Sendable {
             decimals = min(6, Int((-log10(stepHz / 1_000_000)).rounded(.up)))
         }
         return String(format: "%.\(decimals)f", hz / 1_000_000)
+    }
+
+    /// On which grid lines the frequency scale writes a label: every one
+    /// (1), or every second, fifth or tenth, so that labels `labelWidth`
+    /// wide and `gap` apart do not run together. Only from 100 MHz up,
+    /// where a transverter's labels have a digit more than the lines are
+    /// spaced for; below it every line keeps its label.
+    public func labelEvery(stepHz: Double, labelWidth: Double, gap: Double) -> Int {
+        guard highHz >= 100_000_000, stepHz > 0, spanHz > 0, size.width > 0 else {
+            return 1
+        }
+        let spacing = stepHz / spanHz * Double(size.width)
+        return [1, 2, 5, 10].first { Double($0) * spacing >= labelWidth + gap } ?? 20
     }
 
     /// The smallest 1, 2 or 5 times a power of ten at or above `value`.
