@@ -16,6 +16,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - buttonLockedStyle: a transmit button that is locked is
+//                 drawn in the disabled colors. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-16 — Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -127,6 +130,15 @@ inline QString buttonBaseStyle()
         "}"
         "QPushButton:hover { background: %4; }"
     ).arg(kButtonBg, kBorder, kTextPrimary, kButtonAltHover));
+}
+
+// After buttonBaseStyle, which draws a disabled button like a live one. One
+// that is lit keeps its lit colors.
+inline QString buttonLockedStyle()
+{
+    return WorkspacePreview::lookQss(QStringLiteral(
+        "QPushButton:disabled:!checked { background: %1; color: %2; border-color: %3; }"
+    ).arg(kDisabledBg, kDisabledText, kDisabledBorder));
 }
 
 inline QString greenCheckedStyle()

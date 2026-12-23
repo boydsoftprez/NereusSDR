@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the transverter relay and PA
+//                 state follow the transmit slice and go out before each key
+//                 (syncTransmitRoute), TUNE on a transverter's own power,
+//                 and nothing transmits on a receive-only transverter.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The receive antenna stays with another device listening on it
 //                when transmit is handed to a slice on another jack, and goes
 //                to the transmit slice once nobody else listens
@@ -3132,6 +3137,31 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     };
     connect(&m_transverterTable, &TransverterTable::slotChanged, this, saveTransverters);
     connect(&m_transverterTable, &TransverterTable::slotRemoved, this, saveTransverters);
+    // Before the slices settle, which sends the new frequency.
+    connect(&m_transverterTable, &TransverterTable::slotChanged, this,
+            &RadioModel::syncTransmitRoute);
+    connect(&m_transverterTable, &TransverterTable::slotRemoved, this,
+            &RadioModel::syncTransmitRoute);
+    connect(this, &RadioModel::sliceAdded, this, &RadioModel::syncTransmitRoute);
+    connect(this, &RadioModel::sliceRemoved, this, &RadioModel::syncTransmitRoute);
+    connect(this, &RadioModel::transmittingChanged, this, [this](bool on) {
+        if (on || !m_transmitRoutePending) {
+            return;
+        }
+        // A transverter left or changed on the air: its drive was held for
+        // the unkey (applyTransmitBand), and the keyer waits for the rest.
+        refreshTransmitTuneBand();
+        QMetaObject::invokeMethod(this, &RadioModel::requestTransmitRouteReport,
+                                  Qt::QueuedConnection);
+    });
+    connect(this, &RadioModel::connectionStateChanged, this, [this] {
+        if (m_connectionState != ConnectionState::Connected) {
+            if (m_transmitRoute.slot >= 0) { holdKeyerForTransmitRoute(); }
+            return;
+        }
+        QMetaObject::invokeMethod(this, &RadioModel::requestTransmitRouteReport,
+                                  Qt::QueuedConnection);
+    });
     connect(&m_transverterTable, &TransverterTable::slotChanged, this,
             &RadioModel::settleSlicesOnTransverter);
     connect(this, &RadioModel::sliceAdded, this, &RadioModel::refreshTransverterGains);
@@ -3145,6 +3175,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     });
     connect(&m_transverterTable, &TransverterTable::tunePowerFromTransverterChanged, this,
             saveTransverters);
+    connect(&m_transverterTable, &TransverterTable::tunePowerFromTransverterChanged,
+            &m_transmitModel, &TransmitModel::setTunePowerFromTransverter);
     // Shared-input filters, ruling (d): on the HL2 the receive low-pass is
     // the N2ADR board's pins, so a pin edit in Setup (this window's, or a
     // remote window's through the "oc" reload) can change which slices are
@@ -3707,6 +3739,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // with the transmitter unkeyed.
     connect(m_txSliceArbiter, &TxSliceArbiter::txBoundSliceChanged,
             this, [this](int, int newId) {
+        syncTransmitRoute();
         // A desktop's transmit slice reaches the file with the rest of its
         // layout, not only at the disconnect (JJ's ruling, 2026-11-05).
         if (desktopLayoutSaves()) {
@@ -9071,7 +9104,7 @@ void RadioModel::applyPaEditOnAir(PaProfileAction action, int step)
         //   }
         // nNumber is 0 for the 10% step, so the drive is (step + 1) * 10.
         const int drive = (step + 1) * 10;
-        switch (m_transmitModel.tuneDrivePowerSource()) {
+        switch (tuneDrivePowerSourceInUse()) {
         case DrivePowerSource::DriveSlider:
             // The PWR setter runs ptbPWR_Scroll once, whatever the tx mode,
             // and the adjust itself changed: at the same slider value the
@@ -16883,6 +16916,109 @@ QString RadioModel::transverterRefusalWhileKeyed(const SliceModel& slice, Band b
         .arg(slice.frequency() / 1.0e6, 0, 'f', 4);
 }
 
+RadioModel::TransmitRoute RadioModel::transmitRouteNow() const
+{
+    const SliceModel* const slice = m_role == Role::Local ? txBoundSlice() : nullptr;
+    const int slot = slice != nullptr ? slice->transverterSlot() : -1;
+    if (slot < 0) {
+        return {};
+    }
+    const Transverter& transverter = m_transverterTable.slot(slot);
+    return {slot, transverter.used, transverter.loMhz, transverter.loErrorKhz,
+            transverter.txThrough};
+}
+
+std::optional<QString> RadioModel::transmitRefusalReason() const
+{
+    // From Thetis console.cs:31639-31652 [v2.10.3.15]: on a transverter
+    // RXOnly is XVTRForm.GetRXOnly(tx_xvtr_index), off it saved_rx_only.
+    const TransmitRoute route = transmitRouteNow();
+    if (!route.used || route.txThrough != TransmitThrough::ReceiveOnly) {
+        return std::nullopt;
+    }
+    return tr("%1 is receive only").arg(m_transverterTable.slot(route.slot).name);
+}
+
+void RadioModel::pushTransverterTx()
+{
+    if (!m_connection) {
+        return;
+    }
+    // From Thetis console.cs:31585-31616 [v2.10.3.15]: the relay and the PA
+    // follow the transmit transverter. XVTR output takes both; ANT1 to ANT3
+    // keep the radio's PA. Receive only, or a slot being removed, never
+    // keys: the PA is off all the same.
+    const TransmitRoute& route = m_transmitRoute;
+    TransverterTx tx;
+    tx.onTransverter = route.slot >= 0;
+    tx.relay = route.used && route.txThrough == TransmitThrough::XvtrOutput;
+    tx.paOff = tx.onTransverter
+        && !(route.used && route.txThrough == TransmitThrough::AntennaOutput);
+    RadioConnection* const conn = m_connection;
+    QMetaObject::invokeMethod(conn, [conn, tx]() { conn->setTransverterTx(tx); });
+}
+
+void RadioModel::syncTransmitRoute()
+{
+    if (m_role != Role::Local) {
+        return;
+    }
+    const TransmitRoute now = transmitRouteNow();
+    const TransmitRoute before = std::exchange(m_transmitRoute, now);
+    const QPointer<RadioModel> self(this);
+    if (now != before) {
+        if (now.slot >= 0 || m_connectionState == ConnectionState::Connected) {
+            holdKeyerForTransmitRoute();
+            if (!self) { return; }
+        }
+        pushTransverterTx();
+    }
+    const QString refusal = transmitRefusalReason().value_or(QString());
+    if (refusal != m_transmitRefusalTold) {
+        m_transmitRefusalTold = refusal;
+        applyTxKeyBlock();
+        if (!self) { return; }
+        emit transmitRefusalReasonChanged();
+    }
+}
+
+void RadioModel::holdKeyerForTransmitRoute()
+{
+    m_transmitRoutePending = true;
+    ++m_transmitRouteToken;
+    // Asked once everything that follows this change has queued its part.
+    QMetaObject::invokeMethod(this, &RadioModel::requestTransmitRouteReport,
+                              Qt::QueuedConnection);
+    // The keyer goes off now, ahead of all of it.
+    if (m_cwKeyerController) {
+        m_cwKeyerController->reevaluate();
+    }
+}
+
+void RadioModel::requestTransmitRouteReport()
+{
+    // On the air the drive waits for the unkey, which asks again.
+    if (!m_transmitRoutePending || !m_connection || isTransmitting()
+        || m_connectionState != ConnectionState::Connected) {
+        return;
+    }
+    RadioConnection* const conn = m_connection;
+    QMetaObject::invokeMethod(conn, [conn, token = m_transmitRouteToken]() {
+        conn->reportTransmitRouteSent(token);
+    });
+}
+
+void RadioModel::onTransmitRouteSent(quint64 token)
+{
+    if (!m_transmitRoutePending || token != m_transmitRouteToken || isTransmitting()) {
+        return;
+    }
+    m_transmitRoutePending = false;
+    if (m_cwKeyerController) {
+        m_cwKeyerController->reevaluate();
+    }
+}
+
 void RadioModel::settleSlicesOnTransverter(int slot)
 {
     const Band band = bandForTransverterSlot(slot);
@@ -19032,6 +19168,13 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             [this, slice](RxJack) { onSliceRxJackPicked(slice); });
     connect(slice, &SliceModel::transverterSlotChanged, this,
             &RadioModel::refreshTransverterGains);
+    // First of all that follow the frequency: the radio's keyer goes off and
+    // the relay and PA are sent before the new frequency and drive are.
+    connect(slice, &SliceModel::frequencyChanged, this, [this, slice](double) {
+        if (slice == txBoundSlice()) {
+            syncTransmitRoute();
+        }
+    });
     // And the receiver follows the jack, however it changed.
     connect(slice, &SliceModel::rxJackChanged, this, [this] {
         m_rxRoutingDue = true;
@@ -27371,6 +27514,13 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
         return refused;
     }
 
+    // Receive only is the operator's own choice for this transverter and
+    // stands before anything else about it.
+    if (const std::optional<QString> receiveOnly = transmitRefusalReason()) {
+        safety::BandPlanGuard::MoxCheckResult refused{false, *receiveOnly};
+        refused.refusalCode = TxRefusals::kStationReceiveOnly;
+        return refused;
+    }
     // Its transmit path is not built yet, and the radio's own frequency
     // would go out where the operator does not expect it.
     if (slice->transverterSlot() >= 0) {
@@ -35471,7 +35621,7 @@ void RadioModel::setTune(bool on)
         // A latch a superseded off left set has no restore coming now.
         m_transmitModel.setBandPowerSaveHeld(TransmitModel::BandPowerSaveHolder::Tune, false);
         const bool tuneFixedSource =
-            (m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::Fixed);
+            (tuneDrivePowerSourceInUse() == DrivePowerSource::Fixed);
         if (tuneFixedSource) {
             m_savedPowerPct = m_transmitModel.power();
         }
@@ -35627,7 +35777,7 @@ void RadioModel::setTune(bool on)
                 // as mi0bot console.cs:47660-47673 [v2.10.3.13-beta2] does
                 // on every tune-power calculation.
                 if (m_hardwareProfile.model == HPSDRModel::HERMESLITE
-                    && m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::TuneSlider
+                    && tuneDrivePowerSourceInUse() == DrivePowerSource::TuneSlider
                     && m_txChannel) {
                     m_txChannel->setPostGenToneMag(m_transmitModel.txPostGenToneMag());
                     if (!lifetime || !tuneCycleCurrent(serial)) { return; }
@@ -37055,12 +37205,17 @@ void RadioModel::applyTxKeyBlock()
     // console.cs:15312-15334 [v2.10.3.15]: if (_rx_only && chkMOX.Checked)
     // chkMOX.Checked = false). TUN and two-tone go off below as for the
     // other two.
-    m_moxController->setRxOnly(m_rxOnlyEffective, rxOnlyReason());
+    // A receive-only transverter is the same gate with its own words:
+    // From Thetis console.cs:31639-31652 [v2.10.3.15].
+    const std::optional<QString> transverterReceiveOnly = transmitRefusalReason();
+    const bool receiveOnly = m_rxOnlyEffective || transverterReceiveOnly.has_value();
+    m_moxController->setRxOnly(receiveOnly, m_rxOnlyEffective || !transverterReceiveOnly
+                                                ? rxOnlyReason() : *transverterReceiveOnly);
     // TX safety (2026-09-30): the lost radio link, the fourth (see
     // MoxController::setRadioLinkDown; chkTUN and chk2TONE go off with
     // chkMOX, console.cs:27488-27493 [v2.10.3.15]).
     m_moxController->setRadioLinkDown(m_radioLinkDown);
-    if (!inhibited && !m_paTripped && !m_rxOnlyEffective && !m_radioLinkDown) {
+    if (!inhibited && !m_paTripped && !receiveOnly && !m_radioLinkDown) {
         return;
     }
     if (m_isTuning && !m_pendingTuneOff) {
@@ -37166,6 +37321,15 @@ void RadioModel::wireCwKeyerConnection()
     connect(m_connection, &RadioConnection::radioKeyStatus,
             this, &RadioModel::onCwRadioKeyStatus,
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+    connect(m_connection, &RadioConnection::transmitRouteSent,
+            this, &RadioModel::onTransmitRouteSent,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+    // A new connection has been sent nothing: the keyer waits on a
+    // transverter, and the relay and PA state goes ahead of the keyer's.
+    if (m_transmitRoute.slot >= 0) {
+        holdKeyerForTransmitRoute();
+    }
+    pushTransverterTx();
     m_lastPushedCwWire.reset();
     m_cwCutClearPending = false;
     pushCwWireState(m_cwKeyerController->wireState());
@@ -38284,7 +38448,7 @@ bool RadioModel::receiveOnlyDisablesMoxButton() const
     // console.cs:29378-29382), and a control that cannot run is shown
     // disabled with its reason. The buttons are NereusSDR's own widgets;
     // the radio behaviour, the refusal, is Thetis's and does not change.
-    return m_rxOnlyEffective;
+    return m_rxOnlyEffective || transmitRefusalReason().has_value();
 }
 
 namespace {
@@ -38304,14 +38468,15 @@ QString joinTransmitReasons(const QString& local, const QString& other, bool loc
 QString RadioModel::rxOnlyReasonAlongside(const QString& otherReason) const
 {
     if (!m_rxOnlyEffective) {
-        return otherReason;
+        // A receive-only transverter's words stand alone.
+        return transmitRefusalReason().value_or(otherReason);
     }
     return joinTransmitReasons(rxOnlyReason(), otherReason, m_rxOnlyForced);
 }
 
 bool RadioModel::transmitButtonsLocked() const
 {
-    return transmitLinkDown() || m_rxOnlyEffective || isTxInhibited();
+    return transmitLinkDown() || receiveOnlyDisablesMoxButton() || isTxInhibited();
 }
 
 bool RadioModel::transmitLinkDown() const
@@ -38363,7 +38528,7 @@ bool RadioModel::transmitLockCoversVox() const
     // power-off disables chkMOX, chkTUN and chk2TONE, not chkVOX. It
     // follows the CW form stop (console.cs:27486, not part of this lock):
     //   m_frmCWXForm.StopEverything(chkPower.Checked); //[2.10.3]MW0LGE
-    return m_rxOnlyEffective || isTxInhibited();
+    return receiveOnlyDisablesMoxButton() || isTxInhibited();
 }
 
 bool RadioModel::transmitLockCoversMox() const
@@ -38374,8 +38539,8 @@ bool RadioModel::transmitLockCoversMox() const
     if (transmitLinkDown()) {
         return true;
     }
-    if (m_rxOnlyEffective) {
-        return receiveOnlyDisablesMoxButton();
+    if (receiveOnlyDisablesMoxButton()) {
+        return true;
     }
     // From Thetis console.cs:15341-15363 [v2.10.3.15] (TXInhibit setter):
     //   if (_rx1_dsp_mode != DSPMode.SPEC &&
@@ -38414,7 +38579,7 @@ QString RadioModel::transmitLockReasonAlongside(const QString& otherReason) cons
         // link-down lock (a window does not lose a reason it showed).
         return m_rxOnlyEffective ? rxOnlyReasonAlongside(otherReason) : otherReason;
     }
-    if (m_rxOnlyEffective) {
+    if (receiveOnlyDisablesMoxButton()) {
         return rxOnlyReasonAlongside(otherReason);
     }
     if (!isTxInhibited()) {
@@ -38457,6 +38622,12 @@ void RadioModel::onMoxHardwareFlipped(bool isTx)
     if (isTx && m_transmitStopHold) {
         qCInfo(lcConnection) << "Transmit stopped: ignoring a key queued before the stop";
         return;
+    }
+
+    // Transverters: the relay and PA state goes ahead of every key, whether
+    // or not anything changed (the connection drops a repeat).
+    if (isTx) {
+        pushTransverterTx();
     }
 
     // Step 1 — Alex antenna routing.  Resolves which TX/RX antenna ports

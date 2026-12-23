@@ -158,6 +158,9 @@
 //                 limits and the FM offset per transverter band; the link's
 //                 maps carry them and shorter maps still read. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): TUNE on a transverter's own
+//                 power in setPowerUsingTargetDbm. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs (Thetis v2.10.3.13) ---
@@ -904,6 +907,19 @@ void TransmitModel::refreshTunePowerForTxBand()
     if (watts == m_tunePowerForTxBand) { return; }
     m_tunePowerForTxBand = watts;
     emit tunePowerForTxBandChanged(watts);
+}
+
+void TransmitModel::setTunePowerFromTransverter(bool on)
+{
+    if (m_tunePowerFromTransverter == on) { return; }
+    m_tunePowerFromTransverter = on;
+    emit tunePowerFromTransverterChanged(on);
+}
+
+DrivePowerSource TransmitModel::tuneDrivePowerSourceForBand(Band band) const noexcept
+{
+    return m_tunePowerFromTransverter && isTransverterBand(band)
+        ? DrivePowerSource::DriveSlider : m_tuneDrivePowerSource;
 }
 
 void TransmitModel::setTuneTxBand(Band band)
@@ -2015,11 +2031,12 @@ void TransmitModel::setStepAttenuatorController(StepAttenuatorController* ctrl)
 // slider clamp; that's the Thetis behaviour that lets a setup-page-fixed
 // "10 W tune" land on the wire even if the PWR/TUN sliders disagree.
 //
-// XVTR translation: Thetis at console.cs:46711-46716 + 46724-46728 retunes
-// to the LO band before computing gbb.  NereusSDR has only one XVTR slot
-// — the sentinel fallback in computeAudioVolume catches Band::XVTR via
-// PaProfile::getGainForBand returning 1000 (Phase 3B short-circuit).  Full
-// XVTR LO-band translation is deferred per plan §"Open follow-ups".
+// Transverters: `currentBand` is the transverter's own band (VHF0-VHF13), so
+// its row of the PA gain table applies, as in Thetis: gbb is
+// GainByBand(BandByFreq(..., tx_xvtr_index, ...), new_pwr) and BandByFreq
+// returns (Band)(Band.VHF0 + xvtr_index) for any transverter
+// (console.cs:46801-46806, 6452 [v2.10.3.15]). It is never the 10 m row of
+// the frequency the radio itself transmits on.
 TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
     const PaProfile& activeProfile,
     Band currentBand,
@@ -2084,9 +2101,18 @@ TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
             //                                bConstrain = false; break;
             //         }
             //         break;
-            switch (m_tuneDrivePowerSource) {
+            switch (tuneDrivePowerSourceForBand(currentBand)) {
                 case DrivePowerSource::DriveSlider:
                     new_pwr = m_power;
+                    // From Thetis console.cs:46790-46795 [v2.10.3.15]:
+                    //   if ((!chkTUN.Checked || xvtr_tune_power) && tx_xvtr_index >= 0)
+                    //   {
+                    //       if (slider.Focused)
+                    //           XVTRForm.SetPower(tx_xvtr_index, slider.Value);
+                    // PWR moved during TUNE is the transverter's power.
+                    if (m_tunePowerFromTransverter && isTransverterBand(currentBand)) {
+                        setPowerForBand(currentBand, new_pwr);
+                    }
                     break;
                 case DrivePowerSource::TuneSlider:
                     sliderIsTune = true;  // slider = ptbTune;
@@ -2141,10 +2167,6 @@ TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
             }
             break;
     }
-
-    // XVTR translation NOT ported here.  Sentinel fallback in
-    // computeAudioVolume catches Band::XVTR via PaProfile::getGainForBand
-    // returning 1000.  See header comment + plan §"Open follow-ups".
 
     // From Thetis console.cs:46797-46798 [v2.10.3.15]:
     //     //constrain power

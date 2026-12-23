@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: tx-transverter and tx-transverter-receive-only: the TX panel
+//               on 144H, and locked on 144V. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 //   2026-12-22: Transverters: flag-transverter (144H beside 144V), its
 //               receive-only, 1296 and "Not receiving" poses, the BAND flyout
 //               and the Band menu with their transverters. J.J. Boyd (KG4VCF),
@@ -565,6 +568,7 @@
 #include "gui/applets/PhoneCwApplet.h"
 #include "gui/applets/RoundtableApplet.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/applets/TxKeyingSection.h"
 #include "gui/applets/AmpApplet.h"
 #include "gui/applets/Rf2ksApplet.h"
 #include "gui/applets/TunerApplet.h"
@@ -13768,7 +13772,8 @@ void putOnTransverter(SceneContext& c, const PanPose& pose, int slot)
 
 void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector<PanPose>& poses,
                            const QVector<int>& onSlots,
-                           const std::function<void(SceneContext&)>& pose = {})
+                           const std::function<void(SceneContext&)>& pose = {},
+                           bool txPanel = false)
 {
     const PosedTransverters set(ctx.model, true);
     // No radio connects here, so nothing else has the slices follow their
@@ -13782,8 +13787,23 @@ void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector
             pose(c);
         }
     });
-    if (ctx.failure.isEmpty()) {
-        captureWindow(ctx, name);
+    if (!ctx.failure.isEmpty()) {
+        return;
+    }
+    auto* const tx = txPanel ? ctx.window->findChild<TxApplet*>() : nullptr;
+    if (tx != nullptr) {
+        scrollIntoView(tx);
+        const auto keying = tx->findChildren<TxKeyingSection*>();
+        if (!keying.isEmpty()) {
+            const QPushButton* const mox = keying.first()->moxButton();
+            ctx.notes.append(QStringLiteral("MOX is %1; its tooltip: %2")
+                                 .arg(mox->isEnabled() ? QStringLiteral("enabled") : QStringLiteral("disabled"),
+                                      mox->toolTip()));
+        }
+    }
+    captureWindow(ctx, name);
+    if (tx != nullptr) {
+        addDetail(ctx, name + QStringLiteral("--tx"), tx);
     }
 }
 
@@ -13800,6 +13820,16 @@ void addTransverterScenes(QVector<Scene>& scenes)
                    [](SceneContext& ctx) {
         captureOnTransverters(ctx, QStringLiteral("flag-transverter-receive-only"),
                               {transverterPose(0, 144300000.0, 145, kGainDb)}, {1});
+    }, true});
+    // The TX panel: as it is on 144H, and locked on 144V, which only receives.
+    scenes.append({QStringLiteral("tx-transverter"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("tx-transverter"), {h}, {0}, {}, true);
+    }, true});
+    scenes.append({QStringLiteral("tx-transverter-receive-only"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("tx-transverter-receive-only"),
+                              {transverterPose(0, 144300000.0, 145, kGainDb)}, {1}, {}, true);
     }, true});
     scenes.append({QStringLiteral("flag-transverter-1296"), QStringLiteral("1"), false,
                    [](SceneContext& ctx) {

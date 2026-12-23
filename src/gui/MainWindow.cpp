@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the container transmit buttons
+//                follow a receive-only transverter. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): refreshTransverterSurfaces, the
 //                transverters in the Band menu and the band flyouts;
 //                Radio > Transverters opens their tab. J.J. Boyd (KG4VCF),
@@ -12639,6 +12642,7 @@ void MainWindow::buildUI()
         connect(&m_radioModel->transmitModel(), &TransmitModel::tuneChanged, this, refresh);
         // Task 16: receive only disables TUN, MOX and 2TONE.
         connect(m_radioModel, &RadioModel::rxOnlyChanged, this, refresh);
+        connect(m_radioModel, &RadioModel::transmitRefusalReasonChanged, this, refresh);
         // HL2 port part 2: so does a TX inhibit, with its reason.
         connect(m_radioModel, &RadioModel::txInhibitedChanged, this, refresh);
         connect(m_radioModel, &RadioModel::txInhibitReasonChanged, this, refresh);

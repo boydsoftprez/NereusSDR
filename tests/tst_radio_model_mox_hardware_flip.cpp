@@ -22,6 +22,9 @@
 //     recorded by the mock.
 //
 // Modification history (NereusSDR):
+// 2026-12-22: Transverters (VHF0-VHF13): the transverter state goes to the
+// radio ahead of a key, all off on an ordinary band. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
 // 2026-12-22: the return to receive routes the transmit slice's receive jack.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-12: Verify RX EQ edits across receiver stops on a mock connection.
@@ -82,6 +85,14 @@ public:
     //   "setTrxRelay:0"  — setTrxRelay(false)
     //   "setTrxRelay:1"  — setTrxRelay(true)
     QList<QString> callLog;
+
+    // Each setTransverterTx, with the length of callLog when it came (it is
+    // not a step of the three above).
+    QList<QPair<TransverterTx, int>> transverterTx;
+    void setTransverterTx(TransverterTx tx) override {
+        transverterTx.append({tx, int(callLog.size())});
+        RadioConnection::setTransverterTx(tx);
+    }
 
     // Last routing struct received (for band/isTx assertion).
     AntennaRouting lastRouting;
@@ -332,6 +343,10 @@ private slots:
 
         // Verify call count: alex + setMox + setTrxRelay = 3.
         QCOMPARE(mock->callLog.size(), 3);
+        // Ahead of them all: no transverter on this band.
+        QCOMPARE(mock->transverterTx.size(), 1);
+        QCOMPARE(mock->transverterTx.first().first, TransverterTx{});
+        QCOMPARE(mock->transverterTx.first().second, 0);
 
         // Verify ORDER (index 0 = first call).
         QCOMPARE(mock->callLog.at(0), QStringLiteral("alex"));

@@ -17,6 +17,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent, and
+//                bank 13 goes ahead of a transverter's banks when the CW
+//                enable goes off. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx. Banks 10 and
 //                16 go in one frame, and the PA stays off until the unkey
 //                when a transverter is left while keyed. J.J. Boyd
@@ -656,6 +660,7 @@ mw0lge@grange-lane.co.uk
 #include <cstring>    // memset
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -1236,6 +1241,9 @@ void P1RadioConnection::connectToRadio(const RadioInfo& info)
     m_epSendSeq = 0;
     m_epRecvSeqExpected = 0;
     m_ccRoundRobinIdx = 0;
+    m_routeBanksToSend = 0;
+    m_routeToken = 0;
+    m_routeSentToken = 0;
 
     // TX safety: a new link starts unkeyed, whatever a setter delivered
     // before it (see dropTransmitForNewLink). The operator connecting is a
@@ -2755,6 +2763,7 @@ void P1RadioConnection::setCwWireState(const CwWireState& s)
     applyCwWireClamps(next);
     if (next.enable != m_cwWire.enable) {
         m_forceBank13Next = true;
+        m_keyerOffFirst = !next.enable && m_transverterTx.onTransverter;
     }
     m_cwWire = next;
 }
@@ -3697,6 +3706,32 @@ void P1RadioConnection::setTransverterTx(TransverterTx tx)
     }
     storeTransverterTx(tx, m_mox);
     m_forceTransverterBanksNext = true;
+    if (m_forceBank13Next && !m_cwWire.enable) {
+        m_keyerOffFirst = true;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// reportTransmitRouteSent. NereusSDR-original. The rotation reaches a bank
+// within 9 frames (10 on the HL2), but a forced bank moves the rotation and an
+// HL2 I2C transaction takes a subframe, so this counts banks, not frames.
+// ---------------------------------------------------------------------------
+void P1RadioConnection::reportTransmitRouteSent(quint64 token)
+{
+    m_routeBanksToSend = (quint32{1} << (ccMaxBank() + 1)) - 1;
+    m_routeToken = token;
+    m_routeSentToken = 0;
+}
+
+void P1RadioConnection::noteBankSent(int bank)
+{
+    if (m_routeBanksToSend == 0) {
+        return;
+    }
+    m_routeBanksToSend &= ~(quint32{1} << bank);
+    if (m_routeBanksToSend == 0) {
+        m_routeSentToken = std::exchange(m_routeToken, 0);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -5307,6 +5342,7 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
         // frame lock released; with them the other compose diagnostics
         // (ComposeLog, 2026-10-15).
         ComposeLog composeLog;
+        quint64 routeSentToken = 0;
         {
             // One frame under the lock; the send below is outside it.
             std::unique_lock<std::timed_mutex> senderLock;
@@ -5325,6 +5361,7 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             composeCommandFrame(frame);
             ++m_ep2PacketsSent;
             takeComposeLog(composeLog);
+            routeSentToken = std::exchange(m_routeSentToken, 0);
         }
 #ifdef NEREUS_BUILD_TESTS
         Ep2SendTrace* trace = onSenderThread ? m_ep2Trace.load(std::memory_order_acquire)
@@ -5332,6 +5369,9 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
         const qint64 sendFromNs = trace != nullptr ? ep2SteadyNowNs() : 0;
 #endif
         sink(ctx, frame, kEp2FrameBytes);
+        if (routeSentToken != 0) {
+            emit transmitRouteSent(routeSentToken);
+        }
 #ifdef NEREUS_BUILD_TESTS
         if (trace != nullptr) {
             const int i = trace->count.load(std::memory_order_relaxed);
@@ -5849,6 +5889,7 @@ void P1RadioConnection::composeSubframe(quint8 out[5], int maxBank)
         return;
     }
     composeBank(m_ccRoundRobinIdx, out);
+    noteBankSent(m_ccRoundRobinIdx);
     m_ccRoundRobinIdx++;
     if (m_ccRoundRobinIdx > maxBank) { m_ccRoundRobinIdx = 0; }
 }
@@ -6074,6 +6115,9 @@ void P1RadioConnection::sendCommandFrame()
 
     QByteArray pkt(reinterpret_cast<const char*>(frame), kEp2FrameBytes);
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_radioInfo.port);
+    if (const quint64 token = std::exchange(m_routeSentToken, 0); token != 0) {
+        emit transmitRouteSent(token);
+    }
 
     // Phase 3P-E Task 3: record ep2 egress bytes for bandwidth monitor.
     // Source: mi0bot bandwidth_monitor.c:80-84 bandwidth_monitor_out() [@c26a8a4]
@@ -6122,9 +6166,19 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     // Transverters: banks 10 and 16 take this whole frame, ahead of all of
     // these (setTransverterTx). The flags wait one frame; the MOX bit does
     // not, as every bank's C0 carries it.
-    const bool transverterBanks = m_forceTransverterBanksNext;
-    m_forceTransverterBanksNext = false;
-    if (transverterBanks) {
+    // Ahead of those too, unless keyed by the host: a CW enable that went
+    // off with a transverter in use or arriving (m_keyerOffFirst).
+    const bool keyerOffFirst = m_keyerOffFirst && m_forceBank13Next && !m_mox;
+    const bool transverterBanks = m_forceTransverterBanksNext && !keyerOffFirst;
+    if (keyerOffFirst) {
+        m_forceBank13Next = false;
+    } else {
+        m_forceTransverterBanksNext = false;
+    }
+    if (!m_forceBank13Next) {
+        m_keyerOffFirst = false;
+    }
+    if (transverterBanks || keyerOffFirst) {
         // The rotation and every waiting flag stay as they are.
     } else if (m_forceBank0Next) {
         m_ccRoundRobinIdx = 0;
@@ -6165,6 +6219,10 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     if (transverterBanks) {
         // Not composeSubframe: an HL2 I2C transaction must not take it.
         composeBank(10, cc0);
+        noteBankSent(10);
+    } else if (keyerOffFirst) {
+        composeBank(13, cc0);
+        noteBankSent(13);
     } else {
         composeSubframe(cc0, maxBank);
     }
@@ -6176,6 +6234,7 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     quint8 cc1[5] = {};
     if (transverterBanks) {
         composeBank(16, cc1);
+        noteBankSent(16);
     } else {
         composeSubframe(cc1, maxBank);
     }

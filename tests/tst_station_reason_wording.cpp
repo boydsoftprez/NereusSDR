@@ -139,6 +139,9 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13):
+//                                    transmitRefusalReason. AI-assisted via
+//                                    Claude Code.
 //   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the words for
 //                                    a transverter that is off or on the
 //                                    air. AI-assisted via Claude Code.
@@ -1867,6 +1870,10 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("slice->sliceLetter()"),
           QStringLiteral("slice->frequency() / 1.0e6, 0, 'f', 4"),
           QStringLiteral("placement.reason")}},
+        // Transverters: one set to receive only, by the operator's own name
+        // for it.
+        {"src/models/RadioModel.cpp", {QStringLiteral("transmitRefusalReason")}, {}, 1,
+         {QStringLiteral("m_transverterTable.slot(route.slot).name")}},
         // Transverters: a slice on the air may not go to one yet.
         {"src/models/RadioModel.cpp", {QStringLiteral("transverterRefusalWhileKeyed")}, {}, 1,
          {QStringLiteral("slice.sliceLetter()"),

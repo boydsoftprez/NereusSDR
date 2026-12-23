@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13), the route report and the CW
+//               enable going off first on P1. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13), the transmit wire tests. J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
@@ -318,6 +321,130 @@ private slots:
         conn.setMox(true);
         QVERIFY(!p1PaOff(conn));
         conn.setMox(false);
+    }
+
+    // ── Protocol 1: the CW enable goes off ahead of the transverter ──────
+    void p1_keyerOffLeavesFirst()
+    {
+        P1RadioConnection conn;
+        setUpP1(conn, HPSDRHW::Angelia);
+        conn.setCwWireState(keyerOn());
+        Ep2Seam wire(conn);
+
+        // To a transverter, with an antenna change waiting too.
+        conn.setTrxRelay(false);
+        conn.setCwWireState({});
+        conn.setTransverterTx(kThrough);
+        Ep2Frame f = wire.next();
+        QCOMPARE(int(f.first[0]), 0x1E);         // bank 13
+        QCOMPARE(int(f.first[1] & 0x01), 0);     // the keyer off
+        f = wire.next();
+        QCOMPARE(int(f.first[0]), 0x12);         // then the PA
+        QCOMPARE(int(f.second[0]), 0x24);        // and the relay
+        QCOMPARE(int(wire.next().first[0]), 0x12);   // and what waited
+
+        // Leaving it: the same.
+        conn.setCwWireState(keyerOn());
+        wire.next();
+        wire.next();
+        conn.setTrxRelay(false);
+        conn.setCwWireState({});
+        conn.setTransverterTx({});
+        QCOMPARE(int(wire.next().first[0]), 0x1E);
+        QCOMPARE(int(wire.next().second[0]), 0x24);
+        wire.next();
+
+        // On an ordinary band the order stays what it was.
+        conn.setCwWireState(keyerOn());
+        wire.next();
+        wire.next();
+        conn.setTrxRelay(false);
+        conn.setCwWireState({});
+        QCOMPARE(int(wire.next().first[0]), 0x12);
+        QCOMPARE(int(wire.next().first[0]), 0x1E);
+    }
+
+    // ── The route report: once every bank has gone out ───────────────────
+    void p1_routeReportWaitsForEveryBank_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::addColumn<int>("lastBank");
+        QTest::newRow("angelia") << int(HPSDRHW::Angelia) << 16;
+        QTest::newRow("hermes lite 2") << int(HPSDRHW::HermesLite) << 18;
+    }
+    void p1_routeReportWaitsForEveryBank()
+    {
+        QFETCH(int, board);
+        QFETCH(int, lastBank);
+        P1RadioConnection conn;
+        setUpP1(conn, HPSDRHW(board));
+        IoBoardHl2 io;
+        if (HPSDRHW(board) == HPSDRHW::HermesLite) {
+            io.setDetected(true);
+            conn.setIoBoard(&io);
+            conn.setIoBoardTxState(int(DSPMode::USB), 14074000);
+        }
+        Ep2Seam wire(conn);
+        QSignalSpy sent(&conn, &RadioConnection::transmitRouteSent);
+        conn.setTransverterTx(kThrough);
+        conn.setTxFrequency(28200000);
+        conn.setTrxRelay(false);                 // forces bank 10, which moves the rotation
+        conn.setTxStepAttenuation(3);            // and bank 4
+        conn.reportTransmitRouteSent(7);
+        if (HPSDRHW(board) == HPSDRHW::HermesLite) {
+            conn.ioBoardPollTickForTest();       // I2C takes subframes
+        }
+
+        // Each bank's C0, bank 0 first; an I2C subframe has none of them.
+        const QList<int> c0 = {0x00, 0x02, 0x04, 0x06, 0x1C, 0x08, 0x0A, 0x0C, 0x0E, 0x10,
+                               0x12, 0x14, 0x16, 0x1E, 0x20, 0x22, 0x24, 0x2E, 0x74};
+        QSet<int> banks;
+        bool newFrequency = false;
+        int frames = 0;
+        while (sent.isEmpty() && frames < 60) {
+            const Ep2Frame f = wire.next();
+            ++frames;
+            for (const Bank& b : {f.first, f.second}) {
+                const int bank = int(c0.indexOf(b[0]));
+                if (bank >= 0 && bank <= lastBank) { banks.insert(bank); }
+                if (bank == 1) {
+                    const quint32 hz = (quint32(b[1]) << 24) | (quint32(b[2]) << 16)
+                        | (quint32(b[3]) << 8) | b[4];
+                    newFrequency = newFrequency || hz == 28200000;
+                }
+            }
+            if (banks.size() <= lastBank) {
+                QStringList left;
+                for (int b = 0; b <= lastBank; ++b) {
+                    if (!banks.contains(b)) { left << QString::number(b); }
+                }
+                QVERIFY2(sent.isEmpty(), qPrintable(QStringLiteral("frame %1, banks not seen: %2")
+                                                        .arg(frames).arg(left.join(QLatin1Char(' ')))));
+            }
+        }
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.first().first().toULongLong(), 7ULL);
+        QCOMPARE(int(banks.size()), lastBank + 1);
+        QVERIFY(newFrequency);
+        QVERIFY(frames > (lastBank + 1) / 2);
+        // Answered once, and a call replaced by another is not answered.
+        conn.reportTransmitRouteSent(8);
+        wire.next();
+        conn.reportTransmitRouteSent(9);
+        for (int i = 0; i < 40; ++i) { wire.next(); }
+        QCOMPARE(sent.size(), 2);
+        QCOMPARE(sent.last().first().toULongLong(), 9ULL);
+        conn.setIoBoard(nullptr);
+    }
+
+    // Protocol 2 has sent it all when the call runs.
+    void p2_routeReportAnswersAtOnce()
+    {
+        P2RadioConnection conn;
+        QSignalSpy sent(&conn, &RadioConnection::transmitRouteSent);
+        conn.reportTransmitRouteSent(5);
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.first().first().toULongLong(), 5ULL);
     }
 
     // ── Protocol 2: only the PA, relay and T/R bits move ─────────────────

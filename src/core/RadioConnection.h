@@ -7,6 +7,9 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): reportTransmitRouteSent and
+//               transmitRouteSent, when the radio has been sent all that a
+//               key uses. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): TransverterTx and
 //               setTransverterTx, the transverter relay, the PA and the
 //               drive gate while the transmit slice is on a transverter.
@@ -751,6 +754,14 @@ public slots:
     virtual void setTransverterTx(TransverterTx tx) { storeTransverterTx(tx, false); }
     TransverterTx transverterTx() const noexcept { return m_transverterTx; }
 
+    /// Queued behind everything a new transmit band sends (the frequency,
+    /// drive, transverter relay, PA, antennas and attenuation): answers with
+    /// transmitRouteSent(token) once a frame or packet has carried all of it.
+    /// The radio can then be allowed to key itself. Protocol 2 sends each
+    /// change at once, so this answers at once; Protocol 1 waits for every
+    /// bank to go out.
+    virtual void reportTransmitRouteSent(quint64 token) { emit transmitRouteSent(token); }
+
     /// The PA state both protocols put on the wire: "Disable HF PA", the
     /// transverter's paOff, or a paOff that is waiting for the unkey.
     bool radioPaDisabled() const noexcept
@@ -1178,6 +1189,10 @@ protected:
     std::shared_ptr<CwKeyLine> m_cwKeyLine{std::make_shared<CwKeyLine>()};
 
 signals:
+    /// The answer to reportTransmitRouteSent. Protocol 1 emits it from the
+    /// thread that sends its frames: connect it queued.
+    void transmitRouteSent(quint64 token);
+
     // --- Telemetry ---
     // Emitted when a C&C round-trip completes. rttMs is the elapsed time
     // in milliseconds between notePingSent() and notePingReceived().

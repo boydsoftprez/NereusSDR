@@ -1907,6 +1907,9 @@ target_compile_definitions(tst_transverter_frequency PRIVATE NEREUS_BUILD_TESTS)
 # Transmit through a transverter on the P1 and P2 wire: relay, PA, drive gate.
 nereus_add_test(tst_transverter_tx_wire)
 target_compile_definitions(tst_transverter_tx_wire PRIVATE NEREUS_BUILD_TESTS)
+# What the model sends for a transmit slice on a transverter, and refuses.
+nereus_add_test(tst_transverter_tx_model)
+target_compile_definitions(tst_transverter_tx_model PRIVATE NEREUS_BUILD_TESTS)
 # Setup > Hardware Config > Transverters.
 nereus_add_test(tst_transverters_tab)
 target_compile_definitions(tst_transverters_tab PRIVATE NEREUS_BUILD_TESTS)

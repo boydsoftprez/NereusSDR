@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): MOX, TUNE, 2TONE and VOX are
+//                 locked on a receive-only transverter, and RF Power stays
+//                 live when TUNE uses the transverter's own power. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the transmit slice's own band. J.J.
 //                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -733,6 +737,10 @@ void TxApplet::wireControls()
     // (console.cs:46651, 46673, 30206, 44832 [v2.10.3.15]).
     connect(&tx, &TransmitModel::tuneDrivePowerSourceChanged,
             this, [this](DrivePowerSource) { applyDriveSourceGate(); });
+    connect(&tx, &TransmitModel::tunePowerFromTransverterChanged,
+            this, [this](bool) { applyDriveSourceGate(); });
+    connect(m_model, &RadioModel::transmitBandChanged,
+            this, [this]() { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::twoToneDrivePowerSourceChanged,
             this, [this](DrivePowerSource) { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::tuneChanged,
@@ -791,6 +799,7 @@ void TxApplet::wireControls()
             removeReceiveOnlyLock();
             applyReceiveOnlyLock();
         };
+        connect(m_model, &RadioModel::transmitRefusalReasonChanged, this, relock);
         connect(m_model, &RadioModel::txInhibitedChanged, this, relock);
         connect(m_model, &RadioModel::txInhibitReasonChanged, this, relock);
         // TX safety (2026-09-30): and a lost radio link locks MOX, TUN and
@@ -1342,15 +1351,18 @@ void TxApplet::applyDriveSourceGate()
         return;
     }
     const TransmitModel& tx = m_model->transmitModel();
-    const DrivePowerSource tuneSource = tx.tuneDrivePowerSource();
+    const DrivePowerSource tuneSource = m_model->tuneDrivePowerSourceInUse();
     const DrivePowerSource twoToneSource = tx.twoToneDrivePowerSource();
 
     bool rfOn = true;
     bool tuneOn = true;
     QString rfReason;
     QString tuneReason;
-    const QString tuneSetup = tr("TUNE's drive source is chosen in "
-                                 "Setup > Transmit > Power.");
+    const QString tuneSetup = tuneSource != tx.tuneDrivePowerSource()
+        ? tr("On a transverter TUNE uses its RF Power, as chosen with the "
+             "transverters.")
+        : tr("TUNE's drive source is chosen in "
+             "Setup > Transmit > Power.");
     const QString twoToneSetup = tr("The two-tone test's drive source is "
                                     "chosen in Setup > Test > Two-Tone IMD.");
     if (tx.isTune()) {

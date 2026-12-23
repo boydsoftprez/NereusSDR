@@ -20,6 +20,9 @@
 //   2026-10-27: CW transmit final fix wave F2: a remote window's QSK reason
 //               is the Core's, mirrored on transmit. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): txOnTransverterBand, and the
+//               keyer waits for the radio to be sent the transmit band.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "models/CwKeyerController.h"
@@ -57,6 +60,8 @@ CwKeyerController::CwKeyerController(RadioModel& radio, QObject* parent)
     }
     connect(&m_radio, &RadioModel::receiveOnlyStationPolicyChanged, this, again);
     connect(&m_radio, &RadioModel::rxOnlyChanged, this, again);
+    // A transverter that became, or stopped being, receive only.
+    connect(&m_radio, &RadioModel::transmitRefusalReasonChanged, this, again);
     connect(&m_radio, &RadioModel::txInhibitedChanged, this, again);
     connect(&m_radio, &RadioModel::paTrippedChanged, this, again);
     connect(&m_radio, &RadioModel::radioLinkDownChanged, this, again);
@@ -193,6 +198,12 @@ void CwKeyerController::wireSlice(SliceModel* slice)
     connect(slice, &SliceModel::txAntennaChanged, this, again);
 }
 
+bool CwKeyerController::txOnTransverterBand() const
+{
+    const SliceModel* tx = m_radio.txBoundSlice();
+    return tx != nullptr && tx->transverterSlot() >= 0;
+}
+
 bool CwKeyerController::interlockArmed() const
 {
     const SmartSdrApiListener* listener = m_radio.smartSdrListener();
@@ -222,6 +233,7 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
     in.radioLinkDown = m_radio.isRadioLinkDown();
     in.radioChangeUnderway = m_radio.stationRadioChangeUnderway();
     in.stopLatched = m_stopLatched;
+    in.bandChangePending = m_radio.transmitRoutePending();
     if (const MoxController* mox = m_radio.moxController()) {
         in.interlockRefusal = mox->interlockRefusal().text;
     }

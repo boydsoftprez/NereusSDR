@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent waits
+//                until every bank has gone out, and the radio's keyer goes
+//                off ahead of a transverter's banks. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx and the frame
 //                that carries banks 10 and 16 together. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -441,6 +445,9 @@ public slots:
     // Transmit through a transverter: banks 10 (the PA) and 16 (the relay)
     // together in the next frame (RadioConnection::setTransverterTx).
     void setTransverterTx(TransverterTx tx) override;
+    // Answers once every bank of the rotation has gone out after the call,
+    // whatever forced banks or HL2 I2C frames come between.
+    void reportTransmitRouteSent(quint64 token) override;
     // The Alex tab's receive filter rows: the high-pass is re-selected at
     // once (RadioConnection::setAlexHpfEdges).
     void setAlexHpfEdges(const codec::alex::AlexHpfEdges& edges) override;
@@ -1107,6 +1114,19 @@ private:
     // setTransverterTx, cleared by composeCommandFrame. No forced bank is
     // lost: the others follow, and every frame carries MOX.
     bool    m_forceTransverterBanksNext{false};
+
+    // Transverters: the CW enable went off with a transverter in use or
+    // arriving. Bank 13 then goes ahead of every other forced bank, so the
+    // radio cannot key itself on the new drive, frequency or PA. Not while
+    // MOX is on: the PA bit goes first then. Never set on an ordinary band.
+    bool    m_keyerOffFirst{false};
+
+    // reportTransmitRouteSent: the banks still to go out, one bit each, and
+    // the token to answer with once they have (0 for none). Frame lock.
+    quint32 m_routeBanksToSend{0};
+    quint64 m_routeToken{0};
+    quint64 m_routeSentToken{0};
+    void noteBankSent(int bank);
 
     // 3M-1b G.3: force the next sendCommandFrame() to jump to bank 11 so
     // the mic_trs bit (C1 bit 4) lands on the wire within ≤1 frame of

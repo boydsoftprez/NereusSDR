@@ -363,6 +363,9 @@
 //   2026-12-22 - Transverters (VHF0-VHF13): power, tune power, their
 //                 limits and the FM offset per transverter band. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): TUNE on a transverter's own
+//                 power (setTunePowerFromTransverter). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 // =================================================================
 #pragma once
 
@@ -810,6 +813,15 @@ public:
         return m_tuneDrivePowerSource;
     }
     void setTuneDrivePowerSource(DrivePowerSource source);
+
+    /// TransverterTable::tunePowerFromTransverter, set by RadioModel: TUNE
+    /// on a transverter then uses, and stores, that transverter's RF Power
+    /// whatever the drive source chosen in Setup.
+    void setTunePowerFromTransverter(bool on);
+    bool tunePowerFromTransverter() const noexcept { return m_tunePowerFromTransverter; }
+    /// The drive source TUNE uses on `band`: tuneDrivePowerSource(), or RF
+    /// Power for the setting above.
+    DrivePowerSource tuneDrivePowerSourceForBand(Band band) const noexcept;
 
     // ── R-R3-49 (parity Task 2): tune power for the transmit band ─────────
     //
@@ -2881,6 +2893,7 @@ signals:
     /// Emitted when tuneDrivePowerSource() changes.  Mirrors Thetis
     /// TuneDrivePowerOrigin setter at console.cs:46554-46575 [v2.10.3.13].
     void tuneDrivePowerSourceChanged(NereusSDR::DrivePowerSource source);
+    void tunePowerFromTransverterChanged(bool on);
     /// R-R3-49 (parity Task 2): tunePowerForTxBand() changed (a new
     /// transmit band, that band's tune power, or the Core's report).
     void tunePowerForTxBandChanged(int watts);
@@ -3133,6 +3146,7 @@ private:
     // console.cs:46552 [v2.10.3.13]:
     //   private DrivePowerSource _tuneDrivePowerSource = DRIVE_SLIDER;
     DrivePowerSource m_tuneDrivePowerSource{DrivePowerSource::DriveSlider};
+    bool m_tunePowerFromTransverter{false};
     // Fixed tune power slot.  Mirrors Thetis tune_power (console.cs:17229
     // [v2.10.3.13]).  Default 10 W (NereusSDR-original safer; Thetis
     // Designer ships 0).

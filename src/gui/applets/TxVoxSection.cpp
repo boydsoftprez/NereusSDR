@@ -25,6 +25,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - VOX is drawn in the disabled look while locked
+//                 (Style::buttonLockedStyle). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -125,7 +128,7 @@ m_voxBtn = new QPushButton(QStringLiteral("VOX"), this);
 m_voxBtn->setCheckable(true);
 m_voxBtn->setFixedWidth(48);
 m_voxBtn->setFixedHeight(22);
-m_voxBtn->setStyleSheet(Style::buttonBaseStyle()
+m_voxBtn->setStyleSheet(Style::buttonBaseStyle() + Style::buttonLockedStyle()
                         + Style::greenCheckedStyle());
 m_voxBtn->setAccessibleName(QStringLiteral("VOX voice-operated transmit"));
 m_voxBtn->setObjectName(QStringLiteral("TxVoxButton"));

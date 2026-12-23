@@ -24,6 +24,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - TUNE and MOX are drawn in the disabled look while locked
+//                 (Style::buttonLockedStyle). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-11-16 - VOICE, the third button in the TUNE / MOX row (the voice
 //                 keyer, recording plan Task 12; VoiceButton drives it).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -133,7 +136,7 @@ m_tuneBtn = new QPushButton(QStringLiteral("TUNE"), this);
 m_tuneBtn->setCheckable(true);
 m_tuneBtn->setFixedHeight(22);
 m_tuneBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-m_tuneBtn->setStyleSheet(btnStyle + redChecked);
+m_tuneBtn->setStyleSheet(btnStyle + Style::buttonLockedStyle() + redChecked);
 m_tuneBtn->setEnabled(true);  // Phase 3M-1a H.3: wired
 m_tuneBtn->setAccessibleName(QStringLiteral("Tune carrier"));
 m_tuneBtn->setToolTip(QStringLiteral("Enable TUNE carrier (single-tone CW)"));
@@ -143,7 +146,7 @@ m_moxBtn = new QPushButton(QStringLiteral("MOX"), this);
 m_moxBtn->setCheckable(true);
 m_moxBtn->setFixedHeight(22);
 m_moxBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-m_moxBtn->setStyleSheet(btnStyle + redChecked);
+m_moxBtn->setStyleSheet(btnStyle + Style::buttonLockedStyle() + redChecked);
 m_moxBtn->setEnabled(true);  // Phase 3M-1a H.3: wired
 m_moxBtn->setAccessibleName(QStringLiteral("MOX transmit"));
 m_moxBtn->setToolTip(QStringLiteral("Manual transmit (MOX)"));

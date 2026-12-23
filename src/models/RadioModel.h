@@ -12,6 +12,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): what the transmit slice's
+//                 transverter needs from the radio is sent before anything
+//                 else of a band change and before each key, the radio's
+//                 keyer waits for it, and transmitRefusalReason for one that
+//                 is receive only. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 //   2026-12-22 - The receive antenna stays with a listening device over the
 //                 transmit slice: transmitSliceHeldOut, devicesListeningOn.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -2256,6 +2262,19 @@ public:
     /// Why the slice on the air may not go to `band`, or empty: a
     /// transverter cannot transmit yet.
     QString transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const;
+    /// "144V is receive only": the transmit slice is on a transverter set to
+    /// Receive only. Nothing transmits and the transmit controls are locked
+    /// with these words; nullopt otherwise, and in a remote window.
+    std::optional<QString> transmitRefusalReason() const;
+    /// The transmit slice moved to, from or between transverters and the
+    /// radio has not yet been sent all of it. The radio's own keyer stays
+    /// off meanwhile (CwKeyerGate).
+    bool transmitRoutePending() const { return m_transmitRoutePending; }
+    /// What drives TUNE on the band the radio transmits on.
+    DrivePowerSource tuneDrivePowerSourceInUse() const
+    {
+        return m_transmitModel.tuneDrivePowerSourceForBand(driveTxBand());
+    }
 
     // HL2 I/O board model — single instance; non-null on any HL2 connection.
     // Pushed into P1RadioConnection::setIoBoard() at connect time so the
@@ -7492,6 +7511,8 @@ signals:
     // Task 16: the effective receive-only state or its reason changed
     // (isRxOnly, isRxOnlyForced, rxOnlyReason).
     void rxOnlyChanged(bool on);
+    /// transmitRefusalReason() changed.
+    void transmitRefusalReasonChanged();
 
     // TX safety (2026-09-30): isRadioLinkDown changed.
     void radioLinkDownChanged(bool down);
@@ -9188,6 +9209,31 @@ private:
     // By slice id, as refreshTransverterGains last announced them; a slice
     // with no offset has no entry.
     QMap<int, double> m_transverterGainsTold;
+    // What a key needs from the radio for the transmit slice's transverter.
+    struct TransmitRoute {
+        int slot{-1};
+        bool used{false};
+        double loMhz{0.0};
+        double loErrorKhz{0.0};
+        TransmitThrough txThrough{TransmitThrough::XvtrOutput};
+        bool operator==(const TransmitRoute&) const = default;
+    };
+    TransmitRoute transmitRouteNow() const;
+    // Run first on every change of the transmit slice, its tuning or its
+    // transverter, ahead of the frequency and the drive: closes the radio's
+    // keyer and sends the transverter relay and PA state. Does nothing
+    // between ordinary bands.
+    void syncTransmitRoute();
+    void pushTransverterTx();
+    void holdKeyerForTransmitRoute();
+    // Asks the connection to answer once it has sent everything queued up
+    // to now (RadioConnection::reportTransmitRouteSent).
+    void requestTransmitRouteReport();
+    void onTransmitRouteSent(quint64 token);
+    TransmitRoute m_transmitRoute;
+    bool m_transmitRoutePending{false};
+    quint64 m_transmitRouteToken{0};
+    QString m_transmitRefusalTold;
     bool m_transverterTableDirty{false};
     bool m_loadingTransverterTable{false};
 

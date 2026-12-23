@@ -29,6 +29,10 @@
 //               board before the protocol, and the protocol reason reads
 //               "QSK needs newer radio firmware.". J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): QSK is off with the transmit
+//               slice on one, and the keyer waits for the radio to be sent
+//               the transmit band. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 // =================================================================
 
 #pragma once
@@ -123,10 +127,8 @@ private:
     void evaluate();
     safety::CwKeyerGateInputs gateInputs() const;
     QString qskReasonNow(bool interlockArmed) const;
-    // The transverter state: NereusSDR has no transverter transmit path yet
-    // (UnbuiltFeature::Transverters), so no band is one. The QSK rule is
-    // written against this so it applies when transverters land.
-    bool txOnTransverterBand() const { return false; }
+    // The transmit slice is on a transverter (R-CW-20).
+    bool txOnTransverterBand() const;
     bool interlockArmed() const;
 
     RadioModel& m_radio;

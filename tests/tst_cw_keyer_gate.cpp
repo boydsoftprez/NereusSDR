@@ -13,6 +13,8 @@
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit early fix wave M5: the not-CW code.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the band change row. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -68,6 +70,8 @@ QList<Row> rowsInGateOrder()
          TxRefusal{TxRefusals::kInterlock, QString::fromLatin1(kCwGateStopLatchedText), {}}},
         {"bandPlan", [outside](CwKeyerGateInputs& in) { in.bandPlan = outside; },
          TxRefusals::bandPlan(outside.reason)},
+        {"bandChangePending", [](CwKeyerGateInputs& in) { in.bandChangePending = true; },
+         TxRefusal{TxRefusals::kNotReady, QString::fromLatin1(kCwGateBandChangeText), {}}},
         {"interlock",
          [](CwKeyerGateInputs& in) { in.interlockRefusal = TxRefusals::ampStandby().text; },
          TxRefusals::ampStandby()},
