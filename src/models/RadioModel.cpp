@@ -2182,6 +2182,7 @@ mw0lge@grange-lane.co.uk
 #include "core/LogCategories.h"
 #include "core/logbook/LogbookService.h"
 #include "core/wavelog/WavelogSync.h"
+#include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LocalLogbookAccess.h"
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
@@ -2519,6 +2520,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         auto* const sync = findChild<WavelogSync*>();
         return sync ? sync->uploads() : nullptr;
     });
+    m_contact = std::make_unique<ContactInProgress>();
+    m_contact->setLogbook(m_ownLogbook.get());
     m_role = role;
     m_audioEngine->setRxDiagnosticContext([this](int id) -> QString {
         const RxChannel* ch = m_wdspEngine->rxChannel(id);
@@ -5959,7 +5962,11 @@ void RadioModel::setLogbookService(LogbookService* service)
     m_ownLogbook->setService(service);
 }
 LogbookAccess* RadioModel::logbook() const { return m_logbook ? m_logbook.data() : m_ownLogbook.get(); }
-void RadioModel::setLogbook(LogbookAccess* logbook) { m_logbook = logbook; }
+void RadioModel::setLogbook(LogbookAccess* logbook)
+{
+    m_logbook = logbook;
+    m_contact->setLogbook(this->logbook());
+}
 
 RadioModel::~RadioModel()
 {

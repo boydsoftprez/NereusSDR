@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The panel shows the station of the contact being entered, with
+//                 what the log has of it. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-22 - Lookups go through the Core when it is signed in to QRZ, and
 //                 a saved sign-in is offered to the Core once. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -77,6 +80,7 @@ class QWidget;
 
 namespace NereusSDR {
 
+class ContactInProgress;
 class LogbookAccess;
 class RotorCommandSink;
 
@@ -112,6 +116,9 @@ public:
     void setRotorCommandsForTest(RotorCommandSink* commands);
     // Where the Core is asked. The default is the window's RadioModel's.
     void setLogbook(LogbookAccess* logbook);
+    // The contact this panel shows the station of, and for which it asks QRZ
+    // when the Core does not. The default is the window's RadioModel's.
+    void setContact(ContactInProgress* contact);
 
     static QString noLocationReason() { return tr("QRZ has no location for this callsign."); }
     static QString noStationGridReason() { return tr("Set your grid square in Setup to aim the beam."); }
@@ -145,6 +152,9 @@ private:
     void applyImage(const QByteArray& bytes, int generation);
     void showPhotoReason(const QString& reason);
     void openPage(const QString& callsign);
+    void followContact();
+    QString followed() const;
+    void showInLog();
     void updateBeam();
     void turnBeam();
     void placeFields();
@@ -152,6 +162,12 @@ private:
 
     QrzClient* m_client = nullptr;
     QPointer<LogbookAccess> m_logbook;
+    QPointer<ContactInProgress> m_contact;
+    QString m_hereCall;           // What this computer asked QRZ about last.
+    bool m_answering{false};      // Telling the contact what this panel shows already.
+    bool m_refusedHere{false};    // QRZ does not take the sign-in here.
+    QString m_followed;           // What the panel shows of the contact.
+    QLabel* m_inLog = nullptr;
     bool m_coreSignedIn = false; // With a password that QRZ takes.
     QString m_coreProblem;
     bool m_coreCanSignIn = false;

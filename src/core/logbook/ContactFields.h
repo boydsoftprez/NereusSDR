@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original facts worked out from a logged contact.
 #pragma once
+#include "core/GreatCircle.h"
 #include "core/logbook/LogTypes.h"
 
 #include <QStringList>
+
+#include <optional>
 
 namespace NereusSDR::ContactFields {
 
@@ -11,6 +14,9 @@ namespace NereusSDR::ContactFields {
 // COUNTRY. Without it COUNTRY came from QRZ or another program, and cty.dat
 // is believed first. Whatever saves an operator's change to COUNTRY sets it.
 constexpr auto kCountryCorrected = "APP_NEREUS_COUNTRY_CORRECTED";
+
+// The station location a contact was logged from, by its id in `locations`.
+constexpr auto kLocation = "APP_NEREUS_LOCATION";
 
 // "PHONE", "CW" or "DATA". Empty when the contact has no mode at all.
 NEREUS_CORE_EXPORT QString modeGroup(const QString& mode, const QString& submode);
@@ -26,6 +32,10 @@ NEREUS_CORE_EXPORT Derived derive(const LogEntry& entry);
 
 // The band of a frequency as ADIF names it ("20m"), or empty.
 NEREUS_CORE_EXPORT QString bandOf(double freqMHz);
+
+// Where cty.dat has a callsign: its country, or a part of it. None when it
+// cannot tell.
+NEREUS_CORE_EXPORT std::optional<GeoPosition> positionOf(const QString& call);
 
 // One spelling for values that mean the same: capital letters for coded
 // fields, frequencies in hertz, grid letters as FN31pr. Names, places and

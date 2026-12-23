@@ -2,18 +2,22 @@
 // no-port-check: NereusSDR-original sidebar and SQLite integration tests.
 #include "gui/applets/QsoLogApplet.h"
 #include "gui/applets/AppletPanelWidget.h"
-#include "gui/LogbookDialog.h"
 #include "gui/StyleConstants.h"
 #include "gui/SpotHubDialog.h"
 #include "gui/styles/AppTheme.h"
 #include <QStyleFactory>
 #include "core/DxccColorProvider.h"
-#include "core/AdifLog.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWorker.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "fakes/FakeLogbookAccess.h"
 #include "models/RadioModel.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LocalLogbookAccess.h"
 #include "models/SpotTableModel.h"
 #include <QTabWidget>
 #include "gui/setup/WavelogPage.h"
-#include "core/wavelog/WavelogUploads.h"
 #include "core/AppSettings.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -21,11 +25,7 @@
 #include <QTcpSocket>
 
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
-#include <QSqlDatabase>
-#include <QSqlQuery>
-#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -33,6 +33,38 @@ using namespace NereusSDR;
 
 class TestQsoLogApplet : public QObject {
     Q_OBJECT
+private:
+    struct Desk {
+        QTemporaryDir dir;
+        Test::FakeLogbookAccess log;
+        ContactInProgress contact;
+        Desk()
+        {
+            log.openLog(dir.filePath("log.sqlite"));
+            log.answer = {{"ok", false}, {"reason", "QRZ is not set up."}};
+            contact.setLogbook(&log);
+        }
+        void add(const QString& call, const QString& date, const QString& band, const QString& mode)
+        {
+            ChangeSet set;
+            set.changes = {{QUuid::createUuid(), LogAction::Add, 0,
+                            {{"CALL", call}, {"QSO_DATE", date}, {"TIME_ON", "211400"}, {"BAND", band}, {"MODE", mode}}}};
+            log.apply(set, {});
+        }
+        QVector<LogContact> rows()
+        {
+            QVector<LogContact> out;
+            bool done = false;
+            log.worker->ask<QVector<LogContact>>(&log, [](LogbookStore& store) { return store.page({}, {}, 0, -1).rows; },
+                                                 [&](const QVector<LogContact>& rows) {
+                out = rows;
+                done = true;
+            });
+            [&done] { QTRY_VERIFY(done); }();
+            return out;
+        }
+    };
+
 private slots:
     void initTestCase()
     {
@@ -42,137 +74,89 @@ private slots:
         if (WorkspacePreview::enabled()) { applyWorkspacePalette(*qApp); }
     }
 
-    void splitContact()
+    void entersAContact()
     {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString path = dir.filePath("test.sqlite");
+        Desk desk;
         std::optional<WavelogRadio> radio;
+        desk.contact.setRadioReader([&] { return RadioNow::from(radio); });
         AppletPanelWidget panel;
-        auto* applet = new QsoLogApplet(nullptr, [&] { return radio; }, path, &panel);
+        auto* applet = new QsoLogApplet(nullptr, &desk.contact, &panel);
         panel.addApplet(applet);
         panel.clearHeaderWidget();
-        panel.resize(Style::kAppletPanelW, 360);
+        panel.resize(Style::kAppletPanelW, 520);
         applet->startHistory(nullptr);
         panel.show();
-        LogbookDialog log(nullptr, path);
-        connect(applet, &QsoLogApplet::contactSaved, &log, &LogbookDialog::reload);
-        auto field = [applet](const QString& id) { return applet->findChild<QLineEdit*>(id); };
+        const auto field = [applet](const QString& id) { return applet->findChild<QLineEdit*>(id); };
+        const auto words = [applet](const QString& id) { return applet->findChild<QLabel*>(id)->text(); };
         auto* save = applet->findChild<QPushButton*>("save");
-        QVERIFY(save);
-        field("call")->setText("K1ABC");
-        auto* history = applet->findChild<QLabel*>("workedHistory");
-        QTRY_VERIFY(history->text().contains("No prior QSO"));
+        QCOMPARE(words("tx"), "TX unavailable");
+        QTest::keyClicks(field("call"), "k1abc");
+        QCOMPARE(desk.contact.call(), "K1ABC");
         QVERIFY(!save->isEnabled());
+        QCOMPARE(words("status"), "Choose a band and mode.");
+        QVERIFY(applet->findChild<QComboBox*>("bandPicker")->isVisible());
         radio = WavelogRadio{{14205000, "USB", 'B'}, WavelogSlice{14200000, "CWU", 'A'}};
         applet->syncFromModel();
-        field("grid")->setText("FN42");
-        field("received")->setText("57");
-        field("name")->setText("Sam");
-        field("comment")->setText("Up 5 kHz");
+        QCOMPARE(words("tx"), "TX B 14.205.000 20m USB");
+        QVERIFY(!applet->findChild<QComboBox*>("bandPicker")->isVisible());
+        QCOMPARE(field("sent")->text(), "59");
+        QTRY_COMPARE(words("status"), "Your first contact with United States.");
+        QTest::keyClicks(field("grid"), "FN42");
+        field("received")->selectAll();
+        QTest::keyClicks(field("received"), "57");
+        QTest::keyClicks(field("name"), "Sam");
+        QTest::keyClicks(field("comment"), "Up 5 kHz");
         QVERIFY(save->isEnabled());
-        QCoreApplication::processEvents();
-        const QString capture = qEnvironmentVariable("NEREUS_LOGBOOK_CAPTURE_DIR");
-        if (!capture.isEmpty()) { QVERIFY(panel.grab().save(capture + "/qso.png")); }
-        field("call")->setText(" k1abc ");
         radio->tx.hz = 14206000;
-        save->click();
-        QCOMPARE(log.findChild<QTableWidget*>()->rowCount(), 1);
-        QVERIFY(field("grid")->text().isEmpty());
-        QVERIFY(field("name")->text().isEmpty());
-        QVERIFY(field("comment")->text().isEmpty());
-        QVERIFY(field("call")->text().isEmpty());
-        QCOMPARE(field("received")->text(), "57");
+        QTest::keyClick(field("comment"), Qt::Key_Return);
+        radio->tx.hz = 7100000;
+        QTRY_VERIFY(field("call")->text().isEmpty());
+        for (const char* id : {"grid", "name", "comment"}) { QVERIFY(field(id)->text().isEmpty()); }
+        QCOMPARE(field("received")->text(), "59");
+        QCOMPARE(words("status"), "Saved K1ABC on 20m");
         QVERIFY(!save->isEnabled());
-        LogbookStore db;
-        QVERIFY(db.open(path));
-        QVector<LogbookStore::Contact> rows;
-        int total = 0;
-        QVERIFY(db.page({}, 0, 5, rows, total));
-        QCOMPARE(total, 1);
+        QCOMPARE(desk.log.wakes, 0);
+        QTRY_COMPARE(words("last_0_0"), "K1ABC");
+        const QVector<LogContact> rows = desk.rows();
+        QCOMPARE(rows.size(), 1);
         const LogEntry e = rows.first().entry;
-        QCOMPARE(e.call, "K1ABC");
         QCOMPARE(e.freqMHz, 14.206);
         QCOMPARE(e.band, "20m");
         QCOMPARE(e.mode, "SSB");
         QCOMPARE(e.submode, "USB");
         QCOMPARE(e.gridSquare, "FN42");
         QCOMPARE(e.rstRcvd, "57");
-        QVERIFY(qAbs(e.timeOn.secsTo(QDateTime::currentDateTimeUtc())) < 10);
-        QCOMPARE(db.saveContact(e), LogbookStore::SaveResult::Identical);
-        field("call")->setText("K1ABC");
-        QTRY_VERIFY(history->text().contains("Worked once"));
-        QVERIFY(history->text().contains("20m SSB"));
-        field("comment")->setText("Second exchange");
-        QTimer::singleShot(0, applet, [applet] {
-            auto* prompt = applet->findChild<QMessageBox*>();
-            QVERIFY(prompt);
-            prompt->done(QMessageBox::No);
-        });
-        save->click();
-        QCOMPARE(field("comment")->text(), "Second exchange");
-        QCOMPARE(log.findChild<QTableWidget*>()->rowCount(), 1);
-        LogEntry similar = e;
-        similar.timeOn = e.timeOn.addSecs(120);
-        QCOMPARE(db.saveContact(similar), LogbookStore::SaveResult::Similar);
-        QVERIFY(db.page({}, 0, 5, rows, total));
-        QCOMPARE(total, 1);
-        QCOMPARE(db.saveContact(similar, true), LogbookStore::SaveResult::Saved);
-        radio->tx.mode = "CWL";
-        field("call")->setText("W1AW");
-        save->click();
-        QVERIFY(db.page("W1AW", 0, 5, rows, total));
-        QCOMPARE(total, 1);
-        QCOMPARE(rows.first().entry.mode, "CW");
+        QCOMPARE(e.comment, "Up 5 kHz");
+        // Again: a dupe on that band, which is shown and does not stop it.
+        radio->tx = {14206000, "USB", 'B'};
+        applet->syncFromModel();
+        QTest::keyClicks(field("call"), "K1ABC");
+        QTRY_VERIFY(applet->findChild<QWidget*>("lampDupe")->property("lit").toBool());
+        QTRY_COMPARE(field("name")->text(), "Sam");
+        QCOMPARE(words("nameOrigin"), "LOG");
+        QVERIFY(save->isEnabled());
+        QTest::keyClick(field("call"), Qt::Key_Escape);
+        QVERIFY(desk.contact.call().isEmpty() && field("name")->text().isEmpty());
+        QCOMPARE(desk.rows().size(), 1);
     }
 
-    void workedHistoryAndColors()
+    void colorsSpotsFromTheLog()
     {
         QVERIFY(QStandardPaths::isTestModeEnabled());
         auto& settings = AppSettings::instance();
         settings.remove(DxccColorProvider::kLocalColorsKey);
         const auto cleanup = qScopeGuard([&] { settings.remove(DxccColorProvider::kLocalColorsKey); });
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString path = dir.filePath("contacts.sqlite");
-        LogEntry e;
-        e.call = "K1ABC";
-        e.band = "40M";
-        e.mode = "CW";
-        e.freqMHz = 7.025;
-        e.timeOn = QDateTime::fromString("2026-12-12T21:14:00Z", Qt::ISODate);
-        LogEntry earlier = e;
-        earlier.timeOn = e.timeOn.addDays(-3);
-        LogEntry portable = earlier;
-        portable.call = "K1ABC/P";
-        LogbookStore store;
-        QVERIFY(store.open(path));
-        LogbookStore::ImportResult result;
-        QVERIFY(store.importContacts({e, earlier, portable}, result));
+        Desk desk;
+        desk.add("K1ABC", "20261212", "40m", "CW");
+        // More than one batch.
+        for (int i = 0; i < 70; ++i) { desk.add(QStringLiteral("K1A%1").arg(i), "20261209", "40m", "CW"); }
         RadioModel model;
         auto* dxcc = model.dxccColorProvider();
         auto* spots = model.spotTableModel();
         QVERIFY(dxcc && spots);
-        AppletPanelWidget panel;
-        auto* applet = new QsoLogApplet(nullptr, [] {
-            return WavelogRadio{{14205000, "USB", 'B'}, WavelogSlice{14200000, "USB", 'A'}};
-        }, path, &panel);
-        panel.addApplet(applet);
-        panel.clearHeaderWidget();
-        panel.resize(Style::kAppletPanelW, 355);
-        panel.show();
-        applet->startHistory(dxcc);
-        auto* call = applet->findChild<QLineEdit*>("call");
-        auto* history = applet->findChild<QLabel*>("workedHistory");
-        call->setText(" k1abc ");
-        QTRY_VERIFY(history->text().contains("Worked 2 times"));
-        QVERIFY(history->text().contains("21:14 UTC"));
-        QVERIFY(history->text().contains("40m CW"));
-        call->setText("K1ABC/P");
-        QVERIFY(history->text().contains("Worked once"));
-        call->setText("K1XYZ");
-        QVERIFY(history->text().contains("No prior QSO"));
-        call->setText("K1ABC");
+        QsoLogApplet applet(nullptr, &desk.contact);
+        applet.startHistory(dxcc);
+        QTRY_COMPARE(dxcc->qsoCount(), 71);
         QVERIFY(!dxcc->isEnabled());
         QCOMPARE(dxcc->statusForSpot("K1XYZ", 7.025, "CW"), DxccStatus::Worked);
         QCOMPARE(dxcc->statusForSpot("K1XYZ", 7.195, "USB"), DxccStatus::NewMode);
@@ -193,32 +177,9 @@ private slots:
         const QColor original = color();
         toggle->click();
         QCOMPARE(color(), dxcc->colorNewBand);
-        const QString capture = qEnvironmentVariable("NEREUS_LOGBOOK_CAPTURE_DIR");
-        if (!capture.isEmpty()) {
-            auto* tabs = hub.findChild<QTabWidget*>();
-            for (int i = 0; i < tabs->count(); ++i) {
-                if (tabs->tabText(i) == "Display") { tabs->setCurrentIndex(i); }
-            }
-            hub.show();
-            QCoreApplication::processEvents();
-            QVERIFY(panel.grab().save(capture + "/worked-qso.png"));
-            QVERIFY(hub.grab().save(capture + "/worked-hub.png"));
-        }
-        e.timeOn = e.timeOn.addDays(2);
-        e.freqMHz = 14.205;
-        e.band = "20m";
-        e.mode = "SSB";
-        const QString file = dir.filePath("extra.adi");
-        QVERIFY(AdifLog::write(file, {e}));
-        {
-            LogbookDialog dialog(nullptr, path);
-            dialog.setHistoryTarget(applet);
-            dialog.importFile(file);
-        }
-        QTRY_VERIFY(history->text().contains("Worked 3 times"));
+        desk.add("K1ABC", "20261214", "20m", "SSB");
+        QTRY_COMPARE(dxcc->qsoCount(), 72);
         QCOMPARE(color(), original);
-        QVERIFY(!dxcc->colorForSpot("K1XYZ", 14.205, "USB").isValid());
-        QCOMPARE(dxcc->qsoCount(), 4);
         toggle->click();
         QVERIFY(!dxcc->isEnabled());
     }
@@ -254,7 +215,7 @@ private slots:
                     if (!data.contains("<EOR>")) { return; }
                     QVERIFY(data.contains("W1AW"));
                     ++uploads;
-                    socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n{\"status\":\"created\"}");
+                    socket->write("HTTP/1.1 201 Created\r\nConnection: close\r\n\r\n{\"status\":\"created\",\"adif_count\":1,\"adif_errors\":0}");
                 }
                 socket->disconnectFromHost();
             });
@@ -290,12 +251,20 @@ private slots:
         QTRY_VERIFY(sync.uploads()->status().contains("Up to date"));
         const QString capture = qEnvironmentVariable("NEREUS_LOGBOOK_CAPTURE_DIR");
         if (!capture.isEmpty()) { QVERIFY(page.grab().save(capture + "/uploads.png")); }
-        QsoLogApplet applet(nullptr, reader);
+        QTemporaryDir folder;
+        LogbookService service({folder.filePath("log.sqlite"), folder.filePath("backups"), folder.path()},
+                               [] { return QDateTime::currentDateTime(); });
+        LocalLogbookAccess log([&sync] { return sync.uploads(); });
+        log.setService(&service);
+        sync.uploads()->setLogbook(&service);
+        ContactInProgress contact;
+        contact.setLogbook(&log);
+        contact.setRadioReader([&] { return RadioNow::from(reader()); });
+        QsoLogApplet applet(nullptr, &contact);
         applet.setUploads(sync.uploads());
-        applet.findChild<QLineEdit*>("call")->setText("W1AW/" + QUuid::createUuid().toString(QUuid::Id128).left(8));
-        applet.findChild<QLineEdit*>("comment")->setText(QUuid::createUuid().toString());
+        contact.setCall("W1AW");
         applet.findChild<QPushButton*>("save")->click();
-        QTRY_VERIFY(applet.findChild<QLabel*>("status")->text().contains("in Wavelog"));
+        QTRY_COMPARE(applet.findChild<QLabel*>("status")->text(), "Saved W1AW on 20m, and in Wavelog.");
         QCOMPARE(uploads, 1);
         WavelogSync restored(reader);
         restored.configure(sync.server(), "Nereus", "test-key", false);
@@ -310,48 +279,24 @@ private slots:
 
     void damagedLogKeepsTheForm()
     {
-        QTemporaryDir dir;
-        const QString path = dir.filePath("station-logbook.sqlite");
-        const QString name = QUuid::createUuid().toString();
-        {
-            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", name);
-            db.setDatabaseName(path);
-            QVERIFY(db.open());
-            QSqlQuery query(db);
-            QVERIFY(query.exec("CREATE TABLE contacts (id INTEGER PRIMARY KEY, callsign TEXT NOT NULL,"
-                               "utc INTEGER NOT NULL, band TEXT, mode TEXT, adif BLOB NOT NULL UNIQUE)"));
-            QVERIFY(query.exec("PRAGMA user_version=1"));
-        }
-        QSqlDatabase::removeDatabase(name);
-        QFile file(path);
-        QVERIFY(file.open(QIODevice::ReadWrite));
-        QVERIFY(file.seek(36)); // The header's count of free pages, of which there are none.
-        QCOMPARE(file.write(QByteArray::fromHex("00000009")), 4);
-        file.close();
-        const std::optional<WavelogRadio> radio = WavelogRadio{{14205000, "USB", 'B'}, {}};
-        QsoLogApplet applet(nullptr, [&] { return radio; }, path);
-        applet.syncFromModel();
-        auto* call = applet.findChild<QLineEdit*>("call");
-        auto* comment = applet.findChild<QLineEdit*>("comment");
-        call->setText("K1QRA");
-        comment->setText("Keep me");
+        Desk desk;
+        desk.log.setDocument({{"problem", "The logbook is damaged."}});
+        desk.log.worker.reset();
+        desk.log.openLog(desk.dir.path()); // SQLite cannot open a folder as a log.
+        desk.contact.setRadio(RadioNow::from(WavelogRadio{{14205000, "USB", 'B'}, {}}));
+        QsoLogApplet applet(nullptr, &desk.contact);
+        applet.show();
+        // Before the operator types anything.
+        QCOMPARE(applet.findChild<QLabel*>("logNotice")->text(), "The logbook is damaged.");
+        QVERIFY(applet.findChild<QLabel*>("logNotice")->isVisible());
+        QSignalSpy failed(&desk.contact, &ContactInProgress::notLogged);
+        desk.contact.setCall("K1QRA");
+        desk.contact.type("COMMENT", "Keep me");
         applet.findChild<QPushButton*>("save")->click();
-        QCOMPARE(call->text(), "K1QRA");
-        QCOMPARE(comment->text(), "Keep me");
-        QVERIFY(applet.findChild<QLabel*>("status")->text().contains("damaged"));
-    }
-
-    void failedSaveKeepsDraft()
-    {
-        QTemporaryDir directory;
-        QVERIFY(directory.isValid());
-        QsoLogApplet applet(nullptr, [] {
-            return WavelogRadio{{7100000, "LSB", 'A'}, std::nullopt};
-        }, directory.path()); // SQLite cannot open a directory as a database.
-        auto* call = applet.findChild<QLineEdit*>("call");
-        call->setText("W1AW");
-        applet.findChild<QPushButton*>("save")->click();
-        QCOMPARE(call->text(), "W1AW");
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(applet.findChild<QLineEdit*>("call")->text(), "K1QRA");
+        QCOMPARE(applet.findChild<QLineEdit*>("comment")->text(), "Keep me");
+        QCOMPARE(applet.findChild<QLabel*>("status")->text(), failed.first().first().toString());
     }
 };
 

@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -41,6 +42,10 @@ public:
     // The panel itself is made when it is first shown, and kept from then on.
     void addKind(const QString& id, const QString& title, PanelFactory make);
     bool hasKind(const QString& id) const { return m_kinds.contains(id); }
+
+    // Panels that are in another window for now. They keep their place in every
+    // layout and are not seen, and nothing here changes them.
+    void setAway(const QSet<QString>& ids);
 
     // Of a panel, not of this widget.
     using QWidget::close;
@@ -121,6 +126,7 @@ private:
 
     std::optional<QPoint> find(const QString& id) const; // x the column, y the place in it.
     bool take(QVector<Column>& columns, const QString& id) const;
+    bool isHere(const QString& id) const { return hasKind(id) && !m_away.contains(id); }
     bool isSeen(const QString& id) const;
     // Of the columns, or of the panels in one. Null for a panel that is not seen.
     const Line* lineOf(const QString& id, Qt::Orientation direction, int& part) const;
@@ -142,6 +148,7 @@ private:
     QVector<Column> m_columns;
     double m_wide{1};
     QString m_filling;
+    QSet<QString> m_away;
     bool m_mainWindowTakes{false};
     bool m_placing{false};
     // As placed last, for the dividers and for resizing.

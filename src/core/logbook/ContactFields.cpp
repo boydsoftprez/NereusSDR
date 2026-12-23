@@ -242,6 +242,11 @@ QString bandOf(double freqMHz)
     return {};
 }
 
+std::optional<GeoPosition> positionOf(const QString& call)
+{
+    return countries().positionForCallsign(call.trimmed().toUpper());
+}
+
 Derived derive(const LogEntry& entry)
 {
     Derived out;

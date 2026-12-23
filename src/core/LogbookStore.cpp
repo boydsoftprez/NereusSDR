@@ -2928,7 +2928,7 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
     return true;
 }
 
-bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
+bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows, int most)
 {
     rows.clear();
     if (m_damaged) {
@@ -2939,6 +2939,7 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
                                   e.band.trimmed().toLower(), e.mode.trimmed().toUpper(), row.adif});
         }
         std::sort(rows.begin(), rows.end(), [](const HistoryRow& a, const HistoryRow& b) { return a.id < b.id; });
+        if (most >= 0 && rows.size() > most) { rows.resize(most); }
         return true;
     }
     QSqlQuery query(m_db);
@@ -2947,10 +2948,11 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
     if (!query.prepare("SELECT id,callsign,utc,band,mode,"
                        "CASE WHEN lower(band) NOT LIKE '%m' OR band IS NULL THEN adif END "
                        "FROM contacts WHERE id>?" + QString(hasHistory() ? " AND deleted_at IS NULL" : "")
-                       + " ORDER BY id")) {
+                       + " ORDER BY id LIMIT ?")) {
         return failDatabase(query.lastError(), false);
     }
     query.addBindValue(id);
+    query.addBindValue(most);
     if (!query.exec()) { return failDatabase(query.lastError(), false); }
     while (query.next()) {
         rows.append(HistoryRow{query.value(0).toLongLong(), query.value(1).toString(),
@@ -3224,14 +3226,15 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
 }
 
 WorkedStatus LogbookStore::worked(const QString& call, const QString& band, const QString& modeGroup,
-                                  const QDateTime& now, const QString& contestId)
+                                  const QDateTime& now, const QString& contestId, const QString& state)
 {
     m_error.clear();
     WorkedStatus out;
     LogEntry station;
     station.call = call.trimmed().toUpper();
     if (station.call.isEmpty()) { return out; }
-    out.country = ContactFields::derive(station).country;
+    const ContactFields::Derived at = ContactFields::derive(station);
+    out.country = at.country;
     if (!hasHistory()) { return out; }
     const QString onBand = ContactFields::normalized(QStringLiteral("BAND"), band);
     const QString inGroup = modeGroup.trimmed().toUpper();
@@ -3249,6 +3252,15 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
             && isMissing("country=? AND band=? AND mode_group=?", {out.country, onBand, inGroup});
         out.needQsl = !out.newCountry && !out.newBand && !out.newMode
             && isMissing("country=? AND +confirmed=1", {out.country});
+        QString inState = state.trimmed().toUpper();
+        if (inState == u"DC") { inState = QStringLiteral("MD"); } // As totals() counts it.
+        const bool hasStates = at.entityPrefix == u"K" || at.entityPrefix == u"KL" || at.entityPrefix == u"KH6";
+        if (hasStates && !inState.isEmpty() && !out.newCountry && !out.newBand && !out.newMode && !out.needQsl
+            && isMissing("state IN (?,?) AND +entity_prefix IN ('K','KL','KH6') AND +confirmed=1",
+                         {inState, inState == u"MD" ? QStringLiteral("DC") : inState})) {
+            out.needQsl = true;
+            out.needState = inState;
+        }
     }
 
     const QString contest = contestId.trimmed().toUpper();
@@ -3273,6 +3285,21 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
         out.dupe = true;
         out.dupeAt = QDateTime::fromSecsSinceEpoch(query.value(0).toLongLong(), QTimeZone::utc());
     }
+    return out;
+}
+
+QVector<WorkedOn> LogbookStore::workedOn(const QString& country)
+{
+    m_error.clear();
+    QVector<WorkedOn> out;
+    if (country.isEmpty() || !hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT band,mode_group,max(confirmed) FROM contacts WHERE deleted_at IS NULL AND country=? "
+                    "AND band<>'' AND mode_group<>'' GROUP BY band,mode_group", {country})) {
+        return out;
+    }
+    while (query.next()) { out.append({query.value(0).toString(), query.value(1).toString(), query.value(2).toInt() == 1}); }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
     return out;
 }
 

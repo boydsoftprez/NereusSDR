@@ -24,6 +24,7 @@
 namespace NereusSDR {
 
 class LogbookService;
+struct QrzRecord;
 
 // Looks callsigns up on QRZ with one sign-in, for this program and every device
 // that is paired with it. What was found, and what QRZ does not have, is kept
@@ -47,6 +48,9 @@ public:
     void work() override { next(); }
     void request(const QJsonObject& request, const LogDevice& device,
                  std::function<void(QJsonObject)> answer) override;
+
+    // A record as "lookup" gives it.
+    static QJsonObject jsonOf(const QrzRecord& record);
 
     // Makes the JPEG that is sent out of a file from the internet, or nothing.
     // The core library has no code for pictures, so the program gives it

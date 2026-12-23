@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original contact entry.
+#pragma once
+#include "core/GreatCircle.h"
+#include "core/NereusCoreExport.h"
+#include "core/logbook/LogTypes.h"
+#include "models/logbook/LogbookAccess.h"
+
+#include <QByteArray>
+#include <QDateTime>
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+
+#include <functional>
+#include <optional>
+
+namespace NereusSDR {
+
+struct WavelogRadio;
+
+// What the transmit slice is on, with the mode as ADIF names it.
+struct NEREUS_CORE_EXPORT RadioNow {
+    qint64 hz{0};
+    QString band, mode, submode, slice;
+    double watts{0}; // 0 when not known.
+    bool known{false};
+    bool operator==(const RadioNow&) const = default;
+    static RadioNow from(const std::optional<WavelogRadio>& radio);
+};
+
+// The one contact being entered. Every panel and window that shows an entry
+// form or the station in it shows this one.
+//
+// Its details are what the operator typed, then what the last contacts with the
+// station have, then what QRZ says. The log is read and written on its own
+// thread, and nothing here waits for it or for QRZ: log() saves what is known.
+class NEREUS_CORE_EXPORT ContactInProgress : public QObject {
+    Q_OBJECT
+public:
+    enum class Origin { Empty, Typed, Log, Qrz, Radio };
+    // How long the callsign has to rest before QRZ is asked about it.
+    static constexpr int kLookupMs = 500;
+    static constexpr int kRadioMs = 250;
+
+    explicit ContactInProgress(QObject* parent = nullptr, std::function<QDateTime()> now = {});
+    void setLogbook(LogbookAccess* logbook); // Not owned.
+    LogbookAccess* logbook() const { return m_logbook; }
+
+    void setCall(const QString& call);
+    QString call() const { return m_call; }
+    // An empty value stays empty: the operator took it out. BAND and MODE are
+    // what was picked. They count without a radio, and MODE also where the
+    // radio only says that it is data. Both stay after the contact is logged.
+    void type(const QString& adifName, const QString& value);
+    QString value(const QString& adifName) const;
+    Origin origin(const QString& adifName) const;
+
+    void setRadio(const RadioNow& radio);
+    RadioNow radio() const { return m_radio; }
+    // Read now and then, and once more at the moment of logging.
+    void setRadioReader(std::function<RadioNow()> reader);
+    void readRadio(); // Now.
+    // The band is for the operator to pick, or the mode.
+    bool picksBand() const { return !m_radio.known; }
+    bool picksMode() const;
+
+    // An id in the log's station locations. Written on every contact.
+    void setLocation(const QString& id);
+    void setContest(const QString& id);
+
+    WorkedStatus worked() const { return m_worked; }
+    // Why the contact cannot be logged now. Empty when it can.
+    QString problem() const;
+    // What is wrong with the log itself, also when it still takes contacts.
+    QString notice() const;
+    void log();
+    bool isSaving() const { return m_saving; }
+    void clear();
+
+    // ---- what the log has ----
+    bool isLogKnown() const { return m_logKnown; } // For this callsign.
+    const QVector<LogContact>& earlier() const { return m_earlier; } // Newest first.
+    const QVector<WorkedOn>& workedOn() const { return m_workedOn; } // The country.
+    QString sentence() const; // "Your first 20m contact with them."
+    // The names of the details that contact lacks and that are known here.
+    QStringList blanksOf(const LogContact& contact) const;
+    // Fills them, as one change that undoFill() reverses.
+    void fill(const LogContact& contact, std::function<void(ApplyResult)> done = {});
+    bool canUndoFill() const { return !m_filled.isNull(); }
+    void undoFill(std::function<void(ApplyResult)> done = {});
+
+    // ---- what QRZ has ----
+    enum class Lookup { None, Waiting, Found, NotFound, Failed };
+    Lookup lookup() const { return m_lookup; }
+    // The answer came from the Core, which also has the photo.
+    bool isFromCore() const { return m_fromCore; }
+    QString lookupProblem() const { return m_lookupProblem; } // For the operator.
+    // As QrzLookupService answers it. Empty until something is found.
+    QJsonObject record() const { return m_record; }
+    QByteArray photo() const { return m_photo; }
+    void lookUpNow();
+    // For what the Core does not answer, which is every callsign without a Core
+    // that is signed in. It answers with answerLookup(), or returns false when
+    // it cannot ask either. `asked` is set when the operator asked by hand.
+    using Fallback = std::function<bool(const QString& call, bool asked)>;
+    void setFallback(Fallback fallback) { m_fallback = std::move(fallback); }
+    void answerLookup(const QString& call, bool found, const QJsonObject& record, const QString& problem);
+    void setPhoto(const QString& call, const QByteArray& image);
+
+    // Where the station is: by the grid that was typed, by QRZ, by the grid it
+    // had last, or by its country. None when nothing tells.
+    std::optional<GeoPosition> position() const;
+
+signals:
+    void changed();
+    void logged(const QUuid& uid);
+    void notLogged(const QString& reason);
+
+private:
+    struct Question {
+        QString call, band, group, contest, state;
+        bool operator==(const Question&) const = default;
+    };
+    struct Answer {
+        WorkedStatus worked;
+        QVector<LogContact> earlier;
+        QVector<WorkedOn> on;
+        bool ok{false};
+    };
+    QString band() const { return m_radio.known ? m_radio.band : m_band; }
+    QString mode() const;
+    QString group() const;
+    LogEntry entryNow() const;
+    void askLog();
+    void forgetStation();
+    void ask(const QString& call, bool byHand);
+    void askPhoto(const QString& call);
+
+    const std::function<QDateTime()> m_now;
+    QPointer<LogbookAccess> m_logbook;
+    std::function<RadioNow()> m_reader;
+    Fallback m_fallback;
+    QTimer m_radioTimer;
+    QTimer m_lookupTimer;
+
+    QString m_call;
+    QHash<QString, QString> m_typed;
+    QString m_band, m_mode; // As picked.
+    RadioNow m_radio;
+    QString m_locationId, m_contest;
+    QJsonObject m_location;
+
+    WorkedStatus m_worked;
+    QVector<LogContact> m_earlier;
+    QVector<WorkedOn> m_workedOn;
+    QHash<QString, QString> m_fromLog;
+    bool m_logKnown{false};
+    bool m_asking{false};
+    bool m_askAgain{false};
+    std::optional<Question> m_answered;
+
+    Lookup m_lookup{Lookup::None};
+    bool m_fromCore{false};
+    QString m_lookupProblem;
+    QJsonObject m_record;
+    QHash<QString, QString> m_fromQrz;
+    QByteArray m_photo;
+    int m_turn{0}; // Counts the callsigns, so that a late answer is known.
+
+    bool m_saving{false};
+    QUuid m_filled;
+};
+
+} // namespace NereusSDR

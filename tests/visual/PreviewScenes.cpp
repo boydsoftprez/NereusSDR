@@ -393,6 +393,9 @@
 #include "gui/meters/LEDItem.h"
 #include "gui/meters/NereusBandButtonItem.h"
 #include <QLinearGradient>
+#include <QBuffer>
+#include <QImage>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QUrl>
@@ -490,7 +493,11 @@
 #include "fakes/PlainLogbookPanels.h"
 #include "gui/AmpViewWindow.h"
 #include "gui/logbook/LogbookLayouts.h"
+#include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/panels/NewContactPanel.h"
+#include "gui/logbook/panels/StationPanel.h"
+#include "models/logbook/ContactInProgress.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -11678,6 +11685,31 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
     add(QStringLiteral("container-parity-long-title"), sceneParityLongTitle);
 }
 
+// An invented station, with an invented answer from QRZ and a drawn photo.
+void enterInventedContact(ContactInProgress& contact)
+{
+    const QString call = QStringLiteral("ZL2QRI");
+    contact.setCall(call);
+    pump(kDialogSettleMs); // The log answers first.
+    contact.answerLookup(call, true,
+        {{"call", call}, {"name", "Invented Operator"}, {"city", "Sampleton"}, {"country", "New Zealand"},
+         {"grid", "RE78"}, {"lat", "-41.3"}, {"lon", "174.8"}, {"class", "General"}, {"lotw", "yes"}, {"eqsl", "yes"},
+         {"mailQsl", "no"}, {"email", "operator@example.org"}, {"photoUrl", "https://example.org/photo.png"}}, {});
+    QImage photo(240, 200, QImage::Format_RGB32);
+    photo.fill(QColor(0x5a, 0x84, 0xa6));
+    QPainter paint(&photo);
+    paint.fillRect(0, 130, 240, 70, QColor(0x4c, 0x6b, 0x3f));
+    paint.setPen(QPen(QColor(0x22, 0x28, 0x2e), 6));
+    paint.drawLine(120, 30, 120, 170);
+    paint.drawLine(60, 50, 180, 50);
+    paint.end();
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    photo.save(&buffer, "PNG");
+    contact.setPhoto(call, bytes);
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -11705,7 +11737,18 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             // As openWindow does: only an unshown window gets this
             // empty band on top.
             window.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
-            if (panels) { Test::addPlainPanels(window.panels()); }
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+            ContactInProgress contact(nullptr, [] { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); });
+            contact.setLogbook(&log);
+            if (panels) {
+                contact.setRadioReader([reader] { return RadioNow::from(reader()); });
+                window.panels()->addKind(QStringLiteral("new"), LogbookLayouts::panelTitle(QStringLiteral("new")),
+                    [&contact](QWidget* parent) { return new NewContactPanel(&contact, nullptr, parent); });
+                window.panels()->addKind(QStringLiteral("station"), LogbookLayouts::panelTitle(QStringLiteral("station")),
+                    [&contact](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
+                Test::addPlainPanels(window.panels());
+                enterInventedContact(contact);
+            }
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
             window.showLayout(layout);
             for (const QSize size : {kLarge, kSmall}) {
@@ -11743,6 +11786,36 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         if (window.panels()->filling().isEmpty()) { window.panels()->fill(QStringLiteral("map")); }
         captureDialog(ctx, &window, image);
     });
+    // The QSO Log and QRZ panels of the main window, with the same station.
+    scenes.append({QStringLiteral("look-logbook-main-window"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        QTemporaryDir folder;
+        Test::FakeLogbookAccess log;
+        if (!openInventedLog(log, folder.path())) {
+            ctx.failure = QStringLiteral("look-logbook-main-window: the invented log could not be filled");
+            return;
+        }
+        ContactInProgress* const contact = ctx.model->contactInProgress();
+        const auto putBack = qScopeGuard([&] {
+            contact->clear();
+            contact->setLogbook(ctx.model->logbook());
+        });
+        contact->setLogbook(&log);
+        auto* const qrz = ctx.window->findChild<QrzApplet*>();
+        const auto qrzBack = qScopeGuard([&] { qrz->setLogbook(ctx.model->logbook()); });
+        log.answer.insert(QStringLiteral("signedIn"), true);
+        qrz->setLogbook(&log); // Which is signed in to QRZ.
+        contact->setRadioReader([] {
+            return RadioNow::from(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt});
+        });
+        auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();
+        runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) {
+            for (const QString& id : visibility->registeredIds()) { visibility->setVisible(id, false); }
+            visibility->setVisible(QStringLiteral("QsoLog"), true);
+            visibility->setVisible(QStringLiteral("Qrz"), true);
+            enterInventedContact(*contact);
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("look-logbook-main-window")); }
+    }});
     add(QStringLiteral("look-logbook-menus"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
         auto* const list = window.findChild<QMenu*>(QStringLiteral("logbookPanelsMenu"));

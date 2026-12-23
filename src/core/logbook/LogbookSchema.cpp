@@ -570,6 +570,7 @@ QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
         {"cq_zone", zone(derived.cqZone)},
         {"itu_zone", zone(derived.ituZone)},
         {"grid", text(derived.grid)},
+        {"location_id", text(contact.field(QString::fromLatin1(ContactFields::kLocation)).trimmed())},
         {"my_park", text(myPark)},
         {"park", text(park)},
         {"my_summit", text(coded("MY_SOTA_REF"))},

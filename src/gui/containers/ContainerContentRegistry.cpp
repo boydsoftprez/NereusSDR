@@ -345,6 +345,8 @@ ContentEntry ContainerContentRegistry::firstLaunchEntry(ContentEntry entry)
 
 QString ContainerContentRegistry::appletTypeForVisibilityId(const QString& id)
 {
+    // A panel of the logbook window is its own content type.
+    if (id.startsWith(QLatin1String("logbook."))) { return id; }
     static const QHash<QString, QString> aliases = {
         {"Rx","rx"},{"Display","Display"},{"Tx","TX"},{"PhoneCw","PHCW"},
         {"Rade","RADE"},{"Vax","vax"},{"PureSignal","pure_signal"},

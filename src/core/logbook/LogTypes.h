@@ -170,10 +170,19 @@ struct LogTotals {
 // What a contact with a station would be. Of newCountry, newBand, newMode and
 // needQsl at most one is set, the first that holds: a country never worked, not
 // on this band, not in this mode group on this band, or worked and not confirmed.
+// needQsl is also set for a state that is not confirmed, which needState names.
 struct WorkedStatus {
     bool newCountry{false}, newBand{false}, newMode{false}, dupe{false}, needQsl{false};
     QString country; // Empty when the callsign does not tell.
     QDateTime dupeAt;
+    QString needState;
+};
+
+// A band and mode group on which a country was worked.
+struct WorkedOn {
+    QString band, modeGroup;
+    bool confirmed{false}; // For awards.
+    bool operator==(const WorkedOn&) const = default;
 };
 
 enum class QuestionKind { SameContact, BothChanged, GoneFromWavelog };

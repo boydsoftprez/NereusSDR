@@ -68,126 +68,88 @@
 //   Adapt the contact entry workflow to the TX slice and SQLite sidebar.
 //   2026-12-20 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   Incremental exact-call history from SQLite and NereusSDR DXCC colors.
+//   2026-12-22 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   A view of the contact in progress. The log is read on its own thread.
 
 #include "QsoLogApplet.h"
-#include "core/wavelog/WavelogUploads.h"
-#include "gui/StyleConstants.h"
-#include "models/Band.h"
 #include "core/AdifParser.h"
 #include "core/AppSettings.h"
 #include "core/DxccColorProvider.h"
-
-#include <QFutureWatcher>
-#include <QPromise>
-#include <QThreadPool>
-#include <QFileInfo>
-#include <QTimeZone>
+#include "core/logbook/LogbookWorker.h"
+#include "core/recordings/RecordingNames.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "gui/logbook/LogbookLook.h"
+#include "gui/logbook/panels/ContactEntry.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LogbookAccess.h"
 
 #include <QGridLayout>
-#include <QLabel>
-#include <QLineEdit>
-#include <QMessageBox>
-#include <QPushButton>
+#include <QHBoxLayout>
+#include <QLocale>
+#include <QVBoxLayout>
 
 namespace NereusSDR {
 
+using namespace LogbookLook;
+
 namespace {
-QString contactBand(qint64 hz)
-{
-    const Band band = bandFromFrequency(hz);
-    return band == Band::GEN || band == Band::WWV ? QString() : bandLabel(band);
+constexpr int kLastLogged = 5;
 }
 
-QString describeSlice(const QString& role, const WavelogSlice& slice)
-{
-    QString frequency = QString::number(slice.hz);
-    for (int i = frequency.size() - 3; i > 0; i -= 3) { frequency.insert(i, '.'); }
-    return QStringLiteral("%1 %2   %3   %4  %5")
-        .arg(role, QString(slice.letter), frequency, contactBand(slice.hz), slice.mode);
-}
-} // namespace
-
-QsoLogApplet::QsoLogApplet(RadioModel* model, WavelogSync::Reader reader,
-                           QString path, QWidget* parent)
-    : AppletWidget(model, parent), m_read(std::move(reader)), m_path(std::move(path))
+QsoLogApplet::QsoLogApplet(RadioModel* model, ContactInProgress* contact, QWidget* parent)
+    : AppletWidget(model, parent), m_contact(contact)
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     // The container supplies the title bar.
-    m_clock = new QLabel(this);
-    m_clock->setAlignment(Qt::AlignRight);
-    auto* form = new QGridLayout;
-    layout->addLayout(form);
-    form->setContentsMargins(6, 5, 6, 6);
-    form->setSpacing(4);
-    form->setColumnStretch(0, 1);
-    form->setColumnStretch(1, 1);
-    m_tx = new QLabel(this);
-    m_tx->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(Style::kAccent));
-    m_rx = new QLabel(this);
+    auto* inside = new QWidget(this);
+    layout->addWidget(inside);
+    auto* column = new QVBoxLayout(inside);
+    column->setContentsMargins(6, 5, 6, 6);
+    column->setSpacing(6);
     auto* top = new QHBoxLayout;
-    top->addWidget(m_tx);
+    m_tx = makeLabel(QStringLiteral("tx"), 12, Style::kAccent, inside, true);
+    m_tx->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_clock = makeLabel(QStringLiteral("clock"), 12, Style::kTextSecondary, inside, false, true);
+    top->addWidget(m_tx, 1);
     top->addWidget(m_clock);
-    form->addLayout(top, 0, 0, 1, 2);
-    form->addWidget(m_rx, 1, 0, 1, 2);
-    const auto field = [this, form](int row, int col, int span, const QString& label,
-                                    const QString& id) {
-        auto* edit = new QLineEdit(this);
-        edit->setObjectName(id);
-        edit->setAccessibleName(label);
-        edit->setStyleSheet(WorkspacePreview::lookQss(Style::kLineEditStyle, edit));
-        edit->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        auto* caption = new QLabel(label, this);
-        caption->setBuddy(edit);
-        form->addWidget(caption, row, col, 1, span);
-        form->addWidget(edit, row + 1, col, 1, span);
-        return edit;
-    };
-    m_call = field(2, 0, 1, tr("Callsign"), "call");
-    m_grid = field(2, 1, 1, tr("Grid"), "grid");
-    m_history = new QLabel(this);
-    m_history->setObjectName("workedHistory");
-    m_history->setTextFormat(Qt::PlainText);
-    m_history->setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("color: %1;").arg(Style::kGreenText), m_history));
-    m_history->setWordWrap(true);
-    m_history->hide();
-    form->addWidget(m_history, 4, 0, 1, 2);
-    m_sent = field(5, 0, 1, tr("RST sent"), "sent");
-    m_received = field(5, 1, 1, tr("RST received"), "received");
-    m_name = field(7, 0, 2, tr("Name"), "name");
-    m_comment = field(9, 0, 2, tr("Comment"), "comment");
-    // From Longpath RotorLogbookPanel.cpp:656 [@f1d5df64]
-    m_sent->setText(QStringLiteral("59"));
-    m_received->setText(QStringLiteral("59"));
-    auto* actions = new QHBoxLayout;
-    form->addLayout(actions, 11, 0, 1, 2);
-    m_save = styledButton(tr("Log QSO"));
-    m_save->setObjectName("save");
-    m_save->setStyleSheet(WorkspacePreview::lookQss(QStringLiteral(
-        "QPushButton:enabled { background: %1; color: %2; border: 1px solid %3; }"
-        "QPushButton:disabled { color: %4; }")
-        .arg(Style::kBlueBg, Style::kBlueText, Style::kBlueBorder, Style::kDisabledText), m_save));
-    QPushButton* clear = styledButton(tr("Clear"));
-    QPushButton* book = styledButton(tr("Logbook"));
-    for (QPushButton* button : {m_save, clear, book}) {
-        button->setCheckable(false);
-        actions->addWidget(button);
-    }
-    m_status = new QLabel(this);
-    m_status->setObjectName("status");
-    m_status->setTextFormat(Qt::PlainText);
-    m_status->setWordWrap(true);
-    form->addWidget(m_status, 12, 0, 1, 2);
+    column->addLayout(top);
+    m_entry = new ContactEntry(contact, tr("Log QSO"), inside);
+    column->addWidget(m_entry);
+    QPushButton* const spot = makeButton(QStringLiteral("spot"), tr("Spot…"), m_entry);
+    spot->setEnabled(false);
+    spot->setToolTip(tr("Not in this version yet"));
+    m_entry->buttons()->addWidget(spot);
+    QPushButton* const book = makeButton(QStringLiteral("openLogbook"), tr("Logbook"), m_entry);
+    m_entry->buttons()->addWidget(book);
     connect(book, &QPushButton::clicked, this, &QsoLogApplet::openLogbook);
-    connect(clear, &QPushButton::clicked, this, &QsoLogApplet::clearStation);
-    connect(m_save, &QPushButton::clicked, this, &QsoLogApplet::save);
-    connect(m_call, &QLineEdit::textChanged, this, [this] {
-        displayHistory();
-        m_showResult = false;
-        syncFromModel();
-    });
+    QLabel* const later = makeLabel(QStringLiteral("notYet"), 11, Style::kTextSecondary, inside);
+    later->setText(tr("Spot… is not in this version yet."));
+    later->setWordWrap(true);
+    column->addWidget(later);
+    m_lastTitle = makeLabel(QStringLiteral("lastTitle"), 12, Style::kTextSecondary, inside);
+    m_lastTitle->setText(tr("Last logged"));
+    column->addWidget(m_lastTitle);
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(7);
+    grid->setVerticalSpacing(2);
+    grid->setColumnStretch(3, 1);
+    for (int row = 0; row < kLastLogged; ++row) {
+        const char* const tones[] = {Style::kAccent, Style::kGreenText, Style::kTextPrimary, Style::kTextSecondary, Style::kTextSecondary};
+        for (int part = 0; part < 5; ++part) {
+            QLabel* const cell = makeLabel(QStringLiteral("last_%1_%2").arg(row).arg(part), 12, tones[part], inside, part == 0);
+            if (part == 3) { cell->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); }
+            grid->addWidget(cell, row, part);
+            m_last.append(cell);
+        }
+    }
+    column->addLayout(grid);
+
+    connect(contact, &ContactInProgress::changed, this, &QsoLogApplet::refresh);
+    connect(contact, &ContactInProgress::logged, this, &QsoLogApplet::saved);
     connect(&m_timer, &QTimer::timeout, this, &QsoLogApplet::syncFromModel);
+    showLast({});
     syncFromModel();
 }
 
@@ -195,6 +157,7 @@ void QsoLogApplet::showEvent(QShowEvent* event)
 {
     AppletWidget::showEvent(event);
     syncFromModel();
+    readLast();
     m_timer.start(1000);
 }
 
@@ -206,38 +169,29 @@ void QsoLogApplet::hideEvent(QHideEvent* event)
 
 void QsoLogApplet::syncFromModel()
 {
-    m_clock->setText(QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'"));
-    const auto radio = m_read();
-    const bool ready = radio && radio->tx.hz > 0;
-    m_tx->setText(ready ? describeSlice("TX", radio->tx) : tr("TX unavailable"));
-    m_rx->setText(radio && radio->rx ? describeSlice("RX", *radio->rx) : tr("RX unavailable"));
-    m_save->setEnabled(!m_path.isEmpty() && ready && !m_call->text().trimmed().isEmpty());
-    if (m_path.isEmpty()) {
-        m_status->setText(tr("Pair with the Core to use its logbook."));
-        return;
-    }
-    if (!m_showResult) {
-        m_status->setText(ready ? tr("Ready to log locally") : tr("Connect a radio and select TX."));
-    }
+    m_contact->readRadio();
+    refresh();
 }
 
-void QsoLogApplet::clearStation()
+void QsoLogApplet::refresh()
 {
-    // From Longpath RotorLogbookPanel.cpp:3079 [@f1d5df64]
-    // Clear only what belongs to the contact just made. The locators
-    // and the reports stay — the next station is usually worked with
-    // the same defaults, and retyping "59" every time is friction.
-    // Clear the DX locator too, and forget that it was hand-entered.
-    // Carrying the last station's grid into the next contact is how a
-    // whole run of contest QSOs ends up logged from one square.
-    m_call->clear();
-    m_grid->clear();
-    m_name->clear();
-    m_comment->clear();
-    m_showResult = false;
-    syncFromModel();
-    m_call->setFocus();
+    setWords(m_clock, QDateTime::currentDateTimeUtc().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral(" UTC"));
+    const RadioNow radio = m_contact->radio();
+    setWords(m_tx, !radio.known ? tr("TX unavailable")
+        : QStringList{tr("TX %1").arg(radio.slice).trimmed(), recordingFrequencyText(radio.hz), radio.band,
+                      radio.submode.isEmpty() ? radio.mode : radio.submode}.join(u' ').simplified());
 }
+
+void QsoLogApplet::saved()
+{
+    m_lastCall = m_entry->savedCall();
+    if (m_uploads && !m_uploads->destination().isEmpty()) {
+        m_entry->say(m_entry->savedWords() + tr(". Waiting for Wavelog."));
+    }
+    emit contactSaved();
+}
+
+// ---- what the log has -----------------------------------------------------
 
 void QsoLogApplet::startHistory(DxccColorProvider* provider)
 {
@@ -246,170 +200,97 @@ void QsoLogApplet::startHistory(DxccColorProvider* provider)
         provider->ensureCtyDatLoaded();
         provider->colorWorked = QColor();
     }
-    connect(this, &QsoLogApplet::contactSaved, this, &QsoLogApplet::refreshHistory, Qt::UniqueConnection);
+    if (LogbookAccess* const log = m_contact->logbook()) {
+        connect(log, &LogbookAccess::changed, this, &QsoLogApplet::refreshHistory, Qt::UniqueConnection);
+    }
     refreshHistory();
 }
 
+// Only what is new since the last time, a few contacts at a time.
 void QsoLogApplet::refreshHistory()
 {
-    if (m_loading) { m_pendingRefresh = true; return; }
+    if (isVisible()) { readLast(); }
+    LogbookAccess* const access = m_contact->logbook();
+    LogbookWorker* const log = access ? access->log() : nullptr;
+    if (!log) { return; }
+    if (m_loading) {
+        m_pendingRefresh = true;
+        return;
+    }
     m_loading = true;
-    struct Batch {
-        QVector<LogbookStore::HistoryRow> rows;
+    struct Read {
+        qint64 last;
         QVector<QsoRecord> records;
-        bool ok = true;
+        bool ok{true};
     };
-    auto* watcher = new QFutureWatcher<Batch>(this);
-    connect(watcher, &QFutureWatcher<Batch>::finished, this, [this, watcher] {
-        Batch batch = watcher->future().takeResult();
-        watcher->deleteLater();
-        m_loading = false;
-        m_historyReady = batch.ok;
-        if (batch.ok) {
-            // From Longpath WorkedBefore.cpp:73-86 [@f1d5df64]
-            for (const auto& row : std::as_const(batch.rows)) {
-                m_lastId = row.id;
-                if (row.call.isEmpty()) { continue; }
-                Summary& summary = m_worked[row.call];
-                if (++summary.count == 1 || row.utc >= summary.utc) {
-                    summary.utc = row.utc;
-                    summary.band = row.band;
-                    summary.mode = row.mode;
-                }
-            }
-            if (m_dxcc) {
-                m_dxcc->appendLocalContacts(std::move(batch.records));
-                m_dxcc->setEnabled(AppSettings::instance().value(
-                    DxccColorProvider::kLocalColorsKey, "False").toString() == "True");
-            }
-        }
-        displayHistory();
-        if (std::exchange(m_pendingRefresh, false)) { refreshHistory(); }
-    });
-    auto promise = std::make_shared<QPromise<Batch>>();
-    promise->start();
-    watcher->setFuture(promise->future());
-    QThreadPool::globalInstance()->start([promise, path = m_path, last = m_lastId] {
-        Batch batch;
-        LogbookStore store;
-        if (QFileInfo::exists(path)) {
-            batch.ok = store.open(path) && store.historySince(last, batch.rows);
-        }
-        for (auto& row : batch.rows) {
+    auto read = std::make_shared<Read>();
+    read->last = m_lastId;
+    log->inBatches(this, [read](LogbookStore& store) {
+        QVector<LogbookStore::HistoryRow> rows;
+        read->ok = store.historySince(read->last, rows, LogbookStore::kBatch);
+        for (LogbookStore::HistoryRow& row : rows) {
+            read->last = row.id;
             if (!row.adif.isEmpty()) {
                 const auto records = AdifParser::parse(row.adif);
                 if (!records.isEmpty()) { row.band = records.first().band; }
-                row.adif.clear();
             }
-            if (!row.band.isEmpty() && !row.mode.isEmpty()) {
-                batch.records.append(QsoRecord{row.call, row.band, AdifParser::normaliseMode(row.mode, {}), {}});
+            if (!row.call.isEmpty() && !row.band.isEmpty() && !row.mode.isEmpty()) {
+                read->records.append(QsoRecord{row.call, row.band, AdifParser::normaliseMode(row.mode, {}), {}});
             }
         }
-        promise->addResult(std::move(batch));
-        promise->finish();
+        return read->ok && rows.size() == LogbookStore::kBatch;
+    }, [this, read] {
+        m_loading = false;
+        m_lastId = read->last;
+        if (m_dxcc) {
+            m_dxcc->appendLocalContacts(std::move(read->records));
+            m_dxcc->setEnabled(AppSettings::instance().value(
+                DxccColorProvider::kLocalColorsKey, "False").toString() == "True");
+        }
+        if (std::exchange(m_pendingRefresh, false)) { refreshHistory(); }
     });
 }
 
-void QsoLogApplet::displayHistory()
+void QsoLogApplet::readLast()
 {
-    const QString call = m_call->text().trimmed().toUpper();
-    m_history->setVisible(!call.isEmpty());
-    if (call.isEmpty()) { m_history->clear(); return; }
-    if (!m_historyReady) {
-        m_history->setText(m_loading ? tr("Checking local logbook…") : tr("History unavailable"));
-        return;
+    LogbookAccess* const access = m_contact->logbook();
+    LogbookWorker* const log = access ? access->log() : nullptr;
+    if (!log || m_readingLast) { return; }
+    m_readingLast = true;
+    log->ask<QVector<LogContact>>(this, [](LogbookStore& store) { return store.page({}, {}, 0, kLastLogged).rows; },
+                                  [this](const QVector<LogContact>& rows) {
+        m_readingLast = false;
+        showLast(rows);
+    });
+}
+
+void QsoLogApplet::showLast(const QVector<LogContact>& rows)
+{
+    m_lastTitle->setVisible(!rows.isEmpty());
+    for (int row = 0; row < kLastLogged; ++row) {
+        QStringList parts(5);
+        if (row < rows.size()) {
+            const LogEntry& entry = rows[row].entry;
+            parts = {entry.call, entry.band, entry.mode, entry.name.simplified(),
+                     QLocale().toString(entry.timeOn.toUTC().date(), QStringLiteral("d MMM"))};
+        }
+        for (int part = 0; part < 5; ++part) {
+            setWords(m_last[row * 5 + part], parts[part]);
+            m_last[row * 5 + part]->setVisible(row < rows.size());
+        }
     }
-    const Summary summary = m_worked.value(call);
-    if (!summary.count) {
-        m_history->setText(tr("No prior QSO in local logbook"));
-        return;
-    }
-    const QDateTime last = QDateTime::fromSecsSinceEpoch(summary.utc, QTimeZone::utc());
-    const QString count = summary.count == 1 ? tr("Worked once") : tr("Worked %1 times").arg(summary.count);
-    const QString details = (summary.band + " " + summary.mode).trimmed();
-    m_history->setText(tr("%1 · Last %2 UTC\nLast QSO  %3 · %4 UTC")
-        .arg(count, last.toString("dd MMM yyyy"), details.isEmpty() ? tr("No band or mode") : details,
-             last.toString("HH:mm")));
 }
 
 void QsoLogApplet::setUploads(WavelogUploads* uploads)
 {
+    if (m_uploads) { disconnect(m_uploads, nullptr, this, nullptr); }
     m_uploads = uploads;
-    connect(uploads, &WavelogUploads::confirmed, this, [this](qint64 id, const QString& call) {
-        if (id == m_lastQueued && m_showResult && m_call->text().isEmpty()) {
-            m_status->setText(tr("%1 saved locally and in Wavelog").arg(call));
+    connect(uploads, &WavelogUploads::confirmed, this, [this](qint64, const QString& call) {
+        if (!m_lastCall.isEmpty() && call.compare(m_lastCall, Qt::CaseInsensitive) == 0 && m_contact->call().isEmpty()) {
+            m_entry->say(m_entry->savedWords() + tr(", and in Wavelog."));
+            m_lastCall.clear();
         }
     });
-}
-
-void QsoLogApplet::save()
-{
-    // From Longpath RotorLogbookPanel.cpp:2929 [@f1d5df64]
-    const auto radio = m_read();
-    if (!radio || radio->tx.hz <= 0) { syncFromModel(); return; }
-    LogEntry e;
-    e.call = m_call->text().trimmed().toUpper();
-    if (!e.isValid()) { return; }
-    e.timeOn = QDateTime::currentDateTimeUtc();
-    e.freqMHz = radio->tx.hz / 1e6;
-    e.band = contactBand(radio->tx.hz);
-    e.gridSquare = m_grid->text().trimmed().toUpper();
-    e.name = m_name->text().trimmed();
-    e.comment = m_comment->text().trimmed();
-    e.rstSent = m_sent->text().trimmed();
-    e.rstRcvd = m_received->text().trimmed();
-    // From Longpath RotorLogbookPanel.cpp:2949 [@f1d5df64]
-    // ADIF has no LSB/USB mode — those are submodes of SSB, and a
-    // record with MODE=LSB is rejected or silently rewritten.
-    const QString& m = radio->tx.mode;
-    if (m == "LSB" || m == "USB") {
-        e.mode = "SSB";
-        e.submode = m;
-    } else if (m == "CWL" || m == "CWU") {
-        e.mode = "CW";
-    } else {
-        e.mode = m;
-    }
-
-    m_showResult = true;
-    LogbookStore store;
-    if (!store.open(m_path)) { m_status->setText(store.error()); return; }
-    using Result = LogbookStore::SaveResult;
-    const QString destination = m_uploads ? m_uploads->destination() : QString();
-    qint64 id = 0;
-    Result result = store.saveContact(e, false, destination, &id);
-    // From Longpath RotorLogbookPanel.cpp:3009 [@f1d5df64]
-    // Ask, do not refuse. Working the same station twice on one band
-    // and mode inside a couple of minutes is unusual but legitimate —
-    // a botched exchange repeated, a contest dupe logged deliberately.
-    // The same rule the importer uses, so one idea of "the same QSO"
-    // rather than two that disagree.
-    if (result == Result::Similar) {
-        if (QMessageBox::question(this, tr("Possible duplicate"),
-                tr("%1 is already logged near this time. Log it again?").arg(e.call),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
-            m_status->setText(tr("Canceled. Contact unchanged."));
-            return;
-        }
-        result = store.saveContact(e, true, destination, &id);
-    }
-    if (result != Result::Saved) {
-        m_status->setText(result == Result::Identical ? tr("Already logged.") : store.error());
-        return;
-    }
-    clearStation();
-    m_showResult = true;
-    m_status->setText(e.band.isEmpty() ? tr("Saved %1 locally").arg(e.call)
-                                      : tr("Saved %1 on %2 locally").arg(e.call, e.band));
-    if (LogbookStore::isReplica(m_path)) {
-        m_status->setText(tr("Saved %1 · Queued for Core").arg(e.call));
-    }
-    m_lastQueued = destination.isEmpty() ? 0 : id;
-    if (m_lastQueued) {
-        m_status->setText(tr("Saved %1 locally · Upload queued").arg(e.call));
-        m_uploads->wake();
-    }
-    emit contactSaved();
 }
 
 } // namespace NereusSDR

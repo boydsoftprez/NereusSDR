@@ -866,7 +866,8 @@ nereus_add_test(tst_logbook_access fakes/LoopbackTransport.cpp EXTRA_LABELS sess
 nereus_add_test(tst_logbook_merge fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 target_compile_definitions(tst_logbook_merge PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
-nereus_add_test(tst_logbook_dialog)
+nereus_add_test(tst_contact_in_progress)
+nereus_add_test(tst_logbook_entry_panels fakes/RemoteWindowHarness.cpp)
 # Station logbook: its window, the ten layouts and the panels in them.
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")

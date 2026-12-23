@@ -98,7 +98,8 @@ public:
         QString mode;
         QByteArray adif;
     };
-    bool historySince(qint64 id, QVector<HistoryRow>& rows);
+    // At most `most` rows, oldest first. Below 0 means all.
+    bool historySince(qint64 id, QVector<HistoryRow>& rows, int most = -1);
     // The contacts in the log or, with `deleted`, only those in Deleted.
     bool page(const QString& call, int offset, int limit, QVector<Contact>& rows, int& total, bool deleted = false);
 
@@ -191,8 +192,12 @@ public:
     LogTotals totals(const LogFilter& filter = {});
     // `now` is when the contact would be made. A dupe is the same callsign,
     // band and mode group in the 24 hours before it or in the named contest.
+    // With a `state` of the United States, needQsl also says that no contact
+    // with that state is confirmed.
     WorkedStatus worked(const QString& call, const QString& band, const QString& modeGroup, const QDateTime& now,
-                        const QString& contestId);
+                        const QString& contestId, const QString& state = {});
+    // The bands and mode groups the country has been worked on.
+    QVector<WorkedOn> workedOn(const QString& country);
     // Newest first.
     QVector<LogContact> earlierWith(const QString& call, int limit);
     // Oldest first.

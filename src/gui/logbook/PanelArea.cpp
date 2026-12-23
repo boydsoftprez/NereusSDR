@@ -13,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -362,9 +363,17 @@ void PanelArea::addKind(const QString& id, const QString& title, PanelFactory ma
     place();
 }
 
+void PanelArea::setAway(const QSet<QString>& ids)
+{
+    if (m_away == ids) { return; }
+    m_away = ids;
+    if (m_away.contains(m_filling)) { m_filling.clear(); }
+    place();
+}
+
 void PanelArea::show(const QString& id)
 {
-    if (!hasKind(id)) { return; }
+    if (!isHere(id)) { return; }
     const bool wasFilling = !m_filling.isEmpty() && m_filling != id;
     if (wasFilling) { m_filling.clear(); }
     if (find(id)) {
@@ -373,7 +382,7 @@ void PanelArea::show(const QString& id)
         int widest = -1;
         for (int i = 0; i < m_columns.size(); ++i) {
             const bool seen = std::any_of(m_columns[i].panels.cbegin(), m_columns[i].panels.cend(),
-                                          [this](const Place& at) { return hasKind(at.id); });
+                                          [this](const Place& at) { return isHere(at.id); });
             if (seen && (widest < 0 || m_columns[i].width > m_columns[widest].width)) { widest = i; }
         }
         if (widest < 0) {
@@ -393,7 +402,7 @@ void PanelArea::show(const QString& id)
 
 void PanelArea::close(const QString& id)
 {
-    if (!hasKind(id) || !take(m_columns, id)) { return; }
+    if (!isHere(id) || !take(m_columns, id)) { return; }
     if (m_filling == id) { m_filling.clear(); }
     m_wide = 1;
     changedByOperator();
@@ -406,7 +415,7 @@ void PanelArea::fill(const QString& id)
     place();
 }
 
-bool PanelArea::isInUse(const QString& id) const { return hasKind(id) && find(id).has_value(); }
+bool PanelArea::isInUse(const QString& id) const { return isHere(id) && find(id).has_value(); }
 
 std::optional<QPoint> PanelArea::find(const QString& id) const
 {
@@ -431,7 +440,7 @@ bool PanelArea::take(QVector<Column>& columns, const QString& id) const
     return false;
 }
 
-bool PanelArea::isSeen(const QString& id) const { return hasKind(id) && (m_filling.isEmpty() || m_filling == id); }
+bool PanelArea::isSeen(const QString& id) const { return isHere(id) && (m_filling.isEmpty() || m_filling == id); }
 
 void PanelArea::movePanel(const QString& id, const QString& target, Side side)
 {
@@ -758,11 +767,15 @@ void PanelArea::place()
 QString PanelArea::words() const
 {
     QStringList coming;
+    QStringList away;
     for (const Column& column : m_columns) {
         for (const Place& at : column.panels) {
             const QString title = LogbookLayouts::panelTitle(at.id);
-            if (!title.isEmpty()) { coming.append(title); }
+            if (!title.isEmpty()) { (m_away.contains(at.id) ? away : coming).append(title); }
         }
+    }
+    if (!away.isEmpty()) {
+        return tr("In the main window for now: %1. Pick it in the Panels menu to bring it back.").arg(QLocale().createSeparatedList(away));
     }
     if (coming.isEmpty()) { return tr("Add a panel from the Panels menu."); }
     if (coming.size() == 1) {
@@ -859,7 +872,7 @@ QMenu* PanelArea::menuFor(const QString& id, QWidget* parent)
     QStringList others;
     for (const Column& column : std::as_const(m_columns)) {
         for (const Place& at : column.panels) {
-            if (at.id != id && hasKind(at.id)) { others.append(at.id); }
+            if (at.id != id && isHere(at.id)) { others.append(at.id); }
         }
     }
     struct Way {

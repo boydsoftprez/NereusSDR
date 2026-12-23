@@ -1774,6 +1774,7 @@ list(APPEND CORE_SOURCES
     src/core/session/BandStackFacade.cpp
     # logbookVersion 2: the state of the Core's station log.
     src/core/session/LogbookFacade.cpp
+    src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LocalLogbookAccess.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
@@ -2476,11 +2477,15 @@ set(GUI_SOURCES
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
     src/gui/setup/WavelogPage.cpp
-    src/gui/LogbookDialog.cpp
     # The station logbook's window and its panels.
     src/gui/logbook/LogbookLayouts.cpp
     src/gui/logbook/LogbookWindow.cpp
     src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/SentPanels.cpp
+    src/gui/logbook/panels/ContactEntry.cpp
+    src/gui/logbook/panels/NewContactPanel.cpp
+    src/gui/logbook/panels/StationPanel.cpp
+    src/gui/logbook/panels/StationViews.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp
