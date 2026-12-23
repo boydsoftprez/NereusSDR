@@ -4,6 +4,7 @@
 #include "core/GreatCircle.h"
 #include "core/logbook/LogTypes.h"
 
+#include <QHash>
 #include <QStringList>
 
 #include <optional>
@@ -62,6 +63,8 @@ NEREUS_CORE_EXPORT QPair<QString, QString> modeNamed(const QString& name);
 // The bands, longest wave first, and the DXCC entities by name.
 NEREUS_CORE_EXPORT QStringList bandNames();
 NEREUS_CORE_EXPORT QStringList countryNames();
+// The 50 United States, their names by their ADIF codes.
+NEREUS_CORE_EXPORT const QHash<QString, QString>& usStates();
 
 // What is wrong with a contact, in plain words, each with the ADIF name of the
 // detail it is about. With `now`, a time that is still to come is wrong too.

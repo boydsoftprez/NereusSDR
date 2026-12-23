@@ -1400,7 +1400,9 @@ set(CORE_SOURCES
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
+    src/core/logbook/Confirmations.cpp
     src/core/logbook/ContactFields.cpp
+    src/core/logbook/LogChecks.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp
@@ -2480,13 +2482,17 @@ set(GUI_SOURCES
     src/gui/setup/RemoteRigctldPage.cpp
     src/gui/setup/WavelogPage.cpp
     # The station logbook's window and its panels.
+    src/gui/logbook/CardPicture.cpp
     src/gui/logbook/LogChanger.cpp
+    src/gui/logbook/PanelTable.cpp
     src/gui/logbook/LogDateBar.cpp
     src/gui/logbook/LogExporter.cpp
     src/gui/logbook/LogMenus.cpp
     src/gui/logbook/LogTableModel.cpp
     src/gui/logbook/panels/ContactEditor.cpp
     src/gui/logbook/panels/ImportPreview.cpp
+    src/gui/logbook/panels/CheckLogPanel.cpp
+    src/gui/logbook/panels/ConfirmationsPanel.cpp
     src/gui/logbook/panels/LogTablePanel.cpp
     src/gui/logbook/LogbookLayouts.cpp
     src/gui/logbook/LogbookLinks.cpp

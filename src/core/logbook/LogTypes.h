@@ -145,7 +145,7 @@ struct NEREUS_CORE_EXPORT LogFilter {
     int confirmed{-1};    // 1 confirmed for awards (LoTW or a card), 0 not, -1 both.
     bool deleted{false};  // Only the contacts in Deleted. They are left out otherwise.
     bool needsYou{false}; // Only contacts with an open question.
-    QString check;        // A Check log finding. Until there are any, a name here finds nothing.
+    QString check;        // One of LogChecks::rules(). It finds what the last check of the log here found.
     QJsonObject toJson() const;
     static LogFilter fromJson(const QJsonObject& json);
 };

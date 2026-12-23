@@ -5,6 +5,7 @@
 #include "ContactEditor.h"
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
+#include "core/logbook/LogChecks.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogFiles.h"
 #include "core/logbook/LogbookWorker.h"
@@ -860,7 +861,7 @@ void LogTablePanel::showCrumbs()
     }
     if (f.deleted) { crumbs.append({tr("Deleted"), [](LogFilter& filter) { filter.deleted = false; }}); }
     if (f.needsYou) { crumbs.append({tr("Needs you"), [](LogFilter& filter) { filter.needsYou = false; }}); }
-    if (!f.check.isEmpty()) { crumbs.append({tr("Check log"), [](LogFilter& filter) { filter.check.clear(); }}); }
+    if (!f.check.isEmpty()) { crumbs.append({LogChecks::titleOf(f.check), [](LogFilter& filter) { filter.check.clear(); }}); }
 
     const QList<QWidget*> before = m_crumbs->findChildren<QWidget*>(Qt::FindDirectChildrenOnly);
     for (QWidget* const old : before) {

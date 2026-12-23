@@ -248,7 +248,10 @@ public:
     QStringList queryPlanForTest(const LogFilter& filter, const LogSort& sort = {});
 
 private:
-    friend class ServiceQueue; // Its tables are in this file.
+    // Their tables are in this file.
+    friend class ServiceQueue;
+    friend class LogChecks;
+    friend class Confirmations;
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.

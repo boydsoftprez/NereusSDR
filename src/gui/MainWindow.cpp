@@ -1898,6 +1898,8 @@ warren@wpratt.com
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
 #include "logbook/SentPanels.h"
+#include "logbook/panels/CheckLogPanel.h"
+#include "logbook/panels/ConfirmationsPanel.h"
 #include "logbook/panels/LogTablePanel.h"
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
@@ -21910,6 +21912,10 @@ void MainWindow::setupLogbookPanels()
                     [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent, m_radioModel->rotorModel()); });
     addLogbookPanel(QStringLiteral("log"),
                     [this](QWidget* parent) { return new LogTablePanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("checkLog"),
+                    [this](QWidget* parent) { return new CheckLogPanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("confirmations"),
+                    [this](QWidget* parent) { return new ConfirmationsPanel(m_radioModel->logbook(), parent); });
     // A click on a spot tunes the active slice, as in the Spot List.
     addLogbookPanel(QStringLiteral("map"), [this](QWidget* parent) {
         auto* map = new MapPanel(m_radioModel->logbook(), m_radioModel->spotModel(), parent);
