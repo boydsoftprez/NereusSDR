@@ -15,6 +15,7 @@
 #include "core/wavelog/WavelogUploads.h"
 #include "core/LogCategories.h"
 #include "core/logbook/LogbookService.h"
+#include "core/logbook/LotwService.h"
 #include "core/qrz/QrzLookupService.h"
 #include "core/SliceOwnership.h"
 #include "core/station/StationSliceOwnershipPolicy.h"
@@ -120,6 +121,7 @@ void StationHost::stop()
             m_radioModel->setLogbookService(nullptr);
         }
         m_qrz.reset();
+        m_lotw.reset();
         m_logbook.reset();
     }
     // The window no longer hosts the Core: the model stages the paired
@@ -158,6 +160,8 @@ void StationHost::startLogbook()
     credentials = qEnvironmentVariable("CREDENTIALS_DIRECTORY");
 #endif
     m_qrz = std::make_unique<QrzLookupService>(m_logbook.get(), credentials.isEmpty()
+        ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
+    m_lotw = std::make_unique<LotwService>(m_logbook.get(), credentials.isEmpty()
         ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
 }
 

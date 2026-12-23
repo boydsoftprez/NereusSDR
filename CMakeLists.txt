@@ -1413,6 +1413,9 @@ set(CORE_SOURCES
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
+    src/core/logbook/LotwLog.cpp
+    src/core/logbook/LotwService.cpp
+    src/core/logbook/TqslRunner.cpp
     src/core/qrz/QrzClient.cpp
     src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
@@ -1780,6 +1783,7 @@ list(APPEND CORE_SOURCES
     src/core/session/LogbookFacade.cpp
     src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/LotwSigner.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.

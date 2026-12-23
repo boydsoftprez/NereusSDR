@@ -306,6 +306,20 @@ bool createOtherTables(QSqlDatabase& db)
         // What the operator called right in Check log. It counts while the
         // contact has that revision, and stays with this copy of the log.
         "CREATE TABLE checks_fine (uid TEXT NOT NULL, rule TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY(uid,rule))",
+        // A service's own name for a station location, which contacts name in
+        // plain text. An empty place is a contact that names none.
+        "CREATE TABLE service_places (service TEXT NOT NULL, place TEXT NOT NULL, name TEXT NOT NULL,"
+        "PRIMARY KEY(service,place))",
+        // The contacts that a service took, or had already.
+        "CREATE TABLE service_sent (service TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(service,uid))",
+        // Contacts lent to a computer that sends them to a service, all of them
+        // with one of the service's own names, and until when. One that is lent
+        // again belongs to the newer lease.
+        "CREATE TABLE service_leases (id TEXT PRIMARY KEY, service TEXT NOT NULL, name TEXT NOT NULL, until INTEGER NOT NULL,"
+        "contacts INTEGER NOT NULL, settled INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE service_lent (service TEXT NOT NULL, uid TEXT NOT NULL, lease TEXT NOT NULL, rev INTEGER NOT NULL,"
+        "PRIMARY KEY(service,uid))",
+        "CREATE INDEX service_lent_lease ON service_lent(lease)",
         "CREATE TABLE views (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE alerts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",
         "CREATE TABLE activations (id TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 1, body TEXT NOT NULL)",

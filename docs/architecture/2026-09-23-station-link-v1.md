@@ -7692,6 +7692,46 @@ These command groups need a sentence beyond the table:
   `problem`, `signedIn` and `canSignIn`. `signIn` and `test` take `user` and
   `password`; `retry` and `signOut` are as above. No answer has the user.
 
+  For `lotw`, contacts are signed by the ARRL's TQSL on a computer that has the
+  operator's certificate, so the Core lends them to a NereusSDR there. `state`
+  answers `state`, `problem`, `waiting` (without those never to be sent),
+  `refused`, `lastOk`, `nextTry`, `signedIn`, `canSignIn` and `enabled` as for
+  `wavelog`, `older` (contacts from before today, UTC, that were not sent), and
+  `locations`: each `location`, empty for contacts that name none, `tqsl`, the
+  station location in TQSL, `chosen`, `send`, `waiting`, and once it was tried
+  `result`, `lastOk` and `nextTry`. It also has `since` (the last date LoTW
+  gave), `confirmationsAt` (when they were last read), `confirmed` and
+  `notInLog` (what came of that since the Core started). `set` takes `location`
+  and `tqsl`, or `send` false for "Do not send", or neither to choose later; or
+  `enabled`. To turn it on it also needs `older`, true to send the contacts
+  from before today too. Without that nothing changes, `ok` is false, and the
+  answer has `needsStart` and the count as `older`. Sending needs no sign-in.
+  Contacts of a location that is not chosen, or not to be sent, are never lent.
+
+  `take` has `locations`, the names of the station locations in that computer's
+  TQSL, or `tqsl` false when it has no TQSL. Without either any location will
+  do. The answer has `lease`, `location`, `contacts` (up to 500, all of that
+  location), `adif`, `until` (15 minutes on) and `waitSec` 0, or an empty
+  `lease` and `waitSec`, when to ask again. No contact is lent twice at a time,
+  and what is there at 3 in the morning, the Core's time, goes that day.
+  `report` has the `lease` and `outcome`: `sent`, `all-duplicates` and
+  `some-duplicates` mean that LoTW has the contacts, and `cancelled`,
+  `rejected`, `unexpected-answer`, `program-error`, `library-error`,
+  `input-file`, `output-file`, `syntax`, `no-connection`,
+  `certificate-expired`, `program-missing`, `not-started`, `crashed`,
+  `too-long`, `no-final-line`, `disagrees` and `unknown-code` that they still
+  wait. A report after `until` counts while none of the contacts was lent again;
+  otherwise `counted` is false and nothing is marked. A contact that changed
+  meanwhile is sent again. The same report sent again changes nothing more.
+  `retry` lets everything go now, contacts that were refused too, and reads the
+  confirmations.
+
+  `signIn` and `test` take the `user` and `password` of LoTW's website, which
+  only the confirmations need, and `signOut` forgets them. `since` reads the
+  confirmations now, from `date` (`2026-12-22`) on when there is one, or all of
+  them when it is empty. It answers before that is done. No answer has the user
+  or an address of LoTW, because LoTW takes the password in the address.
+
   `lookup` has a `call`, and asks QRZ with the Core's own sign-in. The answer
   has `found`, `source` (`qrz` or `cache`), `problem`, `signedIn` and
   `record`, whose fields are all text: `call`, `name`, `attn`, `street`,
