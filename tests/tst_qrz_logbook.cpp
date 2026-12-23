@@ -731,7 +731,7 @@ private slots:
         Test::FakeLogbookAccess log;
         QJsonObject state{{"ok", true}, {"signedIn", false}};
         QJsonObject set{{"ok", false}, {"needsStart", true}, {"older", 12}};
-        log.replies = [&](const QJsonObject& request) -> QJsonObject {
+        log.answers = [&](const QJsonObject& request) -> QJsonObject {
             const QString what = request.value("do").toString();
             if (what == "state") { return state; }
             if (what == "set") { return set; }

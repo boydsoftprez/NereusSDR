@@ -1496,6 +1496,8 @@ private:
     QString tuneWindowSlice(double hz);
     QString goToSpot(int spotIndex);
     void fillContact(const QString& call);
+    // The dialog that sends a spot, for the station on the form.
+    void openSendSpot();
     std::optional<WavelogRadio> logRadioSnapshot();
     void ensureWavelog();
     friend class MiniDisplayTestAccess;

@@ -497,6 +497,7 @@
 #include "core/logbook/WsjtxLogging.h"
 #include "gui/logbook/panels/WsjtxPanel.h"
 #include "gui/AmpViewWindow.h"
+#include "core/SpotSourceHost.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
@@ -513,6 +514,7 @@
 #include "gui/logbook/panels/ImportPreview.h"
 #include "gui/logbook/panels/LogTablePanel.h"
 #include "gui/logbook/panels/MapPanel.h"
+#include "gui/logbook/SendSpotDialog.h"
 #include "gui/logbook/panels/AlertsPanel.h"
 #include "gui/logbook/panels/BandMapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
@@ -523,6 +525,7 @@
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContestInProgress.h"
+#include "models/logbook/PlaceNames.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -12167,7 +12170,8 @@ void appendCheckScenes(const Add& add)
                                      {"band", "20m"}, {"mode", "SSB"}, {"deleted", true}}}}};
         QJsonObject state{{"ok", true}, {"signedIn", false}, {"enabled", false}, {"state", "off"}, {"problem", ""}, {"waiting", 0}};
         QJsonObject start;
-        log.replies = [&state, &start, lists](const QJsonObject& request) {
+        const auto before = std::exchange(log.answers, {});
+        log.answers = [&state, &start, lists](const QJsonObject& request) {
             const QString what = request.value("do").toString();
             if (what == u"state") { return state; }
             if (what == u"compared") {
@@ -12234,7 +12238,7 @@ void appendCheckScenes(const Add& add)
         log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Core offline. What you log is kept here and sent when it is back."));
         look("-core-offline");
         log.setState(LogbookAccess::State::Ready, {});
-        log.replies = {};
+        log.answers = before;
     });
 }
 
@@ -12259,16 +12263,30 @@ void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
     AppSettings::instance().remove(QStringLiteral("WsjtxLogAutomatically"));
 }
 
+// Invented parks and summits, as a Core answers about them.
+QJsonObject answerInventedPlaces(const QJsonObject& request)
+{
+    const QHash<QString, QString> names{{"NZ-9001", "Sampleton Bay Reserve"}, {"NZ-9002", "Invented Ridge Forest"},
+                                        {"BR-9003", "Parque Inventado"}, {"OH/QR-001", "Keksitty Kukkula"},
+                                        {"US-9004", "Made Up Lake State Park"}, {"SM/QR-901", "Uppdiktad Topp"},
+                                        {"GR-9005", "Invented Olive Grove"}};
+    QJsonArray rows;
+    for (const QJsonValue& one : request.value("references").toArray()) {
+        if (names.contains(one.toString())) { rows.append(QJsonArray{one, names.value(one.toString()), 1.0, 2.0}); }
+    }
+    return {{"ok", true}, {"places", rows}, {"next", ""}};
+}
+
 // Invented spots around the radio's frequency and on other bands.
 void hearInventedSpots(SpotModel& spots, const QDateTime& now)
 {
-    struct Heard { const char* call; double mhz; const char* mode; int minutes; };
+    struct Heard { const char* call; double mhz; const char* mode; int minutes; const char* comment = ""; };
     constexpr Heard kHeard[] = {
-        {"SM5QRA", 14.2050, "USB", 2},  {"OH2QRB", 14.2150, "USB", 7},  {"JA1QRC", 14.2240, "USB", 4},
+        {"SM5QRA", 14.2050, "USB", 2, "SM/QR-901"},  {"OH2QRB", 14.2150, "USB", 7, "OH/QR-001"},  {"JA1QRC", 14.2240, "USB", 4},
         {"LU4QRD", 14.2310, "USB", 1},  {"G4QRE", 14.2360, "RADE", 3},  {"DL3QRF", 14.2415, "USB", 11},
-        {"ZL2QRI", 14.2503, "USB", 0},  {"F5QRG", 14.2510, "USB", 5},   {"EA8QRH", 14.2610, "USB", 8},
-        {"VK3QRJ", 14.2700, "USB", 14}, {"PY2QRK", 14.2850, "USB", 6},  {"W6QRL", 14.2920, "USB", 9},
-        {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3},
+        {"ZL2QRI", 14.2503, "USB", 0, "NZ-9001,NZ-9002"},  {"F5QRG", 14.2510, "USB", 5},   {"EA8QRH", 14.2610, "USB", 8},
+        {"VK3QRJ", 14.2700, "USB", 14}, {"PY2QRK", 14.2850, "USB", 6, "BR-9003 cq"},  {"W6QRL", 14.2920, "USB", 9},
+        {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3, "GR-9005"},
         {"I2QRP", 7.1550, "LSB", 16},   {"HB9QRQ", 21.0250, "CW", 5},   {"K4QRR", 21.2950, "USB", 1},
         {"CE3QRS", 28.4500, "USB", 9},  {"GM4QRT", 28.0740, "FT8", 4},
         {"3B8QXA", 21.0740, "FT8", 1},  {"OX3QXC", 7.0740, "FT8", 3},   {"5R8QXD", 18.1000, "FT8", 6},
@@ -12276,7 +12294,7 @@ void hearInventedSpots(SpotModel& spots, const QDateTime& now)
     int index = 0;
     for (const Heard& heard : kHeard) {
         spots.applySpotStatus(++index, {{"callsign", heard.call}, {"rx_freq", QString::number(heard.mhz, 'f', 6)},
-            {"mode", heard.mode}, {"source", "Cluster"},
+            {"mode", heard.mode}, {"source", "Cluster"}, {"comment", heard.comment},
             {"timestamp", QString::number(now.addSecs(-60 * heard.minutes).toSecsSinceEpoch())}});
     }
 }
@@ -12323,6 +12341,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                         panel->setSpots(&live, [](int) { return QString(); });
                         return panel;
                     });
+                log.answers = answerInventedPlaces;
                 contact.setRadioReader([reader] { return RadioNow::from(reader()); });
                 const GoToSpot stay = [](int) { return QString(); };
                 live.lightLampOf(&contact);
@@ -12344,6 +12363,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&contact, &live, stay](QWidget* parent) {
                         auto* panel = new NewContactPanel(&contact, nullptr, parent);
                         panel->setSpots(&live, stay);
+                        panel->setSpotting([] {});
                         return panel;
                     });
                 window.panels()->addKind(QStringLiteral("station"), LogbookLayouts::panelTitle(QStringLiteral("station")),
@@ -12382,6 +12402,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 }
                 if (!asIs.contains(name) && !contest) { Test::addPlainPanels(window.panels()); }
                 enterInventedContact(contact);
+                contact.setSpotted("NZ-9001,NZ-9002", {});
             }
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
             AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
@@ -12540,6 +12561,9 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         auto* const qrz = ctx.window->findChild<QrzApplet*>();
         const auto qrzBack = qScopeGuard([&] { qrz->setLogbook(ctx.model->logbook()); });
         log.answer.insert(QStringLiteral("signedIn"), true);
+        log.answers = [&log](const QJsonObject& request) {
+            return request.value("do").toString() == "places" ? answerInventedPlaces(request) : log.answer;
+        };
         qrz->setLogbook(&log); // Which is signed in to QRZ.
         contact->setRadioReader([] {
             return RadioNow::from(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt});
@@ -12550,9 +12574,66 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             visibility->setVisible(QStringLiteral("QsoLog"), true);
             visibility->setVisible(QStringLiteral("Qrz"), true);
             enterInventedContact(*contact);
+            contact->setSpotted("NZ-9001,NZ-9002", {});
         });
         if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("look-logbook-main-window")); }
     }});
+    // The dialog that sends a spot, in each of its states. The cluster is only
+    // said to be connected: nothing here connects or sends.
+    scenes.append({QStringLiteral("look-logbook-send-spot"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        Test::FakeLogbookAccess log;
+        SpotSourceHost* const sources = ctx.model->spotSourceHost();
+        const auto cluster = [sources](const QString& state) {
+            sources->setStationForwarder([](const QByteArray&, const QString&, const QString&, QString*) { return false; });
+            sources->applyStationValue("dxClusterState", state);
+        };
+        const auto show = [&](const QString& state, const QString& reference, const QJsonObject& answer,
+                              const std::function<void(SendSpotDialog&)>& pose) {
+            log.answers = [answer](const QJsonObject& request) {
+                return request.value("do").toString() == "places" ? answerInventedPlaces(request) : answer;
+            };
+            PlaceNames places;
+            places.setLogbook(&log);
+            SendSpotDialog::Ways ways;
+            ways.logbook = &log;
+            ways.sources = sources;
+            ways.places = &places;
+            ways.openSpotHub = [] {};
+            ways.openPage = [](const QUrl&) { return true; };
+            SendSpotDialog dialog(ways, {QStringLiteral("K1QRZA"), 14250000, QStringLiteral("USB"), reference}, nullptr);
+            dialog.show();
+            pump(kDialogSettleMs);
+            if (pose) { pose(dialog); }
+            pump(kDialogSettleMs);
+            dialog.adjustSize();
+            captureDialog(ctx, &dialog, QStringLiteral("look-logbook-send-spot--") + state);
+        };
+        const auto press = [](const char* name) {
+            return [name](SendSpotDialog& dialog) { dialog.findChild<QPushButton*>(QLatin1String(name))->click(); };
+        };
+        const auto result = [](bool ok, const QString& text) {
+            return QJsonObject{{"ok", true}, {"results", QJsonArray{QJsonObject{{"to", "cluster"}, {"ok", ok}, {"text", text}}}}};
+        };
+        const QString park = QStringLiteral("US-9004");
+        cluster(SpotSourceHost::kConnected);
+        show(QStringLiteral("ready"), park, {}, {});
+        show(QStringLiteral("summit"), QStringLiteral("OH/QR-001"), {}, {});
+        show(QStringLiteral("two-parks"), QStringLiteral("NZ-9001,NZ-9002"), {}, {});
+        show(QStringLiteral("too-long"), park, {}, [](SendSpotDialog& dialog) {
+            dialog.findChild<QLineEdit*>(QStringLiteral("spotComment"))->setText(QStringLiteral("a comment that is much too long"));
+        });
+        show(QStringLiteral("sent"), park, result(true, {}), press("clusterButton"));
+        show(QStringLiteral("dropped"), park,
+             result(false, QStringLiteral("The DX cluster's connection dropped while sending. The spot may have been sent.")),
+             press("clusterButton"));
+        show(QStringLiteral("no-answer"), park,
+             {{"ok", false}, {"reason", "The Core did not answer."}, {"unanswered", true}}, press("clusterButton"));
+        show(QStringLiteral("older-core"), park, {{"ok", false}, {"reason", "-"}, {"unknown", true}}, press("clusterButton"));
+        show(QStringLiteral("copied"), park, {}, press("potaButton"));
+        cluster(SpotSourceHost::kOff);
+        show(QStringLiteral("not-connected"), {}, {}, {});
+    }, true});
     add(QStringLiteral("look-logbook-menus"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
         auto* const list = window.findChild<QMenu*>(QStringLiteral("logbookPanelsMenu"));

@@ -361,6 +361,38 @@ private slots:
         }
     }
 
+    // Station logbook Task 20.
+    void aCommentThatNamesAParkOrASummitPutsItOnTheSpot_data()
+    {
+        QTest::addColumn<QString>("comment");
+        QTest::addColumn<QString>("park");
+        QTest::addColumn<QString>("summit");
+        QTest::newRow("park") << "K1ABCD on US-0001" << "US-0001" << "";
+        QTest::newRow("small letters") << "pota us-0001 cq" << "US-0001" << "";
+        QTest::newRow("two parks") << "US-1234,US-5678 cq" << "US-1234,US-5678" << "";
+        QTest::newRow("summit") << "SOTA W1/AM-001 5w" << "" << "W1/AM-001";
+        QTest::newRow("both") << "W1/AM-001 US-0001" << "US-0001" << "W1/AM-001";
+        QTest::newRow("neither") << "TNX FT8 -10 1234 EU-005 KFF-1234 B/G-0001 555-1234" << "" << "";
+    }
+    void aCommentThatNamesAParkOrASummitPutsItOnTheSpot()
+    {
+        QFETCH(QString, comment);
+        QFETCH(QString, park);
+        QFETCH(QString, summit);
+        SpotModel spots;
+        spots.applySpotStatus(1, {{"callsign", "K1ABCD"}, {"rx_freq", "14.250"}, {"comment", comment}});
+        QCOMPARE(spots.spots().value(1).park, park);
+        QCOMPARE(spots.spots().value(1).summit, summit);
+        const QJsonObject fields = SpotSourceHost::spotRecordFields(spots.spots().value(1), nullptr);
+        QCOMPARE(fields.value("park").toString(), park);
+        QCOMPARE(fields.contains("park"), !park.isEmpty());
+        QCOMPARE(fields.contains("summit"), !summit.isEmpty());
+        // Heard again by someone who only gives a report.
+        spots.applySpotStatus(1, {{"callsign", "K1ABCD"}, {"comment", "CW 20 dB"}});
+        QCOMPARE(spots.spots().value(1).park, park);
+        QCOMPARE(spots.spots().value(1).summit, summit);
+    }
+
     void aTwoMetreSpotCarriesBandTwentySeven()
     {
         // 2 m is its own band (JJ's ruling 2026-09-28): its number is 27,

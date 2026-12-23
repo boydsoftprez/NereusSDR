@@ -7,6 +7,7 @@
 #include "LogbookWire.h"
 #include "LogbookWorker.h"
 #include "ServiceQueue.h"
+#include "SpotSender.h"
 #include "core/LogbookStore.h"
 
 #include <QDir>
@@ -244,12 +245,29 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
                && !serviceName(request.value("service").toString()).isEmpty()
                && !request.value("do").toString().isEmpty()) {
         askService(request, device, context, std::move(answer));
+    } else if (request.value("request").toString() == "spot") {
+        sendSpot(request, device, context, std::move(answer));
     } else {
         m_worker->ask<bool>(context, [](LogbookStore&) { return true; }, [answer = std::move(answer)](bool) {
-            QJsonObject unknown = refused(QStringLiteral("This logbook does not know that request."));
+            QJsonObject unknown = refused(QString::fromLatin1(LogbookWire::kUnknownRequest));
             unknown.insert("unknown", true);
             answer(unknown);
         });
+    }
+}
+
+void LogbookService::setSpotSender(SpotSender* sender) { m_spotSender = sender; }
+
+void LogbookService::sendSpot(const QJsonObject& request, const LogDevice& device, QObject* context,
+                              std::function<void(QJsonObject)> answer)
+{
+    const auto reply = [to = QPointer<QObject>(context), answer = std::move(answer)](const QJsonObject& out) {
+        if (to) { QMetaObject::invokeMethod(to.data(), [answer, out] { answer(out); }, Qt::QueuedConnection); }
+    };
+    if (m_spotSender) {
+        m_spotSender->send(request, device, reply);
+    } else {
+        reply(refused(QStringLiteral("This Core does not offer sending spots.")));
     }
 }
 

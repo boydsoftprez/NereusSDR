@@ -372,6 +372,9 @@ QJsonObject SpotSourceHost::spotRecordFields(const SpotData& spot, const DxccCol
     if (const std::optional<DSPMode> mode = SpotModeResolver::dspModeForSpot(spot)) {
         fields.insert(QStringLiteral("resolvedMode"), static_cast<int>(*mode));
     }
+    // Station logbook Task 20: absent when the comment names none.
+    if (!spot.park.isEmpty()) { fields.insert(QStringLiteral("park"), spot.park); }
+    if (!spot.summit.isEmpty()) { fields.insert(QStringLiteral("summit"), spot.summit); }
     return fields;
 }
 
@@ -733,6 +736,17 @@ bool SpotSourceHost::sendCommand(const QString& source, const QString& text, QSt
     // What the local console shows for a typed command, for every window.
     emit consoleLine(source, QStringLiteral("> ") + command);
     return true;
+}
+
+bool SpotSourceHost::sendSpot(const QString& line, QString* reason)
+{
+    if (m_dxCluster && m_dxCluster->isConnected() && !m_dxCluster->isLoggedIn()) {
+        if (reason != nullptr) {
+            *reason = QStringLiteral("The DX cluster is still signing in. Try again shortly.");
+        }
+        return false;
+    }
+    return sendCommand(kDxCluster, line, reason);
 }
 
 void SpotSourceHost::clearAll()

@@ -20,6 +20,7 @@
 
 namespace NereusSDR {
 
+class PlaceNames;
 struct WavelogRadio;
 class ContestInProgress;
 
@@ -42,7 +43,7 @@ struct NEREUS_CORE_EXPORT RadioNow {
 class NEREUS_CORE_EXPORT ContactInProgress : public QObject {
     Q_OBJECT
 public:
-    enum class Origin { Empty, Typed, Log, Qrz, Radio };
+    enum class Origin { Empty, Typed, Log, Qrz, Radio, Spot };
     // How long the callsign has to rest before QRZ is asked about it.
     static constexpr int kLookupMs = 500;
     static constexpr int kRadioMs = 250;
@@ -62,6 +63,12 @@ public:
 
     void setRadio(const RadioNow& radio);
     RadioNow radio() const { return m_radio; }
+    // Where a spot says that this station is: POTA_REF, with commas between
+    // several parks, and SOTA_REF. It goes with the callsign.
+    void setSpotted(const QString& park, const QString& summit);
+    // What the parks and summits are called, for everything that shows them.
+    PlaceNames* places() const { return m_places; }
+
     // Read now and then, and once more at the moment of logging.
     void setRadioReader(std::function<RadioNow()> reader);
     void readRadio(); // Now.
@@ -159,11 +166,13 @@ private:
     QPointer<LogbookAccess> m_logbook;
     std::function<RadioNow()> m_reader;
     Fallback m_fallback;
+    PlaceNames* const m_places;
     QTimer m_radioTimer;
     QTimer m_lookupTimer;
 
     QString m_call;
     QHash<QString, QString> m_typed;
+    QHash<QString, QString> m_fromSpot;
     QString m_band, m_mode; // As picked.
     RadioNow m_radio;
     QString m_locationId, m_contest;

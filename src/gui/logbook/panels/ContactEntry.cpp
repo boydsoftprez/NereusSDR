@@ -8,6 +8,7 @@
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/ContestInProgress.h"
 #include "models/logbook/LogbookAccess.h"
+#include "models/logbook/PlaceNames.h"
 
 #include <QComboBox>
 #include <QGridLayout>
@@ -69,6 +70,10 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     top->addLayout(names, 1);
     top->addWidget(new StationPhoto(contact, {58, 58}, this), 0, Qt::AlignTop);
     column->addLayout(top);
+    m_where = makeLabel(QStringLiteral("where"), 13, Style::kGreenText, this);
+    m_where->setWordWrap(true);
+    column->addWidget(m_where);
+    connect(contact->places(), &PlaceNames::changed, this, &ContactEntry::refresh);
     column->addWidget(new StationLamps(contact, this));
 
     m_pickers = new QWidget(this);
@@ -273,6 +278,9 @@ void ContactEntry::refresh()
         if (!part.trimmed().isEmpty()) { who << part.trimmed(); }
     }
     setWords(m_who, who.join(QStringLiteral(", ")));
+    const QString where = contact.places()->words(contact.value("POTA_REF"), contact.value("SOTA_REF"));
+    setWords(m_where, where);
+    m_where->setVisible(!where.isEmpty());
 
     const auto pick = [&contact](QComboBox* box, const QString& name) {
         const QSignalBlocker quiet(box);

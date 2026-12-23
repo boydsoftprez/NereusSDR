@@ -23,6 +23,8 @@ public:
     NewContactPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent);
     // What Next needed goes by. Without it the button is off.
     void setSpots(LiveSpots* spots, GoToSpot go);
+    // Opens the dialog that sends a spot. Without it that button is off.
+    void setSpotting(std::function<void()> open);
     QString id() const override { return QStringLiteral("new"); }
     QString title() const override;
     QSize usableMinimum() const override { return {290, 300}; }
@@ -35,6 +37,7 @@ private:
     ContactInProgress* const m_contact;
     LiveSpots* m_spots{nullptr};
     GoToSpot m_go;
+    std::function<void()> m_openSpot;
     ContactEntry* m_entry;
     QHBoxLayout* m_second; // For the last two buttons, when one row is too narrow.
     QPushButton* m_next;

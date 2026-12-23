@@ -7,6 +7,7 @@
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/wavelog/WavelogSync.h"
+#include "models/logbook/PlaceNames.h"
 
 #include <QLocale>
 #include <QTimeZone>
@@ -88,7 +89,7 @@ RadioNow RadioNow::from(const std::optional<WavelogRadio>& radio)
 
 ContactInProgress::ContactInProgress(QObject* parent, std::function<QDateTime()> now)
     : QObject(parent), m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); }),
-      m_contestRun(new ContestInProgress(this, m_now))
+      m_places(new PlaceNames(this)), m_contestRun(new ContestInProgress(this, m_now))
 {
     connect(m_contestRun, &ContestInProgress::changed, this, &ContactInProgress::changed);
     m_radioTimer.setInterval(kRadioMs);
@@ -103,6 +104,7 @@ void ContactInProgress::setLogbook(LogbookAccess* logbook)
     if (m_logbook == logbook) { return; }
     if (m_logbook) { disconnect(m_logbook, nullptr, this, nullptr); }
     m_logbook = logbook;
+    m_places->setLogbook(logbook);
     m_answered.reset();
     m_asking = false;
     m_filled = QUuid();
@@ -147,6 +149,7 @@ void ContactInProgress::forgetStation()
     m_earlier.clear();
     m_workedOn.clear();
     m_fromLog.clear();
+    m_fromSpot.clear();
     m_logKnown = false;
     m_answered.reset();
     m_lookup = Lookup::None;
@@ -173,12 +176,23 @@ void ContactInProgress::type(const QString& adifName, const QString& value)
     }
     // Taking a value out counts. With nothing there, the field is untouched again.
     const bool expected = field == u"SRX_STRING" && !m_contestRun->expected(m_call, m_earlier).isEmpty();
-    if (value.isEmpty() && !isReport(field) && !expected && m_fromLog.value(field).isEmpty() && m_fromQrz.value(field).isEmpty()) {
+    if (value.isEmpty() && !isReport(field) && !expected && m_fromSpot.value(field).isEmpty()
+        && m_fromLog.value(field).isEmpty() && m_fromQrz.value(field).isEmpty()) {
         m_typed.remove(field);
     } else {
         m_typed.insert(field, value);
     }
     if (field == u"STATE") { askLog(); }
+    emit changed();
+}
+
+void ContactInProgress::setSpotted(const QString& park, const QString& summit)
+{
+    QHash<QString, QString> spotted;
+    if (!park.isEmpty()) { spotted.insert("POTA_REF", park); }
+    if (!summit.isEmpty()) { spotted.insert("SOTA_REF", summit); }
+    if (spotted == m_fromSpot) { return; }
+    m_fromSpot = spotted;
     emit changed();
 }
 
@@ -207,6 +221,7 @@ ContactInProgress::Origin ContactInProgress::origin(const QString& adifName) con
     if (field == u"FREQ" || field == u"SUBMODE") { return value(field).isEmpty() ? Origin::Empty : Origin::Radio; }
     if (m_typed.contains(field)) { return Origin::Typed; }
     if (isReport(field)) { return Origin::Radio; }
+    if (!m_fromSpot.value(field).isEmpty()) { return Origin::Spot; }
     if (!m_fromLog.value(field).isEmpty()) { return Origin::Log; }
     return m_fromQrz.value(field).isEmpty() ? Origin::Empty : Origin::Qrz;
 }
@@ -227,6 +242,7 @@ QString ContactInProgress::value(const QString& adifName) const
         return in == u"CW" || in == u"DATA" ? QStringLiteral("599") : QStringLiteral("59");
     }
     if (field == u"SRX_STRING") { return m_contestRun->expected(m_call, m_earlier); }
+    if (const QString spotted = m_fromSpot.value(field); !spotted.isEmpty()) { return spotted; }
     const QString logged = m_fromLog.value(field);
     return logged.isEmpty() ? m_fromQrz.value(field) : logged;
 }
@@ -368,7 +384,7 @@ void ContactInProgress::log()
     put("QSO_DATE", at.toString(QStringLiteral("yyyyMMdd")));
     put("TIME_ON", at.toString(QStringLiteral("HHmmss")));
     for (const char* field : {"FREQ", "BAND", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD", "NAME", "GRIDSQUARE", "QTH",
-                              "STATE", "CNTY"}) {
+                              "STATE", "CNTY", "POTA_REF", "SOTA_REF"}) {
         put(QString::fromLatin1(field), value(QString::fromLatin1(field)));
     }
     for (auto it = m_typed.cbegin(); it != m_typed.cend(); ++it) { put(it.key(), it.value()); }

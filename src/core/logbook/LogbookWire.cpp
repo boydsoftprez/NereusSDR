@@ -253,7 +253,9 @@ QJsonObject readReply(const QString& text)
     const QJsonObject json = QJsonDocument::fromJson(text.toUtf8()).object();
     if (!json.isEmpty() && !json.contains("error")) { return json; }
     const QString reason = json.value("error").toString();
-    return {{"ok", false}, {"reason", reason.isEmpty() ? QStringLiteral("The Core did not answer.") : reason}};
+    QJsonObject out{{"ok", false}, {"reason", reason.isEmpty() ? QStringLiteral("The Core did not answer.") : reason}};
+    if (reason == QLatin1StringView(kUnknownRequest)) { out.insert("unknown", true); }
+    return out;
 }
 
 Answer answer(LogbookStore& store, const QString& request, const Asker& asker)

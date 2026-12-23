@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 
 #include <functional>
 #include <memory>
@@ -16,6 +17,7 @@ namespace NereusSDR {
 class LogbookBackups;
 class LogbookWorker;
 class LogService;
+class SpotSender;
 
 struct NEREUS_CORE_EXPORT LogbookPlaces {
     QString logPath;
@@ -66,8 +68,13 @@ public:
     //
     // {"request":"lookup","call":"K1ABCD","photo":false} asks QRZ about a
     // station. QrzLookupService says how it is answered.
+    //
+    // {"request":"spot","call":"K1ABCD","hz":14250000,"comment":"","to":["cluster"]}
+    // sends a spot, as SpotSender::send answers it.
     void request(const QJsonObject& request, const LogDevice& device, QObject* context,
                  std::function<void(QJsonObject)> answer);
+    // What sends the spots. Not owned.
+    void setSpotSender(SpotSender* sender);
 
     // The logging services this program runs, one for each id. A service takes
     // itself off before it goes.
@@ -94,6 +101,8 @@ signals:
     void documentChanged();
 
 private:
+    void sendSpot(const QJsonObject& request, const LogDevice& device, QObject* context,
+                  std::function<void(QJsonObject)> answer);
     void askService(const QJsonObject& request, const LogDevice& device, QObject* context,
                     std::function<void(QJsonObject)> answer);
     void logOpened(bool ok, bool readOnly, const QString& reason);
@@ -107,6 +116,7 @@ private:
     std::unique_ptr<LogbookWorker> m_worker;
     std::unique_ptr<LogbookBackups> m_backups;
     QHash<QString, LogService*> m_services;
+    QPointer<SpotSender> m_spotSender;
     bool m_ready{false};
     bool m_usable{false};
     bool m_readable{false};

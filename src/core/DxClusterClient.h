@@ -74,6 +74,9 @@ public:
     void connectToCluster(const QString& host, quint16 port, const QString& callsign);
     void disconnect();
     bool isConnected() const { return m_connected; }
+    // NereusSDR addition (station logbook): the cluster asked for a callsign
+    // and was given it. A line sent before that is taken as the callsign.
+    bool isLoggedIn() const { return m_connected && m_loggedIn; }
 
     void sendCommand(const QString& cmd);
 

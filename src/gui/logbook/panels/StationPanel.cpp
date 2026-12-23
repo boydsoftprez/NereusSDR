@@ -12,6 +12,7 @@
 #include "models/RotorModel.h"
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LogbookAccess.h"
+#include "models/logbook/PlaceNames.h"
 
 #include <QDesktopServices>
 #include <QGridLayout>
@@ -84,7 +85,7 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
     grid->setVerticalSpacing(3);
     grid->setColumnStretch(1, 1);
     int row = 0;
-    for (const auto& [name, title] : {std::pair{"grid", tr("Grid")}, {"county", tr("County")}, {"class", tr("License")},
+    for (const auto& [name, title] : {std::pair{"where", tr("At")}, {"grid", tr("Grid")}, {"county", tr("County")}, {"class", tr("License")},
                                       {"previousCall", tr("Was")}, {"qslVia", tr("QSL via")}, {"confirms", tr("Confirms by")},
                                       {"email", tr("Email")}, {"web", tr("Web")}, {"qrz", tr("QRZ")}}) {
         QLabel* const head = makeLabel(QStringLiteral("detailTitle"), 12, Style::kTextSecondary, m_body);
@@ -141,6 +142,9 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
             say({}, {});
             present(false); // The operator went on with the entry.
         }
+        if (!m_showsChosen) { refresh(); }
+    });
+    connect(contact->places(), &PlaceNames::changed, this, [this] {
         if (!m_showsChosen) { refresh(); }
     });
     connect(contact, &ContactInProgress::cleared, this, [this] {
@@ -249,6 +253,7 @@ void StationPanel::refresh()
         put(label, words);
         head->setVisible(!words.isEmpty());
     };
+    detail("where", contact.places()->words(contact.value("POTA_REF"), contact.value("SOTA_REF")));
     detail("grid", contact.value("GRIDSQUARE").trimmed());
     detail("county", text("county"));
     detail("class", text("class"));

@@ -18,6 +18,8 @@
 #include "core/logbook/QrzLogbook.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LotwService.h"
+#include "core/logbook/ParkNames.h"
+#include "core/logbook/SummitList.h"
 #include "core/qrz/QrzLookupService.h"
 #include "core/SliceOwnership.h"
 #include "core/station/StationSliceOwnershipPolicy.h"
@@ -122,6 +124,8 @@ void StationHost::stop()
         if (m_radioModel && m_radioModel->logbookService() == m_logbook.get()) {
             m_radioModel->setLogbookService(nullptr);
         }
+        m_summits.reset();
+        m_parks.reset();
         m_qrz.reset();
         m_eqsl.reset();
         m_qrzLogbook.reset();
@@ -171,6 +175,8 @@ void StationHost::startLogbook()
         ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
     m_lotw = std::make_unique<LotwService>(m_logbook.get(), credentials.isEmpty()
         ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
+    m_parks = std::make_unique<ParkNames>(m_logbook.get(), [] { return QDateTime::currentDateTimeUtc(); });
+    m_summits = std::make_unique<SummitList>(m_logbook.get());
 }
 
 bool StationHost::start()

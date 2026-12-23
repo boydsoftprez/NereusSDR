@@ -2181,6 +2181,7 @@ mw0lge@grange-lane.co.uk
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
 #include "core/logbook/LogbookService.h"
+#include "core/logbook/SpotSender.h"
 #include "core/wavelog/WavelogSync.h"
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LocalLogbookAccess.h"
@@ -5960,6 +5961,11 @@ void RadioModel::setLogbookService(LogbookService* service)
 {
     m_logbookService = service;
     m_ownLogbook->setService(service);
+    // The DX cluster is the one of the program that runs the radio.
+    if (service && m_role == Role::Local) {
+        if (!m_spotSender) { m_spotSender = new SpotSender(m_spotSourceHost.get(), this); }
+        service->setSpotSender(m_spotSender);
+    }
 }
 LogbookAccess* RadioModel::logbook() const { return m_logbook ? m_logbook.data() : m_ownLogbook.get(); }
 void RadioModel::setLogbook(LogbookAccess* logbook)
