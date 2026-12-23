@@ -146,6 +146,10 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
         }
         return QStringLiteral("%1 refused the password. Enter it again.").arg(name);
     case ServiceProblem::SubscriptionEnded:
+        if (service == u"qrzLogbook") {
+            return QStringLiteral("Your QRZ subscription has ended, and the QRZ logbook needs one. Renew it on QRZ.com, "
+                                  "then try again. Logging continues.");
+        }
         return QStringLiteral("The %1 subscription has ended, so the address, grid, photo and QSL details stop. "
                               "Logging continues.").arg(name);
     case ServiceProblem::CertificateExpired:

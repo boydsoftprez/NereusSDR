@@ -7780,6 +7780,48 @@ These command groups need a sentence beyond the table:
   now, with `all` true from the beginning. Both answer before that is done. No
   answer has the user.
 
+  For `qrzLogbook`, the operator's own logbook at QRZ, `state` answers `state`
+  (`off` too while nothing is sent), `problem`, `waiting`, `refused`, `lastOk`,
+  `nextTry`, `signedIn`, `canSignIn`, `enabled`, `older`, `confirmed` and
+  `notInLog` as for `eqsl`, and `keyRefused`, `callsign` (whose logbook the key
+  is for, when QRZ says so), `otherCallsign` (true while that is not the
+  station's: nothing is sent or read then), `nightly`, `confirmationsAt` and
+  `changedSinceSent`, how many contacts were corrected or deleted after they
+  were sent, which QRZ is not told. `signIn` and `test` take the logbook's own
+  `key`, and answer `callsign`; `signIn` also `otherCallsign`. `signOut` turns
+  sending off too. `set` takes `enabled`, with `older` as for `eqsl`, or
+  `confirmations` (whether they come every night), or `acceptCallsign` true to
+  use a key of another callsign for this station. `retry` tries everything again,
+  and `checkConfirmations` asks for them now, with `all` true from the beginning.
+
+  `compare` begins to read the whole logbook at QRZ and answers its id as
+  `compare` before that is done. While there is one, `state` has `compare`:
+  `id`, `phase` (`reading`, `comparing`, `done` or `failed`), `read` (contacts so
+  far), `problem`, and when it is done `at`, `onlyThere`, `onlyHere`,
+  `different`, `confirmations` (new ones), `confirmedCalls` (some of those),
+  `same`, `deletedHere` and `unreadable`, all counts but the first and the
+  calls. It changes nothing. `compared` has that id as `compare`, a `list` and
+  `after`, and answers `total`, up to 64 `rows` and `next`, where to go on, when
+  there are more. In `onlyThere` a row has `row`, `call`, `at`, `band`, `mhz`,
+  `mode`, `country` and `confirmed`; in `onlyHere` `row`, `uid`, `call`, `at`,
+  `band` and `mode`; in `different` `row`, `uid`, `call`, `at` and `fields`,
+  each with the ADIF `name` and what `here` and `there` say. The lists `added`
+  (each `uid` of the last bringing in) and `changed` (those of
+  `changedSinceSent`, with `deleted`) need no `compare`. `stop` forgets the
+  comparison.
+
+  `bringIn` has `compare`, `contacts` (`all` true with the rows of `onlyThere`
+  that are left out as `except`, or `all` false with those wanted as `only`),
+  `confirmations`, whether to take the new ones, and `use`, each a `row` of
+  `different` and the `fields` for which QRZ is right. It answers before it is
+  done, and the comparison is over. `state` then has `bringIn`: `phase`
+  (`running`, `done` or `failed`), `asked`, `added`, `confirmed`, `changed`,
+  `left` (that the log had already, or that changed meanwhile), `problem` and
+  `group`, which Undo takes back as one. From 20 contacts on the log is backed
+  up first, and nothing is changed when it cannot be. Contacts that come this way
+  never go back to QRZ, and to another service only with `send`. No answer ever
+  holds the key.
+
   `confirmations` has an `action`. `list` answers `total` and `confirmations`,
   up to 200 of those that fit no contact in the log, or more than one: `id`,
   `service` (`lotw`, `eqsl` or `qrzLogbook`), `call`, `at` (or empty), `band`,

@@ -1450,8 +1450,8 @@ bool LogbookStore::applyChange(Writing& writing, const ContactChange& change, Ap
         const QString name = it.key().toUpper();
         // A backup may hold a name that was stored before names were checked,
         // and a file that is imported one from another program.
-        const bool stored = (writing.set.source == LogSource::Backup || writing.set.source == LogSource::Import)
-            && isStoredName(name);
+        const bool stored = (writing.set.source == LogSource::Backup || writing.set.source == LogSource::Import
+                             || writing.set.source == LogSource::QrzLogbook) && isStoredName(name);
         if (!stored && !isFieldName(name)) { return refuse(QStringLiteral("A detail of this contact has a name ADIF does not allow.")); }
         fields.insert(name, it.value());
     }
@@ -1552,10 +1552,16 @@ bool LogbookStore::laterChanges(const QString& group, QVector<QUuid>& blocking, 
     QVector<Later> later;
     {
         QSqlQuery query(m_db);
+        // A contact that was added can go to Deleted again although a service
+        // has confirmed it since, which happens by itself.
         query.prepare(QStringLiteral(
             "SELECT DISTINCT c.uid,c.group_id,c.undoes,g.first FROM "
-            "(SELECT uid,min(seq) AS first FROM changes WHERE group_id=? AND NOT %1 GROUP BY uid) g "
-            "JOIN changes c ON c.uid=g.uid AND c.seq>g.first WHERE c.group_id<>? AND NOT %1 ORDER BY g.first")
+            "(SELECT uid,min(seq) AS first,kind AS began FROM changes WHERE group_id=? AND NOT %1 GROUP BY uid) g "
+            "JOIN changes c ON c.uid=g.uid AND c.seq>g.first WHERE c.group_id<>? AND NOT %1 "
+            "AND NOT (g.began='add' AND c.kind='edit' AND c.source IN ('lotw','eqsl','qrz') "
+            "AND NOT EXISTS(SELECT 1 FROM json_each(c.fields) j WHERE j.key NOT IN "
+            "('LOTW_QSL_RCVD','LOTW_QSLRDATE','EQSL_QSL_RCVD','EQSL_QSLRDATE','APP_QRZLOG_STATUS','APP_QRZLOG_QSLDATE'))) "
+            "ORDER BY g.first")
                           .arg(QLatin1StringView(kIsNote)));
         query.addBindValue(group);
         query.addBindValue(group);

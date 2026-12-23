@@ -295,7 +295,9 @@ private:
     friend class ServiceQueue;
     friend class LogChecks;
     friend class Confirmations;
+    friend class ServiceLog;
     friend class EqslLog;
+    friend class QrzComparison;
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.

@@ -488,7 +488,7 @@ Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 `-dx-chase-quiet` (its alerts dismissed), `-trouble` (a service that needs the operator), `-filled` (the map fills the
 window) and `-menus`. New contact, Station, Map, Log, Check log,
-Confirmations, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
+Confirmations, Your QRZ logbook, On the air, Band map and Alerts are the real panels, with an invented callsign entered,
 invented spots and three alerts. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` and `-chosen-review` a contact chosen in the Log panel and shown in Station, then all of them
 (`-several`) and one just deleted there (`-deleted`), and `-map-sizes` the map panel by itself at its smallest, at half the
@@ -505,6 +505,8 @@ figures opened its contacts, and `-stats-sizes` the panel by itself at its
 smallest, whole at several widths, and without contacts.
 `-awards` has the real Awards panel, and `-awards-sizes` shows it by itself at
 its smallest, in half and in a whole window, and with each award.
+`-qrz` is Your QRZ logbook in each of its states, from `-off` and `-older` to
+`-comparing`, `-compared`, `-subscription` and `-key-refused`.
 A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
 except in Operate, Map, Digital, DX chase and Review, which leave those out.

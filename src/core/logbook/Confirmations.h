@@ -27,6 +27,7 @@ struct ConfirmationReport {
     QVector<LogEntry> noMatch, twoMatches;
     QUuid group;     // For Undo. Null when nothing was changed.
     QString problem; // Why it was not finished, for the operator.
+    qint64 seq{0};   // The newest change of the log when they were compared.
 };
 
 // How a set of changes gets into the log: LogbookService::apply, or
@@ -99,6 +100,16 @@ public:
                               const ConfirmationReport& report, qsizetype& next);
     // Those that the operator has not hidden, up to `most`.
     static UnmatchedConfirmations unmatched(LogbookStore& store, int most);
+    // Of the kept ones after `after`, those to compare again, because a contact
+    // with that callsign was logged or changed since. It looks at up to
+    // LogbookStore::kBatch of them, hidden ones too, and gives those of one
+    // service. applyConfirmations() then takes off the list what fits.
+    struct Again {
+        LogSource source{LogSource::Lotw};
+        QVector<LogEntry> records;
+        qint64 last{0}; // Go on after this one. 0 when there are no more.
+    };
+    static Again compareAgain(LogbookStore& store, qint64 after);
     static bool hideUnmatched(LogbookStore& store, qint64 id, bool hidden);
 
     // Every country, US state and CQ zone that was worked and is not confirmed
