@@ -345,6 +345,16 @@ private slots:
         QTRY_VERIFY(button("startFieldDay")->isEnabled());
         QVERIFY(button("startFieldDay")->isVisible());
         QVERIFY(!form.findChild<QLineEdit*>("exchange")->isVisible());
+        // The zone of CQ World Wide follows the callsign until it is typed.
+        button("startCqWw")->click();
+        QPointer<ContestSetup> cqWw = panel.findChild<ContestSetup*>();
+        QVERIFY(cqWw);
+        QCOMPARE(cqWw->findChild<QLineEdit*>("contestSent")->text(), "5");
+        cqWw->findChild<QLineEdit*>("contestCall")->setText("DL1QRA");
+        QCOMPARE(cqWw->findChild<QLineEdit*>("contestSent")->text(), "14");
+        QVERIFY(cqWw->findChild<QPushButton*>("contestSave")->isEnabled());
+        cqWw->reject();
+        QTRY_VERIFY(!cqWw);
         button("startFieldDay")->click();
         auto* const setUp = panel.findChild<ContestSetup*>();
         QVERIFY(setUp);
@@ -372,7 +382,7 @@ private slots:
         QCOMPARE(entry->problem(), "");
         QTest::keyClick(exchange, Qt::Key_Return);
         QTRY_COMPARE(words(panel, "contestScore"), "2");
-        QCOMPARE(words(panel, "latestExchange0"), "1D ONS");
+        QCOMPARE(words(panel, "contestLatest"), "VE3QRC 20m 1D ONS");
         QVERIFY(button("exportContest")->isEnabled());
         const LogContact saved = inLog<LogPage>(*core.logbook.worker(), [](LogbookStore& store) { return store.page({}, {}, 0, -1); }).rows.value(0);
         const QMap<QString, QString> expected{{"CONTEST_ID", "ARRL-FIELD-DAY"}, {"STX", "1"}, {"SRX", ""}, {"STX_STRING", "3A CT"},

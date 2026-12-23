@@ -171,7 +171,7 @@ private slots:
         QTemporaryDir folder;
         Test::FakeLogbookAccess log;
         log.openLog(folder.filePath("log.sqlite"));
-        CabrilloDialog none(&log, nullptr);
+        CabrilloDialog none(&log, {}, nullptr);
         auto* const problem = none.findChild<QLabel*>("cabrilloProblem");
         QTRY_COMPARE(problem->text(), "There is no contest in this logbook yet. Start one in the Contest panel.");
         QVERIFY(!none.findChild<QPushButton*>("cabrilloSave")->isEnabled());
@@ -186,7 +186,7 @@ private slots:
             return store.apply(set).status == ApplyResult::Status::Applied;
         }, [&](bool ok) { ready = ok; });
         QTRY_VERIFY(ready);
-        CabrilloDialog form(&log, nullptr);
+        CabrilloDialog form(&log, {}, nullptr);
         QSignalSpy exported(&form, &CabrilloDialog::exported);
         auto* const save = form.findChild<QPushButton*>("cabrilloSave");
         auto* const location = form.findChild<QLineEdit*>("cabrilloLocation");

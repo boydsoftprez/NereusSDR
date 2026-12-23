@@ -65,10 +65,7 @@ ContestPanel::ContestPanel(ContestInProgress* contest, QWidget* parent) : Logboo
     auto* column = new QVBoxLayout(inside);
     column->setContentsMargins(10, 8, 10, 8);
     column->setSpacing(8);
-    m_idle = makeIdle();
-    column->addWidget(m_idle);
-    m_running = makeRunning();
-    column->addWidget(m_running);
+    // Above the rest, so that a small panel shows it too.
     m_reason = makeLabel(QStringLiteral("contestReason"), 12, Style::kAmberText, inside);
     m_reason->setWordWrap(true);
     column->addWidget(m_reason);
@@ -76,6 +73,10 @@ ContestPanel::ContestPanel(ContestInProgress* contest, QWidget* parent) : Logboo
     m_done->setWordWrap(true);
     m_done->hide();
     column->addWidget(m_done);
+    m_idle = makeIdle();
+    column->addWidget(m_idle);
+    m_running = makeRunning();
+    column->addWidget(m_running);
     column->addStretch();
     scroll->setWidget(inside);
     auto* all = new QVBoxLayout(this);
@@ -146,9 +147,10 @@ QWidget* ContestPanel::makeRunning()
     auto* column = new QVBoxLayout(page);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(6);
+    m_head = new QBoxLayout(QBoxLayout::LeftToRight);
+    m_head->setSpacing(5);
     m_name = makeLabel(QStringLiteral("contestName"), 15, Style::kTextPrimary, page, true);
-    m_name->setWordWrap(true);
-    column->addWidget(m_name);
+    m_head->addWidget(m_name, 1);
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(5);
     QPushButton* const file = makeButton(QStringLiteral("exportContest"), tr("Export Cabrillo…"), page);
@@ -163,22 +165,33 @@ QWidget* ContestPanel::makeRunning()
     m_needCore << change << end;
     for (QPushButton* const button : {file, change, end}) { buttons->addWidget(button); }
     buttons->addStretch();
-    column->addLayout(buttons);
+    m_head->addLayout(buttons);
+    column->addLayout(m_head);
 
+    auto* scores = new QHBoxLayout;
+    m_sends = makeLabel(QStringLiteral("contestCallAndSent"), 13, Style::kTextSecondary, page);
+    m_sends->setWordWrap(true);
+    scores->addWidget(m_sends, 1);
     m_total = makeLabel(QStringLiteral("contestScore"), 38, Style::kAmberText, page, true, true);
     m_total->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_total->setAccessibleName(tr("Score"));
-    column->addWidget(m_total);
+    scores->addWidget(m_total);
+    column->addLayout(scores);
     auto* figures = new QGridLayout;
-    figures->setHorizontalSpacing(8);
+    figures->setHorizontalSpacing(6);
     figures->setVerticalSpacing(0);
     int at = 0;
     for (const char* name : {"contestContacts", "contestPoints", "contestMultipliers", "contestRate"}) {
         const QString key = QString::fromLatin1(name);
-        QLabel* const value = makeLabel(key, 18, Style::kTextPrimary, page, true, true);
-        QLabel* const words = makeLabel(key + QStringLiteral("Title"), 11, Style::kTextSecondary, page);
-        figures->addWidget(value, 0, at);
-        figures->addWidget(words, 1, at);
+        QFrame* const box = makeBox(key + QStringLiteral("Box"), page);
+        auto* inside = new QVBoxLayout(box);
+        inside->setContentsMargins(7, 3, 4, 4);
+        inside->setSpacing(0);
+        QLabel* const value = makeLabel(key, 18, kCallColour, box, true, true);
+        QLabel* const words = makeLabel(key + QStringLiteral("Title"), 11, Style::kTextSecondary, box);
+        inside->addWidget(value);
+        inside->addWidget(words);
+        figures->addWidget(box, 0, at);
         figures->setColumnStretch(at++, 1);
         m_figures.insert(value->objectName(), value);
         m_figures.insert(words->objectName(), words);
@@ -194,16 +207,31 @@ QWidget* ContestPanel::makeRunning()
     m_notes = makeLabel(QStringLiteral("contestNotes"), 12, Style::kTextSecondary, page);
     m_notes->setWordWrap(true);
     column->addWidget(m_notes);
-    m_latest = new QGridLayout;
-    m_latest->setHorizontalSpacing(10);
-    m_latest->setVerticalSpacing(2);
-    m_latest->setColumnStretch(2, 1);
-    column->addLayout(m_latest);
+    m_latest = makeLabel(QStringLiteral("contestLatest"), 13, Style::kTextPrimary, page);
+    m_latest->setWordWrap(true);
+    column->addWidget(m_latest);
     m_first = makeLabel(QStringLiteral("contestFirst"), 13, Style::kTextSecondary, page);
     m_first->setText(tr("Log your first contact to start the clock."));
     m_first->setWordWrap(true);
     column->addWidget(m_first);
     return page;
+}
+
+// The buttons go below the name where one row is too narrow for both.
+void ContestPanel::arrange()
+{
+    constexpr int kEdges = 34; // The margins and a scroll bar.
+    int needed = kEdges + m_name->sizeHint().width() + m_head->spacing();
+    for (const char* name : {"exportContest", "changeContest", "endContest"}) {
+        needed += findChild<QPushButton*>(QLatin1String(name))->sizeHint().width() + m_head->spacing();
+    }
+    m_head->setDirection(width() >= needed ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+}
+
+void ContestPanel::resizeEvent(QResizeEvent* event)
+{
+    LogbookPanel::resizeEvent(event);
+    arrange();
 }
 
 void ContestPanel::say(const QString& problem)
@@ -251,7 +279,9 @@ void ContestPanel::refresh()
         }
         return;
     }
-    setWords(m_name, tr("%1 · %2 sends %3").arg(Contests::nameOf(session.contest), session.call, session.sent));
+    setWords(m_name, Contests::nameOf(session.contest));
+    setWords(m_sends, tr("%1 sends %2").arg(session.call, session.sent));
+    arrange();
     showScore();
 }
 
@@ -296,9 +326,9 @@ void ContestPanel::showScore()
         const char* const shade = worked ? Style::kTextPrimary : Style::kTextSecondary;
         cell(line.band, row, 0, shade)->setStyleSheet(QStringLiteral("QLabel { color: %1; background: transparent; }")
                                                          .arg(bandColour(line.band).name()));
-        cell(number(line.contacts), row, 1, shade);
-        cell(number(line.points), row, 2, shade);
-        if (!fieldDay) { cell(number(line.multipliers), row, 3, shade); }
+        cell(worked ? number(line.contacts) : QString(), row, 1, shade);
+        cell(worked ? number(line.points) : QString(), row, 2, shade);
+        if (!fieldDay) { cell(worked ? number(line.multipliers) : QString(), row, 3, shade); }
         ++row;
     }
 
@@ -312,20 +342,13 @@ void ContestPanel::showScore()
     setWords(m_notes, notes.join(u' '));
     m_notes->setVisible(!notes.isEmpty());
 
-    empty(m_latest);
-    int line = 0;
+    QStringList latest;
     for (const LogContact& contact : m_contest->latest()) {
-        QLabel* const call = makeLabel(QStringLiteral("latestCall%1").arg(line), 13, kCallColour, m_running, true);
-        call->setText(contact.entry.call.toUpper());
-        QLabel* const band = makeLabel(QStringLiteral("latestBand%1").arg(line), 13, Style::kTextPrimary, m_running);
-        band->setText(contact.entry.band);
-        band->setStyleSheet(QStringLiteral("QLabel { color: %1; background: transparent; }").arg(bandColour(contact.entry.band).name()));
-        QLabel* const exchange = makeLabel(QStringLiteral("latestExchange%1").arg(line), 13, Style::kTextSecondary, m_running);
-        exchange->setText(contact.field(QStringLiteral("SRX_STRING")));
-        m_latest->addWidget(call, line, 0);
-        m_latest->addWidget(band, line, 1);
-        m_latest->addWidget(exchange, line++, 2);
+        latest << QStringList{contact.entry.call.toUpper(), contact.entry.band, contact.field(QStringLiteral("SRX_STRING"))}
+                      .join(u' ').simplified();
     }
+    setWords(m_latest, latest.join(QStringLiteral(" · ")));
+    m_latest->setVisible(!latest.isEmpty());
     m_first->setVisible(m_contest->isScoreKnown() && m_contest->latest().isEmpty());
 }
 
@@ -349,7 +372,7 @@ void ContestPanel::setUp(const QString& contest, bool change)
 
 void ContestPanel::exportFile()
 {
-    CabrilloDialog* const dialog = CabrilloDialog::open(m_contest->logbook(), window());
+    CabrilloDialog* const dialog = CabrilloDialog::open(m_contest->logbook(), m_contest->session(), window());
     connect(dialog, &CabrilloDialog::exported, this, [this](const QString& words) {
         setWords(m_done, words);
         m_done->show();
@@ -467,7 +490,7 @@ ContestSession ContestSetup::entered() const
 void ContestSetup::check()
 {
     // Signals come while the form is still being made.
-    if (!m_save || !m_problem || (m_fieldDay && !m_bonus)) { return; }
+    if (!m_save || !m_problem || !m_call || !m_sent || (m_fieldDay && !m_bonus)) { return; }
     if (!m_fieldDay && !m_sentTyped && !m_call->text().trimmed().isEmpty()) {
         LogEntry own;
         own.call = m_call->text();

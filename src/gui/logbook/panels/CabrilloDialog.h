@@ -21,9 +21,9 @@ class LogbookAccess;
 class NEREUS_GUI_EXPORT CabrilloDialog final : public QDialog {
     Q_OBJECT
 public:
-    // Of the contest that runs, or of the last one. Deletes itself.
-    static CabrilloDialog* open(LogbookAccess* logbook, QWidget* parent);
-    CabrilloDialog(LogbookAccess* logbook, QWidget* parent);
+    // Without a known contest it is the newest in the log. Deletes itself.
+    static CabrilloDialog* open(LogbookAccess* logbook, const ContestSession& contest, QWidget* parent);
+    CabrilloDialog(LogbookAccess* logbook, const ContestSession& contest, QWidget* parent);
 
     void saveTo(const QString& path);
 

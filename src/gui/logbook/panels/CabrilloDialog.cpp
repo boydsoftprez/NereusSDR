@@ -39,15 +39,16 @@ struct Choice {
 
 } // namespace
 
-CabrilloDialog* CabrilloDialog::open(LogbookAccess* logbook, QWidget* parent)
+CabrilloDialog* CabrilloDialog::open(LogbookAccess* logbook, const ContestSession& contest, QWidget* parent)
 {
-    auto* dialog = new CabrilloDialog(logbook, parent);
+    auto* dialog = new CabrilloDialog(logbook, contest, parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->QDialog::open();
     return dialog;
 }
 
-CabrilloDialog::CabrilloDialog(LogbookAccess* logbook, QWidget* parent) : QDialog(parent), m_logbook(logbook)
+CabrilloDialog::CabrilloDialog(LogbookAccess* logbook, const ContestSession& contest, QWidget* parent)
+    : QDialog(parent), m_logbook(logbook)
 {
     setObjectName(QStringLiteral("cabrilloDialog"));
     setWindowTitle(tr("Export Cabrillo"));
@@ -164,8 +165,8 @@ CabrilloDialog::CabrilloDialog(LogbookAccess* logbook, QWidget* parent) : QDialo
 
     using Read = std::pair<ContestSession, ContestScore>;
     if (LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr) {
-        log->ask<Read>(this, [](LogbookStore& store) {
-            const ContestSession session = ContestBook::latest(store).value_or(ContestSession());
+        log->ask<Read>(this, [contest](LogbookStore& store) {
+            const ContestSession session = contest.isKnown() ? contest : ContestBook::latest(store).value_or(ContestSession());
             return Read{session, Contests::score(store, session, QDateTime::currentDateTimeUtc())};
         }, [this](const Read& read) { take(read.first, read.second); });
     } else {

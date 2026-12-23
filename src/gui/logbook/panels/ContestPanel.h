@@ -8,6 +8,7 @@
 #include <QDialog>
 #include <QHash>
 
+class QBoxLayout;
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -27,10 +28,14 @@ public:
     QString title() const override;
     QSize usableMinimum() const override { return {290, 200}; }
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
     QWidget* makeIdle();
     QWidget* makeRunning();
     void refresh();
+    void arrange();
     void showScore();
     void setUp(const QString& contest, bool change); // The form for what is sent.
     void say(const QString& problem);
@@ -43,13 +48,15 @@ private:
     QLabel* m_lastWords;
     QLabel* m_reason;
     QLabel* m_done; // What was exported.
+    QBoxLayout* m_head;
     QLabel* m_name;
+    QLabel* m_sends;
     QLabel* m_total;
     QHash<QString, QLabel*> m_figures; // By object name.
     QWidget* m_table;
     QGridLayout* m_rows;
     QLabel* m_notes;
-    QGridLayout* m_latest;
+    QLabel* m_latest;
     QLabel* m_first;
     QList<QPushButton*> m_needCore;
     QList<QPushButton*> m_exports;
@@ -73,8 +80,8 @@ private:
     const bool m_change;
     const bool m_fieldDay;
     QComboBox* m_mode{nullptr};
-    QLineEdit* m_call;
-    QLineEdit* m_sent;
+    QLineEdit* m_call{nullptr};
+    QLineEdit* m_sent{nullptr};
     QComboBox* m_power{nullptr};
     QLineEdit* m_bonus{nullptr};
     QLabel* m_problem{nullptr};

@@ -230,7 +230,8 @@ void LogMenus::fillExport()
     cabrillo->setObjectName(QStringLiteral("exportCabrillo"));
     cabrillo->setEnabled(here && !known.isEmpty());
     connect(cabrillo, &QAction::triggered, this, [this] {
-        CabrilloDialog* const dialog = CabrilloDialog::open(m_logbook, m_bar->window());
+        CabrilloDialog* const dialog = CabrilloDialog::open(
+            m_logbook, ContestSession::fromJson(m_logbook->document().value("contest").toObject()), m_bar->window());
         connect(dialog, &CabrilloDialog::exported, this, [this](const QString& words) { tell(words); });
     });
 }
