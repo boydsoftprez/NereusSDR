@@ -302,8 +302,15 @@ private slots:
                 if (!file.open(QIODevice::ReadOnly)) { continue; }
                 ++files;
                 QByteArray text = file.readAll();
-                if (file.fileName().endsWith("/logbook/SpotSender.cpp")) {
+                // One place each on the desktop and the iPhone has the page's
+                // address, only to open it in the browser when pressed.
+                if (file.fileName().endsWith("/src/core/logbook/SpotSender.cpp")) {
+                    QCOMPARE(text.count(page), 1);
                     QCOMPARE(text.count("QStringLiteral(\"" + page + "\")"), 1);
+                    text.replace(page, "");
+                } else if (file.fileName().endsWith("/ios/NereusApp/Logbook/SpotSheet.swift")) {
+                    QCOMPARE(text.count(page), 1);
+                    QCOMPARE(text.count("(\"SOTAwatch\", URL(string: \"" + page + "\"))"), 1);
                     text.replace(page, "");
                 }
                 if (text.toLower().contains("sota.org.uk")) { wrong << file.fileName(); }
