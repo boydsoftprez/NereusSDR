@@ -15,11 +15,15 @@
 //   2026-12-22 - Keys go through the real transmit check; the range, the CW
 //                gate outside it, the SWR protection and VOICE. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Moves, edits and keys while on the air or being released:
+//                the range, the drive, the relay, the PA and the SWR
+//                protection. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
 
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -65,6 +69,11 @@ constexpr double k144HHz = 144050000.0;
 constexpr float k144HGainDb = 59.0f;   // OZ1CT's PA profile, VHF0
 const QString kReceiveOnly = QStringLiteral("144V is receive only");
 const QString kOutside144H = QStringLiteral("Outside 144H's range");
+const QString kNoTwoMeters = QStringLiteral("On 2 m this radio transmits only through a transverter.");
+const QString kStillSetting =
+    QStringLiteral("The radio is still being set for this band. Try again.");
+constexpr int k144HWatts = 5;
+constexpr int k20mWatts = 80;
 // PA telemetry over the SWR limit, clear of the open-antenna check, as in
 // tst_radio_model_drive_path.
 constexpr quint16 kHighSwrFwdRaw = 3000;
@@ -167,6 +176,17 @@ void pump()
     }
 }
 
+// The drive byte for `watts` at `gainDb` (console.cs:46799-46815 and
+// NetworkIO.cs:199-212 [v2.10.3.15]).
+int driveByte(int watts, double gainDb)
+{
+    const double dbm = 10.0 * std::log10(watts * 1000.0) - gainDb;
+    const double volts = std::sqrt(std::pow(10.0, dbm * 0.1) * 0.05);
+    return int(255.0 * std::min(volts / 0.8 * 1.02, 1.0));
+}
+
+constexpr int kReleaseMs = 150;
+
 // A G2 with 144H on XVTR, 144V receive only and 1296 on the antennas, and one
 // transmit slice on 20 m USB.
 struct Station {
@@ -252,6 +272,38 @@ struct Station {
             return model.moxController()->state() == MoxState::Rx && at(QStringLiteral("mox 0")) >= 0;
         });
     }
+    // Different powers on 20 m and 144H, so a drive tells whose it is.
+    void setPowers()
+    {
+        model.transmitModel().setPower(k20mWatts);
+        model.transmitModel().setPowerForBand(Band::VHF0, k144HWatts);
+        connection.drives.clear();
+    }
+    int drive20m() const
+    {
+        return driveByte(k20mWatts, model.paProfileManager()->activeProfile()->getGainForBand(
+                                        Band::Band20m, k20mWatts));
+    }
+    bool driveIs(int level) const
+    {
+        return !connection.drives.isEmpty() && std::abs(connection.drives.last() - level) <= 1;
+    }
+    // MOX released, with the radio's own MOX off and the walk not yet over.
+    bool releaseHalfway()
+    {
+        model.moxController()->setTimerIntervals(0, 0, 0, 0, kReleaseMs, 0);
+        model.setMoxFromButton(false);
+        return QTest::qWaitFor([this] {
+            return model.moxController()->state() == MoxState::TxToRxFlush
+                && at(QStringLiteral("mox 0")) >= 0;
+        }) && model.isTransmitting() && !model.moxController()->isMox();
+    }
+    bool settled()
+    {
+        const bool done = QTest::qWaitFor([this] { return !model.isTransmitting(); });
+        pump();
+        return done;
+    }
     // Enough samples to trip the SWR protection, were it on.
     void highSwr()
     {
@@ -271,15 +323,6 @@ struct Station {
     int lastAt(const QString& entry) const { return int(connection.log.lastIndexOf(entry)); }
     bool keyerOn() const { return model.cwKeyerController()->wireState().enable; }
 };
-
-// The drive byte for `watts` at `gainDb` (console.cs:46799-46815 and
-// NetworkIO.cs:199-212 [v2.10.3.15]).
-int driveByte(int watts, double gainDb)
-{
-    const double dbm = 10.0 * std::log10(watts * 1000.0) - gainDb;
-    const double volts = std::sqrt(std::pow(10.0, dbm * 0.1) * 0.05);
-    return int(255.0 * std::min(volts / 0.8 * 1.02, 1.0));
-}
 
 } // namespace
 
@@ -694,6 +737,361 @@ private slots:
         QCOMPARE(keyer->qskUnavailableReason(), QString());
     }
 
+    // ── Moving while a key is on, coming or going ────────────────────────
+
+    // MOX is off and the radio is not yet back in receive: 20 m's drive is
+    // still the one a new key would use.
+    void aMoveOntoATransverterDuringTheReleaseIsRefused()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        QVERIFY(s.key());
+        QVERIFY(s.releaseHalfway());
+        s.connection.log.clear();
+        QSignalSpy refused(&s.model, &RadioModel::sliceRetuneRejected);
+        s.slice->setFrequency(k144HHz);
+        QCOMPARE(s.slice->frequency(), k20mHz);
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(refused.last().at(1).toString(),
+                 QStringLiteral("Slice A stayed on 14.0500\u00A0MHz. Stop transmitting before moving it "
+                                "to a transverter."));
+        QVERIFY(s.key());
+        QCOMPARE(s.connection.transverterTx(), TransverterTx{});
+        QCOMPARE(s.at(QStringLiteral("freq 28050000")), -1);
+        QVERIFY(s.unkey());
+        QVERIFY(s.settled());
+
+        // And once it is over it goes, with its own drive.
+        s.slice->setFrequency(k144HHz);
+        pump();
+        QCOMPARE(s.slice->transverterSlot(), k144H);
+        QVERIFY(s.driveIs(driveByte(k144HWatts, k144HGainDb)));
+        QVERIFY(s.key());
+        QCOMPARE(s.connection.transverterTx(), (TransverterTx{true, true, true}));
+        QVERIFY(s.driveIs(driveByte(k144HWatts, k144HGainDb)));
+        QVERIFY(s.unkey());
+    }
+
+    // The key is asked for and has not reached the radio.
+    void aMoveOntoATransverterAsTheKeyBeginsIsRefused_data()
+    {
+        QTest::addColumn<bool>("beforeTheCommit");
+        QTest::newRow("as MOX changes") << true;
+        QTest::newRow("before the radio is told") << false;
+    }
+    void aMoveOntoATransverterAsTheKeyBeginsIsRefused()
+    {
+        QFETCH(bool, beforeTheCommit);
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        const QMetaObject::Connection move = connect(
+            s.model.moxController(), &MoxController::moxChanging, this,
+            [&s, beforeTheCommit](int, bool, bool on) {
+                if (on && beforeTheCommit) { s.slice->setFrequency(k144HHz); }
+            });
+        s.model.setMoxFromButton(true);
+        disconnect(move);
+        QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        if (!beforeTheCommit) { s.slice->setFrequency(k144HHz); }
+        QCOMPARE(s.slice->frequency(), k20mHz);
+        QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QCOMPARE(s.connection.transverterTx(), TransverterTx{});
+        QCOMPARE(s.at(QStringLiteral("freq 28050000")), -1);
+        QTRY_COMPARE(s.model.moxController()->state(), MoxState::Tx);
+        QVERIFY(s.unkey());
+    }
+
+    // Leaving one in the same moment is allowed, but nothing keys until the
+    // new band's drive has been read.
+    void leavingATransverterDuringTheReleaseWaitsForTheNewDrive()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        QVERIFY(s.releaseHalfway());
+        s.slice->setFrequency(k20mHz);
+        QCOMPARE(s.slice->frequency(), k20mHz);
+        s.connection.log.clear();
+        QSignalSpy rejected(s.model.moxController(), &MoxController::moxRejected);
+        s.model.setMoxFromButton(true);
+        QVERIFY(!s.model.moxController()->isMox());
+        QCOMPARE(rejected.size(), 1);
+        QCOMPARE(rejected.last().at(0).toString(), kStillSetting);
+        QVERIFY(OperatorWording::isPlain(kStillSetting));
+        QVERIFY(s.settled());
+        QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+        QVERIFY(s.driveIs(s.drive20m()));
+        s.model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        QVERIFY(s.key());
+        QVERIFY(s.driveIs(s.drive20m()));
+        QCOMPARE(s.connection.transverterTx(), TransverterTx{});
+        QVERIFY(s.unkey());
+    }
+
+    void leavingATransverterOnTheAirKeepsItsDriveUntilTheUnkey()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        s.connection.log.clear();
+        s.connection.drives.clear();
+        s.slice->setFrequency(k20mHz);
+        pump();
+        QVERIFY(s.model.moxController()->isMox());
+        QVERIFY(s.connection.drives.isEmpty());
+        QVERIFY(!s.connection.transverterTx().relay);
+        QVERIFY(s.unkey());
+        QVERIFY(s.settled());
+        QVERIFY(s.driveIs(s.drive20m()));
+        QCOMPARE(s.connection.log.filter(QStringLiteral("xvtr 1")).size(), 0);
+    }
+
+    // Moving off 144H with no receiver free: the slice shows where it is.
+    void aRefusedMoveOnTheAirShowsWhereTheSliceIs()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        s.model.configureStreamPoolForTest(1, 4, 192000);
+        s.go(Band::VHF0, k144HHz);
+        SliceModel* const other = s.model.sliceById(s.model.addSlice(QStringLiteral("pan-0")));
+        QVERIFY(other);
+        other->setFrequency(k144HHz + 10000.0);
+        pump();
+        QCOMPARE(other->transverterSlot(), k144H);
+        QVERIFY(s.slice->streamIndex() >= 0);
+        QCOMPARE(other->streamIndex(), s.slice->streamIndex());
+        QVERIFY(s.key());
+        QSignalSpy refused(&s.model, &RadioModel::sliceRetuneRejected);
+        // 13 MHz is no transmit band either, so MOX drops first.
+        for (const double hz : {k20mHz, 13000000.0}) {
+            s.connection.drives.clear();
+            s.slice->setFrequency(hz);
+            QCOMPARE(s.slice->frequency(), k144HHz);
+            QCOMPARE(s.slice->transverterSlot(), k144H);
+            QVERIFY(refused.last().at(1).toString().startsWith(
+                QStringLiteral("Slice A stayed on 144.0500\u00A0MHz. ")));
+            pump();
+            QCOMPARE(s.model.ifHzForSlice(*s.slice, s.slice->frequency()), 28050000.0);
+            QCOMPARE(s.at(QStringLiteral("freq 14050000")), -1);
+            QVERIFY(s.connection.transverterTx().relay);
+            QVERIFY(s.model.swrProt().transverterXvtrOutput());
+            QVERIFY(s.connection.drives.isEmpty()
+                    || s.driveIs(driveByte(k144HWatts, k144HGainDb)));
+        }
+        QVERIFY(s.settled());
+        QVERIFY(!s.model.moxController()->isMox());
+        // The next key has 144H's drive.
+        s.model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        QVERIFY(s.key());
+        QVERIFY2(s.driveIs(driveByte(k144HWatts, k144HGainDb)),
+                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        QVERIFY(s.unkey());
+    }
+
+    // ── Past the end of the range on the air ─────────────────────────────
+
+    void leavingTheRangeOnTheAirDropsMox_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("tuning") << QStringLiteral("tune") << kNoTwoMeters;
+        QTest::newRow("xit") << QStringLiteral("xit") << kOutside144H;
+        QTest::newRow("filter") << QStringLiteral("filter") << kOutside144H;
+        QTest::newRow("mode") << QStringLiteral("mode") << kOutside144H;
+        QTest::newRow("range edited") << QStringLiteral("range") << kOutside144H;
+        QTest::newRow("xit, TUNE") << QStringLiteral("tuning xit") << kOutside144H;
+    }
+    void leavingTheRangeOnTheAirDropsMox()
+    {
+        QFETCH(QString, change);
+        QFETCH(QString, reason);
+        SilentTxChannel channel;
+        Station s;
+        QVERIFY(s.slice);
+        s.model.wireTransmitChainForTest(&channel);
+        const auto detach = qScopeGuard([&s] { s.model.injectTxChannelForTest(nullptr); });
+        // The setting that opens everything else does not open this.
+        AppSettings::instance().setValue(QStringLiteral("ExtendedTransmit"), QStringLiteral("True"));
+        TransmitModel& tx = s.model.transmitModel();
+        tx.setFilterLow(100);
+        tx.setFilterHigh(2900);
+        s.go(Band::VHF0, 145996000.0);
+        s.slice->setDspMode(DSPMode::USB);
+        if (change == QLatin1String("mode")) {
+            s.slice->setDspMode(DSPMode::LSB);
+            s.slice->setFrequency(145999000.0);
+        }
+        s.slice->setXitHz(5000);
+        pump();
+        const bool tuning = change.startsWith(QLatin1String("tuning"));
+        if (tuning) {
+            s.model.setTune(true);
+            QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+            QTRY_COMPARE(s.model.moxController()->state(), MoxState::Tx);
+        } else {
+            QVERIFY2(s.key(), qPrintable(s.model.moxController()->lastRefusal().text));
+        }
+        pump();
+        s.connection.log.clear();
+        QSignalSpy rejected(s.model.moxController(), &MoxController::moxRejected);
+        QSignalSpy filters(&s.model, &RadioModel::txFilterRequest);
+        QSignalSpy modes(&s.model, &RadioModel::txModeAndBandpassPushed);
+        if (change == QLatin1String("tune")) {
+            s.slice->setFrequency(146001000.0);
+        } else if (change.endsWith(QLatin1String("xit"))) {
+            s.slice->setXitEnabled(true);
+        } else if (change == QLatin1String("filter")) {
+            tx.setFilterHigh(4500);
+        } else if (change == QLatin1String("mode")) {
+            s.slice->setDspMode(DSPMode::USB);
+        } else {
+            Transverter edited = s.model.transverterTable().slot(k144H);
+            edited.endMhz = 145.0;
+            QVERIFY(s.model.transverterTable().setSlot(k144H, edited));
+        }
+        QVERIFY(!s.model.moxController()->isMox());
+        QCOMPARE(rejected.size(), 1);
+        QCOMPARE(rejected.last().at(0).toString(), reason);
+        // Nothing of the change goes to the transmitter while it is on.
+        QVERIFY(s.model.isTransmitting());
+        QCOMPARE(filters.size(), 0);
+        QCOMPARE(modes.size(), 0);
+        QVERIFY(s.settled());
+        const int off = s.at(QStringLiteral("mox 0"));
+        QVERIFY(off >= 0);
+        const QStringList sent = s.connection.log.filter(QStringLiteral("freq "));
+        QVERIFY(!sent.isEmpty());
+        QVERIFY2(s.at(sent.first()) > off, qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        // And all of it once it is off.
+        QVERIFY(!modes.isEmpty());
+        QCOMPARE(modes.last().at(2).toInt(), tx.filterHigh());
+        QTRY_VERIFY(!s.model.isTune());
+        if (change == QLatin1String("range")) {
+            // It has left the transverter, for the radio's own frequency.
+            QCOMPARE(s.slice->transverterSlot(), -1);
+            return;
+        }
+        s.model.setMoxFromButton(true);
+        pump();
+        QVERIFY(!s.model.moxController()->isMox());
+    }
+
+    // An ordinary band is left as it was.
+    void anOrdinaryBandIsNotCheckedOnTheAir()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.slice->setFrequency(14340000.0);
+        QVERIFY(s.key());
+        s.slice->setFrequency(14349000.0);
+        s.slice->setXitHz(2000);
+        s.slice->setXitEnabled(true);
+        s.model.transmitModel().setFilterHigh(3500);
+        pump();
+        QVERIFY(s.model.moxController()->isMox());
+        QVERIFY(s.at(QStringLiteral("freq 14351000")) >= 0);
+        QVERIFY(s.unkey());
+    }
+
+    void insideTheRangeItStaysOnTheAir()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        s.slice->setFrequency(145000000.0);
+        s.slice->setXitHz(500);
+        s.slice->setXitEnabled(true);
+        pump();
+        QVERIFY(s.model.moxController()->isMox());
+        QVERIFY(s.at(QStringLiteral("freq 29000500")) >= 0);
+        QVERIFY(s.unkey());
+    }
+
+    // 2 m itself, above 144H's top, with extended transmit on.
+    void twoMetersIsNotTransmittedOn()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        AppSettings::instance().setValue(QStringLiteral("ExtendedTransmit"), QStringLiteral("True"));
+        s.slice->setFrequency(146500000.0);
+        pump();
+        QCOMPARE(s.slice->band(), Band::Band2m);
+        QSignalSpy rejected(s.model.moxController(), &MoxController::moxRejected);
+        s.model.setMoxFromButton(true);
+        pump();
+        QVERIFY(!s.model.moxController()->isMox());
+        QCOMPARE(rejected.size(), 1);
+        QCOMPARE(rejected.last().at(0).toString(), kNoTwoMeters);
+        QVERIFY(OperatorWording::isPlain(kNoTwoMeters));
+        s.slice->setDspMode(DSPMode::CWU);
+        pump();
+        QVERIFY(!s.model.cwKeyerController()->keyerAllowed());
+        QCOMPARE(s.model.cwKeyerController()->refusal().text, kNoTwoMeters);
+    }
+
+    // The transverter itself changed under the key.
+    void theTransverterIsTakenAwayOnTheAir_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::newRow("removed") << QStringLiteral("removed");
+        QTest::newRow("turned off") << QStringLiteral("off");
+        QTest::newRow("receive only") << QStringLiteral("receive only");
+    }
+    void theTransverterIsTakenAwayOnTheAir()
+    {
+        QFETCH(QString, change);
+        Station s;
+        QVERIFY(s.slice);
+        s.protectSwr();
+        s.setPowers();
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        QVERIFY(s.model.swrProt().transverterXvtrOutput());
+        s.connection.log.clear();
+        s.connection.drives.clear();
+        Transverter edited = s.model.transverterTable().slot(k144H);
+        if (change == QLatin1String("removed")) {
+            s.model.transverterTable().removeSlot(k144H);
+        } else {
+            edited.enabled = change != QLatin1String("off");
+            edited.txThrough = TransmitThrough::ReceiveOnly;
+            if (!edited.enabled) { edited.txThrough = TransmitThrough::XvtrOutput; }
+            QVERIFY(s.model.transverterTable().setSlot(k144H, edited));
+        }
+        QVERIFY(!s.model.swrProt().transverterXvtrOutput());
+        pump();
+        const QString log = s.connection.log.join(QStringLiteral(", "));
+        QVERIFY2(!s.connection.transverterTx().relay, qPrintable(log));
+        const bool receiveOnly = change == QLatin1String("receive only");
+        // Receive only stops the key. Otherwise the slice is on the radio's
+        // own frequency, and the drive waits for the unkey.
+        QCOMPARE(s.model.moxController()->isMox(), !receiveOnly);
+        QCOMPARE(s.connection.transverterTx().paOff, receiveOnly);
+        QVERIFY2(s.connection.log.filter(QStringLiteral("freq ")).filter(
+                     QRegularExpression(QStringLiteral("^freq (?!28050000)"))).isEmpty(),
+                 qPrintable(log));
+        if (!receiveOnly) {
+            QCOMPARE(s.slice->band(), Band::Band10m);
+            QVERIFY2(s.connection.drives.isEmpty(), qPrintable(log));
+            QVERIFY(s.unkey());
+        }
+        QVERIFY(s.settled());
+        const double gain = receiveOnly
+            ? double(k144HGainDb)
+            : double(s.model.paProfileManager()->activeProfile()->getGainForBand(
+                  Band::Band10m, s.model.transmitModel().power()));
+        QVERIFY(receiveOnly || s.driveIs(driveByte(s.model.transmitModel().power(), gain)));
+        QVERIFY(!s.connection.transverterTx().relay);
+    }
+
     // ── Receive only ─────────────────────────────────────────────────────
 
     void everyKeyIsRefusedOnAReceiveOnlyTransverter_data()
@@ -704,6 +1102,8 @@ private slots:
         QTest::newRow("two-tone") << true;
         QTest::newRow("vox") << false;
         QTest::newRow("ptt") << false;
+        QTest::newRow("cat") << false;
+        QTest::newRow("tci") << false;
     }
     void everyKeyIsRefusedOnAReceiveOnlyTransverter()
     {
@@ -732,6 +1132,10 @@ private slots:
             QTRY_VERIFY(!rejected.isEmpty());
         } else if (source == QLatin1String("vox")) {
             mox->onVoxActive(true);
+        } else if (source == QLatin1String("cat")) {
+            mox->onCatPtt(true);
+        } else if (source == QLatin1String("tci")) {
+            mox->onTciPtt(true);
         } else {
             mox->onMicPttFromRadio(true);
         }
@@ -879,6 +1283,66 @@ private slots:
         s.go(Band::Band20m, k20mHz);
         QCOMPARE(tx.power(), 80);
         QCOMPARE(tx.powerForBand(Band::VHF0), 64);
+    }
+
+    void twoToneDrivesTheTransvertersGain_data()
+    {
+        QTest::addColumn<int>("source");
+        QTest::addColumn<int>("watts");
+        QTest::newRow("RF Power") << int(DrivePowerSource::DriveSlider) << 50;
+        QTest::newRow("fixed") << int(DrivePowerSource::Fixed) << 30;
+    }
+    void twoToneDrivesTheTransvertersGain()
+    {
+        QFETCH(int, source);
+        QFETCH(int, watts);
+        Station s;
+        QVERIFY(s.slice);
+        TransmitModel& tx = s.model.transmitModel();
+        tx.setPower(k20mWatts);
+        tx.setPowerForBand(Band::VHF0, 50);
+        tx.setTwoTonePower(30);
+        tx.setTwoToneDrivePowerSource(DrivePowerSource(source));
+        s.go(Band::VHF0, k144HHz);
+        SilentTxChannel tones;
+        TwoToneController* const twoTone = s.model.twoToneController();
+        twoTone->setTxChannel(&tones);
+        const auto detach = qScopeGuard([twoTone] { twoTone->setTxChannel(nullptr); });
+        twoTone->setSettleDelaysMs(0, 0);
+        twoTone->setPowerOn(true);
+        s.connection.log.clear();
+        twoTone->setActive(true);
+        QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QVERIFY(twoTone->isActive());
+        QVERIFY(s.at(QStringLiteral("xvtr 111")) >= 0);
+        QVERIFY2(s.driveIs(driveByte(watts, k144HGainDb)),
+                 qPrintable(QStringLiteral("%1, not %2")
+                                .arg(s.connection.drives.isEmpty() ? -1 : s.connection.drives.last())
+                                .arg(driveByte(watts, k144HGainDb))));
+        twoTone->setActive(false);
+        QVERIFY(s.settled());
+        QTRY_VERIFY(!twoTone->isActive());
+    }
+
+    void aPaGainEditedOnTheAirMovesTheDrive()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.model.transmitModel().setPowerForBand(Band::VHF0, 50);
+        s.go(Band::VHF0, k144HHz);
+        QVERIFY(s.key());
+        s.connection.drives.clear();
+        RadioModel::PaProfileRequest edit;
+        edit.action = RadioModel::PaProfileAction::SetGain;
+        edit.band = PaProfile::rowForBand(Band::VHF0);
+        edit.value = 62.0;
+        edit.requesterHoldsTransmit = true;
+        QString reason;
+        QVERIFY2(s.model.paProfileActionForStation(edit, &reason), qPrintable(reason));
+        pump();
+        QVERIFY(s.driveIs(driveByte(50, 62.0)));
+        QCOMPARE(s.connection.transverterTx(), (TransverterTx{true, true, true}));
+        QVERIFY(s.unkey());
     }
 
     void tuneUsesTheTransvertersPowerWhenSet_data()

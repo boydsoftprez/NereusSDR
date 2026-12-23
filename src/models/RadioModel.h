@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter that
+//                 leaves its range on the air stops transmitting first
+//                 (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter
 //                 transmits inside its range. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -2263,7 +2267,8 @@ public:
     /// What the radio tunes for `skyHz` on this receiver.
     double streamIfHz(int stream, double skyHz) const;
     /// Why the slice on the air may not go to `band`, or empty: it moves
-    /// onto a transverter only while not transmitting.
+    /// onto a transverter only while not transmitting, the release of a key
+    /// included.
     QString transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const;
     /// "144V is receive only": the transmit slice is on a transverter set to
     /// Receive only. Nothing transmits and the transmit controls are locked
@@ -9237,6 +9242,13 @@ private:
     void onTransmitRouteSent(quint64 token);
     TransmitRoute m_transmitRoute;
     bool m_transmitRoutePending{false};
+    // While transmitting on a transverter: a new frequency, XIT, filter or
+    // mode is checked before any of it is sent. One that may not be
+    // transmitted on ends the key and is held back until the unkey.
+    // `leaving`: the transmit slice was on a transverter until this change.
+    void holdTransmitInsideRange(bool leaving);
+    bool transmitHeldForUnkey() const { return m_transmitHeldForUnkey && isTransmitting(); }
+    bool m_transmitHeldForUnkey{false};
     quint64 m_transmitRouteToken{0};
     QString m_transmitRefusalTold;
     bool m_transverterTableDirty{false};

@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): BandByFreq's cite is line 6453.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
 //                 removed one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -2035,7 +2037,7 @@ void TransmitModel::setStepAttenuatorController(StepAttenuatorController* ctrl)
 // its row of the PA gain table applies, as in Thetis: gbb is
 // GainByBand(BandByFreq(..., tx_xvtr_index, ...), new_pwr) and BandByFreq
 // returns (Band)(Band.VHF0 + xvtr_index) for any transverter
-// (console.cs:46801-46806, 6452 [v2.10.3.15]). It is never the 10 m row of
+// (console.cs:46801-46806, 6453 [v2.10.3.15]). It is never the 10 m row of
 // the frequency the radio itself transmits on.
 TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
     const PaProfile& activeProfile,

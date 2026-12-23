@@ -25,8 +25,8 @@
 // (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: a transverter's range refusal. J.J. Boyd (KG4VCF), AI-assisted
 // via Claude Code.
-// 2026-12-22: the 2 m transmit refusal. J.J. Boyd (KG4VCF), AI-assisted via
-// Claude Code.
+// 2026-12-22: the 2 m transmit refusal, and a key while the last is being
+// released. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the CWX applet and the CWX refusal words read in
 // user words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the CW page, the DSP > CW transmit groups and the
@@ -1488,7 +1488,8 @@ private slots:
             {"src/gui/setup/hardware/OcOutputsHfTab.cpp",
              {"OC pin %1: shows the last OC byte sent to the radio"}},
             {"src/models/RadioModel.cpp",
-             {"Band %1 ignored: the slice is locked. Unlock it to change bands."}},
+             {"Band %1 ignored: the slice is locked. Unlock it to change bands.",
+              "The radio is still being set for this band. Try again."}},
             {"src/core/P1RadioConnection.cpp",
              {"No response from radio within %1 ms. Check the IP address, radio power and "
               "network.",

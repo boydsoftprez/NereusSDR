@@ -512,7 +512,10 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   Thetis skips the check entirely on transverter bands (`CheckValidTXFreq`, `console.cs:6780-6781,
   6818`). `BandPlanGuard::checkMoxAllowed` gains a transverter arm: inside the range, allowed;
   outside, refused with "Outside <name>'s range". The extended transmit setting does not widen a
-  transverter's range.
+  transverter's range. On the air the check runs again on every change of frequency, XIT, filter or
+  mode, before any of it is sent; a change that fails it ends the key first
+  (`RadioModel::holdTransmitInsideRange`). 2 m itself, off a transverter, is refused with extended
+  transmit too, and both protocols send no drive there.
 - **Mode.** The mode allow-list is unchanged. CW transmits on a transverter as it does on HF, checked
   on the carrier alone (`BandPlanGuard::isValidTxPassband`). FM transmit stays refused until its own
   design lands (section 9).

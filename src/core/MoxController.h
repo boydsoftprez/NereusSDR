@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13), reportDropped: why a key already
+//                on was ended. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-10-27: isMicPttHeld, isCatPttHeld, isVoxPttHeld (TGXL tune lane,
 //                PR 670). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -592,6 +595,9 @@ public:
     // contract.
     using MoxCheckFn = std::function<safety::BandPlanGuard::MoxCheckResult()>;
     void setMoxCheck(MoxCheckFn check);
+    // The MOX check no longer passes for a key that was on, and it has been
+    // ended: tells why, as a refused key is told.
+    void reportDropped(const safety::BandPlanGuard::MoxCheckResult& result);
 
     // ── iPhone app plan Task 34: the keying gate (rulings 8.8, 8.13) ────────
     //

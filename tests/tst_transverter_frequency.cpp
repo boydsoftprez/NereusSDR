@@ -6,6 +6,9 @@
 // frequency on the air; the receivers and the radio read the IF.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the move onto one waits for the
+//                release to end. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice transmits on one, and
 //                tunes within it on the air. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -478,6 +481,7 @@ private slots:
         QCOMPARE(s.slice->frequency(), 14200000.0);
         QCOMPARE(refused.size(), 1);
         s.model.moxController()->setMox(false);
+        QTRY_VERIFY(!s.model.isTransmitting());
 
         s.slice->setFrequency(144120000.0);
         QCOMPARE(s.slice->transverterSlot(), k144H);

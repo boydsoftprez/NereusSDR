@@ -25,6 +25,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13), reportDropped. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, MOX in CW, break-in and QSK (R-CW-09,
 //               R-CW-18 to R-CW-20): the CW walk without the TX channel,
 //               PttMode::Cw from the radio's PTT and the serial PTT line,
@@ -922,6 +924,11 @@ void MoxController::reportRefusal(const QString& reason, const TxRefusal& refusa
 void MoxController::setMoxCheck(MoxCheckFn check)
 {
     m_moxCheck = std::move(check);
+}
+
+void MoxController::reportDropped(const safety::BandPlanGuard::MoxCheckResult& result)
+{
+    reportRefusal(result.reason, refusalForCheck(result), /*quiet=*/false);
 }
 
 // ---------------------------------------------------------------------------
