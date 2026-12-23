@@ -127,11 +127,19 @@ private slots:
         for (QString& one : given) { one = one.normalized(QString::NormalizationForm_C); }
         QCOMPARE(given, QStringList({"-a", "compliant", "-d", "-u", "-x", "-l", name, path}));
         QCOMPARE(seen.value("adif").toString().toUtf8(), kAdif);
-        QCOMPARE(seen.value("others").toString("not told"), ""); // Nobody else can use the file.
         QVERIFY(bench.isGone());
         // It can run again.
         QCOMPARE(bench.sign(), Kind::Sent);
         QVERIFY(bench.isGone(1));
+    }
+
+    void nobodyElseCanReadTheContacts()
+    {
+        Bench bench;
+        QCOMPARE(bench.sign(), Kind::Sent);
+        const QString others = bench.seen().value("others").toString("not told");
+        if (others == "drive without permissions") { QSKIP("The temporary folder is on a drive that keeps no permissions."); }
+        QCOMPARE(others, "");
     }
 
     void howItEnds_data()

@@ -27,6 +27,12 @@
 static QString othersWithAccess(const QString& path)
 {
 #ifdef Q_OS_WIN
+    // An exFAT drive has no owners and no access lists.
+    const std::wstring drive = QDir::toNativeSeparators(path.left(3)).toStdWString();
+    DWORD kept = 0;
+    if (GetVolumeInformationW(drive.c_str(), nullptr, 0, nullptr, nullptr, &kept, nullptr, 0) && !(kept & FILE_PERSISTENT_ACLS)) {
+        return QStringLiteral("drive without permissions");
+    }
     HANDLE token = nullptr;
     alignas(TOKEN_USER) char buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
     DWORD size = 0;
