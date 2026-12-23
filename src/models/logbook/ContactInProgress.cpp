@@ -102,7 +102,7 @@ void ContactInProgress::setLogbook(LogbookAccess* logbook)
     m_logbook = logbook;
     m_answered.reset();
     m_asking = false;
-    m_filled = {};
+    m_filled = QUuid();
     if (logbook) {
         connect(logbook, &LogbookAccess::changed, this, [this] {
             m_answered.reset();
@@ -150,7 +150,7 @@ void ContactInProgress::forgetStation()
     m_record = {};
     m_fromQrz.clear();
     m_photo.clear();
-    m_filled = {};
+    m_filled = QUuid();
 }
 
 void ContactInProgress::type(const QString& adifName, const QString& value)
