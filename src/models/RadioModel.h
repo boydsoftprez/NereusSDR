@@ -1280,6 +1280,7 @@ class DsrReplay;
 class RecordingsFacade;
 class RecordingsAccess;
 class LocalLogbookAccess;
+class ContactInProgress;
 class LogbookAccess;
 class LogbookService;
 class StationCatModel;
@@ -3939,6 +3940,8 @@ public:
     // copy of the Core's.
     LogbookAccess* logbook() const;
     void setLogbook(LogbookAccess* logbook); // Not owned.
+    // The contact being entered, the same in every panel and window. Never null.
+    ContactInProgress* contactInProgress() const { return m_contact.get(); }
     // Task 3.2: ContainerManager view hook so MultimeterPage can broadcast
     // unit-mode changes to all live MeterItems via forEachMeterItem().
     // Non-owning; MainWindow calls setContainerManager() after creating
@@ -9591,6 +9594,7 @@ private:
     QPointer<LogbookService> m_logbookService; // Not owned.
     std::unique_ptr<LocalLogbookAccess> m_ownLogbook;
     QPointer<LogbookAccess> m_logbook; // Not owned.
+    std::unique_ptr<ContactInProgress> m_contact; // Uses the two above.
     // Task 3.2 view hook — non-owning, set by MainWindow.
     class ContainerManager* m_containerManager{nullptr};
 

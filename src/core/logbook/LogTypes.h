@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original station logbook types.
 #pragma once
+#include "core/GreatCircle.h"
 #include "core/NereusCoreExport.h"
 #include "models/LogEntry.h"
 
+#include <QDate>
 #include <QDateTime>
 #include <QJsonObject>
 #include <QMap>
@@ -162,6 +164,30 @@ struct LogPage {
     qint64 total{0}; // Of the whole filter, not of this page.
 };
 
+// The contacts of one place on one band, for a map.
+struct LogPlace {
+    // A grid square of LogPlaces::gridLength characters, or fewer where that is
+    // all the contacts say. "=" and an entity prefix for a country.
+    QString at;
+    bool isCountry() const { return at.startsWith(u'='); }
+    GeoPosition position; // The middle of the square, or the country's.
+    QString band, country;
+    QString callsign; // Only when it is one contact.
+    qint64 firstUtc{0}, lastUtc{0}; // Seconds.
+    int contacts{0};
+    bool confirmed{false}; // At least one of them, for awards.
+};
+
+struct LogPlaces {
+    QVector<LogPlace> rows; // The one with the newest contact last.
+    int gridLength{6}; // 4 when there would be too many places otherwise.
+    qint64 total{0};     // Of the whole filter.
+    qint64 atCountry{0}; // Those without a grid square, shown at their country.
+    qint64 nowhere{0};   // Those with neither. They have no row.
+    QVector<QPair<QDate, int>> months; // Contacts in each month that has any, oldest first.
+    QVector<qint64> newCountries;      // When each country was first worked, oldest first.
+};
+
 // How many contacts each choice of a filter would show, with the rest of that
 // filter as it is. By name as the filter takes it.
 struct LogChoices {
@@ -187,10 +213,19 @@ struct LogTotals {
 // What a contact with a station would be. Of newCountry, newBand, newMode and
 // needQsl at most one is set, the first that holds: a country never worked, not
 // on this band, not in this mode group on this band, or worked and not confirmed.
+// needQsl is also set for a state that is not confirmed, which needState names.
 struct WorkedStatus {
     bool newCountry{false}, newBand{false}, newMode{false}, dupe{false}, needQsl{false};
     QString country; // Empty when the callsign does not tell.
     QDateTime dupeAt;
+    QString needState;
+};
+
+// A band and mode group on which a country was worked.
+struct WorkedOn {
+    QString band, modeGroup;
+    bool confirmed{false}; // For awards.
+    bool operator==(const WorkedOn&) const = default;
 };
 
 enum class QuestionKind { SameContact, BothChanged, GoneFromWavelog };

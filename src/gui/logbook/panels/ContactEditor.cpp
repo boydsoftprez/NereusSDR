@@ -9,7 +9,7 @@
 #include "core/logbook/LogbookWire.h"
 #include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/LogChanger.h"
-#include "gui/logbook/PanelButton.h"
+#include "gui/logbook/LogbookLook.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QComboBox>
@@ -161,10 +161,10 @@ ContactEditor::ContactEditor(LogbookAccess* logbook, QWidget* parent, std::funct
     column->addWidget(m_message);
     column->addStretch(1);
     auto* buttons = new QHBoxLayout;
-    m_save = makePanelButton(QStringLiteral("editorSave"), tr("Save"), this, true);
+    m_save = makeButton(QStringLiteral("editorSave"), tr("Save"), this, true);
     m_save->setDefault(true);
     connect(m_save, &QPushButton::clicked, this, &ContactEditor::save);
-    QPushButton* const cancel = makePanelButton(QStringLiteral("editorCancel"), tr("Cancel"), this);
+    QPushButton* const cancel = makeButton(QStringLiteral("editorCancel"), tr("Cancel"), this);
     cancel->setAutoDefault(false);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     buttons->addWidget(m_save);
@@ -183,7 +183,8 @@ void ContactEditor::addField(QGridLayout* grid, int row, int column, const QStri
     Field field;
     if (choices.isEmpty()) {
         field.edit = new QLineEdit(this);
-        field.edit->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kLineEditStyle), field.edit));
+        field.edit->setObjectName(QStringLiteral("editor_") + name);
+        dressField(field.edit);
         connect(field.edit, &QLineEdit::textEdited, this, [this, name] { edited(name); });
         field.widget = field.edit;
     } else {

@@ -5,7 +5,10 @@
 #include "FlowLayout.h"
 #include "LogMenus.h"
 #include "LogbookLayouts.h"
+#include "LogbookLinks.h"
+#include "LogbookLook.h"
 #include "PanelArea.h"
+#include "SentPanels.h"
 #include "core/AppSettings.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
@@ -31,61 +34,20 @@
 #include <algorithm>
 
 namespace NereusSDR {
+
+using namespace LogbookLook;
+
 namespace {
 
 constexpr auto kLayoutKey = "Logbook/Layout";
 constexpr auto kLayoutsKey = "Logbook/Layouts/";
 constexpr auto kGeometryKey = "Logbook/WindowGeometry";
-constexpr auto kFrequencyColour = "#00e5ff"; // As the VFO flag's digits.
 constexpr int kSettleMs = 250;
 constexpr int kCountries = 100; // For the DXCC award.
 constexpr int kStates = 50;
 constexpr int kZones = 40;
 
 QString dash() { return QStringLiteral("–"); }
-
-QColor colour(const char* classic, const char* role)
-{
-    return WorkspacePreview::roleColour(QColor::fromString(QLatin1String(classic)), role);
-}
-
-void dressLabel(QLabel* label, const QString& name, int px, const char* classic, bool bold = false, bool mono = false)
-{
-    label->setObjectName(name);
-    label->setTextFormat(Qt::PlainText);
-    const QFont::Weight weight = bold ? QFont::Bold : QFont::Normal;
-    if (mono) {
-        label->setFont(Workspace::monoFont(label->font(), px, weight));
-    } else {
-        QFont font = label->font();
-        font.setPixelSize(px);
-        font.setWeight(weight);
-        label->setFont(font);
-    }
-    label->setStyleSheet(WorkspacePreview::lookQss(
-        QStringLiteral("QLabel { color: %1; background: transparent; }").arg(QLatin1String(classic)), label));
-}
-
-QLabel* makeLabel(const QString& name, int px, const char* classic, QWidget* parent, bool bold = false, bool mono = false)
-{
-    auto* label = new QLabel(parent);
-    dressLabel(label, name, px, classic, bold, mono);
-    return label;
-}
-
-void setWords(QLabel* label, const QString& words)
-{
-    if (label->text() != words) { label->setText(words); }
-}
-
-QPushButton* makeButton(const QString& name, const QString& words, QWidget* parent)
-{
-    auto* button = new QPushButton(words, parent);
-    button->setObjectName(name);
-    button->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle), button)
-                          + Style::blueCheckedStyle());
-    return button;
-}
 
 } // namespace
 
@@ -214,11 +176,12 @@ private:
 };
 
 LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, QWidget* parent,
-                             std::function<QDateTime()> now)
+                             std::function<QDateTime()> now, LogbookLinks* links)
     : QWidget(parent, Qt::Window)
     , m_logbook(logbook)
     , m_radio(std::move(radio))
     , m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); })
+    , m_links(links ? links : new LogbookLinks(this))
 {
     setObjectName(QStringLiteral("logbookWindow"));
     setWindowTitle(tr("Logbook"));
@@ -231,6 +194,8 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
     column->addWidget(makeHeader());
     column->addWidget(makeTrouble());
     m_panels = new PanelArea(this);
+    connect(m_panels, &PanelArea::panelMade, m_links, &LogbookLinks::join);
+    connect(m_links, &LogbookLinks::logWanted, this, [this] { m_panels->show(QStringLiteral("log")); });
     column->addWidget(makeButtons());
     auto* around = new QVBoxLayout;
     around->setContentsMargins(8, 0, 8, 8);
@@ -301,7 +266,7 @@ QWidget* LogbookWindow::makeHeader()
         return out;
     };
 
-    m_frequency = makeLabel(QStringLiteral("logbookFrequency"), 26, kFrequencyColour, header, true, true);
+    m_frequency = makeLabel(QStringLiteral("logbookFrequency"), 26, kCallColour, header, true, true);
     m_band = makeLabel(QStringLiteral("logbookBand"), 13, Style::kGreenText, header, true);
     m_mode = makeLabel(QStringLiteral("logbookMode"), 13, Style::kTextPrimary, header, true);
     m_slice = makeLabel(QStringLiteral("logbookSlice"), 13, Style::kTextSecondary, header);
@@ -328,7 +293,7 @@ QWidget* LogbookWindow::makeHeader()
     m_zones = makeTotal(row, QStringLiteral("logbookZones"), tr("Zones"), kZones);
     QLabel* const inLog = makeLabel(QStringLiteral("logbookContactsTitle"), 12, Style::kTextSecondary, header);
     inLog->setText(tr("In your log"));
-    m_contacts = makeLabel(QStringLiteral("logbookContacts"), 18, kFrequencyColour, header, true, true);
+    m_contacts = makeLabel(QStringLiteral("logbookContacts"), 18, kCallColour, header, true, true);
     pair(inLog, line({m_contacts}, 0));
     return header;
 }
@@ -408,7 +373,7 @@ QWidget* LogbookWindow::makeButtons()
     connect(m_panelsMenu, &QMenu::aboutToShow, this, &LogbookWindow::fillPanelsMenu);
     panels->setMenu(m_panelsMenu);
     row->addWidget(panels);
-    m_logMenus = new LogMenus(m_logbook, m_panels, bar);
+    m_logMenus = new LogMenus(m_logbook, m_panels, m_links, bar);
     return bar;
 }
 
@@ -419,6 +384,13 @@ void LogbookWindow::fillPanelsMenu()
     for (const QString& id : ids) {
         const bool here = m_panels->hasKind(id);
         const QString title = LogbookLayouts::panelTitle(id);
+        if (here && m_sent && m_sent->isAway(id)) {
+            QAction* const back = m_panelsMenu->addAction(tr("%1 (in the main window)").arg(title));
+            back->setObjectName(id);
+            back->setCheckable(true);
+            connect(back, &QAction::triggered, this, [this, id] { bringBack(id); });
+            continue;
+        }
         QAction* const action = m_panelsMenu->addAction(here ? title : tr("%1 (not in this version yet)").arg(title));
         action->setObjectName(id);
         action->setEnabled(here);
@@ -452,6 +424,29 @@ void LogbookWindow::showLayout(const QString& name)
     }
 }
 
+void LogbookWindow::setSentPanels(SentPanels* sent)
+{
+    m_sent = sent;
+    m_panels->setMainWindowTakesPanels(sent != nullptr);
+    if (!sent) { return; }
+    const auto follow = [this] { m_panels->setAway(m_sent ? m_sent->ids() : QSet<QString>()); };
+    connect(sent, &SentPanels::sent, this, follow);
+    connect(sent, &SentPanels::returned, this, follow);
+    connect(m_panels, &PanelArea::sendToMainWindow, sent, [this](const QString& id) {
+        if (m_sent) { m_sent->send(id, m_layout); }
+    });
+    follow();
+}
+
+void LogbookWindow::bringBack(const QString& id)
+{
+    if (!m_sent || !m_sent->isAway(id)) { return; }
+    const QString layout = m_sent->layoutOf(id);
+    m_sent->takeBack(id);
+    if (layout != m_layout) { showLayout(layout); }
+    m_panels->show(id);
+}
+
 void LogbookWindow::resetLayout()
 {
     AppSettings::instance().remove(QLatin1String(kLayoutsKey) + m_layout);
@@ -465,7 +460,7 @@ void LogbookWindow::saveArrangement()
         QString::fromUtf8(QJsonDocument(m_panels->arrangement()).toJson(QJsonDocument::Compact)));
 }
 
-void LogbookWindow::showInLog(const LogFilter& filter) { m_logMenus->showInLog(filter); }
+void LogbookWindow::showInLog(const LogFilter& filter) { m_links->showInLog(filter); }
 
 // ---- the window -----------------------------------------------------------
 
@@ -583,7 +578,7 @@ void LogbookWindow::askQrz()
 {
     if (!m_logbook) { return; }
     const QPointer<LogbookWindow> self(this);
-    m_logbook->ask({{"request", "service"}, {"service", "qrz"}, {"do", "state"}}, [self](const QJsonObject& answer) {
+    m_logbook->ask({{"type", "service"}, {"service", "qrz"}, {"do", "state"}}, [self](const QJsonObject& answer) {
         if (!self) { return; }
         self->m_qrz = answer.value("ok").toBool()
             ? Service{answer.value("state").toString(), answer.value("problem").toString(), 0} : Service{};
@@ -631,15 +626,25 @@ void LogbookWindow::showTrail()
 
     // What is right again is told anew the next time.
     m_later.removeIf([&](const auto& put) {
+        if (put.key() == "log") { return problem != put.value(); }
         const Service& service = put.key() == "qrz" ? m_qrz : wavelog;
         return service.state != "broken" || words(service) != put.value();
     });
     m_troubleOf.clear();
-    for (const auto& [id, service] : {std::pair<QString, Service>{"wavelog", wavelog}, {"qrz", m_qrz}}) {
-        if (service.state == "broken" && !m_later.contains(id)) {
-            m_troubleOf = id;
-            setWords(m_troubleWords, words(service));
-            break;
+    // The log itself first. Nothing in Setup puts it right.
+    if (log && !problem.isEmpty() && !m_later.contains(QStringLiteral("log"))) {
+        m_troubleOf = QStringLiteral("log");
+        setWords(m_troubleWords, problem);
+    }
+    m_fix->setEnabled(m_troubleOf.isEmpty());
+    m_fix->setToolTip(m_troubleOf.isEmpty() ? QString() : tr("This is about the log itself, so no setting puts it right"));
+    if (m_troubleOf.isEmpty()) {
+        for (const auto& [id, service] : {std::pair<QString, Service>{"wavelog", wavelog}, {"qrz", m_qrz}}) {
+            if (service.state == "broken" && !m_later.contains(id)) {
+                m_troubleOf = id;
+                setWords(m_troubleWords, words(service));
+                break;
+            }
         }
     }
     m_trouble->setVisible(!m_troubleOf.isEmpty());

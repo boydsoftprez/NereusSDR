@@ -99,7 +99,8 @@ public:
         QString mode;
         QByteArray adif;
     };
-    bool historySince(qint64 id, QVector<HistoryRow>& rows);
+    // At most `most` rows, oldest first. Below 0 means all.
+    bool historySince(qint64 id, QVector<HistoryRow>& rows, int most = -1);
     // The contacts in the log or, with `deleted`, only those in Deleted.
     bool page(const QString& call, int offset, int limit, QVector<Contact>& rows, int& total, bool deleted = false);
 
@@ -190,6 +191,12 @@ public:
     // `text` can be asked for.
     LogPage page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit); // Below 0 means all.
     LogTotals totals(const LogFilter& filter = {});
+    // For the map: the contacts added up by place and band. Where that is more
+    // than `mostPlaces` places, by 4 character squares.
+    static constexpr int kMostPlaces = 20000;
+    LogPlaces places(const LogFilter& filter, int mostPlaces = kMostPlaces);
+    // The newest contacts of these places, named as in LogPlace::at.
+    QVector<LogContact> contactsAt(const LogFilter& filter, const QStringList& places, int gridLength, int limit);
     // Only who is on that page, in its order.
     QVector<QUuid> identities(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit);
     // Fills in one part of the counts, from part 0 up, so that other work can
@@ -203,8 +210,12 @@ public:
     Known isKnown(const QUuid& uid, const QByteArray& record, const LogEntry& entry);
     // `now` is when the contact would be made. A dupe is the same callsign,
     // band and mode group in the 24 hours before it or in the named contest.
+    // With a `state` of the United States, needQsl also says that no contact
+    // with that state is confirmed.
     WorkedStatus worked(const QString& call, const QString& band, const QString& modeGroup, const QDateTime& now,
-                        const QString& contestId);
+                        const QString& contestId, const QString& state = {});
+    // The bands and mode groups the country has been worked on.
+    QVector<WorkedOn> workedOn(const QString& country);
     // Newest first.
     QVector<LogContact> earlierWith(const QString& call, int limit);
     // Oldest first.

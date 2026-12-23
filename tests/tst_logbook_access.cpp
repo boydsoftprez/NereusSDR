@@ -452,7 +452,7 @@ private slots:
         QCOMPARE(own->log(), core.logbook.worker());
         QSignalSpy changed(own, &LogbookAccess::changed);
         ChangeSet unnamed = logbookSet({added("K1ABC")}, "Logged K1ABC");
-        unnamed.opId = {};
+        unnamed.opId = QUuid();
         result.reset();
         own->apply(unnamed, keep);
         QTRY_VERIFY(result);

@@ -6,6 +6,7 @@
 #include "gui/styles/WorkspaceStyle.h"
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 
 // What the logbook's window and panels are drawn with.
@@ -47,13 +48,31 @@ inline void setWords(QLabel* label, const QString& words)
     if (label->text() != words) { label->setText(words); }
 }
 
-inline QPushButton* makeButton(const QString& name, const QString& words, QWidget* parent)
+// `main` is for the one that does what a panel or window is for.
+inline QPushButton* makeButton(const QString& name, const QString& words, QWidget* parent, bool main = false)
 {
     auto* button = new QPushButton(words, parent);
     button->setObjectName(name);
     button->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle), button)
-                          + Style::blueCheckedStyle());
+                          + Style::blueCheckedStyle()
+                          + WorkspacePreview::lookQss(Style::darkPageDisabledRules(), button));
+    if (main) {
+        button->setStyleSheet(button->styleSheet() + WorkspacePreview::lookQss(
+            QStringLiteral("QPushButton:enabled { background: %1; color: %2; border: 1px solid %3; }")
+                .arg(Style::kGreenBg, Style::kTextPrimary, Style::kGreenBorder), button));
+    }
     return button;
+}
+
+// A field with the same line on all four sides. The workspace look draws the
+// upper and the lower edge of one so dark that the box seems open there. A rule
+// for QLineEdit would be given those edges again, so this one names the field,
+// and works only for one that has its object name.
+inline void dressField(QLineEdit* edit, const QString& classic = QString::fromLatin1(Style::kLineEditStyle),
+                       const QColor& line = colour(Style::kBorder, "border"))
+{
+    edit->setStyleSheet(WorkspacePreview::lookQss(classic, edit)
+                        + QStringLiteral("QWidget#%1 { border: 1px solid %2; }").arg(edit->objectName(), line.name()));
 }
 
 } // namespace NereusSDR::LogbookLook

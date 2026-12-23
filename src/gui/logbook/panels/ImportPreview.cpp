@@ -4,7 +4,7 @@
 
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookWorker.h"
-#include "gui/logbook/PanelButton.h"
+#include "gui/logbook/LogbookLook.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QCheckBox>
@@ -70,7 +70,7 @@ ImportPreview::ImportPreview(LogbookAccess* logbook, QWidget* parent)
 
     auto* buttons = new QHBoxLayout;
     const auto button = [this, buttons](const char* name, const QString& words, bool main = false) {
-        QPushButton* const out = makePanelButton(QString::fromLatin1(name), words, this, main);
+        QPushButton* const out = makeButton(QString::fromLatin1(name), words, this, main);
         out->setAutoDefault(false);
         buttons->addWidget(out);
         return out;

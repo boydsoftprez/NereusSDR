@@ -309,7 +309,7 @@ private slots:
         QCOMPARE(store.apply(setOf({edit(QUuid::createUuid(), 1, {{"NAME", "x"}})})).reason,
                  "That contact is not in this log.");
         ChangeSet nameless = setOf({edit(uid, 1, {{"NAME", "x"}})});
-        nameless.opId = {};
+        nameless.opId = QUuid();
         QCOMPARE(store.apply(nameless).status, Status::Refused);
         QCOMPARE(everything(m_path), before);
     }

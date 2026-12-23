@@ -81,8 +81,10 @@
 #include "core/QrzBeam.h"
 #include "core/SpotSourceHost.h"
 #include "core/StationRotorController.h"
+#include "core/qrz/QrzLookupService.h"
 #include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
+#include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QCheckBox>
@@ -90,6 +92,7 @@
 #include <QEvent>
 #include <QFrame>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
@@ -250,6 +253,7 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
     });
     connect(m_client, &QrzClient::signInFailed, this, [this](const QString& error) {
         m_awaitingSignIn = false;
+        m_refusedHere = true;
         showAccountForm();
         m_loginStatus->setText(error);
         m_loginStatus->setStyleSheet(QStringLiteral(
@@ -259,20 +263,36 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
         m_panelLookupPending = false;
         m_sessionJustExpired = false;
         showSignedIn();
+        // The operator has moved on to another callsign.
+        if (m_contact && m_hereCall != m_contact->call()) { return; }
         showRecord(record, notice);
+        if (m_contact) {
+            const QScopedValueRollback<bool> answering(m_answering, true);
+            QrzRecord known = record;
+            if (known.call.isEmpty()) { known.call = m_hereCall; }
+            m_contact->answerLookup(m_hereCall, true, QrzLookupService::jsonOf(known), notice);
+            m_followed = followed();
+        }
     });
     connect(m_client, &QrzClient::lookupFailed, this, [this](const QString& error) {
         m_panelLookupPending = false;
+        if (m_contact) {
+            const QScopedValueRollback<bool> answering(m_answering, true);
+            m_contact->answerLookup(m_hereCall, false, {}, error);
+            m_followed = followed();
+        }
         if (m_sessionJustExpired) {
             m_sessionJustExpired = false;
             return;
         }
         const QString lower = error.toLower();
         if (lower.contains(QStringLiteral("password")) || lower.contains(QStringLiteral("username"))) {
+            m_refusedHere = true; // Not tried again at every callsign.
             showAccountForm();
             showFailure(error);
             return;
         }
+        if (m_contact && m_hereCall != m_contact->call()) { return; }
         if (lower.contains(QStringLiteral("subscription"))) {
             showSignedIn();
             m_lookupDone = true;
@@ -292,7 +312,10 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
         connect(model, &RadioModel::stationLinkStateChanged, this, [this]() { updateBeam(); });
     }
     loadAccount();
-    if (model != nullptr) { setLogbook(model->logbook()); }
+    if (model != nullptr) {
+        setLogbook(model->logbook());
+        setContact(model->contactInProgress());
+    }
 }
 
 void QrzApplet::setLogbook(LogbookAccess* logbook)
@@ -303,6 +326,90 @@ void QrzApplet::setLogbook(LogbookAccess* logbook)
         connect(logbook, &LogbookAccess::stateChanged, this, &QrzApplet::refreshCore);
     }
     refreshCore();
+}
+
+void QrzApplet::setContact(ContactInProgress* contact)
+{
+    if (m_contact) {
+        disconnect(m_contact, nullptr, this, nullptr);
+        m_contact->setFallback({});
+    }
+    m_contact = contact;
+    if (contact == nullptr) { return; }
+    connect(contact, &ContactInProgress::changed, this, &QrzApplet::followContact);
+    contact->setFallback([self = QPointer<QrzApplet>(this)](const QString& call, bool asked) {
+        if (!self) { return false; }
+        if (!asked && self->m_refusedHere) {
+            self->m_contact->answerLookup(call, false, {}, tr("QRZ did not take the sign-in. Sign in again on the QRZ panel."));
+            return true;
+        }
+        // The reason is then the Core's.
+        if (!asked && !self->signedInHere()) { return false; }
+        self->m_hereCall = call;
+        self->lookupHere(call);
+        return true;
+    });
+    followContact();
+}
+
+QString QrzApplet::followed() const
+{
+    return QStringLiteral("%1 %2 %3").arg(m_contact->call()).arg(static_cast<int>(m_contact->lookup())).arg(m_contact->isFromCore());
+}
+
+// Shows the station of the contact, wherever its callsign was typed.
+void QrzApplet::followContact()
+{
+    if (!m_contact || m_answering) { return; }
+    using Lookup = ContactInProgress::Lookup;
+    const QString call = m_contact->call();
+    if (m_call->text().trimmed().toUpper() != call) { m_call->setText(call); }
+    if (m_browserCall->text().trimmed().toUpper() != call) { m_browserCall->setText(call); }
+    showInLog();
+    const Lookup state = m_contact->lookup();
+    const QString now = followed();
+    if (now != m_followed) {
+        m_followed = now;
+        ++m_generation; // A photo still on its way is of another station.
+        if (state == Lookup::Found) {
+            showRecord(recordFrom(m_contact->record()), m_contact->lookupProblem(), m_contact->isFromCore());
+        } else if (state == Lookup::NotFound) {
+            showFailure(tr("Callsign not found."));
+        } else if (state == Lookup::Failed) {
+            const QString reason = m_contact->lookupProblem();
+            showFailure(reason.isEmpty() ? tr("The Core did not answer.") : reason);
+            refreshCore();
+        } else {
+            m_lookupDone = false;
+            m_resultPane->setVisible(false);
+            clearDetails();
+            setStatus(call.isEmpty()             ? tr("Enter a callsign.")
+                          : state == Lookup::Waiting ? tr("Looking up %1...").arg(call) : call,
+                      call.isEmpty() ? QStringLiteral("#9ab0c0") : QStringLiteral("#c8d8e8"));
+            placeFields();
+        }
+    }
+    if (state == Lookup::Found && m_contact->isFromCore() && !photoVisibleForTest() && !m_contact->photo().isEmpty()) {
+        applyImage(m_contact->photo(), m_generation);
+    }
+}
+
+// What the log has of the station, also without a QRZ sign-in.
+void QrzApplet::showInLog()
+{
+    QStringList lines;
+    if (m_contact->lookup() != ContactInProgress::Lookup::Found) {
+        QStringList known;
+        for (const char* field : {"NAME", "QTH", "STATE", "GRIDSQUARE"}) {
+            const QString text = m_contact->value(QString::fromLatin1(field)).trimmed();
+            if (!text.isEmpty()) { known << text; }
+        }
+        if (!known.isEmpty()) { lines << known.join(QStringLiteral(", ")); }
+    }
+    const QString sentence = m_contact->sentence();
+    if (!sentence.isEmpty()) { lines << sentence; }
+    m_inLog->setText(lines.join(u'\n'));
+    m_inLog->setVisible(!lines.isEmpty());
 }
 
 void QrzApplet::askCore(const QJsonObject& request, std::function<void(const QJsonObject&)> done)
@@ -424,6 +531,9 @@ void QrzApplet::buildUi()
 
     m_signedInRow = new QWidget(lookupForm);
     m_signedInRow->setObjectName(QStringLiteral("qrzSignedInRow"));
+    // A plain widget is given the panel's own dark background here, which shows
+    // as a strip across the card.
+    m_signedInRow->setStyleSheet(QStringLiteral("QWidget#qrzSignedInRow { background: transparent; }"));
     auto* signedInLayout = new QHBoxLayout(m_signedInRow);
     signedInLayout->setContentsMargins(0, 0, 0, 0);
     signedInLayout->setSpacing(4);
@@ -444,6 +554,7 @@ void QrzApplet::buildUi()
 
     m_offer = new QWidget(lookupForm);
     m_offer->setObjectName(QStringLiteral("qrzCoreOffer"));
+    m_offer->setStyleSheet(QStringLiteral("QWidget#qrzCoreOffer { background: transparent; }"));
     auto* offerLayout = new QVBoxLayout(m_offer);
     offerLayout->setContentsMargins(0, 0, 0, 0);
     offerLayout->setSpacing(4);
@@ -665,6 +776,13 @@ void QrzApplet::buildUi()
     browserRow->addWidget(browserOpen);
     accountLayout->addLayout(browserRow);
     vbox->insertWidget(0, m_accountForm);
+    m_inLog = new QLabel(body);
+    m_inLog->setObjectName(QStringLiteral("qrzInLog"));
+    m_inLog->setTextFormat(Qt::PlainText);
+    m_inLog->setWordWrap(true);
+    m_inLog->setStyleSheet(QStringLiteral("QLabel { color: #80c890; font-size: 14px; background: transparent; }"));
+    m_inLog->setVisible(false);
+    vbox->addWidget(m_inLog);
     vbox->insertStretch(0, 1);
     vbox->addStretch(1);
     m_bodyLayout = vbox;
@@ -679,6 +797,11 @@ void QrzApplet::buildUi()
     connect(m_call, &QLineEdit::textChanged, this, [this](const QString& text) {
         m_openPage->setEnabled(!qrzNormalizeCall(text).isEmpty());
     });
+    const auto typed = [this](const QString& text) {
+        if (m_contact) { m_contact->setCall(text); }
+    };
+    connect(m_call, &QLineEdit::textEdited, this, typed);
+    connect(m_browserCall, &QLineEdit::textEdited, this, typed);
     connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(m_call->text()); });
     connect(m_turnBeam, &QPushButton::clicked, this, [this]() { turnBeam(); });
     connect(m_browserCall, &QLineEdit::textChanged, this, [browserOpen](const QString& text) {
@@ -791,6 +914,7 @@ void QrzApplet::saveAccount()
 void QrzApplet::beginSignIn()
 {
     m_signInWhenShown = false;
+    m_refusedHere = false;
     m_client->setCredentials(m_username->text().trimmed(), m_password->text());
     m_awaitingSignIn = true;
     m_loginStatus->setText(tr("Signing in..."));
@@ -856,6 +980,13 @@ void QrzApplet::lookup(const QString& callsign)
     if (m_accountForm->isVisible()) {
         m_client->setCredentials(m_username->text().trimmed(), m_password->text());
     }
+    if (m_contact && !call.isEmpty()) {
+        m_refusedHere = false;
+        m_contact->setCall(call);
+        m_contact->lookUpNow();
+        followContact();
+        return;
+    }
     ++m_generation;
     clearDetails();
     if (call.isEmpty()) {
@@ -918,6 +1049,7 @@ void QrzApplet::clearLookup()
 {
     // Drop a lookup that is still on its way back, and return to the
     // empty centered form.
+    if (m_contact) { m_contact->clear(); }
     ++m_generation;
     m_lookupDone = false;
     m_call->clear();
@@ -1039,6 +1171,9 @@ void QrzApplet::showRecord(const QrzRecord& record, const QString& notice, bool 
     m_beamStatus->clear();
     m_beamStatus->setVisible(false);
     updateBeam();
+    if (!record.imageUrl.isEmpty() && fromCore && m_contact) {
+        return; // The contact has it, or is asking. followContact() shows it.
+    }
     if (!record.imageUrl.isEmpty() && fromCore) {
         fetchCorePhoto(record.call, m_generation);
     } else if (!record.imageUrl.isEmpty()) {
@@ -1197,6 +1332,7 @@ void QrzApplet::applyImage(const QByteArray& bytes, int generation)
     m_photo->setPixmap(pix);
     m_photo->setFixedSize(pix.size());
     m_photo->setVisible(true);
+    if (m_contact && !m_contact->isFromCore()) { m_contact->setPhoto(m_hereCall, bytes); }
 }
 
 void QrzApplet::showPhotoReason(const QString& reason)

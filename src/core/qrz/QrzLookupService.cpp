@@ -59,7 +59,21 @@ QString nameIn(const QrzRecord& record)
     return both.isEmpty() ? record.nickname : both;
 }
 
-QJsonObject jsonOf(const QrzRecord& record)
+bool isLater(const ServiceReply& reply)
+{
+    return reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
+        || reply.status >= 500;
+}
+
+bool isPhotoType(const QString& contentType)
+{
+    const QString type = contentType.section(u';', 0, 0).trimmed().toLower();
+    return type == u"image/jpeg" || type == u"image/png" || type == u"image/gif";
+}
+
+} // namespace
+
+QJsonObject QrzLookupService::jsonOf(const QrzRecord& record)
 {
     const auto text = [](const QString& value) { return value.simplified().left(kLongestField); };
     const auto address = [](const QString& value) {
@@ -74,20 +88,6 @@ QJsonObject jsonOf(const QrzRecord& record)
             {"web", address(record.pageUrl)}, {"qslVia", text(record.qslMgr)}, {"lotw", yesNo(record.lotw)},
             {"eqsl", yesNo(record.eqsl)}, {"mailQsl", yesNo(record.paperQsl)}, {"photoUrl", address(record.imageUrl)}};
 }
-
-bool isLater(const ServiceReply& reply)
-{
-    return reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
-        || reply.status >= 500;
-}
-
-bool isPhotoType(const QString& contentType)
-{
-    const QString type = contentType.section(u';', 0, 0).trimmed().toLower();
-    return type == u"image/jpeg" || type == u"image/png" || type == u"image/gif";
-}
-
-} // namespace
 
 // One sign-in at QRZ, and what QRZ last said to it.
 struct QrzLookupService::Line {

@@ -17,6 +17,7 @@ class QWidget;
 namespace NereusSDR {
 
 class LogbookAccess;
+class LogbookLinks;
 class LogTablePanel;
 class PanelArea;
 
@@ -25,10 +26,8 @@ class PanelArea;
 class NEREUS_GUI_EXPORT LogMenus final : public QObject {
     Q_OBJECT
 public:
-    LogMenus(LogbookAccess* logbook, PanelArea* panels, QWidget* bar); // Adds itself to the bar's layout.
+    LogMenus(LogbookAccess* logbook, PanelArea* panels, LogbookLinks* links, QWidget* bar); // Adds itself to the bar's layout.
 
-    // Opens the Log panel with these contacts.
-    void showInLog(const LogFilter& filter);
     void importFile(const QString& path);
     enum class What { All, Shown, Selected, Table };
     void exportTo(const QString& path, What what);
@@ -37,7 +36,7 @@ public:
     void saveView(const QString& name);
 
 private:
-    LogTablePanel* panel() const; // Null while it is not open here.
+    LogTablePanel* panel() const; // Here or in the main window. Null while it is not open.
     void readViews();
     void fillViews();
     void fillExport();
@@ -47,6 +46,7 @@ private:
 
     const QPointer<LogbookAccess> m_logbook;
     PanelArea* const m_panels;
+    LogbookLinks* const m_links;
     QWidget* const m_bar;
     QMenu* m_viewsMenu;
     QMenu* m_exportMenu;

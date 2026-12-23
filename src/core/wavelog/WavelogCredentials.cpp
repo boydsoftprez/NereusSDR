@@ -51,10 +51,10 @@ bool restoreService(WavelogSync& sync, const QString& directory, const QString& 
 bool configureService(WavelogSync& sync, const QString& input)
 {
     WavelogUploads* uploads = sync.uploads();
-    if (!uploads->serviceManaged() || uploads->busy() || input.size() > kMaxConfig) { return false; }
+    if (!uploads->serviceManaged() || uploads->mustFinish() || input.size() > kMaxConfig) { return false; }
     const QJsonObject request = QJsonDocument::fromJson(input.toUtf8()).object();
     const QString action = request.value("action").toString();
-    if (action == "retry" && uploads->enabled()) {
+    if (action == "retry" && uploads->enabled() && !uploads->busy()) {
         uploads->retry();
         return true;
     }

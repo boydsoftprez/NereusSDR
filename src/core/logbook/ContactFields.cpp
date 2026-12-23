@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original facts worked out from a logged contact.
 #include "ContactFields.h"
 #include "core/CtyDatParser.h"
+#include "core/logbook/MapGeometry.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -234,12 +235,31 @@ QString modeGroup(const QString& mode, const QString& submode)
     return kPhone.contains(name) ? QStringLiteral("PHONE") : QStringLiteral("DATA");
 }
 
+std::optional<GeoPosition> countryPosition(const QString& entityPrefix)
+{
+    const DxccEntity* const entity = countries().entityByPrefix(entityPrefix);
+    return entity ? std::optional(GeoPosition{entity->latitude, entity->longitude}) : std::nullopt;
+}
+
+std::optional<Place> placeOf(const LogEntry& entry)
+{
+    const Derived derived = derive(entry);
+    if (const auto square = MapGeometry::gridSquare(derived.grid.left(6))) { return Place{square->middle(), true}; }
+    const std::optional<GeoPosition> country = countryPosition(derived.entityPrefix);
+    return country ? std::optional(Place{*country, false}) : std::nullopt;
+}
+
 QString bandOf(double freqMHz)
 {
     for (const BandEdges& band : kBands) {
         if (freqMHz >= band.low && freqMHz <= band.high) { return QString::fromLatin1(band.name); }
     }
     return {};
+}
+
+std::optional<GeoPosition> positionOf(const QString& call)
+{
+    return countries().positionForCallsign(call.trimmed().toUpper());
 }
 
 Derived derive(const LogEntry& entry)

@@ -54,6 +54,10 @@ public:
     // Shows what this finds, in place of the filters that were set. For every
     // panel that opens contacts.
     void showFilter(const LogFilter& filter);
+    void showContacts(const LogFilter& filter) override { showFilter(filter); }
+    // Selects them and brings the first into view, or says that the filters
+    // leave them out.
+    void showChosen(const QVector<QUuid>& contacts) override;
     const LogFilter& filter() const { return m_filter; }
     bool isWholeLog() const; // No filter is set.
     LogSort sort() const;
@@ -121,6 +125,8 @@ private:
     QVector<QUuid> m_selected;
     QUuid m_current;
     bool m_restoring{false};
+    bool m_reveal{false};   // Chosen in another panel, and to be brought into view.
+    bool m_leftOut{false};  // The message says that they are not here.
     bool m_resolving{false}; // Rows that were never read are being looked up.
     int m_selecting{0};      // Which selection that is for.
     std::function<void()> m_whenSelected;

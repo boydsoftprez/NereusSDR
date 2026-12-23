@@ -25,8 +25,10 @@ namespace NereusSDR {
 
 class LogMenus;
 class LogbookAccess;
+class LogbookLinks;
 class LogbookWorker;
 class PanelArea;
+class SentPanels;
 
 // The logbook in a window of its own: the radio, the state of the log and its
 // services, and what is confirmed along the top, and panels in ten layouts
@@ -42,9 +44,10 @@ public:
     static constexpr int kRadioMs = 100;
 
     // `radio` says what the radio is on, and nothing when there is none.
-    // `now` gives the time for the clock.
+    // `now` gives the time for the clock. `links` is for panels that are in
+    // more than this window. Without it the window has its own.
     LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, QWidget* parent = nullptr,
-                  std::function<QDateTime()> now = {});
+                  std::function<QDateTime()> now = {}, LogbookLinks* links = nullptr);
     ~LogbookWindow() override;
 
     PanelArea* panels() const { return m_panels; }
@@ -53,9 +56,15 @@ public:
     void resetLayout(); // The one that is shown.
     // Opens the Log panel with these contacts, for a panel that opens some.
     void showInLog(const LogFilter& filter);
+    LogbookLinks* links() const { return m_links; }
     LogMenus* logMenus() const { return m_logMenus; }
     // Where the station logs from. Empty shows a dash.
     void setLocation(const QString& words);
+
+    // Lets panels go to the main window, which shows those in `sent`.
+    void setSentPanels(SentPanels* sent);
+    // To the layout it left, which is shown.
+    void bringBack(const QString& id);
 
 signals:
     // The operator wants to put this service right: "wavelog" or "qrz".
@@ -101,6 +110,8 @@ private:
     const std::function<QDateTime()> m_now;
     QString m_layout;
     PanelArea* m_panels{nullptr};
+    LogbookLinks* const m_links;
+    QPointer<SentPanels> m_sent;
     QMenu* m_panelsMenu{nullptr};
     LogMenus* m_logMenus{nullptr};
     QHash<QString, QAbstractButton*> m_layoutButtons;

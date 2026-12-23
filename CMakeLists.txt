@@ -1407,6 +1407,7 @@ set(CORE_SOURCES
     src/core/logbook/LogbookService.cpp
     src/core/logbook/LogbookWire.cpp
     src/core/logbook/LogbookWorker.cpp
+    src/core/logbook/MapGeometry.cpp
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
@@ -1775,6 +1776,7 @@ list(APPEND CORE_SOURCES
     src/core/session/BandStackFacade.cpp
     # logbookVersion 2: the state of the Core's station log.
     src/core/session/LogbookFacade.cpp
+    src/models/logbook/ContactInProgress.cpp
     src/models/logbook/LocalLogbookAccess.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
@@ -2477,7 +2479,6 @@ set(GUI_SOURCES
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
     src/gui/setup/WavelogPage.cpp
-    src/gui/LogbookDialog.cpp
     # The station logbook's window and its panels.
     src/gui/logbook/LogChanger.cpp
     src/gui/logbook/LogDateBar.cpp
@@ -2488,8 +2489,19 @@ set(GUI_SOURCES
     src/gui/logbook/panels/ImportPreview.cpp
     src/gui/logbook/panels/LogTablePanel.cpp
     src/gui/logbook/LogbookLayouts.cpp
+    src/gui/logbook/LogbookLinks.cpp
+    src/gui/logbook/LogbookPanel.h
     src/gui/logbook/LogbookWindow.cpp
     src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/SentPanels.cpp
+    src/gui/logbook/panels/ContactEntry.cpp
+    src/gui/logbook/panels/NewContactPanel.cpp
+    src/gui/logbook/panels/StationPanel.cpp
+    src/gui/logbook/panels/StationViews.cpp
+    src/gui/logbook/panels/BeamMap.cpp
+    src/gui/logbook/panels/MapCanvas.cpp
+    src/gui/logbook/panels/MapOutlines.cpp
+    src/gui/logbook/panels/MapPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp
@@ -2652,6 +2664,8 @@ if(NEREUS_HIDAPI_AVAILABLE)
         SKIP_AUTOGEN ON)
 endif()
 qt_add_resources(RESOURCES resources.qrc)
+# The logbook map's outlines. The iPhone app reads the same two JSON files.
+qt_add_resources(RESOURCES resources/maps.qrc)
 
 # R-R3-10 / R-R3-21: the band plans belong to the Core, not the GUI.
 # BandPlanManager (a NereusCore source, called from RadioModel) reads

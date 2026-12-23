@@ -393,6 +393,9 @@
 #include "gui/meters/LEDItem.h"
 #include "gui/meters/NereusBandButtonItem.h"
 #include <QLinearGradient>
+#include <QBuffer>
+#include <QImage>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QUrl>
@@ -436,6 +439,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <QWindow>
 #include <QSplitter>
 #include <QSplitterHandle>
@@ -490,10 +494,16 @@
 #include "fakes/PlainLogbookPanels.h"
 #include "gui/AmpViewWindow.h"
 #include "gui/logbook/LogbookLayouts.h"
+#include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/panels/BeamMap.h"
 #include "gui/logbook/panels/ContactEditor.h"
 #include "gui/logbook/panels/ImportPreview.h"
 #include "gui/logbook/panels/LogTablePanel.h"
+#include "gui/logbook/panels/MapPanel.h"
+#include "gui/logbook/panels/NewContactPanel.h"
+#include "gui/logbook/panels/StationPanel.h"
+#include "models/logbook/ContactInProgress.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -563,7 +573,9 @@
 #include "gui/applets/TxCfcDialog.h"
 #include "gui/applets/TxEqDialog.h"
 #include "gui/containers/ContainerManager.h"
+#include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "models/SpotModel.h"
 #include "gui/containers/ContainerSettingsDialog.h"
 #include "gui/containers/ContainerTypes.h"
 #include "gui/containers/ContainerWidget.h"
@@ -11681,6 +11693,99 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
     add(QStringLiteral("container-parity-long-title"), sceneParityLongTitle);
 }
 
+// An invented station, with an invented answer from QRZ and a drawn photo.
+void enterInventedContact(ContactInProgress& contact)
+{
+    const QString call = QStringLiteral("ZL2QRI");
+    contact.setCall(call);
+    pump(kDialogSettleMs); // The log answers first.
+    contact.answerLookup(call, true,
+        {{"call", call}, {"name", "Invented Operator"}, {"city", "Sampleton"}, {"country", "New Zealand"},
+         {"grid", "RE78"}, {"lat", "-41.3"}, {"lon", "174.8"}, {"class", "General"}, {"lotw", "yes"}, {"eqsl", "yes"},
+         {"mailQsl", "no"}, {"email", "operator@example.org"}, {"photoUrl", "https://example.org/photo.png"}}, {});
+    QImage photo(240, 200, QImage::Format_RGB32);
+    photo.fill(QColor(0x5a, 0x84, 0xa6));
+    QPainter paint(&photo);
+    paint.fillRect(0, 130, 240, 70, QColor(0x4c, 0x6b, 0x3f));
+    paint.setPen(QPen(QColor(0x22, 0x28, 0x2e), 6));
+    paint.drawLine(120, 30, 120, 170);
+    paint.drawLine(60, 50, 180, 50);
+    paint.end();
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    photo.save(&buffer, "PNG");
+    contact.setPhoto(call, bytes);
+}
+
+QDateTime logbookNow() { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); }
+
+// Stations nobody is, on the air now.
+void addInventedSpots(SpotModel& spots)
+{
+    int index = 0;
+    for (const auto& [call, mhz, mode] : {std::tuple("3B8QXA", "14.195", "USB"), std::tuple("VU2QXB", "21.005", "CW"),
+                                          std::tuple("DL9QXC", "18.120", "USB"), std::tuple("JA9QXD", "28.027", "CW"),
+                                          std::tuple("ZL9QXE", "14.074", "FT8"), std::tuple("PY9QXF", "3.512", "CW")}) {
+        spots.applySpotStatus(++index, {{"callsign", call}, {"rx_freq", mhz}, {"mode", mode}});
+    }
+}
+
+// The map panel by itself in a frame of the workspace's color, as small as it
+// may be and at half the window; and the small map of the Station panel.
+void sceneLogbookMapSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    SpotModel spots;
+    addInventedSpots(spots);
+    QWidget board(nullptr, Qt::Window);
+    board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+    board.setAttribute(Qt::WA_StyledBackground);
+    board.setObjectName(QStringLiteral("mapBoard"));
+    board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#mapBoard { background: %1; }").arg(Style::kPanelBg), &board));
+    MapPanel map(&log, &spots, &board, logbookNow);
+    const auto take = [&](const QString& image, const QSize& size) {
+        board.resize(size);
+        map.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-map-sizes--") + image);
+    };
+    const auto click = [&map](const char* name) { map.findChild<QPushButton*>(QLatin1String(name))->click(); };
+    for (const bool beam : {false, true}) {
+        click(beam ? "mapBeam" : "mapWorld");
+        const QString view = beam ? QStringLiteral("-beam") : QStringLiteral("-world");
+        take(QStringLiteral("least") + view, map.usableMinimum());
+        take(QStringLiteral("half") + view, {750, 700});
+    }
+    click("mapWorld");
+    click("mapGrids");
+    click("mapColors");
+    take(QStringLiteral("grids"), {1000, 560});
+    const QPointF home = map.canvas()->screen(*GreatCircle::fromMaidenhead(QStringLiteral("EM85")));
+    QWheelEvent wheel(home, map.canvas()->mapToGlobal(home), {}, {0, 900}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(map.canvas(), &wheel);
+    take(QStringLiteral("grids-near"), {1000, 560});
+    click("mapBeam");
+    take(QStringLiteral("grids-beam"), {1000, 560});
+    click("mapGrids");
+    click("mapColors");
+    map.hide();
+    BeamMap small(&board);
+    small.setHome(GreatCircle::fromMaidenhead(QStringLiteral("EM85AA")));
+    small.setStation(GreatCircle::fromMaidenhead(QStringLiteral("JN58")), 70.0);
+    small.setGeometry(14, 14, 172, 172);
+    small.show();
+    take(QStringLiteral("small"), {200, 200});
+}
+
 // The Log panel at work, in the Review layout: what is selected, the filters,
 // the menus, the editor and an import.
 using LogbookPose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
@@ -11817,20 +11922,34 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt})
                              : std::nullopt;
             };
-            LogbookWindow window(&log, reader, nullptr,
-                                 [] { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); });
+            LogbookWindow window(&log, reader, nullptr, logbookNow);
             // As openWindow does: only an unshown window gets this
             // empty band on top.
             window.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
-            // The panels that are made. The others are plain ones.
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+            ContactInProgress contact(nullptr, logbookNow);
+            contact.setLogbook(&log);
+            SpotModel spots;
+            addInventedSpots(spots);
             if (panels) {
+                contact.setRadioReader([reader] { return RadioNow::from(reader()); });
+                window.panels()->addKind(QStringLiteral("new"), LogbookLayouts::panelTitle(QStringLiteral("new")),
+                    [&contact](QWidget* parent) { return new NewContactPanel(&contact, nullptr, parent); });
+                window.panels()->addKind(QStringLiteral("station"), LogbookLayouts::panelTitle(QStringLiteral("station")),
+                    [&contact](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
+                window.panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
+                    [&log, &spots](QWidget* parent) { return new MapPanel(&log, &spots, parent, logbookNow); });
                 window.panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
-                                         [&log](QWidget* parent) {
-                    return new LogTablePanel(&log, parent, [] { return QDateTime(QDate(2026, 12, 20), QTime(14, 32), QTimeZone::utc()); });
-                });
+                    [&log](QWidget* parent) { return new LogTablePanel(&log, parent, logbookNow); });
+                // These three layouts are shown as an operator has them, without
+                // the panels that are still to come.
+                static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
+                                              QStringLiteral("look-logbook-review"), QStringLiteral("look-logbook-chosen")};
+                if (!asIs.contains(name)) { Test::addPlainPanels(window.panels()); }
+                enterInventedContact(contact);
             }
-            if (panels) { Test::addPlainPanels(window.panels()); }
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
             window.showLayout(layout);
             for (const QSize size : {kLarge, kSmall}) {
                 const QString image = size == kLarge ? name : name + QStringLiteral("--small");
@@ -11855,6 +11974,26 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         add(QStringLiteral("look-logbook-") + layout.toLower().replace(QLatin1Char(' '), QLatin1Char('-')), layout, true, true);
     }
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
+    scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
+    add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        auto* const map = dynamic_cast<MapPanel*>(window.panels()->panel(QStringLiteral("map")));
+        map->findChild<QPushButton*>(QStringLiteral("mapBeam"))->click();
+        log.worker->ask<QVector<LogContact>>(map, [](LogbookStore& store) {
+            return store.contactsAt({}, {QStringLiteral("JN45")}, 4, 1);
+        }, [map](const QVector<LogContact>& found) {
+            if (!found.isEmpty()) { map->select({found.first().uid}); }
+        });
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    // Chosen in the Log panel, and so on the map.
+    add(QStringLiteral("look-logbook-chosen"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        window.panels()->panel(QStringLiteral("log"))->findChild<QTableView*>(QStringLiteral("logTable"))->selectRow(2);
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
     add(QStringLiteral("look-logbook-trouble"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
         log.setDocument({{"problem", ""}, {"waiting", 3},
@@ -11867,6 +12006,36 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         if (window.panels()->filling().isEmpty()) { window.panels()->fill(QStringLiteral("map")); }
         captureDialog(ctx, &window, image);
     });
+    // The QSO Log and QRZ panels of the main window, with the same station.
+    scenes.append({QStringLiteral("look-logbook-main-window"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        QTemporaryDir folder;
+        Test::FakeLogbookAccess log;
+        if (!openInventedLog(log, folder.path())) {
+            ctx.failure = QStringLiteral("look-logbook-main-window: the invented log could not be filled");
+            return;
+        }
+        ContactInProgress* const contact = ctx.model->contactInProgress();
+        const auto putBack = qScopeGuard([&] {
+            contact->clear();
+            contact->setLogbook(ctx.model->logbook());
+        });
+        contact->setLogbook(&log);
+        auto* const qrz = ctx.window->findChild<QrzApplet*>();
+        const auto qrzBack = qScopeGuard([&] { qrz->setLogbook(ctx.model->logbook()); });
+        log.answer.insert(QStringLiteral("signedIn"), true);
+        qrz->setLogbook(&log); // Which is signed in to QRZ.
+        contact->setRadioReader([] {
+            return RadioNow::from(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt});
+        });
+        auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();
+        runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) {
+            for (const QString& id : visibility->registeredIds()) { visibility->setVisible(id, false); }
+            visibility->setVisible(QStringLiteral("QsoLog"), true);
+            visibility->setVisible(QStringLiteral("Qrz"), true);
+            enterInventedContact(*contact);
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("look-logbook-main-window")); }
+    }});
     add(QStringLiteral("look-logbook-menus"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
         auto* const list = window.findChild<QMenu*>(QStringLiteral("logbookPanelsMenu"));

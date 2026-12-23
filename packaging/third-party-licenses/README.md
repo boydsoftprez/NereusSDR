@@ -39,6 +39,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | libftdi1 and libusb | USB BCD band data on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
 | LAME (libmp3lame) | MP3 encoding of recordings on the Core, linked as a shared library | LGPL-2.0-or-later, used under LGPL-2.1 | `lame.txt` | `LGPLv2.1.txt` |
 | minimp3 a2ad968c | MP3 decoding of recordings and voice keyer messages on the Core | CC0-1.0 (public domain dedication) | `minimp3.txt` | `minimp3.txt` |
+| Natural Earth 1:110m land 4.1.0 and states 5.1.1 | outlines on the maps of the station logbook, in the desktop app (data, not code) | public domain | `natural-earth.txt` | `natural-earth.txt` |
 
 ## Libraries inside the deck plugins
 
@@ -108,6 +109,7 @@ directory, or when a text file here is named by no row.
 | libftdi1 and libusb | Linux distribution libraries, macOS shared libraries built by `scripts/ci/macos-ftdi.sh` | system packages on Linux, 1.5 and 1.0.30 on macOS | desktop packages and the Core | `ftdi.txt` |
 | LAME (libmp3lame) | system package on Linux (libmp3lame-dev; runtime libmp3lame0); Homebrew `lame` on macOS (the Intel macOS release builds LAME 3.100 from the SourceForge source tarball, unchanged but for Homebrew's one symbol-list fix); on Windows LAME 3.100 built by the release workflow from the same source tarball with the MSYS2 MinGW toolchain, without its decoder (code unchanged; the decoder's names and lame_init_old left out of the symbol list), staged in `third_party/lame` (header, `libmp3lame-0.dll` and an import library made from its exports) | the system or Homebrew package; 3.100 where built from source | desktop packages and the Core | `lame.txt` |
 | minimp3 | `third_party/minimp3`, `minimp3.h`, `minimp3_ex.h` and `LICENSE` unchanged (hashes in `third_party/minimp3/VERSION.txt`) | a2ad968c94819fb98589cca8026e0a57958c963c | desktop packages and the Core | `minimp3.txt` |
+| Natural Earth | `resources/maps/land.json` and `states.json`, made by `scripts/make-map-outlines.py` from two archives of naciscdn.org pinned by SHA-256 (in `natural-earth.txt`) | land 4.1.0, states and provinces 5.1.1 | desktop packages | `natural-earth.txt` |
 | Mbed TLS (iPhone and iPad app) | `ios/NereusKit/Sources/CMbedTLS`, written by `ios/scripts/vendor-sources.sh mbedtls` | v3.6.7 | the iPhone and iPad app | `mbedtls.txt` |
 
 ## Libraries a release step copies in
@@ -267,6 +269,7 @@ the §6(b) fallback.
   a user can replace the shipped shared library with a modified LAME
   (LGPL-2.1 section 6(b)); `lame.txt` names where each build gets it.
 - minimp3: CC0-1.0, a public domain dedication with no conditions.
+- Natural Earth: public domain, with no conditions. It is named here all the same.
 
 ## File inventory
 
@@ -327,6 +330,7 @@ the §6(b) fallback.
 - `libsodium-notices.txt` notices in the libsodium sources NereusSDR compiles, public-domain and CC0 dedications included
 - `lame.txt`            LAME dependency notice (LGPL-2.0-or-later, used under LGPL-2.1)
 - `minimp3.txt`         minimp3 CC0 dedication and its LICENSE
+- `natural-earth.txt`   Natural Earth map data, public domain
 
 This directory is installed to:
 

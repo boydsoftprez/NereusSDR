@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file>maps/land.json</file>
+        <file>maps/states.json</file>
+    </qresource>
+</RCC>

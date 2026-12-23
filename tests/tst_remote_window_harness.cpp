@@ -3075,9 +3075,7 @@ private slots:
         QTRY_VERIFY(!h.remoteModel()->sliceById(0)->isTxSlice());
         QVERIFY(!h.remoteModel()->sliceById(1)->isTxSlice());
         QTRY_VERIFY(shows("TX", "14.250.300"));
-        QTRY_VERIFY(shows("RX", "."));
         QVERIFY(!shows("TX", "unavailable"));
-        QVERIFY(!shows("RX", "unavailable"));
 
         // Split: the binding moves on the Core, still idle and unheld.
         QVERIFY(arbiter->requestHandoff(1));

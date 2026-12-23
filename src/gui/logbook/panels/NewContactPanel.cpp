@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original station logbook panels.
+#include "NewContactPanel.h"
+
+#include "ContactEntry.h"
+#include "StationViews.h"
+#include "gui/logbook/LogbookLayouts.h"
+#include "gui/logbook/LogbookLook.h"
+#include "models/logbook/ContactInProgress.h"
+
+#include <QHBoxLayout>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QVBoxLayout>
+
+namespace NereusSDR {
+
+using namespace LogbookLook;
+
+NewContactPanel::NewContactPanel(ContactInProgress* contact, RotorCommandSink* rotor, QWidget* parent) : LogbookPanel(parent)
+{
+    // Words that wrap may need more than the smallest size.
+    auto* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    auto* inside = new QWidget(scroll);
+    inside->setAutoFillBackground(false);
+    auto* column = new QVBoxLayout(inside);
+    column->setContentsMargins(10, 8, 10, 8);
+    column->setSpacing(6);
+    m_entry = new ContactEntry(contact, tr("Log contact"), inside);
+    const auto comingButton = [this](const QString& name, const QString& words) {
+        QPushButton* const button = makeButton(name, words, m_entry);
+        button->setEnabled(false);
+        button->setToolTip(tr("Not in this version yet"));
+        return button;
+    };
+    m_next = comingButton(QStringLiteral("nextNeeded"), tr("Next needed"));
+    m_spot = comingButton(QStringLiteral("spot"), tr("Spot…"));
+    m_entry->buttons()->addStretch();
+    column->addWidget(m_entry);
+    m_second = new QHBoxLayout;
+    m_second->setSpacing(5);
+    m_second->addWidget(m_next);
+    m_second->addWidget(m_spot);
+    m_second->addStretch();
+    column->addLayout(m_second);
+    column->addWidget(new BeamButton(contact, rotor, inside));
+    QLabel* const later = makeLabel(QStringLiteral("notYet"), 11, Style::kTextSecondary, inside);
+    later->setText(tr("Next needed and Spot… are not in this version yet."));
+    later->setWordWrap(true);
+    column->addWidget(later);
+    column->addStretch();
+    scroll->setWidget(inside);
+    auto* all = new QVBoxLayout(this);
+    all->setContentsMargins(0, 0, 0, 0);
+    all->addWidget(scroll);
+}
+
+void NewContactPanel::resizeEvent(QResizeEvent* event)
+{
+    LogbookPanel::resizeEvent(event);
+    constexpr int kEdges = 34; // The margins and a scroll bar.
+    int needed = kEdges;
+    for (const char* name : {"save", "clear", "nextNeeded", "spot"}) {
+        needed += findChild<QPushButton*>(QLatin1String(name))->sizeHint().width() + m_second->spacing();
+    }
+    const bool one = width() >= needed;
+    if (one == (m_second->indexOf(m_next) < 0)) { return; }
+    QHBoxLayout* const from = one ? m_second : m_entry->buttons();
+    QHBoxLayout* const to = one ? m_entry->buttons() : m_second;
+    int at = one ? 2 : 0; // After Log contact and Clear.
+    for (QPushButton* const button : {m_next, m_spot}) {
+        from->removeWidget(button);
+        to->insertWidget(at++, button);
+    }
+}
+
+QString NewContactPanel::title() const { return LogbookLayouts::panelTitle(id()); }
+
+} // namespace NereusSDR

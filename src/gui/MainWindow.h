@@ -555,6 +555,9 @@ public:
     CoreSettingsContext coreSettingsSnapshot() const;
     void setSavedCoreName(const QString& name);
     RadioModel* radioModel() const { return m_radioModel; }
+    // A panel of the logbook window, by its LogbookLayouts id. The operator can
+    // have it there or in the main window.
+    void addLogbookPanel(const QString& id, std::function<class LogbookPanel*(QWidget* parent)> make);
     // Caller owns the controller and model; local windows only.
     void setDesktopStationController(DesktopStationController* controller);
     void refreshDesktopStationState();
@@ -1480,6 +1483,9 @@ private slots:
 
 private:
     void showLogbook();
+    void setupLogbookPanels();
+    // To the layout of the logbook window that it was sent from.
+    void putLogbookPanelBack(const QString& id);
     std::optional<WavelogRadio> logRadioSnapshot();
     void ensureWavelog();
     friend class MiniDisplayTestAccess;
@@ -2675,6 +2681,9 @@ private:
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
     class QsoLogApplet* m_qsoLog{nullptr};
+    class SentPanels* m_sentPanels{nullptr};
+    class LogbookLinks* m_logbookLinks{nullptr};
+    QMap<QString, std::function<class LogbookPanel*(QWidget*)>> m_logbookPanels; // By LogbookLayouts id.
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);
     void showQrzPanelLookup(const QString& call);

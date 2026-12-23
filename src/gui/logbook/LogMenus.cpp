@@ -4,7 +4,8 @@
 
 #include "LogChanger.h"
 #include "LogExporter.h"
-#include "PanelButton.h"
+#include "LogbookLinks.h"
+#include "LogbookLook.h"
 #include "PanelArea.h"
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookWorker.h"
@@ -25,23 +26,23 @@ namespace NereusSDR {
 
 using namespace LogbookLook;
 
-LogMenus::LogMenus(LogbookAccess* logbook, PanelArea* panels, QWidget* bar)
-    : QObject(bar), m_logbook(logbook), m_panels(panels), m_bar(bar)
+LogMenus::LogMenus(LogbookAccess* logbook, PanelArea* panels, LogbookLinks* links, QWidget* bar)
+    : QObject(bar), m_logbook(logbook), m_panels(panels), m_links(links), m_bar(bar)
 {
-    QPushButton* const views = makePanelButton(QStringLiteral("logbookViews"), tr("Views"), bar);
+    QPushButton* const views = makeButton(QStringLiteral("logbookViews"), tr("Views"), bar);
     m_viewsMenu = new QMenu(views);
     m_viewsMenu->setObjectName(QStringLiteral("logbookViewsMenu"));
     connect(m_viewsMenu, &QMenu::aboutToShow, this, &LogMenus::fillViews);
     views->setMenu(m_viewsMenu);
     bar->layout()->addWidget(views);
-    m_import = makePanelButton(QStringLiteral("logbookImport"), tr("Import…"), bar);
+    m_import = makeButton(QStringLiteral("logbookImport"), tr("Import…"), bar);
     connect(m_import, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getOpenFileName(m_bar->window(), tr("Import contacts"), {},
                                                           tr("ADIF files (*.adi *.adif *.ADI *.ADIF);;All files (*)"));
         if (!path.isEmpty()) { importFile(path); }
     });
     bar->layout()->addWidget(m_import);
-    QPushButton* const exports = makePanelButton(QStringLiteral("logbookExport"), tr("Export"), bar);
+    QPushButton* const exports = makeButton(QStringLiteral("logbookExport"), tr("Export"), bar);
     m_exportMenu = new QMenu(exports);
     m_exportMenu->setObjectName(QStringLiteral("logbookExportMenu"));
     connect(m_exportMenu, &QMenu::aboutToShow, this, &LogMenus::fillExport);
@@ -61,13 +62,7 @@ LogMenus::LogMenus(LogbookAccess* logbook, PanelArea* panels, QWidget* bar)
 LogTablePanel* LogMenus::panel() const
 {
     const QString id = QStringLiteral("log");
-    return m_panels->isInUse(id) ? dynamic_cast<LogTablePanel*>(m_panels->panel(id)) : nullptr;
-}
-
-void LogMenus::showInLog(const LogFilter& filter)
-{
-    m_panels->show(QStringLiteral("log"));
-    if (LogTablePanel* const log = panel()) { log->showFilter(filter); }
+    return m_panels->isInUse(id) ? dynamic_cast<LogTablePanel*>(m_panels->panel(id)) : m_links->logPanel(m_bar);
 }
 
 void LogMenus::tell(const QString& words, const QUuid& group)
@@ -105,7 +100,7 @@ void LogMenus::fillViews()
     const auto add = [this](const QString& name, const QString& words, const LogFilter& filter) {
         QAction* const action = m_viewsMenu->addAction(words);
         action->setObjectName(name);
-        connect(action, &QAction::triggered, this, [this, filter] { showInLog(filter); });
+        connect(action, &QAction::triggered, this, [this, filter] { m_links->showInLog(filter); });
     };
     add(QStringLiteral("viewWholeLog"), tr("Whole log"), {});
     LogFilter filter;
@@ -120,7 +115,7 @@ void LogMenus::fillViews()
         QAction* const action = m_viewsMenu->addAction(QString(name).replace(u'&', QStringLiteral("&&")));
         action->setObjectName(QStringLiteral("view_") + name);
         connect(action, &QAction::triggered, this, [this, view] {
-            showInLog(LogFilter::fromJson(view.value("filter").toObject()));
+            m_links->showInLog(LogFilter::fromJson(view.value("filter").toObject()));
             const QJsonObject sort = view.value("sort").toObject();
             if (LogTablePanel* const log = panel(); log && !sort.isEmpty()) {
                 log->sortBy(sort.value("column").toString(), sort.value("descending").toBool());

@@ -7,9 +7,11 @@
 #include "logbook/ContactFields.h"
 #include "logbook/LogbookSchema.h"
 #include "logbook/LogbookWire.h"
+#include "logbook/MapGeometry.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include <QDate>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -337,6 +339,13 @@ Condition conditionOf(const LogFilter& filter)
     return out;
 }
 
+// Where a contact is, as LogPlace::at spells it. Empty when it is nowhere.
+QString placeSql(int gridLength)
+{
+    return QStringLiteral("CASE WHEN grid GLOB '[A-R][A-R][0-9][0-9]*' THEN substr(grid,1,%1) "
+                          "WHEN entity_prefix IS NOT NULL THEN '='||entity_prefix ELSE '' END").arg(gridLength);
+}
+
 // Only the names listed here reach the database.
 QString orderOf(const LogSort& sort, bool deleted)
 {
@@ -561,7 +570,7 @@ void LogbookStore::keeperHasOpened(const QString& path, const QThread* thread)
     all.setOpening(placeOf(path), thread, false);
 }
 
-void LogbookStore::letGo(const QString& path, const QThread* thread)
+void LogbookStore::letGo(const QString&, const QThread* thread)
 {
     Keepers& all = keepers();
     const QMutexLocker lock(&all.mutex);
@@ -2928,7 +2937,7 @@ bool LogbookStore::acknowledge(const QJsonObject& packet, const QJsonObject& rep
     return true;
 }
 
-bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
+bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows, int most)
 {
     rows.clear();
     if (m_damaged) {
@@ -2939,6 +2948,7 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
                                   e.band.trimmed().toLower(), e.mode.trimmed().toUpper(), row.adif});
         }
         std::sort(rows.begin(), rows.end(), [](const HistoryRow& a, const HistoryRow& b) { return a.id < b.id; });
+        if (most >= 0 && rows.size() > most) { rows.resize(most); }
         return true;
     }
     QSqlQuery query(m_db);
@@ -2947,10 +2957,11 @@ bool LogbookStore::historySince(qint64 id, QVector<HistoryRow>& rows)
     if (!query.prepare("SELECT id,callsign,utc,band,mode,"
                        "CASE WHEN lower(band) NOT LIKE '%m' OR band IS NULL THEN adif END "
                        "FROM contacts WHERE id>?" + QString(hasHistory() ? " AND deleted_at IS NULL" : "")
-                       + " ORDER BY id")) {
+                       + " ORDER BY id LIMIT ?")) {
         return failDatabase(query.lastError(), false);
     }
     query.addBindValue(id);
+    query.addBindValue(most);
     if (!query.exec()) { return failDatabase(query.lastError(), false); }
     while (query.next()) {
         rows.append(HistoryRow{query.value(0).toLongLong(), query.value(1).toString(),
@@ -3318,15 +3329,95 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
     return out;
 }
 
+LogPlaces LogbookStore::places(const LogFilter& filter, int mostPlaces)
+{
+    assertThread();
+    m_error.clear();
+    LogPlaces out;
+    if (!hasHistory()) {
+        fail(m_db.isOpen() ? QStringLiteral("The map needs this logbook to be upgraded first.") : m_notice);
+        return out;
+    }
+    const Condition where = conditionOf(filter);
+    for (const int length : {6, 4}) {
+        out = {};
+        out.gridLength = length;
+        QSqlQuery query(m_db);
+        if (!ask(query, "SELECT " + placeSql(length) + ",band,min(utc),max(utc),count(*),max(confirmed),max(country),"
+                        "max(callsign) FROM contacts WHERE " + where.sql + " GROUP BY 1,2", where.values)) {
+            return {};
+        }
+        QString last; // They come in the order of their places.
+        int places = 0;
+        while (query.next()) {
+            LogPlace row;
+            row.at = query.value(0).toString();
+            row.contacts = query.value(4).toInt();
+            out.total += row.contacts;
+            const std::optional<MapGeometry::GridSquare> square = MapGeometry::gridSquare(row.at);
+            const std::optional<GeoPosition> position = square ? std::optional(square->middle())
+                : row.isCountry() ? ContactFields::countryPosition(row.at.mid(1)) : std::nullopt;
+            if (!position) {
+                out.nowhere += row.contacts;
+                continue;
+            }
+            if (row.isCountry()) { out.atCountry += row.contacts; }
+            row.position = *position;
+            row.band = query.value(1).toString();
+            row.firstUtc = query.value(2).toLongLong();
+            row.lastUtc = query.value(3).toLongLong();
+            row.confirmed = query.value(5).toBool();
+            row.country = query.value(6).toString();
+            if (row.contacts == 1) { row.callsign = query.value(7).toString(); }
+            places += row.at == last ? 0 : 1;
+            last = row.at;
+            out.rows.append(row);
+        }
+        if (query.lastError().isValid()) {
+            failDatabase(query.lastError(), false);
+            return {};
+        }
+        if (places <= mostPlaces) { break; }
+    }
+    std::stable_sort(out.rows.begin(), out.rows.end(),
+                     [](const LogPlace& a, const LogPlace& b) { return a.lastUtc < b.lastUtc; });
+    QSqlQuery months(m_db);
+    if (!ask(months, "SELECT strftime('%Y-%m-01',utc,'unixepoch'),count(*) FROM contacts WHERE " + where.sql
+                     + " GROUP BY 1 ORDER BY 1", where.values)) {
+        return {};
+    }
+    while (months.next()) {
+        out.months.append({QDate::fromString(months.value(0).toString(), Qt::ISODate), months.value(1).toInt()});
+    }
+    QSqlQuery countries(m_db);
+    if (!ask(countries, "SELECT min(utc) FROM contacts WHERE " + where.sql
+                        + " AND entity_prefix IS NOT NULL GROUP BY entity_prefix ORDER BY 1", where.values)) {
+        return {};
+    }
+    while (countries.next()) { out.newCountries.append(countries.value(0).toLongLong()); }
+    return out;
+}
+
+QVector<LogContact> LogbookStore::contactsAt(const LogFilter& filter, const QStringList& places, int gridLength, int limit)
+{
+    assertThread();
+    m_error.clear();
+    if (places.isEmpty() || !hasHistory()) { return {}; }
+    Condition where = conditionOf(filter);
+    where.anyOf(placeSql(gridLength), places);
+    return readContacts(where.sql + " ORDER BY utc DESC,id DESC LIMIT ?", where.values + QVariantList{limit});
+}
+
 WorkedStatus LogbookStore::worked(const QString& call, const QString& band, const QString& modeGroup,
-                                  const QDateTime& now, const QString& contestId)
+                                  const QDateTime& now, const QString& contestId, const QString& state)
 {
     m_error.clear();
     WorkedStatus out;
     LogEntry station;
     station.call = call.trimmed().toUpper();
     if (station.call.isEmpty()) { return out; }
-    out.country = ContactFields::derive(station).country;
+    const ContactFields::Derived at = ContactFields::derive(station);
+    out.country = at.country;
     if (!hasHistory()) { return out; }
     const QString onBand = ContactFields::normalized(QStringLiteral("BAND"), band);
     const QString inGroup = modeGroup.trimmed().toUpper();
@@ -3344,6 +3435,15 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
             && isMissing("country=? AND band=? AND mode_group=?", {out.country, onBand, inGroup});
         out.needQsl = !out.newCountry && !out.newBand && !out.newMode
             && isMissing("country=? AND +confirmed=1", {out.country});
+        QString inState = state.trimmed().toUpper();
+        if (inState == u"DC") { inState = QStringLiteral("MD"); } // As totals() counts it.
+        const bool hasStates = at.entityPrefix == u"K" || at.entityPrefix == u"KL" || at.entityPrefix == u"KH6";
+        if (hasStates && !inState.isEmpty() && !out.newCountry && !out.newBand && !out.newMode && !out.needQsl
+            && isMissing("state IN (?,?) AND +entity_prefix IN ('K','KL','KH6') AND +confirmed=1",
+                         {inState, inState == u"MD" ? QStringLiteral("DC") : inState})) {
+            out.needQsl = true;
+            out.needState = inState;
+        }
     }
 
     const QString contest = contestId.trimmed().toUpper();
@@ -3368,6 +3468,21 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
         out.dupe = true;
         out.dupeAt = QDateTime::fromSecsSinceEpoch(query.value(0).toLongLong(), QTimeZone::utc());
     }
+    return out;
+}
+
+QVector<WorkedOn> LogbookStore::workedOn(const QString& country)
+{
+    m_error.clear();
+    QVector<WorkedOn> out;
+    if (country.isEmpty() || !hasHistory()) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT band,mode_group,max(confirmed) FROM contacts WHERE deleted_at IS NULL AND country=? "
+                    "AND band<>'' AND mode_group<>'' GROUP BY band,mode_group", {country})) {
+        return out;
+    }
+    while (query.next()) { out.append({query.value(0).toString(), query.value(1).toString(), query.value(2).toInt() == 1}); }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
     return out;
 }
 

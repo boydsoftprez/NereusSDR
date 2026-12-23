@@ -3,6 +3,7 @@
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWorker.h"
 #include "core/logbook/ServiceHttp.h"
 #include "core/logbook/SignInStore.h"
 #include "core/wavelog/WavelogCredentials.h"
@@ -14,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMutex>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QTcpServer>
@@ -349,7 +351,33 @@ private slots:
         QCOMPARE(old.station, 9);
         QCOMPARE(store->read("wavelog")->secret, kOther);
         bench.sync->uploads()->reset();
+#ifndef Q_OS_WIN
+        // Windows has no such bits: there the folder decides who may read, and a Core uses the Credential Manager.
         QVERIFY(!QFile(bench.bin()).permissions().testAnyFlags(QFile::ReadGroup | QFile::ReadOther));
+#endif
+    }
+
+    // On a slow disk the Core still looks at its log when the next change comes.
+    void changedWhileTheLogIsRead()
+    {
+        QSemaphore slow;
+        Bench bench;
+        bench.start();
+        const auto configure = [&bench](const QJsonObject& request) {
+            return WavelogCredentials::configureService(*bench.sync, QString::fromUtf8(json(request)));
+        };
+        WavelogUploads* const uploads = bench.sync->uploads();
+        bench.logbook.worker()->ask<bool>(&bench.logbook, [&slow](LogbookStore&) { return slow.tryAcquire(1, 60000); },
+                                          [](bool) {});
+        const auto letGo = qScopeGuard([&slow] { slow.release(); });
+        QVERIFY(configure({{"action", "set"}, {"server", "https://log.example"}, {"key", kKey}, {"station", 7}}));
+        QTRY_VERIFY(uploads->busy());
+        QVERIFY(!configure({{"action", "retry"}}));
+        QVERIFY(configure({{"action", "enabled"}, {"enabled", false}}));
+        QVERIFY(!uploads->enabled());
+        const Version1 kept = readByVersion1(bench.bin());
+        QVERIFY(kept.uses && !kept.enabled);
+        QCOMPARE(kept.key, kKey);
     }
 
     void firstCredentialOfTheCore()
