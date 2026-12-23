@@ -30,8 +30,9 @@
 //   2026-12-22: Transverters (VHF0-VHF13): a transmitter on a transverter is
 //                held to that transverter's range (checkMoxAllowed). J.J.
 //                Boyd (KG4VCF), AI-assisted via Claude Code.
-//   2026-12-22: 2 m itself is never transmitted on, extended transmit or
-//                not (checkMoxAllowed). J.J. Boyd (KG4VCF), AI-assisted via
+//   2026-12-22: nothing above 61.44 MHz, 2 m included, is transmitted on
+//                off a transverter, extended transmit or not
+//                (checkMoxAllowed). J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
 // =================================================================
 
@@ -133,6 +134,7 @@ mw0lge@grange-lane.co.uk
 #include "core/safety/BandPlanGuard.h"
 #include <array>
 #include <limits>
+#include "models/SliceModel.h"
 
 namespace NereusSDR::safety {
 
@@ -1007,13 +1009,15 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
         return {true, QString()};
     }
 
-    // No radio transmits on 2 m itself, so extended transmit does not open
-    // it either. NereusSDR differs from Thetis here on purpose: there
-    // `extended` skips IsOKToTX, whose HF rows leave 2 m out, and only the
-    // 100 dB PA gain keeps the drive down. On the HL2 that same 100 is full
-    // output (TransmitModel::computeAudioVolume).
-    if (txBand == Band::Band2m) {
-        return {false, QStringLiteral("On 2 m this radio transmits only through a transverter.")};
+    // No radio transmits above its own 61.44 MHz (Thetis's max_freq), so
+    // extended transmit does not open that either. The carrier decides, not
+    // the slice's band: XIT takes a slice on 2 m past the ends of the band.
+    // NereusSDR differs from Thetis here on purpose: there `extended` skips
+    // IsOKToTX, whose HF rows leave 2 m out, and only the 100 dB PA gain
+    // keeps the drive down. On the HL2 that same 100 is full output
+    // (TransmitModel::computeAudioVolume).
+    if (static_cast<double>(freqHz) > SliceModel::kMaxReceiveFrequencyHz) {
+        return {false, QStringLiteral("Above 61.44 MHz this radio transmits only through a transverter.")};
     }
 
     // Addendum G-42 item 4: each refusal below says what is wrong, after

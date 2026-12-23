@@ -378,7 +378,7 @@ constexpr float lookupHfBand(const HfRow& row, Band band) noexcept {
         // This value does not keep 2 m off the air: on the HL2 100 is full
         // output (TransmitModel::computeAudioVolume). BandPlanGuard::
         // checkMoxAllowed refuses the key, extended transmit or not, and
-        // both connections send no drive on 2 m off a transverter.
+        // both connections send no drive there off a transverter.
         case Band::Band2m:
         // The transverters' bands: transverterGain() answers for these.
         case Band::VHF0:

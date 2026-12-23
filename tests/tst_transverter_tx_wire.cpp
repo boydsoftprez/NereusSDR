@@ -21,8 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-22: No drive on 2 m off a transverter on P1, as on P2. J.J. Boyd
-//               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: No drive above 61.44 MHz off a transverter on P1, 2 m and
+//               past its ends. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: Transverters (VHF0-VHF13), the route report and the CW
 //               enable going off first on P1. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -468,6 +469,15 @@ private slots:
         QCOMPARE(int(p1Bank(conn, 10)[1]), 0);
         conn.setTxDrive(255);
         QCOMPARE(int(p1Bank(conn, 10)[1]), 0);
+        // XIT past either end, and general coverage on HF, which has drive.
+        for (const quint64 hz : {61440001ULL, 143997000ULL, 148001000ULL}) {
+            conn.setTxFrequency(hz);
+            QCOMPARE(int(p1Bank(conn, 10)[1]), 0);
+        }
+        for (const quint64 hz : {13000000ULL, 61440000ULL}) {
+            conn.setTxFrequency(hz);
+            QCOMPARE(int(p1Bank(conn, 10)[1]), 255);
+        }
 
         // A transverter with a 2 m IF has its drive, and loses it in the
         // same frame as the relay when it is left while keyed.

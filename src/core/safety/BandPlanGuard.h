@@ -33,8 +33,9 @@
 //   2026-12-22: Transverters (VHF0-VHF13): checkMoxAllowed takes the
 //                transmit slice's transverter range. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
-//   2026-12-22: checkMoxAllowed never allows 2 m off a transverter. J.J.
-//                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: checkMoxAllowed never allows a carrier above 61.44 MHz off
+//                a transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -229,7 +230,8 @@ public:
     /// frequency is the one on the air through a transverter: that range
     /// replaces the region's bands, and \p extended does not widen it.
     /// \p transverterName is the operator's name for it.
-    /// Without one, 2 m is refused whatever \p extended says.
+    /// Without one, a carrier above 61.44 MHz (2 m) is refused whatever
+    /// \p extended says.
     struct MoxCheckResult {
         bool    ok;
         QString reason; ///< empty when ok==true

@@ -17,9 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-22 - No drive goes out on 2 m off a transverter (wireTxDrive),
-//                as on Protocol 2. J.J. Boyd (KG4VCF), AI-assisted via
-//                Claude Code.
+//   2026-12-22 - No drive goes out above 61.44 MHz off a transverter
+//                (wireTxDrive), as on Protocol 2. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent, and
 //                bank 13 goes ahead of a transverter's banks when the CW
 //                enable goes off. J.J. Boyd (KG4VCF), AI-assisted via
@@ -652,6 +652,7 @@ mw0lge@grange-lane.co.uk
 #include "codec/P1CodecHl2.h"
 #include "codec/AlexFilterMap.h"
 #include "models/Band.h"
+#include "models/SliceModel.h"
 
 #include <array>
 #include <algorithm>
@@ -1691,7 +1692,7 @@ void P1RadioConnection::setTxFrequency(quint64 frequencyHz)
     const bool hadDrive = wireTxDrive() != 0;
     m_txFreqHz = frequencyHz;
     // Onto 2 m the drive goes off in the next frame, not when bank 10 next
-    // comes round. Off 2 m it waits its turn, behind the frequency.
+    // comes round. Back on HF it waits its turn, behind the frequency.
     if (hadDrive && wireTxDrive() == 0) {
         m_forceBank10Next = true;
     }
@@ -2598,15 +2599,17 @@ void P1RadioConnection::setTxDrive(int level)
     m_forceBank10Next = true;
 }
 
-// NereusSDR's own, the 2 m part of Protocol 2's drive gate
-// (P2RadioConnection::buildCodecContext): the radio does not transmit on 2 m
-// itself, and on the HL2 the 2 m drive would be full output. A transverter
-// may have a 2 m IF, and its own PA gain sets that drive.
+// NereusSDR's own, the part of Protocol 2's drive gate
+// (P2RadioConnection::buildCodecContext) above the radio's 61.44 MHz: it does
+// not transmit there itself, and on the HL2 the 2 m drive would be full
+// output. By the carrier, which XIT can take past the ends of 2 m. General
+// coverage on HF keeps its drive for extended transmit. A transverter may
+// have a 2 m IF, and its own PA gain sets that drive.
 int P1RadioConnection::wireTxDrive() const
 {
-    const bool twoMeters = !m_transverterTx.onTransverter
-        && bandFromFrequency(static_cast<double>(m_txFreqHz)) == Band::Band2m;
-    return twoMeters ? 0 : m_txDrive;
+    const bool tooHigh = !m_transverterTx.onTransverter
+        && static_cast<double>(m_txFreqHz) > SliceModel::kMaxReceiveFrequencyHz;
+    return tooHigh ? 0 : m_txDrive;
 }
 
 // ---------------------------------------------------------------------------

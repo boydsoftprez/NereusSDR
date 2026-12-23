@@ -3,8 +3,9 @@
 // Modification history (NereusSDR):
 //   2026-12-22 - Transverters (VHF0-VHF13): transmit inside a transverter's
 //                range only. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
-//   2026-12-22 - 2 m itself is refused with extended transmit too. J.J. Boyd
-//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - 2 m itself, and all else above 61.44 MHz, is refused with
+//                extended transmit too. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 #include <QtTest>
 #include <limits>
 #include "core/safety/BandPlanGuard.h"
@@ -397,24 +398,30 @@ void TestBandPlanGuard::aTransverterKeepsTheOtherChecks()
                                                 "transverter,")));
 }
 
-// Extended transmit opens everything else outside the bands, never 2 m.
+// Extended transmit opens everything outside the bands up to 61.44 MHz. XIT
+// carries a slice on 2 m past either end of it.
 void TestBandPlanGuard::twoMetersIsNeverTransmittedOn()
 {
     BandPlanGuard guard;
-    const QString words = QStringLiteral("On 2 m this radio transmits only through a transverter.");
+    const QString words = QStringLiteral("Above 61.44 MHz this radio transmits only through a transverter.");
     for (const bool extended : {false, true}) {
         for (const bool tune : {false, true}) {
             for (const DSPMode mode : {DSPMode::USB, DSPMode::CWU}) {
-                const auto r = guard.checkMoxAllowed(Region::UnitedStates, 146'500'000, mode,
-                                                     Band::Band2m, Band::Band2m, false, extended,
-                                                     100, 2900, tune);
-                QVERIFY(!r.ok);
-                QCOMPARE(r.reason, words);
+                for (const std::int64_t hz : {61'440'001, 143'997'000, 146'500'000, 148'001'000}) {
+                    const Band band = bandFromFrequency(double(hz));
+                    const auto r = guard.checkMoxAllowed(Region::UnitedStates, hz, mode, band,
+                                                         band, false, extended, 100, 2900, tune);
+                    QVERIFY(!r.ok);
+                    QCOMPARE(r.reason, words);
+                }
             }
         }
     }
-    QVERIFY(guard.checkMoxAllowed(Region::UnitedStates, 14'500'000, DSPMode::USB, Band::Band20m,
-                                  Band::Band20m, false, true, 100, 2900).ok);
+    for (const std::int64_t hz : {13'000'000, 14'500'000, 61'440'000}) {
+        const Band band = bandFromFrequency(double(hz));
+        QVERIFY(guard.checkMoxAllowed(Region::UnitedStates, hz, DSPMode::USB, band, band, false,
+                                      true, 100, 2900).ok);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestBandPlanGuard)

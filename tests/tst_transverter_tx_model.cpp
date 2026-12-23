@@ -69,7 +69,8 @@ constexpr double k144HHz = 144050000.0;
 constexpr float k144HGainDb = 59.0f;   // OZ1CT's PA profile, VHF0
 const QString kReceiveOnly = QStringLiteral("144V is receive only");
 const QString kOutside144H = QStringLiteral("Outside 144H's range");
-const QString kNoTwoMeters = QStringLiteral("On 2 m this radio transmits only through a transverter.");
+const QString kNoTwoMeters =
+    QStringLiteral("Above 61.44 MHz this radio transmits only through a transverter.");
 const QString kStillSetting =
     QStringLiteral("The radio is still being set for this band. Try again.");
 constexpr int k144HWatts = 5;
@@ -1015,13 +1016,27 @@ private slots:
         QVERIFY(s.unkey());
     }
 
-    // 2 m itself, above 144H's top, with extended transmit on.
+    // 2 m itself, off any transverter, with extended transmit on. XIT past
+    // either end of the band changes nothing.
+    void twoMetersIsNotTransmittedOn_data()
+    {
+        QTest::addColumn<double>("hz");
+        QTest::addColumn<int>("xitHz");
+        QTest::newRow("inside") << 146500000.0 << 0;
+        QTest::newRow("past the top") << 147996000.0 << 5000;
+        QTest::newRow("past the bottom") << 144002000.0 << -5000;
+    }
     void twoMetersIsNotTransmittedOn()
     {
+        QFETCH(double, hz);
+        QFETCH(int, xitHz);
         Station s;
         QVERIFY(s.slice);
         AppSettings::instance().setValue(QStringLiteral("ExtendedTransmit"), QStringLiteral("True"));
         s.slice->setFrequency(146500000.0);
+        s.slice->setFrequency(hz);
+        s.slice->setXitHz(xitHz);
+        s.slice->setXitEnabled(xitHz != 0);
         pump();
         QCOMPARE(s.slice->band(), Band::Band2m);
         QSignalSpy rejected(s.model.moxController(), &MoxController::moxRejected);
