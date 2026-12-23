@@ -2,6 +2,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Distinguish late audio arrivals and late worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-16: a playing stream rides out up to 2.5 s with no packets
 //               (kNoPacketsRestartNs, JJ's approval of 2026-10-16, revising
 //               R-R3-21's 500 ms) and picks the stream up again when it
@@ -175,6 +177,12 @@ struct RemoteAudioReceiverTelemetry {
     // The longest the receive worker went between wakes in this context:
     // a starved worker, not the network, when a speaker runs dry.
     double maxWorkerWakeGapMs = 0.0;
+    // Per context. Count a worker interval above kStallNs and a
+    // submit interval above one packet duration plus kStallNs separately.
+    // Submission includes the transport's delivery to this process.
+    quint64 workerStalls = 0;
+    double maxArrivalGapMs = 0.0;
+    quint64 arrivalStalls = 0;
     // Network interruptions, at most one a worker pass: an arrival burst,
     // a stream gap, or packets that came after their intervals were
     // concealed (a stall). The lossless link trial counts them as it

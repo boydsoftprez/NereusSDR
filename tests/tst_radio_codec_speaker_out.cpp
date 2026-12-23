@@ -28,6 +28,12 @@
 // transmit ring empty.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Compare delayed P2 speaker sends with on-time packets.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22: Record the age of mixer output at radio underrun.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22  J.J. Boyd / KG4VCF  Measure radio speaker recovery
+//                                    after mixer stalls. AI-assisted via OpenAI Codex.
 //   2026-11-01  J.J. Boyd / KG4VCF  Radio audio clock regression coverage
 //                                    during only-slice CW TX, with the
 //                                    computer oscillator unkeyed.
@@ -411,6 +417,158 @@ private slots:
         QCOMPARE(be16(capture.frames.last(), 4), kLeftWire);
         QCOMPARE(be16(capture.frames.last(), 6), kRightWire);
         QCOMPARE(conn.radioAudioStats().underruns, quint64(1));
+    }
+
+    void p2_senderCatchUpMatchesOnTimePackets_data()
+    {
+        QTest::addColumn<int>("due");
+        for (int due = 2; due < 15; ++due) {
+            QTest::addRow("%d packets", due) << due;
+        }
+    }
+
+    void p2_senderCatchUpMatchesOnTimePackets()
+    {
+        QFETCH(int, due);
+        auto timely = std::make_unique<P2RadioConnection>();
+        auto delayed = std::make_unique<P2RadioConnection>();
+        P2RadioConnection::TxIqCapture reference;
+        P2RadioConnection::TxIqCapture actual;
+        constexpr qint64 kTickNs = 1'333'334; // 64 frames at 48 kHz, rounded up
+        qint64 now = 1'000'000'000LL;
+        QCOMPARE(timely->serviceRadioAudioSendForTest(now, &reference), 15);
+        QCOMPARE(delayed->serviceRadioAudioSendForTest(now, &actual), 15);
+        int tag = 0;
+        const auto pushBoth = [&]() {
+            const float sample = float(++tag) / 128.0f;
+            const auto block = stereo(64, sample, -sample);
+            timely->pushRadioAudio(block.data(), 64);
+            delayed->pushRadioAudio(block.data(), 64);
+        };
+        // Begin flowing exactly at the drift limit, then let the mixer
+        // keep pace while only the second sender misses its wakeups.
+        for (int i = 0; i < 32; ++i) {
+            pushBoth();
+        }
+        now += kTickNs;
+        QCOMPARE(timely->serviceRadioAudioSendForTest(now, &reference), 1);
+        QCOMPARE(delayed->serviceRadioAudioSendForTest(now, &actual), 1);
+        for (int i = 0; i < due; ++i) {
+            pushBoth();
+            now += kTickNs;
+            QCOMPARE(timely->serviceRadioAudioSendForTest(now, &reference), 1);
+        }
+        QCOMPARE(delayed->serviceRadioAudioSendForTest(now, &actual), due);
+        // Both should still cover a 20 ms pause in mixer output.
+        for (int i = 0; i < 15; ++i) {
+            now += kTickNs;
+            QCOMPARE(timely->serviceRadioAudioSendForTest(now, &reference), 1);
+            QCOMPARE(delayed->serviceRadioAudioSendForTest(now, &actual), 1);
+        }
+        QCOMPARE(timely->radioAudioStats().underruns, quint64(0));
+        QCOMPARE(timely->radioAudioStats().trimmedFrames, quint64(0));
+        int silentFrames = 0;
+        for (int i = 15; i < actual.frames.size(); ++i) {
+            if (be16(actual.frames.at(i), 4) == 0) {
+                silentFrames += 64;
+            }
+        }
+        QCOMPARE(quint64(silentFrames), delayed->radioAudioStats().reprimeSilenceFrames);
+        QCOMPARE(silentFrames, 0);
+        QCOMPARE(delayed->radioAudioStats().trimmedFrames, quint64(0));
+        QCOMPARE(delayed->radioAudioStats().underruns, quint64(0));
+        QCOMPARE(actual.frames, reference.frames);
+    }
+
+    void p2_senderStillTrimsDriftAndEmptyLead()
+    {
+        for (const int due : {2, 15}) {
+            P2RadioConnection conn;
+            P2RadioConnection::TxIqCapture capture;
+            constexpr qint64 kTickNs = 1'333'334;
+            qint64 now = 1'000'000'000LL;
+            QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), 15);
+            const auto block = stereo(64, kLeft, kRight);
+            for (int i = 0; i < 32; ++i) {
+                conn.pushRadioAudio(block.data(), 64);
+            }
+            now += kTickNs;
+            QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), 1);
+            // With two packets due the producer has run one block ahead.
+            // After a full lead interval the old trim rule always applies.
+            const int pushes = due == 2 ? 3 : 15;
+            for (int i = 0; i < pushes; ++i) {
+                conn.pushRadioAudio(block.data(), 64);
+            }
+            now += due * kTickNs;
+            QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), due);
+            QCOMPARE(conn.radioAudioStats().trimmedFrames, quint64((31 + pushes) * 64 - 1024));
+        }
+    }
+
+    void p2_recoveryStatsExcludeStartupAndMeasureBeforeTrim()
+    {
+        P2RadioConnection conn;
+        const std::vector<float> block = stereo(64, kLeft, kRight);
+        P2RadioConnection::TxIqCapture capture;
+        qint64 now = 1'000'000'000LL;
+        // Prime the radio FIFO with paced silence before the mixer starts.
+        QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), 15);
+        const auto push = [&](int packets) {
+            for (int i = 0; i < packets; ++i) {
+                conn.pushRadioAudio(block.data(), 64);
+            }
+        };
+        const auto tick = [&]() {
+            // 64 frames at 48 kHz, rounded up to the next nanosecond.
+            now += 1'333'334;
+            QCOMPARE(conn.serviceRadioAudioSendForTest(now, &capture), 1);
+        };
+        push(16);
+        for (int cycle = 0; cycle < 4; ++cycle) {
+            // A producer stalls for 17 packets, then resumes at its normal
+            // rate for 15 packets and hands over the entire backlog.
+            // The sender uses simulated time. Let the mixer's real
+            // monotonic clock advance before the first dry read.
+            QTest::qSleep(3);
+            for (int i = 0; i < 17; ++i) {
+                tick();
+            }
+            for (int i = 0; i < 15; ++i) {
+                push(1);
+                tick();
+            }
+            push(18);
+            tick();
+            for (int i = 0; i < 42; ++i) {
+                push(1);
+                tick();
+            }
+            const auto stats = conn.radioAudioStats();
+            // Count silent wire packets after startup independently of
+            // the diagnostic counters. The mixer always supplies nonzero samples.
+            int silentFrames = 0;
+            for (int i = 15; i < capture.frames.size(); ++i) {
+                if (be16(capture.frames.at(i), 4) == 0) {
+                    silentFrames += 64;
+                }
+            }
+            QVERIFY(silentFrames > 0);
+            const QString text = RadioConnection::radioAudioStatsText(stats);
+            QVERIFY(stats.lastMixerAgeUs >= 1'000);
+            QVERIFY2(text.contains(QStringLiteral(" lastMixerAgeUs=%1").arg(stats.lastMixerAgeUs)),
+                     qPrintable(text));
+            QVERIFY2(text.contains(QStringLiteral("reprimeSilenceFrames=%1 ").arg(silentFrames)),
+                     qPrintable(text));
+            // The first returning burst has 15 packets saved plus 18
+            // new ones. A trim hides their actual depth from later reads.
+            if (cycle == 0) {
+                QVERIFY2(text.contains(QStringLiteral("lastReprimeQueued=2112")), qPrintable(text));
+            }
+            QCOMPARE(stats.droppedFrames, quint64(0));
+            QCOMPARE(stats.sendErrors, quint64(0));
+        }
+        QCOMPARE(conn.radioAudioStats().packetsSent, quint64(315));
     }
 
     void ring_sendErrorsCountedAndStatsText()

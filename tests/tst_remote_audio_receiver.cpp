@@ -1,5 +1,15 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-22: Cover a repeated worker delay with the next available
+//               packet. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22: Distinguish late audio arrivals and late worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22: Cover consecutive arrival gaps and single-interval
+//               rewinds in native playback. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
+//   2026-12-22: Check a missing packet with a delayed successor before
+//               and after the device runs short. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-12-14: Check a second stall while the native device is playing
 //               on demand. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Check playback when only one delayed packet has arrived.
@@ -2212,8 +2222,8 @@ private slots:
         }
     }
 
-    // The normal startup hold and the deadline of a genuinely missing
-    // interval still apply when the speaker has little or nothing queued.
+    // The normal startup hold and loss deadline apply while the device
+    // still has enough audio to wait for a reordered packet.
     void matcherWaitsForStartupAndNeverPlaysPastAHole()
     {
         MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
@@ -2226,19 +2236,51 @@ private slots:
         QVERIFY(rig.run(4'000 - 81));
 
         // Lose the packet due to arrive at +40 ms. Deliver the next at
-        // +108 ms. The missing packet's deadline is now +108 + 80 - 40.
+        // +88 ms. The missing packet's deadline is now +88 + 80 - 40.
         QVERIFY(rig.run(45, false));
         rig.dropUndelivered();
-        QVERIFY(rig.run(63, false));
+        QVERIFY(rig.run(43, false));
         rig.deliverHeld(1);
         QVERIFY(rig.workerPass());
         const quint64 decoded = rig.decodedPackets();
         QVERIFY(rig.run(39, false));
+        QCOMPARE(rig.underflows(), 0);
         QCOMPARE(rig.decodedPackets(), decoded);
         QCOMPARE(rig.concealedPackets(), quint64(0));
         QVERIFY(rig.tick(false));
         QCOMPARE(rig.concealedPackets(), quint64(1));
         QCOMPARE(rig.decodedPackets(), decoded);
+    }
+
+    void matcherDelayedSuccessorDoesNotStarveSpeaker_data()
+    {
+        QTest::addColumn<int>("arrivalMs");
+        QTest::newRow("delayed 28 ms") << 108;
+        QTest::newRow("delayed 39 ms") << 119;
+    }
+
+    void matcherDelayedSuccessorDoesNotStarveSpeaker()
+    {
+        QFETCH(int, arrivalMs);
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        QVERIFY(rig.run(45, false));
+        rig.dropUndelivered();
+        // Packet +40 is lost. The +80 packet moves the projected loss
+        // deadline past the last playable callback. Keep it in order and
+        // conceal only the missing interval before the device runs dry.
+        QVERIFY(rig.run(arrivalMs - 45, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QCOMPARE(rig.underflows(), 0);
+        const quint64 before = rig.decodedPackets();
+        QVERIFY(rig.run(40, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.decodedPackets(), before);
+        QCOMPARE(rig.concealedPackets(), quint64(1));
+        QVERIFY(rig.run(1'000));
+        QCOMPARE(rig.underflows(), 0);
     }
 
     void matcherPlaysSingleDelayedPacketBeforeDryCallback()
@@ -2270,6 +2312,100 @@ private slots:
         QVERIFY(heardToneAmplitude(heard, 2, 0, 997, 48'000, 0, frames) > 0.05);
     }
 
+    void matcherDistinguishesLateArrivalsFromLateWorkerWakes()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        QVERIFY(rig.run(99, false));
+        QVERIFY(rig.tick());
+        const auto link = rig.telemetry();
+        QCOMPARE(link.maxArrivalGapMs, 100.0);
+        QCOMPARE(link.arrivalStalls, quint64(1));
+        QCOMPARE(link.workerStalls, quint64(0));
+
+        QVERIFY(rig.run(99, true, false));
+        QVERIFY(rig.tick());
+        const auto worker = rig.telemetry();
+        QCOMPARE(worker.maxWorkerWakeGapMs, 100.0);
+        QCOMPARE(worker.workerStalls, quint64(1));
+        QCOMPARE(worker.arrivalStalls, quint64(1));
+        rig.stop();
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(200));
+        const auto fresh = rig.telemetry();
+        QCOMPARE(fresh.maxArrivalGapMs, 40.0);
+        QCOMPARE(fresh.maxWorkerWakeGapMs, 1.0);
+        QCOMPARE(fresh.workerStalls, quint64(0));
+        QCOMPARE(fresh.arrivalStalls, quint64(0));
+    }
+
+    void matcherCoversASecondGapAfterEarlyRelease()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        // Only one late packet arrives. Demand release saves the next
+        // read, but its original deadline still delays the next loss.
+        QVERIFY(rig.run(96, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QVERIFY(rig.run(79, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.concealedPackets(), quint64(0));
+        QVERIFY(rig.run(36, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.concealedPackets(), quint64(1));
+        QVERIFY(rig.run(1'000));
+        QCOMPARE(rig.overflows(), 0);
+        QCOMPARE(rig.underflows(), 0);
+        QVERIFY2(rig.errors.isEmpty() && rig.restarts.isEmpty(), qPrintable(rig.faults()));
+    }
+
+    void matcherCoversTwoLongPacketIntervals()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus, 1, 0, 0, 256);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        // On the G2E route a packet arrived after a long stall and the
+        // next took another 79 ms. The first can play before its normal
+        // deadline, leaving less than a full reorder hold in the device.
+        QVERIFY(rig.run(116, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QVERIFY(rig.run(40, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.concealedPackets(), quint64(0));
+        QVERIFY(rig.run(39, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.concealedPackets(), quint64(1));
+        QVERIFY(rig.run(1'000));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.overflows(), 0);
+    }
+
+    void matcherRescuesOnlyTheMostRecentlyConcealedInterval()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus, 1, 0, 0, 256);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        QVERIFY(rig.run(135, false));
+        QCOMPARE(rig.concealedPackets(), quint64(1));
+        const qint64 position = rig.device->lastSourceFrame();
+        const quint64 decoded = rig.decodedPackets();
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QCOMPARE(rig.telemetry().rewoundIntervals, quint64(1));
+        QCOMPARE(rig.decodedPackets(), decoded);
+        QVERIFY(rig.run(65, false));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.decodedPackets(), decoded + 1);
+        QCOMPARE(rig.device->lastSourceFrame(), position);
+        QVERIFY(rig.run(1'000));
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.overflows(), 0);
+    }
+
     void matcherConcealsEmptyQueueDuringSecondStall()
     {
         MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
@@ -2296,6 +2432,65 @@ private slots:
         QCOMPARE(after.underflows, 0);
         QCOMPARE(after.overflows, 0);
         QVERIFY(after.decodedPackets > stalled.decodedPackets);
+    }
+
+    void matcherCoversRepeatedLateWorkerWakes_data()
+    {
+        QTest::addColumn<int>("frames");
+        QTest::newRow("64 frames") << 64;
+        QTest::newRow("128 frames") << 128;
+        QTest::newRow("256 frames") << 256;
+    }
+
+    void matcherCoversRepeatedLateWorkerWakes()
+    {
+        QFETCH(int, frames);
+        // Start each phase on a packet boundary. Only the two delayed
+        // packets should be due for delivery before the late wakes begin.
+        for (int phase = 0; phase < 6; ++phase) {
+            MatcherPlaybackRig rig(RemoteAudioProfile::Opus, 1, 0, 0, frames);
+            QVERIFY(rig.start());
+            QVERIFY(rig.run(4'000));
+            QVERIFY(rig.run(96 + phase, false));
+            rig.deliverHeld(2);
+            QVERIFY(rig.workerPass());
+            const quint64 decoded = rig.decodedPackets();
+            for (int pass = 0; pass < 10; ++pass) {
+                QVERIFY(rig.run(6, false, false));
+                QVERIFY(rig.workerPass());
+                QCOMPARE(rig.underflows(), 0);
+            }
+            QCOMPARE(rig.decodedPackets(), decoded + 1);
+            QCOMPARE(rig.concealedPackets(), quint64(0));
+            QVERIFY(rig.run(1'000));
+            QCOMPARE(rig.overflows(), 0);
+        }
+    }
+
+    void matcherLateWakeDoesNotShortenReorderWait()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        // Lose +40 and submit +80 at +88. Its predecessor can still
+        // arrive until +128. The worker misses the preceding 20 ms,
+        // but the speaker has enough audio for a normal wake.
+        QVERIFY(rig.run(45, false));
+        rig.dropUndelivered();
+        QVERIFY(rig.run(43, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QVERIFY(rig.run(19, false));
+        QVERIFY(rig.run(20, false, false));
+        const auto stats = rig.device->matcherStats();
+        QVERIFY(stats);
+        QVERIFY(stats->queuedFrames >= MatcherPlaybackRig::kCallbackFrames);
+        QVERIFY(stats->queuedFrames < 20 * 48);
+        QVERIFY(rig.workerPass());
+        QCOMPARE(rig.underflows(), 0);
+        QCOMPARE(rig.concealedPackets(), quint64(0));
+        QVERIFY(rig.tick(false));
+        QCOMPARE(rig.concealedPackets(), quint64(1));
     }
 
     void matcherRescueCoversTwoSmallCallbacks_data()
