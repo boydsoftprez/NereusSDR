@@ -3,6 +3,7 @@
 #pragma once
 #include "FakeHttpService.h"
 
+#include <QDate>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
@@ -54,6 +55,12 @@ public:
     int count(const QByteArray& verb, const QByteArray& path) const { return int(bodies(verb, path).size()); }
     // As somebody at Wavelog's own screen. Fields that are not given are empty.
     int put(const QJsonObject& contact, int station = 3);
+    // The same contact under a number that was never used, as after it was
+    // deleted and entered or imported again.
+    int renumber(int id);
+    // `contact` under `id`, whoever had that number before.
+    void reuse(int id, QJsonObject contact);
+    QDate today{2026, 12, 22}; // What a card status without a date is stamped with.
     // Anything that no client of ours may ever do.
     QStringList wrongs;
 

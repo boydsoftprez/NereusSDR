@@ -278,11 +278,16 @@ private slots:
         Run run(m_path, m_now);
         fill(run, 3);
         run.idle();
-        one(m_path, "DELETE FROM wavelog_links"); // The program ended before it knew the numbers.
-        one(m_path, "UPDATE service_state SET resume=json_set(resume,'$.floor',0,'$.seen',0)");
+        // The program ended after a contact was added and before its number was
+        // known. The others have theirs.
+        m_server->put(there("N1NEW", {}, "15:00:00"));
         QVERIFY(run.ask(kCheckNow)["ok"].toBool());
-        QCOMPARE(count("contacts"), 3);
-        QCOMPARE(links(), 3);
+        QCOMPARE(count("contacts"), 4);
+        one(m_path, "DELETE FROM wavelog_links WHERE uid='" + text(uidOf("N1NEW")) + "'");
+        run.pass(61 * kMinute);
+        QTRY_COMPARE(links(), 4);
+        run.idle();
+        QCOMPARE(count("contacts"), 4);
         QVERIFY(questions(run).isEmpty());
     }
 
@@ -394,8 +399,10 @@ private slots:
         // Undo is the operator's own change, so they go back there too.
         run.undo(group.groupId);
         QCOMPARE(contacts(run).size(), 22);
-        QTRY_VERIFY(writes() > sent);
-        QTRY_VERIFY(m_server->contacts.size() > 22 - gone);
+        QTRY_COMPARE(m_server->contacts.size(), 22);
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(writes(), sent + gone);
+        QCOMPARE(links(), 22);
     }
 
     void anAnswerChangesNothingThatWavelogHasAgain()
@@ -740,6 +747,597 @@ private slots:
         run.add("K1ABC", {{"APP_NEREUS_LOCATION", all.first()["id"].toString()}});
         QTRY_COMPARE(m_server->contacts.size(), 3);
         QCOMPARE(m_server->contacts.last()["station_id"].toInt(), 7);
+    }
+
+    // ---- What a Wavelog that was filled again may not do
+
+    void newNumbersInWavelogDoubleNothing_data()
+    {
+        QTest::addColumn<int>("many");
+        QTest::addColumn<bool>("onlySome");
+        QTest::newRow("one entered again") << 1 << true;
+        QTest::newRow("all imported again") << 25 << false;
+    }
+    void newNumbersInWavelogDoubleNothing()
+    {
+        QFETCH(int, many);
+        QFETCH(bool, onlySome);
+        Run run(m_path, m_now);
+        fill(run, onlySome ? 3 : many);
+        const int all = int(m_server->contacts.size());
+        const int first = m_server->contacts.firstKey();
+        const int sent = writes();
+        const qint64 before = head(run);
+        for (int i = 0; i < many; ++i) { m_server->renumber(first + i); }
+        run.pass(5 * kMinute); // A look for new contacts, which cannot know what is gone.
+        QTRY_VERIFY(m_server->count("GET", "/qso") > 2 && !run.uploads->busy());
+        QCOMPARE(count("contacts"), all);
+        run.pass(55 * kMinute);
+        run.idle();
+        QTRY_COMPARE(count(QString("wavelog_links WHERE reported<>'' AND contact_number>=%1").arg(first + all)), many);
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(count("contacts"), all);
+        QCOMPARE(links(), all);
+        QVERIFY(questions(run).isEmpty());
+        QCOMPARE(head(run), before);
+        QCOMPARE(writes(), sent);
+        // The link is the one in use: a correction goes to the new number.
+        run.apply(LogAction::Edit, uidOf(callOf(0)), {{"NAME", "Ann"}});
+        QTRY_COMPARE(m_server->contacts[first + all]["name"].toString(), "Ann");
+    }
+
+    void aNewNumberThatFitsTwiceIsAskedAbout()
+    {
+        Run run(m_path, m_now);
+        fill(run, 2);
+        m_server->contacts.remove(m_server->contacts.firstKey());
+        m_server->put(there(callOf(0), {}, "14:05:30"));
+        m_server->put(there(callOf(0), {}, "14:06:10"));
+        QCOMPARE(run.ask(kCheckNow)["unsure"].toInt(), 2);
+        QCOMPARE(count("contacts"), 2);
+        QCOMPARE(questions(run).size(), 1);
+        QCOMPARE(questions(run).first().kind, QuestionKind::GoneFromWavelog);
+    }
+
+    // As in a contest, seconds apart. The numbers have moved up by one.
+    void fillContest(Run& run, int many)
+    {
+        for (int i = 0; i < many; ++i) { m_server->put(there(callOf(i), {{"rst_rcvd", QString::number(570 + i)}}, contestTime(i))); }
+        run.use(*m_server);
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
+        QCOMPARE(links(), many);
+        run.idle();
+    }
+    static QString contestTime(int i) { return QTime(14, 5).addSecs(5 * i).toString("HH:mm:ss"); }
+    void moveUp()
+    {
+        const QMap<int, QJsonObject> before = m_server->contacts;
+        const int first = before.firstKey();
+        m_server->contacts.clear();
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (it.key() > first) { m_server->reuse(it.key() - 1, it.value()); }
+        }
+    }
+    void reusedNumbersOverwriteNothing()
+    {
+        Run run(m_path, m_now);
+        fillContest(run, 6);
+        const qint64 before = head(run);
+        const int sent = writes();
+        moveUp(); // The first is gone, and every other number is another contact now.
+        const QJsonObject answer = run.ask(kCheckNow);
+        QCOMPARE(answer["corrected"].toInt(-1), 0);
+        QCOMPARE(answer["added"].toInt(-1), 0);
+        QCOMPARE(head(run), before);
+        for (int i = 0; i < 6; ++i) {
+            const LogContact mine = contact(run, uidOf(callOf(i)));
+            QCOMPARE(mine.field("TIME_ON"), contestTime(i).remove(':'));
+            QCOMPARE(mine.field("RST_RCVD"), QString::number(570 + i));
+        }
+        QCOMPARE(writes(), sent);
+        QCOMPARE(questions(run).size(), 1);
+        QCOMPARE(questions(run).first().contacts, QVector<QUuid>{uidOf(callOf(0))});
+        // Each is linked where it is now.
+        for (int i = 1; i < 6; ++i) {
+            QCOMPARE(one(m_path, "SELECT contact_number FROM wavelog_links WHERE uid='" + text(uidOf(callOf(i))) + "'").toInt(),
+                     m_server->contacts.firstKey() + i - 1);
+        }
+    }
+
+    void manyOtherCallsOrTimesStopAndAskOnce_data()
+    {
+        QTest::addColumn<bool>("onlyTimes");
+        QTest::addColumn<QString>("choice");
+        QTest::newRow("other contacts, an older device answers") << false << "putBack";
+        QTest::newRow("other times") << true << "firstLook";
+    }
+    void manyOtherCallsOrTimesStopAndAskOnce()
+    {
+        QFETCH(bool, onlyTimes);
+        QFETCH(QString, choice);
+        Run run(m_path, m_now);
+        fillContest(run, 25);
+        const QMap<int, QJsonObject> was = m_server->contacts;
+        const qint64 before = head(run);
+        const int sent = writes();
+        if (onlyTimes) {
+            for (QJsonObject& one : m_server->contacts) { one["qso_date"] = "2026-01-31 15" + one["qso_date"].toString().mid(13); }
+        } else {
+            moveUp();
+        }
+        QCOMPARE(run.ask(kCheckNow)["questions"].toInt(), 1);
+        QCOMPARE(run.ask(kCheckNow)["questions"].toInt(-1), 0);
+        const QVector<LogQuestion> open = questions(run);
+        QCOMPARE(open.size(), 1);
+        // An older device shows it like the others of this kind.
+        QCOMPARE(open.first().kind, QuestionKind::GoneFromWavelog);
+        QVERIFY(open.first().details["checkFirst"].toBool());
+        QVERIFY(open.first().details["refilled"].toBool());
+        QVERIFY(open.first().details["words"].toString().contains("replaced or filled again"));
+        QVERIFY(open.first().details["calls"].toArray().size() == 20);
+        // Until it is answered nothing goes either way.
+        run.apply(LogAction::Edit, uidOf(callOf(3)), {{"NAME", "Ann"}});
+        run.add("K9NEW");
+        run.idle();
+        run.pass(6 * kMinute);
+        run.idle();
+        QCOMPARE(writes(), sent);
+        QCOMPARE(count("contacts"), 26);
+        QCOMPARE(count("changes WHERE source='wavelog' AND kind<>'add'"), 0);
+        QVERIFY(head(run) > before);
+        QVERIFY(run.uploads->problem().contains("Answer the question"));
+
+        const QJsonObject no = run.ask(answerTo(open.first().id, "deleteHere"));
+        QVERIFY(!no["ok"].toBool());
+        QCOMPARE(contacts(run).size(), 26);
+        if (choice == "firstLook") {
+            // It was a mistake there, and is over.
+            m_server->contacts = was;
+            QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+            QVERIFY(questions(run).isEmpty());
+            QTRY_COMPARE(m_server->contacts.size(), 26);
+            for (QJsonObject& one : m_server->contacts) { one["qso_date"] = "2026-01-31 15" + one["qso_date"].toString().mid(13); }
+            QCOMPARE(run.ask(kCheckNow)["questions"].toInt(), 1);
+        }
+        const QJsonObject yes = run.ask(answerTo(questions(run).value(0).id, choice));
+        QVERIFY2(yes["ok"].toBool(), qPrintable(yes["reason"].toString()));
+        QVERIFY(questions(run).isEmpty());
+        QCOMPARE(links(), 0);
+        QTRY_VERIFY(run.uploads->problem().contains("Look at both logs first"));
+        QCOMPARE(contacts(run).size(), 26);
+        if (onlyTimes) { return; }
+        const QJsonObject look = run.ask(kFirstLook);
+        QCOMPARE(look["same"].toInt(), 24);
+        QCOMPARE(look["onlyHere"].toInt(), 2);
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
+        QTRY_COMPARE(m_server->contacts.size(), 26);
+        QTRY_COMPARE(m_server->contacts[was.firstKey() + 2]["name"].toString(), "Ann");
+        QCOMPARE(contacts(run).size(), 26);
+        QVERIFY(questions(run).isEmpty());
+    }
+
+    void anotherContactUnderAnOldNumberIsNotOverwritten()
+    {
+        Run run(m_path, m_now);
+        fill(run, 1);
+        const int number = m_server->put(there("K1OLD", {}, "15:00:00"));
+        run.pass(5 * kMinute);
+        QTRY_COMPARE(count("contacts"), 2);
+        run.idle();
+        const QUuid old = uidOf("K1OLD");
+        m_server->reuse(number, there("K2OTHER", {{"name", "Bob"}}, "16:00:00"));
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        const LogQuestion question = questions(run).value(0);
+        QCOMPARE(question.contacts, QVector<QUuid>{old});
+        QVERIFY(run.ask(answerTo(question.id, "putBack"))["ok"].toBool());
+        QTRY_COMPARE(m_server->contacts.size(), 3);
+        QTRY_COMPARE(queued(), "");
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QTRY_COMPARE(queued(), "");
+        run.idle();
+        QCOMPARE(m_server->contacts[number]["call"].toString(), "K2OTHER");
+        QCOMPARE(m_server->contacts[number]["name"].toString(), "Bob");
+        QCOMPARE(m_server->contacts.last()["call"].toString(), "K1OLD");
+        QCOMPARE(m_server->count("PATCH", "/qso"), 0);
+        QCOMPARE(contacts(run).size(), 3);
+        QCOMPARE(contact(run, old).field("CALL"), "K1OLD");
+        QCOMPARE(links(), 3);
+    }
+
+    void aNumberThatIsUsedAgainIsSeen()
+    {
+        Run run(m_path, m_now);
+        fill(run, 3);
+        const int number = m_server->contacts.firstKey();
+        run.apply(LogAction::Delete, uidOf(callOf(0)));
+        QTRY_COMPARE(m_server->contacts.size(), 2);
+        QTRY_COMPARE(queued(), "");
+        m_server->reuse(number, there("K2OTHER", {}, "16:00:00"));
+        QCOMPARE(run.ask(kCheckNow)["added"].toInt(), 1);
+        QCOMPARE(count("contacts WHERE callsign='K2OTHER' AND deleted_at IS NULL"), 1);
+        // The one that had it before can still come back.
+        run.apply(LogAction::Restore, QUuid(one(m_path, "SELECT uid FROM contacts WHERE callsign='" + callOf(0) + "'").toString()));
+        QTRY_COMPARE(m_server->contacts.size(), 4);
+        QCOMPARE(m_server->contacts[number]["call"].toString(), "K2OTHER");
+    }
+
+    // ---- What is sent
+
+    void aTimeThatIsAskedAboutIsNotSent_data()
+    {
+        QTest::addColumn<QString>("theirs");
+        QTest::newRow("they corrected the start") << "start";
+        QTest::newRow("they corrected the end") << "end";
+    }
+    void aTimeThatIsAskedAboutIsNotSent()
+    {
+        QFETCH(QString, theirs);
+        const bool start = theirs == "start";
+        const int number = m_server->put(there("K1ABC", {{"qso_date_off", "2026-01-31 14:10:00"}}));
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
+        run.idle();
+        const QUuid uid = uidOf("K1ABC");
+        m_server->contacts[number][start ? "qso_date" : "qso_date_off"] = start ? "2026-01-31 14:03:00" : "2026-01-31 14:12:00";
+        run.apply(LogAction::Edit, uid, {{"TIME_ON", "140400"}, {"TIME_OFF", "141100"}});
+        QTRY_COMPARE(questions(run).size(), 1);
+        QTRY_COMPARE(queued(), "");
+        run.idle();
+        const QJsonObject now = m_server->contacts[number];
+        QCOMPARE(now["qso_date"].toString(), start ? "2026-01-31 14:03:00" : "2026-01-31 14:05:09");
+        QCOMPARE(now["qso_date_off"].toString(), start ? "2026-01-31 14:10:00" : "2026-01-31 14:12:00");
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(questions(run).size(), 1); // It is still open.
+        // With the answer the other one goes too.
+        const QJsonObject answer = run.ask(answerTo(questions(run).first().id, "merge", {{start ? "TIME_ON" : "TIME_OFF", "theirs"}}));
+        QVERIFY2(answer["ok"].toBool(), qPrintable(answer["reason"].toString()));
+        QTRY_COMPARE(queued(), "");
+        run.idle();
+        QCOMPARE(m_server->contacts[number]["qso_date"].toString(), start ? "2026-01-31 14:03:00" : "2026-01-31 14:04:00");
+        QCOMPARE(m_server->contacts[number]["qso_date_off"].toString(), start ? "2026-01-31 14:11:00" : "2026-01-31 14:12:00");
+    }
+
+    void aStartAloneLeavesTheEndThere()
+    {
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        const QUuid uid = run.add("K1ABC");
+        const int number = m_server->put(there("K1ABC", {{"qso_date_off", "2026-01-31 14:20:00"}}));
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", false}, {"send", true}})["ok"].toBool());
+        run.idle();
+        run.apply(LogAction::Edit, uid, {{"TIME_ON", "140700"}});
+        QTRY_COMPARE(m_server->contacts[number]["qso_date"].toString(), "2026-01-31 14:07:00");
+        QCOMPARE(m_server->contacts[number]["qso_date_off"].toString(), "2026-01-31 14:20:00");
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(contact(run, uid).field("TIME_OFF"), "");
+    }
+
+    void aCardGoesWithItsDate()
+    {
+        Run run(m_path, m_now);
+        const int number = m_server->put(there("K1ABC", {{"qsl_sent", "R"}, {"qslsdate", "2026-02-03 00:00:00"}, {"qsl_rcvd", "Y"},
+                                                         {"qslrdate", "2026-03-04 00:00:00"}}));
+        run.use(*m_server);
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
+        run.idle();
+        const QUuid uid = uidOf("K1ABC");
+        run.apply(LogAction::Edit, uid, {{"QSL_SENT", "Y"}, {"QSL_RCVD", "N"}});
+        QTRY_COMPARE(m_server->contacts[number]["qsl_sent"].toString(), "Y");
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(m_server->contacts[number]["qslsdate"].toString().left(10), "2026-02-03");
+        QCOMPARE(m_server->contacts[number]["qslrdate"].toString().left(10), "2026-03-04");
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(contact(run, uid).field("QSLSDATE"), "20260203");
+        QCOMPARE(contact(run, uid).field("QSLRDATE"), "20260304");
+    }
+
+    void whatWavelogCutsIsSaid()
+    {
+        Run run(m_path, m_now);
+        fill(run, 1);
+        const QUuid uid = uidOf(callOf(0));
+        run.apply(LogAction::Edit, uid, {{"QTH", QString(80, 'x')}, {"NAME", "Ann"}});
+        QTRY_COMPARE(m_server->contacts.first()["qth"].toString().size(), 64);
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(contact(run, uid).field("QTH").size(), 80);
+        QCOMPARE(lastTitle(run, uid), "Wavelog did not keep this as it was sent: QTH");
+        const qint64 before = head(run);
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(head(run), before);
+    }
+
+    // ---- Undo
+
+    void undoingTheMatchSendsNothing()
+    {
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        const QUuid both = run.add("K1BOTH");
+        const int number = m_server->put(there("K1BOTH", {{"name", "Ann"}, {"qth", "Boston"}}));
+        const int theirs = m_server->put(there("K1THERE", {{"name", "Bob"}}));
+        const QMap<int, QJsonObject> before = m_server->contacts;
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
+        run.idle();
+        QCOMPARE(contact(run, both).field("NAME"), "Ann");
+        const QUuid matched = lastGroup(run).groupId;
+        const QUuid brought = uidOf("K1THERE");
+        QUuid group = matched;
+        for (const bool isIn : {false, true, false}) { // Undone, done again, and undone again.
+            run.undo(group);
+            group = lastGroup(run).groupId;
+            QTRY_COMPARE(queued(), "");
+            run.idle();
+            QCOMPARE(contact(run, both).field("NAME"), isIn ? "Ann" : "");
+            QCOMPARE(contact(run, brought).deletedAt.isValid(), !isIn);
+            QCOMPARE(links(), isIn ? 2 : 1);
+            QCOMPARE(writes(), 0);
+            QCOMPARE(m_server->contacts, before);
+        }
+
+        // It stays away, whatever is corrected there.
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        m_server->contacts[theirs]["name"] = "Bobby";
+        m_server->contacts[theirs]["call"] = "K1THESE";
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        m_server->contacts[theirs]["qso_date"] = "2026-01-31 14:35:00";
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(m_server->renumber(theirs), theirs + 1);
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(contacts(run).size(), 1);
+        QCOMPARE(contact(run, both).field("NAME"), "");
+        QVERIFY(questions(run).isEmpty());
+        QCOMPARE(writes(), 0);
+        // A change of ours goes, and takes nothing else with it.
+        run.apply(LogAction::Edit, both, {{"COMMENT", "Sent"}});
+        QTRY_COMPARE(m_server->contacts[number]["comment"].toString(), "Sent");
+        QCOMPARE(m_server->bodies("PATCH", "/qso").last(), (QJsonObject{{"comment", "Sent"}}));
+        QCOMPARE(m_server->contacts[number]["name"].toString(), "Ann");
+        QTRY_COMPARE(queued(), "");
+
+        // A new first look has it, and the operator can bring it in.
+        const QJsonObject look = run.ask(kFirstLook);
+        QCOMPARE(look["onlyWavelog"].toInt(), 1);
+        QCOMPARE(look["samples"]["onlyWavelog"][0]["call"].toString(), "K1THESE");
+        QCOMPARE(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["broughtIn"].toInt(), 1);
+        QCOMPARE(contacts(run).size(), 2);
+        QCOMPARE(count("contacts"), 2);
+        const QUuid back = uidOf("K1THESE");
+        QCOMPARE(contact(run, back).field("NAME"), "Bobby");
+        // And out again.
+        const int sent = writes();
+        run.undo(lastGroup(run).groupId);
+        run.idle();
+        QCOMPARE(contacts(run).size(), 1);
+        QCOMPARE(writes(), sent);
+        QCOMPARE(m_server->contacts.size(), 2);
+        // Restored by hand it is the same contact there.
+        run.apply(LogAction::Restore, back);
+        QTRY_COMPARE(queued(), "");
+        run.idle();
+        QCOMPARE(m_server->contacts.size(), 2);
+        QCOMPARE(m_server->count("POST", "/qso"), 0);
+    }
+
+    void undoingWhatALookBroughtInDeletesNothingThere()
+    {
+        Run run(m_path, m_now);
+        fill(run, 2);
+        m_server->put(there("N1NEW", {}, "15:00:00"));
+        run.pass(5 * kMinute);
+        QTRY_COMPARE(count("contacts"), 3);
+        run.idle();
+        const int sent = writes();
+        run.undo(lastGroup(run).groupId);
+        run.idle();
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(contacts(run).size(), 2);
+        QCOMPARE(writes(), sent);
+        QCOMPARE(m_server->contacts.size(), 3);
+        // One correction from there that is undone is the operator's own word.
+        m_server->contacts[m_server->contacts.firstKey()]["name"] = "Wrong";
+        QCOMPARE(run.ask(kCheckNow)["corrected"].toInt(), 1);
+        run.undo(lastGroup(run).groupId);
+        QTRY_COMPARE(m_server->contacts.first()["name"].toString(), "");
+    }
+
+    // ---- Large changes and refusals
+
+    void nothingLargeHappensWithoutItsBackup()
+    {
+        Run run(m_path, m_now);
+        fill(run, 50);
+        const qint64 before = head(run);
+        run.logbook.backups()->setFreeBytesForTest(0);
+        for (QJsonObject& one : m_server->contacts) { one["name"] = "Changed"; }
+        QJsonObject answer = run.ask(kCheckNow);
+        QVERIFY(!answer["ok"].toBool());
+        QVERIFY2(answer["reason"].toString().contains("No backup could be made, so nothing was changed"), qPrintable(answer["reason"].toString()));
+        QCOMPARE(head(run), before);
+        QCOMPARE(whyNotRead(run), answer["reason"].toString());
+        for (QJsonObject& one : m_server->contacts) { one["name"] = QJsonValue(); }
+
+        run.retry();
+        run.idle();
+        const QMap<int, QJsonObject> there = m_server->contacts;
+        for (int i = 0; i < 30; ++i) { m_server->contacts.remove(m_server->contacts.firstKey()); }
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        const LogQuestion question = questions(run).value(0);
+        for (const char* choice : {"deleteHere", "putBack"}) {
+            answer = run.ask(answerTo(question.id, choice));
+            QVERIFY(!answer["ok"].toBool());
+            QVERIFY2(answer["reason"].toString().contains("No backup could be made"), qPrintable(answer["reason"].toString()));
+            QCOMPARE(head(run), before);
+            QCOMPARE(contacts(run).size(), 50);
+            QCOMPARE(questions(run).size(), 1);
+            QCOMPARE(m_server->contacts.size(), 20);
+        }
+        // With room again it is done, with one backup of all of it.
+        run.logbook.backups()->setFreeBytesForTest(qint64(1) << 40);
+        const int copies = int(run.logbook.backups()->entries().size());
+        answer = run.ask(answerTo(question.id, "deleteHere"));
+        QVERIFY2(answer["ok"].toBool(), qPrintable(answer["reason"].toString()));
+        QCOMPARE(contacts(run).size(), 20);
+        QTRY_COMPARE(int(run.logbook.backups()->entries().size()), copies + 1);
+    }
+
+    void whatTheLogWillNotTakeIsNamed()
+    {
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        m_server->put(there("K1GOOD"));
+        m_server->put(there("K1BIG", {{"notes", QString(200 * 1024, 'x')}}));
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        const QJsonObject done = run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}});
+        QVERIFY(done["ok"].toBool());
+        QCOMPARE(done["broughtIn"].toInt(), 1);
+        for (int again = 0; again < 2; ++again) {
+            const QJsonObject answer = again == 0 ? done : run.ask(kCheckNow);
+            QCOMPARE(answer["notTaken"].toArray().size(), 1);
+            QCOMPARE(answer["notTaken"][0]["call"].toString(), "K1BIG");
+            QCOMPARE(answer["notTaken"][0]["reason"].toString(), "This contact is too large to save.");
+            QVERIFY2(answer["note"].toString().contains("K1BIG"), qPrintable(answer["note"].toString()));
+            QCOMPARE(run.ask({{"do", "state"}}).value("check")["unsure"].toInt(), 1);
+        }
+        QCOMPARE(contacts(run).size(), 1);
+    }
+
+    void aMatchThatIsUndoneMeanwhileStops()
+    {
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        for (int i = 0; i < 900; ++i) { m_server->put(there(callOf(i))); }
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        std::optional<QJsonObject> done;
+        run.logbook.request({{"request", "service"}, {"service", "wavelog"}, {"do", "match"}, {"bringIn", true}, {"send", true}}, {},
+                            &run.logbook, [&](const QJsonObject& answer) { done = answer; });
+        QUuid group;
+        QTRY_VERIFY(!(group = run.inLog<QUuid>([](LogbookStore& store) {
+            const QVector<LogGroup> all = store.groups(0, 1);
+            return all.isEmpty() ? QUuid() : all.first().groupId;
+        })).isNull());
+        run.undo(group);
+        QTRY_VERIFY(done.has_value());
+        QVERIFY(!(*done)["ok"].toBool());
+        QVERIFY2((*done)["reason"].toString().contains("undone"), qPrintable((*done)["reason"].toString()));
+        run.idle();
+        QVERIFY(!run.ask({{"do", "state"}}).value("check")["compared"].toBool());
+        QCOMPARE(contacts(run).size(), 0);
+        QCOMPARE(writes(), 0);
+        QCOMPARE(m_server->contacts.size(), 900);
+    }
+
+    void aMatchIsRefusedWhenSomethingWasDeletedThere()
+    {
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        for (int i = 0; i < 3; ++i) {
+            run.add(callOf(i));
+            m_server->put(there(callOf(i)));
+        }
+        QCOMPARE(run.ask(kFirstLook)["same"].toInt(), 3);
+        m_server->contacts.remove(m_server->contacts.firstKey());
+        const QJsonObject answer = run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}});
+        QVERIFY(!answer["ok"].toBool());
+        QCOMPARE(answer["look"]["onlyHere"].toInt(), 1);
+        run.idle();
+        QCOMPARE(writes(), 0);
+        QCOMPARE(m_server->contacts.size(), 2);
+    }
+
+    // ---- Two that were never compared before
+
+    void smallDifferencesOfANewPairAreNone()
+    {
+        Run run(m_path, m_now);
+        fill(run, 1);
+        // Another program logs the same contacts there, a moment off.
+        run.add("K1SEC", {{"TIME_OFF", "141000"}}, "140559");
+        run.idle();
+        QTRY_COMPARE(m_server->contacts.size(), 2);
+        QTRY_COMPARE(queued(), "");
+        run.uploads->enableServiceStation(3, false);
+        const QUuid seconds = run.apply(LogAction::Add, QUuid::createUuid(), {{"CALL", "K2SEC"}, {"QSO_DATE", "20260131"},
+            {"TIME_ON", "140559"}, {"TIME_OFF", "140958"}, {"BAND", "20m"}, {"MODE", "SSB"}, {"SUBMODE", "USB"}, {"RST_SENT", "59"},
+            {"RST_RCVD", "57"}}).status == ApplyResult::Status::Applied ? uidOf("K2SEC") : QUuid();
+        QVERIFY(!seconds.isNull());
+        const int number = m_server->put(there("K2SEC", {{"freq", "14200000"}, {"qso_date_off", "2026-01-31 14:10:03"}}, "14:06:01"));
+        run.uploads->enableServiceStation(3);
+        run.pass(61 * kMinute);
+        QTRY_COMPARE(links(), 3);
+        run.idle();
+        QVERIFY(questions(run).isEmpty());
+        const LogContact mine = contact(run, seconds);
+        QCOMPARE(mine.field("TIME_ON"), "140559");
+        QCOMPARE(mine.field("TIME_OFF"), "140958");
+        QCOMPARE(mine.field("SUBMODE"), "USB");
+        QCOMPARE(mine.field("FREQ"), ""); // Wavelog made that one up.
+        QCOMPARE(m_server->contacts[number]["qso_date"].toString(), "2026-01-31 14:06:01");
+        QCOMPARE(m_server->contacts[number]["mode"].toString(), "SSB");
+    }
+
+    void aDuplicateWithAnotherSidebandIsLinked()
+    {
+        Run run(m_path, m_now);
+        run.start(*m_server);
+        const int number = m_server->put(there("K1ABC"));
+        run.add("K1ABC", {{"SUBMODE", "USB"}});
+        QTRY_COMPARE(links(), 1);
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(one(m_path, "SELECT contact_number FROM wavelog_links").toInt(), number);
+        QVERIFY(questions(run).isEmpty());
+        // Two sidebands are the same contact to Wavelog, and a difference to ask about.
+        m_server->put(there("K2ABC", {{"submode", "LSB"}}));
+        run.add("K2ABC", {{"SUBMODE", "USB"}});
+        QTRY_COMPARE(links(), 2);
+        QTRY_COMPARE(questions(run).size(), 1);
+        QCOMPARE(m_server->contacts.size(), 2);
+    }
+
+    void aContactWithoutABandIsNotTakenInTwice()
+    {
+        Run run(m_path, m_now);
+        fill(run, 1);
+        run.uploads->enableServiceStation(3, false);
+        run.apply(LogAction::Add, QUuid::createUuid(), {{"CALL", "K1ABC"}, {"QSO_DATE", "20260131"}, {"TIME_ON", "140509"}});
+        m_server->put(there("K1ABC"));
+        run.uploads->enableServiceStation(3);
+        QTRY_VERIFY(!run.uploads->mirror()->place().isEmpty() && !run.uploads->busy());
+        QCOMPARE(run.ask(kCheckNow)["unsure"].toInt(), 1);
+        QCOMPARE(contacts(run).size(), 2);
+    }
+
+    void aLocationThatIsNotToBeSentStaysSo()
+    {
+        m_server->places[7] = {{"name", "Cabin"}, {"gridsquare", "FN42ab"}};
+        Run run(m_path, m_now);
+        run.start(*m_server);
+        m_server->put(there("N1NEW"), 7);
+        run.pass(5 * kMinute);
+        QTRY_COMPARE(count("contacts"), 1);
+        run.idle();
+        const QString id = contact(run, uidOf("N1NEW")).field("APP_NEREUS_LOCATION");
+        QVERIFY(run.inLog<bool>([id](LogbookStore& store) {
+            return store.saveLocation({{"id", id}, {"name", "My cabin"}, {"grid", "FN43"}});
+        }));
+        QVERIFY(run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{id, "doNotSend"}}}})["ok"].toBool());
+        m_server->put(there("N2NEW"), 7);
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(contact(run, uidOf("N2NEW")).field("APP_NEREUS_LOCATION"), id);
+        const auto all = run.inLog<QVector<QJsonObject>>([](LogbookStore& store) { return store.locations(); });
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first()["name"].toString(), "My cabin");
+        QCOMPARE(all.first()["grid"].toString(), "FN43");
+        const QJsonObject known = run.ask({{"do", "locations"}});
+        QCOMPARE(known["locations"][0]["wavelog"].toString(), "doNotSend");
+        run.add("K1ABC", {{"APP_NEREUS_LOCATION", id}});
+        QTRY_COMPARE(queued(), "");
+        QCOMPARE(writes(), 0);
     }
 };
 
