@@ -252,7 +252,19 @@ private slots:
             }
         });
 
+        // A busy machine can run every swap below before it starts the DSP
+        // thread, so wait for a block first and again every kSwapsPerBlock:
+        // the swaps then really do land under a running thread.
+        const auto waitForNextBlock = [&blocks]() {
+            const qint64 before = blocks.load();
+            while (blocks.load() == before) {
+                std::this_thread::yield();
+            }
+        };
+        waitForNextBlock();
+
         constexpr int kSwaps = 10000;
+        constexpr int kSwapsPerBlock = 100;
         int freed = 0;
         for (int i = 0; i < kSwaps; ++i) {
             auto plugin = std::make_unique<FakeAudioPlugin>(stats);
@@ -260,7 +272,14 @@ private slots:
             slot.publish(std::move(plugin));   // retires the last one
             slot.setOn(true);
             freed += slot.collectRetired();
+            if (i % kSwapsPerBlock == 0) {
+                waitForNextBlock();
+            }
         }
+        // The first block may have begun before the last publish; the second
+        // cannot have, so the last plugin has run.
+        waitForNextBlock();
+        waitForNextBlock();
         slot.retire();
         // Let the DSP thread go idle once, then everything can go.
         while (slot.hasRetiring()) {
