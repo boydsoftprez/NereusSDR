@@ -2286,6 +2286,11 @@ public:
     /// radio has not yet been sent all of it. The radio's own keyer stays
     /// off meanwhile (CwKeyerGate).
     bool transmitRoutePending() const { return m_transmitRoutePending; }
+    /// True while the transmit slice is on a transverter whose OC pins a CW
+    /// key would change. The app switches the pins ahead of its own key; a
+    /// key in the radio's jack sends before the app knows, so the radio's
+    /// keyer stays off (JJ's decision, 2026-12-22).
+    bool transmitPinsSwitchOnCwKey() const;
     /// What drives TUNE on the band the radio transmits on.
     DrivePowerSource tuneDrivePowerSourceInUse() const
     {
@@ -8267,6 +8272,8 @@ private:
     int m_receiveStandInId{-1};
     BandOutputs m_bandOutputsSent;
     const RadioConnection* m_bandOutputsSentTo{nullptr};
+    // transmitPinsSwitchOnCwKey as the keyer was last told it.
+    bool m_transmitPinsSwitch{false};
     // Constructor wiring for the TX pin actions' TUNE and two-tone state and
     // for m_ocTuneHold.
     void wireOcTxModes();

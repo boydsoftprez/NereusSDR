@@ -472,6 +472,22 @@ decided: its rule and its words exist ("QSK is off on transverter bands."), wait
 `CwKeyerController::txOnTransverterBand()` (`CwKeyerController.h:129`), which returns false until
 this work fills it in.
 
+**CW and the transmit pins (JJ's decision, 2026-12-22).** On a transverter whose pins (5.8) a CW key
+would change, the radio's own keyer stays off. The app switches the pins ahead of its own MOX, but a
+key in the radio's jack sends before the app knows of it, so RF could reach a transverter still in
+receive. `CwKeyerGate` refuses with "CW is off on this transverter. Its transmit pin must switch
+before the radio sends." "Would change" compares the receive pins in force with
+`OcMatrix::maskFor(band, tx)` for a plain key, so a pin set to TUNE only, or the same pins on receive
+and transmit, change nothing and the keyer works as before. The keyer goes off ahead of the pins
+that need it off and comes back once the radio has been sent the pins that do not. Ordinary bands
+are not checked.
+
+The radio shapes all CW, whatever the source, so with its keyer off there is no CW on such a
+transverter at all, from the jack, CWX, a serial key or a remote window. Sending it from the app
+needs a CW envelope of the app's own on the transmit samples, which NereusSDR does not have. A
+standard Hermes Lite 2 keys from its jack whatever the app says (Hermes-Lite2
+`gateware/rtl/control.v:785-818` [@7472bd1]), so there the pins cannot be put first.
+
 **Amplifier and tuner (V5).** While the transmit slice is on a transverter,
 `RadioModel::publishAccessoryBand` (`RadioModel.cpp:7372`) and the 4O3A listener's
 `setSliceFrequencyHz` (`:7320`) send nothing, so both keep the last regular band. The RF2K-S follows
@@ -569,6 +585,8 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   pushes on any change to those inputs and before the MOX flip, right after the relay when the
   transverter changes, and holds a change of transmit slice until the unkey with the relay. The
   connections pick `rx` or `tx` by their MOX state and stop reading the band from a frequency (`ocBandFrequencyHz` goes).
+- **CW.** A key that would change a transverter's pins must come from the app, never from the radio's
+  own keyer (JJ's decision, 2026-12-22; 5.6).
 - **USB band output cable.** It sends 0 on a transverter, because Thetis's table has no code for one
   (`UsbBcdOutput.cpp:349-360`). A test pins it, so growing the band list cannot change it.
 - **Anvelina DX outputs** 7 to 10 are plain switches with no band, so nothing changes.

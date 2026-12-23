@@ -85,6 +85,12 @@ CwKeyerGateResult evaluateCwKeyerGate(const CwKeyerGateInputs& in)
         }
         return refused(TxRefusals::bandPlan(in.bandPlan.reason));
     }
+    // JJ's decision (2026-12-22): the radio's keyer sends before the app can
+    // switch the pins, so RF would reach a transverter still in receive.
+    if (in.transmitPinsSwitch) {
+        return refused(withCode(TxRefusals::kNotReady,
+                                QString::fromLatin1(kCwGateTransmitPinsText)));
+    }
     if (in.bandChangePending) {
         return refused(withCode(TxRefusals::kNotReady,
                                 QString::fromLatin1(kCwGateBandChangeText)));

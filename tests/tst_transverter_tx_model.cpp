@@ -898,6 +898,83 @@ private slots:
         QCOMPARE(s.txPins(), 0);
     }
 
+    // ── CW with a transmit pin (JJ's decision, 2026-12-22) ───────────────
+
+    // A key in the radio's jack sends before the app can switch the pins, so
+    // the radio's keyer stays off while a key would change them.
+    void theKeyerIsOffWhileAKeyWouldSwitchThePins()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.slice->setDspMode(DSPMode::CWU);
+        s.setPins();
+        // An ordinary band with different pins keeps its keyer.
+        s.connection.answer();
+        pump();
+        QVERIFY(s.keyerOn());
+        const auto refused = [&s] {
+            return !s.keyerOn()
+                && s.model.cwKeyerController()->refusal().text
+                       == QString::fromLatin1(safety::kCwGateTransmitPinsText);
+        };
+        const auto answered = [&s] {
+            s.connection.answer();
+            pump();
+        };
+        s.slice->setFrequency(k144HHz);
+        pump();
+        answered();
+        QVERIFY2(refused(), qPrintable(s.model.cwKeyerController()->refusal().text));
+        QCOMPARE(s.at(QStringLiteral("keyer 1")), -1);
+
+        // The same pins both ways: nothing to switch. On again only after the
+        // radio has the pins.
+        OcMatrix& pins = s.model.ocMatrixMutable();
+        s.connection.log.clear();
+        pins.setPin(Band::VHF0, 0, /*tx=*/false, false);
+        pins.setPin(Band::VHF0, 1, /*tx=*/false, true);
+        pump();
+        QVERIFY(!s.keyerOn());
+        answered();
+        QVERIFY(s.keyerOn());
+        QVERIFY2(s.lastAt(QStringLiteral("pins 02/02")) < s.at(QStringLiteral("report"))
+                     && s.at(QStringLiteral("report")) < s.at(QStringLiteral("keyer 1")),
+                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+
+        // A pin added: off ahead of it.
+        s.connection.log.clear();
+        pins.setPin(Band::VHF0, 3, /*tx=*/true, true);
+        pump();
+        QVERIFY(refused());
+        QVERIFY2(s.at(QStringLiteral("keyer 0")) >= 0
+                     && s.at(QStringLiteral("keyer 0")) < s.at(QStringLiteral("pins 02/0a")),
+                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        // On for TUNE alone, a CW key does not move it.
+        pins.setPinAction(OcGroup::Transverter, 3, OcMatrix::TXPinAction::Tune);
+        pump();
+        answered();
+        QVERIFY(s.keyerOn());
+        pins.setPinAction(OcGroup::Transverter, 3, OcMatrix::TXPinAction::Mox);
+        pump();
+        QVERIFY(refused());
+
+        // The slice moved off the transverter.
+        s.slice->setFrequency(k20mHz);
+        pump();
+        answered();
+        QVERIFY2(s.keyerOn(), qPrintable(s.model.cwKeyerController()->refusal().text));
+        // The transverter taken away.
+        s.slice->setFrequency(k144HHz);
+        pump();
+        answered();
+        QVERIFY(refused());
+        s.model.transverterTable().removeSlot(k144H);
+        s.slice->setFrequency(k20mHz);
+        pump();
+        answered();
+        QVERIFY2(s.keyerOn(), qPrintable(s.model.cwKeyerController()->refusal().text));
+    }
+
     // ── Moving while a key is on, coming or going ────────────────────────
 
     // MOX is off and the radio is not yet back in receive: 20 m's drive is

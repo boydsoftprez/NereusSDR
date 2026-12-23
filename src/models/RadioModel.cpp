@@ -27437,6 +27437,17 @@ const SliceModel* RadioModel::firstReceiverStandIn() const
     return first;
 }
 
+bool RadioModel::transmitPinsSwitchOnCwKey() const
+{
+    const SliceModel* const transmit = m_role == Role::Local ? txBoundSlice() : nullptr;
+    if (transmit == nullptr || transmit->transverterSlot() < 0) {
+        return false;
+    }
+    const Band band = bandForTransverterSlot(transmit->transverterSlot());
+    return bandOutputsNow().rx
+        != m_ocMatrix.maskFor(band, /*tx=*/true, /*tune=*/false, /*twoTone=*/false);
+}
+
 void RadioModel::pushBandOutputs(bool always)
 {
     // The transmit slice is changing under a key: the pins stay with the
@@ -27452,6 +27463,17 @@ void RadioModel::pushBandOutputs(bool always)
         m_receiveStandInId = standIn->sliceIndex();
     }
     const BandOutputs outputs = bandOutputsNow();
+    const bool pinsSwitch = transmitPinsSwitchOnCwKey();
+    if (std::exchange(m_transmitPinsSwitch, pinsSwitch) != pinsSwitch && m_cwKeyerController) {
+        if (pinsSwitch || m_transmitRoute.slot < 0) {
+            // The keyer goes off ahead of the pins that need it off. Off
+            // every transverter, syncTransmitRoute has its hold in place.
+            m_cwKeyerController->reevaluate();
+        } else {
+            // On again only once the radio has been sent the new pins.
+            holdKeyerForTransmitRoute();
+        }
+    }
     if (!always && m_bandOutputsSentTo == m_connection && outputs == m_bandOutputsSent) {
         return;
     }
