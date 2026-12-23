@@ -479,15 +479,6 @@ struct EntrySheet: View {
                 panel
             }
         }
-        .background {
-            // A text field keeps Escape to itself, so it is a key command, there only while a field has the typing.
-            if place != .sheet, focus != nil {
-                Button("Clear", action: escape)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .opacity(0)
-                    .accessibilityHidden(true)
-            }
-        }
         .onChange(of: model.usesOther, initial: true) { _, other in
             // A radio still to be described is asked for at once. The panel is always there, and asks when it logs.
             choosesRadio = choosesRadio || (place != .panel && other && model.tuned.band.isEmpty)
@@ -542,8 +533,8 @@ struct EntrySheet: View {
             return .ignored
         }
         switch press.key {
-        case .return:
-            submit()
+        case .escape:
+            escape()
         case .tab, Self.backTab:
             focus = Self.next(after: field, in: tabOrder, back: press.key == Self.backTab || press.modifiers.contains(.shift))
         default:
@@ -994,9 +985,9 @@ struct EntrySheet: View {
                 .keyboardType(which == .name || which == .note ? .default : keys)
                 .submitLabel(.done)
                 .focused($focus, equals: which)
-                .onKeyPress(keys: [.return, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
+                .onKeyPress(keys: [.escape, .tab, Self.backTab], phases: .down) { pressed($0, in: which) }
                 .onSubmit {
-                    // The screen's own keyboard. The field keeps the typing until the contact is saved.
+                    // Return, on the screen's keyboard or one of its own. The field keeps the typing until the contact is saved.
                     if place != .sheet {
                         focus = which
                         submit()
