@@ -20,6 +20,9 @@
 //                protection. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The output pins. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
+//   2026-12-22 - Ordinary bands: a key after a band change has the new
+//                band's drive. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -78,6 +81,8 @@ const QString kStillSetting =
     QStringLiteral("The radio is still being set for this band. Try again.");
 constexpr int k144HWatts = 5;
 constexpr int k20mWatts = 80;
+constexpr int k10mWatts = 20;
+constexpr double k10mHz = 28400000.0;
 // PA telemetry over the SWR limit, clear of the open-antenna check, as in
 // tst_radio_model_drive_path.
 constexpr quint16 kHighSwrFwdRaw = 3000;
@@ -290,13 +295,16 @@ struct Station {
     {
         model.transmitModel().setPower(k20mWatts);
         model.transmitModel().setPowerForBand(Band::VHF0, k144HWatts);
+        model.transmitModel().setPowerForBand(Band::Band10m, k10mWatts);
         connection.drives.clear();
     }
-    int drive20m() const
+    int driveOn(Band band, int watts) const
     {
-        return driveByte(k20mWatts, model.paProfileManager()->activeProfile()->getGainForBand(
-                                        Band::Band20m, k20mWatts));
+        return driveByte(watts, model.paProfileManager()->activeProfile()->getGainForBand(band,
+                                                                                          watts));
     }
+    int drive20m() const { return driveOn(Band::Band20m, k20mWatts); }
+    int drive10m() const { return driveOn(Band::Band10m, k10mWatts); }
     bool driveIs(int level) const
     {
         return !connection.drives.isEmpty() && std::abs(connection.drives.last() - level) <= 1;
@@ -1187,6 +1195,184 @@ private slots:
         QVERIFY2(s.driveIs(driveByte(k144HWatts, k144HGainDb)),
                  qPrintable(s.connection.log.join(QStringLiteral(", "))));
         QVERIFY(s.unkey());
+    }
+
+    // ── Ordinary bands: the drive after a band change ────────────────────
+
+    // Pressed on another band before the last key is fully released, and
+    // still held: told once, then keyed as soon as the new drive is set.
+    void aHeldKeyWaitsForTheNewBandsDrive_data()
+    {
+        QTest::addColumn<bool>("vox");
+        QTest::newRow("radio PTT") << false;
+        QTest::newRow("VOX") << true;
+    }
+    void aHeldKeyWaitsForTheNewBandsDrive()
+    {
+        QFETCH(bool, vox);
+        Station s;
+        QVERIFY(s.slice);
+        MoxController* const mox = s.model.moxController();
+        mox->onModeChanged(DSPMode::USB);
+        s.setPowers();
+        QVERIFY(s.key());
+        QVERIFY(s.releaseHalfway());
+        s.slice->setFrequency(k10mHz);
+        pump();
+        s.connection.log.clear();
+        QSignalSpy rejected(mox, &MoxController::moxRejected);
+        if (vox) { mox->onVoxActive(true); } else { mox->onMicPttFromRadio(true); }
+        QVERIFY(!mox->isMox());
+        QCOMPARE(rejected.size(), 1);
+        QCOMPARE(rejected.last().at(0).toString(), kStillSetting);
+        QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QVERIFY2(s.driveIs(s.drive10m()), qPrintable(QString::number(s.connection.drives.value(0))));
+        QVERIFY(s.at(QStringLiteral("drive")) >= 0);
+        QVERIFY(s.at(QStringLiteral("drive")) < s.at(QStringLiteral("mox 1")));
+        QCOMPARE(rejected.size(), 1);
+        mox->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        if (vox) { mox->onVoxActive(false); } else { mox->onMicPttFromRadio(false); }
+        QTRY_COMPARE(mox->state(), MoxState::Rx);
+    }
+
+    // A key that is asked for once is never lost: the new drive is set and
+    // sent ahead of it.
+    void aKeyAskedForOnceTakesTheNewBandsDrive_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<bool>("radioStillKeyed");
+        for (const char* const source : {"button", "tci", "cat", "space", "device", "tune"}) {
+            QTest::newRow(source) << QString::fromLatin1(source) << false;
+        }
+        QTest::newRow("tci, before the radio is off") << QStringLiteral("tci") << true;
+    }
+    void aKeyAskedForOnceTakesTheNewBandsDrive()
+    {
+        QFETCH(QString, source);
+        QFETCH(bool, radioStillKeyed);
+        Station s;
+        QVERIFY(s.slice);
+        MoxController* const mox = s.model.moxController();
+        s.model.transmitModel().setTuneDrivePowerSource(DrivePowerSource::DriveSlider);
+        s.setPowers();
+        QVERIFY(s.key());
+        if (radioStillKeyed) {
+            mox->setTimerIntervals(0, 0, 0, kReleaseMs, kReleaseMs, 0);
+            s.model.setMoxFromButton(false);
+            QCOMPARE(mox->state(), MoxState::TxToRxInFlight);
+        } else {
+            QVERIFY(s.releaseHalfway());
+        }
+        s.slice->setFrequency(k10mHz);
+        pump();
+        s.connection.log.clear();
+        QSignalSpy rejected(mox, &MoxController::moxRejected);
+        KeyerIdentity device;
+        device.deviceId = QByteArrayLiteral("phone");
+        if (source == QLatin1String("button")) {
+            s.model.setMoxFromButton(true);
+        } else if (source == QLatin1String("tci")) {
+            s.model.setMox(true);
+        } else if (source == QLatin1String("cat")) {
+            mox->onCatPtt(true);
+        } else if (source == QLatin1String("space")) {
+            s.model.setHoldToTalk(true);
+        } else if (source == QLatin1String("device")) {
+            mox->setMox(true, device);
+        } else {
+            s.model.setTune(true);
+        }
+        QVERIFY(mox->isMox());
+        QCOMPARE(rejected.size(), 0);
+        QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QVERIFY(s.at(QStringLiteral("drive")) >= 0);
+        QVERIFY(s.at(QStringLiteral("drive")) < s.at(QStringLiteral("mox 1")));
+        QVERIFY2(s.driveIs(s.drive10m()), qPrintable(QString::number(s.connection.drives.last())));
+        QCOMPARE(s.model.transmitModel().powerForBand(Band::Band20m), k20mWatts);
+        QCOMPARE(s.model.transmitModel().powerForBand(Band::Band10m), k10mWatts);
+        mox->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        if (source == QLatin1String("tune")) {
+            s.model.setTune(false);
+        } else {
+            mox->setMox(false, mox->currentKeyer());
+        }
+        QTRY_COMPARE(mox->state(), MoxState::Rx);
+        QTRY_VERIFY(!s.model.isTune());
+    }
+
+    void aRetuneInsideTheBandIsNeverRefused()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        MoxController* const mox = s.model.moxController();
+        s.setPowers();
+        QSignalSpy rejected(mox, &MoxController::moxRejected);
+        for (const bool held : {false, true}) {
+            mox->setTimerIntervals(0, 0, 0, 0, 0, 0);
+            QVERIFY(s.key());
+            QVERIFY(s.releaseHalfway());
+            s.slice->setFrequency(s.slice->frequency() + 5000.0);
+            pump();
+            s.connection.log.clear();
+            if (held) { mox->onMicPttFromRadio(true); } else { s.model.setMoxFromButton(true); }
+            QVERIFY(mox->isMox());
+            QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+            mox->setTimerIntervals(0, 0, 0, 0, 0, 0);
+            if (held) { mox->onMicPttFromRadio(false); } else { s.model.setMoxFromButton(false); }
+            QTRY_COMPARE(mox->state(), MoxState::Rx);
+        }
+        QCOMPARE(rejected.size(), 0);
+        QVERIFY(s.connection.drives.isEmpty() || s.driveIs(s.drive20m()));
+    }
+
+    // Tuned to another band with the key down: the drive holds, and the new
+    // band's is set at the unkey, as Thetis does.
+    void aBandChangeOnTheAirTakesItsDriveAtTheUnkey()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        QVERIFY(s.key());
+        s.connection.drives.clear();
+        s.slice->setFrequency(k10mHz);
+        pump();
+        QVERIFY(s.model.moxController()->isMox());
+        QVERIFY(s.connection.drives.isEmpty());
+        QCOMPARE(s.model.transmitModel().power(), k20mWatts);
+        QVERIFY(s.unkey());
+        QVERIFY(s.settled());
+        QVERIFY(s.driveIs(s.drive10m()));
+        QCOMPARE(s.model.transmitModel().power(), k10mWatts);
+        QCOMPARE(s.model.transmitModel().powerForBand(Band::Band20m), k20mWatts);
+        s.connection.log.clear();
+        QVERIFY(s.key());
+        QVERIFY(s.driveIs(s.drive10m()));
+        QVERIFY(s.unkey());
+    }
+
+    // The radio's own keyer sends without asking, so it is off until then.
+    void theKeyerWaitsForTheNewBandsDrive()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPowers();
+        s.slice->setDspMode(DSPMode::CWU);
+        pump();
+        QVERIFY(s.keyerOn());
+        QVERIFY(s.key());
+        QVERIFY(s.releaseHalfway());
+        s.slice->setFrequency(14060000.0);
+        pump();
+        QVERIFY(s.keyerOn());
+        s.connection.log.clear();
+        s.slice->setFrequency(28050000.0);
+        pump();
+        QVERIFY(!s.keyerOn());
+        QVERIFY(s.at(QStringLiteral("keyer 0")) < s.at(QStringLiteral("freq 28050000")));
+        QVERIFY(s.settled());
+        QVERIFY(s.keyerOn());
+        QVERIFY(s.driveIs(s.drive10m()));
+        QVERIFY(s.at(QStringLiteral("drive")) < s.at(QStringLiteral("keyer 1")));
     }
 
     // ── Past the end of the range on the air ─────────────────────────────

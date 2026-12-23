@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: setBandDriveSettle and retryHeldSources: a key right after a
+//                band change has the new band's drive. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13), reportDropped: why a key already
 //                on was ended. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -595,6 +598,15 @@ public:
     // contract.
     using MoxCheckFn = std::function<safety::BandPlanGuard::MoxCheckResult()>;
     void setMoxCheck(MoxCheckFn check);
+    // Called ahead of a key while the last one is still being released
+    // (TxToRxInFlight, TxToRxFlush), when nothing would try that key again if
+    // the MOX check refused it: the buttons, TUNE, two-tone, the space bar,
+    // CAT, TCI, a device and the voice keyer. RadioModel sets the drive of a
+    // band changed to meanwhile. The radio's PTT, VOX and the serial line are
+    // levels: the check refuses them and retryHeldSources tries them again.
+    void setBandDriveSettle(std::function<void()> settle);
+    // One PollPTT pass: a source still held is tried again.
+    void retryHeldSources() { pollPtt(); }
     // The MOX check no longer passes for a key that was on, and it has been
     // ended: tells why, as a refused key is told.
     void reportDropped(const safety::BandPlanGuard::MoxCheckResult& result);
@@ -1728,6 +1740,8 @@ private:
     // setMox(true) consults this BEFORE Codex P2 safety effects. If the check
     // returns !ok, moxRejected is emitted and setMox returns early.
     MoxCheckFn m_moxCheck;
+    void settleBandDrive();
+    std::function<void()> m_bandDriveSettle;
 
     // ── Phase 3P-II Task 87: TxInterlockPolicy gate ───────────────────────────
     // Non-owning pointer. Null by default; set by RadioModel after both

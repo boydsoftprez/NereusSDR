@@ -25,6 +25,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: setBandDriveSettle: a key right after a band change has the
+//               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: Transverters (VHF0-VHF13), reportDropped. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, MOX in CW, break-in and QSK (R-CW-09,
@@ -691,6 +694,10 @@ void MoxController::setOtherDeviceHolds(OtherDeviceHoldsFn probe)
 void MoxController::setMox(bool on, const KeyerIdentity& keyer)
 {
     const QPointer<MoxController> scopeOwner(this);
+    if (on) {
+        settleBandDrive();
+        if (!scopeOwner) { return; }
+    }
     const quint64 beforeAdmission = m_acceptedRequestGeneration;
     const quint64 pendingAdmission = m_pendingAdmissionSerial;
     const auto previousAttempt = m_keyAttemptIdentity;
@@ -805,6 +812,9 @@ bool MoxController::admitStationKey(PttMode source)
 bool MoxController::admitKey(const KeyerIdentity& keyer)
 {
     const QPointer<MoxController> lifetime(this);
+    // Before TUNE or two-tone reads the band's power.
+    settleBandDrive();
+    if (!lifetime) { return false; }
     const quint64 beforeAdmission = m_acceptedRequestGeneration;
     const quint64 pendingAdmission = m_pendingAdmissionSerial;
     const quint64 previousTag = m_pendingAdmissionTag;
@@ -924,6 +934,18 @@ void MoxController::reportRefusal(const QString& reason, const TxRefusal& refusa
 void MoxController::setMoxCheck(MoxCheckFn check)
 {
     m_moxCheck = std::move(check);
+}
+
+void MoxController::setBandDriveSettle(std::function<void()> settle)
+{
+    m_bandDriveSettle = std::move(settle);
+}
+
+void MoxController::settleBandDrive()
+{
+    if (!m_mox && m_state != MoxState::Rx && m_bandDriveSettle) {
+        m_bandDriveSettle();
+    }
 }
 
 void MoxController::reportDropped(const safety::BandPlanGuard::MoxCheckResult& result)
@@ -1260,6 +1282,10 @@ void MoxController::setTune(bool on)
 void MoxController::setMox(bool on)
 {
     const QPointer<MoxController> scopeOwner(this);
+    if (on) {
+        settleBandDrive();
+        if (!scopeOwner) { return; }
+    }
     const auto previousAttempt = m_keyAttemptIdentity;
     const bool previousAdmitted = m_keyAdmitted;
     const auto previousAdmittedKeyer = m_admittedKeyer;
@@ -1819,6 +1845,11 @@ void MoxController::dropPttOnUnkey()
 void MoxController::tryPollKey(PttMode mode, quint8 refusedBit)
 {
     const QPointer<MoxController> scopeOwner(this);
+    // A refused app key is dropped (dropPttOnUnkey), so it has no second try.
+    if (mode == PttMode::Tci || mode == PttMode::Cat) {
+        settleBandDrive();
+        if (!scopeOwner) { return; }
+    }
     const quint64 beforeAdmission = m_acceptedRequestGeneration;
     const quint64 pendingAdmission = m_pendingAdmissionSerial;
     const auto previousAttempt = m_keyAttemptIdentity;

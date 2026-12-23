@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: transmitDriveWaits: a band changed to on the air or during
+//               the release is not keyed on the old band's drive. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the band outputs for receive and
 //               transmit are computed here and sent to the connection
 //               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
@@ -2286,6 +2289,9 @@ public:
     /// radio has not yet been sent all of it. The radio's own keyer stays
     /// off meanwhile (CwKeyerGate).
     bool transmitRoutePending() const { return m_transmitRoutePending; }
+    /// Between the end of one key and receive: the drive is still that key's
+    /// band's, and the transmit slice is on another ordinary band.
+    bool transmitDriveWaits() const;
     /// True while the transmit slice is on a transverter whose OC pins a CW
     /// key would change. The app switches the pins ahead of its own key; a
     /// key in the radio's jack sends before the app knows, so the radio's
@@ -9270,6 +9276,10 @@ private:
     // to now (RadioConnection::reportTransmitRouteSent).
     void requestTransmitRouteReport();
     void onTransmitRouteSent(quint64 token);
+    // The new band's drive now, for a key that is not tried again
+    // (MoxController::setBandDriveSettle).
+    void settleTransmitDrive();
+    bool transmitDriveIsOldBands() const;
     TransmitRoute m_transmitRoute;
     bool m_transmitRoutePending{false};
     // While transmitting on a transverter: a new frequency, XIT, filter or

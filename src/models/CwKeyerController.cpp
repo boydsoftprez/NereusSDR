@@ -4,6 +4,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: the keyer waits for the new band's drive after a band change
+//               under a key. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the keyer stays off where a key
 //               changes the transverter's OC pins. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -243,7 +245,7 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
     in.radioChangeUnderway = m_radio.stationRadioChangeUnderway();
     in.stopLatched = m_stopLatched;
     in.transmitPinsSwitch = m_radio.transmitPinsSwitchOnCwKey();
-    in.bandChangePending = m_radio.transmitRoutePending();
+    in.bandChangePending = m_radio.transmitRoutePending() || m_radio.transmitDriveWaits();
     if (const MoxController* mox = m_radio.moxController()) {
         in.interlockRefusal = mox->interlockRefusal().text;
     }

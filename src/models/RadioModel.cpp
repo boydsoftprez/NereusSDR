@@ -24,6 +24,10 @@
 //               transmit are computed here and sent to the connection
 //               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-22 - Every band: a band changed to on the air or while a key is
+//                 released gets its own drive at the unkey, and no key goes
+//                 out on the old band's (transmitDriveWaits). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The transmit slice closed under a key: nothing of the next
 //                 one is sent before receive (txBoundSlice). A transverter
 //                 left out of range on the air keeps its relay until the
@@ -3169,7 +3173,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             return;
         }
         const bool held = std::exchange(m_transmitHeldForUnkey, false);
-        if (!held && !m_transmitRoutePending) {
+        const bool driveWaits = m_role == Role::Local && transmitDriveIsOldBands();
+        if (!held && !m_transmitRoutePending && !driveWaits) {
             pushBandOutputs();
             return;
         }
@@ -3180,10 +3185,22 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             pushTxModeAndBandpass();
         }
         pushBandOutputs();
-        // A transverter left or changed on the air: its drive was held for
-        // the unkey (applyTransmitBand), and the keyer waits for the rest.
-        // With the transmit slice just closed, the next one brings its own.
+        // A band changed on the air: its drive was held for the unkey
+        // (applyTransmitBand), and on a transverter the keyer waits for the
+        // rest. With the transmit slice just closed, the next one brings its
+        // own.
+        // From Thetis console.cs:29144, 29976-29979, 31681 [v2.10.3.15]
+        // (HdwMOXChanged to receive, updateVFOFreqs, txtVFOAFreq_LostFocus):
+        //   updateVFOFreqs(tx);
+        //   txtVFOAFreq_LostFocus(this, EventArgs.Empty);
+        //   SetTXBand(b1, b != b1);
         if (txBoundSlice()) { refreshTransmitTuneBand(); }
+        if (driveWaits && m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
+        if (!held && m_moxController) {
+            // One refused while the drive was the old band's, and still held.
+            QMetaObject::invokeMethod(m_moxController, &MoxController::retryHeldSources,
+                                      Qt::QueuedConnection);
+        }
         QMetaObject::invokeMethod(this, &RadioModel::requestTransmitRouteReport,
                                   Qt::QueuedConnection);
     });
@@ -3521,6 +3538,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     //udRX2StepAttData.Enabled = true; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29648]
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
+    m_moxController->setBandDriveSettle([this] { settleTransmitDrive(); });
     // Source commits only after admission, before the hardware-on fanout.
     connect(m_moxController, &MoxController::txAboutToBegin, this, [this]() {
         const auto& keyer = m_moxController->currentKeyer();
@@ -3653,6 +3671,13 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
 
     connect(m_moxController, &MoxController::stateChanged, this,
             [this](MoxState) { refreshAutoAgcAcquisition(); });
+    // A band changed on the air: the radio's keyer stays off through the
+    // release, until the new band's drive is set.
+    connect(m_moxController, &MoxController::stateChanged, this, [this](MoxState) {
+        if (m_cwKeyerController && transmitDriveWaits()) {
+            m_cwKeyerController->reevaluate();
+        }
+    });
     connect(m_moxController, &MoxController::moxStateChanged, this,
             [this](bool) { refreshAutoAgcAcquisition(); });
 
@@ -17132,6 +17157,30 @@ void RadioModel::onTransmitRouteSent(quint64 token)
     }
 }
 
+bool RadioModel::transmitDriveIsOldBands() const
+{
+    // Moves to, from and between transverters have m_transmitRoutePending.
+    return m_txBandKnown && txBoundSlice() != nullptr && m_transmitRoute.slot < 0
+        && !isTransverterBand(m_txBand) && m_txBand != transmitSliceBand();
+}
+
+bool RadioModel::transmitDriveWaits() const
+{
+    return m_role == Role::Local && isTransmitting() && m_moxController != nullptr
+        && !m_moxController->isMox() && !transmitHeldForUnkey() && transmitDriveIsOldBands();
+}
+
+void RadioModel::settleTransmitDrive()
+{
+    if (m_transmitRoutePending || !transmitDriveWaits()) {
+        return;
+    }
+    refreshTransmitTuneBand();
+    if (m_cwKeyerController) {
+        m_cwKeyerController->reevaluate();
+    }
+}
+
 void RadioModel::settleSlicesOnTransverter(int slot)
 {
     const Band band = bandForTransverterSlot(slot);
@@ -19286,6 +19335,9 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     connect(slice, &SliceModel::frequencyChanged, this, [this, slice](double) {
         if (slice == txBoundSlice()) {
             syncTransmitRoute();
+            if (transmitDriveWaits() && m_cwKeyerController) {
+                m_cwKeyerController->reevaluate();
+            }
         }
     });
     // A new mode turns the TX filter over, and may put it past the range.
@@ -19522,8 +19574,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             // From Thetis console.cs:6512-6513 [v2.10.3.15]
             //     //[2.10.3.6]MW0LGE no band change on TX fix
             //     if (MOX) return;
-            // Nothing re-evaluates on the unkey; the next retune carries
-            // the band, as in Thetis. A move of the binding is not gated:
+            // The unkey carries the band, as in Thetis (transmittingChanged
+            // in the constructor). A move of the binding is not gated:
             // the arbiter unkeys before it moves transmit (ruling 8.10).
             if (!isTransmitting()) {
                 refreshTransmitTuneBand();
@@ -27768,12 +27820,13 @@ void RadioModel::installBandPlanMoxCheck()
             return bandPlanResult;
         }
 
-        // Transverters: a transverter was left or changed while the last key
-        // was being released. The new band's drive goes out only once that
-        // ends, so a key before then would use the old one. A key still held
-        // is tried again.
+        // The band was changed while the last key was on or being released.
+        // The new band's drive goes out only once that ends, so a key before
+        // then would use the old one. A key still held is tried again; off
+        // the transverters, one that would not be has set the drive by now
+        // (settleTransmitDrive).
         if (isTransmitting() && !m_moxController->isMox()
-            && (m_transmitRoutePending || m_transmitHeldForUnkey)) {
+            && (m_transmitRoutePending || m_transmitHeldForUnkey || transmitDriveWaits())) {
             return stillBeingSet();
         }
 
