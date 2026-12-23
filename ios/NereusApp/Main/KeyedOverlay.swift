@@ -114,23 +114,26 @@ struct KeyedOverlay: View {
                 ? Self.top(usual: usualTop, height: height, bandSize: proxy.size, sideways: sideways) : usualTop
             let usual = Self.usualFrame(bandSize: proxy.size, waterfallTop: layout.waterfall.minY, sideways: sideways, avoid: avoid,
                                         movedPtt: movedPtt)
-            let besideCard = transmit.ptt.transmitting && LogCardPlace.metersMoved(usual, by: card, width: proxy.size.width) != nil
+            let controls = DialLayer.controlFrames(kind: dialKind, waterfall: layout.waterfall, sideways: sideways,
+                                                   trailingInset: trailingInset, uprightWidth: uprightWidth,
+                                                   besideStrip: zoomBesideStrip)
+            let moved = transmit.ptt.transmitting
+                ? LogCardPlace.metersMoved(usual, by: card, width: proxy.size.width, controls: controls) : nil
             // What the reasons can give up for the gauges to fit over a PTT.
             let reasonsFull = transmit.ptt.transmitting && !reasons.isEmpty ? Self.reasonsHeight(sideways: sideways) : 0
             let beside = BandColumnLayout.keyedPlace(top: keyedTop, height: height, bandWidth: proxy.size.width,
-                                                    needed: besideCard ? Self.gaugesNarrowest : Self.gaugesWidth,
-                                                    avoid: avoid + (besideCard ? [card] : []), ptt: movedPtt,
+                                                    needed: moved != nil ? Self.gaugesNarrowest : Self.gaugesWidth,
+                                                    avoid: avoid + (moved != nil ? [card] : []), ptt: movedPtt,
                                                     held: heldPtt, narrowest: Self.gaugesNarrowest,
                                                     leadingInset: leadingInset, trailingInset: trailingInset,
-                                                    bandControls: DialLayer.controlFrames(
-                                                        kind: dialKind, waterfall: layout.waterfall,
-                                                        sideways: sideways, trailingInset: trailingInset,
-                                                        uprightWidth: uprightWidth, besideStrip: zoomBesideStrip),
+                                                    bandControls: controls,
                                                     minHeight: height - max(0, reasonsFull - Self.reasonsLeast))
-            // Beside the card they start at it, and end short of the recorder's strip.
-            let place = !besideCard || beside.alignLeading || heldPtt && movedPtt != nil ? beside
-                : BandColumnLayout.KeyedPlace(top: beside.top, leading: beside.leading, alignLeading: true,
-                                              trailing: DsrStripPlace.stripWidth - 10)
+            // Beside the card they start at it, and end short of the recorder's strip, the dial and zoom.
+            let place = moved.flatMap { moved in
+                beside.alignLeading || heldPtt && movedPtt != nil ? nil
+                    : BandColumnLayout.KeyedPlace(top: beside.top, leading: beside.leading, alignLeading: true,
+                                                  trailing: proxy.size.width - moved.maxX - 10)
+            } ?? beside
             // How much shorter the panel is drawn than its own height. The
             // height measured below is put back to the panel's own, so the
             // cut never feeds the place it came from.

@@ -254,7 +254,14 @@ struct IPadLogbookShotTests {
             // The transmit meters make way for it, or it for them, and PTT stays.
             let beside = await Self.settled(window)
             #expect(beside["ptt"] == ptt, "\(name): PTT moved")
-            if let meters = beside["keyedGauges"] {
+            // The tightest band of all: pictures to look at.
+            if name.hasPrefix("mini upright 2"), name.hasSuffix("voice-on keyed") {
+                LogButtonShotTests.write(window, name.replacingOccurrences(of: " ", with: "-"))
+            }
+            // A small iPad upright has no room for both with two bands stacked, or with the thumbwheel, which has VOICE over PTT:
+            // the card is over the meters there, and the TX panel under the band still shows power and SWR.
+            let tight = name.hasPrefix("mini upright 2 pans") || name.hasPrefix("mini upright") && name.contains("thumbwheel voice-on")
+            if let meters = beside["keyedGauges"], !tight {
                 #expect(!meters.intersects(card) && !meters.intersects(ptt) && surface.contains(meters),
                         "\(name): meters \(meters), card \(card), PTT \(ptt), band \(surface)")
             }

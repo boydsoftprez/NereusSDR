@@ -703,7 +703,9 @@ struct MainScreen: View {
                 PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: pttBoxes, keyed: keyed,
                          maxX: pttMaxX, hold: pttHold) { placed, _ in
                     LogCardLayer(app: app, pans: logPans, band: bandSize, ptt: placed, boxes: boxes,
-                                 rather: logRather(ptt: placed, sideways: sideways),
+                                 voice: logVoice(ptt: placed),
+                                 rather: DialLayer.controlFrames(kind: app.phoneSettings.dialKind, waterfall: logWaterfall,
+                                                                 sideways: sideways, uprightWidth: uprightBandWidth),
                                  meters: logMeters(boxes, movedPtt: placed != pttHome ? placed : nil, sideways: sideways),
                                  keyed: keyed, linkUp: pttLinkUp, holdObserver: holdObserver, placed: { logCard = $0 }) {
                         logOpen = false
@@ -981,13 +983,10 @@ struct MainScreen: View {
                    spectrumShare: main.band.shownSpectrumShare).waterfall
     }
 
-    /// What the card keeps off where it can: VOICE, the dial and zoom.
-    private func logRather(ptt: CGRect, sideways: Bool) -> [CGRect] {
-        let dial = app.phoneSettings.dialKind
-        let voice = dial == .thumbwheel ? VoiceButton.frame(abovePtt: ptt) : VoiceButton.frame(besidePtt: ptt)
-        return (app.phoneSettings.voiceButtonShown ? [voice] : [])
-            + DialLayer.controlFrames(kind: dial, waterfall: logWaterfall, sideways: sideways,
-                                      uprightWidth: uprightBandWidth)
+    /// Where VOICE is, for the card to keep off; null while it is not shown.
+    private func logVoice(ptt: CGRect) -> CGRect {
+        !app.phoneSettings.voiceButtonShown ? .null
+            : app.phoneSettings.dialKind == .thumbwheel ? VoiceButton.frame(abovePtt: ptt) : VoiceButton.frame(besidePtt: ptt)
     }
 
     /// Where the transmit meters come with no card open.

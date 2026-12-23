@@ -69,7 +69,7 @@ struct IPadLogbookTests {
                                                  avoid: [column], movedPtt: nil)
             for x in stride(from: CGFloat(96), through: size.width - 242, by: 23) {
                 let flag = CGRect(x: x, y: 0, width: 242, height: 157)
-                let card = LogCardPlace(band: size, never: [column, ptt], frequency: flag, rather: [voice], meters: meters).frame
+                let card = LogCardPlace(band: size, never: [column, ptt], frequency: flag, voice: voice, meters: meters).frame
                 let name = "\(band.name) flag \(x): card \(card), meters \(meters)"
                 #expect(!card.isNull && ![column, ptt, voice, flag].contains { $0.intersects(card) }, "\(name)")
                 if card.insetBy(dx: -8, dy: -8).intersects(meters) {
