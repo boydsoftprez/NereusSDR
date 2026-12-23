@@ -492,6 +492,10 @@
 #include "gui/AddCustomRadioDialog.h"
 #include "fakes/FakeLogbookAccess.h"
 #include "fakes/PlainLogbookPanels.h"
+#include "fakes/WsjtxPackets.h"
+#include "core/WsjtxClient.h"
+#include "core/logbook/WsjtxLogging.h"
+#include "gui/logbook/panels/WsjtxPanel.h"
 #include "gui/AmpViewWindow.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
@@ -11985,6 +11989,26 @@ void appendCheckScenes(const Add& add)
     });
 }
 
+// Two that WSJT-X logged and two that wait: one that was already logged, and
+// one that came with automatic logging off.
+void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
+{
+    client.startListening(QStringLiteral("127.0.0.1"), 0); // This computer, any free port.
+    logging.setAutomatic(true);
+    Test::WsjtxContact contact;
+    int minute = 5;
+    for (const auto& [call, mode] : {std::pair{"K1ABCD", "FT8"}, {"VE3XYZA", "FT4"}, {"K1ABCD", "FT8"}, {"G4ABCD", "FT8"}}) {
+        if (minute == 14) { logging.setAutomatic(false); }
+        contact.call = QString::fromLatin1(call);
+        contact.mode = QString::fromLatin1(mode);
+        contact.on = QDateTime(QDate(2026, 12, 20), QTime(14, minute), QTimeZone::utc());
+        minute += 3;
+        client.processPacketForTest(Test::wsjtxLogged(contact));
+        pump(200);
+    }
+    AppSettings::instance().remove(QStringLiteral("WsjtxLogAutomatically"));
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -12016,7 +12040,13 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             contact.setLogbook(&log);
             SpotModel spots;
             addInventedSpots(spots);
+            // Contacts from WSJT-X, from invented packets.
+            WsjtxClient wsjtxClient;
+            WsjtxLogging wsjtx(&wsjtxClient, [&log] { return &log; }, folder.filePath(QStringLiteral("waiting.json")),
+                               nullptr, {60000, 0});
             if (panels) {
+                window.panels()->addKind(QStringLiteral("wsjtx"), LogbookLayouts::panelTitle(QStringLiteral("wsjtx")),
+                    [&wsjtx](QWidget* parent) { return new WsjtxPanel(&wsjtx, parent); });
                 contact.setRadioReader([reader] { return RadioNow::from(reader()); });
                 window.panels()->addKind(QStringLiteral("new"), LogbookLayouts::panelTitle(QStringLiteral("new")),
                     [&contact](QWidget* parent) { return new NewContactPanel(&contact, nullptr, parent); });
@@ -12040,6 +12070,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
             AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
             window.showLayout(layout);
+            if (panels && layout == QStringLiteral("Digital")) { hearInventedContacts(wsjtxClient, wsjtx); }
             for (const QSize size : {kLarge, kSmall}) {
                 const QString image = size == kLarge ? name : name + QStringLiteral("--small");
                 window.resize(size);

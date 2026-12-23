@@ -31,10 +31,17 @@
 //                                    instantiating a QUdpSocket or
 //                                    simulating a multicast sender.
 //                                    AI tooling: Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Logged contacts (messages 5 and 12)
+//                                    are read too, a packet that is too
+//                                    large or of another version is left
+//                                    out, and a loopback address listens
+//                                    on this computer only.
+//                                    AI-assisted via Anthropic Claude Code.
 
 #pragma once
 
 #include "core/NereusCoreExport.h"
+#include <QElapsedTimer>
 #include <QObject>
 #include <QUdpSocket>
 #include <QHostAddress>
@@ -43,8 +50,16 @@
 #include <atomic>
 
 #include "DxSpot.h"
+#include "models/LogEntry.h"
 
 namespace NereusSDR {
+
+// A contact that WSJT-X says is finished. The entry has a callsign, a time in
+// whole seconds, and its mode as ADIF names it. `id` is the program's own name.
+struct WsjtxLogged {
+    QString id;
+    LogEntry entry;
+};
 
 // From AetherSDR src/core/WsjtxClient.h:11-61 [@0cd4559]
 //
@@ -85,6 +100,9 @@ signals:
     void spotReceived(const DxSpot& spot);
     void rawLineReceived(const QString& line);
     void statusReceived(const QString& id, double dialFreqHz, const QString& mode);
+    void heard(); // A packet of a version that can be read, whatever is in it.
+    // WSJT-X tells of one contact twice, in message 5 and in message 12.
+    void contactLogged(const NereusSDR::WsjtxLogged& contact);
 
 private slots:
     void onReadyRead();
@@ -100,6 +118,10 @@ private:
     void parseStatus(QDataStream& ds);
     void parseDecode(QDataStream& ds);
     QString extractCallsign(const QString& message) const;
+    void parseLogged(QDataStream& ds);
+    void parseLoggedAdif(QDataStream& ds);
+    // Says at most once a minute that something was left out.
+    void leaveOut(const char* why);
 
     QUdpSocket* m_socket;
     QFile       m_logFile;
@@ -111,6 +133,7 @@ private:
     // Track dial frequency from Status messages (type 1)
     double m_dialFreqHz{0.0};
     QString m_mode;
+    QElapsedTimer m_leftOut;
 };
 
 } // namespace NereusSDR

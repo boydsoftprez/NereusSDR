@@ -1413,6 +1413,8 @@ set(CORE_SOURCES
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
+    # The station logbook: contacts from WSJT-X.
+    src/core/logbook/WsjtxLogging.cpp
     src/core/qrz/QrzClient.cpp
     src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
@@ -2508,6 +2510,8 @@ set(GUI_SOURCES
     src/gui/logbook/panels/MapCanvas.cpp
     src/gui/logbook/panels/MapOutlines.cpp
     src/gui/logbook/panels/MapPanel.cpp
+    # The station logbook: contacts from WSJT-X.
+    src/gui/logbook/panels/WsjtxPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp

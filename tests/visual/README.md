@@ -495,6 +495,8 @@ The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
 at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
 and `-cards` who to ask for a card (`-ask`) and the three designs of the card.
+WSJT-X, in `-digital`, is the real panel too, with invented contacts logged and
+waiting.
 A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
 except in Operate, Map and Review, which leave those out.

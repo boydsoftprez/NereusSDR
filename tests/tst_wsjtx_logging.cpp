@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original tests of logging contacts from WSJT-X.
+#include "core/AppSettings.h"
+#include "core/WsjtxClient.h"
+#include "core/logbook/WsjtxLogging.h"
+#include "fakes/FakeLogbookAccess.h"
+#include "fakes/WsjtxPackets.h"
+#include "gui/logbook/panels/WsjtxPanel.h"
+#include "models/logbook/ContactInProgress.h"
+
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QTemporaryDir>
+#include <QUdpSocket>
+#include <QtTest>
+
+using namespace NereusSDR;
+using Hearing = WsjtxLogging::Hearing;
+using Test::FakeLogbookAccess;
+using Test::WsjtxContact;
+using Test::wsjtxAdif;
+using Test::wsjtxLogged;
+
+namespace {
+
+QString text(const QWidget& in, const char* name)
+{
+    const auto* label = in.findChild<QLabel*>(QLatin1String(name));
+    return label ? label->text() : QStringLiteral("no such label");
+}
+
+} // namespace
+
+class TestWsjtxLogging : public QObject {
+    Q_OBJECT
+private:
+    // One window: its own WSJT-X reader, over a log and a waiting list that
+    // others can share.
+    struct Window {
+        Window(FakeLogbookAccess* log, const QString& path, const WsjtxTimes& times = {60000, 20})
+            : logging(&client, [log] { return log; }, path, nullptr, times) {}
+        void hear(const QByteArray& packet) { client.processPacketForTest(packet); }
+        WsjtxClient client;
+        WsjtxLogging logging;
+    };
+    struct Desk {
+        Desk() { log.openLog(dir.filePath("log.sqlite")); }
+        QString list() const { return dir.filePath("waiting.json"); }
+        QVector<LogContact> contacts()
+        {
+            QVector<LogContact> out;
+            bool done = false;
+            log.worker->ask<LogPage>(&log, [](LogbookStore& store) { return store.page(LogFilter(), LogSort(), 0, -1); },
+                                     [&](const LogPage& page) { out = page.rows; done = true; });
+            if (!QTest::qWaitFor([&done] { return done; })) { qFatal("the log does not answer"); }
+            return out;
+        }
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+    };
+    static void automatic(bool on) { AppSettings::instance().setValue("WsjtxLogAutomatically", on ? "True" : "False"); }
+
+private slots:
+    void init()
+    {
+        AppSettings::instance().clear();
+        automatic(true);
+    }
+
+    void savesOneContactFromTwoMessages()
+    {
+        for (const char* mode : {"FT8", "FT4"}) {
+            WsjtxContact sent;
+            sent.mode = mode;
+            sent.moreAdif = "<CONTEST_ID:7>WW-DIGI ";
+            sent.exchangeSent = "FN31";
+            const QByteArray five = wsjtxLogged(sent), twelve = wsjtxAdif(sent);
+            for (const QList<QByteArray>& packets : {QList<QByteArray>{five, twelve}, {twelve, five}, {five}, {twelve}, {five, five}}) {
+                Desk desk;
+                Window window(&desk.log, desk.list());
+                for (const QByteArray& packet : packets) { window.hear(packet); }
+                QTRY_COMPARE(window.logging.logged().size(), 1);
+                // The other message can also come late.
+                for (const QByteArray& packet : {five, twelve}) { window.hear(packet); }
+                QTest::qWait(60);
+                const QVector<LogContact> all = desk.contacts();
+                QCOMPARE(all.size(), 1);
+                QCOMPARE(all.first().uid, WsjtxLogging::identityOf(all.first().entry));
+                QCOMPARE(all.first().field("CALL"), "K1ABCD");
+                QCOMPARE(all.first().field("MODE"), sent.mode == "FT4" ? "MFSK" : "FT8");
+                QCOMPARE(desk.log.applied.size(), 1);
+                QCOMPARE(desk.log.applied.first().source, LogSource::Wsjtx);
+                QVERIFY(window.logging.held().isEmpty());
+                // What only one of them says is kept, in either order.
+                if (packets.contains(five) && packets.contains(twelve)) {
+                    QCOMPARE(all.first().field("CONTEST_ID"), "WW-DIGI");
+                    QCOMPARE(all.first().field("STX_STRING"), "FN31");
+                }
+            }
+        }
+    }
+
+    void leavesTheContactBeingTypedAlone()
+    {
+        Desk desk;
+        ContactInProgress typed;
+        typed.setLogbook(&desk.log);
+        typed.setCall("W1QR");
+        typed.type("NAME", "Half typed");
+        Window window(&desk.log, desk.list());
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        QCOMPARE(typed.call(), "W1QR");
+        QCOMPARE(typed.value("NAME"), "Half typed");
+        QCOMPARE(desk.contacts().size(), 1);
+    }
+
+    void holdsEachOneWhenItIsOff()
+    {
+        AppSettings::instance().clear(); // Off until it is turned on.
+        Desk desk;
+        const auto window = std::make_unique<Window>(&desk.log, desk.list());
+        QVERIFY(!window->logging.isAutomatic());
+        window->hear(wsjtxLogged({}));
+        WsjtxContact second;
+        second.call = "K2ABCD";
+        window->hear(wsjtxAdif(second));
+        QTRY_COMPARE(window->logging.held().size(), 2);
+        QCOMPARE(window->logging.held().first().entry.call, "K2ABCD");
+        QCOMPARE(window->logging.held().first().why, "Automatic logging is off.");
+        QVERIFY(desk.contacts().isEmpty());
+
+        // After a restart they are there, whole.
+        Window later(&desk.log, desk.list());
+        QCOMPARE(later.logging.held().size(), 2);
+        const QUuid first = later.logging.held().at(1).uid;
+        QCOMPARE(later.logging.held().at(1).entry.toAdifRecord(), window->logging.held().at(1).entry.toAdifRecord());
+        later.logging.logHeld(first);
+        QVERIFY(later.logging.isSaving(first));
+        later.logging.logHeld(first); // Pressed twice.
+        QTRY_COMPARE(later.logging.held().size(), 1);
+        later.logging.skip(later.logging.held().first().uid);
+        QVERIFY(later.logging.held().isEmpty());
+        const QVector<LogContact> all = desk.contacts();
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().uid, first);
+        QCOMPARE(desk.log.applied.size(), 1);
+        window->logging.readHeld();
+        QVERIFY(window->logging.held().isEmpty());
+    }
+
+    void holdsWhatMayBeADuplicate_data()
+    {
+        QTest::addColumn<QString>("time");
+        QTest::addColumn<QString>("band");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("call");
+        QTest::addColumn<bool>("held");
+        // The one from WSJT-X began at 18:30:15.
+        QTest::newRow("10 minutes before") << "182015" << "20m" << "FT8" << "K1ABCD" << true;
+        QTest::newRow("longer before") << "182014" << "20m" << "FT8" << "K1ABCD" << false;
+        QTest::newRow("10 minutes after") << "184015" << "20m" << "FT8" << "K1ABCD" << true;
+        QTest::newRow("longer after") << "184016" << "20m" << "FT8" << "K1ABCD" << false;
+        QTest::newRow("typed as data") << "183100" << "20m" << "DIGU" << "K1ABCD" << true;
+        QTest::newRow("another band") << "183100" << "40m" << "FT8" << "K1ABCD" << false;
+        QTest::newRow("another mode") << "183100" << "20m" << "CW" << "K1ABCD" << false;
+        QTest::newRow("another station") << "183100" << "20m" << "FT8" << "VE3/K1ABCD" << false;
+    }
+    void holdsWhatMayBeADuplicate()
+    {
+        QFETCH(QString, time);
+        QFETCH(QString, band);
+        QFETCH(QString, mode);
+        QFETCH(QString, call);
+        QFETCH(bool, held);
+        Desk desk;
+        ChangeSet set;
+        set.changes = {{QUuid::createUuid(), LogAction::Add, 0,
+                        {{"CALL", call}, {"QSO_DATE", "20261220"}, {"TIME_ON", time}, {"BAND", band}, {"MODE", mode}}}};
+        desk.log.apply(set, {});
+        Window window(&desk.log, desk.list());
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.held().size() + window.logging.logged().size(), 1);
+        QCOMPARE(window.logging.held().size(), held ? 1 : 0);
+        if (held) {
+            QCOMPARE(window.logging.held().first().why, QString("Already logged at %1:%2 UTC, so it was not logged again.")
+                                                            .arg(time.left(2), time.mid(2, 2)));
+            window.logging.logHeld(window.logging.held().first().uid);
+            QTRY_VERIFY(window.logging.held().isEmpty());
+        }
+        QCOMPARE(desk.contacts().size(), 2);
+    }
+
+    // Two contacts at the same moment are compared with each other too.
+    void comparesThoseThatComeTogether()
+    {
+        Desk desk;
+        Window window(&desk.log, desk.list());
+        WsjtxContact again;
+        again.on = again.on.addSecs(120);
+        window.hear(wsjtxLogged({}));
+        window.hear(wsjtxLogged(again));
+        QTRY_COMPARE(window.logging.held().size(), 1);
+        QCOMPARE(desk.contacts().size(), 1);
+    }
+
+    void logsOnceInSeveralWindows()
+    {
+        Desk desk;
+        Window one(&desk.log, desk.list()), two(&desk.log, desk.list());
+        for (Window* const window : {&one, &two}) { window->hear(wsjtxLogged({})); }
+        QTest::qWait(150);
+        QTRY_VERIFY(one.logging.logged().size() + two.logging.logged().size() > 0);
+        QCOMPARE(desk.contacts().size(), 1);
+        QVERIFY(one.logging.held().isEmpty() && two.logging.held().isEmpty());
+        // Two computers with a copy each give it the same name.
+        Desk other;
+        Window three(&other.log, other.list());
+        three.hear(wsjtxAdif({}));
+        QTRY_COMPARE(three.logging.logged().size(), 1);
+        QCOMPARE(other.contacts().first().uid, desk.contacts().first().uid);
+
+        automatic(false);
+        WsjtxContact next;
+        next.call = "K2ABCD";
+        for (Window* const window : {&one, &two}) { window->hear(wsjtxLogged(next)); }
+        QTRY_VERIFY(one.logging.held().size() == 1 && two.logging.held().size() == 1);
+        Window later(&desk.log, desk.list());
+        QCOMPARE(later.logging.held().size(), 1);
+    }
+
+    void logsWithoutACore()
+    {
+        Desk desk;
+        desk.log.setState(LogbookAccess::State::NotConnected, "No signal");
+        Window window(&desk.log, desk.list());
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        QCOMPARE(desk.contacts().size(), 1);
+    }
+
+    void keepsWhatCannotBeSaved()
+    {
+        Desk desk;
+        FakeLogbookAccess none;
+        {
+            Window window(&none, desk.list());
+            window.hear(wsjtxLogged({}));
+            QTRY_COMPARE(window.logging.held().size(), 1);
+            QCOMPARE(window.logging.held().first().why, "There is no logbook here to save it in.");
+            none.result = {ApplyResult::Status::Failed, 0, "The disk is full.", {}};
+            window.logging.logHeld(window.logging.held().first().uid);
+            QCOMPARE(window.logging.held().size(), 1);
+            QCOMPARE(window.logging.held().first().why, "The disk is full.");
+            QVERIFY(!window.logging.isSaving(window.logging.held().first().uid));
+            // Outside the bands it is for the operator to look at.
+            WsjtxContact odd;
+            odd.call = "K3ABCD";
+            odd.hz = 13000000;
+            window.hear(wsjtxLogged(odd));
+            // Closed before it was dealt with.
+        }
+        Window window(&desk.log, desk.list());
+        QCOMPARE(window.logging.held().size(), 2);
+        QCOMPARE(window.logging.held().first().entry.call, "K3ABCD");
+        WsjtxContact odd;
+        odd.call = "K4ABCD";
+        odd.hz = 13000000;
+        window.hear(wsjtxLogged(odd));
+        QTRY_COMPARE(window.logging.held().size(), 3);
+        QCOMPARE(window.logging.held().first().why, "13 MHz is not in an amateur band.");
+    }
+
+    void keepsTheListWithinItsLimit()
+    {
+        automatic(false);
+        Desk desk;
+        Window window(&desk.log, desk.list(), {60000, 0});
+        for (int i = 0; i < WsjtxLogging::kMostHeld + 3; ++i) {
+            WsjtxContact sent;
+            sent.call = QString("K1%1%2%3").arg(QChar('A' + i / 100)).arg(QChar('A' + i / 10 % 10)).arg(QChar('A' + i % 10));
+            window.hear(wsjtxLogged(sent));
+            if (i % 50 == 49) { QTRY_COMPARE(window.logging.held().size(), i + 1); }
+        }
+        QTest::qWait(100);
+        QCOMPARE(window.logging.held().size(), WsjtxLogging::kMostHeld);
+        QVERIFY(window.logging.notice().startsWith("200 contacts are waiting"));
+        window.logging.skip(window.logging.held().first().uid);
+        QVERIFY(window.logging.notice().isEmpty());
+    }
+
+    void surviveADamagedList()
+    {
+        automatic(false);
+        Desk desk;
+        QFile file(desk.list());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{\"held\":[{\"uid\":3},");
+        file.close();
+        Window window(&desk.log, desk.list());
+        QVERIFY(window.logging.held().isEmpty());
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.held().size(), 1);
+        Window later(&desk.log, desk.list());
+        QCOMPARE(later.logging.held().size(), 1);
+    }
+
+    void saysWhenItIsSilent()
+    {
+        Desk desk;
+        Window window(&desk.log, desk.list(), {80, 0});
+        const WsjtxLogging& logging = window.logging;
+        QCOMPARE(logging.hearing(), Hearing::Off);
+        quint16 port = 0;
+        {
+            QUdpSocket free;
+            QVERIFY(free.bind(QHostAddress::LocalHost, 0));
+            port = free.localPort();
+        }
+        AppSettings::instance().setValue("WsjtxAddress", "127.0.0.1");
+        AppSettings::instance().setValue("WsjtxPort", port);
+        window.logging.setListening(true);
+        QVERIFY(logging.isListening());
+        QCOMPARE(AppSettings::instance().value("WsjtxAutoStart").toString(), "True");
+        QTest::qWait(120);
+        QCOMPARE(logging.hearing(), Hearing::NotHeardYet);
+        QCOMPARE(logging.problem(), ServiceProblem::None);
+        QCOMPARE(logging.statusText(), "Not heard yet.");
+        QCOMPARE(logging.helpText(), QString("In WSJT-X, open Settings, then Reporting. Set UDP Server to 127.0.0.1 "
+                                             "and its port number to %1.").arg(port));
+        window.hear("not from WSJT-X");
+        QCOMPARE(logging.hearing(), Hearing::NotHeardYet);
+        window.hear(Test::wsjtxPacket(0));
+        QCOMPARE(logging.hearing(), Hearing::Heard);
+        QVERIFY(logging.helpText().isEmpty());
+        QTRY_COMPARE(logging.hearing(), Hearing::Silent);
+        QCOMPARE(logging.problem(), ServiceProblem::NotHeard);
+        QVERIFY(logging.statusText().contains("check the UDP server address and port"));
+        window.hear(Test::wsjtxPacket(0));
+        QCOMPARE(logging.problem(), ServiceProblem::None);
+        window.logging.setListening(false);
+        QCOMPARE(logging.hearing(), Hearing::Off);
+        QCOMPARE(AppSettings::instance().value("WsjtxAutoStart").toString(), "False");
+        QCOMPARE(WsjtxTimes().silentMs, 60000);
+    }
+
+    void showsItInThePanel()
+    {
+        AppSettings::instance().clear();
+        Desk desk;
+        Window window(&desk.log, desk.list());
+        WsjtxPanel panel(&window.logging, nullptr);
+        panel.resize(panel.usableMinimum());
+        panel.show();
+        QCOMPARE(panel.title(), "WSJT-X");
+        QCOMPARE(text(panel, "wsjtxStatus"), "Not listening for WSJT-X.");
+        QCOMPARE(text(panel, "loggedNone"), "None since NereusSDR started.");
+        window.hear(wsjtxLogged({}));
+        WsjtxContact second;
+        second.call = "K2ABCD";
+        second.mode = "FT4";
+        window.hear(wsjtxLogged(second));
+        QTRY_COMPARE(window.logging.held().size(), 2);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(panel.findChildren<QLabel*>("heldCall").size(), 2);
+        QCOMPARE(text(panel, "heldCall"), "K2ABCD");
+        QCOMPARE(text(panel, "heldWhere"), "20m FT4 18:30");
+        QCOMPARE(text(panel, "heldWhy"), "Automatic logging is off.");
+        for (const QLabel* const label : panel.findChildren<QLabel*>()) { QCOMPARE(label->textFormat(), Qt::PlainText); }
+        auto* const area = panel.findChild<QScrollArea*>();
+        QTRY_VERIFY(area->widget()->width() <= area->viewport()->width());
+
+        panel.findChild<QPushButton*>("heldLog")->click();
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(text(panel, "loggedCall"), "K2ABCD");
+        QCOMPARE(text(panel, "heldCall"), "K1ABCD");
+        panel.findChild<QPushButton*>("heldSkip")->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!panel.findChild<QLabel*>("heldCall"));
+        QVERIFY(!panel.findChild<QLabel*>("wsjtxHeldTitle")->isVisible());
+
+        auto* const automatically = panel.findChild<QPushButton*>("wsjtxAutomatic");
+        QCOMPARE(automatically->text(), "Off");
+        automatically->click();
+        QVERIFY(window.logging.isAutomatic());
+        QCOMPARE(automatically->text(), "On");
+    }
+};
+
+QTEST_MAIN(TestWsjtxLogging)
+#include "tst_wsjtx_logging.moc"
