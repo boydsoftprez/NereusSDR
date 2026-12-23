@@ -49,7 +49,8 @@ final class IPadLogbookUITests: XCTestCase {
         let app = try launch(.landscapeLeft, column: true)
         let before = standing(app)
         pressEscape(app)
-        for key in [" ", "t", "p", XCUIKeyboardKey.tab.rawValue, XCUIKeyboardKey.upArrow.rawValue, XCUIKeyboardKey.leftArrow.rawValue] {
+        // Not Tab: iPadOS itself takes it to the screen's first text field.
+        for key in [" ", "t", "p", XCUIKeyboardKey.upArrow.rawValue, XCUIKeyboardKey.leftArrow.rawValue] {
             app.typeKey(key, modifierFlags: [])
         }
         Thread.sleep(forTimeInterval: 0.5)
