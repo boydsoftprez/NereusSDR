@@ -2843,7 +2843,8 @@ nereus_add_test(tst_preamp_mode)
 # ── Phase 3P-D Task 1: OcMatrix model + per-MAC persistence ──────────────────
 # Verifies per-band × per-pin × {RX,TX} bit assignments, TXPinAction mapping
 # (Thetis enums.cs:443 TXPinActions [@501e3f5]), and AppSettings round-trip
-# under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action.
+# under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action
+# (HF; .../actions/{transverter,swl}/pin<n>/action for the other groups).
 nereus_add_test(tst_oc_matrix)
 nereus_add_test(tst_usb_bcd_output fakes/LoopbackTransport.cpp)
 target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
@@ -2876,6 +2877,10 @@ target_compile_definitions(tst_oc_outputs_dx_group PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_oc_outputs_swl_tab)
 target_compile_definitions(tst_oc_outputs_swl_tab PRIVATE NEREUS_BUILD_TESTS)
 
+# ── OC Outputs > Transverters: a row per transverter, their TX pin actions ───
+nereus_add_test(tst_oc_outputs_transverters_tab)
+target_compile_definitions(tst_oc_outputs_transverters_tab PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3L: N2ADR Filter preset helper ─────────────────────────────────────
 # Locks the per-band write table that backs both the N2ADR UI toggle
 # (Hl2IoBoardTab::onN2adrToggled) and the app-launch reconcile
@@ -2901,17 +2906,17 @@ target_compile_definitions(tst_hl2_options_wiring_thread PRIVATE NEREUS_BUILD_TE
 
 # ── Phase 3P-D Task 3: P1RadioConnection ↔ OcMatrix codec wiring ─────────────
 # Verifies:
-#   - Without OcMatrix wired: bank 0 C2 = 0 (legacy m_ocOutput fallback).
-#   - Matrix with pin 0 set for 20m RX: C2 = 0x02 ((mask=0x01) << 1).
+#   - Before any band outputs arrive: bank 0 C2 = 0.
+#   - Pin 0 set for 20m RX: C2 = 0x02 ((mask=0x01) << 1).
 #   - MOX selects TX matrix path: pin 1 for 40m TX → C2 = 0x04.
-#   - Detaching matrix (setOcMatrix(nullptr)) reverts to legacy 0.
+#   - Pins cleared: C2 = 0.
 nereus_add_test(tst_p1_oc_matrix_wiring)
 target_compile_definitions(tst_p1_oc_matrix_wiring PRIVATE NEREUS_BUILD_TESTS)
 
 # ── OC transmit pin actions (2026-10-26) ─────────────────────────────────────
 # OcMatrix::maskFor(band, tx, tune, twoTone) masks each TX pin by its TX pin
 # action (Thetis Penny.cs adjustForTXAction); receive is unchanged. Also the
-# P1 OC byte with setOcTxModes, and RadioModel's TUNE flag order (raised
+# P1 OC byte (setBandOutputs), and RadioModel's TUNE flag order (raised
 # before the key, dropped after MOX off, at once on a re-key or handover).
 nereus_add_test(tst_oc_matrix_tx_pin_action)
 target_compile_definitions(tst_oc_matrix_tx_pin_action PRIVATE NEREUS_BUILD_TESTS)

@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
+//                bytes, one for receive and one for transmit
+//                (setBandOutputs); no band is read from a frequency here.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - wireTxDrive: no drive above 61.44 MHz off a transverter.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent waits
@@ -194,7 +198,6 @@
 #include "codec/CodecContext.h"
 #include "codec/P1CodecHl2.h"
 
-namespace NereusSDR { class OcMatrix; }                  // forward decl — full header in .cpp
 namespace NereusSDR { class CalibrationController; }     // R-R3-49: frequency correction
 namespace NereusSDR { class IoBoardHl2; }                // forward decl — full header in .cpp
 namespace NereusSDR { class HermesLiteBandwidthMonitor; }// forward decl — full header in .cpp
@@ -313,11 +316,6 @@ public:
     // Test seam — production code reads m_micDecimationFactor directly.
     int micDecimationFactor() const noexcept { return m_micDecimationFactor; }
 
-    // Wire RadioModel's OcMatrix so buildCodecContext() can source the OC
-    // byte from maskFor(currentBand, mox) at C&C compose time.
-    // Phase 3P-D Task 3 — called by RadioModel::connectToRadio().
-    void setOcMatrix(const OcMatrix* matrix);
-
     // R-R3-49: Setup > Calibration's frequency correction factor, applied to
     // every VFO frequency sent (Thetis NetworkIO.VFOfreq). Null: factor 1.0.
     void setCalibrationController(const CalibrationController* cal);
@@ -395,7 +393,7 @@ public slots:
     // while PureSignal transmits) leaves the stand-in where it was, so the
     // filters do not move for a state that lasts one transmission.
     void setLiveReceiverSlots(quint32 slotMask) override;
-    void setReceiverVfoFrequencies(const QVector<quint64>& vfoHzBySlot) override;
+    void setBandOutputs(BandOutputs outputs) override;
 
     void setSampleRate(int sampleRate) override;
 
@@ -627,10 +625,6 @@ private slots:
     void onConnectTimeout();
 
 private:
-    // RadioConnection::setOcTxModes: a change forces bank 0 (the OC byte's
-    // bank) onto the next frame, as setMox does.
-    void onOcTxModesChanged() override { m_forceBank0Next = true; }
-
     // ── The announced receiver count has two inputs ──────────────────────
     //
     // Two independent things need a say in how many receivers the wire
@@ -1255,12 +1249,8 @@ private:
     // whose firmware and N2ADR board read the same bits.
     bool alexLpfPresent() const;
 
-    // The frequency whose band selects the OC outputs: the transmitting
-    // slice's while keyed, the RX1 stand-in's while not (plan Task 14).
-    quint64 ocBandFrequencyHz() const;
-
     // The receivers counted on the input, in slot order, with their DDC
-    // centres and slice VFOs (shared-input filters, ruling (c)).
+    // centres (shared-input filters, ruling (c)).
     QList<SharedInputLowPass::Candidate> countedCandidates() const;
 
     // HL2 mic decimation state.  At sample rates above 48 kHz the radio
@@ -1275,9 +1265,6 @@ private:
     int     m_micDecimationCount{0};
 
     quint64 m_rxFreqHz[7]{};
-    // Each slot's slice VFO frequency (setReceiverVfoFrequencies). 0 = not
-    // told, and the band falls back to the slot's DDC centre above.
-    quint64 m_rxVfoHz[7]{};
     quint64 m_txFreqHz{0};
     // THREAD SAFETY: written only from the connection thread; every compose
     // function and fillTxZone() read it there too.
@@ -1606,7 +1593,6 @@ private:
         int ocByte{0};
         int bandIdx{0};
         bool mox{false};
-        const void* matrix{nullptr};
         IoBoardHl2* ioBoard{nullptr};
     };
     mutable std::optional<TxEdgeLogLine> m_pendingTxEdgeLog;
@@ -1647,12 +1633,6 @@ private:
 
     const BoardCapabilities* m_caps{nullptr};
 
-    // Non-owning pointer to RadioModel's OcMatrix.  When non-null,
-    // buildCodecContext() derives ctx.ocByte from
-    // m_ocMatrix->maskFor(bandFromFrequency(rx0Hz), m_mox) instead of
-    // the legacy m_ocOutput field.  Null in test seams that don't wire
-    // RadioModel (falls back to m_ocOutput == 0).  Phase 3P-D Task 3.
-    const OcMatrix* m_ocMatrix{nullptr};
     // R-R3-49: non-owning; RadioModel's CalibrationController.
     const CalibrationController* m_calController{nullptr};
     // The frequency the radio is sent for a tuned one: corrected by the

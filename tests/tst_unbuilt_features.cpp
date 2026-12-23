@@ -91,6 +91,8 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): the OC Outputs subtab.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QAbstractButton>
 #include <QAction>
@@ -130,6 +132,7 @@
 #include "core/AppSettings.h"
 #include "core/BuildIdentity.h"
 #include "core/RadioDiscovery.h"
+#include "gui/setup/hardware/OcOutputsTab.h"
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
 #include "gui/NetworkDiagnosticsDialog.h"
@@ -623,7 +626,10 @@ QMap<F, QList<Surface>> surfaces()
         boxButton(QStringLiteral("band XVTR"), bands, bandGroupPosition(BandGroup::Vhf, Band::XVTR)),
         menu(QStringLiteral("Trans&verters…")), menu(QStringLiteral("&Transverters")),
         onPage(QStringLiteral("Hardware Config"), QStringLiteral("Transverters tab"), tab(QStringLiteral("Transverters"))),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("OC VHF tab"), tab(QStringLiteral("VHF")))};
+        onPage(QStringLiteral("Hardware Config"), QStringLiteral("OC Transverters tab"), [](QWidget* root) {
+            auto* const oc = root->findChild<OcOutputsTab*>();
+            return oc != nullptr && tabShown(oc, QStringLiteral("Transverters"));
+        })};
     map[F::Cwx] = {
         menu(QStringLiteral("C&WX...")), status(QStringLiteral("statusCwxLabel")),
         applet(QStringLiteral("Phone/CW CW tab"), phoneButton(QStringLiteral("CW"))),

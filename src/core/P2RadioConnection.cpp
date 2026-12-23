@@ -40,6 +40,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
+//                bytes, one for receive and one for transmit
+//                (setBandOutputs); no band is read from a frequency here.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx, byte 1400 bit
 //                0, and the drive gate passes on a transverter. The PA stays
 //                off until the unkey when a transverter is left while keyed.
@@ -431,7 +435,6 @@ warren@wpratt.com
 
 #include "P2RadioConnection.h"
 #include "LogCategories.h"
-#include "OcMatrix.h"
 #include "SharedInputLowPass.h"
 #include "SpeakerAmplifier.h"
 #include "CalibrationController.h"
@@ -2294,76 +2297,17 @@ void P2RadioConnection::setDisable6mLna(bool onRx, bool onTx)
 }
 
 // ---------------------------------------------------------------------------
-// setReceiverVfoFrequencies: each DDC's slice VFO, for the OC band.
-// ---------------------------------------------------------------------------
-void P2RadioConnection::setReceiverVfoFrequencies(const QVector<quint64>& vfoHzBySlot)
-{
-    bool changed = false;
-    for (int ddc = 0; ddc < kMaxRxStreams; ++ddc) {
-        const quint64 hz = (ddc < vfoHzBySlot.size()) ? vfoHzBySlot.at(ddc) : 0;
-        if (m_rxVfoHz[static_cast<size_t>(ddc)] != hz) {
-            m_rxVfoHz[static_cast<size_t>(ddc)] = hz;
-            changed = true;
-        }
-    }
-    // Fix wave M3: a VFO step sends a packet only when the OC byte it
-    // selects changes, as SetOCBits does. It used to send on every step.
-    if (changed) {
-        pushBandOutputsIfChanged();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// ocBandFrequencyHz: the frequency whose band selects the OC outputs.
-//
-// Plan Task 14. The rule is Penny.cs's, which Thetis applies on every
-// protocol before NetworkIO.SetOCBits hands the bits to network.c:
-//   From Thetis HPSDR/Penny.cs:174-177 [v2.10.3.15]
-//     if (tx && VFOBTX)
-//         bits = TXABitMasks[idxb];
-//     else if (tx)
-//         bits = TXABitMasks[idx];
-//     else bits = RXABitMasks[idx];
-// Keyed: the transmitting slice's frequency plus XIT (m_tx[0], fed by
-// RadioModel::pushTxFrequencyFromTxSlice, the frequency the Alex transmit
-// low-pass uses). Unkeyed: the RX1 stand-in's VFO, falling back to its DDC
-// centre when no VFO has been told. Thetis's band is the VFO's:
-//   From Thetis console.cs:29101-29106 [v2.10.3.15] (HdwMOXChanged)
-//     Band lo_band = BandByFreq(XVTRForm.TranslateFreq(VFOAFreq), rx1_xvtr_index, current_region);
-//     Band lo_bandb = BandByFreq(XVTRForm.TranslateFreq(VFOBFreq), rx2_xvtr_index, current_region);
-//     if (penny_ext_ctrl_enabled) //MW0LGE_21k
-//     {
-//         int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
-// A transmit frequency of 0 has never been pushed, and keeps the receive
-// band.
-// ---------------------------------------------------------------------------
-quint64 P2RadioConnection::ocBandFrequencyHz() const
-{
-    if (m_mox && m_tx[0].frequency > 0) {
-        return static_cast<quint64>(m_tx[0].frequency);
-    }
-    const auto slot = static_cast<size_t>(rx1Ddc());
-    if (m_rxVfoHz[slot] != 0) {
-        return m_rxVfoHz[slot];
-    }
-    return m_rx[slot].frequency > 0 ? static_cast<quint64>(m_rx[slot].frequency) : 0;
-}
-
-// ---------------------------------------------------------------------------
 // composedOcByte: the OC byte buildCodecContext puts in byte 1401. Only a
 // board with OC outputs (ocOutputCount, every Protocol 2 row) drives them.
 // ---------------------------------------------------------------------------
 quint8 P2RadioConnection::composedOcByte() const
 {
-    if (m_ocMatrix && m_caps && m_caps->ocOutputCount > 0) {
-        const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+    if (m_caps && m_caps->ocOutputCount > 0) {
         // 3M-1a E.7: was m_tx[0].pttOut != 0
-        // Keyed, each TX pin is masked by its TX pin action against MOX,
-        // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
-        //   From Thetis console.cs:29106 [v2.10.3.15]
-        //   From Thetis-Enhanced (EU2AV) console.cs:29162 [@567a7ec]
-        //     int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
-        return m_ocMatrix->maskFor(currentBand, m_mox, ocTune(), ocTwoTone());
+        // By MOX, as Thetis's UpdateExtCtrl picks them (Penny.cs:174-177
+        // [v2.10.3.15]). RadioModel chose the bands and applied the TX pin
+        // actions (RadioModel::bandOutputsNow).
+        return bandOutputsByte(m_mox);
     }
     return 0;
 }
@@ -2394,20 +2338,19 @@ void P2RadioConnection::pushBandOutputsIfChanged()
         return;
     }
     publishBandOutputs(byte,
-                       int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
-                       m_mox);
+                       bandOutputsBand(m_mox), m_mox);
 }
 
 // ---------------------------------------------------------------------------
-// onBandOutputPinsChanged: a band-output pin was edited, on this window or
-// from a remote one (plan Task 14 fix wave, M2). Thetis pushes a pin edit to
-// the radio at once:
+// setBandOutputs: a changed byte goes out at once. Thetis pushes a pin edit
+// to the radio the same way:
 //   From Thetis setup.cs:12718 [v2.10.3.15] (chkPenOCrcv160_CheckedChanged)
 //     console.PennyExtCtrlEnabled = chkPennyExtCtrl.Checked;  // need side effect of this to push change to native code
 // whose setter ends in NetworkIO.SetOCBits (Penny.cs:134-194 ExtCtrlEnable).
 // ---------------------------------------------------------------------------
-void P2RadioConnection::onBandOutputPinsChanged()
+void P2RadioConnection::setBandOutputs(BandOutputs outputs)
 {
+    RadioConnection::setBandOutputs(outputs);
     pushBandOutputsIfChanged();
 }
 
@@ -4404,20 +4347,6 @@ void P2RadioConnection::selectCodec()
 }
 
 // ---------------------------------------------------------------------------
-// setOcMatrix — Phase 3P-D Task 3
-//
-// Symmetric companion to P1RadioConnection::setOcMatrix.  Wires the
-// RadioModel's OcMatrix so buildCodecContext() fills ctx.ocByte from
-// maskFor(currentBand, mox).  No P2 codec reads ocByte yet; the field is
-// populated here so Phase F P2 OC wiring can consume it without further
-// changes to this class.
-// ---------------------------------------------------------------------------
-void P2RadioConnection::setOcMatrix(const OcMatrix* matrix)
-{
-    m_ocMatrix = matrix;
-}
-
-// ---------------------------------------------------------------------------
 // setCalibrationController — Phase 3P-G
 //
 // Wires RadioModel's CalibrationController so hzToPhaseWord() multiplies
@@ -4784,14 +4713,14 @@ CodecContext P2RadioConnection::buildCodecContext() const
     ctx.p2SaturnBpfHpfBits = 0;
     ctx.p2SaturnBpfLpfBits = 0;
 
-    // OC output byte — sourced from OcMatrix when wired; legacy 0 otherwise.
+    // OC output byte (setBandOutputs).
     // Phase 3P-D Task 3 — From Thetis HPSDR/Penny.cs:117-132 [@501e3f5]
     //
     // Plan Task 14: the codecs now write it to high-priority byte 1401
     // (P2CodecOrionMkII::composeCmdHighPriority, network.c:1031). The band
     // was DDC0's centre, which on the G2 is not a receiver at all; it is now
     // the transmitting slice's band while keyed and the RX1 stand-in's VFO
-    // band while not (ocBandFrequencyHz). Only a board with OC outputs
+    // band while not (RadioModel::bandOutputsNow). Only a board with OC outputs
     // (ocOutputCount, every Protocol 2 row) drives the pins.
     ctx.ocByte = composedOcByte();
 
@@ -4845,7 +4774,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     // window shows it (RadioModel::bandOutputsByte), as Thetis's LED strip
     // shows the bits UpdateExtCtrl returned (console.cs:29106-29107
     // [v2.10.3.15]).
-    const int band = int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz())));
+    const int band = bandOutputsBand(m_mox);
     if (m_useLegacyP2Codec || !m_codec) {
         composeCmdHighPriorityLegacy(buf);
         // The rollback compose does not write byte 1401: the radio gets 0.

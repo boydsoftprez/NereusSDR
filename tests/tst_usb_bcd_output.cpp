@@ -9,6 +9,8 @@
 //   2026-12-12 — J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                 for local and paired Core use on Windows, macOS and
 //                 Linux. Restored the source notice and provenance.
+//   2026-12-22 — Transverters (VHF0-VHF13): they have no code. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //=================================================================
 // UsbBCDCable.cs
@@ -118,6 +120,10 @@ private slots:
         }
         for (const Band band : {Band::Band60m, Band::Band2m, Band::GEN, Band::WWV, Band::XVTR, Band::Band49m}) {
             QCOMPARE(UsbBcdOutput::bandCode(band), quint8(0));
+        }
+        // The table has no code for a transverter.
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            QCOMPARE(UsbBcdOutput::bandCode(bandForTransverterSlot(slot)), quint8(0));
         }
     }
 

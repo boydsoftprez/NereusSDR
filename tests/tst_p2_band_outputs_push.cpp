@@ -32,6 +32,8 @@
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code).
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): driven through the model and setBandOutputs.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
 #include <functional>
@@ -43,17 +45,14 @@
 #include "fakes/P2FakeRadio.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 using namespace NereusSDR;
 using NereusSDR::Test::P2FakeRadio;
 
 namespace {
 
-constexpr quint64 k20mHz  = 14200000ULL;
-constexpr quint64 k20mHz2 = 14201000ULL;
-constexpr quint64 k40mHz  =  7100000ULL;
-constexpr quint64 k17mHz  = 18100000ULL;
-constexpr quint64 k15mHz  = 21200000ULL;
+constexpr double k20mHz = 14200000.0;
 
 // A quiet interval long enough for a queued push to have gone out.
 constexpr int kQuietMs = 150;
@@ -80,7 +79,6 @@ struct P2Core {
 
         conn.setPortBasesForTest(fake.outboundPortBase(), fake.inputRolePortBase());
         conn.init();
-        conn.setOcMatrix(m);
         conn.connectToRadio(info);
         QVERIFY(waitUntil([this]() { return fake.hasClient(); }));
         fake.sendDdc(2);
@@ -89,7 +87,7 @@ struct P2Core {
         model.injectConnectionForTest(&conn);
         model.wireBandOutputsReportForTest();
         conn.setLiveReceiverSlots(1u << 2);
-        conn.setReceiverVfoFrequencies(vfoOnDdc2(k20mHz));
+        model.sliceById(model.addSlice())->setFrequency(k20mHz);
         QVERIFY(waitUntil([this]() { return fake.lastHighPriorityOcByte() == 0x01; }));
         QTest::qWait(kQuietMs);
     }
@@ -101,11 +99,10 @@ struct P2Core {
         AppSettings::instance().clear();
     }
 
-    static QVector<quint64> vfoOnDdc2(quint64 hz)
+    // What the model sends for a slice receiving on `band`.
+    BandOutputs on(Band band) const
     {
-        QVector<quint64> v(3, 0);
-        v[2] = hz;
-        return v;
+        return {.rx = m->maskFor(band, false), .rxBand = int(band)};
     }
 
     P2FakeRadio       fake;
@@ -176,22 +173,22 @@ private slots:
         P2Core core;
         const int start = core.fake.highPriorityDatagrams();
 
-        // Inside 20 m: the byte is unchanged, nothing is sent.
-        core.conn.setReceiverVfoFrequencies(P2Core::vfoOnDdc2(k20mHz2));
+        // 20 m again: the byte is unchanged, nothing is sent.
+        core.conn.setBandOutputs(core.on(Band::Band20m));
         QTest::qWait(kQuietMs);
         QCOMPARE(core.fake.highPriorityDatagrams(), start);
 
         // Into 40 m: a new byte, one packet.
-        core.conn.setReceiverVfoFrequencies(P2Core::vfoOnDdc2(k40mHz));
+        core.conn.setBandOutputs(core.on(Band::Band40m));
         QVERIFY(waitUntil([&core]() { return core.fake.lastHighPriorityOcByte() == 0x02; }, 500));
         QCOMPARE(core.fake.highPriorityDatagrams(), start + 1);
 
         // 17 m then 15 m: neither has pins, so 0 then 0 again. One packet
         // for the change to 0, none for the band change that keeps it.
-        core.conn.setReceiverVfoFrequencies(P2Core::vfoOnDdc2(k17mHz));
+        core.conn.setBandOutputs(core.on(Band::Band17m));
         QVERIFY(waitUntil([&core]() { return core.fake.lastHighPriorityOcByte() == 0x00; }, 500));
         QCOMPARE(core.fake.highPriorityDatagrams(), start + 2);
-        core.conn.setReceiverVfoFrequencies(P2Core::vfoOnDdc2(k15mHz));
+        core.conn.setBandOutputs(core.on(Band::Band15m));
         QTest::qWait(kQuietMs);
         QCOMPARE(core.fake.highPriorityDatagrams(), start + 2);
 
@@ -202,32 +199,32 @@ private slots:
 
     // ── OC TX pin actions: the TUNE flag reaches the wire while keyed ────
     //
-    // RadioConnection::setOcTxModes -> onOcTxModesChanged ->
-    // pushBandOutputsIfChanged. Unkeyed the byte is the RX pins', so a TUNE
-    // flag changes nothing and nothing is sent. Keyed against the fake
+    // setBandOutputs -> pushBandOutputsIfChanged. Unkeyed the byte is the RX
+    // pins', so a transmit byte changes nothing and nothing is sent. Keyed against the fake
     // radio only (loopback; no radio is keyed).
     void ocTxModes_tuneFlagReachesTheWireWhileKeyed()
     {
         P2Core core;
-        core.m->setPin(Band::Band20m, 2, /*tx=*/true, true);   // MOX-only pin 3
-        core.m->setPin(Band::Band20m, 3, /*tx=*/true, true);   // TUNE-only pin 4
-        core.m->setPinAction(2, OcMatrix::TXPinAction::Mox);
-        core.m->setPinAction(3, OcMatrix::TXPinAction::Tune);
-        core.conn.setTxFrequency(k20mHz);
-        QTest::qWait(kQuietMs);
-
+        const auto keyed = [&core](quint8 tx) {
+            BandOutputs outputs = core.on(Band::Band20m);
+            outputs.tx = tx;
+            return outputs;
+        };
+        constexpr quint8 kMoxPin = 0x04;
+        constexpr quint8 kTunePin = 0x08;
+        core.conn.setBandOutputs(keyed(kMoxPin));
         const int before = core.fake.highPriorityDatagrams();
-        core.conn.setOcTxModes(/*tune=*/true, /*twoTone=*/false);
+        core.conn.setBandOutputs(keyed(kTunePin));
         QTest::qWait(kQuietMs);
         QCOMPARE(core.fake.highPriorityDatagrams(), before);
         QCOMPARE(core.fake.lastHighPriorityOcByte(), 0x01);   // RX pin 1 on 20 m
-        core.conn.setOcTxModes(false, false);
+        core.conn.setBandOutputs(keyed(kMoxPin));
 
         core.conn.setMox(true);
         QVERIFY(waitUntil([&core]() { return core.fake.lastHighPriorityOcByte() == 0x04; }, 1000));
-        core.conn.setOcTxModes(true, false);
+        core.conn.setBandOutputs(keyed(kTunePin));
         QVERIFY(waitUntil([&core]() { return core.fake.lastHighPriorityOcByte() == 0x08; }, 1000));
-        core.conn.setOcTxModes(false, false);
+        core.conn.setBandOutputs(keyed(kMoxPin));
         QVERIFY(waitUntil([&core]() { return core.fake.lastHighPriorityOcByte() == 0x04; }, 1000));
         core.conn.setMox(false);
         QVERIFY(waitUntil([&core]() { return (core.fake.lastHighPriorityFlags() & 0x02) == 0; }, 1000));

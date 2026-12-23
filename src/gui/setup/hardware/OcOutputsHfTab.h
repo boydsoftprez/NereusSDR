@@ -30,8 +30,9 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-09 - setN2adrHintVisible. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
-//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
-//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone; the TX
+//                Pin Action box is OcPinActionBox. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/setup.designer.cs header (lines 1-50) ===
@@ -211,11 +212,6 @@ private:
 
     std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_rxPins{};
     std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_txPins{};
-
-    // TX pin action: [pinIdx 0-6] — one QCheckBox per (pin, action) pair
-    // Layout: kPinCount rows × kActionCount cols
-    static constexpr int kActionCount = 7;
-    std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
 
     // USB BCD
 

@@ -384,6 +384,8 @@
 //                dsr-rewind--roundtable (rewind with the Roundtable strip and panel paused) and
 //                voice-button--switched-off (VOICE off, TUNE and MOX close up).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF): setup-oc-transverters, and OC Outputs > HF with the
+//                transverters posed; AI-assisted via Claude Code.
 //   2026-12-22 - J.J. Boyd (KG4VCF): setup-transverters and setup-antenna-control, on the
 //                transverter mockup's radio. AI-assisted via Claude Code.
 //   2026-12-22 - J.J. Boyd (KG4VCF): the PA Gain scenes pose three transverters: 144H, 144V
@@ -13122,9 +13124,12 @@ RadioInfo posedRadio(HPSDRHW board, HPSDRModel model = HPSDRModel::FIRST)
 // QTabBar (Your Cores), that is showing and holds a tab with that text.
 bool selectSetupTabs(SceneContext& ctx, QWidget* dialog, const QStringList& path)
 {
+    // Each tab of the path is inside the one before it: OC Outputs has a
+    // Transverters tab of its own.
+    QWidget* root = dialog;
     for (const QString& label : path) {
         bool found = false;
-        for (QTabWidget* tabs : dialog->findChildren<QTabWidget*>()) {
+        for (QTabWidget* tabs : root->findChildren<QTabWidget*>()) {
             if (found || !tabs->isVisible()) {
                 continue;
             }
@@ -13137,10 +13142,11 @@ bool selectSetupTabs(SceneContext& ctx, QWidget* dialog, const QStringList& path
                     return false;
                 }
                 tabs->setCurrentIndex(i);
+                root = tabs->widget(i);
                 found = true;
             }
         }
-        for (QTabBar* bar : dialog->findChildren<QTabBar*>()) {
+        for (QTabBar* bar : root->findChildren<QTabBar*>()) {
             if (found || !bar->isVisible() || qobject_cast<QTabWidget*>(bar->parentWidget()) != nullptr) {
                 continue;
             }
@@ -14035,6 +14041,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             {QStringLiteral("transverters--receive-only"), transverters, 1, true, false},
             {QStringLiteral("transverters--no-2m"), transverters, 2, false, false},
             {QStringLiteral("antenna-control"), {QStringLiteral("Antenna / ALEX")}, 0, true, false},
+            {QStringLiteral("oc-transverters"),
+             {QStringLiteral("OC Outputs"), QStringLiteral("Transverters")}, 0, true, false},
+            {QStringLiteral("oc-hf-with-transverters"), {QStringLiteral("OC Outputs")}, 0, true, false},
         };
         for (const TransverterScene& spec : posed) {
             const QString name = QStringLiteral("dialog-setup-") + spec.name;

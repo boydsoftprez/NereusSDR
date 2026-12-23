@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the band outputs for receive and
+//               transmit are computed here and sent to the connection
+//               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22 - The transmit slice closed under a key: nothing of the next
 //                 one is sent before receive (txBoundSlice). A transverter
 //                 left out of range on the air keeps its relay until the
@@ -3166,6 +3170,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         }
         const bool held = std::exchange(m_transmitHeldForUnkey, false);
         if (!held && !m_transmitRoutePending) {
+            pushBandOutputs();
             return;
         }
         if (held) {
@@ -3174,6 +3179,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             if (txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
             pushTxModeAndBandpass();
         }
+        pushBandOutputs();
         // A transverter left or changed on the air: its drive was held for
         // the unkey (applyTransmitBand), and the keyer waits for the rest.
         // With the transmit slice just closed, the next one brings its own.
@@ -3216,6 +3222,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
             republishAlexAdcSlices();
         }
+        // A pin edit (this window's, or a remote window's through the "oc"
+        // reload) reaches the radio.
+        pushBandOutputs();
     });
     connect(&m_alexController, &AlexController::bpfStateChanged, this,
             [this](int, const AlexController::AlexAdcState&) {
@@ -15803,10 +15812,10 @@ void RadioModel::requestDdcAssignment()
     republishAlexAdcSlices();
     if (!self) { return; }
 
-    // Plan Task 14: the VFO each hardware slot serves, for the OC band. The
-    // same events move it: a bind, a removal, and every VFO tick
-    // (frequencyChanged -> bindSliceToStream -> requestDdcAssignment).
-    republishReceiverVfoFrequencies();
+    // Plan Task 14: the band outputs' receive band. The same events move it:
+    // a bind, a removal, and every VFO tick (frequencyChanged ->
+    // bindSliceToStream -> requestDdcAssignment).
+    pushBandOutputs();
 }
 
 bool RadioModel::sampleRateIsRadioWide() const
@@ -17001,6 +17010,8 @@ void RadioModel::pushTransverterTx()
     }
     RadioConnection* const conn = m_connection;
     QMetaObject::invokeMethod(conn, [conn, tx]() { conn->setTransverterTx(tx); });
+    // The pins that go with this relay, right behind it.
+    pushBandOutputs();
 }
 
 void RadioModel::syncTransmitRoute()
@@ -22953,12 +22964,6 @@ void RadioModel::connectBandOutputsReport()
                 onAlexLpfBitsComposed(bits);
             },
             Qt::QueuedConnection);
-    // Fix wave M2: a pin edit (this window's, or a remote window's through
-    // the "oc" reload, which reloads this same matrix) reaches the
-    // connection, which sends it at once on Protocol 2.
-    connect(&m_ocMatrix, &OcMatrix::changed, conn,
-            [conn]() { conn->onBandOutputPinsChanged(); },
-            Qt::QueuedConnection);
     // The Anvelina DX outputs (this window's, or a remote window's through
     // the "ocDx" reload) reach the connection, which sends them at once on
     // Protocol 2 and in bank 17's rotation on Protocol 1. wireByte() is
@@ -25095,23 +25100,15 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
         }
     }
 
-    // Wire the OcMatrix so P1/P2 buildCodecContext() can source ctx.ocByte
-    // from maskFor(currentBand, mox) at C&C compose time.  Must be called
-    // before the connection thread starts.  Phase 3P-D Task 3.
-    if (auto* p1 = qobject_cast<class P1RadioConnection*>(m_connection)) {
-        p1->setOcMatrix(&m_ocMatrix);
-    } else if (auto* p2 = qobject_cast<class P2RadioConnection*>(m_connection)) {
-        p2->setOcMatrix(&m_ocMatrix);
-    }
     // The Anvelina DX outputs as they stand now; later changes arrive
     // through connectBandOutputsReport's connection.
     if (m_connection != nullptr) {
         m_connection->setOcExtrasByte(m_anvelinaDxOutputs.wireByte());
     }
-    // The TX pin actions' TUNE and two-tone state as it stands now; nothing
-    // has keyed the new connection, so no TUNE flag is held for it.
+    // The band outputs as they stand now; nothing has keyed the new
+    // connection, so no TUNE flag is held for it.
     m_ocTuneHold = false;
-    pushOcTxModes();
+    pushBandOutputs(/*always=*/true);
 
     // Wire CalibrationController to P2RadioConnection so hzToPhaseWord()
     // applies effectiveFreqCorrectionFactor(). Phase 3P-G.
@@ -25453,6 +25450,7 @@ void RadioModel::wireReceiverManagerHardwarePushes()
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, slotMask]() {
                 conn->setLiveReceiverSlots(slotMask);
             });
+            pushBandOutputs();
         }
     });
 
@@ -25471,6 +25469,7 @@ void RadioModel::wireReceiverManagerHardwarePushes()
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, hwIndex, freq]() {
                 conn->setReceiverFrequency(hwIndex, freq);
             });
+            pushBandOutputs();
         }
     });
 }
@@ -27290,15 +27289,176 @@ void RadioModel::refreshSidetoneExpected()
     refreshRadioSpeakerReports();
 }
 
-void RadioModel::pushOcTxModes()
+// ---------------------------------------------------------------------------
+// bandOutputsNow: the open collector pins for receive and for transmit, and
+// the bands they belong to. Thetis picks the band by MOX, transmitting the
+// band of the VFO that transmits and receiving VFO A's:
+//   From Thetis HPSDR/Penny.cs:174-177 [v2.10.3.15]
+//     if (tx && VFOBTX)
+//         bits = TXABitMasks[idxb];
+//     else if (tx)
+//         bits = TXABitMasks[idx];
+//     else bits = RXABitMasks[idx];
+// and a VFO's band is its own frequency's, not a DDC centre's, or the
+// transverter's when it is on one:
+//   From Thetis console.cs:29101-29106 [v2.10.3.15] (HdwMOXChanged)
+//     Band lo_band = BandByFreq(XVTRForm.TranslateFreq(VFOAFreq), rx1_xvtr_index, current_region);
+//     Band lo_bandb = BandByFreq(XVTRForm.TranslateFreq(VFOBFreq), rx2_xvtr_index, current_region);
+//     if (penny_ext_ctrl_enabled) //MW0LGE_21k
+//     {
+//         int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
+//
+// Transmit: the slice that transmits, at its frequency plus XIT. On a
+// transverter it is the one whose relay is set (m_transmitRoute), so the pins
+// never belong to another.
+//
+// Receive, on the radio's own bands: the slice standing in for RX1, the
+// lowest receiver running (P1RadioConnection::setLiveReceiverSlots). On the
+// HL2, whose N2ADR filter board these pins drive, the slice with the highest
+// frequency of those counted on the input, with the board's broadcast
+// high-pass (bit 6) off when a counted slice needs it off
+// (SharedInputLowPass::hl2ReceivePins):
+//   From mi0bot-Thetis HPSDR/Penny.cs:183-189 [@c26a8a4]
+//         else
+//         {
+//             if (Console.getConsole().RX2Enabled && (idxb > idx))     // MI0BOT: Select the filter for the high band
+//                 bits = RXABitMasks[idxb];
+//             else
+//                 bits = RXABitMasks[idx];
+//         }
+// Divergences (maintainer ruling, 2026-09-30): NereusSDR orders by frequency
+// where mi0bot compares band enum values (Penny.cs:158-159), which rank WWV
+// and the SWL bands above 10 m; and a band mi0bot sends no pins for (GEN,
+// Penny.cs:162-165) ranks below every other counted slice's.
+//
+// Receive, with any of those slices on a transverter: the slice the first
+// receiver's relays serve (rxRelayChoice), the transmit slice when it uses
+// them. NereusSDR-original.
+// ---------------------------------------------------------------------------
+BandOutputs RadioModel::bandOutputsNow() const
 {
-    if (m_connection == nullptr) {
+    BandOutputs out;
+    // What stays when no slice says otherwise: the pins of the band last sent.
+    out.rxBand = m_bandOutputsSent.rxBand;
+    out.txBand = m_bandOutputsSent.txBand;
+
+    const auto bandOf = [this](const SliceModel& slice) {
+        return slice.transverterSlot() >= 0
+            ? bandForTransverterSlot(slice.transverterSlot())
+            : bandFromFrequency(ifHzForSlice(slice, slice.frequency()));
+    };
+    const SliceModel* receive = firstReceiverStandIn();
+    const SliceModel* const owner = sliceById(rxRelayChoice().ownerId);
+    bool onTransverter = (receive != nullptr && receive->transverterSlot() >= 0)
+        || (owner != nullptr && owner->transverterSlot() >= 0);
+    std::optional<quint8> filterPins;
+    if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
+        QList<const SliceModel*> counted;
+        for (const int id : m_alexCountedSliceIds[0]) {
+            if (const SliceModel* const slice = sliceById(id)) {
+                counted.append(slice);
+                onTransverter = onTransverter || slice->transverterSlot() >= 0;
+            }
+        }
+        if (!onTransverter) {
+            const LowPassReceivers receivers = lowPassReceivers(counted);
+            const SharedInputLowPass::Hl2ReceivePins pins =
+                SharedInputLowPass::hl2ReceivePins(m_ocMatrix, receivers.candidates);
+            if (pins.best >= 0) {
+                filterPins = pins.pins;
+                out.rxBand = int(bandFromFrequency(double(SharedInputLowPass::ruleHz(
+                    SharedInputLowPass::Rule::HighestCentrePins,
+                    receivers.candidates.at(pins.best)))));
+            }
+        }
+    }
+    if (onTransverter && owner != nullptr) {
+        receive = owner;
+    }
+    if (!filterPins && receive != nullptr) {
+        out.rxBand = int(bandOf(*receive));
+    }
+    if (filterPins) {
+        out.rx = *filterPins;
+    } else if (out.rxBand >= 0) {
+        out.rx = m_ocMatrix.maskFor(Band(out.rxBand), /*tx=*/false);
+    }
+
+    const SliceModel* const transmit = txBoundSlice();
+    if (m_transmitRoute.slot >= 0) {
+        out.txBand = int(bandForTransverterSlot(m_transmitRoute.slot));
+    } else if (transmit == nullptr) {
+        out.txBand = -1;
+    } else if (transmit->transverterSlot() < 0) {
+        const quint64 hz = txNcoFrequencyForSlice(transmit);
+        out.txBand = hz > 0 ? int(bandFromFrequency(double(hz))) : out.rxBand;
+    }
+    if (out.txBand >= 0) {
+        out.tx = m_ocMatrix.maskFor(Band(out.txBand), /*tx=*/true,
+                                    m_transmitModel.isTune() || m_ocTuneHold,
+                                    m_transmitModel.isTwoToneActive());
+    }
+    return out;
+}
+
+const SliceModel* RadioModel::firstReceiverStandIn() const
+{
+    const SliceModel* found = nullptr;
+    int foundSlot = -1;
+    const SliceModel* first = nullptr;
+    for (const SliceModel* slice : m_slices) {
+        if (slice == nullptr) {
+            continue;
+        }
+        if (first == nullptr || slice->sliceIndex() < first->sliceIndex()) {
+            first = slice;
+        }
+        if (slice->streamIndex() < 0 || m_receiverManager == nullptr) {
+            continue;
+        }
+        const ReceiverConfig receiver = m_receiverManager->receiverConfig(slice->streamIndex());
+        if (!receiver.active || receiver.hardwareRx < 0) {
+            continue;
+        }
+        if (found == nullptr || receiver.hardwareRx < foundSlot
+            || (receiver.hardwareRx == foundSlot && slice->sliceIndex() < found->sliceIndex())) {
+            found = slice;
+            foundSlot = receiver.hardwareRx;
+        }
+    }
+    if (found != nullptr) {
+        return found;
+    }
+    // Every receiver stopped, as PureSignal does on some radios while it
+    // transmits, leaves the last one standing in.
+    if (const SliceModel* const last = sliceById(m_receiveStandInId)) {
+        return last;
+    }
+    return first;
+}
+
+void RadioModel::pushBandOutputs(bool always)
+{
+    // The transmit slice is changing under a key: the pins stay with the
+    // relay, and move with it after the unkey (pushTransverterTx).
+    if (m_role != Role::Local || transmitHeldForUnkey()
+        || (isTransmitting() && m_txSliceArbiter != nullptr && m_txSliceArbiter->isBindPending())) {
         return;
     }
-    const bool tune = m_transmitModel.isTune() || m_ocTuneHold;
-    const bool twoTone = m_transmitModel.isTwoToneActive();
-    QMetaObject::invokeMethod(m_connection, [conn = m_connection, tune, twoTone]() {
-        conn->setOcTxModes(tune, twoTone);
+    if (!m_connection) {
+        return;
+    }
+    if (const SliceModel* const standIn = firstReceiverStandIn()) {
+        m_receiveStandInId = standIn->sliceIndex();
+    }
+    const BandOutputs outputs = bandOutputsNow();
+    if (!always && m_bandOutputsSentTo == m_connection && outputs == m_bandOutputsSent) {
+        return;
+    }
+    m_bandOutputsSent = outputs;
+    m_bandOutputsSentTo = m_connection;
+    QMetaObject::invokeMethod(m_connection, [conn = m_connection, outputs]() {
+        conn->setBandOutputs(outputs);
     });
 }
 
@@ -27336,15 +27496,15 @@ void RadioModel::wireOcTxModes()
                                && m_moxController != nullptr && isTransmitting();
         if (releasing && m_moxController->state() == MoxState::TxToRxFlush) {
             m_ocTuneHold = false;
-            QMetaObject::invokeMethod(this, [this]() { pushOcTxModes(); },
+            QMetaObject::invokeMethod(this, [this]() { pushBandOutputs(); },
                                       Qt::QueuedConnection);
             return;
         }
         m_ocTuneHold = releasing;
-        pushOcTxModes();
+        pushBandOutputs();
     });
     connect(&m_transmitModel, &TransmitModel::twoToneActiveChanged, this,
-            [this](bool) { pushOcTxModes(); });
+            [this](bool) { pushBandOutputs(); });
     if (m_moxController != nullptr) {
         // Queued, and connected after onMoxHardwareFlipped's own queued
         // connection, so this runs after that slot has queued MOX off.
@@ -27352,7 +27512,7 @@ void RadioModel::wireOcTxModes()
                 [this](bool isTx) {
                     if (m_ocTuneHold && (!isTx || !m_transmitModel.isTune())) {
                         m_ocTuneHold = false;
-                        pushOcTxModes();
+                        pushBandOutputs();
                     }
                 },
                 Qt::QueuedConnection);
@@ -28369,6 +28529,8 @@ void RadioModel::pushTxFrequencyFromTxSlice()
         << "TX frequency pushed: " << txFreqHz << " Hz (slice "
         << slice->sliceIndex() << ", xit=" << xitOffset << ")";
 
+    // The transmit band's pins ahead of its frequency.
+    pushBandOutputs();
     QMetaObject::invokeMethod(m_connection, [conn = m_connection, txFreqHz]() {
         conn->setTxFrequency(txFreqHz);
     });
@@ -29182,6 +29344,8 @@ void RadioModel::applyReceiveRouting()
         // transmit slice's. With one slice that is m_lastBand's.
         applyAlexAntennaForBand(antennaBand(transmitSliceBand()), /*isTx=*/false);
     }
+    // The receive pins follow the slice the relays serve.
+    pushBandOutputs();
     publishReceiveConflicts();
 }
 
@@ -31156,7 +31320,7 @@ void RadioModel::republishAlexAdcSlices()
         }
 
         // The slot the connection knows this slice's receiver by, as
-        // republishReceiverVfoFrequencies finds it.
+        // receiverVfoHzBySlot finds it.
         if ((pairSlice || chain == 0) && m_receiverManager != nullptr) {
             const ReceiverConfig cfg = m_receiverManager->receiverConfig(s->streamIndex());
             if (cfg.active && cfg.hardwareRx >= 0 && cfg.hardwareRx < 32) {
@@ -31179,7 +31343,7 @@ void RadioModel::republishAlexAdcSlices()
     // hardware receiver slot counted on ADC0 (countedSlotsAdc0 above), in
     // slot order, each with its DDC centre (the stream centre the allocator
     // commands) and the VFO of the slice the connection knows the slot by
-    // (receiverVfoHzBySlot, which republishReceiverVfoFrequencies sends).
+    // (receiverVfoHzBySlot), as bandOutputsNow reads them (lowPassReceivers).
     // The HL2 Auto decision below and the low-pass reason further down both
     // read this one choice, so the band-pass state, the reason and the wire
     // agree.
@@ -31187,28 +31351,12 @@ void RadioModel::republishAlexAdcSlices()
     const SharedInputLowPass::Rule lowPassRule = hl2
         ? SharedInputLowPass::Rule::HighestCentrePins
         : SharedInputLowPass::Rule::HighestCentre;
-    QList<SharedInputLowPass::Candidate> lowPassCandidates;
-    QList<QList<const SliceModel*>> lowPassSlicesOf;
-    if (m_receiverManager != nullptr) {
-        const QVector<quint64> vfoBySlot = receiverVfoHzBySlot();
-        std::map<int, QList<const SliceModel*>> slicesOnSlot;  // slot order
-        std::map<int, quint64> centreOnSlot;
-        for (const SliceModel* s : std::as_const(countedSlices[0])) {
-            const ReceiverConfig cfg = m_receiverManager->receiverConfig(s->streamIndex());
-            if (!cfg.active || cfg.hardwareRx < 0 || cfg.hardwareRx >= 32) { continue; }
-            slicesOnSlot[cfg.hardwareRx].append(s);
-            const double centre = m_streamAllocator.streamCentreHz(s->streamIndex());
-            centreOnSlot[cfg.hardwareRx] = (std::isfinite(centre) && centre > 0.0)
-                ? static_cast<quint64>(std::llround(centre)) : 0;
-        }
-        for (const auto& [slot, list] : slicesOnSlot) {
-            const quint64 vfo = (slot < vfoBySlot.size()) ? vfoBySlot.at(slot) : 0;
-            lowPassCandidates.append({slot, centreOnSlot[slot], vfo});
-            lowPassSlicesOf.append(list);
-        }
-    }
+    const LowPassReceivers lowPass = lowPassReceivers(
+        QList<const SliceModel*>(countedSlices[0].cbegin(), countedSlices[0].cend()));
+    const QList<SharedInputLowPass::Candidate>& lowPassCandidates = lowPass.candidates;
+    const QList<QList<const SliceModel*>>& lowPassSlicesOf = lowPass.slicesOf;
     // On the HL2 the pins and the high-pass come from hl2ReceivePins, the
-    // call the connection sends them from; its receiver is the low-pass's.
+    // call bandOutputsNow sends them from; its receiver is the low-pass's.
     const SharedInputLowPass::Hl2ReceivePins hl2Rx = hl2
         ? SharedInputLowPass::hl2ReceivePins(m_ocMatrix, lowPassCandidates)
         : SharedInputLowPass::Hl2ReceivePins{};
@@ -31682,6 +31830,8 @@ void RadioModel::republishAlexAdcSlices()
         return;
     }
 
+    // On the HL2 the receive pins follow the slices counted above.
+    pushBandOutputs();
     // Marshal to the connection worker thread, same as applyAlexAntennaForBand.
     RadioConnection* conn = m_connection;
     QMetaObject::invokeMethod(conn, [conn, bpf]() {
@@ -34491,9 +34641,8 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
         // reconnect, so the fresh connection has to be told which chain is
         // filtered and which is wide before the first tune moves anything.
         republishAlexAdcSlices();
-        // Plan Task 14: and which VFO each receiver slot serves, for the OC
-        // band.
-        republishReceiverVfoFrequencies();
+        // Plan Task 14: and the band outputs.
+        pushBandOutputs(/*always=*/true);
         // Plan Task 14 and its fix wave: and the Alex tab's saved high-pass
         // switches.
         applyAlexHpfSwitchSettings();
@@ -35535,7 +35684,7 @@ void RadioModel::finishCutShortTuneStart(quint64 tag)
     // TUNE's own unkey).
     if (m_ocTuneHold) {
         m_ocTuneHold = false;
-        pushOcTxModes();
+        pushBandOutputs();
     }
     completeTuneOff();
 }
@@ -36038,6 +36187,7 @@ void RadioModel::setTune(bool on)
             const QPointer<RadioConnection> tuneConnection(conn);
             QMetaObject::invokeMethod(this, [this, serial, tuneConnection, wireHz]() {
                 if (!tuneCycleCurrent(serial) || !tuneConnection || m_connection != tuneConnection) { return; }
+                pushBandOutputs();
                 QMetaObject::invokeMethod(tuneConnection, [tuneConnection, wireHz]() {
                     if (tuneConnection) { tuneConnection->setTxFrequency(wireHz); }
                 });
@@ -37286,6 +37436,7 @@ void RadioModel::completeTuneOff()
         const QPointer<RadioConnection> tuneConnection(conn);
         QMetaObject::invokeMethod(this, [this, serial, tuneConnection, dialHz]() {
             if (!tuneCycleCurrent(serial) || !tuneConnection || m_connection != tuneConnection) { return; }
+            pushBandOutputs();
             QMetaObject::invokeMethod(tuneConnection, [tuneConnection, dialHz]() {
                 if (tuneConnection) { tuneConnection->setTxFrequency(dialHz); }
             });
@@ -38815,6 +38966,8 @@ void RadioModel::onMoxHardwareFlipped(bool isTx)
     //         Alex.getAlex().UpdateAlexAntSelection(rx1_band, _mox, alex_ant_ctrl_enabled, false);
     if (isTx) {
         applyAlexAntennaForBand(band, /*isTx=*/true);
+        // The transmit pins ahead of every key, changed or not.
+        pushBandOutputs(/*always=*/true);
     } else {
         applyReceiveRouting();
     }
@@ -39941,42 +40094,40 @@ void RadioModel::flushRemoteDspOptionsApply()
 }
 
 // ---------------------------------------------------------------------------
-// republishReceiverVfoFrequencies (plan Task 14)
-//
-// Thetis selects the OC outputs from the band of a VFO frequency, never
-// from a DDC centre:
-//   From Thetis console.cs:45950-45951 [v2.10.3.15]
-//     Band lo_band = BandByFreq(XVTRForm.TranslateFreq(VFOAFreq), rx1_xvtr_index, current_region);
-//     Band lo_bandb = BandByFreq(XVTRForm.TranslateFreq(VFOBFreq), rx2_xvtr_index, current_region);
-//
-//     if (penny_ext_ctrl_enabled) //MW0LGE_21k
-// The connection knows each slot's DDC centre (hardwareFrequencyChanged)
-// but not which slice VFO that slot serves, and under CTUN the two can name
-// different bands near an edge. This hands it the VFO of the slice on each
-// live slot, indexed by the slot ReceiverManager routed the slice's stream
-// to (the same index hardwareSlotsChanged reports). Several slices can share
-// one stream; the lowest slice letter speaks for the slot, as VFO A does for
-// Thetis's RX1. A slot with no slice gets 0.
+// lowPassReceivers: `counted` grouped by hardware receiver slot, in slot
+// order, each slot with its DDC centre and the VFO of the slice it is known
+// by. What the shared-input low-pass and the HL2's receive pins choose from.
 // ---------------------------------------------------------------------------
-void RadioModel::republishReceiverVfoFrequencies()
+RadioModel::LowPassReceivers RadioModel::lowPassReceivers(
+    const QList<const SliceModel*>& counted) const
 {
-    if (m_connection == nullptr || m_receiverManager == nullptr) {
-        return;
+    LowPassReceivers receivers;
+    if (m_receiverManager == nullptr) {
+        return receivers;
     }
-
-    const QVector<quint64> vfoHz = receiverVfoHzBySlot();
-    RadioConnection* conn = m_connection;
-    QMetaObject::invokeMethod(conn, [conn, vfoHz]() {
-        conn->setReceiverVfoFrequencies(vfoHz);
-    });
+    const QVector<quint64> vfoBySlot = receiverVfoHzBySlot();
+    std::map<int, QList<const SliceModel*>> slicesOnSlot;  // slot order
+    std::map<int, quint64> centreOnSlot;
+    for (const SliceModel* s : counted) {
+        const ReceiverConfig cfg = m_receiverManager->receiverConfig(s->streamIndex());
+        if (!cfg.active || cfg.hardwareRx < 0 || cfg.hardwareRx >= 32) { continue; }
+        slicesOnSlot[cfg.hardwareRx].append(s);
+        const double centre = m_streamAllocator.streamCentreHz(s->streamIndex());
+        centreOnSlot[cfg.hardwareRx] = (std::isfinite(centre) && centre > 0.0)
+            ? static_cast<quint64>(std::llround(centre)) : 0;
+    }
+    for (const auto& [slot, list] : slicesOnSlot) {
+        const quint64 vfo = (slot < vfoBySlot.size()) ? vfoBySlot.at(slot) : 0;
+        receivers.candidates.append({slot, centreOnSlot[slot], vfo});
+        receivers.slicesOf.append(list);
+    }
+    return receivers;
 }
 
 // ---------------------------------------------------------------------------
 // receiverVfoHzBySlot: each hardware receiver slot's slice VFO, the lowest
-// slice index on a slot holding it; 0 where no slice is. What
-// republishReceiverVfoFrequencies sends the connection, and what the
-// shared-input low-pass reason reads (republishAlexAdcSlices), so both see
-// the same VFO per slot.
+// slice index on a slot holding it, as VFO A does for Thetis's RX1; 0 where
+// no slice is.
 // ---------------------------------------------------------------------------
 QVector<quint64> RadioModel::receiverVfoHzBySlot() const
 {

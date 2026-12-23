@@ -40,6 +40,10 @@
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code)
 //   2026-12-22 - Transverters (VHF0-VHF13): the matrix has their bands.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the TX pin actions are kept per
+//                group, as Thetis keeps them (OcGroup, ocGroupForBand), and
+//                extCtrlBandIndex places VHF0 to VHF13. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Penny.cs header ===
@@ -165,6 +169,23 @@ mw0lge@grange-lane.co.uk
 
 namespace NereusSDR {
 
+// The bands that share one set of TX pin actions.
+//   From Thetis HPSDR/Penny.cs:71, 96 [v2.10.3.15]
+//     private TXPinActions[,] TXPinAction = new TXPinActions[3,7]; // group=0-2, 7 output pins = 0-6
+//     //group 0-2, 0=B160-B2M, 1=VHF0-VHF11, 2=B120-B11
+enum class OcGroup { Hf, Transverter, Swl };
+inline constexpr int kOcGroupCount = 3;
+
+// From Thetis HPSDR/Penny.cs:202-257 [v2.10.3.15] getGroup: 0 is GEN, 160 m
+// to 2 m and WWV, 1 VHF0 to VHF13, 2 the SWL bands. XVTR, which Thetis does
+// not have, counts as HF.
+constexpr OcGroup ocGroupForBand(Band band) noexcept
+{
+    if (isTransverterBand(band)) { return OcGroup::Transverter; }
+    if (band >= Band::SwlFirst && band <= Band::SwlLast) { return OcGroup::Swl; }
+    return OcGroup::Hf;
+}
+
 // OC (open-collector) output assignments per band per pin per
 // {RX, TX}. Plus TX Pin Action mapping (which pin triggers on
 // which TX event: MOX, Tune, TwoTone, MOX+Tune, MOX+TwoTone,
@@ -225,7 +246,7 @@ public:
     // over mi0bot's Band enum (enums.cs:272-325 [@c26a8a4]): B160M .. B6M
     // are 0 .. 10, B2M 11, WWV 12, VHF0 .. VHF13 13 .. 26, BLMF 27, B120M
     // .. B11M 28 .. 40. GEN comes before B160M (-1); NereusSDR's XVTR has
-    // no place in that enum and is -1 too.
+    // no place in that enum and is -1 too. BLMF (27) has no NereusSDR band.
     // NereusSDR uses it only for mi0bot's range test (idx < 0 or idx > 40
     // sends no pins, Penny.cs:162-165 [@c26a8a4]); which receiver's band
     // the pins follow is ordered by frequency (SharedInputLowPass.h,
@@ -238,6 +259,7 @@ public:
         }
         if (band == Band::Band2m) { return 11; }
         if (band == Band::WWV)    { return 12; }
+        if (isTransverterBand(band)) { return 13 + n - static_cast<int>(Band::VHF0); }
         if (n >= static_cast<int>(Band::SwlFirst) && n <= static_cast<int>(Band::SwlLast)) {
             return 28 + (n - static_cast<int>(Band::SwlFirst));
         }
@@ -245,13 +267,16 @@ public:
     }
 
     // ── TX pin action mapping ───────────────────────────────────────────────
-    // From Thetis HPSDR/Penny.cs:94-100 [@501e3f5] setTXPinAction
-    // (group dimension collapsed: NereusSDR tracks one action per pin)
-    TXPinAction pinAction(int pin) const;
-    void        setPinAction(int pin, TXPinAction action);
+    // From Thetis HPSDR/Penny.cs:94-100 [v2.10.3.15] setTXPinAction
+    TXPinAction pinAction(OcGroup group, int pin) const;
+    void        setPinAction(OcGroup group, int pin, TXPinAction action);
 
     // Clears every RX and TX pin of one band.
     void clearBand(Band band);
+
+    // Clears every transverter band's pins and puts the transverter group's
+    // TX pin actions back to MoxTuneTwoTone, as one change.
+    void resetTransverters();
 
     // ── Persistence ─────────────────────────────────────────────────────────
     void setMacAddress(const QString& mac);
@@ -273,9 +298,8 @@ private:
     // [band][pin][tx?] — 3D bool array, matches Thetis RXABitMasks[] / TXABitMasks[]
     std::array<std::array<std::array<bool, 2>, kPinCount>, kBandCount> m_pins{};
 
-    // [pin] — per-pin TX action, matches Thetis TXPinAction[group,pin]
-    // (group dimension collapsed: UI tracks one action per pin, not per group)
-    std::array<TXPinAction, kPinCount> m_pinActions{};
+    // [group][pin] — per-pin TX action, matches Thetis TXPinAction[group,pin]
+    std::array<std::array<TXPinAction, kPinCount>, kOcGroupCount> m_pinActions{};
 
     QString m_mac;
 
@@ -291,8 +315,13 @@ private:
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
     // Callers hold m_lock for reading.
-    quint8 adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone) const;
+    quint8 adjustForTxAction(OcGroup group, quint8 bits, bool tx, bool tune, bool twoTone) const;
     static quint8 adjustForRx(quint8 bits);
+
+    // hardware/<mac>/oc/actions/pin<n>/action for the HF group, as before
+    // the groups; hardware/<mac>/oc/actions/<group>/pin<n>/action for the
+    // other two.
+    QString actionKey(OcGroup group, int pin) const;
 
     // Persistence slug for a TXPinAction value
     static QString actionSlug(TXPinAction action);

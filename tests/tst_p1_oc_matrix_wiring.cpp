@@ -1,8 +1,10 @@
 // no-port-check: smoke test for P1RadioConnection ↔ OcMatrix wiring.
-// Verifies that ctx.ocByte is sourced from OcMatrix::maskFor(currentBand, mox)
-// when an OcMatrix is wired, and falls through to legacy m_ocOutput=0 otherwise.
+// Verifies that ctx.ocByte is the receive byte unkeyed and the transmit byte
+// keyed (setBandOutputs), and 0 until they arrive.
 // Phase 3P-D Task 3.
 
+// 2026-12-22: Transverters (VHF0-VHF13): driven through setBandOutputs.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include "core/P1RadioConnection.h"
 #include "core/OcMatrix.h"
@@ -10,13 +12,24 @@
 
 using namespace NereusSDR;
 
+namespace {
+
+// What RadioModel sends for a slice on `band`.
+BandOutputs outputsFor(const OcMatrix& matrix, Band band)
+{
+    return {.rx = matrix.maskFor(band, false), .tx = matrix.maskFor(band, true),
+            .rxBand = int(band), .txBand = int(band)};
+}
+
+} // namespace
+
 class TestP1OcMatrixWiring : public QObject {
     Q_OBJECT
 
 private slots:
-    // Without an OcMatrix wired, P1 falls through to legacy m_ocOutput=0.
+    // Before any band outputs arrive the byte is 0.
     // Bank 0 C2 = (m_ocOutput << 1) & 0xFE — with m_ocOutput=0, byte 2 = 0.
-    void no_matrix_falls_through_to_zero()
+    void no_band_outputs_send_zero()
     {
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
@@ -39,7 +52,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band20m));
         conn.setReceiverFrequency(0, 14'100'000ULL);  // 20m
         conn.setMox(false);
 
@@ -60,7 +73,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band40m));
         conn.setReceiverFrequency(0, 7'100'000ULL);  // 40m
         conn.setMox(true);
 
@@ -72,28 +85,36 @@ private slots:
         QCOMPARE(int(buf[2]), 0x04);
     }
 
-    // Detaching the matrix (setOcMatrix(nullptr)) falls back to legacy 0.
-    void matrix_detach_falls_back_to_zero()
+    // Pins cleared: the byte goes back to 0.
+    void cleared_pins_send_zero()
     {
-        OcMatrix matrix;
-        matrix.setPin(Band::Band20m, 0, false, true);
-
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
-        conn.setReceiverFrequency(0, 14'100'000ULL);  // 20m
         conn.setMox(false);
 
-        // First with matrix — should be 0x02
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs({.rx = 0x01});
         quint8 buf[5] = {};
         conn.composeCcForBankForTest(0, buf);
         QCOMPARE(int(buf[2]), 0x02);
 
-        // Now detach — should fall back to 0
-        conn.setOcMatrix(nullptr);
+        conn.setBandOutputs({});
         memset(buf, 0, sizeof(buf));
         conn.composeCcForBankForTest(0, buf);
         QCOMPARE(int(buf[2]), 0x00);
+    }
+
+    // On a transverter the receive pins are the transverter's own, so the
+    // bypass leaves them.
+    void hl2_bypass_leaves_a_transverters_pins()
+    {
+        P1RadioConnection conn(nullptr);
+        conn.setBoardForTest(HPSDRHW::HermesLite);
+        conn.setBandOutputs({.rx = 0x01, .rxBand = int(Band::VHF0)});
+        conn.setMox(false);
+        conn.setAlexRxBpf(AlexRxBpf{.hpfBitsAdc0 = 0x20});
+        quint8 buf[5] = {};
+        conn.composeCcForBankForTest(0, buf);
+        QCOMPARE(int(buf[2]), 0x02);
     }
 
     // ── HL2 N2ADR bypass routing (2026-08-01) ──────────────────────────────
@@ -121,7 +142,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::HermesLite);
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band20m));
         conn.setReceiverFrequency(0, 14'200'000ULL);  // 20m
         conn.setMox(false);
         conn.setAlexRxBpf(AlexRxBpf{.hpfBitsAdc0 = 0x20});  // AlexController: Bypass
@@ -140,7 +161,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::HermesLite);
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band20m));
         conn.setReceiverFrequency(0, 14'200'000ULL);  // 20m
         conn.setMox(false);
         // A real Filtered decision: any value other than the 0x20 sentinel.
@@ -160,7 +181,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::HermesLite);
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band20m));
         conn.setReceiverFrequency(0, 14'200'000ULL);  // 20m
         conn.setMox(false);
         // No setAlexRxBpf() call at all: m_alexRxHpfOverride stays at its
@@ -179,7 +200,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);  // has Alex; not the OC-driven path
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band20m));
         conn.setReceiverFrequency(0, 14'200'000ULL);
         conn.setMox(false);
         conn.setAlexRxBpf(AlexRxBpf{.hpfBitsAdc0 = 0x20});  // bypass decision present
@@ -201,7 +222,7 @@ private slots:
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::HermesLite);
-        conn.setOcMatrix(&matrix);
+        conn.setBandOutputs(outputsFor(matrix, Band::Band40m));
         conn.setReceiverFrequency(0, 7'150'000ULL);  // 40m
         conn.setMox(true);
         conn.setAlexRxBpf(AlexRxBpf{.hpfBitsAdc0 = 0x20});  // some OTHER RX slice conflicts

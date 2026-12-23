@@ -536,8 +536,9 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   and WWV), 1 is VHF0 to VHF13, 2 is the SWL bands (`Console/HPSDR/Penny.cs:71`, `getGroup`
   `:202-257`). `OcMatrix::pinAction` and `setPinAction` take an `OcGroup { Hf, Transverter, Swl }`.
   Today's single set becomes the Hf group's. The others default to MOX, TUNE and 2-Tone, Thetis's
-  initial value (`Penny.cs:59`). Keys gain the group: `.../oc/actions/<group>/pin<n>/action`, with
-  today's key read once as the Hf group's.
+  initial value (`Penny.cs:59`). The Hf group keeps today's key, `.../oc/actions/pin<n>/action`, so
+  nothing moves and an older version still reads it; the others are
+  `.../oc/actions/{transverter,swl}/pin<n>/action`.
 - **maskFor applies the actions.** Done on main since 2026-10-26 (`OcMatrix.cpp:157-240`), with one
   action per pin. What is left is to look the action up in the band's group. The rule it ports, for
   reference:
@@ -565,8 +566,9 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   `RadioModel` computes both masks and pushes them through
   `RadioConnection::setBandOutputs(BandOutputs)`, `struct BandOutputs { quint8 rx{0}; quint8
   tx{0}; }`, where `tx` already has the actions applied for the current TUNE and 2-Tone state. It
-  pushes on any change to those inputs and before the MOX flip. The connections pick `rx` or `tx`
-  by their MOX state and stop reading the band from a frequency (`ocBandFrequencyHz` goes).
+  pushes on any change to those inputs and before the MOX flip, right after the relay when the
+  transverter changes, and holds a change of transmit slice until the unkey with the relay. The
+  connections pick `rx` or `tx` by their MOX state and stop reading the band from a frequency (`ocBandFrequencyHz` goes).
 - **USB band output cable.** It sends 0 on a transverter, because Thetis's table has no code for one
   (`UsbBcdOutput.cpp:349-360`). A test pins it, so growing the band list cannot change it.
 - **Anvelina DX outputs** 7 to 10 are plain switches with no band, so nothing changes.

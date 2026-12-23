@@ -21,6 +21,8 @@
 //                handover; the receive slice stays CWU (J.J. Boyd KG4VCF,
 //                AI-assisted: OpenAI Codex).
 
+// 2026-12-22: Transverters (VHF0-VHF13): the connection gets the masked bytes (setBandOutputs).
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
 #include <QCoreApplication>
@@ -59,8 +61,16 @@ int p1OcByte(P1RadioConnection& conn)
     return int(buf[2]) >> 1;
 }
 
-// Logs MOX and the OC TUNE / two-tone pair in arrival order; the base
-// stores the pair, so ocTune() / ocTwoTone() read back what arrived.
+// What RadioModel sends for a slice on 20 m.
+BandOutputs outputsFor(const OcMatrix& m, bool tune = false, bool twoTone = false)
+{
+    return {.rx = m.maskFor(Band::Band20m, false),
+            .tx = m.maskFor(Band::Band20m, true, tune, twoTone)};
+}
+
+// Logs MOX and TUNE's pin in arrival order. prepare() gives every band a
+// TUNE-only pin 1 and a two-tone-only pin 2, so ocTune() / ocTwoTone() read
+// back the state the transmit pins were made for.
 class OcLoggingConnection : public RadioConnection {
     Q_OBJECT
 public:
@@ -97,11 +107,14 @@ public:
     void setMicPTTDisabled(bool) override {}
     void setMicXlr(bool) override {}
 
-protected:
-    void onOcTxModesChanged() override
+    void setBandOutputs(BandOutputs outputs) override
     {
-        log << QStringLiteral("tune:%1").arg(int(ocTune()));
+        const bool before = ocTune();
+        RadioConnection::setBandOutputs(outputs);
+        if (ocTune() != before) { log << QStringLiteral("tune:%1").arg(int(ocTune())); }
     }
+    bool ocTune() const { return (bandOutputs().tx & 0x01) != 0; }
+    bool ocTwoTone() const { return (bandOutputs().tx & 0x02) != 0; }
 };
 
 void pump()
@@ -116,6 +129,13 @@ void pump()
 void prepare(RadioModel& model, OcLoggingConnection& conn)
 {
     model.setCapsForTest(/*hasAlex=*/false);
+    OcMatrix& pins = model.ocMatrixMutable();
+    for (int band = 0; band < int(Band::Count); ++band) {
+        pins.setPin(Band(band), 0, /*tx=*/true, true);
+        pins.setPin(Band(band), 1, /*tx=*/true, true);
+    }
+    pins.setPinAction(OcGroup::Hf, 0, Action::Tune);
+    pins.setPinAction(OcGroup::Hf, 1, Action::TwoTone);
     model.injectConnectionForTest(&conn);
     model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
     model.setTuneOffSettleMsForTest(0);
@@ -163,7 +183,7 @@ private slots:
 
         OcMatrix m;
         m.setPin(Band::Band20m, /*pin=*/0, /*tx=*/true, true);
-        m.setPinAction(0, Action(action));
+        m.setPinAction(OcGroup::Hf, 0, Action(action));
 
         QCOMPARE(int(m.maskFor(Band::Band20m, true, false, false)), tx);
         QCOMPARE(int(m.maskFor(Band::Band20m, true, true, false)), tune);
@@ -178,7 +198,7 @@ private slots:
         for (int a = 0; a < int(Action::Count); ++a) {
             OcMatrix m;
             m.setPin(Band::Band40m, /*pin=*/2, /*tx=*/false, true);
-            m.setPinAction(2, Action(a));
+            m.setPinAction(OcGroup::Hf, 2, Action(a));
             for (int t = 0; t < 4; ++t) {
                 const bool tune = (t & 1) != 0;
                 const bool twoTone = (t & 2) != 0;
@@ -215,18 +235,18 @@ private slots:
         }
     }
 
-    // The P1 OC byte reads the connection's TUNE flag while keyed.
+    // The P1 OC byte is the transmit byte in force while keyed.
     void p1_wire_applies_tune()
     {
         OcMatrix m;
         m.setPin(Band::Band20m, 0, /*tx=*/true, true);   // MOX-only pin
         m.setPin(Band::Band20m, 1, /*tx=*/true, true);   // TUNE-only pin
-        m.setPinAction(0, Action::Mox);
-        m.setPinAction(1, Action::Tune);
+        m.setPinAction(OcGroup::Hf, 0, Action::Mox);
+        m.setPinAction(OcGroup::Hf, 1, Action::Tune);
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
-        conn.setOcMatrix(&m);
+        conn.setBandOutputs(outputsFor(m));
         conn.setReceiverFrequency(0, 14'100'000ULL);
         conn.setTxFrequency(14'100'000ULL);
 
@@ -235,7 +255,7 @@ private slots:
         conn.setMox(false);
 
         // TUNE's flag arrives ahead of the key, as RadioModel queues it.
-        conn.setOcTxModes(/*tune=*/true, /*twoTone=*/false);
+        conn.setBandOutputs(outputsFor(m, /*tune=*/true));
         conn.setMox(true);
         QCOMPARE(p1OcByte(conn), 0x02);   // TUNE: the TUNE pin only
     }
@@ -247,20 +267,19 @@ private slots:
     {
         OcMatrix m;
         m.setPin(Band::Band20m, 0, /*tx=*/true, true);
-        m.setPinAction(0, Action::Mox);
+        m.setPinAction(OcGroup::Hf, 0, Action::Mox);
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
-        conn.setOcMatrix(&m);
+        conn.setBandOutputs(outputsFor(m));
         conn.setReceiverFrequency(0, 14'100'000ULL);
         conn.setTxFrequency(14'100'000ULL);
 
-        conn.setOcTxModes(true, false);
+        conn.setBandOutputs(outputsFor(m, true));
         conn.setMox(true);
         QCOMPARE(p1OcByte(conn), 0x00);
 
-        conn.setOcTxModes(false, false);
-        QVERIFY(!conn.ocTune());
+        conn.setBandOutputs(outputsFor(m));
         QCOMPARE(p1OcByte(conn), 0x01);
         conn.setMox(false);
     }
@@ -446,18 +465,17 @@ private slots:
     {
         OcMatrix m;
         m.setPin(Band::Band20m, 0, /*tx=*/true, true);
-        m.setPinAction(0, Action::TwoTone);
+        m.setPinAction(OcGroup::Hf, 0, Action::TwoTone);
 
         P1RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::Hermes);
-        conn.setOcMatrix(&m);
+        conn.setBandOutputs(outputsFor(m));
         conn.setReceiverFrequency(0, 14'100'000ULL);
         conn.setTxFrequency(14'100'000ULL);
 
         conn.setMox(true);
         QCOMPARE(p1OcByte(conn), 0x00);
-        conn.setOcTxModes(false, true);
-        QVERIFY(conn.ocTwoTone());
+        conn.setBandOutputs(outputsFor(m, false, true));
         QCOMPARE(p1OcByte(conn), 0x01);
     }
 };

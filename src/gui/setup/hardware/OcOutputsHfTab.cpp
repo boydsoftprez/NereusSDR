@@ -46,8 +46,9 @@
 //                and leftover height goes to the bottom of the tab instead of
 //                a blank band above the TX Pin Action header row. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
-//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone; the TX
+//                Pin Action box is OcPinActionBox. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 //
 //=================================================================
@@ -92,6 +93,7 @@
 #include "core/accessories/UsbBcdOutput.h"
 #include "IndicatorColumn.h"
 #include "HardwareTransmitGate.h"
+#include "OcPinActionBox.h"
 #include "gui/UnbuiltFeatures.h"
 #include "gui/setup/SetupFit.h"
 
@@ -120,18 +122,6 @@
 #include <QVBoxLayout>
 
 namespace NereusSDR {
-
-// Human-readable labels for each TXPinAction value.
-// Mirrors Thetis enums.cs:443-457 TXPinActions [@501e3f5].
-static const char* kActionLabels[7] = {
-    "MOX",             // TXPinAction::Mox
-    "Tune",            // TXPinAction::Tune
-    "TwoTone",         // TXPinAction::TwoTone
-    "MOX+Tune",        // TXPinAction::MoxTune
-    "MOX+TwoTone",     // TXPinAction::MoxTwoTone
-    "Tune+TwoTone",    // TXPinAction::TuneTwoTone
-    "MOX+Tune+TwoTone" // TXPinAction::MoxTuneTwoTone
-};
 
 // Returns true if the band should be greyed out (GEN/WWV have no OC sense)
 static bool bandIsGrey(Band b)
@@ -258,64 +248,9 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
 
         // ── TX Pin Action mapping ────────────────────────────────────────────
         // Source: Thetis setup.designer.cs grpTransmitPinActionHF [@501e3f5]
-        // Each of the 7 pins gets ONE action (radio-button semantic via exclusive
-        // QButtonGroup per pin row, but we use individual QCheckBoxes with mutual
-        // exclusion handled in toggled() to match Thetis's single-select behaviour).
         {
-            auto* actionGroup = new QGroupBox(tr("TX Pin Action mapping"), this);
-            auto* grid = new QVBoxLayout(actionGroup);
-            grid->setSpacing(2);
-
-            // Header row: action column labels
-            {
-                auto* hdrRow = new QHBoxLayout();
-                hdrRow->addWidget(new QLabel(tr("Pin"), actionGroup), 1);
-                for (int a = 0; a < kActionCount; ++a) {
-                    // D25: the header may break after a "+" (a zero-width
-                    // space), so the group fits a narrow window.
-                    auto* lbl = new QLabel(QString::fromUtf8(kActionLabels[a])
-                                               .replace(QLatin1Char('+'),
-                                                        QStringLiteral("+\u200B")),
-                                           actionGroup);
-                    lbl->setAlignment(Qt::AlignCenter);
-                    lbl->setWordWrap(true);
-                    hdrRow->addWidget(lbl, 2);
-                }
-                grid->addLayout(hdrRow);
-            }
-
-            // One row per pin
-            for (int pin = 0; pin < kPinCount; ++pin) {
-                auto* pinRow = new QHBoxLayout();
-                auto* pinLbl = new QLabel(tr("Pin %1").arg(pin + 1), actionGroup);
-                pinRow->addWidget(pinLbl, 1);
-
-                for (int a = 0; a < kActionCount; ++a) {
-                    auto* cb = new QCheckBox(actionGroup);
-                    cb->setToolTip(tr("Pin %1: %2").arg(pin + 1)
-                                        .arg(QString::fromUtf8(kActionLabels[a])));
-                    // Mutual-exclusion: only one action active per pin
-                    connect(cb, &QCheckBox::toggled, this,
-                            [this, pin, a](bool checked) {
-                                if (m_syncing || !checked) { return; }
-                                QSignalBlocker outerBlocker(this);
-                                // Uncheck sibling actions on this pin
-                                for (int other = 0; other < kActionCount; ++other) {
-                                    if (other != a && m_actionChecks[pin][other]) {
-                                        QSignalBlocker b(m_actionChecks[pin][other]);
-                                        m_actionChecks[pin][other]->setChecked(false);
-                                    }
-                                }
-                                // Write to matrix
-                                m_ocMatrix->setPinAction(pin,
-                                    static_cast<OcMatrix::TXPinAction>(a));
-                            });
-                    m_actionChecks[pin][a] = cb;
-                    pinRow->addWidget(cb, 2, Qt::AlignHCenter);
-                }
-                grid->addLayout(pinRow);
-            }
-
+            auto* actionGroup = new OcPinActionBox(tr("TX Pin Action mapping"), m_ocMatrix,
+                                                   OcGroup::Hf, this);
             bottomRow->addWidget(actionGroup, 3);
             m_actionGroup = actionGroup;
         }
@@ -700,16 +635,6 @@ void OcOutputsHfTab::syncFromMatrix()
             }
             if (m_txPins[bi][pin]) {
                 m_txPins[bi][pin]->setChecked(m_ocMatrix->pinEnabled(band, pin, true));
-            }
-        }
-    }
-
-    // Sync pin action checkboxes — one column active per pin row
-    for (int pin = 0; pin < kPinCount; ++pin) {
-        int activeAction = static_cast<int>(m_ocMatrix->pinAction(pin));
-        for (int a = 0; a < kActionCount; ++a) {
-            if (m_actionChecks[pin][a]) {
-                m_actionChecks[pin][a]->setChecked(a == activeAction);
             }
         }
     }

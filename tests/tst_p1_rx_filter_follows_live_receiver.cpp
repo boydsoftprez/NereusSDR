@@ -47,6 +47,8 @@
 //                Anthropic Claude Code.
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): the pins come from the model's own matrix.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
 #include "core/AppSettings.h"
@@ -112,7 +114,6 @@ struct Session {
 
         model.setBoardForTest(board);
         conn.setBoardForTest(board);
-        conn.setOcMatrix(&oc);
         model.injectConnectionForTest(&conn);
         detach.model = &model;
         model.wireReceiverManagerHardwarePushesForTest();
@@ -139,8 +140,8 @@ struct Session {
             ->receiverConfig(model.sliceById(id)->streamIndex()).hardwareRx;
     }
 
-    OcMatrix         oc;
     RadioModel       model;
+    OcMatrix&        oc{model.ocMatrixMutable()};
     ConnectedP1      conn;
     DetachConnection detach;
 };

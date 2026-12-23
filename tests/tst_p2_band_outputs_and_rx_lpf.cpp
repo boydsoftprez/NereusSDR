@@ -32,6 +32,8 @@
 //    lower band put slice A behind B's low-pass.
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): the pins come from the model's own matrix.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
 #include "core/AppSettings.h"
@@ -125,7 +127,6 @@ struct G2Session {
 
         model.setBoardForTest(HPSDRHW::Saturn);
         conn.setBoardForTest(HPSDRHW::Saturn);
-        conn.setOcMatrix(&oc);
         model.configureStreamPool(5, 5, 192000);
         model.receiverManager()->setP2Codec(&codec);
         model.injectConnectionForTest(&conn);
@@ -144,9 +145,9 @@ struct G2Session {
         return id;
     }
 
-    OcMatrix         oc;
     P2CodecSaturn    codec;
     RadioModel       model;
+    OcMatrix&        oc{model.ocMatrixMutable()};
     ConnectedP2      conn;
     DetachConnection detach;
 };

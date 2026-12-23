@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the band outputs for receive and
+//               transmit are computed here and sent to the connection
+//               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22 - bandPlanCheckForTxSlice takes onAir: a key already on is
 //                 checked against the transverter's range alone. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code.
@@ -1142,6 +1146,7 @@
 #include "core/CalibrationController.h"
 #include "core/RadioDiscovery.h"
 #include "core/RadioConnection.h"
+#include "core/SharedInputLowPass.h"
 #include "core/codec/CwWireState.h"   // CW transmit: the pushed wire state
 #include "core/HardwareProfile.h"
 #include "core/codec/CodecContext.h"  // SliceConfig (Phase 3F Sub-Epic B Task 16)
@@ -8251,11 +8256,19 @@ private:
     // R-SPK-15: the CW or Tune flag, sent to the connection on a change.
     bool computeSidetoneExpected() const;
     void refreshSidetoneExpected();
-    // The OC transmit pin actions' TUNE and two-tone inputs
-    // (RadioConnection::setOcTxModes), queued to the connection's thread as
-    // setMox is. TUNE is isTune() or m_ocTuneHold.
-    void pushOcTxModes();
-    // Constructor wiring for pushOcTxModes and m_ocTuneHold.
+    // The band outputs (RadioConnection::setBandOutputs), queued to the
+    // connection's thread as setMox is. Called on every change of what they
+    // are made from; sends only a change unless `always`. Nothing moves while
+    // the transmit slice is changing under a key.
+    void pushBandOutputs(bool always = false);
+    BandOutputs bandOutputsNow() const;
+    // The slice whose receiver stands in for RX1: the lowest running.
+    const SliceModel* firstReceiverStandIn() const;
+    int m_receiveStandInId{-1};
+    BandOutputs m_bandOutputsSent;
+    const RadioConnection* m_bandOutputsSentTo{nullptr};
+    // Constructor wiring for the TX pin actions' TUNE and two-tone state and
+    // for m_ocTuneHold.
     void wireOcTxModes();
     // R-CW-39: the computer sidetone (AudioEngine::setCwSidetoneRun) runs
     // while the transmit slice is in CW with cwSidetone and
@@ -8702,14 +8715,17 @@ public:
     /// made the first one deaf.
     void republishAlexAdcSlices();
 
-    /// Plan Task 14: tell the connection the VFO frequency of the slice each
-    /// hardware receiver slot serves, so the OC outputs take their band from
-    /// a VFO (Thetis BandByFreq(VFOAFreq)) and not from a DDC centre, which
-    /// differs under CTUN. Where several slices share a slot, the lowest
-    /// slice letter speaks for it, as VFO A does in Thetis. Runs on the same
-    /// triggers as republishAlexAdcSlices.
-    void republishReceiverVfoFrequencies();
+    /// The VFO frequency of the slice each hardware receiver slot serves.
+    /// Where several slices share a slot, the lowest slice letter speaks for
+    /// it, as VFO A does in Thetis.
     QVector<quint64> receiverVfoHzBySlot() const;
+    /// The receivers a low-pass on a shared input chooses from, and the
+    /// slices on each.
+    struct LowPassReceivers {
+        QList<SharedInputLowPass::Candidate> candidates;
+        QList<QList<const SliceModel*>> slicesOf;
+    };
+    LowPassReceivers lowPassReceivers(const QList<const SliceModel*>& counted) const;
 
     /// Phase 3F Sub-Epic I closeout, defect H1: put the DSP side of the pool
     /// back in step with the allocator after anything moves a stream's rate

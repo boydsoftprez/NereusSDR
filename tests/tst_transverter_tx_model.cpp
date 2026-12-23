@@ -18,6 +18,8 @@
 //   2026-12-22 - Moves, edits and keys while on the air or being released:
 //                the range, the drive, the relay, the PA and the SWR
 //                protection. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - The output pins. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -34,6 +36,7 @@
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/MoxController.h"
+#include "core/OcMatrix.h"
 #include "core/PaProfile.h"
 #include "core/PaProfileManager.h"
 #include "core/RadioConnection.h"
@@ -105,6 +108,7 @@ public:
     QStringList log;
     QList<int> drives;
     quint64 asked{0};
+    bool logPins{false};
 
     LogConnection() { setState(ConnectionState::Connected); }
     void answer() { emit transmitRouteSent(asked); }
@@ -137,6 +141,14 @@ public:
     {
         log << through(tx);
         RadioConnection::setTransverterTx(tx);
+    }
+    void setBandOutputs(BandOutputs outputs) override
+    {
+        if (logPins) {
+            log << QStringLiteral("pins %1/%2").arg(outputs.rx, 2, 16, QLatin1Char('0'))
+                                               .arg(outputs.tx, 2, 16, QLatin1Char('0'));
+        }
+        RadioConnection::setBandOutputs(outputs);
     }
     void setCwWireState(const CwWireState& s) override
     {
@@ -320,6 +332,23 @@ struct Station {
         model.swrProt().setWindBackEnabled(false);
         model.swrProt().setDisableOnTune(false);
     }
+    // 144H: pin 1 on receive, pin 2 on transmit. 144V: pin 3 and pin 4.
+    // 20 m: pin 5 and pin 6.
+    void setPins()
+    {
+        OcMatrix& pins = model.ocMatrixMutable();
+        pins.setPin(Band::VHF0, 0, /*tx=*/false, true);
+        pins.setPin(Band::VHF0, 1, /*tx=*/true, true);
+        pins.setPin(Band::VHF1, 2, /*tx=*/false, true);
+        pins.setPin(Band::VHF1, 3, /*tx=*/true, true);
+        pins.setPin(Band::Band20m, 4, /*tx=*/false, true);
+        pins.setPin(Band::Band20m, 5, /*tx=*/true, true);
+        pump();
+        connection.logPins = true;
+        connection.log.clear();
+    }
+    int rxPins() const { return connection.bandOutputs().rx; }
+    int txPins() const { return connection.bandOutputs().tx; }
     int at(const QString& entry) const { return int(connection.log.indexOf(entry)); }
     int lastAt(const QString& entry) const { return int(connection.log.lastIndexOf(entry)); }
     bool keyerOn() const { return model.cwKeyerController()->wireState().enable; }
@@ -736,6 +765,137 @@ private slots:
         QCOMPARE(keyer->qskUnavailableReason(), QString::fromLatin1(kCwQskTransverterReason));
         s.go(Band::Band20m, k20mHz);
         QCOMPARE(keyer->qskUnavailableReason(), QString());
+    }
+
+    // ── The output pins (AC14) ───────────────────────────────────────────
+
+    // Two transverters on one IF band: the pins are the one's whose receive
+    // relays are set, never both.
+    void theReceivePinsAreTheRelaysOwners()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        Transverter horizontal = s.model.transverterTable().slot(k144H);
+        horizontal.input = RxJack::XvtrIn;
+        QVERIFY(s.model.transverterTable().setSlot(k144H, horizontal));
+        Transverter vertical = s.model.transverterTable().slot(k144V);
+        vertical.input = RxJack::Rx2;
+        QVERIFY(s.model.transverterTable().setSlot(k144V, vertical));
+        s.setPins();
+        s.go(Band::VHF0, k144HHz);
+        SliceModel* const other = s.model.sliceById(s.model.addSlice(QStringLiteral("pan-1")));
+        QVERIFY(other);
+        s.model.onBandButtonClicked(other, Band::VHF1);
+        pump();
+        QCOMPARE(other->transverterSlot(), k144V);
+        QCOMPARE(s.model.txBoundSlice(), s.slice);
+        QCOMPARE(s.rxPins(), 0x01);
+        QCOMPARE(s.txPins(), 0x02);
+        // The transverters' own actions count, not HF's.
+        s.model.ocMatrixMutable().setPinAction(OcGroup::Hf, 1, OcMatrix::TXPinAction::Tune);
+        pump();
+        QCOMPARE(s.txPins(), 0x02);
+        s.model.ocMatrixMutable().setPinAction(OcGroup::Transverter, 1,
+                                               OcMatrix::TXPinAction::Tune);
+        pump();
+        QCOMPARE(s.txPins(), 0x00);
+        s.model.setTune(true);
+        QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QCOMPARE(s.txPins(), 0x02);
+        QVERIFY(s.lastAt(QStringLiteral("pins 01/02")) < s.at(QStringLiteral("mox 1")));
+        s.model.setTune(false);
+        QVERIFY(s.settled());
+        QCOMPARE(s.txPins(), 0x00);
+        // Back on 20 m, the pins are 20 m's; 144V has the relays to itself.
+        s.go(Band::Band20m, k20mHz);
+        QCOMPARE(s.txPins(), 0x20);
+    }
+
+    void thePinsGoBehindTheRelayAndAheadOfTheKey()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.setPins();
+        s.go(Band::VHF0, k144HHz);
+        const QString log = s.connection.log.join(QStringLiteral(", "));
+        const int relay = s.at(QStringLiteral("xvtr 111"));
+        QVERIFY2(relay >= 0, qPrintable(log));
+        // Never 144H's transmit pin before its relay.
+        for (int i = 0; i < relay; ++i) {
+            QVERIFY2(!s.connection.log.at(i).endsWith(QStringLiteral("/02")), qPrintable(log));
+        }
+        QCOMPARE(s.connection.bandOutputs().txBand, int(Band::VHF0));
+        s.connection.log.clear();
+        QVERIFY(s.key());
+        const int pins = s.at(QStringLiteral("pins 01/02"));
+        QVERIFY2(pins >= 0 && pins < s.at(QStringLiteral("mox 1")),
+                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        QVERIFY(s.unkey());
+        QVERIFY(s.settled());
+        QCOMPARE(s.rxPins(), 0x01);
+    }
+
+    // The transmit slice is closed under the key: the pins wait for the
+    // unkey with the relay.
+    void thePinsWaitForTheUnkeyWithTheRelay()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.model.configureStreamPoolForTest(4, 4, 192000);
+        s.setPins();
+        SliceModel* const next = s.model.sliceById(s.model.addSlice(QStringLiteral("pan-1")));
+        QVERIFY(next);
+        next->setFrequency(k144HHz);
+        pump();
+        QCOMPARE(s.model.txBoundSlice(), s.slice);
+        QVERIFY(s.key());
+        QCOMPARE(s.txPins(), 0x20);
+        s.connection.log.clear();
+        s.model.moxController()->setTimerIntervals(0, 0, 0, kReleaseMs, kReleaseMs, 0);
+        s.model.removeSlice(s.slice->sliceIndex());
+        // An edit while the key goes out moves nothing either.
+        s.model.ocMatrixMutable().setPin(Band::VHF0, 6, /*tx=*/true, true);
+        pump();
+        QVERIFY2(s.connection.log.filter(QStringLiteral("pins")).isEmpty(),
+                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        QVERIFY(s.settled());
+        QTRY_COMPARE(s.model.txBoundSlice(), next);
+        QTRY_COMPARE(s.txPins(), 0x42);
+        const QString log = s.connection.log.join(QStringLiteral(", "));
+        const int moved = s.at(QStringLiteral("pins 01/42"));
+        QVERIFY2(moved > s.at(QStringLiteral("mox 0")), qPrintable(log));
+        QVERIFY2(moved > s.at(QStringLiteral("xvtr 111")), qPrintable(log));
+    }
+
+    void removingATransverterClearsItsPins_data()
+    {
+        QTest::addColumn<bool>("onAir");
+        QTest::newRow("receiving") << false;
+        QTest::newRow("on the air") << true;
+    }
+    void removingATransverterClearsItsPins()
+    {
+        QFETCH(bool, onAir);
+        Station s;
+        QVERIFY(s.slice);
+        s.setPins();
+        s.go(Band::VHF0, k144HHz);
+        QCOMPARE(s.txPins(), 0x02);
+        QVERIFY(!onAir || s.key());
+        s.connection.log.clear();
+        s.model.transverterTable().removeSlot(k144H);
+        pump();
+        // On the air its transmit pin stays on until its relay has let go.
+        const int pinsOff = s.at(QStringLiteral("pins 00/00"));
+        QVERIFY2(pinsOff > s.at(QStringLiteral("xvtr 000")) && s.at(QStringLiteral("xvtr 000")) >= 0,
+                 qPrintable(s.connection.log.join(QStringLiteral(", "))));
+        const OcMatrix& pins = s.model.ocMatrix();
+        QCOMPARE(int(pins.maskFor(Band::VHF0, false)), 0);
+        QCOMPARE(int(pins.maskFor(Band::VHF0, true)), 0);
+        QCOMPARE(int(pins.maskFor(Band::VHF1, false)), 0x04);
+        QCOMPARE(s.slice->transverterSlot(), -1);
+        QVERIFY(s.connection.bandOutputs().txBand != int(Band::VHF0));
+        QCOMPARE(s.txPins(), 0);
     }
 
     // ── Moving while a key is on, coming or going ────────────────────────

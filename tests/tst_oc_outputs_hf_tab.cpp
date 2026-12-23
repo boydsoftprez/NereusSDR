@@ -123,7 +123,7 @@ private slots:
 
         // Matrix default: all pins → MoxTuneTwoTone
         for (int pin = 0; pin < 7; ++pin) {
-            QCOMPARE(static_cast<int>(matrix.pinAction(pin)),
+            QCOMPARE(static_cast<int>(matrix.pinAction(OcGroup::Hf, pin)),
                      static_cast<int>(OcMatrix::TXPinAction::MoxTuneTwoTone));
         }
     }
@@ -142,9 +142,9 @@ private slots:
         OcOutputsHfTab tab(&model, &matrix);
         changed = false;  // reset after initial load
 
-        matrix.setPinAction(0, OcMatrix::TXPinAction::Mox);
+        matrix.setPinAction(OcGroup::Hf, 0, OcMatrix::TXPinAction::Mox);
         QVERIFY(changed);
-        QCOMPARE(static_cast<int>(matrix.pinAction(0)),
+        QCOMPARE(static_cast<int>(matrix.pinAction(OcGroup::Hf, 0)),
                  static_cast<int>(OcMatrix::TXPinAction::Mox));
     }
 
