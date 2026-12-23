@@ -25,7 +25,8 @@ public:
     void watch(bool on);
     void refresh();
     // "state" (off, ok, waiting or broken), "problem", "waiting" and what else
-    // the service answers. Empty while it is not known.
+    // the service answers. Empty while it is not known. "failed" has the answer
+    // of a Core that did not say.
     QJsonObject of(const QString& service) const;
 
 signals:

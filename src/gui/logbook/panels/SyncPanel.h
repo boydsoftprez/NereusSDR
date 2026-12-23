@@ -37,6 +37,8 @@ public:
 signals:
     // The operator wants to put this service right, or to set it up.
     void fixRequested(const QString& service);
+    // Wavelog and this log are to be compared from the start: Setup's first look.
+    void compareWanted();
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -52,7 +54,7 @@ private:
     };
     void refreshTiles();
     void showRefused();
-    void askService(Tile* tile, const QString& what, const QString& busy);
+    void askService(Tile* tile, const QString& what, const QString& busy, const QJsonObject& more = {});
     void read();
     void showHistory();
     QWidget* makeRow(const Group& group);

@@ -1890,6 +1890,7 @@ warren@wpratt.com
 #endif
 #include "SpectrumOverlayPanel.h"
 #include "SetupDialog.h"
+#include "setup/logbook/WavelogLogPage.h"
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
 #include "core/wavelog/WavelogCredentials.h"
@@ -1920,7 +1921,6 @@ warren@wpratt.com
 #include "models/logbook/PlaceNames.h"
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
-#include "core/LogbookSync.h"
 #include "core/logbook/EqslService.h"
 #include "core/logbook/QrzLogbook.h"
 #include "core/logbook/LogbookService.h"
@@ -6027,9 +6027,7 @@ void MainWindow::ensureRemoteSession()
 
         m_stationClient = new StationClient(m_radioModel, proxy, this);
         if (m_station.identityFingerprint.size() == 32) {
-            auto* uploads = new LogbookSync(m_stationClient, m_station.identityFingerprint, m_radioModel);
             if (auto* copy = qobject_cast<RemoteLogbookAccess*>(m_radioModel->logbook())) {
-                connect(copy, &RemoteLogbookAccess::uploadsReported, uploads, &LogbookSync::takeUploads);
                 copy->setClient(m_stationClient);
             }
         }
@@ -15307,6 +15305,7 @@ void MainWindow::populateDefaultMeter()
     // This operator's QRZ login. Hidden until a lookup or the panels list
     // asks for it. The session key stays in the client.
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
+    connect(m_qrzApplet, &QrzApplet::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
     panel->addApplet(m_qrzApplet);
     m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logRadioSnapshot()); });
     m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
@@ -22007,6 +22006,15 @@ void MainWindow::setupLogbookPanels()
     addLogbookPanel(QStringLiteral("sync"), [this](QWidget* parent) {
         auto* panel = new SyncPanel(m_radioModel->logbook(), parent);
         connect(panel, &SyncPanel::fixRequested, this, &MainWindow::fixLogbook);
+        connect(panel, &SyncPanel::compareWanted, this, [this] {
+            SetupDialog* const setup = createSetupDialog();
+            if (!setup) { return; }
+            // The page is made before this returns.
+            setup->selectPage(QStringLiteral("Wavelog"));
+            setup->show();
+            setup->raise();
+            if (auto* const page = setup->findChild<WavelogLogPage*>()) { page->startFirstLook(); }
+        });
         return panel;
     });
     // The second copy is written without the panel too.
@@ -22168,15 +22176,26 @@ void MainWindow::putLogbookPanelBack(const QString& id)
     if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->bringBack(id); }
 }
 
+void MainWindow::showLogbookPanel(const QString& id)
+{
+    putLogbookPanelBack(id);
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->panels()->show(id); }
+}
+
 void MainWindow::fixLogbook(const QString& service)
 {
-    if (service == "qrz") {
-        showQrzPanel();
-    } else if (service == "core") {
+    static const QHash<QString, QString> pages{
+        {QStringLiteral("wavelog"), QStringLiteral("Wavelog")}, {QStringLiteral("qrz"), QStringLiteral("QRZ")},
+        {QStringLiteral("qrzLogbook"), QStringLiteral("QRZ")}, {QStringLiteral("lotw"), QStringLiteral("LoTW")},
+        {QStringLiteral("eqsl"), QStringLiteral("eQSL")}, {QStringLiteral("wsjtx"), QStringLiteral("WSJT-X")},
+        {QStringLiteral("cluster"), QStringLiteral("Spots")}, {QStringLiteral("pota"), QStringLiteral("Spots")},
+        {QStringLiteral("sota"), QStringLiteral("Spots")}};
+    if (service == "core") {
         showConnectionPanel();
-    } else if (SetupDialog* const setup = createSetupDialog()) {
-        setup->selectPage(QStringLiteral("Wavelog"));
-        setup->show();
+    } else if (service == "log" || service == "backup") {
+        showLogbookPanel(QStringLiteral("backups"));
+    } else {
+        openSetupAtPage(pages.value(service, QStringLiteral("Overview")));
     }
 }
 
@@ -22202,7 +22221,7 @@ void MainWindow::showLogbook()
         window->addStrip(new AlertStrip(m_liveSpots, [this](int index) { return goToSpot(index); }, window));
         window->setPlaces(m_stationPlaces);
         connect(window, &LogbookWindow::fixRequested, this, &MainWindow::fixLogbook);
-        connect(window, &LogbookWindow::setupWanted, this, [this] { fixLogbook(QStringLiteral("wavelog")); });
+        connect(window, &LogbookWindow::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("Overview")); });
         showWsjtxProblem();
     }
     if (window->isMinimized()) { window->showNormal(); }
@@ -22237,11 +22256,13 @@ void MainWindow::ensureWavelog()
             m_wavelog->uploads()->setLog(m_radioModel->logbook()->log());
         } else {
             m_wavelog->uploads()->setLogbook(m_radioModel->logbookService());
-            m_wavelog->uploads()->setSignIns(SignInStore::forDesktop(), false);
         }
-        WavelogCredentials::restore(*m_wavelog);
+        m_wavelog->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        // The system may ask the operator before it hands over the key.
+        WavelogCredentials::restoreSoon(*m_wavelog, [wavelog = m_wavelog, remote = m_station.isRemote()] {
+            if (!remote) { wavelog->uploads()->restore(); }
+        });
         if (!m_station.isRemote()) {
-            m_wavelog->uploads()->restore();
             if (m_qsoLog) { m_qsoLog->setUploads(m_wavelog->uploads()); }
         }
     }
@@ -22260,6 +22281,7 @@ SetupDialog* MainWindow::createSetupDialog()
     // direct mode the settings are always available and nothing changes.
     ensureWavelog();
     auto* dialog = new SetupDialog(m_radioModel, this, m_wavelog);
+    connect(dialog, &SetupDialog::logbookPanelWanted, this, &MainWindow::showLogbookPanel);
     dialog->setHotKeyContext(m_hotKeyBindings.get(), [this](const QString& id) {
         return m_hotKeyTargets->setupUnavailableReason(id);
     });

@@ -326,7 +326,13 @@
 // TX Profile editor (Phase 3M-1c J.3 — under Audio)
 #include "setup/TxProfileSetupPage.h"
 #include "setup/RemoteRigctldPage.h"
-#include "setup/WavelogPage.h"
+#include "setup/logbook/EqslPage.h"
+#include "setup/logbook/LogbookOverviewPage.h"
+#include "setup/logbook/LotwPage.h"
+#include "setup/logbook/QrzPage.h"
+#include "setup/logbook/SpotsPage.h"
+#include "setup/logbook/WavelogLogPage.h"
+#include "setup/logbook/WsjtxPage.h"
 #include "gui/RemoteRigctlServer.h"
 
 #include <QApplication>
@@ -2401,9 +2407,6 @@ void SetupDialog::buildTree()
             return page;
         });
     }
-    registerPage(cat, "Wavelog", SetupScope::ThisComputer, [this] {
-        return new WavelogPage(m_wavelog);
-    });
     registerPage(cat, "Remote Access", SetupScope::ThisComputer, [this] {
         auto* page = new RemoteStationPage;
         connect(page, &RemoteStationPage::connectionsRequested,
@@ -2441,6 +2444,24 @@ void SetupDialog::buildTree()
     tick("CAT & Network");
 
     // ── Keys and controllers ──────────────────────────────────────────────────
+    // The station logbook: how its services are, and one page for each.
+    QTreeWidgetItem* const logbook = addCategory("Logbook");
+    const auto logbookPage = [this, logbook](const QString& label, SetupScope scope, std::function<ServicePage*()> make) {
+        registerPage(logbook, label, scope, [this, make = std::move(make)]() -> QWidget* {
+            ServicePage* const page = make();
+            connect(page, &ServicePage::pageWanted, this, &SetupDialog::selectPage);
+            connect(page, &ServicePage::panelWanted, this, &SetupDialog::logbookPanelWanted);
+            return page;
+        });
+    };
+    logbookPage("Overview", SetupScope::Mixed, [this] { return new LogbookOverviewPage(m_model); });
+    logbookPage("Wavelog", SetupScope::Core, [this] { return new WavelogLogPage(m_model, m_wavelog); });
+    logbookPage("QRZ", SetupScope::Core, [this] { return new QrzPage(m_model); });
+    logbookPage("LoTW", SetupScope::ThisComputer, [this] { return new LotwPage(m_model); });
+    logbookPage("eQSL", SetupScope::Core, [this] { return new EqslPage(m_model); });
+    logbookPage("WSJT-X", SetupScope::ThisComputer, [this] { return new WsjtxPage(m_model); });
+    logbookPage("Spots", SetupScope::Core, [this] { return new SpotsPage(m_model); });
+
     QTreeWidgetItem* keysAndControllers = addCategory("Keys and controllers");
     registerPage(keysAndControllers, "Keyboard", SetupScope::ThisComputer, [this]() -> QWidget* {
         auto* page = new KeyboardPage(m_hotKeyBindings);

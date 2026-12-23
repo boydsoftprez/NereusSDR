@@ -32,6 +32,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTreeWidget>
 #include <QtTest>
 
 using namespace NereusSDR;
@@ -383,12 +384,18 @@ private slots:
         emit book->fixRequested("wavelog");
         auto* const setup = window->findChild<SetupDialog*>();
         QTRY_VERIFY(setup && setup->isVisible());
+        // Each one opens its own page.
+        const auto page = [&window] {
+            auto* const open = window->findChild<SetupDialog*>();
+            return open && open->isVisible() ? open->findChild<QTreeWidget*>()->currentItem()->text(0) : QString();
+        };
+        QCOMPARE(page(), "Wavelog");
         setup->close();
+        emit book->fixRequested("qrz");
+        QTRY_COMPARE(page(), "QRZ");
+        window->findChild<SetupDialog*>()->close();
         auto* const visible = window->findChild<AppletVisibilityController*>();
         QVERIFY(visible && !visible->isVisible("Qrz"));
-        emit book->fixRequested("qrz");
-        QVERIFY(visible->isVisible("Qrz"));
-        visible->setVisible("Qrz", false);
 
         // To the main window, from a layout that is not the first.
         book->showLayout("Contest");

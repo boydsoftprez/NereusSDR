@@ -847,7 +847,8 @@ void EqslService::trySignIn(const QJsonObject& request, bool keep, const LogDevi
         return;
     }
     if (m_busy) {
-        answer(refusal(tr("Something else is being done with eQSL. Try again in a moment.")));
+        // "busy" tells a page to ask again by itself.
+        answer({{"ok", false}, {"busy", true}, {"reason", tr("Something else is being done with eQSL. Try again in a moment.")}});
         return;
     }
     m_timer.stop();

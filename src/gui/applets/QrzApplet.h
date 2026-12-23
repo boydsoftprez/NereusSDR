@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Signing in leads to Setup when the Core can keep the
+//                 sign-in. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-22 - The panel shows the station of the contact being entered, with
 //                 what the log has of it. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -120,6 +123,11 @@ public:
     // when the Core does not. The default is the window's RadioModel's.
     void setContact(ContactInProgress* contact);
 
+signals:
+    // To Setup's QRZ page, where the Core's sign-in is.
+    void setupWanted();
+
+public:
     static QString noLocationReason() { return tr("QRZ has no location for this callsign."); }
     static QString noStationGridReason() { return tr("Set your grid square in Setup to aim the beam."); }
 
@@ -171,6 +179,10 @@ private:
     bool m_coreSignedIn = false; // With a password that QRZ takes.
     QString m_coreProblem;
     bool m_coreCanSignIn = false;
+    QJsonObject m_coreTold; // Of QRZ, in the document of the Core's log.
+    QWidget* m_ownSignIn = nullptr; // This computer's own, for a Core that keeps none.
+    QPushButton* m_setUp = nullptr;
+    QPushButton* m_change = nullptr;
     bool m_showsCore = false; // The signed-in line is about the Core.
     QWidget* m_offer = nullptr;
     QLabel* m_offerText = nullptr;

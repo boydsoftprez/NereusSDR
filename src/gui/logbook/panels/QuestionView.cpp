@@ -389,7 +389,7 @@ void QuestionView::send(const QUuid& question, QJsonObject answer)
     card->setBusy(true, {});
     answer.insert("type", "answer");
     answer.insert("question", question.toString(QUuid::WithoutBraces));
-    m_logbook->ask(answer, [self = QPointer<QuestionView>(this), question](const QJsonObject& reply) {
+    m_logbook->ask(answer, [self = QPointer<QuestionView>(this), question, compare = answer.value("choice") == "firstLook"](const QJsonObject& reply) {
         Card* const card = self ? self->m_cards.value(question) : nullptr;
         if (!self) { return; }
         if (!reply.value("ok").toBool()) {
@@ -399,6 +399,7 @@ void QuestionView::send(const QUuid& question, QJsonObject answer)
         }
         // The log says when the question is closed. Until then it waits.
         emit self->answered(reply.value("note").toString());
+        if (self && compare) { emit self->compareWanted(); }
     });
 }
 

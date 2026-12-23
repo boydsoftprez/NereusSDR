@@ -266,6 +266,8 @@ signals:
     // 2026-10-15: forwarded from CAT & Network > rigctld (remote window
     // only). MainWindow applies the new settings to its rigctld.
     void remoteRigctldSettingsChanged();
+    // From the Logbook pages: a panel of the logbook window, by its id.
+    void logbookPanelWanted(const QString& id);
 
     // Task 3.6: forwarded from GeneralOptionsPage — CPU meter rate spinbox.
     // MainWindow::setCpuTimerIntervalHz() is the handler.

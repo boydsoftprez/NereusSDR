@@ -47,7 +47,7 @@ void ServiceStates::refresh()
         m_logbook->ask({{"type", "service"}, {"service", service}, {"do", "state"}},
                        [self = QPointer<ServiceStates>(this), service](const QJsonObject& answer) {
             if (!self) { return; }
-            const QJsonObject now = answer.value("ok").toBool() ? answer : QJsonObject();
+            const QJsonObject now = answer.value("ok").toBool() ? answer : QJsonObject{{"failed", answer}};
             if (self->m_answers.value(service) == now) { return; }
             self->m_answers.insert(service, now);
             emit self->changed();

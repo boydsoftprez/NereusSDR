@@ -315,7 +315,7 @@ private slots:
 
     void sotaSpotsAreOffWithTheReason()
     {
-        QCOMPARE(SummitList::spotsReason(), "SOTAwatch has not given NereusSDR permission yet.");
+        QCOMPARE(SummitList::spotsReason(), "SOTAwatch has not given NereusSDR permission.");
     }
 };
 

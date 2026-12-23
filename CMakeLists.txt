@@ -2512,7 +2512,14 @@ set(GUI_SOURCES
     src/gui/setup/CatLogWindow.cpp
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
-    src/gui/setup/WavelogPage.cpp
+    src/gui/setup/logbook/EqslPage.cpp
+    src/gui/setup/logbook/LogbookOverviewPage.cpp
+    src/gui/setup/logbook/LotwPage.cpp
+    src/gui/setup/logbook/QrzPage.cpp
+    src/gui/setup/logbook/ServicePage.cpp
+    src/gui/setup/logbook/SpotsPage.cpp
+    src/gui/setup/logbook/WavelogLogPage.cpp
+    src/gui/setup/logbook/WsjtxPage.cpp
     # The station logbook's window and its panels.
     src/gui/logbook/CardPicture.cpp
     src/gui/logbook/ContactActions.cpp

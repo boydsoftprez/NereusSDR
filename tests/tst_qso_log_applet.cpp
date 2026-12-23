@@ -17,7 +17,6 @@
 #include "models/logbook/LocalLogbookAccess.h"
 #include "models/SpotTableModel.h"
 #include <QTabWidget>
-#include "gui/setup/WavelogPage.h"
 #include "core/AppSettings.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -186,19 +185,8 @@ private slots:
         QVERIFY(!dxcc->isEnabled());
     }
 
-    void disconnectedCoreControls()
-    {
-        WavelogSync sync([] { return std::optional<WavelogRadio>(); });
-        sync.setRemoteClient(true);
-        WavelogPage page(&sync);
-        auto* save = page.findChild<QPushButton*>("wavelogSaveToCore");
-        auto* toggle = page.findChild<QCheckBox*>("wavelogAutoUpload");
-        QVERIFY(save && !save->isEnabled());
-        QVERIFY(toggle && !toggle->isEnabled() && !toggle->isHidden());
-        QVERIFY(!sync.uploads()->enabled());
-    }
-
-    void uploadControls()
+    // Setup's own controls are in tst_setup_logbook_pages.
+    void savesAndSendsToWavelog()
     {
         QVERIFY(QStandardPaths::isTestModeEnabled());
         QTcpServer server;
@@ -230,29 +218,14 @@ private slots:
         });
         const auto reader = [] { return WavelogRadio{{14205000, "USB", 'B'}, std::nullopt}; };
         WavelogSync sync(reader);
-        WavelogPage page(&sync);
-        page.resize(570, 740);
-        page.show();
-        auto* automatic = page.findChild<QCheckBox*>("wavelogAutoUpload");
-        auto* station = page.findChild<QComboBox*>("wavelogStation");
-        QVERIFY(automatic && station);
-        QVERIFY(!automatic->isEnabled() && !automatic->isChecked());
-        page.findChild<QLineEdit*>("wavelogServer")->setText(
-            QString("http://127.0.0.1:%1").arg(server.serverPort()));
-        page.findChild<QLineEdit*>("wavelogKey")->setText("test-key");
-        for (auto* button : page.findChildren<QPushButton*>()) {
-            if (button->text() == "Load stations") { button->click(); }
-        }
-        QTRY_COMPARE(station->count(), 2);
-        QVERIFY(!automatic->isEnabled());
-        station->setCurrentIndex(1);
-        QVERIFY(automatic->isEnabled());
-        automatic->click();
+        QVERIFY(!sync.uploads()->enabled());
+        sync.configure(QString("http://127.0.0.1:%1").arg(server.serverPort()), "Nereus", "test-key", false);
+        sync.uploads()->loadStations();
+        QTRY_COMPARE(sync.uploads()->stations().size(), 1);
+        sync.uploads()->select(1, true);
         QVERIFY(sync.uploads()->enabled());
         QVERIFY(!sync.enabled());
         QTRY_VERIFY(sync.uploads()->status().contains("Up to date"));
-        const QString capture = qEnvironmentVariable("NEREUS_LOGBOOK_CAPTURE_DIR");
-        if (!capture.isEmpty()) { QVERIFY(page.grab().save(capture + "/uploads.png")); }
         QTemporaryDir folder;
         LogbookService service({folder.filePath("log.sqlite"), folder.filePath("backups"), folder.path()},
                                [] { return QDateTime::currentDateTime(); });
@@ -268,6 +241,10 @@ private slots:
         applet.findChild<QPushButton*>("save")->click();
         QTRY_COMPARE(applet.findChild<QLabel*>("status")->text(), "Saved W1AW on 20m, and in Wavelog.");
         QCOMPARE(uploads, 1);
+        // As the desktop's sign-in store keeps them.
+        settings.setValue("Wavelog/UploadServer", sync.server());
+        settings.setValue("Wavelog/StationId", 1);
+        settings.setValue("Wavelog/Uploads", "True");
         WavelogSync restored(reader);
         restored.configure(sync.server(), "Nereus", "test-key", false);
         restored.uploads()->restore();
@@ -275,7 +252,7 @@ private slots:
         QCOMPARE(restored.uploads()->station(), 1);
         restored.configure("https://other.example.org", "Other", "test-key", false);
         QVERIFY(!restored.uploads()->enabled());
-        automatic->click();
+        sync.uploads()->select(1, false);
         QVERIFY(!sync.uploads()->enabled());
     }
 

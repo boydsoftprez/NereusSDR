@@ -1490,6 +1490,7 @@ private:
     void setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot);
     // To the layout of the logbook window that it was sent from.
     void putLogbookPanelBack(const QString& id);
+    void showLogbookPanel(const QString& id);
     // Why this window may not tune the slice there now, in the words that it
     // has for it. Empty when it may.
     QString tuneRefusal(const SliceModel* slice, double hz) const;

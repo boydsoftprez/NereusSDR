@@ -267,9 +267,11 @@ private slots:
         // The state while it waits for this answer does not stand in its way.
         bench.wavelog("broken", "Wavelog may have been replaced or filled again. Answer the question about it. Nothing is sent until then.");
         QVERIFY(button(*panel, "firstLook")->isEnabled());
+        QSignalSpy compare(panel.get(), &SyncPanel::compareWanted);
         bench.log.asked.clear();
         button(*panel, "firstLook")->click();
         QCOMPARE(bench.log.asked.first().value("choice").toString(), "firstLook");
+        QCOMPARE(compare.size(), 1); // Setup's first look shows the counts.
         elsewhere(id, QuestionKind::GoneFromWavelog, all);
 
         only(QuestionKind::SameContact, {all.at(0), all.at(1)}, {{"call", "K0ABC"}});
@@ -285,15 +287,30 @@ private slots:
         Bench bench;
         bench.services.insert("eqsl", QJsonObject{{"ok", true}, {"state", "waiting"}, {"problem", ""}, {"waiting", 12}, {"confirmed", 3},
             {"refused", QJsonArray{QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "W1AW"}, {"reason", "Bad record."}}}}});
+        bench.services.insert("lotw", QJsonObject{{"ok", true}, {"state", "ok"}, {"problem", ""}, {"waiting", 2}, {"since", "2026-01-01"},
+                                                  {"confirmationsAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}});
+        bench.services.insert("qrzLogbook", QJsonObject{{"ok", true}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}, {"confirmed", 5}});
         bench.wavelog("ok");
         const auto panel = open(bench);
-        QSignalSpy fix(panel.get(), &SyncPanel::fixRequested);
         const QStringList big = texts(*panel, "tileBig");
-        QCOMPARE(big, QStringList({"✓", "–", "–", "12"}));
+        QCOMPARE(big, QStringList({"✓", "2", "✓", "12"}));
+        QCOMPARE(button(*panel, "lotwSend")->text(), "Send 2");
+        QVERIFY(texts(*panel, "tileDim").join(' ').contains("Confirmations checked"));
+        for (const auto& [name, what] : {std::pair{"lotwSend", "retry"}, {"lotwCheck", "since"}, {"qrzLogbookCheck", "checkConfirmations"}}) {
+            QVERIFY(button(*panel, name)->isEnabled());
+            bench.log.asked.clear();
+            button(*panel, name)->click();
+            QCOMPARE(bench.log.asked.first().value("do").toString(), what);
+        }
+        QVERIFY(!button(*panel, "qrzLogbookSend")->isEnabled());
         QCOMPARE(button(*panel, "eqslSend")->text(), "Send 12");
         QVERIFY(texts(*panel, "refusedWords").first().startsWith("eQSL did not take 1 contact."));
-        button(*panel, "fix_lotw")->click();
-        QCOMPARE(fix.takeFirst().first().toString(), "lotw");
+        bench.services.insert("lotw", QJsonObject{{"ok", true}, {"state", "off"}, {"problem", ""}, {"waiting", 0}});
+        const auto unset = open(bench);
+        QSignalSpy setUp(unset.get(), &SyncPanel::fixRequested);
+        QCOMPARE(button(*unset, "fix_lotw")->text(), "Set up…");
+        button(*unset, "fix_lotw")->click();
+        QCOMPARE(setUp.takeFirst().first().toString(), "lotw");
         bench.other = [](const QJsonObject&) { return QJsonObject{{"ok", true}, {"added", 2}, {"corrected", 0}, {"questions", 1}}; };
         button(*panel, "wavelogCheck")->click();
         QVERIFY(texts(*panel, "tileDim").first().contains("2 added, 1 to ask you about."));

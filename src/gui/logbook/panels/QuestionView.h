@@ -38,6 +38,8 @@ signals:
     void contactsWanted(const NereusSDR::LogFilter& filter);
     // An answer was taken, with something to say about it or not.
     void answered(const QString& words);
+    // Both logs are to be compared from the start, which begins with counts.
+    void compareWanted();
 
 private:
     class Card;

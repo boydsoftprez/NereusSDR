@@ -159,11 +159,19 @@ SyncPanel::SyncPanel(LogbookAccess* logbook, QWidget* parent, std::function<QDat
         if (tile->service == u"wavelog") {
             tile->check = tile->add(QStringLiteral("wavelogCheck"), tr("Check now"));
             connect(tile->check, &QPushButton::clicked, this, [this, tile] { askService(tile, QStringLiteral("checkNow"), tr("Looking at Wavelog…")); });
-        } else if (tile->service == u"eqsl") {
-            tile->send = tile->add(QStringLiteral("eqslSend"), tr("Send"));
+        } else {
+            // The request that brings confirmations now has a name of its own at each.
+            const bool lotw = tile->service == u"lotw";
+            const bool eqsl = tile->service == u"eqsl";
+            const QString look = lotw ? QStringLiteral("since") : eqsl ? QStringLiteral("checkInbox") : QStringLiteral("checkConfirmations");
+            tile->send = tile->add(tile->service + QStringLiteral("Send"), tr("Send"));
             connect(tile->send, &QPushButton::clicked, this, [this, tile] { askService(tile, QStringLiteral("retry"), tr("Sending…")); });
-            tile->check = tile->add(QStringLiteral("eqslCheck"), tr("Check for confirmations"));
-            connect(tile->check, &QPushButton::clicked, this, [this, tile] { askService(tile, QStringLiteral("checkInbox"), tr("Asking eQSL…")); });
+            tile->check = tile->add(tile->service + QStringLiteral("Check"), tr("Check for confirmations"));
+            connect(tile->check, &QPushButton::clicked, this, [this, tile, look, lotw] {
+                // LoTW is asked from the day that is set already.
+                const QString date = m_services->of(tile->service).value("since").toString().left(10);
+                askService(tile, look, tr("Asking %1…").arg(serviceName(tile->service)), lotw ? QJsonObject{{"date", date}} : QJsonObject());
+            });
         }
         tile->fix = tile->add(QStringLiteral("fix_") + tile->service, tr("Fix…"));
         connect(tile->fix, &QPushButton::clicked, this, [this, tile] { emit fixRequested(tile->service); });
@@ -192,6 +200,7 @@ SyncPanel::SyncPanel(LogbookAccess* logbook, QWidget* parent, std::function<QDat
         if (!words.isEmpty()) { m_said->say(words); }
         m_settle.start();
     });
+    connect(m_questions, &QuestionView::compareWanted, this, &SyncPanel::compareWanted);
     column->addWidget(m_questions);
 
     QLabel* const heading = makeLabel(QStringLiteral("historyTitle"), 13, Style::kTextPrimary, page, true);
@@ -321,7 +330,7 @@ void SyncPanel::refreshTiles()
             const QString note = json.value("note").toString();
             dim << (!note.isEmpty() ? (note.endsWith(u'.') ? note : note + u'.') : tr("Changes go both ways."));
             if (looked.isValid()) { dim << tr("Wavelog checked %1.").arg(ago(looked, m_now())); }
-        } else if (const QDateTime inbox = timeIn(json.value("inboxAt")); inbox.isValid()) {
+        } else if (const QDateTime inbox = timeIn(json.value(tile->service == u"eqsl" ? "inboxAt" : "confirmationsAt")); inbox.isValid()) {
             dim << tr("Confirmations checked %1.").arg(ago(inbox, m_now()));
         }
         if (!tile->said.isEmpty()) { dim << tile->said; }
@@ -370,13 +379,15 @@ void SyncPanel::showRefused()
     m_refusedBox->setVisible(!words.isEmpty());
 }
 
-void SyncPanel::askService(Tile* tile, const QString& what, const QString& busy)
+void SyncPanel::askService(Tile* tile, const QString& what, const QString& busy, const QJsonObject& more)
 {
     if (!m_logbook) { return; }
     tile->busy = true;
     tile->said = busy;
     refreshTiles();
-    m_logbook->ask({{"type", "service"}, {"service", tile->service}, {"do", what}},
+    QJsonObject request{{"type", "service"}, {"service", tile->service}, {"do", what}};
+    for (auto it = more.begin(); it != more.end(); ++it) { request.insert(it.key(), it.value()); }
+    m_logbook->ask(request,
                    [self = QPointer<SyncPanel>(this), tile, what](const QJsonObject& reply) {
         if (!self) { return; }
         tile->busy = false;

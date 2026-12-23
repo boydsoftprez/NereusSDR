@@ -80,32 +80,53 @@ bool remembered()
     return !QUuid(AppSettings::instance().value(kCredentialId).toString()).isNull();
 }
 
-bool save(const WavelogSync& sync)
+void save(WavelogSync& sync, std::function<void(bool)> done)
 {
     // Never resume with a previous key if a replacement fails to save.
-    AppSettings& settings = AppSettings::instance();
-    settings.remove(kEnabled);
-    if (!sync.validServer() || sync.key().isEmpty()) { return false; }
-    if (!SignInStore::forDesktop()->write(kService, {{}, sync.key(), {{"server", sync.server()}}})) { return false; }
-    settings.setValue(kEnabled, sync.wanted() ? "True" : "False");
-    return true;
+    AppSettings::instance().remove(kEnabled);
+    if (!sync.validServer() || sync.key().isEmpty()) {
+        done(false);
+        return;
+    }
+    sync.uploads()->writeSignIn({{}, sync.key(), {{"server", sync.server()}}}, [&sync, done = std::move(done)](bool ok) {
+        if (ok) { AppSettings::instance().setValue(kEnabled, sync.wanted() ? "True" : "False"); }
+        done(ok);
+    });
 }
 
-bool forget()
+void forget(WavelogSync& sync, std::function<void(bool)> done)
 {
     AppSettings::instance().remove(kEnabled);
-    return SignInStore::forDesktop()->forget(kService);
+    sync.uploads()->forgetSignIn(std::move(done));
 }
 
-void restore(WavelogSync& sync)
+namespace {
+void use(WavelogSync& sync, const std::optional<SignIn>& stored)
 {
-    if (!remembered()) { return; }
     const AppSettings& settings = AppSettings::instance();
     const QString server = settings.value("Wavelog/Server").toString();
-    const std::optional<SignIn> stored = SignInStore::forDesktop()->read(kService);
     if (!stored || stored->options.value("server").toString() != server) { return; }
     sync.configure(server, settings.value("Wavelog/RadioName", "NereusSDR").toString(),
                    stored->secret, settings.value(kEnabled).toString() == "True");
+}
+} // namespace
+
+void restore(WavelogSync& sync)
+{
+    if (remembered()) { use(sync, SignInStore::forDesktop()->read(kService)); }
+}
+
+void restoreSoon(WavelogSync& sync, std::function<void()> done)
+{
+    if (!remembered()) {
+        if (done) { done(); }
+        return;
+    }
+    sync.uploads()->readSignIn([&sync, done = std::move(done)](const std::optional<SignIn>& stored) {
+        // A key that was entered meanwhile is the newer one.
+        if (sync.key().isEmpty()) { use(sync, stored); }
+        if (done) { done(); }
+    });
 }
 
 } // namespace NereusSDR::WavelogCredentials

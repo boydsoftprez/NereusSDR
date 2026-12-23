@@ -46,7 +46,7 @@ QString SummitList::summitIn(const QString& text)
     return summit.match(text.toUpper()).captured();
 }
 
-QString SummitList::spotsReason() { return tr("SOTAwatch has not given NereusSDR permission yet."); }
+QString SummitList::spotsReason() { return tr("SOTAwatch has not given NereusSDR permission."); }
 
 QByteArray SummitList::packed(const QString& path, QString* problem)
 {

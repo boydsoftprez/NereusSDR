@@ -5,6 +5,7 @@
 #include "core/logbook/LogTypes.h"
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -87,6 +88,10 @@ public:
     // itself off before it goes.
     void addService(LogService* service);
     void removeService(LogService* service);
+    // What LogService::told() of one says is different now.
+    void serviceChanged() { emit documentChanged(); }
+    // Of every service that tells it, in the order of their ids.
+    QJsonArray toldServices() const;
 
     // Answers the text of one logbook.exchange.v2 request (LogbookWire) from a
     // paired device. `changed` says that the log is different now, and

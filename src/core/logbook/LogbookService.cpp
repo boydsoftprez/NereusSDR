@@ -338,6 +338,18 @@ void LogbookService::sendSpot(const QJsonObject& request, const LogDevice& devic
     }
 }
 
+QJsonArray LogbookService::toldServices() const
+{
+    QStringList ids = m_services.keys();
+    ids.sort();
+    QJsonArray out;
+    for (const QString& id : std::as_const(ids)) {
+        const QJsonObject one = m_services.value(id)->told();
+        if (!one.isEmpty()) { out.append(one); }
+    }
+    return out;
+}
+
 void LogbookService::askService(const QJsonObject& request, const LogDevice& device, QObject* context,
                                 std::function<void(QJsonObject)> answer)
 {
