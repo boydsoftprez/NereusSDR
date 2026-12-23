@@ -1900,13 +1900,16 @@ warren@wpratt.com
 #include "logbook/PanelArea.h"
 #include "logbook/SentPanels.h"
 #include "logbook/panels/AwardsPanel.h"
+#include "logbook/panels/BackupsPanel.h"
 #include "logbook/panels/CheckLogPanel.h"
 #include "logbook/panels/ConfirmationsPanel.h"
+#include "logbook/panels/LocationsPanel.h"
 #include "logbook/panels/LogTablePanel.h"
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
 #include "logbook/panels/StatisticsPanel.h"
+#include "logbook/panels/SyncPanel.h"
 #include "logbook/panels/WsjtxPanel.h"
 #include "logbook/panels/AlertsPanel.h"
 #include "logbook/panels/BandMapPanel.h"
@@ -1916,9 +1919,12 @@ warren@wpratt.com
 #include "core/LogbookSync.h"
 #include "core/logbook/EqslService.h"
 #include "core/logbook/LogbookService.h"
+#include "core/logbook/ServiceQueue.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/qrz/QrzLookupService.h"
 #include "models/logbook/RemoteLogbookAccess.h"
+#include "models/logbook/SecondCopy.h"
+#include "models/logbook/StationPlaces.h"
 #include "photo/SmallPhoto.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
@@ -21966,6 +21972,25 @@ void MainWindow::setupLogbookPanels()
     // Contacts from WSJT-X. This is made without the panel too, as it logs them.
     auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
                                          WsjtxLogging::heldPath(), m_radioModel);
+    m_wsjtxLogging = wsjtx;
+    connect(wsjtx, &WsjtxLogging::changed, this, &MainWindow::showWsjtxProblem);
+    // The places the station logs from, for the forms and for WSJT-X.
+    m_stationPlaces = new StationPlaces(m_radioModel->logbook(), this);
+    contact->setPlaces(m_stationPlaces);
+    wsjtx->setPlace([places = QPointer<StationPlaces>(m_stationPlaces)] {
+        return places ? StationPlaces::fieldsOf(places->current()) : QMap<QString, QString>();
+    });
+    addLogbookPanel(QStringLiteral("locations"),
+                    [this](QWidget* parent) { return new LocationsPanel(m_radioModel->logbook(), m_stationPlaces, parent); });
+    addLogbookPanel(QStringLiteral("sync"), [this](QWidget* parent) {
+        auto* panel = new SyncPanel(m_radioModel->logbook(), parent);
+        connect(panel, &SyncPanel::fixRequested, this, &MainWindow::fixLogbook);
+        return panel;
+    });
+    // The second copy is written without the panel too.
+    auto* const second = new SecondCopy(m_radioModel->logbook(), this);
+    addLogbookPanel(QStringLiteral("backups"),
+                    [this, second](QWidget* parent) { return new BackupsPanel(m_radioModel->logbook(), second, parent); });
     addLogbookPanel(QStringLiteral("wsjtx"), [this, wsjtx, toSpot](QWidget* parent) {
         auto* panel = new WsjtxPanel(wsjtx, parent);
         panel->setSpots(m_liveSpots, toSpot);
@@ -22082,6 +22107,27 @@ void MainWindow::putLogbookPanelBack(const QString& id)
     if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->bringBack(id); }
 }
 
+void MainWindow::fixLogbook(const QString& service)
+{
+    if (service == "qrz") {
+        showQrzPanel();
+    } else if (service == "core") {
+        showConnectionPanel();
+    } else if (SetupDialog* const setup = createSetupDialog()) {
+        setup->selectPage(QStringLiteral("Wavelog"));
+        setup->show();
+    }
+}
+
+void MainWindow::showWsjtxProblem()
+{
+    // It is made while it is shown for the first time too.
+    auto* const window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+    if (!window || !m_wsjtxLogging) { return; }
+    window->setLocalProblem({QStringLiteral("wsjtx"),
+                             problemText(QStringLiteral("wsjtx"), m_wsjtxLogging->problem(), m_wsjtxLogging->held().size()), false});
+}
+
 void MainWindow::showLogbook()
 {
     auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
@@ -22093,14 +22139,10 @@ void MainWindow::showLogbook()
         }
         window->setSentPanels(m_sentPanels);
         window->addStrip(new AlertStrip(m_liveSpots, [this](int index) { return goToSpot(index); }, window));
-        connect(window, &LogbookWindow::fixRequested, this, [this](const QString& service) {
-            if (service == "qrz") {
-                showQrzPanel();
-            } else if (SetupDialog* const setup = createSetupDialog()) {
-                setup->selectPage(QStringLiteral("Wavelog"));
-                setup->show();
-            }
-        });
+        window->setPlaces(m_stationPlaces);
+        connect(window, &LogbookWindow::fixRequested, this, &MainWindow::fixLogbook);
+        connect(window, &LogbookWindow::setupWanted, this, [this] { fixLogbook(QStringLiteral("wavelog")); });
+        showWsjtxProblem();
     }
     if (window->isMinimized()) { window->showNormal(); }
     window->show();

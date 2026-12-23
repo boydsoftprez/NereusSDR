@@ -20,6 +20,7 @@
 
 namespace NereusSDR {
 
+class StationPlaces;
 struct WavelogRadio;
 
 // What the transmit slice is on, with the mode as ADIF names it.
@@ -70,6 +71,10 @@ public:
 
     // An id in the log's station locations. Written on every contact.
     void setLocation(const QString& id);
+    QString location() const { return m_locationId; }
+    // The places to choose from, for whoever shows this contact. Not owned.
+    void setPlaces(StationPlaces* places);
+    StationPlaces* places() const;
     void setContest(const QString& id);
 
     WorkedStatus worked() const { return m_worked; }
@@ -150,6 +155,7 @@ private:
 
     const std::function<QDateTime()> m_now;
     QPointer<LogbookAccess> m_logbook;
+    QPointer<StationPlaces> m_places;
     std::function<RadioNow()> m_reader;
     Fallback m_fallback;
     QTimer m_radioTimer;

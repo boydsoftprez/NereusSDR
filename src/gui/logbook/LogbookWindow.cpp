@@ -8,7 +8,9 @@
 #include "LogbookLinks.h"
 #include "LogbookLook.h"
 #include "PanelArea.h"
+#include "ProblemStrip.h"
 #include "SentPanels.h"
+#include "ServiceStates.h"
 #include "core/AppSettings.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
@@ -17,6 +19,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
 #include "models/logbook/LogbookAccess.h"
+#include "models/logbook/StationPlaces.h"
 
 #include <QButtonGroup>
 #include <QGuiApplication>
@@ -192,7 +195,9 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(makeHeader());
-    column->addWidget(makeTrouble());
+    m_trouble = new ProblemStrip(this, [this] { return m_now().toLocalTime(); });
+    connect(m_trouble, &ProblemStrip::fixRequested, this, &LogbookWindow::fix);
+    column->addWidget(m_trouble);
     m_panels = new PanelArea(this);
     connect(m_panels, &PanelArea::panelMade, m_links, &LogbookLinks::join);
     connect(m_links, &LogbookLinks::logWanted, this, [this] { m_panels->show(QStringLiteral("log")); });
@@ -216,22 +221,22 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
         AppSettings::instance().setValue(QLatin1String(kGeometryKey), QString::fromLatin1(saveGeometry().toBase64()));
     });
 
+    m_services = new ServiceStates(logbook, {QStringLiteral("qrz"), QStringLiteral("qrzLogbook"), QStringLiteral("eqsl"),
+                                             QStringLiteral("lotw"), QStringLiteral("cluster")}, this);
+    connect(m_services, &ServiceStates::changed, this, &LogbookWindow::showTrail);
     if (logbook) {
         connect(logbook, &LogbookAccess::changed, this, [this] {
             if (isVisible() && !m_totalsTimer.isActive()) { m_totalsTimer.start(); }
         });
-        connect(logbook, &LogbookAccess::documentChanged, this, &LogbookWindow::showTrail);
         connect(logbook, &LogbookAccess::stateChanged, this, [this] {
             if (!isVisible()) { return; }
             readTotals();
-            askQrz();
-            showTrail();
         });
     }
     showRadio();
     showTotals(std::nullopt);
     showTrail();
-    setLocation(AppSettings::instance().value(QStringLiteral("User/GridSquare")).toString());
+    showPlace();
     showLayout(AppSettings::instance().value(QLatin1String(kLayoutKey)).toString());
     restoreGeometryOrDefault();
     m_geometryTimer.stop();
@@ -285,7 +290,12 @@ QWidget* LogbookWindow::makeHeader()
 
     QLabel* const from = makeLabel(QStringLiteral("logbookLocationTitle"), 12, Style::kTextSecondary, header);
     from->setText(tr("Logging from"));
-    m_location = makeLabel(QStringLiteral("logbookLocation"), 13, Style::kTextPrimary, header, true);
+    m_location = makeButton(QStringLiteral("logbookLocation"), dash(), header);
+    m_placesMenu = new QMenu(m_location);
+    m_placesMenu->setObjectName(QStringLiteral("logbookLocationMenu"));
+    connect(m_placesMenu, &QMenu::aboutToShow, this, &LogbookWindow::fillPlaces);
+    m_location->setMenu(m_placesMenu);
+    m_location->setMinimumWidth(90);
     pair(from, line({m_location}, 0));
     row->addStretch(1);
 
@@ -326,32 +336,6 @@ LogbookWindow::Total LogbookWindow::makeTotal(QHBoxLayout* row, const QString& n
     return total;
 }
 
-QWidget* LogbookWindow::makeTrouble()
-{
-    m_trouble = new QWidget(this);
-    m_trouble->setObjectName(QStringLiteral("logbookTrouble"));
-    m_trouble->setAttribute(Qt::WA_StyledBackground);
-    m_trouble->setStyleSheet(WorkspacePreview::lookQss(
-        QStringLiteral("QWidget#logbookTrouble { background: %1; border-bottom: 1px solid %2; }")
-            .arg(Style::kAmberBg, Style::kAmberBorder), m_trouble));
-    auto* row = new QHBoxLayout(m_trouble);
-    row->setContentsMargins(14, 5, 8, 5);
-    m_troubleWords = makeLabel(QStringLiteral("logbookTroubleWords"), 13, Style::kAmberText, m_trouble);
-    m_troubleWords->setWordWrap(true);
-    row->addWidget(m_troubleWords, 1);
-    m_fix = makeButton(QStringLiteral("logbookFix"), tr("Fix…"), m_trouble);
-    connect(m_fix, &QPushButton::clicked, this, [this] { emit fixRequested(m_troubleOf); });
-    row->addWidget(m_fix);
-    QPushButton* const later = makeButton(QStringLiteral("logbookLater"), tr("Later"), m_trouble);
-    connect(later, &QPushButton::clicked, this, [this] {
-        m_later.insert(m_troubleOf, m_troubleWords->text());
-        showTrail();
-    });
-    row->addWidget(later);
-    m_trouble->hide();
-    return m_trouble;
-}
-
 QWidget* LogbookWindow::makeButtons()
 {
     auto* bar = new QWidget(this);
@@ -375,6 +359,9 @@ QWidget* LogbookWindow::makeButtons()
     panels->setMenu(m_panelsMenu);
     row->addWidget(panels);
     m_logMenus = new LogMenus(m_logbook, m_panels, m_links, bar);
+    QPushButton* const setup = makeButton(QStringLiteral("logbookSetup"), tr("Setup…"), bar);
+    connect(setup, &QPushButton::clicked, this, &LogbookWindow::setupWanted);
+    row->addWidget(setup);
     return bar;
 }
 
@@ -488,7 +475,7 @@ void LogbookWindow::showEvent(QShowEvent* event)
     m_radioTimer.start();
     showRadio();
     readTotals();
-    askQrz();
+    m_services->watch(true);
     showTrail();
 }
 
@@ -496,11 +483,13 @@ void LogbookWindow::hideEvent(QHideEvent* event)
 {
     QWidget::hideEvent(event);
     m_radioTimer.stop();
+    m_services->watch(false);
 }
 
 void LogbookWindow::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    fitPlace();
     m_geometryTimer.start();
 }
 
@@ -513,8 +502,8 @@ void LogbookWindow::moveEvent(QMoveEvent* event)
 void LogbookWindow::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    // QRZ does not say by itself when its sign-in is another one.
-    if (event->type() == QEvent::ActivationChange && isActiveWindow() && isVisible()) { askQrz(); }
+    // The services do not say by themselves when a sign-in is another one.
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && isVisible()) { m_services->refresh(); }
 }
 
 // ---- the header -----------------------------------------------------------
@@ -531,7 +520,22 @@ void LogbookWindow::showRadio()
     setWords(m_slice, on && radio->tx.letter.isLetter() ? tr("TX Slice %1").arg(radio->tx.letter) : dash());
 }
 
-void LogbookWindow::setLocation(const QString& words) { setWords(m_location, words.trimmed().isEmpty() ? dash() : words.trimmed()); }
+void LogbookWindow::setLocation(const QString& words)
+{
+    m_place = words.trimmed().isEmpty() ? dash() : words.trimmed();
+    m_location->setAccessibleName(tr("Logging from %1").arg(m_place));
+    m_location->setToolTip(m_place.toHtmlEscaped());
+    fitPlace();
+}
+
+// At its least the window has no room for a long name.
+void LogbookWindow::fitPlace()
+{
+    const bool narrow = width() < 1050;
+    const QString words = narrow ? m_place.section(QStringLiteral(" · "), 0, 0) : m_place;
+    const QString fits = m_location->fontMetrics().elidedText(words, Qt::ElideRight, narrow ? 54 : 170);
+    m_location->setText(QString(fits).replace(u'&', QStringLiteral("&&")));
+}
 
 void LogbookWindow::readTotals()
 {
@@ -581,18 +585,6 @@ void LogbookWindow::showTotals(const std::optional<LogTotals>& totals)
     explain(m_zones, tr("%1 zones confirmed, %2 worked").arg(known.zonesConfirmed).arg(known.zones));
 }
 
-void LogbookWindow::askQrz()
-{
-    if (!m_logbook) { return; }
-    const QPointer<LogbookWindow> self(this);
-    m_logbook->ask({{"type", "service"}, {"service", "qrz"}, {"do", "state"}}, [self](const QJsonObject& answer) {
-        if (!self) { return; }
-        self->m_qrz = answer.value("ok").toBool()
-            ? Service{answer.value("state").toString(), answer.value("problem").toString(), 0} : Service{};
-        self->showTrail();
-    });
-}
-
 void LogbookWindow::showTrail()
 {
     const bool log = m_logbook && m_logbook->log();
@@ -619,42 +611,74 @@ void LogbookWindow::showTrail()
             : service.state == "broken"   ? tr("not working")
                                           : QString();
     };
-    Service wavelog;
-    const QJsonArray services = document.value("services").toArray();
-    for (const QJsonValue& value : services) {
-        const QJsonObject json = value.toObject();
-        const Service service{json.value("state").toString(), json.value("problem").toString(), json.value("waiting").toInt()};
-        const QString id = json.value("id").toString();
-        if (id == "wavelog") { wavelog = service; }
-        if (id == "qrz") { m_qrz = service; }
-    }
+    const auto known = [this](const char* id) {
+        const QJsonObject json = m_services->of(QLatin1StringView(id));
+        return Service{json.value("state").toString(), json.value("problem").toString(), json.value("waiting").toInt()};
+    };
+    const Service wavelog = known("wavelog");
+    const Service qrz = known("qrz");
     m_wavelog->show(wavelog, words(wavelog));
-    m_qrzMark->show(m_qrz, words(m_qrz));
+    m_qrzMark->show(qrz, words(qrz));
 
-    // What is right again is told anew the next time.
-    m_later.removeIf([&](const auto& put) {
-        if (put.key() == "log") { return problem != put.value(); }
-        const Service& service = put.key() == "qrz" ? m_qrz : wavelog;
-        return service.state != "broken" || words(service) != put.value();
-    });
-    m_troubleOf.clear();
-    // The log itself first. Nothing in Setup puts it right.
-    if (log && !problem.isEmpty() && !m_later.contains(QStringLiteral("log"))) {
-        m_troubleOf = QStringLiteral("log");
-        setWords(m_troubleWords, problem);
+    const int questions = document.value("questions").toInt();
+    QAbstractButton* const sync = m_layoutButtons.value(QStringLiteral("Sync"));
+    sync->setText(questions > 0 ? tr("Sync %1").arg(QLocale().toString(questions)) : tr("Sync"));
+    sync->setToolTip(questions == 1 ? tr("1 question waits for your answer")
+                     : questions > 1 ? tr("%1 questions wait for your answer").arg(QLocale().toString(questions)) : QString());
+    m_trouble->setProblems(logbookProblems(m_logbook, *m_services, m_local.values()));
+}
+
+void LogbookWindow::setLocalProblem(const LogbookProblem& problem)
+{
+    m_local.insert(problem.service, problem);
+    showTrail();
+}
+
+void LogbookWindow::fix(const QString& service)
+{
+    // The backups are what puts the log itself right.
+    if ((service == "log" || service == "backup") && m_panels->hasKind(QStringLiteral("backups"))) {
+        m_panels->show(QStringLiteral("backups"));
+        return;
     }
-    m_fix->setEnabled(m_troubleOf.isEmpty());
-    m_fix->setToolTip(m_troubleOf.isEmpty() ? QString() : tr("This is about the log itself, so no setting puts it right"));
-    if (m_troubleOf.isEmpty()) {
-        for (const auto& [id, service] : {std::pair<QString, Service>{"wavelog", wavelog}, {"qrz", m_qrz}}) {
-            if (service.state == "broken" && !m_later.contains(id)) {
-                m_troubleOf = id;
-                setWords(m_troubleWords, words(service));
-                break;
-            }
-        }
+    emit fixRequested(service);
+}
+
+// ---- station locations ----------------------------------------------------
+
+void LogbookWindow::setPlaces(StationPlaces* places)
+{
+    m_places = places;
+    connect(places, &StationPlaces::changed, this, &LogbookWindow::showPlace);
+    showPlace();
+}
+
+void LogbookWindow::showPlace()
+{
+    const QJsonObject place = m_places ? m_places->current() : QJsonObject();
+    // Without one, contacts only have the grid of this computer's settings.
+    setLocation(place.isEmpty() ? AppSettings::instance().value(QStringLiteral("User/GridSquare")).toString()
+                                : StationPlaces::inWords(place, QStringLiteral(" · ")));
+}
+
+void LogbookWindow::fillPlaces()
+{
+    m_placesMenu->clear();
+    if (m_places) { m_places->refresh(); }
+    const QVector<QJsonObject> all = m_places ? m_places->all() : QVector<QJsonObject>();
+    for (const QJsonObject& place : all) {
+        const QString id = place.value("id").toString();
+        QAction* const action = m_placesMenu->addAction(StationPlaces::inWords(place).replace(u'&', QStringLiteral("&&")));
+        action->setCheckable(true);
+        action->setChecked(id == m_places->inUse());
+        connect(action, &QAction::triggered, this, [this, id] { m_places->use(id); });
     }
-    m_trouble->setVisible(!m_troubleOf.isEmpty());
+    if (all.isEmpty()) { m_placesMenu->addAction(tr("No station locations yet"))->setEnabled(false); }
+    m_placesMenu->addSeparator();
+    QAction* const open = m_placesMenu->addAction(tr("Station locations…"));
+    open->setObjectName(QStringLiteral("openLocations"));
+    open->setEnabled(m_panels->hasKind(QStringLiteral("locations")));
+    connect(open, &QAction::triggered, this, [this] { m_panels->show(QStringLiteral("locations")); });
 }
 
 } // namespace NereusSDR

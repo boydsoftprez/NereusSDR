@@ -373,6 +373,153 @@ private slots:
         QCOMPARE(QDir(folder).entryList(QDir::Files), backups);
     }
 
+    void aDamagedLogIsReplacedWhenAsked()
+    {
+        QString good;
+        QString log;
+        {
+            Core core(m_dir->path());
+            log = core.places.logPath;
+            QCOMPARE(core.apply(setOf(adds(19))).status, Status::Applied);
+            core.now = core.now.addSecs(3600); // Later than the one at the start.
+            QVERIFY(core.request({{"request", "backup"}, {"action", "make"}}).value("ok").toBool());
+            core.settle();
+            good = core.service->backups()->entries().first().id;
+            // Not while the log works.
+            QVERIFY(!core.request({{"request", "backup"}, {"action", "useInstead"}, {"id", good}}).value("ok").toBool());
+            QVERIFY(!core.request({{"request", "backup"}, {"action", "startNew"}}).value("ok").toBool());
+            QVERIFY(!core.request({{"request", "backup"}, {"action", "list"}}).contains("replace"));
+            QCOMPARE(core.contacts().size(), 19);
+        }
+        QVERIFY(damage(log));
+        const QByteArray before = bytesOf(log);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("The logbook file is damaged"));
+        Core core(m_dir->path());
+        core.settle();
+        const QJsonObject list = core.request({{"request", "backup"}, {"action", "list"}});
+        QVERIFY(list.value("replace").toBool());
+        QVERIFY(!list.contains("missing"));
+        QVERIFY(!core.request({{"request", "backup"}, {"action", "startNew"}}).value("ok").toBool());
+        const QJsonObject used = core.request({{"request", "backup"}, {"action", "useInstead"}, {"id", good}});
+        QVERIFY2(used.value("ok").toBool(), qPrintable(used.value("reason").toString()));
+        QTRY_VERIFY(core.service->document().value("usable").toBool());
+        QCOMPARE(core.service->document().value("problem").toString(), QString());
+        QCOMPARE(core.contacts().size(), 19);
+        QCOMPARE(core.apply(setOf(adds(1, 50))).status, Status::Applied);
+        const QStringList aside = QDir(m_dir->path()).entryList({"*.damaged-*"}, QDir::Files);
+        QVERIFY(!aside.isEmpty());
+        QCOMPARE(bytesOf(m_dir->filePath(aside.first())), before);
+    }
+
+    void aLogThatIsGoneIsNotMadeAgain_data()
+    {
+        QTest::addColumn<bool>("empty");
+        QTest::addColumn<bool>("startNew");
+        QTest::newRow("missing, use the backup") << false << false;
+        QTest::newRow("empty, use the backup") << true << false;
+        QTest::newRow("missing, start a new one") << false << true;
+    }
+    void aLogThatIsGoneIsNotMadeAgain()
+    {
+        QFETCH(bool, empty);
+        QFETCH(bool, startNew);
+        QString log;
+        QString book;
+        {
+            Core core(m_dir->path());
+            log = core.places.logPath;
+            QCOMPARE(core.apply(setOf(adds(19))).status, Status::Applied);
+            core.now = core.now.addSecs(3600); // Later than the one at the start.
+            QVERIFY(core.request({{"request", "backup"}, {"action", "make"}}).value("ok").toBool());
+            QCOMPARE(core.apply(setOf(adds(1, 40))).status, Status::Applied);
+            book = core.ask<QString>([](LogbookStore& store) { return store.book(); });
+        }
+        for (const char* const part : {"", "-wal", "-shm"}) { QFile::remove(log + part); }
+        if (empty) {
+            QFile file(log);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        Core core(m_dir->path());
+        core.settle();
+        QTRY_VERIFY(core.service->document().value("problem").toString().startsWith("The log file is missing or empty."));
+        QVERIFY(core.service->document().value("problem").toString().contains("and has 19 contacts"));
+        QVERIFY(QFileInfo(log).size() == 0);
+        QVERIFY(core.apply(setOf(adds(1, 50))).status != Status::Applied);
+        QVERIFY(QFileInfo(log).size() == 0);
+        const QJsonObject list = core.request({{"request", "backup"}, {"action", "list"}});
+        QVERIFY(list.value("replace").toBool() && list.value("missing").toBool());
+        QString id;
+        for (const QJsonValue& one : list.value("backups").toArray()) {
+            if (one.toObject().value("why").toString() == "You asked") { id = one.toObject().value("id").toString(); }
+        }
+        QVERIFY(!id.isEmpty());
+        const QJsonObject done = core.request(startNew ? QJsonObject{{"request", "backup"}, {"action", "startNew"}}
+                                                       : QJsonObject{{"request", "backup"}, {"action", "useInstead"}, {"id", id}});
+        QVERIFY2(done.value("ok").toBool(), qPrintable(done.value("reason").toString()));
+        QTRY_VERIFY(core.service->document().value("usable").toBool());
+        QCOMPARE(core.contacts().size(), startNew ? 0 : 19);
+        // The devices have 20 of them, so this has to be another log to them.
+        QVERIFY(core.ask<QString>([](LogbookStore& store) { return store.book(); }) != book);
+        QVERIFY(!core.request({{"request", "backup"}, {"action", "list"}}).contains("replace"));
+    }
+
+    // Copied over the log while the Core was off.
+    void anOlderFileIsAnotherLogToTheDevices()
+    {
+        const QString older = m_dir->filePath("older.sqlite");
+        const auto book = [](Core& core) { return core.ask<QString>([](LogbookStore& store) { return store.book(); }); };
+        QString first;
+        QString log;
+        {
+            Core core(m_dir->path());
+            log = core.places.logPath;
+            QCOMPARE(core.apply(setOf(adds(5))).status, Status::Applied);
+            QVERIFY(core.ask<bool>([older](LogbookStore& store) { return store.copyTo(older).has_value(); }));
+            QCOMPARE(core.apply(setOf(adds(5, 20))).status, Status::Applied);
+            first = book(core);
+        }
+        {
+            Core core(m_dir->path()); // As it was left.
+            QCOMPARE(book(core), first);
+        }
+        for (const char* const part : {"", "-wal", "-shm"}) { QFile::remove(log + part); }
+        QVERIFY(QFile::copy(older, log));
+        QString second;
+        {
+            Core core(m_dir->path());
+            second = book(core);
+            QVERIFY(!second.isEmpty() && second != first);
+            QCOMPARE(core.contacts().size(), 5);
+        }
+        Core core(m_dir->path()); // Once.
+        QCOMPARE(book(core), second);
+    }
+
+    void keepsTheStationLocations()
+    {
+        Core core(m_dir->path());
+        const auto ask = [&](const QString& action, const QJsonObject& more = {}) {
+            QJsonObject request{{"request", "locations"}, {"action", action}};
+            for (auto it = more.begin(); it != more.end(); ++it) { request.insert(it.key(), it.value()); }
+            return core.request(request);
+        };
+        QCOMPARE(ask("list").value("locations").toArray().size(), 0);
+        const QJsonObject home{{"id", "home"}, {"name", "Home"}, {"callsign", "W1ABC"}, {"grid", "FN42AA"}, {"watts", 100}};
+        QJsonObject wrong = home;
+        wrong.insert("grid", "Boston");
+        QCOMPARE(ask("save", {{"location", wrong}}).value("reason").toString(), "Enter a grid like EM85 or EM85RV.");
+        QVERIFY(ask("save", {{"location", home}}).value("ok").toBool());
+        ContactChange one = add(1);
+        one.fields.insert("APP_NEREUS_LOCATION", "home");
+        QCOMPARE(core.apply(setOf({one})).status, Status::Applied);
+        const QJsonObject row = ask("list").value("locations").toArray().first().toObject();
+        QCOMPARE(row.value("name").toString(), "Home");
+        QCOMPARE(row.value("contacts").toInt(), 1);
+        QCOMPARE(ask("remove", {{"id", "home"}}).value("reason").toString(), "It has contacts, so it stays.");
+        QCOMPARE(core.apply(setOf({{one.uid, LogAction::Delete, 1, {}}})).status, Status::Applied);
+        QCOMPARE(ask("remove", {{"id", "home"}}).value("locations").toArray().size(), 0);
+    }
+
 private:
     std::unique_ptr<QTemporaryDir> m_dir;
 };

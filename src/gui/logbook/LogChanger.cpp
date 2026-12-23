@@ -7,6 +7,7 @@
 #include "models/logbook/LogbookAccess.h"
 
 #include <QCoreApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QLocale>
 
@@ -32,6 +33,28 @@ QString contactsInWords(qint64 count)
 {
     return count == 1 ? QCoreApplication::translate("Logbook", "1 contact")
                       : QCoreApplication::translate("Logbook", "%1 contacts").arg(QLocale().toString(count));
+}
+
+QString fieldInWords(const QString& field)
+{
+    static const QHash<QString, const char*> names{
+        {QStringLiteral("CALL"), QT_TRANSLATE_NOOP("Logbook", "Callsign")},
+        {QStringLiteral("QSO_DATE"), QT_TRANSLATE_NOOP("Logbook", "Date")},
+        {QStringLiteral("TIME_ON"), QT_TRANSLATE_NOOP("Logbook", "Time")},
+        {QStringLiteral("FREQ"), QT_TRANSLATE_NOOP("Logbook", "MHz")},
+        {QStringLiteral("BAND"), QT_TRANSLATE_NOOP("Logbook", "Band")},
+        {QStringLiteral("MODE"), QT_TRANSLATE_NOOP("Logbook", "Mode")},
+        {QStringLiteral("RST_SENT"), QT_TRANSLATE_NOOP("Logbook", "Sent")},
+        {QStringLiteral("RST_RCVD"), QT_TRANSLATE_NOOP("Logbook", "Received")},
+        {QStringLiteral("NAME"), QT_TRANSLATE_NOOP("Logbook", "Name")},
+        {QStringLiteral("GRIDSQUARE"), QT_TRANSLATE_NOOP("Logbook", "Grid")},
+        {QStringLiteral("QTH"), QT_TRANSLATE_NOOP("Logbook", "QTH")},
+        {QStringLiteral("STATE"), QT_TRANSLATE_NOOP("Logbook", "State")},
+        {QStringLiteral("COUNTRY"), QT_TRANSLATE_NOOP("Logbook", "Country")},
+        {QStringLiteral("TX_PWR"), QT_TRANSLATE_NOOP("Logbook", "Power")},
+        {QStringLiteral("COMMENT"), QT_TRANSLATE_NOOP("Logbook", "Comment")}};
+    const auto name = names.constFind(field);
+    return name == names.cend() ? field : QCoreApplication::translate("Logbook", *name);
 }
 
 LogChanger::LogChanger(LogbookAccess* logbook, QObject* parent) : QObject(parent), m_logbook(logbook) {}

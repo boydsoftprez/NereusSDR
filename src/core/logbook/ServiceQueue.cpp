@@ -202,6 +202,19 @@ QString problemText(const QString& service, ServiceProblem problem, qint64 waiti
     return wordsFor(service, problem, missing) + u' ' + count + (held ? QStringLiteral(" Nothing is lost.") : QString());
 }
 
+ServiceProblem problemIn(const QString& service, const QString& text)
+{
+    // Up to where a permission, or what an old version cannot do, is named.
+    const auto start = [&service](ServiceProblem problem) {
+        const QString words = wordsFor(service, problem, {}).section(QStringLiteral(". "), 0, 0);
+        return words.endsWith(u'.') ? words.chopped(1) : words;
+    };
+    for (const ProblemName& known : kProblems) {
+        if (text.startsWith(start(known.problem))) { return known.problem; }
+    }
+    return text.startsWith(start(ServiceProblem::LogsNotCompared)) ? ServiceProblem::LogsNotCompared : ServiceProblem::None;
+}
+
 ServiceQueue::ServiceQueue(LogbookStore& store, const QString& service, const QString& destination, const Key& key)
     : m_store(store), m_service(service),
       m_destination(destination.isNull() ? QStringLiteral("") : destination), // SQL compares nothing with NULL.

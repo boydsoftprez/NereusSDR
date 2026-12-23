@@ -15,6 +15,8 @@
 #include <QLocale>
 #include <QPointer>
 
+#include <atomic>
+
 namespace NereusSDR {
 namespace {
 
@@ -46,6 +48,25 @@ QJsonObject unmatchedIn(LogbookStore& store)
     return {{"ok", true}, {"total", found.total}, {"confirmations", rows}};
 }
 
+QJsonObject locationsIn(LogbookStore& store, const QString& action, const QString& id, const QJsonObject& location)
+{
+    if (action == "save") {
+        if (const auto wrong = ContactFields::findLocationProblem(location)) { return refused(wrong->words); }
+        if (!store.saveLocation(location)) { return refused(store.error()); }
+    }
+    QHash<QString, qint64> contacts = store.contactsByLocation();
+    if (action == "remove") {
+        if (contacts.value(id) > 0) { return refused(QStringLiteral("It has contacts, so it stays.")); }
+        if (!store.removeLocation(id)) { return refused(store.error()); }
+    }
+    QJsonArray rows;
+    for (QJsonObject row : store.locations()) {
+        row.insert("contacts", contacts.value(row.value("id").toString()));
+        rows.append(row);
+    }
+    return store.error().isEmpty() ? QJsonObject{{"ok", true}, {"locations", rows}} : refused(store.error());
+}
+
 } // namespace
 
 LogbookPlaces LogbookPlaces::beside(const QString& settingsPath, const QString& stateFolder)
@@ -56,9 +77,28 @@ LogbookPlaces LogbookPlaces::beside(const QString& settingsPath, const QString& 
     return {log, QDir(state).filePath("logbook-backups"), state};
 }
 
+// Whether a log may be made where there is none. Not by itself when there are
+// backups: then the one before is lost, and the operator says what to do.
+struct LogbookService::NewLog {
+    std::atomic<bool> allowed{false};
+    std::atomic<bool> missing{false};
+    QString refusal(const QString& folder)
+    {
+        const std::optional<BackupEntry> newest = allowed ? std::nullopt : LogbookBackups::newestIn(folder);
+        missing = newest.has_value();
+        if (!newest) { return {}; }
+        return QStringLiteral("The log file is missing or empty. The newest backup is from %1 and has %2 %3. "
+                              "Use it, or start a new log, under Backups.")
+            .arg(QLocale::c().toString(newest->at.toLocalTime(), QStringLiteral("d MMM yyyy HH:mm")), QLocale::c().toString(newest->contacts),
+                 newest->contacts == 1 ? QStringLiteral("contact") : QStringLiteral("contacts"));
+    }
+};
+
 LogbookService::LogbookService(const LogbookPlaces& places, std::function<QDateTime()> now, QObject* parent)
-    : QObject(parent), m_places(places), m_now(std::move(now)),
-      m_worker(std::make_unique<LogbookWorker>(places.logPath)),
+    : QObject(parent), m_places(places), m_newLog(std::make_shared<NewLog>()), m_now(std::move(now)),
+      m_worker(std::make_unique<LogbookWorker>(places.logPath, nullptr, [allowed = m_newLog, folder = places.backupFolder] {
+          return allowed->refusal(folder);
+      })),
       m_backups(std::make_unique<LogbookBackups>(*m_worker, places.backupFolder, m_now))
 {
     connect(m_worker.get(), &LogbookWorker::opened, this, &LogbookService::logOpened);
@@ -86,6 +126,10 @@ void LogbookService::logOpened(bool ok, bool readOnly, const QString& reason)
 {
     m_ready = true;
     m_usable = ok;
+    if (ok) {
+        m_newLog->missing = false;
+        m_newLog->allowed = false; // That was for one new log, not for the next one that is lost.
+    }
     m_readable = ok || readOnly;
     m_problem = reason;
     emit documentChanged();
@@ -135,11 +179,29 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
     const QString id = request.value("id").toString();
     const bool backup = request.value("request").toString() == "backup";
     if (backup && action == "list") {
-        m_backups->list(context, [answer = std::move(answer)](const QVector<BackupEntry>& entries) {
+        m_backups->list(context, [answer = std::move(answer), log = m_newLog,
+                                  damaged = m_ready && m_readable && !m_usable](const QVector<BackupEntry>& entries) {
             QJsonArray rows;
             for (const BackupEntry& entry : entries) { rows.append(jsonOf(entry)); }
-            answer({{"ok", true}, {"backups", rows}});
+            QJsonObject out{{"ok", true}, {"backups", rows}};
+            if (log->missing || damaged) { out.insert("replace", true); }
+            if (log->missing) { out.insert("missing", true); }
+            answer(out);
         });
+    } else if (backup && (action == "useInstead" || action == "startNew")) {
+        const auto said = [answer = std::move(answer)](const QString& reason) {
+            answer(reason.isEmpty() ? QJsonObject{{"ok", true}} : refused(reason));
+        };
+        if (action == "useInstead") {
+            m_backups->useInstead(id, device, context, said);
+        } else {
+            m_worker->replace(context, [log = m_newLog, device] {
+                if (device.isRemoved()) { return QStringLiteral("This device is no longer paired with the Core."); }
+                if (!log->missing) { return QStringLiteral("There is a log, so no new one was started."); }
+                log->allowed = true;
+                return QString();
+            }, said);
+        }
     } else if (backup && action == "make") {
         m_backups->make(context, [answer = std::move(answer)](const QString& reason) {
             answer(reason.isEmpty() ? QJsonObject{{"ok", true}} : refused(reason));
@@ -154,7 +216,8 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
             QJsonArray samples;
             for (const QUuid& uid : preview->samples) { samples.append(uid.toString(QUuid::WithoutBraces)); }
             answer({{"ok", true}, {"bringsBack", preview->bringsBack}, {"movesToDeleted", preview->movesToDeleted},
-                    {"changes", preview->changes}, {"leftOut", preview->leftOut}, {"samples", samples}});
+                    {"changes", preview->changes}, {"leftOut", preview->leftOut}, {"samples", samples},
+                    {"sampleWords", QJsonArray::fromStringList(preview->words)}});
         });
     } else if (backup && action == "restore") {
         QUuid opId(request.value("opId").toString());
@@ -203,6 +266,11 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
             if (action == "list") { return unmatchedIn(store); }
             if (device.isRemoved()) { return refused(QStringLiteral("This device is no longer paired with the Core.")); }
             return Confirmations::hideUnmatched(store, which, hidden) ? QJsonObject{{"ok", true}} : refused(store.error());
+        }, std::move(answer));
+    } else if (request.value("request").toString() == "locations" && (action == "list" || action == "save" || action == "remove")) {
+        m_worker->ask<QJsonObject>(context, [action, id, location = request.value("location").toObject(), device](LogbookStore& store) {
+            if (device.isRemoved()) { return refused(QStringLiteral("This device is no longer paired with the Core.")); }
+            return locationsIn(store, action, id, location);
         }, std::move(answer));
     } else if (request.value("request").toString() == "service"
                && !serviceName(request.value("service").toString()).isEmpty()

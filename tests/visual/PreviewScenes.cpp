@@ -503,7 +503,14 @@
 #include "gui/logbook/panels/AwardsPanel.h"
 #include "gui/logbook/CardPicture.h"
 #include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/BackupsPanel.h"
 #include "gui/logbook/panels/CheckLogPanel.h"
+#include "gui/logbook/panels/LocationsPanel.h"
+#include "gui/logbook/panels/SyncPanel.h"
+#include "models/logbook/SecondCopy.h"
+#include "models/logbook/StationPlaces.h"
+#include "core/logbook/LogbookSchema.h"
+#include "core/logbook/ServiceQueue.h"
 #include "gui/logbook/panels/ConfirmationsPanel.h"
 #include "gui/logbook/panels/ContactEditor.h"
 #include "gui/logbook/panels/ImportPreview.h"
@@ -12181,6 +12188,280 @@ void hearInventedSpots(SpotModel& spots, const QDateTime& now)
 
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
+// What the Core of these scenes answers. Everything in it is invented.
+void serveSync(Test::FakeLogbookAccess& log)
+{
+    const auto places = std::make_shared<QJsonArray>();
+    log.replies = [&log, places](const QJsonObject& asked) -> QJsonObject {
+        const QString type = asked.value("type").toString();
+        const QString action = asked.value("action").toString();
+        const QString service = asked.value("service").toString();
+        if (type == u"locations") {
+            if (action == u"save") {
+                QJsonObject place = asked.value("location").toObject();
+                place.insert("contacts", places->isEmpty() ? 143 : 0);
+                places->append(place);
+            }
+            return {{"ok", true}, {"locations", *places}};
+        }
+        if (type == u"service" && asked.value("do").toString() == u"locations") {
+            return {{"ok", true}, {"locations", QJsonArray{QJsonObject{{"id", "home"}, {"wavelog", 1}}, QJsonObject{{"id", "cabin"}, {"wavelog", "doNotSend"}}}},
+                    {"stations", QJsonArray{QJsonObject{{"id", 1}, {"name", "Main station"}, {"callsign", "W1ABC"}, {"grid", "EM85AA"}},
+                                            QJsonObject{{"id", 2}, {"name", "Club"}, {"callsign", "W1ABC"}, {"grid", "EM75"}}}}};
+        }
+        if (type == u"service" && asked.value("do").toString() == u"state") {
+            QJsonObject out{{"ok", true}, {"service", service}, {"state", "off"}, {"problem", ""}, {"waiting", 0}};
+            if (service == u"wavelog" || service == u"qrz") { out.insert("state", "ok"); }
+            if (service == u"wavelog") {
+                out.insert("check", QJsonObject{{"compared", true}, {"lastLook", logbookNow().addSecs(-180).toUTC().toString(Qt::ISODate)}});
+            }
+            if (service == u"eqsl") {
+                out.insert("state", "waiting");
+                out.insert("waiting", 24);
+                out.insert("confirmed", 85);
+                out.insert("inboxAt", logbookNow().addSecs(-7200).toUTC().toString(Qt::ISODate));
+            }
+            return out;
+        }
+        if (type == u"backup" && action == u"list") {
+            QJsonArray rows;
+            const QDateTime last(logbookNow().date(), QTime(7, 0), QTimeZone::utc());
+            for (const auto& [id, days, why, contacts] : {std::tuple{"b0", 0, "You asked", 160}, {"b1", 1, "Nightly", 158}, {"b2", 2, "Nightly", 151},
+                                                          {"b3", 3, "Before a large change", 131}, {"b4", 9, "Weekly", 120}}) {
+                rows.append(QJsonObject{{"id", id}, {"at", last.addDays(-days).toString(Qt::ISODate)}, {"why", why}, {"contacts", contacts}});
+            }
+            return {{"ok", true}, {"backups", rows}};
+        }
+        if (type == u"backup" && action == u"preview") {
+            return {{"ok", true}, {"bringsBack", 9}, {"movesToDeleted", 2}, {"changes", 1}, {"leftOut", 0},
+                    {"sampleWords", QJsonArray{"K1AAA, 2026-10-02, 20m SSB", "K2BBB, 2026-10-02, 20m SSB", "K3CCC, 2026-10-03, 40m CW",
+                                               "K4DDD, 2026-10-03, 40m CW", "K5EEE, 2026-10-05, 15m FT8", "K6FFF, 2026-10-05, 15m FT8",
+                                               "K7GGG, 2026-10-06, 10m SSB", "K8HHH, 2026-12-20, 20m SSB", "K9III, 2026-12-20, 20m SSB",
+                                               "K0JJJ, 2026-11-11, 17m CW"}}};
+        }
+        return log.answer;
+    };
+}
+
+void saveInventedPlaces(StationPlaces& places)
+{
+    places.save({{"id", "home"}, {"name", "Home"}, {"callsign", "W1ABC"}, {"grid", "EM85AA"}, {"watts", 100}, {"antenna", "Dipole"},
+                 {"contacts", 143}}, {});
+    places.save({{"id", "cabin"}, {"name", "Cabin by the lake"}, {"callsign", "W1ABC"}, {"grid", "EM75XX"}, {"watts", 20},
+                 {"antenna", "End fed wire"}, {"contacts", 0}}, {});
+}
+
+// Sync, each question, locations, backups and each problem.
+template <class Add>
+void appendSyncScenes(const Add& add)
+{
+    using Shot = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
+    // Questions about the first contacts of the invented log.
+    const auto ask = [](Test::FakeLogbookAccess& log, QuestionKind kind, int count, const std::function<QJsonObject(const QVector<LogContact>&)>& details) {
+        log.worker->ask<bool>(&log, [=](LogbookStore& store) {
+            const QVector<LogContact> rows = store.page({}, {}, 0, count).rows;
+            QVector<QUuid> contacts;
+            for (const LogContact& one : rows) { contacts.append(one.uid); }
+            return store.saveQuestion({QUuid::createUuid(), kind, contacts, details(rows), logbookNow(), {}});
+        }, [&log](bool) { emit log.changed(); });
+    };
+    const auto question = [&](const QString& name, const Shot& make, bool blocked = false) {
+        add(QStringLiteral("look-logbook-question-") + name, QStringLiteral("Sync"), true, true,
+            [make, blocked](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            if (!image.endsWith(QLatin1String("--small"))) { make(ctx, window, log, image); }
+            if (blocked) {
+                log.setDocument({{"questions", 1}, {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "waiting"}, {"waiting", 3},
+                    {"problem", problemText(QStringLiteral("wavelog"), ServiceProblem::NoAnswer, 3)}}}}});
+            } else {
+                log.setDocument({{"questions", 1}, {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "ok"}, {"waiting", 0}}}}});
+            }
+            pump(3 * kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+        });
+    };
+    const auto changed = [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        ask(log, QuestionKind::BothChanged, 1, [](const QVector<LogContact>& rows) {
+            return QJsonObject{{"account", "x"}, {"call", rows.first().entry.call}, {"state", "s"},
+                {"lines", QJsonArray{QJsonObject{{"field", "RST_RCVD"}, {"ours", "57"}, {"theirs", "55"}},
+                                     QJsonObject{{"field", "COMMENT"}, {"ours", "Good signal, typed here"}, {"theirs", "Card sent, typed in Wavelog"}}}}};
+        });
+    };
+    question(QStringLiteral("both-changed"), changed);
+    question(QStringLiteral("blocked"), changed, true);
+    question(QStringLiteral("gone"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        ask(log, QuestionKind::GoneFromWavelog, 1, [](const QVector<LogContact>& rows) {
+            return QJsonObject{{"account", "x"}, {"call", rows.first().entry.call}, {"count", 1}};
+        });
+    });
+    for (const bool refilled : {false, true}) {
+        question(refilled ? QStringLiteral("refilled") : QStringLiteral("gone-many"),
+                 [ask, refilled](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+            ask(log, QuestionKind::GoneFromWavelog, 63, [refilled](const QVector<LogContact>& rows) {
+                QJsonArray calls;
+                for (const LogContact& one : rows.mid(0, 20)) { calls.append(one.entry.call); }
+                QJsonObject out{{"account", "x"}, {"count", rows.size()}, {"checkFirst", true}, {"calls", calls}};
+                if (refilled) { out.insert("refilled", true); }
+                return out;
+            });
+        });
+    }
+    question(QStringLiteral("same"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        log.worker->ask<bool>(&log, [](LogbookStore& store) {
+            const LogContact one = store.page({}, {}, 0, 1).rows.first();
+            QMap<QString, QString> fields = LogbookStore::fieldsIn(one.adif);
+            for (const char* const blank : {"NAME", "GRIDSQUARE"}) { fields.remove(QLatin1StringView(blank)); }
+            fields.insert("RST_RCVD", "57");
+            ChangeSet twice;
+            twice.opId = QUuid::createUuid();
+            twice.title = QStringLiteral("Added %1").arg(one.entry.call);
+            twice.source = LogSource::Operator;
+            twice.device = QStringLiteral("Phone");
+            const QUuid second = QUuid::createUuid();
+            twice.changes = {{second, LogAction::Add, 0, fields}};
+            store.apply(twice);
+            return store.saveQuestion({QUuid::createUuid(), QuestionKind::SameContact, {one.uid, second},
+                                       QJsonObject{{"call", one.entry.call}}, logbookNow(), {}});
+        }, [&log](bool) { emit log.changed(); });
+    });
+    add(QStringLiteral("look-logbook-history"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        if (!image.endsWith(QLatin1String("--small"))) {
+            log.worker->ask<bool>(&log, [](LogbookStore& store) {
+                const auto set = [&store](const QUuid& uid, LogAction action, const QMap<QString, QString>& fields, const QString& title,
+                                          LogSource source, const QString& device) {
+                    ChangeSet out;
+                    out.opId = QUuid::createUuid();
+                    out.title = title;
+                    out.source = source;
+                    out.device = device;
+                    const std::optional<LogContact> now = store.contact(uid);
+                    out.changes = {{uid, action, now ? now->rev : 0, fields}};
+                    store.apply(out);
+                    return out.opId;
+                };
+                const LogContact one = store.page({}, {}, 0, 1).rows.first();
+                set(one.uid, LogAction::Edit, {{"NAME", "Alma"}}, QStringLiteral("Edited %1").arg(one.entry.call), LogSource::Operator, QStringLiteral("Shack"));
+                const LogContact two = store.page({}, {}, 1, 1).rows.first();
+                store.undo(set(two.uid, LogAction::Delete, {}, QStringLiteral("Deleted %1").arg(two.entry.call), LogSource::Operator, QStringLiteral("Phone")),
+                           QUuid::createUuid(), {});
+                set(one.uid, LogAction::Edit, {{"NAME", "Bo"}}, QStringLiteral("Corrected %1").arg(one.entry.call), LogSource::Wavelog, {});
+                set(QUuid::createUuid(), LogAction::Add, {{"CALL", "K1ZZZ"}, {"QSO_DATE", "20261219"}, {"TIME_ON", "140000"}, {"BAND", "20m"}, {"MODE", "SSB"}},
+                    QStringLiteral("Added K1ZZZ"), LogSource::Wavelog, {});
+                return true;
+            }, [&log](bool) { emit log.changed(); });
+        }
+        pump(3 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        window.panels()->show(QStringLiteral("sync"));
+        window.panels()->fill(QStringLiteral("sync"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-filled"));
+        window.panels()->fill(QStringLiteral("sync"));
+    });
+    add(QStringLiteral("look-logbook-locations"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        window.panels()->show(QStringLiteral("locations"));
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        auto* const menu = window.findChild<QMenu*>(QStringLiteral("logbookLocationMenu"));
+        menu->popup(window.mapToGlobal(QPoint(420, 80)));
+        captureDialog(ctx, menu, image + QStringLiteral("-menu"));
+        menu->close();
+        window.panels()->panel(QStringLiteral("locations"))->findChild<QPushButton*>(QStringLiteral("locationEdit"))->click();
+        pump(kDialogSettleMs);
+        auto* const editor = window.findChild<LocationEditor*>();
+        captureDialog(ctx, editor, image + QStringLiteral("-edit"));
+        editor->close();
+        pump(kDialogSettleMs);
+    });
+    for (const bool gone : {false, true}) {
+        add(gone ? QStringLiteral("look-logbook-backups-log-gone") : QStringLiteral("look-logbook-backups"), QStringLiteral("Sync"), true, true,
+            [gone](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            if (gone && !image.endsWith(QLatin1String("--small"))) {
+                log.replies = [before = log.replies](const QJsonObject& asked) {
+                    QJsonObject out = before(asked);
+                    if (asked.value("action") == "list" && asked.value("type") == "backup") {
+                        out.insert("replace", true);
+                        out.insert("missing", true);
+                    }
+                    return out;
+                };
+                log.setDocument({{"logProblem", "The log file is missing or empty. The newest backup is from 20 Dec 2026 07:00 and has 160 contacts. "
+                                                "Use it, or start a new log, under Backups."}});
+            }
+            window.panels()->fill(QStringLiteral("backups"));
+            pump(kDialogSettleMs);
+            QWidget* const panel = window.panels()->panel(QStringLiteral("backups"));
+            if (!panel->findChild<QWidget*>(QStringLiteral("backupLook"))) {
+                panel->findChildren<QPushButton*>(QStringLiteral("backupLookAt")).at(1)->click();
+            }
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image + QStringLiteral("-filled"));
+            window.panels()->fill(QStringLiteral("backups"));
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+        });
+    }
+    struct Trouble {
+        const char* name;
+        const char* service;
+        ServiceProblem problem;
+        int waiting;
+        const char* missing;
+    };
+    for (const Trouble& one : {Trouble{"wavelog-key", "wavelog", ServiceProblem::KeyRefused, 12, ""},
+                               {"wavelog-silent", "wavelog", ServiceProblem::NoAnswer, 3, ""},
+                               {"wavelog-permission", "wavelog", ServiceProblem::KeyLacksPermission, 3, "Delete QSOs"},
+                               {"wavelog-old", "wavelog", ServiceProblem::TooOld, 2, ""},
+                               {"qrz-password", "qrz", ServiceProblem::PasswordRefused, 0, ""},
+                               {"qrz-subscription", "qrz", ServiceProblem::SubscriptionEnded, 0, ""},
+                               {"lotw-certificate", "lotw", ServiceProblem::CertificateExpired, 40, ""},
+                               {"tqsl-missing", "lotw", ServiceProblem::ProgramMissing, 40, ""},
+                               {"eqsl-password", "eqsl", ServiceProblem::PasswordRefused, 24, ""},
+                               {"wsjtx-silent", "wsjtx", ServiceProblem::NotHeard, 0, ""},
+                               {"cluster-silent", "cluster", ServiceProblem::NoAnswer, 0, ""},
+                               {"core-offline", "core", ServiceProblem::NoAnswer, 4, ""},
+                               {"log-damaged", "log", ServiceProblem::None, 0, ""},
+                               {"two", "two", ServiceProblem::KeyRefused, 12, ""}}) {
+        add(QStringLiteral("look-logbook-problem-") + QLatin1String(one.name), LogbookLayouts::names().first(), true, true,
+            [one](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            const QString service = QLatin1String(one.service) == u"two" ? QStringLiteral("wavelog") : QString::fromLatin1(one.service);
+            const QString words = problemText(service, one.problem, one.waiting, QString::fromLatin1(one.missing));
+            const bool waits = one.problem == ServiceProblem::NoAnswer || one.problem == ServiceProblem::KeyLacksPermission;
+            if (!image.endsWith(QLatin1String("--small"))) {
+                log.replies = [before = log.replies, service, words, waits, two = QLatin1String(one.service) == u"two"](const QJsonObject& asked) {
+                    QJsonObject out = before(asked);
+                    if (asked.value("do") != "state") { return out; }
+                    if (asked.value("service").toString() == service) {
+                        out.insert("state", waits ? "waiting" : "broken");
+                        out.insert("problem", words);
+                    } else if (two && asked.value("service") == "qrz") {
+                        out.insert("state", "broken");
+                        out.insert("problem", problemText(QStringLiteral("qrz"), ServiceProblem::PasswordRefused, 0));
+                    }
+                    return out;
+                };
+            }
+            if (service == u"core") {
+                log.setDocument({{"waiting", one.waiting}});
+                log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Connect to the Core to do this."));
+            } else if (service == u"log") {
+                log.setDocument({{"problem", LogbookSchema::damagedReason()
+                                             + QStringLiteral(" The newest good backup is from 20 Dec 2026 07:00 and has 160 contacts.")}});
+            } else if (service == u"wavelog") {
+                log.setDocument({{"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", waits ? "waiting" : "broken"},
+                                                                     {"waiting", one.waiting}, {"problem", words}}}}});
+                log.setState(LogbookAccess::State::Ready, {});
+            } else {
+                log.setState(LogbookAccess::State::Ready, {});
+            }
+            if (service == u"wsjtx") { window.setLocalProblem({service, words, false}); }
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+        });
+    }
+}
+
 void appendLogbookScenes(QVector<Scene>& scenes)
 {
     constexpr QSize kLarge(1512, 869);
@@ -12214,7 +12495,18 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             WsjtxClient wsjtxClient;
             WsjtxLogging wsjtx(&wsjtxClient, [&log] { return &log; }, folder.filePath(QStringLiteral("waiting.json")),
                                nullptr, {60000, 0});
+            StationPlaces places(&log);
+            SecondCopy second(&log);
             if (panels) {
+                serveSync(log);
+                saveInventedPlaces(places);
+                contact.setPlaces(&places);
+                window.panels()->addKind(QStringLiteral("sync"), LogbookLayouts::panelTitle(QStringLiteral("sync")),
+                    [&log](QWidget* parent) { return new SyncPanel(&log, parent, logbookNow); });
+                window.panels()->addKind(QStringLiteral("locations"), LogbookLayouts::panelTitle(QStringLiteral("locations")),
+                    [&log, &places](QWidget* parent) { return new LocationsPanel(&log, &places, parent); });
+                window.panels()->addKind(QStringLiteral("backups"), LogbookLayouts::panelTitle(QStringLiteral("backups")),
+                    [&log, &second](QWidget* parent) { return new BackupsPanel(&log, &second, parent); });
                 window.panels()->addKind(QStringLiteral("wsjtx"), LogbookLayouts::panelTitle(QStringLiteral("wsjtx")),
                     [&wsjtx, &live](QWidget* parent) {
                         auto* panel = new WsjtxPanel(&wsjtx, parent);
@@ -12271,8 +12563,9 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 if (!asIs.contains(name)) { Test::addPlainPanels(window.panels()); }
                 enterInventedContact(contact);
             }
-            window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
             AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
+            window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
+            if (panels) { window.setPlaces(&places); }
             window.showLayout(layout);
             if (panels && layout == QStringLiteral("Digital")) { hearInventedContacts(wsjtxClient, wsjtx); }
             for (const QSize size : {kLarge, kSmall}) {
@@ -12407,6 +12700,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     });
     appendLogPanelScenes(add);
     appendCheckScenes(add);
+    appendSyncScenes(add);
 }
 
 } // namespace

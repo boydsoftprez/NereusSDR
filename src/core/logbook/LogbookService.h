@@ -52,7 +52,9 @@ public:
     // answers them with what Wavelog has at that moment.
     //
     // {"request":"backup","action":"list"}, "make", or "preview" or "restore"
-    // with an "id". A restore may carry an "opId", a UUID of its own. Sent
+    // with an "id". "useInstead", with an "id", and "startNew" are for a log
+    // that is missing or damaged, which "list" says as "replace", and as
+    // "missing". A restore may carry an "opId", a UUID of its own. Sent
     // again with the same one it restores nothing more and is answered as the
     // first time. The answer has "ok" and, when that is false, a
     // "reason" for the operator, and "unknown" when it is not such a request.
@@ -63,6 +65,11 @@ public:
     // {"request":"confirmations","action":"list"} answers "total" and
     // "confirmations", those that fit no contact or several, and "hide" with an
     // "id" and "hidden" takes one off that list or puts it back.
+    //
+    // {"request":"locations","action":"list"} answers the station "locations",
+    // each with how many "contacts" were logged from it. "save" takes a
+    // "location", with a new id for a new one, and "remove" an "id" that has
+    // no contacts. Both answer the new list.
     //
     // {"request":"lookup","call":"K1ABCD","photo":false} asks QRZ about a
     // station. QrzLookupService says how it is answered.
@@ -98,7 +105,10 @@ private:
                     std::function<void(QJsonObject)> answer);
     void logOpened(bool ok, bool readOnly, const QString& reason);
 
+    // Used on the log's thread too.
+    struct NewLog;
     LogbookPlaces m_places;
+    std::shared_ptr<NewLog> m_newLog;
     std::function<QDateTime()> m_now;
     std::unique_ptr<LogbookWorker> m_worker;
     std::unique_ptr<LogbookBackups> m_backups;

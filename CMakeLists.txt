@@ -1796,6 +1796,8 @@ list(APPEND CORE_SOURCES
     src/models/logbook/LiveSpots.cpp
     src/models/logbook/LocalLogbookAccess.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
+    src/models/logbook/SecondCopy.cpp
+    src/models/logbook/StationPlaces.cpp
     src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
@@ -2515,6 +2517,8 @@ set(GUI_SOURCES
     src/gui/logbook/LogbookPanel.h
     src/gui/logbook/LogbookWindow.cpp
     src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/ProblemStrip.cpp
+    src/gui/logbook/ServiceStates.cpp
     src/gui/logbook/SentPanels.cpp
     src/gui/logbook/panels/ContactEntry.cpp
     src/gui/logbook/panels/NewContactPanel.cpp
@@ -2533,6 +2537,10 @@ set(GUI_SOURCES
     src/gui/logbook/panels/BandMapPanel.cpp
     src/gui/logbook/panels/OnAirPanel.cpp
     src/gui/logbook/panels/StatisticsPanel.cpp
+    src/gui/logbook/panels/SyncPanel.cpp
+    src/gui/logbook/panels/QuestionView.cpp
+    src/gui/logbook/panels/LocationsPanel.cpp
+    src/gui/logbook/panels/BackupsPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp

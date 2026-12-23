@@ -1484,6 +1484,9 @@ private slots:
 private:
     void showLogbook();
     void setupLogbookPanels();
+    // Opens where this is put right: a service as serviceName() has it, or "core".
+    void fixLogbook(const QString& service);
+    void showWsjtxProblem();
     void setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot);
     // To the layout of the logbook window that it was sent from.
     void putLogbookPanelBack(const QString& id);
@@ -2693,6 +2696,8 @@ private:
     class QsoLogApplet* m_qsoLog{nullptr};
     class SentPanels* m_sentPanels{nullptr};
     class LogbookLinks* m_logbookLinks{nullptr};
+    class StationPlaces* m_stationPlaces{nullptr};
+    class WsjtxLogging* m_wsjtxLogging{nullptr};
     class LiveSpots* m_liveSpots{nullptr}; // For every logbook panel that shows spots.
     QMap<QString, std::function<class LogbookPanel*(QWidget*)>> m_logbookPanels; // By LogbookLayouts id.
     class QrzApplet*        m_qrzApplet{nullptr};

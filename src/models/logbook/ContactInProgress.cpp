@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original contact entry.
 #include "ContactInProgress.h"
+#include "StationPlaces.h"
 
 #include "core/QrzBeam.h"
 #include "core/logbook/ContactFields.h"
@@ -262,6 +263,19 @@ void ContactInProgress::setLocation(const QString& id)
     }, [this, id = m_locationId](const QJsonObject& row) {
         if (id == m_locationId) { m_location = row; }
     });
+}
+
+StationPlaces* ContactInProgress::places() const { return m_places; }
+
+void ContactInProgress::setPlaces(StationPlaces* places)
+{
+    m_places = places;
+    const auto follow = [this] {
+        setLocation(m_places->inUse());
+        emit changed();
+    };
+    connect(places, &StationPlaces::changed, this, follow);
+    follow();
 }
 
 void ContactInProgress::setContest(const QString& id)

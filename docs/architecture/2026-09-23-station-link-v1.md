@@ -3985,7 +3985,9 @@ Notes on the keys:
   `services`, each `id` (`wavelog`), `state` (`ok`, `off`, `waiting` or
   `broken`, which only the operator can put right), `problem` (words for the
   operator, or empty), `waiting` (contacts still to be sent) and `lastOk`,
-  and `backup` (`last` and `problem`). Times are ISO 8601 or empty.
+  and `backup` (`last` and `problem`). Times are ISO 8601 or empty. `logProblem`
+  is there only while the Core's own log is missing, damaged or older than it
+  can use, in words for the operator.
   A device never asks on a timer: it asks for changes when `head` is not the
   last number it holds. `book` is empty while the Core's log cannot be
   shared. The document holds no contact, address, name of an account or key.
@@ -7675,7 +7677,7 @@ These command groups need a sentence beyond the table:
   changes are still on their way. One in Deleted is left out. With no service
   set up `ok` is false. Asked again, it adds nothing twice.
 
-  `lookup`, `answer`, `service`, `confirmations`, `backup` and `spot` ask the Core for
+  `lookup`, `answer`, `service`, `confirmations`, `backup`, `locations` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
   that is false. `answer` has `question`, its `id`, and `choice`. For
   `same-contact` that is `keepOne`, which fills only what is blank in the
@@ -7700,7 +7702,16 @@ These command groups need a sentence beyond the table:
   the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
   made once. Sent again with it after a lost answer, it restores nothing more
   and is answered as it was the first time, with `headSeq` and `groupId`, the
-  group that Undo takes back.
+  group that Undo takes back. A `preview` has `sampleWords`, one text for each
+  of its `samples`. When the Core's log is missing or damaged, `list` has
+  `replace`, and `missing` when there is none. `useInstead`, with an `id`, then
+  puts that backup in its place, and `startNew` starts an empty log where one is
+  missing. Both are refused while the log works.
+
+  `locations` has `action` `list`, `save` with a `location`, or `remove` with
+  its `id`. Each answers `locations`, all of them, with how many `contacts` were
+  logged from each. One that has contacts is not removed. The one in use is
+  each device's own choice and is not sent.
 
   `service` has `service`, the id of one (`wavelog`, `qrz`, `qrzLogbook`,
   `eqsl`, `lotw`, `wsjtx`, `cluster`, `pota` or `sota`), and `do`. One this

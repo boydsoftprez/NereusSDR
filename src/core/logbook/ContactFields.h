@@ -5,6 +5,7 @@
 #include "core/logbook/LogTypes.h"
 
 #include <QHash>
+#include <QJsonObject>
 #include <QStringList>
 
 #include <optional>
@@ -82,6 +83,9 @@ struct Problem {
     QString field, words;
 };
 NEREUS_CORE_EXPORT QVector<Problem> findProblems(const LogEntry& entry, const QDateTime& now = {});
+// The first thing wrong with a station location, by "name", "callsign" or
+// "grid" as the log's locations have them.
+NEREUS_CORE_EXPORT std::optional<Problem> findLocationProblem(const QJsonObject& location);
 // What is wrong with a contact the operator is about to save, in plain words.
 NEREUS_CORE_EXPORT QStringList problems(const LogEntry& entry);
 

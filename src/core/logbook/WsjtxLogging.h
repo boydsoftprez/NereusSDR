@@ -55,6 +55,9 @@ public:
                  QObject* parent = nullptr, const WsjtxTimes& times = {});
     ~WsjtxLogging() override; // What is not in the log yet is held.
 
+    // Where the operator logs from now, by ADIF name, for what WSJT-X does not say.
+    void setPlace(std::function<QMap<QString, QString>()> place) { m_place = std::move(place); }
+
     // Beside the settings. Contacts are not settings, which go into support
     // bundles.
     static QString heldPath();
@@ -103,6 +106,7 @@ private:
 
     const QPointer<WsjtxClient> m_client;
     const std::function<LogbookAccess*()> m_logbook;
+    std::function<QMap<QString, QString>()> m_place;
     const QString m_path;
     const WsjtxTimes m_times;
     QTimer m_silence;

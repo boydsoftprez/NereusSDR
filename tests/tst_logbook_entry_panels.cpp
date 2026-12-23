@@ -580,11 +580,13 @@ private slots:
         log.openLog(dir.filePath("log.sqlite"));
         log.setDocument({{"problem", "This logbook could not be upgraded. You can read it and add contacts."}});
         LogbookWindow window(&log, {});
+        Test::addPlainPanels(window.panels());
         window.show();
         QVERIFY(window.findChild<QWidget*>("logbookTrouble")->isVisible());
-        QVERIFY(text(window, "logbookTroubleWords").contains("could not be upgraded"));
+        QVERIFY(text(window, "logbookTroubleTitle").contains("could not be upgraded"));
         auto* fix = window.findChild<QPushButton*>("logbookFix");
-        QVERIFY(!fix->isEnabled() && !fix->toolTip().isEmpty());
+        fix->click(); // To the backups, in this window.
+        QVERIFY(window.panels()->isInUse("backups"));
         window.findChild<QPushButton*>("logbookLater")->click();
         QVERIFY(!window.findChild<QWidget*>("logbookTrouble")->isVisible());
         // QRZ is asked about by the name the Core knows.

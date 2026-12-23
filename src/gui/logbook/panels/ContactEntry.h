@@ -37,6 +37,7 @@ protected:
 private:
     QWidget* makeField(const QString& name, const QString& title, const QString& adifName);
     void refresh();
+    void showPlaces();
 
     ContactInProgress* const m_contact;
     QLabel* m_notice;
@@ -45,6 +46,8 @@ private:
     QWidget* m_pickers;
     QComboBox* m_band;
     QComboBox* m_mode;
+    QWidget* m_from;
+    QComboBox* m_place;
     QHash<QString, QLineEdit*> m_fields; // By ADIF name.
     QHash<QString, QLabel*> m_marks;
     QPushButton* m_log;

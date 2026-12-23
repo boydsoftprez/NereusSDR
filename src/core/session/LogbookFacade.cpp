@@ -73,10 +73,12 @@ void LogbookFacade::publish(const QString& book, qint64 head, qint64 contacts, i
     const QDateTime lastOk = on ? m_uploads->lastSuccess() : QDateTime();
     const QJsonObject wavelog{{"id", "wavelog"}, {"state", state}, {"problem", problem}, {"waiting", waiting},
                               {"lastOk", lastOk.isValid() ? lastOk.toUTC().toString(Qt::ISODate) : QString()}};
-    const QJsonObject json{{"version", kVersion}, {"book", book}, {"head", head}, {"contacts", contacts},
+    QJsonObject json{{"version", kVersion}, {"book", book}, {"head", head}, {"contacts", contacts},
                            {"questions", document.value("questions")}, {"services", QJsonArray{wavelog}},
                            {"backup", QJsonObject{{"last", backup.value("last").toObject().value("at").toString()},
                                                   {"problem", backup.value("problem")}}}};
+    // A device's own copy still works then, so it has to be told.
+    if (const QString lost = document.value("problem").toString(); !lost.isEmpty()) { json.insert("logProblem", lost); }
     const QString next = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
     if (next == m_json) { return; }
     m_json = next;

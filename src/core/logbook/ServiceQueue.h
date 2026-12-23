@@ -39,6 +39,9 @@ NEREUS_CORE_EXPORT bool isSignInRefused(ServiceProblem problem);
 // use the key at all.
 NEREUS_CORE_EXPORT QString problemText(const QString& service, ServiceProblem problem, qint64 waiting,
                                        const QString& missing = {});
+// Which problem such words are about, as a device has only the words. None when
+// they are other words.
+NEREUS_CORE_EXPORT ServiceProblem problemIn(const QString& service, const QString& text);
 
 // One logging service on the program that owns the log. It lives on that
 // program's main thread and waits for nothing there.

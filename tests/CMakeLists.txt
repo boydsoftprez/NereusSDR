@@ -905,6 +905,10 @@ target_compile_definitions(tst_log_statistics PRIVATE NEREUS_TEST_DATA_DIR="${CM
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_qso_log_applet)
+# Station logbook: Sync and history with its questions, locations and backups,
+# and the strip that says what is wrong.
+nereus_add_test(tst_logbook_sync_panel)
+nereus_add_test(tst_logbook_problem_strip)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)

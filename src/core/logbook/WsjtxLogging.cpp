@@ -348,7 +348,12 @@ void WsjtxLogging::save(const QUuid& uid, const LogEntry& entry, std::function<v
     set.title = tr("Logged %1 from WSJT-X").arg(entry.call);
     set.source = LogSource::Wsjtx;
     set.madeAt = QDateTime::currentDateTimeUtc();
-    set.changes = {{uid, LogAction::Add, 0, fieldsOf(entry)}};
+    QMap<QString, QString> fields = fieldsOf(entry);
+    const QMap<QString, QString> place = m_place ? m_place() : QMap<QString, QString>();
+    for (auto it = place.cbegin(); it != place.cend(); ++it) {
+        if (fields.value(it.key()).trimmed().isEmpty()) { fields.insert(it.key(), it.value()); }
+    }
+    set.changes = {{uid, LogAction::Add, 0, fields}};
     logbook->apply(set, [self = QPointer<WsjtxLogging>(this), uid, entry, done = std::move(done)](const ApplyResult& result) {
         if (!self) { return; }
         if (result.status == ApplyResult::Status::Refused || result.status == ApplyResult::Status::Failed) {
