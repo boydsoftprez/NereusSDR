@@ -277,14 +277,12 @@ void WsjtxLogging::take(const WsjtxLogged& contact)
     });
 }
 
-// One at a time, so that each is compared with those before it.
+// One at a time and in order, so that each is compared with those before it.
 void WsjtxLogging::next()
 {
-    if (m_deciding) { return; }
-    const auto ready = std::find_if(m_coming.cbegin(), m_coming.cend(), [](const Coming& c) { return c.rested; });
-    if (ready == m_coming.cend()) { return; }
+    if (m_deciding || m_coming.isEmpty() || !m_coming.first().rested) { return; }
     m_deciding = true;
-    decide(Coming(*ready));
+    decide(Coming(m_coming.first()));
 }
 
 void WsjtxLogging::finish(const QUuid& uid)
