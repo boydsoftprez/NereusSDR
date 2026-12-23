@@ -1910,6 +1910,9 @@ target_compile_definitions(tst_transverter_tx_wire PRIVATE NEREUS_BUILD_TESTS)
 # What the model sends for a transmit slice on a transverter, and refuses.
 nereus_add_test(tst_transverter_tx_model)
 target_compile_definitions(tst_transverter_tx_model PRIVATE NEREUS_BUILD_TESTS)
+# The 4O3A amplifier and tuner while the transmit slice is on a transverter.
+nereus_add_test(tst_accessory_transverter_band)
+target_compile_definitions(tst_accessory_transverter_band PRIVATE NEREUS_BUILD_TESTS)
 # Transverters between a Core and its devices, older apps included.
 nereus_add_test(tst_transverter_link
     fakes/LoopbackTransport.cpp

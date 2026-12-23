@@ -8632,6 +8632,11 @@ private:
     QPointer<StationServer> m_diversityStationServer;
 public:
     QString diversityEligibility(int sliceId, QString* code = nullptr) const;
+    /// Why a slice that listens on the RX2 jack cannot use diversity, which
+    /// adds that jack as its second signal; empty for any other slice.
+    QString diversityJackRefusal(const SliceModel& slice) const;
+    /// Turns diversity off when its slice has moved to the RX2 jack.
+    void dropDiversityOnRx2Jack();
     QString legacyDiversityRefusal(int sliceId, bool enabled) const;
     void publishDiversityState(bool structural = true);
     void wireDiversitySlice(SliceModel* slice);

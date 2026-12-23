@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original regression infrastructure.
 // 2026-10-01 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-23 Transverters (VHF0-VHF13): a slice on the RX2 jack. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 #include "MultiDeviceHarness.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/session/StationClient.h"
@@ -18,8 +20,11 @@
 #include "core/ReceiveLayoutStore.h"
 #include "core/codec/P1CodecStandard.h"
 #include "core/codec/P2CodecOrionMkII.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspEngine.h"
 #include "models/RxDspWorker.h"
+#include "models/TransverterTable.h"
+#include <QScopeGuard>
 
 namespace {
 const QHash<QByteArray, int> kDiversity{{"deviceAuth", 1}, {"sessionHolder", 1},
@@ -621,6 +626,68 @@ private slots:
         QCOMPARE(a.streamDdc[3], 5);
         QCOMPARE(a.streamDdc[4], 6);
         QCOMPARE(a.rate[4], 0);
+    }
+
+    // Diversity adds the RX2 jack as its second signal, so a slice that already
+    // listens there has none to add.
+    void a_slice_on_the_rx2_jack_is_refused_with_its_name()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto restore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        P2CodecOrionMkII codec;
+        Core core;
+        prepare(core, codec);
+        core.model->setConnectionStateForTest(ConnectionState::Connected);
+        core.model->enableBandTrackingForTest();
+        const auto add = [&core](int slot, const char* name, RxJack input) {
+            Transverter t;
+            t.used = true;
+            t.enabled = true;
+            t.name = QString::fromLatin1(name);
+            t.beginMhz = 144.0;
+            t.endMhz = 146.0;
+            t.loMhz = 116.0;
+            t.input = input;
+            return core.model->transverterTable().setSlot(slot, t);
+        };
+        QVERIFY(add(0, "144H", RxJack::XvtrIn));
+        QVERIFY(add(1, "144V", RxJack::Rx2));
+        SliceModel* const slice = core.model->sliceById(0);
+        const auto target = [&core] {
+            return state(*core.model).value("targets").toArray().first().toObject();
+        };
+        DiversityDialog dialog(core.model.get());
+        auto* const enable = dialog.findChild<QCheckBox*>();
+
+        core.model->onBandButtonClicked(slice, Band::VHF0);
+        QCOMPARE(slice->band(), Band::VHF0);
+        QCOMPARE(core.model->effectiveJack(*slice), RxJack::XvtrIn);
+        QVERIFY(target().value("reasonCode").toString() != QStringLiteral("rx2JackInUse"));
+        QVERIFY(enable->isEnabled());
+        enable->click();
+        QVERIFY(slice->diversityEnabled());
+        QCOMPARE(core.model->effectiveJack(*slice), RxJack::XvtrIn);
+
+        // Moving it to the RX2 jack turns diversity off.
+        core.model->onBandButtonClicked(slice, Band::VHF1);
+        QCOMPARE(core.model->effectiveJack(*slice), RxJack::Rx2);
+        QVERIFY(!slice->diversityEnabled());
+        QCOMPARE(target().value("reasonCode").toString(), QStringLiteral("rx2JackInUse"));
+        QCOMPARE(target().value("reason").toString(), QStringLiteral("144V already uses the RX2 jack"));
+        slice->setDiversityEnabled(true);
+        QVERIFY(!slice->diversityEnabled());
+        QVERIFY(!enable->isEnabled());
+        QCOMPARE(enable->toolTip(), QStringLiteral("144V already uses the RX2 jack"));
+
+        // So does a plain slice's own antenna pick.
+        core.model->onBandButtonClicked(slice, Band::Band20m);
+        QVERIFY(target().value("reasonCode").toString() != QStringLiteral("rx2JackInUse"));
+        QVERIFY(enable->isEnabled());
+        slice->setRxJack(RxJack::Rx2);
+        QCOMPARE(core.model->effectiveJack(*slice), RxJack::Rx2);
+        QCOMPARE(target().value("reason").toString(),
+                 QStringLiteral("This slice already uses the RX2 jack"));
+        QVERIFY(!enable->isEnabled());
     }
 
     void p1_preserves_fixed_frame_and_allocates_four_streams_with_pair()

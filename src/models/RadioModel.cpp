@@ -7568,13 +7568,19 @@ void RadioModel::rebindAccessorySlice()
     if (m_role != Role::Local || !m_smartSdrListener) { return; }
     SliceModel* const bound = txBoundSlice();
     if (!bound) { return; }
-    m_smartSdrListener->setSliceFrequencyHz(0, ifHzForSlice(*bound, bound->frequency()));
+    // Not told a transverter's frequency, nor the IF it would take for a band:
+    // both stay on the last ordinary band.
+    const auto followFrequency = [this, bound](double hz) {
+        if (bound->transverterSlot() < 0) {
+            m_smartSdrListener->setSliceFrequencyHz(0, static_cast<qint64>(hz));
+        }
+    };
+    followFrequency(bound->frequency());
     m_smartSdrListener->setSliceMode(0, SliceModel::modeName(bound->dspMode()));
     m_accessoryFrequencyConnection = connect(bound, &SliceModel::frequencyChanged,
-        this, [this, bound](qint64 hz) {
+        this, [this, bound, followFrequency](double hz) {
             if (txBoundSlice() != bound) { return; }
-            m_smartSdrListener->setSliceFrequencyHz(
-                0, ifHzForSlice(*bound, static_cast<double>(hz)));
+            followFrequency(hz);
             m_accessoryBandTimer->start();
         });
     m_accessoryModeConnection = connect(bound, &SliceModel::dspModeChanged,
@@ -7584,8 +7590,10 @@ void RadioModel::rebindAccessorySlice()
             }
         });
     m_accessoryBandConnection = connect(bound, &SliceModel::bandChanged,
-        this, [this, bound](Band) {
-            if (txBoundSlice() == bound) { publishAccessoryBand(); }
+        this, [this, bound, followFrequency](Band) {
+            if (txBoundSlice() != bound) { return; }
+            followFrequency(bound->frequency());
+            publishAccessoryBand();
         });
     publishAccessoryBand();
 }
@@ -7630,8 +7638,8 @@ void RadioModel::publishAccessoryBand()
 {
     if (m_role != Role::Local || !fourO3AEnabled()
         || !m_pgxlConnection || !m_pgxlConnection->isConnected()) { return; }
-    if (SliceModel* const bound = txBoundSlice()) {
-        m_pgxlConnection->setBand(static_cast<int>(ifHzForSlice(*bound, bound->frequency())));
+    if (SliceModel* const bound = txBoundSlice(); bound && bound->transverterSlot() < 0) {
+        m_pgxlConnection->setBand(static_cast<int>(bound->frequency()));
     }
 }
 
@@ -42785,6 +42793,8 @@ void RadioModel::onSliceBandChanged(SliceModel* source, NereusSDR::Band band)
     if (receiveOnlyTxOperationsBlocked()) { return; }
     if (source != txBoundSlice()) { return; }
     if (!m_tuneMemoryStore || !m_tgxlConnection) { return; }
+    // The tuner stays on the last ordinary band while on a transverter.
+    if (isTransverterBand(band)) { return; }
 
     const bool autoRecall = AppSettings::instance()
         .value(QStringLiteral("TGXL_AutoTuneMemoryRecall"), QStringLiteral("False"))
@@ -43041,8 +43051,17 @@ void RadioModel::wireDiversitySlice(SliceModel* slice)
     connect(slice, &SliceModel::diversityPatternChanged, this, [this]() { publishDiversityState(false); });
     connect(slice, &SliceModel::frequencyChanged, this, [this]() { publishDiversityState(false); });
     connect(slice, &SliceModel::bandChanged, this, [this, slice]() {
+        const QPointer<RadioModel> self(this);
+        dropDiversityOnRx2Jack();
+        if (!self) { return; }
         if (m_diversityAutoNull) { updateDiversityAutoNull(slice, true); }
-        publishDiversityState(false);
+        // Whether the slice can have diversity can change with its jack.
+        publishDiversityState();
+    });
+    connect(slice, &SliceModel::rxJackChanged, this, [this]() {
+        const QPointer<RadioModel> self(this);
+        dropDiversityOnRx2Jack();
+        if (self) { publishDiversityState(); }
     });
     connect(slice, &SliceModel::rxAntennaChanged, this, [this, slice]() {
         if (m_diversityAutoNull) { updateDiversityAutoNull(slice, true); }
@@ -43061,6 +43080,26 @@ QString RadioModel::legacyDiversityRefusal(int sliceId, bool enabled) const
     return {};
 }
 
+QString RadioModel::diversityJackRefusal(const SliceModel& slice) const
+{
+    if (m_role != Role::Local || effectiveJack(slice) != RxJack::Rx2
+        || !rxJackRoute(RxJack::Rx2).offered) {
+        return {};
+    }
+    return tr("%1 already uses the RX2 jack")
+        .arg(slice.transverterSlot() >= 0 ? m_transverterTable.bandName(slice.band())
+                                          : tr("This slice"));
+}
+
+void RadioModel::dropDiversityOnRx2Jack()
+{
+    if (m_role != Role::Local || m_diversityTargetSliceId < 0) { return; }
+    const SliceModel* const target = sliceById(m_diversityTargetSliceId);
+    if (target != nullptr && !diversityJackRefusal(*target).isEmpty()) {
+        setDiversityTarget(-1);
+    }
+}
+
 QString RadioModel::diversityEligibility(int sliceId, QString* code) const
 {
     const auto refuse = [code](const char* token, const QString& text) {
@@ -43071,10 +43110,13 @@ QString RadioModel::diversityEligibility(int sliceId, QString* code) const
     if (!boardCapabilities().hasDiversityReceiver) {
         return refuse("hardwareUnavailable", QStringLiteral("This radio has no Diversity receiver pair."));
     }
+    const SliceModel* target = sliceById(sliceId);
+    if (const QString jack = target ? diversityJackRefusal(*target) : QString(); !jack.isEmpty()) {
+        return refuse("rx2JackInUse", jack);
+    }
     if (!isConnected()) {
         return refuse("radioDisconnected", QStringLiteral("Connect the radio to use Diversity."));
     }
-    const SliceModel* target = sliceById(sliceId);
     if (!target || target->streamIndex() < 0 || target->streamIndex() >= 5) {
         return refuse("resourcesUnavailable", QStringLiteral("That slice has no receiver available for Diversity."));
     }
@@ -43334,6 +43376,12 @@ bool RadioModel::setDiversityTarget(int sliceId, QString* reason)
         return false;
     }
     if (sliceId >= 0) {
+        // With or without a receiver pair to check: there is no second signal.
+        const QString jack = diversityJackRefusal(*sliceById(sliceId));
+        if (!jack.isEmpty()) {
+            if (reason) { *reason = jack; }
+            return false;
+        }
         const QString refusal = diversityEligibility(sliceId);
         if (!bypassAdmission && !refusal.isEmpty() && isConnected() && computeDdcAssignment()) {
             if (reason) { *reason = refusal; }
