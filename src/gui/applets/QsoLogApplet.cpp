@@ -75,6 +75,7 @@
 #include "core/AdifParser.h"
 #include "core/AppSettings.h"
 #include "core/DxccColorProvider.h"
+#include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/wavelog/WavelogUploads.h"
@@ -271,7 +272,7 @@ void QsoLogApplet::showLast(const QVector<LogContact>& rows)
         QStringList parts(5);
         if (row < rows.size()) {
             const LogEntry& entry = rows[row].entry;
-            parts = {entry.call, entry.band, entry.mode, entry.name.simplified(),
+            parts = {entry.call, entry.band, ContactFields::modeName(entry.mode, entry.submode), entry.name.simplified(),
                      QLocale().toString(entry.timeOn.toUTC().date(), QStringLiteral("d MMM"))};
         }
         for (int part = 0; part < 5; ++part) {

@@ -231,7 +231,7 @@ void StationPhoto::paintEvent(QPaintEvent*)
     const QSizeF size = m_picture.deviceIndependentSize();
     p.drawPixmap(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), m_picture);
     p.setPen(colour(Style::kBorderSubtle, "border"));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5)); // Nothing of the photo outside it.
 }
 
 // ---- beam -----------------------------------------------------------------
@@ -434,11 +434,18 @@ EarlierContacts::EarlierContacts(ContactInProgress* contact, std::function<void(
     connect(m_undo, &QPushButton::clicked, this, [this] {
         m_contact->undoFill([self = QPointer<EarlierContacts>(this)](const ApplyResult& result) {
             const bool failed = result.status == ApplyResult::Status::Failed || result.status == ApplyResult::Status::Refused;
-            if (self) { setWords(self->m_status, failed ? result.reason : tr("The details are blank again.")); }
+            if (self) { self->say(failed ? result.reason : tr("The details are blank again.")); }
         });
     });
+    say({});
     connect(contact, &ContactInProgress::changed, this, &EarlierContacts::refresh);
     refresh();
+}
+
+void EarlierContacts::say(const QString& words)
+{
+    setWords(m_status, words);
+    m_status->setVisible(!words.isEmpty());
 }
 
 void EarlierContacts::refresh()
@@ -451,7 +458,7 @@ void EarlierContacts::refresh()
     }
     shows << QString::number(all.size());
     if (shows == m_shown) { return; }
-    if (m_shown.value(0) != shows.first()) { m_status->clear(); }
+    if (m_shown.value(0) != shows.first()) { say({}); }
     m_shown = shows;
     // A button in it may be the one that was pressed.
     if (m_rows) { m_rows->hide(); std::exchange(m_rows, nullptr)->deleteLater(); }
@@ -466,17 +473,23 @@ void EarlierContacts::refresh()
     grid->setHorizontalSpacing(8);
     grid->setVerticalSpacing(3);
     grid->setColumnStretch(3, 1);
+    // Two lines for each, so that it fits the narrowest panel.
     for (int i = 0; i < std::min<qsizetype>(all.size(), kMostRows); ++i) {
         const LogContact& contact = all[i];
         const auto cell = [&](int column, const QString& text, const char* tone) {
             QLabel* const label = makeLabel(QStringLiteral("earlierCell"), 12, tone, m_rows);
             label->setText(text);
-            grid->addWidget(label, i, column);
+            grid->addWidget(label, 2 * i, column);
+            return label;
         };
         cell(0, QLocale().toString(contact.entry.timeOn.toUTC().date(), QStringLiteral("d MMM yyyy")), Style::kTextPrimary);
         cell(1, contact.entry.band, Style::kGreenText);
-        cell(2, contact.entry.mode, Style::kTextPrimary);
-        cell(3, contact.entry.name, Style::kTextSecondary);
+        cell(2, ContactFields::modeName(contact.entry.mode, contact.entry.submode), Style::kTextPrimary);
+        QLabel* const name = makeLabel(QStringLiteral("earlierCell"), 12, Style::kTextSecondary, m_rows);
+        name->setText(contact.entry.name);
+        name->setToolTip(contact.entry.name);
+        name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        grid->addWidget(name, 2 * i + 1, 0, 1, 2);
         QStringList blanks = m_contact->blanksOf(contact);
         for (QString& blank : blanks) { blank = fieldName(blank); }
         QPushButton* const fill = makeButton(QStringLiteral("earlierFill"), blanks.isEmpty() ? tr("Nothing to fill") : tr("Fill blanks"), m_rows);
@@ -488,15 +501,15 @@ void EarlierContacts::refresh()
             m_contact->fill(contact, [self = QPointer<EarlierContacts>(this), words](const ApplyResult& result) {
                 if (!self) { return; }
                 const bool failed = result.status == ApplyResult::Status::Failed || result.status == ApplyResult::Status::Refused;
-                setWords(self->m_status, failed ? result.reason : tr("Added the %1.").arg(words));
+                self->say(failed ? result.reason : tr("Added the %1.").arg(words));
                 if (failed) {
                     self->m_shown.clear();
                     self->refresh();
-                    setWords(self->m_status, result.reason);
+                    self->say(result.reason);
                 }
             });
         });
-        grid->addWidget(fill, i, 4);
+        grid->addWidget(fill, 2 * i + 1, 2, 1, 2, Qt::AlignRight);
     }
     layout()->addWidget(m_rows);
     m_rows->show();

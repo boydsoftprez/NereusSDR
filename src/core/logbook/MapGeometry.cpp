@@ -85,7 +85,7 @@ QVector<QVector<GeoPosition>> path(const GeoPosition& a, const GeoPosition& b, i
     }
     side = sum(side, 1 / length, side, 0);
 
-    QVector<QVector<GeoPosition>> out{{a}};
+    QVector<QVector<GeoPosition>> out{QVector<GeoPosition>{a}};
     for (int i = 1; i <= steps; ++i) {
         const double part = whole * i / steps;
         const GeoPosition last = out.last().last();
@@ -97,7 +97,7 @@ QVector<QVector<GeoPosition>> path(const GeoPosition& a, const GeoPosition& b, i
             const double share = step > 0 ? std::abs(edge - last.longitudeDeg) / step : 0.0;
             const double lat = last.latitudeDeg + (next.latitudeDeg - last.latitudeDeg) * share;
             out.last().append({lat, edge});
-            out.append({{lat, -edge}});
+            out.append(QVector<GeoPosition>{{lat, -edge}});
         }
         out.last().append(next);
     }

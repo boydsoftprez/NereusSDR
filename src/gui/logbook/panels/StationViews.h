@@ -106,6 +106,7 @@ public:
 
 private:
     void refresh();
+    void say(const QString& words);
     ContactInProgress* const m_contact;
     QLabel* m_title;
     QPushButton* m_all;
