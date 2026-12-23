@@ -16,13 +16,23 @@ struct LicenseNotice: Decodable, Identifiable, Sendable, Equatable {
 
     private struct File: Decodable {
         let libraries: [LicenseNotice]
+        let data: [LicenseNotice]
     }
 
-    /// Every notice in `Licenses.json` in `bundle`, in the file's order.
+    /// Every library's notice in `Licenses.json` in `bundle`, in the file's order.
     static func load(from bundle: Bundle = .main) throws -> [LicenseNotice] {
+        try file(in: bundle).libraries
+    }
+
+    /// The notices of the data files the app bundles, which are not libraries.
+    static func loadData(from bundle: Bundle = .main) throws -> [LicenseNotice] {
+        try file(in: bundle).data
+    }
+
+    private static func file(in bundle: Bundle) throws -> File {
         guard let url = bundle.url(forResource: "Licenses", withExtension: "json") else {
             throw CocoaError(.fileNoSuchFile)
         }
-        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).libraries
+        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
     }
 }

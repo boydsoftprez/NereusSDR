@@ -25,3 +25,18 @@ which retains external ICE candidate resources through native agent destruction.
 Its modified files remain MPL-2.0; the pinned archive and licence notice are
 unchanged. See `docs/attribution/LIBDATACHANNEL-PROVENANCE.md` for ownership
 and verification details.
+
+## Data
+
+Files of facts the app bundles, which are not code and have no row above.
+Each has an entry under `data` in `NereusApp/Resources/Licenses.json`, which
+the licences screen shows after the libraries.
+
+**Country file, `cty.dat`.** Version VER20260325, by Jim Reisert, AD1C, from
+country-files.com; SHA-256
+`8e8577e41b34e97b31b6bc74f05ff2f97dc5620f17cc93672438f1d88c7b0ce4`. It is the
+file at the top of this repository that the desktop and the Core build in,
+bundled unchanged by `ios/project.yml`. `CallsignCountry.swift` reads it to
+find a callsign's country, continent and zones. The file carries no licence
+statement, so none is claimed here. Its terms are to be confirmed with its
+author before the app goes to the App Store.

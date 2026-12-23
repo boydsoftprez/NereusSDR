@@ -52,6 +52,10 @@ targets:
       - path: NereusApp/Resources/Shaders
         type: folder
         buildPhase: resources
+      # The country file the desktop and the Core build in too
+      # (ios/THIRD-PARTY.md, Data).
+      - path: ../cty.dat
+        buildPhase: resources
       - path: Shared
     dependencies:
       - package: NereusKit
