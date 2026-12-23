@@ -231,6 +231,7 @@ public:
 
 private:
     friend class ServiceQueue; // Its tables are in this file.
+    friend class ActivationBook; // Parks and summits.
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.

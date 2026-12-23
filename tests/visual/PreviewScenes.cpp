@@ -501,6 +501,7 @@
 #include "gui/logbook/panels/BandMapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/OnAirPanel.h"
+#include "gui/logbook/panels/ParksPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
 #include "models/SpotModel.h"
 #include "models/logbook/ContactInProgress.h"
@@ -11752,6 +11753,20 @@ void hearInventedSpots(SpotModel& spots, const QDateTime& now)
     }
 }
 
+// Invented contacts from an invented park or summit, or with one.
+void logInventedPortable(Test::FakeLogbookAccess& log, int count, const QDateTime& from, const QMap<QString, QString>& more)
+{
+    ChangeSet set;
+    for (int i = 0; i < count; ++i) {
+        const QDateTime at = from.addSecs(60 * i);
+        QMap<QString, QString> fields{{"CALL", QStringLiteral("K%1QS%2").arg(i % 10).arg(QChar(u'A' + i % 26))},
+            {"QSO_DATE", at.toString("yyyyMMdd")}, {"TIME_ON", at.toString("HHmmss")}, {"BAND", "20m"}, {"MODE", "SSB"}};
+        fields.insert(more);
+        set.changes.append({QUuid::createUuid(), LogAction::Add, 0, fields});
+    }
+    log.apply(set, {});
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -11796,6 +11811,11 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 put("onAir", [&live, &contact, stay](QWidget* parent) { return new OnAirPanel(&live, &contact, stay, parent); });
                 put("bandMap", [&live, &contact, stay](QWidget* parent) {
                     return new BandMapPanel(&live, &contact, stay, [](double) { return QString(); }, parent);
+                });
+                put("parks", [&live, &contact, stay](QWidget* parent) {
+                    auto* panel = new ParksPanel(&live, &contact, stay, parent);
+                    panel->setSpotting([](const QString&, const QString&) {});
+                    return panel;
                 });
                 put("alerts", [&live](QWidget* parent) { return new AlertsPanel(&live, parent); });
                 window.addStrip(new AlertStrip(&live, stay, &window));
@@ -11951,6 +11971,125 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         show(QStringLiteral("copied"), park, {}, press("potaButton"));
         cluster(SpotSourceHost::kOff);
         show(QStringLiteral("not-connected"), {}, {}, {});
+    }, true});
+    // At a park: most of a park's contacts made, and the other station in two.
+    add(QStringLiteral("look-logbook-parks"), QStringLiteral("Parks and summits"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        const QVariant call = AppSettings::instance().value(QStringLiteral("User/Callsign"));
+        const auto putBack = qScopeGuard([call] { AppSettings::instance().setValue(QStringLiteral("User/Callsign"), call); });
+        AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1QRA"));
+        auto* const panel = window.findChild<ParksPanel*>();
+        if (QPushButton* const activate = panel->findChild<QPushButton*>(QStringLiteral("activate")); activate->isVisible()) {
+            panel->findChild<QLineEdit*>(QStringLiteral("ownPlace"))->setText(QStringLiteral("US-9004"));
+            activate->click();
+            pump(kDialogSettleMs);
+            const QDateTime from(QDate(2026, 12, 20), QTime(13, 40), QTimeZone::utc());
+            logInventedPortable(log, 7, from, {{"MY_POTA_REF", "US-9004"}});
+            logInventedPortable(log, 3, from.addDays(-40), {{"POTA_REF", "NZ-9001"}});
+            logInventedPortable(log, 1, from.addDays(-30), {{"POTA_REF", "BR-9003"}});
+            pump(kDialogSettleMs);
+        }
+        captureDialog(ctx, &window, image);
+    });
+    // The Parks and summits panel by itself, in each of its states.
+    scenes.append({QStringLiteral("look-logbook-parks-states"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        const QVariant call = AppSettings::instance().value(QStringLiteral("User/Callsign"));
+        const auto putBack = qScopeGuard([call] {
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), call);
+            AppSettings::instance().remove(QStringLiteral("Logbook/Parks/Show"));
+        });
+        const auto show = [&ctx](const QString& state, const std::function<void(ParksPanel&, Test::FakeLogbookAccess&, QDateTime&)>& pose,
+                                 bool hasLog = true, const QSize& size = QSize(460, 700)) {
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1QRA"));
+            AppSettings::instance().setValue(QStringLiteral("Logbook/Parks/Show"), QStringLiteral("POTA"));
+            QTemporaryDir folder;
+            Test::FakeLogbookAccess log;
+            log.answers = answerInventedPlaces;
+            if (hasLog) { log.openLog(folder.filePath(QStringLiteral("log.sqlite"))); }
+            QDateTime now(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc());
+            ContactInProgress contact(nullptr, [&now] { return now; });
+            contact.setLogbook(&log);
+            SpotModel spots;
+            LiveSpots live(&spots, &log, nullptr, [&now] { return now; });
+            hearInventedSpots(spots, now);
+            if (hasLog) {
+                const QDateTime before = now.addDays(-40);
+                logInventedPortable(log, 3, before, {{"POTA_REF", "NZ-9001"}});
+                logInventedPortable(log, 2, before, {{"POTA_REF", "BR-9003"}});
+                logInventedPortable(log, 2, before, {{"SOTA_REF", "OH/QR-001"}});
+            }
+            ParksPanel panel(&live, &contact, [](int) { return QString(); }, nullptr);
+            panel.setSpotting([](const QString&, const QString&) {});
+            QObject::connect(&panel, &ParksPanel::contactsWanted, &panel, [](const LogFilter&) {});
+            panel.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+            panel.resize(size);
+            panel.show();
+            pump(kDialogSettleMs);
+            pose(panel, log, now);
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &panel, QStringLiteral("look-logbook-parks-states--") + state);
+        };
+        constexpr QSize panelMinimum(290, 700);
+        const auto press = [](ParksPanel& panel, const char* name) {
+            panel.findChild<QPushButton*>(QLatin1String(name))->click();
+            pump(kDialogSettleMs);
+        };
+        const auto activate = [press](ParksPanel& panel, const QString& place) {
+            panel.findChild<QLineEdit*>(QStringLiteral("ownPlace"))->setText(place);
+            press(panel, "activate");
+        };
+        const auto worked = [](Test::FakeLogbookAccess& log, int count, const QDateTime& now, const char* field, const char* place) {
+            logInventedPortable(log, count, now.addSecs(-60 * count), {{QLatin1String(field), QLatin1String(place)}});
+        };
+        show(QStringLiteral("idle"), [](ParksPanel&, Test::FakeLogbookAccess&, QDateTime&) {});
+        show(QStringLiteral("not-a-park"), [activate](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            activate(panel, QStringLiteral("the lake"));
+        });
+        show(QStringLiteral("just-started"), [activate](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            activate(panel, QStringLiteral("US-9004"));
+        });
+        show(QStringLiteral("two-parks-complete"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004,NZ-9002"));
+            worked(log, 11, now, "MY_POTA_REF", "US-9004,NZ-9002");
+            worked(log, 11, now, "MY_POTA_REF", "US-9004,NZ-9002"); // Duplicates.
+        });
+        show(QStringLiteral("last-hour"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004"));
+            now = QDateTime(now.date(), QTime(23, 18, 30), QTimeZone::utc());
+            worked(log, 7, now, "MY_POTA_REF", "US-9004");
+        });
+        show(QStringLiteral("new-day"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004"));
+            worked(log, 10, now, "MY_POTA_REF", "US-9004");
+            now = QDateTime(now.date().addDays(1), QTime(0, 12, 30), QTimeZone::utc());
+            worked(log, 2, now, "MY_POTA_REF", "US-9004");
+        });
+        show(QStringLiteral("finished"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004"));
+            worked(log, 10, now, "MY_POTA_REF", "US-9004");
+            pump(kDialogSettleMs);
+            press(panel, "finishActivation");
+        });
+        show(QStringLiteral("summits"), [press](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            press(panel, "showSummits");
+        });
+        show(QStringLiteral("summit-started"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            press(panel, "showSummits");
+            activate(panel, QStringLiteral("SM/QR-901"));
+            worked(log, 3, now, "MY_SOTA_REF", "SM/QR-901");
+        });
+        // The narrowest it is made for.
+        show(QStringLiteral("narrow"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            press(panel, "showSummits");
+            activate(panel, QStringLiteral("SM/QR-901"));
+            worked(log, 3, now, "MY_SOTA_REF", "SM/QR-901");
+        }, true, panelMinimum);
+        show(QStringLiteral("no-callsign"), [activate](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QString());
+            activate(panel, QStringLiteral("US-9004"));
+        });
+        show(QStringLiteral("no-log"), [](ParksPanel&, Test::FakeLogbookAccess&, QDateTime&) {}, false);
     }, true});
     add(QStringLiteral("look-logbook-menus"), names.first(), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {

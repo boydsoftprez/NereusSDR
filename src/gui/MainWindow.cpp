@@ -1903,6 +1903,7 @@ warren@wpratt.com
 #include "logbook/panels/AlertsPanel.h"
 #include "logbook/panels/BandMapPanel.h"
 #include "logbook/panels/OnAirPanel.h"
+#include "logbook/panels/ParksPanel.h"
 #include "models/logbook/PlaceNames.h"
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
@@ -21972,6 +21973,11 @@ void MainWindow::setupLiveSpots(const std::function<QString(int spotIndex)>& toS
     addLogbookPanel(QStringLiteral("bandMap"), [this, contact, toSpot](QWidget* parent) {
         return new BandMapPanel(m_liveSpots, contact, toSpot, [this](double hz) { return tuneWindowSlice(hz); }, parent);
     });
+    addLogbookPanel(QStringLiteral("parks"), [this, contact, toSpot](QWidget* parent) {
+        auto* panel = new ParksPanel(m_liveSpots, contact, toSpot, parent);
+        panel->setSpotting([this](const QString& call, const QString& reference) { openSendSpotOf(call, reference); });
+        return panel;
+    });
     addLogbookPanel(QStringLiteral("alerts"), [this](QWidget* parent) { return new AlertsPanel(m_liveSpots, parent); });
     // The labels on the panadapter and the Spot List.
     if (DxccColorProvider* const colors = m_radioModel->dxccColorProvider()) {
@@ -22050,13 +22056,20 @@ void MainWindow::openSendSpot()
         open->activateWindow();
         return;
     }
+    const ContactInProgress* const contact = m_radioModel->contactInProgress();
+    const QString park = contact->value(QStringLiteral("POTA_REF"));
+    openSendSpotOf(contact->call(), park.isEmpty() ? contact->value(QStringLiteral("SOTA_REF")) : park);
+}
+
+void MainWindow::openSendSpotOf(const QString& call, const QString& reference)
+{
+    // One that is open is about another station.
+    for (SendSpotDialog* const open : findChildren<SendSpotDialog*>()) { open->close(); }
     ContactInProgress* const contact = m_radioModel->contactInProgress();
     contact->readRadio();
-    const QString park = contact->value(QStringLiteral("POTA_REF"));
     const QString submode = contact->value(QStringLiteral("SUBMODE"));
-    const SendSpotDialog::Station station{contact->call(), contact->radio().hz,
-                                          submode.isEmpty() ? contact->value(QStringLiteral("MODE")) : submode,
-                                          park.isEmpty() ? contact->value(QStringLiteral("SOTA_REF")) : park};
+    const SendSpotDialog::Station station{call, contact->radio().hz,
+                                          submode.isEmpty() ? contact->value(QStringLiteral("MODE")) : submode, reference};
     SendSpotDialog::Ways ways;
     ways.logbook = m_radioModel->logbook();
     ways.sources = m_radioModel->spotSourceHost();
