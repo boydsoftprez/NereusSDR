@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-23: The Wi-Fi stall rows play into the speaker's own clock
+//               matcher, as every speaker output of the app does.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23: The Wi-Fi stall rows judge each skip by the delay it took
 //               away, not by when it came. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
@@ -3283,8 +3286,11 @@ private slots:
     // away, never once the delay is back. A
     // restart here is answered as the window would, with a fresh context
     // on the next packet, so the count is the count.
+    // The speaker holds a real DeviceRateMatcher, as every speaker output
+    // of the app does, so the rows run the playback the operator hears
+    // (R-AUD-15) and not the receiver's own rate matcher.
     // Each row also runs on virtual time: the receiver in its test-only
-    // step mode, and its clock and the speaker's play clock on one counter
+    // step mode, and its clock and the speaker's callbacks on one counter
     // the test advances 1 ms at a time. Packets go in when due, and the
     // worker runs a pass when a packet arrived or its 2 ms wait ran out, as
     // its wait_for does. The same checks then hold with no scheduler in the
@@ -3300,10 +3306,16 @@ private slots:
         QTest::newRow("460 ms gaps") << qint64(420) << 11 << false << kSeed;
         QTest::newRow("390 ms gaps, virtual time") << qint64(350) << 9 << true << kSeed;
         QTest::newRow("460 ms gaps, virtual time") << qint64(420) << 11 << true << kSeed;
-        // A pattern whose last standing delay is shed about 1.4 s before the
-        // run ends, on every machine.
-        QTest::newRow("460 ms gaps, late skip, virtual time")
-            << qint64(420) << 11 << true << quint32(1021);
+        // The receiver's own rate matcher ended this pattern 86 ms above its
+        // starting delay, which crept up between skips: that matcher took
+        // its own slow playing for the source's clock (2026-12-23).
+        QTest::newRow("460 ms gaps, delay once crept up, virtual time")
+            << qint64(420) << 11 << true << quint32(1005);
+        // The pattern whose last standing delay is shed latest, about 10.6 s
+        // before the run ends, of the 133 tried (1000 to 1132). None comes
+        // near the end: the speaker's matcher plays the rest down itself.
+        QTest::newRow("460 ms gaps, latest skip, virtual time")
+            << qint64(420) << 11 << true << quint32(1066);
     }
     void wifiStallBurstConcealsWithoutRestart()
     {
@@ -3359,10 +3371,18 @@ private slots:
               });
         AudioEngine engine;
         engine.setVolume(1.0f);
-        auto sink = std::make_unique<PacedAudioBus>();
+        AudioStreamRequest request;
+        request.sampleRate = 48000;
+        auto sink = std::make_unique<FakeMatcherAudioBus>(request, true, kCallbackFrames);
+        AudioFormat format;
+        format.sampleRate = 48000;
+        format.channels = 2;
+        format.sample = AudioFormat::Sample::Float32;
+        QVERIFY(sink->open(format));
+        sink->writeClockForTest = elapsedNs;
         auto* bus = sink.get();
-        bus->callbackFrames = kCallbackFrames;
         engine.setSpeakersBusForTest(std::move(sink));
+        QVERIFY(engine.remotePlaybackIntoMatcher());
         // The receiver's clock counts from the test's start, so a playout
         // point says how long after its capture a sample is heard (up to a
         // constant: the lead and the packet's own length).
@@ -3379,12 +3399,10 @@ private slots:
         QVERIFY(receiver.start(kSsrc, 0));
 
         // On virtual time the speaker plays on the same counter, a callback
-        // at a time (PacedAudioBus's play clock), rendered each step.
+        // as each one's time has passed, read each step (virtualStep).
         std::optional<Test::HighResolutionWait> sourceWait;
         std::optional<DeviceThread> device;
-        if (virtualTime) {
-            bus->setPlayClockForTesting(elapsedNs);
-        } else {
+        if (!virtualTime) {
             sourceWait.emplace();
             device.emplace([bus](const DeviceThread::StopFlag& stop) {
                 Test::HighResolutionWait deviceWait;
@@ -3394,7 +3412,7 @@ private slots:
                     deviceWait.until(begun + std::chrono::nanoseconds(
                         callback * quint64(kCallbackFrames) * 1'000'000'000ull / 48'000ull));
                     if (stop.stopRequested()) { break; }
-                    bus->render(kCallbackFrames);
+                    bus->pumpForTest(kCallbackFrames);
                     ++callback;
                 }
             });
@@ -3440,13 +3458,17 @@ private slots:
         // callbacks due so far, the Qt loop, then the clock moves on.
         qint64 lastPassNs = 0;
         bool arrived = false;
+        qint64 callbacksPlayed = 0;
         const auto virtualStep = [&](bool sampling) {
             if (arrived || virtualNs - lastPassNs >= 2'000'000) {
                 receiver.runWorkerPassForTest();
                 lastPassNs = virtualNs;
                 arrived = false;
             }
-            bus->renderDue();
+            while ((callbacksPlayed + 1) * kCallbackFrames * 1'000'000'000 / 48'000 <= virtualNs) {
+                bus->pumpForTest(kCallbackFrames);
+                ++callbacksPlayed;
+            }
             QCoreApplication::processEvents();
             if (sampling) { sample(); }
             virtualNs += 1'000'000;
