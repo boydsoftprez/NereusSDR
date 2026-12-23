@@ -262,6 +262,15 @@ std::optional<GeoPosition> positionOf(const QString& call)
     return countries().positionForCallsign(call.trimmed().toUpper());
 }
 
+std::optional<ContestPlace> contestPlaceOf(const QString& call)
+{
+    const QString station = call.trimmed().toUpper();
+    if (isAtSeaOrInTheAir(station)) { return std::nullopt; }
+    const std::optional<DxccEntity> at = place(station);
+    if (!at) { return std::nullopt; }
+    return ContestPlace{at->primaryPrefix, dxccPrefix(at->primaryPrefix), at->continent};
+}
+
 Derived derive(const LogEntry& entry)
 {
     Derived out;

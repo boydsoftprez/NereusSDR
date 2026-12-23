@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QList>
 #include <QString>
@@ -48,6 +49,9 @@ namespace Preview {
 // tests/data/logbook/invented.adi, and services that work. False when it could
 // not be filled.
 bool openInventedLog(Test::FakeLogbookAccess& log, const QString& folder);
+// Adds the invented contacts of a contest sample, with the last one a few
+// minutes before `now`, and has that contest running.
+bool enterInventedContest(Test::FakeLogbookAccess& log, bool fieldDay, const QDateTime& now);
 
 // Shape of one illustrative signal on a pan.
 enum class SignalShape {

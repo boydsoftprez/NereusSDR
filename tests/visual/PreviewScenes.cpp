@@ -497,13 +497,16 @@
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/CabrilloDialog.h"
 #include "gui/logbook/panels/ContactEditor.h"
+#include "gui/logbook/panels/ContestPanel.h"
 #include "gui/logbook/panels/ImportPreview.h"
 #include "gui/logbook/panels/LogTablePanel.h"
 #include "gui/logbook/panels/MapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/ContestInProgress.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -11945,7 +11948,15 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 // the panels that are still to come.
                 static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
                                               QStringLiteral("look-logbook-review"), QStringLiteral("look-logbook-chosen")};
-                if (!asIs.contains(name)) { Test::addPlainPanels(window.panels()); }
+                window.panels()->addKind(QStringLiteral("contest"), LogbookLayouts::panelTitle(QStringLiteral("contest")),
+                    [&contact](QWidget* parent) { return new ContestPanel(contact.contest(), parent); });
+                const bool contest = name.startsWith(QStringLiteral("look-logbook-contest"));
+                if (contest && name != QStringLiteral("look-logbook-contest-none")
+                    && !enterInventedContest(log, name.contains(QStringLiteral("field-day")), logbookNow())) {
+                    ctx.failure = QStringLiteral("%1: the invented contest could not be entered").arg(name);
+                    return;
+                }
+                if (!asIs.contains(name) && !contest) { Test::addPlainPanels(window.panels()); }
                 enterInventedContact(contact);
             }
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
@@ -11974,6 +11985,53 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         add(QStringLiteral("look-logbook-") + layout.toLower().replace(QLatin1Char(' '), QLatin1Char('-')), layout, true, true);
     }
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
+    const auto file = [](SceneContext& ctx, LogbookWindow& window, const QString& image) {
+        window.panels()->panel(QStringLiteral("contest"))->findChild<QPushButton*>(QStringLiteral("exportContest"))->click();
+        auto* const dialog = window.findChild<CabrilloDialog*>();
+        if (!dialog) {
+            ctx.failure = QStringLiteral("%1: the form did not open").arg(image);
+            return;
+        }
+        dialog->findChild<QLineEdit*>(QStringLiteral("cabrilloName"))->setText(QStringLiteral("Invented Operator"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, dialog, image + QStringLiteral("-file"));
+        dialog->reject();
+        pump(kDialogSettleMs);
+    };
+    const auto setUp = [](SceneContext& ctx, LogbookWindow& window, const char* button, const QString& image) {
+        window.panels()->panel(QStringLiteral("contest"))->findChild<QPushButton*>(QLatin1String(button))->click();
+        auto* const form = window.findChild<ContestSetup*>();
+        if (!form) {
+            ctx.failure = QStringLiteral("%1: the form did not open").arg(image);
+            return;
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, form, image);
+        form->reject();
+        pump(kDialogSettleMs);
+    };
+    // Before a contest, with the forms that start one. Then Field Day.
+    add(QStringLiteral("look-logbook-contest-none"), QStringLiteral("Contest"), true, true,
+        [setUp](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        captureDialog(ctx, &window, image);
+        setUp(ctx, window, "startCqWw", image + QStringLiteral("-cq-ww"));
+        if (ctx.failure.isEmpty()) { setUp(ctx, window, "startFieldDay", image + QStringLiteral("-field-day")); }
+    });
+    add(QStringLiteral("look-logbook-contest-field-day"), QStringLiteral("Contest"), true, true,
+        [setUp, file](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        captureDialog(ctx, &window, image);
+        setUp(ctx, window, "changeContest", image + QStringLiteral("-change"));
+        if (ctx.failure.isEmpty()) { file(ctx, window, image); }
+    });
+    // The file of CQ World Wide, and the panel while the Core cannot be reached.
+    add(QStringLiteral("look-logbook-contest-offline"), QStringLiteral("Contest"), true, true,
+        [file](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        log.setState(LogbookAccess::State::Ready, {});
+        file(ctx, window, image);
+        log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Connect to the Core to do this."));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
     scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
     add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {

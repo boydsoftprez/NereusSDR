@@ -3,8 +3,10 @@
 #include "ContactEntry.h"
 
 #include "StationViews.h"
+#include "core/logbook/ContactFields.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/ContestInProgress.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QComboBox>
@@ -94,13 +96,20 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     reports->setSpacing(6);
     reports->addWidget(makeField(QStringLiteral("sent"), tr("Sent"), QStringLiteral("RST_SENT")), 2);
     reports->addWidget(makeField(QStringLiteral("received"), tr("Rcvd"), QStringLiteral("RST_RCVD")), 2);
-    reports->addWidget(makeField(QStringLiteral("grid"), tr("Grid"), QStringLiteral("GRIDSQUARE")), 4);
+    m_grid = makeField(QStringLiteral("grid"), tr("Grid"), QStringLiteral("GRIDSQUARE"));
+    reports->addWidget(m_grid, 4);
+    m_exchange = makeField(QStringLiteral("exchange"), tr("Zone"), QStringLiteral("SRX_STRING"));
+    reports->addWidget(m_exchange, 4);
     column->addLayout(reports);
     auto* words = new QHBoxLayout;
     words->setSpacing(6);
-    words->addWidget(makeField(QStringLiteral("name"), tr("Name"), QStringLiteral("NAME")), 1);
-    words->addWidget(makeField(QStringLiteral("comment"), tr("Comment"), QStringLiteral("COMMENT")), 1);
+    m_words = {makeField(QStringLiteral("name"), tr("Name"), QStringLiteral("NAME")),
+               makeField(QStringLiteral("comment"), tr("Comment"), QStringLiteral("COMMENT"))};
+    for (QWidget* const field : std::as_const(m_words)) { words->addWidget(field, 1); }
     column->addLayout(words);
+    m_sends = makeLabel(QStringLiteral("contestSends"), 13, Style::kTextPrimary, this);
+    m_sends->setWordWrap(true);
+    column->addWidget(m_sends);
 
     m_buttons = new QHBoxLayout;
     m_buttons->setSpacing(5);
@@ -212,9 +221,35 @@ bool ContactEntry::eventFilter(QObject* watched, QEvent* event)
     return QWidget::eventFilter(watched, event);
 }
 
+void ContactEntry::refreshContest()
+{
+    const ContestInProgress& contest = *m_contact->contest();
+    const bool runs = contest.isRunning();
+    m_grid->setVisible(!runs);
+    m_exchange->setVisible(runs);
+    for (QWidget* const field : std::as_const(m_words)) { field->setVisible(!runs); }
+    m_sends->setVisible(runs);
+    if (!runs) { return; }
+    const ContestSession& session = contest.session();
+    const bool fieldDay = Contests::isFieldDay(session.contest);
+    setWords(findChild<QLabel*>(QStringLiteral("exchangeTitle")), fieldDay ? tr("Class, section") : tr("Zone"));
+    m_fields.value(QStringLiteral("SRX_STRING"))->setAccessibleName(fieldDay ? tr("Class and section") : tr("Zone"));
+    QStringList words{tr("You send %1.").arg(fieldDay ? session.sent
+        : m_contact->value(QStringLiteral("RST_SENT")).trimmed() + u' ' + session.sent)};
+    if (contest.number() > 0) {
+        words << tr("Contact %1.").arg(contest.number());
+    } else if (!contest.unavailableReason().isEmpty()) {
+        words << tr("The Core cannot be reached, so contacts are saved without a number.");
+    }
+    const QString mode = ContactFields::modeGroup(m_contact->value(QStringLiteral("MODE")), m_contact->value(QStringLiteral("SUBMODE")));
+    if (const QString why = contest.outside(m_contact->value(QStringLiteral("BAND")), mode); !why.isEmpty()) { words << why; }
+    setWords(m_sends, words.join(u' '));
+}
+
 void ContactEntry::refresh()
 {
     const ContactInProgress& contact = *m_contact;
+    refreshContest();
     // Not while it says the same, so that the cursor stays where it is.
     const auto put = [](QLineEdit* edit, const QString& text, bool same) {
         if (same) { return; }

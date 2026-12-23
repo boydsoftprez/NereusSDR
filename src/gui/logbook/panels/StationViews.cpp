@@ -9,6 +9,7 @@
 #include "gui/logbook/LogbookLook.h"
 #include "models/RotorCommandSink.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/ContestInProgress.h"
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -183,7 +184,10 @@ void StationLamps::refresh()
     m_lamps[0]->show(is.newCountry, is.newCountry ? tr("%1 is not in your log yet.").arg(country) : QString());
     m_lamps[1]->show(is.newBand, is.newBand ? tr("%1 is not in your log on %2 yet.").arg(country, band) : QString());
     m_lamps[2]->show(is.newMode, is.newMode ? tr("%1 is not in your log in this mode on %2 yet.").arg(country, band) : QString());
-    m_lamps[3]->show(is.dupe, is.dupe ? tr("Worked on this band and mode at %1 UTC. You can log it again.")
+    const ContestInProgress& contest = *m_contact->contest();
+    m_lamps[3]->show(is.dupe, is.dupe && contest.isRunning()
+        ? tr("Already in this contest on %1. You can log it again, and it does not count.").arg(band)
+        : is.dupe ? tr("Worked on this band and mode at %1 UTC. You can log it again.")
                                             .arg(QLocale().toString(is.dupeAt.toUTC(), QStringLiteral("d MMM yyyy HH:mm"))) : QString());
     m_lamps[4]->show(is.needQsl, !is.needQsl ? QString()
         : tr("No contact with %1 is confirmed yet.").arg(is.needState.isEmpty() ? country : is.needState));

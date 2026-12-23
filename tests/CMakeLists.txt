@@ -882,6 +882,11 @@ nereus_add_test(tst_logbook_links)
 # Station logbook: its window, the ten layouts and the panels in them.
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: contests, their score, and their Cabrillo files.
+nereus_add_test(tst_contests fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_contests PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_cabrillo)
+target_compile_definitions(tst_cabrillo PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_qso_log_applet)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.

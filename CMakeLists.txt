@@ -1400,7 +1400,9 @@ set(CORE_SOURCES
     src/models/LogEntry.cpp
     src/core/AdifLog.cpp
     src/core/LogbookStore.cpp
+    src/core/logbook/Cabrillo.cpp
     src/core/logbook/ContactFields.cpp
+    src/core/logbook/Contests.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
     src/core/logbook/LogbookSchema.cpp
@@ -1777,6 +1779,7 @@ list(APPEND CORE_SOURCES
     # logbookVersion 2: the state of the Core's station log.
     src/core/session/LogbookFacade.cpp
     src/models/logbook/ContactInProgress.cpp
+    src/models/logbook/ContestInProgress.cpp
     src/models/logbook/LocalLogbookAccess.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
@@ -2485,7 +2488,9 @@ set(GUI_SOURCES
     src/gui/logbook/LogExporter.cpp
     src/gui/logbook/LogMenus.cpp
     src/gui/logbook/LogTableModel.cpp
+    src/gui/logbook/panels/CabrilloDialog.cpp
     src/gui/logbook/panels/ContactEditor.cpp
+    src/gui/logbook/panels/ContestPanel.cpp
     src/gui/logbook/panels/ImportPreview.cpp
     src/gui/logbook/panels/LogTablePanel.cpp
     src/gui/logbook/LogbookLayouts.cpp
@@ -2687,6 +2692,8 @@ qt_add_resources(RESOURCES resources/maps.qrc)
 # reads the same one copy through NereusCore.
 qt_add_resources(CORE_RESOURCES resources/bandplans.qrc resources/pairing.qrc resources/setup.qrc
     resources/cat.qrc resources/cty.qrc)
+# The contest sections, which the Core and the app both check exchanges with.
+qt_add_resources(CORE_RESOURCES resources/contest.qrc)
 
 # --------------------------------------------------------------------------
 # App icon (per-platform) — from main (PR #11)

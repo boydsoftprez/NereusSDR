@@ -8,8 +8,10 @@
 #include "LogbookLook.h"
 #include "PanelArea.h"
 #include "core/LogbookStore.h"
+#include "core/logbook/Contests.h"
 #include "core/logbook/LogbookWorker.h"
 #include "models/logbook/LogbookAccess.h"
+#include "panels/CabrilloDialog.h"
 #include "panels/ImportPreview.h"
 #include "panels/LogTablePanel.h"
 
@@ -84,8 +86,12 @@ void LogMenus::readViews()
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     if (!log) {
         m_views.clear();
+        m_contest.clear();
         return;
     }
+    log->ask<QString>(this, [](LogbookStore& store) {
+        return ContestBook::latest(store).value_or(ContestSession()).contest;
+    }, [this](const QString& contest) { m_contest = contest; });
     log->ask<QVector<QJsonObject>>(this, [](LogbookStore& store) { return store.views(); }, [this](const QVector<QJsonObject>& views) {
         m_views = views;
         std::sort(m_views.begin(), m_views.end(), [](const QJsonObject& a, const QJsonObject& b) {
@@ -215,9 +221,18 @@ void LogMenus::fillExport()
     add("exportTable", table ? tr("CSV table, the %1 shown").arg(contactsInWords(log->shownCount()))
                              : tr("CSV table, the contacts shown (%1)").arg(log ? tr("there are none") : closed),
         table, What::Table);
-    QAction* const cabrillo = m_exportMenu->addAction(tr("Cabrillo for contests (not in this version yet)"));
+    // The contest that runs, or the last one.
+    const QString contest = m_logbook ? Contests::nameOf(m_logbook->document().value("contest").toObject().value("contest").toString())
+                                      : QString();
+    const QString known = contest.isEmpty() && here ? Contests::nameOf(m_contest) : contest;
+    QAction* const cabrillo = m_exportMenu->addAction(known.isEmpty()
+        ? tr("Cabrillo for contests (start one in the Contest panel)") : tr("Cabrillo, %1…").arg(known));
     cabrillo->setObjectName(QStringLiteral("exportCabrillo"));
-    cabrillo->setEnabled(false);
+    cabrillo->setEnabled(here && !known.isEmpty());
+    connect(cabrillo, &QAction::triggered, this, [this] {
+        CabrilloDialog* const dialog = CabrilloDialog::open(m_logbook, m_bar->window());
+        connect(dialog, &CabrilloDialog::exported, this, [this](const QString& words) { tell(words); });
+    });
 }
 
 void LogMenus::chooseFile(What what)

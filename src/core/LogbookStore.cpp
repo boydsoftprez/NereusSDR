@@ -3409,7 +3409,8 @@ QVector<LogContact> LogbookStore::contactsAt(const LogFilter& filter, const QStr
 }
 
 WorkedStatus LogbookStore::worked(const QString& call, const QString& band, const QString& modeGroup,
-                                  const QDateTime& now, const QString& contestId, const QString& state)
+                                  const QDateTime& now, const QString& contestId, const QString& state,
+                                  const QDateTime& contestFrom)
 {
     m_error.clear();
     WorkedStatus out;
@@ -3451,7 +3452,11 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
     // The "+" leaves the callsign as the only thing to search by.
     QString sql = "SELECT max(utc) FROM contacts WHERE callsign=? AND +band=? AND +mode_group=? AND +deleted_at IS NULL AND (";
     QVariantList values{station.call, onBand, inGroup};
-    if (now.isValid()) {
+    const bool inContest = !contest.isEmpty() && contestFrom.isValid();
+    if (inContest) {
+        sql += "contest_id=? AND utc>=?";
+        values << contest << contestFrom.toSecsSinceEpoch();
+    } else if (now.isValid()) {
         constexpr qint64 kDaySeconds = 24 * 60 * 60;
         // Another device's clock may be a little ahead.
         constexpr qint64 kAheadSeconds = AdifLog::kDuplicateToleranceMinutes * 60;
@@ -3459,7 +3464,7 @@ WorkedStatus LogbookStore::worked(const QString& call, const QString& band, cons
         sql += "utc BETWEEN ? AND ?";
         values << at - kDaySeconds << at + kAheadSeconds;
     }
-    if (!contest.isEmpty()) {
+    if (!contest.isEmpty() && !inContest) {
         sql += now.isValid() ? " OR contest_id=?" : "contest_id=?";
         values << contest;
     }

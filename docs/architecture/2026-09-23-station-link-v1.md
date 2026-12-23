@@ -7656,6 +7656,19 @@ These command groups need a sentence beyond the table:
   changes are still on their way. One in Deleted is left out. With no service
   set up `ok` is false. Asked again, it adds nothing twice.
 
+  `contest` is about the contest the station is in, which every device
+  shares. `do` is `state`, `start`, `change`, `end`, `resume` or `number`. The
+  answer has `ok` and always the newest `contest`: its `id`, `rev`, `contest`
+  (as ADIF's CONTEST_ID), `started`, `ended` (empty while it runs), `call`,
+  `sent` (what is sent, without the report), `power` and `bonus` (both for
+  ARRL Field Day). `start` and `change` have such a `contest`. The device makes
+  its `id`, so that asking again starts nothing twice; the Core sets the
+  start, and refuses while another one runs. The rest have its `id`. `number`
+  answers a `number` for one contact, which the Core gives to nobody else,
+  also after a restart; one that is not used is a gap. The contacts of a
+  contest are those with its CONTEST_ID since `started`. The mirrored document
+  has the newest as `contest`, and none before the first.
+
   `lookup`, `answer`, `service`, `backup` and `spot` ask the Core for
   something else; their answers have the same `type`, `ok`, and `reason` when
   that is false. `answer` has `question`, its `id`, and `choice`. For

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original contact entry.
 #include "ContactInProgress.h"
+#include "ContestInProgress.h"
 
 #include "core/QrzBeam.h"
 #include "core/logbook/ContactFields.h"
@@ -86,8 +87,10 @@ RadioNow RadioNow::from(const std::optional<WavelogRadio>& radio)
 }
 
 ContactInProgress::ContactInProgress(QObject* parent, std::function<QDateTime()> now)
-    : QObject(parent), m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); })
+    : QObject(parent), m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); }),
+      m_contestRun(new ContestInProgress(this, m_now))
 {
+    connect(m_contestRun, &ContestInProgress::changed, this, &ContactInProgress::changed);
     m_radioTimer.setInterval(kRadioMs);
     connect(&m_radioTimer, &QTimer::timeout, this, &ContactInProgress::readRadio);
     m_lookupTimer.setInterval(kLookupMs);
@@ -116,6 +119,7 @@ void ContactInProgress::setLogbook(LogbookAccess* logbook)
         });
     }
     setLocation(m_locationId);
+    m_contestRun->setLogbook(logbook);
     askLog();
     emit changed();
 }
@@ -130,6 +134,7 @@ void ContactInProgress::setCall(const QString& call)
     forgetStation();
     askLog();
     if (isWhole(m_call)) { m_lookupTimer.start(); }
+    if (!m_call.isEmpty()) { m_contestRun->reserveNumber(); }
     emit changed();
 }
 
@@ -167,7 +172,8 @@ void ContactInProgress::type(const QString& adifName, const QString& value)
         return;
     }
     // Taking a value out counts. With nothing there, the field is untouched again.
-    if (value.isEmpty() && !isReport(field) && m_fromLog.value(field).isEmpty() && m_fromQrz.value(field).isEmpty()) {
+    const bool expected = field == u"SRX_STRING" && !m_contestRun->expected(m_call, m_earlier).isEmpty();
+    if (value.isEmpty() && !isReport(field) && !expected && m_fromLog.value(field).isEmpty() && m_fromQrz.value(field).isEmpty()) {
         m_typed.remove(field);
     } else {
         m_typed.insert(field, value);
@@ -220,6 +226,7 @@ QString ContactInProgress::value(const QString& adifName) const
         const QString in = group();
         return in == u"CW" || in == u"DATA" ? QStringLiteral("599") : QStringLiteral("59");
     }
+    if (field == u"SRX_STRING") { return m_contestRun->expected(m_call, m_earlier); }
     const QString logged = m_fromLog.value(field);
     return logged.isEmpty() ? m_fromQrz.value(field) : logged;
 }
@@ -264,9 +271,10 @@ void ContactInProgress::setLocation(const QString& id)
     });
 }
 
-void ContactInProgress::setContest(const QString& id)
+void ContactInProgress::setContest(const QString& id, const QDateTime& from)
 {
     m_contest = id.trimmed().toUpper();
+    m_contestFrom = m_contest.isEmpty() ? QDateTime() : from;
     askLog();
     emit changed();
 }
@@ -297,7 +305,9 @@ QString ContactInProgress::problem() const
 {
     if (!m_logbook || !m_logbook->log()) { return tr("Pair with the Core to use its logbook."); }
     if (mode().isEmpty() || (!m_radio.known && m_band.isEmpty())) { return tr("Choose a band and mode."); }
-    return ContactFields::problems(entryNow()).value(0);
+    if (const QStringList wrong = ContactFields::problems(entryNow()); !wrong.isEmpty()) { return wrong.first(); }
+    return m_contestRun->isRunning()
+        ? Contests::exchangeProblem(m_contestRun->session().contest, value(QStringLiteral("SRX_STRING"))) : QString();
 }
 
 QString ContactInProgress::notice() const
@@ -342,10 +352,36 @@ void ContactInProgress::log()
     set.opId = QUuid::createUuid();
     set.title = tr("Logged %1").arg(m_call);
     set.madeAt = at;
-    set.changes = {contact};
     m_saving = true;
+    if (!m_contestRun->isRunning()) {
+        set.changes = {contact};
+        emit changed();
+        save(set);
+        return;
+    }
+    const QHash<QString, QString> more = m_contestRun->fields(value(QStringLiteral("SRX_STRING")));
+    for (auto it = more.cbegin(); it != more.cend(); ++it) { put(it.key(), it.value()); }
+    set.changes = {contact};
     emit changed();
-    m_logbook->apply(set, [self = QPointer<ContactInProgress>(this), uid = contact.uid, call = m_call,
+    m_contestRun->takeNumber([this, set](int number) mutable {
+        if (number > 0) { set.changes.first().fields.insert(QStringLiteral("STX"), QString::number(number)); }
+        save(set);
+    });
+}
+
+void ContactInProgress::save(const ChangeSet& set)
+{
+    const auto failed = [this](const QString& why) {
+        m_saving = false;
+        emit changed();
+        emit notLogged(why);
+    };
+    if (!m_logbook) { // It went away while the contact waited for its number.
+        failed(tr("The contact could not be saved."));
+        return;
+    }
+    const ContactChange& contact = set.changes.first();
+    m_logbook->apply(set, [self = QPointer<ContactInProgress>(this), uid = contact.uid, call = contact.fields.value("CALL"),
                            typed = m_typed](const ApplyResult& result) {
         if (!self) { return; }
         self->m_saving = false;
@@ -379,13 +415,14 @@ void ContactInProgress::askLog()
         m_askAgain = true;
         return;
     }
-    const Question question{m_call, band(), group(), m_contest, value(QStringLiteral("STATE"))};
+    const Question question{m_call, band(), group(), m_contest, value(QStringLiteral("STATE")), m_contestFrom};
     if (m_answered == question) { return; }
     m_asking = true;
     m_askAgain = false;
     log->ask<Answer>(this, [question, now = m_now()](LogbookStore& store) {
         Answer out;
-        out.worked = store.worked(question.call, question.band, question.group, now, question.contest, question.state);
+        out.worked = store.worked(question.call, question.band, question.group, now, question.contest, question.state,
+                                  question.from);
         out.ok = store.error().isEmpty();
         out.earlier = store.earlierWith(question.call, -1);
         out.ok = out.ok && store.error().isEmpty();

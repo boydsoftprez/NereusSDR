@@ -208,6 +208,7 @@ void LogbookService::exchange(const QString& request, const LogDevice& device, c
         if (asker.device.isRemoved()) { return LogbookWire::Answer{LogbookWire::refusal({}), false, {}}; }
         return LogbookWire::answer(store, request, asker);
     }, [service = QPointer<LogbookService>(this), device, context, done = std::move(done)](const LogbookWire::Answer& answer) {
+        if (answer.document && service) { emit service->documentChanged(); } // For every device.
         if (!answer.text.isEmpty() || !service || device.isRemoved()) {
             done(answer.text.isEmpty() ? LogbookWire::refusal({}) : answer.text, answer.changed);
             return;

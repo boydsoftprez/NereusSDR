@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original export of logged contacts.
 #pragma once
 
+#include "core/logbook/Cabrillo.h"
 #include "core/logbook/LogTypes.h"
 #include "gui/NereusGuiExport.h"
 
@@ -10,6 +11,7 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 class QObject;
 
@@ -28,6 +30,8 @@ struct Job {
     bool picked{false};
     QVector<QUuid> contacts;
     QStringList csvColumns; // Empty for ADIF.
+    // For a contest log. The filter is then its contacts and the order that of time.
+    std::optional<CabrilloHeader> cabrillo;
 };
 // Answers with what was written, in words. The file is there complete or not
 // at all, and one that was there before is replaced only by a complete one.

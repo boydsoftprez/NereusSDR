@@ -1898,6 +1898,7 @@ warren@wpratt.com
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
 #include "logbook/SentPanels.h"
+#include "logbook/panels/ContestPanel.h"
 #include "logbook/panels/LogTablePanel.h"
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
@@ -21926,6 +21927,8 @@ void MainWindow::setupLogbookPanels()
         });
         return map;
     });
+    addLogbookPanel(QStringLiteral("contest"),
+                    [contact](QWidget* parent) { return new ContestPanel(contact->contest(), parent); });
     for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
         if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
             column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));

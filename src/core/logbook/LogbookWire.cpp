@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original station logbook messages.
 #include "LogbookWire.h"
+#include "Contests.h"
 #include "ServiceQueue.h"
 
 #include <QJsonArray>
@@ -207,6 +208,19 @@ Answer sendToServices(LogbookStore& store, const QJsonObject& request, const QSt
             added->waiting > 0, {}};
 }
 
+// The contest the station is in.
+Answer contest(LogbookStore& store, const QJsonObject& request)
+{
+    if (!store.upgradeNotice().isEmpty()) { return {refusal(problemWith(store))}; }
+    QJsonObject reply = ContestBook::answer(store, request, QDateTime::currentDateTimeUtc());
+    reply.insert("v", kVersion);
+    reply.insert("type", "contest");
+    const QString what = request.value("do").toString();
+    Answer out{textOf(reply), false, {}};
+    out.document = what != u"state" && what != u"number";
+    return out;
+}
+
 } // namespace
 
 bool isTooLong(const QString& request)
@@ -252,6 +266,7 @@ Answer answer(LogbookStore& store, const QString& request, const Asker& asker)
     if (type == "exchange") { return exchange(store, json, asker); }
     if (type == "snapshot") { return snapshot(store, json); }
     if (type == "history") { return history(store, json); }
+    if (type == "contest") { return contest(store, json); }
     if (type == "send") { return sendToServices(store, json, asker.destination); }
     return {{}, false, json};
 }

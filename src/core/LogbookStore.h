@@ -211,9 +211,10 @@ public:
     // `now` is when the contact would be made. A dupe is the same callsign,
     // band and mode group in the 24 hours before it or in the named contest.
     // With a `state` of the United States, needQsl also says that no contact
-    // with that state is confirmed.
+    // with that state is confirmed. With `contestFrom` only the contest's own
+    // contacts since then make a dupe.
     WorkedStatus worked(const QString& call, const QString& band, const QString& modeGroup, const QDateTime& now,
-                        const QString& contestId, const QString& state = {});
+                        const QString& contestId, const QString& state = {}, const QDateTime& contestFrom = {});
     // The bands and mode groups the country has been worked on.
     QVector<WorkedOn> workedOn(const QString& country);
     // Newest first.
@@ -249,6 +250,7 @@ public:
 
 private:
     friend class ServiceQueue; // Its tables are in this file.
+    friend class ContestBook;  // Likewise.
     struct Stored;  // A contact as the file holds it.
     struct Writing; // One change set on its way into the file.
     struct Match;   // What the log already holds of a new contact.
