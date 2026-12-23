@@ -45,6 +45,7 @@ private slots:
     void serializesRadeLowerRoundTrip();
     void legacySingularRadeMigratesToUpper();
     void serializesExperimentalModes();
+    void eachVersionHasItsOwnPassband();
 };
 
 void TestDspModeRade::serializesRadeUpperRoundTrip() {
@@ -65,6 +66,20 @@ void TestDspModeRade::legacySingularRadeMigratesToUpper() {
     // existing slice persistence does not break on upgrade.
     QCOMPARE(SliceModel::modeFromName(QStringLiteral("RADE")),
              DSPMode::RADE_U);
+}
+
+void TestDspModeRade::eachVersionHasItsOwnPassband()
+{
+    const QList<std::pair<DSPMode, std::pair<int, int>>> expected = {
+        {DSPMode::RADE_U, {650, 2350}},
+        {DSPMode::RADE_L, {-2350, -650}},
+        {DSPMode::RADE2_U, {1000, 2000}},
+        {DSPMode::RADE2_L, {-2000, -1000}},
+    };
+    for (const auto& [mode, passband] : expected) {
+        QCOMPARE(SliceModel::defaultFilterForMode(mode), passband);
+        QCOMPARE(SliceModel::presetsForMode(mode), (QList<std::pair<int, int>>{passband}));
+    }
 }
 
 void TestDspModeRade::serializesExperimentalModes()

@@ -24,6 +24,9 @@
 //   2026-11-14 - RxLevelerMode (Off, Auto, Custom), the receive leveler's
 //                 setting per receiver. NereusSDR-original. Brian Sutton
 //                 (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-22 - radeAudioPassband() and radeSlicePassband(): RADE V2 has
+//                 its own 1000 Hz passband. NereusSDR-original. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  wdsp.cs
@@ -163,6 +166,8 @@ warren@wpratt.com
 
 #pragma once
 
+#include <utility>
+
 namespace NereusSDR {
 
 // Demodulation mode. Values match WDSP's internal mode enum.
@@ -176,7 +181,8 @@ namespace NereusSDR {
 // RADE sideband.  Like USB/LSB, RADE has upper/lower sideband variants:
 // RADE_U occupies the +650..+2350 Hz baseband; RADE_L mirrors it on
 // the negative side (-2350..-650 Hz).  The 1700 Hz wide passband
-// matches the RADE modem footprint centered at +/-1500 Hz.
+// matches the RADE V1 modem footprint centered at +/-1500 Hz.  V2 is
+// narrower and has its own passband: see radeAudioPassband().
 enum class DSPMode : int {
     LSB  = 0,
     USB  = 1,
@@ -219,6 +225,26 @@ constexpr bool isRadeDspMode(DSPMode mode)
 constexpr bool isRade2DspMode(DSPMode mode)
 {
     return mode == DSPMode::RADE2_U || mode == DSPMode::RADE2_L;
+}
+
+// RADE passbands in audio Hz, low then high (NereusSDR-original).
+// V1's 30 carriers fill 1700 Hz. V2's 14 carriers run from 1062.5 to 1875 Hz
+// (third_party/rade/src/rade_v2_ofdm.c, rade_v2_ofdm_init), 99% of its power
+// measured inside 1070..1891 Hz, so 1000 Hz leaves room for the modem's
+// +/-31 Hz capture range and keeps strong neighbors out.
+inline constexpr std::pair<int, int> kRadeV1AudioPassband{650, 2350};
+inline constexpr std::pair<int, int> kRadeV2AudioPassband{1000, 2000};
+
+constexpr std::pair<int, int> radeAudioPassband(DSPMode mode)
+{
+    return isRade2DspMode(mode) ? kRadeV2AudioPassband : kRadeV1AudioPassband;
+}
+
+// The same passband as a slice filter: negative on the lower sideband.
+constexpr std::pair<int, int> radeSlicePassband(DSPMode mode)
+{
+    const std::pair<int, int> audio = radeAudioPassband(mode);
+    return isRadeLowerDspMode(mode) ? std::pair<int, int>{-audio.second, -audio.first} : audio;
 }
 
 // AGC operating mode. Values match WDSP wcpAGC enum.

@@ -489,9 +489,9 @@ private slots:
         QVERIFY(converted > loaded);
         QVERIFY(windows > converted);
         // The conversion took no schema version of its own: the version is
-        // 10, which is two-tone leaving TX profiles (it was 9 before that
-        // merged, 2026-10-11).
-        QVERIFY(coreInit.contains(u"ensureSettingsAtVersion(10)"_s));
+        // 11, which is RADE V2's own filter width (it was 10, two-tone
+        // leaving TX profiles, before that).
+        QVERIFY(coreInit.contains(u"ensureSettingsAtVersion(11)"_s));
     }
 };
 

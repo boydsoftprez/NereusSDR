@@ -277,6 +277,46 @@ private slots:
         QVERIFY(!f.flag->autoFillBackground());
     }
 
+    // The five tabs share the flag's fixed width: the longest mode name must
+    // not squeeze its own tab or a neighbor until the label is cut off.
+    void everyTabLabelFitsWithTheLongestModeName_data()
+    {
+        QTest::addColumn<bool>("look");
+        QTest::addColumn<DSPMode>("mode");
+        for (const bool look : {false, true}) {
+            for (const DSPMode mode : {DSPMode::RADE2_U, DSPMode::RADE2_L, DSPMode::RADE_U}) {
+                QTest::addRow("%s-%s", look ? "workspace" : "classic",
+                              qPrintable(SliceModel::modeName(mode))) << look << mode;
+            }
+        }
+    }
+
+    void everyTabLabelFitsWithTheLongestModeName()
+    {
+        QFETCH(bool, look);
+        QFETCH(DSPMode, mode);
+        WorkspacePreview::setEnabledForTest(look);
+        Flag f;
+        f.flag->setMode(mode);
+        WorkspacePreview::themeSubtree(f.flag);
+        QCoreApplication::processEvents();
+        const QList<QPushButton*> tabs = f.tabs();
+        QCOMPARE(tabs.size(), 5);
+        QCOMPARE(tabs.at(2)->text(), SliceModel::modeName(mode));
+        if (const QString dir = qEnvironmentVariable("NEREUS_FLAG_CAPTURE_DIR"); !dir.isEmpty()) {
+            f.flag->grab().save(QStringLiteral("%1/flag-tabs-%2.png")
+                                    .arg(dir, QString::fromLatin1(QTest::currentDataTag())));
+        }
+        for (QPushButton* tab : tabs) {
+            tab->ensurePolished();
+            // 2px of padding on each side.
+            const int needed = tab->fontMetrics().horizontalAdvance(tab->text()) + 4;
+            QVERIFY2(tab->width() >= needed,
+                     qPrintable(QStringLiteral("%1: %2 px for %3")
+                                    .arg(tab->text()).arg(tab->width()).arg(needed)));
+        }
+    }
+
     void autoBadgeFitsAfterLateStateUpdatesAndRestoresClassicBox()
     {
         WorkspacePreview::setEnabledForTest(true);

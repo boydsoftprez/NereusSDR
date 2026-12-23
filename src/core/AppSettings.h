@@ -867,6 +867,7 @@ public:
     //     Thetis's NR spinbox ranges once (old defaults to new, clamps)
     //   - v10: removes the two-tone keys under every TX profile and resets
     //     a live TwoToneLevel saved at the retired -6 to 0, once
+    //   - v11: a saved RADE2 filter at V1's 1700 Hz becomes V2's 1000 Hz, once
     //   - Sets SettingsSchemaVersion=currentVersion
     void ensureSettingsAtVersion(int currentVersion);
 

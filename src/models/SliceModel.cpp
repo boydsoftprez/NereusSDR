@@ -394,6 +394,8 @@
 //                 Thetis release ever carried; DIGU/DIGL default F5 +-500
 //                 (was +-600 "1.2k", likewise never upstream); FM/SPEC/DRM
 //                 marked Longpath-own; unused commonPresetsForMode removed.
+//   2026-12-22 - RADE2-U and RADE2-L default to V2's own 1000 Hz passband.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QPointer>
@@ -3409,6 +3411,9 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
         // DRM: wide filter similar to AM
         return {-5000, 5000};
     case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:
+        // V2 is narrower than V1: 1000..2000 Hz, mirrored on RADE2-L.
+        return radeSlicePassband(mode);
     case DSPMode::RADE_U:
         // Phase 3R Task J1.  RADE Upper sideband: the modem occupies
         // ~650..2350 Hz (1700 Hz wide, centered at +1500 Hz).  This is
@@ -3417,11 +3422,10 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
         // baseband energy to.  The earlier +/-5000 Hz AM-class window
         // was a placeholder; the filter IS visible on the panadapter
         // AND defines the IF/baseband passband for the modem energy.
-        return {650, 2350};
-    case DSPMode::RADE2_L:
+        return radeSlicePassband(mode);
     case DSPMode::RADE_L:
         // Phase 3R Task J1.  RADE Lower sideband: mirror of RADE-U.
-        return {-2350, -650};
+        return radeSlicePassband(mode);
     }
     // Fallback
     return {100, 3000};
@@ -3542,16 +3546,14 @@ QList<std::pair<int, int>> SliceModel::presetsForMode(DSPMode mode)
     case DSPMode::DRM:
         // DRM: wide digital AM-like filters
         return { {-10000,10000}, {-5000,5000} };
-    case DSPMode::RADE2_U:
     case DSPMode::RADE_U:
-        // Phase 3R Task J1.  RADE Upper sideband: single fixed-bandwidth
-        // preset matching the 1700 Hz modem passband.  No F1-F10
-        // variants; RADE has a fixed bandwidth per sideband.
-        return { {650, 2350} };
-    case DSPMode::RADE2_L:
     case DSPMode::RADE_L:
-        // Phase 3R Task J1.  RADE Lower sideband: mirror of RADE-U.
-        return { {-2350, -650} };
+    case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:
+        // Phase 3R Task J1.  Single fixed-bandwidth preset matching the
+        // modem passband: 1700 Hz on V1, 1000 Hz on V2, mirrored on the
+        // lower sideband.  No F1-F10 variants.
+        return { radeSlicePassband(mode) };
     }
     // Fallback
     return { {100, 3000} };

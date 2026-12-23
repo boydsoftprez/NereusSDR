@@ -6445,6 +6445,7 @@ Total tracked files: **7395**
 - `tests/tst_settings_mutator_funnel.cpp`
 - `tests/tst_settings_proxy.cpp`
 - `tests/tst_settings_schema_v10_migration.cpp`
+- `tests/tst_settings_schema_v11_migration.cpp`
 - `tests/tst_settings_schema_v6_migration.cpp`
 - `tests/tst_settings_schema_v7_migration.cpp`
 - `tests/tst_settings_schema_v8_migration.cpp`

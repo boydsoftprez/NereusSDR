@@ -8599,6 +8599,10 @@ nereus_add_test(tst_settings_schema_v9_migration)
 # at the retired -6 dB default to Thetis's 0 dB, once.
 nereus_add_test(tst_settings_schema_v10_migration)
 
+# SettingsSchemaVersion v10 -> v11 moves a saved RADE2 filter that is still at
+# V1's 1700 Hz passband to V2's 1000 Hz, once.
+nereus_add_test(tst_settings_schema_v11_migration)
+
 # Phase 3F Sub-Epic B Task 1: SliceConfig + DdcAssignment shared structs.
 # 2 tests: slice_config_struct_has_required_fields,
 #          ddc_assignment_struct_has_required_fields.

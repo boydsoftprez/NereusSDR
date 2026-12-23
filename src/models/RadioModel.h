@@ -7725,12 +7725,13 @@ private:
     QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
     void wireBandTrackingForTest(SliceModel* slice);
 
-    /// The transmitter's RADE passband snap: entering RADE_U/RADE_L keeps the
+    /// The transmitter's RADE passband snap: entering RADE keeps the
     /// operator's filter (TransmitModel::filterBeforeRade) and sets the
-    /// transmit filter to 650..2350 Hz; leaving RADE puts the kept filter
-    /// back, or 100..3900 Hz with none kept, only when the filter is still
-    /// exactly the RADE passband. Callers own the "is this the TX-bound
-    /// slice" check.
+    /// transmit filter to radeAudioPassband() (650..2350 Hz on V1,
+    /// 1000..2000 Hz on V2), again on a change of version; leaving RADE puts
+    /// the kept filter back when the filter is still exactly a RADE passband.
+    /// With none kept, only V1's 650..2350 Hz is taken for RADE's and becomes
+    /// 100..3900 Hz. Callers own the "is this the TX-bound slice" check.
     void snapTransmitFilterForMode(DSPMode mode);
 
     /// Connect NotchModel's mutation signals to the per-channel WDSP

@@ -903,13 +903,16 @@ static void applyAudioTabIcon(QPushButton* tab, bool muted)
         kAudioTabIconPx);
 }
 
+// 2px at the sides: with the longest mode name (RADE2-U) the five labels
+// must still fit the flag's fixed width, or the mode tab is cut off. The
+// tabs share the row equally, so shorter names keep their spacing.
 static inline QString vfoTabBtnStyle()
 {
     return QStringLiteral(
         "QPushButton {"
         "  background: transparent; border: none;"
         "  color: #6888a0; font-size: 12px; font-weight: bold;"
-        "  padding: 2px 6px;"
+        "  padding: 2px 2px;"
         "}"
         "QPushButton:checked {"
         "  color: %1;"
@@ -1737,7 +1740,7 @@ void VfoWidget::updateModeTabAccent()
             "QPushButton {"
             "  background: transparent; border: none;"
             "  color: #a78bfa; font-size: 12px; font-weight: bold;"
-            "  padding: 2px 6px;"
+            "  padding: 2px 2px;"
             "}"
             "QPushButton:checked {"
             "  color: #a78bfa;"

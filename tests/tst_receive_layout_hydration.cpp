@@ -296,14 +296,22 @@ private slots:
     void radeRestoredSliceAppliesRadeTransmitFilter_data()
     {
         QTest::addColumn<DSPMode>("mode");
-        QTest::newRow("RADE_U") << DSPMode::RADE_U;
-        QTest::newRow("RADE_L") << DSPMode::RADE_L;
+        QTest::addColumn<int>("low");
+        QTest::addColumn<int>("high");
+        QTest::newRow("RADE_U") << DSPMode::RADE_U << 650 << 2350;
+        QTest::newRow("RADE_L") << DSPMode::RADE_L << 650 << 2350;
+        QTest::newRow("RADE2_U") << DSPMode::RADE2_U << 1000 << 2000;
+        QTest::newRow("RADE2_L") << DSPMode::RADE2_L << 1000 << 2000;
     }
 
     void radeRestoredSliceAppliesRadeTransmitFilter()
     {
         QFETCH(DSPMode, mode);
-        QCOMPARE(transmitFilterAfterRestore(mode, 100, 3900), (QPair<int, int>{650, 2350}));
+        QFETCH(int, low);
+        QFETCH(int, high);
+        QCOMPARE(transmitFilterAfterRestore(mode, 100, 3900), (QPair<int, int>{low, high}));
+        // Saved in RADE by a version that gave V2 the V1 passband.
+        QCOMPARE(transmitFilterAfterRestore(mode, 650, 2350), (QPair<int, int>{low, high}));
     }
 
     void voiceRestoredSliceKeepsLoadedTransmitFilter_data()
