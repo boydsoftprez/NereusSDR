@@ -87,6 +87,9 @@ Added extended CAT commands for APF funtions - May 2017.
 
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+// 2026-12-23 - Transverters (VHF0-VHF13): ZZBS and ZZBT take and answer V00
+//              to V13, ZZBG answers the band group. J.J. Boyd (KG4VCF),
+//              AI-assisted via Claude Code.
 // 2026-12-22 - Transverters (VHF0-VHF13): frequency and band writes reach a
 //              transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-22 - Filter writes answer against the pair the slice keeps after
@@ -111,6 +114,7 @@ Added extended CAT commands for APF funtions - May 2017.
 #include "core/TxSliceArbiter.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -342,7 +346,7 @@ constexpr int kEdgeLimit = 10000;
 // [original inline comment from CATCommands.cs:5883]
 // From Thetis CAT/CATCommands.cs:5877-5904,6107-6130,8181-8208,8393-8420 [v2.10.3.15].
 constexpr int kOffsetStep = 10;
-// From Thetis CAT/CATCommands.cs:10076-10324 [v2.10.3.15]. Supported native bands, absent transverter slots omitted.
+// From Thetis CAT/CATCommands.cs:10076-10324 [v2.10.3.15]. Supported native bands; the transverters' V00 to V13 are transverterToken's.
 constexpr std::array<Band,14> kBands{Band::GEN,Band::Band160m,Band::Band80m,Band::Band60m,Band::Band40m,Band::Band30m,Band::Band20m,Band::Band17m,Band::Band15m,Band::Band12m,Band::Band10m,Band::Band6m,Band::Band2m,Band::WWV};
 constexpr std::array<const char*,14> kBandTokens{"888","160","080","060","040","030","020","017","015","012","010","006","002","999"};
 //Construct an array of the PowerSDR.Band enums.
@@ -352,7 +356,8 @@ constexpr std::array<const char*,14> kBandTokens{"888","160","080","060","040","
 // From Thetis CAT/CATCommands.cs:10046-10061,10100-10124 [v2.10.3.15]. BandUp/BandDown walk BandList (GEN
 // first, WWV after B2M) and wrap at LastBandIndex. NereusSDR's 2 m is a native band, always on the band
 // grid, so it stands for Thetis with the transverter present: the main receiver wraps after 2 m and never
-// steps into WWV. From WWV, up is the first VHF slot (no transverter here, so refused) and down is 2 m.
+// steps into WWV. From WWV, up is the first VHF slot in Thetis and refused
+// here, as is a step from a transverter (ZZBS and ZZBT name one). Down from WWV is 2 m.
 constexpr int kRx1LastBandIndex = 12;
 static_assert(kBands[kRx1LastBandIndex] == Band::Band2m && kBands[kRx1LastBandIndex + 1] == Band::WWV);
 // case "6m": next = "WWV"/*"2m"*/; previous = "10m"; break;
@@ -364,9 +369,20 @@ static_assert(kBands[kRx1LastBandIndex] == Band::Band2m && kBands[kRx1LastBandIn
 //or default to the value just below the VHF selections
 // [original inline comments from console.cs:16398-16441]
 // From Thetis console.cs:16381-16447 [v2.10.3.15]. CATRX2BandUpDown: GEN, 160 m to 6 m, WWV, then the
-// enabled VHF slots (none here), wrapping to GEN; 2 m is not in the sub receiver's list, so a sub receiver
-// on 2 m is refused. Thetis's table gives 15 m a previous of "15m"; ours steps down to 17 m.
+// enabled VHF slots, wrapping to GEN; ours leaves the VHF slots out, as the main receiver's list does. 2 m is
+// not in the sub receiver's list, so a sub receiver on 2 m is refused. Thetis's table gives 15 m a previous of "15m"; ours steps down to 17 m.
 constexpr std::array<Band,13> kRx2Bands{Band::GEN,Band::Band160m,Band::Band80m,Band::Band60m,Band::Band40m,Band::Band30m,Band::Band20m,Band::Band17m,Band::Band15m,Band::Band12m,Band::Band10m,Band::Band6m,Band::WWV};
+// From Thetis CAT/CATCommands.cs:10178-10219 [v2.10.3.15]. Band2String: VHF0 to VHF13 read V00 to V13.
+QByteArray transverterToken(Band band) { return 'V'+number(transverterSlotForBand(band),kCodeWidth); }
+// From Thetis CAT/CATCommands.cs:10227-10319 [v2.10.3.15]. String2Band, in either case. Band::Count for any other token.
+Band transverterBand(const QByteArray& token) {
+    const QByteArray name=token.toUpper();
+    for (int slot=0; slot<kTransverterCount; ++slot) {
+        const Band band=bandForTransverterSlot(slot);
+        if (name == transverterToken(band)) { return band; }
+    }
+    return Band::Count;
+}
 QByteArray kenwoodMode(DSPMode mode, bool digitalSideband) {
     // From Thetis CAT/CATCommands.cs:9953-10050 [v2.10.3.15].
     switch(mode) {
@@ -755,13 +771,21 @@ CatCommandResult CatRxCommands::execute(const CatRequest& request, CatSessionCon
         return service->applyGlobalConfig(config) ? silence() : error();
     }
     // Explicit unavailable model/UI capabilities: no cached or fictitious getters.
-    const QList<QByteArray> unavailable{"QI","ZZVS","ZZFI","ZZIS","ZZDM","ZZQR","ZZDA","ZZBG","ZZQM","ZZIT","ZZIU","ZZXV","ZZQS","ZZPD","ZZPZ","ZZPO","ZZMN","ZZFJ","ZZTV","ZZSY","ZZPY","ZZPE","ZZDP","ZZDQ","ZZDR","ZZDN","ZZDO","ZZYR","ZZZT"};
+    const QList<QByteArray> unavailable{"QI","ZZVS","ZZFI","ZZIS","ZZDM","ZZQR","ZZDA","ZZQM","ZZIT","ZZIU","ZZXV","ZZQS","ZZPD","ZZPZ","ZZPO","ZZMN","ZZFJ","ZZTV","ZZSY","ZZPY","ZZPE","ZZDP","ZZDQ","ZZDR","ZZDN","ZZDO","ZZYR","ZZZT"};
     if (unavailable.contains(code)) { return {CatResultKind::Error,"?;",kFeatureNotAvailable}; }
     CatVfo vfo=CatVfo::Primary;
     const QList<QByteArray> secondary{"FB","ZZFB","ZZME","ZZFR","ZZFS","ZZBT","ZZBA","ZZBB","ZZBE","ZZBF","ZZBM","ZZBP","ZZCO","ZZSG","ZZSH"};
     if (secondary.contains(code) || (code == "ZZSZ" && request.suffix != "0")) { vfo=CatVfo::Secondary; }
     const QPointer<SliceModel> primary(m_adapter.resolveSlice(binding,CatVfo::Primary));
     const QPointer<SliceModel> second(m_adapter.resolveSlice(binding,CatVfo::Secondary));
+    // From Thetis CAT/CATCommands.cs:1499-1517, console.cs:7352-7360 [v2.10.3.15]. Thetis reads which band panel
+    // is showing, 0 HF and 1 VHF. NereusSDR has no such panel: the group is the slice's, and there is nothing to
+    // set. With no transverter there are no groups.
+    if (code == "ZZBG") {
+        if (!get || !model->transverterTable().anyUsed()) { return {CatResultKind::Error,"?;",kFeatureNotAvailable}; }
+        if (!primary || !m_adapter.mayRead(binding,CatVfo::Primary)) { return error(); }
+        return payload(isTransverterBand(primary->band()) ? "1" : "0");
+    }
     const auto selectedVfo = [&]() -> std::optional<CatVfo> {
         if (model->txSliceArbiter()->isHandoffPending()) { return {}; }
         const SliceModel* tx=model->txBoundSlice();
@@ -1616,11 +1640,17 @@ CatCommandResult CatRxCommands::execute(const CatRequest& request, CatSessionCon
     if (bands.contains(code)) {
         const Band current=slice->band();
         const auto found=std::find(kBands.begin(),kBands.end(),current);
+        if (get && isTransverterBand(current)) { return readable() ? payload(transverterToken(current)) : error(); }
         if (get) { return readable() && found != kBands.end() ? payload(kBandTokens[found-kBands.begin()]) : error(); }
         Band desired=current;
         if (code == "ZZBS" || code == "ZZBT") {
             const auto name=std::find_if(kBandTokens.begin(),kBandTokens.end(),[&](const char* item) { return request.suffix == item; });
-            if (name == kBandTokens.end()) { return error(); } desired=kBands[name-kBandTokens.begin()];
+            if (name != kBandTokens.end()) { desired=kBands[name-kBandTokens.begin()]; }
+            else {
+                desired=transverterBand(request.suffix);
+                const Transverter& transverter=model->transverterTable().slot(transverterSlotForBand(desired));
+                if (!transverter.used || !transverter.enabled) { return error(); }
+            }
         } else {
             const bool down=code == "BD" || code == "ZZBD" || code == "ZZBA";
             if (code == "ZZBA" || code == "ZZBB") {

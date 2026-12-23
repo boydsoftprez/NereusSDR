@@ -7,6 +7,8 @@
 //   Project Files/Source/Console/TCIServer.cs, original licence included below
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): transverterGainDb and
+//               highestVfoHz. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): txBandLabel. J.J. Boyd (KG4VCF), AI-
 //               assisted via Claude Code.
 //   2026-11-01: CW compatibility reporting by J.J. Boyd (KG4VCF),
@@ -504,6 +506,10 @@ public:
     qint64 txFrequencyFor(int boundSliceId, qint64 boundHz) const;
     // The band named beside a tx_frequency of `hz`.
     QString txBandLabel(qint64 hz) const;
+    // What receiver rx's transverter adds to its levels, 0 with no slice.
+    double transverterGainDb(int rx) const;
+    // The top of vfo_limits.
+    qint64 highestVfoHz() const;
     // M1 (R-R3-48 / R-R3-25): `command` (one TCI command, with or without
     // its ';') changes transmit configuration an app may not change on the
     // receive-only station server: tx_profile_ex, xit_enable and xit_offset

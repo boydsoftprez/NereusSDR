@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): anyUsed, for CAT and TCI. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): showStationTable, a remote window's
 //               copy. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): ported GetRXGain. J.J. Boyd
@@ -126,6 +128,9 @@ public:
 
     /// An unused transverter for a slot out of range.
     const Transverter& slot(int slot) const;
+
+    /// True when the radio has a transverter, on or off.
+    bool anyUsed() const;
 
     /// Replaces the slot's transverter. The name is trimmed and put in upper
     /// case. Returns false and changes nothing when the slot is out of range,

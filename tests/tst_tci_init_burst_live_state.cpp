@@ -16,6 +16,8 @@
 //   - tst_tci_init_burst_typo_divergence.cpp (design doc §7 row 1 typo fix)
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters: the burst, a set and a key on one. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-27: CW transmit, the init burst's CW lines carry the real CWX
 //               speed, CWX PTT delay and keyer speed from a RadioModel;
 //               a mock keeps the null-controller defaults. J.J. Boyd
@@ -34,6 +36,8 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
+#include "core/UnbuiltFeatureList.h"
 #include "TestMockRadioModel.h"
 
 using namespace NereusSDR;
@@ -65,6 +69,40 @@ public:
     void setPuresignalRun(bool) override {}
     void setMicPTTDisabled(bool) override {}
     void setMicXlr(bool) override {}
+};
+
+// The transverters of the plan's example: 144H and 144V share a range, 144V
+// receives only, and 1296 can be switched off. The feature is built only here.
+struct TransverterFeature {
+    TransverterFeature() { UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true); }
+    ~TransverterFeature() { UnbuiltFeatures::resetForTest(); }
+    static bool setUp(RadioModel& model, bool with1296 = true)
+    {
+        const QString mac = QStringLiteral("02:00:00:00:00:21");
+        model.loadTransverterTable(mac);
+        BoardCapabilities caps = model.boardCapabilities();
+        caps.receives2m = true;
+        TransverterTable& table = model.transverterTable();
+        table.setBoardCapabilities(caps);
+        const auto one = [](const QString& name, double beginMhz, double loMhz, double gainDb) {
+            Transverter t;
+            t.used = true;
+            t.enabled = true;
+            t.name = name;
+            t.beginMhz = beginMhz;
+            t.endMhz = beginMhz + 2.0;
+            t.loMhz = loMhz;
+            t.rxGainDb = gainDb;
+            t.txThrough = TransmitThrough::XvtrOutput;
+            return t;
+        };
+        Transverter v = one(QStringLiteral("144V"), 144, 116, 0);
+        v.txThrough = TransmitThrough::ReceiveOnly;
+        Transverter high = one(QStringLiteral("1296"), 1296, 1152, 0);
+        high.enabled = with1296;
+        return table.setSlot(0, one(QStringLiteral("144H"), 144, 116, 40))
+            && table.setSlot(1, v) && table.setSlot(2, high);
+    }
 };
 
 class TestTciInitBurstLiveState : public QObject {
@@ -144,6 +182,11 @@ private slots:
     void live_receiver_availability_preserves_stable_ids_data();
     void live_receiver_availability_preserves_stable_ids();
     void a_client_joining_before_the_drain_does_not_hide_a_centre_change();
+    void a_transverter_is_in_the_burst_data();
+    void a_transverter_is_in_the_burst();
+    void a_vacant_receiver_has_no_transverter_gain();
+    void a_vfo_set_picks_the_transverter_and_answers_where_it_is();
+    void a_key_on_a_receive_only_transverter_is_refused();
 };
 
 void TestTciInitBurstLiveState::pinAppSettingsToCaptureConditions()
@@ -1459,6 +1502,129 @@ void TestTciInitBurstLiveState::live_receiver_availability_preserves_stable_ids(
     QVERIFY(!frames.contains(QStringLiteral("modulation:0,;")));
     client.close();
     server.stop();
+}
+
+// Each receiver's own transverter gain, under its own number; Thetis sends
+// receiver 1's under 0 as well (TCIServer.cs:5106-5110 [v2.10.3.15]).
+void TestTciInitBurstLiveState::a_transverter_is_in_the_burst_data()
+{
+    QTest::addColumn<int>("rx");
+    QTest::newRow("receiver-0") << 0;
+    QTest::newRow("receiver-1") << 1;
+}
+
+void TestTciInitBurstLiveState::a_transverter_is_in_the_burst()
+{
+    QFETCH(int, rx);
+    pinAppSettingsToCaptureConditions();
+    const TransverterFeature feature;
+    InitBurstFakeConnection connection;
+    RadioModel radio;
+    radio.injectConnectionForTest(&connection);
+    const auto detachConnection = qScopeGuard([&radio] { radio.injectConnectionForTest(nullptr); });
+    radio.configureStreamPool(5, 5, 192000);
+    QCOMPARE(radio.addSlice(QStringLiteral("pan-0")), 0);
+    QCOMPARE(radio.addSlice(QStringLiteral("pan-1")), 1);
+    TciProtocol protocol(&radio);
+    QVERIFY(protocol.buildInitBurst().contains(QStringLiteral("vfo_limits:0,64000000;")));
+    QVERIFY(TransverterFeature::setUp(radio));
+    SliceModel* const slice = radio.sliceById(rx);
+    slice->setFrequency(144120000.0);
+    QCOMPARE(slice->band(), Band::VHF0);
+    if (rx != 0) { QVERIFY(radio.requestTxHandoffToSlice(rx)); }
+    QTRY_COMPARE(radio.txSliceArbiter()->txBoundSliceId(), rx);
+
+    const QStringList burst = protocol.buildInitBurst();
+    const auto gain = [&burst](int receiver) {
+        for (const QString& line : burst) {
+            if (line.startsWith(QStringLiteral("calibration_ex:%1,").arg(receiver))) {
+                return line.section(QLatin1Char(','), 3, 3);
+            }
+        }
+        return QString();
+    };
+    QCOMPARE(gain(rx), QStringLiteral("-40.000000"));
+    QCOMPARE(gain(1 - rx), QStringLiteral("0.000000"));
+    QVERIFY(burst.contains(QStringLiteral("dds:%1,144120000;").arg(rx)));
+    QVERIFY(burst.contains(QStringLiteral("vfo:%1,0,144120000;").arg(rx)));
+    QVERIFY(burst.contains(QStringLiteral("tx_frequency:144120000;")));
+    QVERIFY(!burst.filter(QStringLiteral("tx_frequency_thetis:144120000,VHF0,")).isEmpty());
+    QVERIFY(burst.contains(QStringLiteral("vfo_limits:0,1298000000;")));
+}
+
+void TestTciInitBurstLiveState::a_vacant_receiver_has_no_transverter_gain()
+{
+    pinAppSettingsToCaptureConditions();
+    const TransverterFeature feature;
+    RadioModel radio;
+    radio.configureStreamPool(5, 5, 192000);
+    QCOMPARE(radio.addSlice(QStringLiteral("pan-0")), 0);
+    QVERIFY(TransverterFeature::setUp(radio));
+    radio.sliceById(0)->setFrequency(144120000.0);
+    TciProtocol protocol(&radio);
+    protocol.setReceiverSliceMap([](int rx) { return rx == 0 ? 0 : -1; });
+    QCOMPARE(protocol.calibrationExLineFor(0).section(QLatin1Char(','), 3, 3), QStringLiteral("-40.000000"));
+    QCOMPARE(protocol.calibrationExLineFor(1).section(QLatin1Char(','), 3, 3), QStringLiteral("0.000000"));
+}
+
+void TestTciInitBurstLiveState::a_vfo_set_picks_the_transverter_and_answers_where_it_is()
+{
+    pinAppSettingsToCaptureConditions();
+    const TransverterFeature feature;
+    RadioModel radio;
+    radio.configureStreamPool(5, 5, 192000);
+    QCOMPARE(radio.addSlice(QStringLiteral("pan-0")), 0);
+    QVERIFY(TransverterFeature::setUp(radio));
+    SliceModel* const slice = radio.sliceById(0);
+    TciProtocol protocol(&radio);
+    protocol.handleCommand(QStringLiteral("vfo:0,0,144120000;"));
+    QCOMPARE(slice->transverterSlot(), 0);
+    QCOMPARE(protocol.handleCommand(QStringLiteral("vfo:0,0;")), QStringLiteral("vfo:0,0,144120000;"));
+    // 144V, once chosen, keeps a frequency both cover.
+    radio.onBandButtonClicked(slice, Band::VHF1);
+    protocol.handleCommand(QStringLiteral("vfo:0,0,144300000;"));
+    QCOMPARE(slice->transverterSlot(), 1);
+    // A locked slice stays, and the app is told where it is.
+    slice->setLocked(true);
+    const auto drain = [&protocol] {
+        protocol.drainCoalescedNotifications();
+        QStringList frames;
+        while (protocol.hasPendingNotification()) {
+            frames << protocol.takePendingNotification();
+        }
+        return frames;
+    };
+    drain();
+    protocol.handleCommand(QStringLiteral("vfo:0,0,14074000;"));
+    QCOMPARE(slice->frequency(), 144300000.0);
+    const QStringList told = drain();
+    QVERIFY(told.contains(QStringLiteral("vfo:0,0,144300000;")));
+    QVERIFY(!told.contains(QStringLiteral("vfo:0,0,14074000;")));
+}
+
+void TestTciInitBurstLiveState::a_key_on_a_receive_only_transverter_is_refused()
+{
+    pinAppSettingsToCaptureConditions();
+    const TransverterFeature feature;
+    InitBurstFakeConnection connection;
+    RadioModel radio;
+    radio.injectConnectionForTest(&connection);
+    radio.configureStreamPool(5, 5, 192000);
+    QCOMPARE(radio.addSlice(QStringLiteral("pan-0")), 0);
+    QVERIFY(TransverterFeature::setUp(radio));
+    radio.transmitModel().setMicSource(MicSource::Radio);
+    radio.installBandPlanMoxCheckForTest();
+    radio.onBandButtonClicked(radio.sliceById(0), Band::VHF1);
+    QCOMPARE(radio.sliceById(0)->transverterSlot(), 1);
+    QVERIFY(radio.transmitRefusalReason().has_value());
+    TciProtocol protocol(&radio);
+    protocol.handleCommand(QStringLiteral("trx:0,true;"));
+    QVERIFY(!radio.moxController()->isMox());
+    QVERIFY(!radio.mox());
+    protocol.handleCommand(QStringLiteral("tune:0,true;"));
+    QVERIFY(!radio.isTune());
+    QVERIFY(!radio.moxController()->isMox());
+    radio.injectConnectionForTest(nullptr);
 }
 
 QTEST_MAIN(TestTciInitBurstLiveState)

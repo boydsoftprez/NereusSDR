@@ -25,6 +25,8 @@
 // Modification history (NereusSDR):
 // 2026-10-04 - C++20/Qt6 parser/session dispatch by J.J. Boyd,
 //              with AI-assisted transformation via Codex.
+// 2026-12-23 - Transverters (VHF0-VHF13): ZZUA keeps its fixed columns. J.J.
+//              Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-06 - CAT review: suffix patterns anchored at the true end, so a
 //              trailing LF is not taken as part of a valid value. J.J. Boyd
 //              (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -209,7 +211,9 @@ QByteArray CatParser::format(const CatDescriptor& descriptor, const CatRequest& 
     }
     if (request.code.startsWith("ZZ")) {
         if (payload.size() == descriptor.answerWidth && descriptor.answerWidth > 0) {
-            if (payload.startsWith(' ') && request.code != "ZZML" && request.code != "ZZMN") {
+            // Shared upstream bug, fixed here: Thetis trims ZZUA too, which loses its fixed columns, and
+            // with them which transverter each name belongs to.
+            if (payload.startsWith(' ') && request.code != "ZZML" && request.code != "ZZMN" && request.code != "ZZUA") {
                 payload = payload.trimmed();
             }
             return request.code + request.suffix + payload + ';';

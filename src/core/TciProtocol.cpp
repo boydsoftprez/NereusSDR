@@ -7,6 +7,10 @@
 //   Project Files/Source/Console/TCIServer.cs, original licence included below
 //
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): vfo_limits reaches the highest
+//               one, a vfo set answers where the slice is, and a receiver
+//               with no slice reports no transverter gain. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the transmit band is the slice's.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-01: CW compatibility reporting by J.J. Boyd (KG4VCF),
@@ -215,11 +219,13 @@ mw0lge@grange-lane.co.uk
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 #include "models/CwKeyerController.h"
 #include "core/CwxSender.h"
 #include "core/CwTypes.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace NereusSDR {
@@ -654,9 +660,13 @@ void TciProtocol::enqueueLocalBroadcastCentre(int rxIndex)
 // From Thetis sendTXFrequencyChanged at TCIServer.cs:2246-2259 [v2.10.3.13].
 QString TciProtocol::txBandLabel(qint64 hz) const
 {
-    // The transmit slice's own band, which can be a transverter's.
+    // The announced slice's own band, which can be a transverter's: the
+    // transmit slice, or receiver 0's in its place (txFrequencyFor).
     const auto* const radio = qobject_cast<const RadioModel*>(m_radio);
-    const SliceModel* const slice = radio != nullptr ? radio->txBoundSlice() : nullptr;
+    const SliceModel* slice = radio != nullptr ? radio->txBoundSlice() : nullptr;
+    if (radio != nullptr && (slice == nullptr || !announcesTxSlice(slice->sliceIndex()))) {
+        slice = radio->sliceById(receiverSlice(0));
+    }
     return bandLabel(slice != nullptr && static_cast<qint64>(slice->frequency()) == hz
                          ? slice->band() : bandFromFrequency(static_cast<double>(hz)));
 }
@@ -749,7 +759,10 @@ QStringList TciProtocol::buildInitBurst() const
 
     // From Thetis TCIServer.cs:2533 [v2.10.3.13] — sendVFOLimits(0, MaxFreq*1e6).
     // Phase 4 Task 4.1 hardcodes 64 MHz; Task 4.2 wires RadioModel state.
-    lines << QStringLiteral("vfo_limits:0,64000000;");
+    // Thetis raises MaxFreq for its 2 m transverter (console.cs:20637
+    // [v2.10.3.15]); here the limit reaches the highest one that is on, or an
+    // app that keeps to it could not tune there.
+    lines << QStringLiteral("vfo_limits:0,%1;").arg(highestVfoHz());
 
     // From Thetis TCIServer.cs:2535-2536 [v2.10.3.13] — sendIFLimits(-halfSample, halfSample).
     // halfSample = SampleRateRX1 / 2. Phase 4 Task 4.1 hardcodes 96000 (192 kHz / 2);
@@ -1115,8 +1128,7 @@ QStringList TciProtocol::buildInitialRadioStateLines() const
                                     readDoublePerRx("calibrationMeter", 1) };
     const double calDisplay[2] = { readDoublePerRx("calibrationDisplay", 0),
                                     readDoublePerRx("calibrationDisplay", 1) };
-    const double calXvtr[2]    = { readDoublePerRx("calibrationXvtr", 0),
-                                    readDoublePerRx("calibrationXvtr", 1) };
+    const double calXvtr[2]    = { transverterGainDb(0), transverterGainDb(1) };
     const double cal6m[2]      = { readDoublePerRx("calibrationSixMeter", 0),
                                     readDoublePerRx("calibrationSixMeter", 1) };
     const double calTxDisp[2]  = { readDoublePerRx("calibrationTxDisplay", 0),
@@ -1383,8 +1395,8 @@ QStringList TciProtocol::buildInitialRadioStateLines() const
     lines << buildTxProfilesExLine(txProfiles);
     lines << buildTxProfileExLine(txProfile);
     lines << buildCalibrationExLine(0, calMeter[0], calDisplay[0], calXvtr[0], cal6m[0], calTxDisp[0]);
-    // RadioModel's calibration shims do not read a slice, so receiver 1's
-    // line never carries receiver 0's values.
+    // Only the transverter gain is a slice's own, and transverterGainDb never
+    // gives receiver 1 receiver 0's.
     lines << buildCalibrationExLine(1, calMeter[1], calDisplay[1], calXvtr[1], cal6m[1], calTxDisp[1]);
 
     //lock
@@ -2421,9 +2433,12 @@ QString TciProtocol::handleVfoCommand(const QStringList& args)
         // what the slice holds now, not with what was asked: a write the
         // slice refused (a locked slice) re-broadcasts the current value,
         // and the Core's own answer reaches every client through the
-        // slice's frequency broadcast when it arrives.
+        // slice's frequency broadcast when it arrives. The same with
+        // transverters: a set outside every range, or refused on the air,
+        // leaves the slice elsewhere.
+        const auto* const station = qobject_cast<const RadioModel*>(m_radio);
         qint64 answered = hz;
-        if (m_remoteWindow) {
+        if (m_remoteWindow || (station != nullptr && station->transverterTable().anyUsed())) {
             QMetaObject::invokeMethod(m_radio, "vfoHz",
                                       Qt::DirectConnection,
                                       Q_RETURN_ARG(qint64, answered),
@@ -4113,6 +4128,36 @@ QString TciProtocol::handleCalibrationExCommand(const QStringList& args)
     return {};
 }
 
+// The transverter gain of receiver rx's own slice. A receiver with no slice
+// has none: receiverSlice would answer with receiver 0's.
+double TciProtocol::transverterGainDb(int rx) const
+{
+    double db = 0.0;
+    if (m_receiverSliceMap && m_receiverSliceMap(rx) < 0) {
+        return db;
+    }
+    QMetaObject::invokeMethod(m_radio, "calibrationXvtr", Qt::DirectConnection,
+                              Q_RETURN_ARG(double, db), Q_ARG(int, receiverSlice(rx)));
+    return db;
+}
+
+// The highest frequency an app may ask for.
+qint64 TciProtocol::highestVfoHz() const
+{
+    constexpr qint64 kOrdinaryHz = 64000000;
+    constexpr double kHzPerMhz = 1.0e6;
+    qint64 highest = kOrdinaryHz;
+    if (const auto* const radio = qobject_cast<const RadioModel*>(m_radio)) {
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const Transverter& transverter = radio->transverterTable().slot(slot);
+            if (transverter.used && transverter.enabled) {
+                highest = std::max(highest, qint64(std::llround(transverter.endMhz * kHzPerMhz)));
+            }
+        }
+    }
+    return highest;
+}
+
 // From Thetis TCIServer.cs:1160-1176 [v2.10.3.15] (CalibrationChanged): the
 // five values read for the receiver, then sendCalibration.
 QString TciProtocol::calibrationExLineFor(int rx) const
@@ -4120,15 +4165,13 @@ QString TciProtocol::calibrationExLineFor(int rx) const
     // From Thetis TCIServer.cs:1152-1170 [v2.10.3.13] — CalibrationChanged queries each value.
     double meter = 0.0;
     double display = 0.0;
-    double xvtr = 0.0;
+    const double xvtr = transverterGainDb(rx);
     double sixMeter = 0.0;
     double txDisplay = 0.0;
     QMetaObject::invokeMethod(m_radio, "calibrationMeter",     Qt::DirectConnection,
                               Q_RETURN_ARG(double, meter),    Q_ARG(int, receiverSlice(rx)));
     QMetaObject::invokeMethod(m_radio, "calibrationDisplay",   Qt::DirectConnection,
                               Q_RETURN_ARG(double, display),  Q_ARG(int, receiverSlice(rx)));
-    QMetaObject::invokeMethod(m_radio, "calibrationXvtr",      Qt::DirectConnection,
-                              Q_RETURN_ARG(double, xvtr),     Q_ARG(int, receiverSlice(rx)));
     QMetaObject::invokeMethod(m_radio, "calibrationSixMeter",  Qt::DirectConnection,
                               Q_RETURN_ARG(double, sixMeter), Q_ARG(int, receiverSlice(rx)));
     QMetaObject::invokeMethod(m_radio, "calibrationTxDisplay", Qt::DirectConnection,

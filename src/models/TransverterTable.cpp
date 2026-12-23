@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): anyUsed, for CAT and TCI. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): showStationTable, a remote window's
 //               copy. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): ported GetRXGain. J.J. Boyd
@@ -76,6 +78,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -259,6 +262,12 @@ const Transverter& TransverterTable::slot(int slot) const
 {
     static const Transverter kUnused;
     return validSlot(slot) ? m_slots[static_cast<std::size_t>(slot)] : kUnused;
+}
+
+bool TransverterTable::anyUsed() const
+{
+    return std::any_of(m_slots.begin(), m_slots.end(),
+                       [](const Transverter& transverter) { return transverter.used; });
 }
 
 bool TransverterTable::setSlot(int slot, const Transverter& value)
