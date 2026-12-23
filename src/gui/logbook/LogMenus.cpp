@@ -4,7 +4,7 @@
 
 #include "LogChanger.h"
 #include "LogExporter.h"
-#include "LogbookLook.h"
+#include "PanelButton.h"
 #include "PanelArea.h"
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookWorker.h"
@@ -28,20 +28,20 @@ using namespace LogbookLook;
 LogMenus::LogMenus(LogbookAccess* logbook, PanelArea* panels, QWidget* bar)
     : QObject(bar), m_logbook(logbook), m_panels(panels), m_bar(bar)
 {
-    QPushButton* const views = makeButton(QStringLiteral("logbookViews"), tr("Views"), bar);
+    QPushButton* const views = makePanelButton(QStringLiteral("logbookViews"), tr("Views"), bar);
     m_viewsMenu = new QMenu(views);
     m_viewsMenu->setObjectName(QStringLiteral("logbookViewsMenu"));
     connect(m_viewsMenu, &QMenu::aboutToShow, this, &LogMenus::fillViews);
     views->setMenu(m_viewsMenu);
     bar->layout()->addWidget(views);
-    m_import = makeButton(QStringLiteral("logbookImport"), tr("Import…"), bar);
+    m_import = makePanelButton(QStringLiteral("logbookImport"), tr("Import…"), bar);
     connect(m_import, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getOpenFileName(m_bar->window(), tr("Import contacts"), {},
                                                           tr("ADIF files (*.adi *.adif *.ADI *.ADIF);;All files (*)"));
         if (!path.isEmpty()) { importFile(path); }
     });
     bar->layout()->addWidget(m_import);
-    QPushButton* const exports = makeButton(QStringLiteral("logbookExport"), tr("Export"), bar);
+    QPushButton* const exports = makePanelButton(QStringLiteral("logbookExport"), tr("Export"), bar);
     m_exportMenu = new QMenu(exports);
     m_exportMenu->setObjectName(QStringLiteral("logbookExportMenu"));
     connect(m_exportMenu, &QMenu::aboutToShow, this, &LogMenus::fillExport);

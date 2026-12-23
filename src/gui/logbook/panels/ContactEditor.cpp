@@ -9,7 +9,7 @@
 #include "core/logbook/LogbookWire.h"
 #include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/LogChanger.h"
-#include "gui/logbook/LogbookLook.h"
+#include "gui/logbook/PanelButton.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QComboBox>
@@ -161,13 +161,10 @@ ContactEditor::ContactEditor(LogbookAccess* logbook, QWidget* parent, std::funct
     column->addWidget(m_message);
     column->addStretch(1);
     auto* buttons = new QHBoxLayout;
-    m_save = makeButton(QStringLiteral("editorSave"), tr("Save"), this);
-    m_save->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle)
-        + QStringLiteral("QPushButton:enabled { background: %1; color: %2; border-color: %3; }")
-              .arg(Style::kGreenBg, Style::kGreenText, Style::kGreenBorder), m_save));
+    m_save = makePanelButton(QStringLiteral("editorSave"), tr("Save"), this, true);
     m_save->setDefault(true);
     connect(m_save, &QPushButton::clicked, this, &ContactEditor::save);
-    QPushButton* const cancel = makeButton(QStringLiteral("editorCancel"), tr("Cancel"), this);
+    QPushButton* const cancel = makePanelButton(QStringLiteral("editorCancel"), tr("Cancel"), this);
     cancel->setAutoDefault(false);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     buttons->addWidget(m_save);
@@ -225,6 +222,14 @@ void ContactEditor::setProblem(const QString& name, const QString& words)
     field.widget->setAccessibleDescription(words);
 }
 
+// As tall as what is in it, which is more when a problem takes two lines.
+void ContactEditor::fit()
+{
+    layout()->activate();
+    const int wide = std::max(width(), layout()->totalMinimumSize().width());
+    resize(wide, layout()->hasHeightForWidth() ? layout()->totalHeightForWidth(wide) : layout()->totalSizeHint().height());
+}
+
 void ContactEditor::setBusy(bool busy)
 {
     for (const Field& field : std::as_const(m_fields)) { field.widget->setEnabled(!busy); }
@@ -244,7 +249,7 @@ void ContactEditor::open(QVector<QUuid> contacts)
     m_words->setText(words);
     m_historyBox->setVisible(contacts.size() == 1);
     setBusy(true);
-    adjustSize();
+    fit();
     QDialog::open();
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     if (!log) {
@@ -445,6 +450,7 @@ void ContactEditor::save()
         }
         job.changes.append(change);
     }
+    fit();
     if (!ok) {
         for (const Field& field : std::as_const(m_fields)) {
             if (!field.problem->isHidden()) {

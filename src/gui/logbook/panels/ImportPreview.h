@@ -67,6 +67,7 @@ private:
     QLabel* m_counts;
     QTreeWidget* m_items;
     QCheckBox* m_similar;
+    QWidget* m_room;
     QLabel* m_services;
     QPushButton* m_add;
     QPushButton* m_send;

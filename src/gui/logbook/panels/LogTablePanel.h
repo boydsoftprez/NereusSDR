@@ -93,6 +93,7 @@ private:
     void arrange();
     void setFilter(const LogFilter& filter);
     void showCrumbs();
+    void showWholeLog();
     void showChoices();
     void showSelection();
     void readAgain();
@@ -152,6 +153,7 @@ private:
     Chip* m_deleted;
     QLabel* m_noneDeleted;
     QWidget* m_crumbs;
+    QPointer<QLabel> m_wholeLog; // While no filter is set.
     QPushButton* m_edit;
     QPushButton* m_more;
     QPushButton* m_filtersButton;

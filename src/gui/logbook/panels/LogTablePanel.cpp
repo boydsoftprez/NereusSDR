@@ -15,7 +15,7 @@
 #include "gui/logbook/LogExporter.h"
 #include "gui/logbook/LogTableModel.h"
 #include "gui/logbook/LogbookLayouts.h"
-#include "gui/logbook/LogbookLook.h"
+#include "gui/logbook/PanelButton.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QAbstractButton>
@@ -46,7 +46,7 @@ namespace {
 
 constexpr auto kColumnsKey = "Logbook/LogColumns";
 constexpr int kSettleMs = 250;
-constexpr int kNarrow = 560; // Below this the filters take the table's place.
+constexpr int kNarrow = 640; // Below this the filters take the table's place.
 constexpr int kSidebar = 204;
 constexpr int kRow = 23;
 constexpr int kRoomForDates = 240;
@@ -200,7 +200,7 @@ public:
         cell.state &= ~QStyle::State_HasFocus; // The whole row is what is chosen.
         if (column == u"call" || column == u"confirmed") {
             const QColor tone = column == u"call"
-                ? colour(Style::kAccent, "accent")
+                ? QColor(QLatin1String(kCallColour))
                 : WorkspacePreview::statusColour(QColor(QLatin1String(Style::kGreenText)), "ok");
             cell.palette.setColor(QPalette::Text, tone);
             if (!(cell.state & QStyle::State_Selected)) { cell.palette.setColor(QPalette::HighlightedText, tone); }
@@ -254,14 +254,14 @@ LogTablePanel::LogTablePanel(LogbookAccess* logbook, QWidget* parent, std::funct
     m_crumbs = new QWidget(this);
     m_crumbs->setObjectName(QStringLiteral("logCrumbs"));
     new FlowLayout(m_crumbs, 4);
-    m_edit = makeButton(QStringLiteral("logEdit"), tr("Edit…"), this);
+    m_edit = makePanelButton(QStringLiteral("logEdit"), tr("Edit…"), this);
     connect(m_edit, &QPushButton::clicked, this, &LogTablePanel::editSelected);
-    m_more = makeButton(QStringLiteral("logMore"), tr("More"), this);
+    m_more = makePanelButton(QStringLiteral("logMore"), tr("More"), this);
     connect(m_more, &QPushButton::clicked, this, [this] {
         const std::unique_ptr<QMenu> menu(menuForSelected(m_more));
         menu->exec(m_more->mapToGlobal(QPoint(0, m_more->height())));
     });
-    m_filtersButton = makeButton(QStringLiteral("logFilters"), tr("Filters"), this);
+    m_filtersButton = makePanelButton(QStringLiteral("logFilters"), tr("Filters"), this);
     m_filtersButton->setCheckable(true);
     connect(m_filtersButton, &QPushButton::clicked, this, [this](bool on) {
         (m_narrow ? m_filtersNarrow : m_filtersWide) = on;
@@ -305,6 +305,7 @@ LogTablePanel::LogTablePanel(LogbookAccess* logbook, QWidget* parent, std::funct
     header->setHighlightSections(false);
     header->setSectionResizeMode(QHeaderView::Fixed);
     header->setMinimumSectionSize(20);
+    m_crumbs->installEventFilter(this);
     m_table->installEventFilter(this);
     m_table->viewport()->installEventFilter(this);
     m_down->addWidget(m_table, 1);
@@ -551,7 +552,7 @@ QWidget* LogTablePanel::makeMessage()
     m_messageWords = makeLabel(QStringLiteral("logMessageWords"), 12, Style::kTextPrimary, m_message);
     m_messageWords->setWordWrap(true);
     row->addWidget(m_messageWords, 1);
-    m_undo = makeButton(QStringLiteral("logUndo"), tr("Undo"), m_message);
+    m_undo = makePanelButton(QStringLiteral("logUndo"), tr("Undo"), m_message);
     connect(m_undo, &QPushButton::clicked, this, [this] {
         if (!m_logbook) { return; }
         const QUuid group = m_undoGroup;
@@ -565,7 +566,7 @@ QWidget* LogTablePanel::makeMessage()
         });
     });
     row->addWidget(m_undo);
-    QPushButton* const close = makeButton(QStringLiteral("logMessageClose"), tr("Close"), m_message);
+    QPushButton* const close = makePanelButton(QStringLiteral("logMessageClose"), tr("Close"), m_message);
     connect(close, &QPushButton::clicked, m_message, &QWidget::hide);
     row->addWidget(close);
     m_message->hide();
@@ -617,10 +618,12 @@ void LogTablePanel::arrange()
     m_filtersButton->setChecked(filters);
     m_filtersButton->setToolTip(m_narrow && filters ? tr("Shows the contacts again") : tr("Bands, modes, places and dates"));
     fitColumns();
+    showWholeLog();
 }
 
 bool LogTablePanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_crumbs && event->type() == QEvent::Resize) { showWholeLog(); }
     if (watched == m_table->viewport() && event->type() == QEvent::Resize) {
         fitColumns();
         const int first = m_table->verticalScrollBar()->value();
@@ -869,16 +872,15 @@ void LogTablePanel::showCrumbs()
         widget->show();
     };
     QLabel* const words = makeLabel(QStringLiteral("logCrumbWords"), 12, Style::kTextSecondary, m_crumbs);
-    const bool dates = m_dates->isVisibleTo(this) && m_choicesKnown && !m_choices.months.isEmpty();
-    words->setText(!crumbs.isEmpty() ? (m_model->isCurrent() ? contactsInWords(m_model->rowCount()) : QString())
-                   : dates           ? tr("Whole log. Drag across the timeline below to pick dates.")
-                                     : tr("Whole log"));
+    m_wholeLog = crumbs.isEmpty() ? words : nullptr;
+    if (!crumbs.isEmpty() && m_model->isCurrent()) { words->setText(contactsInWords(m_model->rowCount())); }
+    showWholeLog();
     words->setFixedHeight(22);
     // Beside a name that is cut the count is read first.
     words->setMinimumWidth(crumbs.isEmpty() ? 0 : words->sizeHint().width());
     add(words);
     for (const Crumb& crumb : std::as_const(crumbs)) {
-        QPushButton* const button = makeButton(QStringLiteral("logCrumb"), QString(crumb.words).replace(u'&', QStringLiteral("&&"))
+        QPushButton* const button = makePanelButton(QStringLiteral("logCrumb"), QString(crumb.words).replace(u'&', QStringLiteral("&&"))
                                                                                + QStringLiteral("  ✕"), m_crumbs);
         button->setToolTip(tr("Takes this filter away"));
         button->setAccessibleName(tr("Take away the filter %1").arg(crumb.words));
@@ -891,10 +893,19 @@ void LogTablePanel::showCrumbs()
         add(button);
     }
     if (!crumbs.isEmpty()) {
-        QPushButton* const all = makeButton(QStringLiteral("logClearFilters"), tr("Clear all"), m_crumbs);
+        QPushButton* const all = makePanelButton(QStringLiteral("logClearFilters"), tr("Clear all"), m_crumbs);
         connect(all, &QPushButton::clicked, this, [this] { showFilter(LogFilter()); });
         add(all);
     }
+}
+
+void LogTablePanel::showWholeLog()
+{
+    if (!m_wholeLog) { return; }
+    const QString hint = tr("Whole log. Drag across the timeline below to pick dates.");
+    const bool dates = m_dates->isVisibleTo(this) && m_choicesKnown && !m_choices.months.isEmpty();
+    const bool fits = m_wholeLog->fontMetrics().horizontalAdvance(hint) + 4 <= m_crumbs->width();
+    setWords(m_wholeLog, dates && fits ? hint : tr("Whole log"));
 }
 
 // ---- columns and order ----------------------------------------------------
@@ -970,6 +981,10 @@ void LogTablePanel::fitColumns()
         for (const QString& column : kGivesWay) {
             if (sum(shown) <= room) { break; }
             shown.removeAll(column);
+        }
+        // A narrow one may fit where a wide one did not.
+        for (auto column = kGivesWay.crbegin(); column != kGivesWay.crend(); ++column) {
+            if (!shown.contains(*column) && sum(shown) + widths.value(*column) <= room) { shown << *column; }
         }
     }
     QStringList wide;

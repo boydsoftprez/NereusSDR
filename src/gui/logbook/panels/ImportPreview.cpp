@@ -4,7 +4,7 @@
 
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookWorker.h"
-#include "gui/logbook/LogbookLook.h"
+#include "gui/logbook/PanelButton.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QCheckBox>
@@ -65,18 +65,17 @@ ImportPreview::ImportPreview(LogbookAccess* logbook, QWidget* parent)
     m_services = makeLabel(QStringLiteral("importServices"), 12, Style::kTextSecondary, this);
     m_services->setWordWrap(true);
     column->addWidget(m_services);
+    m_room = new QWidget(this); // Below the words, while there is no list to take it.
+    column->addWidget(m_room, 1);
 
     auto* buttons = new QHBoxLayout;
-    const auto button = [this, buttons](const char* name, const QString& words) {
-        QPushButton* const out = makeButton(QString::fromLatin1(name), words, this);
+    const auto button = [this, buttons](const char* name, const QString& words, bool main = false) {
+        QPushButton* const out = makePanelButton(QString::fromLatin1(name), words, this, main);
         out->setAutoDefault(false);
         buttons->addWidget(out);
         return out;
     };
-    m_add = button("importAdd", {});
-    m_add->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle)
-        + QStringLiteral("QPushButton:enabled { background: %1; color: %2; border-color: %3; }")
-              .arg(Style::kGreenBg, Style::kGreenText, Style::kGreenBorder), m_add));
+    m_add = button("importAdd", {}, true);
     connect(m_add, &QPushButton::clicked, this, &ImportPreview::add);
     m_send = button("importSend", tr("Send these to my services"));
     connect(m_send, &QPushButton::clicked, this, &ImportPreview::sendToServices);
@@ -123,6 +122,7 @@ void ImportPreview::show(Step step, const QString& words)
     m_words->setText(words);
     m_counts->setVisible(step == Step::Plan);
     m_items->setVisible(step == Step::Plan && !m_plan.items.isEmpty());
+    m_room->setVisible(step != Step::Plan || m_plan.items.isEmpty());
     m_similar->setVisible(step == Step::Plan && m_plan.similar > 0);
     m_services->setVisible(step == Step::Plan || step == Step::Done);
     m_add->setVisible(step == Step::Plan);

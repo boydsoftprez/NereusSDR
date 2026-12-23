@@ -69,6 +69,7 @@ private:
     void setProblem(const QString& name, const QString& words);
     void askHistory(const QUuid& contact);
     void setBusy(bool busy);
+    void fit();
 
     const QPointer<LogbookAccess> m_logbook;
     const std::function<QDateTime()> m_now;
