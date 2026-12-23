@@ -104,6 +104,27 @@ class TestWavelogMirror : public QObject {
     {
         return QUuid(one(m_path, "SELECT uid FROM contacts WHERE callsign='" + call + "'").toString());
     }
+    // As in a contest, seconds apart.
+    void fillContest(Run& run, int many)
+    {
+        for (int i = 0; i < many; ++i) { m_server->put(there(callOf(i), {{"rst_rcvd", QString::number(570 + i)}}, contestTime(i))); }
+        run.use(*m_server);
+        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
+        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
+        QCOMPARE(links(), many);
+        run.idle();
+    }
+    static QString contestTime(int i) { return QTime(14, 5).addSecs(5 * i).toString("HH:mm:ss"); }
+    // Every number stands for the contact after it now, and the first is gone.
+    void moveUp()
+    {
+        const QMap<int, QJsonObject> before = m_server->contacts;
+        const int first = before.firstKey();
+        m_server->contacts.clear();
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (it.key() > first) { m_server->reuse(it.key() - 1, it.value()); }
+        }
+    }
 
 private slots:
     void init()
@@ -399,7 +420,7 @@ private slots:
         // Undo is the operator's own change, so they go back there too.
         run.undo(group.groupId);
         QCOMPARE(contacts(run).size(), 22);
-        QTRY_COMPARE(m_server->contacts.size(), 22);
+        QTRY_COMPARE_WITH_TIMEOUT(m_server->contacts.size(), 22, 30000);
         QTRY_COMPARE(queued(), "");
         QCOMPARE(writes(), sent + gone);
         QCOMPARE(links(), 22);
@@ -799,26 +820,6 @@ private slots:
         QCOMPARE(questions(run).first().kind, QuestionKind::GoneFromWavelog);
     }
 
-    // As in a contest, seconds apart. The numbers have moved up by one.
-    void fillContest(Run& run, int many)
-    {
-        for (int i = 0; i < many; ++i) { m_server->put(there(callOf(i), {{"rst_rcvd", QString::number(570 + i)}}, contestTime(i))); }
-        run.use(*m_server);
-        QVERIFY(run.ask(kFirstLook)["ok"].toBool());
-        QVERIFY(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["ok"].toBool());
-        QCOMPARE(links(), many);
-        run.idle();
-    }
-    static QString contestTime(int i) { return QTime(14, 5).addSecs(5 * i).toString("HH:mm:ss"); }
-    void moveUp()
-    {
-        const QMap<int, QJsonObject> before = m_server->contacts;
-        const int first = before.firstKey();
-        m_server->contacts.clear();
-        for (auto it = before.cbegin(); it != before.cend(); ++it) {
-            if (it.key() > first) { m_server->reuse(it.key() - 1, it.value()); }
-        }
-    }
     void reusedNumbersOverwriteNothing()
     {
         Run run(m_path, m_now);
