@@ -350,10 +350,9 @@ QVector<LogProblem> nextProblems(LogbookStore& store, qint64 afterId, int limit)
     LogChecks::Page page;
     page.lastId = afterId;
     do {
-        // No more contacts than problems are still wanted.
-        page = LogChecks::check(store, page.lastId, std::clamp<int>(limit - int(out.size()), 1, LogbookStore::kBatch));
+        page = LogChecks::check(store, page.lastId, LogbookStore::kBatch);
         for (const LogProblem& problem : std::as_const(page.problems)) {
-            if (out.size() >= limit && problem.uid != out.last().uid) { return out; }
+            if (out.size() >= limit && problem.uid != out.last().uid) { return out; } // The next call finds it.
             out.append(problem);
         }
         QThread::yieldCurrentThread();

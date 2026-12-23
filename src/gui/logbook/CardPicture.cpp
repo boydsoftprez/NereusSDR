@@ -134,6 +134,8 @@ Facts factsOf(const LogContact& contact, const QString& myCall, const QString& m
     out.myGrid = ContactFields::normalized(QStringLiteral("MY_GRIDSQUARE"), entry.myGridSquare);
     if (out.myGrid.isEmpty()) { out.myGrid = ContactFields::normalized(QStringLiteral("MY_GRIDSQUARE"), myGrid); }
 
+    out.myGrid = out.myGrid.toUpper(); // As the logbook shows it.
+
     LogEntry me;
     me.call = out.myCall;
     const ContactFields::Derived here = ContactFields::derive(me);

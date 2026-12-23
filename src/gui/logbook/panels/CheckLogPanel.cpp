@@ -34,9 +34,10 @@ namespace {
 
 constexpr int kSettleMs = 250;
 constexpr int kNarrow = 640; // Below this the rules are in a list to pull down.
-constexpr int kRoomForFix = 560;
-constexpr int kRoomForDate = 470;
-constexpr int kRulesWide = 206;
+// What is wrong matters most, then the fix, then when it was.
+constexpr int kRoomForFix = 540;
+constexpr int kRoomForDate = 660;
+constexpr int kRulesWide = 224;
 constexpr int kDuplicateSec = 10 * 60;
 enum Column { DateColumn, CallColumn, WordsColumn, FixColumn, ButtonsColumn, Columns };
 

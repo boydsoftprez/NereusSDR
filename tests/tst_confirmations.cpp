@@ -285,7 +285,7 @@ private slots:
         const CardPicture::Facts facts = CardPicture::factsOf(logged, "w1abc", "fn31pr");
         QCOMPARE(facts.myCall, "W1ABC");
         QCOMPARE(facts.myPlace, "United States");
-        QCOMPARE(facts.myGrid, "FN31pr");
+        QCOMPARE(facts.myGrid, "FN31PR");
         QCOMPARE(facts.call, "JA9QXD");
         QVERIFY(facts.name.startsWith("<h1>Alma</h1> M")); // As it is written.
         QVERIFY(facts.home && facts.station);

@@ -11947,6 +11947,21 @@ void appendCheckScenes(const Add& add)
             return;
         }
         AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1ABC"));
+        if (!image.endsWith(QLatin1String("--small"))) {
+            // Most of the invented contacts lose their confirmation.
+            log.worker->ask<QVector<LogContact>>(panel, [](LogbookStore& store) { return store.page({}, {}, 0, 180).rows; },
+                                                 [&log](const QVector<LogContact>& contacts) {
+                for (qsizetype at = 0; at < contacts.size(); at += LogbookStore::kBatch) {
+                    ChangeSet set;
+                    set.opId = QUuid::createUuid();
+                    for (const LogContact& one : contacts.mid(at, LogbookStore::kBatch)) {
+                        set.changes.append({one.uid, LogAction::Edit, one.rev, {{"LOTW_QSL_RCVD", "N"}, {"QSL_RCVD", "N"}}});
+                    }
+                    log.apply(set, [](const ApplyResult&) {});
+                }
+            });
+            pump(3 * kDialogSettleMs);
+        }
         const auto press = [panel](const char* name) {
             panel->findChild<QPushButton*>(QString::fromLatin1(name))->click();
             pump(kDialogSettleMs);
@@ -11966,7 +11981,6 @@ void appendCheckScenes(const Add& add)
             pump(2 * kDialogSettleMs);
             captureDialog(ctx, panel, image + QStringLiteral("-asked"));
         }
-        Q_UNUSED(log)
         AppSettings::instance().remove(QStringLiteral("User/Callsign"));
     });
 }

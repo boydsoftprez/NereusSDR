@@ -102,6 +102,11 @@ public:
         QStyleOptionViewItem box(option);
         initStyleOption(&box, index);
         box.widget->style()->drawControl(QStyle::CE_ItemViewItem, &box, p, box.widget);
+        p->save();
+        p->setPen(colour(Style::kOverlayBorder, "border"));
+        p->drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
+        p->restore();
+        if (index.column() != 0) { return; } // The button is there.
         const auto* rows = static_cast<const Rows*>(index.model());
         const CardToAsk& card = rows->at(index.row());
         const QRect inside = option.rect.adjusted(8, 5, -4, -5);
@@ -129,8 +134,6 @@ public:
         p->setPen(colour(Style::kTextSecondary, "text-secondary"));
         p->drawText(lower, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                     QFontMetrics(plain).elidedText(Rows::detailsOf(card), Qt::ElideRight, lower.width()));
-        p->setPen(colour(Style::kOverlayBorder, "border"));
-        p->drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
         p->restore();
     }
 };
@@ -247,7 +250,7 @@ QWidget* ConfirmationsPanel::makeAskPage()
     m_table->setAccessibleName(tr("Who to ask"));
     m_table->horizontalHeader()->hide();
     m_table->setModel(m_rows);
-    m_table->setItemDelegateForColumn(0, new RowPainter(m_table));
+    m_table->setItemDelegate(new RowPainter(m_table));
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_table->horizontalHeader()->resizeSection(1, 84);
     m_table->setRowWidgets([this](int row, QWidget* parent) {
@@ -401,7 +404,11 @@ void ConfirmationsPanel::showCards()
         if (m_needed > 0) {
             words += u' ' + (m_needed == 1 ? tr("You need 1 more country for DXCC.") : tr("You need %1 more countries for DXCC.").arg(m_needed));
         }
-        if (open == 0) { words += u' ' + tr("You have asked for every card."); }
+        if (open == 0) {
+            words += u' ' + tr("You have asked for every card.");
+        } else if (open == m_cards.size()) {
+            words += u' ' + tr("Once you have asked, you can copy the addresses.");
+        }
     }
     setWords(m_words, words);
     m_table->setWords(!m_problem.isEmpty() ? m_problem : !m_known ? tr("Reading the log…")
