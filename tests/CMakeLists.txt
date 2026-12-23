@@ -12617,5 +12617,22 @@ add_executable(wavelog_live_check EXCLUDE_FROM_ALL
 target_include_directories(wavelog_live_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(wavelog_live_check PRIVATE NereusSDRLib Qt6::Test)
 
+# Not a test: measures the station logbook with a large log
+# (docs/development/logbook-speed.md). Nothing builds or runs it unasked.
+add_executable(logbook_bench EXCLUDE_FROM_ALL
+    bench/logbook_bench.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    fakes/LoopbackTransport.cpp
+    fakes/P1FakeRadio.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+if(TARGET nereus_test_fftw_wisdom)
+    target_sources(logbook_bench PRIVATE $<TARGET_OBJECTS:nereus_test_fftw_wisdom>)
+endif()
+target_include_directories(logbook_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(logbook_bench PRIVATE NereusSDRLib Qt6::Test)
+
 # Workspace visual preview tool (not a test): tests/visual/.
 add_subdirectory(visual)

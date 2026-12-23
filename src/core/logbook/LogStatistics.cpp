@@ -219,14 +219,20 @@ bool distances(LogbookStore& store, const LogFilter& filter, StatisticsResult& o
     QMap<int, Far> onBands;
     Far farthest;
     QSet<QString> squares;
+    QString lastGrid, lastMine;
+    std::optional<double> distance = out.distances.first().range.to({}, {});
     for (const Counted& row : rows) {
         const QString grid = row.values.at(0);
         const QString mine = row.values.at(2);
+        if (grid != lastGrid || mine != lastMine) { // They come in the order of their squares.
+            lastGrid = grid;
+            lastMine = mine;
+            distance = out.distances.first().range.to(grid, mine); // Every group measures alike.
+            if (GreatCircle::fromMaidenhead(grid)) { squares.insert(grid.left(4)); }
+        }
         const auto group = std::find_if(out.distances.begin(), out.distances.end(),
-                                        [&](const StatisticsDistance& one) { return one.range.holds(grid, mine); });
+                                        [&](const StatisticsDistance& one) { return one.range.holds(distance); });
         add(group == out.distances.end() ? out.distances.last() : *group, row);
-        if (GreatCircle::fromMaidenhead(grid)) { squares.insert(grid.left(4)); }
-        const std::optional<double> distance = out.distances.first().range.to(grid, mine);
         if (!distance) { continue; }
         const QString band = knownBand(row.values.at(1));
         farthest.take(row, row.values.at(1), *distance);
@@ -275,9 +281,8 @@ std::optional<double> LogDistance::to(const QString& grid, const QString& mine) 
     return GreatCircle::distanceKm(*home, *there) / (miles ? kKmPerMile : 1.0);
 }
 
-bool LogDistance::holds(const QString& grid, const QString& mine) const
+bool LogDistance::holds(const std::optional<double>& distance) const
 {
-    const std::optional<double> distance = to(grid, mine);
     if (unknown) { return !distance; }
     return distance && *distance >= atLeast && (below <= 0 || *distance < below);
 }

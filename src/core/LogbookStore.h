@@ -7,6 +7,7 @@
 #include "core/logbook/LogTypes.h"
 #include "models/LogEntry.h"
 #include <QSqlDatabase>
+#include <QHash>
 #include <QJsonObject>
 #include <QSet>
 
@@ -408,6 +409,11 @@ private:
     QString m_error;
     qint64 m_questionsRead{0};
     qint64 m_queries{0};
+    // awardGroups() of the whole log for the awards that several panels count at
+    // once, and what the database was at then.
+    QHash<Award, QVector<AwardGroup>> m_groups;
+    QString m_groupsAt;
+    QString nowAt() const;
     QString m_notice;
     QString m_key; // The file, as failed upgrades and damage are remembered.
     QString m_place; // The file, as the thread it is kept on is remembered.

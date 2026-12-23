@@ -4,6 +4,7 @@
 
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
+#include "core/logbook/Awards.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/logbook/ServiceQueue.h"
@@ -549,7 +550,7 @@ void ConfirmationsPanel::read()
         out.cards = Confirmations::whoToAsk(store);
         out.problem = store.error();
         if (!out.problem.isEmpty()) { return out; }
-        out.needed = std::max(0, kForDxcc - int(store.totals().countriesConfirmed));
+        out.needed = std::max(0, kForDxcc - awards(store, Award::Dxcc).confirmed);
         if (!chosen.isNull()) { out.contact = store.contact(chosen); }
         if (!out.contact) {
             const QVector<LogContact> latest = store.page({}, {}, 0, 1).rows;

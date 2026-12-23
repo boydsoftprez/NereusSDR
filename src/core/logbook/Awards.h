@@ -101,6 +101,8 @@ namespace AwardSql {
 // For WPX it is the callsign, whose prefix wpxPrefix() has to find.
 struct Source {
     QString entry, list;
+    // Where few contacts have such a list: which do, and the entry of the others.
+    QString hasList{}, single{};
 };
 Source source(Award award);
 QString confirmed(Award award); // 1 or 0.

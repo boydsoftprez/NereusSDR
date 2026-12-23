@@ -9,11 +9,14 @@ places and comments are made up.
 
     python3 tests/data/logbook/make_invented_log.py           write both files
     python3 tests/data/logbook/make_invented_log.py --check   fail if either differs
+    python3 tests/data/logbook/make_invented_log.py --contacts 100000 --out large.adi
+                                                              write only a log of that size, for logbook_bench
 
 The output is the same on every run. The identities are computed here by Python's
 own uuid module, so they check the C++ and Swift versions independently.
 """
 
+import argparse
 import json
 import sys
 import uuid
@@ -53,6 +56,9 @@ OTHER_SCRIPTS = [
     ("Jürgen", "Musterstädtchen"), ("Łucja", "Przykładów"), ("민준", "견본시"), ("小明", "示例镇"),
 ]
 START = datetime(2021, 1, 9, 14, 3, 20)
+# A log of any other size runs from here to the end of 2026, whatever its size.
+LARGE_START = datetime(2002, 1, 9, 14, 3, 20)
+LARGE_SECONDS = int((datetime(2026, 12, 20) - LARGE_START).total_seconds())
 
 
 def field(name, value):
@@ -115,6 +121,18 @@ def contact(n):
     return fields
 
 
+def large(n, count):
+    """Contact n of a large log: the same mixture, by ten times as many stations and closer together."""
+    fields = dict(contact(n))
+    prefix = PLACES[n % len(PLACES)][0]
+    fields["CALL"] = "%s%d%s" % (prefix[:-1], (n // 104) % 10, contact(n)[0][1][len(prefix):])
+    when = LARGE_START + timedelta(seconds=n * LARGE_SECONDS // count)
+    fields["QSO_DATE"], fields["TIME_ON"] = when.strftime("%Y%m%d"), when.strftime("%H%M%S")
+    if fields.get("SIG") == "POTA":
+        fields["SIG_INFO"] = "US-99%03d" % (n % 1000)
+    return list(fields.items())
+
+
 def contacts():
     out = [contact(n) for n in range(COUNT)]
     # Two contacts that differ by one character of the comment and nothing else.
@@ -128,10 +146,12 @@ def record(fields):
     return "".join(field(name, value) for name, value in fields) + "<EOR>"
 
 
+HEADER = "Invented contacts for tests. Nobody here is real.\n<ADIF_VER:5>3.1.4 <EOH>\n"
+
+
 def build():
-    header = "Invented contacts for tests. Nobody here is real.\n<ADIF_VER:5>3.1.4 <EOH>\n"
     records = [record(c) for c in contacts()]
-    adi = (header + "\n".join(records) + "\n").encode("utf-8")
+    adi = (HEADER + "\n".join(records) + "\n").encode("utf-8")
     cases = []
     chosen = [
         ("a plain contact", records[0]),
@@ -155,10 +175,23 @@ def build():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--contacts", type=int)
+    parser.add_argument("--out", type=Path)
+    asked = parser.parse_args()
+    if (asked.contacts is None) != (asked.out is None):
+        parser.error("--contacts and --out go together")
+    if asked.contacts is not None:
+        with open(asked.out, "wb") as out:
+            out.write(HEADER.encode("utf-8"))
+            for n in range(asked.contacts):
+                out.write((record(large(n, asked.contacts)) + "\n").encode("utf-8"))
+        return 0
     wrong = 0
     for name, data in build().items():
         path = HERE / name
-        if "--check" in sys.argv[1:]:
+        if asked.check:
             if not path.exists() or path.read_bytes() != data:
                 print("%s is not what this script writes" % name)
                 wrong = 1

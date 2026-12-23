@@ -45,11 +45,6 @@ QString colons(QString time)
     return time.left(2) + ':' + time.mid(2, 2) + ':' + time.mid(4, 2);
 }
 
-QDateTime timeOf(const QJsonObject& contact)
-{
-    return QDateTime::fromString(contact["qso_date"].toString(), "yyyy-MM-dd HH:mm:ss");
-}
-
 // Qso_resource.php, editable_fields().
 const QStringList kEditable{"call", "band", "band_rx", "rst_sent", "rst_rcvd", "gridsquare", "name", "comment", "notes",
     "qth", "prop_mode", "sat_name", "sat_mode", "sota_ref", "pota_ref", "wwff_ref", "iota", "sig", "sig_info", "darc_dok",
@@ -312,21 +307,25 @@ QByteArray FakeWavelogServer::list(const Request& request, const Key& key)
     if (!value("station_id").isEmpty() && stations.value(value("station_id").toInt()) != key.user) {
         return error(403, "forbidden", "station_id does not belong to the API key owner");
     }
-    QList<QJsonObject> found;
+    const int since = value("since_id").toInt(), station = value("station_id").toInt();
+    const QString call = value("callsign"), from = value("qso_since"), until = value("qso_until");
+    struct Row {
+        QString at; // Which is in the order of time.
+        int id;
+        QJsonObject contact;
+    };
+    QList<Row> found;
     for (const QJsonObject& one : std::as_const(contacts)) {
-        const QString day = one["qso_date"].toString().left(10);
-        if (stations.value(one["station_id"].toInt()) != key.user || one["id"].toInt() <= value("since_id").toInt()
-            || (!value("station_id").isEmpty() && one["station_id"].toInt() != value("station_id").toInt())
-            || (!value("callsign").isEmpty() && one["call"].toString() != value("callsign"))
-            || (!value("qso_since").isEmpty() && day < value("qso_since"))
-            || (!value("qso_until").isEmpty() && day > value("qso_until"))) { continue; }
-        found.append(one);
+        const QString at = one["qso_date"].toString(), day = at.left(10);
+        const int id = one["id"].toInt(), its = one["station_id"].toInt();
+        if (stations.value(its) != key.user || id <= since || (station != 0 && its != station)
+            || (!call.isEmpty() && one["call"].toString() != call) || (!from.isEmpty() && day < from)
+            || (!until.isEmpty() && day > until)) { continue; }
+        found.append({at, id, one});
     }
-    std::sort(found.begin(), found.end(), [](const QJsonObject& a, const QJsonObject& b) {
-        return timeOf(a) != timeOf(b) ? timeOf(a) > timeOf(b) : a["id"].toInt() > b["id"].toInt();
-    });
+    std::sort(found.begin(), found.end(), [](const Row& a, const Row& b) { return a.at != b.at ? a.at > b.at : a.id > b.id; });
     QJsonArray rows;
-    for (const QJsonObject& one : found.mid((page - 1) * per, per)) { rows.append(one); }
+    for (const Row& one : found.mid((page - 1) * per, per)) { rows.append(one.contact); }
     const int pages = int((found.size() + per - 1) / per);
     QJsonObject meta{{"page", page}, {"per_page", per}, {"count", rows.size()}, {"total", found.size()},
                      {"total_pages", pages}, {"has_more", page < pages}};

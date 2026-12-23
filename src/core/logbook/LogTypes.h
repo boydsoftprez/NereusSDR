@@ -141,7 +141,8 @@ struct NEREUS_CORE_EXPORT LogDistance {
     // In those units. `mine` is the operator's own square in the contact, and
     // `from` takes its place when it is none.
     std::optional<double> to(const QString& grid, const QString& mine) const;
-    bool holds(const QString& grid, const QString& mine) const;
+    bool holds(const QString& grid, const QString& mine) const { return holds(to(grid, mine)); }
+    bool holds(const std::optional<double>& distance) const; // As to() has it.
     QJsonObject toJson() const;
     static LogDistance fromJson(const QJsonObject& json);
     bool operator==(const LogDistance&) const = default;

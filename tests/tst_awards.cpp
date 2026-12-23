@@ -180,6 +180,38 @@ private slots:
         QCOMPARE(m_store.totals(filter).statesConfirmed, awards(m_store, Award::States, {"20m", {}}).confirmed);
     }
 
+    // The counts are kept for the next panel that asks, but no longer than they hold.
+    void countsAgainAfterAChange()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("log.sqlite");
+        LogbookStore store, other;
+        QVERIFY(store.open(path));
+        LogbookStore::ImportResult imported;
+        QVERIFY(store.importAdif(kFolder + "awards.adi", imported));
+        const int before = awards(store, Award::Dxcc).worked;
+        QVERIFY(before > 1);
+        QCOMPARE(awards(store, Award::Dxcc).worked, before);
+        const auto remove = [](LogbookStore& from) {
+            const LogContact last = from.page({}, {}, 0, 1).rows.value(0);
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.changes.append({last.uid, LogAction::Delete, last.rev, {}});
+            return from.apply(set).status == ApplyResult::Status::Applied;
+        };
+        const auto contacts = [&store] {
+            int all = 0;
+            for (const AwardRow& row : awards(store, Award::CqZones).rows) { all += row.worked; }
+            return all;
+        };
+        const int all = contacts();
+        QVERIFY(remove(store));
+        QCOMPARE(contacts(), all - 1);
+        QVERIFY(other.open(path)); // As another program would.
+        QVERIFY(remove(other));
+        QCOMPARE(contacts(), all - 2);
+    }
+
     // An award leaves 60m out. The operator's own log does not.
     void sixtyMetersCountsForNeitherDxccNorStates()
     {

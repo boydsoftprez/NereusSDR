@@ -9,6 +9,8 @@
 #include "core/AdifLog.h"
 #include "core/LogbookStore.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QPointer>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -364,6 +366,12 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
             qint64 id{0};
             int contacts{0};
         };
+        QJsonArray entries;
+        for (const AwardRow& row : awards(store, wanted.award).rows) {
+            if (row.confirmed == 0) { entries.append(row.key); }
+        }
+        if (!store.m_error.isEmpty()) { return {}; }
+        if (entries.isEmpty()) { continue; }
         QVector<Missing> missing;
         QSqlQuery query(store.m_db);
         // Read through once, whatever the number of countries: the contact to
@@ -373,8 +381,9 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
                               "row_number() OVER (PARTITION BY entry ORDER BY coalesce(qsl_rcvd,'')='R' DESC,utc DESC,id DESC) AS place "
                               "FROM (SELECT id,country,cq_zone,qsl_rcvd,utc,(" + AwardSql::source(wanted.award).entry + ") AS entry,"
                               + AwardSql::confirmed(wanted.award) + " AS yes FROM contacts WHERE deleted_at IS NULL) "
-                              "WHERE entry IS NOT NULL WINDOW w AS (PARTITION BY entry)) "
-                              "WHERE place=1 AND confirmed=0 ORDER BY contacts DESC," + QString::fromLatin1(wanted.order))) { return {}; }
+                              "WHERE entry IN (SELECT value FROM json_each(?)) WINDOW w AS (PARTITION BY entry)) "
+                              "WHERE place=1 AND confirmed=0 ORDER BY contacts DESC," + QString::fromLatin1(wanted.order),
+                       {QString::fromUtf8(QJsonDocument(entries).toJson(QJsonDocument::Compact))})) { return {}; }
         while (query.next()) {
             missing.append({query.value(0).toString(), query.value(1).toLongLong(), query.value(2).toInt()});
         }

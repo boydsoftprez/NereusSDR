@@ -106,5 +106,7 @@ NEREUS_CORE_EXPORT QString searchable(const QString& text);
 // written by this program, with its names in capital letters and the length in
 // bytes.
 NEREUS_CORE_EXPORT QString recordField(const QByteArray& name);
+// Whether the record has that field, for a query: 1 or 0.
+NEREUS_CORE_EXPORT QString hasRecordField(const QByteArray& name);
 
 } // namespace NereusSDR::LogbookSchema

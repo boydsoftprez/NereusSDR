@@ -32,6 +32,9 @@ ImportPreview::ImportPreview(LogbookAccess* logbook, QWidget* parent)
     , m_dropped(std::make_shared<std::atomic<bool>>(false))
 {
     setObjectName(QStringLiteral("importPreview"));
+    connect(m_changer, &LogChanger::progressed, this, [this](int done, int asked) {
+        m_words->setText(tr("Added %1 of %2…").arg(QLocale().toString(done), contactsInWords(asked)));
+    });
     setWindowTitle(tr("Import contacts"));
     setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QDialog#importPreview { background: %1; }").arg(Style::kAppBg), this));
     auto* column = new QVBoxLayout(this);
@@ -240,9 +243,6 @@ void ImportPreview::add()
     QVector<QUuid> contacts;
     for (const ContactChange& change : std::as_const(job.changes)) { contacts.append(change.uid); }
     show(Step::Adding, tr("Adding %1…").arg(contactsInWords(contacts.size())));
-    connect(m_changer, &LogChanger::progressed, this, [this](int done, int asked) {
-        m_words->setText(tr("Added %1 of %2…").arg(QLocale().toString(done), contactsInWords(asked)));
-    }, Qt::UniqueConnection);
     m_changer->run(job, [this, contacts](const LogChanger::Outcome& outcome) {
         m_added = contacts.mid(0, outcome.done); // They are added in this order.
         m_group = outcome.group;

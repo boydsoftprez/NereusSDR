@@ -49,6 +49,7 @@ namespace {
 
 constexpr auto kColumnsKey = "Logbook/LogColumns";
 constexpr int kSettleMs = 250;
+constexpr int kTypingMs = 100; // The search answers within 200 ms of the last letter.
 constexpr int kNarrow = 640; // Below this the filters take the table's place.
 constexpr int kSidebar = 204;
 constexpr int kRow = 23;
@@ -364,7 +365,7 @@ LogTablePanel::LogTablePanel(LogbookAccess* logbook, QWidget* parent, std::funct
     m_changedTimer.setInterval(kSettleMs);
     m_changedTimer.setSingleShot(true);
     connect(&m_changedTimer, &QTimer::timeout, this, &LogTablePanel::readAgain);
-    m_searchTimer.setInterval(kSettleMs);
+    m_searchTimer.setInterval(kTypingMs);
     m_searchTimer.setSingleShot(true);
     connect(&m_searchTimer, &QTimer::timeout, this, [this] {
         LogFilter filter = m_filter;

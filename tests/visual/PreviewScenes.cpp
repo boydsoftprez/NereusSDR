@@ -12529,9 +12529,16 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
         window.showInLog({});
         pump(kDialogSettleMs);
-        if (auto* const figure = window.panels()->panel(QStringLiteral("stats"))->findChild<QAbstractButton*>(QStringLiteral("statsBestDay"))) {
-            figure->click();
+        // The figures come when the log has counted, which can take longer.
+        const auto figure = [&window] {
+            return window.panels()->panel(QStringLiteral("stats"))->findChild<QAbstractButton*>(QStringLiteral("statsBestDay"));
+        };
+        for (int i = 0; i < 200 && !figure(); ++i) { pump(50); }
+        if (!figure()) {
+            ctx.failure = QStringLiteral("%1: the statistics have no figures").arg(image);
+            return;
         }
+        figure()->click();
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
     });

@@ -307,20 +307,52 @@ QStringList spelled(const QStringList& values, const char* adifName)
     return out;
 }
 
-// See LogFilter::first.
-QString firstSql(const QString& first)
+// The contacts that LogFilter::first asks for, as a JSON list. The database is
+// asked once for the oldest contact of each part of each country, and the rest
+// is quicker here. Of contacts at the same second the first in the log counts.
+QString firstContacts(const QString& first, const QSqlDatabase& db)
 {
-    const auto oldest = [](const QString& of) {
-        // With min(utc), SQLite takes the id from that same row.
-        return QStringLiteral("(SELECT id FROM (SELECT id,min(utc) AS oldest FROM contacts WHERE deleted_at IS NULL "
-                              "AND country<>'' GROUP BY %1) WHERE oldest IS NOT NULL)").arg(of);
+    struct Oldest {
+        qint64 id{0}, utc{0};
+        bool before(const Oldest& other) const { return utc != other.utc ? utc < other.utc : id < other.id; }
     };
-    const QString country = "id IN " + oldest(QStringLiteral("country"));
-    if (first == u"country") { return country; }
-    if (first == u"band") { return "band<>'' AND id IN " + oldest(QStringLiteral("country,band")) + " AND NOT " + country; }
-    const QString state = AwardSql::state();
-    if (first == u"state") { return state + " IS NOT NULL AND id IN " + oldest(state) + " AND NOT " + country; }
-    return QStringLiteral("0");
+    const bool byCountry = first == u"country", byBand = first == u"band";
+    if (!byCountry && !byBand && first != u"state") { return QStringLiteral("[]"); }
+    // With min(utc), SQLite takes the id from that same row.
+    QSqlQuery query(db);
+    query.setForwardOnly(true);
+    if (!query.exec("SELECT country," + (byCountry ? QStringLiteral("''") : byBand ? QStringLiteral("band") : AwardSql::state())
+                    + ",id,min(utc) FROM contacts WHERE deleted_at IS NULL AND country<>'' GROUP BY 1,2")) {
+        qCWarning(lcLogbook) << "logbook database:" << query.lastError().text();
+    }
+    QHash<QString, Oldest> countries, parts;
+    const auto keep = [](QHash<QString, Oldest>& in, const QString& key, const Oldest& one) {
+        const auto known = in.find(key);
+        if (known == in.end()) {
+            in.insert(key, one);
+        } else if (one.before(*known)) {
+            *known = one;
+        }
+    };
+    while (query.next()) {
+        if (query.value(3).isNull()) { continue; }
+        const QString country = query.value(0).toString(), part = query.value(1).toString();
+        const Oldest one{query.value(2).toLongLong(), query.value(3).toLongLong()};
+        keep(countries, country, one);
+        if (!part.isEmpty()) { keep(parts, byBand ? country + u'|' + part : part, one); }
+    }
+    QSet<qint64> ids;
+    for (const Oldest& one : std::as_const(countries)) { ids.insert(one.id); }
+    if (!byCountry) {
+        QSet<qint64> others;
+        for (const Oldest& one : std::as_const(parts)) {
+            if (!ids.contains(one.id)) { others.insert(one.id); }
+        }
+        ids = others;
+    }
+    QJsonArray listed;
+    for (const qint64 id : std::as_const(ids)) { listed.append(id); }
+    return QString::fromUtf8(QJsonDocument(listed).toJson(QJsonDocument::Compact));
 }
 
 // The callsigns in the log with one of these WPX prefixes, or with any, as a
@@ -460,7 +492,7 @@ Condition conditionOf(const LogFilter& filter, const QSqlDatabase& db)
     if (filter.needsYou) {
         out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE " + QString::fromLatin1(kIsOpen) + ")");
     }
-    if (!filter.first.isEmpty()) { out.require(firstSql(filter.first)); }
+    if (!filter.first.isEmpty()) { out.require("id IN (SELECT value FROM json_each(?))", {firstContacts(filter.first, db)}); }
     // What LogChecks found in the contact as it is now.
     if (!filter.check.isEmpty()) {
         out.require("(uid,rev) IN (SELECT uid,rev FROM temp.check_findings WHERE rule=?)", {filter.check});
@@ -801,6 +833,8 @@ bool LogbookStore::openFile(const QString& path)
     m_db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
     m_replica = isReplica(path);
     m_db.setDatabaseName(path);
+    m_groups.clear();
+    m_groupsAt.clear();
     m_db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(LogbookSchema::kBusyWaitMs));
     if (!m_db.open()) { return failDatabase(m_db.lastError(), false); }
     m_schema = LogbookSchema::version(m_db);
@@ -3582,6 +3616,15 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
     return out;
 }
 
+// Changes with every row that is written, here or by another program. Empty when
+// it is not known.
+QString LogbookStore::nowAt() const
+{
+    QSqlQuery query(m_db);
+    if (!query.exec("SELECT total_changes(),data_version FROM pragma_data_version") || !query.next()) { return {}; }
+    return query.value(0).toString() + u'/' + query.value(1).toString();
+}
+
 QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award, const LogFilter& filter)
 {
     assertThread();
@@ -3593,17 +3636,30 @@ QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award, const L
                                   : m_notice);
         return out;
     }
+    const bool shared = isConfirmedByCardsOnly(award) && filter.toJson() == LogFilter().toJson();
+    if (shared) {
+        const QString now = nowAt();
+        if (now.isEmpty() || now != m_groupsAt) { m_groups.clear(); }
+        m_groupsAt = now;
+        if (const auto known = m_groups.constFind(award); known != m_groups.cend()) { return *known; }
+    }
     const AwardSql::Source source = AwardSql::source(award);
     const QString each = "SELECT id AS contact,band,mode_group," + AwardSql::confirmed(award) + " AS yes,";
     const Condition where = conditionOf(filter, m_db);
     const QString found = " FROM contacts WHERE " + where.sql;
-    const QString counted = source.list.isEmpty()
-        ? each + "(" + source.entry + ") AS entry" + found
+    QVariantList values = where.values;
+    QString counted = each + "(" + source.entry + ") AS entry" + found;
+    if (!source.list.isEmpty()) {
         // A contact counts once for an entry, also where its list has it twice.
-        : "SELECT DISTINCT contact,band,mode_group,yes,(" + source.entry + ") AS entry FROM (" + each + source.list + " AS entries"
-              + found + ") c,json_each(c.entries)";
+        counted = "SELECT DISTINCT contact,band,mode_group,yes,(" + source.entry + ") AS entry FROM (" + each + source.list + " AS entries"
+            + found + (source.single.isEmpty() ? QString() : " AND " + source.hasList) + ") c,json_each(c.entries)";
+        if (!source.single.isEmpty()) {
+            counted = each + "(" + source.single + ") AS entry" + found + " AND NOT " + source.hasList + " UNION ALL " + counted;
+            values += where.values;
+        }
+    }
     QSqlQuery query(m_db);
-    if (!ask(query, "SELECT entry,band,mode_group,count(*),sum(yes) FROM (" + counted + ") WHERE entry IS NOT NULL GROUP BY 1,2,3", where.values)) {
+    if (!ask(query, "SELECT entry,band,mode_group,count(*),sum(yes) FROM (" + counted + ") WHERE entry IS NOT NULL GROUP BY 1,2,3", values)) {
         return out;
     }
     while (query.next()) {
@@ -3614,6 +3670,7 @@ QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award, const L
         failDatabase(query.lastError(), false);
         return {};
     }
+    if (shared && !m_groupsAt.isEmpty()) { m_groups.insert(award, out); }
     return out;
 }
 
@@ -3822,8 +3879,8 @@ QString LogbookStore::firstOf(const QUuid& uid)
     if (!hasHistory()) { return {}; }
     for (const char* const first : {"country", "state", "band"}) {
         QSqlQuery query(m_db);
-        if (!ask(query, "SELECT 1 FROM contacts WHERE uid=? AND deleted_at IS NULL AND " + firstSql(QString::fromLatin1(first)),
-                 {text(uid)})) {
+        if (!ask(query, "SELECT 1 FROM contacts WHERE uid=? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+                 {text(uid), firstContacts(QString::fromLatin1(first), m_db)})) {
             return {};
         }
         if (query.next()) { return QString::fromLatin1(first); }

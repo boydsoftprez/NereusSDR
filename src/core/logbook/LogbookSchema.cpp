@@ -577,6 +577,11 @@ QString recordField(const QByteArray& name)
         .arg(QString::fromLatin1(tag.toHex().toUpper()), QString::number(tag.size()));
 }
 
+QString hasRecordField(const QByteArray& name)
+{
+    return QStringLiteral("(ifnull(instr(adif,x'%1'),0)>0)").arg(QString::fromLatin1(("<" + name + ":").toHex().toUpper()));
+}
+
 QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
 {
     const ContactFields::Derived derived = ContactFields::derive(entry);

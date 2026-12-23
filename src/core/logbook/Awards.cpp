@@ -185,7 +185,9 @@ Source source(Award award)
         return {QStringLiteral("CASE WHEN value GLOB '[A-R][A-R][0-9][0-9]*' THEN substr(value,1,4) END"),
                 QStringLiteral("'[\"'||CASE WHEN grid GLOB '[A-R][A-R][0-9][0-9]*' THEN substr(grid,1,4) ELSE '' END||'\",'||")
                     + "coalesce((SELECT " + asList(QStringLiteral("v")) + " FROM (SELECT upper("
-                    + LogbookSchema::recordField("VUCC_GRIDS") + ") AS v) WHERE v IS NOT NULL),'\"\"')||']'"};
+                    + LogbookSchema::recordField("VUCC_GRIDS") + ") AS v) WHERE v IS NOT NULL),'\"\"')||']'",
+                LogbookSchema::hasRecordField("VUCC_GRIDS"),
+                QStringLiteral("CASE WHEN grid GLOB '[A-R][A-R][0-9][0-9]*' THEN substr(grid,1,4) END")};
     case Award::Wpx:
         return {QStringLiteral("callsign"), {}};
     case Award::Iota:
