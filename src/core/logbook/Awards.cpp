@@ -119,6 +119,7 @@ const QVector<AwardEntry>& awardEntries(Award award)
     static const QVector<AwardEntry> states = [] {
         QVector<AwardEntry> out;
         for (const QString& code : stateCodes()) { out.append({code, ContactFields::usStates().value(code), {}}); }
+        std::sort(out.begin(), out.end(), [](const AwardEntry& a, const AwardEntry& b) { return a.name < b.name; });
         return out;
     }();
     static const QVector<AwardEntry> zones = [] {

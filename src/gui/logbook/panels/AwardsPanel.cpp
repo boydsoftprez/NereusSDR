@@ -369,8 +369,7 @@ public:
         }
         verticalScrollBar()->setValue(scrolled);
     }
-    int boxWidth() const { return m_box; }
-    int perRow() const { return m_perRow; }
+    QSize minimumSizeHint() const override { return {0, kBoxHeight}; } // One row.
 
 protected:
     void resizeEvent(QResizeEvent* event) override
@@ -494,6 +493,7 @@ AwardsPanel::AwardsPanel(LogbookAccess* logbook, QWidget* parent) : LogbookPanel
     auto* across = new QHBoxLayout(this);
     across->setContentsMargins(6, 6, 6, 6);
     across->setSpacing(8);
+    across->setSizeConstraint(QLayout::SetNoConstraint); // The parts change with the size.
 
     m_cardArea = new QScrollArea(this);
     m_cardArea->setObjectName(QStringLiteral("awardCards"));

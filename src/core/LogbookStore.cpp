@@ -3375,7 +3375,9 @@ QVector<LogbookStore::AwardGroup> LogbookStore::awardGroups(Award award)
     m_error.clear();
     QVector<AwardGroup> out;
     if (!hasHistory()) {
-        fail(m_db.isOpen() ? QStringLiteral("Awards need this logbook to be upgraded first.") : m_notice);
+        fail(m_db.isOpen()          ? QStringLiteral("Awards need this logbook to be upgraded first.")
+             : m_notice.isEmpty() ? QStringLiteral("The logbook is not open.")
+                                  : m_notice);
         return out;
     }
     const AwardSql::Source source = AwardSql::source(award);
