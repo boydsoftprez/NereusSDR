@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): showStationTable, a remote window's
+//               copy. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): ported GetRXGain. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): toSkyHz for one the table no longer
@@ -393,15 +395,26 @@ void TransverterTable::load(const QString& mac)
                         .value(tableKey(mac, QStringLiteral("TunePowerFromTransverter")))
                         .toString() == QLatin1String("True");
     }
-    // The whole table first, so a listener never sees two radios' mixed.
-    std::swap(m_slots, loaded);
+    replaceSlots(std::move(loaded));
+    setTunePowerFromTransverter(tunePower);
+}
+
+void TransverterTable::replaceSlots(std::array<Transverter, kTransverterCount> table)
+{
+    std::swap(m_slots, table);
     for (int slot = 0; slot < kTransverterCount; ++slot) {
         const auto index = static_cast<std::size_t>(slot);
-        if (m_slots[index] != loaded[index]) {
+        if (m_slots[index] != table[index]) {
             emit slotChanged(slot);
         }
     }
-    setTunePowerFromTransverter(tunePower);
+}
+
+void TransverterTable::showStationTable(
+    const std::array<Transverter, kTransverterCount>& table, bool tunePowerFromTransverter)
+{
+    replaceSlots(table);
+    setTunePowerFromTransverter(tunePowerFromTransverter);
 }
 
 void TransverterTable::save() const

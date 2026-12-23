@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The pins tab's name on a Hermes Lite 2, and transmit settings
+//                a Core does not take. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22 - The Hermes Lite 2's receive inputs. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the row's XVTR box wins on a
@@ -301,6 +304,41 @@ private slots:
         QSignalSpy open(b.tab.get(), &TransvertersTab::ocOutputsRequested);
         b.find<QPushButton>("transverterOpenOcOutputs")->click();
         QCOMPARE(open.count(), 1);
+    }
+
+    // The words and the button name the tab as this radio's page does.
+    void theHermesLiteNamesItsOwnPinsTab()
+    {
+        Bench b;
+        QCOMPARE(b.find<QPushButton>("transverterOpenOcOutputs")->text(),
+                 QStringLiteral("Open OC Outputs"));
+        Bench hl2(HPSDRModel::HERMESLITE);
+        QCOMPARE(hl2.find<QPushButton>("transverterOpenOcOutputs")->text(),
+                 QStringLiteral("Open Hermes Lite Control"));
+        QVERIFY(hl2.text("transverterPinsHelp")
+                    .contains(QStringLiteral("Hermes Lite Control > Transverters")));
+    }
+
+    // A Core that takes no transmit settings from this window: what transmits
+    // is closed with why, and receive is not.
+    void transmitSettingsNotOffered()
+    {
+        Bench b;
+        b.find<QPushButton>("transverterAdd")->click();
+        b.set("transverterBegin", 144.0);
+        const QString why = QStringLiteral("Not from this window.");
+        b.tab->setTransmitNotOffered(why);
+        for (const char* const name : {"transverterRemove", "transverterBegin", "transverterEnd",
+                                       "transverterLo", "transverterLoError", "transverterPower",
+                                       "transverterTxPin1", "transverterDriveGain"}) {
+            auto* const widget = b.find<QWidget>(name);
+            QVERIFY2(!widget->isEnabled(), name);
+            QCOMPARE(widget->toolTip(), why);
+        }
+        QVERIFY(b.find<QDoubleSpinBox>("transverterRxGain")->isEnabled());
+        QVERIFY(b.find<QCheckBox>("transverterRxPin1")->isEnabled());
+        b.tab->setTransmitNotOffered({});
+        QVERIFY(b.find<QPushButton>("transverterRemove")->isEnabled());
     }
 
     void fourteen_is_the_limit()

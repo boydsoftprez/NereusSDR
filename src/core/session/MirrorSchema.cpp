@@ -8,6 +8,8 @@
 // Modification history (NereusSDR):
 //   2026-11-15: Recording plan Task 5: RecordingsFacade mirrored (read-only).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): TransverterFacade mirrored
+//               (read-only). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Band stack plan Task 4: BandStackFacade mirrored (read-only).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-08-05  J.J. Boyd / KG4VCF  Remote daemon R2 Task 7: mirrored
@@ -187,6 +189,9 @@ const char* const kMirroredClasses[] = {
     // Roundtable plan Task 11 (stationRoundtableVersion 1): the Core's
     // Roundtable connection, read-only; the roundtable.* verbs change it.
     "NereusSDR::RoundtableState",
+    // Transverters (transvertersVersion 1): the Core's transverters,
+    // read-only; the transverter.* verbs change them.
+    "NereusSDR::TransverterFacade",
 };
 
 // Per-property exclusions, as (class, property).

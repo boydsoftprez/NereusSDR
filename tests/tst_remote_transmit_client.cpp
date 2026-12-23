@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: the window that held a key ended on the air is told why. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25 - Created for the desktop remote window's transmit
 //                (R-IOS-13, R-R3-42). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -403,6 +405,15 @@ private slots:
         client.setCoreTransmitting(false);
         QVERIFY(!client.holdsTransmit());
         QVERIFY(!client.programAudioKey());
+
+        // 2026-12-22: the operator is told why, whichever of the two arrives
+        // first, and once.
+        QSignalSpy refusedSpy(&client, &RemoteTransmitClient::refused);
+        client.coreStopped(2, /*coreKeyed=*/false, 6, QStringLiteral("Out of band."));
+        QCOMPARE(refusedSpy.count(), 1);
+        QCOMPARE(refusedSpy.first().first().toString(), QStringLiteral("Out of band."));
+        client.coreStopped(3, /*coreKeyed=*/false, 6, QStringLiteral("Out of band."));
+        QCOMPARE(refusedSpy.count(), 1);
 
         // 2026-10-09: MOX off while the program keys through this window.
         client.keyForProgram(true, {});

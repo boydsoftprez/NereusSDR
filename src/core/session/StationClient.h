@@ -1452,6 +1452,10 @@ public:
     /// The connected Core offers its transverters to this window
     /// (transvertersVersion 1).
     bool stationTransvertersAvailable() const;
+    // See IStationLink.
+    bool transvertersAvailable() const override;
+    CommandOutcome sendTransverterCommand(const QString& verb,
+                                          const QJsonObject& arguments) override;
     static QString station2mUnavailableReason();
     QString band2mUnavailableReason() const override;
     CommandOutcome requestSelectBand(int sliceId, int band) override;

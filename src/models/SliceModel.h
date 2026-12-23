@@ -13,6 +13,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): transverterSlot and
+//               receiveConflictJson go over the link, and a frequency entered
+//               in a remote window picks a transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): transverterSlot, the band and
 //                the highest frequency of a slice on a transverter. J.J.
 //                Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -887,6 +891,11 @@ private:
     // Append so existing mirror ordinals stay stable.
     Q_PROPERTY(bool nnrModel2Available READ nnrModel2Available NOTIFY nnrDiagnosticsChanged)
     Q_PROPERTY(bool nnrModel3Available READ nnrModel3Available NOTIFY nnrDiagnosticsChanged)
+    // Transverters (transvertersVersion 1): the transverter this slice is on,
+    // -1 on none, and why it does not hear its own jack (receiveConflict as
+    // JSON text, empty while it does). Outbound, no WRITE. Append-only.
+    Q_PROPERTY(int transverterSlot READ transverterSlot NOTIFY transverterSlotChanged)
+    Q_PROPERTY(QString receiveConflictJson READ receiveConflictJson NOTIFY receiveConflictChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1087,6 +1096,9 @@ public:
     /// Whether the radio's receive antenna is on another slice's jack, so
     /// this slice does not hear its own. RadioModel sets it.
     ReceiveConflict receiveConflict() const { return m_receiveConflict; }
+    QString receiveConflictJson() const;
+    /// A remote window's copy, as the Core's receiveConflictJson says it.
+    void applyStationReceiveConflict(const QString& json);
     /// The connected radio's names for its jacks (jackLabel).
     SkuUiProfile rxJackSku() const;
 
@@ -2240,6 +2252,7 @@ private:
     int     m_rfGain{80};                // -20..120, AGC-T / WDSP AGC top (Thetis ptbRF, console.designer.cs:3708-3709 [v2.10.3.15])
     RxJack  m_rxJack{RxJack::Ant1};
     ReceiveConflict m_receiveConflict;
+    bool m_applyingStationFrequency{false};
     QString m_rxAntenna{QStringLiteral("ANT1")};  // m_rxJack's name on this radio
     QString m_txAntenna{QStringLiteral("ANT1")};
     bool    m_active{false};

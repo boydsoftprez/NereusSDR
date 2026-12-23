@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: A key ended for leaving its allowed range records why.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
@@ -80,6 +82,7 @@
 #include "core/PaTelemetryScaling.h"
 #include "core/RadioStatus.h"
 #include "core/TxSliceArbiter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/safety/SwrProtectionController.h"
 #include "core/safety/RemoteTxWatchdog.h"
 #include "models/RadioModel.h"
@@ -208,6 +211,13 @@ void TransmitState::bind(RadioModel* model)
                 const QByteArray which = m_model->lastTransmitStopReason().which;
                 recordStop(code, timeOutText(which, limitSeconds, m_lastKeyedByKind));
             });
+    // The key left the transmitter's allowed range on the air, and is ended for
+    // it: the device that holds it is told why.
+    connect(model, &RadioModel::transmitKeyDropping, this, [this](const QString& reason) {
+        if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)) {
+            recordStop(kStopStation, reason);
+        }
+    });
     // Task 33: StopAllTx stopped a transmission. A stop with a reason of its
     // own records that reason first (recorded before the stop, or raised
     // right after it, as the time-out's is); this one is decided once those

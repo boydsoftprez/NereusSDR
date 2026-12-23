@@ -139,6 +139,9 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the
+//                                    transverter.* refusals scanned.
+//                                    AI-assisted via Claude Code.
 //   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13):
 //                                    transmitRefusalReason. AI-assisted via
 //                                    Claude Code.
@@ -1154,6 +1157,10 @@ const QList<ReasonSource>& reasonSources()
           // R-R3-49 / R-IOS-18: the PA profile verbs' gate, its literals
           // scanned here (and kReceiveOnlyTransmitReason's).
           QStringLiteral("paProfileRefusal(transport)"),
+          // Transverters: the same gate, and an older app's one refusal,
+          // its words scanned here.
+          QStringLiteral("transmit ? paProfileRefusal(transport) : QString()"),
+          QStringLiteral("transverterRefusalFor(transport, message)"),
           // StateMirror's and SettingsProxyServer's results, scanned below.
           QStringLiteral("result.reason"),
           QStringLiteral("m_settingsServer->otherRadioRefusal(key)"),
@@ -1409,6 +1416,8 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("bandStack.")}, 30,
          {QStringLiteral("device"), QStringLiteral("what"),
           QStringLiteral("QChar(QLatin1Char('A').unicode() + sliceId)"),
+          // How many transverters there are.
+          QStringLiteral("kTransverterCount"),
           // Recording plan Task 5: a slice letter in recordings.start's refusal.
           QStringLiteral("QChar(QLatin1Char('A').unicode() + id)")},
          {// Out-parameters and results of the scanned model, facade and
@@ -1873,7 +1882,11 @@ const QList<ReasonSource>& reasonSources()
         // Transverters: one set to receive only, by the operator's own name
         // for it.
         {"src/models/RadioModel.cpp", {QStringLiteral("transmitRefusalReason")}, {}, 1,
-         {QStringLiteral("m_transverterTable.slot(route.slot).name")}},
+         {QStringLiteral("transverter.name")}},
+        // Transverters: the transverter.* refusals, by the operator's own
+        // name for it, and RadioModel's on-air words (scanned below).
+        {"src/core/accessories/TransverterFacade.cpp", {}, {}, 9,
+         {QStringLiteral("transverter.name")}, {QStringLiteral("RadioModel::onAirReason()")}},
         // Transverters: a slice on the air may not go to one yet.
         {"src/models/RadioModel.cpp", {QStringLiteral("transverterRefusalWhileKeyed")}, {}, 1,
          {QStringLiteral("slice.sliceLetter()"),

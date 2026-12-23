@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: a device without transverters is sent the 15-band lists. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: and when the transmit slice is closed under a key. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the antenna stays with a listening device when transmit is
@@ -1094,14 +1096,15 @@ private slots:
         QCOMPARE(alex.txAnt(Band::Band40m), 2);
         // The other device sees the changed table: the Core's alexAntennas
         // object reaches it with the new row. (A's own changes are withheld
-        // from A's view by design, ruling 5.7 in StationServer.)
+        // from A's view by design, ruling 5.7 in StationServer.) Neither
+        // knows the transverters' bands, so the list stops at 2 m.
         const AlexAntennaFacade* table = core.model->alexAntennaFacade();
         QTRY_COMPARE(latest(appB->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("rxAntennas")).toString(),
-                     table->rxAntennas());
+                     table->rxAntennas().section(QLatin1Char(','), 0, 14));
         QTRY_COMPARE(latest(appB->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("txAntennas")).toString(),
-                     table->txAntennas());
+                     table->txAntennas().section(QLatin1Char(','), 0, 14));
     }
 };
 

@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: a remote window without its Core says so. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: the status bar names the transverter. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): first version. J.J. Boyd
@@ -357,14 +359,14 @@ private slots:
                  qPrintable(bar->accessibleName()));
     }
 
-    void aRemoteWindowSaysItCannotShowThem()
+    void aRemoteWindowWithoutItsCoreSaysSo()
     {
         GuiSessionCoordinator sessions;
         QVERIFY(sessions.replace(
             {{QStringLiteral("ws://127.0.0.1:4433"), {}, {}, true}, QStringLiteral("core")}, false));
         MainWindow* window = sessions.window();
         const QString reason =
-            QStringLiteral("This window cannot show transverters set up on the Core.");
+            QStringLiteral("Connect to the Core to change its transverters.");
         const QAction* submenu = actionNamed(window, QStringLiteral("&Transverters"));
         QVERIFY(submenu != nullptr);
         QVERIFY(!submenu->isEnabled());

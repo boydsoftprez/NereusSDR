@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): transverterFacade; a remote window
+//               has the Core's transverters, and locks transmit for a receive
+//               only one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): the Hermes Lite 2 I/O board's
 //               Alt RX input follows the slice that has the receive relays,
 //               and stays put on the air. J.J. Boyd (KG4VCF), AI-assisted
@@ -2360,6 +2363,7 @@ mw0lge@grange-lane.co.uk
 #include "models/RoundtableModel.h"
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/TransverterFacade.h"
 #include "models/StationCatModel.h"
 #include "models/AccessoryDataModel.h"
 #include "models/AccessorySettingsModel.h"
@@ -3162,7 +3166,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // An edited transverter is saved with the next debounced save. A load,
     // which also reports its changes, is not an edit.
     const auto saveTransverters = [this]() {
-        if (!m_loadingTransverterTable) {
+        if (!m_loadingTransverterTable && m_role == Role::Local) {
             m_transverterTableDirty = true;
             scheduleSettingsSave();
         }
@@ -3394,6 +3398,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             requestCoreFilterResponse();
         };
         connect(this, &RadioModel::activeSliceChanged, this, rewatch);
+        connect(this, &RadioModel::activeSliceChanged, this, &RadioModel::syncTransmitRoute);
         connect(this, &RadioModel::sliceAdded, this, rewatch);
         connect(this, &RadioModel::sliceRemoved, this, rewatch);
     } else {
@@ -4520,6 +4525,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     m_roundtableState = new RoundtableState(this);
     // Band stack plan Task 4: the `bandStack` object, in every placement.
     m_bandStackFacade = new BandStackFacade(this);
+    // The `transverters` object, in every placement.
+    m_transverterFacade = new TransverterFacade(this);
     // Band stack plan Task 6: what the GUI talks to.
     if (m_role == Role::Remote) {
         m_bandStackAccess = new RemoteBandStackAccess(this);
@@ -13389,7 +13396,8 @@ double RadioModel::rxMeterOffsetDbForSlice(int sliceId) const
 
 double RadioModel::rxMeterOffsetDbForStream(int stream) const
 {
-    // The table is empty in a remote window.
+    // A remote window has no receivers of its own, and so no transverter here:
+    // the Core's frames and meters have the gain in them.
     return rxMeterOffsetDbForAdc(adcForStream(stream))
         + m_transverterTable.rxGainOffsetDb(streamTransverterSlot(stream));
 }
@@ -17025,11 +17033,38 @@ std::optional<QString> RadioModel::transmitRefusalReason() const
 {
     // From Thetis console.cs:31639-31652 [v2.10.3.15]: on a transverter
     // RXOnly is XVTRForm.GetRXOnly(tx_xvtr_index), off it saved_rx_only.
-    const TransmitRoute route = transmitRouteNow();
-    if (!route.used || route.txThrough != TransmitThrough::ReceiveOnly) {
+    const SliceModel* slice = nullptr;
+    if (m_role == Role::Local) {
+        slice = txBoundSlice();
+    } else {
+        // The slice the Core marks for transmit, or while nobody holds
+        // transmit this window's active one, as the TX panel shows.
+        slice = m_activeSlice;
+        for (const SliceModel* candidate : std::as_const(m_slices)) {
+            if (candidate != nullptr && candidate->isTxSlice()) {
+                slice = candidate;
+                break;
+            }
+        }
+    }
+    const Transverter& transverter =
+        m_transverterTable.slot(slice != nullptr ? slice->transverterSlot() : -1);
+    if (!transverter.used || transverter.txThrough != TransmitThrough::ReceiveOnly) {
         return std::nullopt;
     }
-    return tr("%1 is receive only").arg(m_transverterTable.slot(route.slot).name);
+    return tr("%1 is receive only").arg(transverter.name);
+}
+
+void RadioModel::updateTransmitLock()
+{
+    const QString refusal = transmitRefusalReason().value_or(QString());
+    if (refusal == m_transmitRefusalTold) {
+        return;
+    }
+    m_transmitRefusalTold = refusal;
+    const QPointer<RadioModel> self(this);
+    applyTxKeyBlock();
+    if (self) { emit transmitRefusalReasonChanged(); }
 }
 
 void RadioModel::pushTransverterTx()
@@ -17061,8 +17096,12 @@ void RadioModel::pushTransverterTx()
 
 void RadioModel::syncTransmitRoute()
 {
+    if (m_role == Role::Remote) {
+        updateTransmitLock();   // the route itself is the Core's
+        return;
+    }
     // No transmit slice until the unkey: the relay stays as it is.
-    if (m_role != Role::Local || (m_txSliceArbiter && m_txSliceArbiter->isBindPending())) {
+    if (m_txSliceArbiter && m_txSliceArbiter->isBindPending()) {
         return;
     }
     const TransmitRoute now = transmitRouteNow();
@@ -17080,14 +17119,8 @@ void RadioModel::syncTransmitRoute()
         }
         pushTransverterTx();
     }
-    const QString refusal = transmitRefusalReason().value_or(QString());
-    if (refusal != m_transmitRefusalTold) {
-        m_transmitRefusalTold = refusal;
-        applyTxKeyBlock();
-        if (!self) { return; }
-        emit transmitRefusalReasonChanged();
-        if (!self) { return; }
-    }
+    updateTransmitLock();
+    if (!self) { return; }
     // One removed or turned off has no range: its slices are about to go to
     // the radio's own frequency, which asks again.
     if (now.slot < 0 || (now.used && m_transverterTable.slot(now.slot).enabled)) {
@@ -17123,6 +17156,8 @@ void RadioModel::holdTransmitInsideRange(bool leaving)
         return;   // already being released
     }
     const QPointer<RadioModel> self(this);
+    emit transmitKeyDropping(check.reason);
+    if (!self) { return; }
     // No end-of-over tail: the transmitter goes off now.
     m_refuseEndOfOverTail = true;
     const auto allowTail = qScopeGuard([self] {
@@ -17212,12 +17247,7 @@ void RadioModel::settleSlicesOnTransverter(int slot)
     const Transverter now = m_transverterTable.slot(slot);
     const Transverter before =
         std::exchange(m_transvertersInUse[static_cast<size_t>(slot)], now);
-    if (m_role != Role::Local) {
-        return;
-    }
     const QPointer<RadioModel> self(this);
-    refreshTransverterGains();
-    if (!self) { return; }
     if (m_notchModel) {
         double topHz = NotchModel::kMaxNotchCentreHz;
         for (int i = 0; i < kTransverterCount; ++i) {
@@ -17225,7 +17255,13 @@ void RadioModel::settleSlicesOnTransverter(int slot)
             if (transverter.used) { topHz = std::max(topHz, transverter.endMhz * 1.0e6); }
         }
         m_notchModel->setMaxCentreHz(topHz);
+        if (!self) { return; }
     }
+    if (m_role != Role::Local) {
+        return;
+    }
+    refreshTransverterGains();
+    if (!self) { return; }
     QList<QPointer<SliceModel>> staying;
     QList<QPointer<SliceModel>> leaving;
     for (SliceModel* slice : std::as_const(m_slices)) {
@@ -19352,6 +19388,10 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             [this, slice](RxJack) { onSliceRxJackPicked(slice); });
     connect(slice, &SliceModel::transverterSlotChanged, this,
             &RadioModel::refreshTransverterGains);
+    if (m_role == Role::Remote) {
+        connect(slice, &SliceModel::transverterSlotChanged, this, &RadioModel::syncTransmitRoute);
+        connect(slice, &SliceModel::txSliceChanged, this, &RadioModel::syncTransmitRoute);
+    }
     // First of all that follow the frequency: the radio's keyer goes off and
     // the relay and PA are sent before the new frequency and drive are.
     connect(slice, &SliceModel::frequencyChanged, this, [this, slice](double) {
@@ -22609,7 +22649,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
     // button at the Core. The Core takes the band grid's bands; anything
     // else, or a Core without the verb, keeps the path below.
     if (m_role == Role::Remote && m_station != nullptr && m_station->bandSelectAvailable()
-        && bandGridEntry(band) != nullptr) {
+        && (bandGridEntry(band) != nullptr || isTransverterBand(band))) {
         const IStationLink::CommandOutcome outcome =
             m_station->requestSelectBand(slice->sliceIndex(), static_cast<int>(band));
         if (!outcome.sent) {
@@ -33694,6 +33734,9 @@ void RadioModel::saveTransverterTableIfDirty()
 
 void RadioModel::loadTransverterTable(const QString& mac)
 {
+    if (m_role == Role::Remote) {
+        return;   // the Core's, as it sends it
+    }
     saveTransverterTableIfDirty();  // an edit still waiting is the last radio's
     m_loadingTransverterTable = true;
     m_transverterTable.setBoardCapabilities(boardCapabilities());

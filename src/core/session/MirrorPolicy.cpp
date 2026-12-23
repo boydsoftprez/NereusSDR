@@ -17,6 +17,9 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22 - Transverters (VHF0-VHF13): TransverterFacade, and the
+//                 slices' transverterSlot and receiveConflictJson, Outbound.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-22 - RX meter stamps: SliceModel meterReadingNs Outbound, gated
 //                 on rxMeterStamps (rxMeterStampsVersion 1). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -541,6 +544,11 @@ const MirrorPolicy::Entry kEntries[] = {
     // slice's RX meter readings, read-only; only to a peer that declared
     // rxMeterStamps (StationServer::fitPeerOnlyProperties).
     { "SliceModel", "meterReadingNs", MirrorDirection::Outbound },
+    // Transverters (transvertersVersion 1): the transverter each slice is on
+    // and why it does not hear its own jack, read-only; only to a peer that
+    // declared transverters (below).
+    { "SliceModel", "transverterSlot", MirrorDirection::Outbound },
+    { "SliceModel", "receiveConflictJson", MirrorDirection::Outbound },
     { "SliceModel", "nnrModel2Available", MirrorDirection::Outbound },
     { "SliceModel", "nnrModel3Available", MirrorDirection::Outbound },
 
@@ -1136,6 +1144,10 @@ const MirrorPolicy::Entry kEntries[] = {
     // read-only; the bandStack.* verbs change it.
     { "BandStackFacade", "json", MirrorDirection::Outbound },
     { "BandStackFacade", "revision", MirrorDirection::Outbound },
+    // Transverters (transvertersVersion 1): the Core's transverters,
+    // read-only; the transverter.* verbs change them.
+    { "TransverterFacade", "json", MirrorDirection::Outbound },
+    { "TransverterFacade", "revision", MirrorDirection::Outbound },
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read-only; the recordings.* verbs change them.
     { "RecordingsFacade", "json", MirrorDirection::Outbound },
@@ -1491,6 +1503,11 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // meter readings were measured, to a peer that declared
         // rxMeterStamps 1 (StationServer::fitPeerOnlyProperties).
         {"SliceModel", "meterReadingNs", "rxMeterStamps", 1},
+        // Transverters (transvertersVersion 1): the transverter each slice is
+        // on and why it does not hear its own jack, to a peer that declared
+        // transverters 1 (StationServer::fitPeerOnlyProperties).
+        {"SliceModel", "transverterSlot", "transverters", 1},
+        {"SliceModel", "receiveConflictJson", "transverters", 1},
         // radioHardwareVersion 10: radio's Alex-1 low-pass in use, to a peer
         // that declared alexLpf 1 (StationServer::fitPeerOnlyProperties).
         {"RadioModel", "alexLpfBits", "alexLpf", 1},

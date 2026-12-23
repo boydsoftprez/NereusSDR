@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): theTransvertersFollowTheGrid.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-14: the receive leveler's ranges in `agc`. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-09-24: original implementation for NereusSDR by J.J. Boyd
@@ -797,6 +799,29 @@ private slots:
             QCOMPARE(modes.at(14).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("RADE2-U"));
             QCOMPARE(modes.at(15).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("RADE2-L"));
         }
+    }
+
+    // The radio's transverters follow the grid, each by its name and the band
+    // slice.selectBand takes.
+    void theTransvertersFollowTheGrid()
+    {
+        BandPlanManager plans;
+        plans.loadPlans();
+        StationCatalog::Inputs inputs =
+            inputsFor(HPSDRModel::HERMESLITE, ProtocolVersion::Protocol1, plans);
+        const qsizetype grid =
+            StationCatalog::build(inputs).value(QStringLiteral("bands")).toArray().size();
+        inputs.transverters = {{Band::VHF0, QStringLiteral("144H")},
+                               {Band::VHF5, QStringLiteral("1296")}};
+        const QJsonArray bands =
+            StationCatalog::build(inputs).value(QStringLiteral("bands")).toArray();
+        QCOMPARE(bands.size(), grid + 2);
+        QCOMPARE(bands.at(grid).toObject(),
+                 (QJsonObject{{QStringLiteral("id"), int(Band::VHF0)},
+                              {QStringLiteral("label"), QStringLiteral("144H")}}));
+        QCOMPARE(bands.at(grid + 1).toObject(),
+                 (QJsonObject{{QStringLiteral("id"), int(Band::VHF5)},
+                              {QStringLiteral("label"), QStringLiteral("1296")}}));
     }
 
     // The grid the desktop draws, in the order it draws it: 160 to 6 m, 2 m

@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): showStationTable, a remote window's
+//               copy. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): ported GetRXGain. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): toSkyHz for one the table no longer
@@ -184,7 +186,12 @@ public:
     /// Writes the table to settings for the radio last loaded.
     void save() const;
 
-    /// The radio last loaded, empty before the first.
+    /// A remote window's copy: the Core's table as it sent it, checked there.
+    /// Emits slotChanged for each slot that differs, never slotRemoved.
+    void showStationTable(const std::array<Transverter, kTransverterCount>& table,
+                          bool tunePowerFromTransverter);
+
+    /// The radio last loaded, empty before the first and in a remote window.
     const QString& mac() const { return m_mac; }
 
 signals:
@@ -196,6 +203,9 @@ signals:
     void tunePowerFromTransverterChanged(bool on);
 
 private:
+    /// The whole table at once, so a listener never sees two mixed.
+    void replaceSlots(std::array<Transverter, kTransverterCount> table);
+
     std::array<Transverter, kTransverterCount> m_slots{};
     bool m_tunePowerFromTransverter{false};
     BoardCapabilities m_caps;

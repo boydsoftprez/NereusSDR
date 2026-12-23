@@ -4,7 +4,8 @@
 //   2026-12-22 - Transverters (VHF0-VHF13): a peer without them is sent the
 //                older lists and PA strings, its short ones keep the Core's
 //                transverter values, and it may not change a transverter
-//                slice. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//                slice. A peer with them is sent the table and may change it
+//                (transverter.*). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): saved slices keep their
 //                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
@@ -1335,6 +1336,7 @@
 #include "core/session/StateMirror.h"
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/TransverterFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
@@ -1790,6 +1792,16 @@ constexpr const char* kPaProfilesKey = "paProfiles";
 // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack.
 constexpr const char* kBandStackKey = "bandStack";
 
+// Transverters (transvertersVersion 1): the Core's transverters.
+constexpr const char* kTransvertersKey = "transverters";
+
+bool isTransvertersMessage(const SessionMessage& message)
+{
+    return message.objectKey == kTransvertersKey
+        || (message.kind == SessionMessageKind::Schema
+            && message.className == "TransverterFacade");
+}
+
 // Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
 constexpr const char* kRecordingsKey = "recordings";
 
@@ -1918,6 +1930,10 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
     {"SliceModel", "slice:", true, "meterReadingNs", "rxMeterStamps"},
+    // The transverter each slice is on, and why it does not hear its own jack
+    // (transvertersVersion 1).
+    {"SliceModel", "slice:", true, "transverterSlot", "transverters"},
+    {"SliceModel", "slice:", true, "receiveConflictJson", "transverters"},
     // The Alex-1 low-pass in use, for the Alex tab's lamps (alexLpf 1,
     // radioHardwareVersion 10).
     {"RadioModel", "radio", false, "alexLpfBits", "alexLpf"},
@@ -5549,6 +5565,9 @@ QString StationServer::transverterRefusalFor(SessionTransport* peer,
     if (message.kind != SessionMessageKind::CommandInvoke) {
         return {};
     }
+    if (message.commandVerb.startsWith("transverter.")) {
+        return refusal;
+    }
     // Closing, choosing, sharing or keying a slice changes nothing about its
     // band; these do, or act on the slice's own receive.
     static const QSet<QByteArray> kSliceVerbs{
@@ -7388,6 +7407,27 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 break;
             }
         }
+        // Transverters: where and how one transmits, its drive and its
+        // removal, which clears its drive and pins, are gated as the PA's
+        // values are.
+        if (message.commandVerb.startsWith("transverter.")) {
+            const bool output = std::any_of(
+                message.arguments.cbegin(), message.arguments.cend(),
+                [](const MirrorUpdate& argument) {
+                    return argument.name == "fields"
+                        && TransverterFacade::changesTransmit(
+                            QJsonDocument::fromJson(argument.value.toString().toUtf8()).object());
+                });
+            const bool transmit = output || message.commandVerb == "transverter.remove"
+                || message.commandVerb == "transverter.setTunePower"
+                || message.commandVerb == "transverter.setPower";
+            const QString refusal = transmit ? paProfileRefusal(transport) : QString();
+            if (!refusal.isEmpty()) {
+                send(transport, SessionMessages::commandResult(
+                    message.commandVerb, message.commandId, false, refusal, {}));
+                break;
+            }
+        }
         // Band stack plan Task 4 (bandStackVersion 1): the bandStack.* verbs,
         // to a peer that declared bandStack on a Core that runs the stack.
         // Recording plan Task 5 (recordingsVersion 1): the recordings.* verbs,
@@ -9110,6 +9150,9 @@ void StationServer::buildMirror()
     // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack, only
     // to a peer that declared bandStack (sendToPeer).
     m_mirror->watch(QByteArray(kBandStackKey), m_radioModel->bandStackFacade());
+    // Transverters (transvertersVersion 1): the Core's transverters, only to a
+    // peer that declared transverters (sendToPeer).
+    m_mirror->watch(QByteArray(kTransvertersKey), m_radioModel->transverterFacade());
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings, only
     // to a peer that declared recordings (sendToPeer). Serving opens the
     // recordings folder. Each device's playback goes to that device only.
@@ -11098,6 +11141,10 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
         if (isBandStackMessage(message) && !peerGetsBandStack(transport)) {
             return;
         }
+        // Nor the transverters to a peer without them.
+        if (isTransvertersMessage(message) && !peerKnowsTransverters(transport)) {
+            return;
+        }
         // Recording plan Task 5: nor the recordings to a peer that did not
         // declare recordings.
         if (isRecordingsMessage(message) && !peerGetsRecordings(transport)) {
@@ -11542,6 +11589,9 @@ void StationServer::handleCfcProfileCommand(SessionTransport* transport,
 bool StationServer::peerGetsFeatureProperties(SessionTransport* transport,
                                               const QByteArray& feature) const
 {
+    if (feature == BandLinkFit::kTransvertersFeature) {
+        return peerKnowsTransverters(transport);
+    }
     const auto peer = m_peers.constFind(transport);
     return peer != m_peers.cend() && !m_radioModel.isNull()
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor

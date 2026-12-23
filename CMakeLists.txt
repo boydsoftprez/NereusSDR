@@ -1296,6 +1296,7 @@ set(CORE_SOURCES
     src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
+    src/core/accessories/TransverterFacade.cpp
     src/core/accessories/UsbBcdOutput.cpp
     src/core/audio/MasterMixer.cpp
     src/core/audio/VaxChannelMixer.cpp

@@ -34,6 +34,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): the band list ends with the radio's
+//               transverters. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
 //                AI-assisted implementation via OpenAI Codex.
 //   2026-10-13: export the catalogue's Qt signal addresses from the Windows
@@ -77,6 +80,7 @@
 #include "core/NereusCoreExport.h"
 #include "core/RadioDiscovery.h"
 #include "core/session/media/OpusAudioCodec.h"
+#include "models/Band.h"
 #include "models/BandPlan.h"
 #include "models/FilterPresetStore.h"
 
@@ -147,6 +151,9 @@ public:
         /// (RadioModel::recordingService(), a model that runs the radio),
         /// so the Recordings tool is offered.
         bool recordingService = false;
+        /// The radio's transverters that are on, in slot order: the band
+        /// slice.selectBand takes and its name. They follow the grid's bands.
+        QList<std::pair<Band, QString>> transverters;
         /// iPhone app plan Task 23 (R-IOS-09): the Opus profiles the
         /// catalogue's `audio.opusProfiles` lists, the station's measured
         /// table (kOpusMeasuredProfiles) unless a test removes one.

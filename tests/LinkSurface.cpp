@@ -22,6 +22,8 @@
 //   2026-11-15: Recording plan Task 5: and recordings, so recordingsVersion and the
 //               `recordings` object are captured.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): captured with them, so transvertersVersion and the
+//               `transverters` object are. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Band stack plan Task 4: and bandStack, so bandStackVersion and the `bandStack`
 //               object are captured.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -306,6 +308,8 @@
 #include "core/session/MirrorPolicy.h"
 #include "core/session/MirrorSchema.h"
 #include "core/session/BandStackFacade.h"
+#include "core/UnbuiltFeatureList.h"
+#include "core/accessories/TransverterFacade.h"
 #include "core/session/RecordingsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/session/PureSignalSessionFacade.h"
@@ -653,6 +657,10 @@ std::optional<QList<QByteArray>> liveSessionWire(
     });
     QCoreApplication::setApplicationVersion(QStringLiteral("0.5.2"));
     BuildIdentity::setBuildTag(QStringLiteral("link-surface@fixture"));
+    // The most a Core sends, so transverters too, which are still on the
+    // unbuilt list.
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    const auto transvertersAsBefore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
 
     // Declared before the model so it outlives it.
     auto stepAtt = std::make_unique<StepAttenuatorController>();
@@ -839,6 +847,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
+                                  // transvertersVersion, `transverters`
+                                  // and each slice's transverterSlot.
+                                  {"transverters", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -969,6 +980,7 @@ QJsonArray captureCapabilities()
     caps.hfAutoVersion = 1;
     caps.audioToolsVersion = 1;
     caps.usbBcdVersion = 1;
+    caps.transvertersVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -2172,7 +2184,8 @@ QList<const QMetaObject*> LinkSurface::mirroredMetaObjects()
             &BandStackFacade::staticMetaObject,
             &RecordingsFacade::staticMetaObject,
             &RotorLink::RotorModel::staticMetaObject,
-            &RoundtableState::staticMetaObject};
+            &RoundtableState::staticMetaObject,
+            &TransverterFacade::staticMetaObject};
 }
 
 QJsonObject LinkSurface::capture()

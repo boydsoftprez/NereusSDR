@@ -15,6 +15,9 @@
 //   2026-12-22: every band: a change on the air that passes a band edge ends
 //               the key first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): transverterFacade; a remote window
+//               has the Core's transverters, and locks transmit for a receive
+//               only one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: transmitDriveWaits: a band changed to on the air or during
 //               the release is not keyed on the old band's drive. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -1344,6 +1347,7 @@ class StationRotorController;
 namespace RotorLink { class RotorModel; }
 class RoundtableState;
 class BandStackFacade;
+class TransverterFacade;
 class RoundtableModel;
 class StationTciController;
 class StationTciModel;
@@ -2248,9 +2252,13 @@ public:
 
     // The radio's transverters, loaded per MAC at connect time and saved with
     // the other settings after an edit. Empty while Transverters is on the
-    // unbuilt list, and in a remote window.
+    // unbuilt list. In a remote window the Core's, as transverterFacade()
+    // last heard them; nothing is loaded or saved there.
     const TransverterTable& transverterTable() const { return m_transverterTable; }
     TransverterTable&       transverterTable()       { return m_transverterTable; }
+    /// The `transverters` object: Setup reads and changes the table through
+    /// it, here and in a remote window.
+    TransverterFacade* transverterFacade() const { return m_transverterFacade; }
     // The connect path's load, checked against the board connected to.
     void loadTransverterTable(const QString& mac);
 
@@ -2289,7 +2297,8 @@ public:
     QString transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const;
     /// "144V is receive only": the transmit slice is on a transverter set to
     /// Receive only. Nothing transmits and the transmit controls are locked
-    /// with these words; nullopt otherwise, and in a remote window.
+    /// with these words; nullopt otherwise. In a remote window the transmit
+    /// slice is the one the Core marks, or else the active one.
     std::optional<QString> transmitRefusalReason() const;
     /// The transmit slice moved to, from or between transverters and the
     /// radio has not yet been sent all of it. The radio's own keyer stays
@@ -7551,6 +7560,9 @@ signals:
     void rxOnlyChanged(bool on);
     /// transmitRefusalReason() changed.
     void transmitRefusalReasonChanged();
+    /// The key is about to be ended for this reason (holdTransmitInsideRange),
+    /// told to the device that holds it.
+    void transmitKeyDropping(const QString& reason);
 
     // TX safety (2026-09-30): isRadioLinkDown changed.
     void radioLinkDownChanged(bool down);
@@ -9278,6 +9290,9 @@ private:
     // keyer and sends the transverter relay and PA state. Does nothing
     // between ordinary bands.
     void syncTransmitRoute();
+    /// Locks or opens the transmit controls when transmitRefusalReason()
+    /// changes.
+    void updateTransmitLock();
     // The relay and PA to the radio, and the relay to the SWR protection.
     // Neither moves while a change is held for the unkey.
     void pushTransverterTx();
@@ -10636,6 +10651,7 @@ private:
     std::unique_ptr<RfKitBandFollow>      m_rfKitBandFollow;
     std::unique_ptr<BandStackController>  m_bandStackController;
     BandStackFacade*                      m_bandStackFacade{nullptr};
+    TransverterFacade*                    m_transverterFacade{nullptr};
     BandStackAccess*                      m_bandStackAccess{nullptr};
     // CAT setup from a connected desktop: the `stationCat` object and, on
     // the Core, its publisher (destroyed first in ~RadioModel).

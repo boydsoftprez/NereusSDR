@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: the window that held a key ended on the air is told why. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, remote CW (R-CW-48, R-CW-49): the window's
 //               CWX applet sends, stops and keys through the Core's CWX
 //               sender, a Core without remoteCwVersion sends nothing, and
@@ -155,6 +157,7 @@
 #include "core/TciServer.h"
 #include "core/TxChannel.h"
 #include "core/TxSliceArbiter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspEngine.h"
 #include "core/safety/TransmitHolder.h"
 #include "core/safety/TxRefusal.h"
@@ -1959,6 +1962,34 @@ private slots:
         h.client.disconnectFromStation(QStringLiteral("test complete"));
         AppSettings::instance().remove(QStringLiteral("MoxTimeOutEnabled"));
         AppSettings::instance().remove(QStringLiteral("MoxTimeOutSeconds"));
+    }
+
+    // The Core ends a key tuned out of the band, and the window that held it
+    // says why, once.
+    void aKeyTunedOutOfTheBandSaysWhy()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto asBefore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        Test::RemoteAudioSessionHarness h;
+        h.pairWindow = true;
+        h.makeTransmitReady();
+        h.openFakeMicrophoneLine();
+        h.station.installBandPlanMoxCheckForTest();
+        h.connectSession();
+        QTRY_VERIFY(h.client.capabilities().txPermitted);
+        QSignalSpy refused(&h.remote, &RadioModel::remoteTransmitRefused);
+        QVERIFY(pressMoxUntilKeyed(h));
+        QTRY_VERIFY(h.remote.isTransmitting());
+        refused.clear();
+        h.station.txBoundSlice()->setFrequency(13500000.0);
+        QTRY_VERIFY(!h.station.moxController()->isMox());
+        QTRY_COMPARE(refused.count(), 1);
+        const QString why = refused.first().first().toString();
+        QVERIFY(!why.isEmpty());
+        QCOMPARE(why, h.client.transmitState()->stopText());
+        QTRY_VERIFY(!h.remote.isTransmitting());
+        QCOMPARE(refused.count(), 1);
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
     }
 
     // Merge of the trunk into the transmit lane: the window-only transmit

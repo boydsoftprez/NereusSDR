@@ -75,10 +75,12 @@ private slots:
         QCOMPARE(core.model->alexController().rxAnt(Band::GEN), 1);
         QCOMPARE(core.model->alexAntennaFacade()->rxAntennas()
                      .section(QLatin1Char(','), 14, 14), QStringLiteral("3"));
-        // So has a transverter's band (28 to 41).
-        QVERIFY(core.invoke(first, "setAlexRxAntennaForRadio",
-                            rxArgs(kMac, Band::VHF13, 2)).value("accepted").toBool());
-        QCOMPARE(core.model->alexController().rxAnt(Band::VHF13), 2);
+        // A transverter's band (28 to 41) is for a device that knows them
+        // (tst_transverter_link).
+        QCOMPARE(core.invoke(first, "setAlexRxAntennaForRadio",
+                             rxArgs(kMac, Band::VHF13, 2)).value(QStringLiteral("reason")).toString(),
+                 QStringLiteral("Update NereusSDR to control transverter slices"));
+        QCOMPARE(core.model->alexController().rxAnt(Band::VHF13), 1);
         QCOMPARE(core.model->alexController().rxAnt(Band::GEN), 1);
         const auto swl = core.invoke(first, "setAlexRxAntennaForRadio",
                                      rxArgs(kMac, Band::Band49m, 2));
@@ -439,7 +441,9 @@ private slots:
                  qPrintable(secondAccepted.value("reason").toString()));
         QCOMPARE(core.model->alexController().rxAnt(Band::Band40m), 2);
         QCOMPARE(core.model->alexController().rxAnt(Band::Band20m), 3);
-        const QString rows = core.model->alexAntennaFacade()->rxAntennas();
+        // These devices do not know the transverters' rows.
+        const QString rows = core.model->alexAntennaFacade()->rxAntennas()
+                                 .section(QLatin1Char(','), 0, 14);
         QTRY_COMPARE(latest(first->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("rxAntennas")).toString(), rows);
         QTRY_COMPARE(latest(second->received(), QStringLiteral("alexAntennas"),

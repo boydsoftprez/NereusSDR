@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab in a remote
+//                window. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): showTransvertersTab.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in
@@ -458,6 +460,8 @@ void HardwarePage::setTransmitPermitted(bool permitted, const QString& reason)
     m_ocOutputsTab->setTransmitPermitted(permitted, reason);
     m_hl2OptionsTab->setTransmitPermitted(permitted, reason);
     m_hl2IoTab->setTransmitPermitted(permitted, reason);
+    m_transmitNotPermitted = permitted ? QString() : reason;
+    applyTransmitHardwareGates();
 }
 
 void HardwarePage::setTransmitSettingsPermitted(bool permitted, const QString& reason)
@@ -495,6 +499,9 @@ void HardwarePage::applyTransmitHardwareGates()
     m_ocOutputsTab->setTransmitPinsPermitted(offered && !onAir,
                                              offered ? RadioModel::onAirReason() : notOffered);
     m_ocOutputsTab->setPinActionsPermitted(offered, notOffered);
+    if (m_transvertersTab) {
+        m_transvertersTab->setTransmitNotOffered(offered ? m_transmitNotPermitted : notOffered);
+    }
     // radioHardwareVersion 14: the Anvelina DX Outputs, which the Core
     // applies to its radio at once ("ocDx" reload). No on-air rule: the
     // gateware takes byte 1397 keyed or not.

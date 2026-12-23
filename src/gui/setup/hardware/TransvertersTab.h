@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Works in a remote window (TransverterFacade). J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original implementation, in
 //                place of the XVTR tab. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -45,6 +47,7 @@ namespace NereusSDR {
 
 class PaProfile;
 class RadioModel;
+class TransverterFacade;
 
 class TransvertersTab : public QWidget {
     Q_OBJECT
@@ -55,6 +58,10 @@ public:
     /// The slot the editor shows, -1 with no transverter.
     int selectedSlot() const { return m_slot; }
     void selectSlot(int slot);
+
+    /// A remote window whose Core does not take transmit settings from it:
+    /// what transmits is closed with `reason`. Empty opens it.
+    void setTransmitNotOffered(const QString& reason);
 
 signals:
     /// "Open OC Outputs" was clicked.
@@ -96,11 +103,16 @@ private:
     QString overlapText(const Transverter& transverter) const;
     QString landingText(const Transverter& transverter) const;
     QString transmitText(TransmitThrough through) const;
+    /// What this radio calls its OC Outputs tab.
+    QString pinsTabName() const;
     QString noRadioReason() const;
     QString driveLockReason() const;
 
     RadioModel* m_model{nullptr};
     TransverterTable* m_table{nullptr};
+    TransverterFacade* m_facade{nullptr};
+    bool m_addAsked{false};  ///< The Core is adding one for this window.
+    QString m_transmitNotOffered;
     int m_slot{-1};
     bool m_refreshing{false};
     /// What was typed for a transverter the table refuses so far.
@@ -140,6 +152,7 @@ private:
     std::array<QCheckBox*, kPinCount> m_rxPins{};
     std::array<QCheckBox*, kPinCount> m_txPins{};
     QLabel* m_txPinsLabel{nullptr};
+    QLabel* m_pinsHelp{nullptr};
     QPushButton* m_openOcOutputs{nullptr};
 };
 

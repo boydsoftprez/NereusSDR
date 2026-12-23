@@ -17,6 +17,8 @@
 //   2026-10-15  J.J. Boyd / KG4VCF  Moved here unchanged so the visual
 //                                    preview's TCI Server scene can use it.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  transverters: the Core shares its
+//                                    transverters. AI-assisted via Claude Code.
 // =================================================================
 
 #pragma once
@@ -44,6 +46,14 @@ public:
     quint16 requestedPort{0};
     int optionRequests{0};
     bool requestedExpert{true};
+    bool transverters{false};
+    bool transvertersAvailable() const override { return ready && transverters; }
+    /// The transmit settings version the Core offers.
+    int transmitSettings{0};
+    bool transmitSettingsAvailable(int minVersion = 1) const override
+    {
+        return ready && transmitSettings >= minVersion;
+    }
     CommandOutcome requestAddSlice(const QString&) override { return {}; }
     CommandOutcome requestAddSliceOnPan(const QString&) override { return {}; }
     CommandOutcome requestRemoveSlice(int) override { return {}; }

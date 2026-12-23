@@ -11,6 +11,10 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: remote-transverter, remote-transverter-not-receiving and
+//               dialog-remote-transverters: a remote window with its Core's
+//               transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: setup-transverters--hl2, and --hl2-no-io-board: the page on
 //               a Hermes Lite 2. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
@@ -538,6 +542,9 @@
 #include "core/PaProfile.h"
 #include "core/PaProfileManager.h"
 #include "models/TransverterTable.h"
+#include "core/accessories/AlexAntennaFacade.h"
+#include "core/accessories/TransverterFacade.h"
+#include "core/settings/SettingsProxy.h"
 #include "core/BoardCapabilities.h"
 #include "gui/setup/HardwarePage.h"
 #include "gui/setup/hardware/TransvertersTab.h"
@@ -13720,9 +13727,10 @@ public:
         profiles->saveProfile(drive.name(), drive);
     }
     // After the page opens: telling it its radio loads that radio's pins.
-    void posePins() const
+    void posePins() const { posePins(m_model); }
+    static void posePins(RadioModel* model)
     {
-        OcMatrix& pins = m_model->ocMatrixMutable();
+        OcMatrix& pins = model->ocMatrixMutable();
         pins.setPin(Band::VHF0, 0, false, true);
         pins.setPin(Band::VHF0, 0, true, true);
         pins.setPin(Band::VHF0, 1, true, true);
@@ -13872,8 +13880,141 @@ void captureLevelScaleHf(SceneContext& ctx, const QString& name, SpectrumRenderM
     }
 }
 
+// A remote window's own link put back when a posed one goes.
+class PosedCoreLink {
+public:
+    PosedCoreLink(RadioModel* model, const QString& transverters)
+        : m_model(model)
+        , m_own(dynamic_cast<StationClient*>(model->stationLink()))
+    {
+        m_link.transverters = true;
+        m_link.transmitSettings = 8;
+        model->attachStation(&m_link);
+        // What its Core's `transverters` object says.
+        model->transverterFacade()->applyStationValue("json", transverters);
+    }
+    ~PosedCoreLink()
+    {
+        if (m_model == nullptr) {
+            return;
+        }
+        if (m_own != nullptr) {
+            m_model->attachStation(m_own.data());
+        } else {
+            m_model->detachStation();
+        }
+    }
+    Q_DISABLE_COPY_MOVE(PosedCoreLink)
+
+private:
+    Test::FakeStationLink m_link;
+    QPointer<RadioModel> m_model;
+    QPointer<StationClient> m_own;
+};
+
+// A remote window on a Core with PosedTransverters' three, its slice tuned by
+// frequency, as typed; `conflict` is what the Core says of its receive jack.
+void captureRemoteTransverter(SceneContext& ctx, const QString& name, const PanPose& pose,
+                              const QString& conflict)
+{
+    const PosedTransverters set(ctx.model, true);
+    RadioDiscovery holdOff;
+    holdOff.holdOffScans(std::chrono::minutes{5});
+    GuiSessionCoordinator sessions;
+    if (MainWindow* const remote = openNeverDialledRemoteWindow(ctx, sessions)) {
+        RadioModel* const model = remote->radioModel();
+        const PosedCoreLink link(model, ctx.model->transverterFacade()->json());
+        model->setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        model->addSliceWithStationId(0, pose.panId);
+        SceneContext r = ctx;
+        r.window = remote;
+        r.model = model;
+        runWindowScene(r, {pose}, 0, [&](SceneContext& c) {
+            SliceModel* const slice = model->sliceById(0);
+            if (slice == nullptr || slice->transverterSlot() < 0) {
+                c.failure = QStringLiteral("the frequency picked no transverter");
+                return;
+            }
+            // The Core says which jack its slice is on.
+            const RxJack jack = model->transverterTable().slot(slice->transverterSlot()).input;
+            if (jack != RxJack::SameAsIfBand) {
+                slice->setRxAntenna(SliceModel::rxAntennaLabelFor(jack, slice->rxJackSku()));
+            }
+            slice->applyStationReceiveConflict(conflict);
+        });
+        if (r.failure.isEmpty()) {
+            captureWindow(r, name);
+        }
+        r.window = ctx.window;
+        r.model = ctx.model;
+        ctx = r;
+    }
+    sessions.shutdown();
+    RadioDiscovery::clearHoldOffForTest();
+}
+
+void captureRemoteTransvertersTab(SceneContext& ctx, const QString& name)
+{
+    const PosedTransverters set(ctx.model, true);
+    std::unique_ptr<PosedCoreLink> link;
+    runRemoteDialogScene(ctx, name, [&](SceneContext& c, MainWindow* remote) -> QWidget* {
+        RadioModel* const model = remote->radioModel();
+        model->setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        link = std::make_unique<PosedCoreLink>(model, ctx.model->transverterFacade()->json());
+        const QString page = QStringLiteral("Hardware Config");
+        if (auto* const proxy = dynamic_cast<SettingsProxy*>(AppSettings::instance().remoteBackend())) {
+            proxy->applySnapshot({{QString::fromLatin1(AppSettings::kDaemonProfileSeededKey),
+                                   QStringLiteral("True")}});
+        }
+        QMetaObject::invokeMethod(remote, "openSetupAtPage", Qt::DirectConnection, Q_ARG(QString, page));
+        auto* const setup = visibleTopLevel<SetupDialog>();
+        if (setup != nullptr) {
+            // The Core's settings have arrived.
+            setup->setStationSettingsAvailable(true);
+            setup->selectPage(page);
+        }
+        auto* const hardware = setup != nullptr ? setup->findChild<HardwarePage*>() : nullptr;
+        if (hardware == nullptr) {
+            c.failure = QStringLiteral("Hardware Config did not open");
+            return nullptr;
+        }
+        hardware->onCurrentRadioChanged(posedRadio(HPSDRHW::Saturn));
+        PosedTransverters::posePins(model);
+        // The Core takes this window's changes, transmit included.
+        model->alexAntennaFacade()->setWindowAvailability(true, {});
+        setup->setTransmitPermitted(true);
+        poseSetupTree(setup, page);
+        pump(kDialogSettleMs);
+        if (!selectSetupTabs(c, setup, {QStringLiteral("Transverters")})) {
+            return nullptr;
+        }
+        setup->findChild<TransvertersTab*>()->selectSlot(0);
+        pump(kFinalSettleMs);
+        return setup;
+    });
+    link.reset();
+}
+
 void addTransverterScenes(QVector<Scene>& scenes)
 {
+    scenes.append({QStringLiteral("remote-transverter"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureRemoteTransverter(ctx, QStringLiteral("remote-transverter"),
+                                 transverterPose(0, 144120000.0, 144), {});
+    }, true});
+    scenes.append({QStringLiteral("remote-transverter-not-receiving"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureRemoteTransverter(
+            ctx, QStringLiteral("remote-transverter-not-receiving"),
+            transverterPose(0, 1296200000.0, 129),
+            QStringLiteral("{\"wanted\":\"%1\",\"held\":\"%2\",\"holderSlice\":1,"
+                           "\"keptForListeners\":true,\"listenerNames\":[\"Shack iPad\"]}")
+                .arg(jackKey(RxJack::Ant1), jackKey(RxJack::XvtrIn)));
+    }, true});
+    scenes.append({QStringLiteral("dialog-remote-transverters"), QStringLiteral("2v"), true,
+                   [](SceneContext& ctx) {
+        captureRemoteTransvertersTab(ctx, QStringLiteral("dialog-remote-transverters"));
+    }, true});
     constexpr double kGainDb = 40.0;   // PosedTransverters' 2 m transverters
     const PanPose h = transverterPose(0, 144120000.0, 144, kGainDb);
     const PanPose v = transverterPose(1, 144300000.0, 145, kGainDb);

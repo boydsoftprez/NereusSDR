@@ -635,6 +635,11 @@
             "value": true
         },
         {
+            "kind": "i64",
+            "name": "transvertersVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -1621,6 +1626,76 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "bandStack.restoreExpired"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "transvertersVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "transverter.add"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slot",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "fields",
+                    "optional": false
+                }
+            ],
+            "capability": "transvertersVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "transverter.set"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slot",
+                    "optional": false
+                }
+            ],
+            "capability": "transvertersVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "transverter.remove"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "enabled",
+                    "optional": false
+                }
+            ],
+            "capability": "transvertersVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "transverter.setTunePower"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "slot",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "percent",
+                    "optional": false
+                }
+            ],
+            "capability": "transvertersVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "transverter.setPower"
         },
         {
             "arguments": [
@@ -7957,7 +8032,21 @@
                         24,
                         25,
                         26,
-                        27
+                        27,
+                        28,
+                        29,
+                        30,
+                        31,
+                        32,
+                        33,
+                        34,
+                        35,
+                        36,
+                        37,
+                        38,
+                        39,
+                        40,
+                        41
                     ],
                     "kind": "enum",
                     "name": "band",
@@ -8123,7 +8212,21 @@
                         24,
                         25,
                         26,
-                        27
+                        27,
+                        28,
+                        29,
+                        30,
+                        31,
+                        32,
+                        33,
+                        34,
+                        35,
+                        36,
+                        37,
+                        38,
+                        39,
+                        40,
+                        41
                     ],
                     "kind": "enum",
                     "name": "band",
@@ -9104,6 +9207,18 @@
                     "kind": "bool",
                     "name": "nnrModel3Available",
                     "ordinal": 167
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "transverterSlot",
+                    "ordinal": 168
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "receiveConflictJson",
+                    "ordinal": 169
                 }
             ]
         },
@@ -10785,6 +10900,22 @@
                 }
             ]
         },
+        "TransverterFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "json",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 1
+                }
+            ]
+        },
         "TunerModel": {
             "properties": [
                 {
@@ -11026,6 +11157,10 @@
         {
             "class": "BandStackFacade",
             "key": "bandStack"
+        },
+        {
+            "class": "TransverterFacade",
+            "key": "transverters"
         },
         {
             "class": "RecordingsFacade",

@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Works in a remote window (TransverterFacade), and names the
+//                pins tab as the radio's tab is named. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Alt RX with the Hermes Lite 2 I/O board, and no mention of
 //                Antenna Control on a radio without it. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -30,6 +33,7 @@
 #include "core/RxJack.h"
 #include "core/SkuUiProfile.h"
 #include "core/accessories/AlexController.h"
+#include "core/accessories/TransverterFacade.h"
 #include "gui/StyleConstants.h"
 #include "gui/setup/HotKeySetupCommon.h"
 #include "gui/setup/SetupFit.h"
@@ -78,13 +82,10 @@ constexpr int kDriveSpinWidth   = 80;
 constexpr int kAdjustSpinWidth  = 54;
 constexpr int kAdjustPerRow     = 5;
 
-// From Thetis Console/xvtr.cs:3925-3943, 3436-3454, 4414-4432, 1614-1632
-// [v2.10.3.15]: udFreqBegin0 and udFreqEnd0 (0 to 99000), udLOOffset0
-// (-144 to 99000), udRXGain0 (-100 to 100).
-constexpr double kMaxFrequencyMhz = 99000.0;
-constexpr double kMinLoMhz        = -144.0;
-constexpr double kMaxLoMhz        = 99000.0;
-constexpr double kMaxRxGainDb     = 100.0;
+constexpr double kMaxFrequencyMhz = TransverterFacade::kMaxFrequencyMhz;
+constexpr double kMinLoMhz        = TransverterFacade::kMinLoMhz;
+constexpr double kMaxLoMhz        = TransverterFacade::kMaxLoMhz;
+constexpr double kMaxRxGainDb     = TransverterFacade::kMaxRxGainDb;
 
 // The PA Gain page's limits for the same values.
 constexpr double kMinDriveGainDb   = 38.8;
@@ -174,6 +175,7 @@ TransvertersTab::TransvertersTab(RadioModel* model, QWidget* parent)
     : QWidget(parent)
     , m_model(model)
     , m_table(&model->transverterTable())
+    , m_facade(model->transverterFacade())
 {
     setObjectName(QStringLiteral("transvertersTab"));
     Style::applyDarkPageStyle(this);
@@ -188,7 +190,8 @@ TransvertersTab::TransvertersTab(RadioModel* model, QWidget* parent)
     m_tunePower->setObjectName(QStringLiteral("transverterTunePower"));
     m_tunePower->setToolTip(tr("Off: TUNE uses the tune power chosen in Setup > Transmit, as on HF."));
     page->addWidget(m_tunePower);
-    connect(m_tunePower, &QCheckBox::toggled, m_table, &TransverterTable::setTunePowerFromTransverter);
+    connect(m_tunePower, &QCheckBox::toggled, m_facade,
+            &TransverterFacade::setTunePowerFromTransverter);
 
     m_editor = new QWidget(this);
     auto* const groups = new QVBoxLayout(m_editor);
@@ -262,14 +265,15 @@ void TransvertersTab::buildList()
     m_count->setObjectName(QStringLiteral("transverterCount"));
     layout->addLayout(rowOf({m_add, m_remove, m_count}));
     connect(m_add, &QPushButton::clicked, this, [this]() {
-        const int slot = m_table->addSlot();
+        m_addAsked = !m_model->ownsLocalDsp();
+        const int slot = m_facade->addSlot();
         if (slot >= 0) {
             selectSlot(slot);
             m_name->setFocus();
             m_name->selectAll();
         }
     });
-    connect(m_remove, &QPushButton::clicked, this, [this]() { m_table->removeSlot(m_slot); });
+    connect(m_remove, &QPushButton::clicked, this, [this]() { m_facade->removeSlot(m_slot); });
 
     static_cast<QVBoxLayout*>(this->layout())->addWidget(group);
 }
@@ -456,7 +460,7 @@ QGroupBox* TransvertersTab::buildTransmit()
     });
     connect(m_power, &QSpinBox::valueChanged, this, [this](int value) {
         if (!m_refreshing && m_slot >= 0) {
-            m_model->transmitModel().setPowerForBand(bandForTransverterSlot(m_slot), value);
+            m_facade->setPower(m_slot, value);
         }
     });
     return group;
@@ -499,11 +503,10 @@ QGroupBox* TransvertersTab::buildPins()
     grid->setColumnStretch(kPinCount + 1, 1);
     layout->addLayout(grid);
 
-    QLabel* const help = helpLabel(m_pinsGroup);
-    help->setText(tr("The same pins as OC Outputs > Transverters. TX pin actions for all "
-                     "transverters are set there."));
-    layout->addWidget(help);
-    m_openOcOutputs = new QPushButton(tr("Open OC Outputs"), m_pinsGroup);
+    m_pinsHelp = helpLabel(m_pinsGroup);
+    m_pinsHelp->setObjectName(QStringLiteral("transverterPinsHelp"));
+    layout->addWidget(m_pinsHelp);
+    m_openOcOutputs = new QPushButton(m_pinsGroup);
     m_openOcOutputs->setObjectName(QStringLiteral("transverterOpenOcOutputs"));
     layout->addLayout(rowOf({m_openOcOutputs}));
     layout->addStretch(1);
@@ -517,11 +520,20 @@ void TransvertersTab::followModel()
 {
     const auto changed = [this](int slot) {
         m_typed[std::size_t(slot)].reset();
+        const bool added = m_addAsked && m_table->slot(slot).used && !m_listSlots.contains(slot);
         refresh();
+        if (added) {
+            m_addAsked = false;
+            selectSlot(slot);
+            m_name->setFocus();
+            m_name->selectAll();
+        }
     };
     connect(m_table, &TransverterTable::slotChanged, this, changed);
     connect(m_table, &TransverterTable::slotRemoved, this, changed);
     const auto refreshNow = [this]() { refresh(); };
+    // A remote window's Core came, went, or put its values back.
+    connect(m_facade, &TransverterFacade::changed, this, refreshNow);
     connect(m_table, &TransverterTable::tunePowerFromTransverterChanged, this, refreshNow);
     connect(&m_model->transmitModel(), &TransmitModel::powerByBandChanged, this, refreshNow);
     connect(&m_model->ocMatrixMutable(), &OcMatrix::changed, this, refreshNow);
@@ -561,7 +573,7 @@ void TransvertersTab::edit(const std::function<void(Transverter&)>& change)
     if (next.beginMhz < next.endMhz && !ifTunable(next)) {
         next.enabled = false;
     }
-    if (m_table->setSlot(slot, next)) {
+    if (m_facade->setSlot(slot, next)) {
         m_typed[std::size_t(slot)].reset();
     } else {
         m_typed[std::size_t(slot)] = next;
@@ -695,9 +707,27 @@ QString TransvertersTab::transmitText(TransmitThrough through) const
     return tr("Receive only");
 }
 
+void TransvertersTab::setTransmitNotOffered(const QString& reason)
+{
+    if (reason != m_transmitNotOffered) {
+        m_transmitNotOffered = reason;
+        refresh();
+    }
+}
+
+QString TransvertersTab::pinsTabName() const
+{
+    // As HardwarePage names it.
+    return m_model->boardCapabilities().hasIoBoardHl2 ? tr("Hermes Lite Control")
+                                                      : tr("OC Outputs");
+}
+
 QString TransvertersTab::noRadioReason() const
 {
-    return m_table->mac().isEmpty() && m_model->currentRadioInfo().macAddress.isEmpty()
+    if (const QString reason = m_facade->unavailableReason(); !reason.isEmpty()) {
+        return reason;
+    }
+    return !m_facade->hasRadio() && m_model->currentRadioInfo().macAddress.isEmpty()
         ? tr("Connect to a radio to set up its transverters.") : QString();
 }
 
@@ -898,6 +928,9 @@ void TransvertersTab::refreshPins()
         m_rxPins[std::size_t(pin)]->setChecked(m_slot >= 0 && matrix.pinEnabled(band, pin, false));
         m_txPins[std::size_t(pin)]->setChecked(m_slot >= 0 && matrix.pinEnabled(band, pin, true));
     }
+    m_pinsHelp->setText(tr("The same pins as %1 > Transverters. TX pin actions for all "
+                           "transverters are set there.").arg(pinsTabName()));
+    m_openOcOutputs->setText(tr("Open %1").arg(pinsTabName()));
 }
 
 void TransvertersTab::refreshAvailability(const Transverter& transverter)
@@ -910,7 +943,7 @@ void TransvertersTab::refreshAvailability(const Transverter& transverter)
     gate(m_add, !noRadio.isEmpty() ? noRadio
                 : full ? tr("All %1 transverters are used. Remove one first.").arg(kTransverterCount)
                        : QString());
-    gate(m_tunePower, noRadio);
+    gate(m_tunePower, !noRadio.isEmpty() ? noRadio : m_transmitNotOffered);
     {
         const QSignalBlocker blocker(m_tunePower);
         m_tunePower->setChecked(m_table->tunePowerFromTransverter());
@@ -918,7 +951,8 @@ void TransvertersTab::refreshAvailability(const Transverter& transverter)
     // Removing one clears its pins and drive, which stay put on the air.
     const QString onAir = m_model->isCoreOnAir() ? RadioModel::onAirReason() : QString();
     const QString none = m_slot < 0 ? tr("Add a transverter first.") : QString();
-    gate(m_remove, !none.isEmpty() ? none : onAir);
+    gate(m_remove, !none.isEmpty() ? none
+                   : !m_transmitNotOffered.isEmpty() ? m_transmitNotOffered : onAir);
     gate(m_editor, none);
     if (!none.isEmpty()) {
         return;
@@ -929,19 +963,29 @@ void TransvertersTab::refreshAvailability(const Transverter& transverter)
     const PaProfileManager* const profiles = m_model->paProfileManager();
     const QString noProfile = profiles != nullptr && profiles->activeProfile() != nullptr
         ? QString() : tr("Connect to the radio to change its drive.");
+    // The range and LO say where it transmits.
+    for (QWidget* const widget :
+         {static_cast<QWidget*>(m_begin), static_cast<QWidget*>(m_end),
+          static_cast<QWidget*>(m_lo), static_cast<QWidget*>(m_loError)}) {
+        gate(widget, m_transmitNotOffered);
+    }
+    for (QRadioButton* button : m_through) {
+        gate(button, m_transmitNotOffered);
+    }
+    const QString power = !receiveOnly.isEmpty() ? receiveOnly : m_transmitNotOffered;
     for (QWidget* widget : std::as_const(m_powerWidgets)) {
-        gate(widget, receiveOnly);
+        gate(widget, power);
     }
     for (QWidget* widget : std::as_const(m_driveWidgets)) {
-        gate(widget, !receiveOnly.isEmpty() ? receiveOnly
+        gate(widget, !power.isEmpty() ? power
                      : !noProfile.isEmpty() ? noProfile : driveLockReason());
     }
     const BoardCapabilities& caps = m_model->boardCapabilities();
     gate(m_pinsGroup, caps.ocOutputCount > 0 || caps.hasIoBoardHl2
                           ? QString() : tr("This radio has no band output pins."));
-    gate(m_txPinsLabel, !receiveOnly.isEmpty() ? receiveOnly : onAir);
+    gate(m_txPinsLabel, !power.isEmpty() ? power : onAir);
     for (QCheckBox* box : m_txPins) {
-        gate(box, !receiveOnly.isEmpty() ? receiveOnly : onAir);
+        gate(box, !power.isEmpty() ? power : onAir);
     }
 }
 

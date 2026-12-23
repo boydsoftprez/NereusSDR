@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - The Transverters tab closes what transmits without transmit
+//                permission. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): showTransvertersTab.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in
@@ -199,6 +201,7 @@ private:
     AntennaAlexTab*      m_antennaAlexTab{nullptr};
     OcOutputsTab*        m_ocOutputsTab{nullptr};
     TransvertersTab*     m_transvertersTab{nullptr};
+    QString              m_transmitNotPermitted;  ///< setTransmitPermitted's reason.
     CalibrationTab*      m_paCalTab{nullptr};
     Hl2OptionsTab*       m_hl2OptionsTab{nullptr};
     Hl2IoBoardTab*       m_hl2IoTab{nullptr};

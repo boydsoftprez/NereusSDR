@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): transverterSlot and
+//               receiveConflictJson go over the link, and a frequency entered
+//               in a remote window picks a transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a slice can be on the Hermes
 //                Lite 2 I/O board's Alt RX input. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -438,6 +442,9 @@
 #include "models/RadioModel.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
@@ -571,6 +578,7 @@ bool SliceModel::applyStationFrequency(double freq)
     if (!radio || radio->role() != RadioModel::Role::Remote || !std::isfinite(freq)) {
         return false;
     }
+    const QScopedValueRollback<bool> station(m_applyingStationFrequency, true);
     applyFrequency(freq);
     return true;
 }
@@ -611,9 +619,12 @@ Band SliceModel::bandAfterTuning(double freq, std::optional<Band> named) const
 {
     const int current = transverterSlot();
     const auto* const radio = qobject_cast<const RadioModel*>(parent());
-    if (radio != nullptr && radio->role() != RadioModel::Role::Local) {
+    if (radio != nullptr && radio->role() != RadioModel::Role::Local
+        && (m_applyingStationFrequency
+            || (current >= 0 && !radio->transverterTable().slot(current).used))) {
         // Which transverter a Core's slice is on is the Core's to say
-        // (applyStationBand).
+        // (applyStationBand). A frequency entered here picks one as the Core
+        // is about to.
         return current >= 0 ? m_currentBand : bandFromFrequency(freq);
     }
     if (radio != nullptr) {
@@ -638,7 +649,9 @@ double SliceModel::maxReceiveFrequencyHz() const
 {
     const auto* const radio = qobject_cast<const RadioModel*>(parent());
     if (const int slot = transverterSlot(); slot >= 0) {
-        return radio != nullptr && radio->role() == RadioModel::Role::Local
+        return radio != nullptr
+                && (radio->role() == RadioModel::Role::Local
+                    || radio->transverterTable().slot(slot).used)
             ? radio->transverterTable().slot(slot).endMhz * kHzPerMhz
             : std::numeric_limits<double>::max();
     }
@@ -1684,6 +1697,44 @@ void SliceModel::setReceiveConflict(const ReceiveConflict& conflict)
         m_receiveConflict = conflict;
         emit receiveConflictChanged();
     }
+}
+
+QString SliceModel::receiveConflictJson() const
+{
+    if (!m_receiveConflict.blocked) {
+        return {};
+    }
+    return QString::fromUtf8(
+        QJsonDocument(QJsonObject{
+                          {QStringLiteral("wanted"), jackKey(m_receiveConflict.wanted)},
+                          {QStringLiteral("held"), jackKey(m_receiveConflict.held)},
+                          {QStringLiteral("holderSlice"), m_receiveConflict.holderSliceIndex},
+                          {QStringLiteral("holderIsTx"), m_receiveConflict.holderIsTx},
+                          {QStringLiteral("keptForListeners"), m_receiveConflict.keptForListeners},
+                          {QStringLiteral("listenerNames"),
+                           QJsonArray::fromStringList(m_receiveConflict.listenerNames)}})
+            .toJson(QJsonDocument::Compact));
+}
+
+void SliceModel::applyStationReceiveConflict(const QString& json)
+{
+    const QJsonObject document = QJsonDocument::fromJson(json.toUtf8()).object();
+    const std::optional<RxJack> wanted =
+        jackFromKey(document.value(QStringLiteral("wanted")).toString());
+    const std::optional<RxJack> held =
+        jackFromKey(document.value(QStringLiteral("held")).toString());
+    ReceiveConflict conflict;
+    if (wanted && held) {
+        conflict = {true, *wanted, *held,
+                    document.value(QStringLiteral("holderSlice")).toInt(-1),
+                    document.value(QStringLiteral("holderIsTx")).toBool(),
+                    document.value(QStringLiteral("keptForListeners")).toBool(), {}};
+        const QJsonArray names = document.value(QStringLiteral("listenerNames")).toArray();
+        for (const QJsonValue& name : names) {
+            conflict.listenerNames.append(name.toString());
+        }
+    }
+    setReceiveConflict(conflict);
 }
 
 void SliceModel::setTxAntenna(const QString& ant)

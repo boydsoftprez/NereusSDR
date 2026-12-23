@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a remote window has the Core's
+//                transverters in its band menus. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the status bar names the
 //                transverter the slice is on. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -1687,6 +1690,7 @@ warren@wpratt.com
 #include "core/FFTRouter.h"
 #include "StyleConstants.h"
 #include "models/RadioModel.h"
+#include "core/accessories/TransverterFacade.h"
 #include "models/MainPowerMeter.h"
 #include "models/StationTciModel.h"
 #include "core/session/IStationLink.h"
@@ -10051,7 +10055,7 @@ void MainWindow::refreshDisplayPillBandGrid(const QString& panId)
     const Band band = model->band();
     const BandGridSettings grid = model->perBandGrid(band);
     // A transverter's band goes by the transverter's name, which a remote
-    // window does not have.
+    // window has only from a Core that shares its transverters.
     QString label = bandLabel(band);
     if (isTransverterBand(band)) {
         label = m_radioModel->transverterTable().slot(transverterSlotForBand(band)).name;
@@ -10064,15 +10068,15 @@ void MainWindow::refreshTransverterSurfaces()
 {
     if (!m_radioModel || m_shuttingDown) { return; }
     const bool built = UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters);
-    const bool remote = !m_radioModel->ownsLocalDsp();
     const TransverterTable& table = m_radioModel->transverterTable();
+    const TransverterFacade* const facade = m_radioModel->transverterFacade();
 
     QList<SpectrumOverlayPanel::TransverterButton> buttons;
     // Why the submenu has nothing to choose.
     QString emptyReason;
-    if (built && remote) {
+    if (built && !facade->unavailableReason().isEmpty()) {
         // The Core's transverters are not known here, set up or not.
-        emptyReason = tr("This window cannot show transverters set up on the Core.");
+        emptyReason = facade->unavailableReason();
         buttons.append({QStringLiteral("XVTR"), QString(), false, emptyReason});
     } else if (built) {
         for (int slot = 0; slot < kTransverterCount; ++slot) {
@@ -10083,7 +10087,7 @@ void MainWindow::refreshTransverterSurfaces()
                             transverter.enabled ? QString() : tr("Turned off in Setup")});
         }
         if (buttons.isEmpty()) {
-            emptyReason = table.mac().isEmpty()
+            emptyReason = !facade->hasRadio()
                 ? tr("Connect to a radio to use its transverters.")
                 : tr("No transverter is set up. Add one in Setup > Hardware Config > Transverters.");
         }
@@ -16677,6 +16681,8 @@ void MainWindow::buildMenuBar()
         const TransverterTable& table = m_radioModel->transverterTable();
         connect(&table, &TransverterTable::slotChanged, this, &MainWindow::refreshTransverterSurfaces);
         connect(&table, &TransverterTable::slotRemoved, this, &MainWindow::refreshTransverterSurfaces);
+        connect(m_radioModel->transverterFacade(), &TransverterFacade::changed, this,
+                &MainWindow::refreshTransverterSurfaces);
         // Another radio, or a window that now follows a Core.
         connect(m_radioModel, &RadioModel::connectionStateChanged, this,
                 &MainWindow::refreshTransverterSurfaces);
