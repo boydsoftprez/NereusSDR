@@ -129,7 +129,7 @@ final class IPadLogbookUITests: XCTestCase {
         let logged = element(app, "entry.logged")
         XCTAssertTrue(logged.waitForExistence(timeout: 10), "Return did not log")
         XCTAssertTrue(logged.isHittable, "what was logged is out of sight")
-        XCTAssertTrue(logged.label.hasPrefix("Logged T8XX, 40m"), logged.label)
+        XCTAssertTrue(logged.label.hasPrefix("Logged T8XX on 40m"), logged.label)
         XCTAssertFalse(element(app, "entry.problem").exists, "Return logged twice")
         XCTAssertTrue((call.value as? String ?? "").isEmpty)
         waitUntil("the next callsign cannot be typed at once") { self.types(app, "entry.call") }

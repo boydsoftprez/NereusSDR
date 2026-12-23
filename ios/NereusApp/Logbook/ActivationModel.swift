@@ -51,6 +51,8 @@ final class ActivationModel {
     }
     var typed = ""
     private(set) var problem: String?
+    /// When Start was pressed, for the form that opens with it.
+    @ObservationIgnored private var begun: ContinuousClock.Instant?
     private(set) var shown: [LogActivation.Program: Shown] = [:]
     var shared: Shared?
 
@@ -77,6 +79,21 @@ final class ActivationModel {
     /// A park and a summit may run at the same time.
     var running: [LogActivation] {
         LogActivation.Program.allCases.compactMap(latest).filter { $0.end == nil }
+    }
+
+    /// How far a running activation is, for the LOG buttons.
+    struct Tally: Equatable {
+        let counted: Int
+        let needed: Int
+    }
+
+    /// What counts at `now` for the activation that runs, the park's where a
+    /// summit runs too; nil without one, and until its contacts were read.
+    func tally(at now: Date) -> Tally? {
+        guard let one = running.first, let shown = shown[one.program], shown.activation.id == one.id else {
+            return nil
+        }
+        return Tally(counted: shown.progress.on(now).counted, needed: shown.progress.needed)
     }
 
     /// What a contact logged now is marked with, by ADIF name.
@@ -119,7 +136,14 @@ final class ActivationModel {
             own.call = call
         }
         typed = ""
+        begun = .now
         await read()
+    }
+
+    /// Whether the activation started just now, once: the form that opens beside it then takes the typing.
+    func takeBegun() -> Bool {
+        defer { begun = nil }
+        return begun.map { ContinuousClock.now - $0 < .seconds(3) } ?? false
     }
 
     /// Ends the activation and offers its files.

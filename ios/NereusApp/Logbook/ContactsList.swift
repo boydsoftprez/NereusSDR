@@ -205,7 +205,7 @@ private struct LookUpCard: View {
                 .logbookFont(18, .bold, .monospaced)
                 .foregroundStyle(ConnectChrome.codeText)
             if !station.status.place.country.isEmpty {
-                Text(verbatim: station.status.place.country)
+                FlaggedText(text: station.status.place.country, country: station.status.place.prefix)
                     .logbookFont(14)
                     .foregroundStyle(ChromeColours.text)
             }
@@ -290,7 +290,7 @@ struct ContactRow: View {
                             .fixedSize()
                     }
                     if !who.isEmpty {
-                        Text(verbatim: who)
+                        FlaggedText(text: who, country: showsCall ? contact.place.prefix : "")
                             .logbookFont(13)
                             .foregroundStyle(ChromeColours.textDim)
                             .multilineTextAlignment(.leading)

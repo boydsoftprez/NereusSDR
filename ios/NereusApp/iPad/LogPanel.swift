@@ -154,7 +154,7 @@ struct LogPanel: View {
                     }
                     let who = [contact.name, contact.place.country].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
                     if !who.isEmpty {
-                        Text(verbatim: who)
+                        FlaggedText(text: who, country: contact.place.prefix)
                             .logbookFont(12)
                             .foregroundStyle(ChromeColours.textDim)
                     }
@@ -228,7 +228,7 @@ struct LogPanelFoot: View {
             PttButton(transmit: config.transmit, linkUp: config.linkUp, mode: .hold(diameter: EntrySheet.pttDiameter),
                       holdObserver: config.holdObserver)
             if let study = config.study {
-                StationSpotRow(study: study, identifier: "entry.spot", press: spot) { logButton }
+                StationSpotRow(study: study, identifier: "entry.spot", missing: config.model.missing, press: spot) { logButton }
             } else {
                 logButton
             }
@@ -242,5 +242,5 @@ struct LogPanelFoot: View {
         }
     }
 
-    private var logButton: some View { EntryLogButton(isSaving: config.model.isSaving, action: log) }
+    private var logButton: some View { EntryLogButton(isSaving: config.model.isSaving, missing: config.model.missing, action: log) }
 }

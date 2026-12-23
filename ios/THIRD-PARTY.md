@@ -41,6 +41,13 @@ find a callsign's country, continent and zones. The file carries no licence
 statement, so none is claimed here. Its terms are to be confirmed with its
 author before the app goes to the App Store.
 
+**Flag table, `dxcc-flags.csv`.** NereusSDR's own, not a third party's, so it
+has no entry in `Licenses.json`. It is the file `resources/dxcc-flags.csv`,
+bundled by `ios/project.yml`: each DXCC country's number, its main prefix in
+`cty.dat`, and the ISO 3166 code its flag characters are made from. It was
+written by hand from those facts, and its head says by which rules. The flags
+themselves are the system's own characters; no picture is bundled.
+
 **Map outlines, `land.json` and `states.json`.** Made from Natural Earth's
 1:110m land, version 4.1.0, and states and provinces, version 5.1.1, by
 `scripts/make-map-outlines.py`. They are the files in `resources/maps/` that

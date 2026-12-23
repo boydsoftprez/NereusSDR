@@ -77,6 +77,9 @@ struct IPadLogbookPageShotTests {
         let entry = app.logEntry
         entry.choose(other: true)
         entry.chooseBand("20m")
+        entry.messageTime = .seconds(600)
+        shack.station.coreLog.setStation("K4QSH", ["call": "K4QSH", "name": "Alma Example", "country": "United States", "grid": "EM85",
+                                                   "photoUrl": "https://example.invalid/k4qsh.jpg"], photo: LogbookPagesShotTests.photo())
         for call in ["K4QSH", "K7QRC"] {
             entry.call = call
             #expect(await entry.log())
@@ -105,6 +108,14 @@ struct IPadLogbookPageShotTests {
             }
         }
         study.segment = .contacts
+        // The entry sheet closed over the page: what was logged is said there, with its Undo.
+        for (way, size) in [("side", CGSize(width: screen.height, height: screen.width)), ("up", screen)] {
+            try await LogbookWindow.open(shack, size) { page in
+                #expect(page.element("entry.undo") != nil)
+                LogButtonShotTests.write(page.window, "\(way)-contacts-logged")
+            }
+        }
+        entry.dismissMessage()
         try await LogbookWindow.open(shack, CGSize(width: screen.height, height: screen.width), type: .xxxLarge) { page in
             check(page.window, "side-contacts-large-text")
             LogButtonShotTests.write(page.window, "side-contacts-large-text")

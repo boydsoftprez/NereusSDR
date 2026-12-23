@@ -592,20 +592,8 @@ struct MainScreen: View {
                         // Switched off on Tools > Voice Keyer, it is not drawn and PTT and
                         // the step box keep their places, as before VOICE.
                         VoiceButtonGate(settings: app.phoneSettings) { wheelOn in
-                            // A phone held sideways: above PTT too, as with the thumbwheel, so
-                            // nothing sits on zoom or the recorder's strip (PR 808 screen walk),
-                            // unless a flag hangs there (a small phone, whose band is short):
-                            // then beside PTT, where zoom no longer sits.
-                            let aboveRect = CGRect(x: placed.midX - VoiceButton.diameter / 2,
-                                                   y: placed.minY - VoiceButton.gap - VoiceButton.diameter,
-                                                   width: VoiceButton.diameter, height: VoiceButton.diameter)
-                            let flagAbove = (pttFlags?.flagRects ?? []).contains {
-                                $0.offsetBy(dx: 0, dy: pttFlagsTop).intersects(aboveRect)
-                            }
-                            // Where the button block's LOG row reaches that place, VOICE goes beside
-                            // PTT, which is free on every phone sideways, with the thumbwheel too.
-                            let above = (wheelOn || (sideways && !layoutNow.isIPad && !flagAbove))
-                                && !logBlock.intersects(aboveRect)
+                            let above = voiceAbove(ptt: placed, wheelOn: wheelOn, sideways: sideways, logBlock: logBlock,
+                                                   flags: pttFlags, flagsTop: pttFlagsTop)
                             // VOICE came with PR 797 and floats with PTT: it gives way to
                             // what the band has open, so it never covers a panel or menu.
                             let footControls = main.controls(for: footPan)
@@ -703,13 +691,29 @@ struct MainScreen: View {
                 PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: pttBoxes, keyed: keyed,
                          maxX: pttMaxX, hold: pttHold) { placed, _ in
                     LogCardLayer(app: app, pans: logPans, band: bandSize, ptt: placed, boxes: boxes,
-                                 voice: logVoice(ptt: placed),
+                                 voice: logVoice(ptt: placed, sideways: sideways, logBlock: logBlock, flags: pttFlags, flagsTop: pttFlagsTop),
                                  rather: DialLayer.controlFrames(kind: app.phoneSettings.dialKind, waterfall: logWaterfall,
                                                                  sideways: sideways, uprightWidth: uprightBandWidth),
                                  meters: logMeters(boxes, movedPtt: placed != pttHome ? placed : nil, sideways: sideways),
                                  keyed: keyed, linkUp: pttLinkUp, holdObserver: holdObserver, placed: { logCard = $0 }) {
                         logOpen = false
                     }
+                }
+            }
+            if !logOpen, !logInPanel, !overBand, bandSize.width > 0 {
+                // What was logged, with its Undo, once the form is gone.
+                PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: pttBoxes, keyed: keyed,
+                         maxX: pttMaxX, hold: pttHold) { placed, _ in
+                    let controls = DialLayer.controlFrames(kind: app.phoneSettings.dialKind, waterfall: logWaterfall, sideways: sideways,
+                                                           trailingInset: sideways ? trailingInset : 0, uprightWidth: uprightBandWidth)
+                    let recorder = DsrStripPlace(waterfall: logWaterfall, trailingInset: sideways ? trailingInset : 0, avoid: controls)
+                    let meters = logMeters(boxes, movedPtt: placed != pttHome ? placed : nil, sideways: sideways)
+                    LogMessageLayer(model: app.logEntry, pans: logPans, band: bandSize,
+                                    never: boxes + reportObstacles + [logBlock, placed, logVoice(ptt: placed, sideways: sideways, logBlock: logBlock, flags: pttFlags, flagsTop: pttFlagsTop)],
+                                    meters: meters, keyed: keyed,
+                                    rather: controls + [recorder.strip, recorder.map, logScale]
+                                        + (phone && !sideways ? [logRound(ptt: placed)] : []),
+                                    leadingInset: sideways ? leadingInset : 0, trailingInset: sideways ? trailingInset : 0)
                 }
             }
             if voicePanelOpen {
@@ -800,6 +804,7 @@ struct MainScreen: View {
         }
         .coordinateSpace(name: BandColumnLayout.space)
         .environment(\.logInColumn, logRow)
+        .environment(\.logActivations, app.logStudy.activations)
         .environment(\.logIsWide, logWide)
         // Sheets and panels over the band end above PTT (JJ, PR 808).
         .environment(\.pttClearance, PttButton.sheetClearance)
@@ -918,6 +923,14 @@ struct MainScreen: View {
                                meters: reportObstacles)
     }
 
+    /// Where LOG is as a round button; null while it is not shown.
+    private func logRound(ptt: CGRect) -> CGRect {
+        var inputs = logInputs(ptt: ptt)
+        inputs.dial = app.phoneSettings.dialKind
+        inputs.voiceShown = app.phoneSettings.voiceButtonShown
+        return logShown ? LogButtonPlace.frame(for: inputs) : .null
+    }
+
     /// LOG was pressed. What is open over the band closes, and the entry
     /// sheet opens. On an iPad the Log panel in the column takes the typing,
     /// or without it the card opens over the band; LOG again closes that.
@@ -978,15 +991,38 @@ struct MainScreen: View {
         }
     }
 
-    private var logWaterfall: CGRect {
+    private var logWaterfall: CGRect { logLayout.waterfall }
+
+    /// The line of frequencies under the spectrum.
+    private var logScale: CGRect { logLayout.frequencyScale }
+
+    private var logLayout: BandLayout {
         BandLayout(size: bandSize, scale: 1, showsStrip: main.band.settings.bandPlanStrip,
-                   spectrumShare: main.band.shownSpectrumShare).waterfall
+                   spectrumShare: main.band.shownSpectrumShare)
     }
 
-    /// Where VOICE is, for the card to keep off; null while it is not shown.
-    private func logVoice(ptt: CGRect) -> CGRect {
+    /// Whether VOICE goes above PTT, not beside it.
+    private func voiceAbove(ptt: CGRect, wheelOn: Bool, sideways: Bool, logBlock: CGRect,
+                            flags: BandSlicesModel?, flagsTop: CGFloat) -> Bool {
+        // A phone held sideways: above PTT too, as with the thumbwheel, so
+        // nothing sits on zoom or the recorder's strip (PR 808 screen walk),
+        // unless a flag hangs there (a small phone, whose band is short):
+        // then beside PTT, where zoom no longer sits.
+        let aboveRect = VoiceButton.frame(abovePtt: ptt)
+        let flagAbove = (flags?.flagRects ?? []).contains {
+            $0.offsetBy(dx: 0, dy: flagsTop).intersects(aboveRect)
+        }
+        // Where the button block's LOG row reaches that place, VOICE goes beside
+        // PTT, which is free on every phone sideways, with the thumbwheel too.
+        return (wheelOn || (sideways && !layoutNow.isIPad && !flagAbove)) && !logBlock.intersects(aboveRect)
+    }
+
+    /// Where VOICE is, for the card and the message to keep off; null while it is not shown.
+    private func logVoice(ptt: CGRect, sideways: Bool, logBlock: CGRect,
+                          flags: BandSlicesModel?, flagsTop: CGFloat) -> CGRect {
         !app.phoneSettings.voiceButtonShown ? .null
-            : app.phoneSettings.dialKind == .thumbwheel ? VoiceButton.frame(abovePtt: ptt) : VoiceButton.frame(besidePtt: ptt)
+            : voiceAbove(ptt: ptt, wheelOn: app.phoneSettings.dialKind == .thumbwheel, sideways: sideways, logBlock: logBlock,
+                         flags: flags, flagsTop: flagsTop) ? VoiceButton.frame(abovePtt: ptt) : VoiceButton.frame(besidePtt: ptt)
     }
 
     /// Where the transmit meters come with no card open.

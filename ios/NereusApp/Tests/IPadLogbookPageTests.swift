@@ -272,7 +272,7 @@ struct IPadLogbookPageTests {
             app.logEntry.choose(other: true)
             app.logEntry.chooseBand("20m")
             try await page.press("entry.log")
-            #expect(await ShotWait.until { app.logEntry.logged?.hasPrefix("Logged K4QSH, 20m") == true }, "\(app.logEntry.problem ?? "")")
+            #expect(await ShotWait.until { app.logEntry.message?.text.hasPrefix("Logged K4QSH on 20m") == true }, "\(app.logEntry.problem ?? "")")
             await page.settle()
             #expect(page.element("activate.count")?.accessibilityLabel == "1 of 10")
             await study.activations.finish(.pota)

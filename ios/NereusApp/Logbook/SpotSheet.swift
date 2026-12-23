@@ -153,15 +153,19 @@ final class SpotModel: Identifiable {
 struct StationSpotRow<Buttons: View>: View {
     let study: LogStudyModel
     let identifier: String
+    /// Why there is no station to spot yet.
+    let missing: String?
     let press: () -> Void
     let buttons: () -> Buttons
     /// Read again when the Core's DX cluster connects.
     @ObservedObject private var spots: SpotsModel
     @Environment(\.dynamicTypeSize) private var type
 
-    init(study: LogStudyModel, identifier: String, press: @escaping () -> Void, @ViewBuilder buttons: @escaping () -> Buttons) {
+    init(study: LogStudyModel, identifier: String, missing: String? = nil, press: @escaping () -> Void,
+         @ViewBuilder buttons: @escaping () -> Buttons) {
         self.study = study
         self.identifier = identifier
+        self.missing = missing
         self.press = press
         self.buttons = buttons
         spots = study.spots
@@ -181,9 +185,9 @@ struct StationSpotRow<Buttons: View>: View {
                         .frame(minWidth: 48, maxWidth: type.isAccessibilitySize ? .infinity : 76, minHeight: 44)
                 }
                 .buttonStyle(WorkspaceButtonStyle(.raised))
-                .disabled(reason != nil)
+                .disabled(reason != nil || missing != nil)
                 .accessibilityLabel("Spot this station")
-                .accessibilityHint(reason ?? "Shows what would go to the DX cluster. Nothing is sent yet.")
+                .accessibilityHint(reason ?? missing ?? "Shows what would go to the DX cluster. Nothing is sent yet.")
                 .accessibilityIdentifier(identifier)
             }
             if let reason {

@@ -466,6 +466,7 @@ struct BandButtonColumn: View {
     /// LOG's action, where the block has its row; nil without it.
     var openLog: (() -> Void)?
     @Environment(\.logIsWide) private var logIsWide
+    @Environment(\.iPadLayout) private var iPadLayout
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -739,13 +740,25 @@ struct BandButtonColumn: View {
     private func logRow(columns: Int) -> some View {
         if let openLog {
             Button(action: openLog) {
-                Text("LOG")
-                    .font(.system(size: 13, weight: .heavy))
+                LogCount { tally in
+                    HStack(spacing: 4) {
+                        Text("LOG")
+                            .font(.system(size: 13, weight: .heavy))
+                        if let tally {
+                            Text(iPadLayout.isIPad ? "\(tally.counted)/\(tally.needed)" : "\(tally.counted) of \(tally.needed)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .monospacedDigit()
+                                .minimumScaleFactor(0.6)
+                        }
+                    }
+                    .lineLimit(1)
+                }
                     .frame(width: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding,
                            height: BandColumnLayout.buttonHeight)
             }
             .buttonStyle(WorkspaceButtonStyle(.glass))
             .accessibilityLabel("Log a contact")
+            .modifier(LogCountSpoken())
             .accessibilityIdentifier("bandColumn.log")
         }
     }

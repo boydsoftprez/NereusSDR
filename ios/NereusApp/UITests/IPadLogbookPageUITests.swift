@@ -118,7 +118,7 @@ final class IPadLogbookPageUITests: XCTestCase {
         let call = app.textFields["entry.call"]
         XCTAssertTrue(call.waitForExistence(timeout: 10), "no form beside the activation")
         XCTAssertFalse(element(app, "activate.log").exists)
-        call.tap()
+        // The callsign takes the typing by itself, with no tap.
         waitUntil("the callsign is not in typing") { self.types(app, "entry.call") }
         app.typeText("w1qt")
         try save("activate")

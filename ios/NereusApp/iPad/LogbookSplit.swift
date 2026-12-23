@@ -602,7 +602,8 @@ struct LogbookSplit<Notices: View>: View {
             HStack(spacing: 0) {
                 if let form {
                     ScrollView {
-                        ActivationForm(form: form, open: study.show)
+                        ActivationForm(form: form, open: study.show,
+                                       takesTyping: { model.takeBegun() && tabShown && !cover.isCovered })
                             .padding(12)
                     }
                     .scrollDismissesKeyboard(.interactively)
@@ -721,12 +722,15 @@ struct LogbookSplit<Notices: View>: View {
 private struct ActivationForm: View {
     let form: LogPanelConfig
     let open: (ToolsTab.Page) -> Void
+    /// The activation started just now, on this page, with nothing over it.
+    let takesTyping: () -> Bool
+    @State private var asks = EntrySheet.Asks()
     @Environment(\.logOpensKeyboard) private var opensKeyboard
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             EntrySheet(model: form.model, transmit: form.transmit, slices: form.slices, settings: form.settings, linkUp: form.linkUp,
-                       opensKeyboard: opensKeyboard, place: .panel, holdsScreen: false, study: form.study)
+                       opensKeyboard: opensKeyboard, place: .panel, asks: asks, holdsScreen: false, study: form.study)
                 .padding(12)
                 .workspacePanel()
                 .accessibilityElement(children: .contain)
@@ -735,6 +739,11 @@ private struct ActivationForm: View {
             if form.model.typedCall != nil, !earlier.isEmpty {
                 LogbookChrome.Heading(text: "Worked before")
                 ContactCard(contacts: earlier) { open(LogbookDesk.page($0)) }
+            }
+        }
+        .task {
+            if takesTyping(), opensKeyboard {
+                asks.callsign += 1
             }
         }
     }
@@ -1013,7 +1022,10 @@ private struct LogbookTable: View {
         case .sent: words(contact.record["RST_SENT"])
         case .received: words(contact.record["RST_RCVD"])
         case .name: words(contact.name)
-        case .country: words(contact.place.country)
+        case .country:
+            FlaggedText(text: contact.place.country, country: contact.place.prefix)
+                .logbookFont(14)
+                .foregroundStyle(ChromeColours.text)
         case .confirmed:
             if contact.needsYou {
                 Image(systemName: "questionmark.circle.fill").foregroundStyle(WorkspacePalette.amberText)

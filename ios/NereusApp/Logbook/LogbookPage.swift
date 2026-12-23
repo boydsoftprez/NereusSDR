@@ -161,8 +161,30 @@ struct LogbookScreen: View {
     var logAgain: ((String) -> Void)?
     var form: LogPanelConfig?
     let close: () -> Void
+    @Environment(\.iPadLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
+        pages
+            .overlay(alignment: .bottom) {
+                // The entry sheet has closed over this page. The form beside an activation has the message itself.
+                if let entry = form?.model, let message = entry.message, !hasForm {
+                    LogMessageBar(model: entry, message: message)
+                        .frame(maxWidth: LogMessagePlace.widths[0])
+                        .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+                        .padding(12)
+                }
+            }
+    }
+
+    private var hasForm: Bool {
+        let activations = study.activations
+        return page == .logbook && layout.isIPad && !type.isAccessibilitySize && study.segment == .activate
+            && activations.latest(activations.program)?.end == nil && activations.latest(activations.program) != nil
+    }
+
+    @ViewBuilder
+    private var pages: some View {
         switch page {
         case .logbookStation(let call, let contact):
             StationPage(call: call, contact: contact, model: model, rotor: rotor, open: open, close: close)

@@ -11,8 +11,20 @@ struct LogButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text("LOG")
-                .font(.system(size: 15 * diameter / LogButtonPlace.diameter, weight: .heavy))
+            LogCount { tally in
+                VStack(spacing: 0) {
+                    Text("LOG")
+                        .font(.system(size: 15 * diameter / LogButtonPlace.diameter, weight: .heavy))
+                    if let tally {
+                        Text("\(tally.counted) of \(tally.needed)")
+                            .font(.system(size: 11 * diameter / LogButtonPlace.diameter, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .frame(maxWidth: diameter * 0.82)
+                    }
+                }
+            }
                 .foregroundStyle(WorkspacePalette.glassSelText)
                 .frame(width: diameter, height: diameter)
                 .background(WorkspacePalette.glassSelBot.opacity(0.9), in: Circle())
@@ -23,7 +35,36 @@ struct LogButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Log a contact")
+        .modifier(LogCountSpoken())
         .accessibilityIdentifier("logButton")
+    }
+}
+
+/// A LOG button's face with the count of the activation that runs, or nil.
+/// It counts from this phone's copy of the log, so it needs no connection.
+struct LogCount<Face: View>: View {
+    @ViewBuilder let face: (ActivationModel.Tally?) -> Face
+    @Environment(\.logActivations) private var activations
+
+    var body: some View {
+        if let activations, !activations.running.isEmpty {
+            // A new UTC day begins a new count.
+            TimelineView(.periodic(from: .now, by: 30)) { time in
+                face(activations.tally(at: time.date))
+            }
+            .task(id: activations.readKey) { await activations.read() }
+        } else {
+            face(nil)
+        }
+    }
+}
+
+/// Says the count after the button's name.
+struct LogCountSpoken: ViewModifier {
+    @Environment(\.logActivations) private var activations
+
+    func body(content: Content) -> some View {
+        content.accessibilityValue(activations?.tally(at: Date()).map { "\($0.counted) of \($0.needed) in this activation" } ?? "")
     }
 }
 
@@ -56,4 +97,6 @@ extension EnvironmentValues {
     @Entry var logInColumn = false
     /// And is two columns wide for it, whatever its height (``BandColumnLayout/logMeets(_:bandHeight:leadingInset:)``).
     @Entry var logIsWide = false
+    /// The activations whose count the LOG buttons show.
+    @Entry var logActivations: ActivationModel?
 }

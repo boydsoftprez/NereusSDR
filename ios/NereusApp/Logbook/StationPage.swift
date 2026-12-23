@@ -4,7 +4,6 @@
 import NereusMirror
 import NereusModels
 import SwiftUI
-import UIKit
 
 /// A station, and one contact with it when it was opened from the list
 /// (spec section 9.1). Everything from this phone's copy shows at once;
@@ -83,7 +82,7 @@ struct StationPage: View {
 
     private func top(_ station: LogbookModel.Station) -> some View {
         LogbookChrome.Side(spacing: 12, alignment: .top) {
-            picture
+            StationPhoto(call: call, photo: model.photos[call], side: 96)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: call)
                     .logbookFont(23, .bold, .monospaced)
@@ -96,8 +95,8 @@ struct StationPage: View {
                         .foregroundStyle(ChromeColours.textBright)
                 }
                 let place = place(station)
-                if !place.isEmpty {
-                    Text(verbatim: place)
+                if !place.text.isEmpty {
+                    FlaggedText(text: place.text, country: place.country)
                         .logbookFont(14)
                         .foregroundStyle(ChromeColours.textDim)
                 }
@@ -111,32 +110,14 @@ struct StationPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var picture: some View {
-        Group {
-            if let image = model.photos[call].flatMap(UIImage.init(data:)) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .accessibilityLabel("Photo of \(call) from QRZ")
-            } else {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(ChromeColours.textFaint)
-                    .frame(width: 96, height: 96)
-                    .background(ChromeColours.inset)
-                    .accessibilityHidden(true)
-            }
-        }
-        .frame(width: 96, height: 96)
-        .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
-    }
-
-    private func place(_ station: LogbookModel.Station) -> String {
+    /// Town, state and country, and the country's prefix for its flag.
+    private func place(_ station: LogbookModel.Station) -> (text: String, country: String) {
         let record = model.record(call), logged = station.contact ?? station.earlier.first
-        let country = [logged?.place.country, station.status.place.country, record?.country].compactMap { $0 }.first { !$0.isEmpty }
+        let known = [logged?.place, station.status.place].compactMap { $0 }.first { !$0.country.isEmpty }
+        let country = [known?.country, record?.country].compactMap { $0 }.first { !$0.isEmpty }
         let town = [record?.city, logged?.record["QTH"]].compactMap { $0 }.first { !$0.isEmpty }
         let state = [record?.state, logged?.record["STATE"]].compactMap { $0 }.first { !$0.isEmpty }
-        return [town, state, country].compactMap { $0 }.joined(separator: ", ")
+        return ([town, state, country].compactMap { $0 }.joined(separator: ", "), known?.prefix ?? "")
     }
 
     // MARK: The contact

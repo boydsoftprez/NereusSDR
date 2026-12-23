@@ -5,6 +5,7 @@ import NereusMirror
 import NereusModels
 import Observation
 import SwiftUI
+import UIKit
 
 /// The contact being typed (design section 9.2). Kept by the app, so what
 /// was typed is still there when the sheet is closed and opened again. It
@@ -78,8 +79,17 @@ final class EntryModel {
 
     private(set) var station: LogbookModel.Station?
     private(set) var problem: String?
-    /// The contact just logged, for a line under the form.
-    private(set) var logged: String?
+    /// The contact just logged, with its Undo, for a few seconds (``LogMessageBar``).
+    var message: LogMessage? { said.flatMap { $0.core == logbook.core ? $0 : nil } }
+    private var said: LogMessage?
+    @ObservationIgnored private var fading: Task<Void, Never>?
+    /// How long the message stays; longer while VoiceOver reads the screen.
+    @ObservationIgnored var messageTime: Duration = .seconds(5)
+    /// The radio screen has no room for the message while the transmit meters
+    /// are there; its time starts once it is seen again.
+    @ObservationIgnored var messageIsOutOfSight = false
+    /// What ``station`` was read for.
+    @ObservationIgnored private var readFor = ""
     private(set) var isSaving = false
     /// A field of the iPad's Log panel or card has the typing: the radio
     /// screen then stays where it is under the keyboard.
@@ -218,6 +228,8 @@ final class EntryModel {
     // MARK: Who
 
     var typedCall: String? { LogbookModel.callsign(in: call) }
+    /// Why nothing can be logged or spotted yet, or nil: there is no callsign.
+    var missing: String? { typedCall == nil ? "Enter a callsign." : nil }
     private var record: StationRecord? { typedCall.flatMap(logbook.record) }
     private func known(_ text: String?) -> String { text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
 
@@ -265,12 +277,13 @@ final class EntryModel {
             station = nil
             return
         }
-        let tuned = tuned
+        let tuned = tuned, asked = "\(call)|\(tuned.band)|\(LogText.modeGroup(tuned.mode))"
         let read = await logbook.station(call, contact: nil, band: tuned.band, modeGroup: LogText.modeGroup(tuned.mode))
         guard !Task.isCancelled else {
             return
         }
         station = read
+        readFor = asked
         if logbook.reason == nil, logbook.record(call) == nil {
             try? await Task.sleep(for: rest)
             guard !Task.isCancelled else {
@@ -280,6 +293,9 @@ final class EntryModel {
             await Task { await logbook.lookUp(call) }.value
         }
     }
+
+    /// The main prefix of the country in ``placeText``, for its flag.
+    var placeCountry: String { station?.status.place.prefix ?? "" }
 
     /// Town, state and country, as far as they are known.
     var placeText: String {
@@ -372,7 +388,6 @@ final class EntryModel {
         guard !isSaving else {
             return false
         }
-        logged = nil
         do {
             let fields = try fields()
             let call = fields["CALL"] ?? ""
@@ -380,11 +395,14 @@ final class EntryModel {
             isSaving = true
             defer { isSaving = false }
             // QRZ may still be answering: what it knows then follows.
-            try await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields: fields)),
-                                   detailsLater: logbook.reason == nil && record == nil && logbook.lookups[call] != .unknown)
-            let band = fields["BAND"] ?? "", time = (fields["TIME_ON"] ?? "").prefix(4)
+            let uid = UUID(), set = ChangeSet(title: "Logged \(call)", ContactChange(uid: uid, action: .add, fields: fields))
+            let band = fields["BAND"] ?? "", new = readFor == "\(call)|\(band)|\(LogText.modeGroup(tuned.mode))" ? newText : nil
+            try await logbook.save(set, detailsLater: logbook.reason == nil && record == nil && logbook.lookups[call] != .unknown,
+                                   held: true)
             clear()
-            logged = "Logged \(call), \(band), \(time.prefix(2)):\(time.suffix(2)) UTC."
+            let waits = logbook.reason.map { "\($0), it waits on this \(here)" }
+            show(LogMessage(group: set.group, contact: uid, call: call, core: logbook.core,
+                            text: ["Logged \(call) on \(band)", new, waits].compactMap { $0 }.joined(separator: " \u{00B7} ")))
             return true
         } catch let failure as Problem {
             problem = failure.text
@@ -392,6 +410,70 @@ final class EntryModel {
             problem = LogbookModel.words(error)
         }
         return false
+    }
+
+    /// What is new about the station that is typed, or nil.
+    var newText: String? {
+        guard let status = station?.status else {
+            return nil
+        }
+        return status.newCountry ? "New country" : status.newBand ? "New on this band" : status.newMode ? "New in this mode" : nil
+    }
+
+    // MARK: The message, and its Undo
+
+    private func show(_ message: LogMessage) {
+        fading?.cancel()
+        if let before = said, before.contact != message.contact {
+            logbook.letGo(before.contact)
+        }
+        said = message
+        AccessibilityNotification.Announcement(message.text).post()
+        guard message.kind != .refused else {
+            return
+        }
+        let time = UIAccessibility.isVoiceOverRunning ? messageTime * 4 : messageTime
+        fading = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            while !Task.isCancelled, self?.messageIsOutOfSight == true {
+                try? await Task.sleep(for: time)
+            }
+            if !Task.isCancelled, let self, said?.isUndoing != true {
+                dismissMessage()
+            }
+        }
+    }
+
+    func dismissMessage() {
+        fading?.cancel()
+        if let said {
+            logbook.letGo(said.contact)
+        }
+        said = nil
+    }
+
+    /// Takes the contact just logged out of the log again. One that still
+    /// waits for the Core is out here at once, and the Core gets both changes
+    /// in their order, so it is neither lost nor there twice.
+    func undo() async {
+        guard var now = message, now.kind == .logged, !now.isUndoing else {
+            return
+        }
+        said?.isUndoing = true
+        await logbook.undo(now.group)
+        guard said?.group == now.group else {
+            // Another one was logged meanwhile; its message stands.
+            return
+        }
+        if let refusal = logbook.undoRefusal, refusal.group == now.group {
+            now.kind = .refused
+            now.text = refusal.reason
+        } else {
+            now.kind = .undone
+            now.text = logbook.reason == nil ? "Undone. \(now.call) is out of the log."
+                : "Undone. \(now.call) is out of the log on this \(here), and the Core follows when it can be reached."
+        }
+        show(now)
     }
 
     /// Ready for the next contact: the radio, and where it is logged from, stay.
@@ -402,7 +484,6 @@ final class EntryModel {
         note = ""
         station = nil
         problem = nil
-        logged = nil
         (passedOver, started) = (nil, nil)
     }
 
@@ -420,17 +501,15 @@ final class EntryModel {
         }
     }
 
-    /// The callsign was typed: what was said about the last contact goes.
+    /// The callsign was typed: why the last press did not log goes.
     func typed() {
         if !call.isEmpty {
-            logged = nil
             problem = nil
         }
     }
 
     /// The sheet opened. It reads where the phone is only when that is on.
     func opened() async {
-        logged = nil
         if radio() == nil, !usesOther {
             (usesOther, hadNoRadio) = (true, true)
         } else if radio() != nil, hadNoRadio {
@@ -511,6 +590,7 @@ struct EntrySheet: View {
 
     static let pttDiameter: CGFloat = 62
     private static let radioChoiceID = "entry.radioChoice"
+    private static let messageID = "entry.messagePlace"
     /// A card this wide has its fields on two lines.
     static let wideCard: CGFloat = 520
 
@@ -690,11 +770,16 @@ struct EntrySheet: View {
             // The top line stays put, so the radio and Close are always there.
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 8) {
-                    title
-                    if from {
-                        fromMenu
+                    if from, let message = model.message {
+                        // The low card has no room to keep for it but here, beside the frequency.
+                        LogMessageBar(model: model, message: message, room: 40)
+                    } else {
+                        title
+                        if from {
+                            fromMenu
+                        }
+                        Spacer(minLength: 4)
                     }
-                    Spacer(minLength: 4)
                     if !type.isAccessibilitySize {
                         radioButton
                     }
@@ -714,10 +799,17 @@ struct EntrySheet: View {
                         .padding(.bottom, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .safeAreaInset(edge: .bottom, spacing: 0) { sheetMessage }
                 .onChange(of: choosesRadio) { _, chooses in
                     // The typing keeps the callsign in sight; a low card shows the choice first.
                     if chooses, place == .card {
                         withAnimation { reader.scrollTo(Self.radioChoiceID, anchor: .top) }
+                    }
+                }
+                .onChange(of: model.message) { _, message in
+                    // A low card may be scrolled past it.
+                    if message != nil, place == .card, !from {
+                        reader.scrollTo(Self.messageID, anchor: .top)
                     }
                 }
             }
@@ -742,10 +834,11 @@ struct EntrySheet: View {
                 }
                 .padding(.top, 10)
                 ScrollView {
-                    form
+                    form(wide: false, from: false)
                         .padding(.bottom, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .safeAreaInset(edge: .bottom, spacing: 0) { sheetMessage }
             }
             .padding(.leading, 14)
             .padding(.trailing, 10)
@@ -765,10 +858,20 @@ struct EntrySheet: View {
         }
     }
 
+    /// In the sheet the message is over the form's end, just above its foot.
+    @ViewBuilder
+    private var sheetMessage: some View {
+        if place == .sheet, let message = model.message {
+            LogMessageBar(model: model, message: message)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+        }
+    }
+
     private var form: some View { form(wide: false) }
 
-    /// `wide` is the card's: its fields on two lines.
-    private func form(wide twoLines: Bool) -> some View {
+    /// `wide` is the card's: its fields on two lines. `from` is off where the line over the form has it.
+    private func form(wide twoLines: Bool, from: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let station = model.passedOver {
                 LogbookChrome.Notice(title: nil, text: "This contact is not logged yet, so it was kept.",
@@ -785,10 +888,19 @@ struct EntrySheet: View {
             }
             switch place {
             case .panel:
-                narrow
+                narrow(from: false)
             case .card:
                 if !twoLines {
-                    fromMenu
+                    // The message takes the line over the callsign: under it a low card would hide it.
+                    Group {
+                        if let message = model.message {
+                            LogMessageBar(model: model, message: message, room: 40)
+                        } else {
+                            fromMenu
+                        }
+                    }
+                    .frame(minHeight: 40)
+                    .id(Self.messageID)
                 }
                 cardFields(wide: twoLines)
             case .sheet:
@@ -799,7 +911,7 @@ struct EntrySheet: View {
                     }
                     .frame(minWidth: 500)
                     VStack(alignment: .leading, spacing: 10) {
-                        narrow
+                        narrow(from: from)
                         said()
                     }
                 }
@@ -822,7 +934,18 @@ struct EntrySheet: View {
             gridField
             referenceField
             noteField
+            if !wide, !type.isAccessibilitySize {
+                // As high as the callsign with its caption, and on the same foot.
+                photo(52).padding(.top, 10)
+            }
         }
+    }
+
+    /// The photo the lookup already brought, beside the callsign. Its place is always there.
+    private func photo(_ side: CGFloat) -> some View {
+        let call = model.typedCall ?? ""
+        return StationPhoto(call: call, photo: model.logbook.photos[call], side: side)
+            .accessibilityIdentifier("entry.photo")
     }
 
     /// Everything on one line, on a phone held sideways.
@@ -850,12 +973,19 @@ struct EntrySheet: View {
         }
     }
 
-    private var narrow: some View {
+    private func narrow(from: Bool) -> some View {
         VStack(alignment: .leading, spacing: place == .sheet ? 10 : 8) {
-            if place != .panel {
+            if from {
                 fromMenu
             }
-            callField
+            if type.isAccessibilitySize {
+                callField
+            } else {
+                HStack(alignment: .bottom, spacing: 8) {
+                    callField
+                    photo(place == .sheet ? 56 : 52)
+                }
+            }
             if place != .sheet {
                 // Its room is kept, so the fields under it stay put as the answer comes.
                 VStack(alignment: .leading, spacing: 4) { said() }
@@ -1113,10 +1243,12 @@ struct EntrySheet: View {
 
     @ViewBuilder
     private func said(beside: Bool = false) -> some View {
+        // The card has the message above its fields.
+        let message = place == .card ? nil : messageHere
         if let problem = model.problem {
             line(problem, ConnectChrome.warn, id: "entry.problem")
-        } else if let logged = model.logged {
-            line(logged, WorkspacePalette.litGreenText, id: "entry.logged")
+        } else if let message {
+            LogMessageBar(model: model, message: message, room: 46)
         }
         if model.typedCall != nil, let station = model.station {
             let town = model.placeText
@@ -1125,13 +1257,14 @@ struct EntrySheet: View {
                 let way = model.path.map { "\($0.degrees)\u{00B0}, \($0.distanceText)" } ?? ""
                 LogbookChrome.Side(spacing: 8) {
                     tags(station).fixedSize(horizontal: !type.isAccessibilitySize, vertical: false)
-                    line([town, way].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), ChromeColours.text, id: "entry.place")
+                    line([town, way].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), ChromeColours.text, id: "entry.place",
+                         country: town.isEmpty ? "" : model.placeCountry)
                 }
             } else {
                 tags(station)
             }
             if !beside, !town.isEmpty {
-                line(town, ChromeColours.text, id: "entry.place")
+                line(town, ChromeColours.text, id: "entry.place", country: model.placeCountry)
             }
             if !beside, let path = model.path {
                 line("\(path.degrees)\u{00B0}, \(path.distanceText)", ChromeColours.textDim, id: "entry.path")
@@ -1139,9 +1272,14 @@ struct EntrySheet: View {
             if let note = model.lookupNote {
                 line(note, ChromeColours.textDim, id: "entry.lookup")
             }
-        } else if model.logged == nil, model.problem == nil {
-            line("QRZ and your log fill in the rest.", ChromeColours.textDim, id: "entry.hint")
+        } else if message == nil, model.problem == nil {
+            line((model.typedCall == nil ? "Enter a callsign. " : "") + "QRZ and your log fill in the rest.", ChromeColours.textDim, id: "entry.hint")
         }
+    }
+
+    /// The message where the room under the callsign is kept for it, until the next station is known there.
+    private var messageHere: LogMessage? {
+        place == .sheet || (model.typedCall != nil && model.station != nil) ? nil : model.message
     }
 
     private func tags(_ station: LogbookModel.Station) -> some View {
@@ -1150,19 +1288,15 @@ struct EntrySheet: View {
             if let at = status.duplicateAt {
                 LogbookChrome.Tag(text: "Logged at \(LogbookText.when(at).suffix(5)) on this band and mode", tone: .amber)
             }
-            if status.newCountry {
-                LogbookChrome.Tag(text: "New country", tone: .new)
-            } else if status.newBand {
-                LogbookChrome.Tag(text: "New on this band", tone: .new)
-            } else if status.newMode {
-                LogbookChrome.Tag(text: "New in this mode", tone: .new)
+            if let new = model.newText {
+                LogbookChrome.Tag(text: new, tone: .new)
             }
             LogbookChrome.Tag(text: count == 0 ? "First contact" : LogbookText.worked(count))
         }
     }
 
-    private func line(_ text: String, _ color: Color, id: String) -> some View {
-        Text(verbatim: text)
+    private func line(_ text: String, _ color: Color, id: String, country: String = "") -> some View {
+        FlaggedText(text: text, country: country)
             .logbookFont(14)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
@@ -1180,19 +1314,21 @@ struct EntrySheet: View {
     @ViewBuilder
     private var logRow: some View {
         if let study {
-            StationSpotRow(study: study, identifier: "entry.spot", press: spotStation) { logButton }
+            StationSpotRow(study: study, identifier: "entry.spot", missing: model.missing, press: spotStation) { logButton }
         } else {
             logButton
         }
     }
 
     private var logButton: some View {
-        EntryLogButton(isSaving: model.isSaving, action: submit)
+        EntryLogButton(isSaving: model.isSaving, missing: model.missing, action: submit)
     }
 }
 
 struct EntryLogButton: View {
     let isSaving: Bool
+    /// Why there is nothing to log yet.
+    let missing: String?
     let action: () -> Void
 
     var body: some View {
@@ -1205,7 +1341,8 @@ struct EntryLogButton: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
         }
         .buttonStyle(WorkspaceButtonStyle(.litGreen))
-        .disabled(isSaving)
+        .disabled(isSaving || missing != nil)
+        .accessibilityHint(missing ?? "")
         .accessibilityIdentifier("entry.log")
     }
 }
@@ -1215,9 +1352,9 @@ struct EntryLogButton: View {
 private struct EntryRows: Layout {
     typealias Cell = (field: Int, width: CGFloat?)
 
-    /// Callsign, what is known, Sent, Rcvd, Name, Grid, Their park or summit, Note.
+    /// Callsign, what is known, Sent, Rcvd, Name, Grid, Their park or summit, Note, and the photo where there is room.
     static let wide: [[Cell]] = [[(0, nil), (2, 62), (3, 62), (4, nil), (5, 92)], [(1, nil)], [(6, 170), (7, nil)]]
-    static let narrow: [[Cell]] = [[(0, nil)], [(1, nil)], [(2, 74), (3, 74), (4, nil)], [(5, 130), (6, nil)], [(7, nil)]]
+    static let narrow: [[Cell]] = [[(0, nil), (8, 52)], [(1, nil)], [(2, 74), (3, 74), (4, nil)], [(5, 130), (6, nil)], [(7, nil)]]
     static let single: [[Cell]] = (0..<8).map { [($0, nil)] }
 
     let rows: [[Cell]]

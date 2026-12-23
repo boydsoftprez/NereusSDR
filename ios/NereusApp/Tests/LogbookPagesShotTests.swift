@@ -241,7 +241,7 @@ struct LogbookPagesShotTests {
         "photoUrl": "https://example.invalid/w1qra.jpg",
     ]
 
-    private static func photo() -> Data {
+    static func photo() -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 200, height: 160)).jpegData(withCompressionQuality: 0.8) { context in
             UIColor.systemTeal.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 200, height: 160))

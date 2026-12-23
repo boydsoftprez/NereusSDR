@@ -134,6 +134,11 @@ final class LogbookModel {
     /// Contacts logged without the Core, by Core, that still get their QRZ details.
     @ObservationIgnored private var wanted: [String: [UUID]] = [:]
     @ObservationIgnored private var filling: Task<Void, Never>?
+    /// There is more to fill in than what is being filled in now.
+    @ObservationIgnored private var fillsAgain = false
+    /// Contacts whose Undo is on the screen. Their details wait: filling
+    /// them in is a change after the one Undo takes back, which it would refuse.
+    @ObservationIgnored private var held: Set<UUID> = []
 
     init(client: LogbookClient, folder: URL) {
         self.client = client
@@ -172,6 +177,8 @@ final class LogbookModel {
             core = identity
             filling?.cancel()
             filling = nil
+            fillsAgain = false
+            held = []
             lookups = [:]
             photos = [:]
             done = nil
@@ -374,17 +381,35 @@ final class LogbookModel {
     /// Saves changes here and sends them when there is a Core. It throws
     /// when nothing was saved, also when the log refused it. New contacts
     /// saved without the Core get their QRZ details later; `detailsLater`
-    /// asks that too for one saved before QRZ answered.
-    func save(_ set: ChangeSet, detailsLater: Bool = false) async throws {
+    /// asks that too for one saved before QRZ answered. With `held` they
+    /// wait until ``letGo(_:)``.
+    func save(_ set: ChangeSet, detailsLater: Bool = false, held holds: Bool = false) async throws {
         let away = client.state != .ready || detailsLater
-        let result = try await client.save(set)
+        let added = set.changes.filter { $0.action == .add }.map(\.uid)
+        if holds {
+            held.formUnion(added)
+        }
+        let result: ApplyResult
+        do {
+            result = try await client.save(set)
+        } catch {
+            held.subtract(added)
+            throw error
+        }
         guard result.status != .refused else {
+            held.subtract(added)
             throw LogbookError.refused(result.reason)
         }
-        let added = set.changes.filter { $0.action == .add }.map(\.uid)
         if away, let core, !added.isEmpty, set.source == .operator {
             wanted[core, default: []] += added
             keepWanted()
+            fillWanted()
+        }
+    }
+
+    /// The Undo of a contact just logged is gone: its details are filled in now.
+    func letGo(_ contact: UUID) {
+        if held.remove(contact) != nil {
             fillWanted()
         }
     }
@@ -487,19 +512,27 @@ final class LogbookModel {
 
     /// Contacts logged with no Core get their QRZ details now, blanks only.
     private func fillWanted() {
-        guard client.state == .ready, filling == nil, let core, wanted[core]?.isEmpty == false, client.copy != nil else {
+        guard client.state == .ready, let core, wanted[core]?.contains(where: { !held.contains($0) }) == true, client.copy != nil else {
+            return
+        }
+        guard filling == nil else {
+            fillsAgain = true
             return
         }
         filling = Task { [weak self] in
             await self?.fillAll(of: core)
             if !Task.isCancelled {
                 self?.filling = nil
+                if self?.fillsAgain == true {
+                    self?.fillsAgain = false
+                    self?.fillWanted()
+                }
             }
         }
     }
 
     private func fillAll(of core: String) async {
-        for uid in wanted[core] ?? [] {
+        for uid in wanted[core] ?? [] where !held.contains(uid) {
             guard !Task.isCancelled, client.state == .ready, let copy = client.copy else {
                 return
             }

@@ -248,7 +248,7 @@ struct AwardsSplit: View {
                             Circle()
                                 .fill(row.isConfirmed ? AwardsPage.confirmedColor : AwardsPage.workedColor)
                                 .frame(width: 10, height: 10)
-                            Text(verbatim: row.name)
+                            FlaggedText(text: row.name, country: award == .dxcc ? row.key : "")
                                 .foregroundStyle(ChromeColours.text)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text("\(row.contacts.worked)")
@@ -282,7 +282,7 @@ struct AwardsSplit: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: name)
+                        FlaggedText(text: name, country: award == .dxcc ? key : "")
                             .logbookFont(16, .bold)
                             .foregroundStyle(ChromeColours.textBright)
                         Text(row.map { "\(LogbookText.contacts(contacts.count)), \($0.isConfirmed ? "confirmed" : "not confirmed")" }

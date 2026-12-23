@@ -313,13 +313,14 @@ struct AwardsPage: View {
             LogbookChrome.Reason(text: worked == 0 ? "Nothing worked yet." : "Everything here is confirmed.")
         }
         ForEach(open.prefix(Self.mostRows)) { row in
+            let country = award == .dxcc ? row.key : ""
             if award == .dxcc || award == .grids {
-                Button { find(row.name, nil) } label: { line(row, opens: true) }
+                Button { find(row.name, nil) } label: { line(row, country, opens: true) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows its contacts")
                     .accessibilityIdentifier("awards.\(award.rawValue).\(row.key)")
             } else {
-                line(row, opens: false)
+                line(row, country, opens: false)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("awards.\(award.rawValue).\(row.key)")
             }
@@ -329,10 +330,10 @@ struct AwardsPage: View {
         }
     }
 
-    private func line(_ row: LogAwards.Row, opens: Bool) -> some View {
+    private func line(_ row: LogAwards.Row, _ country: String, opens: Bool) -> some View {
         HStack(spacing: 8) {
             LogbookChrome.Side(alignment: .firstTextBaseline) {
-                Text(verbatim: row.name)
+                FlaggedText(text: row.name, country: country)
                     .logbookFont(15)
                     .foregroundStyle(ChromeColours.textBright)
                     .multilineTextAlignment(.leading)

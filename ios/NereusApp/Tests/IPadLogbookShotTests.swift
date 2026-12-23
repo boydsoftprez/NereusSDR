@@ -78,6 +78,7 @@ struct IPadLogbookShotTests {
         window.windowLevel = .alert + 1
         let host = ShotHosting.host(LogPadRoot(model: screen.model, way: way)
             .environment(\.logOpensKeyboard, false)
+            .environment(\.iPadLayout, IPadLayout.arrangement(horizontal: way == .shared ? .compact : .regular, size: size))
             .environment(\.horizontalSizeClass, way == .shared ? .compact : .regular)
             .preferredColorScheme(.dark))
         host.view.frame = CGRect(origin: .zero, size: size)
@@ -279,6 +280,7 @@ struct IPadLogbookShotTests {
         let screen = try await LogRadioScreen(additions: [.remoteTx, .txStageReadings, .notchAtSlice, .logbook])
         await screen.model.logbook.use(core: "invented core")
         let transmit = screen.model.main.transmit, entry = screen.model.logEntry
+        entry.messageTime = .seconds(60)
         var asks: [String] = []
         transmit.keyObserver = { asks.append($0) }
         defer { transmit.keyObserver = nil }
@@ -295,11 +297,15 @@ struct IPadLogbookShotTests {
                 await ShotWait.laidOut(window)
                 let save = try #require(IPadShotTests.element("entry.log", in: window))
                 #expect(save.accessibilityActivate())
-                #expect(await ShotWait.until { entry.logged?.hasPrefix("Logged \(call), 40m") == true }, "\(entry.problem ?? "")")
+                #expect(await ShotWait.until { entry.message?.text.hasPrefix("Logged \(call) on 40m") == true }, "\(entry.problem ?? "")")
                 // The panel's own rows have it, too.
                 if way != .hidden {
                     #expect(await ShotWait.until { IPadShotTests.element("logPanel.contact.\(call)", in: window) != nil }, "\(way)")
                 }
+                // Its Undo, in the form or on the band.
+                #expect(await ShotWait.until { IPadShotTests.element("entry.undo", in: window) != nil }, "\(way): no Undo")
+                #expect(IPadShotTests.element("entry.undo", in: window)?.accessibilityActivate() == true)
+                #expect(await ShotWait.until { entry.message?.kind == .undone }, "\(way): \(entry.message?.text ?? "")")
             }
         }
         #expect(asks.isEmpty && screen.transmitCommands == sent && !transmit.holding && !transmit.ptt.transmitting)
