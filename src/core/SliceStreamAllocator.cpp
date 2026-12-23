@@ -5,6 +5,9 @@
 // no-port-check: NereusSDR-original. See SliceStreamAllocator.h for
 // the full rationale and Modification history block.
 //
+// Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a stream belongs to one receive
+//                jack. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/SliceStreamAllocator.h"

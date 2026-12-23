@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the extended view is held and the
+//                receive antenna is Setup's on one. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): band stack, band
 //                zoom and meters on a transverter. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -6849,6 +6852,17 @@ std::function<void()> MainWindow::wireWidebandExtensionForTest(
     };
     const auto requestOwner = std::make_shared<LocalRequestOwner>();
     const auto reconcile = [modelRef, spectrumRef, resolve, requestOwner, mayRaiseWideband]() {
+        if (modelRef && spectrumRef) {
+            // The wide view is what the radio's own inputs carry, which a
+            // transverter's frequencies are not among. In both windows.
+            const SliceModel* const shown = resolve();
+            const Transverter& transverter =
+                modelRef->transverterTable().slot(shown ? shown->transverterSlot() : -1);
+            spectrumRef->setExtendedViewHeldReason(transverter.used
+                ? tr("Extended view is not available on %1. It shows only what the radio "
+                     "receives directly.").arg(transverter.name)
+                : QString());
+        }
         if (!modelRef || !spectrumRef || modelRef->role() != RadioModel::Role::Local) {
             return;
         }
@@ -6935,9 +6949,13 @@ std::function<void()> MainWindow::wireWidebandExtensionForTest(
         if (SliceModel* slice = modelRef->sliceById(sliceId)) {
             connect(slice, &SliceModel::streamIndexChanged, spectrumRef.data(),
                     [reconcile](int) { reconcile(); });
+            connect(slice, &SliceModel::transverterSlotChanged, spectrumRef.data(), reconcile);
         }
         reconcile();
     };
+    // A transverter renamed or removed in Setup.
+    connect(&model->transverterTable(), &TransverterTable::slotChanged, spectrum, reconcile);
+    connect(&model->transverterTable(), &TransverterTable::slotRemoved, spectrum, reconcile);
     for (SliceModel* slice : model->slices()) {
         if (slice) { watchSlice(slice->sliceIndex()); }
     }
@@ -19862,6 +19880,7 @@ void MainWindow::watchSlicesForContainers()
             << connect(slice, &SliceModel::filterChanged, this, refresh)
             << connect(slice, &SliceModel::stepHzChanged, this, refresh)
             << connect(slice, &SliceModel::rxAntennaChanged, this, refresh)
+            << connect(slice, &SliceModel::transverterSlotChanged, this, refresh)
             << connect(slice, &SliceModel::txAntennaChanged, this, refresh)
             << connect(slice, &SliceModel::anfEnabledChanged, this, refresh)
             << connect(slice, &SliceModel::snbEnabledChanged, this, refresh)
@@ -20412,6 +20431,7 @@ void MainWindow::onContainerAntennaSelected(ContainerWidget* c, int index)
     constexpr std::array kReceiveButtonJacks{RxJack::Ant1, RxJack::Ant2, RxJack::Ant3,
                                              RxJack::RxOnly1, RxJack::RxOnly2};
     if (index >= 0 && index <= 4) {
+        if (!m_radioModel->receiveInputHeldReason(*slice).isEmpty()) { return; }
         // Buttons 3-4 carry the radio's receive-only input labels
         // (AntennaButtonItem::setHpsdrSku).
         slice->setRxJack(kReceiveButtonJacks[static_cast<size_t>(index)]);

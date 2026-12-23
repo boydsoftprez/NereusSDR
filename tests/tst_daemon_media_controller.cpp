@@ -6,6 +6,8 @@
 // production reaches the source exclusively through RadioModel's tagged tap.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): no wideband view on one. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12: #864: a blocked display peer spans a diversity switch.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-06: Wideband demand counts only for the device controlling the
@@ -115,6 +117,7 @@
 #include "core/DdcAssignment.h"
 #include "core/WidebandFrameAccumulator.h"
 #include "core/HpsdrModel.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/NoiseFloorEstimator.h"
 #include "core/session/StationClient.h"
 #include "core/session/StationServer.h"
@@ -860,6 +863,7 @@ private slots:
     void extendedPermissionFirstCaptureAndSharedEndpointLifetimes();
     void widebandSourceReplacementAndSessionRetirement();
     void aListenersWideViewRaisesNoWidebandDemand();
+    void aWideViewOnATransverterRaisesNoWidebandDemand();
     void aControlChangeMovesWidebandDemandWithNoNewRequest();
     void aControllerLosingAViewOffTheReceiverIsToldWhy_data();
     void aControllerLosingAViewOffTheReceiverIsToldWhy();
@@ -4830,6 +4834,54 @@ void TstDaemonMediaController::extendedPermissionFirstCaptureAndSharedEndpointLi
     QTRY_COMPARE(h.controller.activeEndpointCount(), 0);
     QCOMPARE(h.p2.wbEnableMask(), quint8(0));
     QVERIFY(!h.radio.widebandSourceDescriptor(0));
+    h.finish();
+}
+
+// On a transverter the ADC's own spectrum is not at the slice's frequencies:
+// a window's wide view asks for no capture and no filter bypass, and ends when
+// its slice goes onto one.
+void TstDaemonMediaController::aWideViewOnATransverterRaisesNoWidebandDemand()
+{
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+    Harness h;
+    h.enableWidebandSource();
+    h.establishSession();
+    h.startReadyPeer();
+    QSignalSpy controls(&h.client, &StationClient::mediaControlReceived);
+    auto request = subscription(21, 1, h.sliceId, h.radio.streamCentreHz(h.streamIndex));
+    request.insert(QStringLiteral("extendedView"), true);
+    request.insert(QStringLiteral("spanHz"), 1'000'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(1));
+
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = QStringLiteral("144H");
+    t.beginMhz = 144.0;
+    t.endMhz = 146.0;
+    t.loMhz = 116.0;
+    QVERIFY(h.radio.transverterTable().setSlot(0, t));
+    SliceModel* const slice = h.radio.sliceById(h.sliceId);
+    slice->setFrequency(144'200'000.0);
+    QCOMPARE(slice->transverterSlot(), 0);
+    QTRY_COMPARE(h.p2.wbEnableMask(), quint8(0));
+
+    h.streamIndex = slice->streamIndex();   // the radio's samples follow it
+    request.insert(QStringLiteral("endpointId"), 22);
+    request.insert(QStringLiteral("centreHz"), h.radio.streamCentreHz(h.streamIndex));
+    request.insert(QStringLiteral("spanHz"), 48'000.0);
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QTRY_VERIFY(([&] {
+        h.feedRadio();
+        return !messageFor(controls, QStringLiteral("context"), 22).isEmpty();
+    })());
+    const auto wideband = WidebandDisplayContext::fromJson(
+        messageFor(controls, QStringLiteral("context"), 22)
+            .value(QStringLiteral("wideband")).toObject());
+    QVERIFY(wideband && !wideband->available && !wideband->active);
+    QCOMPARE(h.p2.wbEnableMask(), quint8(0));
     h.finish();
 }
 

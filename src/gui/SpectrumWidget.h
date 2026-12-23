@@ -1,4 +1,6 @@
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): setExtendedViewHeldReason. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): band zoom shows
 //                a transverter's range. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -3017,6 +3019,15 @@ public slots:
     /// extendedMode is the derived actual state that drives the signal.
     void setExtendedViewAllowed(bool allowed);
     bool extendedViewAllowed() const { return m_extendedViewAllowed; }
+    /// Why this pan has no extended view whatever the operator allows, or
+    /// empty: its slice is on a transverter. In a remote window too.
+    void setExtendedViewHeldReason(const QString& reason);
+    QString extendedViewHeldReason() const { return m_extendedViewHeldReason; }
+    /// Allowed, and nothing holds it.
+    bool extendedViewUsable() const
+    {
+        return m_extendedViewAllowed && m_extendedViewHeldReason.isEmpty();
+    }
     // Local radio/ADC eligibility, independent of the saved operator toggle.
     // The pan bridge supplies this once the radio descriptor is known.
     void setLocalWidebandAvailable(bool available);
@@ -3891,6 +3902,7 @@ private:
     QVector<float> m_widebandBinsAdc0;
     QVector<float> m_widebandBinsAdc1;
     bool           m_extendedViewAllowed{true};
+    QString        m_extendedViewHeldReason;
     // Preserve preconnection/standalone restore geometry until the pan bridge
     // binds a known board/protocol/ADC capability. This is not a saved setting.
     bool           m_localWidebandAvailable{true};

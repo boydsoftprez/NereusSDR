@@ -22,6 +22,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): showReceiveInput. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setTransverterButtons, the band
 //                flyout's row of transverters. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -452,6 +454,11 @@ private:
     // Stored so the widget→model connection ordering inside setRadioModel
     // can replicate the per-pan rebind pattern used for VAX.
     QMetaObject::Connection m_rxAntConn;
+    QMetaObject::Connection m_rxJackConn;
+    QMetaObject::Connection m_transverterConn;
+    /// The RX antenna list: the pan slice's receive input, and on a
+    /// transverter, whose input Setup chooses, off with that reason.
+    void showReceiveInput();
     QMetaObject::Connection m_txAntConn;
 
     // ── Display pill (display pill plan Task 16) ─────────────────────────

@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the transverter's name. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-05-27 Created in C++20/Qt6 for NereusSDR by J.J. Boyd (KG4VCF),
 //              with AI-assisted transformation via Anthropic Claude Code.
 // =================================================================
@@ -33,11 +35,14 @@ struct BoardCapabilities;
 /// (e.g. "Chain N - current" / "(switches chain)"). Emits
 /// `antennaSelected(sliceIndex, antennaName)` on user pick; consumer
 /// applies the change through AlexController.
+/// On a transverter, named by `transverterName`, the input is Setup's: the
+/// antennas are listed, off, with that reason.
 class AntennaPickerMenu : public QMenu {
     Q_OBJECT
 public:
     AntennaPickerMenu(SliceModel* slice, AlexController* alex,
-                       const BoardCapabilities& caps, QWidget* parent = nullptr);
+                       const BoardCapabilities& caps, QWidget* parent = nullptr,
+                       const QString& transverterName = {});
     ~AntennaPickerMenu() override;
 
 signals:

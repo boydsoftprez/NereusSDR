@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. See TransverterFacade.h.
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): on or off counts as a transmit
+//                setting. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
 #include "core/accessories/TransverterFacade.h"
@@ -276,7 +278,8 @@ QString TransverterFacade::applyRemoteEdit(int slot, const QJsonObject& fields)
 
 bool TransverterFacade::changesTransmit(const QJsonObject& fields)
 {
-    for (const char* const name : {"beginMhz", "endMhz", "loMhz", "loErrorKhz", "transmitThrough"}) {
+    for (const char* const name : {"enabled", "beginMhz", "endMhz", "loMhz", "loErrorKhz",
+                                   "transmitThrough"}) {
         if (fields.contains(QLatin1String(name))) {
             return true;
         }

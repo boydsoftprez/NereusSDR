@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): on or off needs transmit
+//                permission; the PA rows' key. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-22 - Written for NereusSDR by J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
 // =================================================================
@@ -268,8 +271,10 @@ private slots:
         profile.setAdjust(Band::VHF0, 3, 1.5f);
         profile.setMaxPower(Band::VHF13, 7.0f);
         const QString key = QStringLiteral("hardware/%1/pa/profile/Bench").arg(kMac);
+        const QString rowsKey = QStringLiteral("hardware/%1/pa/transverterProfile/Bench").arg(kMac);
         Core core;
         core.settings->setValue(key, profile.dataToString());
+        core.settings->setValue(rowsKey, profile.transverterRowsToString());
         Device a;
         Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
         core.pair(a);
@@ -277,9 +282,11 @@ private slots:
         LoopbackTransport* current = core.signIn(a, features(true));
         LoopbackTransport* older = core.signIn(b, features(false));
         QCOMPARE(settingSent(current, key), profile.dataToString());
+        QCOMPARE(settingSent(current, rowsKey), profile.transverterRowsToString());
         const QString sent = settingSent(older, key);
-        QCOMPARE(sent.split(QLatin1Char('|')).size(),
-                 int(PaProfile::kSerializedFieldCountNoTransverters));
+        QCOMPARE(sent, profile.dataToString());
+        QCOMPARE(sent.split(QLatin1Char('|')).size(), 171);
+        QVERIFY(settingSent(older, rowsKey).isEmpty());
 
         QStringList edited = sent.split(QLatin1Char('|'));
         edited[3 + int(Band::Band20m)] = QStringLiteral("44.4");
@@ -288,6 +295,7 @@ private slots:
         QTRY_VERIFY(core.settings->value(key).toString() != profile.dataToString());
         PaProfile stored;
         QVERIFY(stored.dataFromString(core.settings->value(key).toString()));
+        QVERIFY(stored.transverterRowsFromString(core.settings->value(rowsKey).toString()));
         QCOMPARE(stored.getGainForBand(Band::Band20m), 44.4f);
         QCOMPARE(stored.getGainForBand(Band::VHF0), 41.5f);
         QCOMPARE(stored.getAdjust(Band::VHF0, 3), 1.5f);
@@ -430,6 +438,7 @@ private slots:
         const QString refusal = reason(core.invoke(app, "transverter.remove", {int64("slot", 0)}));
         QVERIFY(!refusal.isEmpty());
         const QList<std::pair<QString, QJsonValue>> transmit{
+            {QStringLiteral("enabled"), false},
             {QStringLiteral("beginMhz"), 144.5},
             {QStringLiteral("endMhz"), 145.0},
             {QStringLiteral("loMhz"), 115.0},
@@ -584,6 +593,10 @@ private slots:
         app->sendText(SessionMessages::encode(SessionMessages::settingsWrite(
             key, profile.dataToString(), QStringLiteral("app"))));
         QTRY_COMPARE(core.settings->value(key).toString(), profile.dataToString());
+        const QString rowsKey = QStringLiteral("hardware/%1/pa/transverterProfile/Bench").arg(kMac);
+        app->sendText(SessionMessages::encode(SessionMessages::settingsWrite(
+            rowsKey, profile.transverterRowsToString(), QStringLiteral("app"))));
+        QTRY_COMPARE(core.settings->value(rowsKey).toString(), profile.transverterRowsToString());
 
         QStringList list = latest(app->received(), QStringLiteral("alexAntennas"),
                                   QStringLiteral("rxAntennas")).toString().split(QLatin1Char(','));

@@ -16670,8 +16670,8 @@ void RadioModel::commitStreamSampleRateChange(
         if (m_receiverManager) {
             m_receiverManager->setReceiverFrequency(
                 st,
-                static_cast<quint64>(
-                    m_streamAllocator.streamCentreHz(st)));
+                static_cast<quint64>(std::llround(
+                    m_streamAllocator.streamCentreHz(st))));
             m_receiverManager->setReceiverSampleRate(
                 st, m_streamAllocator.streamSampleRateHz(st));
         }
@@ -16940,7 +16940,7 @@ void RadioModel::activateStreamAt(int streamIndex, double centreHz, int claimRat
         // lock.
         m_receiverManager->forceHardwareFrequency(
             streamIndex,
-            static_cast<quint64>(centreHz));
+            static_cast<quint64>(std::llround(centreHz)));
         if (!self) { return; }
     }
     emit streamCentreChanged(
@@ -25445,7 +25445,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
     if (m_streamAllocator.isStreamActive(0)) {
         int hwRx = m_receiverManager->receiverConfig(0).hardwareRx;
         if (hwRx < 0) { hwRx = 0; }
-        const quint64 freqHz = static_cast<quint64>(m_streamAllocator.streamCentreHz(0));
+        const quint64 freqHz = static_cast<quint64>(std::llround(m_streamAllocator.streamCentreHz(0)));
         QMetaObject::invokeMethod(m_connection, [conn = m_connection, hwRx, freqHz]() {
             conn->setReceiverFrequency(hwRx, freqHz);
         });
@@ -28297,7 +28297,7 @@ void RadioModel::seedConnectFrequency(SliceModel* slice)
     if (streamIndex >= 0 && m_receiverManager) {
         const double centreHz = m_streamAllocator.streamCentreHz(streamIndex);
         m_receiverManager->setReceiverFrequency(
-            streamIndex, static_cast<quint64>(centreHz));
+            streamIndex, static_cast<quint64>(std::llround(centreHz)));
     }
 
     // Seed the transmit frequency from the TX-bound slice, which on
@@ -29007,6 +29007,19 @@ RxJack RadioModel::effectiveJack(const SliceModel& slice) const
 {
     // A remote window's slices name the jack the Core resolved.
     return m_role == Role::Local ? heardRxJack(rxAntennaOf(slice)) : slice.rxJack();
+}
+
+QString RadioModel::receiveInputHeldReason(const SliceModel& slice) const
+{
+    const Transverter& transverter = m_transverterTable.slot(slice.transverterSlot());
+    return transverter.used && !transverter.name.isEmpty()
+        ? tr("Set by %1 in Setup").arg(transverter.name) : QString();
+}
+
+QString RadioModel::receiveInputLabel(const SliceModel& slice) const
+{
+    return receiveInputHeldReason(slice).isEmpty()
+        ? slice.rxAntenna() : jackLabel(slice.rxJackSku(), effectiveJack(slice));
 }
 
 void RadioModel::followRxJackOf(SliceModel* slice, const SliceModel& other)
@@ -32451,6 +32464,13 @@ void RadioModel::wireWidebandConnection()
             }, Qt::AutoConnection);
         }, Qt::AutoConnection);
     }, Qt::DirectConnection);
+}
+
+std::optional<double> RadioModel::widebandAdcRateForSlice(int sliceId) const
+{
+    const SliceModel* const slice = sliceById(sliceId);
+    return slice != nullptr && slice->transverterSlot() < 0
+        ? widebandAdcRateHz(sliceAdcIndex(sliceId)) : std::nullopt;
 }
 
 std::optional<double> RadioModel::widebandAdcRateHz(int adc) const
@@ -44165,7 +44185,8 @@ std::optional<RadioModel::WidebandDemandRoute>
 RadioModel::widebandDemandRoute(const SliceModel* slice) const
 {
     if (role() != Role::Local || m_widebandDemandRetiring
-        || !slice || sliceById(slice->sliceIndex()) != slice) {
+        || !slice || sliceById(slice->sliceIndex()) != slice
+        || slice->transverterSlot() >= 0) {   // nothing of it is in that view
         return std::nullopt;
     }
     const int stream = slice->streamIndex();

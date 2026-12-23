@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): no extended view is asked for on
+//                one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-14 - Capture decoded RX display inputs before presentation.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Hold the mini display's dBm range between subscription
@@ -1040,7 +1042,7 @@ QJsonObject requestFor(SpectrumWidget* widget, SliceModel* slice,
     if (remoteWidebandAvailable) {
         // This is permission, not current demand. Core derives demand from
         // the accepted span and reports the resulting active state.
-        request.insert(QStringLiteral("extendedView"), widget->extendedViewAllowed());
+        request.insert(QStringLiteral("extendedView"), widget->extendedViewUsable());
     }
     if (inputs.decimation) {
         // Parity Task 17 (R-R3-01): spectrumGrantVersion 2.

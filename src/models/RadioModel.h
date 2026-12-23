@@ -2205,6 +2205,9 @@ public:
     /// Configured Thetis/local RF geometry, not a measured P2 sample rate.
     /// An unsupported/offline source or invalid rate has no offer.
     std::optional<double> widebandAdcRateHz(int adc) const;
+    /// The same for a slice's ADC. Empty on a transverter: the ADC's own
+    /// spectrum is not at its frequencies.
+    std::optional<double> widebandAdcRateForSlice(int sliceId) const;
     /// Owner-thread snapshots. Retired capture/configuration tokens are
     /// checked on reads as well as publication, including before queued
     /// retirement notifications have reached this model.
@@ -2567,6 +2570,12 @@ public:
     /// SameAsIfBand the jack of the IF band's Antenna Control row. XVTR IN
     /// only on a transverter.
     RxJack effectiveJack(const SliceModel& slice) const;
+    /// Why `slice`'s receive input cannot be picked outside Setup: it is on a
+    /// transverter, whose input is chosen there. Empty off one.
+    QString receiveInputHeldReason(const SliceModel& slice) const;
+    /// The receive input to show for `slice`: on a transverter the jack it
+    /// really receives on, else its own pick.
+    QString receiveInputLabel(const SliceModel& slice) const;
     /// The jack `band`'s Antenna Control row gives a slice on `band`.
     RxJack bandRxJack(Band band) const;
     /// `jack` as a slice on `band` can have it: XVTR IN on a band with no

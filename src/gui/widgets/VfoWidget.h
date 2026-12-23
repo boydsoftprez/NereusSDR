@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the frequencies a typed number may
+//                reach. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): setTransverter, the name tag, the
 //                IF line and the held receive antenna button. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -470,7 +472,7 @@ public:
     // a plain number (best-fit unit by Red Pitaya range). Separate from the
     // returnPressed lambda so the logic is unit-testable. See issue #73.
     // `admits` says whether a frequency above 61.44 MHz can be tuned (a
-    // transverter covers it), for a plain number in MHz.
+    // transverter covers it), for a plain number in MHz, kHz or Hz.
     static double parseUserFrequency(const QString& raw,
                                      const std::function<bool(double)>& admits = {});
 

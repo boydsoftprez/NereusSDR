@@ -6,6 +6,8 @@
 // frequency on the air; the receivers and the radio read the IF.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): typed kHz and Hz, and the rounded
+//                IF. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the move onto one waits for the
 //                release to end. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -285,6 +287,26 @@ private slots:
         QCOMPARE(VfoWidget::parseUserFrequency(QStringLiteral("7230"), admits), 7230000.0);
         QCOMPARE(VfoWidget::parseUserFrequency(QStringLiteral("145"), admits),
                  VfoWidget::parseUserFrequency(QStringLiteral("145")));
+    }
+
+    void a_plain_number_in_kilohertz_or_hertz_reaches_a_transverter()
+    {
+        // 144H: 144 to 146 MHz.
+        const auto admits = [](double hz) { return hz >= 144.0e6 && hz <= 146.0e6; };
+        for (const auto& [text, hz] : {std::pair{QStringLiteral("144200"), 144200000.0},
+                                       std::pair{QStringLiteral("144200000"), 144200000.0},
+                                       std::pair{QStringLiteral("145"), 145000000.0},
+                                       // The radio's own bands read as ever.
+                                       std::pair{QStringLiteral("14200"), 14200000.0},
+                                       std::pair{QStringLiteral("14200000"), 14200000.0},
+                                       std::pair{QStringLiteral("14"), 14000000.0},
+                                       std::pair{QStringLiteral("150200"), 150200.0}}) {
+            QCOMPARE(VfoWidget::parseUserFrequency(text, admits), hz);
+            QCOMPARE(FrequencyInstrument::parseUserFrequency(text, admits), hz);
+        }
+        // No transverter: as before.
+        QCOMPARE(VfoWidget::parseUserFrequency(QStringLiteral("144200")), 144200.0);
+        QCOMPARE(FrequencyInstrument::parseUserFrequency(QStringLiteral("144200")), 144200.0);
     }
 
     void the_first_visit_opens_mid_range_in_usb_and_the_next_where_it_was()

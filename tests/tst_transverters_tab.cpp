@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the On box without transmit
+//                settings. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - The pins tab's name on a Hermes Lite 2, and transmit settings
@@ -358,6 +360,8 @@ private slots:
         Bench b;
         b.find<QPushButton>("transverterAdd")->click();
         b.set("transverterBegin", 144.0);
+        b.set("transverterEnd", 146.0);
+        b.set("transverterLo", 116.0);
         const QString why = QStringLiteral("Not from this window.");
         b.tab->setTransmitNotOffered(why);
         for (const char* const name : {"transverterRemove", "transverterBegin", "transverterEnd",
@@ -367,9 +371,19 @@ private slots:
             QVERIFY2(!widget->isEnabled(), name);
             QCOMPARE(widget->toolTip(), why);
         }
+        // Its On box too, which says whether it transmits at all, and still
+        // after the list has been shown again.
+        QCheckBox* const on = b.find<QTableWidget>("transverterList")->findChild<QCheckBox*>();
+        QVERIFY(on != nullptr && !on->isEnabled());
+        QCOMPARE(on->toolTip(), why);
+        Transverter renamed = b.table().slot(0);
+        renamed.name = QStringLiteral("2M");
+        QVERIFY(b.table().setSlot(0, renamed));
+        QVERIFY(!b.find<QTableWidget>("transverterList")->findChild<QCheckBox*>()->isEnabled());
         QVERIFY(b.find<QDoubleSpinBox>("transverterRxGain")->isEnabled());
         QVERIFY(b.find<QCheckBox>("transverterRxPin1")->isEnabled());
         b.tab->setTransmitNotOffered({});
+        QVERIFY(b.find<QTableWidget>("transverterList")->findChild<QCheckBox*>()->isEnabled());
         QVERIFY(b.find<QPushButton>("transverterRemove")->isEnabled());
     }
 

@@ -13,20 +13,43 @@
 //   5. No panadapter (nullptr) → no crash; buttons default to "ANT1".
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the jack in use, and why it cannot
+//                be changed. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: the button shows the slice's own antenna. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include <QApplication>
 
+#include "core/UnbuiltFeatureList.h"
 #include "core/accessories/AlexController.h"
 #include "gui/applets/RxApplet.h"
 #include "models/Band.h"
 #include "models/PanadapterModel.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
+
+#include <QPushButton>
+#include <QScopeGuard>
 
 using namespace NereusSDR;
+
+namespace {
+
+Transverter transverterNamed(const QString& name)
+{
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = name;
+    t.beginMhz = 144.0;
+    t.endMhz = 146.0;
+    t.loMhz = 116.0;
+    return t;
+}
+
+} // namespace
 
 class TestRxAppletAntennaButtons : public QObject {
     Q_OBJECT
@@ -134,6 +157,56 @@ private slots:
         QCoreApplication::processEvents();
 
         QCOMPARE(applet.activeRxAntennaForTest(), 3);
+    }
+
+    // On a transverter Setup chooses the receive input, so the button is off
+    // with the flag's reason, under whatever name the transverter has now.
+    void transverter_holds_the_receive_button()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::Saturn);
+        model.addPanadapter();
+        QVERIFY(model.transverterTable().setSlot(0, transverterNamed(QStringLiteral("144H"))));
+        SliceModel* const slice = model.sliceById(model.addSlice());
+        slice->setFrequency(14200000.0);
+        RxApplet applet(slice, &model);
+        auto* const rx = applet.findChild<QPushButton*>(QStringLiteral("m_rxAntBtn"));
+        auto* const tx = applet.findChild<QPushButton*>(QStringLiteral("m_txAntBtn"));
+        QVERIFY(rx && tx);
+        QVERIFY(rx->isEnabled());
+        const QString usual = rx->toolTip();
+
+        slice->setFrequency(144200000.0);
+        QCOMPARE(slice->transverterSlot(), 0);
+        QVERIFY(!rx->isEnabled());
+        QCOMPARE(rx->toolTip(), QStringLiteral("Set by 144H in Setup"));
+        QCOMPARE(rx->accessibleDescription(), QStringLiteral("Set by 144H in Setup"));
+        QVERIFY(tx->isEnabled());
+
+        QVERIFY(model.transverterTable().setSlot(0, transverterNamed(QStringLiteral("2M"))));
+        QCOMPARE(rx->toolTip(), QStringLiteral("Set by 2M in Setup"));
+
+        // Listening to another device's slice holds it too, and lets go to this.
+        VfoWidget::SliceAccess held;
+        held.state = VfoWidget::SliceAccess::State::Listening;
+        held.heldReason = QStringLiteral("held");
+        applet.setSliceAccess(held);
+        QVERIFY(!rx->isEnabled());
+        applet.setSliceAccess({});
+        QVERIFY(!rx->isEnabled());
+        QCOMPARE(rx->toolTip(), QStringLiteral("Set by 2M in Setup"));
+
+        // Left while listening: live again when the hold ends.
+        applet.setSliceAccess(held);
+        slice->setFrequency(14200000.0);
+        QCOMPARE(slice->transverterSlot(), -1);
+        QVERIFY(!rx->isEnabled());
+        applet.setSliceAccess({});
+        QVERIFY(rx->isEnabled());
+        QCOMPARE(rx->toolTip(), usual);
+        QVERIFY(rx->accessibleDescription().isEmpty());
     }
 
     // Scenario 5: no panadapter → no crash, buttons default to "ANT1".

@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the extended view can be held with
+//                a reason. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): band zoom shows
 //                a transverter's range. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -11587,7 +11589,7 @@ void SpectrumWidget::setWidebandAdcRateHz(double rateHz)
 // the operator override still pins a pan to its DDC.
 double SpectrumWidget::maxZoomOutBandwidthHz() const
 {
-    if (!m_extendedViewAllowed || m_sampleRateHz <= 0.0) {
+    if (!extendedViewUsable() || m_sampleRateHz <= 0.0) {
         return m_sampleRateHz;
     }
     if (m_remoteSpectrum) {
@@ -11792,6 +11794,16 @@ void SpectrumWidget::setLocalWidebandAvailable(bool available)
     recomputeExtendedMode();
 }
 
+void SpectrumWidget::setExtendedViewHeldReason(const QString& reason)
+{
+    m_extendedViewHeldReason = reason;
+    // As setExtendedViewAllowed(false): the span on screen comes back too.
+    if (!reason.isEmpty() && m_sampleRateHz > 0.0 && m_bandwidthHz > m_sampleRateHz) {
+        applyViewWindowForExtendedClamp(m_sampleRateHz);
+    }
+    recomputeExtendedMode();
+}
+
 void SpectrumWidget::setExtendedViewAllowed(bool allowed)
 {
     if (m_extendedViewAllowed == allowed) {
@@ -11934,9 +11946,9 @@ void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
 void SpectrumWidget::recomputeExtendedMode()
 {
     const bool actual = m_remoteSpectrum
-        ? m_extendedViewAllowed && m_remoteWidebandAvailable
+        ? extendedViewUsable() && m_remoteWidebandAvailable
             && m_remoteWidebandActive
-        : m_extendedViewAllowed && m_localWidebandAvailable
+        : extendedViewUsable() && m_localWidebandAvailable
             && m_sampleRateHz > 0.0 && m_bandwidthHz > m_sampleRateHz;
     if (m_extendedMode == actual) { return; }
     m_extendedMode = actual;

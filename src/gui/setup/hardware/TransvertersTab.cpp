@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the On box is a transmit setting.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Works in a remote window (TransverterFacade), and names the
@@ -834,11 +836,14 @@ void TransvertersTab::refreshList()
         const QSignalBlocker blocker(box);
         const bool complete = t.beginMhz < t.endMhz && ifTunable(t);
         box->setChecked(t.enabled);
-        box->setEnabled(complete || t.enabled);
+        // On or off says whether it transmits.
+        const bool offered = m_transmitNotOffered.isEmpty();
+        box->setEnabled(offered && (complete || t.enabled));
         box->parentWidget()->setStyleSheet(enabledCellStyle(used.at(row) == m_slot));
         box->setAccessibleName(tr("%1 on").arg(t.name));
-        box->setToolTip(complete ? tr("Off keeps the settings but takes %1 out of use.").arg(t.name)
-                                 : ifText(t));
+        box->setToolTip(!offered ? m_transmitNotOffered
+                        : complete ? tr("Off keeps the settings but takes %1 out of use.").arg(t.name)
+                                   : ifText(t));
     }
     if (const int row = int(used.indexOf(m_slot)); row >= 0 && m_list->currentRow() != row) {
         m_list->setCurrentCell(row, kColumnName);

@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the receive buttons are off on
+//                one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26  J.J. Boyd / KG4VCF  Container item parity Task 50.
 //                                    AI-assisted via Anthropic Claude
 //                                    Code.
@@ -31,6 +33,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QLabel>
+#include <QScopeGuard>
 #include <QSignalSpy>
 
 #include <array>
@@ -40,6 +43,7 @@
 #include "core/MoxController.h"
 #include "core/RadioDiscovery.h"
 #include "core/TxSliceArbiter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
 #include "gui/UnbuiltFeatures.h"
@@ -51,6 +55,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 
@@ -303,6 +308,53 @@ private slots:
             QCOMPARE(flipped->count(), 0);
             QVERIFY(!model->moxController()->isMox());
         }
+        QVERIFY(sessions.replace({}, false));
+    }
+
+    // On a transverter Setup chooses the receive input: the six receive
+    // buttons say so and do nothing, the transmit ones stay.
+    void transverterHoldsTheReceiveButtons()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        GuiSessionCoordinator sessions;
+        QVERIFY(sessions.replace({}, false));
+        RadioModel* const model = sessions.window()->radioModel();
+        Transverter t;
+        t.used = true;
+        t.enabled = true;
+        t.name = QStringLiteral("144H");
+        t.beginMhz = 144.0;
+        t.endMhz = 146.0;
+        t.loMhz = 116.0;
+        QVERIFY(model->transverterTable().setSlot(0, t));
+        SliceModel* const slice = ensureSlice(model);
+        slice->setFrequency(14074000.0);
+        ContainerWidget* const container =
+            model->containerManager()->createContainer(1, DockMode::OverlayDocked);
+        auto* const meter = new MeterWidget();
+        container->setContent(meter);
+        auto* const ant = new AntennaButtonItem();
+        meter->addItem(ant);
+        container->wireInteractiveItem(ant);
+        ant->setProperty("containerSourceContext", QJsonObject{{"sliceId", slice->sliceIndex()}});
+        slice->setRxAntenna(QStringLiteral("ANT1"));
+        QVERIFY(ant->isButtonAvailable(0));
+
+        slice->setFrequency(144200000.0);
+        QCOMPARE(slice->transverterSlot(), 0);
+        for (int i = 0; i < AntennaButtonItem::kFirstTxButton; ++i) {
+            QVERIFY2(!ant->isButtonAvailable(i), qPrintable(QString::number(i)));
+            QCOMPARE(ant->buttonUnavailableReason(i), QStringLiteral("Set by 144H in Setup"));
+        }
+        QVERIFY(ant->isButtonAvailable(AntennaButtonItem::kFirstTxButton));
+        t.name = QStringLiteral("2M");
+        QVERIFY(model->transverterTable().setSlot(0, t));
+        QCOMPARE(ant->buttonUnavailableReason(0), QStringLiteral("Set by 2M in Setup"));
+
+        slice->setFrequency(14074000.0);
+        QCOMPARE(slice->transverterSlot(), -1);
+        QVERIFY(ant->isButtonAvailable(0));
         QVERIFY(sessions.replace({}, false));
     }
 };

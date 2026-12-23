@@ -83,6 +83,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a plain number in kHz or Hz
+//                reaches one too. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a plain number in MHz reaches a
 //                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-28 - A digit's wheel takes one step per mouse notch, or per
@@ -767,7 +770,9 @@ double FrequencyInstrument::parseUserFrequency(const QString& raw,
     if (asMHz >= kMinHz && asMHz <= kMaxHz) { return asMHz; }
     if (asMHz > kMaxHz && admits && admits(asMHz)) { return asMHz; }
     if (asKHz >= kMinHz && asKHz <= kMaxHz) { return asKHz; }
+    if (asKHz > kMaxHz && admits && admits(asKHz)) { return asKHz; }
     if (asHz  >= kMinHz && asHz  <= kMaxHz) { return asHz;  }
+    if (asHz > kMaxHz && admits && admits(asHz)) { return asHz; }
     // No interpretation in range: fall back to MHz; caller will clamp.
     return asMHz;
 }

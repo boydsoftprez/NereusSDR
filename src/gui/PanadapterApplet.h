@@ -19,6 +19,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the menu's Extended view entry is
+//                off on one, with the reason. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-07  J.J. Boyd (KG4VCF): the status strip, the "no slice" hint
 //               and Take a receiver ask for a native window on macOS with
 //               native siblings off, so they stay above the native spectrum

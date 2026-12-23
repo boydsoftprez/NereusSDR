@@ -1051,6 +1051,12 @@ QMenu* PanadapterApplet::buildContextMenu(QObject* parent)
     QAction* extAct = menu->addAction(tr("Extended view (wideband wings)"));
     extAct->setCheckable(true);
     extAct->setChecked(m_extendedViewEnabled);
+    if (const QString held = m_spectrum ? m_spectrum->extendedViewHeldReason() : QString();
+        !held.isEmpty()) {
+        menu->setToolTipsVisible(true);
+        extAct->setEnabled(false);
+        extAct->setToolTip(held);
+    }
     connect(extAct, &QAction::toggled, this, &PanadapterApplet::setExtendedViewEnabled);
 
     return menu;

@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the receive antenna buttons are
+//                off on one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the slice's own band. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-06 - Band stack plan Task 8: a band grid press goes through the
@@ -250,6 +252,7 @@ mw0lge@grange-lane.co.uk
 #include "core/session/PureSignalSessionFacade.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/containers/ContainerWidget.h"
+#include "gui/meters/AntennaButtonItem.h"
 #include "gui/meters/BandButtonItem.h"
 #include "gui/meters/ButtonBoxItem.h"
 #include "models/Band.h"
@@ -1342,8 +1345,16 @@ QString ContainerButtonDispatcher::clickTransmitSetting(Id id, int rxSource)
 void ContainerButtonDispatcher::applySliceAvailability(ButtonBoxItem* box, int rxSource) const
 {
     if (!box) { return; }
-    if (sliceFor(rxSource)) {
+    if (const SliceModel* const slice = sliceFor(rxSource)) {
         box->setAllButtonsAvailable(true);
+        // On a transverter Setup chooses the receive input.
+        const QString held = qobject_cast<AntennaButtonItem*>(box) != nullptr
+            ? m_model->receiveInputHeldReason(*slice) : QString();
+        if (!held.isEmpty()) {
+            for (int i = 0; i < AntennaButtonItem::kFirstTxButton; ++i) {
+                box->setButtonAvailable(i, false, held);
+            }
+        }
     } else {
         box->setAllButtonsAvailable(false, sliceUnavailableReason(rxSource));
     }

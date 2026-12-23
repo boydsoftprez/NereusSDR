@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a plain number in kHz or Hz
+//                reaches one too. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the transverter's name tag, the IF
 //                line under the header, and the receive antenna button held
 //                on the transverter's jack. J.J. Boyd (KG4VCF), AI-assisted
@@ -5190,7 +5193,7 @@ void VfoWidget::populateContextMenu(QMenu& menu)
         if (SliceModel* slice = contextMenuSliceForTest()) {
             AlexController* alex = &m_radioModel->alexControllerMutable();
             const BoardCapabilities& caps = m_radioModel->boardCapabilities();
-            auto* picker = new AntennaPickerMenu(slice, alex, caps, &menu);
+            auto* picker = new AntennaPickerMenu(slice, alex, caps, &menu, m_transverterName);
             picker->setTitle(QStringLiteral("Antenna >"));
             menu.addMenu(picker);
             connect(picker, &AntennaPickerMenu::antennaSelected, this,
@@ -5403,7 +5406,9 @@ double VfoWidget::parseUserFrequency(const QString& raw,
     if (asMHz >= kMinHz && asMHz <= kMaxHz) { return asMHz; }
     if (asMHz > kMaxHz && admits && admits(asMHz)) { return asMHz; }
     if (asKHz >= kMinHz && asKHz <= kMaxHz) { return asKHz; }
+    if (asKHz > kMaxHz && admits && admits(asKHz)) { return asKHz; }
     if (asHz  >= kMinHz && asHz  <= kMaxHz) { return asHz;  }
+    if (asHz > kMaxHz && admits && admits(asHz)) { return asHz; }
     // No interpretation in range: fall back to MHz; caller will clamp.
     return asMHz;
 }
