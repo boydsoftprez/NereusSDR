@@ -861,6 +861,22 @@ void LogTablePanel::showCrumbs()
     if (f.deleted) { crumbs.append({tr("Deleted"), [](LogFilter& filter) { filter.deleted = false; }}); }
     if (f.needsYou) { crumbs.append({tr("Needs you"), [](LogFilter& filter) { filter.needsYou = false; }}); }
     if (!f.check.isEmpty()) { crumbs.append({tr("Check log"), [](LogFilter& filter) { filter.check.clear(); }}); }
+    // What the figures of the statistics open contacts by.
+    if (f.hour >= 0) {
+        crumbs.append({tr("%1:00 to %1:59 UTC").arg(f.hour, 2, 10, QLatin1Char('0')), [](LogFilter& filter) { filter.hour = -1; }});
+    }
+    for (const LogDistance& distance : f.distances) {
+        crumbs.append({distanceInWords(distance), [distance](LogFilter& filter) { filter.distances.removeAll(distance); }});
+    }
+    for (const QString& detail : f.missing) {
+        const QString words = detail == u"band" ? tr("Band not known") : detail == u"modeGroup" ? tr("Mode not known")
+                                                                                            : tr("Country not known");
+        crumbs.append({words, [detail](LogFilter& filter) { filter.missing.removeAll(detail); }});
+    }
+    if (!f.contacts.isEmpty()) {
+        crumbs.append({f.contacts.size() == 1 ? tr("One chosen contact") : tr("%1 chosen contacts").arg(QLocale().toString(f.contacts.size())),
+                       [](LogFilter& filter) { filter.contacts.clear(); }});
+    }
 
     const QList<QWidget*> before = m_crumbs->findChildren<QWidget*>(Qt::FindDirectChildrenOnly);
     for (QWidget* const old : before) {

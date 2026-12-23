@@ -487,10 +487,13 @@ Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 (`<scene>--small`), whatever the profile, so one profile is enough. There is a
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 `-trouble` (a service that needs the operator), `-filled` (the map fills the
-window) and `-menus`. New contact, Station, Map and Log are the real
+window) and `-menus`. New contact, Station, Map, Log and Statistics are the real
 panels, with an invented callsign entered. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` a contact chosen in the Log panel, and `-map-sizes` the map panel by itself at its smallest and at half the
 window, its grid squares, and the small beam map of the Station panel.
+`-stats` is the Statistics panel in the window, `-stats-opened` after one of its
+figures opened its contacts, and `-stats-sizes` the panel by itself at its
+smallest, whole at several widths, and without contacts.
 The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
 at once) and `-log-import`. A panel that the window does not have yet is a plain one

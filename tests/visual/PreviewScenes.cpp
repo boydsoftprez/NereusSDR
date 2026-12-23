@@ -503,6 +503,7 @@
 #include "gui/logbook/panels/MapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
+#include "gui/logbook/panels/StatisticsPanel.h"
 #include "models/logbook/ContactInProgress.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
@@ -11786,6 +11787,50 @@ void sceneLogbookMapSizes(SceneContext& ctx)
     take(QStringLiteral("small"), {200, 200});
 }
 
+// The Statistics panel by itself: as small as it may be, all of it at several
+// widths, and without contacts.
+void sceneLogbookStatisticsSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    const auto take = [&ctx](Test::FakeLogbookAccess& of, const QString& image, const QSize& size, const LogFilter& filter = {}) {
+        QWidget board(nullptr, Qt::Window);
+        board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+        board.setAttribute(Qt::WA_StyledBackground);
+        board.setObjectName(QStringLiteral("statsBackground"));
+        board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#statsBackground { background: %1; }").arg(Style::kPanelBg), &board));
+        StatisticsPanel panel(&of, &board);
+        panel.showContacts(filter);
+        board.resize(size);
+        panel.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-stats-sizes--") + image);
+    };
+    take(log, QStringLiteral("least"), {300, 200});
+    take(log, QStringLiteral("narrow"), {300, 2100});
+    take(log, QStringLiteral("medium"), {470, 1900});
+    take(log, QStringLiteral("two-columns"), {870, 1300});
+    take(log, QStringLiteral("wide"), {1484, 900});
+    take(log, QStringLiteral("full-window"), {2540, 1300});
+    LogFilter filter;
+    filter.bands = {QStringLiteral("20m")};
+    filter.modeGroups = {QStringLiteral("CW")};
+    take(log, QStringLiteral("filtered"), {870, 1200}, filter);
+    Test::FakeLogbookAccess none;
+    none.openLog(folder.filePath(QStringLiteral("none.sqlite")));
+    take(none, QStringLiteral("empty"), {470, 300});
+    take(none, QStringLiteral("nothing-found"), {470, 300}, filter);
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QString());
+    take(log, QStringLiteral("no-grid-square"), {870, 1300});
+}
+
 // The Log panel at work, in the Review layout: what is selected, the filters,
 // the menus, the editor and an import.
 using LogbookPose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
@@ -11941,6 +11986,8 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&log, &spots](QWidget* parent) { return new MapPanel(&log, &spots, parent, logbookNow); });
                 window.panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
                     [&log](QWidget* parent) { return new LogTablePanel(&log, parent, logbookNow); });
+                window.panels()->addKind(QStringLiteral("stats"), LogbookLayouts::panelTitle(QStringLiteral("stats")),
+                    [&log](QWidget* parent) { return new StatisticsPanel(&log, parent); });
                 // These three layouts are shown as an operator has them, without
                 // the panels that are still to come.
                 static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
@@ -11975,6 +12022,18 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     }
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
     scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
+    scenes.append({QStringLiteral("look-logbook-stats-sizes"), QStringLiteral("2v"), true, sceneLogbookStatisticsSizes, true});
+    // The best day of the statistics, opened in the Log panel.
+    add(QStringLiteral("look-logbook-stats-opened"), QStringLiteral("Stats"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        window.showInLog({});
+        pump(kDialogSettleMs);
+        if (auto* const figure = window.panels()->panel(QStringLiteral("stats"))->findChild<QAbstractButton*>(QStringLiteral("statsBestDay"))) {
+            figure->click();
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
     add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
         auto* const map = dynamic_cast<MapPanel*>(window.panels()->panel(QStringLiteral("map")));

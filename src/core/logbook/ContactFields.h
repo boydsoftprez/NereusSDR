@@ -18,6 +18,7 @@ constexpr auto kCountryCorrected = "APP_NEREUS_COUNTRY_CORRECTED";
 // The station location a contact was logged from, by its id in `locations`.
 constexpr auto kLocation = "APP_NEREUS_LOCATION";
 
+NEREUS_CORE_EXPORT QStringList modeGroups();
 // "PHONE", "CW" or "DATA". Empty when the contact has no mode at all.
 NEREUS_CORE_EXPORT QString modeGroup(const QString& mode, const QString& submode);
 

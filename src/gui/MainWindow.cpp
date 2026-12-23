@@ -1902,6 +1902,7 @@ warren@wpratt.com
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
+#include "logbook/panels/StatisticsPanel.h"
 #include "models/logbook/ContactInProgress.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
@@ -21926,6 +21927,9 @@ void MainWindow::setupLogbookPanels()
         });
         return map;
     });
+    // Every figure in it opens its contacts in the Log panel, through m_logbookLinks.
+    addLogbookPanel(QStringLiteral("stats"),
+                    [this](QWidget* parent) { return new StatisticsPanel(m_radioModel->logbook(), parent); });
     for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
         if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
             column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));

@@ -281,6 +281,10 @@ struct Condition {
     }
 };
 
+// The hour of a contact, and its grid square to 6 characters.
+constexpr auto kHour = "CAST(strftime('%H',utc,'unixepoch') AS INTEGER)";
+constexpr auto kSquare = "ifnull(substr(grid,1,6),'')";
+
 // The filter's values as the columns spell them.
 QStringList spelled(const QStringList& values, const char* adifName)
 {
@@ -289,7 +293,53 @@ QStringList spelled(const QStringList& values, const char* adifName)
     return out;
 }
 
-Condition conditionOf(const LogFilter& filter)
+// The hour, distance and other details that the statistics open contacts by.
+void requireFigure(Condition& out, const LogFilter& filter, const QSqlDatabase& db)
+{
+    const auto listed = [](const QJsonArray& values) {
+        return QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact));
+    };
+    if (filter.hour >= 0) { out.require(QString::fromLatin1(kHour) + "=?", {filter.hour}); }
+    if (!filter.contacts.isEmpty()) {
+        QJsonArray uids;
+        for (const QUuid& uid : filter.contacts) { uids.append(uid.toString(QUuid::WithoutBraces)); }
+        out.require("uid IN (SELECT value FROM json_each(?))", {listed(uids)});
+    }
+    for (const QString& detail : filter.missing) {
+        const auto noneOf = [&](const char* column, const QStringList& names) {
+            const QString name = QString::fromLatin1(column);
+            out.require("(" + name + " IS NULL OR " + name + " NOT IN (SELECT value FROM json_each(?)))",
+                        {listed(QJsonArray::fromStringList(names))});
+        };
+        if (detail == u"band") {
+            noneOf("band", ContactFields::bandNames());
+        } else if (detail == u"modeGroup") {
+            noneOf("mode_group", ContactFields::modeGroups());
+        } else if (detail == u"country") {
+            out.require("country IS NULL");
+        } else {
+            out.require("0");
+        }
+    }
+    if (filter.distances.isEmpty()) { return; }
+    // The database cannot work out a distance, so it is given the squares.
+    QStringList squares;
+    QSqlQuery query(db);
+    query.setForwardOnly(true);
+    if (!query.exec("SELECT DISTINCT " + QString::fromLatin1(kSquare) + " FROM contacts")) {
+        qCWarning(lcLogbook) << "logbook database:" << query.lastError().text();
+    }
+    while (query.next()) { squares << query.value(0).toString(); }
+    for (const LogDistance& distance : filter.distances) {
+        QJsonArray in;
+        for (const QString& square : std::as_const(squares)) {
+            if (distance.holds(square)) { in.append(square); }
+        }
+        out.require(QString::fromLatin1(kSquare) + " IN (SELECT value FROM json_each(?))", {listed(in)});
+    }
+}
+
+Condition conditionOf(const LogFilter& filter, const QSqlDatabase& db)
 {
     Condition out;
     out.require(filter.deleted ? "deleted_at IS NOT NULL" : "deleted_at IS NULL");
@@ -332,6 +382,7 @@ Condition conditionOf(const LogFilter& filter)
         out.require("uid IN (SELECT c.value FROM questions q,json_each(q.contacts) c WHERE " + QString::fromLatin1(kIsOpen) + ")");
     }
     if (!filter.check.isEmpty()) { out.require("0"); }
+    requireFigure(out, filter, db);
     // Last, so that it is asked only of what the rest leaves.
     for (const QString& word : LogbookSchema::searchable(filter.text).simplified().split(u' ', Qt::SkipEmptyParts)) {
         out.require("instr(search_text,?)>0", {word});
@@ -3057,6 +3108,16 @@ QJsonObject LogFilter::toJson() const
     if (deleted) { json.insert("deleted", true); }
     if (needsYou) { json.insert("needsYou", true); }
     put("check", check);
+    if (hour >= 0) { json.insert("hour", hour); }
+    if (!distances.isEmpty()) {
+        QJsonArray all;
+        for (const LogDistance& distance : distances) { all.append(distance.toJson()); }
+        json.insert("distances", all);
+    }
+    putAll("missing", missing);
+    QStringList uids;
+    for (const QUuid& uid : contacts) { uids << uid.toString(QUuid::WithoutBraces); }
+    putAll("contacts", uids);
     return json;
 }
 
@@ -3089,6 +3150,12 @@ LogFilter LogFilter::fromJson(const QJsonObject& json)
     filter.deleted = json.value("deleted").toBool();
     filter.needsYou = json.value("needsYou").toBool();
     filter.check = text("check");
+    filter.hour = json.value("hour").toInt(-1);
+    for (const auto& distance : json.value("distances").toArray()) {
+        filter.distances.append(LogDistance::fromJson(distance.toObject()));
+    }
+    filter.missing = all("missing");
+    for (const QString& uid : all("contacts")) { filter.contacts.append(QUuid(uid)); }
     return filter;
 }
 
@@ -3175,7 +3242,7 @@ LogPage LogbookStore::page(const LogFilter& filter, const LogSort& sort, qint64 
         out.rows = rows.mid(std::min<qint64>(offset, rows.size()), limit < 0 ? -1 : limit);
         return out;
     }
-    const Condition where = conditionOf(filter);
+    const Condition where = conditionOf(filter, m_db);
     {
         QSqlQuery query(m_db);
         if (!ask(query, countSql(where), where.values)) { return out; }
@@ -3196,7 +3263,7 @@ QVector<QUuid> LogbookStore::identities(const LogFilter& filter, const LogSort& 
         for (const LogContact& contact : page(filter, sort, offset, limit).rows) { out.append(contact.uid); }
         return out;
     }
-    const Condition where = conditionOf(filter);
+    const Condition where = conditionOf(filter, m_db);
     QSqlQuery query(m_db);
     if (!ask(query, "SELECT uid FROM contacts WHERE " + rowsAfter(where, sort, filter.deleted),
              where.values + QVariantList{limit, std::max<qint64>(offset, 0)})) {
@@ -3212,7 +3279,7 @@ bool LogbookStore::choices(const LogFilter& filter, int part, LogChoices& out)
     m_error.clear();
     if (!hasHistory()) { return false; }
     const auto count = [this](const LogFilter& of, const QString& column, QMap<QString, qint64>& into) {
-        const Condition where = conditionOf(of);
+        const Condition where = conditionOf(of, m_db);
         QSqlQuery query(m_db);
         if (!ask(query, "SELECT " + column + ",count(*) FROM contacts WHERE " + where.sql + " GROUP BY 1", where.values)) {
             return false;
@@ -3239,7 +3306,7 @@ bool LogbookStore::choices(const LogFilter& filter, int part, LogChoices& out)
     case 4: {
         rest.from = {};
         rest.to = {};
-        const Condition where = conditionOf(rest);
+        const Condition where = conditionOf(rest, m_db);
         QSqlQuery query(m_db);
         if (!ask(query, "SELECT CAST(strftime('%Y',utc,'unixepoch') AS INTEGER)*12+"
                         "CAST(strftime('%m',utc,'unixepoch') AS INTEGER)-1,band,count(*) FROM contacts WHERE "
@@ -3283,7 +3350,7 @@ LogbookStore::Known LogbookStore::isKnown(const QUuid& uid, const QByteArray& re
 
 QStringList LogbookStore::queryPlanForTest(const LogFilter& filter, const LogSort& sort)
 {
-    const Condition where = conditionOf(filter);
+    const Condition where = conditionOf(filter, m_db);
     QStringList out;
     const auto explain = [&](const QString& sql, const QVariantList& values) {
         QSqlQuery query(m_db);
@@ -3307,7 +3374,7 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
         out.contacts = plainContacts(filter).size();
         return out;
     }
-    const Condition where = conditionOf(filter);
+    const Condition where = conditionOf(filter, m_db);
     const QString state = QStringLiteral(
         "CASE WHEN entity_prefix IN ('K','KL','KH6') THEN CASE WHEN state='DC' THEN 'MD' WHEN state IN ("
         "'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI',"
@@ -3329,6 +3396,54 @@ LogTotals LogbookStore::totals(const LogFilter& filter)
     return out;
 }
 
+bool LogbookStore::countBy(const LogFilter& filter, const QVector<CountBy>& by, QVector<Counted>& out)
+{
+    assertThread();
+    m_error.clear();
+    out.clear();
+    if (!hasHistory()) {
+        return fail(m_db.isOpen() ? QStringLiteral("Statistics need this logbook to be upgraded first.") : m_notice);
+    }
+    QStringList columns, numbers;
+    for (const CountBy one : by) {
+        switch (one) {
+        case CountBy::Hour: columns << QString::fromLatin1(kHour); break;
+        case CountBy::Day: columns << QStringLiteral("strftime('%Y-%m-%d',utc,'unixepoch')"); break;
+        case CountBy::Band: columns << QStringLiteral("band"); break;
+        case CountBy::ModeGroup: columns << QStringLiteral("mode_group"); break;
+        case CountBy::Country: columns << QStringLiteral("country"); break;
+        case CountBy::Grid: columns << QString::fromLatin1(kSquare); break;
+        }
+        numbers << QString::number(numbers.size() + 1);
+    }
+    const Condition where = conditionOf(filter, m_db);
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT " + columns.join(u',') + ",count(*),sum(confirmed) FROM contacts WHERE " + where.sql
+                        + " GROUP BY " + numbers.join(u',') + " ORDER BY " + numbers.join(u','), where.values)) {
+        return false;
+    }
+    const int values = static_cast<int>(by.size());
+    while (query.next()) {
+        Counted row;
+        for (int i = 0; i < values; ++i) { row.values << query.value(i).toString(); }
+        row.contacts = query.value(values).toLongLong();
+        row.confirmed = query.value(values + 1).toLongLong();
+        out.append(row);
+    }
+    return !query.lastError().isValid() || failDatabase(query.lastError(), false);
+}
+
+qint64 LogbookStore::stations(const LogFilter& filter)
+{
+    assertThread();
+    m_error.clear();
+    if (!hasHistory()) { return 0; }
+    const Condition where = conditionOf(filter, m_db);
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT count(DISTINCT callsign) FROM contacts WHERE " + where.sql, where.values) || !query.next()) { return 0; }
+    return query.value(0).toLongLong();
+}
+
 LogPlaces LogbookStore::places(const LogFilter& filter, int mostPlaces)
 {
     assertThread();
@@ -3338,7 +3453,7 @@ LogPlaces LogbookStore::places(const LogFilter& filter, int mostPlaces)
         fail(m_db.isOpen() ? QStringLiteral("The map needs this logbook to be upgraded first.") : m_notice);
         return out;
     }
-    const Condition where = conditionOf(filter);
+    const Condition where = conditionOf(filter, m_db);
     for (const int length : {6, 4}) {
         out = {};
         out.gridLength = length;
@@ -3403,7 +3518,7 @@ QVector<LogContact> LogbookStore::contactsAt(const LogFilter& filter, const QStr
     assertThread();
     m_error.clear();
     if (places.isEmpty() || !hasHistory()) { return {}; }
-    Condition where = conditionOf(filter);
+    Condition where = conditionOf(filter, m_db);
     where.anyOf(placeSql(gridLength), places);
     return readContacts(where.sql + " ORDER BY utc DESC,id DESC LIMIT ?", where.values + QVariantList{limit});
 }
