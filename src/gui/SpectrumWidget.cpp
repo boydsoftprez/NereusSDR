@@ -11868,10 +11868,16 @@ void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
 
 void SpectrumWidget::recomputeExtendedMode()
 {
+    // BandPlanManager::bandView fits the local Band preset inside the DDC.
+    // A rate change arrives before the new span, so the previous band's
+    // width can briefly exceed the new rate. Publishing that intermediate
+    // state would switch the shared Alex filter to bypass and back.
+    // Manual zoom leaves the preset before applying the operator's span.
     const bool actual = m_remoteSpectrum
         ? m_extendedViewAllowed && m_remoteWidebandAvailable
             && m_remoteWidebandActive
-        : m_extendedViewAllowed && m_localWidebandAvailable
+        : m_zoomPreset != ZoomPreset::Band
+            && m_extendedViewAllowed && m_localWidebandAvailable
             && m_sampleRateHz > 0.0 && m_bandwidthHz > m_sampleRateHz;
     if (m_extendedMode == actual) { return; }
     m_extendedMode = actual;

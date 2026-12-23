@@ -20,8 +20,8 @@
     },
     {
       "output": "manual/04-slices.md",
-      "output_sha256": "17462661c3b1cb4d42fc7a9f8c0ce4f8c902088916a67cf854d8c03853419e78",
-      "sha256": "17462661c3b1cb4d42fc7a9f8c0ce4f8c902088916a67cf854d8c03853419e78",
+      "output_sha256": "fa7e64269d8f0797814c11013cfa1a90a62240495b819a03c15f7c9c54340a23",
+      "sha256": "fa7e64269d8f0797814c11013cfa1a90a62240495b819a03c15f7c9c54340a23",
       "source": "docs/manual/04-slices.md"
     },
     {
@@ -528,8 +528,8 @@
     },
     {
       "output": "manual/04-slices.html",
-      "output_sha256": "4718c3da03e64372426ae1e7c78acb5779129caf3d48169d3c2fc63865eae29d",
-      "sha256": "17462661c3b1cb4d42fc7a9f8c0ce4f8c902088916a67cf854d8c03853419e78",
+      "output_sha256": "e535168db2a4abf12a303823fccfe8a4e5e6fd50c1a14791a7d1d3f1ecf2f824",
+      "sha256": "fa7e64269d8f0797814c11013cfa1a90a62240495b819a03c15f7c9c54340a23",
       "source": "docs/manual/04-slices.md"
     },
     {
