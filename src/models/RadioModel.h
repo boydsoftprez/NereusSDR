@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a tuner cycle whose own
+//                key moves transmit onto a transverter (m_tgxlCycleKeying).
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): tunerTransverterReason,
 //                receiveInputHeldReason, receiveInputLabel and
 //                widebandAdcRateForSlice. J.J. Boyd (KG4VCF), AI-assisted via
@@ -10809,6 +10812,11 @@ private:
     /// Tune-ended lane: every end before the carrier keyed names its own
     /// reason; RemoteKeying fills in a backstop for one that does not.
     void finishTgxlAutotuneCycle(const QString& unkeyedReason = QString());
+    /// The next setTune(true) is a tuner cycle's carrier; setTune takes it.
+    bool m_tgxlCycleKeying{false};
+    /// Why that setTune refused: its keying gate moved transmit onto a
+    /// transverter. Empty otherwise.
+    QString m_tgxlCycleTransverterRefusal;
     /// Task 77 fix round 4: counts cycles, so a failsafe timer left from an
     /// ended cycle never acts on a new one.
     quint64 m_tgxlCycleGeneration{0};

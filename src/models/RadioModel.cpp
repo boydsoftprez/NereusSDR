@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): a tuner cycle asks again once the
+//                keying gate, which may move the transmit slice, admits it.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): the tuner does not tune on one, no
 //                wideband view on one, the IF rounds to the nearest hertz, and
 //                a CW wait the radio never answers ends. J.J. Boyd (KG4VCF),
@@ -36022,6 +36025,8 @@ void RadioModel::setTune(bool on, const KeyerIdentity& keyer)
 }
 void RadioModel::setTune(bool on)
 {
+    // Only the call the tuner cycle makes, not one made from inside it.
+    const bool tunerCycle = std::exchange(m_tgxlCycleKeying, false);
     // iPhone app plan, desktop remote transmit (R-IOS-13): a remote
     // window's TUNE is the Core's (tx.tune). Off goes while the Core's
     // TUNE is on or this window asked it on (its answer may still be on
@@ -36103,6 +36108,17 @@ void RadioModel::setTune(bool on)
             }
             emit tuneRefused(m_moxController->lastRefusal().text);
             return;
+        }
+        if (tunerCycle) {
+            // The gate may have just moved the transmit slice (a hosting
+            // desktop's key leaves the phone's slice for its own), so the
+            // cycle's earlier checks saw another slice. The cycle ends
+            // itself (continueTgxlAutotuneAfterStandby). A plain TUNE keys.
+            m_tgxlCycleTransverterRefusal = tunerTransverterReason();
+            if (!m_tgxlCycleTransverterRefusal.isEmpty()) {
+                emit tuneRefused(m_tgxlCycleTransverterRefusal);
+                return;
+            }
         }
 
         // ── Power-on guard ─────────────────────────────────────────────────────
@@ -42667,6 +42683,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
                               [&gateRefusal](const TxRefusal& refusal) { gateRefusal = refusal; });
     }
     m_awaitingInterlockForAutotune = !m_tgxlAutotuneFromHardware;
+    m_tgxlCycleKeying = true;
     if (!m_tgxlAutotuneDeviceId.isEmpty()) {
         // iPhone app plan Task 77: a device's cycle keys as that device,
         // through the keying gate (its session, the holder, the watchdog).
@@ -42688,6 +42705,13 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
     }
     disconnect(refusalCapture);
     disconnect(gateCapture);
+    if (const QString off = std::exchange(m_tgxlCycleTransverterRefusal, QString());
+        !off.isEmpty()) {
+        // The key itself moved transmit onto a transverter; nothing keyed.
+        qCInfo(lcConnection) << "TGXL autotune: ending the cycle without keying:" << off;
+        finishTgxlAutotuneCycle(off);
+        return;
+    }
     if (!m_isTuning && m_tgxlAutotuneTunerPress && m_moxController
         && m_moxController->lastAdmitTook()) {
         // Ruling 8.9: the press keys nothing while the transfer runs; the
