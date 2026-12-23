@@ -487,13 +487,15 @@ Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 (`<scene>--small`), whatever the profile, so one profile is enough. There is a
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
 `-trouble` (a service that needs the operator), `-filled` (the map fills the
-window) and `-menus`. New contact, Station, Map and Log are the real
-panels, with an invented callsign entered. `-map-beam` shows beam headings with a contact
+window) and `-menus`. New contact, Station, Map, Log, Check log and
+Confirmations are the real panels, with an invented callsign entered. `-map-beam` shows beam headings with a contact
 chosen, `-chosen` a contact chosen in the Log panel, and `-map-sizes` the map panel by itself at its smallest and at half the
 window, its grid squares, and the small beam map of the Station panel.
 The Log panel has scenes of its own: `-log-filtered`, `-log-choosing` (its
 filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
-at once) and `-log-import`. A panel that the window does not have yet is a plain one
+at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
+and `-cards` who to ask for a card (`-ask`) and the three designs of the card.
+A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
 except in Operate, Map and Review, which leave those out.
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels

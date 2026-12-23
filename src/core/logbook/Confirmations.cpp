@@ -224,13 +224,23 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
     for (const Award& award : awards) {
         struct Missing {
             QString key;
+            qint64 id{0};
             int contacts{0};
         };
         QVector<Missing> missing;
         QSqlQuery query(store.m_db);
-        if (!store.ask(query, "SELECT " + award.key + ",count(*) FROM contacts WHERE deleted_at IS NULL AND " + award.which
-                              + " GROUP BY 1 HAVING max(confirmed)=0 ORDER BY 2 DESC,1")) { return {}; }
-        while (query.next()) { missing.append({query.value(0).toString(), query.value(1).toInt()}); }
+        // Read through once, whatever the number of countries: the contact to
+        // ask of each is the one that was asked already, or the latest.
+        if (!store.ask(query, "SELECT award,id,contacts FROM (SELECT " + award.key + " AS award,id,"
+                              "count(*) OVER w AS contacts,max(confirmed) OVER w AS confirmed,"
+                              "row_number() OVER (PARTITION BY " + award.key
+                              + " ORDER BY coalesce(qsl_rcvd,'')='R' DESC,utc DESC,id DESC) AS place "
+                              "FROM contacts WHERE deleted_at IS NULL AND " + award.which
+                              + " WINDOW w AS (PARTITION BY " + award.key + ")) "
+                              "WHERE place=1 AND confirmed=0 ORDER BY contacts DESC,award")) { return {}; }
+        while (query.next()) {
+            missing.append({query.value(0).toString(), query.value(1).toLongLong(), query.value(2).toInt()});
+        }
         query.finish();
         for (const Missing& one : std::as_const(missing)) {
             QString name = one.key;
@@ -240,11 +250,7 @@ QVector<CardToAsk> Confirmations::whoToAsk(LogbookStore& store)
             } else if (award.what == CardToAsk::For::Zone && zones.contains(one.key)) {
                 continue;
             }
-            // A zone is compared as a number.
-            const QVariant key = award.what == CardToAsk::For::Zone ? QVariant(one.key.toInt()) : QVariant(one.key);
-            const QVector<LogContact> found = store.readContacts(
-                "deleted_at IS NULL AND " + award.which + " AND " + award.key
-                    + "=? ORDER BY coalesce(qsl_rcvd,'')='R' DESC,utc DESC,id DESC LIMIT 1", {key});
+            const QVector<LogContact> found = store.readContacts(QStringLiteral("id=?"), {one.id});
             if (!store.m_error.isEmpty()) { return {}; }
             if (found.isEmpty()) { continue; }
             const LogContact& contact = found.first();

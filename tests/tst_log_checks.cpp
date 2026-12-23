@@ -3,7 +3,12 @@
 #include "core/LogbookStore.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogChecks.h"
+#include "fakes/FakeLogbookAccess.h"
+#include "gui/logbook/panels/CheckLogPanel.h"
 
+#include <QLabel>
+#include <QPushButton>
+#include <QTableView>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -252,7 +257,67 @@ private slots:
         QCOMPARE(m_store->apply(set).status, ApplyResult::Status::Applied);
         QVERIFY(nextProblems(*m_store, 0, 100).isEmpty());
     }
+
+    void thePanelFixesOnlyWhatIsCertainInOneStep()
+    {
+        for (int i = 0; i < 70; ++i) { // More than are saved at once.
+            QVERIFY(!add(*m_store, with(good(QStringLiteral("DL%1Q%2X").arg(i % 10).arg(QChar('A' + i / 10))),
+                                        {{"BAND", "15m"}, {"FREQ", i == 0 ? "14.5" : "14.03"}})).isNull());
+        }
+        m_store.reset();
+        Test::FakeLogbookAccess log;
+        log.openLog(m_dir->filePath("log.sqlite"));
+        CheckLogPanel panel(&log);
+        panel.resize(900, 500);
+        panel.show();
+        const QString rule = "band-and-frequency";
+        QTRY_COMPARE(panel.found(rule).size(), 70);
+        auto* const all = panel.findChild<QPushButton*>("checkFixAll");
+        QCOMPARE(all->text(), "Fix all 69");
+        all->click();
+        QTRY_COMPARE(panel.found(rule).size(), 1);
+        QVERIFY(!panel.found(rule).first().fix);
+        QCOMPARE(log.applied.size(), 2);
+        QCOMPARE(log.applied.at(0).changes.size(), 64);
+        QCOMPARE(log.applied.at(1).groupId, log.applied.at(0).groupId);
+        QTRY_VERIFY(!all->isEnabled());
+        QCOMPARE(panel.findChild<QLabel*>("checkMessageWords")->text(), "Fixed 69 contacts: band and frequency disagree.");
+        panel.findChild<QPushButton*>("checkMessageUndo")->click();
+        QTRY_COMPARE(panel.found(rule).size(), 70);
+        QCOMPARE(log.undone, QList<QUuid>{log.applied.at(0).groupId});
+    }
+
+    void thePanelOpensAndTakesBackFine()
+    {
+        const QUuid uid = add(*m_store, with(good(), {{"GRIDSQUARE", ""}}));
+        m_store.reset();
+        Test::FakeLogbookAccess log;
+        log.openLog(m_dir->filePath("log.sqlite"));
+        CheckLogPanel panel(&log);
+        panel.resize(900, 500);
+        panel.show();
+        QTRY_COMPARE(panel.found("no-grid").size(), 1);
+        panel.showRule("no-grid");
+        auto* const table = panel.findChild<QTableView*>("checkTable");
+        const auto button = [table](const char* name) -> QPushButton* {
+            QWidget* const box = table->indexWidget(table->model()->index(0, table->model()->columnCount() - 1));
+            return box ? box->findChild<QPushButton*>(name) : nullptr;
+        };
+        QVERIFY(button("checkFix"));
+        QVERIFY(!button("checkFix")->isEnabled());
+        QSignalSpy chosen(&panel, &LogbookPanel::contactsChosen);
+        QSignalSpy wanted(&panel, &LogbookPanel::contactsWanted);
+        button("checkOpen")->click();
+        QTRY_COMPARE(chosen.size(), 1);
+        QCOMPARE(chosen.first().first().value<QVector<QUuid>>(), QVector<QUuid>{uid});
+        QCOMPARE(wanted.size(), 1);
+        button("checkFine")->click();
+        QTRY_VERIFY(panel.found("no-grid").isEmpty());
+        QVERIFY(log.applied.isEmpty()); // The contact itself has not changed.
+        panel.findChild<QPushButton*>("checkMessageUndo")->click();
+        QTRY_COMPARE(panel.found("no-grid").size(), 1);
+    }
 };
 
-QTEST_GUILESS_MAIN(TestLogChecks)
+QTEST_MAIN(TestLogChecks)
 #include "tst_log_checks.moc"

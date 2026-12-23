@@ -7,8 +7,16 @@
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/logbook/ServiceQueue.h"
+#include "fakes/FakeLogbookAccess.h"
+#include "gui/logbook/CardPicture.h"
+#include "gui/logbook/panels/ConfirmationsPanel.h"
 
+#include <QApplication>
+#include <QClipboard>
+#include <QLabel>
+#include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 #include <memory>
@@ -233,7 +241,70 @@ private slots:
         QCOMPARE(store.apply(came).status, ApplyResult::Status::Applied);
         QCOMPARE(words().first(), "Maryland W3QSD 1");
     }
+
+    void askAllMarksTheCardsAndOffersTheAddresses()
+    {
+        QTemporaryDir dir;
+        Test::FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        ChangeSet set;
+        set.changes = {contact("DL9QXC", "120000", {{"ADDRESS", "Beispielweg 1"}, {"NAME", "<b>Alma</b>"}}), contact("JA9QXD", "130000")};
+        log.apply(set, {});
+        ConfirmationsPanel panel(&log);
+        panel.resize(420, 500);
+        panel.show();
+        QTRY_COMPARE(panel.cards().size(), 2);
+        auto* const all = panel.findChild<QPushButton*>("confirmationsAskAll");
+        auto* const copy = panel.findChild<QPushButton*>("confirmationsCopy");
+        QCOMPARE(all->text(), "Ask all 2");
+        QVERIFY(!copy->isEnabled());
+        all->click();
+        QTRY_VERIFY(copy->isEnabled());
+        QVERIFY(!all->isEnabled());
+        QVERIFY(log.asked.isEmpty()); // Nothing was sent.
+        QCOMPARE(log.applied.size(), 2);
+        for (const ContactChange& change : log.applied.last().changes) {
+            QCOMPARE(change.fields, (Fields{{"QSL_RCVD", "R"}}));
+        }
+        copy->click();
+        const QString copied = QApplication::clipboard()->text();
+        QVERIFY2(copied.contains("<b>Alma</b>\nDL9QXC\nBeispielweg 1\n"), qPrintable(copied));
+        QVERIFY(copied.contains("JA9QXD\nJapan"));
+        for (const QLabel* label : panel.findChildren<QLabel*>()) { QCOMPARE(label->textFormat(), Qt::PlainText); }
+    }
+
+    void theCardComesInThreeDesigns()
+    {
+        LogContact logged;
+        logged.entry.call = "ja9qxd";
+        logged.entry.name = "<h1>Alma</h1>\n" + QString(400, 'M');
+        logged.entry.band = "20m";
+        logged.entry.mode = "FT8";
+        logged.entry.rstSent = "-05";
+        logged.entry.timeOn = QDateTime(QDate(2026, 1, 5), QTime(12, 0), QTimeZone::utc());
+        const CardPicture::Facts facts = CardPicture::factsOf(logged, "w1abc", "fn31pr");
+        QCOMPARE(facts.myCall, "W1ABC");
+        QCOMPARE(facts.myPlace, "United States");
+        QCOMPARE(facts.myGrid, "FN31pr");
+        QCOMPARE(facts.call, "JA9QXD");
+        QVERIFY(facts.name.startsWith("<h1>Alma</h1> M")); // As it is written.
+        QVERIFY(facts.home && facts.station);
+        QTemporaryDir dir;
+        QVector<QImage> pictures;
+        for (const CardPicture::Design design : {CardPicture::Design::NightSky, CardPicture::Design::BeamMap, CardPicture::Design::Plain}) {
+            const QString path = dir.filePath(QStringLiteral("card-%1.png").arg(int(design)));
+            QString problem;
+            QVERIFY2(CardPicture::save(CardPicture::draw(design, facts), path, &problem), qPrintable(problem));
+            const QImage read(path, "PNG");
+            QCOMPARE(read.size(), QSize(1650, 1050));
+            QVERIFY(!pictures.contains(read));
+            pictures.append(read);
+        }
+        QVERIFY(!CardPicture::save(pictures.first(), dir.filePath("nowhere/card.png"), nullptr));
+        // Nothing is known, and a card can still be drawn.
+        QCOMPARE(CardPicture::draw(CardPicture::Design::BeamMap, CardPicture::factsOf({}, {}, {})).size(), QSize(1650, 1050));
+    }
 };
 
-QTEST_GUILESS_MAIN(TestConfirmations)
+QTEST_MAIN(TestConfirmations)
 #include "tst_confirmations.moc"

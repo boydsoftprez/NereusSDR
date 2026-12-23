@@ -496,7 +496,10 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/CardPicture.h"
 #include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/CheckLogPanel.h"
+#include "gui/logbook/panels/ConfirmationsPanel.h"
 #include "gui/logbook/panels/ContactEditor.h"
 #include "gui/logbook/panels/ImportPreview.h"
 #include "gui/logbook/panels/LogTablePanel.h"
@@ -11900,6 +11903,74 @@ void appendLogPanelScenes(const std::function<void(const QString&, const QString
     });
 }
 
+// Check log with something wrong in it, who to ask for a card, and the cards.
+template <typename Add>
+void appendCheckScenes(const Add& add)
+{
+    add(QStringLiteral("look-logbook-check"), QStringLiteral("Review"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        auto* const check = dynamic_cast<CheckLogPanel*>(window.panels()->panel(QStringLiteral("checkLog")));
+        if (!check) {
+            ctx.failure = QStringLiteral("%1: there is no Check log panel").arg(image);
+            return;
+        }
+        if (!image.endsWith(QLatin1String("--small"))) {
+            // Every eighth contact gets one of these.
+            log.worker->ask<QVector<LogContact>>(check, [](LogbookStore& store) { return store.page({}, {}, 0, 64).rows; },
+                                                 [&log](const QVector<LogContact>& contacts) {
+                const QVector<QMap<QString, QString>> wrong{
+                    {{"BAND", "160m"}}, {{"STATION_CALLSIGN", "W1ABC"}, {"CALL", "W1ABC"}}, {{"GRIDSQUARE", "RF80"}},
+                    {{"MODE", "WARBLE"}, {"SUBMODE", ""}}, {{"BAND", "70cm"}}, {{"FREQ", ""}}, {{"BAND", "6m"}}, {{"GRIDSQUARE", ""}}};
+                ChangeSet set;
+                set.opId = QUuid::createUuid();
+                for (qsizetype i = 0; i * 8 < contacts.size(); ++i) {
+                    const LogContact& one = contacts.at(i * 8);
+                    set.changes.append({one.uid, LogAction::Edit, one.rev, wrong.at(i % wrong.size())});
+                }
+                log.apply(set, [](const ApplyResult&) {});
+            });
+        }
+        pump(3 * kDialogSettleMs);
+        check->showRule(QStringLiteral("band-and-frequency"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        captureDialog(ctx, check, image + QStringLiteral("-panel"));
+        check->showRule(QStringLiteral("no-grid"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, check, image + QStringLiteral("-panel-no-fix"));
+    });
+    add(QStringLiteral("look-logbook-cards"), QStringLiteral("Awards"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        QWidget* const panel = window.panels()->panel(QStringLiteral("confirmations"));
+        if (!panel) {
+            ctx.failure = QStringLiteral("%1: there is no Confirmations panel").arg(image);
+            return;
+        }
+        AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1ABC"));
+        const auto press = [panel](const char* name) {
+            panel->findChild<QPushButton*>(QString::fromLatin1(name))->click();
+            pump(kDialogSettleMs);
+        };
+        press("confirmationsAsk");
+        captureDialog(ctx, &window, image + QStringLiteral("-ask"));
+        press("confirmationsCard");
+        for (const auto& [button, part] : {std::pair<const char*, const char*>{"cardNightSky", "-night-sky"},
+                                           {"cardBeamMap", "-beam-map"}, {"cardPlain", "-plain"}}) {
+            press(button);
+            captureDialog(ctx, panel, image + QString::fromLatin1(part));
+        }
+        captureDialog(ctx, &window, image);
+        if (image.endsWith(QLatin1String("--small"))) {
+            press("confirmationsAsk");
+            press("confirmationsAskAll");
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, panel, image + QStringLiteral("-asked"));
+        }
+        Q_UNUSED(log)
+        AppSettings::instance().remove(QStringLiteral("User/Callsign"));
+    });
+}
+
 // The logbook window over the invented log, with plain panels where the real
 // ones are still to come, at the two sizes it is designed for.
 void appendLogbookScenes(QVector<Scene>& scenes)
@@ -11941,6 +12012,10 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&log, &spots](QWidget* parent) { return new MapPanel(&log, &spots, parent, logbookNow); });
                 window.panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
                     [&log](QWidget* parent) { return new LogTablePanel(&log, parent, logbookNow); });
+                window.panels()->addKind(QStringLiteral("checkLog"), LogbookLayouts::panelTitle(QStringLiteral("checkLog")),
+                    [&log](QWidget* parent) { return new CheckLogPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("confirmations"), LogbookLayouts::panelTitle(QStringLiteral("confirmations")),
+                    [&log](QWidget* parent) { return new ConfirmationsPanel(&log, parent); });
                 // These three layouts are shown as an operator has them, without
                 // the panels that are still to come.
                 static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
@@ -12048,6 +12123,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         panel->close();
     });
     appendLogPanelScenes(add);
+    appendCheckScenes(add);
 }
 
 } // namespace
