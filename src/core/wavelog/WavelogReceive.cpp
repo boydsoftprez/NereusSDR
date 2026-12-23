@@ -557,7 +557,8 @@ bool WavelogReceive::commitChanges(QVector<Prepared>& all, int kind, const QStri
         const ApplyResult result = m_store.apply(set);
         if (stops(result)) { return false; }
         if (result.status != Status::Refused) { continue; }
-        qCWarning(lcLogbook) << "A contact from Wavelog was not taken in:" << result.reason;
+        // The reason can name the station. The Wavelog page shows it.
+        qCWarning(lcLogbook) << "A contact from Wavelog was not taken in:" << LogbookStore::nameOf(change.action);
         const auto one = std::find_if(all.cbegin(), all.cend(), [&change](const Prepared& other) { return other.uid == change.uid; });
         m_notTaken.append({one->call, WavelogFields::ofRecord(one->adif).value(kTimeOn), result.reason});
         all.removeIf([&change](const Prepared& one) { return one.uid == change.uid; });

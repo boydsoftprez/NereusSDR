@@ -1422,6 +1422,7 @@ set(CORE_SOURCES
     src/core/logbook/Contests.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
+    src/core/logbook/LogbookCounts.cpp
     src/core/logbook/LogbookSchema.cpp
     src/core/logbook/LogbookService.cpp
     src/core/logbook/LogbookWire.cpp

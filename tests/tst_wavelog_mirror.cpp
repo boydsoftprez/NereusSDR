@@ -224,16 +224,17 @@ private slots:
             const QJsonObject answer = run.ask(kCheckNow);
             QVERIFY(answer["reason"].toString().contains("changed meanwhile"));
             QCOMPARE(head(run), before);
-            // And the program ends while it reads.
-            bool isRead = false;
+            // And the program ends while it reads: at once, before the next page.
+            QEventLoop reading;
             m_server->spoil = [&](int page, QJsonArray&, QJsonObject&) {
-                isRead = isRead || page == 2;
+                if (page == 2) { reading.exit(1); }
                 return true;
             };
+            QTimer::singleShot(20000, &reading, [&reading] { reading.exit(0); });
             run.uploads->enableServiceStation(3);
             QTRY_VERIFY(!run.uploads->mirror()->place().isEmpty() && !run.uploads->busy());
             run.pass(61 * kMinute);
-            QTRY_VERIFY(isRead);
+            QCOMPARE(reading.exec(), 1);
         }
         m_server->spoil = {};
         Run run(m_path, m_now);

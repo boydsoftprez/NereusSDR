@@ -294,6 +294,7 @@ public:
 private:
     // Their tables are in this file.
     friend class ServiceQueue;
+    friend struct LogbookCounts;
     friend class LogChecks;
     friend class Confirmations;
     friend class ServiceLog;

@@ -232,7 +232,8 @@ UpgradeResult afterFailure(QSqlDatabase& db, const QString& path, const QString&
         return result;
     }
     if (!copyPath.isEmpty()) {
-        qCWarning(lcLogbook) << "the logbook as it was before the upgrade is kept in" << copyPath;
+        qCWarning(lcLogbook) << "the logbook as it was before the upgrade is kept in the same folder:"
+                             << QFileInfo(copyPath).fileName(); // The folder can have the operator's name.
     }
     if (whole == Answer::Unknown) {
         UpgradeResult result = unusable(QString::fromLatin1(kBusyReason));
