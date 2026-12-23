@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: every band: a change on the air that passes a band edge ends
+//               the key first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-12-22: transmitDriveWaits: a band changed to on the air or during
 //               the release is not keyed on the old band's drive. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -3441,7 +3444,7 @@ public:
     /// setting and range), shared by the MOX pre-check
     /// and the CW keyer gate. `ignoreFilter` is Thetis's bIgnoreFilter.
     /// `onAir` asks for a key already on: on a transverter its range alone,
-    /// and never the check for transmit on a different band.
+    /// elsewhere the band edges alone, and never the check for transmit on a different band.
     safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter,
                                                                   bool onAir = false) const;
     /// CW transmit: the keyer's connection wiring (key status in, the wire

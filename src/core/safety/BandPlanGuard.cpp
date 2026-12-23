@@ -30,6 +30,8 @@
 //   2026-12-22: Transverters (VHF0-VHF13): a transmitter on a transverter is
 //                held to that transverter's range (checkMoxAllowed). J.J.
 //                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: checkBandEdges, moved out of checkMoxAllowed unchanged. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: nothing above 61.44 MHz, 2 m included, is transmitted on
 //                off a transverter, extended transmit or not
 //                (checkMoxAllowed), and checkTransverterRange. J.J. Boyd (KG4VCF), AI-assisted via
@@ -1018,7 +1020,15 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
         return checkTransverterRange(freqHz, mode, filterLowHz, filterHighHz, ignoreFilter,
                                      *transverterRangeMhz, transverterName);
     }
+    return checkBandEdges(region, freqHz, mode, txBand, extended, filterLowHz, filterHighHz,
+                          ignoreFilter);
+}
 
+BandPlanGuard::MoxCheckResult
+BandPlanGuard::checkBandEdges(Region region, std::int64_t freqHz, DSPMode mode, Band txBand,
+                              bool extended, int filterLowHz, int filterHighHz,
+                              bool ignoreFilter) const noexcept
+{
     // No radio transmits above its own 61.44 MHz (Thetis's max_freq), so
     // extended transmit does not open that either. The carrier decides, not
     // the slice's band: XIT takes a slice on 2 m past the ends of the band.

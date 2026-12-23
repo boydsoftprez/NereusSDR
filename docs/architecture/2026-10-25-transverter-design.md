@@ -530,7 +530,10 @@ row, which is never the 100 dB sentinel unless the operator sets it.
   outside, refused with "Outside <name>'s range". The extended transmit setting does not widen a
   transverter's range. On the air the check runs again on every change of frequency, XIT, filter or
   mode, before any of it is sent; a change that fails it ends the key first
-  (`RadioModel::holdTransmitInsideRange`). Off a transverter, any carrier above 61.44 MHz (2 m,
+  (`RadioModel::holdTransmitInsideRange`). Off a transverter the same check ends a key whose signal
+  passes a band edge (`BandPlanGuard::checkBandEdges`), except with extended transmit on; from one
+  allowed band to another the key stays on, and the new band's power is set at the unkey. Off a
+  transverter, any carrier above 61.44 MHz (2 m,
   and past its ends with XIT) is refused with extended transmit too, and both protocols send no
   drive there.
 - **Mode.** The mode allow-list is unchanged. CW transmits on a transverter as it does on HF, checked

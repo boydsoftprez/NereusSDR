@@ -33,6 +33,9 @@
 //   2026-12-22: Transverters (VHF0-VHF13): checkMoxAllowed takes the
 //                transmit slice's transverter range. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
+//   2026-12-22: checkBandEdges, the band edge half of checkMoxAllowed, for a
+//                change on the air. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-22: checkMoxAllowed never allows a carrier above 61.44 MHz off
 //                a transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -261,6 +264,12 @@ public:
                                          int filterHighHz, bool ignoreFilter,
                                          std::pair<double, double> rangeMhz,
                                          const QString& transverterName) const noexcept;
+
+    /// checkMoxAllowed's band plan off a transverter alone (the 61.44 MHz
+    /// limit, the US 60 m rules and the band edges), for a change on the air.
+    MoxCheckResult checkBandEdges(Region region, std::int64_t freqHz, DSPMode mode, Band txBand,
+                                  bool extended, int filterLowHz, int filterHighHz,
+                                  bool ignoreFilter) const noexcept;
 };
 
 } // namespace NereusSDR::safety

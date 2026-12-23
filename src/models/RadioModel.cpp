@@ -24,6 +24,10 @@
 //               transmit are computed here and sent to the connection
 //               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-22 - Every band: tuning, XIT, the filter or the mode carrying the
+//                 signal past a band edge on the air ends the key before the
+//                 change is sent (holdTransmitInsideRange). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Every band: a band changed to on the air or while a key is
 //                 released gets its own drive at the unkey, and no key goes
 //                 out on the old band's (transmitDriveWaits). J.J. Boyd
@@ -17082,13 +17086,15 @@ void RadioModel::holdTransmitInsideRange(bool leaving)
     //       if (!CheckValidTXFreq(current_region, tx_freq, radio.GetDSPTX(0).CurrentDSPMode, chkTUN.Checked))
     //           chkMOX.Checked = false;
     //           return;
-    // Thetis's check passes everything on a transverter; here its range is
-    // the limit (BandPlanGuard::checkTransverterRange), so XIT, the filter and
-    // the mode are checked too. An ordinary band is not checked here.
+    // Thetis checks as it tunes; here XIT, the filter and the mode are checked
+    // too. Its check passes everything on a transverter; here the range is the
+    // limit (BandPlanGuard::checkTransverterRange). From one allowed band to
+    // another the key stays on, as there. A key already being released is left
+    // alone on an ordinary band, as `_mox` leaves it there.
     const SliceModel* const slice = txBoundSlice();
     if (m_role != Role::Local || m_moxController == nullptr || slice == nullptr
         || !isTransmitting() || m_transmitHeldForUnkey
-        || (!leaving && slice->transverterSlot() < 0)) {
+        || (!leaving && slice->transverterSlot() < 0 && !m_moxController->isMox())) {
         return;
     }
     const safety::BandPlanGuard::MoxCheckResult check =
@@ -27931,6 +27937,10 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // (tx_xvtr_index > -1) is held to the transverter's range instead,
     // extended or not (BandPlanGuard::checkMoxAllowed says why).
     const bool extended = extendedTransmitSetting();
+    if (onAir) {
+        return m_bandPlan.checkBandEdges(region, freqHz, mode, txBand, extended, filterLow,
+                                         filterHigh, ignoreFilter);
+    }
     // The filter edges below are skipped for TUNE (bIgnoreFilter):
     //MW0LGE_21d filter outside band, ignore option  [original inline comment from console.cs:6784]
     // From Thetis console.cs:29451-29465 [v2.10.3.15]
@@ -27947,7 +27957,7 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // hold do not count. A slice's device is its mark's subject
     // (SliceOwnership::Mark::subject): a slice held for an absent
     // device is that device's, not the station device's.
-    const bool preventDifferentBand = !onAir && preventTxOnDifferentBandSetting();
+    const bool preventDifferentBand = preventTxOnDifferentBandSetting();
     Band rxBand = txBand;
     if (preventDifferentBand) {
         // An ownerless slice (a desktop with no devices, or slices the
