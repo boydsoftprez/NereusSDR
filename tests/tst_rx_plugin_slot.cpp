@@ -192,6 +192,36 @@ private slots:
         QVERIFY(slot.process(c.l.data(), c.r.data(), kBlock) >= 0);
     }
 
+    // The budget is the slot's own: the same plugin is kept on the larger
+    // one and bypassed on the smaller.
+    void theSlotsOwnBudgetDecides()
+    {
+        RxPluginSlot slot;
+        std::atomic<qint64> clock{0};
+        slot.setClockForTest([&clock]() { return clock.load(); });
+        auto stats = std::make_shared<FakePluginStats>();
+        stats->clockNs = &clock;
+        auto plugin = std::make_unique<FakeAudioPlugin>(stats);
+        plugin->costNs = 450'000;   // Clear on an i5-14500T
+        slot.publish(std::move(plugin));
+        slot.setOn(true);
+        QCOMPARE(slot.budgetNs(), RxPluginSlot::kBudgetNs);
+        Block b;
+        const auto run = [&slot, &b]() {
+            for (int i = 0; i < 2 * RxPluginSlot::kSlowWindows * RxPluginSlot::kWindowBlocks; ++i) {
+                slot.process(b.l.data(), b.r.data(), kBlock);
+            }
+        };
+        slot.setBudgetNs(RxPluginSlot::kSoleBudgetNs);
+        run();
+        QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::None);
+        QCOMPARE(slot.overrunWindows(), 0);
+        slot.setBudgetNs(RxPluginSlot::kBudgetNs);
+        run();
+        QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::Overrun);
+        QCOMPARE(slot.lastSlowBudgetNs(), RxPluginSlot::kBudgetNs);
+    }
+
     void retiredPluginIsFreedOnlyWhenIdle()
     {
         RxPluginSlot slot;

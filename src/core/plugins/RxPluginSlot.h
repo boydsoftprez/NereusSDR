@@ -30,6 +30,9 @@
 // it then. Only the main thread clears a bypass.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - The overrun budget is set per slot: a plugin running alone
+//                 gets kSoleBudgetNs. Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-22 - The overrun rule leaves out each window's longest call
 //                 and needs kSlowWindows slow windows in a row; the last
 //                 slow window's figures, for the log. Brian Sutton (W4KZO),
@@ -87,7 +90,14 @@ public:
     // Clear every few minutes. So each window's mean leaves out its single
     // longest call, and the slot is bypassed only when kSlowWindows windows
     // in a row are over budget: 375 ms of a plugin that is really too slow.
+    //
+    // 2026-12-23: a quarter of a block is each plugin's share when several
+    // receivers run one. Clear averages 334-450 us on some Windows PCs
+    // (Xeon W-2223, i5-14500T) and was bypassed there with nothing else to
+    // protect, so a plugin running alone may use half a block
+    // (RxPluginController::shareBudget sets it).
     static constexpr qint64 kBudgetNs = 333'000;
+    static constexpr qint64 kSoleBudgetNs = 2 * kBudgetNs;
     static constexpr int kWindowBlocks = 94;
     static constexpr int kSlowWindows = 3;
 
@@ -116,6 +126,10 @@ public:
     bool isOn() const { return m_on.load(std::memory_order_acquire); }
 
     Bypass bypass() const { return static_cast<Bypass>(m_bypass.load(std::memory_order_acquire)); }
+    // The mean time per call the plugin may use, kBudgetNs until set.
+    void setBudgetNs(qint64 ns) { m_budgetNs.store(ns, std::memory_order_relaxed); }
+    qint64 budgetNs() const { return m_budgetNs.load(std::memory_order_relaxed); }
+
     // After a NaN bypass: reset the plugin (the DSP thread is not calling a
     // bypassed plugin) and clear the bypass. Returns false when there was
     // nothing to do.
@@ -126,10 +140,11 @@ public:
     qint64 nanBlocks() const { return m_nanBlocks.load(std::memory_order_relaxed); }
     // Windows whose mean (less their longest call) exceeded the budget.
     qint64 overrunWindows() const { return m_overrunWindows.load(std::memory_order_relaxed); }
-    // The last over-budget window's mean (less its longest call) and its
-    // longest call, in nanoseconds, for the log.
+    // The last over-budget window's mean (less its longest call), its longest
+    // call and the budget it was held to, in nanoseconds, for the log.
     qint64 lastSlowMeanNs() const { return m_lastSlowMeanNs.load(std::memory_order_relaxed); }
     qint64 lastSlowLongestNs() const { return m_lastSlowLongestNs.load(std::memory_order_relaxed); }
+    qint64 lastSlowBudgetNs() const { return m_lastSlowBudgetNs.load(std::memory_order_relaxed); }
 
     // Tests: the clock process() times calls with, in nanoseconds.
     void setClockForTest(std::function<qint64()> clock) { m_clock = std::move(clock); }
@@ -146,10 +161,12 @@ private:
     std::atomic<bool> m_on{false};
     std::atomic<bool> m_busy{false};
     std::atomic<int> m_bypass{static_cast<int>(Bypass::None)};
+    std::atomic<qint64> m_budgetNs{kBudgetNs};
     std::atomic<qint64> m_nanBlocks{0};
     std::atomic<qint64> m_overrunWindows{0};
     std::atomic<qint64> m_lastSlowMeanNs{0};
     std::atomic<qint64> m_lastSlowLongestNs{0};
+    std::atomic<qint64> m_lastSlowBudgetNs{0};
 
     int m_windowCalls{0};                             // DSP thread
     qint64 m_windowNs{0};

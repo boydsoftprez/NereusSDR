@@ -165,10 +165,12 @@ qint64 RxPluginSlot::process(float* left, float* right, int frames) noexcept
         // The longest call left out: one stall that was not the plugin's own
         // doing does not decide (RxPluginSlot.h, kSlowWindows).
         const qint64 meanNs = (m_windowNs - m_windowLongestNs) / (kWindowBlocks - 1);
-        if (meanNs > kBudgetNs) {
+        const qint64 budgetNs = m_budgetNs.load(std::memory_order_relaxed);
+        if (meanNs > budgetNs) {
             m_overrunWindows.fetch_add(1, std::memory_order_relaxed);
             m_lastSlowMeanNs.store(meanNs, std::memory_order_relaxed);
             m_lastSlowLongestNs.store(m_windowLongestNs, std::memory_order_relaxed);
+            m_lastSlowBudgetNs.store(budgetNs, std::memory_order_relaxed);
             if (++m_slowWindowsInARow >= kSlowWindows) {
                 m_bypass.store(static_cast<int>(Bypass::Overrun), std::memory_order_release);
                 m_slowWindowsInARow = 0;

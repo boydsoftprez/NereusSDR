@@ -4,6 +4,10 @@
 // no-port-check: NereusSDR-original. See RxPluginController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - shareBudget: a plugin running alone may use half a block.
+//                 An overrun bypass is logged once, not at every look
+//                 while FX is off. Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-22: transmit held while a plugin starts; a plugin whose last
 //               start never finished is skipped. Brian Sutton (W4KZO),
 //               AI-assisted via Anthropic Claude Code.
@@ -39,6 +43,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #ifdef HAVE_PLUGIN_HOST
 #include "core/plugins/PluginHost.h"
@@ -330,6 +335,7 @@ void RxPluginController::attachSlice(SliceModel* slice)
             && entry->channel->pluginSlot().plugin() != nullptr) {
             entry->channel->pluginSlot().setOn(on);
         }
+        shareBudget();
 #else
         Q_UNUSED(on);
 #endif
@@ -352,6 +358,7 @@ void RxPluginController::unload(Entry& entry, RxChannel* rx)
 #ifdef HAVE_PLUGIN_HOST
     if (rx != nullptr && rx->pluginSlot().plugin() != nullptr) {
         rx->pluginSlot().retire();
+        shareBudget();
         startTimerIfNeeded();
     }
 #else
@@ -412,6 +419,7 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     }
     if (entry->loadedId == id && rx->pluginSlot().plugin() != nullptr) {
         rx->pluginSlot().setOn(slice->rxPluginOn());
+        shareBudget();
         updateStatus(slice);
         noteTransmitHold();
         return;
@@ -499,6 +507,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
                       << plugin->descriptor().name << "in" << loadTime.elapsed() << "ms";
     rx->pluginSlot().publish(std::move(plugin));
     rx->pluginSlot().setOn(slice->rxPluginOn());
+    shareBudget();
     entry->loadedId = id;
     entry->lastSavedState = state;
     QTimer::singleShot(kSettleMs, this, [this, id]() { m_loadGuard.settled(id); });
@@ -776,6 +785,31 @@ void RxPluginController::startTimerIfNeeded()
     }
 }
 
+void RxPluginController::shareBudget()
+{
+#ifdef HAVE_PLUGIN_HOST
+    std::vector<RxPluginSlot*> running;
+    for (const auto& [key, entry] : m_entries) {
+        const SliceModel* slice = entry.slice.data();
+        RxChannel* rx = slice != nullptr && m_hooks.channelFor
+            ? m_hooks.channelFor(slice->sliceIndex()) : nullptr;
+        if (rx == nullptr) {
+            continue;
+        }
+        RxPluginSlot& slot = rx->pluginSlot();
+        if (slot.plugin() != nullptr && slot.isOn()
+            && slot.bypass() != RxPluginSlot::Bypass::Overrun) {
+            running.push_back(&slot);
+        }
+    }
+    const qint64 budgetNs =
+        running.size() == 1 ? RxPluginSlot::kSoleBudgetNs : RxPluginSlot::kBudgetNs;
+    for (RxPluginSlot* slot : running) {
+        slot->setBudgetNs(budgetNs);
+    }
+#endif
+}
+
 void RxPluginController::tick()
 {
 #ifdef HAVE_PLUGIN_HOST
@@ -806,12 +840,14 @@ void RxPluginController::tick()
         }
         busy = true;
         p->pumpMainThread();
-        if (slot.bypass() == RxPluginSlot::Bypass::Overrun
+        // Once: FX turned off keeps the slot's bypass until it is turned on
+        // again, and the status is Off meanwhile.
+        if (slot.bypass() == RxPluginSlot::Bypass::Overrun && slice->rxPluginOn()
             && slice->rxPluginStatus() != Status::Bypassed) {
             qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin bypassed: too slow;"
                               << "last window's mean" << slot.lastSlowMeanNs() / 1000
                               << "us without its longest call," << slot.lastSlowLongestNs() / 1000
-                              << "us longest; budget" << RxPluginSlot::kBudgetNs / 1000 << "us";
+                              << "us longest; budget" << slot.lastSlowBudgetNs() / 1000 << "us";
         }
         if (slot.bypass() == RxPluginSlot::Bypass::NotANumber) {
             qCInfo(lcPlugins) << "slice" << slice->sliceIndex()
@@ -824,6 +860,7 @@ void RxPluginController::tick()
             captureState(slice);
         }
     }
+    shareBudget();   // a plugin bypassed since the last look runs no more
     if (!busy) {
         m_timer.stop();
     }

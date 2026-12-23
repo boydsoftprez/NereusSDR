@@ -9,6 +9,23 @@ design and plan beside it:
 - [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md) (Tasks 0–12, all done)
 - `CLAUDE.md`, `docs/development/fast-test-loop.md`, `docs/attribution/HOW-TO-PORT.md`
 
+## The too-slow limit scales (Windows, 2026-12-23)
+
+- **Why:** a tester's Xeon W-2223 bypassed Clear at a mean of 334 and 342 µs, and this branch's author's i5-14500T
+  at 450 and 333 µs, one plugin running each time, against a limit of 333 µs. The i5 ran the copy of Clear in
+  `C:\VST Plugins`, not Antinode's install; the tester's copy is not known.
+- **Now:** a plugin running alone may use 666 µs (`RxPluginSlot::kSoleBudgetNs`, half a block). With two or
+  more running, each has 333 µs as before. `RxPluginController::shareBudget` counts the plugins that are on
+  and not bypassed. The three-windows rule is unchanged.
+- **Log fix:** turning FX off after a bypass logged `plugin bypassed: too slow` every 50 ms until FX was
+  turned on again. It is logged once now, with the limit that applied.
+- **On the radio:** this branch's author ran Clear alone on the i5-14500T and it works: 4.5 minutes
+  in the log without a bypass, where the night before the first came within 40 seconds.
+- **Seen again:** that copy of Clear took 113 s to load, all of it in its own `Clear.bin`; most loads take
+  0.5-17 s. A remote client waits 90 s at most.
+- **It is a DSP limit, so it needs review.** Not known to have been tried: Clear alone with a heavy NR
+  model on, and Clear on two slices (each still has 333 µs, so a slower PC may bypass both).
+
 ## FX on the iPhone (Mac, 2026-12-22)
 
 On its own branch, **`feature/rx-plugins-ios`**, on top of `feature/rx-plugins-remote`. The Core needs only
@@ -365,7 +382,8 @@ Work in this order. Each step rules out a layer.
    slow" means the mean went over 333 µs per block, leaving out each 125 ms
    window's longest call, for three windows in a row (since `caf5f2d1b`; before
    it, one window was enough). See `src/core/plugins/RxPluginSlot.h`:
-   `kBudgetNs`, `kWindowBlocks`, `kSlowWindows`. Clear
+   `kBudgetNs`, `kSoleBudgetNs` (666 µs, for a plugin running alone, since
+   2026-12-23), `kWindowBlocks`, `kSlowWindows`. Clear
    averaged 124.5 µs on the Mac; a slower Windows machine could cross the
    line. To measure, run `tst_vst3_plugin timesPluginsPerBlock` with
    `NEREUS_PLUGIN_TIMING` set to the plugin's path (several paths are separated

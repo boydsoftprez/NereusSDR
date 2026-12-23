@@ -17,6 +17,8 @@
 // command. The GUI makes the same calls on either side.
 //
 // Modification history (NereusSDR):
+//   2026-12-23: shareBudget. Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-22: holdsTransmit: no key while a plugin starts. A plugin whose
 //               last start never finished is skipped (PluginLoadGuard).
 //               Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
@@ -212,6 +214,10 @@ private:
     void tick();
     void startTimerIfNeeded();
     void noteTransmitHold();
+    // Sets how much of a block each running plugin may use: every receiver
+    // shares one DSP thread, so a plugin running alone gets the larger
+    // budget (RxPluginSlot::kSoleBudgetNs).
+    void shareBudget();
     // Remote window.
     void sendRemote(const QString& verb, const QJsonObject& arguments);
     void applyRemote(SliceModel* slice);

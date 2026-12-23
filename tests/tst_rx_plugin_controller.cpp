@@ -31,11 +31,13 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 #include "core/AppSettings.h"
 #include "core/DspControlThread.h"
 #include "core/RxChannel.h"
 #include "core/plugins/PluginHost.h"
+#include "core/plugins/RxPluginSlot.h"
 #include "fakes/FakeAudioPlugin.h"
 #include "models/Band.h"
 #include "models/RxPluginController.h"
@@ -51,12 +53,23 @@ constexpr int kRateHz = 48000;
 constexpr quint32 kDelayId = 100;
 
 std::atomic<int> g_warnings{0};
+std::atomic<int> g_bypassLines{0};
 QtMessageHandler g_previous = nullptr;
 
 void countWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message)
 {
     if (type == QtWarningMsg || type == QtCriticalMsg) {
         g_warnings.fetch_add(1);
+    }
+    if (g_previous != nullptr) {
+        g_previous(type, context, message);
+    }
+}
+
+void countBypassLines(QtMsgType type, const QMessageLogContext& context, const QString& message)
+{
+    if (message.contains(QStringLiteral("plugin bypassed: too slow"))) {
+        g_bypassLines.fetch_add(1);
     }
     if (g_previous != nullptr) {
         g_previous(type, context, message);
@@ -75,6 +88,18 @@ private:
     std::unique_ptr<RxChannel> makeChannel(int id)
     {
         return std::make_unique<RxChannel>(id, kInSize, kRateHz, m_lane.get(), nullptr);
+    }
+
+    // Runs the slot on a clock that charges each call 1 ms, over any budget,
+    // until it is bypassed.
+    static void makeTooSlow(RxPluginSlot& slot)
+    {
+        slot.setClockForTest([now = qint64{0}]() mutable { return now += 1'000'000; });
+        std::vector<float> left(kInSize, 0.1f);
+        std::vector<float> right(kInSize, 0.1f);
+        for (int i = 0; i < RxPluginSlot::kSlowWindows * RxPluginSlot::kWindowBlocks; ++i) {
+            slot.process(left.data(), right.data(), kInSize);
+        }
     }
 
 private slots:
@@ -396,6 +421,79 @@ private slots:
         controller.choose(&slice, d);
         controller.clear(&slice);
         QVERIFY(!controller.holdsTransmit());
+    }
+
+    // A plugin running alone may use half a block; as soon as a second one
+    // runs, each has a quarter. One that is off or bypassed does not count.
+    void aPluginRunningAloneHasTheLargerBudget()
+    {
+        auto channelA = makeChannel(11);
+        auto channelB = makeChannel(12);
+        RxPluginSlot& slotA = channelA->pluginSlot();
+        RxPluginSlot& slotB = channelB->pluginSlot();
+        SliceModel a(11);
+        SliceModel b(12);
+        RxPluginController controller(RxPluginController::Hooks{
+            [&](int index) { return index == 11 ? channelA.get() : channelB.get(); },
+            []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&a);
+        controller.attachSlice(&b);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&a, d);
+        QTRY_VERIFY(controller.plugin(&a) != nullptr);
+        QCOMPARE(slotA.budgetNs(), RxPluginSlot::kSoleBudgetNs);
+
+        controller.choose(&b, d);
+        QTRY_VERIFY(controller.plugin(&b) != nullptr);
+        QCOMPARE(slotA.budgetNs(), RxPluginSlot::kBudgetNs);
+        QCOMPARE(slotB.budgetNs(), RxPluginSlot::kBudgetNs);
+
+        b.setRxPluginOn(false);
+        QCOMPARE(slotA.budgetNs(), RxPluginSlot::kSoleBudgetNs);
+        b.setRxPluginOn(true);
+        QCOMPARE(slotA.budgetNs(), RxPluginSlot::kBudgetNs);
+
+        // B too slow, and bypassed: A runs alone again.
+        makeTooSlow(slotB);
+        QCOMPARE(slotB.bypass(), RxPluginSlot::Bypass::Overrun);
+        controller.tickForTest();
+        QCOMPARE(slotA.budgetNs(), RxPluginSlot::kSoleBudgetNs);
+
+        controller.clear(&a);
+        b.setRxPluginOn(false);
+        b.setRxPluginOn(true);
+        QCOMPARE(slotB.budgetNs(), RxPluginSlot::kSoleBudgetNs);
+    }
+
+    // Turning FX off after a bypass leaves the slot's bypass set until FX is
+    // turned on again; it was logged at every look meanwhile.
+    void aBypassIsLoggedOnce()
+    {
+        auto channel = makeChannel(13);
+        RxChannel* rx = channel.get();
+        SliceModel slice(13);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        g_bypassLines = 0;
+        g_previous = qInstallMessageHandler(countBypassLines);
+        makeTooSlow(rx->pluginSlot());
+        controller.tickForTest();
+        const auto status = slice.rxPluginStatus();
+        controller.tickForTest();
+        slice.setRxPluginOn(false);
+        for (int i = 0; i < 5; ++i) {
+            controller.tickForTest();
+        }
+        qInstallMessageHandler(g_previous);
+        QCOMPARE(status, SliceModel::RxPluginStatus::Bypassed);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Off);
+        QCOMPARE(g_bypassLines.load(), 1);
     }
 
     // The window never dials a stale channel's plugin: once the channel is
