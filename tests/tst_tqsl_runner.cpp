@@ -121,10 +121,13 @@ private slots:
         QCOMPARE(bench.sign(name), Kind::Sent);
         const QJsonObject seen = bench.seen();
         const QString path = seen.value("file").toString();
-        const QJsonArray expected{"-a", "compliant", "-d", "-u", "-x", "-l", name, path};
-        QCOMPARE(seen.value("arguments").toArray(), expected);
+        // Qt gives a program on a Mac its arguments with the accents taken
+        // apart, so the letters are compared, not how they are written.
+        QStringList given = seen.value("arguments").toVariant().toStringList();
+        for (QString& one : given) { one = one.normalized(QString::NormalizationForm_C); }
+        QCOMPARE(given, QStringList({"-a", "compliant", "-d", "-u", "-x", "-l", name, path}));
         QCOMPARE(seen.value("adif").toString().toUtf8(), kAdif);
-        QVERIFY(seen.value("private").toBool());
+        QCOMPARE(seen.value("others").toInt(-2), 0); // Nobody else can use the file.
         QVERIFY(bench.isGone());
         // It can run again.
         QCOMPARE(bench.sign(), Kind::Sent);

@@ -14,34 +14,57 @@
 #include <QThread>
 #ifdef Q_OS_WIN
 #include <windows.h>
-#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
-extern Q_CORE_EXPORT int qt_ntfs_permission_lookup;
-#endif
+#include <aclapi.h>
 #else
 #include <csignal>
 #endif
 
 #include <cstdio>
+#include <string>
+
+// How many others than this user may do anything with the file, or -1.
+static int othersWithAccess(const QString& path)
+{
+#ifdef Q_OS_WIN
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) { return -1; }
+    alignas(TOKEN_USER) char user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD size = 0;
+    const bool known = GetTokenInformation(token, TokenUser, user, sizeof(user), &size);
+    CloseHandle(token);
+    PACL list = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    const std::wstring name = QDir::toNativeSeparators(path).toStdWString();
+    if (!known || GetNamedSecurityInfoW(name.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &list,
+                                        nullptr, &descriptor) != ERROR_SUCCESS) { return -1; }
+    int others = list ? 0 : -1; // Without a list everybody may.
+    for (DWORD i = 0; list && i < list->AceCount; ++i) {
+        void* entry = nullptr;
+        if (!GetAce(list, i, &entry)) { others = -1; break; }
+        auto* const allowed = static_cast<ACCESS_ALLOWED_ACE*>(entry);
+        if (allowed->Header.AceType == ACCESS_DENIED_ACE_TYPE) { continue; }
+        if (allowed->Header.AceType != ACCESS_ALLOWED_ACE_TYPE
+            || (allowed->Mask != 0 && !EqualSid(&allowed->SidStart, reinterpret_cast<TOKEN_USER*>(user)->User.Sid))) { ++others; }
+    }
+    LocalFree(descriptor);
+    return others;
+#else
+    const QFileDevice::Permissions others = QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::WriteGroup
+        | QFileDevice::WriteOther;
+    return (QFileInfo(path).permissions() & others) == QFileDevice::Permissions() ? 0 : 1;
+#endif
+}
 
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
-#ifdef Q_OS_WIN
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
-    const QNtfsPermissionCheckGuard permissions;
-#else
-    ++qt_ntfs_permission_lookup;
-#endif
-#endif
     const QStringList arguments = app.arguments().mid(1);
     const QString path = arguments.value(arguments.size() - 1);
     QFile contacts(path);
     const bool open = contacts.open(QIODevice::ReadOnly);
-    const QFileDevice::Permissions others = QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::WriteGroup
-        | QFileDevice::WriteOther;
     const QJsonObject seen{{"arguments", QJsonArray::fromStringList(arguments)}, {"file", path}, {"opened", open},
                            {"adif", QString::fromUtf8(contacts.readAll())},
-                           {"private", (QFileInfo(path).permissions() & others) == QFileDevice::Permissions()}};
+                           {"others", othersWithAccess(path)}};
     // What is there under this name is whole.
     const QDir dir(qEnvironmentVariable("FAKE_TQSL_DIR"));
     const QString name = QStringLiteral("run-%1.json").arg(dir.entryList({"run-*.json"}).size());

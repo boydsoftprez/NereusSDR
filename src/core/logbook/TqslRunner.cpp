@@ -283,7 +283,9 @@ void TqslRunner::sign(const QByteArray& adif, const QString& location, std::func
     m_run->timer.setSingleShot(true);
     m_run->timer.start(m_longestMs);
     // Sign and send (-u) what is compliant and leave out the rest (-a), ask
-    // nothing (-d), and end (-x). No shell sees any of it.
+    // nothing (-d), and end (-x). No shell sees any of it. On a Mac, Qt takes
+    // the accents in arguments apart, and whether TQSL then finds a location
+    // with an accent in its name was not tried.
     process.start(program, {QStringLiteral("-a"), QStringLiteral("compliant"), QStringLiteral("-d"), QStringLiteral("-u"),
                             QStringLiteral("-x"), QStringLiteral("-l"), location, path});
 }
