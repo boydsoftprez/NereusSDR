@@ -5,54 +5,82 @@ import NereusMirror
 import NereusModels
 import SwiftUI
 
-/// Tools > Logbook (spec section 9.1). Its Activate, Awards and Map pages
-/// join ``Segment`` when they are there; with one page there is nothing to
-/// choose, so no choice is drawn.
+/// Tools > Logbook (spec section 9.1).
 struct LogbookPage: View {
     enum Segment: Int64, CaseIterable {
-        case contacts
+        case contacts, activate, awards, map
 
         var title: String {
             switch self {
             case .contacts: "Contacts"
+            case .activate: "Activate"
+            case .awards: "Awards"
+            case .map: "Map"
             }
         }
     }
 
     let model: LogbookModel
+    let study: LogStudyModel
     let open: (ToolsTab.Page) -> Void
     /// Opens the entry sheet.
     var logContact: (() -> Void)?
-    @State private var segment = Segment.contacts
     @State private var asked: LogQuestion?
+    // Kept by the app, so that the page is still there when a contact opened from it closes.
+    private var segment: Segment { study.segment }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                notices
-                if let logContact {
-                    LogbookChrome.Wide(title: "Log a contact", look: .litGreen,
-                                       reason: model.client.copy == nil ? "There is no log on this phone yet." : nil,
-                                       identifier: "logbook.logContact", action: logContact)
+        Group {
+            if segment == .map {
+                // Fills the page and does not scroll: a drag moves the map.
+                VStack(alignment: .leading, spacing: 10) {
+                    choice
+                    LogMapPage(study: study, open: open)
                 }
-                if Segment.allCases.count > 1 {
-                    ToolPageParts.Choices(options: Segment.allCases.map { (id: $0.rawValue, label: $0.title) },
-                                          selected: segment.rawValue, enabled: true, identifier: "logbook.segment") {
-                        segment = Segment(rawValue: $0) ?? .contacts
-                    }
-                }
-                switch segment {
-                case .contacts: ContactsList(model: model, open: open)
-                }
+                .padding(12)
+            } else {
+                pages
             }
-            .padding(12)
         }
-        .scrollDismissesKeyboard(.interactively)
         .task(id: model.listKey) { await model.refresh() }
         // Opened only by a press on the line that asks.
         .sheet(item: $asked) { question in
             QuestionPage(model: model, question: question)
         }
+    }
+
+    private var choice: some View {
+        ToolPageParts.Choices(options: Segment.allCases.map { (id: $0.rawValue, label: $0.title) },
+                              selected: segment.rawValue, enabled: true, identifier: "logbook.segment") {
+            study.segment = Segment(rawValue: $0) ?? .contacts
+        }
+    }
+
+    private var pages: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                notices
+                choice
+                if segment == .contacts, let logContact {
+                    LogbookChrome.Wide(title: "Log a contact", look: .litGreen,
+                                       reason: model.client.copy == nil ? "There is no log on this phone yet." : nil,
+                                       identifier: "logbook.logContact", action: logContact)
+                }
+                switch segment {
+                case .contacts, .map: ContactsList(model: model, open: open)
+                case .activate: ActivatePage(study: study, open: open, logContact: logContact)
+                case .awards:
+                    AwardsPage(study: study) { words, state in
+                        model.band = nil
+                        model.search = words
+                        model.state = state
+                        study.segment = .contacts
+                    }
+                }
+            }
+            .padding(12)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder
@@ -98,6 +126,7 @@ struct LogbookPage: View {
 /// The page of the Logbook that is open over the Tools tab.
 struct LogbookScreen: View {
     let model: LogbookModel
+    let study: LogStudyModel
     let rotor: RotorModel
     let page: ToolsTab.Page
     let open: (ToolsTab.Page) -> Void
@@ -112,7 +141,7 @@ struct LogbookScreen: View {
         case .logbookChanges:
             ChangesPage(model: model, open: open)
         default:
-            LogbookPage(model: model, open: open, logContact: logContact)
+            LogbookPage(model: model, study: study, open: open, logContact: logContact)
         }
     }
 

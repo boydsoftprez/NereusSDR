@@ -93,7 +93,7 @@ public struct StationRecord: Codable, Equatable, Sendable {
 /// prints either.
 public struct ServiceRequest: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public enum Action: String, Sendable {
-        case state, test, signIn, set, retry, signOut
+        case state, test, signIn, set, retry, signOut, places
     }
 
     /// `wavelog` or `qrz`.
@@ -141,8 +141,34 @@ public struct ServiceStatus: Codable, Equatable, Sendable {
     public var station: LogValue?
     public var stations: [Station]?
     public var note: String?
+    /// How many parks or summits the Core has, for those services.
+    public var count: Int?
 
     public init() {}
+}
+
+/// Some of a country's parks or summits, as the Core lists them.
+public struct LogPlacesPage: Equatable, Sendable {
+    public struct Place: Codable, Equatable, Identifiable, Sendable {
+        public var reference: String
+        public var name: String
+        public var latitude: Double
+        public var longitude: Double
+
+        public var id: String { reference }
+
+        public init(reference: String, name: String, latitude: Double, longitude: Double) {
+            self.reference = reference
+            self.name = name
+            self.latitude = latitude
+            self.longitude = longitude
+        }
+    }
+
+    /// Those with a known position.
+    public var places: [Place]
+    /// Where the next page starts; empty after the last.
+    public var next: String
 }
 
 /// The log on this phone. Saving works with or without a Core: what is
@@ -363,7 +389,37 @@ public final class LogbookClient {
         let v = LogWire.version, type = "answer"
         let question: String
         let choice: String
+        let fields: [String: String]?
+        let state: String?
     }
+
+    private struct Spot: Encodable {
+        let v = LogWire.version, type = "spot", to = ["cluster"]
+        let call: String
+        let hz: Int64
+        let comment: String
+    }
+
+    private struct SpotAnswer: Decodable {
+        struct Result: Decodable {
+            var to: String?
+            var ok: Bool?
+            var text: String?
+        }
+
+        var results: [Result]?
+    }
+
+    private struct PlacesAnswer: Decodable {
+        var places: [[LogValue]]?
+        var next: String?
+    }
+
+    /// The Core's word for a request it does not have.
+    private static let unknownRequest = "This logbook does not know that request."
+    private static let noAnswer = "The Core did not answer."
+    public static let noSpotsReason = "This Core does not offer sending spots."
+    public static let mayHaveGone = "The spot may have been sent."
 
     /// What QRZ knows of a callsign, or nil when it knows nothing.
     public func lookup(_ call: String) async throws -> StationRecord? {
@@ -390,10 +446,54 @@ public final class LogbookClient {
         return picture
     }
 
-    /// Answers a question, for every device.
-    public func answer(_ question: UUID, _ answer: QuestionAnswer) async throws {
-        try Self.accept(try await ask(Answering(question: question.wireText, choice: answer.rawValue)))
+    /// Answers a question, for every device. ``QuestionAnswer/merge`` needs a
+    /// pick for each of its lines, and says which lines were shown.
+    public func answer(_ question: LogQuestion, _ answer: QuestionAnswer, picks: [String: LogQuestion.Pick] = [:]) async throws {
+        let isMerge = answer == .merge, state = question.details["state"]?.text ?? ""
+        try Self.accept(try await ask(Answering(question: question.id.wireText, choice: answer.rawValue,
+                                                fields: isMerge ? picks.mapValues(\.rawValue) : nil,
+                                                state: isMerge && !state.isEmpty ? state : nil)))
         sync()
+    }
+
+    /// Sends a spot to the DX cluster the Core is on. It throws with what the operator should know when it was not sent.
+    public func spot(_ call: String, hertz: Int64, comment: String) async throws {
+        try requireCore()
+        let text: String
+        do {
+            text = try await ask(Spot(call: call, hz: hertz, comment: comment))
+        } catch LogbookError.refused(Self.noAnswer) {
+            throw LogbookError.refused("\(Self.noAnswer) \(Self.mayHaveGone)")
+        } catch LogbookError.offline {
+            throw LogbookError.refused("The connection to the Core was lost. \(Self.mayHaveGone)")
+        }
+        if try Self.read(Answer.self, text).error == Self.unknownRequest {
+            throw LogbookError.refused(Self.noSpotsReason)
+        }
+        try Self.accept(text)
+        let result = try Self.read(SpotAnswer.self, text).results?.first { $0.to == "cluster" }
+        guard result?.ok == true else {
+            let words = result?.text ?? ""
+            throw LogbookError.refused(words.isEmpty ? "The Core did not say what became of it. \(Self.mayHaveGone)" : words)
+        }
+    }
+
+    /// A page of a whole country's parks or summits. Only the country is
+    /// asked for, never where the operator is.
+    public func places(_ program: LogActivation.Program, country: String, after: String = "") async throws -> LogPlacesPage {
+        let text = try await ask(["v": .number(Double(LogWire.version)), "type": .text("service"),
+                                  "service": .text(program.rawValue.lowercased()),
+                                  "do": .text(ServiceRequest.Action.places.rawValue), "country": .text(country),
+                                  "after": .text(after)] as [String: LogValue])
+        try Self.accept(text)
+        let answer = try Self.read(PlacesAnswer.self, text)
+        let places = (answer.places ?? []).compactMap { row -> LogPlacesPage.Place? in
+            guard row.count >= 4, !row[0].text.isEmpty, case .number(let latitude) = row[2], case .number(let longitude) = row[3] else {
+                return nil
+            }
+            return LogPlacesPage.Place(reference: row[0].text, name: row[1].text, latitude: latitude, longitude: longitude)
+        }
+        return LogPlacesPage(places: places, next: answer.next ?? "")
     }
 
     /// Asks one of the Core's services something, or changes how it is set up.
@@ -456,7 +556,7 @@ public final class LogbookClient {
         do {
             result = try await commands.invoke(Self.verb, arguments: [.init(name: "batch", value: .text(batch))], timeout: timeout)
         } catch CommandError.timedOut {
-            throw LogbookError.refused("The Core did not answer.")
+            throw LogbookError.refused(Self.noAnswer)
         } catch {
             throw LogbookError.offline
         }

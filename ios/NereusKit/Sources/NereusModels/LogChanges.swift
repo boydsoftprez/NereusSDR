@@ -196,6 +196,58 @@ public enum QuestionAnswer: String, Sendable {
     case putBack
     /// Gone from Wavelog: move the contact to Deleted here too.
     case deleteHere
+    /// Changed here and in Wavelog: each line as it was picked.
+    case merge
+    /// Wavelog may have been filled again: every contact stays, and both logs are looked at anew.
+    case firstLook
+}
+
+extension LogQuestion {
+    /// One detail that was changed here and in Wavelog.
+    public struct Line: Equatable, Identifiable, Sendable {
+        /// Its ADIF name.
+        public let field: String
+        public let ours: String
+        public let theirs: String
+
+        public var id: String { field }
+    }
+
+    /// Whose value of a line is right.
+    public enum Pick: String, Sendable {
+        case ours, theirs
+    }
+
+    public var lines: [Line] {
+        guard case .list(let lines)? = details["lines"] else {
+            return []
+        }
+        return lines.compactMap { line in
+            guard case .object(let line) = line, let field = line["field"]?.text, !field.isEmpty else {
+                return nil
+            }
+            return Line(field: field, ours: line["ours"]?.text ?? "", theirs: line["theirs"]?.text ?? "")
+        }
+    }
+
+    /// Wavelog has other contacts under many of the numbers at once, so it may have been filled again.
+    public var isRefilled: Bool { kind == .goneFromWavelog && details["refilled"] == .flag(true) }
+
+    /// How many contacts it is about; `contacts` has 20 of them at most.
+    public var count: Int {
+        if case .number(let count)? = details["count"], count >= 1, count < 1e9 {
+            return Int(count)
+        }
+        return contacts.count
+    }
+
+    /// Some of the callsigns it is about.
+    public var calls: [String] {
+        guard case .list(let calls)? = details["calls"] else {
+            return []
+        }
+        return calls.map(\.text).filter { !$0.isEmpty }
+    }
 }
 
 /// Any JSON value, for the parts of an answer that differ by kind.

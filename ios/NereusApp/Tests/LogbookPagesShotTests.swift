@@ -53,7 +53,8 @@ struct LogbookPagesShotTests {
         try await shoot("edit", shack) { ContactEditor(model: logbook, contact: contact) }
         try await shoot("question-same-contact", shack) { QuestionPage(model: logbook, question: question) }
         for kind in [LogQuestion.Kind.bothChanged, .goneFromWavelog] {
-            shack.station.coreLog.ask(kind, about: uids[0])
+            shack.station.coreLog.ask(kind, about: [uids[0]], lines: kind == .bothChanged
+                ? [["field": "NAME", "ours": "Alma", "theirs": "Alma B"]] : [])
             // Questions come with a change of the log.
             try shack.log([["CALL": "K4QSH", "QSO_DATE": "20250101", "TIME_ON": "120000", "BAND": "40m", "MODE": "CW"]])
             await shack.tell()

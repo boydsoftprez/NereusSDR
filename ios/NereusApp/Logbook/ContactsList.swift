@@ -16,6 +16,25 @@ struct ContactsList: View {
     var body: some View {
         searchBox
         bandChoice
+        if let state = model.state {
+            LogbookChrome.Side {
+                Text(verbatim: "Only \(state.name)")
+                    .logbookFont(14, .semibold)
+                    .foregroundStyle(ChromeColours.textBright)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("logbook.state")
+                Button {
+                    model.state = nil
+                } label: {
+                    Text("Show all states")
+                        .logbookFont(14, .semibold)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                }
+                .buttonStyle(WorkspaceButtonStyle(.raised))
+                .accessibilityIdentifier("logbook.state.all")
+            }
+        }
         LogbookChrome.Side {
             Text(countText)
                 .logbookFont(13)
@@ -83,10 +102,10 @@ struct ContactsList: View {
         guard model.client.copy != nil, !model.client.isCopying else {
             return nil
         }
-        if model.entered != nil, model.band == nil {
+        if model.entered != nil, model.band == nil, model.state == nil {
             return "Not in your log yet."
         }
-        return model.search.isEmpty && model.band == nil ? "No contacts yet." : "Nothing matches."
+        return model.search.isEmpty && model.band == nil && model.state == nil ? "No contacts yet." : "Nothing matches."
     }
 
     private var searchBox: some View {

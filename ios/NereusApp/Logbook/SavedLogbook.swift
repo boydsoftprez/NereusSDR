@@ -70,7 +70,7 @@ struct SavedLogbook: View {
             if page == .logbookSettings {
                 LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
             } else {
-                LogbookScreen(model: app.logbook, rotor: app.main.rotor, page: page, open: { route.append($0) },
+                LogbookScreen(model: app.logbook, study: app.logStudy, rotor: app.main.rotor, page: page, open: { route.append($0) },
                               logContact: { logsContact = true }) {
                     if route.last == page, route.count > 1 {
                         route.removeLast()

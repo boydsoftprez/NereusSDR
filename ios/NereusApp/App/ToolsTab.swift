@@ -14,6 +14,7 @@
 //             (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Voice Keyer is given this device's settings for its VOICE
 //             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 33, the Logbook's Activate, Awards and Map pages.
 // 2026-12-22: Station logbook plan Task 32, the Logbook's settings behind its gear, and Log a contact.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 31, the Logbook and its pages, "1 question" on its
@@ -289,7 +290,8 @@ struct ToolsTab: View {
             } else if route.last == .logbookSettings {
                 LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
             } else if let page = route.last, page.isLogbook {
-                LogbookScreen(model: app.logbook, rotor: rotor, page: page, open: { open($0) }, logContact: { logsContact = true }) {
+                LogbookScreen(model: app.logbook, study: app.logStudy, rotor: rotor, page: page, open: { open($0) },
+                              logContact: { logsContact = true }) {
                     if route.last == page {
                         route.removeLast()
                     }

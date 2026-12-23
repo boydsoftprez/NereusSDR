@@ -30,6 +30,8 @@
 //   the past (BandModel.viewHeld). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-18: The Roundtable sheet's dragged height, kept until the app quits.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-23: Station logbook plan Task 33, the Logbook's Activate, Awards and Map pages, and nearby parks and summits.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 32, the contact being typed, Logbook settings and this phone's grid.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 31, the station logbook, fed the session's events.
@@ -118,7 +120,8 @@ final class AppModel: ObservableObject {
     /// This phone's grid square, found only when the operator turned that on.
     lazy var phonePlace = PhonePlace()
     /// The contact being typed; kept here, so closing the sheet loses nothing.
-    lazy var logEntry = EntryModel(logbook: logbook, settings: phoneSettings, place: phonePlace) { [weak self] in
+    lazy var logEntry: EntryModel = EntryModel(logbook: logbook, settings: phoneSettings, place: phonePlace, nearby: nearbyPlaces,
+                                   activations: logStudy.activations) { [weak self] in
         guard let self, mirror.isSnapshotComplete, !mirror.isStale,
               let entry = main.slices.entries.first(where: { $0.slice.txSlice }) ?? main.slices.active else {
             return nil
@@ -126,7 +129,16 @@ final class AppModel: ObservableObject {
         return EntryModel.Radio(hertz: Int64(entry.slice.frequencyHz.rounded()), mode: entry.modeLabel)
     }
     /// Logbook settings, in Setup and behind the Logbook's gear.
-    lazy var logbookSettings = LogbookSettingsModel(logbook: logbook, settings: phoneSettings, place: phonePlace)
+    lazy var logbookSettings = LogbookSettingsModel(logbook: logbook, settings: phoneSettings, place: phonePlace,
+                                                    nearby: nearbyPlaces)
+    /// Parks and summits near this phone, worked out on it.
+    lazy var nearbyPlaces = NearbyPlaces(logbook: logbook, settings: phoneSettings, place: phonePlace) { [weak self] in
+        self?.freedv.callsign ?? ""
+    }
+    /// The Logbook's Activate, Awards and Map pages.
+    lazy var logStudy: LogStudyModel = LogStudyModel(
+        logbook: logbook, activations: ActivationModel(logbook: logbook) { [weak self] in self?.freedv.callsign ?? "" },
+        nearby: nearbyPlaces, spots: spots) { [weak self] in self?.logEntry.radio() }
     /// Each flag's Record and Play, the playing bar and the Kept notice.
     lazy var recordingFlag: RecordingFlagModel = {
         let model = RecordingFlagModel(client: recordings)
@@ -433,6 +445,9 @@ final class AppModel: ObservableObject {
         // The audio quality this phone asks for, and the microphone's (R-IOS-09).
         audioQuality = AudioQualityModel(settings: phoneSettings, mirror: mirror, catalogFeed: main.catalogFeed,
                                          media: media, cellular: longSession.$cellular.eraseToAnyPublisher())
+        logbook.whenReady = { [weak self] in
+            Task { await self?.nearbyPlaces.refresh() }
+        }
         // The band's display events, in order, for as long as the client lives.
         let events = media.events
         mediaPump = Task { [weak self] in

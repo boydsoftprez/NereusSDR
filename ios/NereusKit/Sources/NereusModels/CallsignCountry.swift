@@ -43,7 +43,16 @@ public struct CallsignCountry: Sendable {
     /// The file's own version, as in `VER20260325`; empty when it has none.
     public let version: String
 
+    /// A DXCC country, as the awards list it.
+    public struct Country: Equatable, Sendable {
+        public let prefix: String
+        public let name: String
+        public let continent: String
+    }
+
     private var places: [LogPlace] = []
+    /// Where each country is, in the order of ``places``.
+    private var positions: [LogMapGeometry.Point] = []
     private var prefixes: [String: LogPlace] = [:]
     private var wholeCalls: [String: LogPlace] = [:]
     /// Countries by their main prefix, and by name in capital letters.
@@ -51,6 +60,14 @@ public struct CallsignCountry: Sendable {
     private var byName: [String: Int] = [:]
 
     public var isEmpty: Bool { places.isEmpty }
+
+    /// The DXCC list, without the places of a European award.
+    public var list: [Country] {
+        places.filter { !$0.prefix.hasPrefix("*") }.map { Country(prefix: $0.prefix, name: $0.country, continent: $0.continent) }
+    }
+
+    /// Where the map shows a country, by its main prefix.
+    public func position(of prefix: String) -> LogMapGeometry.Point? { byMainPrefix[prefix].map { positions[$0] } }
 
     /// Places the file lists for a European award, marked with a star, which
     /// are part of another country for DXCC. The file does not say of which.
@@ -92,6 +109,8 @@ public struct CallsignCountry: Sendable {
             }
             let place = LogPlace(country: values[0], prefix: values[7].uppercased(), continent: values[3],
                                  cqZone: Int(values[1]) ?? 0, ituZone: Int(values[2]) ?? 0)
+            // The file counts longitude to the west.
+            positions.append(LogMapGeometry.Point(latitude: Double(values[4]) ?? 0, longitude: -(Double(values[5]) ?? 0)))
             byMainPrefix[place.prefix] = places.count
             byName[place.country.uppercased()] = places.count
             places.append(place)
@@ -144,8 +163,7 @@ public struct CallsignCountry: Sendable {
         let name = call.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let parts = name.split(separator: "/").map(String.init)
         // In front, MM is a Scottish prefix. After the callsign it is a ship.
-        guard !parts.isEmpty, !parts.dropFirst().contains(where: { $0 == "MM" || $0 == "AM" }),
-              let found = found(name, parts) else {
+        guard !parts.isEmpty, !Self.isAtSeaOrInTheAir(name), let found = found(name, parts) else {
             return nil
         }
         return counted(found)
@@ -295,11 +313,16 @@ public struct CallsignCountry: Sendable {
 
     /// Where a contact counts: the callsign's country, or the recorded one
     /// when the callsign does not tell or the operator corrected it. A zone
-    /// in the record is believed first, as zones cross large countries.
+    /// in the record is believed first, as zones cross large countries. A
+    /// station at sea or in the air has no place, unless the operator set its
+    /// country.
     public func place(for record: AdifRecord) -> LogPlace {
         let call = record["CALL"]
         let recorded = record["COUNTRY"].trimmingCharacters(in: .whitespacesAndNewlines)
         let corrected = !recorded.isEmpty && record[LogContact.countryCorrected].uppercased() == "Y"
+        if !corrected, Self.isAtSeaOrInTheAir(call) {
+            return LogPlace()
+        }
         let named = byName[recorded.uppercased()].map { counted(places[$0]) } ?? LogPlace(country: recorded)
         var place: LogPlace
         if corrected {
@@ -307,7 +330,7 @@ public struct CallsignCountry: Sendable {
         } else if let found = self.place(of: call) {
             place = found
         } else {
-            place = Self.isMoving(call) ? LogPlace() : named
+            place = named
         }
         if let zone = Int(record["CQZ"].trimmingCharacters(in: .whitespaces)), (1...40).contains(zone) {
             place.cqZone = zone
@@ -318,10 +341,19 @@ public struct CallsignCountry: Sendable {
         return place
     }
 
-    /// At sea or in the air, which is in no country whatever the record says.
-    private static func isMoving(_ call: String) -> Bool {
+    /// The state a contact counts for, or "": none at sea or in the air, as with ``place(for:)``.
+    public static func state(of record: AdifRecord) -> String {
+        let corrected = !record["COUNTRY"].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && record[LogContact.countryCorrected].uppercased() == "Y"
+        return !corrected && isAtSeaOrInTheAir(record["CALL"]) ? ""
+            : record["STATE"].trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    /// `/MM` or `/AM`: in no country, state or zone, whatever the record says.
+    /// In front, MM is a Scottish prefix.
+    public static func isAtSeaOrInTheAir(_ call: String) -> Bool {
         call.uppercased().split(separator: "/").dropFirst().contains {
-            let part = $0.trimmingCharacters(in: .whitespaces)
+            let part = $0.trimmingCharacters(in: .whitespacesAndNewlines)
             return part == "MM" || part == "AM"
         }
     }

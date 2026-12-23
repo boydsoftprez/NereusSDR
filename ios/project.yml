@@ -56,6 +56,12 @@ targets:
       # (ios/THIRD-PARTY.md, Data).
       - path: ../cty.dat
         buildPhase: resources
+      # The outlines of land and of the United States that the desktop's
+      # logbook map draws too (ios/THIRD-PARTY.md, Data).
+      - path: ../resources/maps/land.json
+        buildPhase: resources
+      - path: ../resources/maps/states.json
+        buildPhase: resources
       - path: Shared
     dependencies:
       - package: NereusKit

@@ -82,6 +82,14 @@ final class LogbookModel {
             }
         }
     }
+    /// The state the list is cut to, opened from Worked All States; nil shows all.
+    var state: LogAwards.Entry? {
+        didSet {
+            if state != oldValue {
+                shown = Self.pageRows
+            }
+        }
+    }
     private var shown = LogbookModel.pageRows
     private(set) var rows: [LogContact] = []
     private(set) var total = 0
@@ -100,10 +108,13 @@ final class LogbookModel {
     /// Why the last undo was not made.
     private(set) var undoRefusal: Refusal?
 
-    @ObservationIgnored private let folder: URL
+    @ObservationIgnored let folder: URL
+    /// A Core can be asked again.
+    @ObservationIgnored var whenReady: () -> Void = {}
     /// The station's own grid square from the Core's settings; empty when not known.
     @ObservationIgnored var stationGrid: () -> String = { "" }
-    @ObservationIgnored private var core: String?
+    /// The Core whose log is shown, by the identity it is paired by.
+    private(set) var core: String?
     /// Contacts logged without the Core, by Core, that still get their QRZ details.
     @ObservationIgnored private var wanted: [String: [UUID]] = [:]
     @ObservationIgnored private var filling: Task<Void, Never>?
@@ -167,6 +178,7 @@ final class LogbookModel {
             // What could not be asked before can be asked again.
             lookups = lookups.filter { if case .found = $0.value { true } else { false } }
             fillWanted()
+            whenReady()
         }
     }
 
@@ -185,7 +197,7 @@ final class LogbookModel {
     }
 
     /// Moves when the list must be read again.
-    var listKey: String { "\(client.revision)|\(shown)|\(band ?? "")|\(search)" }
+    var listKey: String { "\(client.revision)|\(shown)|\(band ?? "")|\(state?.key ?? "")|\(search)" }
 
     func refresh() async {
         guard let copy = client.copy else {
@@ -197,6 +209,11 @@ final class LogbookModel {
         }
         var filter = LogFilter(text: search)
         filter.bands = band.map { [$0] } ?? []
+        if let state {
+            // As the award counts them: the District of Columbia with Maryland, and no other country's "CA".
+            filter.states = state.key == "MD" ? ["MD", "DC"] : [state.key]
+            filter.countries = ["United States", "Alaska", "Hawaii"]
+        }
         let call = Self.callsign(in: search)
         do {
             let page = try await copy.page(filter, offset: 0, limit: shown)
@@ -389,12 +406,12 @@ final class LogbookModel {
     }
 
     /// Answers a question; the reason when the Core did not take it.
-    func answer(_ question: LogQuestion, _ answer: QuestionAnswer) async -> String? {
+    func answer(_ question: LogQuestion, _ answer: QuestionAnswer, picks: [String: LogQuestion.Pick] = [:]) async -> String? {
         if let reason {
             return reason
         }
         do {
-            try await client.answer(question.id, answer)
+            try await client.answer(question, answer, picks: picks)
             return nil
         } catch {
             return Self.words(error)
@@ -648,8 +665,10 @@ enum LogbookText {
             return ("\(who) was logged on two devices.", "Is it the same contact?")
         case .bothChanged:
             return ("\(who) was changed here and in Wavelog.", "Which is right?")
+        case .goneFromWavelog where question.isRefilled:
+            return ("Wavelog may have been filled again.", "Check Wavelog first.")
         case .goneFromWavelog:
-            let count = question.contacts.count
+            let count = question.count
             return count > 1 ? ("\(count) contacts are gone from Wavelog.", "Check Wavelog first.")
                 : ("\(who) was deleted in Wavelog.", "Delete it here too?")
         }

@@ -73,6 +73,8 @@ public final class FakeCoreLog: @unchecked Sendable {
         let call: String
         let at: String
         var kind = "same-contact"
+        /// What the real Core says about one that Wavelog raised.
+        var details: [String: Any] = [:]
         var answerGroup: String?
         var answer: String?
     }
@@ -114,6 +116,11 @@ public final class FakeCoreLog: @unchecked Sendable {
     private var services: [String: Service] = [:]
     private var servicesNotRun: Set<String> = []
     private var serviceAsks: [String] = []
+    private var texts: [String] = []
+    private var lists: [String: [[Any]]] = [:]
+    private var placesPage = 500
+    private var clusterRefusal: String?
+    private var spotted: [String] = []
 
     public init() {}
 
@@ -161,13 +168,32 @@ public final class FakeCoreLog: @unchecked Sendable {
         }
     }
 
-    /// Raises a question about a contact that the real Core raises from Wavelog; it takes no answer here.
-    public func ask(_ kind: LogQuestion.Kind, about contact: UUID) {
+    /// Raises a question that the real Core raises from Wavelog. A
+    /// both-changed one has its `lines`, each with `field`, `ours` and
+    /// `theirs`; one about many contacts has `more`, as the Core sends it.
+    public func ask(_ kind: LogQuestion.Kind, about contacts: [UUID], lines: [[String: String]] = [],
+                    more: [String: Any] = [:]) {
         lock.withLock {
-            log.questions.append(Question(id: UUID().wireText, contacts: [contact.wireText],
-                                          call: log.contacts[contact.wireText]?.fields["CALL"] ?? "", at: Self.now(),
-                                          kind: kind.rawValue))
+            let call = contacts.first.flatMap { log.contacts[$0.wireText]?.fields["CALL"] } ?? ""
+            var details: [String: Any] = kind == .bothChanged ? ["lines": lines, "state": "shown-1"] : ["count": contacts.count]
+            details.merge(more) { $1 }
+            log.questions.append(Question(id: UUID().wireText, contacts: contacts.map(\.wireText), call: call, at: Self.now(),
+                                          kind: kind.rawValue, details: details))
         }
+    }
+
+    /// The parks (`pota`) or summits (`sota`) this Core lists, in the order of their references.
+    public func setPlaces(_ service: String, _ places: [(reference: String, name: String, latitude: Double, longitude: Double)],
+                          page: Int = 500) {
+        lock.withLock {
+            lists[service] = places.sorted { $0.reference < $1.reference }.map { [$0.reference, $0.name, $0.latitude, $0.longitude] }
+            placesPage = page
+        }
+    }
+
+    /// Why the DX cluster does not take a spot; nil and it does.
+    public func refuseSpots(_ reason: String?) {
+        lock.withLock { clusterRefusal = reason }
     }
 
     // MARK: Read by a test
@@ -180,6 +206,12 @@ public final class FakeCoreLog: @unchecked Sendable {
 
     /// What was asked of the services but their state, oldest first, as "wavelog set enabled=false"; never a sign-in's values.
     public var serviceRequests: [String] { lock.withLock { serviceAsks } }
+
+    /// Every request as it was sent, oldest first, to look for what must not be in one.
+    public var requestTexts: [String] { lock.withLock { texts } }
+
+    /// The lines the DX cluster got.
+    public var spots: [String] { lock.withLock { spotted } }
 
     /// How a service stands now.
     public func service(_ id: String) -> Service? { lock.withLock { services[id] } }
@@ -219,6 +251,7 @@ public final class FakeCoreLog: @unchecked Sendable {
                 return Self.text(["v": 2, "error": "The Core cannot read this request."])
             }
             asked.append(type)
+            texts.append(batch)
             var reply: [String: Any]
             switch type {
             case "snapshot": reply = snapshot(request)
@@ -226,7 +259,8 @@ public final class FakeCoreLog: @unchecked Sendable {
             case "lookup": reply = lookup(request)
             case "answer": reply = answering(request, device)
             case "service": reply = service(request)
-            default: reply = ["error": "The Core does not know this request."]
+            case "spot": reply = spot(request)
+            default: reply = ["error": "This logbook does not know that request."]
             }
             reply["v"] = 2
             if reply["error"] == nil {
@@ -296,7 +330,7 @@ public final class FakeCoreLog: @unchecked Sendable {
                                     "changes": entries]
         if !more {
             reply["questions"] = log.questions.filter(log.isOpen).map {
-                ["id": $0.id, "kind": $0.kind, "contacts": $0.contacts, "details": ["call": $0.call], "at": $0.at]
+                ["id": $0.id, "kind": $0.kind, "contacts": $0.contacts, "details": $0.details.merging(["call": $0.call]) { $1 }, "at": $0.at]
                     as [String: Any]
             }
         }
@@ -516,6 +550,9 @@ public final class FakeCoreLog: @unchecked Sendable {
         if let group = question.answerGroup, !log.isUndone(group) {
             return question.answer == choice ? ["ok": true] : no("This question was already answered.")
         }
+        if question.kind != LogQuestion.Kind.sameContact.rawValue {
+            return answering(index, request, device)
+        }
         guard question.contacts.count == 2, log.isOpen(question), let kept = log.contacts[question.contacts[0]], let other = log.contacts[question.contacts[1]] else {
             return no("One of these contacts is no longer in the log.")
         }
@@ -543,7 +580,86 @@ public final class FakeCoreLog: @unchecked Sendable {
         return ["ok": true]
     }
 
+    /// The questions from Wavelog, which only it can settle.
+    private func answering(_ index: Int, _ request: [String: Any], _ device: Device) -> [String: Any] {
+        func no(_ reason: String) -> [String: Any] { ["ok": false, "reason": reason] }
+        let question = log.questions[index], choice = request["choice"] as? String ?? "", op = UUID().wireText
+        let isRefilled = question.details["refilled"] as? Bool == true
+        var writer = Writer(device: device, op: op, group: op)
+        switch (question.kind, choice) {
+        case (LogQuestion.Kind.bothChanged.rawValue, "merge"):
+            let lines = question.details["lines"] as? [[String: String]] ?? [], picks = request["fields"] as? [String: String] ?? [:]
+            if let state = request["state"] as? String, state != question.details["state"] as? String {
+                return no("This contact was changed meanwhile. Look at the question again.")
+            }
+            guard Set(picks.keys) == Set(lines.compactMap { $0["field"] }), picks.values.allSatisfy({ ["ours", "theirs"].contains($0) }) else {
+                return no("Choose one of the two for every line.")
+            }
+            writer.title = "Settled with Wavelog: \(question.call)"
+            var fields: [String: String] = [:]
+            for line in lines {
+                if let field = line["field"], let pick = picks[field] {
+                    fields[field] = line[pick] ?? ""
+                }
+            }
+            write(question.contacts[0], fields, deleted: false, writer)
+        case (LogQuestion.Kind.goneFromWavelog.rawValue, "deleteHere") where !isRefilled:
+            writer.title = "Deleted in Wavelog"
+            for uid in question.contacts {
+                write(uid, [:], deleted: true, writer)
+            }
+        case (LogQuestion.Kind.goneFromWavelog.rawValue, "deleteHere"):
+            return no("Nothing is deleted for this question. Keep the contacts, and look at both logs again.")
+        case (LogQuestion.Kind.goneFromWavelog.rawValue, "putBack"), (LogQuestion.Kind.goneFromWavelog.rawValue, "firstLook"):
+            guard isRefilled || choice == "putBack" else {
+                return no("This question cannot be answered like that.")
+            }
+            writer.title = isRefilled ? "Kept, to look at both logs again" : "Put back in Wavelog"
+            for uid in question.contacts {
+                note(uid, log.contacts[uid]?.revision ?? 0, "edit", [:], writer)
+            }
+        default:
+            return no("This question cannot be answered like that.")
+        }
+        log.questions[index].answerGroup = op
+        log.questions[index].answer = choice
+        return ["ok": true]
+    }
+
+    private func spot(_ request: [String: Any]) -> [String: Any] {
+        guard let call = request["call"] as? String, let hertz = request["hz"] as? Int, let comment = request["comment"] as? String,
+              request["to"] as? [String] == ["cluster"] else {
+            return ["ok": false, "reason": "Choose where to send the spot."]
+        }
+        if let clusterRefusal {
+            return ["ok": true, "results": [["to": "cluster", "ok": false, "text": clusterRefusal]]]
+        }
+        spotted.append("DX \(hertz / 1000).\(hertz / 100 % 10) \(call) \(comment)")
+        return ["ok": true, "results": [["to": "cluster", "ok": true, "text": ""]]]
+    }
+
     // MARK: Services
+
+    /// Parks or summits: a whole country's, page by page.
+    private func places(_ service: String, _ what: String, _ request: [String: Any]) -> [String: Any] {
+        let all = lists[service] ?? []
+        switch what {
+        case "state":
+            return ["ok": true, "service": service, "state": all.isEmpty ? "off" : "on", "problem": "", "count": all.count]
+        case "places":
+            guard !all.isEmpty else {
+                return ["ok": false, "reason": "The list is being fetched.", "soon": true]
+            }
+            guard request["country"] as? String == "K" else {
+                return ["ok": false, "reason": "The Core does not know that country."]
+            }
+            let after = request["after"] as? String ?? ""
+            let rest = all.filter { ($0[0] as? String ?? "") > after }, page = Array(rest.prefix(placesPage))
+            return ["ok": true, "places": page, "next": rest.count > page.count ? page.last?[0] ?? "" : ""]
+        default:
+            return ["ok": false, "reason": "This Core does not offer that for this service."]
+        }
+    }
 
     private func lookup(_ request: [String: Any]) -> [String: Any] {
         let call = request["call"] as? String ?? ""
@@ -575,6 +691,9 @@ public final class FakeCoreLog: @unchecked Sendable {
         if servicesNotRun.contains(service) {
             return what == "state" ? ["ok": true, "service": service, "state": "off", "problem": "", "waiting": 0]
                 : ["ok": false, "reason": "This Core does not run this service."]
+        }
+        if service == "pota" || service == "sota" {
+            return places(service, what, request)
         }
         if var one = services[service] {
             if what == "state" {

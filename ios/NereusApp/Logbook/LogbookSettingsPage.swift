@@ -44,6 +44,8 @@ final class LogbookSettingsModel {
     let logbook: LogbookModel
     let settings: PhoneSettings
     let place: PhonePlace
+    /// The lists of parks and summits, fetched when the switch is turned on.
+    @ObservationIgnored private let nearby: NearbyPlaces?
 
     /// The Core's answers, by service; none for a service not asked about yet.
     private(set) var answers: [String: ServiceStatus] = [:]
@@ -57,7 +59,8 @@ final class LogbookSettingsModel {
     private(set) var contacts = 0
     private(set) var copyProblem: String?
 
-    init(logbook: LogbookModel, settings: PhoneSettings, place: PhonePlace) {
+    init(logbook: LogbookModel, settings: PhoneSettings, place: PhonePlace, nearby: NearbyPlaces? = nil) {
+        self.nearby = nearby
         self.logbook = logbook
         self.settings = settings
         self.place = place
@@ -230,7 +233,8 @@ final class LogbookSettingsModel {
             return reason
         }
         let known = Self.places.compactMap { answers[$0] }
-        if known.contains(where: { isOffered($0) }) {
+        // Those two have no sign-in or switch; what they have is a count.
+        if known.contains(where: { $0.count != nil }) {
             return nil
         }
         return known.count < Self.places.count ? Self.readingText : Self.notOffered("parks and summits")
@@ -244,6 +248,7 @@ final class LogbookSettingsModel {
     func setNearby(_ on: Bool) async {
         settings.logSuggestNearby = on
         await placeSwitched(on) { settings.logSuggestNearby = false }
+        await nearby?.refresh()
     }
 
     private func placeSwitched(_ on: Bool, refused: () -> Void) async {

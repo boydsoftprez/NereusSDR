@@ -38,6 +38,8 @@ final class EntryModel {
     let logbook: LogbookModel
     let settings: PhoneSettings
     let place: PhonePlace
+    let nearby: NearbyPlaces?
+    private let activations: ActivationModel?
     @ObservationIgnored let radio: () -> Radio?
     @ObservationIgnored private let now: () -> Date
     /// How long the typing rests before QRZ is asked.
@@ -83,8 +85,11 @@ final class EntryModel {
     /// screen then stays where it is under the keyboard.
     private(set) var isTyping = false
 
-    init(logbook: LogbookModel, settings: PhoneSettings, place: PhonePlace, rest: Duration = .milliseconds(450),
+    init(logbook: LogbookModel, settings: PhoneSettings, place: PhonePlace, nearby: NearbyPlaces? = nil,
+         activations: ActivationModel? = nil, rest: Duration = .milliseconds(450),
          now: @escaping () -> Date = { Date() }, radio: @escaping () -> Radio?) {
+        self.nearby = nearby
+        self.activations = activations
         self.logbook = logbook
         self.settings = settings
         self.place = place
@@ -169,6 +174,18 @@ final class EntryModel {
             return home.isEmpty ? "From Home" : "From Home \u{00B7} \(home)"
         }
         return "From this \(here) \u{00B7} \(place.grid ?? (place.isFinding ? "finding the grid" : "no grid yet"))"
+    }
+
+    /// The parks and summits being activated, which the contact is marked with.
+    var activating: [String] { activations?.running.flatMap { LogActivations.places(in: $0.reference) } ?? [] }
+
+    /// Reads where the phone is, only when a setting that needs it is on.
+    func findPlace() async {
+        guard settings.logFromHere || settings.logSuggestNearby else {
+            return
+        }
+        await place.find()
+        await nearby?.refresh()
     }
 
     // MARK: Who
@@ -304,6 +321,7 @@ final class EntryModel {
                    "RST_RCVD": received, "NAME": name, "GRIDSQUARE": grid, "QTH": known(record?.city),
                    "STATE": known(record?.state), "COMMENT": note, "MY_GRIDSQUARE": here]
         out.merge(try Self.reference(reference)) { _, new in new }
+        out.merge(activations?.fields ?? [:]) { _, new in new }
         return out.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
     }
 
@@ -387,9 +405,7 @@ final class EntryModel {
         } else if radio() != nil, hadNoRadio {
             choose(other: false)
         }
-        if settings.logFromHere {
-            await place.find()
-        }
+        await findPlace()
     }
 }
 
@@ -568,9 +584,9 @@ struct EntrySheet: View {
         }
         model.typing(now != nil)
         typingIn?(now.map(Self.identifier))
-        if place == .panel, before == nil, now != nil, settings.logFromHere {
+        if place == .panel, before == nil, now != nil {
             // The panel is always open: where the iPad is, is read as a contact is begun.
-            Task { await model.place.find() }
+            Task { await model.findPlace() }
         }
     }
 
@@ -708,6 +724,10 @@ struct EntrySheet: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !model.activating.isEmpty {
+                LogbookChrome.Tag(text: "Activating \(model.activating.joined(separator: ", "))", tone: .amber)
+                    .accessibilityIdentifier("entry.activating")
+            }
             if choosesRadio {
                 radioChoice.id(Self.radioChoiceID)
             } else if model.asksDataMode {
@@ -754,6 +774,14 @@ struct EntrySheet: View {
                 referenceField.frame(width: 170)
                 noteField
             }
+            near
+        }
+    }
+
+    @ViewBuilder
+    private var near: some View {
+        if let nearby = model.nearby, model.reference.isEmpty {
+            NearbyChips(nearby: nearby, except: model.activating) { model.reference = $0 }
         }
     }
 
@@ -777,6 +805,7 @@ struct EntrySheet: View {
                 gridField.frame(maxWidth: type.isAccessibilitySize ? .infinity : 130)
                 referenceField
             }
+            near
             noteField
         }
     }

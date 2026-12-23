@@ -69,6 +69,9 @@ public actor LogbookCopy {
             .map { "CREATE INDEX contacts_\($0.0)_\(number) ON \(table)(\($0.1))" }
     }
 
+    /// The country file and the rules that ``searchedValues`` works places out by.
+    private static func placesVersion(_ countries: CallsignCountry) -> String { countries.version + " rules 2" }
+
     private static func prepare(_ file: LogbookFile, countries: CallsignCountry) throws {
         let found = try file.int("PRAGMA user_version") ?? 0
         guard found <= layout else {
@@ -77,8 +80,8 @@ public actor LogbookCopy {
         guard found == 0 else {
             // A copy that a lost connection cut short.
             try file.run("DROP TABLE IF EXISTS incoming")
-            // The countries were worked out with another country file: copy the log again.
-            if try file.text("SELECT value FROM meta WHERE key='countries'") != countries.version, !countries.isEmpty {
+            // The places were worked out with another country file or by other rules: copy the log again.
+            if try file.text("SELECT value FROM meta WHERE key='countries'") != placesVersion(countries), !countries.isEmpty {
                 try file.run("DELETE FROM meta WHERE key='core_seq'")
             }
             return
@@ -111,7 +114,7 @@ public actor LogbookCopy {
             for statement in statements {
                 try file.run(statement)
             }
-            try file.run("INSERT INTO meta VALUES('countries',?)", [.text(countries.version)])
+            try file.run("INSERT INTO meta VALUES('countries',?)", [.text(placesVersion(countries))])
         }
     }
 
@@ -179,7 +182,7 @@ public actor LogbookCopy {
             .text(coded("CALL")), .int(record.madeAt.map { Int64($0.timeIntervalSince1970) } ?? 0),
             .words(LogText.band(of: record)), .optional(LogText.hertz(of: record)), .words(coded("MODE")),
             .words(LogText.modeGroup(record["MODE"], record["SUBMODE"])),
-            .words(place.country), .words(place.prefix), .words(place.continent), .words(coded("STATE")),
+            .words(place.country), .words(place.prefix), .words(place.continent), .words(CallsignCountry.state(of: record)),
             zone(place.cqZone), zone(place.ituZone), .words(grid),
             .words(coded("MY_POTA_REF")), .words(coded("POTA_REF")), .words(coded("MY_SOTA_REF")), .words(coded("SOTA_REF")),
             .words(coded("CONTEST_ID")),
@@ -867,7 +870,7 @@ public actor LogbookCopy {
             _ = try remove(done)
             try setMeta("book", incoming.book)
             try setMeta("core_seq", String(incoming.head))
-            try setMeta("countries", countries.version)
+            try setMeta("countries", Self.placesVersion(countries))
             var waiting: [UUID] = []
             try file.run("SELECT DISTINCT uid FROM outbox_contacts") { row in waiting += [row.uid(0)].compactMap { $0 } }
             for uid in waiting.sorted(by: { order[$0] ?? .max < order[$1] ?? .max }) {

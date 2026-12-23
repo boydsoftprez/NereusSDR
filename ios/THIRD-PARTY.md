@@ -40,3 +40,12 @@ bundled unchanged by `ios/project.yml`. `CallsignCountry.swift` reads it to
 find a callsign's country, continent and zones. The file carries no licence
 statement, so none is claimed here. Its terms are to be confirmed with its
 author before the app goes to the App Store.
+
+**Map outlines, `land.json` and `states.json`.** Made from Natural Earth's
+1:110m land, version 4.1.0, and states and provinces, version 5.1.1, by
+`scripts/make-map-outlines.py`. They are the files in `resources/maps/` that
+the desktop builds in, bundled unchanged by `ios/project.yml`, and the
+Logbook's Map page draws them. Natural Earth places its map data in the public
+domain. The archives and their SHA-256 are in
+`packaging/third-party-licenses/natural-earth.txt`. Made with Natural Earth.
+Free vector and raster map data at naturalearthdata.com.

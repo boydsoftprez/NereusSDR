@@ -61,6 +61,12 @@
       "version": "VER20260325",
       "licence": "No license stated in the file",
       "notice": "Country file (cty.dat), version of 2026-03-25\nBy Jim Reisert, AD1C\nhttps://www.country-files.com\n\nIt lists the callsign prefixes of each country with its continent and zones. The app uses it to show where a station is and what a contact counts for.\n\nThe file is included unchanged. It states no license terms of its own.\n"
+    },
+    {
+      "name": "Natural Earth (map outlines)",
+      "version": "Land 4.1.0, states 5.1.1",
+      "licence": "Public domain",
+      "notice": "Natural Earth\nhttps://www.naturalearthdata.com\n\nThe outlines of land and of the United States on the Logbook's map, from the 1:110m land and the states and provinces, with positions rounded to 2 decimals.\n\nNatural Earth places its map data in the public domain. No permission is needed to use it.\n\nMade with Natural Earth. Free vector and raster map data at naturalearthdata.com.\n"
     }
   ]
 }

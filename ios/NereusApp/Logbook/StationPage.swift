@@ -171,7 +171,8 @@ struct StationPage: View {
             ("Grid", LogText.grid(contact.record["GRIDSQUARE"])),
             ("Park", park),
             ("Summit", contact.record["SOTA_REF"]),
-            ("Logged from", LogText.grid(contact.record["MY_GRIDSQUARE"])),
+            ("Logged from", (LogActivation.Program.allCases.flatMap { LogActivations.ownPlaces(contact.record, $0) }
+                + [LogText.grid(contact.record["MY_GRIDSQUARE"])]).filter { !$0.isEmpty }.joined(separator: ", ")),
             ("Confirmed", contact.isConfirmed ? "Yes" : "Not yet"),
             ("Note", contact.record["COMMENT"]),
         ]

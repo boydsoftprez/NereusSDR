@@ -301,13 +301,13 @@ import Testing
         #expect(question.kind == .sameContact && question.contacts == [mine, theirs] && question.details["call"]?.text == "K1ABC")
         #expect(try await copy.contact(mine)?.needsYou == true)
         #expect(try await copy.page({ var filter = LogFilter(); filter.needsYou = true; return filter }(), offset: 0, limit: 9).total == 2)
-        try await client.answer(question.id, .keepOne)
+        try await client.answer(question, .keepOne)
         await client.settled()
         #expect(client.questions == 0)
         #expect(try await copy.contact(mine)?.record["QTH"] == "Springfield")
         #expect(try await copy.contact(theirs)?.deletedAt != nil)
         await #expect(throws: LogbookError.refused("This question was already answered.")) {
-            try await client.answer(question.id, .keepBoth)
+            try await client.answer(question, .keepBoth)
         }
     }
 
