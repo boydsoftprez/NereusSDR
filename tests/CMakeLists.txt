@@ -916,6 +916,10 @@ target_compile_definitions(tst_log_statistics PRIVATE NEREUS_TEST_DATA_DIR="${CM
 nereus_add_test(tst_spot_sender)
 nereus_add_test(tst_park_summit_names fakes/FakeHttpService.cpp)
 target_compile_definitions(tst_park_summit_names PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Station logbook: operating from parks and summits, and their files.
+nereus_add_test(tst_activations)
+nereus_add_test(tst_activation_files)
+target_compile_definitions(tst_activation_files PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: its window, the ten layouts and the panels in them.
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")

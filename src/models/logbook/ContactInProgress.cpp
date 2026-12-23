@@ -7,6 +7,7 @@
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/wavelog/WavelogSync.h"
+#include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/PlaceNames.h"
 
 #include <QLocale>
@@ -89,7 +90,8 @@ RadioNow RadioNow::from(const std::optional<WavelogRadio>& radio)
 
 ContactInProgress::ContactInProgress(QObject* parent, std::function<QDateTime()> now)
     : QObject(parent), m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); }),
-      m_places(new PlaceNames(this)), m_contestRun(new ContestInProgress(this, m_now))
+      m_places(new PlaceNames(this)), m_activation(new ActivationInProgress(this, m_now)),
+      m_contestRun(new ContestInProgress(this, m_now))
 {
     connect(m_contestRun, &ContestInProgress::changed, this, &ContactInProgress::changed);
     m_radioTimer.setInterval(kRadioMs);
@@ -105,6 +107,7 @@ void ContactInProgress::setLogbook(LogbookAccess* logbook)
     if (m_logbook) { disconnect(m_logbook, nullptr, this, nullptr); }
     m_logbook = logbook;
     m_places->setLogbook(logbook);
+    m_activation->setLogbook(logbook);
     m_answered.reset();
     m_asking = false;
     m_filled = QUuid();
@@ -283,7 +286,9 @@ void ContactInProgress::setLocation(const QString& id)
                                         [&id](const QJsonObject& row) { return row.value("id").toString() == id; });
         return found == all.cend() ? QJsonObject() : *found;
     }, [this, id = m_locationId](const QJsonObject& row) {
-        if (id == m_locationId) { m_location = row; }
+        if (id != m_locationId) { return; }
+        m_location = row;
+        emit changed();
     });
 }
 
@@ -397,6 +402,12 @@ void ContactInProgress::log()
     put("MY_GRIDSQUARE", m_location.value("grid").toString());
     const double watts = m_radio.watts > 0 ? m_radio.watts : m_location.value("watts").toDouble();
     if (watts > 0) { put("TX_PWR", QString::number(watts)); }
+    // From a park or a summit. Its grid is nearer than the location's.
+    const QMap<QString, QString> portable = m_activation->fields();
+    for (auto it = portable.cbegin(); it != portable.cend(); ++it) { put(it.key(), it.value()); }
+    if (!portable.isEmpty() && !contact.fields.contains("STATION_CALLSIGN")) {
+        put("STATION_CALLSIGN", ActivationInProgress::ownCall());
+    }
 
     ChangeSet set;
     set.opId = QUuid::createUuid();

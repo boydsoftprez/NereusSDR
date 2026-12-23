@@ -1498,6 +1498,8 @@ private:
     void fillContact(const QString& call);
     // The dialog that sends a spot, for the station on the form.
     void openSendSpot();
+    // The same for a callsign and a park or summit that are not on the form.
+    void openSendSpotOf(const QString& call, const QString& reference);
     std::optional<WavelogRadio> logRadioSnapshot();
     void ensureWavelog();
     friend class MiniDisplayTestAccess;
