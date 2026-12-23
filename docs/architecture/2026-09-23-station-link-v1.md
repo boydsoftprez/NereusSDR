@@ -7630,6 +7630,25 @@ These command groups need a sentence beyond the table:
   `offline`. The first of its `contacts` is the one that raised it, and
   `details` has the `call`.
 
+  `both-changed` is about one contact with the same detail changed here and in
+  Wavelog. Its `details` have `call`, `at` (the time of the contact in UTC),
+  `lines`, each with `field` (the ADIF name), `ours` and `theirs` (at most 200
+  letters of each), and `state`, which stands for what the lines say.
+  `gone-from-wavelog` is about contacts that Wavelog has no more. Its
+  `details` have `count` and, for one contact, `call` and `at`. When 20 or
+  more went missing at once they are one question, whose `details` have
+  `checkFirst` true, `words` for the operator that say to check Wavelog first,
+  and `calls`, up to 20 of the callsigns. `contacts` has at most 20 of them.
+  One of these with `refilled` true in its `details` is another question: 20
+  or more contacts have another callsign or start time in Wavelog at once, so
+  Wavelog may have been replaced or filled again. It has `checkFirst`, `words`,
+  `count` and `calls` like the others, so a device that does not know
+  `refilled` shows it with its text and can answer it. Until it is answered,
+  or a whole reading finds Wavelog as it was, nothing is changed here because
+  of Wavelog and nothing is sent there.
+  `account` in the `details` of both stands for the Wavelog account, and never
+  is its address.
+
   An `edit` with no `fields` is a note: nothing about the contact changed, its
   `rev` is the one it had, and `title` says why, as when a delete was kept. A
   device shows it in the contact's history.
@@ -7663,6 +7682,20 @@ These command groups need a sentence beyond the table:
   first contact from the second and moves the second to Deleted, or
   `keepBoth`. Either is a group of its own, and undoing it opens the question
   again. The same answer sent again is accepted, and another one is not.
+  For `both-changed` it is `merge`, with `fields`, an object that has `ours` or
+  `theirs` for the `field` of every line, and may have the `state` that was
+  shown. For `gone-from-wavelog` it is `putBack`, which adds the contacts to
+  Wavelog again, or `deleteHere`, which moves them to Deleted as one group.
+  When its `details` have `refilled`, it is `firstLook`: every contact stays,
+  nothing is sent, and the logs count as never matched, so the next step is a
+  new `firstLook` and `match`. `putBack`, which an older device sends, does the
+  same there, and `deleteHere` is refused. For 20 or more contacts, `putBack`
+  and `deleteHere` make a backup first and do nothing without one. `merge`,
+  `putBack` and `deleteHere` ask Wavelog first, and are refused with the `reason` when it
+  cannot be reached, when its key lacks a permission, or when the contact was
+  changed meanwhile, in which case the question has the new values. Contacts
+  that Wavelog has again are left as they are, and a `note` says so. A right
+  answer has `headSeq`.
   `backup` has `action` `list`, `make`, `preview` or `restore`,
   the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
   made once. Sent again with it after a lost answer, it restores nothing more
@@ -7677,14 +7710,53 @@ These command groups need a sentence beyond the table:
   `call`, `attempts` and `reason`), `waitingElsewhere` (how many
   wait for another address or station), `lastOk`, `nextTry`, `signedIn`,
   `canSignIn`, `address` (the name of the computer only), `station` and
-  `enabled`. `test` tries `server` and `key`, or without them the ones in use,
+  `enabled`. With an older key, which can only add contacts, a `note` says so.
+  `test` tries `server` and `key`, or without them the ones in use,
   and answers `stations` (`id` and `name`). `signIn` also has `station` and
   may have `enabled`. It tries the sign-in first, and until that works the
   one before stays in use. `set` changes `station`, `enabled` or both,
   `retry` tries everything again now, or with a `note` once what is being done
   is done, and `signOut` forgets the sign-in and ends the live radio updates.
   After `signIn`, `waitingElsewhere` and a `note` say what still waits for an
-  earlier address or station. Nothing is kept or removed for a device that was
+  earlier address or station.
+
+  With a key of Wavelog's version 2, `state` also has `check`: `compared`
+  (whether both logs were matched), `lastLook`, `lastReading`, `unsure` (how
+  many of Wavelog's contacts could be more than one of ours) and `problem`, why
+  the last reading did not count. These need such a key and are done one after
+  the other. `checkNow` reads and compares the whole log and answers how many
+  were `added`, `corrected` and `broughtBack`, how many `questions` there are
+  now for the first time, and `unsure`. Contacts that the log would not take
+  are in `notTaken`, up to 20 with `call`, `at` and `reason`, with all of them
+  in `notTakenCount` and a `note` in words. When 20 or more contacts would
+  change and no backup can be made, nothing is changed and it is refused.
+  `firstLook` compares both logs and
+  changes neither. It answers `compared`, `here` and `wavelog` (contacts in
+  each log), `same`, `different`, `onlyHere`, `onlyWavelog`, `unsure` (`here`
+  and `wavelog`), `doNotSend`, `unmapped` (locations nobody has mapped: `id`,
+  `name` and `contacts`) and `samples`, up to 20 each of `different` (with
+  `lines` as in a question), `onlyHere` and `onlyWavelog`, and up to 100 each
+  of `unsureHere` and `unsureWavelog`. A contact in them has `call`, `at`,
+  `band`, `mode`, and `uid` or Wavelog's `number`. `match` does what was
+  shown: `bringIn` adds what only Wavelog has and fills blanks here, `send`
+  does the same there, and what differs becomes questions. It makes a backup
+  first and does nothing without one. When it is undone before it is finished
+  it stops and is refused. It needs a `firstLook` before it, and
+  when Wavelog's log is another by now it is refused, with the new one in
+  `look`. It answers `linked`, `broughtIn`, `queued`, `questions`, `unsure`
+  and, like `checkNow`, `notTaken`, and what is unsure is left alone. Undoing
+  it sends nothing to Wavelog: what it brought in is taken out here only and
+  stays out, until a new `firstLook` lists it under `onlyWavelog` and `match`
+  brings it in again. Nothing goes either way before
+  `match`. `locations` answers `locations` (`id`, `name`, `callsign`, `grid`,
+  `park`, `summit` and `wavelog`, the number of a station location there,
+  `doNotSend`, or 0 when nobody has said) and `stations`, Wavelog's own (`id`,
+  `name`, `callsign`, `grid`, `park` and `summit`). `mapLocations` has `map`,
+  which gives the `id` of a location of ours such a number, `doNotSend`, or
+  null for neither. A contact from a location that is not mapped waits in
+  `refused`.
+
+  Nothing is kept or removed for a device that was
   unpaired meanwhile. No
   answer ever holds a key, a password or a whole address.
 

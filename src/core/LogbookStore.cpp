@@ -9,6 +9,7 @@
 #include "logbook/LogbookSchema.h"
 #include "logbook/LogbookWire.h"
 #include "logbook/MapGeometry.h"
+#include "wavelog/WavelogLinks.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -626,6 +627,7 @@ struct LogbookStore::Writing {
     int written{0};
     bool adding{false};
     bool forCore{true}; // On a device: this is to be sent.
+    QSet<QUuid> broughtIn; // By findBroughtIn().
     QVector<Queued> queued;
     // On a device, contacts keep their numbers while they are taken out and put
     // back, and new ones are numbered from here.
@@ -1156,7 +1158,92 @@ bool LogbookStore::changeContact(Writing& writing, const Stored& before, bool de
     const LogAction action = deleted == before.deleted() ? LogAction::Edit
         : deleted                                        ? LogAction::Delete
                                                          : LogAction::Restore;
-    return addHistory(writing, before.uid, before.rev + 1, action, changed, title);
+    return addHistory(writing, before.uid, before.rev + 1, action, changed, title)
+        && queueForWavelog(writing, before.uid, deleted);
+}
+
+bool LogbookStore::queueForWavelog(const Writing& writing, const QUuid& uid, bool deleted)
+{
+    // What came from Wavelog does not go back.
+    if (m_replica || m_schema == 1 || writing.set.source == LogSource::Wavelog) { return true; }
+    if (writing.broughtIn.contains(uid)) { return leaveAtWavelog(uid, deleted); }
+    QSqlQuery query(m_db);
+    // One that was sent and never answered may be there. Any other new contact
+    // just goes as it is by then.
+    if (!ask(query, "UPDATE service_queue SET action=?,last_refusal=NULL WHERE uid=? AND service='wavelog' "
+                    "AND tried IS NOT NULL", {deleted ? "remove" : "add", text(uid)})
+        || !ask(query, "SELECT l.destination,s.resume,l.reported='',l.contact_number>0 AND coalesce(json_extract(l.was,'$.left'),0) "
+                       "FROM wavelog_links l LEFT JOIN service_state s "
+                       "ON s.service='wavelog' AND s.destination=l.destination WHERE l.uid=?", {text(uid)})) {
+        return false;
+    }
+    // Each account that has it, and whether it was deleted there already.
+    QVector<std::pair<QString, bool>> places;
+    QStringList left; // Those that have it still, and it was only taken out here.
+    while (query.next()) {
+        const QString place = QJsonDocument::fromJson(query.value(1).toString().toUtf8()).object().value("queue").toString();
+        const bool isLeft = query.value(2).toBool() && query.value(3).toBool() && !deleted;
+        if (isLeft) { left.append(query.value(0).toString()); }
+        places.append({place.isEmpty() ? query.value(0).toString() : place, query.value(2).toBool() && !isLeft});
+    }
+    query.finish();
+    for (const QString& place : std::as_const(left)) {
+        if (!ask(query, "UPDATE wavelog_links SET reported=json_remove(was,'$.left','$.unsure','$.call','$.at'),was=NULL "
+                        "WHERE destination=? AND uid=?", {place, text(uid)})) { return false; }
+    }
+    for (const auto& [place, gone] : std::as_const(places)) {
+        if (gone && deleted) { continue; } // One that waits to be added again just waits.
+        if (!ask(query, "INSERT INTO service_queue(service,destination,uid,action) VALUES('wavelog',?,?,?) "
+                        "ON CONFLICT(service,destination,uid) DO UPDATE SET action=excluded.action,last_refusal=NULL",
+                 {place, text(uid), gone ? "add" : deleted ? "remove" : "change"})) { return false; }
+    }
+    return true;
+}
+
+bool LogbookStore::findBroughtIn(Writing& writing, const QString& group)
+{
+    // An undo of an undo does it again, and the one after that takes it back.
+    QString first = group;
+    bool takesBack = true;
+    QSqlQuery query(m_db);
+    while (true) {
+        if (!ask(query, "SELECT undoes FROM changes WHERE group_id=? AND undoes IS NOT NULL LIMIT 1", {first})) { return false; }
+        if (!query.next()) { break; }
+        first = query.value(0).toString();
+        takesBack = !takesBack;
+        query.finish();
+    }
+    query.finish();
+    if (!takesBack) { return true; }
+    if (!ask(query, "SELECT DISTINCT uid FROM changes WHERE group_id=? AND source=? AND (kind='add' OR title IN(?,?))",
+             {first, NereusSDR::nameOf(LogSource::Wavelog), QString::fromLatin1(kFilledFromWavelog),
+              QString::fromLatin1(kBroughtFromWavelog)})) { return false; }
+    while (query.next()) { writing.broughtIn.insert(QUuid(query.value(0).toString())); }
+    return !query.lastError().isValid() || failDatabase(query.lastError(), false);
+}
+
+// The contact is as it was before Wavelog was matched, and Wavelog stays as it
+// is. One that came from there is remembered as left out, so that no reading
+// brings it back, and what was filled in here is a difference that is settled.
+bool LogbookStore::leaveAtWavelog(const QUuid& uid, bool deleted)
+{
+    QSqlQuery query(m_db);
+    if (deleted) {
+        return ask(query, "UPDATE wavelog_links SET was=json_set(reported,'$.left',json('true')),reported='' "
+                          "WHERE uid=? AND reported<>''", {text(uid)})
+            && ask(query, "DELETE FROM service_queue WHERE uid=? AND service='wavelog' AND action<>'add'", {text(uid)});
+    }
+    if (!ask(query, "SELECT l.destination,l.reported,c.adif FROM wavelog_links l JOIN contacts c ON c.uid=l.uid "
+                    "WHERE l.uid=? AND l.reported<>''", {text(uid)})) { return false; }
+    QVector<std::pair<QString, QString>> links;
+    while (query.next()) {
+        links.append({query.value(0).toString(), WavelogLinks::settled(query.value(1).toString(), query.value(2).toByteArray())});
+    }
+    query.finish();
+    for (const auto& [place, reported] : std::as_const(links)) {
+        if (!ask(query, "UPDATE wavelog_links SET reported=? WHERE destination=? AND uid=?", {reported, place, text(uid)})) { return false; }
+    }
+    return ask(query, "DELETE FROM service_queue WHERE uid=? AND service='wavelog' AND action='change'", {text(uid)});
 }
 
 bool LogbookStore::load(const QUuid& uid, std::optional<Stored>& stored)
@@ -1586,6 +1673,7 @@ bool LogbookStore::undoGroup(Writing& writing, ApplyResult& result, const QSet<Q
     QString reason;
     if (!only && !laterChanges(group, result.blocking, reason)) { return false; }
     if (!result.blocking.isEmpty()) { return refuse(reason); }
+    if (!m_replica && !findBroughtIn(writing, group)) { return false; }
     for (const Reversal& reversal : std::as_const(reversals)) {
         std::optional<Stored> stored;
         if (!load(reversal.uid, stored)) { return false; }
@@ -2002,7 +2090,7 @@ bool LogbookStore::nextUpload(const QString& destination, PendingUpload& pending
     // A contact deleted before it was sent waits, in case it is restored.
     const QString waiting = history
         ? QStringLiteral("FROM service_queue q JOIN contacts c ON c.uid=q.uid "
-                         "WHERE q.service='wavelog' AND q.destination=? AND c.deleted_at IS NULL")
+                         "WHERE q.service='wavelog' AND q.destination=? AND (c.deleted_at IS NULL OR q.action='remove')")
         : QStringLiteral("FROM wavelog_pending p JOIN contacts c ON c.id=p.contact_id WHERE p.destination=?");
     if (!ask(query, "SELECT c.id,c.adif,(SELECT count(*) " + waiting + ") " + waiting + " AND c.id>? ORDER BY c.id LIMIT 1",
              {destination, destination, afterId})) { return false; }
@@ -3248,6 +3336,7 @@ LogFilter LogFilter::fromJson(const QJsonObject& json)
 bool LogbookStore::ask(QSqlQuery& query, const QString& sql, const QVariantList& values)
 {
     if (!m_db.isOpen()) { return fail(m_notice); }
+    ++m_queries;
     query.setForwardOnly(true);
     bool ok = query.prepare(sql);
     for (const QVariant& value : values) { query.addBindValue(value); }
@@ -3749,17 +3838,53 @@ QVector<LogContact> LogbookStore::earlierWith(const QString& call, int limit)
     return readContacts("callsign=? AND +deleted_at IS NULL ORDER BY utc DESC,id DESC LIMIT ?", {wanted, limit});
 }
 
-QVector<LogQuestion> LogbookStore::openQuestions()
+ApplyResult LogbookStore::note(const ChangeSet& set)
+{
+    assertThread();
+    return write(set, {}, [this](Writing& writing, ApplyResult&) {
+        if (m_schema == 1) { return fail(m_notice); } // This layout has no history.
+        for (const ContactChange& change : writing.set.changes) {
+            std::optional<Stored> stored;
+            if (!load(change.uid, stored)) { return false; }
+            if (stored && !addHistory(writing, change.uid, stored->rev, LogAction::Edit, {}, writing.set.title)) { return false; }
+        }
+        return true;
+    });
+}
+
+QVector<LogQuestion> LogbookStore::openQuestions() { return readQuestions(QStringLiteral("1")); }
+
+QVector<LogQuestion> LogbookStore::openQuestions(QuestionKind kind)
+{
+    return readQuestions(QStringLiteral("q.kind=?"), {NereusSDR::nameOf(kind)});
+}
+
+std::optional<LogQuestion> LogbookStore::openQuestion(const QUuid& id)
+{
+    const QVector<LogQuestion> found = readQuestions(QStringLiteral("q.id=?"), {text(id)});
+    return found.isEmpty() ? std::nullopt : std::optional<LogQuestion>(found.first());
+}
+
+std::optional<LogQuestion> LogbookStore::changeQuestionAbout(const QUuid& contact)
+{
+    // As saveQuestion() spells it. The kind is in words, for the index.
+    const QVector<LogQuestion> found = readQuestions(QStringLiteral("q.kind='both-changed' AND q.contacts=?"),
+                                                     {QStringLiteral("[\"%1\"]").arg(text(contact))});
+    return found.isEmpty() ? std::nullopt : std::optional<LogQuestion>(found.first());
+}
+
+QVector<LogQuestion> LogbookStore::readQuestions(const QString& rest, const QVariantList& values)
 {
     m_error.clear();
     QVector<LogQuestion> out;
     if (!hasHistory()) { return out; }
     QSqlQuery query(m_db);
-    if (!ask(query, "SELECT id,kind,contacts,details,asked_at FROM questions q WHERE " + QString::fromLatin1(kIsOpen)
-                        + " ORDER BY asked_at,rowid")) {
+    if (!ask(query, "SELECT id,kind,contacts,details,asked_at FROM questions q WHERE " + rest + " AND " + QString::fromLatin1(kIsOpen)
+                        + " ORDER BY asked_at,rowid", values)) {
         return out;
     }
     while (query.next()) {
+        ++m_questionsRead;
         LogQuestion question;
         question.id = QUuid(query.value(0).toString());
         const QString name = query.value(1).toString();
@@ -3813,8 +3938,15 @@ bool LogbookStore::saveQuestion(const LogQuestion& question)
     }
     if (!known) {
         const QSet<QUuid> about(question.contacts.cbegin(), question.contacts.cend());
-        for (const LogQuestion& open : openQuestions()) {
-            if (open.kind == question.kind && QSet<QUuid>(open.contacts.cbegin(), open.contacts.cend()) == about) {
+        QVector<LogQuestion> others;
+        if (question.kind == QuestionKind::BothChanged && question.contacts.size() == 1) {
+            if (const auto open = changeQuestionAbout(question.contacts.first())) { others.append(*open); }
+        } else {
+            others = readQuestions(QStringLiteral("q.kind=? AND json_array_length(q.contacts)=?"),
+                                   {NereusSDR::nameOf(question.kind), question.contacts.size()});
+        }
+        for (const LogQuestion& open : std::as_const(others)) {
+            if (QSet<QUuid>(open.contacts.cbegin(), open.contacts.cend()) == about) {
                 id = text(open.id);
                 known = true;
                 break;

@@ -3,6 +3,7 @@
 #pragma once
 #include "core/NereusCoreExport.h"
 #include "core/logbook/ServiceHttp.h"
+#include "core/wavelog/WavelogV2Client.h"
 
 #include <QDeadlineTimer>
 #include <QTimer>
@@ -76,12 +77,16 @@ private:
     void cancel();
     void stop(const QString& status);
     void send(const WavelogRadio& radio);
+    void send2(const WavelogRadio& radio);
+    void sent(const WavelogRadio& radio);
+    void failed(ServiceProblem problem, int status, int retryAfterSec);
     void report(const QString& status);
     WavelogUploads* m_uploads;
     Reader m_read;
     bool m_remoteClient = false;
     QTimer m_timer;
     ServiceHttp m_http{10 * 1000};
+    WavelogV2Client m_client{this, 10 * 1000}; // For a key of version 2.
     bool m_pending = false;
     bool m_wanted = false;
     bool m_testAsked = false; // One update, once the key is known.

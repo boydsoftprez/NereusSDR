@@ -7,15 +7,12 @@
 #include <memory>
 
 namespace NereusSDR::Test {
-namespace {
 
-QByteArray whole(int status, const QByteArray& body, const QByteArray& headers = {})
+QByteArray FakeHttpService::whole(int status, const QByteArray& body, const QByteArray& headers)
 {
     return "HTTP/1.1 " + QByteArray::number(status) + " Invented\r\nConnection: close\r\nContent-Length: "
         + QByteArray::number(body.size()) + "\r\n" + headers + "\r\n" + body;
 }
-
-} // namespace
 
 FakeHttpService::FakeHttpService(QObject* parent) : QObject(parent), m_always(whole(500, "{}"))
 {
@@ -57,6 +54,11 @@ void FakeHttpService::take(QTcpSocket* socket, const Request& request)
 {
     requests.append(request);
     if (m_quiet) { return; }
+    if (answerer) {
+        socket->write(answerer(request));
+        socket->disconnectFromHost();
+        return;
+    }
     socket->write(m_answers.isEmpty() ? m_always : m_answers.takeFirst());
     socket->disconnectFromHost();
 }

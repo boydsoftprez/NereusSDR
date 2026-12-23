@@ -68,6 +68,7 @@ NEREUS_CORE_EXPORT std::optional<LogChange> changeFrom(const QJsonObject& json);
 // One entry of a reply's "questions", which are all those that are open, oldest
 // first, up to kMaxQuestions.
 constexpr int kMaxQuestions = 100;
+constexpr int kMaxQuestionContacts = 20; // Of each, the first ones.
 NEREUS_CORE_EXPORT QJsonObject toJson(const LogQuestion& question);
 NEREUS_CORE_EXPORT std::optional<LogQuestion> questionFrom(const QJsonObject& json);
 
