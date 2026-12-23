@@ -51,6 +51,7 @@ public final class FakeCoreLog: @unchecked Sendable {
         let contacts: [String]
         let call: String
         let at: String
+        var kind = "same-contact"
         var answerGroup: String?
         var answer: String?
     }
@@ -88,6 +89,7 @@ public final class FakeCoreLog: @unchecked Sendable {
     private var records: [String: [String: String]] = [:]
     private var photos: [String: Data] = [:]
     private var asked: [String] = []
+    private var lookupRefusal: String?
 
     public init() {}
 
@@ -115,6 +117,20 @@ public final class FakeCoreLog: @unchecked Sendable {
         lock.withLock {
             records[call] = record
             photos[call] = photo
+        }
+    }
+
+    /// QRZ cannot be asked, for this reason; nil and it can again.
+    public func refuseLookups(_ reason: String?) {
+        lock.withLock { lookupRefusal = reason }
+    }
+
+    /// Raises a question about a contact that the real Core raises from Wavelog; it takes no answer here.
+    public func ask(_ kind: LogQuestion.Kind, about contact: UUID) {
+        lock.withLock {
+            log.questions.append(Question(id: UUID().wireText, contacts: [contact.wireText],
+                                          call: log.contacts[contact.wireText]?.fields["CALL"] ?? "", at: Self.now(),
+                                          kind: kind.rawValue))
         }
     }
 
@@ -238,7 +254,7 @@ public final class FakeCoreLog: @unchecked Sendable {
                                     "changes": entries]
         if !more {
             reply["questions"] = log.questions.filter(log.isOpen).map {
-                ["id": $0.id, "kind": "same-contact", "contacts": $0.contacts, "details": ["call": $0.call], "at": $0.at]
+                ["id": $0.id, "kind": $0.kind, "contacts": $0.contacts, "details": ["call": $0.call], "at": $0.at]
                     as [String: Any]
             }
         }
@@ -458,7 +474,7 @@ public final class FakeCoreLog: @unchecked Sendable {
         if let group = question.answerGroup, !log.isUndone(group) {
             return question.answer == choice ? ["ok": true] : no("This question was already answered.")
         }
-        guard log.isOpen(question), let kept = log.contacts[question.contacts[0]], let other = log.contacts[question.contacts[1]] else {
+        guard question.contacts.count == 2, log.isOpen(question), let kept = log.contacts[question.contacts[0]], let other = log.contacts[question.contacts[1]] else {
             return no("One of these contacts is no longer in the log.")
         }
         let op = UUID().wireText
@@ -489,6 +505,10 @@ public final class FakeCoreLog: @unchecked Sendable {
 
     private func lookup(_ request: [String: Any]) -> [String: Any] {
         let call = request["call"] as? String ?? ""
+        if let lookupRefusal {
+            return ["ok": false, "signedIn": false, "reason": lookupRefusal, "found": false, "record": [:], "source": "qrz",
+                    "problem": lookupRefusal]
+        }
         var out: [String: Any] = ["ok": true, "signedIn": true]
         if request["photo"] as? Bool == true {
             out["photo"] = photos[call]?.base64EncodedString() ?? ""

@@ -291,7 +291,11 @@ final class ConnectionFlow: ObservableObject {
     @Published private(set) var linkLost: LinkLost?
     @Published private(set) var backOnAir = false
     @Published private(set) var radioOff: RadioOff?
-    @Published private(set) var offline = false
+    @Published private(set) var offline = false {
+        didSet {
+            if offline != oldValue { app.logbook.noSignal = offline }
+        }
+    }
     /// One of the band's covers is up (NO NETWORK, LINK LOST or
     /// DISCONNECTED): the band fades almost away under it.
     var coversBand: Bool {
@@ -518,7 +522,14 @@ final class ConnectionFlow: ObservableObject {
 
     private var phase = Phase.idle
     /// The Core the session is for.
-    private var current: PairedStation?
+    private var current: PairedStation? {
+        didSet {
+            // The logbook of the Core this phone goes to; it stays after a disconnect.
+            guard current?.identityKey != oldValue?.identityKey else { return }
+            let core = current.map { Base64URL.encode($0.identityKey) }
+            Task { [logbook = app.logbook] in await logbook.use(core: core) }
+        }
+    }
     /// The selected Core while a fresh dial is still retiring its old session.
     private var dialTarget: Data?
     /// One way a connect tries to reach a Core.

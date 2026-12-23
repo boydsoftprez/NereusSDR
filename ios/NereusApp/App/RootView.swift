@@ -17,6 +17,8 @@
 // 2026-11-17: PR 808 design calls, the iPad arrangement told to the pages
 //   (the Recordings panel's switch). J.J. Boyd (KG4VCF), AI-assisted via
 //   Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the logbook's questions as a dot on the tab bar.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -215,7 +217,7 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                TabBar(selection: $selection, sideways: sideways, iPad: iPad)
+                TabBar(selection: $selection, sideways: sideways, iPad: iPad, logbook: model.logbook)
                     // The Core's open question, over whichever tab is showing (D85).
                     .background(ConfirmationWindowAnchor(app: model))
                     // Up from the tab bar, on the Panadapter tab (spec 11.3, S1); on an iPad

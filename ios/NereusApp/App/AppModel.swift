@@ -30,6 +30,8 @@
 //   the past (BandModel.viewHeld). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-18: The Roundtable sheet's dragged height, kept until the app quits.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the station logbook, fed the session's events.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -109,6 +111,8 @@ final class AppModel: ObservableObject {
     /// 2026-11-15). Its voice messages keep this phone's PTT keepalives
     /// going while the Core sends this phone's message.
     let recordings: RecordingsClient
+    /// The station logbook on this phone, one for the app, showing the log of the Core it is on.
+    let logbook: LogbookModel
     /// Each flag's Record and Play, the playing bar and the Kept notice.
     lazy var recordingFlag: RecordingFlagModel = {
         let model = RecordingFlagModel(client: recordings)
@@ -351,7 +355,8 @@ final class AppModel: ObservableObject {
          meterSettings: SMeterSettingsStore = SMeterSettingsStore(),
          platform: TransmitModel.Platform = TransmitModel.Platform(),
          sessionSources: SessionController.Sources = .steady(),
-         mirrorClock: any LinkClock = SystemLinkClock()) {
+         mirrorClock: any LinkClock = SystemLinkClock(),
+         logbookFolder: URL? = nil) {
         let route = SessionRoute()
         self.route = route
         self.phoneSettings = phoneSettings
@@ -392,6 +397,10 @@ final class AppModel: ObservableObject {
                                         transmit: main.transmit, sources: sessionSources)
         records = RecordStreamClient(mirror: mirror, commands: commands)
         recordings = Self.recordingsClient(mirror: mirror, commands: commands, transmit: main.transmit)
+        // Only the app itself names the folder it keeps its logs in; a test's or a fixture's log is thrown away.
+        let logs = logbookFolder ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("logbook-\(UUID().uuidString)", isDirectory: true)
+        logbook = LogbookModel(client: LogbookClient(mirror: mirror, commands: commands, folder: logs), folder: logs)
         // The TX panel's AM Mod Monitor (D102), on the Core's record streams.
         main.modMonitor = ModMonitorModel(mirror: mirror, commands: commands, records: records, settings: settings,
                                           slices: main.slices, phone: phoneSettings)
@@ -404,6 +413,7 @@ final class AppModel: ObservableObject {
         freedv = FreeDVReporterModel(records: records, mirror: mirror, commands: commands, settings: settings,
                                      spots: spots, slices: main.slices, catalogFeed: main.catalogFeed,
                                      phone: phoneSettings)
+        logbook.stationGrid = { [weak freedv] in freedv?.gridSquare ?? "" }
         setupFeed = SetupDescriptionFeed(store: mirror)
         paValues = PaValuesModel(store: mirror, feed: setupFeed, now: { mirrorClock.nowMilliseconds })
         // The audio quality this phone asks for, and the microphone's (R-IOS-09).
@@ -552,12 +562,12 @@ final class AppModel: ObservableObject {
     /// everything else still works.
     static func live() -> AppModel {
         guard let playback = try? AudioPlaybackCore() else {
-            return AppModel(sessionSources: .system())
+            return AppModel(sessionSources: .system(), logbookFolder: LogbookModel.appFolder)
         }
         let audio = AudioSessionController(session: SystemAudioSession(),
                                            output: EnginePlaybackOutput(core: playback))
         return AppModel(playback: playback, audio: audio, microphone: { uplink in MicCapture(uplink: uplink) },
-                        sessionSources: .system())
+                        sessionSources: .system(), logbookFolder: LogbookModel.appFolder)
     }
 
     // MARK: Connecting
@@ -1354,6 +1364,7 @@ final class AppModel: ObservableObject {
         records.handle(event)
         devices.handle(event)
         recordings.handle(event)
+        logbook.handle(event)
         // Media control already holds an unchanged value; it acts only on a change.
         let silence = expectedTransmitSilence()
         if silence != lanes.sentTransmitSilence {
@@ -1385,6 +1396,7 @@ final class AppModel: ObservableObject {
         records.handle(event)
         devices.handle(event)
         recordings.handle(event)
+        logbook.handle(event)
         let silence = expectedTransmitSilence()
         lanes.sentTransmitSilence = silence
         _ = await media.setExpectedAudioSilenceDuringTransmit(silence, owner: owner)

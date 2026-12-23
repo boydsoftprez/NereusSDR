@@ -375,7 +375,7 @@ struct RoundtableToolsPageTests {
         #expect(once.first { $0.id == "roundtable" }?.page == .roundtable)
         // With no FreeDV Reporter, after Spot Hub.
         let noReporter = entries.filter { $0.id != "freedvReporter" }
-        #expect(StationToolList.withRoundtable(noReporter, reason: nil).map(\.id).prefix(2) == ["spotHub", "roundtable"])
+        #expect(StationToolList.withRoundtable(noReporter, reason: nil).map(\.id).prefix(3) == ["logbook", "spotHub", "roundtable"])
     }
 
     // MARK: Against a fake Core

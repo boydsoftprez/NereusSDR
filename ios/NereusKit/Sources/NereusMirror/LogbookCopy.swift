@@ -939,6 +939,31 @@ public actor LogbookCopy {
         return out
     }
 
+    /// The changes made since this copy was, saved as one shown as one, newest first.
+    public func groups(offset: Int, limit: Int) throws -> [LogChangeGroup] {
+        var out: [LogChangeGroup] = []
+        // With one min(), SQLite takes the other columns from that same row.
+        try file.run("SELECT group_id,min(seq),count(DISTINCT CASE WHEN NOT \(Self.isNote) THEN uid END),title,device,source,made_at,uid "
+                         + "FROM history GROUP BY group_id ORDER BY min(seq) DESC LIMIT ? OFFSET ?",
+                     [.int(limit), .int(max(0, offset))]) { row in
+            guard let id = row.uid(0) else {
+                return
+            }
+            out.append(LogChangeGroup(id: id, title: row.text(3) ?? "", madeAt: row.date(6) ?? .distantPast,
+                                      device: row.text(4) ?? "", source: LogSource(rawValue: row.text(5) ?? "") ?? .operator,
+                                      contacts: Int(row.int(2) ?? 0), contact: row.uid(7), isUndone: false,
+                                      isWaiting: (row.int(1) ?? 0) > Self.ownSeq))
+        }
+        return try out.map { group in
+            guard try isUndone(group.id) else {
+                return group
+            }
+            return LogChangeGroup(id: group.id, title: group.title, madeAt: group.madeAt, device: group.device,
+                                  source: group.source, contacts: group.contacts, contact: group.contact, isUndone: true,
+                                  isWaiting: group.isWaiting)
+        }
+    }
+
     /// Part of a list. A negative `limit` is no limit.
     public func page(_ filter: LogFilter, sort: LogSort = LogSort(), offset: Int, limit: Int) throws -> LogPage {
         let (condition, values) = Self.condition(filter)

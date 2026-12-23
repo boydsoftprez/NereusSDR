@@ -99,6 +99,8 @@ enum SavedPlaces {
         case .roundtable, .roundtableRoom: return "roundtable"
         case .recordings: return "recordings"
         case .voiceKeyer: return "voiceKeyer"
+        // A contact may be gone when the app opens again; its list is not.
+        case .logbook, .logbookStation, .logbookChanges: return "logbook"
         }
     }
 
@@ -140,6 +142,7 @@ enum SavedPlaces {
         case ("roundtable", 1): return .roundtable
         case ("recordings", 1): return .recordings
         case ("voiceKeyer", 1): return .voiceKeyer
+        case ("logbook", 1): return .logbook
         default: return nil
         }
     }

@@ -126,6 +126,37 @@ public struct LogChange: Equatable, Sendable {
     }
 }
 
+/// Changes that were saved as one, as the list of changes shows them.
+public struct LogChangeGroup: Identifiable, Equatable, Sendable {
+    /// What Undo is asked for.
+    public let id: UUID
+    public let title: String
+    public let madeAt: Date
+    /// The device that made it; empty for one made here that the Core does not have yet.
+    public let device: String
+    public let source: LogSource
+    /// How many contacts it changed.
+    public let contacts: Int
+    /// One of them.
+    public let contact: UUID?
+    public let isUndone: Bool
+    /// The Core does not have it yet.
+    public let isWaiting: Bool
+
+    public init(id: UUID, title: String, madeAt: Date, device: String, source: LogSource, contacts: Int, contact: UUID?,
+                isUndone: Bool, isWaiting: Bool) {
+        self.id = id
+        self.title = title
+        self.madeAt = madeAt
+        self.device = device
+        self.source = source
+        self.contacts = contacts
+        self.contact = contact
+        self.isUndone = isUndone
+        self.isWaiting = isWaiting
+    }
+}
+
 /// Something only the operator can decide.
 public struct LogQuestion: Identifiable, Equatable, Sendable {
     public enum Kind: String, Sendable {
@@ -155,6 +186,10 @@ public enum QuestionAnswer: String, Sendable {
     /// Keep the first contact, fill its blanks from the second, and move the second to Deleted.
     case keepOne
     case keepBoth
+    /// Gone from Wavelog: keep the contact and send it to Wavelog again.
+    case putBack
+    /// Gone from Wavelog: move the contact to Deleted here too.
+    case deleteHere
 }
 
 /// Any JSON value, for the parts of an answer that differ by kind.

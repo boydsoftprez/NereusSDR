@@ -14,7 +14,11 @@
 //             (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Voice Keyer is given this device's settings for its VOICE
 //             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the Logbook and its pages, "1 question" on its
+//   row, and Edit beside a contact.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
+import Foundation
 import NereusMirror
 import SwiftUI
 
@@ -111,6 +115,10 @@ struct ToolsTab: View {
         case roundtableRoom(id: String, title: String)
         case recordings
         case voiceKeyer
+        case logbook
+        /// A station of the Logbook, with one contact when it was opened from the list.
+        case logbookStation(call: String, contact: UUID?)
+        case logbookChanges
 
         var title: String {
             switch self {
@@ -132,6 +140,9 @@ struct ToolsTab: View {
             case .roundtableRoom(_, let title): return title
             case .recordings: return "Recordings"
             case .voiceKeyer: return "Voice Keyer"
+            case .logbook: return "Logbook"
+            case .logbookStation(let call, _): return call
+            case .logbookChanges: return "Changes"
             }
         }
 
@@ -153,6 +164,15 @@ struct ToolsTab: View {
             case .roundtable: self = .roundtable
             case .recordings: self = .recordings
             case .voiceKeyer: self = .voiceKeyer
+            case .logbook: self = .logbook
+            }
+        }
+
+        /// The Logbook or a page under it.
+        var isLogbook: Bool {
+            switch self {
+            case .logbook, .logbookStation, .logbookChanges: return true
+            default: return false
             }
         }
 
@@ -250,6 +270,12 @@ struct ToolsTab: View {
             } else if route.last == .freedvReporter {
                 // The list scrolls under its filters, with your status below it.
                 FreeDVReporterPage(freedv: freedv)
+            } else if let page = route.last, page.isLogbook {
+                LogbookScreen(model: app.logbook, rotor: rotor, page: page, open: { open($0) }) {
+                    if route.last == page {
+                        route.removeLast()
+                    }
+                }
             } else if let page = route.last, Self.stationPages.contains(page) {
                 stationPage(page)
             } else if let page = route.last, page.isCat, let model = cat.model {
@@ -362,7 +388,7 @@ struct ToolsTab: View {
             SpotIdentityPage(spots: spots)
         case .performance?, .freedvReporter?, .txEqualizer?, .pureSignal?, .diversity?, .cwx, .catControl?,
              .catControlPage?, .tciServer?, .vaxAudio?, .supportBundle?, .rotor?, .roundtableRoom?, .recordings?,
-             .voiceKeyer?:
+             .voiceKeyer?, .logbook?, .logbookStation?, .logbookChanges?:
             EmptyView()
         }
     }
@@ -443,7 +469,8 @@ struct ToolsTab: View {
             enabled = false
         }
         let identifier = entry.page == .performance ? "tools.connectionPerformance" : "tools.\(entry.id)"
-        return SpotHubPage.Row(title: entry.title, detail: detail, tag: entry.tag, enabled: enabled,
+        let badge = entry.page == .logbook ? LogbookModel.questionsText(app.logbook.questions) : nil
+        return SpotHubPage.Row(title: entry.title, detail: detail, tag: entry.tag, badge: badge, enabled: enabled,
                                identifier: identifier) {
             if let page = entry.page {
                 open(Page(page))
@@ -482,6 +509,10 @@ struct ToolsTab: View {
             RecordingsListPage.Trailing(model: app.recordingsList)
         case .voiceKeyer:
             SetupTagBadge(tag: .core)
+        case .logbookStation(_, let contact?):
+            LogbookScreen.Edit(model: app.logbook, contact: contact)
+        case .logbook, .logbookStation, .logbookChanges:
+            LinkChip(link: link, core: core)
         case .spotHub, .spotHubPage(.display), .performance, .txEqualizer, .pureSignal, .diversity, .cwx, .catControl,
              .catControlPage, .tciServer, .vaxAudio, .supportBundle, .rotor, .roundtable, .roundtableRoom:
             LinkChip(link: link, core: core)
