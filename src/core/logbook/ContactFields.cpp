@@ -373,6 +373,17 @@ QStringList bandNames()
     return out;
 }
 
+QVector<Country> countryList()
+{
+    QVector<Country> out;
+    for (const QString& name : countryNames()) {
+        if (const DxccEntity* const entity = countries().entityByName(name)) {
+            out.append({entity->primaryPrefix, entity->name, entity->continent});
+        }
+    }
+    return out;
+}
+
 QStringList countryNames()
 {
     static const QStringList names = countries().dxccNames();

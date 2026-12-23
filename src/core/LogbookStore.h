@@ -3,6 +3,7 @@
 #pragma once
 #include "core/NereusCoreExport.h"
 
+#include "core/logbook/Awards.h"
 #include "core/logbook/LogTypes.h"
 #include "models/LogEntry.h"
 #include <QSqlDatabase>
@@ -191,6 +192,14 @@ public:
     // `text` can be asked for.
     LogPage page(const LogFilter& filter, const LogSort& sort, qint64 offset, int limit); // Below 0 means all.
     LogTotals totals(const LogFilter& filter = {});
+    // For awards(): the contacts that count, added up by what they count for,
+    // band and mode group.
+    struct AwardGroup {
+        QString entry; // As AwardSql has it.
+        QString band, modeGroup;
+        int contacts{0}, confirmed{0};
+    };
+    QVector<AwardGroup> awardGroups(Award award);
     // For the map: the contacts added up by place and band. Where that is more
     // than `mostPlaces` places, by 4 character squares.
     static constexpr int kMostPlaces = 20000;

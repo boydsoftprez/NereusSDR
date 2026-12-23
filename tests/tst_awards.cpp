@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original test of the station log's awards.
+#include "core/LogbookStore.h"
+#include "core/logbook/Awards.h"
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <algorithm>
+
+using namespace NereusSDR;
+
+namespace {
+
+const QString kFolder = QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/");
+
+QJsonObject counts(const QMap<QString, AwardCount>& from, const char* worked)
+{
+    QJsonObject out;
+    for (auto it = from.cbegin(); it != from.cend(); ++it) {
+        out.insert(it.key(), QJsonObject{{QLatin1StringView(worked), it->worked}, {"confirmed", it->confirmed}});
+    }
+    return out;
+}
+
+// An answer as awards-expected.json has it.
+QJsonObject asJson(const AwardResult& result)
+{
+    QJsonObject entries;
+    for (const AwardRow& row : result.rows) {
+        entries.insert(row.key, QJsonObject{{"contacts", row.worked}, {"confirmed", row.confirmed},
+                                            {"byBand", counts(row.byBand, "contacts")}, {"byModeGroup", counts(row.byModeGroup, "contacts")}});
+    }
+    return {{"worked", result.worked}, {"confirmed", result.confirmed}, {"byBand", counts(result.byBand, "worked")},
+            {"byModeGroup", counts(result.byModeGroup, "worked")}, {"entries", entries}};
+}
+
+} // namespace
+
+class TestAwards : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QFile file(kFolder + "awards-expected.json");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        m_expected = QJsonDocument::fromJson(file.readAll()).object();
+        QVERIFY(!m_expected.isEmpty());
+        QVERIFY(m_store.open(m_dir.filePath("log.sqlite")));
+        LogbookStore::ImportResult imported;
+        QVERIFY(m_store.importAdif(kFolder + "awards.adi", imported));
+        QCOMPARE(imported.inserted, 60);
+        LogSort oldest;
+        oldest.descending = false;
+        const QVector<LogContact> contacts = m_store.page(LogFilter(), oldest, 0, -1).rows;
+        const QJsonArray lines = m_expected["lines"].toArray();
+        QCOMPARE(contacts.size(), lines.size());
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        for (const auto& value : lines) {
+            const QJsonObject line = value.toObject();
+            if (!line["deleted"].toBool()) { continue; }
+            const auto found = std::find_if(contacts.cbegin(), contacts.cend(),
+                                            [&](const LogContact& one) { return one.entry.call == line["call"].toString(); });
+            QVERIFY(found != contacts.cend());
+            set.changes.append({found->uid, LogAction::Delete, found->rev, {}});
+        }
+        QCOMPARE(set.changes.size(), 1);
+        QCOMPARE(m_store.apply(set).status, ApplyResult::Status::Applied);
+    }
+
+    void agreesWithTheCasesWorkedOutByHand_data()
+    {
+        QTest::addColumn<int>("award");
+        for (const Award award : kAwards) { QTest::newRow(qPrintable(awardId(award))) << static_cast<int>(award); }
+    }
+    void agreesWithTheCasesWorkedOutByHand()
+    {
+        QFETCH(int, award);
+        const AwardResult result = awards(m_store, static_cast<Award>(award));
+        QVERIFY2(result.problem.isEmpty(), qPrintable(result.problem));
+        const QJsonObject expected = m_expected["awards"].toObject()[awardId(result.award)].toObject();
+        const QJsonObject found = asJson(result);
+        QStringList keys = expected["entries"].toObject().keys();
+        QCOMPARE(found["entries"].toObject().keys(), keys);
+        for (const QString& key : std::as_const(keys)) {
+            const QJsonValue one = found["entries"].toObject()[key];
+            const QJsonValue other = expected["entries"].toObject()[key];
+            QVERIFY2(one == other, qPrintable(key + ": " + QJsonDocument(one.toObject()).toJson(QJsonDocument::Compact)));
+        }
+        QCOMPARE(found, expected);
+    }
+
+    void onlyLotwAndCardsConfirmThree()
+    {
+        const QJsonObject by = m_expected["confirmedBy"].toObject();
+        for (const Award award : kAwards) {
+            QCOMPARE(isConfirmedByCardsOnly(award), by[awardId(award)].toArray() == (QJsonArray{"lotw", "card"}));
+            QCOMPARE(awardWithId(awardId(award)), std::optional(award));
+        }
+    }
+
+    // The same numbers as at the top of the window.
+    void agreesWithTheTotalsOfTheLog()
+    {
+        const LogTotals totals = m_store.totals();
+        const AwardResult countries = awards(m_store, Award::Dxcc);
+        const AwardResult states = awards(m_store, Award::States);
+        const AwardResult zones = awards(m_store, Award::CqZones);
+        QCOMPARE(totals.countries, countries.worked);
+        QCOMPARE(totals.countriesConfirmed, countries.confirmed);
+        QCOMPARE(totals.states, states.worked);
+        QCOMPARE(totals.statesConfirmed, states.confirmed);
+        QCOMPARE(totals.zones, zones.worked);
+        QCOMPARE(totals.zonesConfirmed, zones.confirmed);
+        LogFilter filter;
+        filter.bands = {"20m"};
+        QCOMPARE(m_store.totals(filter).statesConfirmed, awards(m_store, Award::States, {"20m", {}}).confirmed);
+    }
+
+    void listsWhatIsNeeded()
+    {
+        for (const auto& value : m_expected["needed"].toArray()) {
+            const QJsonObject one = value.toObject();
+            const QStringList found = needed(m_store, *awardWithId(one["award"].toString()),
+                                             {one["band"].toString(), one["modeGroup"].toString()});
+            QCOMPARE(QJsonArray::fromStringList(found), one["entries"].toArray());
+        }
+        QCOMPARE(awardEntries(Award::Dxcc).size(), 340); // The current DXCC list.
+        QCOMPARE(needed(m_store, Award::Dxcc).size(), 340 - awards(m_store, Award::Dxcc).confirmed);
+    }
+
+    // Every number opens as many contacts as it counts.
+    void everyFigureFindsItsContacts()
+    {
+        const auto contacts = [this](const Award award, const QStringList& entries, int confirmed, const QString& band, const QString& group) {
+            LogFilter filter;
+            filter.award = awardId(award);
+            filter.awardEntries = entries;
+            filter.confirmed = confirmed;
+            if (!band.isEmpty()) { filter.bands = QStringList{band}; }
+            if (!group.isEmpty()) { filter.modeGroups = QStringList{group}; }
+            const LogFilter again = LogFilter::fromJson(filter.toJson());
+            const LogPage page = m_store.page(again, {}, 0, 0);
+            return m_store.error().isEmpty() ? page.total : -1;
+        };
+        for (const Award award : kAwards) {
+            const AwardResult result = awards(m_store, award);
+            QSet<qint64> each;
+            for (const AwardRow& row : result.rows) {
+                QCOMPARE(contacts(award, {row.key}, -1, {}, {}), row.worked);
+                QCOMPARE(contacts(award, {row.key}, 1, {}, {}), row.confirmed);
+                for (auto band = row.byBand.cbegin(); band != row.byBand.cend(); ++band) {
+                    QCOMPARE(contacts(award, {row.key}, -1, band.key(), {}), band->worked);
+                    QCOMPARE(contacts(award, {row.key}, 1, band.key(), {}), band->confirmed);
+                }
+                for (auto group = row.byModeGroup.cbegin(); group != row.byModeGroup.cend(); ++group) {
+                    QCOMPARE(contacts(award, {row.key}, -1, {}, group.key()), group->worked);
+                }
+            }
+            int counting = 0;
+            for (const auto& line : m_expected["lines"].toArray()) {
+                counting += line.toObject()["counts"].toObject().contains(awardId(award)) ? 1 : 0;
+            }
+            QCOMPARE(contacts(award, {}, -1, {}, {}), counting);
+        }
+        LogFilter unknown;
+        unknown.award = "somethingNewer";
+        QCOMPARE(m_store.page(unknown, {}, 0, 0).total, 0);
+    }
+
+    void findsThePrefix_data()
+    {
+        QTest::addColumn<QString>("call");
+        QTest::addColumn<QString>("prefix");
+        for (const auto& value : m_expected["prefixes"].toArray()) {
+            const QJsonObject one = value.toObject();
+            QTest::addRow("%s", qPrintable("call " + one["call"].toString())) << one["call"].toString() << one["prefix"].toString();
+        }
+    }
+    void findsThePrefix()
+    {
+        QFETCH(QString, call);
+        QFETCH(QString, prefix);
+        QCOMPARE(wpxPrefix(call), prefix);
+    }
+
+    // What a record can hold and no award has.
+    void oddValuesCountForNothing()
+    {
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        const QMap<QString, QString> odd{{"CALL", "W1QRA"}, {"QSO_DATE", "20260101"}, {"TIME_ON", "120000"}, {"BAND", "20m"}, {"MODE", "CW"},
+                                         {"GRIDSQUARE", "\"]"}, {"VUCC_GRIDS", "FN\"42\\,["}, {"SIG", "POTA"}, {"SIG_INFO", "\"US-1\\"},
+                                         {"IOTA", "everywhere"}, {"CNTY", "ZZ,Nowhere"}, {"SOTA_REF", "/"}};
+        set.changes.append({QUuid::createUuid(), LogAction::Add, 0, odd});
+        QCOMPARE(store.apply(set).status, ApplyResult::Status::Applied);
+        for (const Award award : {Award::Grids, Award::Parks, Award::Iota, Award::Counties, Award::Summits, Award::States}) {
+            const AwardResult result = awards(store, award);
+            QCOMPARE(result.problem, QString());
+            QVERIFY2(result.rows.isEmpty(), qPrintable(awardId(award)));
+            LogFilter filter;
+            filter.award = awardId(award);
+            QCOMPARE(store.page(filter, {}, 0, 0).total, 0);
+            QCOMPARE(store.error(), QString());
+        }
+        QCOMPARE(awards(store, Award::Dxcc).worked, 1);
+    }
+
+    void saysWhyThereIsNoAnswer()
+    {
+        LogbookStore closed;
+        QVERIFY(!closed.open({}));
+        const AwardResult result = awards(closed, Award::Dxcc);
+        QVERIFY(result.rows.isEmpty());
+        QVERIFY(!result.problem.isEmpty());
+        QVERIFY(needed(result).isEmpty());
+    }
+
+private:
+    QTemporaryDir m_dir;
+    LogbookStore m_store;
+    QJsonObject m_expected;
+};
+
+QTEST_GUILESS_MAIN(TestAwards)
+#include "tst_awards.moc"

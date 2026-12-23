@@ -882,6 +882,11 @@ nereus_add_test(tst_log_checks)
 target_compile_definitions(tst_log_checks PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 nereus_add_test(tst_confirmations)
 target_compile_definitions(tst_confirmations PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: awards, from cases worked out by hand that Swift reads too.
+nereus_add_test(tst_awards)
+target_compile_definitions(tst_awards PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_awards_panel)
+target_compile_definitions(tst_awards_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: what is chosen or filtered in one panel shows in the others.
 nereus_add_test(tst_logbook_links)
 # Station logbook: spots by what the log lacks, and where they are shown.

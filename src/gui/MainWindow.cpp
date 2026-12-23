@@ -1899,6 +1899,7 @@ warren@wpratt.com
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
 #include "logbook/SentPanels.h"
+#include "logbook/panels/AwardsPanel.h"
 #include "logbook/panels/CheckLogPanel.h"
 #include "logbook/panels/ConfirmationsPanel.h"
 #include "logbook/panels/LogTablePanel.h"
@@ -21948,6 +21949,9 @@ void MainWindow::setupLogbookPanels()
                     [this](QWidget* parent) { return new CheckLogPanel(m_radioModel->logbook(), parent); });
     addLogbookPanel(QStringLiteral("confirmations"),
                     [this](QWidget* parent) { return new ConfirmationsPanel(m_radioModel->logbook(), parent); });
+    // What the log counts for, award by award.
+    addLogbookPanel(QStringLiteral("awards"),
+                    [this](QWidget* parent) { return new AwardsPanel(m_radioModel->logbook(), parent); });
     addLogbookPanel(QStringLiteral("map"), [this, toSpot](QWidget* parent) {
         auto* map = new MapPanel(m_radioModel->logbook(), parent);
         map->setSpots(m_liveSpots, toSpot);

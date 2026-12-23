@@ -500,6 +500,7 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/panels/AwardsPanel.h"
 #include "gui/logbook/CardPicture.h"
 #include "gui/logbook/panels/BeamMap.h"
 #include "gui/logbook/panels/CheckLogPanel.h"
@@ -11801,6 +11802,50 @@ void sceneLogbookMapSizes(SceneContext& ctx)
     take(QStringLiteral("small"), {200, 200});
 }
 
+// The Awards panel by itself: as small as it may be, in half a window and in a
+// whole one, and each kind of award on its wall.
+void sceneLogbookAwardSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    // Sixty more, with islands, counties, parks and summits.
+    log.worker->ask<bool>(&log, [](LogbookStore& store) {
+        LogbookStore::ImportResult result;
+        return store.importAdif(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/awards.adi"), result);
+    }, {});
+    QWidget board(nullptr, Qt::Window);
+    board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+    board.setAttribute(Qt::WA_StyledBackground);
+    board.setObjectName(QStringLiteral("awardBoard"));
+    board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#awardBoard { background: %1; }").arg(Style::kPanelBg), &board));
+    AwardsPanel panel(&log, &board);
+    const auto take = [&](const QString& image, const QSize& size) {
+        board.resize(size);
+        panel.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-awards-sizes--") + image);
+    };
+    take(QStringLiteral("least"), panel.usableMinimum());
+    take(QStringLiteral("half"), {665, 390});
+    take(QStringLiteral("whole"), {1496, 740});
+    constexpr QSize kUsual(985, 700);
+    for (const Award award : kAwards) {
+        panel.showAward(award);
+        take(awardId(award), kUsual);
+    }
+    panel.showAward(Award::States);
+    panel.showFilter({QStringLiteral("20m"), {}});
+    panel.showOnlyNeeded(true);
+    take(QStringLiteral("needed"), kUsual);
+    take(QStringLiteral("needed-least"), panel.usableMinimum());
+}
+
 // The Log panel at work, in the Review layout: what is selected, the filters,
 // the menus, the editor and an import.
 using LogbookPose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
@@ -12128,6 +12173,8 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&log](QWidget* parent) { return new CheckLogPanel(&log, parent); });
                 window.panels()->addKind(QStringLiteral("confirmations"), LogbookLayouts::panelTitle(QStringLiteral("confirmations")),
                     [&log](QWidget* parent) { return new ConfirmationsPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("awards"), LogbookLayouts::panelTitle(QStringLiteral("awards")),
+                    [&log](QWidget* parent) { return new AwardsPanel(&log, parent); });
                 // These layouts are shown as an operator has them, without
                 // the panels that are still to come.
                 static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),
@@ -12173,6 +12220,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     });
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
     scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
+    scenes.append({QStringLiteral("look-logbook-awards-sizes"), QStringLiteral("2v"), true, sceneLogbookAwardSizes, true});
     add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
         auto* const map = dynamic_cast<MapPanel*>(window.panels()->panel(QStringLiteral("map")));

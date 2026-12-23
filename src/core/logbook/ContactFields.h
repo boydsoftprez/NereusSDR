@@ -69,6 +69,12 @@ NEREUS_CORE_EXPORT QStringList countryNames();
 // The 50 United States, their names by their ADIF codes.
 NEREUS_CORE_EXPORT const QHash<QString, QString>& usStates();
 
+// The DXCC entities, each with the prefix that Derived::entityPrefix has.
+struct Country {
+    QString prefix, name, continent;
+};
+NEREUS_CORE_EXPORT QVector<Country> countryList();
+
 // What is wrong with a contact, in plain words, each with the ADIF name of the
 // detail it is about. With `now`, a time that is still to come is wrong too.
 struct Problem {

@@ -150,6 +150,11 @@ struct NEREUS_CORE_EXPORT LogFilter {
     // United States. It is the first of the whole log, whatever else is set here.
     QString first;
     QString check;        // One of LogChecks::rules(). It finds what the last check of the log here found.
+    // The contacts that count for an award, named as awardId() does, or only for
+    // these entries of it (AwardRow::key). `confirmed` is then as that award
+    // counts it. A name that is no award finds nothing.
+    QString award;
+    QStringList awardEntries;
     QJsonObject toJson() const;
     static LogFilter fromJson(const QJsonObject& json);
 };
