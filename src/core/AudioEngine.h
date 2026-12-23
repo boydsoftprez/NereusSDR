@@ -1353,8 +1353,8 @@ public:
     void txMonitorBlockReady(const float* samples, int frames);
 
     /// The sample rate of the blocks txMonitorBlockReady receives: the
-    /// transmit channel's output rate, 192 kHz on Protocol 2 and 48 kHz
-    /// on Protocol 1. The mix runs at kMasterMixSampleRateHz, so a block
+    /// transmit monitor's, TxChannel::kTxMonitorSampleRateHz (96 kHz) on
+    /// every radio. The mix runs at kMasterMixSampleRateHz, so a block
     /// at any other rate is resampled on its way in. Thetis does the same
     /// inside its mixer, where the transmitter's input is registered at
     /// the transmit channel's output rate and every input has a resampler:

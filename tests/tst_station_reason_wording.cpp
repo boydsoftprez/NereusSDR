@@ -1875,7 +1875,10 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("RecordingSettings::kQuietMinutesMax"),
           // Recording plan Task 21: the recorder's size limit.
           QStringLiteral("RecordingSettings::kDsrSizeLimitGbMin"),
-          QStringLiteral("RecordingSettings::kDsrSizeLimitGbMax")},
+          QStringLiteral("RecordingSettings::kDsrSizeLimitGbMax"),
+          // The two recording levels' limits, in dB.
+          QStringLiteral("RecordingSettings::kLevelDbMin"),
+          QStringLiteral("RecordingSettings::kLevelDbMax")},
          // The refuse helper's parameter: this function's literals.
          {QStringLiteral("why")}},
         // recordings.rename and recordings.delete pass the store's words on.

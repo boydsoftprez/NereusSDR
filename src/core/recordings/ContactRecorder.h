@@ -6,10 +6,13 @@
 //             receive tap, your voice from the transmit monitor, 24 kHz,
 //             together or apart (spec 6.1, 6.2, V2), and the call taken
 //             from Roundtable. AI tooling: Anthropic Claude Code.
+// 2026-12-22  J.J. Boyd / KG4VCF; a level for each side and a peak limiter
+//             in place of the clamp. AI tooling: Anthropic Claude Code.
 #pragma once
 
 #include "core/AudioEngine.h"
 #include "core/NereusCoreExport.h"
+#include "core/recordings/RecordingLimiter.h"
 #include "core/recordings/SpscFloatRing.h"
 
 #include <QJsonObject>
@@ -44,8 +47,9 @@ NEREUS_CORE_EXPORT QString callForRecording(const QJsonObject& room, qint64 star
 //   own SpscFloatRing and returns: no lock, no allocation, no disk, no
 //   encoder. A block that does not fit is dropped whole and counted.
 // * The worker: begin(), drain() and finish() on the recordings worker
-//   thread, which empties the rings, makes 24 kHz of each, mixes them
-//   (together) or puts them left and right (apart), and writes the file.
+//   thread, which empties the rings, makes 24 kHz of each, sets each to
+//   its own level, mixes them (together) or puts them left and right
+//   (apart), limits the peaks and writes the file.
 //
 // Your voice counts only while transmitting and while "keep my voice" is
 // on; the receive side keeps time, so your voice is laid against the
@@ -56,7 +60,7 @@ public:
     static constexpr int kFileRateHz = 24000;                 // spec V2
     static constexpr int kMonoKbitPerSec = 64;                // spec V2
     static constexpr int kStereoKbitPerSec = 128;             // spec V2
-    // 2.7 s of 48 kHz stereo and 2.7 s of 192 kHz mono: the worker drains
+    // 2.7 s of 48 kHz stereo and 5.4 s of 96 kHz mono: the worker drains
     // every 20 ms, so a ring fills only when the worker has stalled.
     static constexpr int kReceiveRingFloats = 1 << 18;
     static constexpr int kMonitorRingFloats = 1 << 19;
@@ -105,7 +109,7 @@ public:
         }
     }
 
-    // The transmit monitor: mono at the transmit channel's output rate.
+    // The transmit monitor: mono at `sampleRateHz`.
     void consumeMonitor(const float* mono, int frames, int sampleRateHz) noexcept
     {
         if (!hearingMyVoice() || mono == nullptr || frames <= 0 || sampleRateHz <= 0) {
@@ -122,6 +126,9 @@ public:
     bool capturing() const { return m_capturing.load(std::memory_order_acquire); }
     void setTransmitting(bool on) { m_transmitting.store(on, std::memory_order_release); }
     void setKeepMyVoice(bool on) { m_keepMyVoice.store(on, std::memory_order_release); }
+    // How loud each side goes into the file, in dB (0: as it comes). A
+    // change while recording eases in over the next frames written.
+    void setLevelsDb(int receiveDb, int myVoiceDb);
     // Your voice is going into the recording now.
     bool hearingMyVoice() const noexcept
     {
@@ -152,6 +159,7 @@ private:
     int resampleInto(std::unique_ptr<Resampler>& resampler, int& resamplerRate, int rateHz,
                      const float* in, int frames);
     bool writeFrames(const float* receive, int frames);
+    bool writeOut(int frames);
     bool fail();
 
     const int m_sliceId;
@@ -160,6 +168,8 @@ private:
     std::atomic<bool> m_capturing{false};
     std::atomic<bool> m_transmitting{false};
     std::atomic<bool> m_keepMyVoice{true};
+    std::atomic<float> m_receiveGain{1.0f};
+    std::atomic<float> m_myVoiceGain{1.0f};
     std::atomic<int> m_receiveRateHz{AudioEngine::kMasterMixSampleRateHz};
     std::atomic<int> m_monitorRateHz{AudioEngine::kMasterMixSampleRateHz};
     std::atomic<quint64> m_receiveOverflows{0};
@@ -173,6 +183,9 @@ private:
     bool m_sidesApart = false;
     bool m_failed = false;
     qint64 m_framesWritten = 0;
+    float m_receiveGainNow = 1.0f;
+    float m_myVoiceGainNow = 1.0f;
+    RecordingLimiter m_limiter;
     std::unique_ptr<Resampler> m_receiveResampler;
     int m_receiveResamplerRate = 0;
     std::unique_ptr<Resampler> m_monitorResampler;

@@ -156,6 +156,10 @@ public struct RecordingsDocument: Equatable, Sendable {
         /// The Core can write MP3: false on one built without an MP3
         /// encoder, which keeps every MP3 as WAV; nil from an older Core.
         public let mp3: Bool?
+        /// How loud what you hear and your own voice go into a recording,
+        /// in dB (version 5). An older Core records both as they come: 0.
+        public let receiveLevelDb: Int
+        public let myVoiceLevelDb: Int
 
         /// The Core says it has no MP3 encoder: MP3 is kept as WAV.
         public var noMp3: Bool { mp3 == false }
@@ -163,7 +167,8 @@ public struct RecordingsDocument: Equatable, Sendable {
         public init(keepMyVoice: Bool, sidesApart: Bool, autoStart: Bool, autoStop: Bool, quietMinutes: Int,
                     format: Format, disk: String, disks: [Disk], onAirUseTxEq: Bool = false,
                     onAirUseCompressor: Bool = false, onAirUseLeveler: Bool = false, onAirUseCfc: Bool = false,
-                    onAirUsePhaseRotator: Bool = false, mp3: Bool? = nil) {
+                    onAirUsePhaseRotator: Bool = false, mp3: Bool? = nil, receiveLevelDb: Int = 0,
+                    myVoiceLevelDb: Int = 0) {
             self.keepMyVoice = keepMyVoice
             self.sidesApart = sidesApart
             self.autoStart = autoStart
@@ -178,6 +183,8 @@ public struct RecordingsDocument: Equatable, Sendable {
             self.onAirUseCfc = onAirUseCfc
             self.onAirUsePhaseRotator = onAirUsePhaseRotator
             self.mp3 = mp3
+            self.receiveLevelDb = receiveLevelDb
+            self.myVoiceLevelDb = myVoiceLevelDb
         }
     }
 
@@ -371,7 +378,8 @@ public struct RecordingsDocument: Equatable, Sendable {
                             disk: wire.disk, disks: wire.disks, onAirUseTxEq: wire.onAirUseTxEq ?? false,
                             onAirUseCompressor: wire.onAirUseCompressor ?? false,
                             onAirUseLeveler: wire.onAirUseLeveler ?? false, onAirUseCfc: wire.onAirUseCfc ?? false,
-                            onAirUsePhaseRotator: wire.onAirUsePhaseRotator ?? false, mp3: wire.mp3)
+                            onAirUsePhaseRotator: wire.onAirUsePhaseRotator ?? false, mp3: wire.mp3,
+                            receiveLevelDb: wire.receiveLevelDb ?? 0, myVoiceLevelDb: wire.myVoiceLevelDb ?? 0)
         voiceKeyer = document.voiceKeyer?.state
         dsr = document.dsr
     }
@@ -403,6 +411,8 @@ public struct RecordingsDocument: Equatable, Sendable {
         let onAirUseCfc: Bool?
         let onAirUsePhaseRotator: Bool?
         let mp3: Bool?
+        let receiveLevelDb: Int?
+        let myVoiceLevelDb: Int?
     }
 
     /// A Core without a voice keyer sends an empty `voiceKeyer` object.
@@ -564,12 +574,16 @@ public struct RecordingsSettingsChange: Equatable, Sendable {
     public var dsrDisk: String?
     /// 1 to 100000 GB.
     public var dsrSizeLimitGb: Int?
+    /// How loud each side goes into a recording, -20 to 10 dB (version 5).
+    public var receiveLevelDb: Int?
+    public var myVoiceLevelDb: Int?
 
     public init(keepMyVoice: Bool? = nil, sidesApart: Bool? = nil, autoStart: Bool? = nil, autoStop: Bool? = nil,
                 quietMinutes: Int? = nil, format: RecordingsDocument.Format? = nil, disk: String? = nil,
                 onAirUseTxEq: Bool? = nil, onAirUseCompressor: Bool? = nil, onAirUseLeveler: Bool? = nil,
                 onAirUseCfc: Bool? = nil, onAirUsePhaseRotator: Bool? = nil, dsrEnabled: Bool? = nil,
-                dsrDisk: String? = nil, dsrSizeLimitGb: Int? = nil) {
+                dsrDisk: String? = nil, dsrSizeLimitGb: Int? = nil, receiveLevelDb: Int? = nil,
+                myVoiceLevelDb: Int? = nil) {
         self.keepMyVoice = keepMyVoice
         self.sidesApart = sidesApart
         self.autoStart = autoStart
@@ -585,6 +599,8 @@ public struct RecordingsSettingsChange: Equatable, Sendable {
         self.dsrEnabled = dsrEnabled
         self.dsrDisk = dsrDisk
         self.dsrSizeLimitGb = dsrSizeLimitGb
+        self.receiveLevelDb = receiveLevelDb
+        self.myVoiceLevelDb = myVoiceLevelDb
     }
 
     /// One value of the change, as it goes on the wire.
@@ -615,6 +631,8 @@ public struct RecordingsSettingsChange: Equatable, Sendable {
         flag("dsrEnabled", dsrEnabled)
         if let dsrDisk { out.append(("dsrDisk", .text(dsrDisk))) }
         if let dsrSizeLimitGb { out.append(("dsrSizeLimitGb", .whole(Int64(dsrSizeLimitGb)))) }
+        if let receiveLevelDb { out.append(("receiveLevelDb", .whole(Int64(receiveLevelDb)))) }
+        if let myVoiceLevelDb { out.append(("myVoiceLevelDb", .whole(Int64(myVoiceLevelDb)))) }
         return out
     }
 
@@ -627,6 +645,11 @@ public struct RecordingsSettingsChange: Equatable, Sendable {
     /// The change sets one of the recorder's settings, which need `recordingsVersion` 4.
     public var setsDsr: Bool {
         dsrEnabled != nil || dsrDisk != nil || dsrSizeLimitGb != nil
+    }
+
+    /// The change sets a recording level, which needs `recordingsVersion` 5.
+    public var setsLevels: Bool {
+        receiveLevelDb != nil || myVoiceLevelDb != nil
     }
 
     /// Nothing is set.

@@ -484,6 +484,9 @@ class NEREUS_CORE_EXPORT TxChannel : public QObject {
     Q_OBJECT
 
 public:
+    /// The rate of sip1OutputReady's audio: the transmit DSP rate.
+    static constexpr int kTxMonitorSampleRateHz = 96000;
+
     // ── Stage identity ──────────────────────────────────────────────────────
     //
     // Ordinal values MUST match the signal-flow order from create_txa() in
@@ -2878,10 +2881,13 @@ signals:
 
     // ── MON siphon signal (3M-1b D.5) ────────────────────────────────────────
     //
-    /// Emitted on the audio thread inside driveOneTxBlock() after every
-    /// fexchange2 cycle (and after sendTxIq delivers the block to the radio).
-    /// Carries the post-SSB-modulator I-channel audio (m_outI) as a raw
-    /// pointer plus the frame count.
+    /// Emitted on the transmit thread inside driveOneTxBlock() after every
+    /// fexchange0 cycle (and after sendTxIq delivers the block to the radio).
+    /// Carries the operator's audio, mono, as a raw pointer plus the frame
+    /// count: after ALC and before the PureSignal correction, or, in AM and
+    /// FM, ahead of the modulator. It feeds MON, contact recordings and the
+    /// spectrum recorder's transmit audio; what goes on the air is m_out and
+    /// does not depend on it.
     ///
     /// **DirectConnection ONLY.** The pointer is only valid during the
     /// synchronous slot dispatch. Subscribers MUST connect with
@@ -2889,22 +2895,12 @@ signals:
     /// be reused on the next driveOneTxBlock() cycle before the queued
     /// slot runs, leading to silent data corruption.
     ///
-    /// Design note (3M-1b): the signal carries m_outI.data() directly —
-    /// the interleaved-I output of fexchange2, which IS the post-SSB-
-    /// modulator I-channel. This is the simplest correct tap for MON
-    /// playback. A dedicated Sip1-stage tap (wdsp/sip.c, TXA stage 25)
-    /// can be wired in 3M-3 if a different processing point is needed for
-    /// acoustic monitoring; for 3M-1b the m_outI path is sufficient.
+    /// Sample rate: kTxMonitorSampleRateHz on every radio (128 frames for
+    /// each 64-frame mic block), whatever rate the radio takes its I/Q at.
+    /// Subscribers resample to their own rate and are told this one beside
+    /// the connect (AudioEngine::setTxMonitorSampleRate).
     ///
-    /// Sample rate: the channel's OUTPUT rate, the one it was created
-    /// with (m_outputBufferSize frames per block), not the TXA dsp-rate:
-    ///   192 kHz on P2 (256 frames for each 64-frame mic block);
-    ///   48 kHz on P1 (Hermes / HL2 / Angelia).
-    /// Subscribers (AudioEngine::txMonitorBlockReady) are responsible for
-    /// downmix / resample to speaker output rate, and are told the rate
-    /// beside the connect (AudioEngine::setTxMonitorSampleRate).
-    ///
-    /// Plan: 3M-1b D.5 (this commit). Pre-code review §4.3.
+    /// Plan: 3M-1b D.5. Pre-code review §4.3.
     void sip1OutputReady(const float* samples, int frames);
 
     // ── Phase 3M-3a-iii Task 17 — DEXP pushvox bridge signal ─────────────────
@@ -3150,10 +3146,8 @@ private:
     std::atomic<class AmModulationAnalyzer*> m_amModTap{nullptr};  // AM Mod Monitor tap
     std::atomic<class SsbModulationAnalyzer*> m_ssbModTap{nullptr}; // SSB Mod Monitor tap
 
-    // Float scratch for the post-fexchange0 MON siphon emit — the
-    // sip1OutputReady signal carries `const float*`, but m_out is double,
-    // so cache a downcast I-only view here.  Size: m_outputBufferSize floats.
-    std::vector<float> m_outIFloatScratch;
+    // The monitor audio of the block just sent, for sip1OutputReady.
+    std::vector<float> m_monitorBlock;
 
 #ifdef NEREUS_BUILD_TESTS
     // Mutable test caches — populated lazily by inIForTest/inQForTest so

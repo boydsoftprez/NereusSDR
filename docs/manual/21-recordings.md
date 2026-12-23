@@ -92,11 +92,13 @@ Desktop: **File > Settings... > Cores > Recordings**. Phone and iPad: **Setup > 
 
 | Group | Settings | At first |
 | --- | --- | --- |
-| What the Record button keeps | Your own voice when you transmit; **Put the two sides:** **Together, one after the other**, or **Apart: them on the left, you on the right** | On; together |
+| What the Record button keeps | Your own voice when you transmit; a **recording level** for what you hear and one for your voice, -20 to +10 dB; **Put the two sides:** **Together, one after the other**, or **Apart: them on the left, you on the right** | On; -3 dB each; together |
 | Starting and stopping | Start recording by itself when I transmit; Stop by itself after a number of minutes with nothing heard and no transmit | Off; on, 2 minutes |
 | Files | **Save as:** MP3 or WAV (the page shows the size per hour); a name example | MP3 |
 | Where they are kept | Which disk; how many and how much space | The Core's own disk |
 | Playing back | Keying while a recording plays sends it on the air; which of EQ, compressor, leveler, CFC and phase rotator stay on while it goes out | Each off |
+
+The recording levels change the recording only, not your speakers or the transmit monitor. If one side is too loud or too quiet on playback, move its level. Loud peaks are turned down smoothly instead of being cut off. Your voice is recorded as you sent it, without the PureSignal correction that is added for the amplifier.
 
 An SD card is fine for recordings. If MP3 fails for any reason, the recording is kept as WAV and the Kept notice says **Kept as WAV: the MP3 encoder failed**. A Core without an MP3 encoder offers WAV only and says so.
 

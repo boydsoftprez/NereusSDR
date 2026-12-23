@@ -1166,6 +1166,7 @@ set(CORE_SOURCES
     src/core/recordings/RecordingSettings.cpp
     # The contact recorder and the recording service.
     src/core/recordings/ContactRecorder.cpp
+    src/core/recordings/RecordingLimiter.cpp
     src/core/recordings/RecordingService.cpp
     src/core/recordings/RecordingPlayer.cpp
     # A recording on the air: the transmitter's input while it goes out.

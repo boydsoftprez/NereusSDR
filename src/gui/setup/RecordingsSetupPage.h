@@ -12,7 +12,8 @@
 // sections 3 (Recording settings) and 6.5; mockup recording-settings/.
 //
 //   What the Record button keeps   what you hear (always), your own voice
-//                                  when you transmit, the two sides
+//                                  when you transmit, how loud each goes
+//                                  into the recording, the two sides
 //                                  together or apart
 //   Starting and stopping          start by itself when I transmit, stop by
 //                                  itself when it goes quiet, after 1 to 60
@@ -31,8 +32,8 @@
 // arrives as documentChanged() and is shown under m_updatingFromModel, so
 // it is never sent back. Not usable (not connected, or a Core without
 // recordings): every group stays, dimmed, with the reason at the top. The
-// five on-air switches need recordingsVersion 2 and are disabled with the
-// access's reason until the Core offers it.
+// five on-air switches need recordingsVersion 2, and the two levels 5; they
+// are disabled with the access's reason until the Core offers it.
 //
 // One group is this computer's own, not the Core's: "VOICE button", whose
 // switch shows or hides VOICE in the TX panel's TUNE / MOX row
@@ -51,6 +52,8 @@
 //                 Anthropic Claude Code: m_diskFiller (PR 808 crash fix).
 //   2026-11-19 - J.J. Boyd (KG4VCF), with AI-assisted implementation via
 //                 Anthropic Claude Code: m_noMp3 (a Core with no MP3 encoder).
+//   2026-12-22 - J.J. Boyd (KG4VCF), with AI-assisted implementation via
+//                 Anthropic Claude Code: the two recording levels.
 // =================================================================
 
 #include <QJsonObject>
@@ -68,7 +71,9 @@ class QGroupBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
+class QSlider;
 class QSpinBox;
+class QVBoxLayout;
 
 namespace NereusSDR {
 
@@ -80,6 +85,8 @@ class NEREUS_GUI_EXPORT RecordingsSetupPage : public SetupPage {
 public:
     /// The on-air switches arrive with this recordingsVersion (Task 10).
     static constexpr int kOnAirVersion = 2;
+    /// The recording levels arrive with this one.
+    static constexpr int kLevelsVersion = 5;
 
     explicit RecordingsSetupPage(RecordingsAccess* access, QWidget* parent = nullptr);
 
@@ -94,6 +101,10 @@ public:
     QList<QGroupBox*> groups() const { return m_groups; }
     QCheckBox* hearBox() const { return m_hear; }
     QCheckBox* myVoiceBox() const { return m_myVoice; }
+    QSlider* hearLevelSlider() const { return m_hearLevel.slider; }
+    QLabel* hearLevelReadout() const { return m_hearLevel.readout; }
+    QSlider* myVoiceLevelSlider() const { return m_myVoiceLevel.slider; }
+    QLabel* levelsNote() const { return m_levelsNote; }
     QComboBox* sidesCombo() const { return m_sides; }
     QCheckBox* autoStartBox() const { return m_autoStart; }
     QCheckBox* autoStopBox() const { return m_autoStop; }
@@ -115,6 +126,15 @@ signals:
     void recordingsWindowRequested();
 
 private:
+    struct LevelRow {
+        QLabel* name = nullptr;
+        QSlider* slider = nullptr;
+        QLabel* readout = nullptr;
+    };
+
+    LevelRow buildLevel(QGroupBox* group, QVBoxLayout* layout, const QString& objectName,
+                        const QString& accessibleName, const QString& field);
+    void showLevels();
     void buildKeeps();
     void buildStartStop();
     void buildFiles();
@@ -133,7 +153,10 @@ private:
     QLabel* m_availability = nullptr;
     QList<QGroupBox*> m_groups;
     QCheckBox* m_hear = nullptr;
+    LevelRow m_hearLevel;
     QCheckBox* m_myVoice = nullptr;
+    LevelRow m_myVoiceLevel;
+    QLabel* m_levelsNote = nullptr;
     QComboBox* m_sides = nullptr;
     QCheckBox* m_autoStart = nullptr;
     QCheckBox* m_autoStop = nullptr;

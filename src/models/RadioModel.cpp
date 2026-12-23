@@ -23317,15 +23317,15 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // L.1 connection 1: TxChannel siphon → AudioEngine TX monitor mix-in.
             // DirectConnection: both objects are used from the audio/DSP thread;
             // the sip1 callback must feed the monitor in-band (zero latency).
-            // From pre-code review §0.3: sip1OutputReady carries post-stage-16
-            // samples to the monitor bus without extra buffering.
+            // sip1OutputReady carries the operator's audio from before the
+            // PureSignal correction (TxChannel::sip1OutputReady).
             //
-            // The siphon is the channel's output, at the rate it was just
-            // created with, so the engine is told that rate first. Thetis
-            // registers the transmitter's mixer input the same way:
+            // It comes at TxChannel's own monitor rate, not the radio's
+            // transmit I/Q rate, so the engine is told that rate first.
+            // Thetis registers the transmitter's mixer input at its rate too:
             // From Thetis cmaster.c:295-296 [v2.10.3.15]
             //   pcm->aamix_inrates[pcm->cmRCVR * pcm->cmSubRCVR + i] = pcm->xmtr[i].ch_outrate;
-            m_audioEngine->setTxMonitorSampleRate(txOutRate);
+            m_audioEngine->setTxMonitorSampleRate(TxChannel::kTxMonitorSampleRateHz);
             connect(m_txChannel, &TxChannel::sip1OutputReady,
                     m_audioEngine, &AudioEngine::txMonitorBlockReady,
                     Qt::DirectConnection);
@@ -23335,8 +23335,9 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             if (m_recordingService) {
                 RecordingService* recordings = m_recordingService.get();
                 connect(m_txChannel, &TxChannel::sip1OutputReady, recordings,
-                        [recordings, txOutRate](const float* samples, int frames) {
-                            recordings->consumeMonitor(samples, frames, txOutRate);
+                        [recordings](const float* samples, int frames) {
+                            recordings->consumeMonitor(samples, frames,
+                                                       TxChannel::kTxMonitorSampleRateHz);
                         },
                         Qt::DirectConnection);
             }

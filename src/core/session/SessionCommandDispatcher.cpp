@@ -1042,7 +1042,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
           // Recording plan Task 21 (recordingsVersion 4): the Digital
           // Spectrum Recorder's settings.
           optionalArg("dsrEnabled", kBool), optionalArg("dsrDisk", kUtf8),
-          optionalArg("dsrSizeLimitGb", kInt)},
+          optionalArg("dsrSizeLimitGb", kInt),
+          // recordingsVersion 5: how loud each side goes into a recording.
+          optionalArg("receiveLevelDb", kInt), optionalArg("myVoiceLevelDb", kInt)},
          "recordingsVersion", 1, kRadioIdentitySessionProtocolMinor},
         // Recording plan Task 11 (recordingsVersion 3): the voice keyer.
         // `n` is a message, 1 to 8. send keys the radio as the requester;

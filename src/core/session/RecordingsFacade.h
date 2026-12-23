@@ -6,7 +6,7 @@
 // src/core/session/RecordingsFacade.h  (NereusSDR)
 // =================================================================
 //
-// The mirrored `recordings` object (recordingsVersion 4): the Core's
+// The mirrored `recordings` object (recordingsVersion 5): the Core's
 // recordings as one document, so every device shows every slice's Record
 // state, the last recording kept, the index and the recording settings.
 // Design: docs/architecture/2026-11-15-recording-voice-keyer-dsr-design.md,
@@ -27,7 +27,8 @@
 //                             "total", "sd", "own" } ],
 //                             "onAirUseTxEq", "onAirUseCompressor",
 //                             "onAirUseLeveler", "onAirUseCfc",
-//                             "onAirUsePhaseRotator" },
+//                             "onAirUsePhaseRotator",
+//                             "receiveLevelDb", "myVoiceLevelDb" },
 //               "voiceKeyer": { "slots": [ { "n" (1 to 8), "name",
 //                               "lengthMs", "empty" } x8 ], "repeat",
 //                               "repeatDelaySec", "sending": { "n",
@@ -126,7 +127,9 @@ public:
     /// on-air switches. 3: the voice keyer (`voiceKeyer` and the
     /// voiceKeyer.* verbs). 4: the Digital Spectrum Recorder (`dsr`, and
     /// dsrEnabled, dsrDisk and dsrSizeLimitGb in recordings.setSettings).
-    static constexpr int kVersion = 4;
+    /// 5: how loud each side goes into a recording (receiveLevelDb and
+    /// myVoiceLevelDb in the settings and recordings.setSettings).
+    static constexpr int kVersion = 5;
     /// How often the running times are rebuilt while a slice records.
     static constexpr int kElapsedRefreshMs = 1000;
     /// recordings.list sends at most this many entries at once.
@@ -171,7 +174,8 @@ public:
     /// names, any of keepMyVoice, sidesApart, autoStart, autoStop,
     /// quietMinutes, format, disk, onAirUseTxEq, onAirUseCompressor,
     /// onAirUseLeveler, onAirUseCfc, onAirUsePhaseRotator, and from version 4
-    /// dsrEnabled, dsrDisk, dsrSizeLimitGb) to `settings`. False, with the refusal in
+    /// dsrEnabled, dsrDisk, dsrSizeLimitGb, and from version 5
+    /// receiveLevelDb, myVoiceLevelDb) to `settings`. False, with the refusal in
     /// plain words, when a name, a value or its type is not one of them.
     /// `volumes` are the disks a `disk` or `dsrDisk` may name; the Core's own
     /// disk is stored as "".
