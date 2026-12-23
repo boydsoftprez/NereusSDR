@@ -663,7 +663,7 @@ void ParksPanel::showHunted()
     std::stable_sort(most.begin(), most.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
     most.resize(std::min<qsizetype>(most.size(), kMostChips));
     // Only where a Log panel can show them.
-    const bool listening = isSignalConnected(QMetaMethod::fromSignal(&ParksPanel::contactsWanted));
+    const bool listening = isSignalConnected(QMetaMethod::fromSignal(&LogbookPanel::contactsWanted));
     QStringList words;
     for (const auto& [place, contacts] : std::as_const(most)) { words << place + QStringLiteral("  ") + number(contacts); }
     if (words != m_chipWords) {

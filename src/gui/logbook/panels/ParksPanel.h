@@ -44,10 +44,6 @@ public:
     // operator changed his mind.
     void setAsking(std::function<QString()> folder, std::function<bool(const QString& name)> mayReplace);
 
-signals:
-    // To show in the Log panel.
-    void contactsWanted(const NereusSDR::LogFilter& filter);
-
 protected:
     void showEvent(QShowEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;

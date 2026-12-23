@@ -329,7 +329,7 @@ private slots:
         QVERIFY(!chip()->isEnabled());
         QVERIFY(desk.words("mostHuntedWords").contains("no Log panel"));
         QString wanted;
-        connect(desk.panel.get(), &ParksPanel::contactsWanted, this, [&wanted](const LogFilter& filter) { wanted = filter.park; });
+        connect(desk.panel.get(), &LogbookPanel::contactsWanted, this, [&wanted](const LogFilter& filter) { wanted = filter.park; });
         emit desk.contact.activation()->changed();
         QVERIFY(chip()->isEnabled());
         chip()->click();

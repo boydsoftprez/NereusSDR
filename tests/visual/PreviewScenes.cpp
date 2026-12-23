@@ -11960,8 +11960,19 @@ void appendLogPanelScenes(const std::function<void(const QString&, const QString
     });
     add(QStringLiteral("look-logbook-log-choosing"), QStringLiteral("Operate"), true, true,
         [panelIn](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        // Narrow at both sizes, and as tall as the window.
+        const auto alone = [](const char* id, int width) {
+            return QJsonObject{{"width", width}, {"panels", QJsonArray{QJsonObject{{"id", id}, {"height", 100}}}}};
+        };
+        window.panels()->setArrangement({{"columns", QJsonArray{alone("log", 38), alone("map", 62)}}});
+        LogFilter filter;
+        filter.bands = {QStringLiteral("20m")};
+        filter.modeGroups = {QStringLiteral("PHONE")};
+        window.showInLog(filter);
+        pump(kDialogSettleMs);
         auto* const filters = panelIn(window)->findChild<QAbstractButton*>(QStringLiteral("logFilters"));
         if (!filters->isChecked()) { filters->click(); }
+        pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
     });
     add(QStringLiteral("look-logbook-log-menus"), review, true, true,
@@ -12707,7 +12718,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             }
             ParksPanel panel(&live, &contact, [](int) { return QString(); }, nullptr);
             panel.setSpotting([](const QString&, const QString&) {});
-            QObject::connect(&panel, &ParksPanel::contactsWanted, &panel, [](const LogFilter&) {});
+            QObject::connect(&panel, &LogbookPanel::contactsWanted, &panel, [](const LogFilter&) {});
             panel.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
             panel.resize(size);
             panel.show();
