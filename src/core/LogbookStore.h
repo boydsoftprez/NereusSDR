@@ -200,6 +200,17 @@ public:
         int contacts{0}, confirmed{0};
     };
     QVector<AwardGroup> awardGroups(Award award);
+    // For the statistics: how many contacts, and how many of them confirmed,
+    // there are of each of these things, or of each two of them together. What
+    // a contact does not have is an empty text. Grid is up to 6 characters. In
+    // the order of the first and then the second. False when it could not be read.
+    enum class CountBy { Hour, Day, Band, ModeGroup, Country, Grid };
+    struct Counted {
+        QStringList values;
+        qint64 contacts{0}, confirmed{0};
+    };
+    bool countBy(const LogFilter& filter, const QVector<CountBy>& by, QVector<Counted>& out);
+    qint64 stations(const LogFilter& filter); // Different callsigns.
     // For the map: the contacts added up by place and band. Where that is more
     // than `mostPlaces` places, by 4 character squares.
     static constexpr int kMostPlaces = 20000;

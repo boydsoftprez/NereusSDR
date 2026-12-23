@@ -1906,6 +1906,7 @@ warren@wpratt.com
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
+#include "logbook/panels/StatisticsPanel.h"
 #include "logbook/panels/WsjtxPanel.h"
 #include "logbook/panels/AlertsPanel.h"
 #include "logbook/panels/BandMapPanel.h"
@@ -21957,6 +21958,9 @@ void MainWindow::setupLogbookPanels()
         map->setSpots(m_liveSpots, toSpot);
         return map;
     });
+    // Every figure in it opens its contacts in the Log panel, through m_logbookLinks.
+    addLogbookPanel(QStringLiteral("stats"),
+                    [this](QWidget* parent) { return new StatisticsPanel(m_radioModel->logbook(), parent); });
     // Contacts from WSJT-X. This is made without the panel too, as it logs them.
     auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
                                          WsjtxLogging::heldPath(), m_radioModel);

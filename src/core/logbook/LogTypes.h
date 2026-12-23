@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -130,6 +131,20 @@ struct LogGroup {
     QString cannotUndo; // Why not. Empty when Undo works.
 };
 
+// Contacts by how far away they were, measured between the middles of the grid
+// squares. A contact without a square has no distance.
+struct NEREUS_CORE_EXPORT LogDistance {
+    QString from; // The grid square it is measured from.
+    bool miles{true}; // What the two ends are in. Kilometers otherwise.
+    int atLeast{0}, below{0}; // 0 for `below` means no limit.
+    bool unknown{false}; // Only those whose distance is not known.
+    std::optional<double> to(const QString& grid) const; // In those units.
+    bool holds(const QString& grid) const;
+    QJsonObject toJson() const;
+    static LogDistance fromJson(const QJsonObject& json);
+    bool operator==(const LogDistance&) const = default;
+};
+
 // Which contacts to show or count. Values in one list are alternatives;
 // everything else set here must hold as well.
 struct NEREUS_CORE_EXPORT LogFilter {
@@ -155,6 +170,13 @@ struct NEREUS_CORE_EXPORT LogFilter {
     // counts it. A name that is no award finds nothing.
     QString award;
     QStringList awardEntries;
+    // For the figures of the statistics. All of these must hold.
+    int hour{-1}; // Of the day, UTC. -1 for any.
+    QVector<LogDistance> distances;
+    // Details a contact does not have, or has as something the log does not
+    // know: "band", "modeGroup" and "country".
+    QStringList missing;
+    QVector<QUuid> contacts; // Only these.
     QJsonObject toJson() const;
     static LogFilter fromJson(const QJsonObject& json);
 };

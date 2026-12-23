@@ -16,6 +16,18 @@
 
 namespace NereusSDR {
 
+QString distanceInWords(const LogDistance& distance)
+{
+    if (distance.unknown) { return LogChanger::tr("Distance not known"); }
+    const QLocale locale;
+    const QString unit = distance.miles ? LogChanger::tr("mi") : LogChanger::tr("km");
+    const QString from = locale.toString(distance.atLeast);
+    const QString to = locale.toString(distance.below);
+    if (distance.below <= 0) { return LogChanger::tr("%1 %2 and more").arg(from, unit); }
+    return distance.atLeast <= 0 ? LogChanger::tr("Under %1 %2").arg(to, unit)
+                                 : LogChanger::tr("%1 to %2 %3").arg(from, to, unit);
+}
+
 QString contactsInWords(qint64 count)
 {
     return count == 1 ? QCoreApplication::translate("Logbook", "1 contact")

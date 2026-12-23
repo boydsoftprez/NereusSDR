@@ -18,6 +18,8 @@ class LogbookAccess;
 
 // "1 contact" or "1,234 contacts".
 QString contactsInWords(qint64 count);
+// "Under 500 mi", "500 to 1,000 mi", "10,000 mi and more".
+QString distanceInWords(const LogDistance& distance);
 
 // Makes one change to any number of contacts, 64 at a time, as one group that
 // one Undo takes back. It ends where the log refuses, and says how far it came.

@@ -218,6 +218,8 @@ bool isCoded(const QString& name)
 
 } // namespace
 
+QStringList modeGroups() { return {QStringLiteral("CW"), QStringLiteral("PHONE"), QStringLiteral("DATA")}; }
+
 QString modeGroup(const QString& mode, const QString& submode)
 {
     QString name = mode.trimmed().toUpper();

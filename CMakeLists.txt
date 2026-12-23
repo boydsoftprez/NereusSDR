@@ -1410,6 +1410,7 @@ set(CORE_SOURCES
     src/core/logbook/LogbookService.cpp
     src/core/logbook/LogbookWire.cpp
     src/core/logbook/LogbookWorker.cpp
+    src/core/logbook/LogStatistics.cpp
     src/core/logbook/MapGeometry.cpp
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
@@ -2522,6 +2523,7 @@ set(GUI_SOURCES
     src/gui/logbook/panels/AlertsPanel.cpp
     src/gui/logbook/panels/BandMapPanel.cpp
     src/gui/logbook/panels/OnAirPanel.cpp
+    src/gui/logbook/panels/StatisticsPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp

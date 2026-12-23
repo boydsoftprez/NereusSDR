@@ -499,6 +499,9 @@ at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
 and `-cards` who to ask for a card (`-ask`) and the three designs of the card.
 WSJT-X, in `-digital`, is the real panel too, with invented contacts logged and
 waiting, and the invented FT8 spots that the log needs.
+`-stats` is the Statistics panel in the window, `-stats-opened` after one of its
+figures opened its contacts, and `-stats-sizes` the panel by itself at its
+smallest, whole at several widths, and without contacts.
 `-awards` has the real Awards panel, and `-awards-sizes` shows it by itself at
 its smallest, in half and in a whole window, and with each award.
 A panel that the window does not have yet is a plain one
