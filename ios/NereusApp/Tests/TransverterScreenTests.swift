@@ -239,6 +239,89 @@ struct TransverterScreenTests {
         await rig.close()
     }
 
+    /// A Core that also offers its voice keyer (M1, M2 and M4 recorded, one
+    /// going out when `sending`) and its CWX sender with one memory.
+    private func offerVoiceAndCwx(_ rig: Rig) async {
+        let mirror = rig.model.mirror
+        let added = [RecordingsClient.capabilityName: RecordingsClient.voiceKeyerVersion, CwxModel.capability: CwxModel.version]
+        mirror.apply(.capabilities(LinkMessage.Capabilities(properties:
+            mirror.capabilities.keys.sorted().compactMap { name in
+                added[name] == nil ? mirror.capabilities[name].map { .init(name: name, value: $0.wireValue) } : nil
+            } + added.sorted { $0.key < $1.key }.map { .init(name: $0.key, value: .i64($0.value)) })))
+        rig.model.recordings.handle(.stateChanged(.ready))
+        publishVoice(rig, revision: 1)
+        await rig.station.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+            .init(ordinal: 111, name: "cwxMemory1", value: .utf8("CQ CQ DE KG4VCF")),
+        ])))
+    }
+
+    private func publishVoice(_ rig: Rig, sending: [String: Any]? = nil, revision: Int64) {
+        var document = VoiceKeyerTests.document(sending: sending)
+        document["slices"] = [[String: Any]]()
+        RecordingFlagTests.publish(document, mirror: rig.model.mirror, client: rig.model.recordings, revision: revision)
+    }
+
+    @Test("on a receive-only transverter VOICE and CWX send nothing and say why, their stops still go, and leaving it frees them")
+    func receiveOnlyVoiceAndCwx() async throws {
+        let rig = try await connected()
+        let transmit = rig.main.transmit
+        let voice = rig.model.voiceKeyer
+        let cwx = CwxModel(mirror: rig.model.mirror, commands: rig.model.commands, lease: transmit.remoteCwLease,
+                           transmit: transmit)
+        await offerVoiceAndCwx(rig)
+        cwx.text = "TEST"
+        #expect(await Eventually.holds {
+            transmit.permitted && voice.sendReason == nil && cwx.sendReason == nil && cwx.memoryReason(1) == nil
+        })
+
+        await rig.station.deliverSlice(0, onBand: 29, hz: 144_120_000)
+        let reason = "144V is receive only"
+        #expect(await Eventually.holds { voice.sendReason == reason && cwx.sendReason == reason })
+        // VOICE says so where PTT does, and does not open its messages.
+        #expect(await voice.voiceTapped())
+        #expect(transmit.heldNote == reason)
+        // So do the messages, from the page or the panel, by a tap or by the menu.
+        #expect(await voice.tapMessage(2) == .refused)
+        #expect(voice.note == .init(text: reason, refusal: true))
+        #expect(await voice.send(1) == false)
+        #expect(!voice.offersTake)
+        // Recording into an empty one stays.
+        #expect(await voice.tapMessage(3) == .empty)
+        #expect(cwx.blockedReason == reason && cwx.memoryReason(1) == reason && cwx.stopReason == nil)
+        cwx.send()
+        cwx.sendMemory(1)
+        await TransmitScreenTests.barrier(rig.model, rig.station)
+        for verb in ["voiceKeyer.send", CwxModel.sendVerb, CwxModel.memoryVerb] {
+            #expect(invokes(rig, verb).isEmpty, "\(verb)")
+        }
+
+        // What is already going out stops from each of its controls.
+        cwx.stop()
+        #expect(await Eventually.holds { !self.invokes(rig, CwxModel.stopVerb).isEmpty })
+        publishVoice(rig, sending: VoiceKeyerTests.sending(2, deviceId: TransmitScreenTests.thisDeviceId), revision: 2)
+        #expect(voice.progress()?.n == 2)
+        let stops: [@MainActor () async -> Void] = [{ _ = await voice.voiceTapped() }, { _ = await voice.tapMessage(2) },
+                                                    { await voice.stopTapped() }, { transmit.tapPtt() }]
+        var tasks: [Task<Void, Never>] = []
+        for (index, stop) in stops.enumerated() {
+            tasks.append(Task { await stop() })
+            #expect(await Eventually.holds { self.invokes(rig, "voiceKeyer.stop").count == index + 1 })
+        }
+        publishVoice(rig, revision: 3)
+        #expect(!rig.station.keyed)
+
+        await rig.station.deliverSlice(0, onBand: 28)
+        #expect(await Eventually.holds { voice.sendReason == nil && cwx.sendReason == nil && cwx.memoryReason(1) == nil })
+        #expect(await voice.voiceTapped() == false)
+        cwx.send()
+        tasks.append(Task { await voice.send(2) })
+        #expect(await Eventually.holds {
+            !self.invokes(rig, CwxModel.sendVerb).isEmpty && !self.invokes(rig, "voiceKeyer.send").isEmpty
+        })
+        tasks.forEach { $0.cancel() }
+        await rig.close()
+    }
+
     // MARK: On screen
 
     private struct Screen {
@@ -275,8 +358,15 @@ struct TransverterScreenTests {
                                    shows: ["flagNotReceivingA"]), rig: rig)
         }
 
+        // VOICE is lit on this Core until the transverter dims it.
+        await offerVoiceAndCwx(rig)
+        #expect(await Eventually.holds { rig.model.voiceKeyer.sendReason == nil })
         await rig.station.deliverSlice(0, onBand: 29)
-        #expect(await Eventually.holds { rig.main.transmit.receiveOnlyReason != nil })
+        #expect(await Eventually.holds { rig.model.voiceKeyer.sendReason == "144V is receive only" })
+        let cwx = CwxModel(mirror: rig.model.mirror, commands: rig.model.commands, transmit: rig.main.transmit)
+        cwx.text = "CQ TEST DE KG4VCF"
+        #expect(await Eventually.holds { cwx.memoryReason(1) == "144V is receive only" })
+        try await shootCwx("\(tag)-receive-only-cwx", cwx)
         try await shoot(Screen(name: "\(tag)-receive-only", shows: ["flagTransverterA"]), rig: rig)
         for sideways in [false, true] {
             try await shoot(Screen(name: "\(tag)-receive-only-tx-panel\(sideways ? "-sideways" : "")", sideways: sideways,
@@ -307,9 +397,54 @@ struct TransverterScreenTests {
         return false
     }
 
+    /// Tools > CWX, as the Tools tab shows it.
+    private func shootCwx(_ name: String, _ model: CwxModel) async throws {
+        let size = Self.upright
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.windowLevel = .alert + 1
+        let iPad = UIDevice.current.userInterfaceIdiom == .pad
+        let host = ShotHosting.host(VStack(spacing: 0) {
+            ConnectChrome.NavBar(title: "CWX", back: "Tools") { SetupTagBadge(tag: .core) }
+            ToolScreen(model: model) { CwxPage(model: $0) }
+            TabBar(selection: .constant(.tools), sideways: false, iPad: iPad)
+        }
+        .background(ChromeColours.page)
+        .environment(\.horizontalSizeClass, iPad ? .regular : .compact)
+        .preferredColorScheme(.dark))
+        host.view.frame = window.bounds
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let found = await shown("cwx.reason", in: window)
+        #expect(found, "\(name) does not show why")
+        await ShotWait.laidOut(window)
+        try write(window, name)
+    }
+
+    private static var upright: CGSize {
+        UIDevice.current.userInterfaceIdiom == .pad ? CGSize(width: 834, height: 1210) : CGSize(width: 402, height: 874)
+    }
+
+    private func write(_ window: UIWindow, _ name: String) throws {
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let variable = UIDevice.current.userInterfaceIdiom == .pad ? "NEREUS_IPAD_SHOTS" : "NEREUS_MAIN_SHOTS"
+        if let directory = ProcessInfo.processInfo.environment[variable], !directory.isEmpty, let data = image.pngData() {
+            let url = URL(fileURLWithPath: directory).appendingPathComponent("\(name).png")
+            try data.write(to: url)
+            print("Wrote \(url.path)")
+        }
+    }
+
     private func shoot(_ screen: Screen, rig: Rig) async throws {
         let iPad = UIDevice.current.userInterfaceIdiom == .pad
-        let upright = iPad ? CGSize(width: 834, height: 1210) : CGSize(width: 402, height: 874)
+        let upright = Self.upright
         let size = screen.sideways ? CGSize(width: upright.height, height: upright.width) : upright
         let band = rig.main.band
         band.endpointId = 1
@@ -343,15 +478,7 @@ struct TransverterScreenTests {
             #expect(found, "\(screen.name) does not show \(id)")
         }
         await ShotWait.laidOut(window)
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let variable = iPad ? "NEREUS_IPAD_SHOTS" : "NEREUS_MAIN_SHOTS"
-        if let directory = ProcessInfo.processInfo.environment[variable], !directory.isEmpty, let data = image.pngData() {
-            let url = URL(fileURLWithPath: directory).appendingPathComponent("\(screen.name).png")
-            try data.write(to: url)
-            print("Wrote \(url.path)")
-        }
+        try write(window, screen.name)
     }
 }
 

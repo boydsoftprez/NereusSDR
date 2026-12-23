@@ -7,6 +7,8 @@
 //   via Claude Code.
 // 2026-10-28: CW v2 lease, heartbeat and retirement integration.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-23: Transverters (VHF0-VHF13): Send and the memories are greyed on
+//   a receive-only transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusLink
@@ -58,6 +60,9 @@ final class CwxModel: ObservableObject {
     @Published var text = ""
     /// Why Send and the memories cannot be used now; nil when they can.
     @Published private(set) var reason: String?
+    /// "144V is receive only" while the transmit slice is on a transverter
+    /// that cannot transmit; Send and the memories are greyed, Stop is not.
+    @Published private(set) var receiveOnlyReason: String?
     /// Stop stays available on a connected v1 Core, including while held.
     @Published private(set) var stopReason: String?
     /// Each memory's text, as the Core sends it; nil where it sends none.
@@ -77,14 +82,20 @@ final class CwxModel: ObservableObject {
     #endif
     private let mirror: MirrorStore
     private let commands: CommandClient?
+    private let transmit: TransmitModel?
     private var watch: ToolMirrorWatch?
     private static let logger = Logger(subsystem: "NereusSDR", category: "tools.cwx")
 
-    init(mirror: MirrorStore, commands: CommandClient?, lease: RemoteCwLease? = nil) {
+    init(mirror: MirrorStore, commands: CommandClient?, lease: RemoteCwLease? = nil,
+         transmit: TransmitModel? = nil) {
         self.lease = lease ?? RemoteCwLease()
         self.mirror = mirror
         self.commands = commands
+        self.transmit = transmit
         let watch = ToolMirrorWatch(mirror: mirror) { [weak self] in self?.refresh() }
+        if let transmit {
+            watch.watch(transmit.$receiveOnlyReason)
+        }
         self.watch = watch
         refresh()
     }
@@ -105,21 +116,30 @@ final class CwxModel: ObservableObject {
         if reason != nextReason {
             reason = nextReason
         }
+        if receiveOnlyReason != self.transmit?.receiveOnlyReason {
+            receiveOnlyReason = self.transmit?.receiveOnlyReason
+        }
         let nextMemories = Self.memoryNumbers.map { ToolValue.text(transmit?[Self.memoryProperty($0)]) }
         if memories != nextMemories {
             memories = nextMemories
         }
     }
 
+    /// Why nothing can be sent now, whatever the text: no Core, one too old,
+    /// or a receive-only transverter.
+    var blockedReason: String? {
+        reason ?? receiveOnlyReason
+    }
+
     /// Why Send cannot be pressed now, or nil when it can.
     var sendReason: String? {
-        reason ?? (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.noTextReason : nil)
+        blockedReason ?? (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.noTextReason : nil)
     }
 
     /// Why memory `number` cannot be sent now, or nil when it can.
     func memoryReason(_ number: Int) -> String? {
-        if let reason {
-            return reason
+        if let blockedReason {
+            return blockedReason
         }
         guard Self.memoryNumbers.contains(number) else {
             return nil

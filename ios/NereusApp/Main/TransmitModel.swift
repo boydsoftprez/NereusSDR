@@ -888,6 +888,11 @@ final class TransmitModel: ObservableObject {
         return true
     }
 
+    /// VOICE tapped on a receive-only transverter: the words a tap on PTT shows.
+    func showReceiveOnly() {
+        heldNote = receiveOnlyReason
+    }
+
     // MARK: Press and hold (the Roundtable sheet's PTT)
 
     /// A press of the hold PTT owns the key: its release, or anything that

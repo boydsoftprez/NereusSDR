@@ -14,6 +14,8 @@
 //             (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Voice Keyer is given this device's settings for its VOICE
 //             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): CWX hears about a receive-only
+//   transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusMirror
 import SwiftUI
@@ -387,7 +389,8 @@ struct ToolsTab: View {
                 DiversityPage(model: $0)
             }
         case .cwx:
-            ToolScreen(model: CwxModel(mirror: app.mirror, commands: app.commands, lease: app.main.transmit.remoteCwLease)) {
+            ToolScreen(model: CwxModel(mirror: app.mirror, commands: app.commands, lease: app.main.transmit.remoteCwLease,
+                                       transmit: app.main.transmit)) {
                 CwxPage(model: $0, take: app.main.take)
             }
         case .tciServer:
