@@ -52,12 +52,19 @@
 //                                    spot colouring share.
 //                                    AI tooling: Anthropic Claude
 //                                    Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook: colors by what the
+//                                    station log needs (setNeeds,
+//                                    colorFor, modeGroupAt), with one
+//                                    for a country not confirmed.
+//                                    AI-assisted via Anthropic Claude
+//                                    Code.
 
 #pragma once
 
 #include "core/NereusCoreExport.h"
 #include "CtyDatParser.h"
 #include "DxccWorkedStatus.h"
+#include "core/logbook/SpotRanking.h"
 
 #include <QObject>
 #include <QColor>
@@ -117,6 +124,15 @@ public:
     void appendLocalContacts(QVector<QsoRecord> records);
     static constexpr auto kLocalColorsKey = "SpotsLocalDxccColors";
 
+    // NereusSDR addition: what the station log says of the spots there are, by
+    // SpotRanking::keyOf(). colorForSpot() goes by this first, so a label says
+    // the same as the logbook window, also after a contact was corrected or
+    // deleted. For a spot that is not in it, the contacts read so far decide.
+    void setNeeds(const QHash<QString, SpotNeed>& needs);
+    QColor colorFor(SpotNeed need) const;
+    // CW, PHONE or DATA, as the band plan has it.
+    static QString modeGroupAt(double mhz);
+
     // NereusSDR addition (rotor control plan Task 3c): a callsign's
     // position from the loaded cty.dat (CtyDatParser::positionForCallsign);
     // std::nullopt when it resolves to nothing or no table is loaded.
@@ -132,6 +148,7 @@ public:
     QColor colorNewDxcc{0xFF, 0x30, 0x30};   // bright red
     QColor colorNewBand{0xFF, 0x8C, 0x00};   // orange
     QColor colorNewMode{0xFF, 0xD7, 0x00};   // gold
+    QColor colorNotConfirmed{0xC9, 0xB4, 0x5A}; // NereusSDR addition: dull gold
     QColor colorWorked {0x60, 0x60, 0x60};   // dim grey
 
 signals:
@@ -152,6 +169,7 @@ private:
     CtyDatParser    m_ctyParser;
     DxccWorkedStatus m_workedStatus;
     bool             m_enabled{false};
+    QHash<QString, SpotNeed> m_needs;
 
     // Worker thread for async ADIF parsing
     QThread     m_parseThread;

@@ -279,6 +279,39 @@ void ContactInProgress::clear()
     emit changed();
 }
 
+// ---- alerts ---------------------------------------------------------------
+
+void ContactInProgress::setAlerts(const QVector<AlertRule>& rules)
+{
+    if (rules == m_alerts) { return; }
+    m_alerts = rules;
+    emit changed();
+}
+
+void ContactInProgress::setAlertNotice(const QString& words)
+{
+    if (words == m_alertNotice) { return; }
+    m_alertNotice = words;
+    emit changed();
+}
+
+QString ContactInProgress::alert() const
+{
+    if (m_call.isEmpty()) { return m_alertNotice; }
+    if (!m_logKnown) { return {}; }
+    RankedSpot station;
+    station.call = m_call;
+    station.country = m_worked.country;
+    station.band = band();
+    station.mode = mode();
+    station.modeGroup = group();
+    station.need = SpotRanking::rank(m_worked);
+    for (const AlertRule& rule : m_alerts) {
+        if (rule.on && rule.matches(station)) { return rule.name; }
+    }
+    return {};
+}
+
 // ---- logging --------------------------------------------------------------
 
 LogEntry ContactInProgress::entryNow() const

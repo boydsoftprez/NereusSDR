@@ -1484,8 +1484,18 @@ private slots:
 private:
     void showLogbook();
     void setupLogbookPanels();
+    void setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot);
     // To the layout of the logbook window that it was sent from.
     void putLogbookPanelBack(const QString& id);
+    // Why this window may not tune the slice there now, in the words that it
+    // has for it. Empty when it may.
+    QString tuneRefusal(const SliceModel* slice, double hz) const;
+    // The one way to a frequency or a spot from a logbook panel: tunes the
+    // window's slice, and for a spot takes its mode and fills in its callsign.
+    // Returns why not, and then nothing has changed. Never turns the beam.
+    QString tuneWindowSlice(double hz);
+    QString goToSpot(int spotIndex);
+    void fillContact(const QString& call);
     std::optional<WavelogRadio> logRadioSnapshot();
     void ensureWavelog();
     friend class MiniDisplayTestAccess;
@@ -2682,6 +2692,7 @@ private:
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
     class QsoLogApplet* m_qsoLog{nullptr};
     class SentPanels* m_sentPanels{nullptr};
+    class LiveSpots* m_liveSpots{nullptr}; // For every logbook panel that shows spots.
     QMap<QString, std::function<class LogbookPanel*(QWidget*)>> m_logbookPanels; // By LogbookLayouts id.
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);

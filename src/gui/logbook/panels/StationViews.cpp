@@ -134,7 +134,8 @@ void StationLamps::refresh()
                                             .arg(QLocale().toString(is.dupeAt.toUTC(), QStringLiteral("d MMM yyyy HH:mm"))) : QString());
     m_lamps[4]->show(is.needQsl, !is.needQsl ? QString()
         : tr("No contact with %1 is confirmed yet.").arg(is.needState.isEmpty() ? country : is.needState));
-    m_lamps[5]->show(false, tr("Alerts are not in this version yet."));
+    const QString alert = m_contact->alert();
+    m_lamps[5]->show(!alert.isEmpty(), alert.isEmpty() || m_contact->call().isEmpty() ? alert : tr("Your alert: %1").arg(alert));
     const bool inLog = std::any_of(m_contact->earlier().cbegin(), m_contact->earlier().cend(), [](const LogContact& row) {
         const QString received = row.field("LOTW_QSL_RCVD").trimmed().toUpper();
         return received == u"Y" || received == u"V";

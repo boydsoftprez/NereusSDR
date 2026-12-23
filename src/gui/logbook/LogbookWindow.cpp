@@ -371,6 +371,12 @@ QWidget* LogbookWindow::makeButtons()
     return bar;
 }
 
+void LogbookWindow::addStrip(QWidget* strip)
+{
+    auto* const column = static_cast<QVBoxLayout*>(layout());
+    column->insertWidget(column->indexOf(m_trouble) + 1, strip);
+}
+
 void LogbookWindow::fillPanelsMenu()
 {
     m_panelsMenu->clear();

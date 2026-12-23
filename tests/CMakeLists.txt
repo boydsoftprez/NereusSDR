@@ -868,6 +868,9 @@ target_compile_definitions(tst_logbook_merge PRIVATE NEREUS_TEST_DATA_DIR="${CMA
 nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 nereus_add_test(tst_contact_in_progress)
 nereus_add_test(tst_logbook_entry_panels fakes/RemoteWindowHarness.cpp)
+# Station logbook: spots by what the log lacks, and where they are shown.
+nereus_add_test(tst_spot_ranking)
+nereus_add_test(tst_logbook_on_air fakes/RemoteWindowHarness.cpp)
 # Station logbook: its window, the ten layouts and the panels in them.
 nereus_add_test(tst_logbook_window)
 target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")

@@ -17866,7 +17866,10 @@ void SpectrumWidget::tuneToSpot(double hz, QString call, double bearingDeg, int 
 {
     // requestTune holds the tune while keyed; a tune that did not go out is
     // not a tune to the spot, so auto-turn does not hear of it.
-    if (m_moxOverlay) { return; }
+    if (m_moxOverlay) {
+        emit spotHeldForTransmit();
+        return;
+    }
     requestTune(hz);
     emit spotTuned(call, bearingDeg, spotIndex, hz);
 }

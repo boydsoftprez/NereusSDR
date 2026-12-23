@@ -4,6 +4,7 @@
 #include "core/GreatCircle.h"
 #include "core/NereusCoreExport.h"
 #include "core/logbook/LogTypes.h"
+#include "core/logbook/SpotRanking.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QByteArray>
@@ -92,6 +93,13 @@ public:
     bool canUndoFill() const { return !m_filled.isNull(); }
     void undoFill(std::function<void(ApplyResult)> done = {});
 
+    // ---- alerts ----
+    void setAlerts(const QVector<AlertRule>& rules);
+    // What the operator was told of last and has not dismissed.
+    void setAlertNotice(const QString& words);
+    // Which alert this station is, or with an empty form that notice.
+    QString alert() const;
+
     // ---- what QRZ has ----
     enum class Lookup { None, Waiting, Found, NotFound, Failed };
     Lookup lookup() const { return m_lookup; }
@@ -172,6 +180,8 @@ private:
 
     bool m_saving{false};
     QUuid m_filled;
+    QVector<AlertRule> m_alerts;
+    QString m_alertNotice;
 };
 
 } // namespace NereusSDR

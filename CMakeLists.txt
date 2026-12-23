@@ -1409,6 +1409,7 @@ set(CORE_SOURCES
     src/core/logbook/ServiceHttp.cpp
     src/core/logbook/ServiceQueue.cpp
     src/core/logbook/SignInStore.cpp
+    src/core/logbook/SpotRanking.cpp
     src/core/qrz/QrzClient.cpp
     src/core/qrz/QrzLookupService.cpp
     src/core/LogbookSync.cpp
@@ -1775,6 +1776,7 @@ list(APPEND CORE_SOURCES
     # logbookVersion 2: the state of the Core's station log.
     src/core/session/LogbookFacade.cpp
     src/models/logbook/ContactInProgress.cpp
+    src/models/logbook/LiveSpots.cpp
     src/models/logbook/LocalLogbookAccess.cpp
     src/models/logbook/RemoteLogbookAccess.cpp
     src/models/logbook/LogbookAccess.h
@@ -2486,6 +2488,10 @@ set(GUI_SOURCES
     src/gui/logbook/panels/NewContactPanel.cpp
     src/gui/logbook/panels/StationPanel.cpp
     src/gui/logbook/panels/StationViews.cpp
+    # Live spots: what is on the air, the band around the radio, and alerts.
+    src/gui/logbook/panels/AlertsPanel.cpp
+    src/gui/logbook/panels/BandMapPanel.cpp
+    src/gui/logbook/panels/OnAirPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp

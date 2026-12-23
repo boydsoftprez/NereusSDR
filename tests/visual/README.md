@@ -486,9 +486,10 @@ the invented contacts of `tests/data/logbook/invented.adi`, never a real log.
 Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
 (`<scene>--small`), whatever the profile, so one profile is enough. There is a
 scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
-`-trouble` (a service that needs the operator), `-filled` (the map fills the
-window) and `-menus`. New contact and Station are the real panels, with an
-invented callsign entered. A panel that the window does not have yet is a plain one
+`-dx-chase-quiet` (its alerts dismissed), `-trouble` (a service that needs the operator), `-filled` (the map fills the
+window) and `-menus`. New contact, Station, On the air, Band map
+and Alerts are the real panels, with an invented callsign entered, invented
+spots and three alerts. A panel that the window does not have yet is a plain one
 with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`).
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels
 and the same station.

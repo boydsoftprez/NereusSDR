@@ -1899,6 +1899,10 @@ warren@wpratt.com
 #include "logbook/SentPanels.h"
 #include "logbook/panels/NewContactPanel.h"
 #include "logbook/panels/StationPanel.h"
+#include "logbook/panels/AlertsPanel.h"
+#include "logbook/panels/BandMapPanel.h"
+#include "logbook/panels/OnAirPanel.h"
+#include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContactInProgress.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/LogbookService.h"
@@ -10257,6 +10261,19 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
             m_radioModel->spotModel()->reportClick(slice->sliceIndex(), index, call, hz);
         }
     });
+    // The station logbook: the station a spot tuned to is the next contact.
+    connect(sw, &SpectrumWidget::spotTuned, this, [this, panId](const QString& call, double, int, double hz) {
+        const SliceModel* const slice = sliceForPan(panId);
+        if (slice && std::abs(slice->frequency() - hz) < 1.0) {
+            fillContact(call);
+        } else {
+            const QString refusal = tuneRefusal(slice, hz);
+            showToast(refusal.isEmpty() ? tr("Could not tune to this frequency.") : refusal, ToastSeverity::Warning, 4000);
+        }
+    });
+    connect(sw, &SpectrumWidget::spotHeldForTransmit, this, [this] {
+        showToast(tr("Wait until the radio is receiving to tune."), ToastSeverity::Warning, 4000);
+    });
     connect(sw, &SpectrumWidget::spotTriggered, this,
             [this, panId](int spotIndex) {
         applySpotModeToSlice(m_radioModel, sliceForPan(panId), spotIndex);
@@ -12013,12 +12030,19 @@ void MainWindow::buildUI()
             activeSpectrumWidget()->setSpotMarkers(markers);
         };
 
-        connect(spotModel, &SpotModel::spotAdded,
-                this, [refreshSpots](const SpotData&) { refreshSpots(); });
-        connect(spotModel, &SpotModel::spotUpdated,
-                this, [refreshSpots](const SpotData&) { refreshSpots(); });
-        connect(spotModel, &SpotModel::spotRemoved,
-                this, [refreshSpots](int) { refreshSpots(); });
+        // Each spot used to rebuild every marker. Hundreds in a second now
+        // rebuild them a few times.
+        constexpr int kSpotsSettleMs = 50;
+        auto* spotsSoon = new QTimer(this);
+        spotsSoon->setSingleShot(true);
+        spotsSoon->setInterval(kSpotsSettleMs);
+        connect(spotsSoon, &QTimer::timeout, this, refreshSpots);
+        const auto refreshSoon = [spotsSoon] {
+            if (!spotsSoon->isActive()) { spotsSoon->start(); }
+        };
+        connect(spotModel, &SpotModel::spotAdded, this, refreshSoon);
+        connect(spotModel, &SpotModel::spotUpdated, this, refreshSoon);
+        connect(spotModel, &SpotModel::spotRemoved, this, refreshSoon);
         connect(spotModel, &SpotModel::spotsCleared,
                 this, refreshSpots);
         connect(spotModel, &SpotModel::spotsRefreshed,
@@ -21888,8 +21912,13 @@ void MainWindow::setupLogbookPanels()
 {
     m_sentPanels = new SentPanels(this);
     ContactInProgress* const contact = m_radioModel->contactInProgress();
-    addLogbookPanel(QStringLiteral("new"),
-                    [this, contact](QWidget* parent) { return new NewContactPanel(contact, m_radioModel, parent); });
+    const GoToSpot toSpot = [this](int index) { return goToSpot(index); };
+    setupLiveSpots(toSpot);
+    addLogbookPanel(QStringLiteral("new"), [this, contact, toSpot](QWidget* parent) {
+        auto* panel = new NewContactPanel(contact, m_radioModel, parent);
+        panel->setSpots(m_liveSpots, toSpot);
+        return panel;
+    });
     addLogbookPanel(QStringLiteral("station"),
                     [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent); });
     for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
@@ -21922,6 +21951,81 @@ void MainWindow::setupLogbookPanels()
     });
 }
 
+// ---- spots in the logbook --------------------------------------------------
+
+void MainWindow::setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot)
+{
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    m_liveSpots = new LiveSpots(m_radioModel->spotModel(), m_radioModel->logbook(), this);
+    m_liveSpots->lightLampOf(contact);
+    addLogbookPanel(QStringLiteral("onAir"), [this, contact, toSpot](QWidget* parent) {
+        return new OnAirPanel(m_liveSpots, contact, toSpot, parent);
+    });
+    addLogbookPanel(QStringLiteral("bandMap"), [this, contact, toSpot](QWidget* parent) {
+        return new BandMapPanel(m_liveSpots, contact, toSpot, [this](double hz) { return tuneWindowSlice(hz); }, parent);
+    });
+    addLogbookPanel(QStringLiteral("alerts"), [this](QWidget* parent) { return new AlertsPanel(m_liveSpots, parent); });
+    // The labels on the panadapter and the Spot List.
+    if (DxccColorProvider* const colors = m_radioModel->dxccColorProvider()) {
+        connect(m_liveSpots, &LiveSpots::changed, colors, [this, colors] { colors->setNeeds(m_liveSpots->needs()); });
+    }
+    connect(m_liveSpots, &LiveSpots::alerted, this, [this](const QVector<RankedSpot>&, bool sound) {
+        if (sound) { QApplication::beep(); }
+        const auto* const window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+        if (window && window->isVisible() && !window->isMinimized()) { return; } // It says so itself.
+        constexpr int kAlertMs = 10000;
+        showToast(m_liveSpots->toldWords(), ToastSeverity::Info, kAlertMs);
+    });
+}
+
+QString MainWindow::tuneRefusal(const SliceModel* slice, double hz) const
+{
+    if (!m_radioModel || !slice) { return tr("Select an active slice to tune."); }
+    const QString held = sliceChangeRefusal(slice->sliceIndex());
+    if (!held.isEmpty()) { return held; }
+    if (slice->isReadOnlyListener() || windowListensTo(slice->sliceIndex())) { return tr("Take control of this slice to tune."); }
+    if (m_radioModel->isTransmitting()) { return tr("Wait until the radio is receiving to tune."); }
+    if (std::abs(slice->frequency() - hz) < 1.0) { return {}; }
+    if (slice->locked()) { return tr("Unlock the slice to tune."); }
+    return m_radioModel->retuneRefusalFor(slice, hz);
+}
+
+QString MainWindow::tuneWindowSlice(double hz)
+{
+    const QPointer<SliceModel> slice = activeSliceForWindow();
+    const QString refusal = tuneRefusal(slice, hz);
+    if (!refusal.isEmpty()) { return refusal; }
+    if (std::abs(slice->frequency() - hz) >= 1.0) { slice->setFrequency(hz); }
+    // The limits of the band plan can hold it back.
+    return slice && std::abs(slice->frequency() - hz) < 1.0 ? QString() : tr("Could not tune to this frequency.");
+}
+
+QString MainWindow::goToSpot(int spotIndex)
+{
+    SpotModel* const spots = m_radioModel ? m_radioModel->spotModel() : nullptr;
+    if (!spots || !spots->spots().contains(spotIndex)) { return tr("This spot is gone."); }
+    const SpotData spot = spots->spots().value(spotIndex);
+    const double hz = (spot.rxFreqMhz > 0.0 ? spot.rxFreqMhz : spot.txFreqMhz) * 1.0e6;
+    const QString refusal = tuneWindowSlice(hz);
+    if (!refusal.isEmpty()) { return refusal; }
+    if (SliceModel* const slice = activeSliceForWindow()) {
+        spots->reportClick(slice->sliceIndex(), spotIndex, spot.callsign, hz);
+        if (!slice->locked()) { applySpotModeToSlice(m_radioModel, slice, spotIndex); }
+    }
+    fillContact(spot.callsign);
+    return {};
+}
+
+void MainWindow::fillContact(const QString& call)
+{
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    if (contact->call() != call.trimmed().toUpper()) {
+        contact->clear(); // What was typed is about another station.
+        contact->setCall(call);
+    }
+    contact->readRadio();
+}
+
 void MainWindow::putLogbookPanelBack(const QString& id)
 {
     showLogbook();
@@ -21938,6 +22042,7 @@ void MainWindow::showLogbook()
             window->panels()->addKind(it.key(), LogbookLayouts::panelTitle(it.key()), it.value());
         }
         window->setSentPanels(m_sentPanels);
+        window->addStrip(new AlertStrip(m_liveSpots, [this](int index) { return goToSpot(index); }, window));
         connect(window, &LogbookWindow::fixRequested, this, [this](const QString& service) {
             if (service == "qrz") {
                 showQrzPanel();

@@ -2778,6 +2778,7 @@ void SpotHubDialog::buildDisplayTab(QTabWidget* tabs)
         legend(tr("New DXCC entity"), m_dxccProvider->colorNewDxcc);
         legend(tr("New band for entity"), m_dxccProvider->colorNewBand);
         legend(tr("New mode group on band"), m_dxccProvider->colorNewMode);
+        legend(tr("Country not confirmed"), m_dxccProvider->colorNotConfirmed);
         auto* worked = new QLabel(tr("Worked spots keep their usual color."), page);
         worked->setWordWrap(true);
         leftCol->addWidget(worked);
