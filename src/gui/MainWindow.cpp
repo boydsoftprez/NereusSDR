@@ -1900,6 +1900,7 @@ warren@wpratt.com
 #include "logbook/SentPanels.h"
 #include "logbook/panels/CheckLogPanel.h"
 #include "logbook/panels/ConfirmationsPanel.h"
+#include "logbook/panels/QrzLogbookPanel.h"
 #include "logbook/panels/LogTablePanel.h"
 #include "logbook/panels/MapPanel.h"
 #include "logbook/panels/NewContactPanel.h"
@@ -1907,6 +1908,7 @@ warren@wpratt.com
 #include "models/logbook/ContactInProgress.h"
 #include "core/LogbookSync.h"
 #include "core/logbook/EqslService.h"
+#include "core/logbook/QrzLogbook.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/qrz/QrzLookupService.h"
@@ -2343,6 +2345,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             QrzLookupService::setPhotoMaker(smallPhoto);
             new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
             new EqslService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new QrzLogbook(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
         }
     } else if (m_station.identityFingerprint.size() == 32) {
         auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
@@ -21918,6 +21921,11 @@ void MainWindow::setupLogbookPanels()
                     [this](QWidget* parent) { return new CheckLogPanel(m_radioModel->logbook(), parent); });
     addLogbookPanel(QStringLiteral("confirmations"),
                     [this](QWidget* parent) { return new ConfirmationsPanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("qrzLogbook"), [this](QWidget* parent) {
+        auto* qrz = new QrzLogbookPanel(m_radioModel->logbook(), parent);
+        connect(qrz, &QrzLogbookPanel::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
+        return qrz;
+    });
     // A click on a spot tunes the active slice, as in the Spot List.
     addLogbookPanel(QStringLiteral("map"), [this](QWidget* parent) {
         auto* map = new MapPanel(m_radioModel->logbook(), m_radioModel->spotModel(), parent);

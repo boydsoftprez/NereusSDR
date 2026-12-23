@@ -245,6 +245,14 @@ void LogbookBackups::beforeChange(LogbookStore& store, const ChangeSet& set, con
     makeNow(store, kind, now);
 }
 
+QString LogbookBackups::makeFirst(LogbookStore& store, const QUuid& group, const QDateTime& now)
+{
+    if (m_backedUp.contains(group)) { return {}; }
+    const QString reason = makeNow(store, Kind::Import, now);
+    if (reason.isEmpty()) { m_backedUp.insert(group); }
+    return reason;
+}
+
 void LogbookBackups::setFreeBytesForTest(qint64 bytes)
 {
     m_worker.ask<bool>(this, [this, bytes](LogbookStore&) {

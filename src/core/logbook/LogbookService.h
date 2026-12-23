@@ -95,6 +95,10 @@ private:
     void askService(const QJsonObject& request, const LogDevice& device, QObject* context,
                     std::function<void(QJsonObject)> answer);
     void logOpened(bool ok, bool readOnly, const QString& reason);
+    // Compares the confirmations that fitted no contact with what is new in the
+    // log. No service is asked.
+    void compareConfirmations();
+    void compareConfirmationsAfter(qint64 id);
 
     LogbookPlaces m_places;
     std::function<QDateTime()> m_now;
@@ -107,6 +111,8 @@ private:
     QString m_problem;
     qint64 m_headSeq{0};
     int m_questions{0};
+    bool m_comparing{false};
+    bool m_compareAgain{false}; // The log changed meanwhile.
 };
 
 } // namespace NereusSDR

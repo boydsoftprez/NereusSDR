@@ -500,6 +500,8 @@
 #include "gui/logbook/panels/BeamMap.h"
 #include "gui/logbook/panels/CheckLogPanel.h"
 #include "gui/logbook/panels/ConfirmationsPanel.h"
+#include "gui/logbook/panels/QrzLogbookPanel.h"
+#include "core/logbook/ServiceQueue.h"
 #include "gui/logbook/panels/ContactEditor.h"
 #include "gui/logbook/panels/ImportPreview.h"
 #include "gui/logbook/panels/LogTablePanel.h"
@@ -12008,6 +12010,94 @@ void appendCheckScenes(const Add& add)
         log.answer = {{"ok", true}};
         AppSettings::instance().remove(QStringLiteral("User/Callsign"));
     });
+    add(QStringLiteral("look-logbook-qrz"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        QWidget* const panel = window.panels()->panel(QStringLiteral("qrzLogbook"));
+        if (!panel) {
+            ctx.failure = QStringLiteral("%1: there is no QRZ logbook panel").arg(image);
+            return;
+        }
+        const auto row = [](int at, const char* call, const char* when, const char* mode, const char* more, double mhz, bool confirmed) {
+            return QJsonObject{{"row", at}, {"call", call}, {"at", when}, {"mhz", mhz}, {"mode", mode}, {"country", more}, {"confirmed", confirmed}};
+        };
+        const auto differs = [](const char* name, const char* here, const char* there) {
+            return QJsonObject{{"name", name}, {"here", here}, {"there", there}};
+        };
+        const QHash<QString, QJsonArray> lists{
+            {"onlyThere", {row(0, "JA9QXD", "2026-12-20T10:15:00Z", "FT8", "Japan", 14.074, true),
+                           row(1, "DL9QXC", "2026-12-18T21:40:00Z", "CW", "Fed. Rep. of Germany", 7.012, false),
+                           row(2, "VP9QXA/MM", "2026-12-11T03:05:00Z", "USB", "Bermuda", 21.285, false),
+                           row(3, "G9QXA", "2026-11-30T17:22:00Z", "USB", "England", 14.255, false)}},
+            {"different", {QJsonObject{{"row", 0}, {"uid", QUuid::createUuid().toString()}, {"call", "F9QXB"}, {"at", "2026-12-01T10:00:00Z"},
+                                       {"fields", QJsonArray{differs("NAME", "Marcel", "Marcel Exemple"), differs("RST_RCVD", "59", "57")}}},
+                           QJsonObject{{"row", 1}, {"uid", QUuid::createUuid().toString()}, {"call", "I9QXE"}, {"at", "2026-11-28T10:00:00Z"},
+                                       {"fields", QJsonArray{differs("QTH", "Esempio", "Esempio Marittima")}}}}},
+            {"onlyHere", {QJsonObject{{"row", 0}, {"uid", QUuid::createUuid().toString()}, {"call", "EA9QXF"}, {"at", "2026-12-21T08:12:00Z"},
+                                      {"band", "40m"}, {"mode", "CW"}}}},
+            {"changed", {QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "SM9QXG"}, {"at", "2026-12-19T18:01:00Z"},
+                                     {"band", "20m"}, {"mode", "SSB"}, {"deleted", true}}}}};
+        QJsonObject state{{"ok", true}, {"signedIn", false}, {"enabled", false}, {"state", "off"}, {"problem", ""}, {"waiting", 0}};
+        QJsonObject start;
+        log.replies = [&state, &start, lists](const QJsonObject& request) {
+            const QString what = request.value("do").toString();
+            if (what == u"state") { return state; }
+            if (what == u"compared") {
+                const QJsonArray rows = lists.value(request.value("list").toString());
+                return QJsonObject{{"ok", true}, {"rows", rows}, {"total", rows.size()}};
+            }
+            return what == u"set" ? start : QJsonObject{{"ok", true}};
+        };
+        const auto look = [&](const char* part) {
+            log.setDocument({}); // The Core says that something is different.
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, panel, image + QString::fromLatin1(part));
+        };
+        const auto press = [panel](const char* name) {
+            panel->findChild<QPushButton*>(QString::fromLatin1(name))->click();
+            pump(kDialogSettleMs);
+        };
+        look("-off");
+        state.insert("signedIn", true);
+        look("-not-sending");
+        start = {{"ok", false}, {"needsStart", true}, {"older", 1204}, {"reason", ""}};
+        press("qrzSend");
+        captureDialog(ctx, panel, image + QStringLiteral("-older"));
+        press("qrzNotYet");
+        state.insert("enabled", true);
+        state.insert("waiting", 3);
+        state.insert("changedSinceSent", 1);
+        look("-sending");
+        state.insert("compare", QJsonObject{{"id", "1"}, {"phase", "reading"}, {"read", 750}});
+        look("-comparing");
+        state.insert("compare", QJsonObject{{"id", "1"}, {"phase", "done"}, {"read", 1208}, {"onlyThere", 4}, {"different", 2}, {"onlyHere", 1},
+                                            {"confirmations", 5}, {"confirmedCalls", QJsonArray{"JA8QXE", "K4QSH", "W3QSD", "DL8QXC", "K8QSH"}},
+                                            {"same", 1204}, {"deletedHere", 1}});
+        look("-compared");
+        captureDialog(ctx, &window, image);
+        state.remove("compare");
+        state.insert("bringIn", QJsonObject{{"phase", "done"}, {"asked", 4}, {"added", 4}, {"confirmed", 5}, {"changed", 1}, {"left", 0},
+                                            {"problem", ""}, {"group", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
+        look("-brought-in");
+        state.remove("bringIn");
+        state.insert("refused", QJsonArray{QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "OH9QXH"}, {"attempts", 1},
+                                                       {"reason", "Unable to add QSO to database: outside date range"}}});
+        state.insert("problem", "QRZ did not take 1 contact. Correct it in the log and try again.");
+        look("-refused-contact");
+        state.remove("refused");
+        state.insert("problem", problemText(QStringLiteral("qrzLogbook"), ServiceProblem::SubscriptionEnded, 3));
+        look("-subscription");
+        state.insert("problem", "This QRZ logbook key is for W9QXY, and this station is W1ABC. Nothing is sent or read until you confirm that this is right.");
+        state.insert("otherCallsign", true);
+        look("-other-callsign");
+        state.insert("otherCallsign", false);
+        state.insert("problem", problemText(QStringLiteral("qrzLogbook"), ServiceProblem::KeyRefused, 3));
+        state.insert("keyRefused", true);
+        look("-key-refused");
+        log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Core offline. What you log is kept here and sent when it is back."));
+        look("-core-offline");
+        log.setState(LogbookAccess::State::Ready, {});
+        log.replies = {};
+    });
 }
 
 // The logbook window over the invented log, with plain panels where the real
@@ -12055,6 +12145,8 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                     [&log](QWidget* parent) { return new CheckLogPanel(&log, parent); });
                 window.panels()->addKind(QStringLiteral("confirmations"), LogbookLayouts::panelTitle(QStringLiteral("confirmations")),
                     [&log](QWidget* parent) { return new ConfirmationsPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("qrzLogbook"), LogbookLayouts::panelTitle(QStringLiteral("qrzLogbook")),
+                    [&log](QWidget* parent) { return new QrzLogbookPanel(&log, parent); });
                 // These three layouts are shown as an operator has them, without
                 // the panels that are still to come.
                 static const QStringList asIs{QStringLiteral("look-logbook-operate"), QStringLiteral("look-logbook-map"),

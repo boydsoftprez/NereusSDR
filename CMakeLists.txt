@@ -1404,6 +1404,9 @@ set(CORE_SOURCES
     src/core/logbook/ContactFields.cpp
     src/core/logbook/EqslLog.cpp
     src/core/logbook/EqslService.cpp
+    src/core/logbook/ServiceLog.cpp
+    src/core/logbook/QrzComparison.cpp
+    src/core/logbook/QrzLogbook.cpp
     src/core/logbook/LogChecks.cpp
     src/core/logbook/LogFiles.cpp
     src/core/logbook/LogbookBackups.cpp
@@ -2495,6 +2498,7 @@ set(GUI_SOURCES
     src/gui/logbook/panels/ImportPreview.cpp
     src/gui/logbook/panels/CheckLogPanel.cpp
     src/gui/logbook/panels/ConfirmationsPanel.cpp
+    src/gui/logbook/panels/QrzLogbookPanel.cpp
     src/gui/logbook/panels/LogTablePanel.cpp
     src/gui/logbook/LogbookLayouts.cpp
     src/gui/logbook/LogbookLinks.cpp

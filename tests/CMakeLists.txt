@@ -855,6 +855,7 @@ nereus_add_test(tst_logbook_sign_ins fakes/FakeHttpService.cpp)
 target_link_libraries(tst_logbook_sign_ins PRIVATE nereus_sodium) # Reads the first version's file on its own.
 nereus_add_test(tst_logbook_service_queue fakes/FakeHttpService.cpp)
 nereus_add_test(tst_eqsl_service CORE_ONLY fakes/FakeHttpService.cpp)
+nereus_add_test(tst_qrz_logbook fakes/FakeHttpService.cpp)
 nereus_add_test(tst_contact_fields)
 target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: the messages a device and the Core exchange, and who may.

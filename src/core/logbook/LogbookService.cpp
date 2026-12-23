@@ -15,6 +15,8 @@
 #include <QLocale>
 #include <QPointer>
 
+#include <limits>
+
 namespace NereusSDR {
 namespace {
 
@@ -66,6 +68,7 @@ LogbookService::LogbookService(const LogbookPlaces& places, std::function<QDateT
         m_headSeq = headSeq;
         emit documentChanged();
     });
+    connect(m_worker.get(), &LogbookWorker::changed, this, &LogbookService::compareConfirmations);
     connect(m_worker.get(), &LogbookWorker::questionsChanged, this, [this](int open) {
         m_questions = open;
         emit documentChanged();
@@ -88,7 +91,10 @@ void LogbookService::logOpened(bool ok, bool readOnly, const QString& reason)
     m_readable = ok || readOnly;
     m_problem = reason;
     emit documentChanged();
-    if (ok) { return; }
+    if (ok) {
+        if (!readOnly) { compareConfirmations(); } // It may have been closed before that was done.
+        return;
+    }
     m_backups->findNewestGood(this, [this, reason](const std::optional<BackupEntry>& newest) {
         if (!newest || m_usable || m_problem != reason) { return; }
         const QString at = QLocale::c().toString(newest->at.toTimeZone(m_now().timeZone()), QStringLiteral("d MMM yyyy HH:mm"));
@@ -96,6 +102,36 @@ void LogbookService::logOpened(bool ok, bool readOnly, const QString& reason)
                          .arg(at, QLocale::c().toString(newest->contacts),
                               newest->contacts == 1 ? QStringLiteral("contact") : QStringLiteral("contacts"));
         emit documentChanged();
+    });
+}
+
+void LogbookService::compareConfirmations()
+{
+    if (m_comparing) {
+        m_compareAgain = true;
+        return;
+    }
+    m_comparing = true;
+    m_compareAgain = false;
+    compareConfirmationsAfter(0);
+}
+
+void LogbookService::compareConfirmationsAfter(qint64 id)
+{
+    using Again = Confirmations::Again;
+    m_worker->ask<Again>(this, [id](LogbookStore& store) { return Confirmations::compareAgain(store, id); },
+                         [this](const Again& again) {
+        if (again.last == 0) {
+            m_comparing = false;
+            if (m_compareAgain) { compareConfirmations(); }
+        } else if (again.records.isEmpty()) {
+            compareConfirmationsAfter(again.last);
+        } else {
+            applyConfirmations(this, again.source, again.records, this, [this, last = again.last](const ConfirmationReport& report) {
+                // What could not be saved is compared at the next change.
+                compareConfirmationsAfter(report.problem.isEmpty() ? last : std::numeric_limits<qint64>::max());
+            });
+        }
     });
 }
 

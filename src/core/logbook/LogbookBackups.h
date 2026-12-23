@@ -78,6 +78,9 @@ public:
     // import and before one action reaches 20 contacts. An action is a group,
     // however many sets it comes in, and has one backup.
     void beforeChange(LogbookStore& store, const ChangeSet& set, const QDateTime& now);
+    // The same for a group that must not begin without one. An empty reason
+    // means that there is one now.
+    QString makeFirst(LogbookStore& store, const QUuid& group, const QDateTime& now);
 
     // The free space the next backups find.
     void setFreeBytesForTest(qint64 bytes);
