@@ -3551,9 +3551,9 @@ if(TARGET wdsp_static AND NOT WIN32)
     target_compile_definitions(nereus-nnr-bench-relaxed PRIVATE
         NEREUS_NNR_BENCH_RELAXED=1)
     set(_nnr_benches nereus-nnr-bench nereus-nnr-bench-relaxed)
-    # On Linux ARM64, build an optional control with the same sources and
-    # compiler flags. Only nnet.c uses the original general loops. Like the
-    # relaxed experiment above, the object precedes the static archive.
+    # The Linux ARM64 control uses the original general loops without
+    # the source-specific GCC tuning for the specialized kernels. Like
+    # the relaxed experiment, this object precedes the static archive.
     get_target_property(_nnr_definitions wdsp_static COMPILE_DEFINITIONS)
     if("NEREUS_NNR_ARM64_CONV" IN_LIST _nnr_definitions)
         list(REMOVE_ITEM _nnr_definitions NEREUS_NNR_ARM64_CONV)
