@@ -86,6 +86,21 @@ final class LogbookFile {
         }
     }
 
+    /// Whether a Core's log was copied into the file, which is read and neither made nor changed.
+    static func hasCopy(at url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return false
+        }
+        var handle: OpaquePointer?, statement: OpaquePointer?
+        defer {
+            sqlite3_finalize(statement)
+            sqlite3_close_v2(handle)
+        }
+        return sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK
+            && sqlite3_prepare_v2(handle, "SELECT 1 FROM meta WHERE key='book'", -1, &statement, nil) == SQLITE_OK
+            && sqlite3_step(statement) == SQLITE_ROW
+    }
+
     private func error() -> LogbookFileError {
         switch sqlite3_errcode(handle) & 0xff {
         case SQLITE_CORRUPT, SQLITE_NOTADB: .damaged

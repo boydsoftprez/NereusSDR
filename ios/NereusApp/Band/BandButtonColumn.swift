@@ -77,6 +77,25 @@ enum BandColumnLayout {
                       width: block.width - 2 * padding, height: buttonHeight)
     }
 
+    /// Whether LOG gives way to an open menu of the column: on a band where
+    /// LOG makes the column two wide, the menu would stand further right and
+    /// take PTT with it. Without LOG both are where they always were.
+    static func logWaits(bandHeight: CGFloat, menuOpen: Bool) -> Bool {
+        menuOpen && columns(bandHeight: bandHeight, log: true) != columns(bandHeight: bandHeight)
+    }
+
+    /// The column's reported frames as they are without LOG, which PTT keeps
+    /// to so that LOG never moves it. The block with LOG ends above PTT
+    /// where LOG makes it wider (``LogButtonTests``).
+    static func withoutLog(_ boxes: [CGRect], bandHeight: CGFloat) -> [CGRect] {
+        let own = PttLatch.columnFrames(boxes)
+        let width = columnWidth(columns: columns(bandHeight: bandHeight))
+        return boxes.map { box in
+            own.contains(box)
+                ? CGRect(x: box.minX, y: box.minY, width: min(box.width, width), height: box.height) : box
+        }
+    }
+
     /// Where the column stands on the band, which the Roundtable card and tags keep off.
     static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool, log: Bool = false) -> CGRect {
         let columns = folded ? 1 : columns(bandHeight: bandHeight, log: log)
@@ -605,11 +624,13 @@ struct BandButtonColumn: View {
         let keyed = main.transmit.ptt.transmitting
         let maxX = bandSize.width - trailingInset - PttButton.inset
         // Keyed, the PTT stays where it was when transmitting began (PttLatch).
+        // LOG does not move it.
+        let around = BandColumnLayout.withoutLog(avoid, bandHeight: bandSize.height)
         let ptt = PttLatch.shown(pttHold?.latch, PttLatch.Inputs(
             keyed: keyed, home: home, maxX: maxX,
-            receive: BandColumnLayout.pttFrame(home: home, avoid: avoid, flags: flags, maxX: maxX),
-            keyedRule: BandColumnLayout.pttFrame(home: home, avoid: avoid, flags: flags, keyed: true, maxX: maxX),
-            column: [column]))
+            receive: BandColumnLayout.pttFrame(home: home, avoid: around, flags: flags, maxX: maxX),
+            keyedRule: BandColumnLayout.pttFrame(home: home, avoid: around, flags: flags, keyed: true, maxX: maxX),
+            column: PttLatch.columnFrames(around)))
         return BandColumnLayout.notePlace(bandSize: bandSize, trailingInset: trailingInset, height: noteHeight,
                                           maxWidth: leadingInset > 0 ? Self.noteMaxWidthSideways
                                               : Self.noteMaxWidth,

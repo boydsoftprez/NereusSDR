@@ -121,9 +121,15 @@ final class LogbookModel {
         URL.applicationSupportDirectory.appendingPathComponent("Logbook", isDirectory: true)
     }
 
-    /// This phone has a copy of a Core's log, which can be read and added to without the Core.
+    /// The Cores whose log was found on this phone; a copy stays.
+    @ObservationIgnored private var copied: Set<String> = []
+
+    /// A Core's log was copied to this phone, and can be read and added to without the Core.
     func hasLog(core identity: String) -> Bool {
-        LogbookClient.hasLog(in: folder, core: identity)
+        if !copied.contains(identity), LogbookClient.hasLog(in: folder, core: identity) {
+            copied.insert(identity)
+        }
+        return copied.contains(identity)
     }
 
     // MARK: Feeding

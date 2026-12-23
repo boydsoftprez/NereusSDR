@@ -24,13 +24,22 @@ struct LogButtonTests {
     static func inputs(_ phone: LogPhone, sideways: Bool, dial: DialKind, voice: Bool, meters: [CGRect] = [],
                        roundtable: LogButtonInputs.Roundtable = .closed) -> LogButtonInputs {
         let band = band(phone, sideways: sideways), inset = phone.insets(sideways: sideways).left
-        let left = PttButton.inset + (sideways ? inset + BandColumnLayout.columnWidth(columns: 1) : 0)
         let drop = roundtable == .strip ? PttButton.bottomInset - (DialLayer.stripHeight - PttButton.diameter) / 2 : 0
-        let ptt = CGRect(x: left, y: band.height - PttButton.bottomInset - PttButton.diameter + drop,
-                         width: PttButton.diameter, height: PttButton.diameter)
+        var ptt = PttButton.frame(bandSize: band, leadingInset: inset).offsetBy(dx: 0, dy: drop)
+        if sideways {
+            // PTT beside the button block as it is without LOG.
+            ptt = BandColumnLayout.pttFrame(home: ptt, avoid: [reported(band, inset: inset, log: false)])
+        }
         return LogButtonInputs(band: band, waterfall: BandLayout(size: band, scale: 1).waterfall, leadingInset: inset,
                                trailingInset: inset, sideways: sideways, dial: dial, voiceShown: voice, ptt: ptt,
                                roundtable: roundtable, meters: meters)
+    }
+
+    /// The button block's frame as the screen reports it: down to the band's foot, however short it is.
+    static func reported(_ band: CGSize, inset: CGFloat, log: Bool) -> CGRect {
+        var frame = BandColumnLayout.frame(bandHeight: band.height, leadingInset: inset, folded: false, log: log)
+        frame.size.height = BandColumnLayout.menuMaxHeight(bandHeight: band.height)
+        return frame
     }
 
     /// The flags of one to four slices at their tallest: the first full, the others folded under it.
@@ -63,7 +72,7 @@ struct LogButtonTests {
                                 let name = "\(phone) sideways \(sideways) \(dial) voice \(voice) keyed \(keyed) \(roundtable)"
                                 states += 1
                                 if sideways {
-                                    checkSideways(log, inputs, name)
+                                    checkSideways(log, inputs, phone, name)
                                     continue
                                 }
                                 if log.isNull {
@@ -117,7 +126,7 @@ struct LogButtonTests {
         return out + [recorder.strip, recorder.map]
     }
 
-    private func checkSideways(_ log: CGRect, _ inputs: LogButtonInputs, _ name: String) {
+    private func checkSideways(_ log: CGRect, _ inputs: LogButtonInputs, _ phone: LogPhone, _ name: String) {
         let height = inputs.band.height
         let block = BandColumnLayout.frame(bandHeight: height, leadingInset: inputs.leadingInset, folded: false, log: true)
         #expect(block.contains(log) && block.maxY <= height, "\(name): \(block) in \(height)")
@@ -126,6 +135,20 @@ struct LogButtonTests {
         let columns = BandColumnLayout.columns(bandHeight: height, log: true)
         let others = BandColumnLayout.columnHeight(rows: BandColumnLayout.buttonCount / columns)
         #expect(log.minY >= block.minY + others - BandColumnLayout.padding, "\(name)")
+        // PTT stays where it is without LOG, and the block with LOG touches neither it nor what VOICE has.
+        let boxes = [Self.reported(inputs.band, inset: inputs.leadingInset, log: true)]
+        let home = PttButton.frame(bandSize: inputs.band, leadingInset: inputs.leadingInset)
+        let ptt = BandColumnLayout.pttFrame(home: home, avoid: BandColumnLayout.withoutLog(boxes, bandHeight: height))
+        #expect(ptt == inputs.ptt, "\(name): PTT \(ptt), without LOG \(inputs.ptt)")
+        #expect(!block.intersects(ptt), "\(name): \(block) on PTT \(ptt)")
+        guard inputs.voiceShown, VoiceButton.frame(abovePtt: ptt).intersects(block) else {
+            return
+        }
+        let voice = VoiceButton.frame(besidePtt: ptt)
+        for taken in [block] + DialLayer.controlFrames(kind: inputs.dial, waterfall: inputs.waterfall, sideways: true,
+                                                       trailingInset: inputs.trailingInset, uprightWidth: phone.width) {
+            #expect(!voice.intersects(taken), "\(name): VOICE \(voice) on \(taken)")
+        }
     }
 
     @Test("upright LOG is just past VOICE, in its place when it is off, and in the row above the thumbwheel")
@@ -155,6 +178,12 @@ struct LogButtonTests {
             #expect(LogButtonPlace.frame(for: inputs).isNull)
             var turned = Self.inputs(phone, sideways: true, dial: .off, voice: true)
             #expect(!LogButtonPlace.frame(for: turned).isNull, "\(phone)")
+            // A menu of the block takes LOG's room only where LOG makes the block wider.
+            turned.isCovered = true
+            let height = turned.band.height
+            #expect(LogButtonPlace.frame(for: turned).isNull
+                == (BandColumnLayout.columns(bandHeight: height, log: true) > BandColumnLayout.columns(bandHeight: height)))
+            turned.isCovered = false
             turned.isFolded = true
             #expect(LogButtonPlace.frame(for: turned).isNull)
         }

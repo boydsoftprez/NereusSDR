@@ -407,15 +407,20 @@ struct MainScreen: View {
     /// `phone` says the phone's own arrangement, which has LOG.
     private func band(sideways: Bool, leadingInset: CGFloat, trailingInset: CGFloat, column: Bool,
                       phone: Bool = false) -> some View {
-        // Sideways LOG is a row of the button block.
+        // Sideways LOG is a row of the button block, but for while a menu of it needs the room.
         let logRow = phone && sideways && logShown
+            && !BandColumnLayout.logWaits(bandHeight: bandSize.height, menuOpen: columnMenu != nil)
         let rxDrag = panelDrag(.rxPanel)
         let txDrag = panelDrag(.txPanel)
         let rxSide = rxDrag.map { Self.side($0.origin) } ?? rxPanelSide
         let txSide = txDrag.map { Self.side($0.origin) } ?? txPanelSide
         let pttHome = PttButton.frame(bandSize: bandSize, leadingInset: sideways ? leadingInset : 0)
         let boxes = column ? columnBoxes : []
-        let pttAt = BandColumnLayout.pttFrame(home: pttHome, avoid: boxes)
+        // LOG never moves PTT: it keeps the place it has without LOG.
+        let pttBoxes = logRow ? BandColumnLayout.withoutLog(boxes, bandHeight: bandSize.height) : boxes
+        let logBlock = logRow ? BandColumnLayout.frame(bandHeight: bandSize.height, leadingInset: leadingInset,
+                                                       folded: columnFolded, log: true) : .null
+        let pttAt = BandColumnLayout.pttFrame(home: pttHome, avoid: pttBoxes)
         let pttMoved = pttAt != pttHome
         let stacked = column && panStack.open.count > 1
         // With the column, the PTT also keeps off a flag's words (R-IOS-58):
@@ -466,7 +471,7 @@ struct MainScreen: View {
                                      spectrumShare: main.band.shownSpectrumShare, sideways: sideways,
                                      leadingInset: sideways ? leadingInset : 0)
             }
-            PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: boxes, keyed: keyed,
+            PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: pttBoxes, keyed: keyed,
                      maxX: pttMaxX, hold: pttHold) { placed, held in
                 let moved = placed != pttHome
                 keyedOverlay(sideways: sideways, avoid: boxes + (moved ? [placed] : []), movedPtt: moved ? placed : nil,
@@ -526,7 +531,7 @@ struct MainScreen: View {
             if roundtableSheet == nil || dialStrip {
                 // With the Roundtable sheet open and a dial on, PTT stays here, in the strip, press and hold.
                 // This one holds the PTT's place while keyed; the one above reads it.
-                PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: boxes, keyed: keyed,
+                PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: pttBoxes, keyed: keyed,
                          maxX: pttMaxX, hold: pttHold, updatesHold: true) { placed, _ in
                     // Moved by an offset, not by its leading padding: padding
                     // past the safe area's width made the band wider than it was
@@ -558,7 +563,10 @@ struct MainScreen: View {
                             let flagAbove = (pttFlags?.flagRects ?? []).contains {
                                 $0.offsetBy(dx: 0, dy: pttFlagsTop).intersects(aboveRect)
                             }
-                            let above = wheelOn || (sideways && !layoutNow.isIPad && !flagAbove)
+                            // Where the button block's LOG row reaches that place, VOICE goes beside
+                            // PTT, which is free on every phone sideways, with the thumbwheel too.
+                            let above = (wheelOn || (sideways && !layoutNow.isIPad && !flagAbove))
+                                && !logBlock.intersects(aboveRect)
                             // VOICE came with PR 797 and floats with PTT: it gives way to
                             // what the band has open, so it never covers a panel or menu.
                             let footControls = main.controls(for: footPan)

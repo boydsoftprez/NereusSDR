@@ -307,10 +307,29 @@ struct LogButtonShotTests {
     /// What LOG may never touch, by its id on the screen.
     private static let others = LogRadioScreen.kept.subtracting(["bandSurface", "bandColumn", "logButton", "bandColumn.log"])
 
-    @Test("with LOG on, it touches no other control, and upright nothing else has moved", .timeLimit(.minutes(20)))
+    /// The pairs of controls that sit on each other. LOG's row is in the block, and what the block has under it was there before.
+    private static func touching(_ frames: [String: CGRect]) -> Set<String> {
+        let own = frames.filter { !["bandSurface", "bandColumn", "roundtableSheet"].contains($0.key) }.sorted { $0.key < $1.key }
+        var out: Set<String> = []
+        for (index, one) in own.enumerated() {
+            for other in own[(index + 1)...] where one.value.intersects(other.value) {
+                out.insert("\(one.key) on \(other.key)")
+            }
+        }
+        return out
+    }
+
+    /// Whether a control's place may differ with LOG on: the button block's
+    /// own buttons, and VOICE where LOG's row takes its place.
+    private static func mayMove(_ id: String) -> Bool {
+        id.hasPrefix("bandColumn") || id == "logButton" || id == "voiceKeyer.voice"
+    }
+
+    @Test("with LOG on, PTT and all but VOICE and the button block stay, and nothing new touches", .timeLimit(.minutes(20)))
     func logTouchesNothing() async throws {
         let before = try JSONDecoder().decode([String: [String: [CGFloat]]].self, from: Data(contentsOf: Self.before))
         let screen = try await LogRadioScreen()
+        var states = 0
         for slices in [2, 4] {
             if slices == 4 {
                 try await screen.fourSlices()
@@ -324,6 +343,25 @@ struct LogButtonShotTests {
                             try await screen.key(state.keyed)
                             let name = "\(phone) \(sideways ? "sideways" : "upright") \(slices) slices \(state.name)"
                             let frames = await screen.settled(window)
+                            let was = try #require(before[name]).mapValues { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+                            states += 1
+                            #expect(frames["ptt"] != nil && frames["ptt"] == was["ptt"], "\(name): PTT moved")
+                            #expect(frames.filter { !Self.mayMove($0.key) } == was.filter { !Self.mayMove($0.key) }, "\(name)")
+                            // The flag of a slice under the button block was under it before LOG too.
+                            let new = Self.touching(frames).subtracting(Self.touching(was)).filter {
+                                !($0.contains("bandColumn") && $0.contains("lagD"))
+                            }
+                            #expect(new.isEmpty, "\(name): \(new.sorted())")
+                            if state.voice {
+                                let voice = try #require(frames["voiceKeyer.voice"], "\(name)")
+                                let old = try #require(was["voiceKeyer.voice"], "\(name)")
+                                let block = frames.filter { $0.key.hasPrefix("bandColumn.") }.values
+                                #expect(voice == old || block.contains { $0.intersects(old) }, "\(name): VOICE moved from a free place")
+                                // Upright VOICE is where it was, which the check of what is new covers.
+                                for (id, frame) in frames where sideways && !["voiceKeyer.voice", "bandSurface", "bandColumn"].contains(id) {
+                                    #expect(!voice.intersects(frame), "\(name): VOICE \(voice) on \(id) \(frame)")
+                                }
+                            }
                             let log = frames[sideways ? "bandColumn.log" : "logButton"]
                             // Keyed, an iPhone SE's meters reach the row LOG has over the wheel.
                             let mayBeMissing = phone.name == "se" && !sideways && state.keyed && state.dial == .thumbwheel
@@ -342,6 +380,32 @@ struct LogButtonShotTests {
                         try await screen.key(false)
                     }
                 }
+            }
+        }
+        await screen.close()
+        #expect(states == 192)
+    }
+
+    @Test("PTT is where it is without LOG with each menu of the button block open, too", .timeLimit(.minutes(5)))
+    func menusLeavePtt() async throws {
+        let screen = try await LogRadioScreen()
+        for phone in Self.phones {
+            for menu in ["band", "antenna", "display", "vax", "attenuator"] {
+                var places: [Bool: CGRect] = [:]
+                for log in [false, true] {
+                    screen.settings.logButtonShown = log
+                    try await screen.window(phone, sideways: true) { window in
+                        _ = await screen.settled(window)
+                        let button = try #require(IPadShotTests.element("bandColumn.\(menu)", in: window))
+                        #expect(button.accessibilityActivate())
+                        #expect(await ShotWait.until { IPadShotTests.element("bandColumnClose", in: window) != nil }, "\(phone) \(menu)")
+                        places[log] = await screen.settled(window)["ptt"]
+                        if log, menu == "antenna", let here = try? Self.thisPhone(), here.name == phone.name {
+                            Self.write(window, "radio-sideways-menu-open")
+                        }
+                    }
+                }
+                #expect(places[true] != nil && places[true] == places[false], "\(phone) \(menu): \(places)")
             }
         }
         await screen.close()
@@ -380,8 +444,10 @@ struct LogButtonShotTests {
     func pictures() async throws {
         let phone = try Self.thisPhone()
         let screen = try await LogRadioScreen()
-        for sideways in [false, true] {
-            let way = sideways ? "sideways" : "upright"
+        // Sideways with LOG off first, to lay the others beside.
+        for (sideways, log) in [(false, true), (true, false), (true, true)] {
+            screen.settings.logButtonShown = log
+            let way = (sideways ? "sideways" : "upright") + (log ? "" : "-log-off")
             try await screen.window(phone, sideways: sideways) { window in
                 for state in Arrangement.all {
                     screen.settings.dialKind = state.dial
@@ -392,7 +458,7 @@ struct LogButtonShotTests {
                 }
                 try await screen.key(false)
             }
-            for dial in [DialKind.off, .waterfallKnob, .thumbwheel] {
+            for dial in [DialKind.off, .waterfallKnob, .thumbwheel] where log {
                 screen.settings.dialKind = dial
                 screen.settings.voiceButtonShown = true
                 try await screen.window(phone, sideways: sideways, detent: .half) { window in

@@ -28,7 +28,7 @@ struct LogButtonInputs: Equatable {
     var ptt: CGRect
     /// Sideways, the button block is folded to its one button.
     var isFolded = false
-    /// A menu, a panel or a sheet is open over the band's foot.
+    /// A menu, a panel or a sheet is open over the band's foot; sideways, a menu of the button block.
     var isCovered = false
     var roundtable = Roundtable.closed
     /// The transmit meters, while they show.
@@ -51,7 +51,7 @@ enum LogButtonPlace {
             return .null
         }
         if inputs.sideways {
-            return inputs.isFolded ? .null
+            return inputs.isFolded || BandColumnLayout.logWaits(bandHeight: inputs.band.height, menuOpen: inputs.isCovered) ? .null
                 : BandColumnLayout.logFrame(bandHeight: inputs.band.height, leadingInset: inputs.leadingInset)
         }
         guard !inputs.isCovered, inputs.roundtable != .open else {

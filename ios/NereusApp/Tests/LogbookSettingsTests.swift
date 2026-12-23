@@ -172,9 +172,15 @@ struct LogbookSettingsTests {
         try stations.save(PairedStation(identityKey: other.identity.publicKey, label: "Invented attic", endpoints: [other.endpoint]))
         try stations.save(PairedStation(identityKey: station.identity.publicKey, label: "Invented shack", endpoints: [station.endpoint]))
         let core = Base64URL.encode(station.identity.publicKey)
-        // The first run: a contact is logged, and the app is closed.
+        // The first run: the shack's log is copied, a contact is logged without it, and the app is closed.
         let first = AppModel(phoneSettings: try Self.settings(), logbookFolder: folder)
+        await first.logbook.use(core: Base64URL.encode(other.identity.publicKey))
         await first.logbook.use(core: core)
+        #expect(!first.logbook.hasLog(core: core), "one only chosen has no log here yet")
+        await first.connect(to: station.endpoint, trust: station.trust, authenticator: station.authenticator,
+                            transportFactory: station.transportFactory)
+        #expect(await ShotWait.until { first.logbook.hasLog(core: core) }, "copied")
+        await first.disconnect()
         first.logEntry.choose(other: true)
         first.logEntry.chooseBand("20m")
         first.logEntry.call = "W1QRA"
@@ -188,7 +194,7 @@ struct LogbookSettingsTests {
             appMajors: [1], now: Date.init, browser: nil))
         let shack = try #require(flow.cores.first { $0.label == "Invented shack" })
         let attic = try #require(flow.cores.first { $0.label == "Invented attic" })
-        #expect(flow.hasLogbook(shack) && !flow.hasLogbook(attic), "a Core with no log here has no row")
+        #expect(flow.hasLogbook(shack) && !flow.hasLogbook(attic), "a Core only connected to has no row")
         flow.openLogbook(of: shack)
         #expect(flow.readingLogbook?.id == shack.id)
         #expect(await ShotWait.until { app.logbook.client.copy != nil })
@@ -239,6 +245,11 @@ struct LogbookSettingsTests {
         core.setService("qrz", .init(state: "off", signedIn: false))
         try await shoot("settings-signed-out", height: long) { LogbookSettingsPage(model: model, settings: settings) }
         try await shoot("settings-largest", height: 2600, type: .accessibility5) { LogbookSettingsPage(model: model, settings: settings) }
+        // Your Cores shows the row for a Core whose log was copied.
+        let identity = Base64URL.encode(shack.station.identity.publicKey)
+        await shack.logbook.use(core: identity)
+        #expect(await ShotWait.until { shack.logbook.hasLog(core: identity) })
+        await shack.logbook.use(core: "invented core")
         await shack.app.disconnect()
         try await shoot("settings-no-core", height: long) { LogbookSettingsPage(model: model, settings: settings) }
 
@@ -250,7 +261,6 @@ struct LogbookSettingsTests {
             transportFactory: shack.station.transportFactory, clock: TestLinkClock(),
             microphone: ConnectionFlowTests.FakeMicrophone(), network: ConnectionFlowTests.FakeNetwork(),
             appMajors: [1], now: Date.init, browser: nil))
-        await shack.logbook.use(core: Base64URL.encode(shack.station.identity.publicKey))
         try await shoot("your-cores") { YourStationsScreen(flow: flow) }
         await shack.logbook.use(core: "invented core")
         try await shoot("saved-logbook") { SavedLogbook(app: shack.app, core: "Invented shack") {} }
