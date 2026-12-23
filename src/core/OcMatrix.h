@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): shortwaveActionsStored. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): clearBand, for a removed
 //                 one. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -322,6 +324,8 @@ private:
     // the groups; hardware/<mac>/oc/actions/<group>/pin<n>/action for the
     // other two.
     QString actionKey(OcGroup group, int pin) const;
+    // Whether the shortwave set has been written; until then it is the HF one.
+    bool shortwaveActionsStored() const;
 
     // Persistence slug for a TXPinAction value
     static QString actionSlug(TXPinAction action);

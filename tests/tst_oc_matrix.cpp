@@ -1,6 +1,8 @@
 // no-port-check: test fixture asserts OcMatrix model behavior + persistence round-trip
 // 2026-12-22: Transverters (VHF0-VHF13): the groups, their actions and the transverters' pins.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the shortwave bands keep the HF pin
+// actions. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -296,8 +298,9 @@ private slots:
     }
 
     // The saved HF actions stay under the key they have always had, so they
-    // load, and an older version still reads them. The other groups start at
-    // the default.
+    // load, and an older version still reads them. The shortwave broadcast
+    // bands used that one set too, so theirs starts as it until it has been
+    // written; a transverter's starts at the default.
     void saved_actions_are_the_hf_groups()
     {
         const QString mac = QStringLiteral("55:66:77:88:99:aa");
@@ -308,7 +311,8 @@ private slots:
         m.load();
         QCOMPARE(m.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Mox);
         QCOMPARE(m.pinAction(OcGroup::Transverter, 1), OcMatrix::TXPinAction::MoxTuneTwoTone);
-        QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::Mox);
+        QCOMPARE(m.pinAction(OcGroup::Swl, 2), OcMatrix::TXPinAction::MoxTuneTwoTone);
 
         m.setPinAction(OcGroup::Transverter, 1, OcMatrix::TXPinAction::Tune);
         QCOMPARE(AppSettings::instance().value(key.arg(QString())).toString(), QStringLiteral("mox"));
@@ -319,6 +323,34 @@ private slots:
         reread.load();
         QCOMPARE(reread.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Mox);
         QCOMPARE(reread.pinAction(OcGroup::Transverter, 1), OcMatrix::TXPinAction::Tune);
+    }
+
+    // They follow it until they are written, and are their own from then on, a
+    // pin set back to the default included.
+    void shortwave_actions_leave_the_hf_ones_when_written()
+    {
+        const QString mac = QStringLiteral("55:66:77:88:99:ab");
+        const QString key = QStringLiteral("hardware/%1/oc/actions/pin2/action").arg(mac);
+        AppSettings::instance().setValue(key, QStringLiteral("mox"));
+        {
+            OcMatrix m;
+            m.setMacAddress(mac);
+            m.load();
+            m.setPinAction(OcGroup::Hf, 1, OcMatrix::TXPinAction::Tune);
+            QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::Tune);
+        }
+        {
+            OcMatrix m;
+            m.setMacAddress(mac);
+            m.load();
+            QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::Tune);
+            m.setPinAction(OcGroup::Swl, 1, OcMatrix::TXPinAction::MoxTuneTwoTone);
+        }
+        OcMatrix m;
+        m.setMacAddress(mac);
+        m.load();
+        QCOMPARE(m.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Tune);
+        QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::MoxTuneTwoTone);
     }
 
     void reset_transverters_leaves_the_other_bands()

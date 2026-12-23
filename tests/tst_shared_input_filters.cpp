@@ -28,6 +28,8 @@
 // that forces it (AlexAdcState::lowPassReason, lowPassSlice).
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their pins are not receive
+//                filters. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-30  J.J. Boyd / KG4VCF  Created (shared-input filters, rulings
 //                                    (c) and (d)). AI-assisted via
 //                                    Anthropic Claude Code.
@@ -78,6 +80,7 @@
 #include "core/accessories/AlexController.h"
 #include "core/codec/AlexFilterMap.h"
 #include "core/codec/P2CodecSaturn.h"
+#include "core/SharedInputLowPass.h"
 #include "core/SliceOwnership.h"
 #include "core/accessories/N2adrPreset.h"
 #include "models/Band.h"
@@ -894,6 +897,21 @@ private slots:
 
     // A user table with 20 m's pins set and 40 m left empty: 40 m + 20 m
     // sends 20 m's mask. The top band has pins, so the board is not off.
+    // Receive pins set only for a transverter are no filter board: an
+    // ordinary band without pins is not a board that is off.
+    void hl2_transverterPinsAloneAreNoBoard()
+    {
+        OcMatrix oc;
+        QVERIFY(!SharedInputLowPass::hasReceivePins(oc));
+        oc.setPin(Band::VHF0, 2, /*tx=*/false, true);
+        QVERIFY(!SharedInputLowPass::hasReceivePins(oc));
+        const QList<SharedInputLowPass::Candidate> onTwenty{
+            {0, static_cast<quint64>(k20mHz), static_cast<quint64>(k20mHz)}};
+        QVERIFY(!SharedInputLowPass::hl2ReceivePins(oc, onTwenty).boardOff);
+        oc.setPin(Band::Band40m, 2, /*tx=*/false, true);
+        QVERIFY(SharedInputLowPass::hasReceivePins(oc));
+    }
+
     void hl2Auto_userTableFortyEmpty_twentyPins()
     {
         P1Session s(HPSDRHW::HermesLite);

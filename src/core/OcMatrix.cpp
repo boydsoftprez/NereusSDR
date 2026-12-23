@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the shortwave bands keep the HF
+//                pin actions until theirs are written. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the TX pin actions are looked
 //                up, set and saved per group. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -328,11 +331,16 @@ OcMatrix::TXPinAction OcMatrix::pinAction(OcGroup group, int pin) const
 void OcMatrix::setPinAction(OcGroup group, int pin, TXPinAction action)
 {
     if (pin < 0 || pin >= kPinCount) { return; }
+    // The shortwave set follows the HF one until it has been written.
+    const bool shortwaveFollows = group == OcGroup::Hf && !shortwaveActionsStored();
     {
         QWriteLocker locker(&m_lock);
         TXPinAction& stored = m_pinActions[int(group)][pin];
         if (stored == action) { return; }
         stored = action;
+        if (shortwaveFollows) {
+            m_pinActions[int(OcGroup::Swl)][pin] = action;
+        }
     }
     // Issue #191: persist immediately. The HF tab pin-action lambda calls
     // setPinAction() directly without an explicit save(); without this,
@@ -392,6 +400,15 @@ OcMatrix::TXPinAction OcMatrix::actionFromSlug(const QString& slug)
     return TXPinAction::MoxTuneTwoTone;  // default per Thetis Penny.cs:59
 }
 
+bool OcMatrix::shortwaveActionsStored() const
+{
+    const AppSettings& s = AppSettings::instance();
+    for (int pin = 0; pin < kPinCount; ++pin) {
+        if (s.contains(actionKey(OcGroup::Swl, pin))) { return true; }
+    }
+    return false;
+}
+
 void OcMatrix::load()
 {
     if (m_mac.isEmpty()) { return; }
@@ -421,6 +438,11 @@ void OcMatrix::load()
                 m_pinActions[group][pin] = actionFromSlug(
                     s.value(actionKey(OcGroup(group), pin), defaultSlug).toString());
             }
+        }
+        // The shortwave broadcast bands followed the HF set until they had
+        // their own: what the operator set there stays until it is written.
+        if (!shortwaveActionsStored()) {
+            m_pinActions[int(OcGroup::Swl)] = m_pinActions[int(OcGroup::Hf)];
         }
     }
 
@@ -458,7 +480,18 @@ void OcMatrix::save()
     }
 
     const QString defaultSlug = actionSlug(TXPinAction::MoxTuneTwoTone);
+    const bool followsHf = !shortwaveActionsStored();
     for (int group = 0; group < kOcGroupCount; ++group) {
+        if (OcGroup(group) == OcGroup::Swl && followsHf) {
+            // Its own from the first difference on: every pin, a default one
+            // included, since a set that is not there is the HF one (load).
+            if (m_pinActions[group] != m_pinActions[int(OcGroup::Hf)]) {
+                for (int pin = 0; pin < kPinCount; ++pin) {
+                    s.setValue(actionKey(OcGroup::Swl, pin), actionSlug(m_pinActions[group][pin]));
+                }
+            }
+            continue;
+        }
         for (int pin = 0; pin < kPinCount; ++pin) {
             store(actionKey(OcGroup(group), pin), actionSlug(m_pinActions[group][pin]), defaultSlug);
         }

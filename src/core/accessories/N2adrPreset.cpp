@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the preset leaves their pins
+//                alone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-04-30 — Extracted from Hl2IoBoardTab.cpp:950-995 + RadioModel.cpp
 //                :1077-1111 to centralise the per-band write table.
 //                Adds 13 SWL bands × pin-7 RX entries previously missing.
@@ -74,7 +76,13 @@ void applyN2adrPreset(OcMatrix& oc, bool enabled)
     // Step 1 — wipe every cell on every band/pin/{rx,tx}.  mi0bot does this
     // unconditionally before populating (setup.cs:14315-14322 case true and
     // :14414-14422 case false [v2.10.3.13-beta2]).
+    // Ours differs: not the transverters' bands. mi0bot's boxes here are the
+    // HF bands' alone; a transverter's pins are the operator's own and switch
+    // its hardware, and this runs, and is saved, at every connect.
     for (int b = 0; b < int(Band::Count); ++b) {
+        if (isTransverterBand(static_cast<Band>(b))) {
+            continue;
+        }
         for (int pin = 0; pin < 7; ++pin) {
             oc.setPin(static_cast<Band>(b), pin, /*tx=*/false, false);
             oc.setPin(static_cast<Band>(b), pin, /*tx=*/true,  false);

@@ -7,9 +7,14 @@
 // table that backs both Hl2IoBoardTab::onN2adrToggled (UI toggle) and
 // RadioModel::handleConnect (app-launch reconcile) so future upstream
 // resyncs touch one helper, not two duplicates.
+//
+// Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the preset leaves their pins
+//                alone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
+#include "core/AppSettings.h"
 #include "core/OcMatrix.h"
 #include "core/accessories/N2adrPreset.h"
 #include "models/Band.h"
@@ -110,7 +115,7 @@ private slots:
 
         applyN2adrPreset(oc, /*enabled=*/false);
 
-        // All cells clear.
+        // All of the radio's own bands clear.
         for (int b = 0; b < int(Band::Count); ++b) {
             for (int pin = 0; pin < 7; ++pin) {
                 QVERIFY(!oc.pinEnabled(static_cast<Band>(b), pin, /*tx=*/false));
@@ -155,6 +160,60 @@ private slots:
                          twice.pinEnabled(static_cast<Band>(b), pin, true));
             }
         }
+    }
+
+    // The board filters the radio's own bands. A transverter's pins are the
+    // operator's and switch its hardware: every connect runs the preset and
+    // saves, so they must come through it, on disk too.
+    void transverter_pins_survive_the_preset_data()
+    {
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<bool>("receiveOnly");
+        QTest::newRow("on") << true << false;
+        QTest::newRow("off") << false << false;
+        QTest::newRow("on, receive only station") << true << true;
+        QTest::newRow("off, receive only station") << false << true;
+    }
+    void transverter_pins_survive_the_preset()
+    {
+        QFETCH(bool, enabled);
+        QFETCH(bool, receiveOnly);
+        AppSettings::instance().clear();
+        const QString mac = QStringLiteral("00:1c:c0:a2:13:dd");
+        {
+            OcMatrix setup;
+            setup.setMacAddress(mac);
+            setup.setPin(Band::VHF0, /*pin=*/2, /*tx=*/true, true);
+            setup.setPin(Band::VHF0, /*pin=*/1, /*tx=*/false, true);
+            setup.setPin(Band::VHF13, /*pin=*/6, /*tx=*/true, true);
+            setup.setPin(Band::Band20m, /*pin=*/0, /*tx=*/false, true);
+            setup.save();
+        }
+        const auto kept = [](const OcMatrix& oc) {
+            return oc.maskFor(Band::VHF0, true) == 0x04 && oc.maskFor(Band::VHF0, false) == 0x02
+                && oc.maskFor(Band::VHF13, true) == 0x40;
+        };
+        // What a connect does: load, preset, save. Twice, as two connects.
+        for (int connect = 0; connect < 2; ++connect) {
+            OcMatrix oc;
+            oc.setMacAddress(mac);
+            oc.load();
+            QVERIFY(kept(oc));
+            if (receiveOnly) {
+                applyN2adrPresetReceiveOnly(oc, enabled);
+            } else {
+                applyN2adrPreset(oc, enabled);
+            }
+            QVERIFY(kept(oc));
+            QVERIFY(!oc.pinEnabled(Band::Band20m, 0, false));
+            oc.save();
+        }
+        OcMatrix reread;
+        reread.setMacAddress(mac);
+        reread.load();
+        QVERIFY(kept(reread));
+        QCOMPARE(reread.pinEnabled(Band::Band40m, 2, false), enabled);
+        AppSettings::instance().clear();
     }
 };
 

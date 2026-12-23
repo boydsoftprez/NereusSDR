@@ -51,6 +51,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their pins do not count as receive
+//                filters. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-30 - Written for NereusSDR by J.J. Boyd (KG4VCF), with
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-09-30 - Review fix: the notes describe the upstream rules and
@@ -172,13 +174,16 @@ struct Hl2ReceivePins {
     bool        boardOff {false};  // pins is 0x00 on a board with receive pins set
 };
 
-// Whether any band has receive pins set: an N2ADR (or other) board is
-// configured. With none set the pins are 0x00 on every band, as they
+// Whether any of the radio's own bands has receive pins set: an N2ADR (or
+// other) board is configured. A transverter's pins switch the transverter. With none set the pins are 0x00 on every band, as they
 // always were, and nothing is reported off.
 inline bool hasReceivePins(const OcMatrix& oc)
 {
     for (int b = 0; b < static_cast<int>(Band::Count); ++b) {
-        if (oc.maskFor(static_cast<Band>(b), /*tx=*/false) != 0) { return true; }
+        if (!isTransverterBand(static_cast<Band>(b))
+            && oc.maskFor(static_cast<Band>(b), /*tx=*/false) != 0) {
+            return true;
+        }
     }
     return false;
 }
