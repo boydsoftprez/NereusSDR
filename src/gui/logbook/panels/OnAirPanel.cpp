@@ -142,8 +142,13 @@ public:
             - put(middle, spotMhz(spot.hz) + u' ' + spot.mode, Workspace::monoFont(option.font, 11), quiet, Qt::AlignRight));
         put(middle, spot.country, font(13, false), plain, Qt::AlignLeft);
         QRect last = lineAt(2);
-        const QString where = m_contact->places()->words(spot.park, spot.summit);
+        QString where = m_contact->places()->words(spot.park, spot.summit);
         last.setLeft(last.left() + put(last, SpotRanking::words(spot), font(12, false), quiet, Qt::AlignLeft) + 8);
+        // In a narrow row the reference counts for more than what kind it is.
+        const QString first = (spot.park.isEmpty() ? spot.summit : spot.park).section(u',', 0, 0);
+        if (!first.isEmpty() && QFontMetrics(font(12, false)).horizontalAdvance(where) > last.width()) {
+            where = where.mid(std::max<qsizetype>(0, where.indexOf(first)));
+        }
         if (!where.isEmpty() && last.width() > 0) {
             put(last, where, font(12, false), WorkspacePreview::statusColour(QColor(QLatin1String(Style::kGreenText)), "ok"), Qt::AlignLeft);
         }
