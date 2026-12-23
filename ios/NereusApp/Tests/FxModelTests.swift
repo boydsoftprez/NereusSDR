@@ -123,6 +123,8 @@ struct FxModelTests {
             core.setStatus(status)
             #expect(await Eventually.holds { rig.fx.warning && rig.fx.statusText?.contains(words) == true })
         }
+        core.setStatus("bypassed", reason: "Bypassed during RADE.")
+        #expect(await Eventually.holds { rig.fx.statusText == "Bypassed during RADE." })
     }
 
     @Test("a Core without plugins leaves FX greyed with the reason")

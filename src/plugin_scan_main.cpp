@@ -7,6 +7,8 @@
 // in src/core/plugins/PluginScan.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Passes Qt's arguments on. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -18,5 +20,5 @@
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
-    return NereusSDR::PluginScan::runScanHelper(argc, argv);
+    return NereusSDR::PluginScan::runScanHelper(QCoreApplication::arguments().mid(1));
 }

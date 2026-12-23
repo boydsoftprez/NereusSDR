@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See PluginChooserDialog.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Says when an older app may lose its connection. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 8). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - Receive plugins phase 2: reads a PluginListSource, here or the Core's.
@@ -126,6 +128,10 @@ void PluginChooserDialog::updateStatus()
         return;
     }
     QStringList lines;
+    if (m_catalog->olderAppConnected()) {
+        lines << tr("A phone or computer with an older version of NereusSDR is connected. "
+                    "It may lose its connection while a plugin starts.");
+    }
     if (m_plugins.isEmpty()) {
         lines << tr("No plugins found. Install one in the standard plugin folders, or set "
                     "a plugin folder in Setup, NR/ANF, Plugins.");

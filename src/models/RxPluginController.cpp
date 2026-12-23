@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See RxPluginController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Review fixes: see RxPluginController.h; also bypassed
+//                 during RADE, and a limit on a saved state's size. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - shareBudget: a plugin running alone may use half a block.
 //                 An overrun bypass is logged once, not at every look
 //                 while FX is off. Brian Sutton (W4KZO), AI-assisted via
@@ -37,6 +40,7 @@
 
 #include "models/RxPluginController.h"
 
+#include "core/AppSettings.h"
 #include "core/RxChannel.h"
 #include "core/session/RxPluginsFacade.h"
 #include "models/SliceModel.h"
@@ -85,6 +89,7 @@ public:
             if (!m_state->hasCatalog()) {
                 setScannedForChooser(false);   // another Core may be next
             }
+            setOlderAppConnected(m_state->olderAppConnected());
             if (m_state->scanning()) {
                 emit scanStarted();
             } else {
@@ -169,6 +174,10 @@ RxPluginController::RxPluginController(Hooks hooks, QObject* parent)
     connect(&m_remoteSend, &QTimer::timeout, this, &RxPluginController::flushRemoteParameters);
     m_timer.setInterval(kTickMs);
     connect(&m_timer, &QTimer::timeout, this, &RxPluginController::tick);
+#ifdef HAVE_PLUGIN_HOST
+    connect(&PluginCatalog::instance(), &PluginListSource::scanFinished, this,
+            &RxPluginController::loadFoundPlugins);
+#endif
 }
 
 RxPluginController::~RxPluginController() = default;
@@ -266,8 +275,10 @@ void RxPluginController::applyRemote(SliceModel* slice)
     QString text;
     switch (status) {
     case Status::Bypassed:
-        text = tr("Bypassed: the plugin was too slow, so the other "
-                  "receivers could keep up. Turn FX off and on to try again.");
+        // The Core says which of its reasons it is; one before that did not.
+        text = !s.reason.isEmpty() ? s.reason
+            : tr("Bypassed: the plugin was too slow, so the other "
+                 "receivers could keep up. Turn FX off and on to try again.");
         break;
     case Status::NotInstalled:
         text = tr("This plugin is not installed on the computer running the Core.");
@@ -333,6 +344,7 @@ void RxPluginController::attachSlice(SliceModel* slice)
         Entry* entry = entryFor(slice);
         if (entry != nullptr && entry->channel != nullptr
             && entry->channel->pluginSlot().plugin() != nullptr) {
+            entry->badOutputResets = 0;
             entry->channel->pluginSlot().setOn(on);
         }
         shareBudget();
@@ -346,8 +358,31 @@ void RxPluginController::attachSlice(SliceModel* slice)
     connect(slice, &SliceModel::rxPluginStateChanged, this, [this, slice]() {
         if (m_hooks.scheduleSave) { m_hooks.scheduleSave(slice); }
     });
+    // RADE switches the plugin off and back on (RxChannel::processIq).
+    connect(slice, &SliceModel::dspModeChanged, this, [this, slice]() { updateStatus(slice); });
     updateStatus(slice);
     emit stateChanged();
+}
+
+void RxPluginController::closeSlice(SliceModel* slice)
+{
+    Entry* entry = entryFor(slice);
+    if (entry == nullptr || isRemote()) {
+        return;
+    }
+    ++entry->loadGeneration;
+    entry->loadPending = false;
+    entry->waitsForTransmit = false;
+#ifdef HAVE_PLUGIN_HOST
+    RxChannel* rx = m_hooks.channelFor ? m_hooks.channelFor(slice->sliceIndex()) : nullptr;
+    if (rx != nullptr && rx == entry->channel) {
+        unload(*entry, rx);
+        if (rx->pluginSlot().hasRetiring()) {
+            m_closing[slice->sliceIndex()] = rx;   // tick() frees it
+        }
+    }
+#endif
+    noteTransmitHold();
 }
 
 void RxPluginController::unload(Entry& entry, RxChannel* rx)
@@ -367,6 +402,8 @@ void RxPluginController::unload(Entry& entry, RxChannel* rx)
     const bool had = !entry.loadedId.isEmpty();
     entry.loadedId.clear();
     entry.lastSavedState.clear();
+    entry.badOutputResets = 0;
+    entry.stateTooLargeLogged = false;
     if (had && entry.slice) {
         emit pluginChanged(entry.slice.data());
     }
@@ -398,6 +435,7 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     // Whatever was waiting to load is overtaken by this call.
     ++entry->loadGeneration;
     entry->loadPending = false;
+    entry->waitsForTransmit = false;
     const QString id = slice->rxPluginId();
     if (rx == nullptr || id.isEmpty() || !cannotRunReason().isEmpty()) {
         if (rx == nullptr && !id.isEmpty() && cannotRunReason().isEmpty()) {
@@ -418,6 +456,7 @@ void RxPluginController::applyToChannel(SliceModel* slice)
         return;
     }
     if (entry->loadedId == id && rx->pluginSlot().plugin() != nullptr) {
+        entry->badOutputResets = 0;
         rx->pluginSlot().setOn(slice->rxPluginOn());
         shareBudget();
         updateStatus(slice);
@@ -430,7 +469,10 @@ void RxPluginController::applyToChannel(SliceModel* slice)
     // plugin's initialize and setActive, and a slow plugin holds it for
     // seconds. Say Loading now and start a moment later, once the window
     // has redrawn, so FX shows why the window stopped.
+    // During a transmission nothing is held yet: the hold would switch the
+    // radio's CW keyer off mid-over. loadNow takes it once that ends.
     entry->loadPending = true;
+    entry->waitsForTransmit = m_hooks.isTransmitting && m_hooks.isTransmitting();
     noteTransmitHold();
     const quint64 generation = entry->loadGeneration;
     qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "shows Loading; plugin" << id
@@ -455,8 +497,23 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     }
     if (m_hooks.isTransmitting && m_hooks.isTransmitting()) {
         // The load holds this thread, which also ends the transmission.
+        entry->waitsForTransmit = true;
+        noteTransmitHold();
         const QPointer<SliceModel> guard(slice);
         QTimer::singleShot(kTransmitWaitMs, this, [this, guard, generation]() {
+            if (guard) {
+                loadNow(guard.data(), generation);
+            }
+        });
+        return;
+    }
+    if (entry->waitsForTransmit) {
+        // It has ended: hold transmit now, and start once the radio's keyer
+        // and the remote windows have had time to hear of it.
+        entry->waitsForTransmit = false;
+        noteTransmitHold();
+        const QPointer<SliceModel> guard(slice);
+        QTimer::singleShot(kLoadStartDelayMs, this, [this, guard, generation]() {
             if (guard) {
                 loadNow(guard.data(), generation);
             }
@@ -490,6 +547,7 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
         qCInfo(lcPlugins) << "slice" << slice->sliceIndex() << "plugin" << id
                           << "did not load (not in the catalog, or refused)";
         updateStatus(slice);
+        searchForMissing(id);
         return;   // not installed here: shown, not logged as an error (V12)
     }
     const QByteArray state = slice->rxPluginState();
@@ -572,10 +630,21 @@ void RxPluginController::updateStatus(SliceModel* slice)
     const RxPluginSlot& slot = entry->channel->pluginSlot();
     if (!slice->rxPluginOn()) {
         slice->setRxPluginStatus(Status::Off, {}, d.name, d.vendor);
+    } else if (isRadeDspMode(slice->dspMode())) {
+        slice->setRxPluginStatus(Status::Bypassed,
+                                 tr("Bypassed during RADE to protect the modem signal. "
+                                    "Your settings are saved."),
+                                 d.name, d.vendor);
     } else if (slot.bypass() == RxPluginSlot::Bypass::Overrun) {
         slice->setRxPluginStatus(Status::Bypassed,
                                  tr("Bypassed: the plugin was too slow, so the other "
                                     "receivers could keep up. Turn FX off and on to try again."),
+                                 d.name, d.vendor);
+    } else if (slot.bypass() == RxPluginSlot::Bypass::NotANumber
+               && entry->badOutputResets >= kMaxBadOutputResets) {
+        slice->setRxPluginStatus(Status::Bypassed,
+                                 tr("Bypassed: the plugin kept sending unusable audio. "
+                                    "Turn FX off and on to try again."),
                                  d.name, d.vendor);
     } else {
         slice->setRxPluginStatus(Status::On, {}, d.name, d.vendor);
@@ -594,12 +663,21 @@ void RxPluginController::choose(SliceModel* slice, const PluginDescriptor& chose
                     {QStringLiteral("identifier"), chosen.identifier}});
         return;
     }
+    const bool skipped = m_loadGuard.isSkipped(chosen.identifier);
     m_loadGuard.allow(chosen.identifier);
     slice->setRxPluginStatus(slice->rxPluginStatus(), slice->rxPluginStatusText(), chosen.name,
                              chosen.vendor);
-    slice->setRxPluginState({});
     if (slice->rxPluginId() == chosen.identifier) {
-        applyToChannel(slice);   // the same one again: a fresh load
+        // The same one again keeps its settings, unless they may be what
+        // stopped its last start.
+        if (skipped) {
+            slice->setRxPluginState({});
+        }
+        applyToChannel(slice);
+    } else {
+        AppSettings::instance().remove(
+            SliceModel::rxPluginStateKey(slice->sliceIndex(), slice->rxPluginId()));
+        slice->setRxPluginState({});
     }
     slice->setRxPluginId(chosen.identifier);
     slice->setRxPluginOn(true);
@@ -616,6 +694,8 @@ void RxPluginController::clear(SliceModel* slice)
         return;
     }
     slice->setRxPluginOn(false);
+    AppSettings::instance().remove(
+        SliceModel::rxPluginStateKey(slice->sliceIndex(), slice->rxPluginId()));
     slice->setRxPluginState({});
     slice->setRxPluginId({});
 }
@@ -754,10 +834,72 @@ void RxPluginController::captureState(SliceModel* slice)
         return;
     }
     const QByteArray state = p->saveState();
+    if (state.size() > kMaxSavedStateBytes) {
+        if (!entry->stateTooLargeLogged) {
+            entry->stateTooLargeLogged = true;
+#ifdef HAVE_PLUGIN_HOST
+            qCWarning(lcPlugins) << "slice" << slice->sliceIndex() << "plugin settings not saved:"
+                                 << state.size() << "bytes, limit" << kMaxSavedStateBytes;
+#endif
+        }
+        return;
+    }
     if (!state.isEmpty() && state != entry->lastSavedState) {
         entry->lastSavedState = state;
         slice->setRxPluginState(state);
     }
+}
+
+void RxPluginController::captureAll()
+{
+    if (isRemote()) {
+        return;
+    }
+    QList<QPointer<SliceModel>> slices;
+    for (const auto& [key, entry] : m_entries) {
+        slices.push_back(entry.slice);
+    }
+    for (const QPointer<SliceModel>& slice : slices) {
+        if (slice) {
+            captureState(slice.data());
+        }
+    }
+}
+
+void RxPluginController::searchForMissing(const QString& id)
+{
+#ifdef HAVE_PLUGIN_HOST
+    PluginCatalog& catalog = PluginCatalog::instance();
+    if (m_searchedFor.contains(id) || catalog.find(id)) {
+        return;
+    }
+    m_searchedFor.insert(id);
+    qCInfo(lcPlugins) << "looking for plugin" << id << ": it is chosen but not in the list";
+    catalog.startScan();   // nothing when one is running; scanFinished follows
+#else
+    Q_UNUSED(id);
+#endif
+}
+
+void RxPluginController::loadFoundPlugins()
+{
+#ifdef HAVE_PLUGIN_HOST
+    if (isRemote()) {
+        return;
+    }
+    QList<QPointer<SliceModel>> found;
+    for (const auto& [key, entry] : m_entries) {
+        if (entry.slice && entry.slice->rxPluginStatus() == Status::NotInstalled
+            && PluginCatalog::instance().find(entry.slice->rxPluginId())) {
+            found.push_back(entry.slice);
+        }
+    }
+    for (const QPointer<SliceModel>& slice : found) {
+        if (slice) {
+            applyToChannel(slice.data());
+        }
+    }
+#endif
 }
 
 bool RxPluginController::holdsTransmit() const
@@ -766,7 +908,9 @@ bool RxPluginController::holdsTransmit() const
         return true;
     }
     return std::any_of(m_entries.cbegin(), m_entries.cend(),
-                       [](const auto& item) { return item.second.loadPending; });
+                       [](const auto& item) {
+        return item.second.loadPending && !item.second.waitsForTransmit;
+    });
 }
 
 void RxPluginController::noteTransmitHold()
@@ -797,7 +941,9 @@ void RxPluginController::shareBudget()
             continue;
         }
         RxPluginSlot& slot = rx->pluginSlot();
-        if (slot.plugin() != nullptr && slot.isOn()
+        const bool badOutput = slot.bypass() == RxPluginSlot::Bypass::NotANumber
+            && entry.badOutputResets >= kMaxBadOutputResets;
+        if (slot.plugin() != nullptr && slot.isOn() && !badOutput && !rx->modemNoiseBypass()
             && slot.bypass() != RxPluginSlot::Bypass::Overrun) {
             running.push_back(&slot);
         }
@@ -816,6 +962,19 @@ void RxPluginController::tick()
     ++m_ticks;
     const bool saveNow = (m_ticks % kStateSaveTicks) == 0;
     bool busy = false;
+    for (auto it = m_closing.begin(); it != m_closing.end();) {
+        // A channel that is gone took what was left with it.
+        RxChannel* rx = m_hooks.channelFor ? m_hooks.channelFor(it->first) : nullptr;
+        if (rx != nullptr && rx == it->second) {
+            rx->pluginSlot().collectRetired();
+            if (rx->pluginSlot().hasRetiring()) {
+                busy = true;
+                ++it;
+                continue;
+            }
+        }
+        it = m_closing.erase(it);
+    }
     for (auto& [key, entry] : m_entries) {
         SliceModel* slice = entry.slice.data();
         if (slice == nullptr) {
@@ -849,7 +1008,19 @@ void RxPluginController::tick()
                               << "us without its longest call," << slot.lastSlowLongestNs() / 1000
                               << "us longest; budget" << slot.lastSlowBudgetNs() / 1000 << "us";
         }
-        if (slot.bypass() == RxPluginSlot::Bypass::NotANumber) {
+        if (slot.bypass() != RxPluginSlot::Bypass::NotANumber) {
+            if (entry.badOutputResets > 0 && ++entry.goodTicks >= kGoodTicksToForgive) {
+                entry.badOutputResets = 0;
+            }
+        } else if (entry.badOutputResets >= kMaxBadOutputResets) {
+            if (slice->rxPluginOn() && slice->rxPluginStatus() != Status::Bypassed) {
+                qCInfo(lcPlugins) << "slice" << slice->sliceIndex()
+                                  << "plugin bypassed: its output is still not a number after"
+                                  << kMaxBadOutputResets << "resets";
+            }
+        } else {
+            ++entry.badOutputResets;
+            entry.goodTicks = 0;
             qCInfo(lcPlugins) << "slice" << slice->sliceIndex()
                               << "plugin output was not a number; reset ("
                               << slot.nanBlocks() << "blocks so far)";

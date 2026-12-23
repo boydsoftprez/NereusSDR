@@ -53,6 +53,8 @@ public struct RxPlugins: Equatable, Sendable {
         public let vendor: String
         public let on: Bool
         public let status: Status
+        /// The Core's words for ``Status/bypassed``; empty otherwise.
+        public let reason: String
         public let delayMs: Double
         /// How many controls the plugin has; ``controls`` holds the first.
         public let controlCount: Int
@@ -62,6 +64,8 @@ public struct RxPlugins: Equatable, Sendable {
     /// False on a Core built without plugins.
     public let available: Bool
     public let scanning: Bool
+    /// An app too old to wait for a starting plugin is connected to the Core.
+    public let olderAppConnected: Bool
     public let plugins: [Plugin]
     /// The files the Core could not read; an empty name is a search that did
     /// not finish.
@@ -83,11 +87,12 @@ public struct RxPlugins: Equatable, Sendable {
         }
         available = catalog.available
         scanning = catalog.scanning
+        olderAppConnected = catalog.olderAppConnected ?? false
         plugins = catalog.plugins.filter { !$0.id.isEmpty }
         failures = catalog.failures
         self.slices = document.slices.map { raw in
             Slice(slice: raw.slice, pluginId: raw.id, name: raw.name, vendor: raw.vendor, on: raw.on,
-                  status: Status(rawValue: raw.status) ?? .unavailable,
+                  status: Status(rawValue: raw.status) ?? .unavailable, reason: raw.reason ?? "",
                   delayMs: raw.delayMs, controlCount: raw.controlCount,
                   controls: raw.controls.prefix(Self.maximumControls).compactMap { control in
                       guard let id = UInt32(exactly: control.id) else {
@@ -104,6 +109,7 @@ public struct RxPlugins: Equatable, Sendable {
     private struct CatalogDocument: Decodable {
         let available: Bool
         let scanning: Bool
+        let olderAppConnected: Bool?
         let plugins: [Plugin]
         let failures: [String]
     }
@@ -119,6 +125,7 @@ public struct RxPlugins: Equatable, Sendable {
         let vendor: String
         let on: Bool
         let status: String
+        let reason: String?
         let delayMs: Double
         let controlCount: Int
         let controls: [RawControl]

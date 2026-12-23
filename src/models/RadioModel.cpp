@@ -1773,6 +1773,9 @@
 //                 handler, so activateSliceChannel never reached its plugin
 //                 step. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-23 - Receive plugins: a closing slice lets go of its plugin first,
+//                 and a blocking save takes every plugin's settings. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - Receive plugins phase 2: the rxPlugins object, and a remote window's
 //                 plugin commands.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic
@@ -19224,6 +19227,7 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     //
     SliceModel* victim = m_slices.at(position);
     if (role() == Role::Local && persist) {
+        if (m_rxPlugins != nullptr) { m_rxPlugins->captureState(victim); }
         saveSliceState(victim);
         m_dirtySettingsSliceIds.remove(victim->sliceIndex());
         m_settingsSaveScheduled = true;
@@ -19307,6 +19311,12 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     // deleted; it never held a pointer to it.
     publishSliceAudioView();
     if (!currentVictim()) { return; }
+    // Receive plugins: the channel outlives the slice, so the plugin's
+    // window and the plugin go now, while the window still exists.
+    if (m_rxPlugins != nullptr) {
+        m_rxPlugins->closeSlice(slice);
+        if (!currentVictim()) { return; }
+    }
     // R-R3-40: a slice created later with this ID must not inherit this
     // one's load snapshot or measure from its baseline.
     m_dspLoadSampler.forget(sliceId);
@@ -31582,6 +31592,9 @@ void RadioModel::noteOfflineReceiverPropertyEdit()
 // re-save the same state, which is harmless.
 void RadioModel::flushPendingSettingsSave()
 {
+    // A plugin's controls are otherwise looked at every few seconds, so the
+    // last ones moved before a quit or disconnect are taken here.
+    if (m_rxPlugins != nullptr) { m_rxPlugins->captureAll(); }
     flushPendingSettingsSave(SettingsSaveMode::Blocking);
 }
 

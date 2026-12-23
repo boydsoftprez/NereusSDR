@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - rxPluginStateKey: a plugin's state is no longer saved under
+//                 a Slice key. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Track the pending WDSP gain source.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
@@ -1556,8 +1559,8 @@ public:
     // Not Q_PROPERTYs on purpose: the station link mirrors every
     // Q_PROPERTY, and remote plugin control is phase 2 (design 4.6), which
     // adds them with their MirrorPolicy entries. Saved with the slice,
-    // band-agnostic: RxPluginId, RxPluginOn ("True"/"False"), RxPluginState
-    // (base64).
+    // band-agnostic: RxPluginId, RxPluginOn ("True"/"False"), and under
+    // rxPluginStateKey the state (base64).
     // The plugin's identifier ("vst3:<class id>"); empty for none.
     QString rxPluginId() const { return m_rxPluginId; }
     void setRxPluginId(const QString& id);
@@ -1566,6 +1569,11 @@ public:
     // The plugin's own saved state (AudioPlugin::saveState).
     QByteArray rxPluginState() const { return m_rxPluginState; }
     void setRxPluginState(const QByteArray& state);
+    // Where the state is saved. Not a Slice key: the Core sends those to
+    // every device, and only the computer running the plugin reads this. By
+    // plugin, so a device layout that brings the slice another plugin does
+    // not hand it this one's state.
+    static QString rxPluginStateKey(int sliceIndex, const QString& pluginId);
 
     // What the slot is doing, set by RxPluginController (not saved).
     enum class RxPluginStatus {

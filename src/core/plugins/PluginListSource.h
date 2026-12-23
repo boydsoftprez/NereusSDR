@@ -11,6 +11,8 @@
 // Main thread only.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - olderAppConnected. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - Created for receive plugins phase 2 (remote control).
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
 //                 Code.
@@ -62,6 +64,11 @@ public:
     bool scannedForChooser() const { return m_scannedForChooser; }
     void setScannedForChooser(bool scanned) { m_scannedForChooser = scanned; }
 
+    // A phone or computer connected to the Core does not know that a
+    // starting plugin holds it (rxPlugins 1), and may give the link up.
+    bool olderAppConnected() const { return m_olderAppConnected; }
+    void setOlderAppConnected(bool connected) { m_olderAppConnected = connected; }
+
 signals:
     void scanStarted();
     // Also when a remote window's list changed.
@@ -69,6 +76,7 @@ signals:
 
 private:
     bool m_scannedForChooser{false};
+    bool m_olderAppConnected{false};
 };
 
 } // namespace NereusSDR

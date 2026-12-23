@@ -199,6 +199,9 @@ struct FxSheet: View {
     }
 
     @ViewBuilder private var chooser: some View {
+        if fx.olderAppConnected {
+            words("A phone or computer with an older version of NereusSDR is connected. It may lose its connection while a plugin starts.")
+        }
         ForEach(fx.plugins) { plugin in
             let chosen = plugin.id == fx.slice?.pluginId
             Button {

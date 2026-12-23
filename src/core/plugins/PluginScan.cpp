@@ -6,6 +6,8 @@
 // (third_party/vst3sdk, v3.8.1_build_84).
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - runScanHelper takes Qt's arguments. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -203,12 +205,8 @@ bool parseLine(const QByteArray& line, Line* out)
     return false;
 }
 
-int runScanHelper(int argc, char** argv)
+int runScanHelper(const QStringList& args)
 {
-    QStringList args;
-    for (int i = 1; i < argc; ++i) {
-        args << QString::fromLocal8Bit(argv[i]);
-    }
     if (args.value(0) == QStringLiteral("--describe") && args.size() == 2) {
         QString error;
         const auto descriptors = describeModule(args.at(1), &error);

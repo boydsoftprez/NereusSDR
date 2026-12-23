@@ -2928,7 +2928,7 @@ if(NEREUS_ENABLE_PLUGINS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:nereus-plugin-scan>" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/"
             # Ad hoc, as the capture helper is signed below; before the
             # bundle's own signature, which does not re-sign nested code.
-            COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/nereus-plugin-scan"
+            COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/app-entitlements.plist" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/nereus-plugin-scan"
             COMMENT "Copying and signing nereus-plugin-scan in NereusSDR.app/Contents/Helpers"
             VERBATIM)
     elseif(WIN32)
@@ -4427,7 +4427,7 @@ if(APPLE)
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Frameworks/$<TARGET_FILE_NAME:NereusCore>"
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Frameworks/$<TARGET_FILE_NAME:NereusSDRLib>"
         COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/app-entitlements.plist" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/nereus-audio-capture"
-        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/NereusStation.app"
+        COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/app-entitlements.plist" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/NereusStation.app"
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:NereusSDR>"
         COMMENT "Sign the private libraries, both helpers, and then the app bundle"
         VERBATIM

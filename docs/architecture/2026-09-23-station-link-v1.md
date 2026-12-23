@@ -3907,19 +3907,22 @@ Notes on the keys:
   send the plugin list again, and `revision`, which moves by one each time
   either changes.
   - `catalog`: `available` (false on a Core built without plugins),
-    `scanning`, `plugins` (`id`, `name`, `vendor`; the `id` is what
+    `scanning`, `olderAppConnected` (an app that did not declare `rxPlugins`
+    is connected, and may give the link up while a plugin starts), `plugins`
+    (`id`, `name`, `vendor`; the `id` is what
     `rxPlugins.choose` takes) and `failures` (the file names the last scan
     could not read; an empty one means the search itself did not finish).
     No folder is sent.
   - `slices`: `slices`, one entry for each of the Core's slices: `slice`,
     `id` (empty when none is chosen), `name`, `vendor`, `on`, `status`
-    (`none`, `off`, `on`, `bypassed` for a plugin too slow for its receiver,
+    (`none`, `off`, `on`, `bypassed` for a plugin that is on but not run now,
     `notInstalled`, `unavailable` for one that does not run on receive audio,
     `loading`, `skipped` for one whose last start the Core did not survive,
-    not tried again until it is chosen), `delayMs`, `controlCount`, and `controls`, the first 24
+    not tried again until it is chosen), `reason` (the Core's words for
+    `bypassed`: too slow, unusable audio, or RADE; else empty), `delayMs`, `controlCount`, and `controls`, the first 24
     (`id`, `name`, `unit`, `value` and `default` from 0 to 1, `steps`: 0
     continuous, 1 a switch, more for that many steps, and `text`, the
-    plugin's own words for `value`). A client words each status itself and
+    plugin's own words for `value`). A client words each other status itself and
     shows one it does not know as unavailable. A control the plugin moves by
     itself, or that is moved in the plugin's own window, is sent within a
     second.

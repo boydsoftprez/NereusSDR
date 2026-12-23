@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-23: noteOlderApps, for the plugin choosers. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-21: Receive plugins phase 2: rxPluginsVersion 1, the rxPlugins
 //               object and the rxPlugins.* gate (peerGetsRxPlugins). Brian
 //               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
@@ -1349,7 +1351,9 @@
 #include <utility>
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
+#include "core/plugins/PluginListSource.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
 #include "core/accessories/HfAutoMonitor.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
@@ -5201,6 +5205,11 @@ StationServer::~StationServer()
 
     const bool canonical = m_radioModel && m_radioModel->m_diversityStationServer == this;
     if (canonical) { m_radioModel->m_diversityStationServer.clear(); }
+    // Nobody is connected any more; the list itself outlives this server.
+    if (m_radioModel && m_radioModel->rxPlugins() != nullptr
+        && m_radioModel->rxPlugins()->pluginList() != nullptr) {
+        m_radioModel->rxPlugins()->pluginList()->setOlderAppConnected(false);
+    }
 
     // Roundtable plan Task 11: setUpRoundtable() pointed the model's
     // RoundtableState at this server's settings, and the model may outlive
@@ -6274,6 +6283,7 @@ void StationServer::dropPeer(SessionTransport* transport, const QString& reason,
     // Control logging lane: its skipped counts and folded answers.
     m_controlLog.closed(transport, controlLogPeer(*it));
     m_peers.erase(it);
+    noteOlderApps();
     // Parity Task 19: nothing more from any record stream.
     for (auto& [name, stream] : m_recordStreams) {
         Q_UNUSED(name);
@@ -8853,6 +8863,10 @@ void StationServer::promoteToSession(SessionTransport* transport)
         return;
     }
     m_peers[transport].snapshotComplete = true;
+    noteOlderApps();
+    if (!m_peers.contains(transport)) {
+        return;
+    }
     // iPhone app plan Task 34: txPermitted can be true only from here, so a
     // permitted session is sent its capabilities again now.
     publishTxPermitted();
@@ -11061,6 +11075,18 @@ bool StationServer::peerGetsRxPlugins(SessionTransport* transport) const
         && m_radioModel->role() != RadioModel::Role::Remote
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, QByteArrayLiteral("rxPlugins"), 1);
+}
+
+void StationServer::noteOlderApps()
+{
+    if (m_radioModel.isNull() || m_radioModel->rxPluginsFacade() == nullptr) {
+        return;
+    }
+    bool older = false;
+    for (auto it = m_peers.cbegin(); it != m_peers.cend(); ++it) {
+        older = older || (it->authenticated && it->snapshotComplete && !peerGetsRxPlugins(it.key()));
+    }
+    m_radioModel->rxPluginsFacade()->setOlderAppConnected(older);
 }
 
 bool StationServer::peerGetsZeroBeat(SessionTransport* transport) const

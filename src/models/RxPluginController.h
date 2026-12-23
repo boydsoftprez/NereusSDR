@@ -17,6 +17,11 @@
 // command. The GUI makes the same calls on either side.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Review fixes: closeSlice and captureAll; a load asked for
+//                 during a transmission holds nothing until it ends; bad
+//                 output is given up on after a few resets; a saved plugin
+//                 missing from the list is looked for once. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23: shareBudget. Brian Sutton (W4KZO), AI-assisted via
 //               Anthropic Claude Code.
 //   2026-12-22: holdsTransmit: no key while a plugin starts. A plugin whose
@@ -52,6 +57,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 
 #include <functional>
@@ -90,6 +96,14 @@ public:
     // How long a started plugin is watched before its start counts as
     // finished: a crash in its first moments of audio is one of its start.
     static constexpr int kSettleMs = 5000;
+    // A plugin whose output is not a number is reset this many times, and
+    // then stays bypassed until FX is turned off and on. The count starts
+    // again after kGoodTicksToForgive looks (10 s) without a bad one.
+    static constexpr int kMaxBadOutputResets = 5;
+    static constexpr int kGoodTicksToForgive = 200;
+    // A plugin's state larger than this is not saved: the settings file is
+    // written whole at every save.
+    static constexpr qsizetype kMaxSavedStateBytes = 4 * 1024 * 1024;
     // A remote window sends a moving control at most this often.
     static constexpr int kRemoteSendMs = 50;
 
@@ -120,6 +134,12 @@ public:
     // (Re)loads the slice's plugin into its current channel; call after
     // the channel is built and its settings pushed.
     void applyToChannel(SliceModel* slice);
+    // The slice is being removed: its window closes and its plugin goes
+    // now, while both are alive. Its receiver stays for the next slice.
+    void closeSlice(SliceModel* slice);
+    // Saves every loaded plugin's state into its slice now (quit,
+    // disconnect, handover).
+    void captureAll();
 
     // ── The GUI ──────────────────────────────────────────────────────
     // This window controls a Core on another computer.
@@ -129,8 +149,9 @@ public:
     // The plugins that can be chosen: this computer's, or in a remote
     // window the Core's. Null when neither can be had.
     PluginListSource* pluginList() const;
-    // Chooses a plugin for the slice (its id; any saved state is dropped)
-    // and turns FX on.
+    // Chooses a plugin for the slice and turns FX on. Another plugin's
+    // saved state is dropped; the slice's own plugin chosen again keeps its
+    // settings, unless its last start never finished.
     void choose(SliceModel* slice, const PluginDescriptor& plugin);
     // Removes the slice's plugin.
     void clear(SliceModel* slice);
@@ -165,6 +186,7 @@ public:
     // A plugin is starting, is about to, or has just started: nothing may
     // key the radio. A load holds this thread, so a key pressed during one
     // would reach the radio when it ends, however long ago it was pressed.
+    // Not while a load waits for a transmission to end: that would cut it.
     bool holdsTransmit() const;
 
     // Tests: one look after the slots, as the timer does.
@@ -203,7 +225,13 @@ private:
         // A load is waiting for kLoadStartDelayMs; a later applyToChannel
         // bumps the generation, and the waiting load then does nothing.
         bool loadPending{false};
+        // The pending load waits for the transmission to end first.
+        bool waitsForTransmit{false};
         quint64 loadGeneration{0};
+        // Resets after bad output, and looks since the last one.
+        int badOutputResets{0};
+        int goodTicks{0};
+        bool stateTooLargeLogged{false};
     };
 
     Entry* entryFor(const SliceModel* slice);
@@ -213,6 +241,10 @@ private:
     void unload(Entry& entry, RxChannel* rx);
     void tick();
     void startTimerIfNeeded();
+    // A chosen plugin is not in the list: look for it, once a run.
+    void searchForMissing(const QString& id);
+    // The list changed: load what was missing from it.
+    void loadFoundPlugins();
     void noteTransmitHold();
     // Sets how much of a block each running plugin may use: every receiver
     // shares one DSP thread, so a plugin running alone gets the larger
@@ -235,6 +267,9 @@ private:
     QTimer m_remoteSend;
 
     std::map<const SliceModel*, Entry> m_entries;
+    // Receivers of removed slices whose plugin is still to be freed.
+    std::map<int, RxChannel*> m_closing;
+    QSet<QString> m_searchedFor;
     QTimer m_timer;
     int m_ticks{0};
 };

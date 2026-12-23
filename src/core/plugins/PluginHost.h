@@ -14,6 +14,10 @@
 // Main thread only.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - The helper is found from the Core inside the Mac app, and a
+//                 helper that does not start no longer leaves a search
+//                 running. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - A PluginListSource, so a remote window's chooser reads the
@@ -41,7 +45,9 @@
 namespace NereusSDR {
 
 // The helper beside its parent, or empty:
-//   macOS    <appDir>/../Helpers/nereus-plugin-scan, <appDir>/nereus-plugin-scan
+//   macOS    <appDir>/../Helpers/nereus-plugin-scan, <appDir>/nereus-plugin-scan,
+//            and for the Core in NereusSDR.app/Contents/Helpers/NereusStation.app,
+//            that Helpers folder
 //   Linux    <appDir>/nereus-plugin-scan, <appDir>/../lib/nereus/nereus-plugin-scan
 //   Windows  <appDir>/nereus-plugin-scan.exe
 QString locatePluginScanHelper(const QString& applicationDir = QCoreApplication::applicationDirPath());

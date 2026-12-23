@@ -27,6 +27,7 @@ final class UITestFx {
     private var chosen: (id: String, name: String, vendor: String)?
     private(set) var on = false
     private var status = "none"
+    private var reason = ""
     private var gain = 0.5
     private var eco = 0.0
     private var scanning = false
@@ -58,8 +59,9 @@ final class UITestFx {
         sendSlices()
     }
 
-    func setStatus(_ next: String) {
+    func setStatus(_ next: String, reason: String = "") {
         status = next
+        self.reason = reason
         sendSlices()
     }
 
@@ -140,7 +142,7 @@ final class UITestFx {
         ] : []
         return Self.json(["slices": [[
             "slice": 0, "id": chosen?.id ?? "", "name": chosen?.name ?? "", "vendor": chosen?.vendor ?? "", "on": on,
-            "status": status, "delayMs": running ? 21.3 : 0, "controlCount": controls.isEmpty ? 0 : controls.count + 3,
+            "status": status, "reason": reason, "delayMs": running ? 21.3 : 0, "controlCount": controls.isEmpty ? 0 : controls.count + 3,
             "controls": controls,
         ] as [String: Any]]])
     }

@@ -12,9 +12,16 @@
 // identifier; an unknown one is null, quietly (design V12).
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - A helper that stops starting mid-search, and the Core
+//                 inside the Mac app. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
+#include <QScopeGuard>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include "core/AppSettings.h"
@@ -129,6 +136,53 @@ private slots:
         QVERIFY(!PluginHost::load(QStringLiteral("au:aufx:dely:appl")));
         QVERIFY(PluginHost::available());
     }
+
+#ifndef Q_OS_WIN
+    // The helper lists a plugin, then cannot be started to read it.
+    void aHelperThatStopsStartingEndsTheSearch()
+    {
+        QTemporaryDir dir;
+        const QString helper = dir.filePath(QStringLiteral("helper"));
+        QFile script(helper);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\nrm \"$0\"\necho '{\"module\":\"/x/a.vst3\"}'\n"
+                     "echo '{\"module\":\"/x/b.vst3\"}'\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        // This search saves its own empty list: put back what was found.
+        const QString key = QString::fromLatin1(PluginCatalog::kCacheKey);
+        const QVariant found = AppSettings::instance().value(key);
+        const auto restore = qScopeGuard([&]() { AppSettings::instance().setValue(key, found); });
+        PluginCatalog catalog;
+        catalog.setHelperPathForTest(helper);
+        catalog.setIncludeStandardFolders(false);
+        QVERIFY(catalog.scanBlocking(true, 10000));
+        QCOMPARE(catalog.failures().size(), 2);
+        QCOMPARE(catalog.failures().at(0).module, QStringLiteral("/x/a.vst3"));
+        QVERIFY(!catalog.isScanning());
+    }
+#endif
+
+#ifdef Q_OS_MAC
+    void theCoreInsideTheAppFindsTheHelper()
+    {
+        QTemporaryDir dir;
+        const QString root = QDir(dir.path()).canonicalPath();
+        const auto put = [](const QString& folder) {
+            QFile f(folder + QStringLiteral("/nereus-plugin-scan"));
+            return QDir().mkpath(folder) && f.open(QIODevice::WriteOnly)
+                && f.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+        };
+        const QString helpers = root + QStringLiteral("/N.app/Contents/Helpers");
+        const QString core = helpers + QStringLiteral("/NereusStation.app/Contents/MacOS");
+        QVERIFY(QDir().mkpath(core) && put(helpers));
+        QCOMPARE(locatePluginScanHelper(core), helpers + QStringLiteral("/nereus-plugin-scan"));
+        // Not from the folder an app happens to sit in.
+        const QString app = root + QStringLiteral("/Downloads/N.app/Contents/MacOS");
+        QVERIFY(QDir().mkpath(app) && put(root + QStringLiteral("/Downloads")));
+        QVERIFY(locatePluginScanHelper(app).isEmpty());
+    }
+#endif
 
     void missingHelperIsReportedAndKeepsTheCatalog()
     {

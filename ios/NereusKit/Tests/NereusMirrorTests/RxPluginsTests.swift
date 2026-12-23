@@ -28,6 +28,8 @@ import Testing
         #expect(plugins.failures == ["Broken.vst3"])
         let slice = try #require(plugins.slice(2))
         #expect(slice.status == .on)
+        // An earlier Core sends neither of these.
+        #expect(slice.reason.isEmpty && !plugins.olderAppConnected)
         #expect(slice.controlCount == 15)
         #expect(slice.controls.map(\.id) == [UInt32.max, 7])
         #expect(slice.controls[0].label == "Gain (dB)")

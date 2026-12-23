@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - A plugin's state is saved under rxPluginStateKey. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
@@ -2911,6 +2913,10 @@ void SliceModel::setRxPluginState(const QByteArray& state)
     m_rxPluginState = state;
     emit rxPluginStateChanged();
 }
+QString SliceModel::rxPluginStateKey(int sliceIndex, const QString& pluginId)
+{
+    return QStringLiteral("RxPluginState/Slice%1/%2").arg(sliceIndex).arg(pluginId);
+}
 void SliceModel::setRxPluginStatus(RxPluginStatus status, const QString& text,
                                    const QString& name, const QString& vendor)
 {
@@ -4106,7 +4112,17 @@ void SliceModel::saveToSettings(Band band)
     // Receive plugin (FX), plan Task 7
     s.setValue(sp + QStringLiteral("RxPluginId"),      m_rxPluginId);
     s.setValue(sp + QStringLiteral("RxPluginOn"),      boolStr(m_rxPluginOn));
-    s.setValue(sp + QStringLiteral("RxPluginState"),   QString::fromLatin1(m_rxPluginState.toBase64()));
+    if (s.contains(sp + QStringLiteral("RxPluginState"))) {   // where test builds kept it
+        s.remove(sp + QStringLiteral("RxPluginState"));
+    }
+    if (!m_rxPluginId.isEmpty()) {
+        const QString stateKey = rxPluginStateKey(m_sliceIndex, m_rxPluginId);
+        if (m_rxPluginState.isEmpty()) {
+            s.remove(stateKey);
+        } else {
+            s.setValue(stateKey, QString::fromLatin1(m_rxPluginState.toBase64()));
+        }
+    }
     // BNR + MNR
     s.setValue(sp + QStringLiteral("BnrStrength"),     m_bnrStrength);
     s.setValue(sp + QStringLiteral("MnrStrength"),     m_mnrStrength);
@@ -4521,12 +4537,14 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     }
     // Receive plugin (FX), plan Task 7. The state first, so the plugin is
     // loaded with it when the id arrives.
-    if (s.contains(sp + QStringLiteral("RxPluginState"))) {
-        setRxPluginState(QByteArray::fromBase64(
-            s.value(sp + QStringLiteral("RxPluginState")).toString().toLatin1()));
-    }
     if (s.contains(sp + QStringLiteral("RxPluginId"))) {
-        setRxPluginId(s.value(sp + QStringLiteral("RxPluginId")).toString());
+        const QString pluginId = s.value(sp + QStringLiteral("RxPluginId")).toString();
+        // Test builds kept the state under the Slice key.
+        const QString stateKey = rxPluginStateKey(m_sliceIndex, pluginId);
+        setRxPluginState(QByteArray::fromBase64(
+            s.value(s.contains(stateKey) ? stateKey : sp + QStringLiteral("RxPluginState"))
+                .toString().toLatin1()));
+        setRxPluginId(pluginId);
     }
     if (s.contains(sp + QStringLiteral("RxPluginOn"))) {
         setRxPluginOn(s.value(sp + QStringLiteral("RxPluginOn")).toString() == QStringLiteral("True"));

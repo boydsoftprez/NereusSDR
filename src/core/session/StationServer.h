@@ -2195,6 +2195,9 @@ private:
     /// Receive plugins phase 2: rxPluginsVersion 1 reaches `transport`
     /// (minor 11, a Core that runs its own radio, and rxPlugins 1 declared).
     bool peerGetsRxPlugins(SessionTransport* transport) const;
+    /// Tells the plugin choosers whether an app without rxPlugins is
+    /// connected: a plugin starting may cost it the link.
+    void noteOlderApps();
     /// The signed-in sessions of the device whose listener id is `who`.
     QList<SessionTransport*> recordingsListenerSessions(const QString& who) const;
     /// RecordingService::playbackChanged and playbackRefused, to that device.

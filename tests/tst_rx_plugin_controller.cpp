@@ -15,6 +15,8 @@
 // here needs audio.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - The review fixes. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-20 - A load says Loading first and runs a moment later, so
@@ -36,6 +38,7 @@
 #include "core/AppSettings.h"
 #include "core/DspControlThread.h"
 #include "core/RxChannel.h"
+#include "core/settings/SettingsScope.h"
 #include "core/plugins/PluginHost.h"
 #include "core/plugins/RxPluginSlot.h"
 #include "fakes/FakeAudioPlugin.h"
@@ -147,6 +150,18 @@ private slots:
         QCOMPARE(restored.rxPluginId(), m_adelayId);
         QVERIFY(restored.rxPluginOn());
         QCOMPARE(restored.rxPluginState(), QByteArray("\x01\x02state", 7));
+
+        // The state goes to no other device, and to no other plugin.
+        const QString key = SliceModel::rxPluginStateKey(0, m_adelayId);
+        QVERIFY(AppSettings::instance().contains(key));
+        QCOMPARE(classifySettingsKey(key), SettingsScope::OperatorLocal);
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Slice0/RxPluginState")));
+        AppSettings::instance().setValue(QStringLiteral("Slice0/RxPluginId"),
+                                         QStringLiteral("vst3:OTHER"));
+        SliceModel other(0);
+        other.restoreFromSettings(Band::GEN);
+        QCOMPARE(other.rxPluginId(), QStringLiteral("vst3:OTHER"));
+        QVERIFY(other.rxPluginState().isEmpty());
     }
 
     void loadsFollowsOnOffAndSavesState()
@@ -322,13 +337,19 @@ private slots:
             [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {},
             [&transmitting]() { return transmitting; }});
         controller.attachSlice(&slice);
+        QSignalSpy holds(&controller, &RxPluginController::transmitHoldChanged);
         PluginDescriptor d;
         d.identifier = m_adelayId;
         controller.choose(&slice, d);
         QTest::qWait(RxPluginController::kLoadStartDelayMs + 2 * RxPluginController::kTransmitWaitMs);
         QVERIFY(controller.plugin(&slice) == nullptr);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Loading);
+        // Nothing is held meanwhile: the hold would switch the radio's CW
+        // keyer off mid-over.
+        QCOMPARE(holds.count(), 0);
         transmitting = false;
+        QTRY_VERIFY(controller.holdsTransmit());
+        QVERIFY(controller.plugin(&slice) == nullptr);   // told before the load
         QTRY_VERIFY(controller.plugin(&slice) != nullptr);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
     }
@@ -494,6 +515,129 @@ private slots:
         QCOMPARE(status, SliceModel::RxPluginStatus::Bypassed);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Off);
         QCOMPARE(g_bypassLines.load(), 1);
+    }
+
+    void choosingTheSamePluginKeepsItsSettings()
+    {
+        auto channel = makeChannel(14);
+        RxChannel* rx = channel.get();
+        SliceModel slice(14);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        controller.setParameter(&slice, kDelayId, 0.25f);
+        controller.captureAll();
+        const QByteArray saved = slice.rxPluginState();
+        QVERIFY(!saved.isEmpty());
+        controller.setOn(&slice, false);
+        controller.choose(&slice, d);
+        QCOMPARE(slice.rxPluginState(), saved);
+        QVERIFY(controller.plugin(&slice) != nullptr);
+        QVERIFY(slice.rxPluginOn());
+        QVERIFY(qAbs(controller.plugin(&slice)->parameterValue(kDelayId) - 0.25f) < 1e-6f);
+    }
+
+    // The receiver outlives the slice: the plugin goes with the slice, and
+    // is still alive when its window is told.
+    void aClosingSliceLetsGoOfItsPlugin()
+    {
+        auto channel = makeChannel(15);
+        RxChannel* rx = channel.get();
+        auto slice = std::make_unique<SliceModel>(15);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(slice.get());
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(slice.get(), d);
+        QTRY_VERIFY(controller.plugin(slice.get()) != nullptr);
+        bool aliveWhenTold = false;
+        connect(&controller, &RxPluginController::pluginAboutToChange, this, [&](SliceModel* s) {
+            aliveWhenTold = controller.plugin(s) != nullptr;
+        });
+        controller.closeSlice(slice.get());
+        QVERIFY(aliveWhenTold);
+        QVERIFY(rx->pluginSlot().plugin() == nullptr);
+        slice.reset();
+        QTRY_VERIFY(!rx->pluginSlot().hasRetiring());   // freed without its slice
+    }
+
+    void badOutputIsGivenUpOn()
+    {
+        auto channel = makeChannel(16);
+        RxChannel* rx = channel.get();
+        SliceModel slice(16);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        auto stats = std::make_shared<FakePluginStats>();
+        auto fake = std::make_unique<FakeAudioPlugin>(stats);
+        fake->emitNaN = true;
+        RxPluginSlot& slot = rx->pluginSlot();
+        slot.publish(std::move(fake));
+        slot.setOn(true);
+        std::vector<float> left(kInSize, 0.1f);
+        std::vector<float> right(kInSize, 0.1f);
+        for (int i = 0; i < 3 * RxPluginController::kMaxBadOutputResets; ++i) {
+            slot.process(left.data(), right.data(), kInSize);
+            controller.tickForTest();
+        }
+        QCOMPARE(stats->resets.load(), RxPluginController::kMaxBadOutputResets);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
+        QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("unusable audio")));
+        slice.setRxPluginOn(false);
+        slice.setRxPluginOn(true);   // tries again
+        QCOMPARE(slot.bypass(), RxPluginSlot::Bypass::None);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    void radeShowsFxBypassed()
+    {
+        auto channel = makeChannel(17);
+        RxChannel* rx = channel.get();
+        SliceModel slice(17);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        slice.setDspMode(DSPMode::RADE_U);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
+        QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("RADE")));
+        slice.setDspMode(DSPMode::USB);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    // Settings from another computer, or a lost list: found and loaded, with
+    // its settings, without being chosen again.
+    void aPluginMissingFromTheListIsLookedFor()
+    {
+        PluginCatalog& catalog = PluginCatalog::instance();
+        catalog.setExtraFolder(QString());
+        QVERIFY(catalog.scanBlocking(false));
+        QVERIFY(!catalog.find(m_adelayId));
+        catalog.setExtraFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+        auto channel = makeChannel(18);
+        RxChannel* rx = channel.get();
+        SliceModel slice(18);
+        slice.setRxPluginId(m_adelayId);
+        slice.setRxPluginOn(true);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
+        controller.applyToChannel(&slice);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.plugin(&slice) != nullptr, 20000);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
     }
 
     // The window never dials a stale channel's plugin: once the channel is

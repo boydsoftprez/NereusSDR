@@ -16,6 +16,8 @@
 // Exit code 0 when the run completed. A crash is the parent's to see.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - runScanHelper takes Qt's arguments. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -58,7 +60,9 @@ struct Line {
 };
 bool parseLine(const QByteArray& line, Line* out);
 
-// The helper's main(): argc/argv as above.
-int runScanHelper(int argc, char** argv);
+// The helper's main(): the arguments above, without the program's name.
+// From QCoreApplication::arguments(): argv on Windows is in the system code
+// page, which cannot hold every path.
+int runScanHelper(const QStringList& args);
 
 } // namespace NereusSDR::PluginScan

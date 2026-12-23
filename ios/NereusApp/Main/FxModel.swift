@@ -33,6 +33,8 @@ final class FxModel: ObservableObject {
     @Published private(set) var sliceLetter: String?
     @Published private(set) var plugins: [RxPlugins.Plugin] = []
     @Published private(set) var scanning = false
+    /// An app too old to wait for a starting plugin is connected to the Core.
+    @Published private(set) var olderAppConnected = false
     @Published private(set) var failures: [String] = []
     /// The Core's words for what it last refused, until it takes the next change.
     @Published private(set) var note: String?
@@ -136,6 +138,8 @@ final class FxModel: ObservableObject {
         switch slice?.status {
         case .loading:
             "Starting on the Core, which may not answer until it has. Transmit waits."
+        case .bypassed where slice?.reason.isEmpty == false:
+            slice?.reason
         case .bypassed:
             "Bypassed: the plugin was too slow, so the other receivers could keep up. Turn FX off and on to try again."
         case .notInstalled:
@@ -300,6 +304,7 @@ final class FxModel: ObservableObject {
         set(\.sliceLetter, slices.activeSliceId.map { BandSlice.letter(forIndex: $0) })
         set(\.plugins, document?.plugins ?? [])
         set(\.scanning, document?.scanning ?? false)
+        set(\.olderAppConnected, document?.olderAppConnected ?? false)
         set(\.failures, document?.failures ?? [])
         set(\.coreLoading, store.isSnapshotComplete && document?.isLoading == true)
         if nextReason != nil, sheet != nil {

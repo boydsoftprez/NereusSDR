@@ -36,6 +36,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Why a plugin is bypassed, and olderAppConnected. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - New for NereusSDR (receive plugins phase 2) by Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -79,6 +81,7 @@ public:
         QString vendor;
         bool on{false};
         QString status;
+        QString reason;   // the Core's words for bypassed
         double delayMs{0.0};
         int controlCount{0};
         QVector<PluginControl> controls;
@@ -90,6 +93,8 @@ public:
     void bind(RxPluginController* controller);
     // A StationServer serves this object: build it and keep it current.
     void publish();
+    // Whether an app that does not know of rxPlugins is connected.
+    void setOlderAppConnected(bool connected);
 
     // ── A remote window ──────────────────────────────────────────────
     // A mirror update. Ignored once bound. True when the property is one of
@@ -103,6 +108,7 @@ public:
     bool hasCatalog() const { return !m_catalog.isEmpty(); }
     bool available() const { return m_available; }
     bool scanning() const { return m_scanning; }
+    bool olderAppConnected() const { return m_olderAppConnected; }
     QVector<PluginDescriptor> plugins() const { return m_plugins; }
     QVector<PluginListSource::Failure> failures() const { return m_failures; }
     // The slice's plugin as the Core last said, or none.
@@ -139,6 +145,7 @@ private:
 
     bool m_available{false};
     bool m_scanning{false};
+    bool m_olderAppConnected{false};
     QVector<PluginDescriptor> m_plugins;
     QVector<PluginListSource::Failure> m_failures;
     QHash<int, SliceState> m_states;

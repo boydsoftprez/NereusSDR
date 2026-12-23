@@ -8,8 +8,9 @@
   recordings all hear it. Right-click FX to choose a plugin, adjust its
   controls, or open its own window. Plugins come from the standard plugin
   folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
-  empty until you choose one, and nothing is scanned at startup. A plugin
-  that is too slow or misbehaves is bypassed and FX says why. One that
+  empty until you choose one, and nothing is scanned at startup unless a
+  plugin you chose is missing from the list. A plugin that is too slow or
+  misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
   crashes NereusSDR while it starts is skipped the next time, until you
   choose it again. Transmit waits while a plugin starts. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and

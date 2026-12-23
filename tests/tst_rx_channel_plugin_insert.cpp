@@ -16,6 +16,8 @@
 // tone in lockstep, as RxDspWorker feeds them.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - RADE skips the plugin. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 5). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -171,6 +173,25 @@ private slots:
         QVERIFY(plainDiffers);
         m_engine->destroyRxChannel(2);
         m_engine->destroyRxChannel(3);
+    }
+
+    // The RADE decoder is fed this audio, so the plugin must not touch it.
+    void radeSkipsThePlugin()
+    {
+        RxChannel* plain = open(4);
+        RxChannel* withOn = open(5);
+        QVERIFY(plain && withOn);
+        auto stats = std::make_shared<FakePluginStats>();
+        withOn->pluginSlot().publish(std::make_unique<FakeAudioPlugin>(stats));
+        withOn->pluginSlot().setOn(true);
+        withOn->setMode(DSPMode::RADE_U);
+        Capture cp;
+        Capture co;
+        feedBoth(plain, withOn, cp, co);
+        QCOMPARE(stats->processCalls.load(), 0);
+        QVERIFY(withOn->pluginSlot().isOn());   // the operator's choice stays
+        m_engine->destroyRxChannel(4);
+        m_engine->destroyRxChannel(5);
     }
 #endif
 };

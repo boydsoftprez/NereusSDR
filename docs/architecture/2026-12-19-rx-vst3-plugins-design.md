@@ -112,7 +112,7 @@ as `"True"`/`"False"`:
 |---|---|
 | `RxPluginId` | `vst3:<class id>`. Survives renames and updates. |
 | `RxPluginOn` | `"True"` or `"False"`. |
-| `RxPluginState` | Base64 of the component state and controller state. |
+| `RxPluginState/Slice<N>/<RxPluginId>` | Base64 of the component state and controller state, at most 4 MB before encoding. Not a `Slice<N>/` key: those are sent to every device, and only the Core reads this. |
 
 Restoring sets the state blob. If the plugin gives no state, each parameter is set instead (Longpath
 does the same).

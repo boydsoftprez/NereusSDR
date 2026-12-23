@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See PluginHost.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - See PluginHost.h. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-20 - load() says which file it loads, and warns when more
@@ -45,6 +47,12 @@ QString locatePluginScanHelper(const QString& applicationDir)
 #if defined(Q_OS_MAC)
     candidates << appDir.filePath(QStringLiteral("../Helpers/nereus-plugin-scan"))
                << appDir.filePath(QStringLiteral("nereus-plugin-scan"));
+    // The Core runs from Helpers/NereusStation.app/Contents/MacOS. Only a
+    // folder of that name: elsewhere this would be the app's own folder.
+    const QDir outer(QDir::cleanPath(appDir.filePath(QStringLiteral("../../.."))));
+    if (outer.dirName() == QStringLiteral("Helpers")) {
+        candidates << outer.filePath(QStringLiteral("nereus-plugin-scan"));
+    }
 #elif defined(Q_OS_WIN)
     candidates << appDir.filePath(QStringLiteral("nereus-plugin-scan.exe"));
 #else
@@ -307,8 +315,23 @@ void PluginCatalog::describeNext()
             m_process.release()->deleteLater();
             describeNext();
         });
-        m_process->start(helperPath(), {QStringLiteral("--describe"), module});
+        connect(m_process.get(), &QProcess::errorOccurred, this,
+                [this, module](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart) {
+                return;   // finished() follows
+            }
+            m_failures.push_back({module, tr("The plugin scan helper did not start.")});
+            // The plugin itself was not looked at: keep what was known of it.
+            for (const CacheEntry& known : m_cache) {
+                if (known.module == module) {
+                    m_next.push_back(known);
+                }
+            }
+            m_process.release()->deleteLater();
+            QMetaObject::invokeMethod(this, &PluginCatalog::describeNext, Qt::QueuedConnection);
+        });
         timer->start(kDescribeTimeoutMs);
+        m_process->start(helperPath(), {QStringLiteral("--describe"), module});
         return;   // continued from finished()
     }
     finishScan();

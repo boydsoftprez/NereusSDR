@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original. See RxPluginsFacade.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Why a plugin is bypassed, and olderAppConnected. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - New for NereusSDR (receive plugins phase 2) by Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 #include "core/session/RxPluginsFacade.h"
@@ -73,6 +75,15 @@ void RxPluginsFacade::publish()
     rebuildSlices();
 }
 
+void RxPluginsFacade::setOlderAppConnected(bool connected)
+{
+    PluginListSource* list = m_controller ? m_controller->pluginList() : nullptr;
+    if (list != nullptr && list->olderAppConnected() != connected) {
+        list->setOlderAppConnected(connected);
+        rebuildCatalog();
+    }
+}
+
 void RxPluginsFacade::rebuildCatalog()
 {
     if (!m_controller || !m_published) {
@@ -83,8 +94,10 @@ void RxPluginsFacade::rebuildCatalog()
     QJsonArray plugins;
     QJsonArray failures;
     bool scanning = false;
+    bool olderApp = false;
     if (const PluginListSource* list = m_controller->pluginList()) {
         scanning = list->isScanning();
+        olderApp = list->olderAppConnected();
         QSet<QString> seen;
         for (const PluginDescriptor& d : list->plugins()) {
             // Two files can carry one plugin; a window chooses by id.
@@ -101,6 +114,7 @@ void RxPluginsFacade::rebuildCatalog()
         }
     }
     document.insert(QStringLiteral("scanning"), scanning);
+    document.insert(QStringLiteral("olderAppConnected"), olderApp);
     document.insert(QStringLiteral("plugins"), plugins);
     document.insert(QStringLiteral("failures"), failures);
     const QString next = compact(document);
@@ -141,6 +155,9 @@ void RxPluginsFacade::rebuildSlices()
             {QStringLiteral("vendor"), slice->rxPluginVendor().left(kMaxText)},
             {QStringLiteral("on"), slice->rxPluginOn()},
             {QStringLiteral("status"), RxPluginController::statusKey(slice->rxPluginStatus())},
+            {QStringLiteral("reason"),
+             slice->rxPluginStatus() == SliceModel::RxPluginStatus::Bypassed
+                 ? slice->rxPluginStatusText().left(kMaxText) : QString()},
             {QStringLiteral("delayMs"), finiteOr0(m_controller->latencyMs(slice))},
             {QStringLiteral("controlCount"), m_controller->controlCount(slice)},
             {QStringLiteral("controls"), list}});
@@ -165,6 +182,7 @@ void RxPluginsFacade::parseCatalog()
     const QJsonObject document = QJsonDocument::fromJson(m_catalog.toUtf8()).object();
     m_available = document.value(QStringLiteral("available")).toBool();
     m_scanning = document.value(QStringLiteral("scanning")).toBool();
+    m_olderAppConnected = document.value(QStringLiteral("olderAppConnected")).toBool();
     m_plugins.clear();
     m_failures.clear();
     for (const QJsonValue& v : document.value(QStringLiteral("plugins")).toArray()) {
@@ -199,6 +217,7 @@ void RxPluginsFacade::parseSlices()
         s.vendor = o.value(QStringLiteral("vendor")).toString();
         s.on = o.value(QStringLiteral("on")).toBool();
         s.status = o.value(QStringLiteral("status")).toString();
+        s.reason = o.value(QStringLiteral("reason")).toString().left(kMaxText);
         s.delayMs = o.value(QStringLiteral("delayMs")).toDouble();
         s.controlCount = o.value(QStringLiteral("controlCount")).toInt();
         loading = loading || s.status == QLatin1String("loading");
@@ -281,6 +300,7 @@ void RxPluginsFacade::clearStationValues()
     m_revision = 0;
     m_available = false;
     m_scanning = false;
+    m_olderAppConnected = false;
     m_plugins.clear();
     m_failures.clear();
     m_states.clear();
