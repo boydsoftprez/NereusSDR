@@ -228,7 +228,7 @@ public:
         setFocusPolicy(Qt::NoFocus);
         setAttribute(Qt::WA_NoSystemBackground, true);
         setCursor(Qt::SizeVerCursor);
-        setToolTip(QStringLiteral("Drag to change the height, double-click to fit the stations"));
+        setToolTip(QStringLiteral("Drag to change the height, double-click to fit the list"));
     }
 
 protected:
